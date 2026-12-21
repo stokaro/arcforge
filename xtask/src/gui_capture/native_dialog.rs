@@ -327,11 +327,16 @@ fn capture_checked(
             "OpenAnyway",
             super::os_case(std::env::consts::OS, "Open Anyway"),
         )),
-        "108-memory-alert" => Some(("Continue", "Continue".to_owned())),
+        "108-memory-alert" | "157-memory-extract-alert" => {
+            Some(("Continue", "Continue".to_owned()))
+        }
         _ => None,
     };
     let extract_metadata = matches!(scene, "98-appledouble-review" | "125-editor-extract-review");
-    let extraction_report = matches!(scene, "99-appledouble-report" | "126-editor-extract-report");
+    let extraction_report = matches!(
+        scene,
+        "99-appledouble-report" | "126-editor-extract-report" | "158-memory-extracted"
+    );
     let buttons = alert_buttons(observed);
     let role = if password {
         "password-prompt"
@@ -527,6 +532,9 @@ fn capture_checked(
     if scene == "155-created-links-review" && !canceled_without_action(&report) {
         return Err("the observer did not cancel the native review of the links".into());
     }
+    if scene == "156-memory-extract-cancel" && !canceled_without_action(&report) {
+        return Err("the observer did not cancel the first extraction memory question".into());
+    }
     if let Some((_, label)) = &memory_action {
         let platform = if cfg!(windows) { "TaskDialog" } else { "GTK" };
         if report["cancellation"]["method"] != format!("{platform} {label}") {
@@ -683,8 +691,10 @@ fn alert_buttons(observed: &Value) -> Vec<String> {
     if let Some(actions) = observed["appledouble_review"]["actions"].as_array() {
         return listed(actions, "Cancel");
     }
-    if let Some(actions) = observed["appledouble_report"]["actions"].as_array() {
-        return listed(actions, "Done");
+    for report in ["appledouble_report", "memory_extraction"] {
+        if let Some(actions) = observed[report]["actions"].as_array() {
+            return listed(actions, "Done");
+        }
     }
     if let Some(actions) = observed["editor_extraction"]["actions"].as_array() {
         let dismiss = if observed["editor_extraction"]["question"] == "Extraction complete" {
@@ -746,6 +756,7 @@ fn alert_title(value: &Value, title: &str) -> bool {
                 || value["new_archive_review"]["question"] == title
                 || value["appledouble_review"]["question"] == title
                 || value["appledouble_report"]["question"] == title
+                || value["memory_extraction"]["question"] == title
                 || value["editor_update"]["question"] == title
                 || value["editor_extraction"]["question"] == title
                 || value["temporary_alert"]["question"] == title

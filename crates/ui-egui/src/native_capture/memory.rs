@@ -1,4 +1,4 @@
-//! Scenes 107 and 108: the alerts that ask before a decoder takes more
+//! Opening, testing and extracting when a decoder asks before taking more
 //! memory than is available (#579). The capture sets the memory available
 //! through the core's capture-only source, so the alerts show whatever the
 //! machine has. After each native answer the next scene verifies its result.
@@ -24,12 +24,13 @@ const PLENTY_MEMORY: u64 = 64 * 1024 * 1024 * 1024;
 /// What scenes 107 and 108 asked, for the scenes after them.
 #[derive(Default)]
 pub(crate) struct MemoryCapture {
-    open_requested: bool,
+    open_requested: Option<PathBuf>,
+    extraction: Option<Scene>,
     test_requested: bool,
     close_approved_open: bool,
 }
 
-/// Scene 108: the memory alert, as the shell was asked to present it.
+/// The memory alert, as the shell was asked to present it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReadyMemoryAlert {
     pub archive_name: String,
@@ -63,6 +64,12 @@ fn fixture(saved_copy: &Path) -> PathBuf {
         .join(MEMORY_FIXTURE)
 }
 
+fn extraction_fixture(saved_copy: &Path) -> PathBuf {
+    fixture(saved_copy)
+        .with_file_name("Memory replay")
+        .join(MEMORY_FIXTURE)
+}
+
 impl ArchiveWorkspace {
     /// Scene 107: from the empty window, the frame is opened with less
     /// memory available than its decoder takes. The open-failure alert
@@ -76,25 +83,30 @@ impl ArchiveWorkspace {
         self.prepare_open_failure_capture(context, &fixture(saved_copy))
     }
 
-    /// Scene 108: the frame opens in place of scene 65's scanned archive
-    /// with plenty of memory available; then Test Archive runs with less.
-    /// The test stops before decoding, and the memory alert asks whether
-    /// it may take the amount.
+    /// Open with plenty available and then test or extract with less.
+    /// An independent path keeps the earlier test's approval out of the
+    /// extraction, even though the two frames have identical bytes.
     pub(super) fn prepare_memory_alert_capture(
         &mut self,
+        scene: Scene,
         context: &egui::Context,
         saved_copy: &Path,
     ) -> Result<Option<ReadyScene>, String> {
-        if self.current.is_some() || self.open_failure.is_some() {
+        if self.current.is_some() || self.open_failure.is_some() || self.test_alert_on_screen() {
             return Ok(None);
         }
-        let fixture = fixture(saved_copy);
+        let extracting = scene != Scene::MemoryAlert;
+        let fixture = if extracting {
+            extraction_fixture(saved_copy)
+        } else {
+            fixture(saved_copy)
+        };
         let Some(document) = self
             .document
             .clone()
             .filter(|document| document.snapshot.path() == fixture)
         else {
-            if self.capture_memory.open_requested {
+            if self.capture_memory.open_requested.as_ref() == Some(&fixture) {
                 return Err(format!(
                     "{MEMORY_FIXTURE} did not open: {}",
                     self.error.as_deref().unwrap_or(&self.status)
@@ -103,12 +115,32 @@ impl ArchiveWorkspace {
             if self.has_unsaved_changes() {
                 return Err(format!("{MEMORY_FIXTURE} must replace a clean document"));
             }
-            self.capture_memory.open_requested = true;
+            self.capture_memory.open_requested = Some(fixture.clone());
             capture_memory::set(Some(PLENTY_MEMORY));
             self.open(fixture, context);
             return Ok(None);
         };
-        if !self.capture_memory.test_requested {
+        if extracting {
+            if document.agreed_memory().is_some() {
+                return Err("the new extraction inherited memory consent".into());
+            }
+            if self.capture_memory.extraction != Some(scene) {
+                if self.memory_prompt_on_screen() || self.extraction.open {
+                    return Ok(None);
+                }
+                let parent = fixture.parent().ok_or("missing extraction folder")?;
+                self.capture_memory.extraction = Some(scene);
+                capture_memory::set(Some(SCARCE_MEMORY));
+                self.review_extraction_parent(
+                    crate::ExtractionScope::All,
+                    parent.to_path_buf(),
+                    false,
+                );
+                self.start_extraction(context);
+                self.answer_extraction_metadata(crate::NativeAlertAnswer::Action(0), context);
+                return Ok(None);
+            }
+        } else if !self.capture_memory.test_requested {
             if !self.toolbar_state().can_test {
                 return Err(format!("{MEMORY_FIXTURE} cannot be tested"));
             }
@@ -118,11 +150,11 @@ impl ArchiveWorkspace {
             return Ok(None);
         }
         if !self.memory_prompt_on_screen() {
-            if self.operations.test_of(&document).is_some() {
+            if self.operations.test_of(&document).is_some() || self.extraction.job.is_some() {
                 return Ok(None);
             }
             return Err(format!(
-                "testing {MEMORY_FIXTURE} asked nothing: {}",
+                "the operation on {MEMORY_FIXTURE} asked nothing: {}",
                 self.error.as_deref().unwrap_or(&self.status)
             ));
         }
@@ -146,6 +178,49 @@ impl ArchiveWorkspace {
             status: self.status.clone(),
             error: self.error.clone(),
         })))
+    }
+
+    /// The harness reads the output independently before dismissing Done.
+    pub(super) fn prepare_memory_extracted_capture(
+        &self,
+        saved_copy: &Path,
+    ) -> Result<Option<ReadyScene>, String> {
+        use crate::ExtractionState;
+        use arcforge_core::archive::ExtractionStatus;
+
+        if self.memory_prompt_on_screen() || self.extraction.job.is_some() {
+            return Ok(None);
+        }
+        let document = self
+            .document
+            .as_ref()
+            .filter(|doc| doc.snapshot.path() == extraction_fixture(saved_copy))
+            .ok_or("memory extraction changed documents")?;
+        let agreed_memory = document
+            .agreed_memory()
+            .ok_or("missing extraction consent")?;
+        let ExtractionState::Finished(Ok(report)) = &self.extraction.state else {
+            return Err(format!("memory extraction has no report: {}", self.status));
+        };
+        if report.status != ExtractionStatus::Completed
+            || report.files_written != 1
+            || !report.skipped.is_empty()
+            || report.error.is_some()
+            || self.error.is_some()
+        {
+            return Err(format!(
+                "memory extraction did not complete: {}",
+                self.status
+            ));
+        }
+        Ok(self
+            .capture_extraction_report_alert()
+            .map(|alert| ReadyScene::MemoryExtraction {
+                snapshot_id: document.snapshot.id.clone(),
+                agreed_memory,
+                bytes_written: report.bytes_written,
+                alert: alert.into(),
+            }))
     }
 
     /// Wait for the approved open or test and require its real result.
@@ -225,6 +300,9 @@ impl ArchiveWorkspace {
                 | Scene::MemoryOpened
                 | Scene::MemoryAlert
                 | Scene::MemoryTestCompleted
+                | Scene::MemoryExtractCancel
+                | Scene::MemoryExtractAlert
+                | Scene::MemoryExtracted
         ) {
             return true;
         }

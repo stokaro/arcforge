@@ -8,6 +8,8 @@ use arcforge_core::archive::{
 use super::super::extract_into::{ConflictStep, Conflicts, TopLevel, allowed};
 use super::*;
 
+mod memory;
+
 fn archive(entries: &[(&[u8], &[u8])]) -> Fixture {
     let fixture = Fixture::new(b"placeholder.txt");
     fs::write(&fixture.path, stored_zip_entries(entries)).unwrap();

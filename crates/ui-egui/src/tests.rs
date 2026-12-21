@@ -6195,11 +6195,41 @@ fn agreed_memory_belongs_to_one_document() {
 /// The capture-only memory source is one for the process: a test that sets
 /// it, or ends a capture and so resets it, holds this while it runs.
 #[cfg(feature = "native-capture")]
-pub(super) fn hold_capture_memory() -> std::sync::MutexGuard<'static, ()> {
+pub(super) fn hold_capture_memory() -> impl Drop {
+    struct Restore {
+        _lock: std::sync::MutexGuard<'static, ()>,
+    }
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            arcforge_core::archive::memory::capture_memory::set(None);
+        }
+    }
+
     static MEMORY: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    MEMORY
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    Restore {
+        _lock: MEMORY
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    }
+}
+
+/// Scenes 107 and 108 use this checksummed, single-block Zstandard
+/// frame. The content is small but the declared window is 512 MiB.
+#[cfg(feature = "native-capture")]
+const LONG_WINDOW_TEXT: &[u8] = b"Field notes, kept in a frame with a 512 MiB window.\n";
+
+#[cfg(feature = "native-capture")]
+fn long_window(fixture: &Fixture) -> PathBuf {
+    let path = fixture.directory.join("Long Window.zst");
+    let hex: String = include_str!("../../../tests/fixtures/long-window-zstd.hex")
+        .split_whitespace()
+        .collect();
+    let bytes: Vec<_> = (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+        .collect();
+    fs::write(&path, bytes).unwrap();
+    path
 }
 
 /// What capture scene 108 shows (#579), with the capture-only memory
@@ -6213,12 +6243,7 @@ fn a_test_past_the_memory_available_asks_in_the_memory_alert() {
     use arcforge_core::archive::memory::capture_memory;
     let _memory = hold_capture_memory();
     let fixture = Fixture::new(b"unused.txt");
-    let path = fixture.directory.join("Long Window.zst");
-    let text = b"Field notes, kept in a frame with a 512 MiB window.\n";
-    let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, 0x00, 19 << 3];
-    frame.extend_from_slice(&(1 | (text.len() as u32) << 3).to_le_bytes()[..3]);
-    frame.extend_from_slice(text);
-    fs::write(&path, frame).unwrap();
+    let path = long_window(&fixture);
     let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();
     workspace.set_native_alerts(Box::new(|_, _| Box::pin(std::future::pending())));
@@ -16363,12 +16388,7 @@ fn conversion_resumes_with_the_approved_decoder_memory() {
 
     let _memory = hold_capture_memory();
     let fixture = Fixture::new(b"unused.txt");
-    let path = fixture.directory.join("Long Window.zst");
-    let text = b"Field notes, kept in a frame with a 512 MiB window.\n";
-    let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, 0x00, 19 << 3];
-    frame.extend_from_slice(&(1 | (text.len() as u32) << 3).to_le_bytes()[..3]);
-    frame.extend_from_slice(text);
-    fs::write(&path, frame).unwrap();
+    let path = long_window(&fixture);
     let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();
     workspace.set_native_alerts(Box::new(|_, _| {

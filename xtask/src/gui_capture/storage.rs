@@ -253,7 +253,7 @@ fn finder_zip() -> Result<Vec<u8>> {
     Ok(writer.finish()?.into_inner())
 }
 
-fn require_names(directory: &Path, names: &[&str]) -> Result<()> {
+pub(super) fn require_names(directory: &Path, names: &[&str]) -> Result<()> {
     let mut actual = fs::read_dir(directory)?
         .map(|entry| entry.map(|entry| entry.file_name()))
         .collect::<std::io::Result<Vec<_>>>()?;

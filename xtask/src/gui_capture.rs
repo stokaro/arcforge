@@ -101,6 +101,9 @@ const SCENES: &[(&str, Option<&str>)] = &[
     // Continue lets the test finish on the same document before it closes.
     ("108-memory-alert", None),
     ("129-memory-test-completed", None),
+    ("156-memory-extract-cancel", None),
+    ("157-memory-extract-alert", None),
+    ("158-memory-extracted", None),
     ("46-test-damaged-alert", None),
     ("47-before-add", None),
     ("64-write-limits", None),
@@ -278,6 +281,9 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "97-split-zip-damaged"
             | "107-memory-open-alert"
             | "108-memory-alert"
+            | "156-memory-extract-cancel"
+            | "157-memory-extract-alert"
+            | "158-memory-extracted"
             | "98-appledouble-review"
             | "99-appledouble-report"
             | "48-add-review"
@@ -1136,10 +1142,23 @@ fn capture(
                 recorded["temporary_copies"] =
                     verify_temporary_scene(&temporary, &opened_copies, scene, &observed)?;
             }
+            if matches!(
+                *scene,
+                "156-memory-extract-cancel" | "157-memory-extract-alert" | "158-memory-extracted"
+            ) {
+                if *scene != "156-memory-extract-cancel" {
+                    let before = read_json(&clients.join("156-memory-extract-cancel.json"))?;
+                    memory::validate_same_document(&observed, &before)?;
+                }
+                recorded["memory_output"] = memory::verify_extraction(
+                    &storage_directory,
+                    *scene == "158-memory-extracted",
+                )?;
+            }
             if matches!(*scene, "128-memory-opened" | "129-memory-test-completed") {
                 if *scene == "129-memory-test-completed" {
                     let before = read_json(&clients.join("108-memory-alert.json"))?;
-                    memory::validate_test_document(&observed, &before)?;
+                    memory::validate_same_document(&observed, &before)?;
                 }
                 memory::verify_unchanged(&storage_directory, &evidence["memory_fixture"])?;
             }
@@ -2144,6 +2163,7 @@ fn capture(
     storage_fixtures.verify_after_capture(&storage_directory)?;
     memory::verify_unchanged(&storage_directory, &evidence["memory_fixture"])?;
     evidence["memory_fixture"]["unchanged_after_capture"] = json!(true);
+    evidence["memory_fixture"]["extraction"] = memory::verify_extraction(&storage_directory, true)?;
     evidence["split_zip_and_appledouble_fixtures"]["inputs_preserved"] = json!(true);
     evidence["split_zip_and_appledouble_fixtures"]["extracted_files_verified"] = json!(true);
     verify_filename_conversion(root, directory, evidence)?;
@@ -3874,14 +3894,18 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
     if scene == "125-editor-extract-review" && alert["default_button"] != "Extract with Metadata" {
         return Err("the editor extraction sheet must default to Extract with Metadata".into());
     }
-    if matches!(scene, "99-appledouble-report" | "126-editor-extract-report")
-        && alert["default_button"] != "Done"
+    if matches!(
+        scene,
+        "99-appledouble-report" | "126-editor-extract-report" | "158-memory-extracted"
+    ) && alert["default_button"] != "Done"
     {
         return Err("the extraction report sheet must default to Done".into());
     }
     let memory_default = match scene {
         "107-memory-open-alert" => Some("Open Anyway"),
-        "108-memory-alert" => Some("Continue"),
+        "108-memory-alert" | "156-memory-extract-cancel" | "157-memory-extract-alert" => {
+            Some("Continue")
+        }
         "129-memory-test-completed" => Some("OK"),
         _ => None,
     };
@@ -3889,7 +3913,11 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
         return Err(format!("the {scene} sheet lacks its expected default action").into());
     }
     let answer = match scene {
-        "107-memory-open-alert" | "108-memory-alert" | "129-memory-test-completed" => "return",
+        "107-memory-open-alert"
+        | "108-memory-alert"
+        | "129-memory-test-completed"
+        | "157-memory-extract-alert" => "return",
+        "156-memory-extract-cancel" => "escape",
         "50-save-review" => "expiry",
         "76-rar-save-review" | "119-archive-conversion-review" => "escape",
         // AppKit puts Cancel after the first action of the recovery steps,
@@ -3909,7 +3937,8 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
         | "110-editor-update"
         | "122-editor-add-review"
         | "125-editor-extract-review"
-        | "126-editor-extract-report" => "button 0",
+        | "126-editor-extract-report"
+        | "158-memory-extracted" => "button 0",
         _ => return Ok(()),
     };
     if alert["answer"] != answer {
@@ -3936,8 +3965,14 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     if scene == "107-memory-open-alert" {
         return memory::validate_open_alert(value);
     }
-    if scene == "108-memory-alert" {
+    if matches!(
+        scene,
+        "108-memory-alert" | "156-memory-extract-cancel" | "157-memory-extract-alert"
+    ) {
         return memory::validate_alert(value);
+    }
+    if scene == "158-memory-extracted" {
+        return memory::validate_extraction(value);
     }
     if scene == "129-memory-test-completed" {
         return memory::validate_result(value, true);
@@ -7000,6 +7035,7 @@ fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
             | "122-editor-add-review"
             | "125-editor-extract-review"
             | "126-editor-extract-report"
+            | "158-memory-extracted"
     ) || new_archive_sheet_scene(scene)
     {
         Some("--sheet-region")
@@ -7016,6 +7052,8 @@ fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
             | "107-memory-open-alert"
             | "108-memory-alert"
             | "129-memory-test-completed"
+            | "156-memory-extract-cancel"
+            | "157-memory-extract-alert"
             | "46-test-damaged-alert"
             | "91-rebuild-volumes-check"
             | "92-repair-result"

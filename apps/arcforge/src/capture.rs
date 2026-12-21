@@ -1105,10 +1105,13 @@ impl Session {
                     | Scene::EditorAddReview
                     | Scene::EditorExtractReview
                     | Scene::EditorExtractReport
+                    | Scene::MemoryExtracted
                     | Scene::TestFailure => AlertAnswer::Button(0),
-                    Scene::MemoryOpenAlert | Scene::MemoryAlert | Scene::MemoryTestCompleted => {
-                        AlertAnswer::Return
-                    }
+                    Scene::MemoryExtractCancel => AlertAnswer::Escape,
+                    Scene::MemoryOpenAlert
+                    | Scene::MemoryAlert
+                    | Scene::MemoryExtractAlert
+                    | Scene::MemoryTestCompleted => AlertAnswer::Return,
                     // A save review that replaces a file makes Cancel the
                     // default button, and Escape still has to choose it.
                     Scene::RarSaveReview | Scene::ConversionReview => AlertAnswer::Escape,
@@ -2169,6 +2172,22 @@ fn scene_metadata(
             });
             value["workspace_status"] = json!(alert.status);
             value["workspace_error"] = json!(alert.error);
+        }
+        ReadyScene::MemoryExtraction {
+            snapshot_id,
+            agreed_memory,
+            bytes_written,
+            alert,
+        } => {
+            value["snapshot_id"] = json!(snapshot_id);
+            value["agreed_memory_bytes"] = json!(agreed_memory);
+            value["memory_extraction"] = json!({
+                "bytes_written": bytes_written,
+                "question": alert.question,
+                "detail": alert.detail,
+                "actions": alert.actions,
+                "default_button": alert.default_button,
+            });
         }
         ReadyScene::MemoryResult(result) => {
             value["archive_open"] = json!(true);

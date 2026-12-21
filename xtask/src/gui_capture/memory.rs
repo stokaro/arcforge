@@ -26,6 +26,10 @@ const CONTENT_CHECKSUM: [u8; 4] = [0x4d, 0xf8, 0xfa, 0xd8];
 const NEEDED: &str = "514 MiB";
 /// What the capture says is available.
 const AVAILABLE: &str = "64 MiB";
+const REPLAY: &str = "Memory replay";
+const OUTPUT: &str = "Long Window";
+// A 512 MiB window, 256 KiB and a ring-buffer slot, plus 2 MiB of tables.
+const AGREED_BYTES: u64 = 514 * 1024 * 1024 + 256 * 1024 + 1;
 
 /// The frame has a window and checksum but no declared content size or
 /// dictionary. Its payload is one raw block.
@@ -43,6 +47,9 @@ fn frame() -> Vec<u8> {
 pub(super) fn write_fixture(storage_directory: &Path) -> Result<Value> {
     let path = storage_directory.join(MEMORY_FIXTURE);
     fs::write(&path, frame())?;
+    let replay = storage_directory.join(REPLAY);
+    fs::create_dir(&replay)?;
+    fs::write(replay.join(MEMORY_FIXTURE), frame())?;
     Ok(json!({
         "folder": storage::STORAGE_FOLDER,
         "file": MEMORY_FIXTURE,
@@ -138,9 +145,6 @@ pub(super) fn validate_alert(value: &Value) -> Result<()> {
 
 /// Prove the fixture finished opening or passed Test Archive.
 pub(super) fn validate_result(value: &Value, tested: bool) -> Result<()> {
-    // The 512 MiB window, ruzstd's extra 256 KiB and one ring-buffer slot,
-    // and 2 MiB of decoder tables.
-    const AGREED_BYTES: u64 = 514 * 1024 * 1024 + 256 * 1024 + 1;
     let valid_test = if tested {
         value["verified_bytes"] == TEXT.len()
             && value["workspace_status"]
@@ -164,10 +168,49 @@ pub(super) fn validate_result(value: &Value, tested: bool) -> Result<()> {
     }
 }
 
-/// Continue must finish testing the same snapshot visible behind the alert.
-pub(super) fn validate_test_document(result: &Value, before: &Value) -> Result<()> {
+pub(super) fn validate_extraction(value: &Value) -> Result<()> {
+    let report = &value["memory_extraction"];
+    let copy = super::os_case(value["os"].as_str().unwrap_or_default(), "Copy Destination");
+    if report["question"] == "Extraction complete"
+        && report["actions"] == json!([copy])
+        && report["default_button"] == "Done"
+        && report["detail"]
+            .as_str()
+            .is_some_and(|text| text.contains(REPLAY))
+        && report["bytes_written"] == TEXT.len()
+        && value["agreed_memory_bytes"] == AGREED_BYTES
+        && value["snapshot_id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+    {
+        Ok(())
+    } else {
+        Err(format!("the extraction report lacks the approved output: {value}").into())
+    }
+}
+
+/// Check the actual folder before each response and again after Done.
+pub(super) fn verify_extraction(storage_directory: &Path, completed: bool) -> Result<Value> {
+    let replay = storage_directory.join(REPLAY);
+    if fs::read(replay.join(MEMORY_FIXTURE))? != frame() {
+        return Err("the memory replay's source was modified".into());
+    }
+    if !completed {
+        storage::require_names(&replay, &[MEMORY_FIXTURE])?;
+        return Ok(json!({"files_written": 0}));
+    }
+    storage::require_names(&replay, &[OUTPUT, MEMORY_FIXTURE])?;
+    let output = replay.join(OUTPUT);
+    if !output.symlink_metadata()?.is_file() || fs::read(&output)? != TEXT {
+        return Err("the memory replay did not write the expected line".into());
+    }
+    Ok(json!({"files_written": 1, "bytes": TEXT.len(), "sha256": file_sha256(&output)?}))
+}
+
+/// Continue must finish work on the same snapshot visible behind the alert.
+pub(super) fn validate_same_document(result: &Value, before: &Value) -> Result<()> {
     if result["snapshot_id"] != before["snapshot_id"] {
-        Err("the test after memory approval did not use the same snapshot".into())
+        Err("the operation after memory approval did not use the same snapshot".into())
     } else {
         Ok(())
     }
@@ -177,10 +220,16 @@ pub(super) fn validate_test_document(result: &Value, before: &Value) -> Result<(
 mod tests {
     use super::*;
 
+    #[test]
+    fn native_and_extraction_memory_checks_use_the_same_bytes() {
+        let hex = include_str!("../../../tests/fixtures/long-window-zstd.hex");
+        assert_eq!(frame(), super::super::decode_hex(hex).unwrap());
+    }
+
     /// The actual operation must settle after each native answer before
     /// another archive can replace the fixture.
     #[test]
-    fn native_memory_consent_records_both_completed_operations_before_leaving() {
+    fn native_memory_consent_records_completed_operations_before_leaving() {
         let names: Vec<&str> = super::super::SCENES.iter().map(|(name, _)| *name).collect();
         let open = names
             .iter()
@@ -200,19 +249,66 @@ mod tests {
             .position(|name| *name == "108-memory-alert")
             .unwrap();
         assert_eq!(
-            names[test - 1..=test + 2],
+            names[test - 1..=test + 5],
             [
                 "65-scanned-archive-info",
                 "108-memory-alert",
                 "129-memory-test-completed",
+                "156-memory-extract-cancel",
+                "157-memory-extract-alert",
+                "158-memory-extracted",
                 "46-test-damaged-alert"
             ]
         );
-        for scene in ["107-memory-open-alert", "108-memory-alert"] {
+        for scene in [
+            "107-memory-open-alert",
+            "108-memory-alert",
+            "156-memory-extract-cancel",
+            "157-memory-extract-alert",
+            "158-memory-extracted",
+        ] {
             assert!(super::super::alert_scene(scene), "{scene}");
             assert!(!super::super::password_scene(scene), "{scene}");
             assert!(!super::super::temporary_scene(scene), "{scene}");
             assert_eq!(super::super::expected_theme(scene), "light");
+        }
+    }
+
+    #[test]
+    fn a_success_message_cannot_replace_the_actual_extracted_bytes() {
+        let directory = std::env::temp_dir().join(format!(
+            "arcforge-memory-replay-test-{}",
+            std::process::id()
+        ));
+        fs::create_dir(&directory).unwrap();
+        write_fixture(&directory).unwrap();
+        let replay = directory.join(REPLAY);
+        verify_extraction(&directory, false).unwrap();
+        assert!(verify_extraction(&directory, true).is_err());
+        fs::write(replay.join(OUTPUT), vec![0; TEXT.len()]).unwrap();
+        assert!(verify_extraction(&directory, false).is_err());
+        assert!(verify_extraction(&directory, true).is_err());
+        fs::write(replay.join(OUTPUT), TEXT).unwrap();
+        verify_extraction(&directory, true).unwrap();
+        fs::write(replay.join("extra"), []).unwrap();
+        assert!(verify_extraction(&directory, true).is_err());
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn the_memory_extraction_sheets_record_cancel_continue_and_done() {
+        for (scene, flag, default, answer) in [
+            ("156-memory-extract-cancel", "--sheet", "Continue", "escape"),
+            ("157-memory-extract-alert", "--sheet", "Continue", "return"),
+            ("158-memory-extracted", "--sheet-region", "Done", "button 0"),
+        ] {
+            assert_eq!(super::super::mac_sheet_flag(scene), Some(flag));
+            let alert = json!({"default_button": default, "answer": answer});
+            super::super::validate_sheet_buttons(&alert, scene).unwrap();
+            let wrong = json!({"default_button": "Cancel", "answer": answer});
+            assert!(super::super::validate_sheet_buttons(&wrong, scene).is_err());
+            let wrong = json!({"default_button": default, "answer":"button 1"});
+            assert!(super::super::validate_sheet_buttons(&wrong, scene).is_err());
         }
     }
 
@@ -269,9 +365,9 @@ mod tests {
         tested["verified_bytes"] = json!(TEXT.len());
         validate_result(&tested, true).unwrap();
         let same = json!({"snapshot_id": "original-snapshot"});
-        validate_test_document(&tested, &same).unwrap();
+        validate_same_document(&tested, &same).unwrap();
         let replaced = json!({"snapshot_id": "replacement-snapshot"});
-        assert!(validate_test_document(&tested, &replaced).is_err());
+        assert!(validate_same_document(&tested, &replaced).is_err());
 
         for (field, invalid) in [
             ("agreed_memory_bytes", json!(null)),

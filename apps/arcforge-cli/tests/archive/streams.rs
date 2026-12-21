@@ -723,3 +723,38 @@ fn a_window_past_the_memory_option_is_refused_with_the_amount() {
         format!("{sha}  notes.txt\n")
     );
 }
+
+/// Use the native memory prompt fixture. An explicit CLI allowance is
+/// local to one invocation, including the exact lower boundary.
+#[test]
+fn extracting_after_memory_consent_uses_only_the_requested_budget() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("Long Window.zst");
+    let input = fixture_bytes(include_str!(
+        "../../../../tests/fixtures/long-window-zstd.hex"
+    ));
+    fs::write(&path, &input).unwrap();
+    let needed = 514 * 1024 * 1024 + 256 * 1024 + 1;
+    let below = (needed - 1).to_string();
+    for dir in ["before", "after"] {
+        let rejected = fixture.0.join(dir);
+        let output = extract(&path, &rejected, &["--max-memory-bytes", &below]);
+        let error = archive_failure(output);
+        assert_eq!(error["data"]["error"]["kind"], "memory_needed");
+        assert_eq!(error["data"]["error"]["detail"]["needed"], needed);
+        assert!(!rejected.exists());
+        if dir == "before" {
+            let out = fixture.0.join("approved");
+            success(extract(
+                &path,
+                &out,
+                &["--max-memory-bytes", &needed.to_string()],
+            ));
+            assert_eq!(
+                fs::read(out.join("Long Window")).unwrap(),
+                b"Field notes, kept in a frame with a 512 MiB window.\n"
+            );
+        }
+    }
+    assert_eq!(fs::read(path).unwrap(), input);
+}

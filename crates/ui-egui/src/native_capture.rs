@@ -172,6 +172,11 @@ pub enum Scene {
     /// the memory alert names the amount and asks to continue.
     MemoryAlert,
     MemoryTestCompleted,
+    /// Reopen an independent copy. Cancel the first request and continue
+    /// the second one through publication of the extracted file.
+    MemoryExtractCancel,
+    MemoryExtractAlert,
+    MemoryExtracted,
     /// Testing a copy of the demo archive with a damaged entry reports it
     /// in a native alert with the error icon.
     TestFailure,
@@ -445,6 +450,9 @@ impl Scene {
         Self::ScannedInfo,
         Self::MemoryAlert,
         Self::MemoryTestCompleted,
+        Self::MemoryExtractCancel,
+        Self::MemoryExtractAlert,
+        Self::MemoryExtracted,
         Self::TestFailure,
         Self::BeforeAddReview,
         Self::WriteLimits,
@@ -637,6 +645,9 @@ impl Scene {
             Self::MemoryAlert => "108-memory-alert",
             Self::MemoryOpened => "128-memory-opened",
             Self::MemoryTestCompleted => "129-memory-test-completed",
+            Self::MemoryExtractCancel => "156-memory-extract-cancel",
+            Self::MemoryExtractAlert => "157-memory-extract-alert",
+            Self::MemoryExtracted => "158-memory-extracted",
             Self::SplitZipDamaged => "97-split-zip-damaged",
             Self::AppleDoubleReview => "98-appledouble-review",
             Self::AppleDoubleReport => "99-appledouble-report",
@@ -758,6 +769,9 @@ impl Scene {
                 | Self::SplitZipDamaged
                 | Self::MemoryOpenAlert
                 | Self::MemoryAlert
+                | Self::MemoryExtractCancel
+                | Self::MemoryExtractAlert
+                | Self::MemoryExtracted
                 | Self::AppleDoubleReview
                 | Self::AppleDoubleReport
                 | Self::EditorAddReview
@@ -906,6 +920,12 @@ pub enum ReadyScene {
     /// Scene 108: the memory alert in front of the tested file.
     MemoryAlert(ReadyMemoryAlert),
     MemoryResult(ReadyMemoryResult),
+    MemoryExtraction {
+        snapshot_id: String,
+        agreed_memory: u64,
+        bytes_written: u64,
+        alert: ReadyInputAlert,
+    },
     ListPreparation(ReadyPreparation),
     /// Scenes 115 to 117: the levels of an archive inside another.
     Nested(ReadyNested),
@@ -2220,7 +2240,10 @@ impl ArchiveWorkspace {
             Scene::MemoryOpenAlert => {
                 return self.prepare_memory_open_capture(context, saved_copy);
             }
-            Scene::MemoryAlert => return self.prepare_memory_alert_capture(context, saved_copy),
+            Scene::MemoryAlert | Scene::MemoryExtractCancel | Scene::MemoryExtractAlert => {
+                return self.prepare_memory_alert_capture(scene, context, saved_copy);
+            }
+            Scene::MemoryExtracted => return self.prepare_memory_extracted_capture(saved_copy),
             Scene::MemoryOpened | Scene::MemoryTestCompleted => {
                 return self.prepare_memory_result_capture(scene, saved_copy);
             }
