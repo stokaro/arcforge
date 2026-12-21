@@ -21,19 +21,51 @@ def archive(path, prefix):
     return hashlib.sha256(path.read_bytes()).digest()
 
 
-def xdotool(*args):
-    return subprocess.check_output(['xdotool', *args], text=True, timeout=7).strip()
+def xdotool(*args, stderr=None):
+    return subprocess.check_output(['xdotool', *args], text=True, timeout=7, stderr=stderr).strip()
+
+
+def active_window():
+    """Sample focus inside a bounded wait. Openbox can clear it between windows."""
+    try:
+        window = xdotool('getactivewindow', stderr=subprocess.PIPE)
+    except subprocess.CalledProcessError as error:
+        if error.returncode == 1 and 'XGetWindowProperty[_NET_ACTIVE_WINDOW] failed (code=1)' in (error.stderr or ''):
+            return None
+        raise
+    return None if window == '0' else window
+
+
+def active_dialog(owner, *, pid=None, title=None):
+    active = active_window()
+    if not active or active == owner:
+        return None
+    try:
+        properties = subprocess.check_output(
+            ['xprop', '-id', active, '-notype', 'WM_TRANSIENT_FOR', '_NET_WM_WINDOW_TYPE'],
+            text=True, timeout=5, stderr=subprocess.PIPE,
+        ).splitlines()
+        if (f'WM_TRANSIENT_FOR: window id # {int(owner):#x}' not in properties
+                or '_NET_WM_WINDOW_TYPE = _NET_WM_WINDOW_TYPE_DIALOG' not in properties):
+            return None
+        if pid is not None and xdotool('getwindowpid', active, stderr=subprocess.PIPE) != str(pid):
+            return None
+        if title is not None and xdotool('getwindowname', active, stderr=subprocess.PIPE) != title:
+            return None
+    except subprocess.CalledProcessError as error:
+        # The previous window disappeared before we could query its properties.
+        if error.returncode == 1 and 'BadWindow' in (error.stderr or ''):
+            return None
+        raise
+    return active if active_window() == active else None
 
 
 def await_chooser(app, owner):
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
-        active = xdotool('getactivewindow')
         helper = active_helper(app, 'arcforge-alert-gtk')
-        if helper and active != owner and xdotool('getwindowpid', active) == str(helper):
-            properties = subprocess.check_output(['xprop', '-id', active, 'WM_TRANSIENT_FOR', '_NET_WM_WINDOW_TYPE'], text=True, timeout=5)
-            if hex(int(owner)) in properties and '_NET_WM_WINDOW_TYPE_DIALOG' in properties:
-                return active
+        if helper and (dialog := active_dialog(owner, pid=helper)):
+            return dialog
         time.sleep(0.1)
     raise AssertionError('The owned GTK Open dialog never gained focus')
 
