@@ -997,9 +997,12 @@ The MSI also installs File Explorer actions for a single selected item.
 **Compress with ArcForge…** opens the normal creation review for a file or
 folder. **Extract with ArcForge…** and **Test with ArcForge** appear for
 non-RAR archive types with those shipped operations. They use the normal destination
-review and archive test. On Windows 11 the actions appear under **Show more
-options**. The actions are registered separately from default programs and
-are removed with the MSI.
+review and archive test. **Open as folder with ArcForge** opens one
+supported ZIP, 7z or TAR as a [read-only folder](automation.md#read-an-archive-as-a-folder-on-windows).
+On Windows 11 the classic actions appear under **Show more options**.
+The actions are registered separately from default programs and are
+removed with the MSI. The optional [Windows 11 identity package](decisions/windows-installer.md#archive-folders)
+is built and verified separately. It is outside the MSI and portable ZIP.
 [Windows Application Registration](https://learn.microsoft.com/en-us/windows/win32/shell/app-registration)
 
 Uninstallation removes every file, key, value and shortcut it added;

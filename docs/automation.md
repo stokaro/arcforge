@@ -116,6 +116,40 @@ uses the new command names from the same table. Exit codes kept their meaning.
 A reader that closes standard output early, as `head` does, does not change
 the status: the command finishes its work, and the status is that work's.
 
+### Read an archive as a folder on Windows
+
+1. Open a saved ZIP, 7z or TAR in ArcForge and choose **File › Open as
+   folder**. With the MSI installed, you can also right-click one archive
+   in File Explorer and choose **Open as folder with ArcForge**. On Windows
+   11 look under **Show more options**. Double-clicking an archive still
+   uses your default program.
+2. Browse the folder in Explorer or select a member in another app's Open
+   dialog. Opening a file can use local disk space and take time while
+   ArcForge verifies it. To change a file, extract it to a writable folder.
+3. Switch back to ArcForge. Under **File › Archive folders**, select the
+   archive and choose **Open folder** to return to it or **Close folder**
+   to release it. Closing an Explorer window leaves the folder available.
+   Close apps reading the files, then close the folders and quit ArcForge
+   before uninstalling it.
+
+Use a local NTFS volume for your Windows profile's local app data. This
+feature requires Windows Cloud Files. There is no cloud account or upload.
+If the feature is unavailable, choose **Extract**. Portable mode still
+needs the per-user Windows folder while a view is open.
+
+Save pending changes first. Open an inner archive separately and use the
+default filename interpretation. A damaged or changed document cannot
+open a folder. If the original is moved, replaced, deleted or modified,
+ArcForge retires that view. Open the saved file again for a new view.
+A reader that already has data may keep it.
+
+**Limits.** Windows can retain files it has read. This view excludes
+encrypted files and requires visible names. Use **Extract** for protected
+files, entries larger than 1 GiB or items the folder left out. A status
+message counts omissions. Apps can keep thumbnails, local copies and
+history after you close a folder. A crash can also leave local data until
+the next time you open a folder. See [storage and cleanup](architecture.md#read-only-archive-folders-on-windows).
+
 ### Read an archive as a folder on Linux
 
 Choose **File › Open as Folder** to browse the saved archive in your file

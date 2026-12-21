@@ -694,6 +694,58 @@ request order. Borrow a range only while the cache owns its slot, and
 return copied bytes across the SDK and C boundaries. No caller receives
 a temporary path. Clear or drop the cache when leaving the archive.
 
+### Read-only archive folders on Windows
+
+The [desktop action](automation.md#read-an-archive-as-a-folder-on-windows)
+asks a separate `arcforge.exe` process to reopen a saved top-level archive.
+The platform adapter owns the [Cloud Files registration](https://learn.microsoft.com/en-us/windows/win32/api/cfapi/nf-cfapi-cfregistersyncroot),
+callbacks, permissions and Explorer launch. The desktop entry point maps
+core folder items and checked reads onto that boundary. The CLI, shell
+command DLL and Explorer process do no work for the reader.
+
+- **Session.** Each app process starts its helper on demand. A lock under
+  the user's LocalAppData ArcForge directory excludes a second registration.
+  The parent sends bounded, line-delimited JSON over private standard pipes.
+  Opening carries an absolute path, metadata revision and interpretation.
+  The helper reopens the source and checks both identifiers. Subsequent
+  commands use opaque view IDs. An input worker can signal cancellation
+  while the command worker is building a folder. The UI displays snapshots
+  of live views and does no synchronous pipe or directory reads in the menu.
+- **Namespace.** One root (`Archive folders`, numbered on collisions)
+  holds up to 32 live or retiring views. Each one uses the core Windows
+  folder index. It resolves safe hard links to their data entry. Empty files
+  and directories are distinct. The helper populates the tree in batches
+  of at most 1,024 [placeholders](https://learn.microsoft.com/en-us/windows/win32/api/cfapi/nf-cfapi-cfcreateplaceholders).
+  Each identity carries a version, view and item. Directory ACLs restrict
+  ordinary user access to reading and traversal, including on the parent
+  where delete-child permission would allow renames. This prevents accidental
+  edits. The owner can still change permissions independently.
+- **Reads.** Full hydration lets Windows keep local file data. For that
+  reason the helper accepts no passwords and skips encrypted entries.
+  For each view the decoded cache holds up to 64 files totaling at most
+  1 GiB. Windows' own disk use for files and thumbnails is separate.
+  Even stored ZIP members go through the checked decode path before the
+  first transfer. A callback transfers up to 1 MiB at a time, checking
+  cancellation and source identity. The pending map keys cancellation by
+  connection, transfer and request. A five-second worker reports transferred
+  bytes to Windows while a decoder is busy. This is separate from total
+  archive decode work and the time to publish the tree.
+- **Lifetime.** A monitor checks backing files every 250 ms. Detaching a
+  view removes it from the menu and cancels outstanding reads before cleanup.
+  A reader without delete sharing can delay removal. A busy view stays in
+  the cleanup queue. Previously delivered bytes, copies held by another
+  process and external indexes cannot be recalled.
+- **Recovery.** The helper closes on pipe EOF. It disconnects before
+  unregistering its last empty root. On the next open, recovery uses the
+  provider identity on the pinned root and checks the placeholder identity
+  and modification state before deleting each entry. A different file ID,
+  a foreign entry or a nonempty root prevents destructive cleanup. An
+  ordinary directory left by a crash during setup keeps its name and data.
+  The MSI never walks user profiles to remove these folders.
+
+See [installer choices](decisions/windows-installer.md#archive-folders)
+and [desktop verification](development.md#windows-archive-folders).
+
 ### Read-only archive folders on Linux
 
 `afc mount` owns one foreground FUSE session. It lives in the CLI so
