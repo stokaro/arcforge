@@ -6,6 +6,9 @@ case "$1" in
     baloo) top=/tmp;export XDG_CURRENT_DESKTOP=KDE;;
     *) exit 2;;
 esac
+# The container rehearsal needs tmpfs for LocalSearch file handles.
+# Real runners permit user FUSE mounts in /tmp, outside /dev/shm.
+if [[ ${3-} == --cli ]]; then top=/tmp; fi
 base=$(mktemp -d "$top/af-index.XXXXXXXX")
 export HOME="$base/profile" XDG_RUNTIME_DIR="$base/run" XDG_CONFIG_HOME="$base/config" XDG_DATA_HOME="$base/data" XDG_CACHE_HOME="$base/cache"
 export XDG_SESSION_TYPE=x11

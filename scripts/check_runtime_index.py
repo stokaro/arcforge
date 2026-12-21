@@ -61,7 +61,10 @@ def mount():
     original = archive.read_bytes()
     with process("mount.log", [args.cli.resolve(), "mount", "--json", "--idle-seconds", "600", archive], signal.SIGINT) as child:
         assert select.select([child.stdout], [], [], 30)[0]
-        record = json.loads(child.stdout.readline())
+        ready = child.stdout.readline()
+        if not ready:
+            raise RuntimeError(f"No mount ready reply: {(out / 'mount.log').read_text()[-450:]}")
+        record = json.loads(ready)
         point = Path(record["data"]["path"])
         assert point.is_mount() and point.parent == runtime / "arcforge"
         assert child.poll() is None
