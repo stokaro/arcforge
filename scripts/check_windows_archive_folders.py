@@ -6,6 +6,7 @@ own stdin and a normal exit is EOF. Tests use synthetic ZIP and TAR files.
 """
 
 import ctypes
+import errno
 import io
 import json
 from pathlib import Path
@@ -34,7 +35,10 @@ def refused(action):
     except OSError as error:
         # ERROR_ACCESS_DENIED or a read-only volume. Missing files and
         # invalid paths must never make this test pass.
-        if error.winerror in (5, 19):
+        # CPython's CRT-backed open() reports only EACCES.
+        if error.winerror in (5, 19) or (
+            error.winerror is None and error.errno == errno.EACCES
+        ):
             return
         raise
     raise AssertionError(f"Folder accepted a write from line {action.__code__.co_firstlineno}")
@@ -123,6 +127,39 @@ def check_locked(path, expected):
     event("Read-only file and directory checks passed")
 
 
+def check_corrupt(helper):
+    damaged = Path("Damaged.zip")
+    marker = b"stored file with a known checksum"
+    with zipfile.ZipFile(damaged, "w", zipfile.ZIP_STORED) as archive:
+        archive.writestr("Wrong.txt", marker)
+        archive.writestr("Right.txt", b"good")
+    raw = damaged.read_bytes()
+    assert raw.count(marker) == 1
+    damaged.write_bytes(raw.replace(marker, b"!" + marker[1:]))
+    identifier, view = helper.open(damaged)
+    assert (view / "Right.txt").read_bytes() == b"good"
+    assert (view / "Wrong.txt").is_file()
+    try:
+        (view / "Wrong.txt").read_bytes()
+    except OSError as error:
+        assert not isinstance(error, FileNotFoundError)
+        event("Rejected stored data with a bad checksum")
+    else:
+        raise AssertionError("Windows received corrupt stored data")
+    assert (view / "Right.txt").read_bytes() == b"good"
+    helper.request(close=identifier)
+
+
+def check_busy(helper, source):
+    identifier, view = helper.open(source)
+    with (view / "Notes" / "Welcome.txt").open("rb") as held:
+        assert held.read(1) == b"u"
+        helper.request(close=identifier)
+        assert all(row["id"] != identifier for row in helper.request(list=True)["folders"])
+    eventually("Busy folder survived release", lambda: not view.exists())
+    event("Busy folder retired and cleaned up")
+
+
 def main():
     if sys.platform != "win32" or ctypes.windll.shell32.IsUserAnAdmin():
         raise AssertionError("This test must run as a standard Windows user")
@@ -146,6 +183,8 @@ def main():
         helper.request(close=identifier)
         assert not view.exists()
         event("Hard links and close passed")
+        check_busy(helper, source)
+        check_corrupt(helper)
         root = linked.parent
         keep = root.parent / "Unrelated.txt"
         with keep.open("xb") as file:
@@ -183,6 +222,20 @@ def main():
     eventually("Root survived provider shutdown", lambda: not root.exists())
     assert keep.read_bytes() == b"sentinel"
     assert other.read_bytes() == second
+    root.mkdir()
+    sentinel = root / "Unowned.txt"
+    sentinel.write_bytes(b"untouched")
+    helper = Helper()
+    try:
+        _, reopened = helper.open(source)
+        assert reopened.parent != root
+        assert (reopened / "Notes" / "Welcome.txt").read_bytes() == data
+    finally:
+        helper.stop()
+    assert not reopened.parent.exists()
+    assert sentinel.read_bytes() == b"untouched"
+    sentinel.unlink()
+    root.rmdir()
     keep.unlink()
     event("Clean exit and unrelated file preserved")
 

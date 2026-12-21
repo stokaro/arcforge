@@ -155,8 +155,8 @@ impl Root {
                 result = Err(error);
             }
         }
-        self.registration.stop()?;
-        result
+        let stopped = self.registration.stop();
+        result.and(stopped)
     }
 }
 

@@ -227,8 +227,10 @@ fn remove_entry(
     permission: &access::Permissions,
     depth: usize,
 ) -> io::Result<()> {
-    let file = access::inspect(path)?;
-    let (owner, item) = key(&file)?;
+    let file = access::inspect(path)
+        .map_err(|e| io::Error::other(format!("Inspect archive item. {e}")))?;
+    let (owner, item) =
+        key(&file).map_err(|e| io::Error::other(format!("Check archive item identity. {e}")))?;
     if owner != view || (item == FIRST) != (depth == 0) || depth > MAX_DEPTH + 1 {
         return Err(io::Error::other(
             "A file does not belong to this archive folder.",
@@ -240,4 +242,5 @@ fn remove_entry(
         }
     }
     access::delete(path, file, permission)
+        .map_err(|e| io::Error::other(format!("Remove archive item. {e}")))
 }
