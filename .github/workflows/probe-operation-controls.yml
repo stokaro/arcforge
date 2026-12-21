@@ -1,4 +1,4 @@
-name: Build the three desktops for the operation limit checks
+name: Build on Linux without bsdtar for the operation limit checks
 
 on:
   push:
@@ -14,10 +14,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - target: aarch64-apple-darwin
-            runner: macos-26
-          - target: x86_64-pc-windows-msvc
-            runner: windows-2025
           - target: x86_64-unknown-linux-gnu
             runner: ubuntu-24.04
     runs-on: ${{ matrix.runner }}
@@ -51,6 +47,10 @@ jobs:
           git rev-parse HEAD > stage/commit
           cargo test --locked --target "$TARGET" -p arcforge-core --lib -- jobs:: settings::tests::concurrency
           cargo test --locked --target "$TARGET" -p arcforge-ui-egui --lib -- tests::operations::queue tests::forms::every_choice_in_settings
+          for pass in 2 3 4 5; do
+            echo "Checking restart $pass without a system archive helper"
+            cargo test --locked --target "$TARGET" -p arcforge-ui-egui --lib tests::forms::every_choice_in_settings
+          done
           case "$RUNNER_OS" in
             macOS)
               cargo xtask package --target "$TARGET"
