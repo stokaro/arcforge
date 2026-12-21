@@ -20,7 +20,9 @@ out.mkdir(parents=True, exist_ok=True)
 home = Path(os.environ["HOME"])
 config = Path(os.environ["XDG_CONFIG_HOME"])
 runtime = Path(os.environ["XDG_RUNTIME_DIR"])
-assert os.geteuid() and home.name == "profile" and home.parent == runtime.parent
+assert os.geteuid() and home.name == "profile" and runtime.name == "run"
+assert str(runtime.parent).startswith("/tmp/af-index.") and runtime.parent != home.parent
+assert all(p.stat().st_uid == os.geteuid() and p.stat().st_mode & 0o077 == 0 for p in (runtime, runtime.parent, home, home.parent))
 assert str(home.parent).startswith(("/dev/shm/af-index.", "/tmp/af-index."))
 docs = home / "Documents"
 docs.mkdir()
@@ -85,6 +87,7 @@ def wait_index(bin_name, search, proc, name):
             print("positive", name, round(time.monotonic()-start,1), flush=True)
             return
         time.sleep(2)
+    print("Index status", output(*summary))
     raise RuntimeError(f"No {name} after 105 seconds. Last query: {status} {lines[:480]}")
 
 if args.indexer == "localsearch":
