@@ -727,13 +727,18 @@ Reading a hard link only requests its target file. The core checks that
 the mounted item belongs to the compact listing. A provider must confirm
 that consecutive entries share one bounded stream. This covers solid
 7z files in the same block and adjacent, nonsparse files in a compressed
-TAR. Stop at a gap, a different parent, a link, a locked, omitted, empty
-or oversized file, or an existing hit. Try later entries first, then
-the prefix the decoder must traverse to reach the original request.
+TAR. Stop at a different parent, a link, a locked, omitted or empty
+file, or a stream boundary. For a request of up to 512 KiB, try later
+members first. A larger member, an existing hit or insufficient space
+ends that forward scan.
 
-The batch includes at most 16 files, each at most 512 KiB, and at most
-4 MiB of payload combined. Reading ahead can replace
-unused neighbors. It cannot evict an extra client hit to make room.
+The decoder already traverses the prefix on the way to the request.
+Look back at most 64 entries in that stream. Skip files that are
+already cached or too large to keep. This allows a [return across a
+large member](../research/linux-archive-folder/cache.md) without
+repeating the decode. The batch includes at most 16 files and 4 MiB
+of payload combined, including the requested file. Reading ahead can
+replace unused neighbors. It cannot evict an extra client hit to make room.
 Unread neighbors are the first candidates for eviction. A range read
 promotes one to a normal client hit. The SDK's explicit batches keep
 their existing order and membership.

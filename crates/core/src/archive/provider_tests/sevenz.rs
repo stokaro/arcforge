@@ -1071,3 +1071,30 @@ fn canceling_during_a_solid_neighbor_discards_the_whole_unpublished_group() {
         .unwrap();
     assert_eq!((cache.files(), cache.bytes()), (2, 11));
 }
+
+#[test]
+fn a_mounted_read_leaves_room_for_the_volume_reserve_before_a_speculative_copy() {
+    use crate::archive::free_space::{FREE_SPACE_RESERVE, test_space};
+    let input = TempArchive::new(&neighboring_files());
+    let (index, mut cache) = mounted_pair(&input);
+    let cancel = CancellationToken::new();
+    let first = index.for_entry(0).unwrap();
+    let second = index.for_entry(1).unwrap();
+    let _free = test_space::set(FREE_SPACE_RESERVE + 5);
+    // Only the requested file fits. A failed batch must not displace
+    // the successful retry or waive the guard for the next request.
+    cache.prepare_folder_read(&index, first, &cancel).unwrap();
+    assert_eq!((cache.files(), cache.bytes()), (1, 5));
+    assert!(matches!(
+        cache.prepare_folder_read(&index, second, &cancel),
+        Err(ArchiveError::SpoolSpace { .. })
+    ));
+    assert!(cache.member(1, &cancel).unwrap().is_none());
+    assert_eq!(
+        cache
+            .read_at(0, 0, 5, &ArchiveLimits::default(), &cancel)
+            .unwrap()
+            .unwrap(),
+        b"first"
+    );
+}

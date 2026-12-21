@@ -13,6 +13,8 @@ use super::volume::Volume;
 use super::*;
 use std::sync::mpsc;
 
+mod cache_measure;
+
 fn private() -> TempDir {
     Builder::new()
         .permissions(fs::Permissions::from_mode(0o700))
@@ -442,5 +444,67 @@ fn a_thumbnail_batch_caps_files_and_bytes_and_stops_before_a_large_neighbor() {
         let file = volume.open_file(inode, &token).unwrap();
         assert_eq!(volume.read(&file, 0, 7, &token).unwrap(), [0; 7]);
         assert_eq!(volume.cached_files(), count, "{sizes:?}");
+    }
+}
+
+#[test]
+fn a_late_read_can_keep_a_nonadjacent_member_of_the_same_stream() {
+    use arcforge_core::archive::{CreateFormat, tar::TarWriteOptions};
+    const MIB: usize = 1 << 20;
+    for (format, expected) in [
+        (seven(true), 2),
+        (CreateFormat::Tar(TarWriteOptions::default()), 2),
+        (seven(false), 1),
+        (CreateFormat::Zip, 1),
+    ] {
+        let tmp = private();
+        let volume = neighbors(tmp.path(), format, &[MIB, 5 * MIB, MIB]);
+        let token = CancellationToken::new();
+        let dir = volume.lookup(INodeNo(1), "Pictures".as_ref()).unwrap();
+        let open = |name: &str| {
+            let inode = volume.lookup(dir, name.as_ref()).unwrap();
+            volume.open_file(inode, &token).unwrap()
+        };
+        let first = open("00.png");
+        let later = open("02.png");
+        assert_eq!(volume.cached_files(), 0);
+        assert_eq!(volume.read(&later, 3584, 1024, &token).unwrap(), [2; 1024]);
+        assert_eq!(volume.cached_files(), expected, "{format:?}");
+        // Read a different range on a second handle. Only the two requested
+        // files may stay in the cache. The gap is larger than the batch.
+        let other = open("00.png");
+        std::thread::scope(|scope| {
+            let read = scope.spawn(|| volume.read(&first, 0, 4096, &token));
+            assert_eq!(
+                volume.read(&other, MIB as u64 - 17, 100, &token).unwrap(),
+                [0; 17]
+            );
+            assert_eq!(read.join().unwrap().unwrap(), [0; 4096]);
+        });
+        assert_eq!(volume.cached_files(), 2);
+    }
+}
+
+#[test]
+fn the_prefix_walk_counts_skipped_files_against_the_lookup_limit() {
+    // Exactly seven bytes left in the 4 MiB batch. The first file fits,
+    // but every intervening sibling is too large for the remaining space.
+    for (distance, expected) in [(64, 2), (65, 1)] {
+        let tmp = private();
+        let mut sizes = vec![8; distance];
+        sizes[0] = 7;
+        sizes.push(4 * 1024 * 1024 - 7);
+        let volume = neighbors(tmp.path(), seven(true), &sizes);
+        let token = CancellationToken::new();
+        let dir = volume.lookup(INodeNo(1), "Pictures".as_ref()).unwrap();
+        let node = volume
+            .lookup(dir, format!("{distance}.png").as_ref())
+            .unwrap();
+        let file = volume.open_file(node, &token).unwrap();
+        assert_eq!(
+            volume.read(&file, 0, 7, &token).unwrap(),
+            [distance as u8; 7]
+        );
+        assert_eq!(volume.cached_files(), expected, "distance {distance}");
     }
 }

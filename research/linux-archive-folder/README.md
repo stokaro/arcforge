@@ -681,11 +681,11 @@ recorded one decoder pass for eight files, eight different thumbnail
 keys, eight byte matches on reread and a clean unmount.
 
 [Read-ahead](../../docs/architecture.md#read-only-archive-folders-on-linux)
-applies to any reader. It can include up to 16 adjacent small files
-in one directory with at most 4 MiB of payload, including the requested
-file. It skips unrelated members and leaves room for files in use.
-A later request outside that group can still need another pass.
-A full solid block cache remains separate work.
+applies to any reader. One pass can keep up to 16 files and 4 MiB of
+payload, including the requested file. Small adjacent files ahead
+and [earlier files across a gap](cache.md) must share the directory
+and the compression stream. A later request outside that group can
+still need another pass.
 
 ### Names and safety
 
