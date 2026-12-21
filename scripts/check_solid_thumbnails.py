@@ -60,7 +60,7 @@ def observe(mode, folder):
             for i in range(360):
                 time.sleep(0.25)
                 hits = list((cache / "thumbnails").glob("*/*.png"))
-                good = sum(x.name in uris for x in hits)
+                good = len(set(uris).intersection(x.name for x in hits))
                 failed = list((cache / "thumbnails").glob("fail/*/*.png"))
                 total = len(hits),good,len(failed)
                 if last != total:
@@ -75,6 +75,7 @@ def observe(mode, folder):
             row = dict(files=len(files),seconds=round(time.monotonic()-t,3),success=good,failed=len(failed),cost={k:round(after[k]-v,3) for k,v in start.items()})
             print(mode, row, flush=True)
             (out / (mode + ".json")).write_text(json.dumps(row,indent=2))
+            assert good == len(uris) == len(set(uris)) == 8 and not failed, row
         finally:
             if which == "nautilus":
                 sp.run([which, "-q"], timeout=8, stdout=sp.DEVNULL, stderr=sp.STDOUT)
@@ -111,3 +112,9 @@ with (out/"afc.log").open("w") as log:
             child.send_signal(signal.SIGINT)
             child.wait(timeout=32)
 assert not point.exists()
+observed = (out / "afc.log").read_text()
+assert observed.splitlines().count("cold path") == 1, observed[:1220]
+assert [s for s in observed.splitlines() if s.startswith("decoder pass:")] == ["decoder pass: 8 files"]
+if which == "nautilus":
+    assert (out / "solid-manager.log").read_text(errors="replace").count("launch script: bwrap ") >= 8
+print("Eight different thumbnails, eight byte matches, one pass, no mount left")
