@@ -470,6 +470,13 @@ unmount, an edit with the old timestamp, removal and reuse of the initial
 name. The large case times a move and two reads in a 100,000-entry ZIP.
 The probe compares the original archive bytes again after unmounting.
 
+On [Ubuntu 24.04 with FUSE](https://github.com/stokaro/arcforge/actions/runs/50832390460),
+the 100,000-entry ZIP was ready in 1.810 s on x86-64 and 2.409 s on
+ARM64. Moving the archive, reading an open handle and opening it again
+by name took 1.855 s and 2.420 s respectively. These are single runs of
+the same replay on each architecture. A move still pays roughly the cost
+of indexing the whole archive.
+
 A FUSE file system gets no inotify events for its own changes, so a file
 manager does not see a refreshed folder until the user reloads it
 ([dir.c](https://github.com/torvalds/linux/blob/v7.3/fs/fuse/dir.c)).
