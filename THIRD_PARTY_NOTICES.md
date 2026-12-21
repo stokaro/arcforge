@@ -133,6 +133,10 @@ the retained window. Block checks and index verification still use the
 original stream. In [`src/decoder.rs`](vendor/lzma-rust2/src/decoder.rs),
 ArcForge requests inlining for `LengthCoder::decode` on ARM64 in the
 [LZMA and LZMA2 decoding loop](research/linux-archive-folder/solid/README.md).
+For Linux and macOS on ARM64, ArcForge also specializes forward bit trees
+by array size in [`src/range_dec.rs`](vendor/lzma-rust2/src/range_dec.rs).
+[The comparison](research/linux-archive-folder/solid/decisions.md) includes
+the experimental x86-64 variant as a patch for research only.
 The fork omits upstream examples, benchmarks, and tests.
 The [upstream Apache-2.0 license](vendor/lzma-rust2/LICENSE) is unchanged.
 

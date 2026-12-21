@@ -155,6 +155,20 @@ impl<R: RangeReader> RangeDecoder<R> {
         (mask & 1) as i32
     }
 
+    // A fixed depth helps the ARM64 backend. Keep the original loop on
+    // other platforms where unrolling the whole tree can slow extraction.
+    #[cfg(all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")))]
+    #[inline(always)]
+    pub(crate) fn decode_bit_tree<const N: usize>(&mut self, probs: &mut [u16; N]) -> i32 {
+        const { assert!(N.is_power_of_two() && N >= 2 && N <= 256) };
+        let mut symbol = 1u32;
+        for _ in 0..N.ilog2() {
+            symbol = (symbol << 1) | self.decode_bit(&mut probs[symbol as usize]) as u32;
+        }
+        symbol as i32 - N as i32
+    }
+
+    #[cfg(not(all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos"))))]
     pub(crate) fn decode_bit_tree(&mut self, probs: &mut [u16]) -> i32 {
         let mut symbol = 1;
         loop {
@@ -713,3 +727,6 @@ impl RangeReader for RangeDecoderBuffer {
         self.buf.as_slice()
     }
 }
+
+#[cfg(test)]
+mod trees;
