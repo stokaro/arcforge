@@ -15,8 +15,28 @@ same day in the lab described under [Reproduce](#reproduce).
 uses the shared folder index and checked readers. Run the
 [kernel replay](../../docs/development.md#linux-archive-folders) against
 the CLI. The prototype measurements below still describe the research
-branch. Desktop commands, automatic launch of a file manager and password
-handling remain separate work.
+branch. [Open as Folder](../../screenshots/linux-archive-folder/README.md)
+now opens the mounted folder in the file manager. Password entry for
+mounts remains separate work.
+
+## Desktop and reader verification
+
+On December 21, 2026 the [replay](https://github.com/stokaro/arcforge/blob/a1c2eb890229d0157ce1becd2d30d68d8b73a5d1/.github/workflows/probe-open-folder-linux.yml)
+ran on Ubuntu 24.04.5 [x86_64](https://github.com/stokaro/arcforge/actions/runs/50748786113/job/156600659308)
+and [ARM64](https://github.com/stokaro/arcforge/actions/runs/50748786113/job/156600659074). GNOME Files 46.4 opened
+the requested URI under X11. The second Open With command opened the
+other ZIP while the first was still open. The
+[AppImage test](../../docs/release.md#linux-development-appimage) also
+read a file after the launcher exited on both machines.
+
+The [optional stress test](../../scripts/verify_linux_archive_mount.py)
+used a debug CLI. A 100,000-entry ZIP was ready after 2.45 seconds
+on x86_64 and 3.84 seconds on ARM64. These are individual observations.
+Two concurrent walks returned every name and 128 reads matched the fixture.
+A reader killed with an open file and directory did not prevent idle
+unmount. A normal unmount with an open file failed and the file stayed
+readable. The second mount was unaffected. The replay also checked
+replacement, cancellation, names outside the root and links.
 
 ## CLI verification
 

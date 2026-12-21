@@ -221,8 +221,7 @@ provides a suitable mount helper and device. The
 option. On both architectures it verifies archive operations without
 programs on PATH, separate extraction directories with mode 0700 for
 concurrent launches, and cleanup after ordinary completion. Both runtime
-kits built byte for byte twice on their native architectures. The FUSE
-mount path remains pending verification.
+kits built byte for byte twice on their native architectures.
 
 The host provides glibc, graphics and display libraries, GTK and libadwaita
 for the bundled helper, and any desktop portal backend. The image contains
@@ -242,8 +241,19 @@ at 2×. ArcForge received the 2× scale over Wayland. With the desktop portal
 absent, the bundled GTK helper handled opening a ZIP, saving a staged
 rename to a new ZIP, and choosing the extraction directory. The saved
 entry and extracted file matched the fixture bytes, and the original ZIP
-was unchanged. Both desktop replays used extract-and-run mode. ARM64
-desktop chooser flows and the AppImage FUSE launch path remain pending.
+was unchanged. Both desktop replays used extract-and-run mode. The ARM64
+desktop chooser flows remain unverified.
+
+Separate [x86_64](https://github.com/stokaro/arcforge/actions/runs/50748786113/job/156600659308)
+and [ARM64](https://github.com/stokaro/arcforge/actions/runs/50748786113/job/156600659074)
+runs on Ubuntu 24.04.5 tested ordinary FUSE startup. The
+[replay](https://github.com/stokaro/arcforge/blob/a1c2eb890229d0157ce1becd2d30d68d8b73a5d1/scripts/check_x11_folders_in_appimage.py)
+checked that the running executable was inside a mounted AppDir. It
+opened a ZIP as a folder in GNOME Files, reopened the same folder and
+unmounted it from ArcForge. After mounting again and closing ArcForge,
+the launcher exited with status 0. The archive folder remained readable.
+A separate `afc` verified the mount, unmounted it and checked that it
+disappeared. The source ZIP was unchanged.
 
 ### Free variant
 
