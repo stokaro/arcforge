@@ -226,3 +226,61 @@ fn a_routed_archive_open_cannot_race_a_pending_folder_request() {
         fixture.path
     );
 }
+
+#[test]
+fn the_folder_action_runs_for_a_new_window_and_an_existing_document() {
+    let fixture = Fixture::new(b"proof.txt");
+    let context = egui::Context::default();
+    let action = crate::ArchiveFileAction::OpenAsFolder;
+    for warm in [false, true] {
+        let mut workspace = if warm {
+            opened_workspace(&fixture, &context)
+        } else {
+            ArchiveWorkspace::default()
+        };
+        workspace.set_archive_folders(
+            |path, expected, check| {
+                assert!(path.is_file());
+                assert_eq!(expected.unwrap().1, Some("zip@0"));
+                check()?;
+                Ok(0)
+            },
+            no_show,
+        );
+        if warm {
+            workspace.file_manager_action_on_owned_archive(&fixture.path, action, &context);
+        } else {
+            workspace.open_for_file_manager(fixture.path.clone(), action, &context);
+            finish_job(&mut workspace);
+            workspace.poll_background(&context);
+        }
+        finish_opening(&mut workspace);
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        assert!(
+            workspace.status.contains("read-only"),
+            "{}",
+            workspace.status
+        );
+        assert!(workspace.file_manager_action.is_none());
+        assert_eq!(
+            workspace.archive_window_paths().next(),
+            Some(fixture.path.as_path())
+        );
+    }
+}
+
+#[test]
+fn opening_as_a_folder_from_a_file_manager_preserves_staged_edits() {
+    let fixture = Fixture::new(b"proof.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
+    workspace.set_archive_folders(|_, _, _| panic!("the helper started"), no_show);
+    workspace.file_manager_action_on_owned_archive(
+        &fixture.path,
+        crate::ArchiveFileAction::OpenAsFolder,
+        &context,
+    );
+    assert!(workspace.has_unsaved_changes());
+    assert!(workspace.error.as_deref().unwrap().contains("staged"));
+    assert!(!workspace.file_job_active());
+}

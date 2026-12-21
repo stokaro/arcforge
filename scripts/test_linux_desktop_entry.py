@@ -16,6 +16,7 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 LAUNCHER = ROOT / "assets/brand/org.stokaro.arcforge.desktop"
+FOLDER_LAUNCHER = LAUNCHER.with_name("org.stokaro.arcforge.folder.desktop")
 DEFAULT_NAME = "org.stokaro.arcforge.TestArchiveHandler.desktop"
 ARCHIVE_TYPES = (
     "application/zip",
@@ -41,6 +42,8 @@ class DesktopEntryTests(unittest.TestCase):
         self.record = root / "arguments"
         self.launcher = applications / LAUNCHER.name
         self.launcher.write_bytes(LAUNCHER.read_bytes())
+        self.folder_launcher = applications / FOLDER_LAUNCHER.name
+        self.folder_launcher.write_bytes(FOLDER_LAUNCHER.read_bytes())
         (applications / DEFAULT_NAME).write_text(
             "[Desktop Entry]\nType=Application\nName=Test Archive Handler\n"
             "Exec=/usr/bin/true %f\nMimeType=" + ";".join(ARCHIVE_TYPES) + ";\n"
@@ -76,7 +79,7 @@ class DesktopEntryTests(unittest.TestCase):
             "XDG_CONFIG_DIRS": str(root / "system-config"),
             "ARCFORGE_LAUNCH_RECORD": str(self.record),
         }
-        self.command("desktop-file-validate", self.launcher)
+        self.command("desktop-file-validate", self.launcher, self.folder_launcher)
         self.command("update-desktop-database", applications)
 
     def command(self, *args):
@@ -89,7 +92,31 @@ class DesktopEntryTests(unittest.TestCase):
                 listing = self.command("gio", "mime", mime).splitlines()
                 self.assertIn(DEFAULT_NAME, listing[0], listing)
                 self.assertIn(LAUNCHER.name, [line.strip() for line in listing[1:]], listing)
+                self.assertIn(FOLDER_LAUNCHER.name, [line.strip() for line in listing[1:]], listing)
         self.assertEqual(self.defaults.read_bytes(), previous_defaults)
+
+    def test_plasma_has_a_service_action_instead_of_two_equal_priority_handlers(self):
+        # KService 6 gives installed handlers equal weight until the user picks one.
+        self.assertIn("NotShowIn=KDE;", self.folder_launcher.read_text().splitlines())
+        self.assertIn("NoDisplay=true", self.folder_launcher.read_text().splitlines())
+        actions = LAUNCHER.with_name("org.stokaro.arcforge.archive-actions.desktop").read_text()
+        names = next(row for row in actions.splitlines() if row.startswith("Actions="))
+        self.assertIn("openAsFolderWithArcForge", names.partition("=")[2].split(";"))
+        _, action = actions.split("[Desktop Action openAsFolderWithArcForge]\n")
+        command = "Exec=arcforge --open-as-folder -- %f"
+        self.assertIn(command, action.split("\n[", 1)[0].splitlines())
+        self.assertIn(command, self.folder_launcher.read_text().splitlines())
+
+    def test_archive_launcher_wins_over_the_folder_option_in_a_clean_profile(self):
+        self.defaults.unlink()
+        (self.launcher.parent / DEFAULT_NAME).unlink()
+        self.command("update-desktop-database", self.launcher.parent)
+        for mime in ARCHIVE_TYPES:
+            with self.subTest(mime=mime):
+                listing = self.command("gio", "mime", mime).splitlines()
+                self.assertIn(LAUNCHER.name, listing[0], listing)
+                self.assertIn(FOLDER_LAUNCHER.name, [line.strip() for line in listing[1:]], listing)
+        self.assertFalse(self.defaults.exists())
 
     def test_removing_the_launcher_withdraws_only_arcforge(self):
         for mime in ("application/zip", "application/x-compressed-tar"):
@@ -97,12 +124,14 @@ class DesktopEntryTests(unittest.TestCase):
             self.assertIn(LAUNCHER.name, [line.strip() for line in listing[1:]], listing)
         original_defaults = self.defaults.read_bytes()
         self.launcher.unlink()
+        self.folder_launcher.unlink()
         self.command("update-desktop-database", self.launcher.parent)
         for mime in ARCHIVE_TYPES:
             with self.subTest(mime=mime):
                 listing = self.command("gio", "mime", mime)
                 self.assertIn(DEFAULT_NAME, listing.splitlines()[0], listing)
                 self.assertNotIn(LAUNCHER.name, listing)
+                self.assertNotIn(FOLDER_LAUNCHER.name, listing)
         self.assertEqual(self.defaults.read_bytes(), original_defaults)
 
     @unittest.skipUnless(NATIVE_APP, "requires the isolated native X11 capture session")
@@ -215,6 +244,20 @@ class DesktopEntryTests(unittest.TestCase):
                     continue
             time.sleep(0.05)
         self.fail(f"GIO did not open {archive.name!r} in the expected ArcForge window")
+
+    def test_folder_launcher_keeps_one_native_path_and_requests_the_folder_action(self):
+        original = self.defaults.read_bytes()
+        archive = self.archive.parent / os.fsdecode(b"-Field Notes \xfe.zip")
+        archive.write_bytes(self.archive.read_bytes())
+        self.command("gio", "launch", self.folder_launcher, archive)
+        deadline = time.monotonic() + 5
+        while not self.record.is_file() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertEqual(
+            self.record.read_bytes().split(b"\0"),
+            [b"--open-as-folder", b"--", os.fsencode(archive), b""],
+        )
+        self.assertEqual(self.defaults.read_bytes(), original)
 
     def test_open_with_keeps_multiple_native_paths_and_ends_options(self):
         original_defaults = self.defaults.read_bytes()

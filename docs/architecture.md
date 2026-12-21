@@ -688,6 +688,24 @@ The [script contract](automation.md#read-an-archive-as-a-folder-on-linux)
 covers startup, limits and exit. This command is separate from
 [opening a selected file in another app](decisions/open-related-files.md).
 
+The desktop reads the provider's fixed positioned-read capability and the
+prepared document properties to build **File › Open as Folder**. Building a
+menu must never scan an archive. A worker validates the saved top-level
+source, starts the sibling `afc mount --json` without a shell and compares
+the ready line's listing revision and format interpretation against the
+workspace. It rechecks the mount and source before asking the file manager
+to show the folder. Canceling during startup stops this child. Close and
+Quit leave a folder that was handed off in place. Completion from an older
+document generation cannot replace the current status.
+
+The File menu and Find a Command request a fresh list on a worker.
+The CLI and desktop use the same session discovery in
+[platform-fs](../crates/platform-fs/README.md#linux-archive-folders).
+Each command carries both the mount ID and its path. Refreshing a menu
+discards old entries. A new mount with the same label does not inherit
+the old search result. Showing a mounted folder uses the existing
+mount. Unmount requests a normal, non-forced unmount.
+
 The command creates a new mount point in the user's private runtime
 directory. The connection restricts the session to its owner, requests
 kernel permission checks and mounts read-only with `nodev`, `nosuid` and
