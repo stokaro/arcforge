@@ -1,4 +1,4 @@
-name: Build the three desktops for the Zstandard dialog replay
+name: Observe native Zstandard questions with Return and Escape
 
 on:
   push:
@@ -6,10 +6,11 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   desktops:
-    name: Prepare ${{ matrix.target }}
+    name: Observe ${{ matrix.target }}
     strategy:
       fail-fast: false
       matrix:
@@ -21,60 +22,86 @@ jobs:
           - target: x86_64-unknown-linux-gnu
             runner: ubuntu-24.04
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 75
+    timeout-minutes: 18
     env:
       TARGET: ${{ matrix.target }}
-      RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target }}
-      CARGO_PROFILE_DEV_DEBUG: "0"
+      SOURCE: 'b090e4dec523041c5f777d348c5c10680ef00ab7'
+      ARCFORGE_CAPTURE_APPEARANCE: light
+      PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Install pinned Rust toolchain
-        shell: bash
-        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          key: ${{ matrix.target }}
-          save-if: false
-      - name: Install Linux build prerequisites
-        if: runner.os == 'Linux'
+          name: dialogs-input-${{ matrix.target }}
+          path: stage
+          run-id: 50921216783
+          github-token: ${{ github.token }}
+      - name: Check the package commit
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libegl1-mesa-dev libgtk-4-dev libadwaita-1-dev
-      - name: Produce the two native questions and verify the host behavior
+          test "$(cat stage/commit)" = "$SOURCE"
+      - name: Validate the inventory and create an example document
         shell: bash
         run: |
           set -euo pipefail
-          mkdir stage
-          git rev-parse HEAD > stage/commit
           if [[ "$RUNNER_OS" == Windows ]]; then
-            windows_root=$(pwd -W)
-            export ARCFORGE_ALERT_INVENTORY="$windows_root/stage/alerts.jsonl"
+            python scripts/check_zstd_dialogs.py prepare stage
           else
-            export ARCFORGE_ALERT_INVENTORY="$PWD/stage/alerts.jsonl"
+            python3 scripts/check_zstd_dialogs.py prepare stage
           fi
-          cargo test --locked --target "$TARGET" -p arcforge-ui-egui --lib -- zstd_native_ --test-threads=1
-          test -s stage/alerts.jsonl
-          case "$RUNNER_OS" in
-            macOS)
-              cargo build --locked --target "$TARGET" -p arcforge --features native-capture
-              cp target/"$TARGET"/debug/arcforge stage/
-              ;;
-            Windows)
-              cargo build --locked --target "$TARGET" -p arcforge --features native-capture
-              cp target/"$TARGET"/debug/arcforge.exe stage/
-              ;;
-            Linux)
-              cargo build --locked --target "$TARGET" -p arcforge -p arcforge-alert-gtk --features arcforge/native-capture
-              tar cf stage/linux.tar -C "target/$TARGET/debug" arcforge arcforge-alert-gtk
-              ;;
-          esac
-          git diff --exit-code
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - name: Install the Linux desktop prerequisites
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev libxkbcommon-dev libxkbcommon-x11-0 libegl-mesa0 libgl1 xvfb xauth xdotool openbox python3-pyatspi python3-xlib at-spi2-core imagemagick tesseract-ocr dbus-x11 xdg-desktop-portal xdg-desktop-portal-gtk zenity libarchive-tools x11-utils libgl1-mesa-dri python3-pil libglib2.0-bin desktop-file-utils shared-mime-info
+      - name: Record GTK responses in the X11 session
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          tar xf stage/linux.tar -C stage
+          bash scripts/run_linux_desktop_replay.sh x11 "$PWD/stage/arcforge" "$RUNNER_TEMP/desktop" "$SOURCE" capture_linux_zstd.py
+          cp "$RUNNER_TEMP/desktop/versions.txt" stage/
+      - name: Record AppKit sheets
+        if: runner.os == 'macOS'
+        run: |
+          chmod +x stage/arcforge
+          sw_vers > stage/versions.txt
+          swiftc scripts/capture_macos_zstd.swift -o "$RUNNER_TEMP/zstd-dialogs"
+          "$RUNNER_TEMP/zstd-dialogs" "$PWD/stage"
+      - name: Record Windows TaskDialog responses
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, OSArchitecture | Out-File stage/versions.txt
+          ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -ApplicationDirectory (Resolve-Path 'stage').Path
+          ./scripts/capture_windows_zstd.ps1 -Stage stage
+      - name: Verify the two default actions and both cancellations
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python scripts/check_zstd_dialogs.py check stage
+          else
+            python3 scripts/check_zstd_dialogs.py check stage
+          fi
+      - name: Upload the native images with the typed responses
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: dialogs-input-${{ matrix.target }}
-          path: stage/
+          name: zstd-dialogs-${{ matrix.target }}
+          path: |
+            stage/commit
+            stage/*.png
+            stage/shown.jsonl
+            stage/answers.jsonl
+            stage/desktop.log
+            stage/versions.txt
           retention-days: 7
-          if-no-files-found: error
+          if-no-files-found: warn
+      - name: Remove the Windows capture driver
+        if: always() && runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
