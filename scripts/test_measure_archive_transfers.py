@@ -3,10 +3,23 @@
 import json
 from pathlib import Path
 import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
 import measure_archive_transfers as transfers
+
+
+class TransferFixture(unittest.TestCase):
+    def test_zip_uses_the_same_creator_on_every_host(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "payload.zip"
+            with patch.multiple(transfers, SIZE=transfers.MIB, MEMBER=transfers.MIB):
+                transfers.write_zip(path)
+            with ZipFile(path) as archive:
+                self.assertEqual(archive.getinfo("part-00.bin").create_system, 0)
+                self.assertEqual(archive.read("part-00.bin"), transfers.block(0))
 
 
 class PeakMemory(unittest.TestCase):

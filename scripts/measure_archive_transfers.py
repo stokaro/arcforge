@@ -90,7 +90,10 @@ def block(index):
 def write_zip(path):
     with ZipFile(path, "x") as archive:
         for index in range(SIZE // MEMBER):
-            with archive.open(ZipInfo(leaf(index)), "w") as member:
+            info = ZipInfo(leaf(index))
+            # The ZIP creator byte otherwise depends on the system running Python.
+            info.create_system = 0
+            with archive.open(info, "w") as member:
                 payload = block(index)
                 for _ in range(MEMBER // MIB):
                     member.write(payload)
