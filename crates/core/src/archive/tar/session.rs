@@ -687,6 +687,19 @@ impl ArchiveSession for TarSession {
         self.check_unchanged(&file)
     }
 
+    fn share_folder_decode(&self, first: EntryId, second: EntryId, limits: &StreamLimits) -> bool {
+        let Some(decoded) = self.outer.as_ref().and_then(|outer| outer.decoded) else {
+            return false;
+        };
+        if decoded.bytes > limits.max_total_bytes || self.stamp.length > limits.max_read_bytes {
+            return false;
+        }
+        let (Ok(a), Ok(b)) = (self.member(first), self.member(second)) else {
+            return false;
+        };
+        a.sparse.is_none() && b.sparse.is_none() && a.end_offset() == b.header_offset
+    }
+
     fn supports_positioned_reads(&self) -> bool {
         true
     }

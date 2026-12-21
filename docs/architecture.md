@@ -721,9 +721,32 @@ Four FUSE dispatch threads serve metadata and direct reads. A separate
 worker serializes reads that need the decoded cache, with at most 128
 queued jobs. Interrupting a pending request replies without waiting for
 the current decode. The worker checks cancellation for an active job.
-A decoder prepares one requested member at a time. Two reads of different
-members in a solid archive can traverse the same block twice. The budget
-covers cached payloads, not the cost of traversing a block.
+A cache miss on an ordinary mounted file may request a short run of
+neighbors in the same directory. Listing and opening do no read-ahead.
+Reading a hard link only requests its target file. The core checks that
+the mounted item belongs to the compact listing. A provider must confirm
+that consecutive entries share one bounded stream. This covers solid
+7z files in the same block and adjacent, nonsparse files in a compressed
+TAR. Stop at a gap, a different parent, a link, a locked, omitted, empty
+or oversized file, or an existing hit. Try later entries first, then
+the prefix the decoder must traverse to reach the original request.
+
+The batch includes at most 16 files, each at most 512 KiB, and at most
+4 MiB of payload combined. Reading ahead can replace
+unused neighbors. It cannot evict an extra client hit to make room.
+Unread neighbors are the first candidates for eviction. A range read
+promotes one to a normal client hit. The SDK's explicit batches keep
+their existing order and membership.
+
+A group can spend up to one eighth of the default stream byte budgets
+and 30 seconds. Publishing all members still requires a successful
+stream finish, source comparison and cancellation check. Cancellation
+and source replacement end the request. After another batch error,
+drop all new copies, disable read-ahead for this mount and try the
+requested file alone. Charge the group's full read and decode budgets
+and elapsed time against the original request first. This limits work
+independently of which process asked for the file. Large streams and
+cache misses in different groups can still require repeated decoding.
 
 The controller checks for cancellation, a changed source or an idle
 session every 250 ms. Source changes invalidate metadata as well as file

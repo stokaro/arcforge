@@ -158,8 +158,12 @@ is no password prompt. The command never writes changes back.
 
 Opening the folder does not unpack the whole archive. An application
 that reads a compressed member, including a thumbnail generator, can
-cause `afc` to decode that file to private temporary storage. The cache
-holds at most 64 files and 1 GiB of payload in total. A single file
+cause `afc` to decode that file to private temporary storage. For solid
+7z and compressed TAR, `afc` can keep adjacent small files in that
+directory from the same pass. [Read-ahead](architecture.md#read-only-archive-folders-on-linux)
+covers up to 16 files of at most 512 KiB each, totaling at most 4 MiB
+including the requested file. The cache holds at most 64 files and
+1 GiB of payload in total. A single file
 requiring more than that to decode fails with `EFBIG`. Stored ZIP and
 ordinary uncompressed TAR files can be read in ranges. Use `afc test`
 for an integrity check.

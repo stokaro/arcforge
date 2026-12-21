@@ -10,8 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use arcforge_core::archive::folder_index::{FolderIndex, FolderItem, FolderPlatform, ItemId};
 use arcforge_core::archive::{
     ArchiveError, ArchiveLimits, CacheLimits, CancellationToken, DecodedCache, EntryId, EntryKind,
-    ExtractionLimits, FilenamePolicy, PositionedMember, PositionedReads, StreamLimits,
-    open_archive,
+    ExtractionLimits, FilenamePolicy, PositionedMember, PositionedReads, open_archive,
 };
 use fuser::{Errno, FileAttr, FileType, INodeNo};
 use rustix::process::{getegid, geteuid};
@@ -287,7 +286,7 @@ impl Volume {
             let left = len - bytes.len();
             let part = match &file.direct {
                 Some(member) => member.read_at(at, left, &limits, cancel).map_err(errno)?,
-                None => self.decoded(file.entry, at, left, &limits, cancel)?,
+                None => self.decoded(file, at, left, &limits, cancel)?,
             };
             if part.is_empty() || part.len() > left {
                 return Err(Errno::EIO);
@@ -302,12 +301,13 @@ impl Volume {
 
     fn decoded(
         &self,
-        entry: EntryId,
+        file: &File,
         at: u64,
         len: usize,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
     ) -> Result<Vec<u8>, Errno> {
+        let entry = file.entry;
         let mut cache = self.cache.lock().map_err(|_| Errno::EIO)?;
         if let Some(data) = cache
             .read_at(entry, at, len, limits, cancel)
@@ -316,7 +316,7 @@ impl Volume {
             return Ok(data);
         }
         cache
-            .prepare(&[entry], &StreamLimits::default(), cancel, &mut |_| {})
+            .prepare_folder_read(&self.index, id(file.ino)?, cancel)
             .map_err(errno)?;
         cache
             .read_at(entry, at, len, limits, cancel)
