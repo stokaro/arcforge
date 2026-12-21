@@ -879,3 +879,33 @@ fn results_of_replaced_requests_on_worker_threads_are_dropped() {
     assert_eq!(accepted[0].generation, current);
     assert_eq!(accepted[0].model.state, PreviewState::Complete);
 }
+
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+#[test]
+fn direct_lha_previews_a_lent_stream_with_no_disk_allowance() {
+    let bytes = fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/libarchive-lha/test_read_format_lha_filename_cp932.lzh"),
+    )
+    .unwrap();
+    let outcome = load_with(
+        lent_named(
+            Synthetic {
+                bytes,
+                ..Synthetic::default()
+            },
+            "notes.lzh",
+        ),
+        &PreviewLimits {
+            lent_copy_bytes: 0,
+            ..PreviewLimits::default()
+        },
+    );
+    assert_eq!(
+        outcome.model.state,
+        PreviewState::Complete,
+        "{:?}",
+        outcome.diagnostic
+    );
+    assert_eq!(outcome.model.summary(true).archive.unwrap().records, 2);
+}

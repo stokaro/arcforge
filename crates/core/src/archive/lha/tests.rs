@@ -443,3 +443,34 @@ fn direct_lha_empty_name_extension_keeps_the_base_name() {
     assert_eq!(snapshot.entries[0].name.shown(), "notes.txt");
     assert_eq!(preview(&snapshot, "notes.txt"), b"123456789");
 }
+
+#[test]
+fn direct_lha_test_detects_replacement_before_it_reports_verified_bytes() {
+    use crate::archive::{IntegrityMode, StreamLimits, test_archive};
+    let folder = Folder::new();
+    let path = folder.path().join("notes.lzh");
+    std::fs::copy(fixture("test_read_format_lha_lh6.lzh"), &path).unwrap();
+    let snapshot = builtin_registry()
+        .open(
+            &path,
+            &Default::default(),
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+    let replacement = folder.path().join("replacement.lzh");
+    std::fs::copy(fixture("test_read_format_lha_header3.lzh"), &replacement).unwrap();
+    std::fs::rename(replacement, &path).unwrap();
+    let changed = test_archive(
+        &snapshot,
+        &Default::default(),
+        IntegrityMode::Test,
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    );
+    assert!(
+        matches!(changed, Err(ArchiveError::SourceChanged)),
+        "{changed:?}"
+    );
+}
