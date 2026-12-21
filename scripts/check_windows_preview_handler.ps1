@@ -249,6 +249,7 @@ public static class ArcForgePreviewPane
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, uint attribute, out NativeRect value, int size);
     [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, uint process);
     [DllImport("user32.dll")] private static extern uint GetGuiResources(IntPtr process, uint kind);
+    [DllImport("kernel32.dll")] public static extern uint GetACP();
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern IntPtr VirtualAllocEx(IntPtr process, IntPtr address, UIntPtr size, uint type, uint protect);
@@ -1776,6 +1777,9 @@ try {
         installationType = $os.InstallationType
         architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
         processArchitecture = [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString()
+        # The LHA corpus has CP932 names, including a trail byte of 0x5C.
+        # Record the system code page independently of the console encoding.
+        ansiCodePage = [ArcForgePreviewPane]::GetACP()
         runnerImage = "$env:ImageOS $env:ImageVersion"
     }
     $Report.dll = [ordered]@{
