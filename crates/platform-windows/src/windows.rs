@@ -20,6 +20,8 @@ mod dialog_focus;
 mod dialog_template;
 #[cfg(test)]
 mod dialog_tests;
+#[cfg(any(test, arcforge_explorer_dll))]
+mod explorer_command;
 mod extraction_conflicts;
 mod extraction_form;
 mod extraction_progress;

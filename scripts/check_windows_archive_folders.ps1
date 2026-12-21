@@ -22,6 +22,8 @@ try {
     if ($LASTEXITCODE) { throw 'Cannot prepare the test folder' }
     Copy-Item -LiteralPath $Application -Destination (Join-Path $work 'arcforge.exe')
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'check_windows_archive_folders.py') -Destination (Join-Path $work 'test.py')
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'check_windows_folder_shell.ps1') -Destination (Join-Path $work 'shell.ps1')
+    Copy-Item -LiteralPath 'assets/brand/hicolor/512.png' -Destination (Join-Path $work 'sample.png')
     $out = Join-Path $work 'output.txt'
     $err = Join-Path $work 'errors.txt'
     $identity = New-Object Management.Automation.PSCredential ".\$name", $secret

@@ -28,6 +28,16 @@ public static class FolderDesktop {
     [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr dpiContext);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
 
+    [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    public static void Focus(IntPtr window) {
+        if (GetForegroundWindow() == window) return;
+        // A transient Alt press lets the desktop return focus to the
+        // selected window after another process's file picker exits.
+        keybd_event(0x12, 0, 0, UIntPtr.Zero);
+        keybd_event(0x12, 0, 2, UIntPtr.Zero);
+        SetForegroundWindow(window);
+    }
+
     public static IntPtr Find(int process, string title, string windowClass) {
         IntPtr found = IntPtr.Zero;
         EnumWindows((window, ignored) => {
@@ -59,7 +69,8 @@ function Wait-For([string]$Description, [scriptblock]$Probe) {
 }
 
 function Save-View([IntPtr]$Window, [string]$Name) {
-    $null = [FolderDesktop]::SetForegroundWindow($Window)
+    [FolderDesktop]::Focus($Window)
+    $null = Wait-For "$Name foreground" { [FolderDesktop]::GetForegroundWindow() -eq $Window }
     Start-Sleep -Milliseconds 800
     $bounds = [FolderDesktop+Rect]::new()
     if (-not [FolderDesktop]::GetWindowRect($Window, [ref]$bounds)) { throw "No frame for $Name" }
@@ -149,7 +160,7 @@ try {
     Start-Sleep -Seconds 1
     $opened.Document.CurrentViewMode = 1
     $opened.Document.IconSize = 128
-    Start-Sleep -Seconds 3
+    Start-Sleep -Seconds 5
     Save-View $explorer '01-explorer'
     $report.explorer = @($opened.Document.Folder.Items() | ForEach-Object { $_.Name })
     if ($report.explorer.Count -ne 3) { throw 'Unexpected Explorer listing.' }
@@ -187,7 +198,7 @@ if not path or Path(path).read_bytes() != b"ArcForge folder acceptance":
     $report.service = [string](Get-Service WSearch -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Status)
     $keys = New-Object -ComObject WScript.Shell
     Set-Frame $explorer
-    $null = [FolderDesktop]::SetForegroundWindow($explorer)
+    [FolderDesktop]::Focus($explorer)
     $null = Wait-For 'Explorer foreground' { [FolderDesktop]::GetForegroundWindow() -eq $explorer }
     $keys.SendKeys('^f')
     Start-Sleep -Milliseconds 500

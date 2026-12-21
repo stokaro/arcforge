@@ -36,6 +36,8 @@ arcforge-save-name.workspace = true
 [lints.rust]
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
+# Only the explicit Explorer DLL build exports its class factory.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(arcforge_explorer_dll)"] }
 
 [lints.clippy]
 dbg_macro = "deny"

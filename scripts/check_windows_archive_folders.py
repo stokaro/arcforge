@@ -78,6 +78,7 @@ class Helper:
 
 def make_zip(path, value):
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.write("sample.png", "Pangolin.png")
         archive.writestr("Notes/Welcome.txt", value)
         archive.writestr("Notes/Empty.txt", b"")
         archive.writestr("Bytes.bin", bytes(range(256)) * 8193)
@@ -96,6 +97,54 @@ def make_tar(path):
         link.linkname = item.name
         archive.addfile(link)
     return data
+
+
+def check_shell(view):
+    # The third-party client runs in the same standard account as the
+    # provider. Accept only the window owned by this exact process.
+    title = "Choose a projected file"
+    script = """
+import tkinter as tk
+from tkinter import filedialog
+from pathlib import Path
+import sys
+root = tk.Tk()
+root.withdraw()
+expected = Path(sys.argv[1])
+chosen = filedialog.askopenfilename(parent=root, title=sys.argv[2],
+                                  initialdir=str(expected.parent), initialfile=expected.name)
+if not chosen or Path(chosen) != expected or Path(chosen).read_bytes() != b"unmodified\\n":
+    raise ValueError("Unexpected selection in the file dialog")
+"""
+    welcome = view / "Notes" / "Welcome.txt"
+    picker = subprocess.Popen([sys.executable, "-IB", "-c", script, str(welcome), title])
+    try:
+        user = ctypes.windll.user32
+        user.FindWindowW.restype = ctypes.c_void_p
+        user.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
+        user.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+
+        def ready():
+            window = user.FindWindowW("#32770", title)
+            owner = ctypes.c_ulong()
+            if window:
+                user.GetWindowThreadProcessId(window, ctypes.byref(owner))
+            if owner.value == picker.pid:
+                return user.PostMessageW(window, 0x111, 1, 0)
+            return False
+
+        eventually("the standard user's open dialog", ready)
+        assert picker.wait(timeout=20) == 0
+        event("Python/Tk selected the projected file and verified its bytes")
+    finally:
+        if picker.poll() is None:
+            picker.kill()
+            picker.wait()
+    subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-File", "shell.ps1", str(view)],
+        timeout=65,
+        check=True,
+    )
 
 
 def check_locked(path, expected):
@@ -179,6 +228,7 @@ def main():
         assert len(helper.request(list=True)["folders"]) == 2
         event("Two archives share one root")
         check_locked(view, data)
+        check_shell(view)
         assert (linked / "Notes.txt").read_bytes() == (linked / "Copy.txt").read_bytes() == links
         assert source.read_bytes() == first and other.read_bytes() == second
         helper.request(close=identifier)
