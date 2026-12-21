@@ -648,3 +648,17 @@ fn existing_files_and_cancellation_keep_what_is_on_disk() {
     assert!(!canceled.join("docs/readme.txt").exists());
     assert_eq!(fs::read(&archive).unwrap(), ordinary_zip());
 }
+
+#[test]
+fn the_unpacker_has_no_encoder_plan_even_for_shared_preset_types() {
+    use arcforge_core::archive::{CreateFormat, CreateOptions};
+
+    let zip = CreateOptions::default();
+    let seven = CreateOptions {
+        format: CreateFormat::SevenZip(Default::default()),
+        ..CreateOptions::default()
+    };
+    for options in [zip, seven] {
+        assert!(options.compression_plan().is_none());
+    }
+}
