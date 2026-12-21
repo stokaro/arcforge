@@ -57,6 +57,23 @@ commands have no corresponding macOS or Linux surface. See the separate
    `05f-explorer-folder.png` frames from PrintWindow with PW_RENDERFULLCONTENT.
    The installer report records the window size but does not measure DPI.
 
-The screenshots above came from the interactive runner account. They do
-not establish standard-account behavior or Windows 11 package activation.
-Those were separate checks and failed in the first linked run.
+## Separate checks for a standard user and for the optional command
+
+The screenshots above came from the interactive runner account. The
+[Windows 11 Enterprise ARM64](https://github.com/stokaro/arcforge/actions/runs/50924442368/job/157200959313)
+and [Windows Server 2025 x64](https://github.com/stokaro/arcforge/actions/runs/50924442368/job/157200958878)
+replays at `51b365036d7f0f24bb66f838b5a1ebe83bdac649` checked two independent paths.
+
+- A standard account opened the folder, read its listing and obtained a
+  thumbnail through the Windows PNG handler. Windows Storage Search found
+  `Welcome.txt` once and `Absent.txt` zero times. A separate application's
+  file dialog selected the member and the client verified its contents.
+- On the disposable runner, the [registered command](../../scripts/check_windows_folder_command.ps1)
+  took a real Shell item and opened Explorer. The client verified the file
+  contents. The system reported a ProgID and command line for each of
+  `.zip`, `.7z` and `.tar` before registration, during activation and after
+  removal. All six values stayed unchanged. The replay removed its identity
+  package and temporary certificate.
+
+COM activation does not establish menu placement. Windows 10 and Windows 11
+x64 remain unverified. The Server run is separate x64 coverage.

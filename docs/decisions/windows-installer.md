@@ -197,6 +197,18 @@ and passes one absolute `.zip`, `.7z` or `.tar` path to the executable beside
 its DLL, as a separate argument. The shell decides where to display the
 command. The extension takes no ownership of file associations.
 
+The optional identity uses a
+[write virtualization exclusion](https://learn.microsoft.com/en-us/windows/msix/desktop/flexible-virtualization)
+for `%LOCALAPPDATA%\ArcForge`. Explorer and the helper need the same
+physical parent, including `.archive-folders.lock`, `Archive folders`
+and any numbered replacement root. Excluding only the first root left
+Explorer unable to see a folder the helper had opened. The exclusion
+covers this application's local directory. Other directories and the
+registry keep their default virtualization rules. The
+[registration replay](../../scripts/check_windows_folder_command.ps1)
+compares the default application and open command for ZIP, 7z and TAR
+before registration, with the command active and after removal.
+
 The standard MSI and ZIP work independently of the identity package.
 Do not install an unsigned identity or change trust policy on a customer
 machine. The separate package needs its own trusted signature and a
