@@ -12885,6 +12885,7 @@ mod thumbnails;
 mod unpacker;
 mod user_started_work;
 mod views;
+mod workspace_response;
 
 /// A parent without native handles, as in a headless test.
 pub(crate) struct NoNativeParent;
