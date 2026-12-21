@@ -251,7 +251,10 @@ class DragOut(base.Replay):
         return {"offered_one_folder": True, "cleared_at_quit": True}
 
     def drop_announcement(self):
-        message = "Sent file paths. If a file opens empty, use Extract…"
+        messages = {
+            "Sent file paths. If a file opens empty, use Extract…",
+            "Drop not confirmed. If a file opens empty, use Extract…",
+        }
         for app in pyatspi.Registry.getDesktop(0):
             if app.get_process_id() != self.app.pid:
                 continue
@@ -261,8 +264,8 @@ class DragOut(base.Replay):
                 if node is None:
                     continue
                 try:
-                    if node.name == message:
-                        return message
+                    if node.name in messages:
+                        return node.name
                     pending.extend(node)
                 except GLib.Error:
                     continue
@@ -564,7 +567,23 @@ class DragOut(base.Replay):
         with zipfile.ZipFile(self.archive) as archive:
             assert archive.read("Notes.txt") == third, "the save did not write the change made after Save"
         menu = self.compare_menu_copy(third)
-        self.quit(self.app, self.app_window)
+        # A file opened from the menu, unlike a drag, can still be open
+        # in the editor when ArcForge quits. Identify the exact question
+        # before discarding the test copy we already verified in Drag.zip.
+        self.activate(self.app_window)
+        keys("ctrl+q")
+        wait("exit or a decision about the menu copy",
+             lambda: self.app.poll() is not None or helper_running(self.app), 20)
+        if self.app.poll() is None:
+            time.sleep(0.7)
+            question_on_exit = self.helper_question()
+            self.frame("x11-menu-copy-at-quit")
+            assert "Do you want to keep the changes made to “Guide café.txt”?" in question_on_exit, question_on_exit
+            assert "Delete" in question_on_exit and "Notes.txt" not in question_on_exit
+            keys("alt+d")
+        code = self.app.wait(timeout=20)
+        assert code == 0, f"ArcForge quit with {code}"
+        self.report.setdefault("exits", []).append(code)
         assert copy.read_bytes() == third, "quitting changed the copy Mousepad has open"
         return {
             "question": question.split(" ", 1)[-1][:200],
