@@ -581,3 +581,66 @@ fn a_wider_recheck_after_shrinking_can_still_take_its_old_place() {
         .unwrap();
     assert_eq!(scheduler.start_ready(), [extra]);
 }
+
+#[test]
+fn a_recheck_keeps_its_place_while_another_worker_finishes_after_shrinking() {
+    for recheck in ["/out/one", "/out"] {
+        let mut scheduler = Scheduler::new(limits(4, 10));
+        let [a, b, c, d] = ["/out/one", "/b", "/c", "/out/two"].map(|path| {
+            scheduler
+                .enqueue(JobKind::Extract, path, extraction("/data.zip", path))
+                .unwrap()
+        });
+        let other = scheduler
+            .enqueue(JobKind::Test, "another", Claims::default())
+            .unwrap();
+        assert_eq!(scheduler.start_ready(), [a, b, c, d]);
+        for id in [a, b, c] {
+            scheduler.apply(id, JobEvent::AskInput).unwrap();
+        }
+        scheduler.set_concurrency(JobConcurrency::One);
+        scheduler
+            .requeue(a, extraction("/data.zip", recheck))
+            .unwrap();
+        assert!(scheduler.start_ready().is_empty());
+        scheduler
+            .apply(d, JobEvent::Finish(JobOutcome::Completed))
+            .unwrap();
+        assert_eq!(scheduler.start_ready(), [a]);
+        scheduler
+            .apply(a, JobEvent::Finish(JobOutcome::Completed))
+            .unwrap();
+        assert!(scheduler.start_ready().is_empty());
+        scheduler
+            .apply(b, JobEvent::Finish(JobOutcome::Canceled))
+            .unwrap();
+        assert_eq!(scheduler.start_ready(), [other]);
+    }
+}
+
+#[test]
+fn older_writer_can_run_when_both_rechecks_need_its_path() {
+    let mut scheduler = Scheduler::new(limits(3, 10));
+    let [first, writer, a, b] = ["/out/one", "/out", "/a", "/b"].map(|path| {
+        scheduler
+            .enqueue(JobKind::Extract, path, extraction("/data.zip", path))
+            .unwrap()
+    });
+    assert_eq!(scheduler.start_ready(), [first, a, b]);
+    scheduler.set_concurrency(JobConcurrency::One);
+    for id in [a, b] {
+        scheduler.apply(id, JobEvent::AskInput).unwrap();
+        scheduler
+            .requeue(id, extraction("/data.zip", "/out"))
+            .unwrap();
+    }
+    scheduler
+        .apply(first, JobEvent::Finish(JobOutcome::Completed))
+        .unwrap();
+    for id in [writer, a, b] {
+        assert_eq!(scheduler.start_ready(), [id]);
+        scheduler
+            .apply(id, JobEvent::Finish(JobOutcome::Completed))
+            .unwrap();
+    }
+}

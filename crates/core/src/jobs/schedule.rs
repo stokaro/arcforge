@@ -16,6 +16,7 @@
 //!   other in the order the user started them. Jobs that do not conflict
 //!   overtake each other.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
@@ -223,6 +224,7 @@ pub struct Scheduler {
     /// Lowering the running limit can leave more jobs already admitted
     /// than the new budget. A recheck must be able to reuse its place even
     /// if its new destination claim first has to pass conflict checks.
+    admitted: BTreeSet<JobId>,
     held_limit: usize,
     jobs: Vec<ScheduledJob>,
 }
@@ -236,6 +238,7 @@ impl Scheduler {
         Self {
             limits,
             concurrency: JobConcurrency::Automatic,
+            admitted: BTreeSet::new(),
             held_limit: limits.running.saturating_mul(2),
             jobs: Vec::new(),
         }
@@ -254,8 +257,10 @@ impl Scheduler {
     }
 
     fn refresh_held_limit(&mut self) {
-        let held = self.jobs.iter().filter(|job| job.holds()).count();
-        self.held_limit = self.limits.running.saturating_mul(2).max(held);
+        // Count pending rechecks too, but never expand the old allowance
+        // just because another job joined the queue ahead of a recheck.
+        let retained = self.held_limit.min(self.admitted.len());
+        self.held_limit = self.limits.running.saturating_mul(2).max(retained);
     }
 
     /// A new job, queued after the others.
@@ -290,7 +295,8 @@ impl Scheduler {
     /// them.
     pub fn start_ready(&mut self) -> Vec<JobId> {
         let mut running = self.jobs.iter().filter(|job| job.runs()).count();
-        let mut started = self.jobs.iter().filter(|job| job.holds()).count();
+        let budget = self.limits.running.saturating_mul(2);
+        let mut held = self.jobs.iter().filter(|job| job.holds()).count();
         let mut ready = Vec::new();
         // An answer never surrendered its claims. Resume these jobs first,
         // even if lowering the limit left more held decoders than usual.
@@ -308,8 +314,15 @@ impl Scheduler {
             if self.jobs[index].state != JobState::Queued {
                 continue;
             }
-            if running >= self.limits.running || started >= self.held_limit {
+            if running >= self.limits.running || held >= self.held_limit {
                 break;
+            }
+            let id = self.jobs[index].id;
+            // A recheck has no worker or paths until it starts again. An
+            // older conflicting writer can use a regular place in the
+            // meantime. Only admitted jobs may use the extra places.
+            if held >= budget && !self.admitted.contains(&id) {
+                continue;
             }
             let claims = &self.jobs[index].claims;
             // A started job, or one queued before this one, that uses the
@@ -317,18 +330,16 @@ impl Scheduler {
             let blocked = self.jobs[..index]
                 .iter()
                 .chain(&self.jobs[index + 1..])
-                .filter(|other| {
-                    other.holds()
-                        || (other.state == JobState::Queued && other.id < self.jobs[index].id)
-                })
+                .filter(|other| other.holds() || (other.state == JobState::Queued && other.id < id))
                 .any(|other| other.claims.conflicts(claims));
             if blocked {
                 continue;
             }
             self.jobs[index].state = JobState::Running;
             running += 1;
-            started += 1;
-            ready.push(self.jobs[index].id);
+            held += 1;
+            self.admitted.insert(id);
+            ready.push(id);
         }
         ready
     }
@@ -360,7 +371,8 @@ impl Scheduler {
         }
         self.jobs[index].state = state;
         let finished = state.is_finished().then(|| self.jobs.remove(index));
-        if finished.is_some() && self.held_limit > self.limits.running.saturating_mul(2) {
+        if finished.is_some() {
+            self.admitted.remove(&id);
             self.refresh_held_limit();
         }
         Ok(Applied { state, finished })
