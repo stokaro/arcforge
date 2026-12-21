@@ -20,6 +20,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import warnings
 import zipfile
 
 
@@ -37,6 +38,11 @@ def zip_fixture(path):
         archive.writestr("Guide café.txt", PAYLOAD)
         archive.writestr("docs/deflated.txt", PAYLOAD, zipfile.ZIP_DEFLATED)
         archive.writestr("empty/", b"")
+        archive.writestr("aliases/Guide.txt", b"first")
+        archive.writestr("aliases/Guide (2).txt", b"real suffix")
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", r"Duplicate name: 'aliases/Guide\.txt'", UserWarning)
+            archive.writestr("aliases/Guide.txt", b"second", zipfile.ZIP_DEFLATED)
         for index in range(1200):
             archive.writestr(f"many/{index:04}.txt", str(index).encode())
 
@@ -132,7 +138,10 @@ def check_zip(cli, root, path):
     before = digest(path)
     with mounted(cli, root, path, plain=True) as (point, child):
         require(sorted(p.name for p in point.iterdir()) ==
-                ["Guide café.txt", "docs", "empty", "many"], "root listing")
+                ["Guide café.txt", "aliases", "docs", "empty", "many"], "root listing")
+        aliases = {p.name: p.read_bytes() for p in (point / "aliases").iterdir()}
+        require(aliases == {"Guide.txt": b"first", "Guide (2).txt": b"real suffix",
+                            "Guide (3).txt": b"second"}, "duplicate name hid a real member")
         require(not list((point / "empty").iterdir()), "empty folder")
         names = {p.name for p in (point / "many").iterdir()}
         require(names == {f"{i:04}.txt" for i in range(1200)}, "directory resume")

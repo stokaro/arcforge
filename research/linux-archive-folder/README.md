@@ -792,7 +792,17 @@ folder mode for ZIP.
 
 ## Follow-up tasks
 
-Short titles for the epic. None of them is filed as an issue.
+The original list from [#1](https://github.com/stokaro/arcforge/issues/1)
+is preserved below. Track desktop integration in
+[#893](https://github.com/stokaro/arcforge/issues/893) and
+[#894](https://github.com/stokaro/arcforge/issues/894), thumbnails in
+[#895](https://github.com/stokaro/arcforge/issues/895), packages in
+[#896](https://github.com/stokaro/arcforge/issues/896) and stress tests in
+[#897](https://github.com/stokaro/arcforge/issues/897).
+The [remaining work](https://github.com/stokaro/arcforge/issues/1)
+includes separate tasks for the optional host service
+([#902](https://github.com/stokaro/arcforge/issues/902)) and Dolphin worker
+([#903](https://github.com/stokaro/arcforge/issues/903)).
 
 1. **Mount helper in the Linux platform crate.** A small program, or an `afc
    mount` command, that owns the FUSE sessions, mounts under
