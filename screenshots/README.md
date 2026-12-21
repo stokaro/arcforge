@@ -171,6 +171,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Live appearance on Plasma Wayland](plasma-live-appearance/README.md) | Breeze and workspace palette changes in one loaded archive, including the Light override and return to Follow System Style |
 | [Dark appearance](system-appearance/README.md) | The staged-changes window, the unsaved-changes alert and the row menu in the dark appearance on macOS 26, Windows and Linux |
 | [Copy archive entries to Finder](macos-finder-archive-drop/README.md) | Selected ZIP entries delivered to Finder on macOS 15 and 26, with Escape, Cancel, and Keep Both evidence |
+| [What a drop delivers](drop-receivers/README.md) | X11 file managers, an editor save, a sandboxed recipient and the accessible fallback, with checks on Wayland, Finder and File Explorer. |
 | [Drop archive entries onto apps](archive-app-drop/README.md) | Recorded copies opened from an app window, TextEdit's Dock icon, Notepad and Mousepad, with the update, quit and before-closing questions on macOS 15 and 26, Windows x64 and ARM64, and Linux X11 |
 | [Copy archive entries on Wayland](wayland-archive-drop/README.md) | A mixed selection delivered to Nautilus and recovery of a Mousepad edit after quitting |
 | [Drop onto an X11 launcher](x11-archive-launcher/README.md) | Escape over an Xfce launcher and verified recovery copy opened by Mousepad |

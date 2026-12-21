@@ -478,7 +478,20 @@ cleanup. Stop can detach the source from a receiver that has not finished.
 If it has already published paths and has no confirmed copy receipt, it
 retains those paths before releasing the transfer. Explorer copies have a
 recovery grace marker before ArcForge publishes paths. After a confirmed
-folder copy the temporary sources can still be cleaned immediately.
+folder copy, the cleanup worker retries a bounded number of times if
+Explorer still holds a reader. For an unclaimed recovery copy each attempt
+rechecks the bytes and the source. It keeps an edited file, a copy whose
+source has disappeared or changed, and any copy it can no longer verify.
+The same short retry schedule applies to locked staging directories for
+archive drops and virtual files.
+
+A Wayland receiver may have read the URI list during motion. If the
+compositor already reported a drop with the copy action and the list
+was delivered, a late cancellation cannot retract those files. Canceling
+before the drop still withdraws the offer. Linux feedback distinguishes
+path delivery from confirmation by the destination. The
+[receiver tests](../screenshots/drop-receivers/README.md) include a
+sandbox that sees the name and cannot read the payload.
 
 The X11 drag source in `arcforge-platform-linux` runs on a worker with an X connection of its own. winit keeps the implicit pointer grab of the press that started the gesture, so the worker never grabs the pointer: it follows it with `QueryPointer`, sends XDND messages to the aware window below it, skipping the ArcForge window, and owns `XdndSelection`. The workspace plans a drag in two steps. Planning reserves the session's folder numbers and names the final paths without writing anything, so a receiver that asks for the list during the hold gets them. Writing creates the copies at exactly those paths, refuses to hand over a list that differs, and records the copies as dragged out before any receiver reads a path. The worker writes after the release over an accepting window and only then sends `XdndDrop`, or, when no list was asked for during the hold, on the first request after the drop. The window's cursor, which X shows during the grab wherever the pointer is, reports whether the window below takes the files.
 

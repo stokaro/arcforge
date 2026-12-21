@@ -1592,6 +1592,15 @@ with the standard columns. A manual width stays as the user set it.
 The [disk image gallery](../../screenshots/disk-images/README.md) shows
 both full names at the same window sizes, including the 960-point Windows client.
 
+### When a drop delivers a name but no readable file
+
+In the [Linux receiver comparison](../../screenshots/drop-receivers/README.md),
+Files copied the bytes. A Flatpak editor displayed the same kind of
+path in its title and left the document empty. Report what ArcForge can
+confirm, including a late refusal, in the existing accessible status line.
+Keep **Extract…** visible there as the next action. A dialog on every
+successful transfer would interrupt repeated drags.
+
 ## State inventory
 
 This table records intended behavior and the boundaries of the current extraction slice. A target is not a claim that its acceptance criteria are complete. The [native workspace gallery](../../screenshots/betterzip-native-workspace/README.md) contains inspected macOS 26 native windows/Open panel and Windows/Linux client scenes for PR head `2a231383216c71624d8706ff7247901fa9800730`, captured from the identical CI merge tree. It records actual dimensions, source/fixture hashes and remaining differences. The native chrome and picker replace the earlier rejected form; overall BetterZip 6 fidelity and full native interaction coverage remain open.
