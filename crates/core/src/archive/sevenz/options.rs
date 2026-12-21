@@ -117,6 +117,7 @@ impl SevenZipWriteOptions {
 
     /// The parallel writer sets its minimum chunk size from the level
     /// before the per-block dictionary adjustment. Account for both here.
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
     pub(in crate::archive) fn chunk_bytes(self) -> Option<u64> {
         (self.worker_count() > 1).then(|| {
             let preset = lzma_rust2::LzmaOptions::with_preset(self.level.into());

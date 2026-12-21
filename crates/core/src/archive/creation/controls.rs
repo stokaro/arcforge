@@ -3,7 +3,9 @@
 
 use serde::Serialize;
 
-use super::{CreateCompression, CreateFormat, CreateOptions};
+use super::CreateOptions;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+use super::{CreateCompression, CreateFormat};
 
 /// The active choice, a fixed property, or the reason there is no control.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -43,6 +45,16 @@ const NO_VOLUMES: WriterControl<u64> = WriterControl::Unavailable(
 );
 const STORED: &str = "Stored files do not use a compressor.";
 
+#[cfg(arcforge_variant = "unpacker-free")]
+impl CreateOptions {
+    /// This edition only reads archives. It has no compression controls
+    /// or encoder dependencies, even when it reads shared settings.
+    pub fn compression_plan(&self) -> Option<CompressionPlan> {
+        None
+    }
+}
+
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 impl CreateOptions {
     /// The same description for the CLI, a saved preset and the desktop.
     /// Other formats retain their own format-specific plans.

@@ -14,7 +14,8 @@ use super::{
 mod options;
 
 pub use options::{
-    SEVENZ_CREATE_POLICY, SEVENZ_DEFAULT_LEVEL, SEVENZ_LEVELS, SevenZipWriteOptions,
+    SEVENZ_CREATE_POLICY, SEVENZ_DEFAULT_LEVEL, SEVENZ_DICTIONARIES, SEVENZ_LEVELS, SEVENZ_THREADS,
+    SOLID_BLOCK_BYTES, SevenZipWriteOptions,
 };
 
 fn absent<T>() -> Result<T, ArchiveError> {
