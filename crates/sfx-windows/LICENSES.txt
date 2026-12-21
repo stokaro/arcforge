@@ -16,7 +16,8 @@ following components, each under its own license:
 - arcforge-lzma-rust2 0.26.0+arcforge, Apache-2.0, ArcForge's build of
   lzma-rust2 0.26.0, https://github.com/hasenbanck/lzma-rust2
   (source as published at commit 3913b2421ca9f933eb7550ee802375e55dbd05ff,
-  with XzStream::set_dictionary_limit added; this program does not use XZ)
+  with an ARM64 inline hint for LengthCoder::decode and a dictionary
+  limit for XzStream. This program does not use XZ.)
 - crc32fast 1.5.6, MIT OR Apache-2.0, used under MIT
 - cfg-if 1.0.5, MIT OR Apache-2.0, used under MIT
 - the Rust standard library, MIT OR Apache-2.0, used under MIT,

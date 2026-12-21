@@ -535,8 +535,8 @@ disk while the mount stays.
   member: 0.1 MiB on disk for the TAR.GZ, against 200 MiB for fuse-archive's
   default cache. A second read comes from the kernel's page cache.
 - The probe's 7z read (0.9 s) is 40% slower than libarchive's (0.64 s); the
-  same holds for `afc extract`, so the cost is in the core's LZMA2 path, not in
-  the mount.
+  [follow-up](solid/README.md) isolated that gap in the raw LZMA2 reader
+  on x86-64. Inlining length decoding reduced the cost on ARM64.
 - Every open of a compressed member of the 100,000-entry ZIP took about
   0.5 s, whichever member it was, against 4 ms in the 103-entry ZIP. The core
   starts a stream over the whole archive for each private copy
@@ -850,8 +850,9 @@ Short titles for the epic. None of them is filed as an issue.
 17. **7z from afc in KIO.** Find out why KArchive's 7z reader returns another
     member's bytes for a solid 7z written by `afc`, and fix the writer or
     report the reader bug.
-18. **LZMA2 decoding speed.** The core decoded the solid 7z 40% slower than
-    libarchive; measure where the time goes, as a separate speed task.
+18. **LZMA2 decoding speed.** The [paired measurements](solid/README.md)
+    separate the raw stream, archive reader and file-manager costs. The
+    x86-64 gap remains in the raw decoder.
 19. **Optional KIO worker for Dolphin.** Only if the mount is not enough: a
     separate LGPL C++ worker that asks the helper over D-Bus, for users who
     turn on "Browse compressed files as folders".

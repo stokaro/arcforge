@@ -130,8 +130,10 @@ ArcForge adds `XzStream::set_dictionary_limit` in
 [`src/xz/reader.rs`](vendor/lzma-rust2/src/xz/reader.rs). The caller can cap
 each block's LZMA2 dictionary before decoding, and the memory check uses
 the retained window. Block checks and index verification still use the
-original stream. ArcForge uses the original library source and build
-manifest without importing upstream examples, benchmarks, or tests.
+original stream. In [`src/decoder.rs`](vendor/lzma-rust2/src/decoder.rs),
+ArcForge requests inlining for `LengthCoder::decode` on ARM64 in the
+[LZMA and LZMA2 decoding loop](research/linux-archive-folder/solid/README.md).
+The fork omits upstream examples, benchmarks, and tests.
 The [upstream Apache-2.0 license](vendor/lzma-rust2/LICENSE) is unchanged.
 
 ## ZIP writer source
