@@ -10,12 +10,12 @@ env:
   PACKAGE_RUN_ID: "50803109132"
 
 jobs:
-  linux:
-    name: Openbox keyboard and AT-SPI checks
-    runs-on: ubuntu-24.04
+  windows:
+    name: Check keyboard navigation on Windows Server 2025
+    runs-on: windows-2025
     timeout-minutes: 18
     env:
-      TARGET: x86_64-unknown-linux-gnu
+      TARGET: x86_64-pc-windows-msvc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -24,35 +24,45 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: arcforge-${{ env.TARGET }}
-          path: ${{ runner.temp }}/package
+          path: ${{ runner.temp }}/published-arcforge
           github-token: ${{ github.token }}
           run-id: ${{ env.PACKAGE_RUN_ID }}
-      - name: Install X11 and AT-SPI tools
+      - name: Check and unpack the packaged application
         run: |
-          set -euo pipefail
-          if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
-            sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources
-          fi
-          sudo apt-get -o Acquire::https::Timeout=45 -o Acquire::Retries=2 update
-          sudo apt-get -o Acquire::https::Timeout=45 -o Acquire::Retries=2 install -y --no-install-recommends \
-            dbus-x11 xvfb xauth xdotool imagemagick python3-gi python3-pyatspi python3-xlib at-spi2-core \
-            libgtk-4-1 libadwaita-1-0 libegl-mesa0 libgl1-mesa-dri libglib2.0-bin wayland-utils libxkbcommon-x11-0 \
-            x11-xkb-utils x11-utils tesseract-ocr tesseract-ocr-eng fonts-noto-cjk openbox \
-            xdg-desktop-portal xdg-desktop-portal-gtk
-      - name: Verify the package, then use an isolated keyboard session
-        run: |
-          set -euo pipefail
-          bundle="arcforge-0.2.0-dev-$TARGET"
-          directory="$RUNNER_TEMP/package"
-          (cd "$directory" && sha256sum -c "$bundle.tar.gz.sha256" && tar -xzf "$bundle.tar.gz")
-          package="$directory/$bundle"
-          jq -e --arg sha "$PRODUCT_COMMIT" --arg target "$TARGET" \
-            '.source_commit == $sha and .target == $target and .source_dirty == false' "$package/BUILD-INFO.json"
-          bash scripts/run_linux_desktop_replay.sh x11 "$package/arcforge" "$RUNNER_TEMP/replay" "$PRODUCT_COMMIT" check_linux_keyboard_workflow.py
+          $ErrorActionPreference = 'Stop'
+          $download = Join-Path $env:RUNNER_TEMP 'published-arcforge'
+          $archive = Join-Path $download "arcforge-0.2.0-dev-$env:TARGET.zip"
+          if (-not (Test-Path -LiteralPath $archive -PathType Leaf)) { throw 'The artifact does not contain the package.' }
+          $hash = (Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant()
+          if (-not (Test-Path -LiteralPath "$archive.sha256")) { throw 'The Windows package needs its checksum.' }
+          if (Test-Path -LiteralPath "$archive.sha256") {
+            $expected = ((Get-Content -LiteralPath "$archive.sha256" -Raw).Trim() -split '\s+')[0]
+            if ($hash -ine $expected) { throw 'The package does not match its SHA-256 file.' }
+          }
+          $unpacked = Join-Path $download 'unpacked'
+          Expand-Archive -LiteralPath $archive -DestinationPath $unpacked
+          $bundle = Join-Path $unpacked "arcforge-0.2.0-dev-$env:TARGET"
+          $build = Get-Content -LiteralPath (Join-Path $bundle 'BUILD-INFO.json') -Raw | ConvertFrom-Json
+          if ($build.source_commit -cne $env:PRODUCT_COMMIT -or $build.source_dirty -ne $false -or $build.target -cne $env:TARGET) {
+            throw "The package must come from the clean $env:PRODUCT_COMMIT build for $env:TARGET."
+          }
+          $target = Join-Path $env:GITHUB_WORKSPACE "target/$env:TARGET"
+          New-Item -ItemType Directory -Path $target | Out-Null
+          Move-Item -LiteralPath $bundle -Destination (Join-Path $target 'debug')
+          Copy-Item -LiteralPath (Join-Path $target 'debug/BUILD-INFO.json') -Destination "$env:RUNNER_TEMP/package-build-info.json"
+          "$hash  arcforge-0.2.0-dev-$env:TARGET.zip" | Set-Content -LiteralPath "$env:RUNNER_TEMP/package.sha256"
+      - name: Prepare the disposable desktop renderer
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Replay archive operations using only the keyboard
+        timeout-minutes: 14
+        run: ./scripts/run_windows_native_desktop.ps1 -Check KeyboardWorkflow -Output "$env:RUNNER_TEMP/keyboard"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: keyboard-linux-x11
-          path: ${{ runner.temp }}/replay/
+          name: keyboard-windows
+          path: |
+            ${{ runner.temp }}/keyboard/
+            ${{ runner.temp }}/package-build-info.json
+            ${{ runner.temp }}/package.sha256
           retention-days: 7
           if-no-files-found: warn
