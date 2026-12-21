@@ -164,7 +164,7 @@ impl ArchiveWorkspace {
                 let values: Vec<_> = preset
                     .summary()
                     .into_iter()
-                    .map(|value| value.text)
+                    .filter_map(|value| preset::summary_label(preset, value))
                     .collect();
                 if values.is_empty() {
                     "Nothing yet".into()
