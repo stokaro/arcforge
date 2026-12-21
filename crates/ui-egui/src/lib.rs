@@ -177,7 +177,8 @@ pub use open_path::{
     OpenPathAnswer, OpenPathFuture, OpenPathPresenter, OpenPathRequest, OpenPathResult,
 };
 pub use open_with::{
-    Application, Applications, Chooser, ChooserFuture, ChooserOutcome, DefaultChange,
+    Application, Applications, ArchiveIconPicker, ArchiveIconStyle, Chooser, ChooserFuture,
+    ChooserOutcome, DefaultChange,
 };
 pub use post_actions::SharedPostActionHost;
 pub use preferences::settings_path;
@@ -810,6 +811,14 @@ struct ColumnResize {
 enum WindowOpenRequest {
     Queued(PathBuf),
     Routing(PathBuf),
+}
+
+/// Navigation distinguishes a nested archive from a folder, even when
+/// the folder has an archive extension.
+#[derive(Debug, Eq, PartialEq)]
+pub enum ArchivePathLevel {
+    Archive(String),
+    Folder(String),
 }
 
 pub struct ArchiveWorkspace {
@@ -1825,21 +1834,27 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// Drain worker results, including the actions they started, even when
+    /// eframe skips the interface of a minimized or covered window. Other
+    /// windows may also be waiting for rows cut or copied here (#55).
+    pub fn poll_background(&mut self, context: &egui::Context) {
+        self.poll();
+        // A minimized window gets only this pass, and the user who hid it
+        // waits for the notification of the actions (#785).
+        for actions in std::mem::take(&mut self.actions_ready) {
+            self.run_post_actions(actions, context);
+        }
+        self.service_file_manager_action(context);
+        self.save_opened_recent_archive(context);
+        self.poll_transfers(context);
+        self.poll_post_actions(context);
+        self.poll_closed_icon_change(context);
+    }
+
     /// The window title for Windows and Linux, where the title bar is the
     /// document's edited indicator: `*name.zip - ArcForge` while edits are
     /// staged. macOS shows the archive name and the close button's edited dot
     /// through AppKit instead.
-    /// The part of a frame that must run while the window is minimized or
-    /// covered, when eframe skips the interface: background results, and
-    /// another window's request for rows cut or copied here (#55). The
-    /// interface pass runs it again; the second run finds nothing new.
-    pub fn poll_background(&mut self, context: &egui::Context) {
-        self.poll();
-        self.service_file_manager_action(context);
-        self.save_opened_recent_archive(context);
-        self.poll_transfers(context);
-    }
-
     pub fn portable_window_title(&self) -> String {
         let separator = if cfg!(windows) { " - " } else { " — " };
         match &self.document {
@@ -3854,10 +3869,7 @@ impl ArchiveWorkspace {
             ui.visuals_mut().widgets.noninteractive.bg_stroke = egui::Stroke::new(width, separator);
         }
         let native_titlebar = self.reserve_native_titlebar(ui);
-        self.poll();
-        self.service_file_manager_action(ui.ctx());
-        self.save_opened_recent_archive(ui.ctx());
-        self.poll_transfers(ui.ctx());
+        self.poll_background(ui.ctx());
         self.report_clipboard_failures(ui.ctx());
         self.poll_settings();
         self.poll_presets(ui.ctx());
@@ -3876,7 +3888,6 @@ impl ArchiveWorkspace {
         self.poll_help();
         self.poll_desktop_setup();
         self.poll_relocation(ui.ctx());
-        self.poll_post_actions(ui.ctx());
         // The click that ended the inline editor selects its row once the
         // typed name is staged.
         if self.rename_in_flight.is_none()
@@ -7627,7 +7638,11 @@ impl ArchiveWorkspace {
         }
         match step {
             extract_into::ConflictStep::Stay => {}
-            extract_into::ConflictStep::ShowChoices { row, anchor } => {
+            extract_into::ConflictStep::ShowChoices {
+                row,
+                anchor,
+                button,
+            } => {
                 if self.extraction.open
                     && !self.menu_open()
                     && let ExtractionState::Conflicts(conflicts) = &self.extraction.state
@@ -7649,7 +7664,7 @@ impl ArchiveWorkspace {
                             },
                         })
                         .collect();
-                    self.open_context_menu(entries, anchor);
+                    self.open_choice_menu_in(context.viewport_id(), entries, anchor, button);
                 }
             }
             extract_into::ConflictStep::Extract => self.extract_with_choices(context),
@@ -9222,6 +9237,16 @@ impl ArchiveWorkspace {
                     let label = ui.colored_label(ui.visuals().error_fg_color, error);
                     status_announcement::hide_duplicate(&label);
                 }
+                if let Some(warning) = self.damage_warning() {
+                    ui.colored_label(ui.visuals().error_fg_color, warning);
+                }
+                if let Some(snapshot) = self.recovered_listing() {
+                    // The first notice explains every recovered listing. Keep a
+                    // specific early stop visible even with the Inspector hidden.
+                    for warning in snapshot.warnings.iter().skip(1) {
+                        ui.label(escape_display(warning));
+                    }
+                }
                 if let Some(waiting) = self.system_open_waiting() {
                     ui.label(waiting);
                 }
@@ -9426,6 +9451,7 @@ impl ArchiveWorkspace {
         self.archive_drag_writing()
             || !cfg!(target_os = "macos")
             || self.newer_settings_notice_visible()
+            || self.recovered_listing().is_some()
             || self.error.is_some()
             || self.system_open.is_some()
             || self.source_changed
@@ -10694,11 +10720,29 @@ impl ArchiveWorkspace {
     /// An archive inside another lists the levels behind it first: the
     /// file, the folders that hold the next archive, that archive, down to
     /// the focused folder (#54).
-    pub fn native_archive_path(&self) -> Option<(egui::Rect, Vec<String>, Option<String>)> {
+    pub fn native_archive_path(
+        &self,
+    ) -> Option<(egui::Rect, Vec<ArchivePathLevel>, Option<String>)> {
         let bounds = self.native_archive_path_bounds?;
         let (items, leaf) = self.path_items(Self::MAX_DISPLAYED_ARCHIVE_FOLDERS)?;
-        let parts = items.into_iter().map(|item| item.label).collect();
+        let parts = items
+            .into_iter()
+            .map(|item| {
+                if item.folder.is_some() {
+                    ArchivePathLevel::Folder(item.label)
+                } else {
+                    ArchivePathLevel::Archive(item.label)
+                }
+            })
+            .collect();
         Some((bounds, parts, leaf))
+    }
+
+    /// The same premultiplied RGBA icon as in the file list, when ready.
+    /// No name means a folder. A supplied name contributes only its suffix.
+    #[cfg(target_os = "macos")]
+    pub fn native_path_artwork(&mut self, name: Option<&str>) -> Option<Arc<[u8]>> {
+        self.file_icons.as_mut()?.path_artwork(name)
     }
 
     pub fn open_archive_path_level(&mut self, level: usize, context: &egui::Context) {
@@ -12063,7 +12107,7 @@ impl ArchiveWorkspace {
                                             || bounded_display(&detail.value),
                                             str::to_owned,
                                         ),
-                                    _ => detail_display(detail),
+                                    _ => info_card_value(detail),
                                 };
                                 (detail.label, value)
                             }));
@@ -12666,7 +12710,7 @@ impl ArchiveWorkspace {
                         command: MenuCommand::ShowChecksum(choice),
                     })
                     .collect();
-                self.open_context_menu(entries, button.rect.left_bottom());
+                self.open_choice_menu(entries, &button);
             }
             let ready = !menu_open
                 && !self.blocks_selection
@@ -16394,6 +16438,24 @@ fn location_rows(
         }
     }
     rows
+}
+
+/// Keep the exact size together when the Inspector wraps a volume row.
+/// Only the final count in each escaped line is a size. An earlier count
+/// can be part of a filename. Leave the provider and capture text alone.
+fn info_card_value(detail: &arcforge_core::archive::FormatDetail) -> String {
+    let value = detail_display(detail);
+    if !matches!(detail.label, "Volume files" | "Size of all volumes") {
+        return value;
+    }
+    value
+        .split('\n')
+        .map(|line| match line.strip_suffix(" bytes)") {
+            Some(prefix) if prefix.contains('(') => format!("{prefix}\u{a0}bytes)"),
+            _ => line.to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// A format detail as the Info card shows it: a list one item to a line,

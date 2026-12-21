@@ -2354,7 +2354,15 @@ fn archive_path_follows_the_selected_file_and_opens_its_parent_folder() {
     workspace.native_archive_path_bounds = Some(egui::Rect::ZERO);
     workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
     let (_, folders, file) = workspace.native_archive_path().unwrap();
-    assert_eq!(folders, ["fixture.zip", "Documents", "Notes"]);
+    use ArchivePathLevel::{Archive, Folder};
+    assert_eq!(
+        folders,
+        [
+            Archive("fixture.zip".into()),
+            Folder("Documents".into()),
+            Folder("Notes".into())
+        ]
+    );
     assert_eq!(file.as_deref(), Some("Guide.txt"));
 
     workspace.open_archive_path_level(3, &context);
@@ -2385,7 +2393,11 @@ fn opening_an_archive_path_ancestor_clears_a_selection_hidden_in_that_folder() {
     assert!(matches!(workspace.rows.as_slice(), [row] if row.folder.is_some()));
     assert_eq!(workspace.selection_count(), 0);
     let (_, folders, file) = workspace.native_archive_path().unwrap();
-    assert_eq!(folders, ["fixture.zip", "Documents"]);
+    use ArchivePathLevel::{Archive, Folder};
+    assert_eq!(
+        folders,
+        [Archive("fixture.zip".into()), Folder("Documents".into())]
+    );
     assert_eq!(file, None);
 }
 
@@ -7567,26 +7579,38 @@ fn one_line_inspector_sizes_keep_the_nominal_property_row_height() {
 
 #[test]
 fn inspector_volume_card_shows_each_exact_size_at_compact_width() {
-    let rows = [
-        (
+    assert!(assert_volume_card_fits(180.0));
+    for width in [245.0, 256.0, 264.0, 270.0, 296.0] {
+        assert_volume_card_fits(width);
+    }
+    assert!(!assert_volume_card_fits(360.0));
+}
+
+fn assert_volume_card_fits(width: f32) -> bool {
+    use arcforge_core::archive::FormatDetail;
+
+    let details = [
+        FormatDetail::list(
             "Volume files",
-            [
+            vec![
                 format!("1. Field.z01, {}", detailed_size(65_536)),
                 format!("2. Field.z02, {}", detailed_size(65_512)),
                 format!("3. Field.zip, {}", detailed_size(1_046)),
-            ]
-            .join("\n"),
+            ],
         ),
-        ("Size of all volumes", detailed_size(132_094)),
-        ("Opened from", "volume 1 (Field.z01)".into()),
+        FormatDetail::new("Size of all volumes", detailed_size(132_094)),
+        FormatDetail::new("Opened from", "volume 1 (Field.z01)".into()),
     ];
+    let rows = details
+        .each_ref()
+        .map(|detail| (detail.label, info_card_value(detail)));
     let context = egui::Context::default();
     configure_style(&context);
     let mut output = context.run_ui(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
-                egui::vec2(270.0, 420.0),
+                egui::vec2(width, 420.0),
             )),
             ..Default::default()
         },
@@ -7598,31 +7622,76 @@ fn inspector_volume_card_shows_each_exact_size_at_compact_width() {
 
     let painted = |expected: &str| {
         output.shapes.iter().find_map(|shape| match &shape.shape {
-            egui::Shape::Text(text) if text.galley.job.text == expected => {
+            egui::Shape::Text(text) if text.galley.job.text.replace('\u{a0}', " ") == expected => {
                 Some((text, shape.clip_rect))
             }
             _ => None,
         })
     };
-    for (name, value) in [&rows[1], &rows[0]] {
-        let (heading, _) = painted(name).unwrap();
-        let mut previous_bottom = f32::NEG_INFINITY;
-        for (index, item) in value.split('\n').enumerate() {
-            let (text, clip) = painted(item).expect("each listed value has its own label");
+    // The font determines when a compact card stacks. A stacked list is one
+    // multiline label. In two columns, each item has its own right-aligned label.
+    let stacked = painted(&detail_display(&details[0])).is_some();
+    let mut previous_bottom = f32::NEG_INFINITY;
+    for detail in &details[..2] {
+        let name = detail.label;
+        let value = detail_display(detail);
+        let (heading, clip) = painted(name).unwrap();
+        let label = heading.galley.rect.translate(heading.pos.to_vec2());
+        assert!(!heading.galley.elided && clip.expand(1.0).contains_rect(label));
+        assert!(label.top() >= previous_bottom - 1.0);
+        let items: Vec<_> = if stacked {
+            vec![value.as_str()]
+        } else {
+            value.lines().collect()
+        };
+        for (index, item) in items.into_iter().enumerate() {
+            let (text, clip) = painted(item).expect("all listed values must be present");
             let rect = text.galley.rect.translate(text.pos.to_vec2());
-            assert!(
-                !text.galley.elided,
-                "{name} lost part of {}",
-                text.galley.job.text
-            );
+            assert!(!text.galley.elided, "{name} lost part of {item}");
+            let lines: Vec<_> = text
+                .galley
+                .rows
+                .iter()
+                .map(|row| row.text().replace('\u{a0}', " "))
+                .collect();
+            for entry in item.lines() {
+                let (_, count) = entry.rsplit_once(" (").unwrap();
+                let parenthetical = format!("({count}");
+                assert!(
+                    lines.iter().any(|line| line.contains(&parenthetical)),
+                    "at {width} points, keep {parenthetical} on one line: {lines:?}"
+                );
+            }
             if index == 0 {
-                assert!(rect.left() > heading.pos.x + heading.galley.size().x);
+                let separated = if stacked {
+                    rect.top() > label.bottom()
+                } else {
+                    rect.left() > label.right()
+                };
+                assert!(
+                    separated,
+                    "at {width} points, {name} occupied {label:?} and {item} occupied {rect:?}"
+                );
             }
             assert!(rect.top() >= previous_bottom - 1.0);
             previous_bottom = rect.bottom();
             assert!(clip.expand(1.0).contains_rect(rect), "{rect:?}, {clip:?}");
         }
     }
+    stacked
+}
+
+#[test]
+fn the_volume_card_only_groups_the_trailing_size() {
+    let line = "1. Notes (123 bytes).z01, 64 KiB (65,536 bytes)";
+    let files = arcforge_core::archive::FormatDetail::list("Volume files", vec![line.into()]);
+    assert_eq!(
+        info_card_value(&files),
+        "1. Notes (123 bytes).z01, 64 KiB (65,536\u{a0}bytes)"
+    );
+    assert_eq!(detail_display(&files), line);
+    let name = arcforge_core::archive::FormatDetail::new("Stored name", "Notes (123 bytes)".into());
+    assert_eq!(info_card_value(&name), name.value);
 }
 
 #[test]

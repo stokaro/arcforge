@@ -3,6 +3,8 @@
 //! A page is a task of the user. It shows only what this build can do, and
 //! every row has one line that says what the choice changes.
 
+pub(super) mod icons;
+
 use std::sync::Arc;
 
 use arcforge_core::EditionFeature;
@@ -88,6 +90,7 @@ mod key {
     pub const NOT_ARCHIVES: u16 = 43;
     pub const EDITORS: u16 = 44;
     pub const FORMATS: u16 = 50;
+    pub const EXPLORER_ICONS: u16 = 51;
     pub const PLACES: u16 = 60;
     pub const PLACE_NAME: u16 = 61;
     pub const FORGET_PASSWORDS: u16 = 70;
@@ -302,11 +305,14 @@ impl ArchiveWorkspace {
                 self.saving_rows(),
             ),
             SettingsPage::Opening => ("Opening Files", "doc", self.opening_rows(state)),
-            SettingsPage::Formats => (
-                "Formats",
-                "doc.zipper",
-                vec![self.formats_row(key::FORMATS, &mut state.formats, context)],
-            ),
+            SettingsPage::Formats => ("Formats", "doc.zipper", {
+                let mut rows = Vec::new();
+                if let Some(picker) = self.archive_icon_picker() {
+                    rows.push(self.forms.icons.row(picker, context));
+                }
+                rows.push(self.formats_row(key::FORMATS, &mut state.formats, context));
+                rows
+            }),
             SettingsPage::Places => ("Places", "folder", self.places_rows(state)),
             SettingsPage::Filters => (
                 "Filters",
@@ -923,6 +929,13 @@ impl ArchiveWorkspace {
 
     fn choose_setting(&mut self, row: u16, option: usize, context: &egui::Context) {
         match row {
+            key::EXPLORER_ICONS => {
+                if self.forms.settings.is_some()
+                    && let Some(picker) = self.archive_icon_picker()
+                {
+                    self.forms.icons.choose(picker, option, context);
+                }
+            }
             key::APPEARANCE => {
                 if let Some(choice) = Appearance::ALL.get(option) {
                     self.set_appearance(*choice, context);

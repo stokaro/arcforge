@@ -16,12 +16,14 @@ use windows_sys::Win32::UI::HiDpi::{
 };
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetMenu, GetWindowLongW, GetWindowPlacement,
-    GetWindowRect, HTCAPTION, HTCLIENT, HTTOP, IsWindowVisible, IsZoomed, NCCALCSIZE_PARAMS,
-    SM_CXPADDEDBORDER, SM_CXSIZE, SM_CYSIZEFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SetWindowPlacement, SetWindowPos, WINDOWPLACEMENT, WM_NCCALCSIZE,
-    WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
-    WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_THEMECHANGED, WS_MAXIMIZE,
+    GUI_INMOVESIZE, GUITHREADINFO, GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetGUIThreadInfo,
+    GetMenu, GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId,
+    HTCAPTION, HTCLIENT, HTTOP, IsWindowVisible, IsZoomed, NCCALCSIZE_PARAMS, SM_CXPADDEDBORDER,
+    SM_CXSIZE, SM_CYSIZEFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SetWindowPlacement, SetWindowPos, WINDOWPLACEMENT, WM_ENTERSIZEMOVE,
+    WM_EXITSIZEMOVE, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP,
+    WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_THEMECHANGED,
+    WS_MAXIMIZE,
 };
 
 use crate::OwnerWindow;
@@ -37,7 +39,31 @@ struct State {
     height: Cell<i32>,
     menu_right: Cell<i32>,
     buttons: Cell<i32>,
+    /// Inside the system's move or size loop on the frame.
+    moving: Cell<bool>,
     repaint: Box<dyn Fn()>,
+}
+
+/// Check the standard frame when ArcForge has no title band to receive
+/// WM_ENTERSIZEMOVE, including on Windows 10. Several archive windows use
+/// the same GUI thread, so only the window in its move loop should wait.
+pub fn system_frame_moving(owner: OwnerWindow) -> bool {
+    let window = owner as HWND;
+    let mut info = GUITHREADINFO {
+        cbSize: size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: the first call only queries a handle. The second fills a
+    // local structure of the size declared above. Never query thread
+    // zero, which would describe the foreground thread instead.
+    unsafe {
+        let thread = GetWindowThreadProcessId(window, null_mut());
+        thread != 0 && GetGUIThreadInfo(thread, &raw mut info) != 0 && moving_frame(&info, window)
+    }
+}
+
+fn moving_frame(info: &GUITHREADINFO, window: HWND) -> bool {
+    info.flags & GUI_INMOVESIZE != 0 && info.hwndMoveSize == window
 }
 
 /// The title band on a composited Windows 11 window, owned by its UI thread.
@@ -72,6 +98,7 @@ impl TitleBar {
             height: Cell::new(size.height_px),
             menu_right: Cell::new(i32::MAX),
             buttons: Cell::new(size.caption_buttons_px),
+            moving: Cell::new(false),
             repaint: Box::new(repaint),
         });
         // SAFETY: Registration is on the owner thread. The boxed state has
@@ -133,6 +160,11 @@ impl TitleBar {
             height_px: self.state.height.get(),
             caption_buttons_px: self.state.buttons.get(),
         }
+    }
+
+    /// Whether the user is moving or resizing the window by its frame.
+    pub fn moving(&self) -> bool {
+        self.state.moving.get()
     }
 
     pub fn set_menu_right(&self, pixels: i32) {
@@ -296,6 +328,12 @@ unsafe extern "system" fn window_message(
     }
     match message {
         WM_SETTINGCHANGE | WM_SYSCOLORCHANGE | WM_THEMECHANGED => (state.repaint)(),
+        WM_ENTERSIZEMOVE => state.moving.set(true),
+        WM_EXITSIZEMOVE => {
+            state.moving.set(false);
+            // A size that waited for the end of the move is checked now.
+            (state.repaint)();
+        }
         WM_NCCALCSIZE if wparam != 0 && lparam != 0 => {
             let params = lparam as *mut NCCALCSIZE_PARAMS;
             // SAFETY: With wParam true, lParam points to NCCALCSIZE_PARAMS.
@@ -358,4 +396,24 @@ unsafe extern "system" fn window_message(
     }
     // SAFETY: Forward unhandled messages using their original arguments.
     unsafe { DefSubclassProc(window, message, wparam, lparam) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_frame_being_moved_on_its_thread_defers_fitting() {
+        let owner = std::ptr::without_provenance_mut(1);
+        let sibling = std::ptr::without_provenance_mut(2);
+        let mut info = GUITHREADINFO {
+            flags: GUI_INMOVESIZE,
+            hwndMoveSize: owner,
+            ..Default::default()
+        };
+        assert!(moving_frame(&info, owner));
+        assert!(!moving_frame(&info, sibling));
+        info.flags = 0;
+        assert!(!moving_frame(&info, owner));
+    }
 }

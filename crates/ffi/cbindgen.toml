@@ -21,6 +21,8 @@ include = [
   "ArcforgeStatus",
   "ArcforgePhase",
   "ArcforgeEntryKind",
+  "ArcforgeFolderPlatform",
+  "ArcforgeOmission",
   "ArcforgeOperation",
   "ArcforgeTestOutcome",
   "ArcforgeConflict",
@@ -28,6 +30,14 @@ include = [
 ]
 
 [export.rename]
+"ArcforgeReads" = "arcforge_reads"
+"ArcforgeMember" = "arcforge_member"
+"ArcforgeCache" = "arcforge_cache"
+"ArcforgeFolder" = "arcforge_folder"
+"ArcforgeFolderItem" = "arcforge_folder_item"
+"ArcforgeFolderPlatform" = "arcforge_folder_platform"
+"ArcforgeOmission" = "arcforge_omission"
+"ArcforgeFolderOmission" = "arcforge_folder_omission"
 "ArcforgeStatus" = "arcforge_status"
 "ArcforgePhase" = "arcforge_phase"
 "ArcforgeProgress" = "arcforge_progress"

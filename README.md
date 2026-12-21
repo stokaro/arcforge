@@ -48,6 +48,7 @@ cargo xtask package
 
 ## What works now
 
+- [Read an archive as a folder on Linux](docs/automation.md#read-an-archive-as-a-folder-on-linux) with `afc mount example.zip`. Browse the printed path until you unmount it. This requires FUSE 3.
 - ZIP/ZIP64 metadata, stable entry IDs within a snapshot, and original filename/extra-field/comment bytes.
 - A BetterZip 6-oriented workspace with filesystem Favorites, a virtualized Outline/Flat contents table, selection, search, and Info/Preview. Open one archive through a native picker, startup argument, or file drop. [Reference decisions and remaining gaps](docs/reference/betterzip-6.md) and [actual screenshots](screenshots/README.md) record the current fidelity.
 - Bounded text/hex previews of complete Stored/Deflate entries up to 256 KiB, with CRC32 verification. Archive reads, filename reinterpretation, search preparation, and previews run on one cancellable worker outside the UI thread.

@@ -716,6 +716,28 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Ok((bytes, self.preview_checks_data()))
     }
 
+    /// Verify the source once for a group of direct member reads.
+    fn start_positioned(
+        &self,
+        _limits: &ArchiveLimits,
+        _cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        Err(ArchiveError::Unsupported(
+            "this provider does not offer positioned reads".into(),
+        ))
+    }
+
+    /// Use the checked listing and revalidate the selected member on open.
+    fn open_positioned(
+        self: Arc<Self>,
+        _entry: EntryId,
+        _policy: &FilenamePolicy,
+        _limits: &ArchiveLimits,
+        _cancel: &CancellationToken,
+    ) -> Result<Option<EntryPreviewRange>, ArchiveError> {
+        Ok(None)
+    }
+
     /// Whether retained metadata allows a direct range view.
     fn supports_preview_range(&self, _entry: EntryId) -> bool {
         false
@@ -752,6 +774,18 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
     /// checksum the archive records. A TAR records none.
     fn preview_checks_data(&self) -> bool {
         true
+    }
+
+    /// A cache fill after the group has verified the listing. Providers
+    /// retain their normal stream checks unless they can validate a local
+    /// member against the checked listing.
+    fn begin_positioned_stream<'a>(
+        &'a self,
+        reads: &'a super::PositionedReads,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+    ) -> Result<ArchiveStream<'a>, ArchiveError> {
+        self.begin_stream(reads.policy_for(self)?, limits, cancel)
     }
 
     fn begin_stream<'a>(

@@ -24,15 +24,14 @@
 //! ```
 //!
 //! Another window that pastes the items does not read them in place: it
-//! links or copies them into a transfer folder of its own session first,
-//! so they stay while its staged edits need them, whatever the source
-//! window does. A cut moves only after the target saved: the target lists
-//! what it saved in `moved.json`, and the source window stages the removal
-//! of exactly those items, as an edit it saves like any other.
+//! first copies them into its own session. Closing the source window or
+//! editing a file on the clipboard cannot change a pending paste. For a
+//! cut, the target records what it saved in `moved.json`. Only then does
+//! the source stage the removal of those items as an ordinary edit.
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::io::{self, Read as _};
+use std::io::{self, Read as _, Write as _};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
@@ -46,7 +45,9 @@ use super::copy::Sensitivity;
 use super::folder::{FOLDER_PREFIX, FOLDER_RECORD, FolderRecord, PrivateFolder};
 use super::session::{LOCK_FILE, SESSION_PREFIX, Session, write_atomic};
 use super::{RECORD_FORMAT, hex, private};
-use crate::archive::{ArchiveError, CancellationToken};
+use crate::archive::free_space::{SpaceChecked, check_needed, volume_space};
+use crate::archive::inputs::InputStamp;
+use crate::archive::{ArchiveError, CancellationToken, StagedInput};
 
 /// The purpose word of a transfer folder.
 const PURPOSE: &str = "transfer";
@@ -514,8 +515,7 @@ impl Ticket {
     }
 }
 
-/// Items of transfers linked or copied into a transfer folder of this
-/// session.
+/// Items copied into a transfer folder of this session.
 #[derive(Debug)]
 pub struct Imported {
     /// Keep it while staged inputs read from it.
@@ -558,9 +558,8 @@ impl ImportedTicket {
     }
 }
 
-/// Link or copy the sources that ArcForge extracted for a transfer, of this
-/// window or another, into a new transfer folder of `session`. Returns
-/// `None` when no source is one.
+/// Copy items from ArcForge transfers into a new folder owned by `session`.
+/// Returns `None` when none of the sources belong to a transfer.
 pub fn import(
     session: &Arc<Session>,
     sources: &[PathBuf],
@@ -619,13 +618,7 @@ pub fn import(
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)?;
         }
-        if let Err(error) = copy_tree(source, &target, cancel) {
-            return Err(if cancel.is_cancelled() {
-                ArchiveError::Cancelled
-            } else {
-                error.into()
-            });
-        }
+        copy_tree(source, &target, cancel)?;
         imported.push(target);
     }
     Ok(Some(Imported {
@@ -635,31 +628,58 @@ pub fn import(
     }))
 }
 
-/// Link or copy `source` to `target`, which does not exist, without
-/// following links: a link is created again as a link.
-fn copy_tree(source: &Path, target: &Path, cancel: &CancellationToken) -> io::Result<()> {
+/// Copy `source` to `target`, which does not exist, without following
+/// links: a link is created again as a link.
+fn copy_tree(source: &Path, target: &Path, cancel: &CancellationToken) -> Result<(), ArchiveError> {
     let mut pending = vec![(source.to_path_buf(), target.to_path_buf())];
     while let Some((from, to)) = pending.pop() {
-        if cancel.is_cancelled() {
-            return Err(io::Error::new(io::ErrorKind::Interrupted, "canceled"));
-        }
-        let metadata = fs::symlink_metadata(&from)?;
+        cancel.check()?;
+        let (metadata, stamp) = InputStamp::read_path(&from)?;
         let kind = metadata.file_type();
         if kind.is_symlink() {
             copy_link(&from, &to)?;
         } else if kind.is_dir() {
             fs::create_dir(&to)?;
             for entry in fs::read_dir(&from)? {
+                cancel.check()?;
                 let entry = entry?;
                 pending.push((entry.path(), to.join(entry.file_name())));
             }
         } else if kind.is_file() {
-            // A link shares the extracted data; another volume or a file
-            // system without links gets a copy.
-            if fs::hard_link(&from, &to).is_err() {
-                fs::copy(&from, &to)?;
-            }
+            let input = StagedInput::new(from, &metadata, &jiff::tz::TimeZone::UTC, stamp);
+            let file = fs::File::create_new(&to)?;
+            check_needed(volume_space(&file), input.size)?;
+            let mut output = SpaceChecked::new(file);
+            copy_contents(&input, cancel, |chunk| output.write_all(chunk))?;
+            let file = output.finish()?;
+            file.set_modified(metadata.modified()?.into_std())?;
+            file.set_permissions(metadata.permissions().into_std(&file)?)?;
+        } else {
+            return Err(ArchiveError::InputUnavailable {
+                path: from.to_string_lossy().into_owned(),
+                reason: "cannot be pasted into an archive".into(),
+            });
         }
+    }
+    cancel.check()
+}
+
+/// Give the paste independent bytes. A hard link shares the change time:
+/// a second paste or closing the source could interrupt an unrelated Save.
+/// Check the open file as Save does, then check that the clipboard path
+/// still names that file before accepting an item from a Cut.
+fn copy_contents(
+    input: &StagedInput,
+    cancel: &CancellationToken,
+    sink: impl FnMut(&[u8]) -> io::Result<()>,
+) -> Result<(), ArchiveError> {
+    crate::archive::provider::copy_verified(input, cancel, sink)?;
+    let (_, current) = InputStamp::read_path(&input.source)?;
+    if input.stamp != current || input.stamp.change_time != current.change_time {
+        return Err(ArchiveError::InputUnavailable {
+            path: input.source.to_string_lossy().into_owned(),
+            reason: "changed during Paste".into(),
+        });
     }
     Ok(())
 }

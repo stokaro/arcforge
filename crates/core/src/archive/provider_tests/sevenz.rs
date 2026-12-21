@@ -882,3 +882,101 @@ fn a_7z_header_with_a_large_dictionary_opens_within_its_size() {
         }
     );
 }
+
+// Read the two files from a single cursor even when the file manager
+// supplied their ordinals in the opposite order.
+#[test]
+fn decoded_cache_reads_adjacent_solid_files_once_and_keeps_both() {
+    let source = solid_fixture();
+    let snapshot = std::sync::Arc::new(source.open());
+    let limits = StreamLimits {
+        max_total_bytes: 60,
+        ..StreamLimits::default()
+    };
+    let cancel = CancellationToken::new();
+    let normal = ArchiveLimits::default();
+    let mut store = DecodedCache::new(
+        std::sync::Arc::clone(&snapshot),
+        CacheLimits {
+            max_files: 2,
+            max_bytes: 60,
+        },
+        &normal,
+        &cancel,
+    )
+    .unwrap();
+    let copied = store
+        .prepare(&[4, 3], &limits, &cancel, &mut |_| {})
+        .unwrap();
+    assert_eq!((copied.bytes_written, copied.entries), (60, 2));
+    assert_eq!(copied.bytes_discarded, 0);
+    for id in [4, 3, 4] {
+        let expected = preview_entry(&snapshot, id, &normal, &cancel).unwrap();
+        let data = store
+            .member(id, &cancel)
+            .unwrap()
+            .unwrap()
+            .read_at(0, 200, &normal, &cancel)
+            .unwrap();
+        assert_eq!(data, expected.bytes);
+    }
+    let no_read = StreamLimits {
+        max_read_bytes: 0,
+        ..limits
+    };
+    assert_eq!(
+        store
+            .prepare(&[3, 4], &no_read, &cancel, &mut |_| panic!(
+                "unexpected decode"
+            ))
+            .unwrap(),
+        StreamTotals::default()
+    );
+}
+
+#[test]
+fn decoded_cache_obeys_a_smaller_decoder_budget_at_start() {
+    let source = solid_fixture();
+    let snapshot = std::sync::Arc::new(source.open());
+    let limits = ArchiveLimits {
+        decoder_memory: DecoderMemory::Allowed(16 * 1024),
+        ..ArchiveLimits::default()
+    };
+    let result = DecodedCache::new(
+        snapshot,
+        CacheLimits {
+            max_files: 2,
+            max_bytes: 60,
+        },
+        &limits,
+        &CancellationToken::new(),
+    );
+    assert!(matches!(result, Err(ArchiveError::MemoryNeeded {needed, ..}) if needed == 27 * 1024));
+}
+
+#[test]
+fn decoded_cache_obeys_a_smaller_header_budget_during_preparation() {
+    let source = solid_fixture();
+    let snapshot = std::sync::Arc::new(source.open());
+    let cancel = CancellationToken::new();
+    let mut store = DecodedCache::new(
+        snapshot,
+        CacheLimits {
+            max_files: 2,
+            max_bytes: 60,
+        },
+        &ArchiveLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    let limits = StreamLimits {
+        decoder_memory: DecoderMemory::Allowed(16 * 1024),
+        ..StreamLimits::default()
+    };
+    let result = store.prepare(&[3], &limits, &cancel, &mut |_| {});
+    assert!(
+        matches!(result, Err(ArchiveError::MemoryNeeded {needed, ..}) if needed == 27 * 1024),
+        "{result:?}"
+    );
+    assert_eq!(store.files(), 0);
+}

@@ -3,9 +3,10 @@
 //! like the archive window.
 
 use std::ptr::{null, null_mut};
+use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use arcforge_form::{
@@ -42,7 +43,7 @@ use super::controls::wide;
 use super::dark;
 use super::session::{ACCEPT, CLOSE, PAGES, SEARCH};
 use crate::OwnerWindow;
-use crate::windows::dialog_tests::DESKTOP;
+use crate::windows::dialog_tests::Desktop;
 
 const LIMIT: Duration = Duration::from_secs(10);
 
@@ -158,7 +159,7 @@ struct Shown {
     /// How many texts the window has reported.
     edits: Arc<AtomicU64>,
     owner: Owner,
-    _desktop: MutexGuard<'static, ()>,
+    _desktop: Rc<Desktop>,
 }
 
 impl Shown {
@@ -167,7 +168,10 @@ impl Shown {
     }
 
     fn with(form: Form, modal: bool, points: u16) -> Self {
-        let desktop = DESKTOP.lock().unwrap_or_else(PoisonError::into_inner);
+        Self::on_desktop(&Desktop::acquire(), form, modal, points)
+    }
+
+    fn on_desktop(desktop: &Rc<Desktop>, form: Form, modal: bool, points: u16) -> Self {
         let owner = Owner::new();
         let (sender, events) = mpsc::channel();
         let edits = Arc::new(AtomicU64::new(0));
@@ -196,7 +200,7 @@ impl Shown {
             events,
             edits,
             owner,
-            _desktop: desktop,
+            _desktop: Rc::clone(desktop),
         };
         // The window is visible before a control gets the focus.
         until("a focused control", || {
@@ -2146,9 +2150,10 @@ fn form_tab_reaches_every_control_and_scrolls_it_into_view() {
 
 #[test]
 fn form_follows_the_dark_appearance() {
+    let desktop = Desktop::acquire();
     let mut form = settings();
     form.page = 1;
-    let shown = Shown::new(form.clone());
+    let shown = Shown::on_desktop(&desktop, form.clone(), false, super::FONT_POINTS);
     let back = |list| send(list, LVM_GETBKCOLOR, 0, 0) as u32;
     let light = back(shown.list());
     let field = shown.named("Destination");
@@ -2165,13 +2170,6 @@ fn form_follows_the_dark_appearance() {
 
     // Settings itself can ask for the dark appearance, so the window follows
     // while it is open.
-    struct Light;
-    impl Drop for Light {
-        fn drop(&mut self) {
-            dark::set(false);
-        }
-    }
-    let _light = Light;
     dark::set(true);
     until("a dark list", || back(shown.item(PAGES)) == dark::FIELD);
     shown.settle();
@@ -2182,7 +2180,7 @@ fn form_follows_the_dark_appearance() {
     shown.nothing();
     drop(shown);
 
-    let shown = Shown::new(form);
+    let shown = Shown::on_desktop(&desktop, form, false, super::FONT_POINTS);
     assert_eq!(back(shown.list()), dark::FIELD, "a new window");
     dark::set(false);
     until("a light list", || back(shown.item(PAGES)) == light);
@@ -2193,19 +2191,13 @@ fn form_follows_the_dark_appearance() {
 
 #[test]
 fn form_report_ends_with_a_whole_line() {
-    struct Light;
-    impl Drop for Light {
-        fn drop(&mut self) {
-            dark::set(false);
-        }
-    }
-    let _light = Light;
     let mut form = table_window(log(0..3));
     table(&mut form).selected = Some(0);
     table(&mut form).rows[0].detail = "A line of the report.\n".repeat(40);
     for (look, points) in [(false, 9), (true, 9), (false, 14), (true, 14)] {
+        let desktop = Desktop::acquire();
         dark::set(look);
-        let shown = Shown::with(form.clone(), false, points);
+        let shown = Shown::on_desktop(&desktop, form.clone(), false, points);
         let window = rect(shown.dialog, 0);
         for more in [0, 7, 22] {
             let height = window.bottom - window.top - more;
@@ -2251,6 +2243,7 @@ fn form_pictures() {
     table(&mut activity).selected = Some(2);
     table(&mut activity).rows[2].detail = "Extracted 12 files.\nNothing was skipped.".into();
     for (points, dpi, dark) in [(9, 96, ""), (18, 192, ""), (9, 96, "-dark")] {
+        let desktop = Desktop::acquire();
         dark::set(!dark.is_empty());
         for (name, form) in [
             ("general", settings()),
@@ -2261,7 +2254,7 @@ fn form_pictures() {
             ("rules", rules_window()),
             ("empty", table_window(Vec::new())),
         ] {
-            let shown = Shown::with(form, false, points);
+            let shown = Shown::on_desktop(&desktop, form, false, points);
             if name == "finder" {
                 shown.type_in(shown.item(SEARCH), "archive 1");
             }

@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::Path;
+use std::sync::Arc;
 
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveEdits, ArchivePassword, ArchiveSnapshot, ConflictChoice,
@@ -13,6 +14,7 @@ use arcforge_core::archive::{
 };
 
 use crate::error::{Error, ErrorCode, Result};
+use crate::folder::{FolderIndex, FolderPlatform};
 use crate::job::{Job, Phase, Progress};
 
 /// An entry of an opened archive, stable while that archive stays open.
@@ -45,6 +47,17 @@ pub enum EntryKind {
     /// A device, a pipe or another kind of entry that extraction does not
     /// write.
     Other,
+}
+
+impl EntryKind {
+    pub(crate) fn from_core(kind: CoreKind) -> Self {
+        match kind {
+            CoreKind::File => Self::File,
+            CoreKind::Directory => Self::Directory,
+            CoreKind::Symlink => Self::Symlink,
+            CoreKind::Special => Self::Other,
+        }
+    }
 }
 
 /// One entry of an archive's list.
@@ -229,7 +242,7 @@ pub struct SaveSummary {
 /// file that was opened; one that changed fails with
 /// [`ErrorCode::SourceChanged`].
 pub struct Archive {
-    snapshot: ArchiveSnapshot,
+    snapshot: Arc<ArchiveSnapshot>,
     entries: Vec<Entry>,
 }
 
@@ -294,19 +307,17 @@ impl Archive {
             .map(|entry| Entry {
                 id: EntryId(entry.id),
                 path: entry.name.display.clone(),
-                kind: match entry.kind {
-                    CoreKind::File => EntryKind::File,
-                    CoreKind::Directory => EntryKind::Directory,
-                    CoreKind::Symlink => EntryKind::Symlink,
-                    CoreKind::Special => EntryKind::Other,
-                },
+                kind: EntryKind::from_core(entry.kind),
                 size: entry.container.size,
                 compressed_size: entry.container.packed_size,
                 encrypted: entry.encrypted,
                 modified: entry.modified.clone(),
             })
             .collect();
-        Ok(Self { snapshot, entries })
+        Ok(Self {
+            snapshot: Arc::new(snapshot),
+            entries,
+        })
     }
 
     /// The file the archive was opened from.
@@ -323,6 +334,45 @@ impl Archive {
     /// The archive's entries, in the order the archive lists them.
     pub fn entries(&self) -> &[Entry] {
         &self.entries
+    }
+
+    /// Build a read-only tree of the current list, without opening payloads.
+    /// The job's entry limit applies separately to the input list and to
+    /// visible items including implied directories, excluding the root.
+    pub fn folder_index(&self, platform: FolderPlatform, job: &Job) -> Result<FolderIndex> {
+        FolderIndex::build(&self.snapshot, platform, job)
+    }
+
+    /// Verify the source once for a group of reads of stored ZIP or
+    /// contiguous raw TAR files. Each subsequent open checks the selected
+    /// member. A provider without positioned reads returns Unsupported.
+    pub fn positioned_reads(&self, job: &Job) -> Result<crate::PositionedReads> {
+        Ok(crate::PositionedReads(
+            self.snapshot
+                .positioned_reads(&job.limits().opening(), job.token())?,
+        ))
+    }
+
+    /// Keep a private cache for compressed members. Both the maximum
+    /// file count and total uncompressed bytes must fit. Creating a cache
+    /// verifies the source without decoding any payload. A cache owns its
+    /// reference to the listing, independent of this handle.
+    pub fn decoded_cache(
+        &self,
+        max_files: usize,
+        max_bytes: u64,
+        job: &Job,
+    ) -> Result<crate::DecodedCache> {
+        use arcforge_core::archive::{CacheLimits, DecodedCache};
+        Ok(crate::DecodedCache(DecodedCache::new(
+            Arc::clone(&self.snapshot),
+            CacheLimits {
+                max_files,
+                max_bytes,
+            },
+            &job.limits().opening(),
+            job.token(),
+        )?))
     }
 
     /// Whether this archive supports `operation`, in this build.

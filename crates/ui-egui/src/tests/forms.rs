@@ -781,6 +781,17 @@ struct FakeApplications {
 }
 
 impl Applications for FakeApplications {
+    fn archive_icon_picker(&self) -> Option<&'static crate::ArchiveIconPicker> {
+        static PICKER: crate::ArchiveIconPicker = crate::ArchiveIconPicker::new(|choice| {
+            assert_eq!(
+                std::thread::current().name(),
+                Some("arcforge-archive-icons")
+            );
+            Ok(choice.or(Some(crate::ArchiveIconStyle::Documents)))
+        });
+        Some(&PICKER)
+    }
+
     fn list(&self, name: &str, _icon_pixels: Option<u16>) -> Result<Vec<Application>, String> {
         let ours = name.ends_with(".7z") || self.changed.lock().unwrap().iter().any(|n| n == name);
         let application = |id: &str, default| Application {
@@ -1166,4 +1177,39 @@ fn the_command_list_has_every_command_of_the_menus_and_runs_one() {
     );
     workspace.take_form_updates(&context);
     assert!(workspace.form_window_open(ACTIVITY), "the command ran");
+}
+
+#[test]
+fn explorer_archive_icons_switch_back_without_changing_the_default_app() {
+    use std::time::{Duration, Instant};
+    const ICONS: &str = "File Explorer icons";
+    let context = egui::Context::default();
+    let mut workspace = hosted(FormHost::Modeless);
+    let changed = Arc::new(Mutex::new(Vec::new()));
+    workspace.set_applications(Arc::new(FakeApplications {
+        changed: changed.clone(),
+        refused: &[],
+    }));
+    workspace.open_settings(Some(crate::SettingsPage::Formats));
+    let current = |workspace: &mut ArchiveWorkspace| {
+        let until = Instant::now() + Duration::from_secs(8);
+        loop {
+            let item = row(workspace, ICONS, &context);
+            if item.enabled {
+                let Control::Choice { options, selected } = item.control else {
+                    panic!("expected a menu")
+                };
+                assert_eq!(options, ["Documents", "Zipped folders"]);
+                return selected;
+            }
+            assert!(Instant::now() < until, "{}", item.detail);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+    assert_eq!(current(&mut workspace), 0);
+    for pick in [1, 0] {
+        choose(&mut workspace, ICONS, pick, &context);
+        assert_eq!(current(&mut workspace), pick);
+    }
+    assert!(changed.lock().unwrap().is_empty());
 }

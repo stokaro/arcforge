@@ -126,6 +126,18 @@ CONFIRM_PASSWORD = ["Modify Settings", "OK", "Allow", "Unlock", "Continue"]
 CONFIRM_OPEN = ["Open Anyway", "Open"]
 
 
+def accepted_types(plist):
+    """Cover every document declaration, including packages before per-type icons."""
+    types = []
+    for declaration in plist["CFBundleDocumentTypes"]:
+        if declaration["LSHandlerRank"] != "Alternate":
+            raise Failure("ArcForge must not take over a default file handler")
+        types.extend(declaration["LSItemContentTypes"])
+    if not types or len(set(types)) != len(types):
+        raise Failure("missing or duplicate content types")
+    return types
+
+
 class Failure(Exception):
     pass
 
@@ -1259,10 +1271,10 @@ return "absent"''', timeout=120)
             plist = plistlib.loads((work_mount / APP_NAME / "Contents/Info.plist").read_bytes())
         finally:
             run("hdiutil", "detach", work_mount, check=False)
-        self.types = plist["CFBundleDocumentTypes"][0]["LSItemContentTypes"]
+        self.types = accepted_types(plist)
         self.report["declared"] = {
             "types": self.types,
-            "rank": plist["CFBundleDocumentTypes"][0]["LSHandlerRank"],
+            "rank": "Alternate",
             "minimum_macos": plist.get("LSMinimumSystemVersion"),
         }
         fixtures = self.fixtures()

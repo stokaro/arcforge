@@ -381,6 +381,7 @@ fn first_screen(out: &mut Writer, tree: &Command) {
                 "preset",
                 "formats",
                 "mc",
+                "mount",
                 "quicklook",
             ]),
         ),

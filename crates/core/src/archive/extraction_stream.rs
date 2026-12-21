@@ -260,6 +260,10 @@ fn stream_tar(
     let operation = (|| -> Result<(), ArchiveError> {
         let root_dir = root.open(&mut identity)?;
         marker.directory(&root_dir)?;
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
+        if options.preserve_metadata {
+            homes.new_tree(&root_dir);
+        }
         let mut writer = Writer {
             options,
             limits,
@@ -308,6 +312,9 @@ fn stream_tar(
         ended = Some(pass);
         Ok(())
     })();
+    // Release the locked stage before testing whether an unwritten
+    // output tree is empty enough to remove.
+    report.warnings.extend(homes.take_warnings());
     // A stop before any entry was written, other than a cancel, leaves no
     // folder: the file is left to an open, which refuses or diagnoses it
     // before writing, as it would have without streaming.
@@ -319,7 +326,6 @@ fn stream_tar(
             "the extraction stopped before it wrote anything",
         ));
     }
-    report.warnings.extend(homes.take_warnings());
     report.apple_double = outcomes.into_values().collect();
     if left_out {
         report.download_mark = DownloadMarkOutcome::LeftOut;
@@ -655,7 +661,7 @@ struct Writer<'w, 'm> {
     /// Entries read, skipped ones included.
     seen: u64,
     /// The folder the last file went into, known to exist.
-    last_folder: Option<String>,
+    last_folder: Option<(String, Option<Identity>)>,
     /// Entries that have no output path, such as skipped ones, by path.
     others: HashMap<String, Other>,
     deferred: BTreeMap<EntryId, Deferred>,
@@ -669,6 +675,30 @@ struct Writer<'w, 'm> {
     #[cfg(windows)]
     pinned: HashMap<String, Dir>,
     apple: Apple,
+}
+
+/// A failed stream may need to remove the partial file. An exclusive
+/// whole-path create has no parent handle. Only use that path when the
+/// extraction already recorded the parent identity at publication.
+enum CleanupParent {
+    Open(Dir),
+    Recorded(Identity),
+}
+
+impl CleanupParent {
+    fn open(self, root: &Dir, path: &str) -> Result<Dir, ArchiveError> {
+        match self {
+            Self::Open(parent) => Ok(parent),
+            Self::Recorded(expected) => {
+                let current =
+                    open_path(root, path).map_err(|_| ArchiveError::DestinationChanged)?;
+                if folder_identity(&current)? != expected {
+                    return Err(ArchiveError::DestinationChanged);
+                }
+                Ok(current)
+            }
+        }
+    }
 }
 
 /// Where a file's bytes come from.
@@ -1170,7 +1200,11 @@ impl Writer<'_, '_> {
                     open_path(self.root_dir, parent)?.remove_dir(name)?;
                     self.report.directories_created =
                         self.report.directories_created.saturating_sub(1);
-                    if self.last_folder.as_deref() == Some(path) {
+                    if self
+                        .last_folder
+                        .as_ref()
+                        .is_some_and(|(last, _)| last == path)
+                    {
                         self.last_folder = None;
                     }
                 }
@@ -1585,18 +1619,30 @@ impl Writer<'_, '_> {
     ) -> Result<Flow, ArchiveError> {
         let id = entry.id;
         let (parent, name) = split_path(path);
-        if self.last_folder.as_deref() != Some(parent) {
-            self.folder(parent)?;
-            self.last_folder = Some(parent.to_owned());
-        }
-        let directory = open_path(self.root_dir, parent)?;
-        let mut file = create_file_with_read(&directory, name, true).map_err(|error| {
+        let identity = match &self.last_folder {
+            Some((last, identity)) if last == parent => *identity,
+            _ => {
+                let identity = self.folder(parent)?;
+                self.last_folder = Some((parent.to_owned(), identity));
+                identity
+            }
+        };
+        let create_error = |error: io::Error| {
             if error.kind() == io::ErrorKind::AlreadyExists {
                 conflict_error(1, vec![path.to_owned()])
             } else {
                 ArchiveError::from(error)
             }
-        })?;
+        };
+        let (file, cleanup) = if let Some(identity) = identity
+            && let Some(file) = super::create_beneath(self.root_dir, path).map_err(create_error)?
+        {
+            (file, CleanupParent::Recorded(identity))
+        } else {
+            let directory = open_path(self.root_dir, parent)?;
+            let file = create_file_with_read(&directory, name, true).map_err(create_error)?;
+            (file, CleanupParent::Open(directory))
+        };
         self.report.incomplete = Some(IncompleteExtractionEntry {
             entry_id: id,
             path: path.to_owned(),
@@ -1607,17 +1653,18 @@ impl Writer<'_, '_> {
         // opened archive is.
         self.marker.file(&file, self.display_root, Some(path))?;
         let before = self.report.bytes_written;
-        match self.copy(&mut file, &directory, id, data) {
+        match self.copy(&file, id, data) {
             Ok(()) => {}
             Err(copy @ (Copy::Damaged | Copy::Early(_))) => {
                 // The entry is not complete, so it is not an entry, as a
                 // listing leaves it out. Only the file just made is removed,
                 // and none of its bytes count.
                 let identity = Identity::of(&file).map_err(ArchiveError::from)?;
-                drop(file);
+                let directory = cleanup.open(self.root_dir, parent)?;
                 identity
                     .check_named(&directory, name)
                     .map_err(|_| ArchiveError::DestinationChanged)?;
+                drop(file);
                 directory.remove_file(name)?;
                 self.report.bytes_written = before;
                 self.report.incomplete = None;
@@ -1640,18 +1687,20 @@ impl Writer<'_, '_> {
             self.item_arrived(path, Item::File(&file));
         }
         let from = self.report.warnings.len();
-        let mut restored = Restored::default();
-        if let Some(metadata) = self
+        let (restored, identity) = if let Some(metadata) = self
             .options
             .preserve_metadata
             .then(|| ExtractionEntryMetadata::from_entry(entry))
             .filter(|metadata| metadata.has_restorable_fields())
         {
             let applied = metadata.restore_file(&file, path);
-            restored = applied.restored();
+            let state = (applied.restored(), applied.identity);
             applied.report(self.report);
-        }
-        let out = match Identity::of(&file) {
+            state
+        } else {
+            (Restored::default(), None)
+        };
+        let out = match identity.map_or_else(|| Identity::of(&file), Ok) {
             Ok(identity) => Out::File {
                 identity,
                 restored,
@@ -1676,18 +1725,15 @@ impl Writer<'_, '_> {
 
     /// Copy `data` into `file`, keeping the free-space reserve of the
     /// folder's volume.
-    fn copy(
-        &mut self,
-        file: &mut File,
-        directory: &Dir,
-        id: EntryId,
-        data: Data<'_>,
-    ) -> Result<(), Copy> {
+    fn copy(&mut self, file: &File, id: EntryId, data: Data<'_>) -> Result<(), Copy> {
         let (started, limits, cancel) = (self.started, self.limits, self.cancel);
         let done = self.ledger.done_count;
         let report = &mut *self.report;
         let progress = &mut *self.progress;
-        let mut guard = SpaceGuard::new(file, directory);
+        // Query free space on the actual output volume through the open
+        // file, including when a subdirectory is a separate mount.
+        let mut writer = file;
+        let mut guard = SpaceGuard::new(&mut writer, file);
         let mut sink = |chunk: &[u8]| -> Result<(), ArchiveError> {
             check_job(started, limits, cancel)?;
             guard.write_all(chunk)?;

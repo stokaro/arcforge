@@ -341,6 +341,9 @@ fn the_examples_work() {
                 }
             }
             "mc" if path == "mc view prune" => views(&folder),
+            "mount" => {
+                good(&folder, "create source.tar src");
+            }
             "create" => fs::create_dir(folder.path("packed")).unwrap(),
             _ => {}
         }
@@ -351,6 +354,24 @@ fn the_examples_work() {
             }
             let (words, target) = shell(&example, &values);
             assert_eq!(words[0], "afc", "{example}");
+            if path == "mount" {
+                // Exercise both commands through opening the real archive,
+                // without ever mounting on the developer's desktop.
+                let output = afc()
+                    .args(&words[1..])
+                    .current_dir(&folder.0)
+                    .env_remove("XDG_RUNTIME_DIR")
+                    .env(PORTABLE_HOME, folder.path("settings"))
+                    .output()
+                    .unwrap();
+                let error = String::from_utf8_lossy(&output.stderr);
+                assert!(
+                    !output.status.success() && output.stdout.is_empty(),
+                    "{example}"
+                );
+                assert!(error.contains("XDG_RUNTIME_DIR"), "{example}: {error}");
+                continue;
+            }
             if example.contains("--ask-") {
                 // It is accepted, and stops only because nobody can be asked.
                 if let Some(output) = run_unasked(&folder, &words[1..]) {

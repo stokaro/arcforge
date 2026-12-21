@@ -1,0 +1,8 @@
+zip application/zip
+7z application/x-7z-compressed
+tar application/x-tar
+tgz application/x-compressed-tar
+tbz2 application/x-bzip-compressed-tar
+tbz2 application/x-bzip2-compressed-tar
+txz application/x-xz-compressed-tar
+tzst application/x-zstd-compressed-tar

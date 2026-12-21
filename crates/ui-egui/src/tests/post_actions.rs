@@ -274,6 +274,61 @@ fn logged(workspace: &ArchiveWorkspace) -> Vec<Arc<ActivityEntry>> {
     entries.map(|(_, entry)| entry.clone()).collect()
 }
 
+/// eframe runs only the logic pass for a minimized window. A notification
+/// after an archive made in the background must not wait until the window
+/// is shown again (#785).
+#[test]
+fn the_actions_start_and_finish_while_the_window_is_minimized() {
+    let fixture = Fixture::new(b"entry.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let desktop = desktop(&mut workspace, &fixture.directory);
+    let plan = PostActionPlan {
+        notify: true,
+        ..PostActionPlan::default()
+    };
+    let actions = created(&workspace, &fixture, &plan, None);
+    workspace.hold_background_actions(Some(actions), false);
+
+    workspace.poll_background(&context);
+    assert!(workspace.actions_ready.is_empty(), "the actions wait");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while workspace.post_actions.can_stop() {
+        workspace.poll_background(&context);
+        assert!(Instant::now() < deadline, "no completion while minimized");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(desktop.asked.lock().unwrap().notices.len(), 1);
+    let entries = logged(&workspace);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].kind, ActivityKind::PostActions);
+    assert_eq!(entries[0].outcome, ActivityOutcome::Completed);
+    workspace.poll_background(&context);
+    assert_eq!(logged(&workspace).len(), 1);
+}
+
+#[test]
+fn a_minimized_window_forgets_the_archive_moved_to_the_trash() {
+    let fixture = Fixture::new(b"entry.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let desktop = desktop(&mut workspace, &fixture.directory);
+    let actions = extracted(&workspace, &fixture, &trash(), &ExtractionSelection::All);
+    workspace.hold_background_actions(Some(actions), false);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while workspace.document.is_some() {
+        workspace.poll_background(&context);
+        assert!(Instant::now() < deadline, "still showing the old archive");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(
+        desktop.asked.lock().unwrap().trashed,
+        std::slice::from_ref(&fixture.path)
+    );
+    assert!(!workspace.recent_archives.contains(&fixture.path));
+    assert_eq!(logged(&workspace).len(), 1);
+}
+
 #[test]
 fn without_a_desktop_there_is_no_host_and_no_plan_passes() {
     assert!(ArchiveWorkspace::default().post_action_host().is_none());

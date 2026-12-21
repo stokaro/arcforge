@@ -341,3 +341,36 @@ fn a_hard_link_exports_the_data_of_its_file() {
     .unwrap();
     assert_eq!(fs::read(&output).unwrap(), b"payload\n");
 }
+
+#[test]
+fn decoded_cache_needs_the_target_ordinal_before_evicting_any_file() {
+    use crate::archive::{CacheLimits, DecodedCache};
+    let mut raw = Raw::default();
+    raw.file(Magic::Ustar, "a.txt", b"payload\n")
+        .link(b'1', "hard", "a.txt");
+    let folder = Folder::new();
+    let snapshot = open(&folder.write("aliases.tar", &raw.end())).unwrap();
+    let cancel = CancellationToken::new();
+    let stream = StreamLimits::default();
+    let mut cache = DecodedCache::new(
+        std::sync::Arc::new(snapshot),
+        CacheLimits {
+            max_files: 1,
+            max_bytes: 8,
+        },
+        &ArchiveLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    cache.prepare(&[0], &stream, &cancel, &mut |_| {}).unwrap();
+    let refused = cache.prepare(&[1], &stream, &cancel, &mut |_| {});
+    assert_eq!((cache.files(), cache.bytes()), (1, 8));
+    assert!(matches!(refused, Err(ArchiveError::Unsupported(_))));
+    assert_eq!(
+        cache
+            .prepare(&[0], &stream, &cancel, &mut |_| {})
+            .unwrap()
+            .entries,
+        0
+    );
+}

@@ -837,8 +837,8 @@ fn verify_bundle_inventory(root: &Path, delivered: &Path, target: &Target) -> Re
     }
     expected.extend(
         crate::package::application_icon_files(&target.target, target.variant)
-            .iter()
-            .map(|&(_, destination)| destination.to_owned()),
+            .into_iter()
+            .map(|(_, destination)| destination),
     );
     let actual = relative_files(delivered, delivered)?;
     if actual != expected {
@@ -1388,6 +1388,9 @@ fn smoke_implemented_commands() -> Vec<&'static str> {
             "mc view prune",
         ]);
     }
+    if cfg!(target_os = "linux") {
+        commands.push("mount");
+    }
     if cfg!(target_os = "macos") {
         commands.push("quicklook status");
     }
@@ -1418,19 +1421,21 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
             let commands = value["data"]["commands"]
                 .as_array()
                 .ok_or("commands response has no array")?;
-            let implemented = smoke_implemented_commands();
-            let mut names = BTreeSet::new();
-            if value["kind"] != "commands"
-                || value["data"]["program"] != "afc"
-                || commands.len() != implemented.len()
-                || commands.iter().any(|command| {
-                    let Some(name) = command["path"].as_str() else {
-                        return true;
-                    };
-                    !names.insert(name) || !implemented.contains(&name)
-                })
-            {
-                return Err("unpacked CLI violated command discovery contract".into());
+            if value["kind"] != "commands" || value["data"]["program"] != "afc" {
+                return Err("unpacked CLI returned the wrong command discovery header".into());
+            }
+            let mut missing: BTreeSet<_> = smoke_implemented_commands().into_iter().collect();
+            for command in commands {
+                let name = command["path"].as_str().ok_or("command has no path")?;
+                if !missing.remove(name) {
+                    return Err(format!(
+                        "unpacked CLI listed an unexpected or duplicate command {name:?}"
+                    )
+                    .into());
+                }
+            }
+            if !missing.is_empty() {
+                return Err(format!("unpacked CLI omitted commands {missing:?}").into());
             }
         } else if index == 2
             && (value["kind"] != "doctor"

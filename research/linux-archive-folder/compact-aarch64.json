@@ -1,0 +1,248 @@
+{
+  "machine": "aarch64",
+  "kernel": "7.0.0-1020-azure",
+  "python": "3.12.3",
+  "cli_sha256": "a8ea6fede61079b1c5733c3d13a8e38bc9fce5b9cbb82cde186a63b44753152e",
+  "trials": [
+    {
+      "files": 1000,
+      "archive_sha256": "8aefc6b0c87a03b2d63319b2692769002d98b72e718bad24c481f0cb52e7b1f1",
+      "ready_ns": 15156882,
+      "ready_kib": {
+        "VmHWM": 15256,
+        "VmRSS": 15256
+      },
+      "last_ns": 3368953,
+      "repeat_median_ns": 147913.5,
+      "repeat_p95_ns": 163745,
+      "list_ns": 767392,
+      "list_kib": {
+        "VmHWM": 15980,
+        "VmRSS": 15980
+      },
+      "miss_median_ns": 841620.5,
+      "miss_p95_ns": 1098370,
+      "cache_bytes": 8704,
+      "final_kib": {
+        "VmHWM": 16352,
+        "VmRSS": 16352
+      }
+    },
+    {
+      "files": 100000,
+      "archive_sha256": "97999151053ff4b33a0d43c245795d336edfcd9c7a16574aa270a9cd3d49ad14",
+      "ready_ns": 716157984,
+      "ready_kib": {
+        "VmHWM": 158524,
+        "VmRSS": 115084
+      },
+      "last_ns": 2169301,
+      "repeat_median_ns": 190422.0,
+      "repeat_p95_ns": 244858,
+      "list_ns": 22599755,
+      "list_kib": {
+        "VmHWM": 158524,
+        "VmRSS": 115868
+      },
+      "miss_median_ns": 886476.5,
+      "miss_p95_ns": 1115891,
+      "cache_bytes": 8704,
+      "final_kib": {
+        "VmHWM": 158524,
+        "VmRSS": 116224
+      }
+    },
+    {
+      "files": 100000,
+      "archive_sha256": "97999151053ff4b33a0d43c245795d336edfcd9c7a16574aa270a9cd3d49ad14",
+      "ready_ns": 715909949,
+      "ready_kib": {
+        "VmHWM": 158528,
+        "VmRSS": 115084
+      },
+      "last_ns": 1900371,
+      "repeat_median_ns": 148105.5,
+      "repeat_p95_ns": 193482,
+      "list_ns": 21475824,
+      "list_kib": {
+        "VmHWM": 158528,
+        "VmRSS": 115864
+      },
+      "miss_median_ns": 946941.5,
+      "miss_p95_ns": 1282740,
+      "cache_bytes": 8704,
+      "final_kib": {
+        "VmHWM": 158528,
+        "VmRSS": 116212
+      }
+    },
+    {
+      "files": 1000,
+      "archive_sha256": "8aefc6b0c87a03b2d63319b2692769002d98b72e718bad24c481f0cb52e7b1f1",
+      "ready_ns": 13831238,
+      "ready_kib": {
+        "VmHWM": 14992,
+        "VmRSS": 14992
+      },
+      "last_ns": 2893780,
+      "repeat_median_ns": 152998.0,
+      "repeat_p95_ns": 170033,
+      "list_ns": 841536,
+      "list_kib": {
+        "VmHWM": 15992,
+        "VmRSS": 15992
+      },
+      "miss_median_ns": 794468.0,
+      "miss_p95_ns": 991345,
+      "cache_bytes": 8704,
+      "final_kib": {
+        "VmHWM": 16368,
+        "VmRSS": 16368
+      }
+    },
+    {
+      "files": 1000,
+      "archive_sha256": "8aefc6b0c87a03b2d63319b2692769002d98b72e718bad24c481f0cb52e7b1f1",
+      "ready_ns": 15165131,
+      "ready_kib": {
+        "VmHWM": 15268,
+        "VmRSS": 15268
+      },
+      "last_ns": 1886722,
+      "repeat_median_ns": 145877.5,
+      "repeat_p95_ns": 164290,
+      "list_ns": 784327,
+      "list_kib": {
+        "VmHWM": 15992,
+        "VmRSS": 15992
+      },
+      "miss_median_ns": 833280.0,
+      "miss_p95_ns": 1031002,
+      "cache_bytes": 8704,
+      "final_kib": {
+        "VmHWM": 16364,
+        "VmRSS": 16364
+      }
+    },
+    {
+      "files": 100000,
+      "archive_sha256": "97999151053ff4b33a0d43c245795d336edfcd9c7a16574aa270a9cd3d49ad14",
+      "ready_ns": 711915591,
+      "ready_kib": {
+        "VmHWM": 158524,
+        "VmRSS": 115084
+      },
+      "last_ns": 2042900,
+      "repeat_median_ns": 186741.5,
+      "repeat_p95_ns": 236986,
+      "list_ns": 21107508,
+      "list_kib": {
+        "VmHWM": 158524,
+        "VmRSS": 115864
+      },
+      "miss_median_ns": 868688.5,
+      "miss_p95_ns": 1109835,
+      "cache_bytes": 8704,
+      "final_kib": {
+        "VmHWM": 158524,
+        "VmRSS": 116220
+      }
+    },
+    {
+      "files": 100000,
+      "archive_sha256": "97999151053ff4b33a0d43c245795d336edfcd9c7a16574aa270a9cd3d49ad14",
+      "ready_ns": 713297188,
+      "ready_kib": {
+        "VmHWM": 158528,
+        "VmRSS": 115084
+      },
+      "last_ns": 1921147,
+      "repeat_median_ns": 148101.0,
+      "repeat_p95_ns": 163857,
+      "list_ns": 20950402,
+      "list_kib": {
+        "VmHWM": 158528,
+        "VmRSS": 115864
+      },
+      "miss_median_ns": 855880.5,
+      "miss_p95_ns": 1106803,
+      "cache_bytes": 8704,
+      "final_kib": {
+        "VmHWM": 158528,
+        "VmRSS": 116212
+      }
+    },
+    {
+      "files": 1000,
+      "archive_sha256": "8aefc6b0c87a03b2d63319b2692769002d98b72e718bad24c481f0cb52e7b1f1",
+      "ready_ns": 13670964,
+      "ready_kib": {
+        "VmHWM": 14980,
+        "VmRSS": 14980
+      },
+      "last_ns": 1791377,
+      "repeat_median_ns": 147353.5,
+      "repeat_p95_ns": 174690,
+      "list_ns": 760704,
+      "list_kib": {
+        "VmHWM": 15988,
+        "VmRSS": 15988
+      },
+      "miss_median_ns": 804416.0,
+      "miss_p95_ns": 1092595,
+      "cache_bytes": 8704,
+      "final_kib": {
+        "VmHWM": 16368,
+        "VmRSS": 16368
+      }
+    },
+    {
+      "files": 1000,
+      "archive_sha256": "8aefc6b0c87a03b2d63319b2692769002d98b72e718bad24c481f0cb52e7b1f1",
+      "ready_ns": 15006529,
+      "ready_kib": {
+        "VmHWM": 15272,
+        "VmRSS": 15272
+      },
+      "last_ns": 1721049,
+      "repeat_median_ns": 151817.5,
+      "repeat_p95_ns": 168634,
+      "list_ns": 790472,
+      "list_kib": {
+        "VmHWM": 15996,
+        "VmRSS": 15996
+      },
+      "miss_median_ns": 810003.5,
+      "miss_p95_ns": 972129,
+      "cache_bytes": 8704,
+      "final_kib": {
+        "VmHWM": 16372,
+        "VmRSS": 16372
+      }
+    },
+    {
+      "files": 100000,
+      "archive_sha256": "97999151053ff4b33a0d43c245795d336edfcd9c7a16574aa270a9cd3d49ad14",
+      "ready_ns": 712231258,
+      "ready_kib": {
+        "VmHWM": 158528,
+        "VmRSS": 115084
+      },
+      "last_ns": 1804874,
+      "repeat_median_ns": 149233.0,
+      "repeat_p95_ns": 173585,
+      "list_ns": 20778201,
+      "list_kib": {
+        "VmHWM": 158528,
+        "VmRSS": 115864
+      },
+      "miss_median_ns": 758535.0,
+      "miss_p95_ns": 992849,
+      "cache_bytes": 8704,
+      "final_kib": {
+        "VmHWM": 158528,
+        "VmRSS": 116212
+      }
+    }
+  ]
+}

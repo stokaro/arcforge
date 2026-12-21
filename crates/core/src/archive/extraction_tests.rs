@@ -1046,6 +1046,49 @@ fn directory_and_destination_symlink_swaps_cannot_escape() {
     }
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn streamed_file_creation_is_exclusive_and_refuses_every_link() {
+    let fixture = Fixture::new(&[]);
+    let base = fixture.0.join("root");
+    let other = fixture.0.join("other");
+    fs::create_dir_all(base.join("real")).unwrap();
+    fs::create_dir(&other).unwrap();
+    std::os::unix::fs::symlink(&other, base.join("outside")).unwrap();
+    std::os::unix::fs::symlink("real", base.join("inside")).unwrap();
+    std::os::unix::fs::symlink(other.join("new"), base.join("real/link")).unwrap();
+    let root = Dir::open_ambient_dir(&base, ambient_authority()).unwrap();
+    let absolute = other.join("new");
+    for path in [
+        "../other/new",
+        absolute.to_str().unwrap(),
+        "outside/new",
+        "inside/new",
+        "real/link",
+        "real/../next",
+    ] {
+        assert!(
+            !matches!(create_beneath(&root, path), Ok(Some(_))),
+            "{path}"
+        );
+    }
+    assert!(other.join("new").symlink_metadata().is_err());
+    assert!(base.join("real/new").symlink_metadata().is_err());
+    assert!(base.join("next").symlink_metadata().is_err());
+    if let Some(file) = create_beneath(&root, "real/file").unwrap() {
+        use std::os::unix::fs::PermissionsExt;
+        drop(file);
+        let path = base.join("real/file");
+        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o077, 0);
+        fs::write(&path, b"before").unwrap();
+        assert_eq!(
+            create_beneath(&root, "real/file").unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(fs::read(path).unwrap(), b"before");
+    }
+}
+
 /// An entry's folder opens with one call where the system refuses links
 /// for the whole path. That call opens the folder the walk opens, and
 /// refuses what the walk refuses: a link anywhere in the path, even one

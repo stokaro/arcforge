@@ -1,0 +1,276 @@
+#!/usr/bin/env python3
+"""Exercise afc mount as an ordinary Linux user on a disposable FUSE 3 host."""
+
+import argparse
+import concurrent.futures
+import contextlib
+import errno
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import select
+import shutil
+import signal
+import stat
+import subprocess
+import tarfile
+import tempfile
+import time
+import zipfile
+
+
+PAYLOAD = bytes(range(256)) * 2201 + b"last"
+LOCKED = Path(__file__).resolve().parents[1] / "tests/fixtures/7zip-26.04-aes-content.hex"
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def zip_fixture(path):
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("Guide café.txt", PAYLOAD)
+        archive.writestr("docs/deflated.txt", PAYLOAD, zipfile.ZIP_DEFLATED)
+        archive.writestr("empty/", b"")
+        for index in range(1200):
+            archive.writestr(f"many/{index:04}.txt", str(index).encode())
+
+
+def tar_fixture(path):
+    mode = "w:gz" if path.suffix == ".gz" else "w"
+    with tarfile.open(path, mode) as archive:
+        member = tarfile.TarInfo("docs/guide.txt")
+        member.size, member.mode = len(PAYLOAD), 0o755
+        archive.addfile(member, io.BytesIO(PAYLOAD))
+        for name, kind, target in [
+            ("copy", tarfile.LNKTYPE, "docs/guide.txt"),
+            ("shortcut", tarfile.SYMTYPE, "docs/guide.txt"),
+            ("unavailable", tarfile.SYMTYPE, "../outside"),
+        ]:
+            link = tarfile.TarInfo(name)
+            link.type, link.linkname = kind, target
+            archive.addfile(link)
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).digest()
+
+
+def denied(operation, errors):
+    try:
+        operation()
+    except OSError as error:
+        if error.errno in errors:
+            return
+        raise
+    raise RuntimeError("an operation that should have failed succeeded")
+
+
+def require_exit(child, expected, timeout=15):
+    rest, diagnostics = child.communicate(timeout=timeout)
+    require(not rest, f"extra output after the ready line: {rest!r}")
+    require(child.returncode in expected, f"exit {child.returncode}: {diagnostics!r}")
+    return diagnostics
+
+
+@contextlib.contextmanager
+def mounted(cli, root, source, *, idle=30, omitted=0, plain=False):
+    runtime, temp = root / "runtime", root / "private"
+    env = dict(os.environ, XDG_RUNTIME_DIR=str(runtime), TMPDIR=str(temp),
+               ARCFORGE_PORTABLE_HOME=str(root / "settings"))
+    args = [cli, "mount", source, "--idle-seconds", str(idle)]
+    if not plain:
+        args.append("--json")
+    child = subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             start_new_session=True)
+    point = None
+    try:
+        require(select.select([child.stdout], [], [], 30)[0], "no mount reply")
+        line = child.stdout.readline()
+        if not line:
+            _, err = child.communicate(timeout=5)
+            raise RuntimeError(f"mount of {source.name} failed: {err!r}")
+        if plain:
+            point = Path(os.fsdecode(line.removesuffix(b"\n")))
+        else:
+            report = json.loads(line)
+            require(report["kind"] == "mount" and report["schema_version"] == 2, report)
+            data = report["data"]
+            require(data["read_only"] is True and data["omitted"] == omitted, data)
+            point = Path(data["path"])
+        require(point.parent == runtime / "arcforge" and point.name.startswith("archive-"), point)
+        require(point.is_mount(), "reported a folder before mounting")
+        require(stat.S_IMODE(point.parent.stat().st_mode) == 0o700, "shared directory")
+        flags = os.statvfs(point).f_flag
+        for flag in [os.ST_RDONLY, os.ST_NODEV, os.ST_NOSUID, os.ST_NOEXEC]:
+            require(flags & flag, f"mount flag {flag} missing from {flags}")
+        yield point, child
+    finally:
+        if child.poll() is None:
+            child.terminate()
+            try:
+                child.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait(timeout=5)
+        child.stdout.close()
+        child.stderr.close()
+    require(not os.path.lexists(point), "mount directory left after unmount")
+    require(not any(f.is_file() for f in temp.rglob("*")), "private copy left after exit")
+
+
+def check_zip(cli, root, path):
+    before = digest(path)
+    with mounted(cli, root, path, plain=True) as (point, child):
+        require(sorted(p.name for p in point.iterdir()) ==
+                ["Guide café.txt", "docs", "empty", "many"], "root listing")
+        require(not list((point / "empty").iterdir()), "empty folder")
+        names = {p.name for p in (point / "many").iterdir()}
+        require(names == {f"{i:04}.txt" for i in range(1200)}, "directory resume")
+        files = [point / "Guide café.txt", point / "docs/deflated.txt"]
+
+        def read(index):
+            path = files[index % 2]
+            with path.open("rb", buffering=0) as opened:
+                for offset in [len(PAYLOAD) - 5, 0, 131069, 317, len(PAYLOAD)]:
+                    actual = os.pread(opened.fileno(), 276001, offset)
+                    require(actual == PAYLOAD[offset:offset+276001], f"read at {offset}")
+            require(path.read_bytes() == PAYLOAD, "complete file")
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+            list(pool.map(read, range(16)))
+        for operation in [lambda: files[0].write_bytes(b"change"),
+                          lambda: files[1].unlink(),
+                          lambda: (point / "new").mkdir()]:
+            denied(operation, {errno.EACCES, errno.EROFS})
+        child.send_signal(signal.SIGINT)
+        require_exit(child, {-signal.SIGINT, 130})
+    require(digest(path) == before, "source changed")
+    print("ZIP: 1,200 children, Unicode, parallel range reads, writes refused, SIGINT", flush=True)
+
+
+def check_tar(cli, root, path):
+    before = digest(path)
+    with mounted(cli, root, path, omitted=1) as (point, child):
+        require(not os.path.lexists(point / "unavailable"), "outside link")
+        require(os.readlink(point / "shortcut") == "docs/guide.txt", "link target")
+        for name in ["docs/guide.txt", "copy", "shortcut"]:
+            target = point / name
+            require(not (target.stat().st_mode & 0o111), "unexpected executable bits")
+            require(target.read_bytes() == PAYLOAD, name)
+        subprocess.run(["fusermount3", "-u", point], check=True, timeout=10)
+        require_exit(child, {0})
+    require(digest(path) == before, "source changed")
+    print(f"{path.name}: internal links, omitted link, external unmount", flush=True)
+
+
+@contextlib.contextmanager
+def viewer_across_detach(path, child):
+    # This descriptor deliberately outlives the daemon. If it is the first
+    # file closed on this volume, Linux can issue FUSE_FLUSH at close(2).
+    # No server remains to answer. A disconnect is only expected here.
+    opened = path.open("rb", buffering=0)
+    try:
+        yield opened
+        require(child.poll() is not None, "viewer did not outlive afc")
+        denied(lambda: os.pread(opened.fileno(), 1, 0), {errno.ENOTCONN, errno.EIO})
+    finally:
+        try:
+            opened.close()
+        except OSError as error:
+            if error.errno != errno.ENOTCONN or child.poll() is None:
+                raise
+            print("Viewer close after afc exited: ENOTCONN", flush=True)
+
+
+def check_lifetime(cli, root, source):
+    before = digest(source)
+    with mounted(cli, root, source, idle=2) as (point, child):
+        with (point / "docs/deflated.txt").open("rb") as held:
+            time.sleep(3)
+            require(child.poll() is None and point.is_mount(), "idle while open")
+            require(held.read() == PAYLOAD, "held reader")
+        require_exit(child, {0}, timeout=10)
+    print("Idle timeout waits for open readers", flush=True)
+    with mounted(cli, root, source) as (point, child):
+        with (point / "Guide café.txt").open("rb", buffering=0) as held:
+            require(held.read(7) == PAYLOAD[:7], "first source")
+            replacement = root / "replacement.zip"
+            shutil.copyfile(source, replacement)
+            os.replace(replacement, source)
+            denied(lambda: held.read(7), {errno.ESTALE})
+        error = require_exit(child, set(range(1, 128)))
+        require(b"source_changed" in error, error)
+    require(digest(source) == before, "replacement bytes")
+    print("Same-byte replacement: stale handle and automatic unmount", flush=True)
+
+    for event in ["replace", "interrupt"]:
+        with mounted(cli, root, source) as (point, child):
+            with viewer_across_detach(point / "docs/deflated.txt", child) as viewer:
+                require(viewer.read(40) == PAYLOAD[:40], "viewer read")
+                if event == "replace":
+                    shutil.copyfile(source, replacement)
+                    os.replace(replacement, source)
+                    data = json.loads(require_exit(child, {4}))["data"]
+                    require(data["error"]["kind"] == "source_changed", data)
+                    require(data["exit_code"] == 4, data)
+                else:
+                    child.send_signal(signal.SIGINT)
+                    data = json.loads(require_exit(child, {-signal.SIGINT, 130}))["data"]
+                    require(data["error"]["kind"] == "cancelled", data)
+                    require(data["exit_code"] == 130, data)
+    print("Busy reader: source change and SIGINT keep their original diagnostics", flush=True)
+
+    with mounted(cli, root, source) as (point, child):
+        with viewer_across_detach(point / "Guide café.txt", child):
+            child.send_signal(signal.SIGINT)
+            time.sleep(0.02)
+            if child.poll() is None:
+                child.send_signal(signal.SIGINT)
+            require_exit(child, {-signal.SIGINT, 130})
+    print("Repeated SIGINT: folder detached and mount point removed", flush=True)
+
+
+def check_locked(cli, root):
+    source = root / "locked.7z"
+    source.write_bytes(bytes.fromhex(LOCKED.read_text("ascii")))
+    with mounted(cli, root, source) as (point, child):
+        require((point / "README.txt").is_file(), "missing encrypted file")
+        denied(lambda: (point / "README.txt").read_bytes(), {errno.EACCES})
+        require((point / "Blank.txt").read_bytes() == b"", "empty unencrypted file")
+        child.terminate()
+        require_exit(child, {-signal.SIGTERM, 143})
+    print("7z: encrypted file listed, read denied, SIGTERM", flush=True)
+
+
+def verify(cli):
+    require(os.geteuid() != 0, "run without sudo")
+    require(Path("/dev/fuse").is_char_device(), "a FUSE device is required")
+    require(shutil.which("fusermount3"), "install fuse3")
+    root = Path(tempfile.mkdtemp(prefix="afc folder ")).resolve()
+    try:
+        (root / "runtime").mkdir(mode=0o700)
+        (root / "private").mkdir(mode=0o700)
+        source = root / "files.zip"
+        zip_fixture(source)
+        check_zip(cli, root, source)
+        for name in ["guide.tar", "guide.tar.gz"]:
+            path = root / name
+            tar_fixture(path)
+            check_tar(cli, root, path)
+        check_locked(cli, root)
+        check_lifetime(cli, root, source)
+    finally:
+        # Never recursively clean up through a mount, even on a failed test.
+        if not any(path.is_mount() for path in (root / "runtime/arcforge").glob("archive-*")):
+            shutil.rmtree(root)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cli", type=Path, required=True)
+    verify(parser.parse_args().cli.resolve(strict=True))

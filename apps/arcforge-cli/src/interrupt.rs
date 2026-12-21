@@ -210,6 +210,8 @@ fn prompting() -> bool {
 /// copies, the session, and on Unix listing stages before ending the process.
 /// Hold the cleanup guards until exit.
 fn end_now() -> ! {
+    #[cfg(target_os = "linux")]
+    let _ = crate::mount::detach();
     if let Some(restore) = TERMINAL
         .lock()
         .unwrap_or_else(PoisonError::into_inner)

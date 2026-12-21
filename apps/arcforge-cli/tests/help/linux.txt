@@ -1,9 +1,10 @@
 $ afc -h
 -   Tools     hash, split, join, repair, preset, formats, mc, quicklook
-+   Tools     hash, split, join, repair, preset, formats, mc
++   Tools     hash, split, join, repair, preset, formats, mc, mount
 
 $ afc --help
 -   quicklook status      Say whether the extension is used
++   mount                 Read an archive as a folder on Linux
 
 $ afc extract --help
 -           apply    Set it on the extracted item, and write no ._ file (default)
@@ -11,4 +12,62 @@ $ afc extract --help
 -           skip     Leave the metadata out
 +           keep    Write each ._ file as it is
 +           skip    Leave the metadata out (default)
+
+$ afc mount -h
+Mount a read-only folder, print its path and stay in the foreground.
+
+Usage
+  afc mount <archive> [--idle-seconds <seconds>] [--json]
+
+Examples
+  afc mount photos.zip
+  afc mount source.tar --idle-seconds 300
+
+      --idle-seconds <seconds>  Unmount after 1 to 86400 idle seconds. The
+                                default is 900.
+
+Run 'afc mount --help' for all options.
+
+$ afc mount --help
+Mount a read-only folder, print its path and stay in the foreground.
+
+Usage
+  afc mount <archive> [--idle-seconds <seconds>] [--json]
+
+Examples
+  afc mount photos.zip
+  afc mount source.tar --idle-seconds 300
+
+This needs FUSE and a private XDG_RUNTIME_DIR. Only your account can browse the
+folder. ArcForge never starts a file.
+
+Files are read on demand. A compressed file can take up to 1 GiB of private
+temporary space. Encrypted files cannot be opened.
+
+Press Ctrl+C or unmount the folder to stop. The default idle timeout is 15
+minutes. It pauses while a file or folder is open.
+
+With --json the path and the number of omitted entries arrive on one line as
+soon as the folder is ready.
+
+Arguments
+  <archive>
+          The archive to read.
+
+Options
+      --idle-seconds <seconds>
+          Unmount after 1 to 86400 idle seconds. The default is 900.
+
+Output
+      --json
+          Write one JSON document instead of text. A failure is one JSON
+          document on a line of standard error. See 'afc help output'.
+
+Global options
+  -h, --help          Show help: -h for a summary, --help for everything.
+  -q, --quiet         Leave out notices, progress and the confirmation of a
+                      save.
+  -v, --verbose       Also show how the archive was opened and how long it took.
+      --color <when>  Color text for people: auto, always or never.
+      --no-progress   Do not show a progress line.
 

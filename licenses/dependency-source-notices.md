@@ -3406,6 +3406,20 @@ SHA-256: `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`.
 
 [Full notice](#notice-23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3).
 
+## fuser@0.21.0
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/cberner/fuser>.
+
+Manifest authors (not a substituted copyright notice): Christopher Berner <me@cberner.com>.
+
+### Packaged source: LICENSE.md
+
+SHA-256: `e5de4041803ce3d7b1b269165677baabbeb9e43252ad176a877bd544ca04d748`.
+
+[Full notice](#notice-e5de4041803ce3d7b1b269165677baabbeb9e43252ad176a877bd544ca04d748).
+
 ## futures-channel@0.3.34
 
 Declared license: `MIT OR Apache-2.0`.
@@ -5764,6 +5778,18 @@ SHA-256: `66e3ee1fa7f909ad3c612d556f2a0cdabcd809ad6e66f3b0605015ac64841b70`.
 
 [Full notice](#notice-66e3ee1fa7f909ad3c612d556f2a0cdabcd809ad6e66f3b0605015ac64841b70).
 
+## nix@0.32.0
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/nix-rust/nix>.
+
+### Packaged source: LICENSE
+
+SHA-256: `66e3ee1fa7f909ad3c612d556f2a0cdabcd809ad6e66f3b0605015ac64841b70`.
+
+[Full notice](#notice-66e3ee1fa7f909ad3c612d556f2a0cdabcd809ad6e66f3b0605015ac64841b70).
+
 ## nohash-hasher@0.2.0
 
 Declared license: `Apache-2.0 OR MIT`.
@@ -6233,6 +6259,26 @@ Manifest authors (not a substituted copyright notice): Alex Butler <alexheretic@
 SHA-256: `a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9`.
 
 [Full notice](#notice-a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9).
+
+## page_size@0.6.0
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/Elzair/page_size_rs>.
+
+Manifest authors (not a substituted copyright notice): Philip Woods <elzairthesorcerer@gmail.com>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `769f80b5bcb42ed0af4e4d2fd74e1ac9bf843cb80c5a29219d1ef3544428a6bb`.
+
+[Full notice](#notice-769f80b5bcb42ed0af4e4d2fd74e1ac9bf843cb80c5a29219d1ef3544428a6bb).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `14435fbcd271e2783f721b57b7bf4f6502c1379249a4300e0e5bb774686c2d90`.
+
+[Full notice](#notice-14435fbcd271e2783f721b57b7bf4f6502c1379249a4300e0e5bb774686c2d90).
 
 ## pango-sys@0.22.11
 
@@ -7173,6 +7219,46 @@ Manifest authors (not a substituted copyright notice): Jose Narvaez <goyox86@gma
 SHA-256: `e6a8ae2d796083783efc94b1e66271aa2929dc4dfb231d34239aa9c7db8396db`.
 
 [Full notice](#notice-e6a8ae2d796083783efc94b1e66271aa2929dc4dfb231d34239aa9c7db8396db).
+
+## ref-cast-impl@1.0.27
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/dtolnay/ref-cast>.
+
+Manifest authors (not a substituted copyright notice): David Tolnay <dtolnay@gmail.com>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a`.
+
+[Full notice](#notice-62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`.
+
+[Full notice](#notice-23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3).
+
+## ref-cast@1.0.27
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/dtolnay/ref-cast>.
+
+Manifest authors (not a substituted copyright notice): David Tolnay <dtolnay@gmail.com>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a`.
+
+[Full notice](#notice-62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`.
+
+[Full notice](#notice-23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3).
 
 ## regex-automata@0.4.19
 
@@ -10158,6 +10244,20 @@ SHA-256: `dc0d97139e8205818c703741c7be7cb3b96888bd5917b8d6fc6133731e403c21`.
 
 [Full notice](#notice-dc0d97139e8205818c703741c7be7cb3b96888bd5917b8d6fc6133731e403c21).
 
+## winapi-i686-pc-windows-gnu@0.4.0
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/retep998/winapi-rs>.
+
+Manifest authors (not a substituted copyright notice): Peter Atashian <retep998@gmail.com>.
+
+### Pinned upstream notice
+
+Source: <https://github.com/retep998/winapi-rs/blob/9497609ef44cc9bcd16cd2411c0ee6ccaf5483aa/LICENSE-MIT>.
+
+[Full notice](#notice-5b19674a1db628a475850a131956ed49521b744e3dda8f5a94141f9aba681219).
+
 ## winapi-util@0.1.11
 
 Declared license: `Unlicense OR MIT`.
@@ -10183,6 +10283,40 @@ SHA-256: `cb3c929a05e6cbc9de9ab06a4c57eeb60ca8c724bef6c138c87d3a577e27aa14`.
 SHA-256: `7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c`.
 
 [Full notice](#notice-7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c).
+
+## winapi-x86_64-pc-windows-gnu@0.4.0
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/retep998/winapi-rs>.
+
+Manifest authors (not a substituted copyright notice): Peter Atashian <retep998@gmail.com>.
+
+### Pinned upstream notice
+
+Source: <https://github.com/retep998/winapi-rs/blob/9497609ef44cc9bcd16cd2411c0ee6ccaf5483aa/LICENSE-MIT>.
+
+[Full notice](#notice-5b19674a1db628a475850a131956ed49521b744e3dda8f5a94141f9aba681219).
+
+## winapi@0.3.9
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/retep998/winapi-rs>.
+
+Manifest authors (not a substituted copyright notice): Peter Atashian <retep998@gmail.com>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1`.
+
+[Full notice](#notice-b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `ce7bc3499fee93d5022ef430d5e4201e79a6d9154f3974e42f41349f0569e09b`.
+
+[Full notice](#notice-ce7bc3499fee93d5022ef430d5e4201e79a6d9154f3974e42f41349f0569e09b).
 
 ## windows-collections@0.3.2
 
@@ -13136,6 +13270,36 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+````
+
+## Notice 14435fbcd271e2783f721b57b7bf4f6502c1379249a4300e0e5bb774686c2d90
+
+````text
+Copyright (c) 2014 The Rust Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 ````
 
 ## Notice 15427737ed130b08311dee3e92d6447395735acc46537b7a5f5d11f59da77a12
@@ -19359,6 +19523,30 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+````
+
+## Notice 5b19674a1db628a475850a131956ed49521b744e3dda8f5a94141f9aba681219
+
+````text
+Copyright (c) 2015 The winapi-rs Developers
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ````
 
 ## Notice 5b3d8a674979e158328c57f5c4cc12150df79d0bdf12c86eafc2e9c6006a2d4e
@@ -30628,6 +30816,30 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
+## Notice ce7bc3499fee93d5022ef430d5e4201e79a6d9154f3974e42f41349f0569e09b
+
+````text
+Copyright (c) 2015-2018 The winapi-rs Developers
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+````
+
 ## Notice cedfcc7ace1639adb054bd4a19b6f8585ccb2429a60b4bf51bfeb0601058c22c
 
 ````text
@@ -32406,6 +32618,34 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE
 USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+````
+
+## Notice e5de4041803ce3d7b1b269165677baabbeb9e43252ad176a877bd544ca04d748
+
+````text
+The MIT License (MIT)
+=====================
+
+Copyright (c) 2020-present Christopher Berner
+
+Copyright © `2013-2019` `Andreas Neuhaus` `https://zargony.com/`
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the “Software”), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
 ## Notice e63690624d604aa626c3c62b6ead1a9f4a916d2260ac8132022acbafe2556045

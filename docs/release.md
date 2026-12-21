@@ -83,6 +83,15 @@ Debian's `amd64` and `arm64`. A development version such as `0.1.0-dev` becomes
 portable tarballs remain the Linux assets in the tag release.
 
 The package installs the GUI, CLI, and GTK helper together in `/usr/bin`.
+For [read-only archive folders](automation.md#read-an-archive-as-a-folder-on-linux),
+both DEB and RPM require the distribution's `fuse3` tools. The portable
+tarball and the AppImage (`--cli mount`) use the host's `fusermount3`
+program. Install `fuse3` on [Debian](https://packages.debian.org/trixie/amd64/fuse3/filelist),
+[Ubuntu](https://packages.ubuntu.com/noble/amd64/fuse3/filelist) or
+[Fedora](https://packages.fedoraproject.org/pkgs/fuse3/fuse3/fedora-44.html)
+for this command. The device `/dev/fuse` must be available to your user.
+Listing or extracting an archive with `afc` still works without the
+device. The mount lasts only while that foreground process runs.
 It installs the desktop launcher and icons under `/usr/share`, and the build
 record, dependency inventory, and documentation under `/usr/share/doc/arcforge`.
 The DEB and RPM offer ArcForge in **Open With** for ZIP, 7z, TAR, and TAR
@@ -140,8 +149,10 @@ cargo xtask package-rpm --directory /path/to/portable-bundle
 
 RPM's ELF dependency generator records requirements from the three inspected
 executables. The [spec](../release/linux/arcforge.spec) adds the desktop tools
-and libraries loaded at runtime. The packager verifies that the RPM contains
-the inspected executable bytes. It writes the RPM, checksum, and input build
+and libraries loaded at runtime. Before publishing, the packager compares the
+RPM SHA-256 digest of every staged file with its source. This includes the
+executables, launchers, scalable icons and all fixed sizes of the app and MIME
+icons. It writes the RPM, checksum, and input build
 record to `dist/rpm/arcforge-<version>-1.<architecture>/`. The user can install
 it with `sudo dnf install /absolute/path/to/arcforge-<version>-1.<architecture>.rpm`.
 The package owns the application, GTK helper, desktop entry, icons, and
@@ -156,7 +167,9 @@ icon. Transfer the two RPMs and their checksums to a disposable native Fedora
 system. Install `diffutils` and `util-linux` there and run the
 [lifecycle probe](../scripts/check_linux_rpm_install.sh) as root with the
 predecessor and current RPM paths, in that order. The probe checks package
-ownership, CLI archive operations, settings, and the user's ZIP default.
+ownership, CLI archive operations, settings, and the user's ZIP default. It checks
+that each packaged icon belongs to ArcForge after the upgrade and that removal
+leaves no file or dangling link at any of those paths.
 
 ### Linux development AppImage
 
@@ -504,7 +517,7 @@ that has one ([decision](decisions/shortcuts.md)).
 
 The macOS bundle declares the `ArcForge` catalog icon and its
 multi-resolution ICNS fallback in its Info.plist. The Windows
-executable embeds the same nine sizes as the bundled `ArcForge.ico` for
+executable embeds the same 17 sizes as the bundled `ArcForge.ico` for
 Explorer and shortcuts. Linux bundles include the desktop entry and scalable
 color icon in `share/`, plus a symbolic icon for themes such as GNOME High
 Contrast. Desktop integration uses the existing `org.stokaro.arcforge` app ID.
@@ -538,20 +551,40 @@ bundle owns the registrations and removing it removes the commands. The
 Mac App Store bundles continue to use Open With and the in-app commands.
 [AppKit service registration](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/SysServices/Articles/properties.html)
 
-macOS uses [Thaw (D7)](../assets/brand/macos/ArcForge.icon/Assets/ArcForge-Thaw.png)
-as the source for the asset catalog and ICNS bundle icon displayed by Finder.
-The macOS bundle also includes [Crystal Clear](../assets/brand/macos/experiments/crystal-clear/README.md)
-as `ArcForge-Running.png`. AppKit uses that RGBA image for the Dock tile
-and Cmd+Tab while ArcForge runs. [AppKit application icon](https://developer.apple.com/documentation/appkit/nsapplication/applicationiconimage) · [Native macOS captures](../screenshots/application-icon/README.md#thaw-in-finder-and-crystal-clear-while-running)
-[Monolith](../assets/brand/macos/ArcForge-Monolith.png) is an alternate macOS
-design. ArcForge Unpacker Free uses Thaw in teal,
-[`ArcForgeUnpackerFree.icon`](../assets/brand/macos/ArcForgeUnpackerFree.icon/icon.json),
-so that the two applications differ in the Dock and in Launchpad. Windows and Linux use the owner-supplied [SVG](../assets/brand/arcforge.svg).
-To regenerate the checked-in native assets on macOS, run
-`python3 scripts/generate_app_icons.py` with `rsvg-convert`, `sips`,
-`iconutil`, Xcode 27.2's `actool`, and `llvm-rc` available. Pass
-`--llvm-rc` when LLVM is outside `PATH`. Regular builds use the
-checked-in outputs. [Apple Icon Composer](https://developer.apple.com/icon-composer/)
+The [ArcForge brand assets](../assets/brand/README.md) supply a closed
+orange pangolin for the main application and an awake teal companion for
+ArcForge Unpacker Free. macOS uses the same bundle artwork in Finder,
+the Dock and Cmd+Tab. Keep the layered Icon Composer sources, asset catalogs
+and ten ICNS representations in sync. The previous [Thaw and Crystal Clear
+captures](../screenshots/application-icon/README.md#thaw-in-finder-and-crystal-clear-while-running)
+document the old behavior.
+
+The macOS document declarations reference format-specific ICNS files.
+On Windows the MSI uses stable icon group identifiers in the executable
+for file associations. The main executable retains the first icon group.
+The [Windows file icon styles](design/icons.md#windows-file-explorer) occupy
+groups 101–156 (documents) and 201–256 (zipped folders, the default).
+Each pair has the same 17 sizes, from 16 to 256 px. The per-user MSI
+retains a document choice across upgrades. Check both resource families,
+a first installation and upgrades with and without a previous style choice.
+The Linux package installs MIME artwork with the application icons in
+`hicolor`. Active desktop themes take precedence. These assets do not
+override the user's application choices. TAR.BZ2 uses the same artwork for
+the current MIME name `application/x-bzip2-compressed-tar` and the alias
+`application/x-bzip-compressed-tar`.
+
+Before compiling, `cargo xtask package` checks the icon files for its target.
+It checks all ten macOS representations by slot, decodes the Linux PNGs at
+the dimensions in their installation paths and checks the 17 Windows
+sizes from 16 to 256 px in each registered group. Group 1 must match
+`ArcForge.ico`. The [document manifest](../assets/brand/documents.txt)
+assigns the other resource IDs.
+
+To regenerate checked-in assets, run `node scripts/generate_app_icons.mjs`
+with Node 24, `rsvg-convert`, `iconutil`, Xcode 27.2's `actool`, and `llvm-rc`.
+Pass `--llvm-rc` when LLVM is outside `PATH`. Normal builds use the committed
+outputs. The [web assets](../assets/brand/guide/index.html) and their Onest
+font are for the guide and website. The desktop uses platform fonts.
 
 The packager checks executable architecture and completeness before archiving. For direct packages, it runs the staged CLI's backend check when the host can execute the target. `verify-package` reads the produced archive and its SHA-256 sidecar, extracts to a fresh isolated temporary directory, checks the exact file inventory/metadata and binary architecture again, and runs the delivered executables there. It rejects unsafe paths, duplicate entries, inconsistent ZIP headers, links/special files, and extraction beyond its configured bounds. This validator accepts ArcForge's generated development layout; it is not the application's general-purpose archive provider.
 
@@ -841,8 +874,13 @@ file. The [installer decision](decisions/windows-installer.md) records the
 choices and the rejected alternatives. Packaging needs the .NET 8 SDK or
 later; `dotnet tool restore` installs WiX 5.0.2 from
 [`.config/dotnet-tools.json`](../.config/dotnet-tools.json), and the packager
-checks the NuGet package's SHA-256 and runs WiX's ICE validation. The MSI
-installs the bundle's files except `DEVELOPMENT-BUNDLE.txt`, so
+checks the NuGet package's SHA-256 and runs WiX's ICE validation. Before
+publishing the installer, the packaged CLI must recognize it as MSI and
+list one copy each of `arcforge.exe` and `afc.exe` under Files at the staged
+sizes. This also covers packages with an unpadded final data sector.
+Equal numeric file versions participate in replacement so Restart Manager
+can close a running development build before the upgrade removes it.
+The MSI installs the bundle's files except `DEVELOPMENT-BUNDLE.txt`, so
 `arcforge-sfx.exe` lands beside `arcforge.exe` and `afc.exe`, where
 both look for it; the MSI check compares the installed files with the
 bundle's and checks that program's machine and console subsystem.

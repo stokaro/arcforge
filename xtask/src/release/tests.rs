@@ -63,7 +63,7 @@ fn fixture_root(path: &Path) -> Result<()> {
     for target in ["apple", "linux", "windows"] {
         for variant in [Variant::Full, Variant::UnpackerFree] {
             for (source, _) in crate::package::application_icon_files(target, variant) {
-                let icon = path.join(source);
+                let icon = path.join(&source);
                 fs::create_dir_all(icon.parent().unwrap())?;
                 fs::write(icon, format!("fixture {source}\n"))?;
             }
@@ -1242,6 +1242,24 @@ fn the_unpacker_package_is_its_application_alone() -> Result<()> {
         format!("{digest}  {}\n", unpacker.filename()),
     )?;
     assert!(inspect_package(&root, &dist, unpacker, &build).is_err());
+    Ok(())
+}
+
+#[test]
+fn command_discovery_requires_mount_only_on_linux() -> Result<()> {
+    let mut rows: Vec<_> = smoke_implemented_commands()
+        .into_iter()
+        .filter(|path| *path != "mount")
+        .map(|path| json!({"path": path}))
+        .collect();
+    let check = |commands: &[Value]| -> Result<()> {
+        let response = json!({"schema_version": 2, "kind": "commands",
+            "data": {"program": "afc", "commands": commands}});
+        validate_smoke_output(1, &serde_json::to_vec(&response)?)
+    };
+    assert_eq!(check(&rows).is_ok(), !cfg!(target_os = "linux"));
+    rows.push(json!({"path": "mount"}));
+    assert_eq!(check(&rows).is_ok(), cfg!(target_os = "linux"));
     Ok(())
 }
 

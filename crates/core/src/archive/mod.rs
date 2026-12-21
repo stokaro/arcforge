@@ -27,6 +27,7 @@ mod filename_decisions;
 mod filename_profiles;
 mod filter;
 mod folder;
+pub mod folder_index;
 mod free_space;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 pub mod helper;
@@ -52,6 +53,7 @@ pub mod passphrase;
 mod password;
 mod placement;
 mod portable_cleanup;
+mod positioned;
 pub mod post_action;
 pub mod preset;
 mod preview_range;
@@ -161,6 +163,7 @@ pub use password::{
 };
 pub use placement::{BlockReason, ConflictChoice, ExistingKind, SkipReason};
 pub use portable_cleanup::*;
+pub use positioned::{CacheLimits, DecodedCache, PositionedMember, PositionedReads};
 pub use preview_host::*;
 pub use preview_model::*;
 pub use provider::DownloadMark;

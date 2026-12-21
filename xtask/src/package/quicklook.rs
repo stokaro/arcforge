@@ -147,18 +147,20 @@ pub(crate) const UNPACKER_CONTENT_TYPES: [&str; 4] = [
 /// docs/decisions/macos-dmg.md. ArcForge Unpacker Free declares only its
 /// own formats, as a viewer, because it changes no archive.
 pub(crate) fn document_types_plist(variant: Variant) -> String {
-    let (types, role): (&[&str], &str) = if variant.has_quick_look_extension() {
-        (&CONTENT_TYPES, "Editor")
+    let role = if variant.has_quick_look_extension() {
+        "Editor"
     } else {
-        (&UNPACKER_CONTENT_TYPES, "Viewer")
+        "Viewer"
     };
-    let types: String = types
-        .iter()
-        .map(|content_type| format!("<string>{content_type}</string>"))
+    let entries: String = super::icons::mac_documents(variant)
+        .map(|(uti, icon)| {
+            let name = icon.trim_start_matches("ArcForge-").trim_end_matches(".icns");
+            format!(
+                "<dict><key>CFBundleTypeName</key><string>{name} Archive</string><key>CFBundleTypeRole</key><string>{role}</string><key>LSHandlerRank</key><string>Alternate</string><key>CFBundleTypeIconFile</key><string>{icon}</string><key>LSItemContentTypes</key><array><string>{uti}</string></array></dict>"
+            )
+        })
         .collect();
-    format!(
-        "<key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>Archive</string><key>CFBundleTypeRole</key><string>{role}</string><key>LSHandlerRank</key><string>Alternate</string><key>LSItemContentTypes</key><array>{types}</array></dict></array>\n"
-    )
+    format!("<key>CFBundleDocumentTypes</key><array>{entries}</array>\n")
 }
 
 /// The app's `UTImportedTypeDeclarations` entry; none for ArcForge
@@ -646,26 +648,59 @@ mod tests {
     }
 
     #[test]
-    fn the_app_opens_what_it_previews_without_taking_a_default() {
-        let app = crate::package::macos_bundle_info_plist(Variant::Full, "11.0");
-        assert_eq!(app.matches("<key>CFBundleDocumentTypes</key>").count(), 1);
-        let types = document_types_plist(Variant::Full);
-        assert!(app.contains(&types));
-        // One declaration, at the rank that never displaces another app.
-        assert_eq!(types.matches("<key>LSHandlerRank</key>").count(), 1);
-        assert!(types.contains("<key>LSHandlerRank</key><string>Alternate</string>"));
-        for rank in ["Owner", "Default"] {
-            assert!(!app.contains(&format!("<string>{rank}</string>")), "{rank}");
+    fn document_icons_cover_every_type_without_taking_a_default() {
+        for variant in [
+            Variant::Full,
+            Variant::Free,
+            Variant::AppStore,
+            Variant::UnpackerFree,
+        ] {
+            let app = crate::package::macos_bundle_info_plist(variant, "11.0");
+            let types = document_types_plist(variant);
+            let accepted: &[&str] = if variant == Variant::UnpackerFree {
+                &UNPACKER_CONTENT_TYPES
+            } else {
+                &CONTENT_TYPES
+            };
+            assert_eq!(app.matches("<key>CFBundleDocumentTypes</key>").count(), 1);
+            assert!(app.contains(&types));
+            assert_eq!(
+                types.matches("<key>CFBundleTypeIconFile</key>").count(),
+                accepted.len()
+            );
+            assert_eq!(
+                types.matches("<key>LSItemContentTypes</key>").count(),
+                accepted.len()
+            );
+            assert_eq!(
+                types
+                    .matches("<key>LSHandlerRank</key><string>Alternate</string>")
+                    .count(),
+                accepted.len()
+            );
+            for rank in ["Owner", "Default"] {
+                assert!(!app.contains(&format!("<string>{rank}</string>")), "{rank}");
+            }
+            assert!(
+                !app.contains("CFBundleTypeExtensions") && !app.contains("CFBundleTypeOSTypes")
+            );
+            for uti in accepted {
+                let single =
+                    format!("<key>LSItemContentTypes</key><array><string>{uti}</string></array>");
+                assert_eq!(types.matches(&single).count(), 1, "{uti}");
+            }
+            for (name, icon) in [
+                ("public.zip-archive", "ZIP"),
+                ("org.gnu.gnu-zip-tar-archive", "TGZ"),
+            ] {
+                let entry = types
+                    .split("<dict>")
+                    .find(|item| item.contains(name))
+                    .unwrap();
+                assert!(entry.contains(&format!("<string>ArcForge-{icon}.icns</string>")));
+            }
+            assert!(app.contains("<key>LSMinimumSystemVersion</key><string>11.0</string>"));
         }
-        assert!(!app.contains("CFBundleTypeExtensions") && !app.contains("CFBundleTypeOSTypes"));
-        let declared: String = CONTENT_TYPES
-            .iter()
-            .map(|content_type| format!("<string>{content_type}</string>"))
-            .collect();
-        assert!(types.contains(&format!(
-            "<key>LSItemContentTypes</key><array>{declared}</array>"
-        )));
-        assert!(app.contains("<key>LSMinimumSystemVersion</key><string>11.0</string>"));
     }
 
     /// Open in ArcForge opens the previewed file itself, so the app
@@ -736,7 +771,7 @@ mod tests {
             "<key>CFBundleIconFile</key><string>ArcForgeUnpackerFree.icns</string>",
             "<key>CFBundleIconName</key><string>ArcForgeUnpackerFree</string>",
             "<key>CFBundleTypeRole</key><string>Viewer</string>",
-            "<key>LSItemContentTypes</key><array><string>public.zip-archive</string><string>com.pkware.zip-archive</string><string>org.gnu.gnu-zip-tar-archive</string><string>org.gnu.gnu-zip-archive</string></array>",
+            "<key>CFBundleTypeIconFile</key><string>ArcForge-ZIP.icns</string>",
         ] {
             assert!(app.contains(required), "missing {required}");
         }

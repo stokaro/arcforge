@@ -173,6 +173,17 @@ pub enum ArcforgeEntryKind {
     Other = 4,
 }
 
+impl From<EntryKind> for ArcforgeEntryKind {
+    fn from(entry: EntryKind) -> Self {
+        match entry {
+            EntryKind::File => Self::File,
+            EntryKind::Directory => Self::Directory,
+            EntryKind::Symlink => Self::Symlink,
+            _ => Self::Other,
+        }
+    }
+}
+
 /// The entry's data is encrypted.
 pub const ARCFORGE_ENTRY_ENCRYPTED: u32 = 1;
 /// `size` holds the entry's size; the archive records it.
@@ -444,6 +455,85 @@ impl ArcforgeJob {
     }
 }
 
+/// Checked source for independent positioned reads.
+pub struct ArcforgeReads(arcforge_sdk::PositionedReads);
+
+/// A member whose byte ranges can be read without extracting it.
+pub struct ArcforgeMember(arcforge_sdk::PositionedMember);
+
+/// Private checked copies for one archive. Mutations require exclusive access.
+pub struct ArcforgeCache(arcforge_sdk::DecodedCache);
+
+impl ArcforgeCache {
+    pub(crate) fn files(&self) -> usize {
+        self.0.files()
+    }
+
+    pub(crate) fn bytes(&self) -> u64 {
+        self.0.bytes()
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    pub(crate) fn prepare(&mut self, entries: &[u64], job: &Job) -> Result<u64, Error> {
+        // Capacity cannot exceed the number of entries in the open listing.
+        if entries.len() > self.0.capacity()
+            || job
+                .limits()
+                .max_entries
+                .is_some_and(|max| entries.len() as u64 > max)
+        {
+            return Err(Error::new(
+                ErrorCode::LimitExceeded,
+                "decoded cache entry count",
+            ));
+        }
+        let ids: Vec<_> = entries.iter().copied().map(EntryId::new).collect();
+        self.0.prepare(&ids, job)
+    }
+
+    pub(crate) fn read_at(
+        &mut self,
+        entry: u64,
+        offset: u64,
+        capacity: usize,
+        job: &Job,
+    ) -> Result<Option<Vec<u8>>, Error> {
+        self.0.read_at(EntryId::new(entry), offset, capacity, job)
+    }
+}
+
+impl ArcforgeReads {
+    pub(crate) fn open(&self, entry: u64, job: &Job) -> Result<ArcforgeMember, Error> {
+        self.0
+            .open(EntryId::new(entry), job)?
+            .map(ArcforgeMember)
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorCode::Unsupported,
+                    "This entry cannot be read directly.",
+                )
+            })
+    }
+}
+
+impl ArcforgeMember {
+    pub(crate) fn size(&self) -> u64 {
+        self.0.size()
+    }
+
+    pub(crate) fn read_at(
+        &self,
+        offset: u64,
+        capacity: usize,
+        job: &Job,
+    ) -> Result<Vec<u8>, Error> {
+        self.0.read_at(offset, capacity, job)
+    }
+}
+
 /// An opened archive and the C copies of its entries' paths.
 pub struct ArcforgeArchive {
     archive: Archive,
@@ -501,6 +591,29 @@ pub(crate) fn open(
 }
 
 impl ArcforgeArchive {
+    pub(crate) fn cache(
+        &self,
+        max_files: usize,
+        max_bytes: u64,
+        job: &Job,
+    ) -> Result<ArcforgeCache, Error> {
+        self.archive
+            .decoded_cache(max_files, max_bytes, job)
+            .map(ArcforgeCache)
+    }
+
+    pub(crate) fn reads(&self, job: &Job) -> Result<ArcforgeReads, Error> {
+        self.archive.positioned_reads(job).map(ArcforgeReads)
+    }
+
+    pub(crate) fn folder(
+        &self,
+        platform: u32,
+        job: &Job,
+    ) -> Result<crate::folder::ArcforgeFolder, Error> {
+        crate::folder::ArcforgeFolder::build(&self.archive, platform, job)
+    }
+
     pub(crate) fn format(&self) -> *const c_char {
         self.format.as_ptr()
     }
@@ -526,12 +639,7 @@ impl ArcforgeArchive {
             id: entry.id.get(),
             path: path.as_ptr(),
             path_length: path.as_bytes().len(),
-            kind: match entry.kind {
-                EntryKind::File => ArcforgeEntryKind::File,
-                EntryKind::Directory => ArcforgeEntryKind::Directory,
-                EntryKind::Symlink => ArcforgeEntryKind::Symlink,
-                _ => ArcforgeEntryKind::Other,
-            },
+            kind: entry.kind.into(),
             flags,
             size: entry.size.unwrap_or(0),
             compressed_size: entry.compressed_size.unwrap_or(0),

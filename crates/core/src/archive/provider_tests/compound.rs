@@ -181,6 +181,52 @@ fn rejects(bytes: &[u8]) {
 }
 
 #[test]
+fn the_last_data_sector_may_end_after_the_last_declared_byte() {
+    // Windows Installer can omit the unused end of a final data sector.
+    // These independent files end with First/sectors.bin (8,417 bytes).
+    for (bytes, sector) in [(DOC, 512), (DOC4, 4096)] {
+        let end = bytes.len() - sector + 8417 % sector;
+        for len in [end, end + 1, bytes.len() - 1] {
+            let file = TempArchive::new(&bytes[..len]);
+            let doc = listing(&file);
+            let id = doc
+                .entries
+                .iter()
+                .find(|e| e.name.display == "First/sectors.bin")
+                .unwrap()
+                .id;
+            let body = preview_entry(
+                &doc,
+                id,
+                &ArchiveLimits::default(),
+                &CancellationToken::new(),
+            )
+            .unwrap();
+            assert_eq!(
+                body.bytes,
+                (0..8417).map(|i| (i % 251) as u8).collect::<Vec<_>>()
+            );
+            assert_eq!(fs::read(&file.path).unwrap(), &bytes[..len]);
+        }
+        rejects(&bytes[..end - 1]);
+        // A short sector must belong to a stream, even if its own FAT entry
+        // looks like a plausible end marker.
+        let mut extra = bytes.to_vec();
+        extra.push(0x20);
+        rejects(&extra);
+        number(
+            &mut extra,
+            sector + (bytes.len() / sector - 1) * 4,
+            u32::MAX - 1,
+        );
+        rejects(&extra);
+    }
+    // A real metadata sector is always read in full.
+    let empty = include_bytes!("../../../../../tests/fixtures/compound/empty-v4.cfb");
+    rejects(&empty[..empty.len() - 1]);
+}
+
+#[test]
 fn rejects_broken_directory_graphs_and_sector_ownership() {
     // All offsets refer to the committed, independently written v3 file.
     let end = u32::MAX - 1;
@@ -226,7 +272,7 @@ fn rejects_broken_directory_graphs_and_sector_ownership() {
     let mut b = DOC4.to_vec();
     number(&mut b, 40, 2);
     rejects(&b);
-    for len in [8, 511, 512, DOC.len() - 512, DOC.len() - 1] {
+    for len in [8, 511, 512, DOC.len() - 512, DOC.len() - 512 + 224] {
         rejects(&DOC[..len]);
     }
 }

@@ -810,6 +810,8 @@ pub(crate) struct NativeShell {
     #[cfg(not(target_os = "macos"))]
     title: String,
     #[cfg(windows)]
+    archive_owner: Option<arcforge_platform_windows::OwnerWindow>,
+    #[cfg(windows)]
     desktop_menu_attempted: bool,
     #[cfg(windows)]
     desktop_menu: Option<arcforge_platform_windows::DesktopMenuBar>,
@@ -870,8 +872,42 @@ fn linux_drop_files(
 
 impl NativeShell {
     #[cfg(windows)]
+    pub(crate) fn bind_archive_window(
+        &mut self,
+        workspace: &mut ArchiveWorkspace,
+        frame: &eframe::Frame,
+    ) {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+        if let Ok(handle) = frame.window_handle()
+            && let RawWindowHandle::Win32(handle) = handle.as_raw()
+            && self.archive_owner != Some(handle.hwnd.get())
+        {
+            self.archive_owner = Some(handle.hwnd.get());
+            crate::applications::bind_desktop_window(workspace, handle.hwnd.get());
+        }
+    }
+
+    #[cfg(windows)]
     pub(crate) fn windows_caption_is_integrated(&self) -> bool {
         self.title_bar.is_some()
+    }
+
+    /// Whether the user is moving or resizing the main window by its frame.
+    #[cfg(not(target_os = "macos"))]
+    pub(crate) fn window_moving(&self) -> bool {
+        #[cfg(windows)]
+        {
+            if let Some(band) = &self.title_bar {
+                return band.moving();
+            }
+            self.archive_owner
+                .is_some_and(arcforge_platform_windows::system_frame_moving)
+        }
+        #[cfg(not(windows))]
+        {
+            false
+        }
     }
 
     #[cfg(any(not(target_os = "macos"), feature = "native-capture"))]
@@ -1545,9 +1581,28 @@ impl NativeShell {
                     let zoom = context.zoom_factor();
                     let bounds = [rect.left(), rect.top(), rect.width(), rect.height()]
                         .map(|point| f64::from(point * zoom));
-                    shell.update_archive_path(Some(bounds), folders, file);
+                    use arcforge_platform_macos::{ArchivePathItem, PathIcon};
+                    use arcforge_ui_egui::ArchivePathLevel;
+                    let parts = folders
+                        .into_iter()
+                        .map(|level| match level {
+                            ArchivePathLevel::Archive(label) => (label, PathIcon::Archive),
+                            ArchivePathLevel::Folder(label) => (label, PathIcon::Folder),
+                        })
+                        .chain(file.map(|label| (label, PathIcon::File)))
+                        .map(|(label, icon)| {
+                            let name =
+                                (!matches!(icon, PathIcon::Folder)).then_some(label.as_str());
+                            ArchivePathItem {
+                                rgba: workspace.native_path_artwork(name),
+                                label,
+                                icon,
+                            }
+                        })
+                        .collect();
+                    shell.update_archive_path(Some(bounds), parts);
                 } else {
-                    shell.update_archive_path(None, Vec::new(), None);
+                    shell.update_archive_path(None, Vec::new());
                 }
                 let zoom = context.zoom_factor().max(0.01);
                 let files_controls =

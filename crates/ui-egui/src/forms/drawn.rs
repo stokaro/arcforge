@@ -131,7 +131,7 @@ impl ArchiveWorkspace {
                 && !self.menu_open()
             {
                 let shown_in = if embedded { context.viewport_id() } else { id };
-                self.open_choice_menu_in(shown_in, entries, &button);
+                self.open_choice_menu_in(shown_in, entries, button.rect.left_bottom(), button.id);
             }
             // A text belongs to what was selected while it was typed, and
             // one frame can end it and select something else.

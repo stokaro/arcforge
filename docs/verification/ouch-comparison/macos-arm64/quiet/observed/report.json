@@ -1,0 +1,344 @@
+{
+  "schema_version": 1,
+  "reference": {
+    "project": "ouch",
+    "scripts": "benchmarks/run-benchmarks.sh and setup-benchmarks.sh",
+    "warmup": 4
+  },
+  "settings": {
+    "warmup": 4,
+    "runs": "hyperfine default (at least 10 runs and 3 s)",
+    "shell": "none",
+    "metrics": "time_wall_clock,time_cpu,time_user,time_system,memory_peak_resident",
+    "max_load": 3.0,
+    "environment": {
+      "LC_ALL": "C",
+      "COPYFILE_DISABLE": "1"
+    },
+    "busy_processes": [
+      "cargo",
+      "rustc",
+      "xtask"
+    ]
+  },
+  "host": {
+    "os": "Darwin",
+    "kernel": "27.2.0",
+    "architecture": "arm64",
+    "logical_cpus": 11,
+    "filesystem": "APFS (external volume)",
+    "cpu": "Apple M3 Pro",
+    "memory_bytes": 38654705664,
+    "os_version": "27.2.1 (26B131)"
+  },
+  "arcforge": {
+    "kind": "package",
+    "archive": "arcforge-0.2.0-dev-aarch64-apple-darwin-free.zip",
+    "archive_sha256": "eb5fc4e557db0140d51ab5daef270dac01051701b72ea133251a08f69d332175",
+    "build_info": {
+      "channel": "github-release",
+      "product": "ArcForge",
+      "schema_version": 1,
+      "source_commit": "457f8d1e9fedc8846ff6c6b57f6363558bd7539f",
+      "source_dirty": false,
+      "target": "aarch64-apple-darwin",
+      "target_manifest_sha256": "1287c59bfba07d32411c0909b5f536ee780a404b8d9a70f324794a617fcdecb3",
+      "variant": "free",
+      "version": "0.2.0-dev"
+    }
+  },
+  "tools": {
+    "afc": {
+      "version": "0.2.0-dev",
+      "sha256": "3d878c2b08dfd4b37135e4b3e646e66f63efafb625fccafaf629e256106f0112"
+    },
+    "ouch": {
+      "version": "ouch 0.8.3",
+      "sha256": "1cf1e50184033ddcdcc07fc5128ac55255b6abd97546d40db592e7a9e693fc1d"
+    },
+    "hyperfine": {
+      "version": "hyperfine 2.0.0",
+      "sha256": "dc9f035feaa4f5e25985c0d36a9c1b60985ebd159652908f0ba65a31645ac8dc"
+    },
+    "tar": {
+      "path": "/usr/bin/tar",
+      "version": "bsdtar 3.5.3 - libarchive 3.7.4 zlib/1.2.12 liblzma/5.4.3 bz2lib/1.0.8",
+      "sha256": "640f174362e1c0bd27450d0cbf77583d1811f8011a6de54de81c3118b7be0863"
+    },
+    "zip": {
+      "path": "/usr/bin/zip",
+      "version": "This is Zip 3.0 (July 5th 2008), by Info-ZIP, with modifications by Apple Inc.",
+      "sha256": "910cb372ee4bcb9daaad188f19f9a041f843b1bc267c810fded696e731535e63"
+    },
+    "unzip": {
+      "path": "/usr/bin/unzip",
+      "version": "UnZip 6.00 of 20 April 2009, by Info-ZIP, with modifications by Apple Inc.",
+      "sha256": "6e6632f2df7be9367a217d4260a18fb6aa2a7fd5ea362f940fcc7dfe6959cb79"
+    },
+    "git": {
+      "version": "git version 2.54.0 (Apple Git-157)"
+    },
+    "python": {
+      "version": "3.15.2"
+    },
+    "gzip": {
+      "path": "/usr/bin/gzip",
+      "version": "Apple gzip 487.40.2",
+      "sha256": "80c36b28a931410775eb7428b82b8116303b5f178efcc6a89d59454630295794"
+    }
+  },
+  "inputs": {
+    "rust_tag": "1.65.0",
+    "rust_commit": "897e37553bba8b42751c67658967889d11ecd120",
+    "rust": {
+      "files": 36804,
+      "links": 2,
+      "folders": 2716,
+      "file_bytes": 90117407,
+      "inventory_sha256": "981228a8f679ae9e9dcc447a7fbaa379e338a83cb6270c1c421f1fae5da87a2f"
+    },
+    "compiler": {
+      "files": 2163,
+      "links": 0,
+      "folders": 324,
+      "file_bytes": 23015556,
+      "inventory_sha256": "e6994938f0ac01e85cc2e43111a07ad3d930f9441796eb4744f8ed40dcf6b863"
+    }
+  },
+  "extraction_inputs": {
+    "input.tar": {
+      "command": "tar -cf input.tar rust",
+      "bytes": 160708096,
+      "sha256": "8c8b382f0a04a354c8d19a2c97bbfbfcd9948e59587f2ac48d21508f5a5c6efc",
+      "tar_dialect": "POSIX ustar or pax"
+    },
+    "input.tar.gz": {
+      "command": "tar -czf input.tar.gz compiler",
+      "bytes": 5440276,
+      "sha256": "6df856090b1b15088cda531ea7d3ff52978a3ba74b6907faa2ffd60a097a919b",
+      "gzip_xfl": 0,
+      "gzip_os": 3,
+      "tar_dialect": "POSIX ustar or pax"
+    },
+    "input.zip": {
+      "command": "zip -q -r input.zip compiler",
+      "bytes": 6359222,
+      "sha256": "64c115f5b842994e2a514b4bd03511efffe77df03b2eb6338141060fb904038a",
+      "zip_methods": {
+        "store": 332,
+        "deflate": 2155
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "tar-extract",
+      "kind": "extract",
+      "format": "tar",
+      "source": "rust",
+      "rows": [
+        {
+          "tool": "arcforge",
+          "name": "afc",
+          "command": "afc extract input.tar -o output",
+          "prepare": "rm -rf output",
+          "prints_names": false,
+          "validation": {
+            "exit_code": 0,
+            "round_trip": true,
+            "seconds": 3.141,
+            "inventory_sha256": "981228a8f679ae9e9dcc447a7fbaa379e338a83cb6270c1c421f1fae5da87a2f",
+            "mismatches": {
+              "count": 0,
+              "first": []
+            }
+          },
+          "timing": {
+            "name": "afc",
+            "command": "afc extract input.tar -o output",
+            "runs": 10,
+            "mean_s": 3.2173661085000007,
+            "stddev_s": 0.036329792005686604,
+            "min_s": 3.174195125,
+            "max_s": 3.274416917,
+            "user_s": 0.2391528,
+            "system_s": 2.9214033,
+            "cpu_per_wall": 0.9823426969190999,
+            "peak_rss_bytes": 34996224.0,
+            "relative": 1.0
+          }
+        },
+        {
+          "tool": "arcforge",
+          "name": "afc --preserve-metadata",
+          "command": "afc extract input.tar -o output --preserve-metadata",
+          "prepare": "rm -rf output",
+          "prints_names": false,
+          "validation": {
+            "exit_code": 0,
+            "round_trip": true,
+            "seconds": 3.909,
+            "inventory_sha256": "981228a8f679ae9e9dcc447a7fbaa379e338a83cb6270c1c421f1fae5da87a2f",
+            "mismatches": {
+              "count": 0,
+              "first": []
+            }
+          },
+          "timing": {
+            "name": "afc --preserve-metadata",
+            "command": "afc extract input.tar -o output --preserve-metadata",
+            "runs": 10,
+            "mean_s": 3.9873921125000003,
+            "stddev_s": 0.024950999224796554,
+            "min_s": 3.95180775,
+            "max_s": 4.037060375,
+            "user_s": 0.2769848,
+            "system_s": 3.6753186999999996,
+            "cpu_per_wall": 0.9912001098688035,
+            "peak_rss_bytes": 36159488.0,
+            "relative": 1.239334280909362
+          }
+        },
+        {
+          "tool": "ouch",
+          "name": "ouch",
+          "command": "ouch decompress input.tar --dir output",
+          "prepare": "rm -rf output",
+          "prints_names": true,
+          "validation": {
+            "exit_code": 0,
+            "round_trip": true,
+            "seconds": 4.683,
+            "inventory_sha256": "981228a8f679ae9e9dcc447a7fbaa379e338a83cb6270c1c421f1fae5da87a2f",
+            "mismatches": {
+              "count": 0,
+              "first": []
+            }
+          },
+          "timing": {
+            "name": "ouch",
+            "command": "ouch decompress input.tar --dir output",
+            "runs": 10,
+            "mean_s": 4.6513358917000005,
+            "stddev_s": 0.11085096310393981,
+            "min_s": 4.531149167,
+            "max_s": 4.812425167,
+            "user_s": 0.3374244,
+            "system_s": 4.371479699999999,
+            "cpu_per_wall": 1.0123767041642222,
+            "peak_rss_bytes": 9633792.0,
+            "relative": 1.4456968013094862
+          }
+        },
+        {
+          "tool": "ouch",
+          "name": "ouch --quiet",
+          "command": "ouch decompress --quiet input.tar --dir output",
+          "prepare": "rm -rf output",
+          "prints_names": false,
+          "validation": {
+            "exit_code": 0,
+            "round_trip": true,
+            "seconds": 4.782,
+            "inventory_sha256": "981228a8f679ae9e9dcc447a7fbaa379e338a83cb6270c1c421f1fae5da87a2f",
+            "mismatches": {
+              "count": 0,
+              "first": []
+            }
+          },
+          "timing": {
+            "name": "ouch --quiet",
+            "command": "ouch decompress --quiet input.tar --dir output",
+            "runs": 10,
+            "mean_s": 5.5113039375,
+            "stddev_s": 0.4177491524416214,
+            "min_s": 5.05218275,
+            "max_s": 6.250955291,
+            "user_s": 0.4165839,
+            "system_s": 5.151976899999999,
+            "cpu_per_wall": 1.0103889865536924,
+            "peak_rss_bytes": 4734976.0,
+            "relative": 1.7129862600776504
+          }
+        },
+        {
+          "tool": "system",
+          "name": "tar",
+          "command": "tar -xv -C output -f input.tar",
+          "prepare": "rm -rf output && mkdir output",
+          "prints_names": true,
+          "validation": {
+            "exit_code": 0,
+            "round_trip": true,
+            "seconds": 3.716,
+            "inventory_sha256": "981228a8f679ae9e9dcc447a7fbaa379e338a83cb6270c1c421f1fae5da87a2f",
+            "mismatches": {
+              "count": 0,
+              "first": []
+            }
+          },
+          "timing": {
+            "name": "tar",
+            "command": "tar -xv -C output -f input.tar",
+            "runs": 10,
+            "mean_s": 4.0321986041999995,
+            "stddev_s": 0.15074806996202755,
+            "min_s": 3.879676542,
+            "max_s": 4.32519025,
+            "user_s": 0.3014199,
+            "system_s": 3.656118,
+            "cpu_per_wall": 0.9814838723166482,
+            "peak_rss_bytes": 3096576.0,
+            "relative": 1.2532607319842408
+          }
+        },
+        {
+          "tool": "system",
+          "name": "tar quiet",
+          "command": "tar -x -C output -f input.tar",
+          "prepare": "rm -rf output && mkdir output",
+          "prints_names": false,
+          "validation": {
+            "exit_code": 0,
+            "round_trip": true,
+            "seconds": 3.594,
+            "inventory_sha256": "981228a8f679ae9e9dcc447a7fbaa379e338a83cb6270c1c421f1fae5da87a2f",
+            "mismatches": {
+              "count": 0,
+              "first": []
+            }
+          },
+          "timing": {
+            "name": "tar quiet",
+            "command": "tar -x -C output -f input.tar",
+            "runs": 10,
+            "mean_s": 4.039953571100001,
+            "stddev_s": 0.14446648102475237,
+            "min_s": 3.766534917,
+            "max_s": 4.346731292,
+            "user_s": 0.2695675,
+            "system_s": 3.6814570000000004,
+            "cpu_per_wall": 0.9779876007149787,
+            "peak_rss_bytes": 3096576.0,
+            "relative": 1.2556710784100062
+          }
+        }
+      ],
+      "archive_bytes": 160708096,
+      "load_before": [
+        2.79296875,
+        5.82080078125,
+        7.1015625
+      ],
+      "load_after": [
+        8.44287109375,
+        8.50048828125,
+        7.861328125
+      ],
+      "busy_after": [
+        "cargo",
+        "rustc"
+      ]
+    }
+  ]
+}

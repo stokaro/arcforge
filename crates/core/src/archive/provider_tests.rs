@@ -34,6 +34,7 @@ mod conversion;
 mod copies;
 mod created_links;
 mod creation;
+mod decoded_cache;
 mod direct_mode;
 mod editions;
 mod encrypted_creation;
@@ -42,6 +43,7 @@ mod explicit_write_limits;
 mod filtered_inputs;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod firmware;
+mod folder_index;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod inno;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
@@ -59,6 +61,7 @@ mod nsis;
 mod object_views;
 mod open_stages;
 mod portable_cleanup;
+mod positioned;
 mod recovery;
 mod replacement;
 mod rewrite_metadata;
@@ -1163,6 +1166,31 @@ fn zipaligned(name: &[u8], data: &[u8], padding: usize) -> EntryFixture {
     extra.resize(extra.len() + padding, 0);
     entry.local_extra = Some(extra);
     entry
+}
+
+#[test]
+fn short_and_large_zip_header_rechecks_keep_the_same_evidence() {
+    // Thirty fixed bytes, one name byte and nine timestamp bytes precede
+    // the padding. Cover both sides of the short and chunked reads.
+    for len in [255, 256, 257, 16_383, 16_384, 16_385] {
+        let item = zipaligned(b"x", b"payload", len - 40);
+        let expected = item
+            .local_extra
+            .as_ref()
+            .unwrap()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        let fixture = zip_fixture(&[item], b"");
+        let file = TempArchive::new(&fixture.bytes);
+        let snapshot = file.open();
+        let entry = &snapshot.entries[0];
+        assert_eq!(entry.raw_local_extra_hex, expected);
+        assert_eq!(entry.raw_name_hex, "78");
+        let read = preview(&snapshot, entry.id);
+        assert_eq!(read.bytes, b"payload");
+        assert!(read.crc32_verified);
+    }
 }
 
 #[test]

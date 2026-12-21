@@ -20,8 +20,7 @@ use arcforge_core::jobs::{Claims, JobOutcome};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use super::lifecycle::{
-    AlertAction, AlertKind, Dismiss, NativeAlert, NativeAlertAnswer, NativeAlertFuture,
-    present_alert,
+    AlertKind, Dismiss, NativeAlert, NativeAlertAnswer, NativeAlertFuture, present_alert,
 };
 use super::operations::Operation;
 use super::{
@@ -479,15 +478,12 @@ impl ArchiveWorkspace {
                 question,
                 detail,
                 details: None,
-                actions: vec![AlertAction {
-                    label: "OK".into(),
-                    access_key: 'O',
-                }],
+                actions: Vec::new(),
                 loses_data: false,
                 destructive: None,
                 document_close: false,
                 kind,
-                dismiss: Dismiss::Cancel,
+                dismiss: Dismiss::Ok,
                 appearance: self.appearance,
                 close_requested: None,
             };

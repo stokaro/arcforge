@@ -1,0 +1,58 @@
+# Windows icon group, format id, pictogram, color, primary extension and aliases.
+# Keep group numbers stable. The installer uses negative resource identifiers.
+101 zip zip bd450a zip
+102 7z seven 1f2937 7z
+103 tar-ustar bundle b85b08 tar tgz tbz tbz2 tb2 txz tzst taz
+104 gzip press 087665 gz
+105 zlib press 6f418d zz
+106 bzip2 press 2754a4 bz2 bz
+107 xz cross 1a5d97 xz
+108 lzma-alone press 875427 lzma
+109 zstd bolt 00748d zst zstd
+110 brotli press aa3064 br
+111 lzip press 015f58 lz
+112 compress bolt 175d9f Z
+113 rar books 8a3150 rar
+114 ar library 38465f a
+115 cpio bundle 90613c cpio cpgz
+116 aar bundle 436677 aar yaa
+117 xar bundle a83647 xar
+118 deb box ae174d deb
+119 rpm box ab3427 rpm
+120 pkg box 986027 pkg
+121 cab drawers 126065 cab
+122 wim window 18579e wim swm esd
+123 lha bundle a24828 lzh lha
+124 msi box 2255ae msi msm
+125 iso9660 disc 5554a2 iso
+126 cue disc 096873 cue
+127 nrg disc 9b2838 nrg
+128 mds disc 743578 mds
+129 isz disc 045892 isz
+130 raw-disk drive 535567 img
+131 vdi vm 8c391c vdi
+132 vhd vm 185aa1 vhd
+133 vhdx vm 17457f vhdx
+134 vmdk vm 824817 vmdk
+135 qcow vm 175569 qcow
+136 qcow2 vm 3a4b9e qcow2
+137 dmg drive 2672a8 dmg udif
+138 fat grid 2b795e fat
+139 ntfs grid 26599c ntfs
+140 ext2 grid 782e79 ext2
+141 ext3 grid 98591b ext3
+142 ext4 grid 144c35 ext4
+143 hfs grid 796039 hfs
+144 hfsplus grid 346b8a hfsplus
+145 hfsx grid 47546f hfsx
+146 apfs grid 246487 apfs
+147 cramfs grid 9d4210 cramfs
+148 squashfs grid 5d4931 sqfs squashfs
+149 exfat grid 315e7a exfat
+150 ihex chip 126565 hex ihex
+151 uefi chip 3b5040 fv ffs
+152 ole-cfb library 885512 cfb ole
+153 eml mail 0068b7 eml
+154 mht globe 1952a6 mht mhtml
+155 mbox mailbox 9e3717 mbox mbx
+156 tnef mail 724a97 tnef

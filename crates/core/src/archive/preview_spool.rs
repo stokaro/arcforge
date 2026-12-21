@@ -17,26 +17,70 @@ use super::{
 #[cfg(target_os = "macos")]
 const PRIVATE_PDF_NAME: &str = "Preview.pdf";
 
+impl super::ArchiveEntry {
+    pub(super) fn spool_file(&self) -> bool {
+        self.kind == EntryKind::File && !self.encrypted
+    }
+}
+
+/// Keep the identity of a private copy independent of the lifetime of the
+/// full listing. A mounted archive can release its editable metadata.
+pub(super) struct CopyOrigin<'a> {
+    pub snapshot: &'a str,
+    pub revision: &'a str,
+    pub provider: &'a str,
+    pub format: &'a str,
+    pub entry: EntryId,
+    pub name: &'a str,
+}
+
+impl<'a> CopyOrigin<'a> {
+    pub(super) fn new(snapshot: &'a ArchiveSnapshot, member: &'a super::ArchiveEntry) -> Self {
+        Self {
+            snapshot: &snapshot.id,
+            revision: &snapshot.metadata_revision,
+            provider: &snapshot.capabilities().provider,
+            format: &snapshot.capabilities().format.id,
+            entry: member.id,
+            name: &member.name.display,
+        }
+    }
+}
+
 impl ArchiveSnapshot {
-    /// Whether a selected file can be prepared into private scratch space.
-    /// The answer uses retained metadata only.
-    pub fn supports_spooled_preview(&self, entry: EntryId) -> bool {
-        // Keep the existing RAR preview path. This preparation relies on
-        // the checked entry stream of the other archive providers.
+    /// The common policy for a preview and a folder cache. Provider access
+    /// is checked separately for the selected member on each request.
+    pub(super) fn permits_spooling(&self) -> bool {
+        // Keep the existing RAR preview path. Materialization uses the
+        // checked entry stream of the other archive providers.
         #[cfg(not(arcforge_variant = "unpacker-free"))]
         if self.capabilities().format.id == super::rar::RAR_FORMAT {
             return false;
         }
-        let Some(member) = self.entry(entry) else {
-            return false;
-        };
-        member.kind == EntryKind::File
-            && !member.encrypted
-            && !self.inside_encrypted_layer()
+        !self.inside_encrypted_layer()
             && !(self.capabilities().format.encrypted_headers && self.names_encrypted())
             && !self.is_lent()
-            && self.check_entry(EntryAccess::Preview, entry).is_ok()
-            && self.check_entry(EntryAccess::Extract, entry).is_ok()
+            && self
+                .capabilities()
+                .supports(super::ArchiveCapability::Preview)
+            && self
+                .capabilities()
+                .supports(super::ArchiveCapability::Extract)
+    }
+
+    /// Whether a selected file can be prepared into private scratch space.
+    /// The answer uses retained metadata only.
+    pub fn supports_spooled_preview(&self, entry: EntryId) -> bool {
+        self.entry(entry).is_some_and(|member| member.spool_file())
+            && self.permits_spooling()
+            && self
+                .session
+                .check_entry(EntryAccess::Preview, entry)
+                .is_ok()
+            && self
+                .session
+                .check_entry(EntryAccess::Extract, entry)
+                .is_ok()
     }
 
     /// The existing macOS system viewer policy permits ordinary ZIP files
@@ -76,11 +120,7 @@ pub fn prepare_entry_preview_range(
     };
     let (spool, integrity) =
         prepare_preview_spool(snapshot, entry, name, limits, cancel, progress)?;
-    Ok(
-        EntryPreviewRange::new(entry, spool.len(), SpoolRange(Arc::new(spool)))
-            .with_origin(snapshot.origin.clone())
-            .with_integrity(integrity),
-    )
+    Ok(spool_range(entry, spool, integrity).with_origin(snapshot.origin.clone()))
 }
 
 /// Holds the original bytes of a verified PDF and its private file lifetime.
@@ -199,31 +239,13 @@ fn prepare_preview_spool(
     let totals = stream.finish()?;
     budget.charge_read(totals.bytes_read)?;
     backing.check_unchanged()?;
-    if checked.bytes_written != writer.written() {
-        return Err(ArchiveError::InvalidArchive(
-            "private preview length disagrees with the entry stream".into(),
-        ));
-    }
-
-    let identity = backing.identity().with(SourceLayer::Entry {
-        snapshot: snapshot.id.clone(),
-        metadata_revision: snapshot.metadata_revision.clone(),
-        entry_id: entry,
-        name: member.name.display.clone(),
-        provider: snapshot.capabilities().provider.clone(),
-        format: snapshot.capabilities().format.id.clone(),
-    });
     #[cfg(target_os = "macos")]
     if name == PRIVATE_PDF_NAME {
         writer.make_read_only()?;
     }
-    let spool = writer.finish(identity, Some(backing))?;
+    let (spool, integrity) =
+        finish_copy(CopyOrigin::new(snapshot, member), backing, writer, checked)?;
     let bytes = spool.len();
-    let integrity = if checked.crc32_verified {
-        PreviewRangeIntegrity::Verified
-    } else {
-        PreviewRangeIntegrity::CompleteUnverified
-    };
     progress.finish(
         OpenProgress::bytes(OpenPhase::Copying, bytes, Some(bytes))
             .decoded(totals.bytes_discarded, None),
@@ -232,11 +254,48 @@ fn prepare_preview_spool(
     Ok((spool, integrity))
 }
 
+pub(super) fn finish_copy(
+    origin: CopyOrigin<'_>,
+    backing: Arc<dyn ReadSource>,
+    writer: SpoolWriter,
+    checked: super::StreamedEntry,
+) -> Result<(Spool, PreviewRangeIntegrity), ArchiveError> {
+    if checked.entry_id != origin.entry || checked.bytes_written != writer.written() {
+        return Err(ArchiveError::InvalidArchive(
+            "private copy disagrees with the entry stream".into(),
+        ));
+    }
+
+    let identity = backing.identity().with(SourceLayer::Entry {
+        snapshot: origin.snapshot.to_owned(),
+        metadata_revision: origin.revision.to_owned(),
+        entry_id: origin.entry,
+        name: origin.name.to_owned(),
+        provider: origin.provider.to_owned(),
+        format: origin.format.to_owned(),
+    });
+    let spool = writer.finish(identity, Some(backing))?;
+    let integrity = if checked.crc32_verified {
+        PreviewRangeIntegrity::Verified
+    } else {
+        PreviewRangeIntegrity::CompleteUnverified
+    };
+    Ok((spool, integrity))
+}
+
+pub(super) fn spool_range(
+    entry: EntryId,
+    spool: Spool,
+    integrity: PreviewRangeIntegrity,
+) -> EntryPreviewRange {
+    EntryPreviewRange::new(entry, spool.len(), SpoolRange(Arc::new(spool)))
+        .with_integrity(integrity)
+}
+
 #[derive(Debug)]
 struct SpoolRange(Arc<Spool>);
 
 impl RangeReader for SpoolRange {
-    #[cfg(target_os = "macos")]
     fn prepared_spool(&self) -> Option<&Arc<Spool>> {
         Some(&self.0)
     }

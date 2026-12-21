@@ -1,0 +1,296 @@
+use std::fs;
+use std::os::unix::fs::{PermissionsExt as _, symlink};
+
+use arcforge_core::archive::{
+    CreateCompression, CreateOptions, InputLimits, StreamLimits, create_archive,
+    plan_new_archive_inputs,
+};
+use fuser::{Errno, FileType, INodeNo};
+use tempfile::{Builder, TempDir};
+
+use super::activity::Activity;
+use super::volume::Volume;
+use super::*;
+use std::sync::mpsc;
+
+fn private() -> TempDir {
+    Builder::new()
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap()
+}
+
+fn fixture(root: &Path, compression: CreateCompression) -> PathBuf {
+    let source = root.join("docs");
+    fs::create_dir(&source).unwrap();
+    let mut payload = vec![b'x'; 200_000];
+    payload[199_999] = b'y';
+    fs::write(source.join("a.txt"), payload).unwrap();
+    fs::write(source.join("z.txt"), b"last").unwrap();
+    let archive = root.join("example.zip");
+    let cancel = CancellationToken::new();
+    let plan = plan_new_archive_inputs(&[source], &InputLimits::default(), &cancel).unwrap();
+    create_archive(
+        &plan,
+        &archive,
+        &CreateOptions {
+            compression,
+            ..Default::default()
+        },
+        &StreamLimits::default(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    archive
+}
+
+#[test]
+fn the_mountpoint_is_unique_private_and_cleanup_never_recurses() {
+    let tmp = private();
+    let private_dir = tmp.path().join("arcforge");
+    let a = MountPoint::new(tmp.path()).unwrap();
+    let b = MountPoint::new(tmp.path()).unwrap();
+    assert_ne!(a.path, b.path);
+    assert_eq!(a.path.parent(), Some(private_dir.as_path()));
+    for path in [&a.path, &b.path, &private_dir] {
+        assert_eq!(
+            fs::metadata(path).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+    }
+    let empty = a.path.clone();
+    drop(a);
+    assert!(!empty.exists());
+    let unexpected = b.path.join("user file");
+    fs::write(&unexpected, b"keep").unwrap();
+    drop(b);
+    assert_eq!(fs::read(unexpected).unwrap(), b"keep");
+}
+
+#[test]
+fn no_shared_runtime_directory_or_link_is_used_for_a_mount() {
+    let tmp = private();
+    let target = private();
+    assert!(MountPoint::new(Path::new(".")).is_err());
+    let holder = tmp.path().join("arcforge");
+    symlink(target.path(), &holder).unwrap();
+    assert!(MountPoint::new(tmp.path()).is_err());
+    assert!(MountPoint::new(&holder).is_err());
+    assert_eq!(fs::read_dir(target.path()).unwrap().count(), 0);
+    fs::remove_file(&holder).unwrap();
+    fs::set_permissions(tmp.path(), fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(MountPoint::new(tmp.path()).is_err());
+    assert!(!holder.exists());
+    fs::set_permissions(tmp.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    fs::create_dir(&holder).unwrap();
+    fs::set_permissions(&holder, fs::Permissions::from_mode(0o777)).unwrap();
+    assert!(MountPoint::new(tmp.path()).is_err());
+    assert_eq!(fs::read_dir(holder).unwrap().count(), 0);
+}
+
+#[test]
+fn the_read_only_mount_keeps_restrictions_and_does_not_allow_other_users() {
+    let config = options();
+    for option in [
+        MountOption::RO,
+        MountOption::NoSuid,
+        MountOption::NoDev,
+        MountOption::NoExec,
+        MountOption::DefaultPermissions,
+    ] {
+        assert!(config.mount_options.contains(&option));
+    }
+    assert_eq!(config.acl, fuser::SessionACL::Owner);
+}
+
+#[test]
+fn requests_and_open_handles_suspend_idle_unmount_and_interrupts_are_scoped() {
+    let activity = Arc::new(Activity::default());
+    let later = Instant::now() + Duration::from_secs(60);
+    let expired = || activity.expire_if_idle(later, Duration::from_secs(5));
+    assert!(!activity.expire_if_idle(Instant::now(), Duration::from_secs(5)));
+    let first = activity.begin(12).unwrap();
+    let second = activity.begin(21).unwrap();
+    assert!(!expired());
+    activity.interrupt(12).unwrap();
+    assert!(first.cancel.is_cancelled());
+    assert!(!second.cancel.is_cancelled());
+    drop(first);
+    activity.opened().unwrap();
+    drop(second);
+    assert!(!expired());
+    activity.released();
+    assert!(expired());
+    assert!(activity.begin(13).is_err());
+    let activity = Arc::new(Activity::default());
+    let third = activity.begin(13).unwrap();
+    activity.stop();
+    assert!(third.cancel.is_cancelled());
+    assert!(activity.begin(14).is_err());
+}
+
+#[test]
+fn directory_cookies_start_after_the_last_entry_the_kernel_accepted() {
+    let tmp = private();
+    let archive = fixture(tmp.path(), CreateCompression::Stored);
+    let source = Volume::open(&archive, &CancellationToken::new()).unwrap();
+    let root = INodeNo(1);
+    let docs = source.lookup(root, "docs".as_ref()).unwrap();
+    assert_eq!(source.attr(docs).unwrap().kind, FileType::Directory);
+    let mut seen = Vec::new();
+    for offset in 0..=4 {
+        source
+            .list(docs, offset, |id, next, name| {
+                assert_eq!(next, offset + 1);
+                seen.push((id.ino, name.to_owned()));
+                true
+            })
+            .unwrap();
+    }
+    assert_eq!(
+        seen.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>(),
+        [".", "..", "a.txt", "z.txt"]
+    );
+    assert_eq!(seen[0].0, docs);
+    assert_eq!(seen[1].0, root);
+    assert_eq!(source.lookup(docs, "a.txt".as_ref()), Ok(seen[2].0));
+    assert_eq!(source.lookup(root, "../docs".as_ref()), Err(Errno::ENOENT));
+    assert_eq!(source.lookup(seen[2].0, "a".as_ref()), Err(Errno::ENOTDIR));
+    assert_eq!(source.attr(INodeNo(0)).unwrap_err(), Errno::ENOENT);
+    assert_eq!(source.attr(INodeNo(u64::MAX)).unwrap_err(), Errno::ENOENT);
+    source
+        .list(docs, u64::MAX, |_, _, _| panic!("past the end"))
+        .unwrap();
+}
+
+#[test]
+fn mount_reads_have_no_gaps_across_ranges_and_never_switch_to_a_replacement() {
+    for compression in [
+        CreateCompression::Stored,
+        CreateCompression::Deflate { level: 6 },
+    ] {
+        let tmp = private();
+        let archive = fixture(tmp.path(), compression);
+        let token = CancellationToken::new();
+        let source = Volume::open(&archive, &token).unwrap();
+        let dir = source.lookup(INodeNo(1), "docs".as_ref()).unwrap();
+        let node = source.lookup(dir, "a.txt".as_ref()).unwrap();
+        let attr = source.attr(node).unwrap();
+        assert_eq!(attr.size, 200_000);
+        assert_eq!(attr.perm, 0o400);
+        let file = source.open_file(node, &token).unwrap();
+        assert_eq!(source.cached_files(), 0);
+        let all = source.read(&file, 0, 200_100, &token).unwrap();
+        assert_eq!(all, fs::read(tmp.path().join("docs/a.txt")).unwrap());
+        assert_eq!(
+            source.cached_files(),
+            usize::from(compression != CreateCompression::Stored)
+        );
+        assert_eq!(source.read(&file, 199_998, 16, &token).unwrap(), b"xy");
+        assert!(source.read(&file, u64::MAX, 16, &token).unwrap().is_empty());
+        let cancel = CancellationToken::new();
+        cancel.cancel();
+        assert_eq!(source.read(&file, 1, 16, &cancel), Err(Errno::EINTR));
+        let old = tmp.path().join("previous.zip");
+        fs::rename(&archive, &old).unwrap();
+        fs::copy(&old, &archive).unwrap();
+        assert_eq!(source.read(&file, 1, 16, &token), Err(Errno::ESTALE));
+        assert_eq!(source.check_source(), Err(Errno::ESTALE));
+        assert_eq!(source.lookup(dir, "a.txt".as_ref()), Err(Errno::ESTALE));
+        assert_eq!(source.link(node), Err(Errno::ESTALE));
+        assert_eq!(source.attr(node).unwrap_err(), Errno::ESTALE);
+        assert_eq!(
+            source.list(dir, 0, |_, _, _| panic!("stale listing")),
+            Err(Errno::ESTALE)
+        );
+    }
+}
+
+#[test]
+fn ready_line_preserves_the_path_and_is_a_single_document() {
+    let path = Path::new("/run/user/example space/é");
+    let line = ready_line(path, 3, true).unwrap();
+    assert_eq!(line.iter().filter(|byte| **byte == b'\n').count(), 1);
+    let parsed: serde_json::Value = serde_json::from_slice(&line).unwrap();
+    assert_eq!(parsed["kind"], "mount");
+    assert_eq!(parsed["schema_version"], 2);
+    assert_eq!(parsed["data"]["read_only"], true);
+    assert_eq!(parsed["data"]["omitted"], 3);
+    assert_eq!(parsed["data"]["path"], path.to_str().unwrap());
+    assert_eq!(
+        ready_line(path, 0, false).unwrap(),
+        "/run/user/example space/é\n".as_bytes()
+    );
+}
+
+// Hold the single decoder deliberately. A canceled queued read must get
+// its response while that decoder is still occupied, without a second
+// FUSE worker having to wait on the cache.
+#[test]
+fn a_reader_can_be_interrupted_before_dispatch_or_during_a_slow_decode() {
+    use super::decoder::Decoder;
+    let activity = Arc::new(Activity::default());
+    let decoder = Decoder::new().unwrap();
+    assert_eq!(activity.interrupt(1), Err(Errno::EAGAIN));
+    let tmp = private();
+    let source = Volume::open(
+        &fixture(tmp.path(), CreateCompression::Deflate { level: 6 }),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let (begin, started) = mpsc::channel();
+    let (finish, release) = mpsc::channel();
+    let mut release = Some(release);
+    let (sent, received) = mpsc::channel();
+    let timeout = Duration::from_secs(5);
+    for id in 1..=4 {
+        let start = begin.clone();
+        let reply = sent.clone();
+        let wait = release.take();
+        decoder.submit(activity.begin(id).unwrap(), move |outcome| {
+            if let Some(wait) = wait {
+                start.send(()).unwrap();
+                wait.recv_timeout(timeout).unwrap();
+            }
+            reply.send((id, outcome)).unwrap();
+        });
+    }
+    started.recv_timeout(timeout).unwrap();
+    let dir = source.lookup(INodeNo(1), "docs".as_ref()).unwrap();
+    assert_eq!(source.attr(dir).unwrap().kind, FileType::Directory);
+    activity.interrupt(3).unwrap();
+    decoder.interrupt(3);
+    assert_eq!(
+        received.recv_timeout(timeout).unwrap(),
+        (3, Err(Errno::EINTR))
+    );
+    finish.send(()).unwrap();
+    for id in [1, 2, 4] {
+        assert_eq!(received.recv_timeout(timeout).unwrap(), (id, Ok(())));
+    }
+}
+
+#[test]
+fn a_busy_unmount_does_not_replace_the_reason_for_an_interrupted_mount() {
+    for original in [ArchiveError::Cancelled, ArchiveError::SourceChanged] {
+        let mut warnings = Vec::new();
+        let result = finish(
+            Err(original.clone()),
+            Err(io::Error::from(io::ErrorKind::ResourceBusy)),
+            &mut warnings,
+        );
+        assert_eq!(result, Err(original));
+        assert_eq!(warnings.len(), 1);
+    }
+    let mut warnings = Vec::new();
+    assert!(matches!(
+        finish(
+            Ok(()),
+            Err(io::Error::from(io::ErrorKind::ResourceBusy)),
+            &mut warnings
+        ),
+        Err(ArchiveError::Io(_))
+    ));
+    assert!(warnings.is_empty());
+}

@@ -951,12 +951,12 @@ function Assert-DefaultsKept($Before, $After, [string]$Stage, [switch]$Exact) {
 }
 
 # The expected data of an MSI registry value, resolved for a folder.
-function Resolve-Data([string]$Value, [string]$Folder) {
+function Resolve-Data([string]$Value, [string]$Folder, [int]$IconSeries) {
     if ($null -eq $Value) { return '' }
     if ($Value -match '^#(\d+)$') { return [int]$Matches[1] }
-    $Value.Replace('[INSTALLFOLDER]', $Folder)
+    $Value.Replace('[INSTALLFOLDER]', $Folder).Replace('[IconSeries]', [string]$IconSeries)
 }
-function Get-OwnedState([string]$Hive, [string]$Folder, $Expected = $Owned) {
+function Get-OwnedState([string]$Hive, [string]$Folder, $Expected = $Owned, [int]$IconSeries = 2) {
     $present = @(); $missing = @(); $wrong = @()
     foreach ($row in $Expected) {
         # The installer leaves such an extension to its handler, so neither
@@ -973,7 +973,7 @@ function Get-OwnedState([string]$Hive, [string]$Folder, $Expected = $Owned) {
         $present += "$($row[1])\$name"
         if ($Folder -and $withheld) { $wrong += "$($row[1])\$name beside the type's default" }
         if ($Folder) {
-            $expected = Resolve-Data $row[3] $Folder
+            $expected = Resolve-Data $row[3] $Folder $IconSeries
             if ("$actual" -ne "$expected") { $wrong += "$($row[1])\$name = '$actual', expected '$expected'" }
         }
     }
@@ -985,8 +985,8 @@ function Get-OwnedState([string]$Hive, [string]$Folder, $Expected = $Owned) {
     ) | Where-Object { Test-Path -LiteralPath "$($Hives[$Hive])\$_" })
     [ordered]@{ present = $present; missing = $missing; wrong = $wrong; keys = $keys }
 }
-function Assert-Registered([string]$Hive, [string]$Folder) {
-    $state = Get-OwnedState $Hive $Folder
+function Assert-Registered([string]$Hive, [string]$Folder, [int]$IconSeries = 2) {
+    $state = Get-OwnedState $Hive $Folder -IconSeries $IconSeries
     Assert ($state.missing.Count -eq 0) "Missing $Hive registrations: $($state.missing -join '; ')"
     # A per-machine installation gives way to the machine's handler only.
     $othersHeld = if ($Hive -eq 'machine') { $PreviewedByMachine } else { $PreviewedByOthers }
@@ -1224,6 +1224,25 @@ function Get-NewConsoles([object[]]$Before, [int]$ProcessId) {
     }
     $found
 }
+
+function Select-OpenWithHosts($Processes, [int]$LauncherId, [int]$SessionId, [datetime]$Since) {
+    $Processes | Where-Object {
+        $_.SessionId -eq $SessionId -and $_.StartTime -ge $Since -and
+        ($_.ProcessName -eq 'OpenWith' -or ($_.Id -eq $LauncherId -and $_.ProcessName -eq 'rundll32'))
+    }
+}
+
+function Test-OpenWithApp($Labels) {
+    # The English chooser may announce the additional ", new" state.
+    ($Labels -ccontains 'ArcForge') -or ($Labels -ccontains 'ArcForge, new')
+}
+
+function Test-OpenWithList($Previous, $Sample) {
+    $Sample -and $Previous -and $Sample[1] -eq $Previous[1] -and
+        $Sample[0] -eq $Previous[0] -and ($Sample[5..8] -join ',') -eq ($Previous[5..8] -join ',') -and
+        (Test-OpenWithApp $Previous[9]) -and (Test-OpenWithApp $Sample[9])
+}
+
 # Only for a read inside Wait-Window. Discard a stale UI Automation
 # snapshot and let the existing deadline bound the next observation.
 # Never repeat the Explorer command or accept an incomplete match.
@@ -1703,35 +1722,44 @@ Invoke-Check 'open-with-dialog' {
     $dialog = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\rundll32.exe') -ArgumentList "shell32.dll,OpenAs_RunDLL $Archive" -PassThru
     # The dialog belongs to a process started for it: rundll32 itself, or
     # OpenWith.exe on Windows 10 and 11. It may have no title.
+    $sessionId = (Get-Process -Id $PID).SessionId
     $found = $null
+    $previous = $null
     $started = @()
-    $deadline = (Get-Date).AddSeconds(30)
-    while (-not $found -and (Get-Date) -lt $deadline) {
-        Start-Sleep -Milliseconds 500
-        $started = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -and $_.StartTime -ge $since })
-        $found = [ArcForgeWindows]::FindDialog([int[]]@($started | ForEach-Object { $_.Id }))
-    }
-    $file = Join-Path $Output '06-open-with-dialog.png'
     try {
+        $deadline = (Get-Date).AddSeconds(30)
+        while ((Get-Date) -lt $deadline) {
+            Start-Sleep -Milliseconds 500
+            # The launcher can disappear while OpenWith takes over. Recheck
+            # both hosts and the visible list together, never a cached window.
+            $candidates = @(Get-Process -Name rundll32,OpenWith -ErrorAction SilentlyContinue)
+            $started = @(Select-OpenWithHosts $candidates $dialog.Id $sessionId $since)
+            $sample = $null
+            if ($started.Count) { $sample = [ArcForgeWindows]::FindDialog([int[]]$started.Id) }
+            if (Test-OpenWithList $previous $sample) {
+                $found = $sample
+                $process = ($started | Where-Object Id -eq $found[1]).ProcessName
+                break
+            }
+            $previous = $sample
+        }
+        $file = Join-Path $Output '06-open-with-dialog.png'
         if (-not $found) {
             [ArcForgeWindows]::CaptureScreen([IntPtr]::Zero, $file) | Out-Null
-            $processes = @($started | ForEach-Object { "$($_.Id) $($_.Name)" })
+            $processes = @($started | ForEach-Object { "$($_.Id) $($_.ProcessName)" })
             $windows = @([ArcForgeWindows]::Describe([int[]]@($started | ForEach-Object { $_.Id })))
-            throw "No Open with window appeared; 06-open-with-dialog.png shows the screen. Started processes: $($processes -join ', '). Their windows: $($windows -join '; '). Foreground unlocked: $unlocked."
+            $observed = if ($previous) { $previous[9] -join ' | ' } else { 'no chooser' }
+            throw "No stable Open with window offered ArcForge. Last observation: $observed. 06-open-with-dialog.png shows the screen. Started processes: $($processes -join ', '). Their windows: $($windows -join '; '). Foreground unlocked: $unlocked."
         }
-        # Let the list fill and the opening animation end, then read it again.
-        Start-Sleep -Seconds 4
-        $found = [ArcForgeWindows]::FindDialog([int[]]@($found[1])) ?? $found
-        $process = (Get-Process -Id $found[1] -ErrorAction SilentlyContinue).Name
         $texts = @($found[9] | Select-Object -Unique)
         $children = @($found[10] | Select-Object -Unique)
         $size = [ArcForgeWindows]::CaptureArea($found[5], $found[6], $found[7], $found[8], $file)
         $Report.screenshots.Add([ordered]@{ file = '06-open-with-dialog.png'; size = $size; method = "screen copy of the dialog's frame, found by $($found[4])"; description = 'How do you want to open this file, from OpenAs_RunDLL, after installation' })
         # The list lives in a XAML island child window (InputSiteWindowClass
         # on Windows 11), which UI Automation reads through that window.
-        Assert (($texts -join ' ') -match 'ArcForge') "The Open with dialog does not offer ArcForge: $($texts -join ' | '); child windows: $($children -join ', ')"
+        Assert (Test-OpenWithApp $texts) "The Open with dialog does not offer ArcForge: $($texts -join ' | '); child windows: $($children -join ', ')"
     } finally {
-        Get-Process -Name OpenWith -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $since } | Stop-Process
+        Get-Process -Name OpenWith -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $sessionId -and $_.StartTime -ge $since } | Stop-Process
         if (-not $dialog.HasExited) { $dialog.Kill() }
     }
     Assert-DefaultsKept $Before (Get-Associations) 'Showing the Open with dialog' | Out-Null
@@ -1894,6 +1922,13 @@ Invoke-Check 'explorer-previews-installed' {
     if ($NoDesktop) { return [ordered]@{ skipped = 'no interactive desktop' } }
     $older = Invoke-Msiexec "/i `"$OlderMsi`"" 'explorer-older'
     Assert ($older.exit_code -eq 0) "Installation returned $($older.exit_code)."
+    # A legacy per-user installation had documents but no style choice.
+    # An upgrade should install the new default rather than pinning those.
+    $iconKey = 'HKCU:\Software\Classes\ArcForge.zip\DefaultIcon'
+    $oldIcon = Get-Value $iconKey ''
+    Assert ($oldIcon.EndsWith(',-201')) 'Fresh installs must use zipped folders.'
+    Set-Item -LiteralPath $iconKey -Value ($oldIcon -replace ',-201$', ',-101')
+    Remove-ItemProperty -LiteralPath 'HKCU:\Software\Stokaro\ArcForge' -Name 'ArchiveIconStyles'
     $seen = Test-ExplorerPreview 'user' $UserPrograms "/i `"$Msi`""
     Compare-Inventory (Get-Inventory $UserPrograms) $BundleInventory
     Assert-Registered 'user' ($UserPrograms + '\') | Out-Null
@@ -2028,6 +2063,16 @@ function Test-UpgradeKeepsChoices([string]$Context, [string]$Folder) {
     $product = Get-Single
     Assert ($product.version -eq $OlderVersion -and $product.location.TrimEnd('\') -eq $Folder) "The older version $($product.version) went to $($product.location)."
     Assert (Get-PathEntries $scope | Where-Object { $_.TrimEnd('\') -eq $Folder }) "The older version did not add $Folder to the $scope PATH."
+    # Reproduce a document preference in the user installation. Old
+    # packages without the style marker are covered separately.
+    $iconSeries = 2
+    if (-not $machine) {
+        $key = 'HKCU:\Software\Classes\ArcForge.zip\DefaultIcon'
+        $defaultIcon = Get-Value $key ''
+        Assert ($defaultIcon.EndsWith(',-201')) 'ZIP did not start as a zipped folder.'
+        Set-Item -LiteralPath $key -Value ($defaultIcon -replace ',-201$', ',-101')
+        $iconSeries = 1
+    }
     $upgrade = Invoke-Msiexec "/i `"$Msi`"$perMachine" "$Context-upgrade-without-choices"
     Assert ($upgrade.exit_code -eq 0) "The upgrade returned $($upgrade.exit_code)."
     $product = Get-Single
@@ -2039,7 +2084,7 @@ function Test-UpgradeKeepsChoices([string]$Context, [string]$Folder) {
     $entries = @(Get-PathEntries $scope | Where-Object { $_.TrimEnd('\') -eq $Folder })
     Assert ($entries.Count -eq 1) "The $scope PATH lists $Folder $($entries.Count) times after the upgrade."
     Assert ((Get-ShortcutTarget $shortcut) -eq (Join-Path $Folder 'arcforge.exe')) 'The shortcut does not reach the kept folder.'
-    Assert-Registered $Context ($Folder + '\') | Out-Null
+    Assert-Registered $Context ($Folder + '\') -IconSeries $iconSeries | Out-Null
     $remove = Invoke-Msiexec "/x `"$Msi`"" "$Context-upgrade-uninstall"
     Assert ($remove.exit_code -eq 0) "Uninstallation returned $($remove.exit_code)."
     Assert-Removed $Folder $shortcut

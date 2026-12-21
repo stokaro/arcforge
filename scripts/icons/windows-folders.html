@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ArcForge · File Explorer icons</title>
+<link rel="icon" href="Formats/zip/zip.ico">
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--bg:#f8f7f3;--paper:white;--line:#dcded8;--text:#142e23;--soft:#51665a;--accent:#15573c;--selected:#e4f0e4;--shadow:0 6px 24px #172f2006}
+:root.dark{color-scheme:dark;--bg:#101c17;--paper:#202020;--line:#394944;--text:#f7f6ec;--soft:#b6c6bd;--accent:#deefcf;--selected:#345045;--shadow:none}
+body{margin:0 auto;padding:0 clamp(16px,5vw,82px) 48px;max-width:1512px;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,'Segoe UI',sans-serif}
+header,nav,section,.tools,.lead,.detail{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{padding:24px 0;border-bottom:1px solid var(--line);font-size:21px;letter-spacing:-.03em}
+header img{width:37px;height:37px}
+header span{font-size:14px;color:var(--soft);letter-spacing:0}
+header button{margin-left:auto}
+h1,h2,p{margin:0}
+h1{font-size:clamp(31px,4vw,56px);line-height:1.04;letter-spacing:-.048em;font-weight:650}
+h2{font-size:clamp(21px,2.4vw,32px);letter-spacing:-.034em;font-weight:610}
+.lead{padding:32px 0 23px;justify-content:space-between}
+p{color:var(--soft);font-size:14px}
+.lead p{margin-top:11px;font-size:16px}
+button,input,select,a{font:inherit;color:inherit}
+button,select,input{font-size:14px;min-height:36px;border:1px solid var(--line);border-radius:8px;padding:6px 12px;background:var(--paper)}
+button,select{cursor:pointer}
+a{color:var(--accent);text-underline-offset:3px}
+button:hover,a:hover,.tile:focus-visible{background:var(--selected)}
+:focus-visible{outline:3px solid #2281cb;outline-offset:3px}
+label,small{font-size:14px;color:var(--soft)}
+label select{margin-left:6px}
+.panel{background:var(--paper);border:1px solid var(--line);border-radius:17px;box-shadow:var(--shadow)}
+.compare{display:grid;grid-template-columns:repeat(6,1fr);align-items:end;justify-items:center;gap:0 8px;padding:18px 22px 24px}
+.compare b{text-align:left;justify-self:stretch;grid-column:1/-1;font-size:14px;letter-spacing:.01em;font-weight:600}
+.compare b:last-of-type{margin-top:17px;border-top:1px solid var(--line);padding-top:16px}
+img{display:block;object-fit:contain;max-width:100%;height:auto}
+figure{margin:0;min-width:0;text-align:center;padding:4px 0}
+figure img{margin:0 auto}
+figcaption{font-size:14px;font-weight:500;line-height:1.3;margin-top:3px}
+section{margin:32px 0 14px;justify-content:space-between}
+.detail{display:grid;grid-template-columns:minmax(180px,30%) 1fr;padding:20px;gap:28px}
+#hero{margin:auto;max-width:100%}
+.details{min-width:0}
+.details strong{font-size:28px;font-weight:650;letter-spacing:-.02em}
+#sizes{display:flex;gap:20px;align-items:end;flex-wrap:wrap;margin:15px 0 20px}
+#sizes figcaption{font-size:12px;color:var(--soft)}
+nav{font-size:14px;gap:18px}
+.tools{position:sticky;top:0;background:var(--bg);padding:11px 0;z-index:1}
+.tools input{width:184px;max-width:100%}
+.tools p{margin-left:auto}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--cell)),1fr));align-items:stretch;gap:5px;padding:15px}
+.tile{border:1px solid transparent;display:flex;gap:5px;flex-direction:column;justify-content:center;align-items:center;text-align:center;min-height:52px;padding:9px 5px}
+.tile[aria-pressed=true]{border-color:var(--accent);background:var(--selected)}
+.tile img{margin:0 auto}
+.tile small{font-size:12px}
+.tiny .tile{flex-direction:row;justify-content:start;padding:5px 9px;min-height:36px;gap:7px}
+.tiny .tile img{margin:0}
+footer{padding:22px 0;color:var(--soft);font-size:14px;max-width:80ch}
+@media(max-width:850px){.compare{grid-template-columns:repeat(3,1fr);row-gap:11px;padding:16px}.detail{grid-template-columns:1fr;padding:15px}#hero{max-width:180px}.tools{position:static}.tools p{margin-left:0}header span{display:none}#sizes{gap:14px}#sizes img{max-width:100%}.lead{padding:22px 0 18px}}
+</style>
+</head>
+<body>
+<header><img src="Formats/zip/128.png" alt=""><b>ArcForge</b><span>Windows &nbsp;/&nbsp; Archive icons</span><button id="theme" type="button" aria-pressed="false">Dark background</button></header>
+<div class="lead">
+<div><h1>File Explorer icons</h1><p>Compare the two styles at the same size, then choose a format to inspect its artwork.</p></div>
+<a href="#browse">Browse all formats ↓</a>
+</div>
+<div class="panel compare" id="compare"></div>
+<section id="inspect"><h2>Size check</h2><label>Style<select id="style"><option value="folders">Zipped folders</option><option value="documents">Documents</option></select></label></section>
+<div class="panel detail">
+<img id="hero" width="256" height="256" alt="">
+<div class="details"><strong id="title"></strong><p id="caption"></p><div id="sizes"></div><nav id="links"></nav></div>
+</div>
+<section id="browse"><h2>All formats</h2><p>Select an icon for a larger view and source files.</p></section>
+<div class="tools">
+<input id="search" type="search" aria-label="Filter by extension" placeholder="Find an extension">
+<label>Size<select id="scale"></select></label>
+<label>Labels<select id="group"><option value="each">Each extension</option><option value="installed">Installed in Windows</option></select></label>
+<p id="count" role="status"></p>
+</div>
+<div class="panel" id="grid"></div>
+<footer>These previews use exported artwork. In Windows, extensions registered to the same file type share its main icon. The installed view shows those groupings when ArcForge is the default app. Windows may use another app’s icon or a cached icon.</footer>
+<script>
+'use strict';
+const byId=id=>document.getElementById(id);
+const catalog=new Map(__CATALOG__);
+const sizes=__SIZES__;
+const theme=byId('theme'),style=byId('style'),scale=byId('scale'),group=byId('group'),search=byId('search');
+let active='lzma';
+function make(tag,name) {
+    const node=document.createElement(tag);
+    if(name!==undefined) node.textContent=name;
+    return node;
+}
+function target(ext) {
+    return group.value==='installed'?catalog.get(ext).primary:ext;
+}
+function draw(img,ext,size,kind=style.value) {
+    const art=catalog.get(ext)[kind];
+    const px=sizes.find(s=>s>=size*window.devicePixelRatio)??1024;
+    img.width=size;
+    img.height=size;
+    img.alt='';
+    img.src=art.png[px];
+    return img;
+}
+function figure(ext,size,name,kind) {
+    const item=make('figure');
+    item.append(draw(make('img'),ext,size,kind),make('figcaption',name));
+    return item;
+}
+function compare() {
+    const panel=byId('compare');
+    panel.replaceChildren();
+    for(const [kind,name] of [['folders','Zipped folders'],['documents','Documents']]) {
+        panel.append(make('b',name));
+        for(const ext of ['zip','7z','rar','tar','lzma','zz']) panel.append(figure(ext,128,ext.toUpperCase(),kind));
+    }
+}
+function inspect() {
+    const ext=target(active),art=catalog.get(ext)[style.value];
+    draw(byId('hero'),ext,256);
+    byId('title').textContent='.'+active;
+    byId('caption').textContent=active===ext?'Rendered at 16–256 px. The ICO includes 17 sizes.':'Windows uses the .'+ext+' icon for this extension.';
+    byId('sizes').replaceChildren(...[16,20,24,32,48,64,96,128].map(s=>figure(ext,s,s+' px')));
+    const links=byId('links');
+    links.replaceChildren();
+    for(const [name,url] of [['SVG',art.svg],['PNG · 1024',art.png[1024]],['ICO · 16–256',art.ico]]) {
+        const a=make('a',name);
+        a.href=url;
+        a.download='';
+        links.append(a);
+    }
+}
+function gallery() {
+    const grid=byId('grid'),size=Number(scale.value);
+    grid.classList.toggle('tiny',size<=28);
+    grid.style.setProperty('--cell',Math.max(108,size+36)+'px');
+    grid.replaceChildren();
+    const filter=search.value.trim().toLowerCase().replace(/^\./,'');
+    for(const ext of catalog.keys()) {
+        if(!ext.toLowerCase().includes(filter)) continue;
+        const icon=target(ext);
+        const tile=make('button');
+        tile.className='tile';
+        tile.type='button';
+        tile.setAttribute('aria-pressed',String(ext===active));
+        tile.append(draw(make('img'),icon,size),make('span','.'+ext));
+        if(ext!==icon) tile.append(make('small','as .'+icon));
+        tile.onclick=()=>{
+            active=ext;
+            for(const other of grid.children) other.setAttribute('aria-pressed',String(other===tile));
+            inspect();
+            byId('inspect').scrollIntoView();
+        };
+        grid.append(tile);
+    }
+    byId('count').textContent=grid.children.length+' of '+catalog.size+' extensions';
+}
+for(const size of sizes.filter(s=>s<=256)) scale.append(new Option(size+' px',size,false,size===96));
+theme.onclick=()=>{
+    const dark=document.documentElement.classList.toggle('dark');
+    theme.textContent=dark?'Light background':'Dark background';
+    theme.setAttribute('aria-pressed',String(dark));
+};
+search.oninput=gallery;
+for(const control of [style,scale,group]) control.onchange=()=>{inspect();gallery()};
+let ratio=window.devicePixelRatio;
+function paint(){compare();inspect();gallery()}
+window.addEventListener('resize',()=>{if(ratio!==window.devicePixelRatio){ratio=window.devicePixelRatio;paint()}});
+paint();
+</script>
+</body>
+</html>

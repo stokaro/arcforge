@@ -4,6 +4,8 @@
 //! crate README for the audited Win32 boundary.
 
 #[cfg(any(windows, test))]
+mod archive_icons;
+#[cfg(any(windows, test))]
 mod form_sync;
 #[cfg(any(windows, test))]
 mod password_dialog;
@@ -12,6 +14,16 @@ mod save_name;
 #[cfg(windows)]
 #[allow(unsafe_code)]
 mod windows;
+
+#[cfg(windows)]
+pub use archive_icons::Style as ArchiveIconStyle;
+
+/// Read or change this per-user installation's icon family. Returns None
+/// for mixed styles. Call on a worker thread.
+#[cfg(windows)]
+pub fn archive_icons(choice: Option<ArchiveIconStyle>) -> Result<Option<ArchiveIconStyle>, String> {
+    windows::archive_icons::archive_icons(choice)
+}
 
 #[cfg(windows)]
 pub use windows::desktop_open;
@@ -25,7 +37,7 @@ pub use windows::{
     ExtractionProgressEvent, ExtractionProgressForm, FormWindow, PreparedDrop, SessionEnd,
     TitleBar, TitleBarMetrics, VirtualContent, VirtualFile, attach_command_line_console,
     file_type_icon, open_path, reduce_motion, show_extraction_conflicts, show_extraction_form,
-    show_extraction_progress, system_contrast_colors,
+    show_extraction_progress, system_contrast_colors, system_frame_moving,
 };
 
 /// Text in the path entry when the native dialog closes.
@@ -216,13 +228,23 @@ pub fn notifications_unavailable() -> Option<String> {
 /// to the front. Windows cuts a title after 63 characters and a body after
 /// 255.
 pub fn notify(title: &str, body: &str) -> Result<(), String> {
+    notify_for_window(title, body, None)
+}
+
+/// Show a completion notification for an archive window. A click restores
+/// that window if it still exists, or another archive window if it closed.
+pub fn notify_for_window(
+    title: &str,
+    body: &str,
+    owner: Option<OwnerWindow>,
+) -> Result<(), String> {
     #[cfg(windows)]
     {
-        windows::notify(title, body)
+        windows::notify(title, body, owner)
     }
     #[cfg(not(windows))]
     {
-        let _ = (title, body);
+        let _ = (title, body, owner);
         Err("The notification area is only on Windows".into())
     }
 }

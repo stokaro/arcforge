@@ -11,6 +11,172 @@ which is not merged.
 Sources were read on 2026-12-19. Measurements and screenshots were taken the
 same day in the lab described under [Reproduce](#reproduce).
 
+**Implementation update.** The [foreground CLI command](../../docs/automation.md#read-an-archive-as-a-folder-on-linux)
+uses the shared folder index and checked readers. Run the
+[kernel replay](../../docs/development.md#linux-archive-folders) against
+the CLI. The prototype measurements below still describe the research
+branch. Desktop commands, automatic launch of a file manager and password
+handling remain separate work.
+
+## CLI verification
+
+On December 20, 2026 the [command and test](https://github.com/stokaro/arcforge/tree/bb5291b6c581e44ccbff975d5cdf511c0b4302e3)
+ran as an ordinary user on Ubuntu 24.04
+[AMD64](https://github.com/stokaro/arcforge/actions/runs/50664242884/job/156333658286)
+and [ARM64](https://github.com/stokaro/arcforge/actions/runs/50664242884/job/156333657623).
+The [test branch](https://github.com/stokaro/arcforge/tree/504367199ddb03c212edd651dcf77f5c42e2115c)
+added only the workflow. Both machines reported Linux 7.0.0-1020-azure
+and fusermount3 3.14.0. They built the debug CLI from the lockfile.
+
+- ZIP listed 1,200 children in one directory and returned the expected
+  bytes to six concurrent workers reading stored and Deflate files.
+  Creation, deletion and writing failed. The ZIP stayed byte-identical.
+- TAR and TAR.GZ returned both internal links' contents, omitted the
+  link outside the tree and detached on `fusermount3 -u`. A 7z listed an
+  encrypted file but refused its contents. An unencrypted file opened.
+- An open file held the mount past its idle time. Replacing the archive
+  with a byte-identical copy invalidated the old handle. Replacement
+  and Ctrl+C each preserved their own exit status and diagnostic with
+  a busy viewer. A repeated Ctrl+C also detached the mount. We checked
+  the mount point and the private temporary tree after each case.
+
+The [first run](https://github.com/stokaro/arcforge/actions/runs/50663780397)
+failed when the test closed a reader after the server had exited. The
+repeat tested the last successful read, loss of access after exit and
+close separately. Both machines returned `ENOTCONN` on that last close.
+The verifier accepts it only at close after confirmed exit. No file
+manager or graphical desktop participated in these tests.
+
+### Release packages and mounted ZIP reads
+
+We built [the release bundles](https://github.com/stokaro/arcforge/tree/cef5de47e00c10da58a2e8b1ff7fdb014c8ef0dd)
+from [38712098b](https://github.com/stokaro/arcforge/commit/38712098bb23e955da5352c08cd704140ce49c56)
+plus the test workflow. Both Ubuntu 24.04 jobs checked DEB installation,
+upgrade and removal. They installed the package again without recommended
+dependencies, compared the installed `afc` byte for byte with the portable
+copy and ran the kernel test above using the installed command as an
+ordinary user. Both detached the mounts before removing ArcForge.
+
+| Host | DEB and kernel test | RPM on Fedora 44 | Mounted ZIP test | Raw readings |
+| --- | --- | --- | --- | --- |
+| x86-64 | [DEB](https://github.com/stokaro/arcforge/actions/runs/50665354405/job/156337174442) | [RPM](https://github.com/stokaro/arcforge/actions/runs/50666851811/job/156341820902) | [ZIP](https://github.com/stokaro/arcforge/actions/runs/50666725727/job/156341433780) | [JSON](cli-x86_64.json) |
+| ARM64 | [DEB](https://github.com/stokaro/arcforge/actions/runs/50665354405/job/156337174763) | [RPM](https://github.com/stokaro/arcforge/actions/runs/50666851811/job/156341820417) | [ZIP](https://github.com/stokaro/arcforge/actions/runs/50666725727/job/156341433381) | [JSON](cli-aarch64.json) |
+
+Fedora 44 containers used the same bundles to build RPMs and test their
+dependencies, installation, upgrade and removal. The first attempt
+stopped before packaging. The build host lacked Cargo, which `xtask`
+uses to locate the workspace. The repeat added Cargo to the test image,
+kept the same source revision and installed without weak dependencies.
+The RPM checks cover package integration and `afc mount --help`. The
+mounts themselves ran on the Ubuntu hosts.
+
+Run [read_mounted.py](read_mounted.py) as a regular user with Python 3.11
+or later, `/dev/fuse` and `fusermount3`. Use a release CLI and an unused
+result path. The [test revision](https://github.com/stokaro/arcforge/tree/c083f8639c9997feec1255d2edc982d7b2b57c85)
+used the portable bundles above, Linux 7.0.0-1020-azure and Python 3.12.3.
+
+```sh
+python3 -IBu research/linux-archive-folder/read_mounted.py /usr/bin/afc result.json
+```
+
+Each ZIP contains a single directory of 136-byte Deflate files. The
+larger archive needs ZIP64. The test alternates the order of the two
+sizes across five fresh mounts each. The table shows medians across the
+five mounts in milliseconds. Ready includes process launch, indexing and
+the first ready message. The first open reads the last file. The script
+then reopens it 100 times, lists the directory with `os.listdir` and
+reads 128 distinct other files. The two pairs report the median and
+95th percentile within a mount, including opening and closing the file.
+
+| Host | Files | Ready | First open | Repeat | Repeat p95 | List | New file | New file p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| x86-64 | 1,000 | 16.286 | 2.398 | 0.226 | 0.260 | 1.050 | 0.997 | 1.228 |
+| x86-64 | 100,000 | 800.249 | 2.852 | 0.227 | 0.258 | 27.887 | 0.992 | 1.153 |
+| ARM64 | 1,000 | 9.745 | 1.307 | 0.108 | 0.118 | 0.538 | 0.546 | 0.595 |
+| ARM64 | 100,000 | 538.326 | 1.436 | 0.111 | 0.120 | 17.372 | 0.539 | 0.605 |
+
+Mounting and listing decoded no extra files. The first open created one
+checked copy. After 128 more files the cache held exactly the most recent
+64. Eight workers then checked every byte of 258 overlapping reads per
+mount while entries were evicted. The cache ended with 64 different
+files totaling 8,704 bytes. The archive digest was identical before
+mounting and after unmounting in all 20 trials.
+
+The table below gives the median resident set of the `afc` process
+from `/proc` at three points and the highest observed high-water mark
+across the five trials. Units are MiB. These measurements exclude the
+Python reader and the kernel's page cache.
+
+| Host | Files | Ready | After listing | After concurrent reads | Peak |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| x86-64 | 1,000 | 16.5 | 17.6 | 18.0 | 18.0 |
+| x86-64 | 100,000 | 172.6 | 174.0 | 174.3 | 174.4 |
+| ARM64 | 1,000 | 15.4 | 16.3 | 16.7 | 16.7 |
+| ARM64 | 100,000 | 171.8 | 172.6 | 173.0 | 173.0 |
+
+The time to open another small member stayed close to one millisecond
+or less at both sizes. Most of the memory cost was already present when
+the mount became ready.
+
+### Keeping only the data the folder needs
+
+The folder now releases the editable listing after building its directory
+index. It keeps entry IDs in order, sizes and read capabilities, and stores
+the names needed for decoded copies together. ZIP also releases the second
+copy of each central record after validating the sizes, offsets and CRC-32.
+The original central and local headers remain available for validation.
+The SDK continues to share its snapshot.
+
+A separate ARM64 Linux process measured each step with the same 100,000
+short Deflate files and no kernel mount. Each row gives the median of
+three fresh processes and the maximum high-water mark, in MiB. The
+process opened the archive, built the Linux index, prepared the cache,
+then decoded and checked the last entry. This isolates the cost of
+retaining the listing from the cost of building it.
+
+| Build | Listing | With index | Cache ready | Peak through cache setup |
+| --- | ---: | ---: | ---: | ---: |
+| [Before](https://github.com/stokaro/arcforge/commit/ade55437f404e5ca5cb643b761b9699bc762bace) | 136.6 | 166.0 | 166.0 | 166.0 |
+| [Release the listing](https://github.com/stokaro/arcforge/commit/641e1368f26510a65339114d139f8649d8d9609a) | 136.6 | 166.0 | 124.8 | 168.2 |
+| [Release duplicate ZIP metadata too](https://github.com/stokaro/arcforge/commit/48054550efcfcde717d655592318a448b4aacd96) | 119.9 | 149.4 | 108.2 | 151.6 |
+
+The [installed package run](https://github.com/stokaro/arcforge/actions/runs/50670715957)
+used [`066518f69`](https://github.com/stokaro/arcforge/commit/066518f691522eabcc36661a65a5b1660c2c2eae),
+which adds the test workflow to `48054550e`. On each Ubuntu 24.04 host
+the executable from the DEB matched the portable executable byte for byte.
+The command above ran against `/usr/bin/afc`. Both archives matched the
+earlier inputs by SHA-256. All 20 mounts passed the same checks for
+open files, eviction, overlapping reads and unchanged source bytes.
+The [x86-64](compact-x86_64.json) and [ARM64](compact-aarch64.json)
+records include the executable digest, kernel and individual trials.
+
+| Host | Files | Ready | After listing | After concurrent reads | Peak |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| x86-64 | 1,000 | 17.0 | 17.8 | 18.1 | 18.2 |
+| x86-64 | 100,000 | 114.4 | 115.1 | 115.5 | 156.9 |
+| ARM64 | 1,000 | 14.9 | 15.6 | 16.0 | 16.0 |
+| ARM64 | 100,000 | 112.4 | 113.1 | 113.5 | 154.8 |
+
+At 100,000 entries resident memory at readiness fell 33.8% on x86-64
+and 34.6% on ARM64. Peak memory fell 10.0% and 10.5% respectively.
+The full listing still overlaps the directory index during setup.
+At 1,000 entries the change at readiness was +0.5 MiB on x86-64 and
+−0.5 MiB on ARM64.
+
+The same latency measures in milliseconds were as follows.
+
+| Host | Files | Ready | First open | Repeat | Repeat p95 | List | New file | New file p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| x86-64 | 1,000 | 14.106 | 1.915 | 0.196 | 0.228 | 0.802 | 0.948 | 1.144 |
+| x86-64 | 100,000 | 624.347 | 2.413 | 0.188 | 0.221 | 27.021 | 0.928 | 1.202 |
+| ARM64 | 1,000 | 15.007 | 1.887 | 0.148 | 0.169 | 0.784 | 0.810 | 1.031 |
+| ARM64 | 100,000 | 713.297 | 1.921 | 0.149 | 0.193 | 21.108 | 0.869 | 1.110 |
+
+Readiness at 100,000 entries took less time on x86-64 and more time on
+ARM64. The two runs used different hosted machines, so they do not
+establish a latency improvement. These trials cover short files. Large
+solid blocks, throughput and thumbnail generation need separate tests.
+
 ## Recommendation
 
 Give ArcForge its own read-only FUSE file system, written in Rust with the

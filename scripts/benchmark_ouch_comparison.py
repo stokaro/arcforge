@@ -7,6 +7,7 @@ machine, and checks every archive and extracted tree outside the timed runs.
 """
 
 import argparse
+from decimal import Decimal, ROUND_DOWN, ROUND_FLOOR
 import gzip
 import hashlib
 import json
@@ -16,6 +17,7 @@ import platform
 import shlex
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tarfile
@@ -255,7 +257,88 @@ def extracted_inventory(output, source):
     return tree_inventory(output / source, source)
 
 
-def validate(case, row, work, env, expected):
+def zip_utc(extra):
+    """The benchmark's Info-ZIP inputs use 0x5455. DOS time has no time zone."""
+    while extra:
+        if len(extra) < 4:
+            raise ValueError("Incomplete ZIP extra field header")
+        tag, length = struct.unpack_from("<HH", extra)
+        data, extra = extra[4:4 + length], extra[4 + length:]
+        if len(data) != length:
+            raise ValueError("Incomplete ZIP extra field")
+        if tag == 0x5455 and data and data[0] & 1:
+            if len(data) < 5:
+                raise ValueError("Incomplete extended modification time")
+            value = int.from_bytes(data[1:5], "little")
+            return value if value < 2**31 else None
+    return None
+
+
+def archive_metadata(path, form):
+    """Read the explicit file and directory records of an extraction input."""
+    records = {}
+
+    def add(name, directory, mtime, mode):
+        name = member_name(name)
+        if not name or name.startswith("/") or ".." in name.split("/") or name in records:
+            raise ValueError(f"Invalid or duplicate metadata record for {name!r}")
+        records[name] = ("dir" if directory else "file", mtime, mode)
+
+    if form == "zip":
+        with zipfile.ZipFile(path) as archive:
+            for entry in archive.infolist():
+                mode = entry.external_attr >> 16
+                if not stat.S_ISLNK(mode):
+                    add(entry.filename, entry.is_dir(), zip_utc(entry.extra),
+                        mode if entry.create_system == 3 and mode else None)
+    else:
+        with tarfile.open(path, "r|*") as archive:
+            for entry in archive:
+                if entry.isdir() or entry.isfile():
+                    # tarfile already rounded fractional PAX times to floats.
+                    # Take the stored text at nanosecond precision before
+                    # finding the UTC second, including before the epoch.
+                    seconds = entry.mtime
+                    if "mtime" in entry.pax_headers:
+                        value = Decimal(entry.pax_headers["mtime"])
+                        precise = value.quantize(Decimal("1e-9"), rounding=ROUND_DOWN)
+                        seconds = precise.to_integral_value(rounding=ROUND_FLOOR)
+                    add(entry.name, entry.isdir(), int(seconds), entry.mode)
+    return records
+
+
+def extracted_metadata(root, records):
+    """Compare UTC seconds and safe POSIX modes after the content check.
+
+    Link targets have already been checked. Never follow one for attributes.
+    Report differences for every tool, including tools with another policy.
+    """
+    counts = {kind: {f"{field}_{item}": 0 for field in ("mode", "mtime")
+                     for item in ("checked", "unavailable", "mismatches")}
+              for kind in ("file", "dir")}
+    counts["mismatches"] = 0
+    for name, (kind, mtime, mode) in records.items():
+        info = (root / name).lstat()
+        matches = stat.S_ISDIR if kind == "dir" else stat.S_ISREG
+        if not matches(info.st_mode):
+            raise ValueError(f"Unexpected output type for {name}")
+        safe = None
+        if mode is not None and os.name == "posix":
+            safe = (mode & 0o755) | (0o700 if kind == "dir" else 0o400)
+        expected_ns = None if mtime is None else mtime * 1_000_000_000
+        for field, expected, actual in (("mode", safe, stat.S_IMODE(info.st_mode)),
+                                        ("mtime", expected_ns, info.st_mtime_ns)):
+            if expected is None:
+                counts[kind][field + "_unavailable"] += 1
+                continue
+            counts[kind][field + "_checked"] += 1
+            if actual != expected:
+                counts[kind][field + "_mismatches"] += 1
+                counts["mismatches"] += 1
+    return counts
+
+
+def validate(case, row, work, env, expected, metadata=None):
     """Run one command outside the timed runs and check what it wrote."""
     record = {"exit_code": None, "round_trip": False}
     subprocess.run(["/bin/sh", "-c", row.prepare], cwd=work, check=True, timeout=600)
@@ -276,7 +359,13 @@ def validate(case, row, work, env, expected):
         record["inventory_sha256"] = inventory_digest(found)
         mismatch = differences(expected, found)
         record["mismatches"] = mismatch
-        record["round_trip"] = mismatch["count"] == 0
+        valid = mismatch["count"] == 0
+        if valid and metadata is not None:
+            measured = extracted_metadata(work / "output", metadata)
+            record["metadata"] = measured
+            if row.tool == "arcforge" and "--preserve-metadata" in shlex.split(row.command):
+                valid = measured["mismatches"] == 0
+        record["round_trip"] = valid
     except (OSError, ValueError, tarfile.TarError, zipfile.BadZipFile, EOFError) as error:
         record["error"] = f"{type(error).__name__}: {error}"
     finally:
@@ -546,11 +635,13 @@ def benchmark(args):
     for case in selected:
         expected = inputs[case.source]["inventory"]
         record = {"id": case.id, "kind": case.kind, "format": case.format, "source": case.source, "rows": []}
+        metadata = None
         if case.kind == "extract":
+            metadata = archive_metadata(work / case.archive, case.format)
             record["archive_bytes"] = report["extraction_inputs"][case.archive]["bytes"]
         passing = []
         for row in case.rows:
-            validation = validate(case, row, work, env, expected)
+            validation = validate(case, row, work, env, expected, metadata)
             record["rows"].append({"tool": row.tool, "name": row.name, "command": row.command,
                                    "prepare": row.prepare, "prints_names": row.prints_names,
                                    "validation": validation})

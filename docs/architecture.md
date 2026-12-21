@@ -335,7 +335,7 @@ Operations run in the process. They start no helper processes; programs that run
 
 ### Post-actions
 
-`archive::post_action` holds what may follow a successful operation ([contract](post-actions.md)). The caller gives a `PostActionPlan` and gets a `PreparedPostActions` before the work, which checks the plan, describes it in plain words and records the sources as they are. After the work it becomes a `PostActions`, which runs each action once, reports it apart from the archive's result and can retry one. Trash, file manager and notifications come through the `PostActionHost` trait, so the core has no UI dependency and the tests use a host that never touches the real Trash. The run blocks, so `ArchiveWorkspace::run_post_actions` gives each one a thread of its own: the window's worker has one job at a time and a new one replaces it, while a program may run for an hour. It passes a `CancellationToken`, shows the `PostActionProgress` it receives, and holds a closing window until the actions have ended. The desktop gives the host through `Desktop::post_actions`.
+`archive::post_action` holds what may follow a successful operation ([contract](post-actions.md)). The caller gives a `PostActionPlan` and gets a `PreparedPostActions` before the work, which checks the plan, describes it in plain words and records the sources as they are. After the work it becomes a `PostActions`, which runs each action once, reports it apart from the archive's result and can retry one. Trash, file manager and notifications come through the `PostActionHost` trait, so the core has no UI dependency and the tests use a host that never touches the real Trash. The run blocks, so `ArchiveWorkspace::run_post_actions` gives each one a thread of its own: the window's worker has one job at a time and a new one replaces it, while a program may run for an hour. It passes a `CancellationToken`, shows the `PostActionProgress` it receives, and holds a closing window until the actions have ended. The actions start in `poll_background`, which eframe also runs for a minimized window, so a notification does not wait until the window is shown again. The desktop gives the host through `Desktop::post_actions`.
 
 ### Save transaction
 
@@ -573,7 +573,7 @@ macOS gives every file of a sandboxed application's container a quarantine attri
 
 `arcforge_core::archive::temporary` owns the private copies ArcForge writes for other programs, independent of the UI. A process has one `Session` folder in the user's recovery root; `process_session()` shares it between the desktop's copies and core components such as spools, which create a `PrivateFolder` in it. The session holds an exclusive file lock for its lifetime and writes its marker after taking it, so a marker without a held lock belongs to a process that ended. A copy's record is written after its payload; a copy folder without a record is partial output. Records hold the archive path, entry ID, generation and revision, never a password, and never an entry name for a sensitive copy. `TemporaryCopy::release` removes an unchanged copy and hands back a changed one or the only copy of a missing archive; dropping a copy without a decision removes it only when it is unchanged and its archive exists, and otherwise marks it retained, so a crash or a forgotten decision never deletes work. `Session::end` is the one release path of a session, used by the drop of its last holder, by the desktop once quitting has released every copy, and through `end_process_session` by the CLI: it tries the folders it could not remove before again and, when the session holds nothing but its marker and lock, closes its handles and removes the marker, the lock and its own folder, while other holders may remain; they then find it ended, and `process_session` starts a new one. A session that still holds a retained copy or a private folder keeps all three for the next startup scan. It removes only the folder it opened, checked against the entry of that name in the recovery root. The startup scan is bounded, takes the lock of each abandoned session it examines and holds it until the user decides, and deletes through handles opened inside the root without following links. Save stages live beside the target, outside the root, so a save records its stage in its session as `save-<n>.json` (#39): `writing` once the stage exists, with the target's path and the stage's name and identity; `verified` once the stage has been read back and checked, with each staged file, the name it is published under and its identity; `retained` when a checked stage could not be published, which keeps the session for the next start even after a normal exit; and `discarding` before a checked stage is removed. The record goes when the stage does. The startup scan opens the stage of a record it finds through a handle that does not follow links and checks it is the folder the save made, and decides by identity. On Unix an identity is the inode number with the birth time where the file system keeps one (statx on Linux, `st_birthtime` on macOS): ext4 gives a folder made again under the stage's name the number of the stage just removed, and the number alone would let the scan empty another program's folder. A `writing` stage was never checked, so nothing was published from it, and its files are partial output; a stage whose files all have their published names finished, and only its own names of those files go; a checked file that is in neither place in a `discarding` stage means the save failed while removing its stage. Those are cleaned with the session. In a stage that was not being removed, such a file was published and then moved away, as a volume published by rename on a volume without hard links can be, so the remaining files are the only copies and are offered as an incomplete set. A checked archive that is not in place is offered with the session's copies: Recover moves it, or each volume of a set, to a folder the user chooses under a name that replaces nothing there, and Discard deletes it. A record that is unreadable, names another folder, or names a file the save did not check is forgotten without touching anything beside the archive. The scan never finishes a publication and never touches the archive a save would have replaced, so no cleanup removes the only good copy: the archive on disk is the original, or the new one fully published, or the checked stage is kept until the user decides.
 
-A transfer folder (`temporary::Outgoing`, purpose `transfer`, #55) holds the rows of one Cut or Copy for other windows and apps. Its record (`transfer.json`) holds the SHA-256 of the clipboard text, never a name, whether it is a cut, and the archive's file name; `wanted` is a request from another window, `ready.json` the extracted items below `items/`, `failed.json` why there are none, `live` marks a cut that may still move, and `moved.json` the items a target's save wrote. Another window finds a transfer by the text's hash (`Ticket::find_by_key`, the newest of the running sessions' transfers) or by a pasted path below `items/` (`Ticket::of_path`), and `temporary::import` links what it pastes into a transfer folder of its own session, which the staged inputs keep (`InputPlan::keep_folder`), so they outlive the source. Records are bounded, written atomically and read without following links. The source window binds a transfer to the archive snapshot it was cut from and computes entry IDs from the document it shows: a move is staged only while the window shows that snapshot, is idle and has no unsaved changes, and only for entry IDs below the reported paths. Each transfer's thread creates its folder and watches it every 200 ms; it stops, and withdraws `live`, when the transfer drops.
+A transfer folder (`temporary::Outgoing`, purpose `transfer`, #55) holds the rows of one Cut or Copy for other windows and apps. Its record (`transfer.json`) holds the SHA-256 of the clipboard text, never a name, whether it is a cut, and the archive's file name; `wanted` is a request from another window, `ready.json` the extracted items below `items/`, `failed.json` why there are none, `live` marks a cut that may still move, and `moved.json` the items a target's save wrote. Another window finds a transfer by the text's hash (`Ticket::find_by_key`, the newest of the running sessions' transfers) or by a pasted path below `items/` (`Ticket::of_path`), and `temporary::import` copies what it pastes into a transfer folder of its own session, which the staged inputs keep (`InputPlan::keep_folder`), so they outlive the source. The target preserves each file's modification time and owns an independent copy. It checks free space on the destination volume, reads with Save's file identity, length and change checks, polls Stop between chunks and checks the path again at the end of the read. A failed transfer discards the private folder before any move can be reported. A hard link would share the change time that Save checks during a read. Closing the source window or pasting into a third window could then interrupt Save even if no bytes changed. Records are bounded, written atomically and read without following links. The source window binds a transfer to the archive snapshot it was cut from and computes entry IDs from the document it shows: a move is staged only while the window shows that snapshot, is idle and has no unsaved changes, and only for entry IDs below the reported paths. Each transfer's thread creates its folder and watches it every 200 ms; it stops, and withdraws `live`, when the transfer drops.
 
 The transfer watcher schedules work for the viewport that owns the cut or
 copy. It wakes that viewport when the transfer folder is created, another
@@ -596,6 +596,123 @@ Schema version 1, the same on every store:
 A [preset](presets.md#passwords) can name a password that belongs to no archive. Its account is `preset:v1:` and 32 random hexadecimal digits (`CredentialId`), which is all the preset holds; the other fields are the same. An extraction with the preset tries it after the archive's own one and before the prompt, once. The item goes with the last preset that refers to it.
 
 The account of an archive does not show where it is: a store's own window, and other programs that may list its items, see only the digest. The digest has no secret salt, so a program that can list the items and guesses a path can confirm it; the store's own access control, not the digest, keeps the passwords. A moved or renamed archive is not found under its new path, and Forget All Remembered Passwords removes every item of the service, whatever its account. A secret that is not valid UTF-8 or is empty reads as no item. A later schema adds a new account prefix (`v2:`) and reads `v1:` items while it writes the new form; the service name stays, so Forget All keeps reaching old items. Removing a schema needs a release that deletes its items first.
+
+## Archive folder indexes
+
+The [read-only index](library.md#read-only-folder-index) projects one open
+listing for Mac, Windows or Linux naming rules. It carries the snapshot ID
+and metadata revision. Item IDs, aliases and directory positions only make
+sense in that index. Rebuild on a different revision. Never pass an item
+number or a displayed alias to an entry reader. Resolve the original source
+or data entry first and still apply that reader's checks.
+
+The builder validates complete names before inserting parent components.
+A temporary ordered map groups children by parent and lookup key. The final
+tree stores a flat array of child IDs and one range per directory. Pages use
+direct indexing and lookup uses binary search. The key is kept only when
+different from the displayed component. Each directory is identified by its
+original name under its original parent. Distinct directories that collide on
+the target keep separate children. This differs from the Windows prototype,
+which merged them.
+
+The builder visits ordinary entries before symbolic links. It can therefore
+check a forward reference without following any link on the host. A link
+cannot pick a generated alias, an ambiguous entry or another symbolic link.
+Before resolving targets, the builder checks link names and their implied
+parents for collisions with ordinary entries. A target must exist in the
+tree of ordinary entries, regardless of link order. A trailing slash or
+`/.` requires a directory. Rejected links create no directories.
+A hard link or copy retains the earlier data entry's size and encryption
+state. No metadata in this projection authorizes a file read.
+
+### Positioned member reads
+
+A worker creates a `PositionedReads` session from a live snapshot. It keeps
+the provider, naming policy and source checks, without copying the list
+of entries. Creating it for ZIP verifies all retained metadata. Each stored
+member then checks its own header and optional descriptor. The ordinary
+preview, test and extraction paths retain their existing checks. A raw TAR
+seeks to the member's header and verifies its recorded extent. Compressed
+TAR and sparse members have no direct representation.
+
+Each read has its own offset, deadline, cancellation token and input budget.
+The member uses a checked window on the source, without a shared cursor.
+Keep the full source stamp for local files during the session, even when
+an individual provider checks only the file identity, length and modification
+time. For a newly published file, match its retained identity before taking
+the stamp. Check the source for an empty read and before returning a request
+for decoding to the caller. Prepare the bytes privately
+until all checks succeed, then return them. These bytes have partial
+integrity, even if a caller assembles the entire file across several
+requests. The source must stay available under its original name. No
+filesystem module, OS registration or mount command is part of this API.
+
+### Private copies of compressed members
+
+A `DecodedCache` holds a checked read session. The SDK keeps the shared
+snapshot, so its callers can keep using the listing. The Linux archive
+folder builds the directory index first. `DecodedCache::for_folder` then
+consumes the listing, keeping the snapshot ID, revision, provider, format
+and one row per entry in original order. Each row gives the read capability,
+the file size when known and the end of its name in one string of names.
+Payload IDs still identify duplicate names independently. The provider
+rechecks the requested entries against the current source on every read.
+The folder does not need the editable listing after this step.
+
+The worker supplies both a live file count and a live payload byte limit.
+Use it only for requested payload IDs. A read reports a miss without
+starting a decoder. Preparation checks the whole group, including hits,
+then preflights new entries in source order. The ZIP provider reuses the
+session's checked directory, still checking each local record. For a solid
+archive, one stream can serve several requested entries. The provider
+owns any work needed to pass over unrequested data.
+
+Before writing, evict unrequested files in least recently used order
+until both limits can accommodate the entire batch. Each missing file
+gets a private spool subject to the temporary storage reserve. Check
+entry identity, byte count, provider completion, the source stamp and
+cancellation before publishing the group. Recheck each private file at
+publication, including hits. A rejected read leaves the eviction order
+unchanged. Failure drops every new spool
+and leaves earlier evictions in effect. Touch successful entries in
+request order. Borrow a range only while the cache owns its slot, and
+return copied bytes across the SDK and C boundaries. No caller receives
+a temporary path. Clear or drop the cache when leaving the archive.
+
+### Read-only archive folders on Linux
+
+`afc mount` owns one foreground FUSE session. It lives in the CLI so
+the headless package can use the same readers without depending on the
+desktop shell. The archive core has no FUSE types or mount operations.
+The [script contract](automation.md#read-an-archive-as-a-folder-on-linux)
+covers startup, limits and exit. This command is separate from
+[opening a selected file in another app](decisions/open-related-files.md).
+
+The command creates a new mount point in the user's private runtime
+directory. The connection restricts the session to its owner, requests
+kernel permission checks and mounts read-only with `nodev`, `nosuid` and
+`noexec`. It exposes regular files, folders and checked internal links.
+Use the archive's modification time when no UTC time is available.
+A position in a directory listing resumes at the next child in the
+folder index. A file handle keeps the data entry and its checked direct
+reader, if available. Request direct I/O so that cached kernel pages
+cannot outlive the reader's source checks. Applications that require
+memory mapping may need a separately extracted file.
+
+Four FUSE dispatch threads serve metadata and direct reads. A separate
+worker serializes reads that need the decoded cache, with at most 128
+queued jobs. Interrupting a pending request replies without waiting for
+the current decode. The worker checks cancellation for an active job.
+A decoder prepares one requested member at a time. Two reads of different
+members in a solid archive can traverse the same block twice. The budget
+covers cached payloads, not the cost of traversing a block.
+
+The controller checks for cancellation, a changed source or an idle
+session every 250 ms. Source changes invalidate metadata as well as file
+reads. A busy client can delay teardown. The command keeps the original
+reason for stopping and reports a teardown failure as a warning when both
+occur. Cleanup only attempts to remove the original, empty directory.
+It never recursively removes a mount point.
 
 ## Large files and checked offsets
 
@@ -654,7 +771,7 @@ Keep the native controls beside the renderer for now ([#714](https://github.com/
 
 Apple describes [`contentView`](https://developer.apple.com/documentation/appkit/nswindow/contentview) as the top of the accessible view hierarchy. Two dependencies prevent moving the controls there today.
 
-- [The pinned winit window delegate](https://github.com/stokaro/winit/blob/70cde13936531bc53e1024ab3874fb63e2dacc66/src/platform_impl/macos/window_delegate.rs#L829-L833) casts that view back to its own type. Installing a split view or another container in its place breaks that assumption.
+- [The pinned winit window delegate](https://github.com/stokaro/winit/blob/5250787f917ac57b1398670d874e0d2fe77ed8be/src/platform_impl/macos/window_delegate.rs#L829-L833) casts that view back to its own type. Installing a split view or another container in its place breaks that assumption.
 - [The active AccessKit adapter](../vendor/accesskit_macos/src/subclass.rs#L121-L150) answers requests for children, focus and hit tests from its own tree. Native subviews disappear from that tree (#705). Another runtime subclass also interferes with AppKit's observation of the first responder.
 
 The [placement comparison](../screenshots/macos-accessibility-tree/README.md#placement) tested one transparent container that passes clicks between controls to the renderer. It reduces eight direct additions to two, but both still rely on the same frame and sit outside the window's automatic key loop. The container left every measured frame and the accessibility order unchanged. It retained the warning on macOS 15 and the full-screen path bar hit-test exception on macOS 26. It also introduced a second coordinate space and a custom `hitTest:` override. We found no reduction in placement risk.

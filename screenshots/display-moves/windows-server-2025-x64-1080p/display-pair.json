@@ -1,0 +1,159 @@
+{
+  "status": "arranged",
+  "requested": {
+    "primary_percent": 100,
+    "second_percent": 150,
+    "size": [
+      1920,
+      1080
+    ],
+    "second_size": [
+      1920,
+      1080
+    ]
+  },
+  "before": {
+    "paths": [
+      {
+        "device": "\\\\.\\DISPLAY1",
+        "monitor": "HyperVMonitor",
+        "monitor_path": "\\\\?\\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}",
+        "recommended_percent": 100,
+        "current_percent": 100,
+        "maximum_percent": 125
+      },
+      {
+        "device": "\\\\.\\DISPLAY2",
+        "monitor": "VDD by MTT",
+        "monitor_path": "\\\\?\\DISPLAY#MTT1337#1&28a6823a&0&UID256#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}",
+        "recommended_percent": 100,
+        "current_percent": 100,
+        "maximum_percent": 175
+      }
+    ],
+    "monitors": [
+      {
+        "device": "\\\\.\\DISPLAY1",
+        "primary": true,
+        "dpi": 96,
+        "bounds": [
+          0,
+          0,
+          1024,
+          768
+        ],
+        "work_area": [
+          0,
+          0,
+          1024,
+          720
+        ]
+      },
+      {
+        "device": "\\\\.\\DISPLAY2",
+        "primary": false,
+        "dpi": 96,
+        "bounds": [
+          1024,
+          0,
+          1920,
+          1080
+        ],
+        "work_area": [
+          1024,
+          0,
+          1920,
+          1032
+        ]
+      }
+    ]
+  },
+  "extend_result": 0,
+  "devices": {
+    "primary": "\\\\.\\DISPLAY1",
+    "second": "\\\\.\\DISPLAY2"
+  },
+  "modes": {
+    "primary": [
+      "640x480",
+      "800x600",
+      "1024x768",
+      "1152x864",
+      "1280x720",
+      "1280x800",
+      "1280x1024",
+      "1366x768",
+      "1440x900",
+      "1600x900",
+      "1600x1200",
+      "1680x1050",
+      "1920x1080"
+    ],
+    "second": [
+      "1920x1080",
+      "2560x1440",
+      "3840x2160"
+    ]
+  },
+  "stage": {
+    "primary": 0,
+    "second": 0
+  },
+  "apply": 0,
+  "after": {
+    "paths": [
+      {
+        "device": "\\\\.\\DISPLAY1",
+        "monitor": "HyperVMonitor",
+        "monitor_path": "\\\\?\\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}",
+        "recommended_percent": 100,
+        "current_percent": 100,
+        "maximum_percent": 175
+      },
+      {
+        "device": "\\\\.\\DISPLAY2",
+        "monitor": "VDD by MTT",
+        "monitor_path": "\\\\?\\DISPLAY#MTT1337#1&28a6823a&0&UID256#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}",
+        "recommended_percent": 100,
+        "current_percent": 150,
+        "maximum_percent": 175
+      }
+    ],
+    "monitors": [
+      {
+        "device": "\\\\.\\DISPLAY1",
+        "primary": true,
+        "dpi": 96,
+        "bounds": [
+          0,
+          0,
+          1920,
+          1080
+        ],
+        "work_area": [
+          0,
+          0,
+          1920,
+          1032
+        ]
+      },
+      {
+        "device": "\\\\.\\DISPLAY2",
+        "primary": false,
+        "dpi": 144,
+        "bounds": [
+          1920,
+          0,
+          1920,
+          1080
+        ],
+        "work_area": [
+          1920,
+          0,
+          1920,
+          1008
+        ]
+      }
+    ]
+  }
+}

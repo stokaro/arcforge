@@ -18,6 +18,9 @@ new one by mistake.
 | Operation | Rust | C |
 | --- | --- | --- |
 | Open and list | `Archive::open`, `Archive::entries` | `arcforge_archive_open`, `arcforge_archive_entry` |
+| Browse a folder index | `Archive::folder_index` | `arcforge_archive_folder` |
+| Read part of a stored ZIP or raw TAR file | `Archive::positioned_reads` | `arcforge_archive_reads` |
+| Prepare compressed files for range reads | `Archive::decoded_cache` | `arcforge_archive_cache` |
 | Test checksums | `Archive::test` | `arcforge_archive_test` |
 | Extract all or some entries | `Archive::extract` | `arcforge_archive_extract` |
 | Delete entries into a copy | `Archive::delete` | `arcforge_archive_delete` |
@@ -149,7 +152,11 @@ numbers.
 
 - A function that returns a new object returns it through an out pointer, and the
   object has its own free function: `arcforge_job_free`, `arcforge_archive_free`,
-  `arcforge_string_free`. Each accepts NULL.
+  `arcforge_folder_free`, `arcforge_reads_free`, `arcforge_member_free`,
+  `arcforge_cache_free`, `arcforge_string_free`. Each accepts NULL.
+- An item's name and link target are read-only UTF-8 byte slices borrowed from
+  the folder handle, valid until that handle is freed. Use the byte lengths.
+  The slices have no trailing NUL. Empty slices use NULL.
 - An entry's `path` and the archive's `arcforge_archive_format` belong to the
   archive handle and stay valid until it is freed.
 - `arcforge_job_message` and `arcforge_job_warning` belong to the job and stay
@@ -188,6 +195,171 @@ as in the app hold through both interfaces:
 - Delete, rename and create write a new file, verify it, and only then put it in
   place. A failed or canceled call leaves the source archive and the destination
   as they were.
+
+## Read-only folder index
+
+An archive can list `photos/2026/map.png` without listing either directory.
+Build a folder index to enumerate `photos`, then `2026`, then `map.png`.
+The index owns its names. It can outlive the archive. Building the index
+reads the open listing, with no reads of member data and no output files.
+This API alone does not mount a volume or grant access to encrypted data.
+
+```rust
+use arcforge_sdk::{Archive, FolderId, FolderPlatform, Job, OpenOptions};
+
+let job = Job::new();
+let archive = Archive::open("photos.zip", &OpenOptions::default(), &job)?;
+let tree = archive.folder_index(FolderPlatform::MacOs, &job)?;
+for n in 0..tree.child_count(FolderId::ROOT).unwrap() {
+    let id = tree.child(FolderId::ROOT, n).unwrap();
+    let item = tree.item(id).unwrap();
+    println!("{} {:?}", item.name, item.source);
+}
+# Ok::<(), arcforge_sdk::Error>(())
+```
+
+In C, call `arcforge_archive_folder` with a job, the archive, a platform
+and a pointer to an `arcforge_folder *`. After a successful call, start
+with `ARCFORGE_FOLDER_ROOT`. Read `child_count` with `arcforge_folder_get`
+and obtain each child ID with `arcforge_folder_child`, starting at zero.
+Call `arcforge_folder_lookup` with **one** visible component, in UTF-8
+with a trailing NUL. These two ID lookups return zero for a missing item
+or invalid input. A folder ID belongs to one index. It is never zero.
+An archive **entry** ID can be zero. Check the flags before using it.
+
+- An implied folder has no source entry. An explicit directory fills it in
+  without losing its children. The root has neither a parent nor a source.
+  Use `for_entry` or `arcforge_folder_for_entry` to map a source back to
+  the item. Hard links and copies can share a payload entry.
+- macOS compares canonical Unicode equivalents and preserves case.
+  Windows folds case, maps reserved characters to visible alternatives and
+  gives device names a suffix, as in `CON_.txt`. Linux compares the original
+  spelling. All three profiles can run on any host.
+- A collision adds a number before the extension. Folders colliding after
+  normalization keep separate children. A second explicit record of the
+  same directory is reported as a duplicate. The original archive is unchanged.
+- See `omissions()` or `arcforge_folder_omission_count` and
+  `arcforge_folder_omission_at` for unresolved names, unsafe paths,
+  unsupported links, special files and duplicate directory records.
+  Nonportable components are subject to the extraction name rules.
+  Windows can remap a component but cannot turn an absolute or parent
+  path into a relative one. A symbolic link requires an unambiguous
+  in-tree target in the metadata. Windows omits symbolic links.
+- A job's entry limit applies separately to the source count and to visible
+  items, including implied folders and excluding the root. Cancellation,
+  a timeout or exceeding the item budget discards the whole index.
+  The original archive handle remains usable.
+
+## Reading a range of a member
+
+For a ZIP with stored entries or a raw TAR, a reader can request part of
+a file without copying the whole member to disk. The directory index
+provides the payload ordinal. Use `data_entry` in Rust or `data_entry_id`
+in C when `ARCFORGE_FOLDER_HAS_DATA` is set. Only use IDs from the same
+snapshot. A folder item number has a different meaning.
+
+```rust
+use arcforge_sdk::{Archive, EntryId, Job, Result};
+
+fn read_prefix(archive: &Archive, data: EntryId, job: &Job) -> Result<Option<Vec<u8>>> {
+    let reads = archive.positioned_reads(job)?;
+    let Some(file) = reads.open(data, job)? else {
+        return Ok(None);
+    };
+    Ok(Some(file.read_at(0, 4096, job)?))
+}
+```
+
+Reuse `reads` across files. The ZIP reader checks the directory and all
+local metadata once per session. Each file open checks that member's own
+local header and data descriptor. Raw TAR checks the selected header
+records without reading earlier members. Directories and readable members
+that need decoding (including sparse files) return `Ok(None)` in Rust or
+`ARCFORGE_STATUS_UNSUPPORTED` in C. An unsupported compression method, a
+missing password or a changed source returns an error. A provider can
+also decline the session itself.
+
+| Operation | Rust | C |
+| --- | --- | --- |
+| Check the source | `archive.positioned_reads(job)` | `arcforge_archive_reads` |
+| Open a member | `reads.open(data, job)` | `arcforge_reads_open` |
+| Get its length | `file.size()` | `arcforge_member_size` |
+| Read bytes | `file.read_at(offset, requested, job)` | `arcforge_member_read_at` |
+
+The offset is relative to the start of the uncompressed member. Each
+successful call returns up to 128 KiB. Advance by the number of bytes
+returned, including after a short read. A nonempty request at or beyond
+EOF returns zero bytes. In C, pass an exclusive writable buffer and a
+separate `size_t` for the count. On error the count becomes zero and the
+buffer stays unchanged. A partial read **does not verify a file's CRC**.
+Use the archive test or a completed extraction for integrity checking.
+
+The session outlives the archive handle and a member outlives its session.
+Keep the source file available and unchanged. Each operation has its own
+job limits and cancellation. The entry limit applies to the whole listing
+when starting a session and to one file when opening or reading a member.
+Use a separate job on each thread. Finish all calls on a handle before
+freeing it.
+
+## Reading compressed members
+
+If direct reads are unavailable, a worker can prepare **specific files**
+from the listing. For example, when a file manager asks for two small
+files from a solid archive, preparing both at once lets the provider
+decode them in one pass. The API never chooses neighbors on its own.
+
+The SDK and C API share the archive listing with the caller. A separate
+[core constructor](architecture.md#private-copies-of-compressed-members)
+lets the Linux folder command release that listing after building its
+index. This does not change how SDK or C handles own their data.
+
+```rust
+use arcforge_sdk::{Archive, EntryId, Job, Result};
+
+fn read_pair(archive: &Archive, first: EntryId, second: EntryId, job: &Job) -> Result<()> {
+    let mut cache = archive.decoded_cache(2, 32 * 1024 * 1024, job)?;
+    cache.prepare(&[first, second], job)?;
+    if let Some(prefix) = cache.read_at(first, 0, 4096, job)? {
+        println!("Read {} bytes", prefix.len());
+    }
+    Ok(())
+}
+```
+
+Use the same data entry IDs as for direct reads. The example uses limits
+of two files and 32 MiB of payload. A zero file or byte limit disables
+preparation. Even an empty file occupies one slot. Keep the cache between
+requests and use it on one worker at a time. It holds the listing after
+the original archive handle is closed. Keep the archive unchanged and
+available until the last read.
+
+| Operation | Rust | C |
+| --- | --- | --- |
+| Start | `archive.decoded_cache(files, bytes, job)` | `arcforge_archive_cache` |
+| Prepare distinct entries | `cache.prepare(&ids, job)` | `arcforge_cache_prepare` |
+| Read up to 128 KiB | `cache.read_at(id, offset, capacity, job)` | `arcforge_cache_read_at` |
+| Count private files | `cache.files()` | `arcforge_cache_files` |
+| Count payload bytes | `cache.bytes()` | `arcforge_cache_bytes` |
+| Remove copies | `cache.clear()` | `arcforge_cache_clear` |
+| Release everything | `drop(cache)` | `arcforge_cache_free` |
+
+A read never starts a decoder. A miss returns `Ok(None)` or an OK status
+with `*hit = false`. A hit at EOF returns an empty buffer or `*hit = true`
+and `*count = 0`. An unknown ID is an error. On a miss or error, the C
+buffer stays unchanged. Use separate, writable count and hit slots.
+Hold the cache exclusively during prepare, read, clear and free. A
+progress callback must never call back into that cache.
+
+Preparation returns the number of **new** copies. A request consisting
+entirely of hits returns zero. Job limits on entry count and payload
+size apply to the requested group, including hits. Each file must have
+a known size and qualify for private preview and extraction. Pass the
+target's data ID for a hard link. A link's own ordinal and encrypted
+members are ineligible. A provider may decline this operation. When
+space is short, the cache evicts the least recently used files outside
+the group. A failed batch adds nothing, even when some files finished
+before the failure. Evictions can still take effect. A complete copy
+only has checksum verification when its provider performed that check.
 
 ## Capability report
 

@@ -281,6 +281,25 @@ Tests use synthetic archives and isolated temporary directories for archive beha
 
 The [provider conformance harness](conformance.md) runs every provider over the fixtures of [one manifest](../tests/fixtures/conformance-manifest.json): the shared negative cases, raw and transformed extraction, and an independent reader for every write. `cargo test -p arcforge-core --lib conformance` runs it; `ARCFORGE_CONFORMANCE_REPORT=<file>` also writes its JSON report. After changing a fixture, `scripts/update_conformance_manifest.py` records the expected entries from CPython, 7-Zip and UnRAR.
 
+### Linux archive folders
+
+The `afc mount` build uses the pure Rust interface of `fuser` without a
+link to libfuse. Other commands do not require a FUSE device. To test
+mounts on a Linux host with `/dev/fuse`, install the distribution's
+`fuse3` tools and run as a regular user from the checkout root.
+
+```sh
+cargo build --locked -p arcforge-cli --bin afc
+python3 -B scripts/verify_linux_archive_mount.py --cli target/debug/afc
+```
+
+The verifier creates its own runtime directory and synthetic archives.
+It checks actual reads and directory traversal, permission flags, links,
+a protected member, cancellation, external unmount, idle expiry, source
+changes and cleanup. Unit tests can run without a device. They cannot
+verify the kernel path. See the [command contract](automation.md#read-an-archive-as-a-folder-on-linux)
+and the [Linux file manager research](../research/linux-archive-folder/README.md).
+
 ### Speed beside ouch and the system tools
 
 `scripts/benchmark_ouch_comparison.py` times a packaged `afc` beside ouch and the system's `tar`, `zip` and `unzip` on the six cases of ouch's benchmark, with hyperfine, and checks every archive and extracted tree with Python's own readers outside the timed runs. It needs the package archive with its SHA-256 sidecar, ouch, hyperfine 2.0 or later, Git and Python 3.11 or later; it waits for a quiet machine before each case. The [comparison page](verification/ouch-comparison.md#reproduce) gives the command, the results on macOS arm64 and Linux x86_64, and the causes where ArcForge is slower. `python3 -B -m unittest discover -s scripts -p test_benchmark_ouch_comparison.py` tests the driver without the tools.

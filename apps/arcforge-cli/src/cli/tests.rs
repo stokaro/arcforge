@@ -94,8 +94,10 @@ fn every_command_has_one_page_and_every_page_a_command() {
     known.sort_unstable();
     known.dedup();
     assert_eq!(known.len(), count, "two pages for one command");
-    // macOS has every command.
-    let all: BTreeSet<_> = paths(&tree(System::MacOs)).into_iter().skip(1).collect();
+    let all: BTreeSet<_> = SYSTEMS
+        .into_iter()
+        .flat_map(|system| paths(&tree(system)).into_iter().skip(1))
+        .collect();
     let known: BTreeSet<_> = known.into_iter().map(str::to_owned).collect();
     assert_eq!(all, known);
 }
@@ -132,7 +134,6 @@ fn a_page_names_only_what_exists() {
 /// a usage line writes out is accepted there.
 #[test]
 fn every_command_in_the_help_is_accepted() {
-    let root = tree(System::MacOs);
     let mut lines: Vec<(&str, &str)> = Vec::new();
     for page in pages::PAGES {
         lines.extend(page.examples.iter().map(|line| (page.path, *line)));
@@ -149,31 +150,34 @@ fn every_command_in_the_help_is_accepted() {
             assert_eq!(line, "mkdir -m 700 views", "{place}");
             continue;
         };
-        if let Err(error) = read(&shell_words(command), System::MacOs) {
+        let first = command.split_whitespace().next().unwrap();
+        let system = SYSTEMS.into_iter().find(|s| s.has(first)).unwrap();
+        if let Err(error) = read(&shell_words(command), system) {
             panic!("{place}: {line}: {}", error.message);
         }
         assert!(line.chars().count() <= 110, "{line} has no room");
     }
-    for path in paths(&root) {
-        for argument in command(&root, &path).get_arguments() {
-            if argument.is_hide_set() {
-                continue;
-            }
-            let name = argument.get_id();
-            assert!(argument.get_help().is_some(), "{path}: {name} has no text");
-            if argument.get_action().takes_values() {
-                let value = value_name(argument).unwrap();
-                assert!(
-                    value.chars().all(|letter| letter.is_ascii_lowercase()
-                        || letter.is_ascii_digit()
-                        || "-=|%[]".contains(letter)),
-                    "{path}: {name} shows its value as {value}"
-                );
+    for root in SYSTEMS.map(tree) {
+        for path in paths(&root) {
+            for argument in command(&root, &path).get_arguments() {
+                if argument.is_hide_set() {
+                    continue;
+                }
+                let name = argument.get_id();
+                assert!(argument.get_help().is_some(), "{path}: {name} has no text");
+                if argument.get_action().takes_values() {
+                    let value = value_name(argument).unwrap();
+                    assert!(
+                        value.chars().all(|letter| letter.is_ascii_lowercase()
+                            || letter.is_ascii_digit()
+                            || "-=|%[]".contains(letter)),
+                        "{path}: {name} shows its value as {value}"
+                    );
+                }
             }
         }
     }
 }
-
 /// `'afc …'` in running text is a command that exists, with options that it
 /// has.
 #[test]
@@ -276,11 +280,53 @@ fn hidden_commands_and_options_are_in_no_page() {
         if system != System::MacOs {
             hidden.extend(["quicklook", "Quick Look"]);
         }
+        if system != System::Linux {
+            hidden.extend(["afc mount", "idle-seconds"]);
+        }
         for text in texts {
             for word in &hidden {
                 assert!(!text.contains(word), "{word} on {system:?}: {text}");
             }
         }
+    }
+}
+
+#[test]
+fn mounting_a_read_only_folder_is_a_linux_command() {
+    for system in SYSTEMS {
+        let visible = matches!(system, System::Linux);
+        assert_eq!(
+            paths(&tree(system)).iter().any(|name| name == "mount"),
+            visible
+        );
+        if !visible {
+            let Err(error) = read(&words("mount example.zip"), system) else {
+                panic!("mount should only be available on Linux");
+            };
+            assert_eq!(error.reason, Reason::Unavailable);
+            assert!(error.message.contains("on Linux"));
+        }
+    }
+    for line in [
+        "mount example.zip",
+        "mount --idle-seconds 1 a.tar",
+        "mount --json photos.zip",
+    ] {
+        assert!(read(&words(line), System::Linux).is_ok(), "{line}");
+    }
+    for line in [
+        "mount",
+        "mount one.zip two.zip",
+        "mount example.zip --idle-seconds 0",
+        "mount example.zip --idle-seconds 86401",
+        "mount example.zip --output /somewhere",
+        "mount --ask-password example.zip",
+    ] {
+        assert!(read(&words(line), System::Linux).is_err(), "{line}");
+    }
+    let help = shown("mount --help", System::Linux);
+    for phrase in ["read-only", "Ctrl+C", "FUSE", "--idle-seconds"] {
+        assert!(help.contains(phrase), "missing {phrase} in {help}");
     }
 }
 
@@ -355,26 +401,27 @@ fn a_page_about_one_format_leaves_out_what_the_format_does_not_take() {
 /// one.
 #[test]
 fn a_page_fits_its_width_and_loses_no_word() {
-    let tree = tree(System::MacOs);
-    for path in paths(&tree) {
-        for detail in [Detail::Short, Detail::Long] {
-            let words = |width| -> Vec<String> {
-                page(&tree, &path, detail, None, width, Palette::PLAIN)
-                    .split_whitespace()
-                    .map(str::to_owned)
-                    .collect()
-            };
-            let wide = words(120);
-            for width in [40, 60, 80, 120] {
-                assert_eq!(words(width), wide, "{path} at {width}");
-                for line in page(&tree, &path, detail, None, width, Palette::PLAIN).lines() {
-                    let name = line.trim_start().starts_with('-');
-                    assert!(
-                        line.chars().count() <= width
-                            || line.split_whitespace().count() == 1
-                            || name && width == 40,
-                        "{path} at {width}: {line}"
-                    );
+    for tree in SYSTEMS.map(tree) {
+        for path in paths(&tree) {
+            for detail in [Detail::Short, Detail::Long] {
+                let words = |width| -> Vec<String> {
+                    page(&tree, &path, detail, None, width, Palette::PLAIN)
+                        .split_whitespace()
+                        .map(str::to_owned)
+                        .collect()
+                };
+                let wide = words(120);
+                for width in [40, 60, 80, 120] {
+                    assert_eq!(words(width), wide, "{path} at {width}");
+                    for line in page(&tree, &path, detail, None, width, Palette::PLAIN).lines() {
+                        let name = line.trim_start().starts_with('-');
+                        assert!(
+                            line.chars().count() <= width
+                                || line.split_whitespace().count() == 1
+                                || name && width == 40,
+                            "{path} at {width}: {line}"
+                        );
+                    }
                 }
             }
         }
@@ -439,7 +486,7 @@ fn changed(there: &str, here: &str) -> String {
     lines(there, here, "-") + &lines(here, there, "+")
 }
 
-/// All pages at 80 columns for macOS, which has every command, and the lines
+/// All pages at 80 columns for macOS, plus the extra pages and lines
 /// that differ on Linux and Windows. At 60 and 120 columns the pages that a person
 /// meets first; the test above holds for the others at every width.
 #[test]
@@ -511,6 +558,10 @@ fn the_pages_are_the_accepted_ones() {
         for path in paths(&tree) {
             for (option, detail) in [("-h", Detail::Short), ("--help", Detail::Long)] {
                 let here = page(&tree, &path, detail, None, 80, Palette::PLAIN);
+                if !System::MacOs.has(path.split_whitespace().next().unwrap_or_default()) {
+                    text.push_str(&write(&format!("{path} {option}"), &here));
+                    continue;
+                }
                 let there = page(&macos, &path, detail, None, 80, Palette::PLAIN);
                 if here != there {
                     text.push_str(&write(

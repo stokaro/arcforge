@@ -11,7 +11,7 @@ Summary: Desktop archive manager and command-line tools
 # See the dependency, font, and renderer notices shipped under %%license.
 License: Apache-2.0 AND Bitstream-Vera AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND ISC AND MIT AND MIT-0 AND MPL-2.0 AND OFL-1.1 AND Ubuntu-font-1.0 AND Unicode-3.0 AND Zlib AND bzip2-1.0.6
 URL: https://github.com/stokaro/arcforge
-Requires: desktop-file-utils, glib2, hicolor-icon-theme, shared-mime-info
+Requires: desktop-file-utils, fuse3, glib2, hicolor-icon-theme, shared-mime-info
 Requires: libEGL.so.1()(64bit), libGL.so.1()(64bit), mesa-dri-drivers, mesa-libEGL
 Requires: libwayland-client.so.0()(64bit), libwayland-egl.so.1()(64bit)
 Requires: libX11.so.6()(64bit), libX11-xcb.so.1()(64bit), libXcursor.so.1()(64bit)
@@ -46,6 +46,9 @@ fi
 %attr(0755,root,root) /usr/share/kio/servicemenus/org.stokaro.arcforge.compress.desktop
 %attr(0755,root,root) /usr/share/kio/servicemenus/org.stokaro.arcforge.archive-actions.desktop
 /usr/share/icons/hicolor/scalable/apps/org.stokaro.arcforge.svg
+/usr/share/icons/hicolor/*/apps/org.stokaro.arcforge.png
+/usr/share/icons/hicolor/scalable/mimetypes/application-*.svg
+/usr/share/icons/hicolor/*/mimetypes/application-*.png
 /usr/share/icons/hicolor/symbolic/apps/org.stokaro.arcforge-symbolic.svg
 %doc /usr/share/doc/arcforge
 %license /usr/share/licenses/arcforge

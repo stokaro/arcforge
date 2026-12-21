@@ -227,6 +227,17 @@ and COM interfaces on the same thread.
   popup menu attached with `MF_POPUP`; `DestroyMenu` on the top menu
   destroys it too. Item IDs number every line of the menu in one walk, so
   `TrackPopupMenuEx` returns a nested item's position directly.
+- File Explorer icon styles run on a worker. The private
+  `windows/archive_icons.rs` adapter uses `RegOpenKeyExW`, `RegGetValueW`
+  and `RegSetValueExW` on existing current-user ArcForge classes. Each
+  owned handle closes once with `RegCloseKey`. Match the installed open
+  command and both allowed icon resources before writing. Recheck the
+  command and old value at each write, including rollback in reverse order.
+  A concurrent writer can still race the final check. An incomplete restore
+  reports an error. Reopening Settings reads the registry again. After any
+  changes send one [SHChangeNotify](https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shchangenotify)
+  for `SHCNE_ASSOCCHANGED` with null items. No elevated or machine-wide
+  writes, file association changes or cache deletion are involved.
 - Open with (#163) uses the shell's association handlers. windows-sys
   declares the functions but not the COM interfaces, so `IEnumAssocHandlers`,
   `IAssocHandler` and `IShellItem` are declared by hand in the vtable order

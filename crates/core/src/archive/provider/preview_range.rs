@@ -7,7 +7,7 @@ use super::super::preview_range::RangeReader;
 use super::super::source::SourceWindow;
 use super::{
     ArchiveError, ArchiveLimits, CancellationToken, EntryId, EntryKind, FilenamePolicy,
-    SourceState, check_session_source, encrypted, entry_kind, open_source_reader, pin_data_start,
+    SourceState, check_session_source, encrypted, entry_kind, open_source_reader,
     representation::UTF8_FLAG, validate_descriptor, validate_local, verify_source,
 };
 
@@ -36,17 +36,43 @@ impl StoredZipRange {
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
     ) -> Result<Option<(Self, u64)>, ArchiveError> {
-        if !Self::supports(&source, entry) {
-            return Ok(None);
-        }
-        let record = source.record(entry)?;
-        if !source.recheck_within(limits) {
+        if Self::supports(&source, entry) && !source.recheck_within(limits) {
             return Err(ArchiveError::LimitExceeded(
                 "snapshot exceeds operation metadata limits".into(),
             ));
         }
+        Self::open_with(source, entry, policy, limits, cancel, verify_source)
+    }
+
+    /// The positioned session has already checked all metadata. Recheck
+    /// identity and the selected local header and descriptor for each file.
+    pub(super) fn from_session(
+        source: Arc<SourceState>,
+        entry: EntryId,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<Option<Self>, ArchiveError> {
+        Ok(
+            Self::open_with(source, entry, policy, limits, cancel, check_session_source)?
+                .map(|(range, _)| range),
+        )
+    }
+
+    fn open_with(
+        source: Arc<SourceState>,
+        entry: EntryId,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        check: fn(&mut super::BudgetReader, &SourceState) -> Result<(), ArchiveError>,
+    ) -> Result<Option<(Self, u64)>, ArchiveError> {
+        if !Self::supports(&source, entry) {
+            return Ok(None);
+        }
+        let record = source.record(entry)?;
         let mut reader = open_source_reader(&source, limits, cancel)?;
-        verify_source(&mut reader, &source)?;
+        check(&mut reader, &source)?;
         let local = validate_local(
             &mut reader,
             record,
@@ -67,7 +93,6 @@ impl StoredZipRange {
                 source.footer.directory_offset,
             )?;
         }
-        pin_data_start(record, local.data_start)?;
         check_session_source(&mut reader, &source)?;
         Ok(Some((Self { source, payload }, reader.bytes_read())))
     }

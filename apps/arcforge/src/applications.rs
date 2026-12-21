@@ -167,6 +167,25 @@ impl arcforge_ui_egui::Applications for Platform {
             .is_some_and(|name| name.eq_ignore_ascii_case("arcforge.exe"))
     }
 
+    fn archive_icon_picker(&self) -> Option<&'static arcforge_ui_egui::ArchiveIconPicker> {
+        use arcforge_platform_windows::ArchiveIconStyle as System;
+        use arcforge_ui_egui::ArchiveIconStyle as Choice;
+        static PICKER: arcforge_ui_egui::ArchiveIconPicker =
+            arcforge_ui_egui::ArchiveIconPicker::new(|choice| {
+                let style = choice.map(|item| match item {
+                    Choice::Documents => System::Documents,
+                    Choice::ZippedFolders => System::ZippedFolders,
+                });
+                Ok(
+                    arcforge_platform_windows::archive_icons(style)?.map(|item| match item {
+                        System::Documents => Choice::Documents,
+                        System::ZippedFolders => Choice::ZippedFolders,
+                    }),
+                )
+            });
+        Some(&PICKER)
+    }
+
     fn default_change(&self) -> arcforge_ui_egui::DefaultChange {
         arcforge_ui_egui::DefaultChange::SystemSettings("Open Default Apps Settings…")
     }
@@ -286,7 +305,9 @@ pub(crate) fn install_desktop(workspace: &mut ArchiveWorkspace) {
         target_os = "linux",
         target_os = "freebsd"
     ))]
-    workspace.set_desktop(std::sync::Arc::new(Desktop));
+    workspace.set_desktop(std::sync::Arc::new(Desktop {
+        actions: crate::post_actions::host(),
+    }));
     #[cfg(not(any(
         target_os = "macos",
         windows,
@@ -302,7 +323,21 @@ pub(crate) fn install_desktop(workspace: &mut ArchiveWorkspace) {
     target_os = "linux",
     target_os = "freebsd"
 ))]
-struct Desktop;
+struct Desktop {
+    actions: arcforge_ui_egui::SharedPostActionHost,
+}
+
+/// Bind the action worker to this archive's top-level window. The user can
+/// switch to another archive before the worker shows a notification.
+#[cfg(windows)]
+pub(crate) fn bind_desktop_window(
+    workspace: &mut ArchiveWorkspace,
+    owner: arcforge_platform_windows::OwnerWindow,
+) {
+    workspace.set_desktop(std::sync::Arc::new(Desktop {
+        actions: crate::post_actions::window_host(owner),
+    }));
+}
 
 #[cfg(any(
     target_os = "macos",
@@ -360,7 +395,7 @@ impl arcforge_ui_egui::Desktop for Desktop {
     }
 
     fn post_actions(&self) -> Option<arcforge_ui_egui::SharedPostActionHost> {
-        Some(crate::post_actions::host())
+        Some(self.actions.clone())
     }
 }
 

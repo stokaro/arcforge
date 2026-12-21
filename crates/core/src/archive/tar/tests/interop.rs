@@ -65,15 +65,14 @@ fn assert_promised(root: &Path, file: &str, micros: u32, name: &str) {
 /// extended header with the exact time.
 const UNICODE: &str = "Привет, мир.txt";
 
-/// A file's modification time in microseconds since 1970.
-fn modified_micros(path: &Path) -> u128 {
+/// A file's modification time since 1970, at the source filesystem's precision.
+fn modified_since_epoch(path: &Path) -> std::time::Duration {
     fs::metadata(path)
         .unwrap()
         .modified()
         .unwrap()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
-        .as_micros()
 }
 
 /// A command for GNU tar or bsdtar. bsdtar converts names and owner names
@@ -439,6 +438,16 @@ fn archives_arcforge_writes_and_saves_extract_with_gnu_tar_and_bsdtar() {
     for root in [&short, &long] {
         fs::set_permissions(root.join("readings.csv"), fs::Permissions::from_mode(0o640)).unwrap();
         fs::set_permissions(root.join("days"), fs::Permissions::from_mode(0o750)).unwrap();
+        // Just below a microsecond boundary. Python's tarfile rounds this
+        // PAX timestamp up to the next microsecond in its floating-point view.
+        fs::File::options()
+            .write(true)
+            .open(root.join(UNICODE))
+            .unwrap()
+            .set_modified(
+                std::time::UNIX_EPOCH + std::time::Duration::new(1_797_768_836, 218_855_999),
+            )
+            .unwrap();
     }
     let folder = Folder::new();
     let conversions = Utf8Conversions::new();
@@ -532,8 +541,8 @@ fn archives_arcforge_writes_and_saves_extract_with_gnu_tar_and_bsdtar() {
                 // name outside ASCII needs.
                 if variant == TarVariant::Pax {
                     assert_eq!(
-                        modified_micros(&root.join(UNICODE)),
-                        modified_micros(&source.join(UNICODE)),
+                        modified_since_epoch(&root.join(UNICODE)).as_micros(),
+                        modified_since_epoch(&source.join(UNICODE)).as_micros(),
                         "{label}"
                     );
                 }
@@ -541,21 +550,28 @@ fn archives_arcforge_writes_and_saves_extract_with_gnu_tar_and_bsdtar() {
             if variant == TarVariant::Pax
                 && let Some(read) = tarfile(written)
             {
-                let mtime = |name: &str| {
+                let member = |name: &str| {
                     read["members"]
                         .as_array()
                         .unwrap()
                         .iter()
                         .find(|member| member["name"] == format!("Field Notes/{name}").as_str())
-                        .unwrap_or_else(|| panic!("tarfile {label}: no {name}"))["mtime"]
-                        .as_f64()
-                        .unwrap()
+                        .unwrap_or_else(|| panic!("tarfile {label}: no {name}"))
                 };
+                let mtime = |name: &str| member(name)["mtime"].as_f64().unwrap();
                 assert_eq!(mtime(file), 1_700_000_000.0, "tarfile {label}");
-                let micros = modified_micros(&source.join(UNICODE));
+                let time = modified_since_epoch(&source.join(UNICODE));
+                // Check the exact decimal PAX field separately. For Python's
+                // float, compare full seconds without truncating to micros first.
+                let exact = format!("{}.{:09}", time.as_secs(), time.subsec_nanos());
+                assert_eq!(
+                    member(UNICODE)["pax"]["mtime"],
+                    exact.trim_end_matches('0').trim_end_matches('.'),
+                    "tarfile {label}"
+                );
                 assert!(
-                    (mtime(UNICODE) - micros as f64 / 1e6).abs() < 1e-6,
-                    "tarfile {label}: {} against {micros} µs",
+                    (mtime(UNICODE) - time.as_secs_f64()).abs() < 1e-6,
+                    "tarfile {label}: {} against {exact}",
                     mtime(UNICODE)
                 );
             }

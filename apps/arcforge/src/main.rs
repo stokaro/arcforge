@@ -372,6 +372,9 @@ impl eframe::App for DesktopApp {
         // eframe calls only this while the window is minimized or covered,
         // which is when Finder or the Dock usually sends a file. Settings
         // and Activity can be in front then.
+        #[cfg(windows)]
+        self.native_shell
+            .bind_archive_window(&mut self.workspace, frame);
         self.open_requests.route(&mut self.workspace, context);
         #[cfg(target_os = "linux")]
         self.native_shell
@@ -458,15 +461,19 @@ impl eframe::App for DesktopApp {
             .after_frame(&mut self.workspace, ui.ctx(), frame);
         #[cfg(not(target_os = "macos"))]
         {
-            let observation = window_size::Observation::of(ui.ctx());
-            if let Some([width, height]) = self.window_size.fit(observation) {
+            let mut observation = window_size::Observation::of(ui.ctx());
+            observation.moving = self.native_shell.window_moving();
+            let now = std::time::Instant::now();
+            let (fit, look_again) = self.window_size.fit(observation, now);
+            if let Some([width, height]) = fit {
                 let zoom = ui.ctx().zoom_factor();
                 self.native_shell
                     .request_inner_size(ui.ctx(), eframe::egui::vec2(width / zoom, height / zoom));
             }
-            let (save, again) = self
-                .window_size
-                .observe(observation, std::time::Instant::now());
+            if let Some(look_again) = look_again {
+                ui.ctx().request_repaint_after(look_again);
+            }
+            let (save, again) = self.window_size.observe(observation, now);
             if let Some(size) = save {
                 self.workspace.save_window_size(size, ui.ctx());
             }

@@ -25,6 +25,7 @@ executable_digests() {
 expected=$(executable_digests "$package")
 test "$(printf '%s\n' "$expected" | wc -l)" -eq 3
 test "$(executable_digests "$previous")" = "$expected"
+rpm -qp --requires "$package" | grep -Fx fuse3
 if rpm -q arcforge >/dev/null 2>&1; then
     echo "Use a clean machine without an existing ArcForge package" >&2
     exit 2
@@ -92,6 +93,20 @@ test ! -e "$retired_icon"
 test "$original" = "$(user_tree)"
 test "$existing_archive" = "$(sha256sum "$scratch/user/existing.zip")"
 rpm --verify arcforge
+as_user fusermount3 -V
+as_user /usr/bin/afc mount --help
+icons=/usr/share/icons/hicolor
+rpm -qpl "$package" | grep "^$icons/" > "$scratch/installed-icons"
+for icon in scalable/apps/org.stokaro.arcforge.svg symbolic/apps/org.stokaro.arcforge-symbolic.svg \
+    {16x16,512x512}/apps/org.stokaro.arcforge.png {16x16,64x64}/mimetypes/application-zip.png \
+    scalable/mimetypes/application-x-7z-compressed.svg; do
+    grep -Fxq "$icons/$icon" "$scratch/installed-icons"
+done
+mapfile -t installed_icons < "$scratch/installed-icons"
+for icon in "${installed_icons[@]}"; do
+    test -s "$icon"
+    test "$(rpm -qf --queryformat '%{NAME}' "$icon")" = arcforge
+done
 for program in arcforge afc arcforge-alert-gtk; do
     test -x "/usr/bin/$program"
     test "$(rpm -qf --queryformat '%{NAME}' "/usr/bin/$program")" = arcforge
@@ -138,9 +153,10 @@ ARCHIVE_SMOKE
 
 dnf -y --setopt=clean_requirements_on_remove=False remove arcforge
 for path in /usr/bin/{arcforge,afc,arcforge-alert-gtk} "$launcher" "$service" "$archive_actions" \
-    /usr/share/icons/hicolor/{scalable/apps/org.stokaro.arcforge.svg,symbolic/apps/org.stokaro.arcforge-symbolic.svg} \
+    "${installed_icons[@]}" \
     /usr/share/{licenses,doc}/arcforge; do
     test ! -e "$path"
+    test ! -L "$path"
 done
 test "$original" = "$(user_tree)"
 test "$existing_archive" = "$(sha256sum "$scratch/user/existing.zip")"

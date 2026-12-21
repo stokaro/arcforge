@@ -386,3 +386,238 @@ fn errors_name_missing_files_and_unknown_entries() {
         "{error:?}"
     );
 }
+
+#[test]
+fn folder_index_is_a_frozen_directory_tree_with_bidirectional_entry_ids() {
+    use arcforge_sdk::{FolderId, FolderOmission, FolderPlatform};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("files.zip");
+    fs::write(
+        &path,
+        stored_zip(&[
+            ("docs/Notes.txt", b"1234"),
+            ("docs/NOTES.txt", b"abcd"),
+            ("../outside", b"lost"),
+        ]),
+    )
+    .unwrap();
+    let archive = Archive::open(&path, &OpenOptions::default(), &Job::new()).unwrap();
+    // Listing needs no payload or source file. The immutable tree lives
+    // independently of the archive and its job.
+    let tree = archive
+        .folder_index(FolderPlatform::Windows, &Job::new())
+        .unwrap();
+    drop(archive);
+    fs::remove_file(&path).unwrap();
+    let root = FolderId::ROOT;
+    assert_eq!(tree.child_count(root), Some(1));
+    let docs = tree.lookup(root, "DOCS").unwrap();
+    assert_eq!(tree.child(root, 0), Some(docs));
+    assert_eq!(tree.child(root, 1), None);
+    assert_eq!(tree.child_count(docs), Some(2));
+    let dir = tree.item(docs).unwrap();
+    assert!(dir.source.is_none());
+    assert_eq!(dir.parent, Some(root));
+    assert_eq!(dir.name, "docs");
+    let file = tree.lookup(docs, "notes (2).txt").unwrap();
+    let row = tree.item(file).unwrap();
+    assert!(row.renamed);
+    assert_eq!(row.kind, EntryKind::File);
+    assert_eq!(row.size, Some(4));
+    assert_eq!(row.data_entry, row.source);
+    assert_eq!(tree.for_entry(row.source.unwrap()), Some(file));
+    assert_eq!(row.source.unwrap().get(), 1);
+    assert_eq!(tree.child_count(file), None);
+    assert_eq!(tree.lookup(docs, "missing"), None);
+    assert_eq!(
+        tree.omissions().collect::<Vec<_>>(),
+        vec![(arcforge_sdk::EntryId::new(2), FolderOmission::UnsafePath)]
+    );
+    assert!(FolderId::new(0).is_none());
+    assert_eq!(FolderId::new(root.get()), Some(root));
+    assert!(tree.item(FolderId::new(usize::MAX).unwrap()).is_none());
+}
+
+#[test]
+fn folder_index_honors_cancel_deadline_and_the_limit_on_implied_items() {
+    use arcforge_sdk::FolderPlatform;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tree.zip");
+    fs::write(&path, stored_zip(&[("a/b/c", b"value")])).unwrap();
+    let archive = Archive::open(path, &OpenOptions::default(), &Job::new()).unwrap();
+    let build = |job: &Job| archive.folder_index(FolderPlatform::Linux, job);
+    let cancel = Job::new();
+    cancel.cancel();
+    assert_eq!(build(&cancel).unwrap_err().code(), ErrorCode::Canceled);
+    for limits in [
+        Limits::default().with_timeout(std::time::Duration::ZERO),
+        Limits::default().with_max_entries(2),
+    ] {
+        assert_eq!(
+            build(&Job::new().with_limits(limits)).unwrap_err().code(),
+            ErrorCode::LimitExceeded
+        );
+    }
+    let finished = Arc::new(AtomicBool::new(false));
+    let observed = finished.clone();
+    let job = Job::new()
+        .with_limits(Limits::default().with_max_entries(3))
+        .with_progress(move |value| {
+            if value.entries_total == 1 && value.entries_done == 1 {
+                observed.store(true, Ordering::Relaxed);
+            }
+        });
+    build(&job).unwrap();
+    assert!(finished.load(Ordering::Relaxed));
+}
+
+#[test]
+fn positioned_members_outlive_the_listing_and_enforce_each_requests_limits() {
+    use arcforge_sdk::{EntryId, FolderId, FolderPlatform};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("members.zip");
+    let abc = stored_zip(&[("a", b"abcdef"), ("b", b"uvwxyz")]);
+    fs::write(&path, &abc).unwrap();
+    let job = Job::new();
+    let archive = Archive::open(&path, &OpenOptions::default(), &job).unwrap();
+    let tree = archive.folder_index(FolderPlatform::MacOs, &job).unwrap();
+    let id = tree.lookup(FolderId::ROOT, "b").unwrap();
+    let entry = tree.item(id).unwrap().data_entry.unwrap();
+    let stopped = Job::new();
+    stopped.cancel();
+    assert_eq!(
+        archive.positioned_reads(&stopped).unwrap_err().code(),
+        ErrorCode::Canceled
+    );
+    let session = archive.positioned_reads(&job).unwrap();
+    drop(archive);
+    drop(tree);
+    let budget = Job::new().with_limits(Limits::default().with_max_entries(1));
+    let reader = session.open(entry, &budget).unwrap().unwrap();
+    assert_eq!(reader.entry_id(), EntryId::new(1));
+    assert_eq!(reader.size(), 6);
+    drop(session);
+    assert_eq!(
+        reader.read_at(2, 2, &stopped).unwrap_err().code(),
+        ErrorCode::Canceled
+    );
+    let limited = Job::new().with_limits(Limits::default().with_max_read_bytes(2));
+    assert_eq!(
+        reader.read_at(0, 3, &limited).unwrap_err().code(),
+        ErrorCode::LimitExceeded
+    );
+    assert_eq!(reader.read_at(4, usize::MAX, &limited).unwrap(), b"yz");
+    assert_eq!(reader.read_at(2, 2, &limited).unwrap(), b"wx");
+    assert!(reader.read_at(u64::MAX, 19, &limited).unwrap().is_empty());
+    fs::rename(&path, dir.path().join("original.zip")).unwrap();
+    fs::write(&path, &abc).unwrap();
+    assert_eq!(
+        reader.read_at(1, 1, &job).unwrap_err().code(),
+        ErrorCode::SourceChanged
+    );
+}
+
+#[test]
+fn decoded_cache_reuses_only_requested_bytes_and_obeys_the_job() {
+    use arcforge_sdk::{EntryId, Phase};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cached.zip");
+    fs::write(&path, stored_zip(&[("a", b"first"), ("b", b"later")])).unwrap();
+    let job = Job::new();
+    let archive = Archive::open(&path, &OpenOptions::default(), &job).unwrap();
+    let mut store = archive.decoded_cache(1, 5, &job).unwrap();
+    drop(archive);
+    let a = EntryId::new(0);
+    let b = EntryId::new(1);
+    let stopped = Job::new();
+    stopped.cancel();
+    assert_eq!(
+        store.prepare(&[a], &stopped).unwrap_err().code(),
+        ErrorCode::Canceled
+    );
+    assert_eq!(store.read_at(a, 0, 1, &job).unwrap(), None);
+    let saw_progress = Arc::new(AtomicBool::new(false));
+    let heard = Arc::clone(&saw_progress);
+    let watched = Job::new().with_progress(move |p| {
+        if p.phase == Phase::Extracting && p.bytes_done == 5 {
+            heard.store(true, Ordering::Relaxed);
+        }
+    });
+    assert_eq!(store.prepare(&[a], &watched).unwrap(), 1);
+    assert!(saw_progress.load(Ordering::Relaxed));
+    assert_eq!((store.files(), store.bytes()), (1, 5));
+    let small = Job::new().with_limits(Limits::default().with_max_read_bytes(2));
+    assert_eq!(store.prepare(&[a], &small).unwrap(), 0);
+    assert_eq!(
+        store.read_at(a, 0, 5, &small).unwrap_err().code(),
+        ErrorCode::LimitExceeded
+    );
+    assert_eq!(store.read_at(a, 3, 5, &small).unwrap().unwrap(), b"st");
+    assert_eq!(
+        store.read_at(a, u64::MAX, 5, &small).unwrap(),
+        Some(Vec::new())
+    );
+    assert_eq!(
+        store.prepare(&[a, b], &job).unwrap_err().code(),
+        ErrorCode::LimitExceeded
+    );
+    assert_eq!(store.prepare(&[b], &job).unwrap(), 1);
+    assert_eq!(store.read_at(a, 1, 1, &job).unwrap(), None);
+    assert_eq!(store.read_at(b, 1, 3, &job).unwrap().unwrap(), b"ate");
+    assert_eq!(
+        store.read_at(b, 1, 3, &stopped).unwrap_err().code(),
+        ErrorCode::Canceled
+    );
+    store.clear();
+    assert_eq!((store.files(), store.bytes()), (0, 0));
+    fs::rename(&path, dir.path().join("moved.zip")).unwrap();
+    assert_eq!(
+        store.prepare(&[a], &job).unwrap_err().code(),
+        ErrorCode::SourceChanged
+    );
+}
+
+#[test]
+fn decoded_cache_misses_are_still_subject_to_the_read_limits() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("miss.zip");
+    fs::write(&path, stored_zip(&[("a", b"first")])).unwrap();
+    let job = Job::new();
+    let archive = Archive::open(&path, &OpenOptions::default(), &job).unwrap();
+    let mut store = archive.decoded_cache(1, 5, &job).unwrap();
+    for limits in [
+        Limits::default().with_timeout(std::time::Duration::ZERO),
+        Limits::default().with_max_entries(0),
+    ] {
+        let limited = Job::new().with_limits(limits);
+        let result = store.read_at(arcforge_sdk::EntryId::new(0), 0, 1, &limited);
+        assert_eq!(result.unwrap_err().code(), ErrorCode::LimitExceeded);
+    }
+}
+
+#[test]
+fn decoded_cache_a_failed_read_does_not_promote_the_slot() {
+    use arcforge_sdk::EntryId;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("order.zip");
+    fs::write(
+        &path,
+        stored_zip(&[("a", b"aaa"), ("b", b"bbb"), ("c", b"ccc")]),
+    )
+    .unwrap();
+    let job = Job::new();
+    let archive = Archive::open(&path, &OpenOptions::default(), &job).unwrap();
+    let mut store = archive.decoded_cache(2, 6, &job).unwrap();
+    let [a, b, c] = [0, 1, 2].map(EntryId::new);
+    store.prepare(&[a, b], &job).unwrap();
+    let short = Job::new().with_limits(Limits::default().with_max_read_bytes(1));
+    assert_eq!(
+        store.read_at(a, 0, 3, &short).unwrap_err().code(),
+        ErrorCode::LimitExceeded
+    );
+    store.prepare(&[c], &job).unwrap();
+    assert_eq!(store.read_at(a, 0, 1, &job).unwrap(), None);
+    assert_eq!(store.read_at(b, 0, 1, &job).unwrap().unwrap(), b"b");
+    store.prepare(&[a], &job).unwrap();
+    assert_eq!(store.read_at(c, 0, 1, &job).unwrap(), None);
+}

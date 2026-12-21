@@ -1,0 +1,32 @@
+# Assets for the first edition
+
+Artwork generated for ArcForge on December 20, 2026 in ChatGPT. The three
+original PNGs identify `gpt-image` in their embedded provenance. The tool
+exposed the prompt, reference and transparency switch. It did not expose a
+seed or a more specific model revision. The recorded result is the master.
+Generating from the prompt again can change details. See [provenance and
+terms](../../README.md#provenance) and the [earlier studies](../../../../docs/design/icon-comparison.md).
+
+## Curled pangolin
+
+The left-hand design in row 15 of the [final comparison sheet](../../source/generated/2026-12-20-simplifications-07.png), isolated for the reference. Transparent background. [ArcForge foreground](../../macos/ArcForge.icon/Assets/Pangolin.png), 1254 × 1254 px, RGBA.
+
+```text
+Recreate exactly ONE specific subject from this four-variant icon sheet as a polished production-ready standalone app icon foreground. Choose the FIRST icon on the far LEFT ONLY: the premium three-dimensional burnt-orange sleeping pangolin curled tightly in a ball, with layered overlapping persimmon-orange shell scales, and the very distinctive shiny warm golden zipper pull hanging at exactly twelve o'clock. Remove the green app tile completely, export only the entire opaque curled animal and its pull isolated on TRUE transparent alpha. A centered single square asset, large: fill 94% of the square, keep all extremities and a small even clear margin on every side. The silhouette is a near perfect circle. Keep the exact supplied composition, proportions, silhouette, angle, scale count and clockwise flow from the leftmost reference, including its little closed black smile-shaped eyelid on the warm ivory sleeping face at lower left, the tiny nose at eight o'clock, a few broad delicately textured sculpted leaf-shaped armored scales that wrap down the right and across the bottom and touch the nose, and its highly legible gold-metal zip pull with a rounded triangular real hole at twelve o'clock. Aim for a charming crafted premium desktop icon, tactile fine-grained satin leather like the first sample, subtle caramel contact shadows between overlapping scales, ember orange highlights at upper left, rich deep burnt orange at the bottom, brass specular highlights on the pull, no harsh outlines. No new anatomy, no limbs, no visible hardware except that shiny pull, no changing its orientation, no new details. No drop shadow outside the object, no green, no rounded rectangle behind, no text, no canvas or checkerboard, no other icons and no display mockup. Output a single isolated textured curled pangolin with the oversized gold zipper pull on transparent background. Square highest available resolution.
+```
+
+## Unpacker companion
+
+Reference from the orange pangolin study. Transparent background. [Unpacker foreground](../../macos/ArcForgeUnpackerFree.icon/Assets/Awake.png), 1254 × 1254 px, RGBA.
+
+```text
+Design ONE transparent application icon foreground for ArcForge Unpacker Free. Use this original reference character from my app as a strict style reference and create the matching sibling. It is the same adorable pangolin, made from 6 large overlapping plates of finely grained leather, rounded beveled edges, sunny warm cream face and a polished golden brass zipper pull with a real hole. This time the pangolin is UNZIPPING and waking up. Change the scales to gorgeous rich blue-green, peacock turquoise and deep petrol tones with lighter jade highlights. Its tiny head on the LEFT emerges farther from the curl, looking slightly upward with an open, expressive small dark bead eye, tiny dark nose. The face is still cream. Its golden zipper is slightly open with a broad shiny golden slider pulled partway down, and a short V at the very top of the icon where the top two plates lift apart, letting in light. Keep the calm, almost round, compact unified silhouette. Maintain the extraordinary premium macro industrial-design craft of the reference. One light source upper left, rich contact occlusion and carefully controlled soft shadows only between layers. Designed to read easily at 64px. No arms, feet, legs, text, letters, labels, white outline, cards, surrounding tile, carpet, pedestal, floor, or cast shadow on any background. One isolated hero object only. Entirely transparent RGBA canvas outside it. Square canvas, 1024px or higher, centered, balanced and tightly framed, with identical visual weight to the reference, leave 5% padding. Original design, no third-party product likeness or trademarks.
+```
+
+## Enamel application
+
+Reference from the project's [flat drawing](../../arcforge-flat.svg), rendered to 512 × 512 px. Opaque background. [Enamel concept](pin-study.png), 1254 × 1254 px, RGB. Illustrative only.
+
+```text
+A single ultra-realistic design studio product photograph, vertical 4:5 crop or square. Make a very small 27 mm hard-enamel lapel pin following the supplied orange curled pangolin artwork EXACTLY, including the SLEEPING crescent eye, cream muzzle aimed to the lower left, the four broad overlapping warm burnt orange, persimmon and deep orange curls, and the large simple YELLOW GOLD zipper tab at twelve o'clock. The shape, seam paths, colors, direction, curl, outline, and open holes in the zipper match the provided mark precisely. The linework and perimeter are ultra fine polished golden brass cloisons, including a fine rim up against the orange, with a reflective highlight on the left metal edge, and smooth saturated vitreous hard enamel. A premium collectible design object pinned through the slightly creased FOREST GREEN dense twill canvas of a laptop pouch, filling about 52 percent of the frame width, centered near (50%,49%). The pouch extends diagonally beyond the edges of the composition. Macro view from five degrees above front-on. Subtle out of focus thick green piping towards the bottom right corner, nothing else. Directional warm raking sun from upper left, quiet side shadow falling from the pin onto an elegant, deep evergreen textile. Luxurious editorial campaign for a thoughtful modern indie desktop utility. Honest tactile materials, slight wear on metal at microscopic scale. Razor sharp focus on entire pin and central weave with soft natural bokeh at the edges. No words, no labels, no type, no packaging, no hardware besides pin, no added illustration, no other logos, no human, no borders. Keep the hero recognizable at a glance.
+```

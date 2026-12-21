@@ -26,10 +26,11 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyWindow, DispatchMessageW, EnumWindows,
-    FindWindowW, GW_OWNER, GetForegroundWindow, GetMessageW, GetWindow, GetWindowThreadProcessId,
-    HICON, HWND_MESSAGE, IDI_APPLICATION, IsIconic, IsWindowVisible, LoadIconW, MSG,
-    PostQuitMessage, RegisterClassExW, SW_RESTORE, SetForegroundWindow, SetTimer, ShowWindow,
-    WM_APP, WM_TIMER, WNDCLASSEXW,
+    FindWindowW, GW_OWNER, GWL_EXSTYLE, GetForegroundWindow, GetMessageW, GetWindow,
+    GetWindowLongPtrW, GetWindowThreadProcessId, HICON, HWND_MESSAGE, IDI_APPLICATION, IsIconic,
+    IsWindowVisible, LoadIconW, MSG, PostQuitMessage, RegisterClassExW, SW_RESTORE,
+    SetForegroundWindow, SetTimer, ShowWindow, WM_APP, WM_TIMER, WNDCLASSEXW, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW,
 };
 use windows_sys::core::BOOL;
 
@@ -48,6 +49,7 @@ static ICONS: Mutex<Vec<isize>> = Mutex::new(Vec::new());
 
 thread_local! {
     static SINCE: Cell<Option<Instant>> = const { Cell::new(None) };
+    static OWNER: Cell<Option<crate::OwnerWindow>> = const { Cell::new(None) };
 }
 
 fn icons() -> std::sync::MutexGuard<'static, Vec<isize>> {
@@ -66,12 +68,17 @@ pub fn notifications_unavailable() -> Option<String> {
 }
 
 /// Show a notification, with its icon on a thread of its own.
-pub fn notify(title: &str, body: &str) -> Result<(), String> {
+pub fn notify(title: &str, body: &str, owner: Option<crate::OwnerWindow>) -> Result<(), String> {
     let (title, body) = (title.to_owned(), body.to_owned());
     let (sender, shown) = channel();
     std::thread::Builder::new()
         .name("arcforge-notification".into())
-        .spawn(move || run(&title, &body, &sender))
+        .spawn(move || {
+            // Each icon has its own message loop. Capture the window before
+            // the shell can deliver a click, even during registration.
+            OWNER.set(owner);
+            run(&title, &body, &sender);
+        })
         .map_err(|error| format!("the notification could not start: {error}"))?;
     shown
         .recv()
@@ -273,16 +280,61 @@ fn is_own(window: HWND) -> bool {
 
 fn in_front() -> bool {
     // SAFETY: no arguments; the answer may be null.
-    is_own(unsafe { GetForegroundWindow() })
+    let front = unsafe { GetForegroundWindow() };
+    match live_owner() {
+        Some(owner) => front == owner,
+        None => is_own(front),
+    }
+}
+
+/// Whether `window` is one of ArcForge's archive windows: one of this
+/// process with a button in the taskbar. winit's event window is visible and
+/// has no owner too, but it is a tool window that never takes the front;
+/// above a minimized archive window it took the click of a notification
+/// (#785).
+fn is_archive_window(window: HWND) -> bool {
+    // SAFETY: plain questions about a window of the system; one that is gone
+    // gives no style.
+    let (visible, owned, style) = unsafe {
+        (
+            IsWindowVisible(window) != 0,
+            !GetWindow(window, GW_OWNER).is_null(),
+            GetWindowLongPtrW(window, GWL_EXSTYLE) as u32,
+        )
+    };
+    visible && !owned && style & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) == 0 && is_own(window)
 }
 
 /// Show the archive window, as a click on any notification does. Windows
 /// lets the program that got the click take the front.
 fn bring_to_front() {
+    let main = archive_window();
+    // SAFETY: this window is in our own process. If it has just gone,
+    // the calls fail.
+    unsafe {
+        if !main.is_null() {
+            if IsIconic(main) != 0 {
+                ShowWindow(main, SW_RESTORE);
+            }
+            SetForegroundWindow(main);
+        }
+    }
+}
+
+fn live_owner() -> Option<HWND> {
+    OWNER
+        .get()
+        .map(|owner| owner as HWND)
+        .filter(|window| is_archive_window(*window))
+}
+
+fn archive_window() -> HWND {
+    if let Some(owner) = live_owner() {
+        return owner;
+    }
+    // A window can close while its notification is still visible.
     unsafe extern "system" fn find(window: HWND, found: LPARAM) -> BOOL {
-        // SAFETY: plain questions about a window of the system.
-        let main = unsafe { IsWindowVisible(window) != 0 && GetWindow(window, GW_OWNER).is_null() };
-        if main && is_own(window) {
+        if is_archive_window(window) {
             // SAFETY: `found` is the variable below, which outlives the
             // enumeration.
             unsafe { *(found as *mut HWND) = window };
@@ -292,16 +344,8 @@ fn bring_to_front() {
     }
     let mut main: HWND = null_mut();
     // SAFETY: the callback gets the address of `main` during this call only.
-    // The other calls take a window of this process.
-    unsafe {
-        EnumWindows(Some(find), std::ptr::from_mut(&mut main) as LPARAM);
-        if !main.is_null() {
-            if IsIconic(main) != 0 {
-                ShowWindow(main, SW_RESTORE);
-            }
-            SetForegroundWindow(main);
-        }
-    }
+    unsafe { EnumWindows(Some(find), std::ptr::from_mut(&mut main) as LPARAM) };
+    main
 }
 
 #[cfg(test)]
@@ -326,12 +370,85 @@ mod tests {
         assert_eq!(text(&room), "12345…");
     }
 
+    /// A minimized archive window comes to the front from a click, and
+    /// winit's event window, which is visible and has no owner, does not.
+    #[test]
+    fn a_click_finds_the_archive_window_and_not_the_event_window() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            WS_EX_LAYERED, WS_EX_TRANSPARENT, WS_MINIMIZE, WS_OVERLAPPEDWINDOW, WS_POPUP,
+            WS_VISIBLE,
+        };
+        let class = wide("STATIC");
+        let title = wide("Field notes.zip - ArcForge");
+        let window = |extended: u32, style: u32, title: *const u16| {
+            // SAFETY: a top-level window of a system class, with no parent,
+            // menu or creation data; the strings outlive the call. The error
+            // is read on the same thread.
+            let (window, error) = unsafe {
+                let window = CreateWindowExW(
+                    extended,
+                    class.as_ptr(),
+                    title,
+                    style,
+                    0,
+                    0,
+                    200,
+                    100,
+                    null_mut(),
+                    null_mut(),
+                    GetModuleHandleW(null()),
+                    null(),
+                );
+                (window, GetLastError())
+            };
+            assert!(!window.is_null(), "no window: error {error}");
+            window
+        };
+        // As winit makes it.
+        let events = window(
+            WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW,
+            WS_POPUP | WS_VISIBLE,
+            null(),
+        );
+        let archive = window(
+            0,
+            WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_MINIMIZE,
+            title.as_ptr(),
+        );
+        let sibling = window(
+            0,
+            WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_MINIMIZE,
+            title.as_ptr(),
+        );
+        let found = (is_archive_window(events), is_archive_window(archive));
+        // Two minimized archives can even have identical titles. Both
+        // notifications must restore their own window regardless of Z order.
+        let owners = [archive, sibling];
+        let selected = owners.map(|owner| {
+            OWNER.set(Some(owner as isize));
+            archive_window()
+        });
+        OWNER.set(Some(events as isize));
+        let fallback = archive_window();
+        OWNER.set(None);
+        // SAFETY: the windows of this test, destroyed on their thread.
+        unsafe {
+            DestroyWindow(events);
+            DestroyWindow(archive);
+            DestroyWindow(sibling);
+        }
+        assert_eq!(found, (false, true));
+        assert_eq!(selected, owners);
+        assert_ne!(fallback, events);
+        assert!(!fallback.is_null());
+    }
+
     /// Without a taskbar, as in a container, the reason comes before the
     /// archive work and as an error.
     #[test]
     fn a_session_without_a_taskbar_says_so() {
         if notifications_unavailable().is_some() {
-            let error = notify("Title", "Body").unwrap_err();
+            let error = notify("Title", "Body", None).unwrap_err();
             assert!(error.contains("did not take"), "{error}");
         }
     }

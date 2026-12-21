@@ -169,6 +169,23 @@ fn the_drop_bar_shows_test_and_the_chosen_presets_in_the_order_of_the_list() {
 }
 
 #[test]
+fn the_drop_bar_test_reports_an_intact_archive_with_only_ok() {
+    let mut stage = Stage::new();
+    let fixture = Fixture::new(b"guide.txt");
+    let at = stage.target(&Target::Test).center();
+    stage.drop(std::slice::from_ref(&fixture.path), Some(at));
+    stage.settle();
+
+    let alerts = stage.alerts.lock().unwrap();
+    let [report] = alerts.as_slice() else {
+        panic!("one report for a single dropped archive")
+    };
+    assert_eq!(report.kind, AlertKind::Information);
+    assert_eq!(report.dismiss, Dismiss::Ok);
+    assert!(report.actions.is_empty());
+}
+
+#[test]
 fn archives_dropped_on_test_are_tested_where_they_are_and_reported_together() {
     let mut stage = Stage::new();
     let fixture = Fixture::new(b"guide.txt");
@@ -202,6 +219,8 @@ fn archives_dropped_on_test_are_tested_where_they_are_and_reported_together() {
         report.detail
     );
     assert_eq!(report.kind, AlertKind::Warning);
+    assert_eq!(report.dismiss, Dismiss::Ok);
+    assert!(report.actions.is_empty());
     drop(alerts);
     // Activity has each test.
     let tests = stage

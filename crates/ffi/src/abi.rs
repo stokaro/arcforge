@@ -14,10 +14,12 @@ use std::sync::Arc;
 
 use arcforge_sdk::Error;
 
+use crate::folder::{ArcforgeFolder, ArcforgeFolderItem, ArcforgeFolderOmission};
 use crate::types::{
-    self, ArcforgeArchive, ArcforgeCreateOptions, ArcforgeCreateResult, ArcforgeEntry,
-    ArcforgeExtractOptions, ArcforgeExtractResult, ArcforgeJob, ArcforgeLimits, ArcforgeProgress,
-    ArcforgeSaveResult, ArcforgeStatus, ArcforgeString, ArcforgeTestResult, invalid,
+    self, ArcforgeArchive, ArcforgeCache, ArcforgeCreateOptions, ArcforgeCreateResult,
+    ArcforgeEntry, ArcforgeExtractOptions, ArcforgeExtractResult, ArcforgeJob, ArcforgeLimits,
+    ArcforgeMember, ArcforgeProgress, ArcforgeReads, ArcforgeSaveResult, ArcforgeStatus,
+    ArcforgeString, ArcforgeTestResult, invalid,
 };
 
 static VERSION: &CStr =
@@ -393,6 +395,471 @@ pub unsafe extern "C" fn arcforge_archive_entry(
             ArcforgeStatus::Ok
         }
         _ => ArcforgeStatus::InvalidArgument,
+    }
+}
+
+/// Start positioned reads. On success, *out owns a checked source
+/// independent of the archive. Keep the source file available and unchanged.
+/// Free the result with arcforge_reads_free.
+///
+/// # Safety
+///
+/// Handles are live or NULL. The out slot is writable or NULL.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_archive_reads(
+    job: *mut ArcforgeJob,
+    archive: *const ArcforgeArchive,
+    out: *mut *mut ArcforgeReads,
+) -> ArcforgeStatus {
+    // SAFETY: the handles and the output slot meet the caller's guarantees.
+    unsafe {
+        store(out, std::ptr::null_mut());
+        run(job, |job| {
+            if out.is_null() {
+                return Err(invalid("out is NULL"));
+            }
+            let archive = reference(archive).ok_or_else(|| invalid("archive is NULL"))?;
+            let reads = archive.reads(&job.job())?;
+            store(out, Box::into_raw(Box::new(reads)));
+            Ok(())
+        })
+    }
+}
+
+/// Free a positioned read session. Open members remain valid.
+///
+/// # Safety
+///
+/// The pointer is NULL or a unique live handle returned by arcforge_archive_reads.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_reads_free(reads: *mut ArcforgeReads) {
+    if !reads.is_null() {
+        // SAFETY: this is the unique pointer previously returned by Box::into_raw.
+        drop(unsafe { Box::from_raw(reads) });
+    }
+}
+
+/// Open one payload using its source entry ordinal (data_entry_id, not a
+/// folder item ID). A member requiring decoding returns UNSUPPORTED.
+/// Free the result with arcforge_member_free.
+///
+/// # Safety
+///
+/// Handles are live or NULL. The out slot is writable or NULL.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_reads_open(
+    job: *mut ArcforgeJob,
+    reads: *const ArcforgeReads,
+    entry: u64,
+    out: *mut *mut ArcforgeMember,
+) -> ArcforgeStatus {
+    // SAFETY: the handles and output slot meet the caller's guarantees.
+    unsafe {
+        store(out, std::ptr::null_mut());
+        run(job, |job| {
+            if out.is_null() {
+                return Err(invalid("out is NULL"));
+            }
+            let reads = reference(reads).ok_or_else(|| invalid("reads is NULL"))?;
+            let member = reads.open(entry, &job.job())?;
+            store(out, Box::into_raw(Box::new(member)));
+            Ok(())
+        })
+    }
+}
+
+/// Free a member. NULL does nothing.
+///
+/// # Safety
+///
+/// The pointer is NULL or a unique live handle returned by arcforge_reads_open.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_member_free(member: *mut ArcforgeMember) {
+    if !member.is_null() {
+        // SAFETY: this is the unique pointer previously returned by Box::into_raw.
+        drop(unsafe { Box::from_raw(member) });
+    }
+}
+
+/// Return the member's size in bytes, or zero for NULL.
+///
+/// # Safety
+///
+/// The pointer is NULL or a live member.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_member_size(member: *const ArcforgeMember) -> u64 {
+    // SAFETY: the caller keeps the member alive for this call.
+    unsafe { reference(member) }.map_or(0, ArcforgeMember::size)
+}
+
+fn validate_buffer(buffer: *mut u8, capacity: usize, count: *mut usize) -> Result<(), Error> {
+    if count.is_null() || (capacity != 0 && buffer.is_null()) || capacity > isize::MAX as usize {
+        return Err(invalid("invalid positioned read buffer or count"));
+    }
+    Ok(())
+}
+
+/// # Safety
+///
+/// The output is writable for capacity bytes, or NULL for zero capacity.
+/// The count is writable and disjoint. Both must be separate from bytes.
+unsafe fn copy_range(bytes: &[u8], buffer: *mut u8, capacity: usize, count: *mut usize) {
+    if !bytes.is_empty() {
+        assert!(bytes.len() <= capacity);
+        // SAFETY: the caller provides disjoint outputs with the checked extent.
+        unsafe {
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), buffer, bytes.len());
+            store(count, bytes.len());
+        }
+    }
+}
+
+/// Read from offset within the member. Writes at most 128 KiB and never
+/// more than capacity. On success *count is the number of bytes written.
+/// At or beyond EOF it is zero. Advance by *count on a short read. A range
+/// read does not verify the whole file's checksum. On error the buffer
+/// is untouched and *count is zero.
+///
+/// # Safety
+///
+/// Handles are live or NULL. The buffer is writable for capacity bytes
+/// or NULL (allowed only for zero capacity). The count slot is writable
+/// or NULL. Both outputs are exclusive and disjoint from all inputs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_member_read_at(
+    job: *mut ArcforgeJob,
+    member: *const ArcforgeMember,
+    offset: u64,
+    buffer: *mut u8,
+    capacity: usize,
+    count: *mut usize,
+) -> ArcforgeStatus {
+    // SAFETY: the caller supplies the live handles and disjoint outputs.
+    unsafe {
+        store(count, 0);
+        run(job, |job| {
+            validate_buffer(buffer, capacity, count)?;
+            let member = reference(member).ok_or_else(|| invalid("member is NULL"))?;
+            let bytes = member.read_at(offset, capacity, &job.job())?;
+            copy_range(&bytes, buffer, capacity, count);
+            Ok(())
+        })
+    }
+}
+
+/// Start a cache of private decoded files for one archive. Both limits
+/// apply to the entire resident set. A zero limit disables preparation.
+/// The cache retains the listing after arcforge_archive_free. Keep the
+/// source available and unchanged. Free with arcforge_cache_free.
+///
+/// # Safety
+///
+/// Handles are live or NULL. The out slot is writable or NULL.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_archive_cache(
+    job: *mut ArcforgeJob,
+    archive: *const ArcforgeArchive,
+    max_files: usize,
+    max_bytes: u64,
+    out: *mut *mut ArcforgeCache,
+) -> ArcforgeStatus {
+    // SAFETY: the handles and the output slot meet the caller's guarantees.
+    unsafe {
+        store(out, std::ptr::null_mut());
+        run(job, |job| {
+            if out.is_null() {
+                return Err(invalid("out is NULL"));
+            }
+            let archive = reference(archive).ok_or_else(|| invalid("archive is NULL"))?;
+            let cache = archive.cache(max_files, max_bytes, &job.job())?;
+            store(out, Box::into_raw(Box::new(cache)));
+            Ok(())
+        })
+    }
+}
+
+/// Free the cache and remove its private copies.
+///
+/// # Safety
+///
+/// The pointer is NULL or a unique live handle returned by arcforge_archive_cache.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_cache_free(cache: *mut ArcforgeCache) {
+    if !cache.is_null() {
+        // SAFETY: this is the unique pointer previously returned by Box::into_raw.
+        drop(unsafe { Box::from_raw(cache) });
+    }
+}
+
+/// Drop all cached copies, keeping the checked source.
+///
+/// # Safety
+///
+/// The pointer is NULL or an exclusively held live cache.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_cache_clear(cache: *mut ArcforgeCache) {
+    // SAFETY: the caller holds the cache exclusively for this call.
+    if let Some(cache) = unsafe { cache.as_mut() } {
+        cache.clear();
+    }
+}
+
+/// Number of cached files. Returns zero for NULL.
+///
+/// # Safety
+///
+/// The pointer is NULL or a live cache with no concurrent changes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_cache_files(cache: *const ArcforgeCache) -> usize {
+    // SAFETY: the caller supplies a readable cache or NULL.
+    unsafe { reference(cache) }.map_or(0, ArcforgeCache::files)
+}
+
+/// Cached payload bytes, excluding filesystem overhead. Returns zero for NULL.
+///
+/// # Safety
+///
+/// The pointer is NULL or a live cache with no concurrent changes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_cache_bytes(cache: *const ArcforgeCache) -> u64 {
+    // SAFETY: the caller supplies a readable cache or NULL.
+    unsafe { reference(cache) }.map_or(0, ArcforgeCache::bytes)
+}
+
+/// Prepare distinct data entry IDs synchronously. Call on a worker.
+/// *decoded receives the number of new files on success or zero on
+/// failure. A failed operation publishes no new files. It may have
+/// evicted other entries. A request for zero entries prepares nothing.
+///
+/// # Safety
+///
+/// Handles are live or NULL. Hold the cache exclusively until return,
+/// including during callbacks. The array is readable for count IDs or
+/// NULL when count is zero. The decoded slot is writable and disjoint
+/// from the inputs, or NULL.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_cache_prepare(
+    job: *mut ArcforgeJob,
+    cache: *mut ArcforgeCache,
+    entries: *const u64,
+    count: usize,
+    decoded: *mut u64,
+) -> ArcforgeStatus {
+    // SAFETY: the caller supplies a live job, exclusive cache and disjoint output.
+    unsafe {
+        store(decoded, 0);
+        run(job, |job| {
+            if decoded.is_null() || count > isize::MAX as usize / size_of::<u64>() {
+                return Err(invalid("invalid cache entry count or output"));
+            }
+            let cache = cache.as_mut().ok_or_else(|| invalid("cache is NULL"))?;
+            let entries = elements(entries, count, "entries")?;
+            store(decoded, cache.prepare(entries, &job.job())?);
+            Ok(())
+        })
+    }
+}
+
+/// Read at most 128 KiB without decoding. On a hit, *hit is true and
+/// *count receives the number of bytes copied, possibly zero at EOF.
+/// A miss returns OK. On a miss or error, *hit is false, *count is zero
+/// and the buffer is unchanged.
+///
+/// # Safety
+///
+/// Handles are live or NULL. Hold the cache exclusively for this call.
+/// The buffer is writable for capacity bytes or NULL for zero capacity.
+/// Out slots are writable or NULL. All outputs are disjoint from one
+/// another and from the inputs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_cache_read_at(
+    job: *mut ArcforgeJob,
+    cache: *mut ArcforgeCache,
+    entry: u64,
+    offset: u64,
+    buffer: *mut u8,
+    capacity: usize,
+    count: *mut usize,
+    hit: *mut bool,
+) -> ArcforgeStatus {
+    // SAFETY: the caller supplies a live job, exclusive cache and disjoint outputs.
+    unsafe {
+        store(count, 0);
+        store(hit, false);
+        run(job, |job| {
+            if hit.is_null() {
+                return Err(invalid("hit is NULL"));
+            }
+            validate_buffer(buffer, capacity, count)?;
+            let cache = cache.as_mut().ok_or_else(|| invalid("cache is NULL"))?;
+            if let Some(bytes) = cache.read_at(entry, offset, capacity, &job.job())? {
+                copy_range(&bytes, buffer, capacity, count);
+                store(hit, true);
+            }
+            Ok(())
+        })
+    }
+}
+
+/// Build a read-only index of the open archive, without reading payloads.
+/// Pass an arcforge_folder_platform. The job's entry limit applies to
+/// source entries and to the number of items including implied parents,
+/// excluding the root. Free the result with arcforge_folder_free.
+///
+/// # Safety
+///
+/// The handles are NULL or live. The out pointer is NULL or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_archive_folder(
+    job: *mut ArcforgeJob,
+    archive: *const ArcforgeArchive,
+    platform: u32,
+    out: *mut *mut ArcforgeFolder,
+) -> ArcforgeStatus {
+    // SAFETY: the handles and output slot meet the caller's guarantees.
+    unsafe {
+        run(job, |job| {
+            if out.is_null() {
+                return Err(invalid("out is NULL"));
+            }
+            let archive = reference(archive).ok_or_else(|| invalid("archive is NULL"))?;
+            let folder = archive.folder(platform, &job.job())?;
+            store(out, Box::into_raw(Box::new(folder)));
+            Ok(())
+        })
+    }
+}
+
+/// Free an index and all its names and link targets. NULL does nothing.
+///
+/// # Safety
+///
+/// The pointer is NULL or a unique live handle returned by arcforge_archive_folder.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_folder_free(folder: *mut ArcforgeFolder) {
+    if !folder.is_null() {
+        // SAFETY: the pointer came from Box::into_raw above and is freed once.
+        drop(unsafe { Box::from_raw(folder) });
+    }
+}
+
+/// Return an item's attributes and borrowed names. Use ARCFORGE_FOLDER_ROOT
+/// to start. An invalid ID or a NULL argument gives INVALID_ARGUMENT.
+///
+/// # Safety
+///
+/// The folder is NULL or live. The out pointer is NULL or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_folder_get(
+    folder: *const ArcforgeFolder,
+    id: u64,
+    out: *mut ArcforgeFolderItem,
+) -> ArcforgeStatus {
+    // SAFETY: the caller keeps the index and its names alive.
+    let item = unsafe { reference(folder) }.and_then(|tree| tree.item(id));
+    if let Some(item) = item
+        && !out.is_null()
+    {
+        // SAFETY: the caller guarantees a writable output slot.
+        unsafe { store(out, item) };
+        ArcforgeStatus::Ok
+    } else {
+        ArcforgeStatus::InvalidArgument
+    }
+}
+
+/// Child item ID at a zero-based position in a directory. Returns zero for
+/// an invalid parent, NULL or a position past the end.
+///
+/// # Safety
+///
+/// The folder is NULL or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_folder_child(
+    folder: *const ArcforgeFolder,
+    parent: u64,
+    index: usize,
+) -> u64 {
+    // SAFETY: as the caller guarantees.
+    unsafe { reference(folder) }
+        .and_then(|tree| tree.child(parent, index))
+        .unwrap_or(0)
+}
+
+/// Find one visible UTF-8 component. Returns its item ID, or zero for
+/// NULL, a missing item, invalid input or a name containing a slash.
+/// No link traversal.
+///
+/// # Safety
+///
+/// The folder is NULL or live. The name is NULL or NUL-terminated.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_folder_lookup(
+    folder: *const ArcforgeFolder,
+    parent: u64,
+    name: *const c_char,
+) -> u64 {
+    // SAFETY: both inputs are readable for the call as guaranteed above.
+    let Some(tree) = (unsafe { reference(folder) }) else {
+        return 0;
+    };
+    // SAFETY: the caller supplies a readable string or NULL.
+    let Ok(Some(name)) = (unsafe { text(name, "name") }) else {
+        return 0;
+    };
+    tree.lookup(parent, name).unwrap_or(0)
+}
+
+/// The item ID of an entry from the original listing. Zero for NULL,
+/// an unknown entry or an entry omitted from the folder.
+///
+/// # Safety
+///
+/// The folder is NULL or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_folder_for_entry(
+    folder: *const ArcforgeFolder,
+    entry_id: u64,
+) -> u64 {
+    // SAFETY: as the caller guarantees.
+    unsafe { reference(folder) }
+        .and_then(|tree| tree.for_entry(entry_id))
+        .unwrap_or(0)
+}
+
+/// Number of entries left out, or zero for NULL.
+///
+/// # Safety
+///
+/// The folder is NULL or live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_folder_omission_count(folder: *const ArcforgeFolder) -> usize {
+    // SAFETY: as the caller guarantees.
+    unsafe { reference(folder) }.map_or(0, ArcforgeFolder::omission_count)
+}
+
+/// Look up the omitted entry at a zero-based position in archive order.
+/// A NULL argument or an invalid position gives INVALID_ARGUMENT.
+///
+/// # Safety
+///
+/// The folder is NULL or live. The out pointer is NULL or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcforge_folder_omission_at(
+    folder: *const ArcforgeFolder,
+    index: usize,
+    out: *mut ArcforgeFolderOmission,
+) -> ArcforgeStatus {
+    // SAFETY: as the caller guarantees.
+    let omitted = unsafe { reference(folder) }.and_then(|tree| tree.omission(index));
+    if let Some(reason) = omitted
+        && !out.is_null()
+    {
+        // SAFETY: the caller guarantees a writable output slot.
+        unsafe { store(out, reason) };
+        ArcforgeStatus::Ok
+    } else {
+        ArcforgeStatus::InvalidArgument
     }
 }
 

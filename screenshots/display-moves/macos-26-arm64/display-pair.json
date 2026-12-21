@@ -1,0 +1,59 @@
+{
+  "displays" : [
+    {
+      "active" : 1,
+      "appkit_backing_scale" : 2,
+      "appkit_name" : "Virtual Retina",
+      "bounds" : [
+        0,
+        0,
+        1512,
+        982
+      ],
+      "display_id" : 2,
+      "main" : 1,
+      "mirrored" : 0,
+      "mode_pixels" : [
+        3024,
+        1964
+      ],
+      "mode_points" : [
+        1512,
+        982
+      ]
+    },
+    {
+      "active" : 1,
+      "appkit_backing_scale" : 1,
+      "appkit_name" : "Apple Virtual",
+      "bounds" : [
+        1512,
+        0,
+        1920,
+        1080
+      ],
+      "display_id" : 1,
+      "main" : 0,
+      "mirrored" : 0,
+      "mode_pixels" : [
+        1920,
+        1080
+      ],
+      "mode_points" : [
+        1920,
+        1080
+      ]
+    }
+  ],
+  "model" : "VirtualMac2,1",
+  "platform" : "Version 26.6.2 (Build 25G83)",
+  "requested_pixels" : [
+    3024,
+    1964
+  ],
+  "requested_points" : [
+    1512,
+    982
+  ],
+  "virtual_display_id" : 2
+}

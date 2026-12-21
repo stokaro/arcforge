@@ -4,9 +4,12 @@ Real ArcForge application captures are grouped by feature. This organization fol
 
 | Topic | Evidence |
 | --- | --- |
+| [Application and archive icons](icons/README.md) | Finder, Dock, switchers, Launchpad, Explorer, Start, GNOME, Plasma and three browser tabs. Includes two Mac editions, four icon appearances and opt-in Linux themes. |
+| [Desktop controls in an archive workflow](desktop-control-review/README.md) | Compare menus, focus, extraction dialogs, conflict choices, high contrast, volume sizes and recovery across four desktops. |
 | [Mac App Store listing references](app-store/dev-e78f77dca328/README.md) | Development captures of the paid App Store edition and Unpacker Free at 2,880 × 1,800 for the store pages, not store assets |
 | [Empty archive workspace](empty-workspace/README.md) | Empty Inspector and startup Open control, with native macOS keyboard focus, file picker, and Archive Info after opening |
 | [Windows live workspace scale](windows-live-workspace-scale/README.md) | One archive window and its native commands across 100%, 150% and back to 100% |
+| [Window moves between displays](display-moves/README.md) | The archive window, Settings and Preview moved between a 2× and a 1× display on macOS 15 and 26, and between a 100% and a 150% monitor on Windows Server 2025 x64 and Windows 11 ARM64, before and after the placement fix |
 | [Compact macOS Inspector Preview action](macos-compact-preview-control/README.md) | AppKit button visibility, accessibility, separate Preview window, and focus return in light and dark appearances |
 | [CJK filename fallback](cjk-filename-fallback/README.md) | System glyph fallback in the archive Outline, Inspector title, and path |
 | [macOS Inspector typography](macos-inspector-typography/README.md) | Compact property text and fully visible byte counts in light and dark appearances |
@@ -41,6 +44,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Native archive workflow](native-archive-workflow/README.md) | macOS, Windows, GNOME Shell, and Plasma Wayland from the system Open chooser through detached Preview, focus return, and verified Save As cancellation and completion |
 | [Desktop file actions](desktop-file-actions/README.md) | Packaged macOS Finder Services, verified archive test, native extraction chooser, multi-file compression selection, and Desktop Setup |
 | [Share → ArcForge](share-extension/README.md) | The macOS Share extension off by default, ArcForge in the Share menu, New Archive from a cold start and with three shared items on macOS 15 and 26 |
+| [Completion alerts](completion-alerts/README.md) | The notification after a new archive on Windows 11 Arm64 and Windows Server 2025 (portable ZIP, MSI and a fixed build): while minimized, its click, the icon in the notification area, quitting from the taskbar and Do Not Disturb; `afc --after-notify` on macOS 14, 15 and 26 |
 | [Shortcuts actions](shortcuts/README.md) | ArcForge's Create, Extract and Test Archive actions in Shortcuts on macOS 15 and 26: the format menu, a made and checked archive, an extraction, and the stops for an existing name, a password and a damaged archive |
 | [Rendered HTML and Markdown](formatted-preview/README.md) | The inspector's Rendered view of a Markdown and an HTML entry: structure kept, scripts and remote content dropped, on macOS 15 and 26 |
 | [Self-extracting 7z on Windows](sevenz-sfx/README.md) | The Self-extracting 7z type in the native New Archive save panel on Windows x64 and Arm64 |

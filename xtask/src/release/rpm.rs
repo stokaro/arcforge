@@ -42,7 +42,7 @@ pub fn package(root: &Path, options: &Options) -> Result<()> {
     }
     let temporary = Directory::new_in(&destination)?;
     let payload = temporary.0.join("payload");
-    let executables = stage_payload(&delivery.directory.0, &payload, target)?;
+    stage_payload(&delivery.directory.0, &payload, target)?;
     let licenses = payload.join("usr/share/licenses");
     fs::create_dir(&licenses)?;
     fs::rename(
@@ -63,7 +63,7 @@ pub fn package(root: &Path, options: &Options) -> Result<()> {
     )?;
     let filename = format!("{stem}.rpm");
     let archive = temporary.0.join("RPMS").join(architecture).join(&filename);
-    verify_executables(&archive, &payload, &executables)?;
+    verify_payload(&archive, &payload)?;
     let output = temporary.0.join("delivery");
     fs::create_dir(&output)?;
     fs::rename(&archive, output.join(&filename))?;
@@ -93,21 +93,29 @@ fn version(upstream: &str) -> String {
     }
 }
 
-fn verify_executables(archive: &Path, payload: &Path, executables: &[&str]) -> Result<()> {
+fn verify_payload(archive: &Path, payload: &Path) -> Result<()> {
     let report = command_output(
         Command::new("rpm")
             .args(["-qp", "--queryformat", "[%{FILENAMES}\t%{FILEDIGESTS}\n]"])
             .arg(archive),
     )?;
+    verify_digests(&report, payload)
+}
+
+fn verify_digests(report: &str, payload: &Path) -> Result<()> {
     let digests: BTreeMap<_, _> = report
         .lines()
         .filter_map(|line| line.split_once('\t'))
         .collect();
-    for executable in executables {
-        let relative = format!("usr/bin/{executable}");
-        let expected = hash_file(&payload.join(&relative))?;
+    for path in crate::package::files(payload)? {
+        let relative = path
+            .strip_prefix(payload)?
+            .to_str()
+            .ok_or("non-UTF-8 RPM filename")?
+            .replace(std::path::MAIN_SEPARATOR, "/");
+        let expected = hash_file(&path)?;
         if digests.get(format!("/{relative}").as_str()) != Some(&expected.as_str()) {
-            return Err(format!("RPM did not preserve the inspected executable {relative}").into());
+            return Err(format!("RPM did not preserve the staged file {relative}").into());
         }
     }
     Ok(())
@@ -116,6 +124,39 @@ fn verify_executables(archive: &Path, payload: &Path, executables: &[&str]) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mount_needs_the_host_fuse3_tools_even_without_weak_dependencies() {
+        let requirements = SPEC
+            .lines()
+            .filter_map(|line| line.strip_prefix("Requires:"));
+        assert!(
+            requirements
+                .flat_map(|r| r.split(','))
+                .any(|r| r.trim() == "fuse3")
+        );
+    }
+
+    #[test]
+    fn rpm_must_ship_every_staged_icon_unchanged() -> Result<()> {
+        let payload = Directory::new()?;
+        let icon = "usr/share/icons/hicolor/16x16/mimetypes/application-zip.png";
+        let program = "usr/bin/arcforge";
+        for relative in [icon, program] {
+            let path = payload.0.join(relative);
+            fs::create_dir_all(path.parent().unwrap())?;
+            fs::write(path, relative)?;
+        }
+        let app = hash_file(&payload.0.join(program))?;
+        let image = hash_file(&payload.0.join(icon))?;
+        let report = format!("/{program}\t{app}\n");
+        for bad in [report.clone(), format!("{report}/{icon}\t{app}\n")] {
+            let error = verify_digests(&bad, &payload.0).unwrap_err();
+            assert!(error.to_string().contains(icon), "{error}");
+        }
+        let complete = format!("{report}/{icon}\t{image}\n");
+        verify_digests(&complete, &payload.0)
+    }
 
     #[test]
     fn uses_native_rpm_architectures_and_orders_prereleases_first() -> Result<()> {

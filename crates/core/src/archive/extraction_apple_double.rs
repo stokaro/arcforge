@@ -626,7 +626,14 @@ impl<'p> Output<'_, 'p> {
 }
 
 pub(super) fn folder_identity(directory: &Dir) -> io::Result<Identity> {
-    Identity::of(&File::from_std(directory.try_clone()?.into_std_file()))
+    #[cfg(unix)]
+    {
+        Ok(Identity::from_metadata(&directory.dir_metadata()?))
+    }
+    #[cfg(not(unix))]
+    {
+        Identity::of(&File::from_std(directory.try_clone()?.into_std_file()))
+    }
 }
 
 /// Set the metadata in a member's `bytes` on `target`, a file or folder

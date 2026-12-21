@@ -91,6 +91,9 @@ pub enum FileIconArtwork {
 struct CachedIcon {
     texture: egui::TextureHandle,
     foreground_mask: bool,
+    // Keep only small virtual type icons for AppKit's 16 pt path items.
+    #[cfg(target_os = "macos")]
+    path_rgba: Option<std::sync::Arc<[u8]>>,
 }
 
 impl CachedIcon {
@@ -254,6 +257,18 @@ impl FileIcons {
             .map(Option::is_some)
     }
 
+    #[cfg(target_os = "macos")]
+    pub(super) fn path_artwork(&mut self, name: Option<&str>) -> Option<std::sync::Arc<[u8]>> {
+        let key = Key::for_row(name, 32, self.native_fallbacks)?;
+        self.request_texture(key.clone());
+        self.generic
+            .get(&key)
+            .or_else(|| self.textures.get(&key))?
+            .as_ref()?
+            .path_rgba
+            .clone()
+    }
+
     fn request_texture(&mut self, key: Key) -> Option<IconPaint> {
         if self.native_fallbacks && key.source.generic() {
             if let Some(texture) = self.generic.get(&key) {
@@ -345,6 +360,14 @@ impl FileIcons {
                 Some(CachedIcon {
                     texture,
                     foreground_mask,
+                    #[cfg(target_os = "macos")]
+                    path_rgba: (size == 32
+                        && !foreground_mask
+                        && matches!(
+                            key.source,
+                            Source::Folder | Source::Extension(_) | Source::GenericFile
+                        ))
+                    .then(|| pixels.into()),
                 })
             });
             if self.native_fallbacks && key.source.generic() {
@@ -392,6 +415,41 @@ mod tests {
             visible: HashSet::new(),
         };
         (icons, queued, complete)
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn path_artwork_shares_the_async_type_cache_and_never_looks_up_a_disk_path() {
+        let context = egui::Context::default();
+        let (mut icons, queued, complete) = mock_icons(true);
+        assert!(
+            icons
+                .path_artwork(Some("/not/on/disk/Studio.ZIP"))
+                .is_none()
+        );
+        let key = queued.try_recv().unwrap();
+        assert_eq!(key.source, Source::Extension("zip".into()));
+        assert_eq!(key.pixels, 32);
+        assert!(icons.path_artwork(Some("Second.zip")).is_none());
+        assert!(queued.try_recv().is_err());
+        let rgba = vec![255; 32 * 32 * 4];
+        complete
+            .send((key, Some(FileIconArtwork::Color(rgba.clone()))))
+            .unwrap();
+        icons.poll(&context);
+        let first = icons.path_artwork(Some("Studio.zip")).unwrap();
+        let second = icons.path_artwork(Some("Second.zip")).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&first, &second));
+        assert_eq!(&*first, rgba);
+        assert!(queued.try_recv().is_err());
+        assert!(icons.path_artwork(None).is_none());
+        let folder = queued.try_recv().unwrap();
+        assert_eq!(folder.source, Source::Folder);
+        complete
+            .send((folder, Some(FileIconArtwork::Color(vec![1; 16]))))
+            .unwrap();
+        icons.poll(&context);
+        assert!(icons.path_artwork(None).is_none());
     }
 
     fn painted_icon(

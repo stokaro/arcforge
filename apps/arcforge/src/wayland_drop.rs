@@ -24,8 +24,8 @@ pub(crate) struct WaylandDrops(Arc<Mutex<Drops>>);
 struct Drops {
     hovered: Vec<PathBuf>,
     dropped: Vec<PathBuf>,
-    /// Where the drag was last over the window, in surface coordinates,
-    /// not yet given to egui.
+    /// Latest surface coordinates. Keep them until a frame can deliver
+    /// them together with the file manager's asynchronous URI list.
     position: Option<(f64, f64)>,
     /// The drag left after it moved over the window: egui's pointer is gone.
     gone: bool,
@@ -39,7 +39,12 @@ impl WaylandDrops {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         match event {
-            FileDrag::Entered { surface } => surface == window,
+            FileDrag::Entered { surface } if surface == window => {
+                // A refused offer can end before any paths arrive, without
+                // a Left event. Never use its position for the next offer.
+                drops.position = None;
+                true
+            }
             FileDrag::Hovered { surface, paths } if surface == window => {
                 drops.hovered = paths;
                 true
@@ -60,7 +65,8 @@ impl WaylandDrops {
                 drops.dropped.extend(paths);
                 true
             }
-            FileDrag::Hovered { .. }
+            FileDrag::Entered { .. }
+            | FileDrag::Hovered { .. }
             | FileDrag::Moved { .. }
             | FileDrag::Left { .. }
             | FileDrag::Dropped { .. } => false,
@@ -76,7 +82,11 @@ impl WaylandDrops {
             .0
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some((x, y)) = drops.position.take() {
+        // The workspace ignores drag coordinates without files. A stationary
+        // pointer may never send another motion after the list arrives.
+        if (!drops.hovered.is_empty() || !drops.dropped.is_empty())
+            && let Some((x, y)) = drops.position.take()
+        {
             let zoom = if zoom > 0.0 { zoom } else { 1.0 };
             input.events.push(egui::Event::PointerMoved(egui::pos2(
                 x as f32 / zoom,
@@ -315,8 +325,84 @@ mod tests {
     }
 
     #[test]
+    fn a_late_file_list_keeps_the_last_position_without_another_motion() {
+        for already_released in [false, true] {
+            let drops = WaylandDrops::default();
+            let surface = 7;
+            drops.apply(surface, FileDrag::Entered { surface });
+            // The file manager writes the URI list asynchronously. A frame
+            // can run after the pointer stops, before the list is available.
+            for x in [30.0, 60.0] {
+                drops.apply(
+                    surface,
+                    FileDrag::Moved {
+                        surface,
+                        x,
+                        y: 80.0,
+                    },
+                );
+                let mut waiting = egui::RawInput::default();
+                drops.feed_input(&mut waiting, 1.0);
+                assert!(waiting.events.is_empty());
+            }
+            let paths = paths(&["/Review.zip"]);
+            let ready = if already_released {
+                FileDrag::Dropped { surface, paths }
+            } else {
+                FileDrag::Hovered { surface, paths }
+            };
+            drops.apply(surface, ready);
+            let mut input = egui::RawInput::default();
+            drops.feed_input(&mut input, 2.0);
+            assert_eq!(input.dropped_files.len(), usize::from(already_released));
+            assert_eq!(input.hovered_files.len(), usize::from(!already_released));
+            assert_eq!(
+                input.events,
+                [egui::Event::PointerMoved(egui::pos2(30.0, 40.0))],
+                "released before the list arrived: {already_released}"
+            );
+            let mut again = egui::RawInput::default();
+            drops.feed_input(&mut again, 2.0);
+            assert!(again.events.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_new_offer_does_not_inherit_the_position_of_an_unreadable_offer() {
+        let drops = WaylandDrops::default();
+        let surface = 7;
+        drops.apply(surface, FileDrag::Entered { surface });
+        drops.apply(
+            surface,
+            FileDrag::Moved {
+                surface,
+                x: 30.0,
+                y: 80.0,
+            },
+        );
+        drops.apply(surface, FileDrag::Entered { surface });
+        drops.apply(
+            surface,
+            FileDrag::Hovered {
+                surface,
+                paths: paths(&["/Review.zip"]),
+            },
+        );
+        let mut input = egui::RawInput::default();
+        drops.feed_input(&mut input, 1.0);
+        assert!(input.events.is_empty());
+    }
+
+    #[test]
     fn the_drag_position_moves_the_pointer_until_the_drag_leaves() {
         let drops = WaylandDrops::default();
+        drops.apply(
+            7,
+            FileDrag::Hovered {
+                surface: 7,
+                paths: paths(&["/a.txt"]),
+            },
+        );
         assert!(!drops.apply(
             7,
             FileDrag::Moved {

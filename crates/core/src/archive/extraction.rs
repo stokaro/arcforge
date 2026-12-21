@@ -24,8 +24,10 @@ use unicode_normalization::UnicodeNormalization;
 use super::apple_double_index::{MembersRead, read_members, unread_members};
 #[cfg(unix)]
 use super::destination::path_is;
+#[cfg(any(not(unix), test))]
+use super::destination::same_directory;
 use super::destination::{
-    DestinationParent, directory_identity, is_directory, private_directory_builder, same_directory,
+    DestinationParent, directory_identity, is_directory, private_directory_builder,
 };
 use super::free_space::{self, SpaceGuard};
 use super::inventory::verify_view_revision;
@@ -2662,55 +2664,88 @@ fn open_path(root: &Dir, path: &str) -> Result<Dir, ArchiveError> {
 /// walk in [`open_path`] then opens the folder, or reports what it
 /// reports, so a refusal reads the same either way.
 fn open_beneath(root: &Dir, path: &str) -> Option<Dir> {
-    // The planned paths are relative, without `.` or `..`; anything else
-    // takes the walk, as every path does on other systems.
+    beneath(root, path, Beneath::Search)
+        .ok()
+        .flatten()
+        .map(Dir::from_std_file)
+}
+
+fn create_beneath(root: &Dir, path: &str) -> io::Result<Option<File>> {
+    Ok(beneath(root, path, Beneath::Create)?.map(File::from_std))
+}
+
+#[derive(Clone, Copy)]
+enum Beneath {
+    Search,
+    Create,
+}
+
+/// Open an existing directory or create an exclusive, private file in one
+/// lookup. Only fall back for unsupported calls and paths that need a walk.
+/// In particular, never retry a creation that found a conflicting name.
+fn beneath(root: &Dir, path: &str, intent: Beneath) -> io::Result<Option<std::fs::File>> {
     if path.is_empty()
         || path
             .split('/')
             .any(|component| matches!(component, "" | "." | ".."))
     {
-        return None;
+        return Ok(None);
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
-        use std::sync::atomic::{AtomicBool, Ordering};
+        use rustix::fs::{Mode, OFlags};
+        use rustix::io::Errno;
 
-        use rustix::fs::{Mode, OFlags, ResolveFlags, openat2};
-        // A kernel before 5.6 has no `openat2`: ask once.
-        static MISSING: AtomicBool = AtomicBool::new(false);
-        if MISSING.load(Ordering::Relaxed) {
-            return None;
-        }
-        // The flags cap-std opens each component with, for the whole path.
-        let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-        let resolve =
-            ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS;
-        match openat2(root, path, flags, Mode::empty(), resolve) {
-            Ok(fd) => Some(Dir::from_std_file(fd.into())),
-            Err(rustix::io::Errno::NOSYS) => {
-                MISSING.store(true, Ordering::Relaxed);
-                None
+        #[cfg(target_os = "linux")]
+        let search = OFlags::PATH | OFlags::DIRECTORY;
+        #[cfg(target_os = "macos")]
+        let search = OFlags::RDONLY | OFlags::DIRECTORY;
+        let (flags, mode) = match intent {
+            Beneath::Search => (search, Mode::empty()),
+            Beneath::Create => (
+                OFlags::RDWR | OFlags::CREATE | OFlags::EXCL,
+                Mode::RUSR | Mode::WUSR,
+            ),
+        };
+        let flags = flags | OFlags::CLOEXEC;
+        #[cfg(target_os = "linux")]
+        let result = {
+            use rustix::fs::{ResolveFlags, openat2};
+            use std::sync::atomic::{AtomicBool, Ordering};
+            static MISSING: AtomicBool = AtomicBool::new(false);
+            if MISSING.load(Ordering::Relaxed) {
+                return Ok(None);
             }
-            Err(_) => None,
+            let resolve =
+                ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS;
+            match openat2(root, path, flags | OFlags::NOFOLLOW, mode, resolve) {
+                Err(Errno::NOSYS) => {
+                    MISSING.store(true, Ordering::Relaxed);
+                    return Ok(None);
+                }
+                // A sandbox can deny openat2. Keep the existing component walk.
+                Err(Errno::PERM) => return Ok(None),
+                result => result,
+            }
+        };
+        #[cfg(target_os = "macos")]
+        let result = {
+            if !nofollow_any() {
+                return Ok(None);
+            }
+            // NOFOLLOW_ANY also covers the leaf. Adding NOFOLLOW is invalid.
+            rustix::fs::openat(root, path, flags | OFlags::NOFOLLOW_ANY, mode)
+        };
+        match result {
+            Ok(fd) => Ok(Some(fd.into())),
+            Err(Errno::NAMETOOLONG) => Ok(None),
+            Err(error) => Err(error.into()),
         }
-    }
-    #[cfg(target_os = "macos")]
-    {
-        use rustix::fs::{Mode, OFlags, openat};
-        if !nofollow_any() {
-            return None;
-        }
-        // `O_NOFOLLOW_ANY` refuses a link at the last component too; with
-        // `O_NOFOLLOW` beside it the call fails with `EINVAL`. It allows
-        // `..`, which the check above leaves out.
-        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW_ANY | OFlags::CLOEXEC;
-        let fd = openat(root, path, flags, Mode::empty()).ok()?;
-        Some(Dir::from_std_file(fd.into()))
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
-        let _ = root;
-        None
+        let _ = (root, intent);
+        Ok(None)
     }
 }
 
@@ -3397,6 +3432,10 @@ fn extract_selected<'s>(
         let root_dir = root.open(&mut identity)?;
         if matches!(root, Root::New(_)) {
             marker.directory(&root_dir)?;
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
+            if options.preserve_metadata && !pin_promised_directories {
+                placer.homes.new_tree(&root_dir);
+            }
         }
         let volume = Volume::of(&root_dir, &display_root);
         let mut pending_directories = Vec::new();
@@ -3463,6 +3502,8 @@ fn extract_selected<'s>(
                         pending_directories.push(PendingDirectory {
                             planned: &entry.path,
                             actual,
+                            #[cfg(unix)]
+                            identity: links::Identity::from_metadata(&directory.dir_metadata()?),
                             directory,
                             metadata,
                         });
@@ -3758,7 +3799,7 @@ impl<'p> Output<'_, 'p> {
             self.marker
                 .file(&file, self.display_root, on_disk.as_deref())?;
             // The file is in `directory`, so on its volume.
-            let volume = &directory;
+            let volume: &Dir = &directory;
             let verified = {
                 #[cfg(test)]
                 let mut writer = TestWriter {
@@ -4169,6 +4210,10 @@ struct PendingDirectory<'a> {
     planned: &'a str,
     actual: String,
     directory: Dir,
+    // The pinned handle keeps this inode alive. Check the current name
+    // against it on every use, even for an immediate child.
+    #[cfg(unix)]
+    identity: links::Identity,
     metadata: ExtractionEntryMetadata,
 }
 
@@ -4176,30 +4221,55 @@ impl PendingDirectory<'_> {
     fn verify(&self, root: &Dir) -> Result<(), ArchiveError> {
         let current =
             open_path(root, &self.actual).map_err(|_| ArchiveError::DestinationChanged)?;
-        if !same_directory(&current, &self.directory)? {
+        #[cfg(unix)]
+        let same = links::Identity::from_metadata(&current.dir_metadata()?) == self.identity;
+        #[cfg(not(unix))]
+        let same = same_directory(&current, &self.directory)?;
+        if !same {
             return Err(ArchiveError::DestinationChanged);
         }
         Ok(())
     }
 }
 
-fn open_output_directory(
-    root: &Dir,
+/// A parent already pinned by the extraction can be used in place.
+/// A deeper path needs its own handle for the duration of the write.
+enum OutputDirectory<'a> {
+    Borrowed(&'a Dir),
+    Opened(Dir),
+}
+
+impl std::ops::Deref for OutputDirectory<'_> {
+    type Target = Dir;
+
+    fn deref(&self) -> &Dir {
+        match self {
+            Self::Borrowed(directory) => directory,
+            Self::Opened(directory) => directory,
+        }
+    }
+}
+
+fn open_output_directory<'d>(
+    root: &'d Dir,
     path: &str,
-    anchored: Option<&PendingDirectory<'_>>,
-) -> Result<Dir, ArchiveError> {
+    anchored: Option<&'d PendingDirectory<'_>>,
+) -> Result<OutputDirectory<'d>, ArchiveError> {
     let Some(parent) = anchored else {
-        return open_path(root, path);
+        if path.is_empty() {
+            return Ok(OutputDirectory::Borrowed(root));
+        }
+        return open_path(root, path).map(OutputDirectory::Opened);
     };
     parent.verify(root)?;
     let relative = match path.strip_prefix(&parent.actual) {
-        Some("") => "",
+        Some("") => return Ok(OutputDirectory::Borrowed(&parent.directory)),
         Some(suffix) => suffix
             .strip_prefix('/')
             .ok_or(ArchiveError::DestinationChanged)?,
         None => return Err(ArchiveError::DestinationChanged),
     };
-    open_path(&parent.directory, relative)
+    open_path(&parent.directory, relative).map(OutputDirectory::Opened)
 }
 
 /// Order `entries` so that each folder's contents come together, right after
@@ -4397,12 +4467,12 @@ impl<'a> Placer<'a> {
         }
     }
 
-    fn open_directory(
+    fn open_directory<'d>(
         &self,
-        root: &Dir,
+        root: &'d Dir,
         path: &str,
-        anchored: Option<&PendingDirectory<'_>>,
-    ) -> Result<Dir, ArchiveError> {
+        anchored: Option<&'d PendingDirectory<'_>>,
+    ) -> Result<OutputDirectory<'d>, ArchiveError> {
         let Some(promised) = &self.promised_directories else {
             return open_output_directory(root, path, anchored);
         };
@@ -4419,7 +4489,7 @@ impl<'a> Placer<'a> {
                 return Err(ArchiveError::DestinationChanged);
             }
         }
-        Ok(current)
+        Ok(OutputDirectory::Opened(current))
     }
 
     /// The actual path of the planned folder, created or merged as needed,
@@ -4926,13 +4996,11 @@ fn create_pinned_directory(
     warnings: &mut Vec<String>,
     require_pin: bool,
 ) -> io::Result<CreatedDirectory> {
-    use cap_std::fs::MetadataExt;
-    #[cfg(not(target_os = "freebsd"))]
-    use rustix::fs::{RenameFlags, renameat_with};
-
-    // Acquire the directory handle before anyone can reach it at its final
-    // name. Nothing already at that name can be overwritten by this rename.
-    const OUTPUT: &str = stage::OUTPUT;
+    if !require_pin
+        && let Some(created) = homes.try_shared_directory(parent, (parent_path, name))?
+    {
+        return Ok(created);
+    }
     let folder = homes.absolute(parent_path);
     let stage = match PrivateStage::new(parent, &folder, ".arcforge-folder-", homes) {
         Ok(stage) => stage,
@@ -4949,54 +5017,66 @@ fn create_pinned_directory(
         }
         Err(StageError::Io(error)) => return Err(error),
     };
-    let scratch = &stage.directory;
-
-    let result = (|| {
-        scratch.create_dir_with(OUTPUT, &private_directory_builder())?;
-        let pinned = scratch.open_dir_nofollow(OUTPUT)?;
-        #[cfg(target_os = "macos")]
-        let publish = (|| {
-            let acl = arcforge_platform_fs::inherited_acl(parent, true)?;
-            renameat_with(scratch, OUTPUT, parent, name, RenameFlags::NOREPLACE)?;
-            Ok::<_, io::Error>(acl)
-        })();
-        #[cfg(target_os = "linux")]
-        let publish = renameat_with(scratch, OUTPUT, parent, name, RenameFlags::NOREPLACE)
-            .map(|()| None::<()>)
-            .map_err(io::Error::from);
-        #[cfg(target_os = "freebsd")]
-        let publish = arcforge_platform_fs::rename_exclusive(scratch, OUTPUT, parent, name)
-            .map(|()| None::<()>);
-        let _inheritance = match publish {
-            Ok(inheritance) => inheritance,
-            Err(error) => {
-                let same = scratch.open_dir_nofollow(OUTPUT).and_then(|named| {
-                    let actual = named.dir_metadata()?;
-                    let expected = pinned.dir_metadata()?;
-                    Ok(actual.dev() == expected.dev() && actual.ino() == expected.ino())
-                });
-                if same.is_ok_and(|same| same) {
-                    let _ = scratch.remove_dir(OUTPUT);
-                }
-                return Err(error);
-            }
-        };
-        // Renaming before applying deny-delete rules lets the exclusive
-        // creation succeed. Stop before adding children if the ACL fails.
-        #[cfg(target_os = "macos")]
-        if let Some(acl) = _inheritance
-            && let Err(error) = apply_published_directory_acl(&acl, &pinned)
-        {
-            let path = join(parent_path, name);
-            let error = io::Error::other(format!(
-                "Could not apply the inherited ACL to the newly created empty directory {path:?}: {error}"
-            ));
-            return Ok(CreatedDirectory::PublishedAclFailure(pinned, error));
-        }
-        Ok(CreatedDirectory::Pinned(pinned))
-    })();
+    let result = publish_directory(&stage.directory, parent, (parent_path, name));
     stage.finish_cleanup(parent, warnings);
     result
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
+fn publish_directory(
+    scratch: &Dir,
+    parent: &Dir,
+    (_parent_path, name): (&str, &str),
+) -> io::Result<CreatedDirectory> {
+    use cap_std::fs::MetadataExt;
+    #[cfg(not(target_os = "freebsd"))]
+    use rustix::fs::{RenameFlags, renameat_with};
+
+    // Acquire the directory handle before anyone can reach it at its final
+    // name. Nothing already at that name can be overwritten by this rename.
+    const OUTPUT: &str = stage::OUTPUT;
+    scratch.create_dir_with(OUTPUT, &private_directory_builder())?;
+    let pinned = scratch.open_dir_nofollow(OUTPUT)?;
+    #[cfg(target_os = "macos")]
+    let publish = (|| {
+        let acl = arcforge_platform_fs::inherited_acl(parent, true)?;
+        renameat_with(scratch, OUTPUT, parent, name, RenameFlags::NOREPLACE)?;
+        Ok::<_, io::Error>(acl)
+    })();
+    #[cfg(target_os = "linux")]
+    let publish = renameat_with(scratch, OUTPUT, parent, name, RenameFlags::NOREPLACE)
+        .map(|()| None::<()>)
+        .map_err(io::Error::from);
+    #[cfg(target_os = "freebsd")]
+    let publish =
+        arcforge_platform_fs::rename_exclusive(scratch, OUTPUT, parent, name).map(|()| None::<()>);
+    let _inheritance = match publish {
+        Ok(inheritance) => inheritance,
+        Err(error) => {
+            let same = scratch.open_dir_nofollow(OUTPUT).and_then(|named| {
+                let actual = named.dir_metadata()?;
+                let expected = pinned.dir_metadata()?;
+                Ok(actual.dev() == expected.dev() && actual.ino() == expected.ino())
+            });
+            if same.is_ok_and(|same| same) {
+                let _ = scratch.remove_dir(OUTPUT);
+            }
+            return Err(error);
+        }
+    };
+    // Renaming before applying deny-delete rules lets the exclusive
+    // creation succeed. Stop before adding children if the ACL fails.
+    #[cfg(target_os = "macos")]
+    if let Some(acl) = _inheritance
+        && let Err(error) = apply_published_directory_acl(&acl, &pinned)
+    {
+        let path = join(_parent_path, name);
+        let error = io::Error::other(format!(
+            "Could not apply the inherited ACL to the newly created empty directory {path:?}: {error}"
+        ));
+        return Ok(CreatedDirectory::PublishedAclFailure(pinned, error));
+    }
+    Ok(CreatedDirectory::Pinned(pinned))
 }
 
 #[cfg(all(test, target_os = "macos"))]
@@ -5369,14 +5449,18 @@ fn linux_mount_inherits_group(mounts: &[u8], id: &[u8]) -> Option<bool> {
 /// The default ACL of `folder`, which new entries in it inherit, or `None`.
 #[cfg(target_os = "linux")]
 fn linux_default_acl(folder: &Dir) -> io::Result<Option<Vec<u8>>> {
+    read_default_acl(&folder.open(".")?)
+}
+
+#[cfg(target_os = "linux")]
+fn read_default_acl(folder: &File) -> io::Result<Option<Vec<u8>>> {
     use rustix::fs::{fgetxattr, fgetxattr_query};
     use rustix::io::Errno;
 
-    let folder = folder.open(".")?;
-    match fgetxattr_query(&folder, "system.posix_acl_default") {
+    match fgetxattr_query(folder, "system.posix_acl_default") {
         Ok(length) if length <= 64 * 1024 => {
             let mut acl = vec![0_u8; length];
-            let read = fgetxattr(&folder, "system.posix_acl_default", &mut acl[..])?;
+            let read = fgetxattr(folder, "system.posix_acl_default", &mut acl[..])?;
             acl.truncate(read);
             Ok(Some(acl))
         }

@@ -50,10 +50,14 @@ impl Drop for Folder {
 }
 
 fn zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    zip_using(entries, zip::CompressionMethod::Deflated)
+}
+
+fn zip_using(entries: &[(&str, &[u8])], method: zip::CompressionMethod) -> Vec<u8> {
     use zip::write::SimpleFileOptions;
 
     let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let options = SimpleFileOptions::default().compression_method(method);
     for (name, data) in entries {
         writer.start_file(*name, options).unwrap();
         writer.write_all(data).unwrap();
@@ -184,6 +188,38 @@ fn the_build_is_the_unpacker() {
     providers.sort_unstable();
     assert_eq!(providers, ["stream-rs", "tar-rs", "zip-rs"]);
     assert!(arcforge_core::archive::credentials::system_store().is_none());
+}
+
+#[test]
+fn stored_and_deflated_previews_check_the_payload_against_the_agreed_crc() {
+    use zip::CompressionMethod::{Deflated, Stored};
+
+    let folder = Folder::new("checksum");
+    let preview = |path: &Path| {
+        let snapshot = open(path).unwrap();
+        preview_entry(
+            &snapshot,
+            snapshot.entries[0].id,
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        )
+    };
+    for method in [Stored, Deflated] {
+        let mut bytes = zip_using(&[("notes.txt", NOTES)], method);
+        let clean = folder.write("clean.zip", &bytes);
+        assert_eq!(preview(&clean).unwrap().bytes, NOTES);
+
+        // Both metadata copies agree. Only reading the payload to the end
+        // can reveal the mismatch.
+        let central = bytes.windows(4).rposition(|w| w == b"PK\x01\x02").unwrap();
+        bytes[14] ^= 1;
+        bytes[central + 16] ^= 1;
+        let damaged = folder.write("damaged.zip", &bytes);
+        assert!(matches!(
+            preview(&damaged),
+            Err(ArchiveError::InvalidArchive(_))
+        ));
+    }
 }
 
 #[test]

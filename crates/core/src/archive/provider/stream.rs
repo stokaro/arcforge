@@ -8,7 +8,7 @@ use super::super::{
 use super::io::BudgetReader;
 use super::{
     ProviderRecord, SourceState, check_session_handle, entry_kind, open_source_reader,
-    pin_data_start, validate_descriptor, validate_local, validate_policy, verify_source,
+    validate_descriptor, validate_local, validate_policy, verify_source,
 };
 
 /// One extraction operation's source cursor, cumulative budgets and validation.
@@ -28,6 +28,7 @@ pub(super) struct ZipStream<'a> {
     entries: u64,
     bytes_written: u64,
     failure: Option<ArchiveError>,
+    check_source: fn(&mut BudgetReader, &SourceState) -> Result<(), ArchiveError>,
 }
 
 pub(super) fn begin_zip_stream<'a>(
@@ -35,6 +36,31 @@ pub(super) fn begin_zip_stream<'a>(
     policy: &'a FilenamePolicy,
     limits: &StreamLimits,
     cancel: &CancellationToken,
+) -> Result<ZipStream<'a>, ArchiveError> {
+    begin_with(source, policy, limits, cancel, verify_source)
+}
+
+pub(super) fn from_session<'a>(
+    source: &'a SourceState,
+    reads: &'a super::super::PositionedReads,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+) -> Result<ZipStream<'a>, ArchiveError> {
+    begin_with(
+        source,
+        reads.policy_for(source)?,
+        limits,
+        cancel,
+        super::check_session_source,
+    )
+}
+
+fn begin_with<'a>(
+    source: &'a SourceState,
+    policy: &'a FilenamePolicy,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    check_source: fn(&mut BudgetReader, &SourceState) -> Result<(), ArchiveError>,
 ) -> Result<ZipStream<'a>, ArchiveError> {
     let started = Instant::now();
     check_control(cancel, started, limits.operation_timeout)?;
@@ -45,7 +71,7 @@ pub(super) fn begin_zip_stream<'a>(
         ..ArchiveLimits::user_started()
     };
     let mut reader = open_source_reader(source, &read_limits, cancel)?;
-    verify_source(&mut reader, source)?;
+    check_source(&mut reader, source)?;
     check_control(cancel, started, limits.operation_timeout)?;
     Ok(ZipStream {
         source,
@@ -57,6 +83,7 @@ pub(super) fn begin_zip_stream<'a>(
         entries: 0,
         bytes_written: 0,
         failure: None,
+        check_source,
     })
 }
 
@@ -109,7 +136,6 @@ impl ZipStream<'_> {
                     source.footer.directory_offset,
                 )?;
             }
-            pin_data_start(record, local.data_start)?;
         }
         check_session_handle(&mut self.reader, source)?;
         self.check()
@@ -188,14 +214,14 @@ impl ZipStream<'_> {
         }
     }
 
-    /// Recheck the actual source's metadata fingerprint before reporting success.
+    /// Recheck the source under the same policy as at stream creation.
     /// This does not flush sinks or publish destination paths.
     pub fn finish(mut self) -> Result<StreamTotals, ArchiveError> {
         if let Some(error) = &self.failure {
             return Err(error.clone());
         }
         self.check()?;
-        verify_source(&mut self.reader, self.source)?;
+        (self.check_source)(&mut self.reader, self.source)?;
         self.check()?;
         Ok(self.totals())
     }
@@ -253,7 +279,6 @@ impl ZipStream<'_> {
             source.footer.directory_offset,
             Some(choice),
         )?;
-        pin_data_start(record, local.data_start)?;
         let mut entry_bytes_written = 0_u64;
         progress(StreamProgress {
             entry_id,

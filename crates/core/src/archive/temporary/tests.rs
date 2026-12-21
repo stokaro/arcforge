@@ -816,7 +816,7 @@ fn a_handed_off_copy_is_checked_by_recovery_if_dropped_without_release() {
     copy.mark_handed_off();
     drop(copy);
     assert_eq!(fs::read(&path).unwrap(), b"original");
-    drop(session);
+    end_session(session);
 
     let next = Session::start(&scratch.root()).unwrap();
     assert!(
@@ -845,7 +845,7 @@ fn dragged_out_copies_survive_release_and_a_new_process_during_the_grace_period(
     let record_path = path.parent().unwrap().parent().unwrap().join(RECORD_FILE);
     let record: CopyRecord = serde_json::from_slice(&fs::read(record_path).unwrap()).unwrap();
     assert!(record.retained);
-    drop(session);
+    end_session(session);
 
     let next = Session::start(&scratch.root()).unwrap();
     let scan = next.scan(&ScanLimits::default(), &CancellationToken::new());
@@ -933,7 +933,7 @@ fn a_live_dragged_editor_save_acknowledges_only_the_published_version() {
         copy.release(std::time::Instant::now()),
         Released::Retained
     ));
-    drop(session);
+    end_session(session);
     let next = Session::start(&scratch.root()).unwrap();
     let unchanged = next.scan(&ScanLimits::default(), &cancel);
     assert!(unchanged.sessions.is_empty());
@@ -970,7 +970,7 @@ fn discarding_a_changed_drag_copy_leaves_its_unchanged_sibling_in_use() {
         panic!("a changed file must still be offered for a decision");
     };
     drop(edit);
-    drop(session);
+    end_session(session);
 
     let next = Session::start(&scratch.root()).unwrap();
     let mut scan = next.scan(&ScanLimits::default(), &CancellationToken::new());
@@ -996,7 +996,7 @@ fn dragged_copy_edited_after_quit(scratch: &Scratch, archive: &Path) -> PathBuf 
         copy.release(std::time::Instant::now()),
         Released::Retained
     ));
-    drop(session);
+    end_session(session);
     fs::write(&path, b"editor saved after quit").unwrap();
     path
 }
@@ -1132,7 +1132,7 @@ fn a_handed_off_tree_survives_quit_and_the_next_recovery_scan() {
     fs::write(&payload, b"held by the receiver").unwrap();
     folder.keep_after_handoff().unwrap();
     assert!(!session.end());
-    drop(session);
+    end_session(session);
 
     let next = Session::start(&scratch.root()).unwrap();
     let scan = next.scan(&ScanLimits::default(), &CancellationToken::new());
@@ -1198,7 +1198,7 @@ fn an_expired_drag_copy_is_preserved_if_its_archive_was_replaced() {
         copy.release(std::time::Instant::now()),
         Released::Retained
     ));
-    drop(session);
+    end_session(session);
     age_dragged_copy(&path);
     fs::rename(&archive, scratch.0.join("moved.zip")).unwrap();
     zip_with(&archive, &[("notes.txt", b"a new archive")]);
@@ -1225,7 +1225,8 @@ fn cleanup_preserves_a_file_saved_beside_an_unchanged_drag_copy() {
         copy.release(std::time::Instant::now()),
         Released::Retained
     ));
-    drop(session);
+    let session_path = session.path().to_owned();
+    end_session(session);
     age_dragged_copy(&path);
     let sidecar = path.with_file_name("notes-edited.txt");
     fs::write(&sidecar, b"editor saved a new name").unwrap();
@@ -1233,15 +1234,19 @@ fn cleanup_preserves_a_file_saved_beside_an_unchanged_drag_copy() {
     let next = Session::start(&scratch.root()).unwrap();
     let mut scan = next.scan(&ScanLimits::default(), &CancellationToken::new());
     assert_eq!(scan.cleared, 0);
+    assert_eq!(scan.sessions.len(), 1, "{scan:?}");
     let recovered = scan.sessions.pop().unwrap();
     assert!(recovered.copies[0].editor_update_source().is_none());
     drop(recovered);
+    // The first recovery offer also held the lock. Model another start.
+    session::wait_for_unlock(&session_path);
 
     let limits = ScanLimits {
         hash_bytes: 0,
         ..ScanLimits::default()
     };
     let mut scan = next.scan(&limits, &CancellationToken::new());
+    assert_eq!(scan.sessions.len(), 1, "{scan:?}");
     let recovered = scan.sessions.pop().unwrap();
     assert!(recovered.copies[0].editor_update_source().is_none());
     let output = scratch.0.join("recovered");
@@ -1270,7 +1275,7 @@ fn expired_drag_recovery_does_not_wait_on_a_fifo_at_the_archive_path() {
         copy.release(std::time::Instant::now()),
         Released::Retained
     ));
-    drop(session);
+    end_session(session);
     age_dragged_copy(&path);
     fs::remove_file(&archive).unwrap();
     assert!(
@@ -1317,7 +1322,7 @@ fn an_editor_saving_during_a_siblings_recovery_prompt_keeps_the_expired_copy() {
         Released::Retained
     ));
     drop(edit);
-    drop(session);
+    end_session(session);
     age_dragged_copy(&later_path);
 
     let next = Session::start(&scratch.root()).unwrap();
@@ -1659,7 +1664,7 @@ fn copies_from_encrypted_archives_are_sensitive_and_no_record_holds_a_secret() {
     }
     // The records left for recovery say only what the scan needs.
     let path = session.path().to_path_buf();
-    drop(session);
+    end_session(session);
     let later = Session::start(&scratch.root()).unwrap();
     let scan = later.scan(&ScanLimits::default(), &CancellationToken::new());
     let [found] = scan.sessions.as_slice() else {
@@ -1971,7 +1976,7 @@ fn keep_and_recover_preserve_the_download_mark_across_volumes() {
 
     changed(b"recovered edit").retain().unwrap();
     let abandoned_path = session.path().to_owned();
-    drop(session);
+    end_session(session);
     let next = Session::start(&source.root()).unwrap();
     let mut scan = next.scan(&ScanLimits::default(), &CancellationToken::new());
     assert_eq!(scan.sessions.len(), 1);
@@ -2068,7 +2073,7 @@ fn a_copy_dropped_without_a_decision_is_removed_only_when_unmodified() {
             .unwrap();
     assert!(record.retained);
     let path = session.path().to_path_buf();
-    drop(session);
+    end_session(session);
     assert!(path.join(MARKER_FILE).exists(), "kept for the next session");
 
     let later = Session::start(&scratch.root()).unwrap();

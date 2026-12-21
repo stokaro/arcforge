@@ -9,6 +9,72 @@ use egui::accesskit::Role;
 
 use super::*;
 
+/// Exercise the same click, dismiss and reopen sequence as on the
+/// desktop. No Tab, focus request or subsequent pointer click intervenes.
+pub(super) fn dismiss_and_reopen_choice(
+    context: &egui::Context,
+    workspace: &mut ArchiveWorkspace,
+    size: egui::Vec2,
+    center: egui::Pos2,
+) {
+    click_workspace(
+        context,
+        workspace,
+        size,
+        center,
+        egui::PointerButton::Primary,
+        3,
+    );
+    native_workspace_frame(context, workspace, size, 6, vec![]);
+    let before = drawn_items(workspace);
+    for (frame, key) in [
+        (7, egui::Key::Escape),
+        (10, egui::Key::Space),
+        (13, egui::Key::Escape),
+        (16, egui::Key::Enter),
+    ] {
+        let press = |pressed| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        native_workspace_frame(context, workspace, size, frame, vec![press(true)]);
+        native_workspace_frame(context, workspace, size, frame + 1, vec![press(false)]);
+        native_workspace_frame(context, workspace, size, frame + 2, vec![]);
+        if key == egui::Key::Escape {
+            assert!(workspace.drawn_menu.is_none(), "Escape dismisses the menu");
+        } else {
+            assert!(
+                workspace.drawn_menu.is_some(),
+                "{key:?} should reopen the same pop-up button"
+            );
+            assert_eq!(drawn_items(workspace), before);
+        }
+    }
+}
+
+#[test]
+fn escape_restores_checksum_button_for_space_and_enter() {
+    let fixture = Fixture::new(b"Notes.txt");
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.show_inspector = true;
+    workspace.inspector_tab = 1;
+    workspace.select_row(0, egui::Modifiers::NONE);
+    let size = egui::vec2(1280.0, 900.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let button = popup_button(&output, "Checksum algorithm", "CRC32");
+    dismiss_and_reopen_choice(&context, &mut workspace, size, button.center());
+    assert!(
+        workspace.preview_window.is_none(),
+        "Space belongs to the button"
+    );
+}
+
 /// The bounds of the pop-up button that chooses `name` and shows `value`,
 /// with the name and value screen readers hear on this platform.
 fn popup_button(output: &egui::FullOutput, name: &str, value: &str) -> egui::Rect {

@@ -1,1 +1,67 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="ArcForge proposed mark"><title>ArcForge proposed mark</title><rect width="64" height="64" rx="14" fill="#2D46F5"/><path d="M11 48L26 16H38L53 48H42L32 26L22 48Z" fill="#FFFFFF"/><rect x="27" y="42" width="10" height="6" rx="1" fill="#FFFFFF"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320" width="320" height="320">
+  <title>ArcForge — zipped pangolin</title>
+  <defs>
+    <linearGradient id="core" x1="0" y1="0" x2=".28" y2="1">
+      <stop stop-color="#f97524"/><stop offset=".45" stop-color="#b9310b"/><stop offset="1" stop-color="#892309"/>
+    </linearGradient>
+    <linearGradient id="tail" x1=".1" y1=".1" x2=".56" y2=".88">
+      <stop stop-color="#ff9a4f"/><stop offset=".23" stop-color="#f95b1a"/><stop offset="1" stop-color="#992705"/>
+    </linearGradient>
+    <radialGradient id="flank" cx=".1" cy=".26" r="1">
+      <stop stop-color="#ffac60"/><stop offset=".28" stop-color="#ff7c27"/><stop offset=".67" stop-color="#e3540e"/><stop offset=".96" stop-color="#a52807"/>
+    </radialGradient>
+    <linearGradient id="plume" x1=".67" y1=".1" x2=".3" y2=".81">
+      <stop stop-color="#99280c"/><stop offset=".31" stop-color="#cf430c"/><stop offset=".82" stop-color="#ff7720"/><stop offset="1" stop-color="#ffa25d"/>
+    </linearGradient>
+    <linearGradient id="mane" x1=".2" y1=".05" x2=".65" y2=".9">
+      <stop stop-color="#ff8d2a"/><stop offset=".48" stop-color="#d24608"/><stop offset=".79" stop-color="#fd7822"/><stop offset="1" stop-color="#ff9d43"/>
+    </linearGradient>
+    <linearGradient id="brow" x1="0" y1=".06" x2=".77" y2=".9">
+      <stop stop-color="#ffcf69"/><stop offset=".5" stop-color="#ff9031"/><stop offset="1" stop-color="#e9500c"/>
+    </linearGradient>
+    <linearGradient id="crown" x1=".32" y1=".1" x2=".65" y2=".9">
+      <stop stop-color="#ffc579"/><stop offset=".36" stop-color="#ff9942"/><stop offset="1" stop-color="#ef5b0d"/>
+    </linearGradient>
+    <radialGradient id="cheek" cx=".23" cy=".55" r=".75">
+      <stop stop-color="#ffefc9"/><stop offset=".61" stop-color="#ffcb8e"/><stop offset=".92" stop-color="#b76020"/><stop offset="1" stop-color="#7d310f"/>
+    </radialGradient>
+    <linearGradient id="brass" x1=".5" y1="0" x2=".5" y2="1">
+      <stop stop-color="#fffab4"/><stop offset=".21" stop-color="#ffc344"/><stop offset=".54" stop-color="#ffe681"/><stop offset=".85" stop-color="#ffcc47"/><stop offset="1" stop-color="#f0990b"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1=".4" x2="1" y2=".6">
+      <stop stop-color="#fff4a8"/><stop offset=".38" stop-color="#fff8d8"/><stop offset=".69" stop-color="#ffe276"/><stop offset="1" stop-color="#dc7506"/>
+    </linearGradient>
+    <linearGradient id="pin" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#fff1a7"/><stop offset=".33" stop-color="#ffb222"/><stop offset=".48" stop-color="#fff8d6"/><stop offset="1" stop-color="#ec7c05"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#core)" d="M27 196C5 120 67 21 153 15C235 10 304 78 301 161C298 248 226 311 148 310C99 310 50 287 31 246C26 235 39 230 55 223Z"/>
+  <path fill="url(#tail)" d="M34 231C64 216 122 267 155 309C103 310 49 286 31 246Q27 236 34 231Z"/>
+  <path fill="#862508" d="M38 229Q55 217 98 206L230 281Q196 311 136 309C95 296 76 231 38 229Z"/>
+  <path fill="url(#tail)" d="M39 229C90 207 126 222 165 235L225 287Q183 311 141 309C100 292 78 226 39 229Z"/>
+  <path fill="#7a1a06" opacity=".6" d="M59 214Q94 196 121 198L284 224Q260 277 224 289C144 268 121 202 59 214Z"/>
+  <path fill="url(#flank)" d="M62 212C105 180 173 166 221 174L286 220C273 253 242 285 224 288C145 266 125 200 62 212Z"/>
+  <path fill="#8d2706" d="M107 193Q134 158 242 128L299 139C307 161 299 202 289 225C287 231 282 232 274 225C239 198 139 174 107 193Z"/>
+  <path fill="url(#plume)" d="M108 191C154 144 218 96 298 133C306 162 300 198 288 224Q284 231 280 224C249 190 139 172 108 191Z"/>
+  <path fill="#ffb45c" d="M109 191C146 171 258 192 280 224C245 194 147 173 109 191Z"/>
+  <path opacity=".43" fill="#6b270e" d="M27 193Q79 115 120 123Q147 195 80 206L46 226Q28 230 22 219Z"/>
+  <path fill="url(#cheek)" d="M26 192C27 211 17 219 29 225C43 232 49 213 77 203C105 193 122 180 121 148L101 108L47 142Z"/>
+  <path fill="none" stroke="#43230f" stroke-linecap="round" stroke-width="5.6" d="M70 181Q85 185 89 169"/>
+  <circle fill="#703413" cx="30" cy="218" r="2.15"/>
+  <path fill="#842508" opacity=".56" d="M66 138C84 148 132 159 154 154C192 134 276 106 300 143L296 118L221 60L98 59Z"/>
+  <path fill="url(#mane)" d="M65 131L91 45L249 45C277 70 303 112 301 137Q300 143 296 137C273 108 204 120 153 151C137 156 89 146 65 131Z"/>
+  <path fill="#ffb954" d="M146 152C195 120 273 106 296 137C268 110 200 121 151 151Z"/>
+  <path fill="#ad3509" opacity=".61" d="M35 113L98 53Q124 56 140 70Q119 113 64 126Z"/>
+  <path fill="url(#brow)" d="M26 187C2 123 61 39 118 21L89 56Q116 59 137 69C118 99 97 111 68 122Z"/>
+  <path fill="#b33306" opacity=".58" d="M25 181Q44 118 70 119Q78 139 45 172L27 193Z"/>
+  <path fill="url(#brow)" d="M26 192Q11 167 30 134C37 124 55 117 67 119C76 145 47 166 26 192Z"/>
+  <path fill="#9e2f05" d="M82 61Q113 13 158 15Q217 13 256 54C224 56 204 72 182 72C145 62 111 58 82 61Z"/>
+  <path fill="url(#crown)" d="M82 60C117 2 203 -4 257 52C230 52 208 68 183 69Q127 52 82 60Z"/>
+  <path fill="#872407" opacity=".65" d="M146 17Q144 10 154 10H184Q192 11 191 19L186 42L201 91Q205 115 179 116H155Q132 114 137 90L152 42Z"/>
+  <path fill="#ab5000" d="M147 16Q146 11 152 10H185Q191 10 189 16L184 39H153Z"/>
+  <path fill="url(#pin)" stroke="url(#rim)" stroke-width="1.5" d="M148 16Q146 10 153 9H184Q190 10 188 16L183 34H154Z"/>
+  <path fill="#a24b03" fill-rule="evenodd" d="M154 38Q156 33 161 33H176Q182 33 183 39L197 88Q203 111 179 112H157Q135 111 141 88ZM152 91Q153 80 164 80H173Q184 80 185 91Q185 97 176 98H161Q151 98 152 91Z"/>
+  <path fill="url(#brass)" stroke="url(#rim)" stroke-width="2.5" fill-rule="evenodd" d="M155 39Q156 34 161 34H176Q181 34 182 39L196 86Q201 106 181 106H156Q136 106 141 86ZM150 89Q151 76 164 76H173Q185 76 187 89Q188 98 176 98H161Q149 98 150 89Z"/>
+  <rect x="158" y="21" width="21" height="33" rx="4" fill="#ae5301"/>
+  <rect x="161" y="25" width="15" height="25" rx="3" fill="url(#pin)" stroke="url(#rim)" stroke-width="1.5"/>
+</svg>
