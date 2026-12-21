@@ -374,8 +374,17 @@ try {
                 $automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
             $null = Wait-For 'Guide in the destination window and the end of the second drag' {
                 if (Read-Texts | Where-Object { $_ -eq 'Esc to stop' }) { return }
-                $automation::FromHandle($explorer).FindAll(
-                    [System.Windows.Automation.TreeScope]::Descendants, $items) |
+                # UI Automation can invalidate Explorer's list during a refresh.
+                # Ask for a fresh root on the next poll. The same 25-second
+                # deadline and visible list item are still required.
+                try {
+                    $root = $automation::FromHandle($explorer)
+                    $visible = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $items)
+                } catch [System.Management.Automation.MethodInvocationException] {
+                    Write-Warning "Explorer list unavailable during refresh: $($_.Exception.GetBaseException().Message)"
+                    return
+                }
+                $visible |
                     Where-Object { -not $_.Current.IsOffscreen -and $_.Current.Name -cin 'Guide', 'Guide.txt' } |
                     Select-Object -First 1
             }
