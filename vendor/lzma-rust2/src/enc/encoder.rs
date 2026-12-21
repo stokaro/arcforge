@@ -143,6 +143,7 @@ impl LzmaEncoder {
         depth_limit: i32,
         dict_size: u32,
         nice_len: usize,
+        keep_before: u32,
     ) -> (Self, LzmaEncoderModes) {
         let fast_mode = mode == EncodeMode::Fast;
         let mut mode: LzmaEncoderModes = if fast_mode {
@@ -161,6 +162,9 @@ impl LzmaEncoder {
                 NormalEncoderMode::EXTRA_SIZE_AFTER,
             )
         };
+        // A caller can need more history than the match finder. LZMA2
+        // must be able to copy its entire pending chunk after a slide.
+        let extra_size_before = extra_size_before.max(keep_before);
         let lz = match mf {
             MfType::Hc4 => LzEncoder::new_hc4(
                 dict_size,

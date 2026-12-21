@@ -137,6 +137,14 @@ For Linux and macOS on ARM64, ArcForge also specializes forward bit trees
 by array size in [`src/range_dec.rs`](vendor/lzma-rust2/src/range_dec.rs).
 [The comparison](research/linux-archive-folder/solid/decisions.md) includes
 the experimental x86-64 variant as a patch for research only.
+When the LZMA2 dictionary is smaller than a raw chunk,
+[`lzma2_writer.rs`](vendor/lzma-rust2/src/enc/lzma2_writer.rs) requests the
+same extra history that the memory estimate includes. This applies at
+startup and each reset. [`encoder.rs`](vendor/lzma-rust2/src/enc/encoder.rs)
+retains that history across window moves. The
+[LZMA](vendor/lzma-rust2/src/enc/lzma_writer.rs) and
+[MicroLZMA](vendor/lzma-rust2/src/enc/microlzma.rs) callers request no
+additional history.
 The fork omits upstream examples, benchmarks, and tests.
 The [upstream Apache-2.0 license](vendor/lzma-rust2/LICENSE) is unchanged.
 

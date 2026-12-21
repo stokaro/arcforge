@@ -34,6 +34,7 @@ impl<W: Write> LzmaWriter<W> {
             options.depth_limit,
             options.dict_size,
             options.nice_len as usize,
+            0,
         );
         if let Some(preset_dict) = &options.preset_dict {
             if use_header {

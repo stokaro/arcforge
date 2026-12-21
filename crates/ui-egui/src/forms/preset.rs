@@ -1439,7 +1439,7 @@ fn format_lines(values: &Values<'_, CreatePreset>) -> Vec<Line> {
         lines.push(values.choice(
             key::COMPRESSION,
             S::Compression,
-            "Deflate uses a fixed 32 KiB window and one thread. Store skips compression. ZIP writes each file separately in one volume.",
+            "Deflate uses a 32 KiB window and one thread per file. Files can compress in parallel. Store skips compression. ZIP uses one volume.",
             |values| &mut values.compression,
             vec![
                 (ZipCompression::Deflate, "Deflate".into()),
