@@ -1,6 +1,8 @@
 """Capture Settings, Activity, Find a Command and the menus on Linux.
 
 Set ARCFORGE_CAPTURE_CONCURRENCY=1 to choose one worker, restart and choose three.
+Set ARCFORGE_CAPTURE_WRITER to the path of tests/fixtures/7z-writer-settings.json
+to edit a saved 7z preset and verify the saved thread count.
 
 Run it through run_linux_desktop_replay.sh, which starts an Openbox X11,
 GNOME Shell Wayland or Plasma Wayland session:

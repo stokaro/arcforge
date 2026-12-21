@@ -5,6 +5,8 @@
 # ARCFORGE_CAPTURE_RUNNING_ACTIVITY points to the ZIP from check_running_activity.py
 # for a separate run which uses Stop on the selected test.
 # Set ARCFORGE_CAPTURE_CONCURRENCY=1 to choose one worker, restart and choose three.
+# Set ARCFORGE_CAPTURE_WRITER to the path of tests/fixtures/7z-writer-settings.json
+# to edit a saved 7z preset and verify the saved thread count.
 #
 # ARCFORGE_CAPTURE_FUTURE_SETTINGS=1 captures only the newer-schema notice.
 param(

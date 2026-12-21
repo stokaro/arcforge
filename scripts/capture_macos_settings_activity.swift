@@ -32,6 +32,8 @@
 // Run it only on a disposable hosted runner: it drives the real desktop and
 // changes its appearance, keyboard settings and default applications.
 // Set ARCFORGE_CAPTURE_CONCURRENCY=1 to choose one worker, restart and choose three.
+// Set ARCFORGE_CAPTURE_WRITER to the path of tests/fixtures/7z-writer-settings.json
+// to edit a saved 7z preset and verify the saved thread count.
 //
 // Set ARCFORGE_CAPTURE_RUNNING_ACTIVITY to the ZIP from check_running_activity.py
 // for a separate run which uses Stop on the selected test.
