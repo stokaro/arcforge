@@ -150,7 +150,12 @@ class DragOut(base.Replay):
             "flatpak": ["flatpak", "run", "--user", "org.gnome.TextEditor"],
         }[self.receiver]
         log = (self.output / f"{self.receiver}.log").open("wb")
-        self.destination = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+        # Select the installed Breeze icons for Dolphin only. Keep the
+        # compositor, portal routing and ArcForge on the isolated X11 desktop.
+        receiver_env = os.environ.copy()
+        if self.receiver == "dolphin":
+            receiver_env.update(XDG_CURRENT_DESKTOP="KDE", KDE_SESSION_VERSION="5")
+        self.destination = subprocess.Popen(command, env=receiver_env, stdout=log, stderr=subprocess.STDOUT)
         self.processes.append(self.destination)
         title = "Text Editor|New Document|Draft" if self.receiver == "flatpak" else "Inbox"
         self.files_window = wait(f"the {self.receiver} window", lambda: self.window(title), 40)
