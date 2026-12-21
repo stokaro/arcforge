@@ -108,8 +108,16 @@ foreach ($query in 'Welcome.txt', 'Absent.txt') {
         if ($count -ne 0) { throw 'The negative query returned files.' }
     } else {
         $expected = Join-Path $Path 'Notes\Welcome.txt'
-        if ($count -ne 1 -or $filesType.GetProperty('Item').GetValue($found, [object[]]@(0)).Path -ne $expected) {
+        if ($count -ne 1) { throw 'Expected exactly one projected file.' }
+        $file = $filesType.GetProperty('Item').GetValue($found, [object[]]@(0))
+        $itemType = [Windows.Storage.IStorageItem,Windows.Storage,ContentType=WindowsRuntime]
+        $actual = $itemType.GetProperty('Path').GetValue($file, $null)
+        Write-Host "The query located '$actual', expected '$expected'."
+        if ($actual -ne $expected) {
             throw 'Windows Search did not return the projected member.'
+        }
+        if ((Get-FileHash -LiteralPath $actual).Hash -ne (Get-FileHash -LiteralPath $expected).Hash) {
+            throw 'The projected file returned by Search has unexpected bytes.'
         }
     }
 }

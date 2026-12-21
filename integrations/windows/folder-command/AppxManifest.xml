@@ -2,17 +2,24 @@
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
          xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
          xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+         xmlns:virtualization="http://schemas.microsoft.com/appx/manifest/virtualization/windows10"
          xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
          xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
          xmlns:desktop5="http://schemas.microsoft.com/appx/manifest/desktop/windows10/5"
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-         IgnorableNamespaces="uap uap10 com desktop4 desktop5 rescap">
+         IgnorableNamespaces="uap uap10 virtualization com desktop4 desktop5 rescap">
   <Identity Name="Stokaro.ArcForge.FolderCommand" Publisher="CN=ArcForge Development" Version="0.2.0.0" ProcessorArchitecture="neutral"/>
   <Properties>
     <DisplayName>ArcForge folder command</DisplayName>
     <PublisherDisplayName>Stokaro</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
     <uap10:AllowExternalContent>true</uap10:AllowExternalContent>
+    <!-- Cloud Files and the unpackaged shell must see the same sync root. -->
+    <virtualization:FileSystemWriteVirtualization>
+      <virtualization:ExcludedDirectories>
+        <virtualization:ExcludedDirectory>$(KnownFolder:LocalAppData)\ArcForge\Archive folders</virtualization:ExcludedDirectory>
+      </virtualization:ExcludedDirectories>
+    </virtualization:FileSystemWriteVirtualization>
   </Properties>
   <Resources>
     <Resource Language="en-us"/>

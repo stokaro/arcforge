@@ -170,6 +170,10 @@ inspect(sys.argv[2], "Packaged")
         Start-Sleep -Milliseconds 250
     }
     if (-not $browser) {
+        if (Test-Path -LiteralPath "$env:LOCALAPPDATA\Packages\$($package.PackageFamilyName)") {
+            $paths = @(Get-ChildItem -LiteralPath "$env:LOCALAPPDATA\Packages\$($package.PackageFamilyName)" -Recurse -Filter 'ArcForge' -Directory)
+            Write-Host "Package-specific application folders: $($paths.Count)."
+        }
         Write-Host "Root exists $(Test-Path -LiteralPath $root), view exists $(Test-Path -LiteralPath $view)."
         foreach ($candidate in @($shell.Windows())) {
             try { Write-Host "Shell window: $($candidate.LocationName)" } catch { continue }
