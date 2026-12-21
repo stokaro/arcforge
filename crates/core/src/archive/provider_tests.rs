@@ -2347,6 +2347,166 @@ impl Write for CountingSink {
 }
 
 #[test]
+fn streaming_deflate_hint_runs_in_normal_extraction_only() {
+    let names = (0..128)
+        .map(|i| format!("item-{i}.txt"))
+        .collect::<Vec<_>>();
+    let records = names
+        .iter()
+        .map(|name| EntryFixture::deflated(name.as_bytes(), &name.repeat(180).into_bytes()))
+        .collect::<Vec<_>>();
+    let fixture = zip_fixture(&records, b"");
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = file.open();
+    for unlimited in [true, false] {
+        let destination = file
+            .directory
+            .join(if unlimited { "normal" } else { "limited" });
+        let mut limits = ExtractionLimits::default();
+        if !unlimited {
+            limits.stream.operation_timeout = Duration::from_secs(180);
+        }
+        provider::DEFLATE_HITS.set(Some(0));
+        let report = extract_archive(
+            &snapshot,
+            &ExtractionSelection::All,
+            &destination,
+            &limits,
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        let hits = provider::DEFLATE_HITS.take().unwrap();
+        assert_eq!(report.status, ExtractionStatus::Completed);
+        for name in &names {
+            assert_eq!(
+                fs::read(destination.join(name)).unwrap(),
+                name.repeat(180).as_bytes()
+            );
+        }
+        assert_eq!(
+            hits > 0,
+            unlimited,
+            "{hits} entries used a prepared payload"
+        );
+    }
+}
+
+#[test]
+fn streaming_deflate_hint_keeps_partial_writes_and_progress_on_cancel() {
+    struct ShortSink(Vec<u8>);
+    impl Write for ShortSink {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+            let n = 17.min(data.len());
+            self.0.extend_from_slice(&data[..n]);
+            Ok(n)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            panic!("unexpected flush")
+        }
+    }
+    let bytes = b"small enough to prepare".repeat(1200);
+    let fixture = zip_fixture(&[EntryFixture::deflated(b"member", &bytes)], b"");
+    let file = TempArchive::new(&fixture.bytes);
+    let snapshot = file.open();
+    let cancel = CancellationToken::new();
+    let mut stream = begin_stream(&snapshot, &StreamLimits::user_started(), &cancel).unwrap();
+    stream.preflight_entries(&mut [0].into_iter()).unwrap();
+    provider::DEFLATE_HITS.set(Some(0));
+    stream.prepare_entry(0);
+    let mut sink = ShortSink(Vec::new());
+    let mut progress = Vec::new();
+    let error = stream
+        .copy_entry(0, &mut sink, &mut |event| {
+            progress.push(event.entry_bytes_written);
+            if event.entry_bytes_written >= 17 {
+                cancel.cancel();
+            }
+        })
+        .unwrap_err();
+    assert_eq!(provider::DEFLATE_HITS.take(), Some(1));
+    assert_eq!(error, ArchiveError::Cancelled);
+    assert_eq!(sink.0, &bytes[..17]);
+    assert_eq!(progress, [0, 17]);
+    assert_eq!(stream.totals().bytes_written, 17);
+    assert_eq!(stream.totals().entries, 0);
+    assert_eq!(stream.finish().unwrap_err(), ArchiveError::Cancelled);
+}
+
+#[test]
+fn streaming_deflate_hint_does_no_work_after_failure_or_with_a_deadline() {
+    let member = b"streamed content\n".repeat(900);
+    let fixture = zip_fixture(&[EntryFixture::deflated(b"member", &member)], b"");
+    for deadline in [false, true] {
+        let file = TempArchive::new(&fixture.bytes);
+        let snapshot = file.open();
+        let mut limits = StreamLimits::user_started();
+        if deadline {
+            limits.operation_timeout = std::time::Duration::from_secs(60);
+        }
+        let cancel = CancellationToken::new();
+        let mut stream = begin_stream(&snapshot, &limits, &cancel).unwrap();
+        stream.preflight_entries(&mut [0].into_iter()).unwrap();
+        if !deadline {
+            assert!(
+                stream
+                    .copy_entry(12345, &mut std::io::sink(), &mut |_| {})
+                    .is_err()
+            );
+        }
+        let before = stream.totals();
+        stream.prepare_entry(0);
+        let after = stream.totals();
+        assert_eq!(before.bytes_read, after.bytes_read, "deadline: {deadline}");
+        assert_eq!(before.bytes_written, after.bytes_written);
+        if deadline {
+            let mut output = Vec::new();
+            stream.copy_entry(0, &mut output, &mut |_| {}).unwrap();
+            assert_eq!(output, member);
+        }
+        drop(stream);
+        assert!(!cancel.is_cancelled());
+    }
+}
+
+#[test]
+fn streaming_deflate_hint_never_replaces_a_new_read_of_the_source() {
+    use std::io::{Seek, SeekFrom};
+    let data = b"bounded read-ahead\n".repeat(900);
+    let fixture = zip_fixture(&[EntryFixture::deflated(b"member", &data)], b"");
+    for bounded in [false, true] {
+        let file = TempArchive::new(&fixture.bytes);
+        let snapshot = file.open();
+        let limits = if bounded {
+            StreamLimits::default()
+        } else {
+            StreamLimits::user_started()
+        };
+        let mut stream = begin_stream(&snapshot, &limits, &CancellationToken::new()).unwrap();
+        stream.preflight_entries(&mut [0].into_iter()).unwrap();
+        let before = stream.totals();
+        stream.prepare_entry(0);
+        let after = stream.totals();
+        assert_eq!(before.bytes_written, after.bytes_written);
+        if bounded {
+            assert_eq!(before.bytes_read, after.bytes_read);
+        }
+        let mut change = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&file.path)
+            .unwrap();
+        change
+            .seek(SeekFrom::Start(fixture.data_offsets[0] as u64))
+            .unwrap();
+        change.write_all(&[0x07]).unwrap();
+        drop(change);
+        let mut sink = Vec::new();
+        assert!(stream.copy_entry(0, &mut sink, &mut |_| {}).is_err());
+        assert_ne!(sink, data);
+    }
+}
+
+#[test]
 fn streaming_large_stored_and_deflate_entries_uses_bounded_sink_chunks() {
     let data = b"streamed payload\n".repeat(40_000);
     let fixture = zip_fixture(

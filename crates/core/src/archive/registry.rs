@@ -1028,6 +1028,9 @@ fn unavailable(capability: ArchiveCapability) -> ArchiveError {
     ArchiveError::Unsupported(format!("provider does not implement {}", capability.name()))
 }
 
+/// Distance between a speculative request and its ordered copy.
+pub(crate) const STREAM_LOOKAHEAD: usize = 12;
+
 pub trait EntryStream {
     /// Validate the selected entries and their source metadata before the caller
     /// creates a destination. This consumes no payload output and must honor the
@@ -1038,6 +1041,12 @@ pub trait EntryStream {
         &mut self,
         entries: &mut dyn Iterator<Item = EntryId>,
     ) -> Result<(), ArchiveError>;
+
+    /// Optionally start decoding a soon-to-be-written file. This is only
+    /// a hint after preflight. It must not change verification, ordering,
+    /// or output limits. A failed or canceled stream must ignore the hint.
+    /// Charge any extra reads to the same operation as the ordered copy.
+    fn prepare_entry(&mut self, _entry: EntryId) {}
 
     /// Write a complete verified entry to the caller's sink. An error poisons
     /// the stream. The caller owns placement, flushing and partial reports.
