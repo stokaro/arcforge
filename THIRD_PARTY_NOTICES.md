@@ -116,8 +116,12 @@ substreams info, as 7-Zip writes it, through the added
 `write_with_block_crcs` in
 [`src/writer/unpack_info.rs`](vendor/sevenz-rust2/src/writer/unpack_info.rs)
 (2026-12-19): the reader checks a packed header only against a CRC there,
-and KArchive 6.24 counts a substreams info there among the files' sizes. The
-[upstream Apache-2.0 license](vendor/sevenz-rust2/LICENSE) is unchanged and
+and KArchive 6.24 counts a substreams info there among the files' sizes.
+[`encoder_options.rs`](vendor/sevenz-rust2/src/encoder_options.rs) carries
+an optional cancellation flag for parallel LZMA2. The
+[encoder](vendor/sevenz-rust2/src/encoder.rs) passes it to the worker pool
+before writing any input so Stop still works while the final chunks drain.
+The [upstream Apache-2.0 license](vendor/sevenz-rust2/LICENSE) is unchanged and
 the [dependency source notices](licenses/dependency-source-notices.md)
 include its full text for binary distribution.
 

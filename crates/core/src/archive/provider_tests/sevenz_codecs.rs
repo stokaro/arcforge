@@ -585,3 +585,49 @@ fn compression_controls_retain_raw_chunks_when_a_small_dictionary_slides() {
         );
     }
 }
+
+#[test]
+fn compression_controls_stop_parallel_writing_without_publishing_or_leaving_a_stage() {
+    let place = TempArchive::new(b"");
+    let input = place.directory.join("sample.bin");
+    fs::File::create(&input).unwrap().set_len(3 << 20).unwrap();
+    let inputs =
+        plan_new_archive_inputs(&[input], &InputLimits::default(), &CancellationToken::new())
+            .unwrap();
+    let items = || {
+        let mut files = fs::read_dir(&place.directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect::<Vec<_>>();
+        files.sort();
+        files
+    };
+    let before = items();
+    for solid in [false, true] {
+        let options = CreateOptions {
+            format: CreateFormat::SevenZip(SevenZipWriteOptions {
+                threads: Some(2),
+                solid,
+                ..SevenZipWriteOptions::level(1)
+            }),
+            ..CreateOptions::default()
+        };
+        let cancel = CancellationToken::new();
+        let destination = place.directory.join("stopped.7z");
+        let result = create_archive_encrypted(
+            &inputs,
+            &destination,
+            &options,
+            None,
+            &StreamLimits::user_started(),
+            &cancel,
+            &mut |p| {
+                if p.bytes_done >= 2 << 20 {
+                    cancel.cancel();
+                }
+            },
+        );
+        assert!(matches!(result, Err(ArchiveError::Cancelled)));
+        assert_eq!(items(), before);
+    }
+}
