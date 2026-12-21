@@ -150,11 +150,16 @@ class DragOut(base.Replay):
             "flatpak": ["flatpak", "run", "--user", "org.gnome.TextEditor"],
         }[self.receiver]
         log = (self.output / f"{self.receiver}.log").open("wb")
-        # Select the installed Breeze icons for Dolphin only. Keep the
-        # compositor, portal routing and ArcForge on the isolated X11 desktop.
+        # Use the desktop's icon sizes in each file manager. Keep ArcForge
+        # and the session portal on the same isolated X11 desktop.
         receiver_env = os.environ.copy()
         if self.receiver == "dolphin":
             receiver_env.update(XDG_CURRENT_DESKTOP="KDE", KDE_SESSION_VERSION="5")
+        elif self.receiver == "nautilus" and Path("/usr/share/icons/Yaru").is_dir():
+            config = self.output / "files-config"
+            (config / "gtk-4.0").mkdir(parents=True)
+            (config / "gtk-4.0" / "settings.ini").write_text("[Settings]\ngtk-icon-theme-name=Yaru\n")
+            receiver_env["XDG_CONFIG_HOME"] = str(config)
         self.destination = subprocess.Popen(command, env=receiver_env, stdout=log, stderr=subprocess.STDOUT)
         self.processes.append(self.destination)
         title = "Text Editor|New Document|Draft" if self.receiver == "flatpak" else "Inbox"

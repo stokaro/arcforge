@@ -33,7 +33,7 @@ jobs:
             xvfb xauth x11-utils x11-xkb-utils libxkbcommon-x11-0 dbus-x11 libglib2.0-bin openbox python3-xlib \
             xdg-desktop-portal xdg-desktop-portal-gtk xdotool xclip libxtst6 libxfixes3 libxcursor1 \
             adwaita-icon-theme thunar mousepad imagemagick tesseract-ocr tesseract-ocr-eng \
-            at-spi2-core python3-pyatspi nautilus dolphin flatpak breeze-icon-theme libqt5svg5
+            at-spi2-core python3-pyatspi nautilus dolphin flatpak breeze-icon-theme libqt5svg5 yaru-theme-icon
       - name: Prepare the Rust toolchain
         run: rustup toolchain install 1.100.1 --profile minimal
       - name: Build ArcForge and the GTK alert helper
@@ -46,7 +46,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/arcforge-x11-drag"
           export ARCFORGE_ALERT_GTK="$GITHUB_WORKSPACE/target/debug/arcforge-alert-gtk"
-          dpkg-query -W thunar mousepad openbox nautilus dolphin breeze-icon-theme libqt5svg5 > "$RUNNER_TEMP/x11-versions.txt"
+          dpkg-query -W thunar mousepad openbox nautilus dolphin breeze-icon-theme libqt5svg5 yaru-theme-icon > "$RUNNER_TEMP/x11-versions.txt"
           status=0
           for receiver in thunar nautilus dolphin; do
             export ARCFORGE_X11_RECEIVER="$receiver"
