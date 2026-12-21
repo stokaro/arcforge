@@ -10,11 +10,13 @@ import io
 import json
 import os
 from pathlib import Path
+import random
 import select
 import shutil
 import signal
 import stat
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
@@ -82,7 +84,7 @@ def mount_environment(root):
 
 
 @contextlib.contextmanager
-def mounted(cli, root, source, *, idle=30, omitted=0, plain=False):
+def mounted(cli, root, source, *, idle=30, omitted=0, plain=False, ready_timeout=30):
     runtime, temp = root / "runtime", root / "private"
     args = [cli, "mount", source, "--idle-seconds", str(idle)]
     if not plain:
@@ -92,7 +94,7 @@ def mounted(cli, root, source, *, idle=30, omitted=0, plain=False):
                              start_new_session=True)
     point = None
     try:
-        require(select.select([child.stdout], [], [], 30)[0], "no mount reply")
+        require(select.select([child.stdout], [], [], ready_timeout)[0], "no mount reply")
         line = child.stdout.readline()
         if not line:
             _, err = child.communicate(timeout=5)
@@ -287,6 +289,78 @@ def check_lifetime(cli, root, source):
     print("Repeated SIGINT: folder detached and mount point removed", flush=True)
 
 
+def check_abandoned_reader(cli, root, source):
+    """The kernel must release both handles when a reader dies without closing them."""
+    reader = """
+import os
+from pathlib import Path
+import signal
+import sys
+point = Path(sys.argv[1])
+folder = os.scandir(point / "many")
+next(folder)
+member = (point / "docs/deflated.txt").open("rb", buffering=0)
+print(member.read(4).hex(), flush=True)
+signal.pause()
+"""
+    before = digest(source)
+    with mounted(cli, root, source, idle=2) as (point, child):
+        with subprocess.Popen([sys.executable, "-IBc", reader, point],
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE) as held:
+            try:
+                require(select.select([held.stdout], [], [], 10)[0], "reader did not start")
+                require(held.stdout.readline().strip() == PAYLOAD[:4].hex().encode(), "partial read")
+                time.sleep(3)
+                require(child.poll() is None and point.is_mount(), "live reader lost its mount")
+            finally:
+                if held.poll() is None:
+                    held.kill()
+                held.wait(timeout=5)
+            require(held.returncode == -signal.SIGKILL, "reader exited before the test")
+        require_exit(child, {0}, timeout=10)
+    require(digest(source) == before, "abandoned reader changed the source")
+    print("Reader exited without closing a file or directory, idle unmount completed", flush=True)
+
+
+def check_wide_folder(cli, root):
+    """Repeat an entire directory walk on the mounted index in parallel."""
+    source = root / "wide.zip"
+    count = 100_000
+    rng = random.Random(881)
+    symbols = ("A", "a", "straße", "日本語", "Κρήτη", "café", "-name", "a b", "012")
+    entries = [f"{i:05}-{rng.choice(symbols)}.txt" for i in range(count)]
+    rng.shuffle(entries)
+    expected = set(entries)
+    with zipfile.ZipFile(source, "x") as archive:
+        for name in entries:
+            archive.writestr("wide/" + name, name.encode())
+        archive.writestr("../outside.txt", b"omit")
+        archive.writestr("/absolute.txt", b"omit")
+    before = digest(source)
+    started = time.monotonic()
+    with mounted(cli, root, source, idle=120, omitted=2, ready_timeout=160) as (point, child):
+        elapsed = time.monotonic() - started
+        require(os.listdir(point) == ["wide"], "unexpected top-level name")
+        folder = point / "wide"
+
+        def walk():
+            names = os.listdir(folder)
+            require(len(names) == count and set(names) == expected, "incomplete directory walk")
+
+        def read(name):
+            require((folder / name).read_bytes() == name.encode(), "wrong data for " + name)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+            walks = [pool.submit(walk) for _ in range(2)]
+            list(pool.map(read, entries[:16] + entries[-16:] + rng.sample(entries, 96)))
+            for task in walks:
+                task.result()
+        subprocess.run(["fusermount3", "-u", point], check=True, timeout=15)
+        require_exit(child, {0})
+    require(digest(source) == before, "wide archive changed")
+    print(f"ZIP: {count:,} names, two full walks, 128 reads, ready after {elapsed:.2f} s", flush=True)
+
+
 def check_locked(cli, root):
     source = root / "locked.7z"
     source.write_bytes(bytes.fromhex(LOCKED.read_text("ascii")))
@@ -299,7 +373,7 @@ def check_locked(cli, root):
     print("7z: encrypted file listed, read denied, SIGTERM", flush=True)
 
 
-def verify(cli):
+def verify(cli, *, stress):
     require(os.geteuid() != 0, "run without sudo")
     require(Path("/dev/fuse").is_char_device(), "a FUSE device is required")
     require(shutil.which("fusermount3"), "install fuse3")
@@ -317,6 +391,9 @@ def verify(cli):
             check_tar(cli, root, path)
         check_locked(cli, root)
         check_lifetime(cli, root, source)
+        check_abandoned_reader(cli, root, source)
+        if stress:
+            check_wide_folder(cli, root)
     finally:
         # Never recursively clean up through a mount, even on a failed test.
         if not any(path.is_mount() for path in (root / "runtime/arcforge").glob("archive-*")):
@@ -326,4 +403,6 @@ def verify(cli):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cli", type=Path, required=True)
-    verify(parser.parse_args().cli.resolve(strict=True))
+    parser.add_argument("--stress", action="store_true", help="Also walk 100,000 names in parallel")
+    args = parser.parse_args()
+    verify(args.cli.resolve(strict=True), stress=args.stress)
