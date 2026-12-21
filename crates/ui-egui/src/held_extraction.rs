@@ -140,6 +140,7 @@ impl ArchiveWorkspace {
             return false;
         }
         self.extraction.held = None;
+        self.extraction_answered(check);
         self.status = if checking_metadata {
             "Preparing the extraction review…"
         } else if check {

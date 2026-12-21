@@ -6,6 +6,72 @@ and [Linux](../linux-archive-folder/README.md) studies for
 repeated reads. This measures the shared library. It does not mount a volume
 or time a file manager.
 
+## Name lookup and one read session on Windows
+
+On December 21, 2026, both Windows targets read 1,003 members per trial from
+an open session. A new session failed with `LimitExceeded` under the same
+4,096-byte limit. Every reused read returned its expected bytes. A repeated
+directory scan would have exhausted that budget. This is a library test.
+Explorer integration and the Finder provider have their own acceptance tests.
+
+[Windows run](https://github.com/stokaro/arcforge/actions/runs/50810841430) ·
+[Individual samples and input hashes](windows-sessions.json) ·
+[Driver](measure_profiles.py) · [Reader](check.rs)
+
+| Windows target | Layout | List ZIP | Build index | Start session | 1,000 reads | p50 per read | p95 per read |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Server 2025 x64 | 1,000 × 100 | 634.9 ms | 98.9 ms | 181.8 ms | 551.7 ms | 519.7 µs | 759.1 µs |
+| Server 2025 x64 | 1 × 100,000 | 648.4 ms | 103.3 ms | 180.7 ms | 533.7 ms | 510.5 µs | 609.0 µs |
+| 11 ARM64 | 1,000 × 100 | 540.7 ms | 45.3 ms | 170.9 ms | 276.3 ms | 272.7 µs | 293.1 µs |
+| 11 ARM64 | 1 × 100,000 | 541.7 ms | 52.5 ms | 171.3 ms | 275.6 ms | 272.5 µs | 290.0 µs |
+
+The hosts ran Windows Server 2025 Datacenter (build 26100) and Windows 11
+Enterprise (build 26200), with Rust 1.100.1 in release mode. The driver
+warms both fixtures once, then alternates the order over three measured
+trials. Each cell is the median of those trials. The two rightmost columns
+take the median of each trial's percentile. The 1,000-read total includes
+content comparisons. Each individual timer covers open and read.
+
+Each process looks up every child in the Windows profile by its displayed
+name, uppercase spelling and original entry ID. It starts a single session
+with a full directory budget, checks the last, first and middle members
+with the smaller budget, drops the snapshot and reads 1,000 more members
+in the fixed order `(i × 7919 + 877) mod 100000`. The no-profile command
+below for the original Apple silicon comparison also times one-off previews.
+
+Run in a disposable checkout with Python 3.11 or newer. Use the native
+Rust toolchain on each Windows host.
+
+```powershell
+Copy-Item research/archive-folder-core/check.rs crates/core/examples/check_folder_profile.rs
+cargo build --locked --release -p arcforge-core --example check_folder_profile
+python -B research/archive-folder-core/measure_profiles.py target/release/examples/check_folder_profile.exe windows
+```
+
+### Unicode spelling on disk and in a ZIP
+
+On macOS 27.3, the [APFS comparison](check_names.py) created a directory and
+a file for each spelling of ten names, including Korean, Greek, Vietnamese
+and reordered combining marks. All 20 paths resolved to the same file on
+APFS and to the expected entry ID in the ZIP via the C library. Each pair
+was tested in both directions, composing and decomposing both components.
+The test volume also folded case. ArcForge's Mac index stays case-sensitive
+so that a case change alone does not hide a distinct archive entry.
+
+[The C client](../../crates/ffi/tests/c/arcforge_test.c) puts two UTF-8
+spellings of `München.txt` with different contents in the **same** directory.
+The Mac profile accepts the opposite spelling for both the original and the
+numbered alias. The Windows profile accepts their uppercase spellings. The
+Linux profile distinguishes the two original byte strings. All six lookups
+must reach the right ordinal and read the matching payload. The C program
+runs during package verification. To compare a local APFS volume, set
+`TMPDIR` to an existing scratch directory on that volume.
+
+```sh
+cargo build --locked -p arcforge-ffi
+python3 -IB research/archive-folder-core/check_names.py "${CARGO_TARGET_DIR:-target}/debug/liblibarcforge.dylib"
+```
+
 ## Results on Apple silicon
 
 On December 20, 2026, the release core at `3e81efaa3` ran on an M3 Pro

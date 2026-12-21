@@ -835,12 +835,106 @@ func focusIsTextField() -> Bool {
     ["AXTextField", "AXSearchField", "AXTextArea", "AXComboBox"].contains(describe(focused())["role"] as? String ?? "")
 }
 
+/// A checkable NSTableView is one Tab stop. Reach the actual switches
+/// through the table and restore every preference before moving on.
+func checkColumns(in table: AXUIElement) throws -> [String] {
+    func rows() -> [AXUIElement] { children(table, "AXRows") }
+    func selected() -> Int? { rows().firstIndex { text($0, "AXSelected") == "true" } }
+    func go(_ index: Int) throws {
+        for _ in 0...count {
+            try require(focused().map { CFEqual($0, table) } == true, "Focus left the columns table")
+            if selected() == index { return }
+            let up = (selected() ?? -1) > index
+            try key(up ? Key.up : Key.down, name: up ? "Up (column)" : "Down (column)")
+        }
+        throw Failure("Arrow keys did not select column \(index)")
+    }
+    func box() -> AXUIElement? {
+        guard let index = selected(), let row = rows().dropFirst(index).first else { return nil }
+        return descendants(row, limit: 32).first { text($0, "AXRole") == "AXCheckBox" }
+    }
+    func value(_ check: AXUIElement) -> Bool? {
+        switch text(check, "AXValue") {
+        case "1", "true": return true
+        case "0", "false": return false
+        default: return nil
+        }
+    }
+    let count = rows().count
+    let original = selected()
+    try require(count > 1, "The columns table is empty")
+    struct Column: Equatable {
+        let title: String
+        let on: Bool
+    }
+    func read(_ index: Int) throws -> Column {
+        try go(index)
+        guard let check = box(), let title = label(check), let on = value(check) else {
+            throw Failure("No named switch with a value at column \(index)")
+        }
+        if index == 0 {
+            try require(title == "Name" && on && text(check, "AXEnabled") == "false",
+                        "Name must be fixed in the first position")
+        } else {
+            try require(text(check, "AXEnabled") == "true", "Unavailable column \(title)")
+        }
+        return Column(title: title, on: on)
+    }
+    func snapshot() throws -> [Column] {
+        try require(rows().count == count, "The column count changed")
+        return try (0..<count).map(read)
+    }
+    func toggle(_ index: Int, _ title: String, to target: Bool) throws {
+        try key(Key.space, name: "Space (\(title) \(target ? "on" : "off"))")
+        _ = try awaitState("Space did not set \(title) to \(target)", timeout: 3) { () -> Bool? in
+            guard selected() == index, let current = box(), label(current) == title,
+                  value(current) == target else { return nil }
+            return true
+        }
+    }
+    // Read every row before changing any preference. Otherwise an earlier
+    // Space could change a later switch and silently establish a new baseline.
+    let before = try snapshot()
+    let titles = before.map(\.title)
+    try require(Set(titles).count == count, "The columns table contains duplicate names")
+    func verifyRestored() throws {
+        try require(try snapshot() == before, "The column switches did not return to their initial values")
+        try go(original ?? 0)
+    }
+    do {
+        for index in 1..<count {
+            let item = before[index]
+            try require(try read(index) == item, "Another column changed \(item.title)")
+            try toggle(index, item.title, to: !item.on)
+            try toggle(index, item.title, to: item.on)
+        }
+        try verifyRestored()
+    } catch {
+        let failure = error
+        do {
+            for index in 1..<count {
+                let current = try read(index)
+                let item = before[index]
+                try require(current.title == item.title, "Column order changed during recovery")
+                if current.on != item.on { try toggle(index, item.title, to: item.on) }
+            }
+            try verifyRestored()
+        } catch {
+            throw Failure("\(failure). Restoring column settings failed: \(error)")
+        }
+        throw failure
+    }
+    return Array(titles.dropFirst())
+}
+
 /// The controls that Tab reaches, from the focused one until it comes back
 /// to it, and the enabled controls of the window or sheet that it passes by.
 /// Full Keyboard Access must be on.
-func tabOrder(in root: AXUIElement, maximum: Int = 30) throws -> (visited: [String], missed: [String]) {
+func tabOrder(in root: AXUIElement, maximum: Int = 30) throws -> (visited: [String], missed: [String], columns: [String]) {
     func name(_ node: AXUIElement) -> String { "\(text(node, "AXRole") ?? "?"): \(label(node) ?? "")" }
     var visited: [String] = []
+    var columns: AXUIElement?
+    var checked: [String] = []
     if let first = focused() {
         visited.append(name(first))
         for _ in 0..<maximum {
@@ -851,6 +945,10 @@ func tabOrder(in root: AXUIElement, maximum: Int = 30) throws -> (visited: [Stri
             }
             if CFEqual(next, first) { break }
             visited.append(name(next))
+            if name(next) == "AXTable: Columns of the archive list" {
+                columns = next
+                checked = try checkColumns(in: next)
+            }
         }
     }
     let controls: Set<String> = ["AXButton", "AXPopUpButton", "AXCheckBox", "AXRadioButton", "AXTextField"]
@@ -870,8 +968,18 @@ func tabOrder(in root: AXUIElement, maximum: Int = 30) throws -> (visited: [Stri
         guard text(node, "AXRole") == "AXRadioButton", let parent = element(node, "AXParent") else { return [node] }
         return children(parent).filter { text($0, "AXRole") == "AXRadioButton" }
     }
-    let missed = enabled.filter { node in !group(node).contains { visited.contains(name($0)) } }
-    return (visited, missed.map(name))
+    let missed = enabled.filter { node in
+        if text(node, "AXRole") == "AXCheckBox", let title = label(node), checked.contains(title) {
+            var parent = element(node, "AXParent")
+            for _ in 0..<6 {
+                guard let ancestor = parent else { break }
+                if let columns, CFEqual(columns, ancestor) { return false }
+                parent = element(ancestor, "AXParent")
+            }
+        }
+        return !group(node).contains { visited.contains(name($0)) }
+    }
+    return (visited, missed.map(name), checked)
 }
 
 /// Open Settings with Command-Comma. The list of pages has the keyboard then.
@@ -1788,18 +1896,21 @@ do {
         let (settings, pages) = try openSettings()
         var orders: [String: [String]] = [:]
         var missed: [String: [String]] = [:]
+        var columns: [String] = []
         let titles = settingsPages(pages).titles
         for (index, title) in titles.enumerated() {
             try showSettingsPage(index, in: pages)
             let order = try tabOrder(in: settings)
             orders[title] = order.visited
+            if title == "Columns" { columns = order.columns }
             if !order.missed.isEmpty { missed[title] = order.missed }
             try require(focused().map { CFEqual($0, pages) } == true, "Tab does not return to the list of pages from \(title): \(order.visited)")
         }
         try closeSettings(showing: notes)
         try require(titles.count >= 7, "Settings has only the pages \(titles)")
         try require(missed.isEmpty, "Tab does not reach \(missed) in Settings; it visits \(orders)")
-        return ["tab_order": orders]
+        try require(!columns.isEmpty, "Tab never reached the checkable columns table")
+        return ["tab_order": orders, "columns_toggled_and_restored": columns]
     }
 
     try step("filename review", recover: {

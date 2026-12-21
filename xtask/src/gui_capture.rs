@@ -31,6 +31,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     // from it.
     ("00-fresh-start", None),
     ("01-text-preview", Some("Documents/Guide.txt")),
+    ("159-filtered-workspace", Some("Documents/Guide.txt")),
     ("61-compact-toolbar", Some("Documents/Guide.txt")),
     ("62-zoomed-workspace", Some("Documents/Guide.txt")),
     #[cfg(target_os = "macos")]
@@ -101,6 +102,9 @@ const SCENES: &[(&str, Option<&str>)] = &[
     // Continue lets the test finish on the same document before it closes.
     ("108-memory-alert", None),
     ("129-memory-test-completed", None),
+    ("156-memory-extract-cancel", None),
+    ("157-memory-extract-alert", None),
+    ("158-memory-extracted", None),
     ("46-test-damaged-alert", None),
     ("47-before-add", None),
     ("64-write-limits", None),
@@ -278,6 +282,9 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "97-split-zip-damaged"
             | "107-memory-open-alert"
             | "108-memory-alert"
+            | "156-memory-extract-cancel"
+            | "157-memory-extract-alert"
+            | "158-memory-extracted"
             | "98-appledouble-review"
             | "99-appledouble-report"
             | "48-add-review"
@@ -1084,6 +1091,7 @@ fn capture(
     evidence["status"] = json!("capturing");
     write_json(&directory.join("capture-run.json"), evidence)?;
     let mut captured = Vec::new();
+    let mut linux_workspace = None;
     let mut opened_copies = Vec::new();
     let started = Instant::now();
     let mut last_acknowledged = started;
@@ -1136,10 +1144,23 @@ fn capture(
                 recorded["temporary_copies"] =
                     verify_temporary_scene(&temporary, &opened_copies, scene, &observed)?;
             }
+            if matches!(
+                *scene,
+                "156-memory-extract-cancel" | "157-memory-extract-alert" | "158-memory-extracted"
+            ) {
+                if *scene != "156-memory-extract-cancel" {
+                    let before = read_json(&clients.join("156-memory-extract-cancel.json"))?;
+                    memory::validate_same_document(&observed, &before)?;
+                }
+                recorded["memory_output"] = memory::verify_extraction(
+                    &storage_directory,
+                    *scene == "158-memory-extracted",
+                )?;
+            }
             if matches!(*scene, "128-memory-opened" | "129-memory-test-completed") {
                 if *scene == "129-memory-test-completed" {
                     let before = read_json(&clients.join("108-memory-alert.json"))?;
-                    memory::validate_test_document(&observed, &before)?;
+                    memory::validate_same_document(&observed, &before)?;
                 }
                 memory::verify_unchanged(&storage_directory, &evidence["memory_fixture"])?;
             }
@@ -1267,7 +1288,9 @@ fn capture(
                 }
                 if cfg!(target_os = "macos")
                     && let Some((outer_width, zoom)) = match *scene {
-                        "01-text-preview" | "63-pane-motion" => Some((1280.0, 1.0)),
+                        "01-text-preview" | "159-filtered-workspace" | "63-pane-motion" => {
+                            Some((1280.0, 1.0))
+                        }
                         "61-compact-toolbar" => Some((900.0, 1.0)),
                         "62-zoomed-workspace" => Some((900.0, 2.0)),
                         _ => None,
@@ -1288,7 +1311,8 @@ fn capture(
                 }
                 if matches!(
                     *scene,
-                    "61-compact-toolbar"
+                    "159-filtered-workspace"
+                        | "61-compact-toolbar"
                         | "62-zoomed-workspace"
                         | "63-pane-motion"
                         | "63-restored-workspace"
@@ -1573,6 +1597,15 @@ fn capture(
                         .and_then(|id| u32::try_from(id).ok());
                     recorded["native_window"] = if native_workspace::windows_scene(scene) {
                         native_workspace::capture(root, directory, scene, child.0.id(), &observed)
+                    } else if native_workspace::linux_scene(scene) {
+                        native_workspace::capture_linux(
+                            root,
+                            directory,
+                            scene,
+                            child.0.id(),
+                            &observed,
+                            &mut linux_workspace,
+                        )?
                     } else {
                         capture_mac_window(
                             &mac_helper,
@@ -2144,6 +2177,7 @@ fn capture(
     storage_fixtures.verify_after_capture(&storage_directory)?;
     memory::verify_unchanged(&storage_directory, &evidence["memory_fixture"])?;
     evidence["memory_fixture"]["unchanged_after_capture"] = json!(true);
+    evidence["memory_fixture"]["extraction"] = memory::verify_extraction(&storage_directory, true)?;
     evidence["split_zip_and_appledouble_fixtures"]["inputs_preserved"] = json!(true);
     evidence["split_zip_and_appledouble_fixtures"]["extracted_files_verified"] = json!(true);
     verify_filename_conversion(root, directory, evidence)?;
@@ -3248,6 +3282,13 @@ fn validate_scene(
     {
         return Err("empty scene retained archive, selection, or picker state".into());
     }
+    if scene == "159-filtered-workspace"
+        && (value["archive_query"] != "guide"
+            || value["visible_files"] != json!(["Documents/Guide.txt"])
+            || value["preview_bytes"].as_u64().is_none_or(|size| size == 0))
+    {
+        return Err("archive search did not leave only Guide.txt and its preview".into());
+    }
     if scene == "02-image-preview" && value["preview_image_size"] != json!([960, 640]) {
         return Err("image scene did not show the fixture's decoded 960×640 PNG".into());
     }
@@ -3874,14 +3915,18 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
     if scene == "125-editor-extract-review" && alert["default_button"] != "Extract with Metadata" {
         return Err("the editor extraction sheet must default to Extract with Metadata".into());
     }
-    if matches!(scene, "99-appledouble-report" | "126-editor-extract-report")
-        && alert["default_button"] != "Done"
+    if matches!(
+        scene,
+        "99-appledouble-report" | "126-editor-extract-report" | "158-memory-extracted"
+    ) && alert["default_button"] != "Done"
     {
         return Err("the extraction report sheet must default to Done".into());
     }
     let memory_default = match scene {
         "107-memory-open-alert" => Some("Open Anyway"),
-        "108-memory-alert" => Some("Continue"),
+        "108-memory-alert" | "156-memory-extract-cancel" | "157-memory-extract-alert" => {
+            Some("Continue")
+        }
         "129-memory-test-completed" => Some("OK"),
         _ => None,
     };
@@ -3889,7 +3934,11 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
         return Err(format!("the {scene} sheet lacks its expected default action").into());
     }
     let answer = match scene {
-        "107-memory-open-alert" | "108-memory-alert" | "129-memory-test-completed" => "return",
+        "107-memory-open-alert"
+        | "108-memory-alert"
+        | "129-memory-test-completed"
+        | "157-memory-extract-alert" => "return",
+        "156-memory-extract-cancel" => "escape",
         "50-save-review" => "expiry",
         "76-rar-save-review" | "119-archive-conversion-review" => "escape",
         // AppKit puts Cancel after the first action of the recovery steps,
@@ -3909,7 +3958,8 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
         | "110-editor-update"
         | "122-editor-add-review"
         | "125-editor-extract-review"
-        | "126-editor-extract-report" => "button 0",
+        | "126-editor-extract-report"
+        | "158-memory-extracted" => "button 0",
         _ => return Ok(()),
     };
     if alert["answer"] != answer {
@@ -3936,8 +3986,14 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     if scene == "107-memory-open-alert" {
         return memory::validate_open_alert(value);
     }
-    if scene == "108-memory-alert" {
+    if matches!(
+        scene,
+        "108-memory-alert" | "156-memory-extract-cancel" | "157-memory-extract-alert"
+    ) {
         return memory::validate_alert(value);
+    }
+    if scene == "158-memory-extracted" {
+        return memory::validate_extraction(value);
     }
     if scene == "129-memory-test-completed" {
         return memory::validate_result(value, true);
@@ -7000,6 +7056,7 @@ fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
             | "122-editor-add-review"
             | "125-editor-extract-review"
             | "126-editor-extract-report"
+            | "158-memory-extracted"
     ) || new_archive_sheet_scene(scene)
     {
         Some("--sheet-region")
@@ -7016,6 +7073,8 @@ fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
             | "107-memory-open-alert"
             | "108-memory-alert"
             | "129-memory-test-completed"
+            | "156-memory-extract-cancel"
+            | "157-memory-extract-alert"
             | "46-test-damaged-alert"
             | "91-rebuild-volumes-check"
             | "92-repair-result"
@@ -7495,6 +7554,31 @@ mod tests {
     }
 
     #[test]
+    fn filtered_workspace_requires_the_applied_query_and_only_the_matching_file() {
+        let mut observed = scene();
+        let name = "159-filtered-workspace";
+        let entry = "Documents/Guide.txt";
+        observed["scene"] = json!(name);
+        observed["selected_entry_name"] = json!(entry);
+        observed["preview_image_size"] = Value::Null;
+        observed["preview_bytes"] = json!(168);
+        observed["archive_query"] = json!("guide");
+        observed["visible_files"] = json!([entry]);
+        let validate = |state: &Value| validate_scene(state, name, Some(entry), [1280, 800]);
+        validate(&observed).unwrap();
+        for (field, invalid) in [
+            ("archive_query", json!("")),
+            ("visible_files", json!([])),
+            ("visible_files", json!([entry, "README.txt"])),
+            ("preview_bytes", json!(0)),
+        ] {
+            let mut changed = observed.clone();
+            changed[field] = invalid;
+            assert!(validate(&changed).is_err(), "{field}");
+        }
+    }
+
+    #[test]
     fn restored_preview_rows_detect_a_pixel_change_and_a_shift_on_a_retina_frame() {
         let state = json!({
             "pixels_per_point": 2.0,
@@ -7515,6 +7599,11 @@ mod tests {
         );
         after.rgba[(10 + 2) * 4] = 254;
         assert!(verify_restored_preview_rows(&state, &state, &before, &after).is_err());
+        for bounds in [json!([1.0, 0.5, 6.0, 2.5]), json!([1.0, 1.0, 4.0, 1.0])] {
+            let mut clipped = state.clone();
+            clipped["preview_rows_points"] = bounds;
+            assert!(verify_restored_preview_rows(&clipped, &clipped, &before, &before).is_err());
+        }
         let mut shifted = state.clone();
         shifted["preview_rows_points"][1] = json!(1.0);
         assert!(verify_restored_preview_rows(&state, &shifted, &before, &before).is_err());

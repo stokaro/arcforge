@@ -1,0 +1,224 @@
+{
+  "revision": "421d0d90c3bda61233fbed78a25fba60ee88e15f",
+  "run": 50810841430,
+  "read_budget_bytes": 4096,
+  "reads_per_session": 1003,
+  "checks": [
+    {
+      "profile": "windows",
+      "host": "Windows",
+      "machine": "AMD64",
+      "binary_sha256": "c0c22de940c903c99c9e4edba9238ae5bf94bce3df5d64fe51798e2d5ef77264",
+      "sha256": {
+        "tree.zip": "4b3b53373c7de9807805bdd82dc9e1d237b82b780d5e7573188154b0116aec6e",
+        "flat.zip": "0a2c2e6ef0fc199ddc5b069feeed68963e537a5be24241ca1a9c59355ae7500a"
+      },
+      "trials": [
+        {
+          "layout": "tree",
+          "individual_us": {
+            "0": 612,
+            "50000": 532,
+            "99999": 588
+          },
+          "list_us": 635004,
+          "folder_us": 88376,
+          "walk_lookup_us": 32405,
+          "start_us": 183135,
+          "random_1000_us": 548094,
+          "p50_ns": 519700,
+          "p95_ns": 667000,
+          "max_ns": 956500
+        },
+        {
+          "layout": "flat",
+          "individual_us": {
+            "0": 525,
+            "50000": 592,
+            "99999": 621
+          },
+          "list_us": 664438,
+          "folder_us": 103337,
+          "walk_lookup_us": 51514,
+          "start_us": 181361,
+          "random_1000_us": 550544,
+          "p50_ns": 511100,
+          "p95_ns": 775400,
+          "max_ns": 1610000
+        },
+        {
+          "layout": "flat",
+          "individual_us": {
+            "0": 521,
+            "50000": 586,
+            "99999": 566
+          },
+          "list_us": 648380,
+          "folder_us": 102291,
+          "walk_lookup_us": 52096,
+          "start_us": 180240,
+          "random_1000_us": 533674,
+          "p50_ns": 510500,
+          "p95_ns": 609000,
+          "max_ns": 964600
+        },
+        {
+          "layout": "tree",
+          "individual_us": {
+            "0": 944,
+            "50000": 660,
+            "99999": 815
+          },
+          "list_us": 634895,
+          "folder_us": 105061,
+          "walk_lookup_us": 30878,
+          "start_us": 181340,
+          "random_1000_us": 567029,
+          "p50_ns": 523700,
+          "p95_ns": 770200,
+          "max_ns": 1352300
+        },
+        {
+          "layout": "tree",
+          "individual_us": {
+            "0": 558,
+            "50000": 554,
+            "99999": 656
+          },
+          "list_us": 629659,
+          "folder_us": 98907,
+          "walk_lookup_us": 32775,
+          "start_us": 181813,
+          "random_1000_us": 551663,
+          "p50_ns": 509500,
+          "p95_ns": 759100,
+          "max_ns": 2061600
+        },
+        {
+          "layout": "flat",
+          "individual_us": {
+            "0": 520,
+            "50000": 530,
+            "99999": 577
+          },
+          "list_us": 639829,
+          "folder_us": 104704,
+          "walk_lookup_us": 55176,
+          "start_us": 180702,
+          "random_1000_us": 529340,
+          "p50_ns": 508000,
+          "p95_ns": 596400,
+          "max_ns": 996800
+        }
+      ]
+    },
+    {
+      "profile": "windows",
+      "host": "Windows",
+      "machine": "ARM64",
+      "binary_sha256": "c35fd84b4bed5556d8feefeaaa39b2743e00090e59538ae21b526d5e5e057cfc",
+      "sha256": {
+        "tree.zip": "4b3b53373c7de9807805bdd82dc9e1d237b82b780d5e7573188154b0116aec6e",
+        "flat.zip": "0a2c2e6ef0fc199ddc5b069feeed68963e537a5be24241ca1a9c59355ae7500a"
+      },
+      "trials": [
+        {
+          "layout": "tree",
+          "individual_us": {
+            "0": 281,
+            "50000": 283,
+            "99999": 309
+          },
+          "list_us": 540735,
+          "folder_us": 44715,
+          "walk_lookup_us": 19955,
+          "start_us": 171105,
+          "random_1000_us": 276296,
+          "p50_ns": 272000,
+          "p95_ns": 293100,
+          "max_ns": 560700
+        },
+        {
+          "layout": "flat",
+          "individual_us": {
+            "0": 281,
+            "50000": 292,
+            "99999": 310
+          },
+          "list_us": 539133,
+          "folder_us": 52372,
+          "walk_lookup_us": 35192,
+          "start_us": 171337,
+          "random_1000_us": 275435,
+          "p50_ns": 271600,
+          "p95_ns": 290000,
+          "max_ns": 563600
+        },
+        {
+          "layout": "flat",
+          "individual_us": {
+            "0": 281,
+            "50000": 279,
+            "99999": 317
+          },
+          "list_us": 541700,
+          "folder_us": 52867,
+          "walk_lookup_us": 35588,
+          "start_us": 170805,
+          "random_1000_us": 275598,
+          "p50_ns": 272500,
+          "p95_ns": 289000,
+          "max_ns": 500500
+        },
+        {
+          "layout": "tree",
+          "individual_us": {
+            "0": 279,
+            "50000": 280,
+            "99999": 315
+          },
+          "list_us": 539964,
+          "folder_us": 45255,
+          "walk_lookup_us": 20033,
+          "start_us": 170949,
+          "random_1000_us": 275719,
+          "p50_ns": 272700,
+          "p95_ns": 288700,
+          "max_ns": 604300
+        },
+        {
+          "layout": "tree",
+          "individual_us": {
+            "0": 277,
+            "50000": 289,
+            "99999": 306
+          },
+          "list_us": 541176,
+          "folder_us": 45770,
+          "walk_lookup_us": 19737,
+          "start_us": 170880,
+          "random_1000_us": 278654,
+          "p50_ns": 274800,
+          "p95_ns": 293300,
+          "max_ns": 845600
+        },
+        {
+          "layout": "flat",
+          "individual_us": {
+            "0": 286,
+            "50000": 285,
+            "99999": 553
+          },
+          "list_us": 542615,
+          "folder_us": 52453,
+          "walk_lookup_us": 35160,
+          "start_us": 171409,
+          "random_1000_us": 277987,
+          "p50_ns": 275300,
+          "p95_ns": 290400,
+          "max_ns": 566800
+        }
+      ]
+    }
+  ]
+}

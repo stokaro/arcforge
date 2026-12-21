@@ -91,6 +91,7 @@ jobs:
       - name: Compare three controller repeats against the archive-open budgets
         timeout-minutes: 12
         run: |
+          set -euo pipefail
           report="$RUNNER_TEMP/arcforge-desktop-open-report"
           mkdir "$report"
           {
@@ -107,6 +108,24 @@ jobs:
             cat /proc/loadavg > "$report/load-after-$repeat.txt"
           done
           python3 -B scripts/check_archive_open_budget.py --report "$report/budgets.json" "$report"/repeat-*.log
+      - name: Time the first rows, input, selection and cancellation in the same workspace
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          python3 -B scripts/test_check_archive_open_budget.py
+          report="$RUNNER_TEMP/arcforge-desktop-open-report"
+          export ARCFORGE_INDEX_FIXTURE="$RUNNER_TEMP/Index 100000.zip"
+          python3 -B scripts/generate_archive_index_fixture.py "$ARCFORGE_INDEX_FIXTURE"
+          (cd "$RUNNER_TEMP" && sha256sum 'Index 100000.zip') > "$report/fixture.sha256"
+          for repeat in 1 2 3; do
+            cat /proc/loadavg > "$report/index-load-before-$repeat.txt"
+            cargo test --locked --release --target "$TARGET" -p arcforge-ui-egui --lib \
+              measure_workspace_response -- --ignored --nocapture --test-threads=1 2>&1 |
+              tee "$report/index-$repeat.log"
+          done
+          (cd "$RUNNER_TEMP" && sha256sum --check "$report/fixture.sha256")
+          python3 -B scripts/check_archive_open_budget.py --workspace \
+            --report "$report/workspace-budgets.json" "$report"/index-*.log
       - name: Retain the desktop response measurements
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

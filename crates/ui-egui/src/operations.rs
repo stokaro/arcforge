@@ -355,6 +355,10 @@ impl ArchiveWorkspace {
             && let Some(queue) = &mut self.operations.queue
         {
             queue.rerun(id, request);
+            if self.presents_extraction(id) {
+                self.begin_extraction_progress(self.extraction.checking);
+                self.status = "Resuming extraction…".into();
+            }
         }
     }
 
@@ -584,6 +588,12 @@ impl ArchiveWorkspace {
             return;
         };
         self.forget_memory_question(id);
+        if self.presents_extraction(id) && !self.extraction.background_review {
+            // No output exists and the user declined (or lost) the prompt.
+            self.extraction.job = None;
+            self.cancel_extraction_review();
+            self.close_extraction_sheet();
+        }
         self.operations.extraction_questions.remove(&id);
         self.withdraw_background_password(id);
         let outcome = if error == ArchiveError::Cancelled {
@@ -779,6 +789,23 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// Keep the approved options on the job even while it waits for a slot.
+    pub(super) fn extraction_answered(&mut self, checking: bool) {
+        let Some((id, _)) = self.extraction.job else {
+            return;
+        };
+        // A held review changes the options inside the same worker. Keep
+        // its answer with the job before the sheet can be detached, so a
+        // later memory retry repeats the approved stage and choices.
+        if let Some((_, Operation::Extract { request, check, .. })) =
+            self.operations.started.get_mut(&id)
+            && let Some(reviewed) = &self.extraction.request
+        {
+            request.options.clone_from(&reviewed.options);
+            *check = checking;
+        }
+    }
+
     fn park_extraction_question(
         &mut self,
         id: JobId,
@@ -927,10 +954,10 @@ impl ArchiveWorkspace {
         // The job waits meanwhile without its place, and its question waits
         // for any alert before it. It asks only while its archive is open,
         // as the alert speaks of the archive in the window; otherwise it
-        // ends with the reason. The presented extraction asks as the sheet
-        // always did.
-        if !presented
-            && !stopping
+        // ends with the reason. A presented extraction stays on its job:
+        // ending it would present a report that blocks Continue (#921).
+        if !stopping
+            && (!presented || self.extraction.held.is_none())
             && let Some((needed, limit)) = memory
             && let Some(document) = operation.document().cloned().filter(|document| {
                 self.document

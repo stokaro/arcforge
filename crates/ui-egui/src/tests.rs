@@ -121,6 +121,92 @@ fn filename_capture_sequence_reaches_preview_cancel_reset_remember_and_keyboard_
     exercise_filename_capture_sequence(false);
 }
 
+#[cfg(feature = "native-capture")]
+#[test]
+fn filtered_workspace_capture_restores_the_outline_before_compacting() {
+    use crate::native_capture::{ReadyScene, Scene};
+
+    let _memory = hold_capture_memory();
+    let fixture = Fixture::new(b"unused.txt");
+    let bytes = stored_zip_entries(&[
+        (b"Documents/", b""),
+        (b"Documents/Guide.txt", b"Archive guide\n"),
+        (b"Documents/Notes.txt", b"Another entry\n"),
+        (b"README.txt", b"Other file\n"),
+    ]);
+    fs::write(&fixture.path, &bytes).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.filesystem =
+        Some(FilesystemBrowser::without_platform_places(context.clone()).unwrap());
+    workspace.filesystem_initialized = true;
+    let snapshot = workspace.document.as_ref().unwrap().snapshot.id.clone();
+    let scenes = Scene::ALL
+        .windows(3)
+        .find(|scenes| {
+            scenes[0] == Scene::Text
+                && scenes[1].name() == "159-filtered-workspace"
+                && scenes[2] == Scene::CompactToolbar
+        })
+        .expect("filter between the wide and compact views");
+    let mut frame = 0;
+    for &scene in scenes {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let width = if scene == Scene::CompactToolbar {
+            900.0
+        } else {
+            1280.0
+        };
+        loop {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "{scene:?}: {}",
+                workspace.status
+            );
+            finish_job(&mut workspace);
+            native_workspace_frame(
+                &context,
+                &mut workspace,
+                egui::vec2(width, 800.0),
+                frame,
+                vec![],
+            );
+            frame += 1;
+            let Some(ready) = workspace
+                .prepare_native_capture(scene, &context, &fixture.path)
+                .unwrap()
+            else {
+                continue;
+            };
+            let ReadyScene::Preview(preview) = ready else {
+                panic!("expected preview")
+            };
+            assert_eq!(preview.snapshot_id, snapshot);
+            assert_eq!(preview.entry_name, "Documents/Guide.txt");
+            let filtered = scene == scenes[1];
+            assert_eq!(workspace.applied_query, if filtered { "guide" } else { "" });
+            assert_eq!(
+                workspace.toolbar_state().search_query,
+                workspace.applied_query
+            );
+            assert!(
+                workspace
+                    .capture_row_center("Documents/Guide.txt")
+                    .is_some()
+            );
+            for other in ["Documents/Notes.txt", "README.txt"] {
+                assert_eq!(
+                    workspace.capture_row_center(other).is_some(),
+                    !filtered,
+                    "{scene:?}: {other}"
+                );
+            }
+            break;
+        }
+    }
+    assert_eq!(fs::read(&fixture.path).unwrap(), bytes);
+}
+
 #[cfg(all(feature = "native-capture", target_os = "macos"))]
 #[test]
 fn native_filename_capture_sequence_uses_worker_gates_and_preserves_input() {
@@ -6195,11 +6281,41 @@ fn agreed_memory_belongs_to_one_document() {
 /// The capture-only memory source is one for the process: a test that sets
 /// it, or ends a capture and so resets it, holds this while it runs.
 #[cfg(feature = "native-capture")]
-pub(super) fn hold_capture_memory() -> std::sync::MutexGuard<'static, ()> {
+pub(super) fn hold_capture_memory() -> impl Drop {
+    struct Restore {
+        _lock: std::sync::MutexGuard<'static, ()>,
+    }
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            arcforge_core::archive::memory::capture_memory::set(None);
+        }
+    }
+
     static MEMORY: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    MEMORY
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    Restore {
+        _lock: MEMORY
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    }
+}
+
+/// Scenes 107 and 108 use this checksummed, single-block Zstandard
+/// frame. The content is small but the declared window is 512 MiB.
+#[cfg(feature = "native-capture")]
+const LONG_WINDOW_TEXT: &[u8] = b"Field notes, kept in a frame with a 512 MiB window.\n";
+
+#[cfg(feature = "native-capture")]
+fn long_window(fixture: &Fixture) -> PathBuf {
+    let path = fixture.directory.join("Long Window.zst");
+    let hex: String = include_str!("../../../tests/fixtures/long-window-zstd.hex")
+        .split_whitespace()
+        .collect();
+    let bytes: Vec<_> = (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+        .collect();
+    fs::write(&path, bytes).unwrap();
+    path
 }
 
 /// What capture scene 108 shows (#579), with the capture-only memory
@@ -6213,12 +6329,7 @@ fn a_test_past_the_memory_available_asks_in_the_memory_alert() {
     use arcforge_core::archive::memory::capture_memory;
     let _memory = hold_capture_memory();
     let fixture = Fixture::new(b"unused.txt");
-    let path = fixture.directory.join("Long Window.zst");
-    let text = b"Field notes, kept in a frame with a 512 MiB window.\n";
-    let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, 0x00, 19 << 3];
-    frame.extend_from_slice(&(1 | (text.len() as u32) << 3).to_le_bytes()[..3]);
-    frame.extend_from_slice(text);
-    fs::write(&path, frame).unwrap();
+    let path = long_window(&fixture);
     let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();
     workspace.set_native_alerts(Box::new(|_, _| Box::pin(std::future::pending())));
@@ -12776,6 +12887,7 @@ mod thumbnails;
 mod unpacker;
 mod user_started_work;
 mod views;
+mod workspace_response;
 
 /// A parent without native handles, as in a headless test.
 pub(crate) struct NoNativeParent;
@@ -16365,12 +16477,7 @@ fn conversion_resumes_with_the_approved_decoder_memory() {
 
     let _memory = hold_capture_memory();
     let fixture = Fixture::new(b"unused.txt");
-    let path = fixture.directory.join("Long Window.zst");
-    let text = b"Field notes, kept in a frame with a 512 MiB window.\n";
-    let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, 0x00, 19 << 3];
-    frame.extend_from_slice(&(1 | (text.len() as u32) << 3).to_le_bytes()[..3]);
-    frame.extend_from_slice(text);
-    fs::write(&path, frame).unwrap();
+    let path = long_window(&fixture);
     let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();
     workspace.set_native_alerts(Box::new(|_, _| {

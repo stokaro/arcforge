@@ -3,7 +3,6 @@
 //! #34): the archive as it was, the new archive in place, or the checked
 //! new archive offered for recovery. No step loses the only good copy.
 
-use std::io::BufRead as _;
 use std::sync::Arc;
 
 use super::super::provider::test_file_system::{self, Lacks};
@@ -23,6 +22,8 @@ const STAGE_PREFIX: &str = ".arcforge-save-";
 /// A folder of its own for one test: the recovery root, the folder the
 /// archives are in, and a folder to recover into.
 struct Place(PathBuf);
+
+mod restart;
 
 impl Place {
     fn new() -> Self {
@@ -1038,6 +1039,11 @@ fn helper_save_process() {
     ) else {
         return;
     };
+    let mode = mode.to_str().unwrap();
+    if let Some(step) = mode.strip_prefix("inspect-") {
+        restart::inspect(Path::new(&root), Path::new(&archive), step);
+        return;
+    }
     let session = Session::start(Path::new(&root)).unwrap();
     let _journal = journal_into(&session);
     let snapshot = open_path(Path::new(&archive));
@@ -1066,7 +1072,18 @@ fn helper_save_process() {
                 Ok(RewriteReviewDecision::Approved)
             },
         );
+    } else if let Some(step) = mode.strip_prefix("replace-") {
+        crash::pause_at(restart::step(step));
+        let result = save_archive(
+            &snapshot,
+            edits,
+            SaveTarget::ReplaceSource,
+            &limits,
+            &cancel,
+        );
+        panic!("writer did not stop at {step}: {:?}", result.err());
     } else {
+        assert_eq!(mode, "placed");
         let _lacking = test_file_system::lack(Lacks::Nothing);
         crash::pause_at(Step::Placed);
         let target = Path::new(&archive).with_file_name("saved.zip");
@@ -1080,9 +1097,9 @@ fn helper_save_process() {
     }
 }
 
-/// Start `helper_save_process` in `mode` and kill it once it is paused.
-fn kill_save_helper(place: &Place, archive: &Path, mode: &str) {
-    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+fn save_helper(place: &Place, archive: &Path, mode: &str) -> std::process::Command {
+    let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+    command
         .args([
             "--exact",
             "archive::provider_tests::interrupted_saves::helper_save_process",
@@ -1091,26 +1108,31 @@ fn kill_save_helper(place: &Place, archive: &Path, mode: &str) {
         ])
         .env("ARCFORGE_SAVE_HELPER_ROOT", place.root())
         .env("ARCFORGE_SAVE_HELPER_ARCHIVE", archive)
-        .env("ARCFORGE_SAVE_HELPER_MODE", mode)
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .unwrap();
-    let mut lines = std::io::BufReader::new(child.stdout.take().unwrap()).lines();
-    loop {
-        let line = lines.next().expect("the helper paused").unwrap();
-        // The test harness prints its own text before the line.
-        if line.contains("PAUSED ") {
-            break;
-        }
-    }
-    // While it runs, its session and its stage are left alone.
-    let (observer, scan) = next_start(&place.root());
-    assert!(scan.sessions.is_empty(), "{scan:?}");
-    assert_eq!(stages(&place.archives()).len(), 1);
-    drop((scan, observer));
-    child.kill().unwrap();
-    child.wait().unwrap();
+        .env("ARCFORGE_SAVE_HELPER_MODE", mode);
+    command
+}
+
+/// Start `helper_save_process` in `mode` and kill it once it is paused.
+fn kill_save_helper(place: &Place, archive: &Path, mode: &str) {
+    crate::archive::interrupted_writer::kill_at(
+        &mut save_helper(place, archive, mode),
+        "PAUSED ",
+        |at| {
+            let expected = match mode {
+                "review" => "review".to_owned(),
+                "placed" => "Placed".to_owned(),
+                _ => format!(
+                    "{:?}",
+                    restart::step(mode.strip_prefix("replace-").unwrap())
+                ),
+            };
+            assert_eq!(at, expected);
+            // While it runs, its session and its stage are left alone.
+            let (_observer, scan) = next_start(&place.root());
+            assert!(scan.sessions.is_empty(), "{scan:?}");
+            assert_eq!(stages(&place.archives()).len(), 1);
+        },
+    );
 }
 
 #[test]

@@ -188,6 +188,26 @@ impl ArchiveWorkspace {
         Some(alert(prompt.needed, prompt.limit, self.appearance))
     }
 
+    /// A lost document or a failed alert gives us no user decision. Record
+    /// the decoder's original refusal in Activity. Only Cancel means canceled.
+    fn fail_unanswered_memory_job(&mut self, prompt: &MemoryPrompt) {
+        if !prompt.ended
+            && let Resume::Job(id) = prompt.resume
+        {
+            self.end_waiting_operation(
+                id,
+                ArchiveError::MemoryNeeded {
+                    needed: prompt.needed,
+                    limit: prompt.limit,
+                },
+            );
+            self.status = format!(
+                "Nothing was written: decoding needs {} of memory.",
+                memory_label(prompt.needed)
+            );
+        }
+    }
+
     pub(super) fn service_memory_prompt<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
         &mut self,
         parent: &W,
@@ -211,21 +231,8 @@ impl ArchiveWorkspace {
             .as_ref()
             .is_some_and(|document| Arc::ptr_eq(document, &prompt.document))
         {
-            if let Some(prompt) = self.memory_prompt.take()
-                && !prompt.ended
-                && let Resume::Job(id) = prompt.resume
-            {
-                self.end_waiting_operation(
-                    id,
-                    ArchiveError::MemoryNeeded {
-                        needed: prompt.needed,
-                        limit: prompt.limit,
-                    },
-                );
-                self.status = format!(
-                    "Nothing was written: decoding needs {} of memory.",
-                    memory_label(prompt.needed)
-                );
+            if let Some(prompt) = self.memory_prompt.take() {
+                self.fail_unanswered_memory_job(&prompt);
             }
             context.request_repaint();
             return;
@@ -233,9 +240,8 @@ impl ArchiveWorkspace {
         if prompt.alert.is_none() {
             let alert = alert(prompt.needed, prompt.limit, self.appearance);
             let Some(future) = present_alert(&mut self.native_alerts, alert, parent) else {
-                if let Some(Resume::Job(id)) = self.memory_prompt.take().map(|prompt| prompt.resume)
-                {
-                    self.drop_operation(id);
+                if let Some(prompt) = self.memory_prompt.take() {
+                    self.fail_unanswered_memory_job(&prompt);
                 }
                 self.error = Some("Could not ask whether ArcForge may use more memory.".into());
                 return;
@@ -267,9 +273,7 @@ impl ArchiveWorkspace {
                 self.resume(&prompt.document, prompt.resume, context);
             }
             NativeAlertAnswer::Unavailable(reason) => {
-                if let Resume::Job(id) = prompt.resume {
-                    self.drop_operation(id);
-                }
+                self.fail_unanswered_memory_job(&prompt);
                 self.error = Some(escape_display(&format!(
                     "Could not ask whether ArcForge may use more memory. {reason}"
                 )));
@@ -277,11 +281,6 @@ impl ArchiveWorkspace {
             NativeAlertAnswer::Action(_) | NativeAlertAnswer::Cancel => {
                 if let Resume::Job(id) = prompt.resume {
                     self.drop_operation(id);
-                }
-                // The user declined an extraction that wrote nothing: no
-                // report follows the alert, and the sheet closes.
-                if matches!(prompt.resume, Resume::Extract) {
-                    self.close_extraction_sheet();
                 }
                 self.status = format!(
                     "Nothing was written: decoding needs {} of memory.",

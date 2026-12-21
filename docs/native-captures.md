@@ -54,6 +54,15 @@ The session retains its service logs, portal configuration, observed
 FileChooser version and installed package versions under `linux-session/`
 in the evidence directory.
 
+In this session scenes 01, 159, 61, 62, 63 and 41 also have a
+`-native-window.png` showing the Openbox title bar and frame. The X11
+observer requires the same top-level window throughout, checks its PID,
+title, focus and visibility, then reads the unobscured frame. The frame
+must contain exactly the reported client area plus the observed window
+manager borders on all four sides. The regular client PNGs remain
+available separately. A run outside this isolated desktop cannot supply
+this check.
+
 In the isolated X11 session, the Linux ZIP association check starts the actual
 ArcForge executable through the shipped desktop entry and `gio open`. It sets
 ArcForge as the ZIP handler in a temporary XDG profile with a competing default,
@@ -258,7 +267,8 @@ macOS-specific.
 | --- | --- | --- |
 | `client/00-fresh-start.png` (all OSes) | None | The window of the new process before anything is opened: Files with its places scanned, the drop target, Open Archive… and New Archive… enabled (AppKit buttons on macOS), and the empty Inspector. No archive was opened in the process. Scene 01 then opens `workspace-demo.zip` from this window; only the separate macOS outline scroll launch starts with its archive open |
 | `client/01-text-preview.png` | `Documents/Guide.txt` | Complete UTF-8 text preview with verified CRC32 |
-| `01-text-preview-native-window.png`, `02-image-preview-native-window.png`, and `41-dark-staged-changes-native-window.png` (Windows) | Synthetic text, image, and staged entries | The observer verifies the foreground window, its owning process, the Win32 menu bar, and the Common Controls toolbar before recording the composited window. Client PNGs remain available for the rendered Inspector. |
+| `client/159-filtered-workspace.png` | `Documents/Guide.txt` | In the same window, dispatch the archive search command with `guide`, wait for the filtered rows to paint and select the guide again. Check the applied query, only visible file, verified preview, process, snapshot, selected ID, size and pane widths. The client also reports a comparable native window ID on macOS. Clear the query before scene 61. This is a command replay. The packaged keyboard tests exercise the actual search field separately. |
+| `01-text-preview-native-window.png`, `159-filtered-workspace-native-window.png`, `02-image-preview-native-window.png`, and `41-dark-staged-changes-native-window.png` (Windows) | Synthetic text, image, and staged entries | The observer verifies the foreground window, its owning process, the Win32 menu bar, and the Common Controls toolbar before recording the composited window. Client PNGs remain available for the rendered Inspector. |
 | `61-compact-toolbar-native-window.png` (macOS) | `Documents/Guide.txt` | The same AppKit window and archive at 900 points wide. The controller checks that the content spans the full width below the toolbar in this and the 1280-point text scene. |
 | `62-zoomed-workspace-native-window.png` (macOS) | `Documents/Guide.txt` | The 900-point window at 2x ArcForge UI zoom, with both panes still visible and the archive viewport at least 280 UI points wide (within one point for rounding). The controller restores the original zoom, window width, and pane widths before opening the row menu. |
 | `63-pane-motion-native-window.png` (macOS) | `Documents/Guide.txt` | The visible Sidebar toolbar item closes and reopens Files twice. The installed View menu starts closing Files, and the AppKit Command-B equivalent reverses it in motion. The visible Inspector toolbar item closes and reopens the inspector. Client metadata records pane fractions, timestamps, reserved layout space, the AppKit motion preference, the original text selection, and the restored sizes. With Reduce Motion off, each full transition must retain at least eight intermediate rendered frames and last 0.18–0.40 seconds around the 0.25-second target. With Reduce Motion on, intermediate frames fail. The full window frame shows the settled state. |
@@ -283,7 +293,10 @@ macOS-specific.
 | `45-open-failure-alert-native-window.png` (all OSes) | None | From the empty window, opening `Download.zip`, which the harness cuts from the demo archive before its central directory, presents the native alert “Download.zip” is incomplete. with Scan for Entries first and the technical reason under Details (closed on macOS, #504). The readiness record requires an empty error bar, since the alert shows the reason itself. The harness captures it and answers Cancel |
 | `client/65-scanned-archive-info.png` | None | After scene 45's alert is canceled, the harness runs the scan that the alert's Scan for Entries runs on the same `Download.zip` and chooses the inspector's Info tab. The readiness record requires the `zip-scan` provider, the `zip-recovered` format, the Implementation row "Native Rust, bundled" and a reason that says saving is not supported, all read from the format support records. It also checks the count and read-only notice in the status row, the separate damage warning and an explicit null workspace error. |
 | `108-memory-alert-native-window.png` (all OSes) | None | The same file opens in place of scene 65's archive while the capture source says 64 GiB is available, so the open passes on any runner; then the source says 64 MiB and the capture chooses Test Archive. The test stops before decoding, and the memory alert asks Allow ArcForge to use 514 MiB of memory? with Continue and Cancel; the detail names the amounts and says nothing has been written. The readiness record requires the open file, the question, the amounts, Continue as the only action before Cancel, the warning kind and the refusal on the error bar behind the alert. The observer activates Continue. |
-| `129-memory-test-completed-native-window.png` (macOS), `129-memory-test-completed.png` (Windows and Linux) | None | Test Archive finishes on the same snapshot with the agreed allowance and verifies every fixture byte. On macOS, the harness captures the AppKit success sheet and presses Return on its **OK** button. It verifies the original stream bytes after both approved operations. The capture then restores the platform's memory measurement. |
+| `129-memory-test-completed-native-window.png` (macOS), `129-memory-test-completed.png` (Windows and Linux) | None | Test Archive finishes on the same snapshot with the agreed allowance and verifies every fixture byte. On macOS, the harness captures the AppKit success sheet and presses Return on its **OK** button. It verifies the original stream bytes after both approved operations. |
+| `156-memory-extract-cancel-native-window.png` (all OSes) | None | Open a second copy of the checksummed frame in `Storage scene fixtures/Memory replay` with 64 GiB available. Extract into that folder with 64 MiB available. The capture chooses the ordinary extraction without metadata, checks the folder contains only the source and dismisses the memory question through Cancel. |
+| `157-memory-extract-alert-native-window.png` (all OSes) | None | Repeat on the same document. The workspace must ask again. Verify the untouched destination and source, then activate **Continue** in the native alert. |
+| `158-memory-extracted-native-window.png` (all OSes) | None | Require the approved amount and a completed report on the same document. Independently compare every byte of the only output, `Long Window`, with the expected line. Dismiss the report with **Done**, restore the platform’s memory measurement and verify both source copies and the output again at the end of the run. |
 | `46-test-damaged-alert-native-window.png` (all OSes) | None | Opening `Damaged.zip`, which the harness derives from the demo archive by inverting one byte in the middle of `Documents/Guide.txt`'s data, and choosing Test Archive presents the native alert “Damaged.zip” has a damaged entry. with Select Damaged Entries and OK; the readiness record names the entry in the details, the error kind (the icon the Windows task dialog shows) and OK as the last button, and the harness captures the alert and answers OK |
 | `client/47-before-add.png` | None | The original light archive outline before the review |
 | `64-write-limits-native-window.png` (all OSes) | None | The system ZIP Write Limits dialog shows No Limits as active, every Standard and Large Archives budget, and the two native actions that select them. Windows writes the title and buttons in sentence case (ZIP write limits, Use standard, Use large archives), as New Archive does, and its observer checks them with `-WriteLimits` (#502). The original archive outline remains open behind the dialog, and the harness answers Cancel. |
@@ -586,9 +599,14 @@ screenshot topics.
   entry (#330) and the fixture's 108 bytes.
 - **151** opens `workspace-direct.zip`, a copy of the demo archive that the
   harness writes before the run, and chooses File > Direct Mode (#102). The
-  observer captures the platform's alert and chooses Turn On: the Windows
-  task dialog's button, or the GTK alert's mnemonic. Before the alert the
-  run checks that the copy still has the demo archive's bytes.
+  observer captures the platform's alert and chooses Turn On. Windows
+  normally exposes command 100 and Cancel as ID 2. If UI Automation omits
+  either ID, the observer requires the visible question naming
+  `workspace-direct.zip`, the same process and owner, and both enabled
+  buttons in order. It invokes the actual Turn On element and records the
+  missing IDs. Any contradictory ID fails the check. GTK uses the alert's
+  mnemonic. The harness verifies that the file still matches the demo ZIP
+  before the answer.
 - **152** selects the Markdown file and renames it through the inline
   editor, into which the shell types `Changes` and Return. Direct Mode
   saves at once. The readiness record requires the mode on, its line in the
@@ -641,7 +659,8 @@ calls `/usr/sbin/screencapture -x -o -l <actual-window-id>`. It does not treat a
 eframe or winit identifier as a CoreGraphics window number. The application holds
 the same scene until this bounded attempt finishes.
 
-Successful workspace files are `01-text-preview-native-window.png`,
+Successful workspace files include `01-text-preview-native-window.png`,
+`159-filtered-workspace-native-window.png`,
 `02-image-preview-native-window.png`, and `03-empty-window-native-window.png`,
 beside `capture-run.json`. Their metadata
 says `capture_kind: native-window`, includes native chrome, and records that the

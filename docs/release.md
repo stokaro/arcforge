@@ -925,6 +925,10 @@ pinned hardware, and temporary disk use, are a manual check: see
 [#673](https://github.com/stokaro/arcforge/issues/673).
 The [command-line baseline](verification/cli-baseline/README.md) holds the
 first such measurement, on one Linux x86_64 and one macOS arm64 machine.
+The [workspace replay](verification/workspace-response.md) runs alongside
+scheduled ZIP64 checks on Linux x64. It sets regression budgets for the
+first visible rows, indexing, navigation, selection and cancellation.
+Transfer times and process memory are reported separately.
 
 Local packages may record a dirty source tree for development. Such a package cannot satisfy the release gate. Run native verification only for a bundle you intentionally built from trusted source: executing its binaries is part of the command.
 
