@@ -216,11 +216,11 @@ pub(super) fn open(
         .ok_or_else(|| DISCONNECTED.into())
 }
 
-pub(super) fn check(key: &MountKey) -> Result<(), String> {
-    let rows = acquire(&|| Ok(()))?
+pub(super) fn check(key: &MountKey, check: Check<'_>) -> Result<(), String> {
+    let rows = acquire(check)?
         .as_mut()
         .ok_or(STALE)?
-        .request(json!({"list":true}), &|| Ok(()))?;
+        .request(json!({"list":true}), check)?;
     if listing(&rows["folders"]).is_some_and(|rows| rows.iter().any(|r| r.key == *key)) {
         Ok(())
     } else {
@@ -257,6 +257,27 @@ pub(crate) fn shutdown() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stop_interrupts_a_reopen_queued_behind_another_window() {
+        use std::cell::Cell;
+        let _busy = CLIENT.lock().unwrap();
+        let polls = Cell::new(0);
+        let token = || {
+            polls.set(polls.get() + 1);
+            if polls.get() > 1 {
+                Err("Stopped".to_owned())
+            } else {
+                Ok(())
+            }
+        };
+        let folder = MountKey {
+            id: 21,
+            path: r"C:\Archives\Example.zip".into(),
+        };
+        assert_eq!(check(&folder, &token), Err("Stopped".to_owned()));
+        assert_eq!(polls.get(), 2);
+    }
 
     #[test]
     fn listing_and_command_replies_do_not_consume_each_other() {

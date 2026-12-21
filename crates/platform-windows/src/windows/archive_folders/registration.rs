@@ -29,16 +29,24 @@ pub(super) struct Registration {
     _base: File,
 }
 
-fn home() -> io::Result<PathBuf> {
-    // SAFETY: ask Windows for the current user's local profile, copy the
-    // terminated path and free the shell allocation exactly once.
-    let mut path = unsafe {
-        let local = SHGetKnownFolderPath(&FOLDERID_LocalAppData, KF_FLAG_DEFAULT, None)?;
+pub(super) fn known_folder(id: &GUID) -> io::Result<PathBuf> {
+    // SAFETY: ask Windows for a known directory and copy the terminated
+    // path before freeing the shell allocation exactly once.
+    let path = unsafe {
+        let local = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None)?;
         use std::os::windows::ffi::OsStringExt as _;
         let result = PathBuf::from(std::ffi::OsString::from_wide(local.as_wide()));
         CoTaskMemFree(Some(local.0.cast()));
         result
     };
+    if !path.is_absolute() {
+        return Err(io::Error::other("Windows did not provide a local folder."));
+    }
+    Ok(path)
+}
+
+fn home() -> io::Result<PathBuf> {
+    let mut path = known_folder(&FOLDERID_LocalAppData)?;
     path.push("ArcForge");
     fs::create_dir_all(&path)?;
     Ok(path)

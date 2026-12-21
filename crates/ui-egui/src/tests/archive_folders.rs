@@ -507,7 +507,7 @@ fn closing_a_folder_checks_the_chosen_windows_view_again() {
                 label: "Test.zip".into(),
             }]
         },
-        |_| Err("The archive folder was replaced.".into()),
+        |_, _| Err("The archive folder was replaced.".into()),
         |_| panic!("never close a stale folder"),
     );
     workspace.poll();
@@ -517,5 +517,63 @@ fn closing_a_folder_checks_the_chosen_windows_view_again() {
     assert_eq!(
         workspace.error.as_deref(),
         Some("The archive folder was replaced.")
+    );
+}
+
+#[test]
+fn archive_folder_titles_preserve_names_and_disambiguate_case_variants() {
+    use arcforge_platform_fs::archive_folders::{MountKey, MountedArchive};
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_archive_folders(|_, _, _| unreachable!(), no_show);
+    workspace.archive_folders.mounts = [
+        ("Field Guide.zip", "mount-1"),
+        ("Field Notes.zip", "mount-2"),
+        ("Field guide.zip", "mount-3"),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, (name, leaf))| MountedArchive {
+        label: name.into(),
+        key: MountKey {
+            id: i as u64 + 1,
+            path: std::path::Path::new("Archives").join(leaf),
+        },
+    })
+    .collect();
+    let menus = workspace.desktop_menus();
+    let MenuEntry::Submenu { entries, .. } = &menus[0] else {
+        panic!("no File menu")
+    };
+    let titles = entries
+        .iter()
+        .filter_map(|entry| match entry {
+            MenuEntry::Submenu { entries, .. } => Some(entries),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|entry| match entry {
+            MenuEntry::Submenu { title, entries, .. }
+                if entries.iter().any(|entry| {
+                    matches!(
+                        entry,
+                        MenuEntry::Item {
+                            command: MenuCommand::Workspace(WorkspaceCommand::OpenMountedFolder(_)),
+                            ..
+                        }
+                    )
+                }) =>
+            {
+                Some(title.as_str())
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        titles,
+        [
+            "Field Guide.zip — mount-1",
+            "Field Notes.zip",
+            "Field guide.zip — mount-3"
+        ]
     );
 }

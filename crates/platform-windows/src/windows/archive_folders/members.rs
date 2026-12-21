@@ -206,33 +206,32 @@ fn key(file: &File) -> io::Result<(u64, u64)> {
     }
 }
 
-pub(super) fn show(folder: &Folder) -> io::Result<()> {
-    use std::ptr::{null, null_mut};
-    use windows_sys::Win32::UI::Shell::ShellExecuteW;
-    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+pub(super) fn show(folder: &Folder, canceled: &dyn Fn() -> bool) -> io::Result<()> {
+    use std::process::{Command, Stdio};
+    use windows_api::Win32::UI::Shell::FOLDERID_Windows;
+    let windows = super::registration::known_folder(&FOLDERID_Windows)?;
     let guard = access::inspect(&folder.path)?;
     if key(&guard)? != (folder.id, FIRST) || !guard.metadata()?.is_dir() {
         return Err(io::Error::other("The archive folder was replaced."));
     }
-    let path = wide(&folder.path);
-    let verb = wide(Path::new("open"));
-    // SAFETY: pin the checked directory until the shell accepts the
-    // request. No command line or working directory comes from the archive.
-    let result = unsafe {
-        ShellExecuteW(
-            null_mut(),
-            verb.as_ptr(),
-            path.as_ptr(),
-            null(),
-            null(),
-            SW_SHOWNORMAL,
-        )
-    } as usize;
-    if result <= 32 {
-        return Err(io::Error::other(format!(
-            "File Explorer could not open the archive folder ({result})."
-        )));
+    // Never wait for the user's shell on the provider command loop.
+    // Launch the system Explorer with one absolute, pinned directory.
+    // Explorer must not inherit the helper's private control streams.
+    if canceled() {
+        return Err(io::Error::other("Opening the folder was canceled."));
     }
+    Command::new(windows.join("explorer.exe"))
+        .current_dir(windows)
+        .arg(&folder.path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| {
+            io::Error::other(format!(
+                "File Explorer could not open the archive folder. {error}"
+            ))
+        })?;
     Ok(())
 }
 

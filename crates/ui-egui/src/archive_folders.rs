@@ -45,7 +45,7 @@ pub type ShowFolder = fn(&MountKey, &dyn Fn() -> Result<(), String>) -> Result<(
 #[derive(Clone, Copy)]
 struct WindowsSession {
     snapshot: fn() -> Vec<MountedArchive>,
-    check: fn(&MountKey) -> Result<(), String>,
+    check: ShowFolder,
     close: fn(&MountKey) -> Result<(), String>,
 }
 
@@ -176,7 +176,7 @@ impl ArchiveWorkspace {
     pub fn set_windows_folder_session(
         &mut self,
         snapshot: fn() -> Vec<MountedArchive>,
-        check: fn(&MountKey) -> Result<(), String>,
+        check: ShowFolder,
         close: fn(&MountKey) -> Result<(), String>,
     ) {
         if let Integration::Available(actions) = &mut self.archive_folders.integration {
@@ -320,7 +320,9 @@ impl ArchiveWorkspace {
                             #[cfg(target_os = "linux")]
                             folder.check().map_err(|e| e.to_string())?;
                             #[cfg(windows)]
-                            (actions.session.ok_or("No archive folder session.")?.check)(&folder)?;
+                            (actions.session.ok_or("No archive folder session.")?.check)(
+                                &folder, &check,
+                            )?;
                             #[cfg(target_os = "linux")]
                             (actions.show)(&folder.path, &check)?;
                             #[cfg(windows)]
@@ -337,7 +339,7 @@ impl ArchiveWorkspace {
                             {
                                 let session =
                                     actions.session.ok_or("No archive folder session.")?;
-                                (session.check)(&folder)?;
+                                (session.check)(&folder, &check)?;
                                 (session.close)(&folder)?;
                                 Ok(Outcome::Message("Archive folder closed.".into()))
                             }

@@ -102,6 +102,11 @@ def make_tar(path):
 def check_shell(view):
     # The third-party client runs in the same standard account as the
     # provider. Accept only the window owned by this exact process.
+    inspected = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-File", "shell.ps1", str(view)],
+        timeout=65,
+        check=False,
+    )
     title = "Choose a projected file"
     script = """
 import tkinter as tk
@@ -124,13 +129,19 @@ if not chosen or Path(chosen) != expected or Path(chosen).read_bytes() != b"unmo
         user.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
         user.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
 
+        user.IsWindowVisible.argtypes = [ctypes.c_void_p]
+        user.IsWindowEnabled.argtypes = [ctypes.c_void_p]
+
         def ready():
             window = user.FindWindowW("#32770", title)
             owner = ctypes.c_ulong()
             if window:
                 user.GetWindowThreadProcessId(window, ctypes.byref(owner))
-            if owner.value == picker.pid:
-                return user.PostMessageW(window, 0x111, 1, 0)
+            if owner.value == picker.pid and user.IsWindowVisible(window) and user.IsWindowEnabled(window):
+                # The native dialog sets its initial selection asynchronously.
+                time.sleep(1)
+                user.GetWindowThreadProcessId(window, ctypes.byref(owner))
+                return owner.value == picker.pid and user.PostMessageW(window, 0x111, 1, 0)
             return False
 
         eventually("the standard user's open dialog", ready)
@@ -140,11 +151,7 @@ if not chosen or Path(chosen) != expected or Path(chosen).read_bytes() != b"unmo
         if picker.poll() is None:
             picker.kill()
             picker.wait()
-    subprocess.run(
-        ["powershell.exe", "-NoProfile", "-NonInteractive", "-File", "shell.ps1", str(view)],
-        timeout=65,
-        check=True,
-    )
+    inspected.check_returncode()
 
 
 def check_locked(path, expected):

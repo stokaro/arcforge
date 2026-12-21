@@ -1237,13 +1237,18 @@ impl ArchiveWorkspace {
     fn mounted_archives_menu(&self) -> MenuEntry {
         let mounts = &self.archive_folders.mounts;
         let enabled = !mounts.is_empty() && self.workspace_idle() && !self.blocks_selection;
+        // Filenames are data. Preserve their case on every desktop.
+        // Case variants need not be adjacent in the sorted list.
+        let mut counts = std::collections::BTreeMap::new();
+        for mount in mounts {
+            let key = arcforge_core::archive::escape_display(&mount.label).to_lowercase();
+            *counts.entry(key).or_insert(0_usize) += 1;
+        }
         let entries = mounts
             .iter()
-            .enumerate()
-            .map(|(index, mount)| {
+            .map(|mount| {
                 let mut label = arcforge_core::archive::escape_display(&mount.label);
-                // The session list is sorted by label. Use the mount directory
-                // to disambiguate both duplicate names and shortened names.
+                let duplicate = counts.get(&label.to_lowercase()).is_some_and(|&n| n > 1);
                 let shortened = label.chars().count() > 44;
                 if shortened {
                     let end: String = label.chars().rev().take(15).collect();
@@ -1254,20 +1259,18 @@ impl ArchiveWorkspace {
                         .chain(end.chars().rev())
                         .collect();
                 }
-                let duplicate = (index > 0 && mounts[index - 1].label == mount.label)
-                    || mounts
-                        .get(index + 1)
-                        .is_some_and(|next| next.label == mount.label);
                 if (shortened || duplicate)
                     && let Some(name) = mount.key.path.file_name()
                 {
                     label.push_str(" — ");
-                    label.push_str(&name.to_string_lossy());
+                    label.push_str(&arcforge_core::archive::escape_display(
+                        &name.to_string_lossy(),
+                    ));
                 }
-                submenu(
-                    &label,
+                MenuEntry::Submenu {
+                    title: label,
                     enabled,
-                    vec![
+                    entries: vec![
                         action(
                             "Open Folder",
                             enabled,
@@ -1283,7 +1286,7 @@ impl ArchiveWorkspace {
                             Command::UnmountArchive(mount.key.clone()),
                         ),
                     ],
-                )
+                }
             })
             .collect();
         let title = if cfg!(windows) {

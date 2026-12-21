@@ -46,7 +46,7 @@ fn execute(
         let root = root
             .as_ref()
             .ok_or_else(|| io::Error::other("No open archive folders."))?;
-        root.show(id)?;
+        root.show(id, &|| token.is_cancelled())?;
         return Ok(json!({ "shown": id }));
     }
     if let Some(id) = request["close"].as_u64() {

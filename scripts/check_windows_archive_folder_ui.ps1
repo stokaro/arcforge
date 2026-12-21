@@ -38,6 +38,25 @@ public static class FolderDesktop {
         SetForegroundWindow(window);
     }
 
+    public static void Search(IntPtr window) {
+        if (GetForegroundWindow() != window) throw new InvalidOperationException("Explorer lost focus.");
+        // Ctrl+F on the Explorer frame selects its own scoped search box.
+        keybd_event(0x11, 0, 0, UIntPtr.Zero);
+        Press(0x46);
+        keybd_event(0x11, 0, 2, UIntPtr.Zero);
+        System.Threading.Thread.Sleep(900);
+        foreach (char c in "CHECKLIST") {
+            if (GetForegroundWindow() != window) throw new InvalidOperationException("Explorer lost focus.");
+            Press((byte)c);
+        }
+        Press(0x0d);
+    }
+    static void Press(byte key) {
+        keybd_event(key, 0, 0, UIntPtr.Zero);
+        keybd_event(key, 0, 2, UIntPtr.Zero);
+        System.Threading.Thread.Sleep(65);
+    }
+
     public static IntPtr Find(int process, string title, string windowClass) {
         IntPtr found = IntPtr.Zero;
         EnumWindows((window, ignored) => {
@@ -69,8 +88,12 @@ function Wait-For([string]$Description, [scriptblock]$Probe) {
 }
 
 function Save-View([IntPtr]$Window, [string]$Name) {
-    [FolderDesktop]::Focus($Window)
-    $null = Wait-For "$Name foreground" { [FolderDesktop]::GetForegroundWindow() -eq $Window }
+    if ($Name -ne 'failure-workspace') {
+        $null = Wait-For "$Name foreground" {
+            [FolderDesktop]::Focus($Window)
+            [FolderDesktop]::GetForegroundWindow() -eq $Window
+        }
+    }
     Start-Sleep -Milliseconds 800
     $bounds = [FolderDesktop+Rect]::new()
     if (-not [FolderDesktop]::GetWindowRect($Window, [ref]$bounds)) { throw "No frame for $Name" }
@@ -196,14 +219,12 @@ if not path or Path(path).read_bytes() != b"ArcForge folder acceptance":
     # Search in the actual Explorer window. Navigate2 with a search-ms
     # URI can open a different view, leaving the old folder unchanged.
     $report.service = [string](Get-Service WSearch -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Status)
-    $keys = New-Object -ComObject WScript.Shell
     Set-Frame $explorer
-    [FolderDesktop]::Focus($explorer)
-    $null = Wait-For 'Explorer foreground' { [FolderDesktop]::GetForegroundWindow() -eq $explorer }
-    $keys.SendKeys('^f')
-    Start-Sleep -Milliseconds 500
-    if ([FolderDesktop]::GetForegroundWindow() -ne $explorer) { throw 'Explorer lost focus.' }
-    $keys.SendKeys('Checklist{ENTER}')
+    $null = Wait-For 'Explorer foreground' {
+        [FolderDesktop]::Focus($explorer)
+        [FolderDesktop]::GetForegroundWindow() -eq $explorer
+    }
+    [FolderDesktop]::Search($explorer)
     try {
         $null = Wait-For 'Explorer search results' {
             try {
@@ -231,7 +252,10 @@ if not path or Path(path).read_bytes() != b"ArcForge folder acceptance":
 } finally {
     $report | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Output 'desktop.json')
     if (-not $app.HasExited) {
-        if ($main -ne [IntPtr]::Zero) { Save-View $main 'failure-workspace' }
+        if ($main -ne [IntPtr]::Zero) {
+            Write-Host "Foreground $([FolderDesktop]::GetForegroundWindow()), application $main"
+            try { Save-View $main 'failure-workspace' } catch { Write-Host "No failure frame: $_" }
+        }
         if ($null -ne $opened) { try { $opened.Quit() } catch { Write-Host $_ } }
         if ($dialog -and -not $dialog.HasExited) { $dialog.Kill() }
         $null = $app.CloseMainWindow()

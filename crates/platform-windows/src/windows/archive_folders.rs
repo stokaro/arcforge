@@ -248,7 +248,7 @@ impl Root {
 
     /// Open only the live placeholder, never an arbitrary path passed
     /// through a shell invocation. Check the source again after queueing.
-    pub fn show(&self, id: u64) -> io::Result<()> {
+    pub fn show(&self, id: u64, canceled: &dyn Fn() -> bool) -> io::Result<()> {
         let (folder, source) = self
             .views
             .active()
@@ -258,7 +258,7 @@ impl Root {
         if !source.current() {
             return Err(io::Error::other("The archive changed. Open it again."));
         }
-        members::show(&folder)
+        members::show(&folder, canceled)
     }
 
     pub fn close(&self, id: u64) -> io::Result<()> {
