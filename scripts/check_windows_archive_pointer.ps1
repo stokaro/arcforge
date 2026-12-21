@@ -360,6 +360,19 @@ function Save-ArchiveDrop([IntPtr]$Window, [string]$Path, [string]$OriginalHash)
     }
 }
 
+function Wait-DragLabel($Source, [string]$Status, [int]$SourceX, [int]$SourceY) {
+    # Shown can arrive before the child handles movement. Keep moving one
+    # pixel around its center until MouseMove confirms the hit. No button
+    # is down here. The caller starts the OLE drag exactly once.
+    $point = @{ offset = 1 }
+    $null = Wait-For 'mouse movement on the file label' {
+        if ($Source.HasExited) { throw 'The drag fixture exited before the mouse reached its label.' }
+        if ('over-label' -cin (Get-Content -LiteralPath $Status)) { return $true }
+        [ArchiveMenuDesktop]::MoveOverProcess($Source.Id, $SourceX + $point.offset, $SourceY)
+        $point.offset = -$point.offset
+    }
+}
+
 function Drop-ExternalFile([string]$Path, [string]$Name, [IntPtr]$Target, [int]$TargetProcess) {
     $status = Join-Path $Output "$Name-drag-source.log"
     # Windows PowerShell supplies the WinForms STA source as a separate
@@ -386,11 +399,7 @@ function Drop-ExternalFile([string]$Path, [string]$Name, [IntPtr]$Target, [int]$
         $to = [ArchiveMenuDesktop]::Frame($Target)
         $sourceX = $from.Left + [int]($from.Width / 2)
         $sourceY = $from.Top + [int]($from.Height * 0.7)
-        [ArchiveMenuDesktop]::MoveOverProcess($source.Id, $sourceX, $sourceY)
-        $null = Wait-For 'mouse movement on the file label' {
-            if ($source.HasExited) { throw 'The drag fixture exited before the mouse reached its label.' }
-            'over-label' -cin (Get-Content -LiteralPath $status)
-        }
+        Wait-DragLabel $source $status $sourceX $sourceY
         [ArchiveMenuDesktop]::MoveOverProcess($source.Id, $sourceX, $sourceY)
         [ArchiveMenuDesktop]::Button(0x0002)
         try {
