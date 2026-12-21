@@ -1,0 +1,74 @@
+name: Watch protected folder access by native indexers
+
+on:
+  push:
+    branches: [probe/p2-folder-index]
+
+permissions:
+  contents: read
+
+jobs:
+  archive-folder:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 70
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare the disposable runner
+        run: |
+          cat /etc/os-release
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            baloo6 localsearch libglib2.0-bin fonts-dejavu-core fuse3 dbus-x11 zsh fish libarchive-tools tar python3 xz-utils bzip2 zstd 7zip pkg-config \
+            libxkbcommon-dev libxkbcommon-x11-0 libx11-xcb1 libxcursor1 libxinerama1 libglx-mesa0 libwayland-dev libx11-dev libxrandr-dev libxi-dev \
+            libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri libadwaita-1-dev fonts-cantarell libxcb-cursor0 \
+            adwaita-icon-theme shared-mime-info dbus-bin gvfs-backends xvfb xauth xdg-user-dirs
+          dpkg-query -W baloo6 localsearch fuse3
+          ls -l /dev/fuse
+          uname -r
+          test "$(id -u)" != 0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+      - name: Observe directory and file reads in a disposable build
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          path = Path("apps/arcforge-cli/src/mount/filesystem.rs")
+          code = path.read_text()
+          for op in ("opendir","readdir","readdirplus","lookup","open","read"):
+              match = re.search(r"^    fn " + op + r"\([^{}]+?\) \{\n", code, re.MULTILINE)
+              assert match, op
+              code = code[:match.end()] + f'        eprintln!("observed {op}");\n' + code[match.end():]
+          path.write_text(code)
+          PY
+          cargo build --locked -p arcforge-cli
+      - name: Check LocalSearch and Baloo with positive and negative controls
+        timeout-minutes: 14
+        run: |
+          failed=0
+          for name in baloo localsearch; do
+            out="$RUNNER_TEMP/Indexers/$name"
+            mkdir -p "$out"
+            bash scripts/check_runtime_index.sh "$name" "$out" --cli target/debug/afc >"$out/run.log" 2>&1 || failed=1
+            tail -22 "$out/run.log" | cut -c1-253
+            if test -f "$out/index.log"; then tail -10 "$out/index.log" | cut -c1-253; fi
+          done
+          exit "$failed"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: mount-indexers
+          path: ${{ runner.temp }}/Indexers/
+          retention-days: 7
+          if-no-files-found: warn

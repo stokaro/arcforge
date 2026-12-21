@@ -8,7 +8,6 @@ import select
 import signal
 import subprocess as sp
 import time
-import zipfile
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("indexer", choices=["localsearch", "baloo"])
@@ -38,7 +37,7 @@ def output(*args):
 @contextlib.contextmanager
 def process(log, command, stop):
     with (out / log).open("w") as stream:
-        proc = sp.Popen(command, stdout=sp.PIPE if log == "mount.log" else stream, stderr=stream)
+        proc = sp.Popen(command, stdin=sp.PIPE if log == "mount.log" else sp.DEVNULL, stdout=sp.PIPE if log == "mount.log" else stream, stderr=stream)
         try:
             yield proc
         finally:
@@ -55,13 +54,18 @@ def mount():
         (point / (hidden + ".txt")).write_bytes(test_data)
         yield point
         return
-    archive = runtime.parent / "Example.zip"
-    with zipfile.ZipFile(archive, "x", compression=zipfile.ZIP_DEFLATED) as z:
-        z.writestr(hidden + ".txt", test_data)
-        for i in range(1536):
-            z.writestr(f"Library/{i // 64}/Slide{i}.txt", test_data)
+    archive = runtime.parent / "Example.7z"
+    item = runtime.parent / (hidden + ".txt")
+    item.write_bytes(test_data)
+    password = os.urandom(18).hex().encode() + b"\n"
+    sp.run([args.cli.resolve(), "create", archive, item, "--password-stdin", "--encrypt-names"],
+           input=password, check=True, capture_output=True, timeout=30)
+    item.unlink()
     original = archive.read_bytes()
-    with process("mount.log", [args.cli.resolve(), "mount", "--json", "--idle-seconds", "600", archive], signal.SIGINT) as child:
+    with process("mount.log", [args.cli.resolve(), "mount", "--json", "--idle-seconds", "600",
+                               "--include-protected", "--password-stdin", archive], signal.SIGINT) as child:
+        with child.stdin:
+            child.stdin.write(password)
         assert select.select([child.stdout], [], [], 30)[0]
         ready = child.stdout.readline()
         if not ready:
