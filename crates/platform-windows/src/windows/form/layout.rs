@@ -102,6 +102,7 @@ impl Room<'_> {
                         previews: Some(samples),
                         ..
                     } = &controls.kind
+                        && row.icon_choices.is_some_and(|choices| !choices.is_empty())
                     {
                         let gap = ruler.x(5);
                         let side = samples.size(controls.control, (field - 2 * gap) / 3);

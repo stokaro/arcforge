@@ -301,7 +301,7 @@ impl RowControls {
                     self.control.choose(*selected.borrow().latest());
                 }
                 if let Some(samples) = previews {
-                    samples.sync(self.control, row.icon_choices.unwrap_or_default());
+                    moves |= samples.sync(self.control, row.icon_choices.unwrap_or_default());
                 }
             }
             (Kind::Button, Value::Button { .. }) => {
