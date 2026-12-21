@@ -590,9 +590,14 @@ screenshot topics.
   entry (#330) and the fixture's 108 bytes.
 - **151** opens `workspace-direct.zip`, a copy of the demo archive that the
   harness writes before the run, and chooses File > Direct Mode (#102). The
-  observer captures the platform's alert and chooses Turn On: the Windows
-  task dialog's button, or the GTK alert's mnemonic. Before the alert the
-  run checks that the copy still has the demo archive's bytes.
+  observer captures the platform's alert and chooses Turn On. Windows
+  normally exposes command 100 and Cancel as ID 2. If UI Automation omits
+  either ID, the observer requires the visible question naming
+  `workspace-direct.zip`, the same process and owner, and both enabled
+  buttons in order. It invokes the actual Turn On element and records the
+  missing IDs. Any contradictory ID fails the check. GTK uses the alert's
+  mnemonic. The harness verifies that the file still matches the demo ZIP
+  before the answer.
 - **152** selects the Markdown file and renames it through the inline
   editor, into which the shell types `Changes` and Return. Direct Mode
   saves at once. The readiness record requires the mode on, its line in the
