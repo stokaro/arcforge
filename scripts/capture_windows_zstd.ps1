@@ -15,21 +15,22 @@ try {
     $window = Wait-For 'Archive workspace' {
         $app.Refresh()
         if ($app.HasExited) { throw "ArcForge exited with $($app.ExitCode)." }
-        $handle = [ArcForgeDesktop]::Find($app.Id, 'Workshop.zip - ArcForge', $true)
+        $handle = [ArcForgeDesktop]::Find($app.Id, 'ArcForge', $false)
         if ($handle -ne [IntPtr]::Zero) {
             if ([ArcForgeDesktop]::GetForegroundWindow() -ne $handle) {
                 [void][ArcForgeDesktop]::SetForegroundWindow($handle)
             }
             if ([ArcForgeDesktop]::GetForegroundWindow() -eq $handle -and
-                (Find-Row $handle 'Agenda.txt')) { $handle }
+                [ArcForgeDesktop]::FrameBounds($handle)[2] -gt 640) { $handle }
         }
     } 40
     [ArcForgeDesktop]::MoveIntoView($window)
-    Start-Sleep -Milliseconds 800
-    $row = (Find-Row $window 'Agenda.txt').Current.BoundingRectangle
+    Start-Sleep -Milliseconds 1600
+    $bounds = [ArcForgeDesktop]::FrameBounds($window)
+    Write-Host ([ArcForgeDesktop]::Describe($app.Id) -join ', ')
     $scale = [ArcForgeDesktop]::GetDpiForWindow($window) / 96.0
     Write-Host "Workspace at $([ArcForgeDesktop]::FrameBounds($window) -join ',') scale $scale"
-    [ArcForgeDesktop]::ClickAt($window, ($row.Left + 50 * $scale), ($row.Top + $row.Height / 2), $true)
+    [ArcForgeDesktop]::ClickAt($window, ($bounds[0] + 370 * $scale), ($bounds[1] + 207 * $scale), $true)
     $count = 0
     foreach ($name in '01-level','02-dictionary') {
         foreach ($key in 'Enter','Escape') {
@@ -53,10 +54,13 @@ try {
     }
     if (-not $app.WaitForExit(20000) -or $app.ExitCode -ne 0) { throw 'ArcForge did not finish normally.' }
 } catch {
-    if ($window -and -not $app.HasExited) {
-        $null = [ArcForgeDesktop]::Capture($window,$app.Id,"$folder/failure.png")
+    $errorRecord = $_
+    Write-Host ([ArcForgeDesktop]::Describe($app.Id) -join ', ')
+    if ($window -ne [IntPtr]::Zero -and -not $app.HasExited) {
+        try { $null = [ArcForgeDesktop]::Capture($window,$app.Id,"$folder/failure.png") }
+        catch { Write-Warning $_ }
     }
-    throw
+    throw $errorRecord
 } finally {
     if (-not $app.HasExited) { $app.Kill(); $app.WaitForExit() }
 }
