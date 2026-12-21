@@ -7,440 +7,80 @@
   "cases": {
     "tar": {
       "old": [
-        {
-          "elapsed_ns": 1407076291,
-          "user_s": 0.268634,
-          "system_s": 1.086578,
-          "rss_bytes": 138919936,
-          "bytes": 120248320
-        },
-        {
-          "elapsed_ns": 1425821500,
-          "user_s": 0.27697499999999997,
-          "system_s": 1.126039,
-          "rss_bytes": 139132928,
-          "bytes": 120248320
-        },
-        {
-          "elapsed_ns": 1419445750,
-          "user_s": 0.269717,
-          "system_s": 1.102849,
-          "rss_bytes": 138838016,
-          "bytes": 120248320
-        },
-        {
-          "elapsed_ns": 1374724500,
-          "user_s": 0.262078,
-          "system_s": 1.083304,
-          "rss_bytes": 138772480,
-          "bytes": 120248320
-        },
-        {
-          "elapsed_ns": 1420341083,
-          "user_s": 0.26477,
-          "system_s": 1.094825,
-          "rss_bytes": 138739712,
-          "bytes": 120248320
-        },
-        {
-          "elapsed_ns": 1375939166,
-          "user_s": 0.257003,
-          "system_s": 1.059595,
-          "rss_bytes": 138772480,
-          "bytes": 120248320
-        },
-        {
-          "elapsed_ns": 1338681250,
-          "user_s": 0.2585,
-          "system_s": 1.064269,
-          "rss_bytes": 138969088,
-          "bytes": 120248320
-        },
-        {
-          "elapsed_ns": 1349569917,
-          "user_s": 0.259439,
-          "system_s": 1.066934,
-          "rss_bytes": 138690560,
-          "bytes": 120248320
-        },
-        {
-          "elapsed_ns": 1335971667,
-          "user_s": 0.257468,
-          "system_s": 1.056131,
-          "rss_bytes": 138723328,
-          "bytes": 120248320
-        },
-        {
-          "elapsed_ns": 1353853750,
-          "user_s": 0.259062,
-          "system_s": 1.06872,
-          "rss_bytes": 138739712,
-          "bytes": 120248320
-        }
+        {"elapsed_ns":1407076291,"user_s":0.268634,"system_s":1.086578,"rss_bytes":138919936,"bytes":120248320},
+        {"elapsed_ns":1425821500,"user_s":0.27697499999999997,"system_s":1.126039,"rss_bytes":139132928,"bytes":120248320},
+        {"elapsed_ns":1419445750,"user_s":0.269717,"system_s":1.102849,"rss_bytes":138838016,"bytes":120248320},
+        {"elapsed_ns":1374724500,"user_s":0.262078,"system_s":1.083304,"rss_bytes":138772480,"bytes":120248320},
+        {"elapsed_ns":1420341083,"user_s":0.26477,"system_s":1.094825,"rss_bytes":138739712,"bytes":120248320},
+        {"elapsed_ns":1375939166,"user_s":0.257003,"system_s":1.059595,"rss_bytes":138772480,"bytes":120248320},
+        {"elapsed_ns":1338681250,"user_s":0.2585,"system_s":1.064269,"rss_bytes":138969088,"bytes":120248320},
+        {"elapsed_ns":1349569917,"user_s":0.259439,"system_s":1.066934,"rss_bytes":138690560,"bytes":120248320},
+        {"elapsed_ns":1335971667,"user_s":0.257468,"system_s":1.056131,"rss_bytes":138723328,"bytes":120248320},
+        {"elapsed_ns":1353853750,"user_s":0.259062,"system_s":1.06872,"rss_bytes":138739712,"bytes":120248320}
       ],
       "new": [
-        {
-          "elapsed_ns": 1405715875,
-          "user_s": 0.330866,
-          "system_s": 1.036731,
-          "rss_bytes": 30113792,
-          "bytes": 120248320
-        },
-        {
-          "elapsed_ns": 1394700000,
-          "user_s": 0.330283,
-          "system_s": 1.023452,
-          "rss_bytes": 29327360,
-          "bytes": 120248320
-        },
-        {
-          "elapsed_ns": 1376847916,
-          "user_s": 0.324214,
-          "system_s": 0.994911,
-          "rss_bytes": 28180480,
-          "bytes": 120248320
-        },
-        {
-          "elapsed_ns": 1395679666,
-          "user_s": 0.32737099999999997,
-          "system_s": 1.016048,
-          "rss_bytes": 29130752,
-          "bytes": 120248320
-        },
-        {
-          "elapsed_ns": 1350274750,
-          "user_s": 0.32142699999999996,
-          "system_s": 0.996123,
-          "rss_bytes": 28360704,
-          "bytes": 120248320
-        },
-        {
-          "elapsed_ns": 1355496084,
-          "user_s": 0.322584,
-          "system_s": 0.9922449999999999,
-          "rss_bytes": 28590080,
-          "bytes": 120248320
-        },
-        {
-          "elapsed_ns": 1321254042,
-          "user_s": 0.312814,
-          "system_s": 0.972776,
-          "rss_bytes": 28721152,
-          "bytes": 120248320
-        },
-        {
-          "elapsed_ns": 1320443375,
-          "user_s": 0.316409,
-          "system_s": 0.969478,
-          "rss_bytes": 28770304,
-          "bytes": 120248320
-        },
-        {
-          "elapsed_ns": 1333472208,
-          "user_s": 0.315797,
-          "system_s": 0.977108,
-          "rss_bytes": 28606464,
-          "bytes": 120248320
-        },
-        {
-          "elapsed_ns": 1343862916,
-          "user_s": 0.31838299999999997,
-          "system_s": 0.9799279999999999,
-          "rss_bytes": 28606464,
-          "bytes": 120248320
-        }
+        {"elapsed_ns":1405715875,"user_s":0.330866,"system_s":1.036731,"rss_bytes":30113792,"bytes":120248320},
+        {"elapsed_ns":1394700000,"user_s":0.330283,"system_s":1.023452,"rss_bytes":29327360,"bytes":120248320},
+        {"elapsed_ns":1376847916,"user_s":0.324214,"system_s":0.994911,"rss_bytes":28180480,"bytes":120248320},
+        {"elapsed_ns":1395679666,"user_s":0.32737099999999997,"system_s":1.016048,"rss_bytes":29130752,"bytes":120248320},
+        {"elapsed_ns":1350274750,"user_s":0.32142699999999996,"system_s":0.996123,"rss_bytes":28360704,"bytes":120248320},
+        {"elapsed_ns":1355496084,"user_s":0.322584,"system_s":0.9922449999999999,"rss_bytes":28590080,"bytes":120248320},
+        {"elapsed_ns":1321254042,"user_s":0.312814,"system_s":0.972776,"rss_bytes":28721152,"bytes":120248320},
+        {"elapsed_ns":1320443375,"user_s":0.316409,"system_s":0.969478,"rss_bytes":28770304,"bytes":120248320},
+        {"elapsed_ns":1333472208,"user_s":0.315797,"system_s":0.977108,"rss_bytes":28606464,"bytes":120248320},
+        {"elapsed_ns":1343862916,"user_s":0.31838299999999997,"system_s":0.9799279999999999,"rss_bytes":28606464,"bytes":120248320}
       ]
     },
     "tar.gz": {
       "old": [
-        {
-          "elapsed_ns": 164496125,
-          "user_s": 0.35445,
-          "system_s": 0.079714,
-          "rss_bytes": 33062912,
-          "bytes": 5266352
-        },
-        {
-          "elapsed_ns": 164180917,
-          "user_s": 0.35411,
-          "system_s": 0.07944,
-          "rss_bytes": 32473088,
-          "bytes": 5266352
-        },
-        {
-          "elapsed_ns": 161678042,
-          "user_s": 0.354216,
-          "system_s": 0.07924099999999999,
-          "rss_bytes": 32440320,
-          "bytes": 5266352
-        },
-        {
-          "elapsed_ns": 158791875,
-          "user_s": 0.35490299999999997,
-          "system_s": 0.07919899999999999,
-          "rss_bytes": 32260096,
-          "bytes": 5266352
-        },
-        {
-          "elapsed_ns": 159628625,
-          "user_s": 0.35514399999999996,
-          "system_s": 0.079916,
-          "rss_bytes": 31932416,
-          "bytes": 5266352
-        },
-        {
-          "elapsed_ns": 156466417,
-          "user_s": 0.353317,
-          "system_s": 0.079288,
-          "rss_bytes": 32473088,
-          "bytes": 5266352
-        },
-        {
-          "elapsed_ns": 156804791,
-          "user_s": 0.355751,
-          "system_s": 0.08022399999999999,
-          "rss_bytes": 32407552,
-          "bytes": 5266352
-        },
-        {
-          "elapsed_ns": 159644416,
-          "user_s": 0.350002,
-          "system_s": 0.08141,
-          "rss_bytes": 32129024,
-          "bytes": 5266352
-        },
-        {
-          "elapsed_ns": 158175833,
-          "user_s": 0.353633,
-          "system_s": 0.079495,
-          "rss_bytes": 32309248,
-          "bytes": 5266352
-        },
-        {
-          "elapsed_ns": 155396958,
-          "user_s": 0.35062,
-          "system_s": 0.079431,
-          "rss_bytes": 32260096,
-          "bytes": 5266352
-        }
+        {"elapsed_ns":164496125,"user_s":0.35445,"system_s":0.079714,"rss_bytes":33062912,"bytes":5266352},
+        {"elapsed_ns":164180917,"user_s":0.35411,"system_s":0.07944,"rss_bytes":32473088,"bytes":5266352},
+        {"elapsed_ns":161678042,"user_s":0.354216,"system_s":0.07924099999999999,"rss_bytes":32440320,"bytes":5266352},
+        {"elapsed_ns":158791875,"user_s":0.35490299999999997,"system_s":0.07919899999999999,"rss_bytes":32260096,"bytes":5266352},
+        {"elapsed_ns":159628625,"user_s":0.35514399999999996,"system_s":0.079916,"rss_bytes":31932416,"bytes":5266352},
+        {"elapsed_ns":156466417,"user_s":0.353317,"system_s":0.079288,"rss_bytes":32473088,"bytes":5266352},
+        {"elapsed_ns":156804791,"user_s":0.355751,"system_s":0.08022399999999999,"rss_bytes":32407552,"bytes":5266352},
+        {"elapsed_ns":159644416,"user_s":0.350002,"system_s":0.08141,"rss_bytes":32129024,"bytes":5266352},
+        {"elapsed_ns":158175833,"user_s":0.353633,"system_s":0.079495,"rss_bytes":32309248,"bytes":5266352},
+        {"elapsed_ns":155396958,"user_s":0.35062,"system_s":0.079431,"rss_bytes":32260096,"bytes":5266352}
       ],
       "new": [
-        {
-          "elapsed_ns": 136394875,
-          "user_s": 0.327523,
-          "system_s": 0.076334,
-          "rss_bytes": 27377664,
-          "bytes": 5266352
-        },
-        {
-          "elapsed_ns": 134891166,
-          "user_s": 0.325588,
-          "system_s": 0.07617,
-          "rss_bytes": 28393472,
-          "bytes": 5266352
-        },
-        {
-          "elapsed_ns": 140424875,
-          "user_s": 0.326632,
-          "system_s": 0.076691,
-          "rss_bytes": 28442624,
-          "bytes": 5266352
-        },
-        {
-          "elapsed_ns": 134837667,
-          "user_s": 0.329497,
-          "system_s": 0.07532799999999999,
-          "rss_bytes": 27705344,
-          "bytes": 5266352
-        },
-        {
-          "elapsed_ns": 128596958,
-          "user_s": 0.324932,
-          "system_s": 0.075388,
-          "rss_bytes": 30474240,
-          "bytes": 5266352
-        },
-        {
-          "elapsed_ns": 129358500,
-          "user_s": 0.325982,
-          "system_s": 0.076074,
-          "rss_bytes": 27590656,
-          "bytes": 5266352
-        },
-        {
-          "elapsed_ns": 133978542,
-          "user_s": 0.328771,
-          "system_s": 0.075589,
-          "rss_bytes": 28033024,
-          "bytes": 5266352
-        },
-        {
-          "elapsed_ns": 131857083,
-          "user_s": 0.325434,
-          "system_s": 0.077222,
-          "rss_bytes": 28114944,
-          "bytes": 5266352
-        },
-        {
-          "elapsed_ns": 130528958,
-          "user_s": 0.326799,
-          "system_s": 0.076858,
-          "rss_bytes": 27607040,
-          "bytes": 5266352
-        },
-        {
-          "elapsed_ns": 128083792,
-          "user_s": 0.32918,
-          "system_s": 0.075068,
-          "rss_bytes": 30670848,
-          "bytes": 5266352
-        }
+        {"elapsed_ns":136394875,"user_s":0.327523,"system_s":0.076334,"rss_bytes":27377664,"bytes":5266352},
+        {"elapsed_ns":134891166,"user_s":0.325588,"system_s":0.07617,"rss_bytes":28393472,"bytes":5266352},
+        {"elapsed_ns":140424875,"user_s":0.326632,"system_s":0.076691,"rss_bytes":28442624,"bytes":5266352},
+        {"elapsed_ns":134837667,"user_s":0.329497,"system_s":0.07532799999999999,"rss_bytes":27705344,"bytes":5266352},
+        {"elapsed_ns":128596958,"user_s":0.324932,"system_s":0.075388,"rss_bytes":30474240,"bytes":5266352},
+        {"elapsed_ns":129358500,"user_s":0.325982,"system_s":0.076074,"rss_bytes":27590656,"bytes":5266352},
+        {"elapsed_ns":133978542,"user_s":0.328771,"system_s":0.075589,"rss_bytes":28033024,"bytes":5266352},
+        {"elapsed_ns":131857083,"user_s":0.325434,"system_s":0.077222,"rss_bytes":28114944,"bytes":5266352},
+        {"elapsed_ns":130528958,"user_s":0.326799,"system_s":0.076858,"rss_bytes":27607040,"bytes":5266352},
+        {"elapsed_ns":128083792,"user_s":0.32918,"system_s":0.075068,"rss_bytes":30670848,"bytes":5266352}
       ]
     },
     "zip": {
       "old": [
-        {
-          "elapsed_ns": 352907084,
-          "user_s": 0.255064,
-          "system_s": 0.085702,
-          "rss_bytes": 21053440,
-          "bytes": 6307906
-        },
-        {
-          "elapsed_ns": 347595666,
-          "user_s": 0.25106,
-          "system_s": 0.083331,
-          "rss_bytes": 21282816,
-          "bytes": 6307906
-        },
-        {
-          "elapsed_ns": 348384833,
-          "user_s": 0.251182,
-          "system_s": 0.083412,
-          "rss_bytes": 21102592,
-          "bytes": 6307906
-        },
-        {
-          "elapsed_ns": 350098375,
-          "user_s": 0.251757,
-          "system_s": 0.084646,
-          "rss_bytes": 20971520,
-          "bytes": 6307906
-        },
-        {
-          "elapsed_ns": 350725167,
-          "user_s": 0.251179,
-          "system_s": 0.08358499999999999,
-          "rss_bytes": 21282816,
-          "bytes": 6307906
-        },
-        {
-          "elapsed_ns": 350049375,
-          "user_s": 0.251233,
-          "system_s": 0.084232,
-          "rss_bytes": 21168128,
-          "bytes": 6307906
-        },
-        {
-          "elapsed_ns": 349507291,
-          "user_s": 0.25152599999999997,
-          "system_s": 0.083965,
-          "rss_bytes": 21299200,
-          "bytes": 6307906
-        },
-        {
-          "elapsed_ns": 348849583,
-          "user_s": 0.251095,
-          "system_s": 0.083565,
-          "rss_bytes": 21168128,
-          "bytes": 6307906
-        },
-        {
-          "elapsed_ns": 349111083,
-          "user_s": 0.252174,
-          "system_s": 0.083704,
-          "rss_bytes": 21102592,
-          "bytes": 6307906
-        },
-        {
-          "elapsed_ns": 348530041,
-          "user_s": 0.250895,
-          "system_s": 0.083178,
-          "rss_bytes": 21266432,
-          "bytes": 6307906
-        }
+        {"elapsed_ns":352907084,"user_s":0.255064,"system_s":0.085702,"rss_bytes":21053440,"bytes":6307906},
+        {"elapsed_ns":347595666,"user_s":0.25106,"system_s":0.083331,"rss_bytes":21282816,"bytes":6307906},
+        {"elapsed_ns":348384833,"user_s":0.251182,"system_s":0.083412,"rss_bytes":21102592,"bytes":6307906},
+        {"elapsed_ns":350098375,"user_s":0.251757,"system_s":0.084646,"rss_bytes":20971520,"bytes":6307906},
+        {"elapsed_ns":350725167,"user_s":0.251179,"system_s":0.08358499999999999,"rss_bytes":21282816,"bytes":6307906},
+        {"elapsed_ns":350049375,"user_s":0.251233,"system_s":0.084232,"rss_bytes":21168128,"bytes":6307906},
+        {"elapsed_ns":349507291,"user_s":0.25152599999999997,"system_s":0.083965,"rss_bytes":21299200,"bytes":6307906},
+        {"elapsed_ns":348849583,"user_s":0.251095,"system_s":0.083565,"rss_bytes":21168128,"bytes":6307906},
+        {"elapsed_ns":349111083,"user_s":0.252174,"system_s":0.083704,"rss_bytes":21102592,"bytes":6307906},
+        {"elapsed_ns":348530041,"user_s":0.250895,"system_s":0.083178,"rss_bytes":21266432,"bytes":6307906}
       ],
       "new": [
-        {
-          "elapsed_ns": 340269541,
-          "user_s": 0.245004,
-          "system_s": 0.08212699999999999,
-          "rss_bytes": 21528576,
-          "bytes": 6307906
-        },
-        {
-          "elapsed_ns": 341654625,
-          "user_s": 0.245381,
-          "system_s": 0.082269,
-          "rss_bytes": 21479424,
-          "bytes": 6307906
-        },
-        {
-          "elapsed_ns": 341367292,
-          "user_s": 0.24553599999999998,
-          "system_s": 0.082675,
-          "rss_bytes": 21577728,
-          "bytes": 6307906
-        },
-        {
-          "elapsed_ns": 342113083,
-          "user_s": 0.24464999999999998,
-          "system_s": 0.08286299999999999,
-          "rss_bytes": 21250048,
-          "bytes": 6307906
-        },
-        {
-          "elapsed_ns": 343835583,
-          "user_s": 0.24509499999999998,
-          "system_s": 0.08343199999999999,
-          "rss_bytes": 21544960,
-          "bytes": 6307906
-        },
-        {
-          "elapsed_ns": 350585333,
-          "user_s": 0.248961,
-          "system_s": 0.08467899999999999,
-          "rss_bytes": 21348352,
-          "bytes": 6307906
-        },
-        {
-          "elapsed_ns": 342939250,
-          "user_s": 0.24523299999999998,
-          "system_s": 0.082727,
-          "rss_bytes": 21659648,
-          "bytes": 6307906
-        },
-        {
-          "elapsed_ns": 340686417,
-          "user_s": 0.245113,
-          "system_s": 0.08268099999999999,
-          "rss_bytes": 21643264,
-          "bytes": 6307906
-        },
-        {
-          "elapsed_ns": 340851958,
-          "user_s": 0.245107,
-          "system_s": 0.08267,
-          "rss_bytes": 21528576,
-          "bytes": 6307906
-        },
-        {
-          "elapsed_ns": 340803500,
-          "user_s": 0.24487599999999998,
-          "system_s": 0.082658,
-          "rss_bytes": 21463040,
-          "bytes": 6307906
-        }
+        {"elapsed_ns":340269541,"user_s":0.245004,"system_s":0.08212699999999999,"rss_bytes":21528576,"bytes":6307906},
+        {"elapsed_ns":341654625,"user_s":0.245381,"system_s":0.082269,"rss_bytes":21479424,"bytes":6307906},
+        {"elapsed_ns":341367292,"user_s":0.24553599999999998,"system_s":0.082675,"rss_bytes":21577728,"bytes":6307906},
+        {"elapsed_ns":342113083,"user_s":0.24464999999999998,"system_s":0.08286299999999999,"rss_bytes":21250048,"bytes":6307906},
+        {"elapsed_ns":343835583,"user_s":0.24509499999999998,"system_s":0.08343199999999999,"rss_bytes":21544960,"bytes":6307906},
+        {"elapsed_ns":350585333,"user_s":0.248961,"system_s":0.08467899999999999,"rss_bytes":21348352,"bytes":6307906},
+        {"elapsed_ns":342939250,"user_s":0.24523299999999998,"system_s":0.082727,"rss_bytes":21659648,"bytes":6307906},
+        {"elapsed_ns":340686417,"user_s":0.245113,"system_s":0.08268099999999999,"rss_bytes":21643264,"bytes":6307906},
+        {"elapsed_ns":340851958,"user_s":0.245107,"system_s":0.08267,"rss_bytes":21528576,"bytes":6307906},
+        {"elapsed_ns":340803500,"user_s":0.24487599999999998,"system_s":0.082658,"rss_bytes":21463040,"bytes":6307906}
       ]
     }
   }
