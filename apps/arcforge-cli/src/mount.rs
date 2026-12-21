@@ -130,12 +130,21 @@ pub(super) fn run(args: Mount, stdout: &mut dyn Write) -> Output {
     }
 }
 
-fn ready_line(path: &Path, omitted: usize, json: bool) -> Result<Vec<u8>, ArchiveError> {
+fn ready_line(
+    path: &Path,
+    omitted: usize,
+    revision: &str,
+    interpretation: Option<&str>,
+    json: bool,
+) -> Result<Vec<u8>, ArchiveError> {
     if json {
         let path = path
             .to_str()
             .ok_or_else(|| ArchiveError::Io("The runtime path must be UTF-8 for --json.".into()))?;
-        let data = serde_json::json!({"path": path, "omitted": omitted, "read_only": true});
+        let data = serde_json::json!({
+            "path": path, "omitted": omitted, "read_only": true,
+            "metadata_revision": revision, "interpretation": interpretation,
+        });
         Ok(crate::envelope::json_line("mount", data).into_bytes())
     } else {
         let mut bytes = path.as_os_str().as_encoded_bytes().to_vec();
@@ -151,10 +160,10 @@ fn manage(args: &Mount, stdout: &mut dyn Write) -> io::Result<()> {
     if let Some(path) = &args.unmount {
         let folder = folders
             .iter()
-            .find(|f| f.path().as_os_str() == path.as_os_str())
+            .find(|f| f.key.path.as_os_str() == path.as_os_str())
             .ok_or_else(|| io::Error::other("Choose a folder shown by afc mount --list."))?;
         let result = if args.json.json {
-            let path = utf8(folder.path())?;
+            let path = utf8(&folder.key.path)?;
             Some(crate::envelope::json_line(
                 "mount",
                 serde_json::json!({"unmounted": path}),
@@ -162,7 +171,7 @@ fn manage(args: &Mount, stdout: &mut dyn Write) -> io::Result<()> {
         } else {
             None
         };
-        folder.unmount()?;
+        folder.key.unmount()?;
         if let Some(result) = result {
             stdout.write_all(result.as_bytes())?;
         }
@@ -171,7 +180,7 @@ fn manage(args: &Mount, stdout: &mut dyn Write) -> io::Result<()> {
             .iter()
             .map(|f| {
                 Ok(serde_json::json!({
-                    "archive":f.label(), "path":utf8(f.path())?, "read_only":true,
+                    "archive": f.label, "path": utf8(&f.key.path)?, "read_only":true,
                 }))
             })
             .collect::<io::Result<Vec<_>>>()?;
@@ -179,8 +188,8 @@ fn manage(args: &Mount, stdout: &mut dyn Write) -> io::Result<()> {
         stdout.write_all(line.as_bytes())?;
     } else {
         for folder in folders {
-            stdout.write_all(folder.path().as_os_str().as_encoded_bytes())?;
-            writeln!(stdout, "\t{}", folder.label())?;
+            stdout.write_all(folder.key.path.as_os_str().as_encoded_bytes())?;
+            writeln!(stdout, "\t{}", folder.label)?;
         }
     }
     stdout.flush()
@@ -213,7 +222,13 @@ fn serve(
     if cancel.is_cancelled() {
         return Err(ArchiveError::Cancelled);
     }
-    let ready = ready_line(&point.path, source.omitted(), args.json.json)?;
+    let ready = ready_line(
+        &point.path,
+        source.omitted(),
+        source.revision(),
+        source.interpretation(),
+        args.json.json,
+    )?;
     let _ = point.label(archive);
     let session = connection::Connection::start(folder, point).map_err(|error| {
         ArchiveError::Io(format!(

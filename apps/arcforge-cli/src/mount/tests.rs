@@ -238,9 +238,38 @@ fn mount_reads_have_no_gaps_across_ranges_and_never_switch_to_a_replacement() {
 }
 
 #[test]
+fn the_mount_reply_identifies_the_opened_revision_and_interpretation() {
+    let dir = private();
+    let path = fixture(dir.path(), CreateCompression::Stored);
+    let cancel = CancellationToken::new();
+    let volume = Volume::open(&path, &cancel).unwrap();
+    let ready = ready_line(
+        Path::new("/mount"),
+        volume.omitted(),
+        volume.revision(),
+        volume.interpretation(),
+        true,
+    )
+    .unwrap();
+    let reply: serde_json::Value = serde_json::from_slice(&ready).unwrap();
+    let snapshot = arcforge_core::archive::open_archive(
+        &path,
+        &arcforge_core::archive::FilenamePolicy::default(),
+        &arcforge_core::archive::ArchiveLimits::user_started(),
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(
+        reply["data"]["metadata_revision"],
+        snapshot.metadata_revision
+    );
+    assert_eq!(reply["data"]["interpretation"], "zip@0");
+}
+
+#[test]
 fn ready_line_preserves_the_path_and_is_a_single_document() {
     let path = Path::new("/run/user/example space/é");
-    let line = ready_line(path, 3, true).unwrap();
+    let line = ready_line(path, 3, "r1", Some("zip@0"), true).unwrap();
     assert_eq!(line.iter().filter(|byte| **byte == b'\n').count(), 1);
     let parsed: serde_json::Value = serde_json::from_slice(&line).unwrap();
     assert_eq!(parsed["kind"], "mount");
@@ -249,7 +278,7 @@ fn ready_line_preserves_the_path_and_is_a_single_document() {
     assert_eq!(parsed["data"]["omitted"], 3);
     assert_eq!(parsed["data"]["path"], path.to_str().unwrap());
     assert_eq!(
-        ready_line(path, 0, false).unwrap(),
+        ready_line(path, 0, "r1", None, false).unwrap(),
         "/run/user/example space/é\n".as_bytes()
     );
 }

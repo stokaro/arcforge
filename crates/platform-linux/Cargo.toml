@@ -29,6 +29,9 @@ percent-encoding = "=2.3.2"
 zbus.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+arcforge-platform-fs.workspace = true
+rustix = { workspace = true, features = ["process"] }
+serde_json.workspace = true
 sha2.workspace = true
 x11rb = "=0.13.2"
 wayland-client = "=0.31.15"

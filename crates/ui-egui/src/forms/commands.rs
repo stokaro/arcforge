@@ -66,10 +66,24 @@ fn synonyms(title: &str, menu: &str) -> String {
         .join(" ")
 }
 
-/// No two commands have the same place in the menus: `move_places` gives
-/// folders with the same name their paths.
-fn command_key(menu: &str, title: &str) -> u32 {
-    table_key(menu.bytes().chain([0]).chain(title.bytes()))
+/// Most commands have a unique menu path. A new mount can reuse a previous
+/// mount's label, so keep its session identity in the search result too.
+fn command_key(menu: &str, title: &str, _command: &MenuCommand) -> u32 {
+    let bytes = menu.bytes().chain([0]).chain(title.bytes());
+    #[cfg(target_os = "linux")]
+    if let MenuCommand::Workspace(
+        crate::WorkspaceCommand::OpenMountedFolder(key)
+        | crate::WorkspaceCommand::UnmountArchive(key),
+    ) = _command
+    {
+        return table_key(
+            bytes
+                .chain([0])
+                .chain(key.id.to_be_bytes())
+                .chain(key.path.as_os_str().as_encoded_bytes().iter().copied()),
+        );
+    }
+    table_key(bytes)
 }
 
 /// Every command of `menus` in their order. A file of Open Recent is not a
@@ -91,7 +105,7 @@ pub(crate) fn find_commands(menus: &[MenuEntry]) -> Vec<Found> {
                     command,
                     ..
                 } => found.push(Found {
-                    key: command_key(menu, title),
+                    key: command_key(menu, title, command),
                     title: title.clone(),
                     menu: menu.into(),
                     shortcut: *shortcut,

@@ -1,0 +1,265 @@
+//! File > Open as Folder and the current Linux session's mounted archives.
+//! Fetch the mount table when File opens. Listing must never keep a mount alive.
+
+use std::path::Path;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+
+use arcforge_core::archive::{ArchiveCapability, ArchiveLimits, CancellationToken, FilenamePolicy};
+use arcforge_platform_fs::archive_folders::{MountedArchive, mounted_archives};
+
+use super::{ArchiveWorkspace, WorkspaceCommand};
+
+/// The file manager accepts the folder only after the installed helper opens
+/// the same interpretation and metadata revision as the workspace.
+pub type MountArchive =
+    fn(&Path, Option<(&str, Option<&str>)>, &dyn Fn() -> Result<(), String>) -> Result<u64, String>;
+
+/// Open an existing mount while observing cancellation.
+pub type ShowFolder = fn(&Path, &dyn Fn() -> Result<(), String>) -> Result<(), String>;
+
+#[derive(Clone, Copy)]
+struct Actions {
+    mount: MountArchive,
+    show: ShowFolder,
+}
+
+struct Pending {
+    generation: u64,
+    reply: Receiver<Result<String, String>>,
+    cancel: Option<CancellationToken>,
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        if let Some(cancel) = &self.cancel {
+            cancel.cancel();
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Folders {
+    actions: Option<Actions>,
+    in_file_menu: bool,
+    listing: Option<Receiver<Vec<MountedArchive>>>,
+    pub(super) mounts: Vec<MountedArchive>,
+    pending: Option<Pending>,
+}
+
+impl Folders {
+    pub(super) fn installed(&self) -> bool {
+        self.actions.is_some()
+    }
+
+    pub(super) fn busy(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    pub(super) fn can_cancel(&self) -> bool {
+        self.pending
+            .as_ref()
+            .and_then(|job| job.cancel.as_ref())
+            .is_some_and(|token| !token.is_cancelled())
+    }
+
+    pub(super) fn cancel(&self) -> bool {
+        if let Some(token) = self.pending.as_ref().and_then(|job| job.cancel.as_ref()) {
+            token.cancel();
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn menu(&mut self, open: bool, context: &egui::Context) {
+        if std::mem::replace(&mut self.in_file_menu, open)
+            || !open
+            || !self.installed()
+            || self.listing.is_some()
+            || self.busy()
+        {
+            return;
+        }
+        // Hide old choices before scheduling the refresh. A mount may have
+        // been removed or replaced while the menu was closed.
+        self.mounts.clear();
+        let (sender, receiver) = mpsc::channel();
+        let context = context.clone();
+        if std::thread::Builder::new()
+            .name("list-archive-folders".into())
+            .spawn(move || {
+                let _ = sender.send(mounted_archives().unwrap_or_default());
+                context.request_repaint();
+            })
+            .is_ok()
+        {
+            self.listing = Some(receiver);
+        }
+    }
+}
+
+impl ArchiveWorkspace {
+    /// Provide the Linux file manager and its installed archive helper.
+    pub fn set_archive_folders(&mut self, mount: MountArchive, show: ShowFolder) {
+        self.archive_folders.actions = Some(Actions { mount, show });
+    }
+
+    pub(super) fn can_open_as_folder(&self) -> bool {
+        self.archive_folders.installed()
+            && self.workspace_idle()
+            && !self.blocks_selection
+            && !self.source_changed
+            && !self.levels.is_nested()
+            && !self.has_unsaved_changes()
+            && self.damage_warning().is_none()
+            && self.document.as_ref().is_some_and(|doc| {
+                let snapshot = &doc.source;
+                !snapshot.is_lent()
+                    && !snapshot.inside_encrypted_layer()
+                    && doc.properties.header_encrypted != Some(true)
+                    && snapshot.supports_positioned_reads()
+                    && doc.snapshot.policy == FilenamePolicy::default()
+                    && snapshot.capabilities().supports(ArchiveCapability::Extract)
+            })
+    }
+
+    pub(super) fn archive_folder_command(
+        &mut self,
+        command: WorkspaceCommand,
+        context: &egui::Context,
+    ) {
+        let Some(actions) = self.archive_folders.actions else {
+            return;
+        };
+        if !self.workspace_idle() || self.blocks_selection {
+            return;
+        }
+        let (opening, status) = match &command {
+            WorkspaceCommand::OpenAsFolder if self.can_open_as_folder() => {
+                let snapshot = self.document.as_ref().map(|doc| doc.source.clone());
+                (snapshot, "Opening archive as a folder…")
+            }
+            WorkspaceCommand::OpenMountedFolder(key) | WorkspaceCommand::UnmountArchive(key)
+                if !self
+                    .archive_folders
+                    .mounts
+                    .iter()
+                    .any(|mount| mount.key == *key) =>
+            {
+                return;
+            }
+            WorkspaceCommand::OpenMountedFolder(_) => (None, "Opening mounted folder…"),
+            WorkspaceCommand::UnmountArchive(_) => (None, "Unmounting archive…"),
+            _ => return,
+        };
+        let (sender, reply) = mpsc::channel();
+        let cancel =
+            (!matches!(command, WorkspaceCommand::UnmountArchive(_))).then(CancellationToken::new);
+        let token = cancel.clone();
+        let context = context.clone();
+        let spawn = std::thread::Builder::new()
+            .name("archive-folder-command".into())
+            .spawn(move || {
+                let run = || -> Result<String, String> {
+                    let check = || {
+                        if token.as_ref().is_some_and(CancellationToken::is_cancelled) {
+                            Err("Opening the folder was canceled.".to_owned())
+                        } else {
+                            Ok(())
+                        }
+                    };
+                    check()?;
+                    match command {
+                        WorkspaceCommand::OpenMountedFolder(folder) => {
+                            folder.check().map_err(|e| e.to_string())?;
+                            (actions.show)(&folder.path, &check)?;
+                            Ok("Opened the read-only folder.".into())
+                        }
+                        WorkspaceCommand::UnmountArchive(folder) => {
+                            folder.unmount().map_err(|e| e.to_string())?;
+                            Ok("Archive unmounted.".into())
+                        }
+                        _ => {
+                            let snapshot = opening.ok_or("No archive is open.")?;
+                            let token = token.as_ref().ok_or("No mount request.")?;
+                            let reads = snapshot
+                                .positioned_reads(&ArchiveLimits::user_started(), token)
+                                .map_err(|e| e.to_string())?;
+                            let interpretation = snapshot
+                                .location
+                                .as_ref()
+                                .and_then(|loc| loc.current())
+                                .map(|layer| layer.interpretation.id.as_str());
+                            let omitted = (actions.mount)(
+                                snapshot.path(),
+                                Some((&snapshot.metadata_revision, interpretation)),
+                                &|| {
+                                    check()?;
+                                    reads.check_source().map_err(|e| e.to_string())
+                                },
+                            )?;
+                            Ok(match omitted {
+                                0 => "Opened the archive as a read-only folder.".into(),
+                                1 => "Opened a read-only folder. 1 entry omitted.".into(),
+                                n => format!("Opened a read-only folder. {n} entries omitted."),
+                            })
+                        }
+                    }
+                };
+                let _ = sender.send(run());
+                context.request_repaint();
+            });
+        if let Err(error) = spawn {
+            self.error = Some(error.to_string());
+            return;
+        }
+        self.archive_folders.listing = None;
+        self.archive_folders.pending = Some(Pending {
+            generation: self.generation,
+            reply,
+            cancel,
+        });
+        self.error = None;
+        self.status = status.into();
+    }
+
+    pub(super) fn poll_archive_folders(&mut self) {
+        let state = &mut self.archive_folders;
+        if let Some(listing) = &state.listing {
+            match listing.try_recv() {
+                Ok(mounts) => {
+                    state.mounts = mounts;
+                    state.listing = None;
+                }
+                Err(TryRecvError::Disconnected) => state.listing = None,
+                Err(TryRecvError::Empty) => {}
+            }
+        }
+        let Some(job) = &state.pending else { return };
+        if job.generation != self.generation {
+            state.pending = None;
+            state.mounts.clear();
+            state.in_file_menu = false;
+            return;
+        }
+        let result = match job.reply.try_recv() {
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => Err("The archive folder worker stopped.".into()),
+            Ok(result) => result,
+        };
+        let canceled = job
+            .cancel
+            .as_ref()
+            .is_some_and(CancellationToken::is_cancelled);
+        state.pending = None;
+        state.mounts.clear();
+        state.in_file_menu = false;
+        match result {
+            Ok(message) => self.status = message,
+            Err(_) if canceled => self.status = "Opening the folder was canceled.".into(),
+            Err(message) => {
+                self.error = Some(message);
+                self.status = "The archive folder operation could not be completed.".into();
+            }
+        }
+    }
+}
