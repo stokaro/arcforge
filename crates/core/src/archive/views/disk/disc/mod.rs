@@ -134,6 +134,7 @@ pub(super) fn publish(
     ix: &mut Index<'_>,
     whole: Span,
     tracks: Vec<Track>,
+    format: &str,
 ) -> Result<(), ArchiveError> {
     if tracks.is_empty() {
         return Err(bad("disc image without tracks"));
@@ -158,16 +159,19 @@ pub(super) fn publish(
     }
     ix.fact("Tracks", tracks.len().to_string());
     for t in tracks {
-        add(ix, whole, t)?;
+        let cdg = format == CUE && t.subchannel;
+        add(ix, whole, t, cdg)?;
     }
     Ok(())
 }
 
-fn add(ix: &mut Index<'_>, whole: Span, t: Track) -> Result<(), ArchiveError> {
+fn add(ix: &mut Index<'_>, whole: Span, t: Track, cdg: bool) -> Result<(), ArchiveError> {
     ix.check()?;
     let pitch = t.pitch();
     let span = whole.table(t.at, t.sectors, pitch)?;
-    let mode = if t.subchannel {
+    let mode = if cdg {
+        format!("CD+G, {}", t.layout.label())
+    } else if t.subchannel {
         format!("{}, with 96 subchannel bytes", t.layout.label())
     } else {
         t.layout.label().into()
@@ -220,6 +224,29 @@ fn add(ix: &mut Index<'_>, whole: Span, t: Track) -> Result<(), ArchiveError> {
                     vec![Piece::Ready(header), body],
                     details,
                 )?;
+                if cdg {
+                    // Preserve the interleaved P-W symbols exactly as stored.
+                    // Subchannel bytes in other image formats may have a different layout.
+                    let mut map = Mapping::strided(Stride {
+                        pitch,
+                        offset: FRAME,
+                        unit: SUBCHANNEL,
+                        seed: 0,
+                        check: sector::none,
+                    })?;
+                    map.sectors(ix, span.at, t.sectors)?;
+                    ix.add(
+                        name("sub"),
+                        b"",
+                        span.part(FRAME, SUBCHANNEL)?.at,
+                        vec![Piece::Disk(Arc::new(map))],
+                        vec![
+                            FormatDetail::new("Track", t.number.to_string()),
+                            FormatDetail::new("Track mode", "CD+G, raw P-W subchannels".into()),
+                            FormatDetail::new("Sectors", t.sectors.to_string()),
+                        ],
+                    )?;
+                }
                 return Ok(());
             }
             Layout::Form2Cooked => {
@@ -435,12 +462,12 @@ pub(in crate::archive::views) fn open_set(
     }
     let tracks = match format {
         CUE => {
-            ix.fact("Disc format", "CUE sheet with BINARY files");
+            ix.fact("Disc format", "CUE sheet");
             cue::tracks(&text, &placed, &mut ix.warnings)?
         }
         _ => mds::tracks(&mut ix, &text, &placed)?,
     };
-    publish(&mut ix, whole, tracks)?;
+    publish(&mut ix, whole, tracks, format)?;
     let origin = Arc::new(ImageOrigin { path, file: marked });
     ix.finish_from(origin, format)
 }

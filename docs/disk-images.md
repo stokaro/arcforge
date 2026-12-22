@@ -520,10 +520,16 @@ stores big-endian samples. An ISZ image holds one track, `Image.iso`. The
 
 | Image | Read | Not read |
 | --- | --- | --- |
-| CUE sheet | `BINARY` and `MOTOROLA` files beside the sheet. Tracks `AUDIO`, `MODE1/2048`, `MODE1/2352`, `MODE2/2336`, `MODE2/2352`, `CDI/2336` and `CDI/2352`, with `INDEX 00`, `PREGAP` and `POSTGAP`. A sheet may name one file per track. | `CDG` tracks. Sheets that name `WAVE`, `AIFF` or `MP3` files describe an audio rip and are refused. |
+| CUE sheet | `BINARY` and `MOTOROLA` files beside the sheet. Tracks `AUDIO`, `CDG`, `MODE1/2048`, `MODE1/2352`, `MODE2/2336`, `MODE2/2352`, `CDI/2336` and `CDI/2352`, with `INDEX 00`, `PREGAP` and `POSTGAP`. A sheet may name one file per track. | Sheets that name `WAVE`, `AIFF` or `MP3` files describe an audio rip and are refused. |
 | NRG | Nero 5.5 and later (`NER5`) and older (`NERO`) images, disc at once (`DAOX`, `DAOI`) and track at once (`ETN2`, `ETNF`), with 2048-, 2336- and 2352-byte sectors and 96 subchannel bytes, and several sessions. | |
 | MDS | Version 1 descriptors with one MDF, several sessions, CD tracks with 2048-, 2324-, 2336- and 2352-byte sectors and 96 interleaved subchannel bytes, and DVD tracks of 2048-byte sectors. | Version 2 descriptors (DAEMON Tools MDX, encrypted). Data split over several MDF files. |
 | ISZ | Version 1 with 2048-byte sectors: stored, zero, zlib and bzip2 chunks. | Encrypted images and images split into segments. |
+
+For a `CDG` track, ArcForge separates each 2,448-byte frame into 2,352 bytes
+of audio and 96 bytes of raw P–W subchannel data. Extract `Track 01.wav`
+(or `.aiff`) for the sound and `Track 01.sub` for the subchannels. The
+subchannels retain their original bit order. ArcForge does not display
+karaoke graphics.
 
 The CUE sheet or MDS descriptor names its files; ArcForge looks for each
 one beside the selected file only, under the same rules as the volumes of

@@ -3,8 +3,11 @@
 //! the optical fixtures and checked it with libmirage, isoinfo, bchunk,
 //! nrg2iso, mdf2iso and libcdio before packing it.
 use super::*;
+
 use sha3::Shake256;
 use sha3::digest::{ExtendableOutput as _, Update as _, XofReader};
+
+mod cdg;
 
 macro_rules! disk {
     ($name:literal) => {
@@ -474,8 +477,8 @@ fn cue_sheets_refuse_audio_rips_unknown_modes_and_tracks_outside_their_files() {
     );
     refused(
         "cue-mode1.cue",
-        sheet("AUDIO", "CDG"),
-        "CUE track mode CDG is not supported",
+        sheet("AUDIO", "UNKNOWN"),
+        "CUE track mode UNKNOWN is not supported",
         true,
     );
     refused(
