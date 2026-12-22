@@ -1475,7 +1475,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                         "inno",
                         "cab",
                         "wim",
-                        "ole-cfb", "msi", "pe", "object-files", "ihex", "uefi", "eml", "mht", "mbox", "tnef", "mbr", "gpt", "apm", "raw-disk", "fat", "exfat", "ntfs", "ext2", "ext3", "ext4", "hfs", "hfsplus", "hfsx", "apfs", "dmg", "cramfs", "squashfs", "iso9660", "udf", "cue", "nrg", "mds", "isz", "vdi", "vhd", "vhdx", "vmdk", "qcow", "qcow2", "lha"
+                        "ole-cfb", "msi", "pe", "object-files", "ihex", "uefi", "quake-pak", "pdf", "eml", "mht", "mbox", "tnef", "mbr", "gpt", "apm", "raw-disk", "fat", "exfat", "ntfs", "ext2", "ext3", "ext4", "hfs", "hfsplus", "hfsx", "apfs", "dmg", "cramfs", "squashfs", "iso9660", "udf", "cue", "nrg", "mds", "isz", "vdi", "vhd", "vhdx", "vmdk", "qcow", "qcow2", "lha"
                     ])
                 || value["data"]["providers"][0]["operations"]
                     != json!([
