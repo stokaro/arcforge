@@ -456,6 +456,58 @@ def check_long_read(cli, root):
           "after a move and one interrupted reader", flush=True)
 
 
+def check_copies_on_disk(cli, root):
+    """Without TMPDIR, unpacked copies must not go to a /tmp in memory."""
+    disk = Path("/var/tmp") / f"arcforge-{os.getuid()}"
+    source = root / "Atlas.zip"
+    page = b"Coast and rivers\n" * 200_000
+    with zipfile.ZipFile(source, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("Map.txt", page)
+
+    def copies(folder):
+        return {p for p in folder.rglob("*") if p.is_file() and p.stat().st_size == len(page)}
+
+    usual = Path(tempfile.gettempdir()) / f"arcforge-{os.getuid()}"
+    before = copies(disk), copies(usual)
+    env = mount_environment(root)
+    del env["TMPDIR"]
+
+    def start():
+        child = subprocess.Popen([cli, "mount", "--json", source], env=env, text=True,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+        point = Path(json.loads(child.stdout.readline())["data"]["path"])
+        require((point / "Map.txt").read_bytes() == page, "file from a copy on the disk")
+        return child, point
+
+    children = []
+    try:
+        child, point = start()
+        children.append(child)
+        ours = copies(disk) - before[0]
+        require(len(ours) == 1 and copies(usual) == before[1], f"copies: {ours}")
+        require(stat.S_IMODE(disk.stat().st_mode) == 0o700, "the folder on the disk is shared")
+        child.kill()
+        child.wait(timeout=10)
+        subprocess.run(["fusermount3", "-u", point], timeout=15, capture_output=True)
+        require(copies(disk) - before[0] == ours, "a killed mount cannot clean up")
+        child, point = start()
+        children.append(child)
+        end = time.monotonic() + 10
+        while copies(disk) & ours and time.monotonic() < end:
+            time.sleep(0.05)
+        require(not copies(disk) & ours, "the next mount left an abandoned copy")
+        child.terminate()
+        child.wait(timeout=15)
+        require(copies(disk) == before[0], "private copy left on the disk after exit")
+    finally:
+        for child in children:
+            if child.poll() is None:
+                child.terminate()
+                child.wait(timeout=15)
+            child.stdout.close()
+    print("Copies on the disk: used, removed after exit and after a killed mount", flush=True)
+
+
 def check_wide_folder(cli, root):
     """Repeat an entire directory walk on the mounted index in parallel."""
     source = root / "wide.zip"
@@ -705,6 +757,7 @@ def verify(cli, *, stress):
         check_lifetime(cli, root, source)
         check_abandoned_reader(cli, root, source)
         check_long_read(cli, root)
+        check_copies_on_disk(cli, root)
         if stress:
             check_wide_folder(cli, root)
     finally:

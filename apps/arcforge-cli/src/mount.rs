@@ -9,6 +9,7 @@ mod filesystem;
 mod tests;
 mod volume;
 
+use std::ffi::OsStr;
 use std::fs::{self, DirBuilder, Permissions};
 use std::io::{self, Write};
 use std::os::unix::fs::{
@@ -18,6 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use arcforge_core::archive::temporary::{Session, process_session, use_process_root};
 use arcforge_core::archive::{ArchiveError, CancellationToken};
 use arcforge_platform_fs::archive_folders::{
     MountRestriction, check_private_directory, label_path, mount_directory, mounted_archives,
@@ -138,6 +140,28 @@ fn options() -> Config {
     config
 }
 
+/// A private folder for the copies of decoded files, on a disk. `/tmp` is in
+/// memory on many systems, and systemd asks to use it for small files only.
+/// None when the user chose a folder with TMPDIR, or this one is unusable.
+fn copies_on_disk(chosen: Option<&OsStr>, disk: &Path) -> Option<PathBuf> {
+    if chosen.is_some_and(|folder| !folder.is_empty()) {
+        return None;
+    }
+    let user = rustix::process::geteuid().as_raw();
+    let root = disk.join(format!("arcforge-{user}"));
+    // A confined package may not write here, and another user can own the
+    // name. Starting a session checks both.
+    Session::start(&root).ok().map(|_| root)
+}
+
+/// Remove what a killed mount left in its own root. The desktop's startup
+/// scan looks only below the usual temporary folder.
+fn clear_abandoned_copies() {
+    let _ = std::thread::Builder::new()
+        .name("abandoned-copies".into())
+        .spawn(|| process_session().map(|session| session.clear_abandoned_work()));
+}
+
 pub(super) fn run(args: Mount, stdout: &mut dyn Write) -> Output {
     if let Some(reason) = MountRestriction::current() {
         return crate::archive_error(
@@ -148,6 +172,11 @@ pub(super) fn run(args: Mount, stdout: &mut dyn Write) -> Output {
     let mut warnings = Vec::new();
     let result = if let Some(path) = &args.archive {
         let cancel = interrupt::cancellation();
+        let chosen = std::env::var_os("TMPDIR");
+        if let Some(root) = copies_on_disk(chosen.as_deref(), Path::new("/var/tmp")) {
+            use_process_root(root);
+            clear_abandoned_copies();
+        }
         let source = match open_volume(path, &args, &cancel) {
             Ok(source) => source,
             Err(error) => return error,

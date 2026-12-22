@@ -51,6 +51,27 @@ pub(super) fn fixture(root: &Path, compression: CreateCompression) -> PathBuf {
 }
 
 #[test]
+fn copies_go_to_a_private_folder_on_the_disk_unless_the_user_chose_one() {
+    let disk = private();
+    let user = rustix::process::geteuid().as_raw();
+    let root = disk.path().join(format!("arcforge-{user}"));
+    assert_eq!(copies_on_disk(Some(OsStr::new("/mine")), disk.path()), None);
+    assert!(!root.exists());
+    for unset in [None, Some(OsStr::new(""))] {
+        assert_eq!(copies_on_disk(unset, disk.path()), Some(root.clone()));
+    }
+    let mode = fs::metadata(&root).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
+    // The check leaves nothing inside.
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+
+    fs::remove_dir(&root).unwrap();
+    symlink("/", &root).unwrap();
+    assert_eq!(copies_on_disk(None, disk.path()), None);
+    assert_eq!(copies_on_disk(None, &disk.path().join("missing")), None);
+}
+
+#[test]
 fn the_mountpoint_is_unique_private_and_cleanup_never_recurses() {
     let tmp = private();
     let private_dir = tmp.path().join("arcforge");

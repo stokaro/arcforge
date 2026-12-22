@@ -248,14 +248,16 @@ directory and stream, even across a large file. It can also read
 ahead through adjacent files of at most 512 KiB each. A [batch](architecture.md#read-only-archive-folders-on-linux)
 holds up to 16 files and 4 MiB in total, including the requested file.
 
-Up to three files decode at the same time. Each of the three caches holds
-at most 64 files and 1 GiB of payload. Each nested folder has three caches
-of its own, with up to 16 files and 64 MiB each. A single file requiring
-more than that to decode fails with `EFBIG`. A file late in a solid archive
-can take long. The read has no time limit, and other files stay readable
-meanwhile. Interrupt the program to stop it. Stored ZIP and ordinary
-uncompressed TAR files can be read in ranges. Use `afc test` for an
-integrity check.
+Up to three files decode at the same time. The copies of one mounted
+archive take at most 1 GiB together, and those of each nested folder at
+most 64 MiB. The oldest copies go first. A single file larger than that
+fails with `EFBIG` if it has to be decoded. The copies are below `/var/tmp`,
+because `/tmp` is in memory on many systems. Set `TMPDIR` to use another
+folder. ArcForge leaves 256 MiB of that disk free. A file late in a solid
+archive can take long. The read has no time limit, and other files stay
+readable meanwhile. Interrupt the program to stop it. Stored ZIP and
+ordinary uncompressed TAR files can be read in ranges. Use `afc test` for
+an integrity check.
 
 #### Open from a file manager
 

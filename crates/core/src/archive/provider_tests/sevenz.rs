@@ -999,6 +999,14 @@ fn mounted_pair(source: &TempArchive) -> (FolderIndex, DecodedCache) {
 }
 
 fn mounted(source: &TempArchive, max_files: usize) -> (FolderIndex, DecodedCache) {
+    mounted_within(source, max_files, 11)
+}
+
+fn mounted_within(
+    source: &TempArchive,
+    max_files: usize,
+    max_bytes: u64,
+) -> (FolderIndex, DecodedCache) {
     use crate::archive::folder_index::FolderPlatform;
     let snapshot = source.open();
     let cancel = CancellationToken::new();
@@ -1013,7 +1021,7 @@ fn mounted(source: &TempArchive, max_files: usize) -> (FolderIndex, DecodedCache
         snapshot,
         CacheLimits {
             max_files,
-            max_bytes: 11,
+            max_bytes,
         },
         &ArchiveLimits::default(),
         &cancel,
@@ -1154,6 +1162,48 @@ fn a_file_opens_while_another_reader_decodes_and_after_that_one_gives_up() {
         decoded = at.decoded;
     });
     assert_eq!((again, decoded), (Ok(b"second".to_vec()), 11));
+}
+
+#[test]
+fn the_copies_of_all_workers_share_one_limit() {
+    let input = TempArchive::new(&neighboring_files());
+    // Either file fits, but not both. There are workers enough for both.
+    let (index, cache) = mounted_within(&input, 1, 8);
+    let readers = FolderReaders::new(cache, 2);
+    let (index, readers) = (&index, &readers);
+    let cancel = CancellationToken::new();
+    std::thread::scope(|scope| {
+        let (done, next) = std::sync::mpsc::channel();
+        let mut started = false;
+        let second = folder_file(readers, index, 1, &cancel, &mut |at| {
+            assert_eq!(at.entries, [1]);
+            if !std::mem::replace(&mut started, true) {
+                let done = done.clone();
+                scope.spawn(move || {
+                    let cancel = CancellationToken::new();
+                    let data = folder_file(readers, index, 0, &cancel, &mut |_| {});
+                    done.send(data).unwrap();
+                });
+                let early = next.recv_timeout(std::time::Duration::from_millis(100));
+                assert!(early.is_err(), "{early:?}");
+            }
+        });
+        assert_eq!(second, Ok(b"second".to_vec()));
+        assert_eq!(next.recv().unwrap(), Ok(b"first".to_vec()));
+    });
+    assert_eq!((readers.files(), readers.bytes()), (1, 5));
+}
+
+#[test]
+fn a_file_over_the_shared_limit_leaves_the_other_copies() {
+    let input = TempArchive::new(&neighboring_files());
+    let (index, cache) = mounted_within(&input, 1, 5);
+    let readers = FolderReaders::new(cache, 2);
+    let cancel = CancellationToken::new();
+    let read = |entry| folder_file(&readers, &index, entry, &cancel, &mut |_| {});
+    assert_eq!(read(0), Ok(b"first".to_vec()));
+    assert!(matches!(read(1), Err(ArchiveError::LimitExceeded(_))));
+    assert_eq!(readers.bytes(), 5);
 }
 
 #[test]

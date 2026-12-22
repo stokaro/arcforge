@@ -10,7 +10,7 @@ pub use self::readers::FolderReaders;
 use self::listing::{Listing, Member};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use super::{PositionedMember, PositionedReads, check};
 use crate::archive::source::{SpoolWriter, TraversalBudget, TraversalLimits};
@@ -30,6 +30,7 @@ pub struct CacheLimits {
 #[derive(Debug)]
 struct Slot {
     last_use: u64,
+    used: Instant,
     member: PositionedMember,
 }
 
@@ -119,7 +120,6 @@ impl DecodedCache {
 
     /// An empty cache for another worker on the same checked listing. A
     /// long decode in one worker then does not hold up the files of others.
-    /// Each keeps its own copies within its own limits.
     fn for_another_worker(&self) -> Self {
         Self {
             listing: Arc::clone(&self.listing),
@@ -165,6 +165,35 @@ impl DecodedCache {
         self.order.clear();
         self.clock = 0;
         self.bytes = 0;
+    }
+
+    /// The size of the copies that nobody has read for `idle`.
+    fn evictable(&self, idle: Duration) -> u64 {
+        self.slots
+            .values()
+            .filter(|slot| slot.used.elapsed() >= idle)
+            .map(|slot| slot.member.size())
+            .sum()
+    }
+
+    /// Drop such copies until at least `bytes` are free, the least recently
+    /// used one first. Return how much that was.
+    fn evict(&mut self, bytes: u64, idle: Duration) -> u64 {
+        let mut freed = 0;
+        for (age, id) in self.order.clone() {
+            if freed >= bytes {
+                break;
+            }
+            if self.slots[&id].used.elapsed() < idle {
+                continue;
+            }
+            self.order.remove(&(age, id));
+            if let Some(slot) = self.slots.remove(&id) {
+                freed += slot.member.size();
+            }
+        }
+        self.bytes -= freed;
+        freed
     }
 
     /// Whether a read of this entry needs no decoding.
@@ -298,6 +327,7 @@ impl DecodedCache {
         self.order.remove(&(slot.last_use, id));
         self.clock = tick;
         slot.last_use = tick;
+        slot.used = Instant::now();
         self.order.insert((tick, id));
         Ok(())
     }
@@ -374,6 +404,7 @@ impl DecodedCache {
                 id,
                 Slot {
                     last_use: 0,
+                    used: Instant::now(),
                     member,
                 },
             );

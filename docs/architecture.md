@@ -698,8 +698,13 @@ request order. Borrow a range only while the cache owns its slot, and
 return copied bytes across the SDK and C boundaries. No caller receives
 a temporary path. Clear or drop the cache when leaving the archive.
 
-`FolderReaders` lends several caches over one shared listing, each with
-its own limits. A long decode then leaves the other files readable. A
+`FolderReaders` lends several caches over one shared listing. A long
+decode then leaves the other files readable. All copies together stay
+within one byte limit. A worker reserves room for its file before it
+decodes and evicts the oldest copies of any idle cache. It leaves a copy
+that a program read within the last second for up to ten seconds, because
+two programs that read large files would otherwise make each other decode
+again. Without enough room it waits for the other workers. A
 reader waits for a worker that is about to deliver the same file, or that
 has a copy of it in the cache it is using. It starts its own decode if that
 is shorter by more than one read-ahead batch. `prepare_folder_read_with` reports the decoded bytes and the total
@@ -743,8 +748,8 @@ command DLL and Explorer process do no work for the reader.
   empty and reports no error. The helper then closes the whole view.
 - **Reads.** Full hydration lets Windows keep local file data. For that
   reason the helper accepts no passwords and skips encrypted entries.
-  Each view decodes up to three files at the same time. Each of the three
-  caches holds up to 64 files totaling at most 1 GiB. The private copy of a
+  Each view decodes up to three files at the same time. Their private
+  copies take at most 1 GiB together. The private copy of a
   file goes when Windows has all of it. A read has no time
   limit. A decoder takes at most the memory of background work, because
   thumbnails also cause reads. Windows' own disk use for files and
@@ -852,6 +857,12 @@ the current decode. The worker checks cancellation for an active job. No
 time limit ends a decode. A read holds no lock on the mounted view, so a
 moved archive can reopen during a long decode. That read then starts again
 on the new path.
+The copies are in a private folder below `/var/tmp` unless `TMPDIR` names
+another place. `/tmp` is in memory on Fedora, Arch and Debian 13, and
+[systemd](https://github.com/systemd/systemd/blob/main/docs/TEMPORARY_DIRECTORIES.md)
+reserves it for small files. If `/var/tmp` is unusable, the usual temporary
+folder serves. The desktop's startup scan does not look there, so each mount
+removes what a killed one left.
 A cache miss on an ordinary mounted file may request a short run of
 neighbors in the same directory. Listing and opening do no read-ahead.
 Reading a hard link only requests its target file. The core checks that
@@ -928,7 +939,8 @@ read allowance to positioned validation. Check the deadline and the
 request's cancellation token before publishing a view.
 
 At most eight nested views share the mount's lifetime. Each view has
-its own inode range and three decoded caches of up to 16 files or 64 MiB.
+its own inode range and three decoded caches of up to 16 files each and
+64 MiB together.
 A new path can return `EAGAIN` while another opens. Ordinary reads
 continue. At capacity, a new nested path returns `ENOSPC`. The original
 files and the existing views remain accessible. A verified move must

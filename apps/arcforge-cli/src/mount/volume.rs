@@ -31,8 +31,8 @@ const CACHE: CacheLimits = CacheLimits {
     max_bytes: 1024 * 1024 * 1024,
 };
 
-/// Files that decode at the same time. Each takes a decoder's memory and
-/// one set of private copies.
+/// Files that decode at the same time. Each takes a decoder's memory. Their
+/// private copies share the limit of [`CACHE`].
 pub(super) const READERS: usize = 3;
 
 struct PublicFiles {

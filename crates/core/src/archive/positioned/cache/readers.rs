@@ -16,7 +16,15 @@ const CANCEL_POLL: Duration = Duration::from_millis(25);
 /// Files of one group end within a read-ahead batch of each other.
 const WORTH_WAITING: u64 = MAX_BATCH;
 
-/// A fixed number of caches over the same checked listing.
+/// Do not evict a copy that a program read this recently. Two programs that
+/// each read a large file would otherwise make each other decode again.
+const IN_USE: Duration = Duration::from_secs(1);
+
+/// How long such a copy can keep another file waiting.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+/// A fixed number of caches over the same checked listing. All their copies
+/// together stay within the byte limit of the first one.
 #[derive(Debug)]
 pub struct FolderReaders {
     reads: PositionedReads,
@@ -31,6 +39,8 @@ struct Pool {
     idle: Vec<DecodedCache>,
     busy: Vec<Busy>,
     next: u64,
+    /// The most that the copies of all workers may hold.
+    max_bytes: u64,
 }
 
 #[derive(Debug)]
@@ -42,11 +52,50 @@ struct Busy {
     held: Vec<EntryId>,
     /// What this worker has yet to decode, and nobody knows at the start.
     left: u64,
+    /// The size of its copies at the start, and the most it can reach.
+    kept: u64,
+    lease: u64,
+}
+
+impl Pool {
+    /// Make room for a worker with the idle cache `at` and return the size
+    /// its copies can reach. `missing` is the size of a file it has to
+    /// decode. None means that the room is in use now.
+    fn reserve(&mut self, at: usize, missing: Option<u64>, waited: Duration) -> Option<u64> {
+        let need = match missing {
+            // Refused later. Nothing has to go for it.
+            Some(size) if size > self.max_bytes => 0,
+            Some(size) => size.max(1),
+            // An empty file needs a cache that is not at its limit.
+            None => u64::from(self.idle[at].bytes() == 0),
+        };
+        let leased: u64 = self.busy.iter().map(|busy| busy.lease).sum();
+        let held: u64 = self.idle.iter().map(DecodedCache::bytes).sum();
+        let mut free = self.max_bytes.saturating_sub(leased + held);
+        if free < need {
+            let idle = if waited < PATIENCE {
+                IN_USE
+            } else {
+                Duration::ZERO
+            };
+            let room: u64 = self.idle.iter().map(|cache| cache.evictable(idle)).sum();
+            if free + room < need && need <= self.max_bytes {
+                return None;
+            }
+            for cache in &mut self.idle {
+                free += cache.evict(need.saturating_sub(free), idle);
+            }
+        }
+        let ahead = if missing.is_some() { WORTH_WAITING } else { 0 };
+        Some(self.idle[at].bytes() + free.min(need + ahead))
+    }
 }
 
 impl FolderReaders {
-    /// `count` includes the given cache. Each cache has its own limits.
+    /// `count` includes the given cache. The copies of all caches share its
+    /// byte limit, and each cache holds up to its number of files.
     pub fn new(cache: DecodedCache, count: usize) -> Self {
+        let max_bytes = cache.limits().max_bytes;
         let mut idle: Vec<_> = (1..count).map(|_| cache.for_another_worker()).collect();
         let reads = cache.direct_reads().clone();
         idle.push(cache);
@@ -56,6 +105,7 @@ impl FolderReaders {
                 idle,
                 busy: Vec::new(),
                 next: 0,
+                max_bytes,
             }),
             changed: Condvar::new(),
         }
@@ -63,7 +113,8 @@ impl FolderReaders {
 
     /// Prepare a file and hand its cache to `read`. If another worker is
     /// about to deliver the same file, wait for it instead of doing the
-    /// work twice. A file near the start of a long group does not wait.
+    /// work twice. A file near the start of a long group does not wait. A
+    /// file that does not fit beside those in use waits until it does.
     pub fn read<T>(
         &self,
         index: &FolderIndex,
@@ -78,17 +129,13 @@ impl FolderReaders {
         let entry = file
             .data_entry
             .ok_or_else(|| ArchiveError::Unsupported("this folder item has no file data".into()))?;
-        let work = self
-            .reads
-            .session
-            .decoded_before(entry)
-            .saturating_add(file.size.unwrap_or_default());
-        let mut worker = self.take(entry, work, cancel, limits.deadline(start))?;
+        let size = file.size.unwrap_or_default();
+        let mut worker = self.take(entry, size, cancel, limits.deadline(start))?;
         let limits = limits.remaining(start);
         let id = worker.id;
         let cache = worker.cache.as_mut().expect("a worker owns its cache");
         cache.prepare_folder_read_with(index, item, &limits, cancel, &mut |at| {
-            self.announce(id, at);
+            self.announce(id, index, at);
             progress(at);
         })?;
         Ok(read(cache))
@@ -99,17 +146,26 @@ impl FolderReaders {
         self.pool().idle.iter().map(DecodedCache::files).sum()
     }
 
+    /// The size of those copies.
+    pub fn bytes(&self) -> u64 {
+        self.pool().idle.iter().map(DecodedCache::bytes).sum()
+    }
+
     fn pool(&self) -> MutexGuard<'_, Pool> {
         self.pool.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn announce(&self, worker: u64, at: FolderReadProgress<'_>) {
+    fn announce(&self, worker: u64, index: &FolderIndex, at: FolderReadProgress<'_>) {
         let mut pool = self.pool();
         let busy = pool.busy.iter_mut().find(|busy| busy.worker == worker);
         if let Some(busy) = busy {
             busy.left = at.total.saturating_sub(at.decoded);
             if busy.group.as_deref() != Some(at.entries) {
                 busy.group = Some(at.entries.to_vec());
+                // Give back what read-ahead did not take.
+                let size = |&id: &EntryId| index.item(index.for_entry(id)?)?.size;
+                let group: u64 = at.entries.iter().filter_map(size).sum();
+                busy.lease = busy.lease.min(busy.kept.saturating_add(group));
                 self.changed.notify_all();
             }
         }
@@ -118,10 +174,17 @@ impl FolderReaders {
     fn take(
         &self,
         entry: EntryId,
-        work: u64,
+        size: u64,
         cancel: &CancellationToken,
         deadline: Option<Instant>,
     ) -> Result<Worker<'_>, ArchiveError> {
+        let work = self
+            .reads
+            .session
+            .decoded_before(entry)
+            .saturating_add(size);
+        // When this file first found no room.
+        let mut waiting = None;
         let mut pool = self.pool();
         loop {
             check(cancel, deadline)?;
@@ -140,8 +203,15 @@ impl FolderReaders {
                 None if coming() => None,
                 None => (!pool.idle.is_empty()).then_some(0),
             };
-            if let Some(at) = found {
-                let cache = pool.idle.remove(at);
+            let missing = hit.is_none().then_some(size);
+            let waited = waiting.map_or(Duration::ZERO, |since: Instant| since.elapsed());
+            let lease = found.and_then(|at| Some((at, pool.reserve(at, missing, waited)?)));
+            if found.is_some() && lease.is_none() {
+                waiting.get_or_insert_with(Instant::now);
+            }
+            if let Some((at, lease)) = lease {
+                let mut cache = pool.idle.remove(at);
+                cache.limits.max_bytes = lease;
                 let id = pool.next;
                 pool.next += 1;
                 pool.busy.push(Busy {
@@ -149,6 +219,8 @@ impl FolderReaders {
                     group: hit.map(|_| Vec::new()),
                     held: cache.entries().collect(),
                     left: 0,
+                    kept: cache.bytes(),
+                    lease,
                 });
                 return Ok(Worker {
                     readers: self,
