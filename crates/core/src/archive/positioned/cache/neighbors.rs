@@ -84,7 +84,7 @@ impl DecodedCache {
             };
             let entries = self.neighbors(index, entry, &batch, cancel)?;
             if entries.len() > 1 {
-                batch.operation_timeout = batch.operation_timeout.saturating_sub(start.elapsed());
+                batch = batch.remaining(start);
                 match self.prepare_step(&entries, entry, &batch, cancel, &mut spent, progress) {
                     Ok(()) => return Ok(()),
                     Err(error @ (ArchiveError::Cancelled | ArchiveError::SourceChanged)) => {
@@ -101,7 +101,7 @@ impl DecodedCache {
                 }
             }
             check(cancel, deadline)?;
-            single.operation_timeout = single.operation_timeout.saturating_sub(start.elapsed());
+            single = single.remaining(start);
         }
         self.prepare_step(&[entry], entry, &single, cancel, &mut spent, progress)
     }

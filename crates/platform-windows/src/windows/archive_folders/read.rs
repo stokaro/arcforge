@@ -11,9 +11,11 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use windows_api::Win32::Foundation::{
-    NTSTATUS, STATUS_CLOUD_FILE_ACCESS_DENIED, STATUS_CLOUD_FILE_UNSUCCESSFUL,
+    ERROR_CLOUD_FILE_REQUEST_CANCELED, NTSTATUS, STATUS_CLOUD_FILE_ACCESS_DENIED,
+    STATUS_CLOUD_FILE_UNSUCCESSFUL,
 };
 use windows_api::Win32::Storage::CloudFilters::*;
+use windows_api::core::HRESULT;
 
 use super::{Source, TRANSFER_CHUNK, Transfer, fill, members};
 
@@ -27,6 +29,27 @@ pub(super) type FileKey = (i64, i64, i64);
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Windows refuses an answer to a canceled request with this error, which
+/// can arrive before the cancel callback.
+pub(super) fn canceled(error: &io::Error) -> bool {
+    error.raw_os_error() == Some(HRESULT::from_win32(ERROR_CLOUD_FILE_REQUEST_CANCELED.0).0)
+}
+
+#[cfg(test)]
+pub(super) fn refusal() -> io::Error {
+    let code = HRESULT::from_win32(ERROR_CLOUD_FILE_REQUEST_CANCELED.0);
+    windows_api::core::Error::from_hresult(code).into()
+}
+
+/// Let the callback of a cancellation find the request it means. Without
+/// that request it would end the next one for the same file or folder.
+pub(super) fn await_cancel(arrived: impl Fn() -> bool) {
+    let until = Instant::now() + Duration::from_secs(1);
+    while !arrived() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 /// The work behind one request: first decode, then hand over the bytes.
@@ -248,7 +271,12 @@ impl<F: Fn(i64, &[u8]) -> io::Result<()>> Transfer for Delivery<'_, F> {
         if !self.source.current() {
             return Err(io::Error::other("The archive changed."));
         }
-        (self.send)(self.pending.start + sent as i64, bytes)?;
+        (self.send)(self.pending.start + sent as i64, bytes).inspect_err(|error| {
+            if canceled(error) {
+                await_cancel(|| self.pending.abandoned());
+                self.pending.abandon();
+            }
+        })?;
         self.pending.advance(|work| work.sent += bytes.len() as u64);
         Ok(())
     }
@@ -360,7 +388,7 @@ unsafe extern "system" fn fetch(
         item,
         |at, bytes| {
             transfer(info, at, bytes.len() as i64, NTSTATUS(0), Some(bytes))
-                .map_err(io::Error::other)
+                .map_err(io::Error::from)
         },
         |at, length| {
             let _ = transfer(info, at, length, STATUS_CLOUD_FILE_UNSUCCESSFUL, None);
@@ -467,6 +495,27 @@ mod tests {
         let second = state.begin(7, FILE, 0, 2 * MIB).unwrap();
         assert!(first.pending.cancel.load(Ordering::Acquire));
         assert_eq!(answers(&first), []);
+        assert_eq!(answers(&second), [(0, 0), (MIB, 0)]);
+    }
+
+    #[test]
+    fn a_refused_chunk_waits_for_its_cancellation_and_spares_the_next_reader() {
+        let state = state(|_, _| Ok(()));
+        let first = state.begin(7, FILE, 0, 2 * MIB).unwrap();
+        let second = state.begin(7, FILE, 0, 2 * MIB).unwrap();
+        std::thread::scope(|scope| {
+            first.serve(
+                1,
+                |_, _| {
+                    scope.spawn(|| {
+                        std::thread::sleep(Duration::from_millis(50));
+                        state.cancel(FILE, 0, 2 * MIB);
+                    });
+                    Err(refusal())
+                },
+                |_, _| panic!("answered a canceled request"),
+            );
+        });
         assert_eq!(answers(&second), [(0, 0), (MIB, 0)]);
     }
 

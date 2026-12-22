@@ -51,7 +51,7 @@ jobs:
           }
       - name: Open two archives and check read-only access as a standard user
         shell: powershell
-        timeout-minutes: 12
+        timeout-minutes: 16
         run: |
           ./scripts/check_windows_archive_folders.ps1 -Application "target\$env:TARGET\debug\arcforge.exe"
       - name: Prepare the CI-only native GUI renderer
@@ -68,7 +68,7 @@ jobs:
           ./scripts/check_windows_archive_folder_ui.ps1 -Application "target\$env:TARGET\debug\arcforge.exe" -Output "$env:RUNNER_TEMP\folder-ui"
       - name: Show a large listing and a long read
         if: ${{ !cancelled() }}
-        timeout-minutes: 8
+        timeout-minutes: 12
         run: |
           ./scripts/check_windows_archive_folder_progress.ps1 -Application "target\$env:TARGET\debug\arcforge.exe" -Output "$env:RUNNER_TEMP\folder-ui"
       - name: Build and verify the optional packaged Explorer command

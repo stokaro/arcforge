@@ -6,6 +6,7 @@ use std::io;
 use std::mem::offset_of;
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use windows_api::Win32::Storage::CloudFilters::*;
 use windows_api::Win32::Storage::FileSystem::{
@@ -22,6 +23,12 @@ const ID: GUID = GUID::from_u128(0x0621df01_afd0_42b1_a529_34b7397f21ea);
 const MARKER: &[u8] = b"org.stokaro.arcforge/archive-folders/v2";
 /// Earlier versions created every folder in advance and told Windows so.
 const EAGER_MARKER: &[u8] = b"org.stokaro.arcforge/archive-folders/v1";
+
+/// One process at a time owns the root. The next one leaves a note.
+const LOCK: &str = ".archive-folders.lock";
+const NEXT: &str = ".archive-folders.next";
+/// The helper of a closed window looks for the note about once a second.
+const HANDOVER: Duration = Duration::from_secs(5);
 
 pub(super) struct Registration {
     path: PathBuf,
@@ -105,13 +112,7 @@ impl Registration {
             ));
         }
         check_volume(&pin)?;
-        let lock = OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .share_mode(0)
-            .custom_flags((FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT).0)
-            .open(base.join(".archive-folders.lock"))
-            .map_err(|_| io::Error::other("Another ArcForge process is using archive folders."))?;
+        let lock = acquire(&base, HANDOVER)?;
         let (path, directory) = reserve(&base)?;
         // A writable parent with FILE_DELETE_CHILD could let Explorer
         // rename even an individually read-only archive folder.
@@ -145,6 +146,11 @@ impl Registration {
         &self.path
     }
 
+    /// Whether another helper waits for this root.
+    pub(super) fn wanted(&self) -> bool {
+        wanted(self.path.parent().unwrap_or(&self.path))
+    }
+
     pub(super) fn state(&self) -> &'static read::State {
         &read::STATE
     }
@@ -173,6 +179,40 @@ impl Registration {
         drop(file);
         fs::remove_dir(&self.path)
     }
+}
+
+fn reservation(base: &Path, name: &str) -> io::Result<File> {
+    OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .share_mode(0)
+        .custom_flags((FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT).0)
+        .open(base.join(name))
+}
+
+/// The helper of a closed window can still be removing a large folder. Ask
+/// it to leave the rest to us.
+fn acquire(base: &Path, patience: Duration) -> io::Result<File> {
+    let until = Instant::now() + patience;
+    let mut note = None;
+    loop {
+        if let Ok(lock) = reservation(base, LOCK) {
+            return Ok(lock);
+        }
+        if Instant::now() >= until {
+            return Err(io::Error::other(
+                "Another ArcForge process is using archive folders.",
+            ));
+        }
+        if note.is_none() {
+            note = reservation(base, NEXT).ok();
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn wanted(base: &Path) -> bool {
+    base.join(NEXT).try_exists().unwrap_or(false)
 }
 
 impl Drop for Registration {
@@ -303,6 +343,28 @@ mod tests {
     use windows_api::Win32::System::SystemServices::{
         FILE_PERSISTENT_ACLS, FILE_SUPPORTS_REPARSE_POINTS,
     };
+
+    #[test]
+    fn the_next_helper_asks_for_the_root_and_reports_one_that_stays() {
+        let name = format!("arcforge-root-{}", std::process::id());
+        let base = &std::env::temp_dir().join(name);
+        fs::create_dir(base).unwrap();
+        let lock = acquire(base, Duration::ZERO).unwrap();
+        assert!(!wanted(base));
+        let error = acquire(base, Duration::from_millis(60)).unwrap_err();
+        assert!(error.to_string().contains("Another ArcForge process"));
+        assert!(!wanted(base));
+        std::thread::scope(|scope| {
+            let next = scope.spawn(|| acquire(base, Duration::from_secs(20)));
+            while !wanted(base) {
+                std::thread::yield_now();
+            }
+            drop(lock);
+            next.join().unwrap().unwrap();
+        });
+        // Fails if a lock or a note is left.
+        fs::remove_dir(base).unwrap();
+    }
 
     #[test]
     fn only_a_volume_that_can_hold_and_protect_placeholders_can_host_the_root() {

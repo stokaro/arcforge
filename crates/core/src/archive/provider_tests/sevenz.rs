@@ -1214,6 +1214,20 @@ fn a_new_decode_leaves_the_copy_in_use_and_a_delivered_one_can_go() {
 }
 
 #[test]
+fn folder_reads_without_a_time_limit_keep_none_for_their_steps() {
+    let hour = std::time::Duration::from_secs(3600);
+    let start = std::time::Instant::now().checked_sub(hour).unwrap();
+    let mut limits = StreamLimits::for_folders();
+    assert_eq!(
+        limits.remaining(start).operation_timeout,
+        std::time::Duration::MAX
+    );
+    limits.operation_timeout = hour * 2;
+    let left = limits.remaining(start).operation_timeout;
+    assert!(left <= hour && left > hour / 2, "{left:?}");
+}
+
+#[test]
 fn a_reader_waits_for_a_copy_in_a_cache_that_is_in_use() {
     let input = TempArchive::new(&neighboring_files());
     let (index, cache) = mounted_pair(&input);

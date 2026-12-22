@@ -23,6 +23,8 @@ use self::registration::Registration;
 const CLOSE_WAIT: Duration = Duration::from_secs(2);
 const FIRST_RETRY: Duration = Duration::from_millis(250);
 const LAST_RETRY: Duration = Duration::from_secs(8);
+/// How long the cleanup works on one folder before it turns to the next.
+const CLEANUP_TURN: Duration = Duration::from_secs(1);
 /// A program without delete sharing still reads a file of the folder.
 const ERROR_SHARING_VIOLATION: i32 = 32;
 
@@ -78,21 +80,23 @@ struct Worker {
 }
 
 impl Worker {
-    /// Run `poll` after each interval, and at once when woken.
+    /// Run `poll` after each interval, at once when woken, and again
+    /// without a pause while it has more to do.
     fn start(
         name: &str,
         interval: Duration,
-        mut poll: impl FnMut() + Send + 'static,
+        mut poll: impl FnMut() -> bool + Send + 'static,
     ) -> io::Result<Self> {
         let (wake, rx) = mpsc::channel();
         let handle = std::thread::Builder::new()
             .name(name.to_owned())
             .spawn(move || {
+                let mut more = false;
                 while !matches!(
-                    rx.recv_timeout(interval),
+                    rx.recv_timeout(if more { Duration::ZERO } else { interval }),
                     Err(mpsc::RecvTimeoutError::Disconnected)
                 ) {
-                    poll();
+                    more = poll();
                 }
             })?;
         Ok(Self {
@@ -188,8 +192,10 @@ impl Views {
         }
     }
 
-    /// Remove what can be removed. Only one thread at a time calls this.
-    fn clean(&self, now: Instant) {
+    /// Give each folder one turn. True if one of them needs another. Only
+    /// one thread at a time calls this.
+    fn clean(&self, now: Instant) -> bool {
+        let mut more = false;
         let due: Vec<_> = self
             .retiring()
             .iter()
@@ -198,12 +204,13 @@ impl Views {
             .collect();
         for (id, path) in due {
             fill::FILLS.settle(id);
-            let result = members::remove(&path, id);
+            let result = members::remove(&path, id, Instant::now() + CLEANUP_TURN);
             let mut all = self.retiring();
             match result {
-                Ok(()) => {
+                Ok(true) => {
                     all.remove(&id);
                 }
+                Ok(false) => more = true,
                 Err(error) => {
                     if let Some(one) = all.get_mut(&id) {
                         one.failed = Some(error);
@@ -215,12 +222,10 @@ impl Views {
             drop(all);
             self.attempted.notify_all();
         }
+        more
     }
 
     fn poll(&self) {
-        for id in fill::FILLS.failed() {
-            let _ = self.close(id);
-        }
         // Do not block list or publication on filesystem checks.
         let sources: Vec<_> = self
             .active()
@@ -228,7 +233,7 @@ impl Views {
             .map(|(&id, view)| (id, view.source.clone()))
             .collect();
         for (id, source) in sources {
-            if !source.current() {
+            if fill::FILLS.failed(id) || !source.current() {
                 let _ = self.close(id);
             }
         }
@@ -256,14 +261,18 @@ impl Root {
         let monitor = Worker::start(
             "archive-folder-monitor",
             Duration::from_millis(250),
-            move || observer.poll(),
+            move || {
+                observer.poll();
+                false
+            },
         )?;
         let retired = views.clone();
         let cleanup = Worker::start("archive-folder-cleanup", FIRST_RETRY, move || {
             retired.clean(Instant::now())
         })?;
         let progress = Worker::start("archive-folder-progress", Duration::from_secs(5), || {
-            read::STATE.report()
+            read::STATE.report();
+            false
         })?;
         cleanup.wake();
         Ok(Self {
@@ -374,8 +383,9 @@ impl Root {
             let _ = self.views.close(id);
         }
         drop(self.cleanup);
-        // Give every folder a last chance, whatever its next turn.
-        self.views.clean(Instant::now() + LAST_RETRY);
+        // Give every folder a last chance, whatever its next turn. The next
+        // helper takes over what is left as soon as it asks.
+        while self.views.clean(Instant::now() + LAST_RETRY) && !self.registration.wanted() {}
         drop(self.progress);
         let result = match self.views.retiring().values_mut().next() {
             Some(one) => Err(one

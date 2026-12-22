@@ -5,6 +5,7 @@ use std::fs::{self, File};
 use std::io;
 use std::mem::offset_of;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use windows_api::Win32::Storage::CloudFilters::*;
 use windows_api::Win32::Storage::FileSystem::{
@@ -290,12 +291,13 @@ pub(super) fn abandoned(root: &Path) -> io::Result<Vec<(u64, PathBuf)>> {
     Ok(found)
 }
 
-pub(super) fn remove(path: &Path, view: u64) -> io::Result<()> {
+/// False if time ran out first. The next call continues.
+pub(super) fn remove(path: &Path, view: u64, until: Instant) -> io::Result<bool> {
     let permission = access::Permissions::new(true)?;
     if !path.try_exists()? {
-        return Ok(());
+        return Ok(true);
     }
-    remove_entry(path, view, &permission, 0)
+    remove_entry(path, view, &permission, 0, until)
 }
 
 fn remove_entry(
@@ -303,7 +305,8 @@ fn remove_entry(
     view: u64,
     permission: &access::Permissions,
     depth: usize,
-) -> io::Result<()> {
+    until: Instant,
+) -> io::Result<bool> {
     let file = access::inspect(path)
         .map_err(|e| io::Error::other(format!("Inspect archive item. {e}")))?;
     let (owner, item) =
@@ -315,7 +318,10 @@ fn remove_entry(
     }
     if file.metadata()?.is_dir() {
         for entry in fs::read_dir(path)? {
-            remove_entry(&entry?.path(), view, permission, depth + 1)?;
+            let gone = remove_entry(&entry?.path(), view, permission, depth + 1, until)?;
+            if !gone || Instant::now() >= until {
+                return Ok(false);
+            }
         }
     }
     access::delete(path, file, permission).map_err(|e| {
@@ -324,5 +330,6 @@ fn remove_entry(
         } else {
             io::Error::other(format!("Remove archive item. {e}"))
         }
-    })
+    })?;
+    Ok(true)
 }

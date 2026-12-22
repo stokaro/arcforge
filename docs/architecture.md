@@ -750,19 +750,24 @@ command DLL and Explorer process do no work for the reader.
   cancellation and source identity. Windows gives all requests of one file
   the same key, even when a new reader follows a canceled one. The helper
   therefore tracks each request on its own and applies a cancellation to
-  the oldest live one. It answers a request at most once. After Windows
-  cancels, it sends nothing, because the next reader would get that answer.
+  the oldest live one. It answers a request at most once. As soon as it
+  learns of a cancellation it sends nothing more, because the next reader
+  would get that answer. Windows can refuse a transfer as canceled before
+  the callback arrives. That is no failure and does not close the view.
   Progress counts decoded and transferred bytes against their sum. The
   helper reports it at most four times a second, and at least every five
   seconds to renew the timeout of a waiting request.
 - **Lifetime.** A monitor checks backing files every 250 ms. Detaching a
   view removes it from the menu and cancels outstanding requests before
-  cleanup. A separate worker removes the files, so a large view does not
-  hold up the others. Closing waits for it for two seconds at most. A reader
+  cleanup. A separate worker removes the files. It gives each closed view a
+  second at a time, so a large one does not hold up the others. Closing
+  waits for it for two seconds at most. A reader
   without delete sharing can delay removal. A busy view stays in the cleanup
   queue with growing pauses between attempts. Previously delivered bytes, copies held by another
   process and external indexes cannot be recalled.
-- **Recovery.** The helper closes on pipe EOF. It disconnects before
+- **Recovery.** The helper closes on pipe EOF and first finishes the
+  removal. If another helper waits for the root, it stops there and leaves
+  the rest to that one. It disconnects before
   unregistering its last empty root. On the next open, recovery uses the
   provider identity on the pinned root. It removes the old views in the
   background and checks the placeholder identity

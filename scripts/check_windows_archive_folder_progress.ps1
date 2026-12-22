@@ -43,7 +43,7 @@ class Repeated:
 
 with tarfile.open(folder / "Expedition.tar.gz", "w:gz", compresslevel=1) as archive:
     for name, size, data in [("Contents.txt", 9, io.BytesIO(b"One page\n")),
-                             ("Recording.wav", 768 << 20, Repeated()),
+                             ("Recording.wav", 1536 << 20, Repeated()),
                              ("Field notes.txt", len(late), io.BytesIO(late))]:
         item = tarfile.TarInfo(name)
         item.size = size
@@ -142,6 +142,7 @@ try {
         $window = Find-Operation
         if ($window -ne [IntPtr]::Zero) { $window }
     }
+    $report.copyWindow = $clock.Elapsed.TotalSeconds
     # Keep the window above Explorer without taking the focus from it.
     $null = [FolderDesktop]::SetWindowPos($operation, [IntPtr](-1), 480, 330, 0, 0, 0x11)
     Save-View $explorer '09-late-file'

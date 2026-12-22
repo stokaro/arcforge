@@ -84,10 +84,7 @@ impl FolderReaders {
             .decoded_before(entry)
             .saturating_add(file.size.unwrap_or_default());
         let mut worker = self.take(entry, work, cancel, limits.deadline(start))?;
-        let limits = StreamLimits {
-            operation_timeout: limits.operation_timeout.saturating_sub(start.elapsed()),
-            ..limits.clone()
-        };
+        let limits = limits.remaining(start);
         let id = worker.id;
         let cache = worker.cache.as_mut().expect("a worker owns its cache");
         cache.prepare_folder_read_with(index, item, &limits, cancel, &mut |at| {

@@ -31,6 +31,17 @@ struct Fill {
     abandoned: AtomicBool,
 }
 
+impl Fill {
+    fn abandon(&self) {
+        self.abandoned.store(true, Ordering::Release);
+        self.stop.store(true, Ordering::Release);
+    }
+
+    fn abandoned(&self) -> bool {
+        self.abandoned.load(Ordering::Acquire)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Fills {
     running: Mutex<Vec<Arc<Fill>>>,
@@ -71,18 +82,21 @@ impl Fills {
 
     fn cancel(&self, key: FileKey) {
         let running = self.running();
-        let live = |fill: &&Arc<Fill>| fill.key == key && !fill.abandoned.load(Ordering::Acquire);
+        let live = |fill: &&Arc<Fill>| fill.key == key && !fill.abandoned();
         if let Some(fill) = running.iter().find(live) {
-            fill.abandoned.store(true, Ordering::Release);
-            fill.stop.store(true, Ordering::Release);
+            fill.abandon();
         }
     }
 
-    /// Archive folders with a request that failed since the last call. To
-    /// other programs a directory that Windows could not fill looks empty,
-    /// so the folder cannot stay open.
-    pub(super) fn failed(&self) -> BTreeSet<u64> {
-        std::mem::take(&mut *self.failed.lock().unwrap_or_else(|e| e.into_inner()))
+    fn failures(&self) -> MutexGuard<'_, BTreeSet<u64>> {
+        self.failed.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Whether a request of this archive folder failed. To other programs
+    /// a directory that Windows could not fill looks empty, so the folder
+    /// cannot stay open.
+    pub(super) fn failed(&self, view: u64) -> bool {
+        self.failures().contains(&view)
     }
 
     /// Stop the requests of a closed folder and wait for them, so that no
@@ -92,9 +106,11 @@ impl Fills {
         for fill in running.iter().filter(|fill| fill.view == view) {
             fill.stop.store(true, Ordering::Release);
         }
-        let _ = self.changed.wait_timeout_while(running, SETTLE, |running| {
+        let ended = self.changed.wait_timeout_while(running, SETTLE, |running| {
             running.iter().any(|fill| fill.view == view)
         });
+        drop(ended);
+        self.failures().remove(&view);
     }
 }
 
@@ -132,19 +148,23 @@ impl Running<'_> {
                     return Err(io::Error::other("The archive changed."));
                 }
                 let (batch, rest) = left.split_at(left.len().min(BATCH));
-                send(batch, entries.len(), rest.is_empty())?;
+                send(batch, entries.len(), rest.is_empty()).inspect_err(|error| {
+                    if read::canceled(error) {
+                        read::await_cancel(|| self.fill.abandoned());
+                        self.fill.abandon();
+                    }
+                })?;
                 if rest.is_empty() {
                     return Ok(());
                 }
                 left = rest;
             }
         }));
-        if matches!(done, Ok(Ok(()))) || self.fill.abandoned.load(Ordering::Acquire) {
+        if matches!(done, Ok(Ok(()))) || self.fill.abandoned() {
             return;
         }
         if !self.fill.stop.load(Ordering::Acquire) {
-            let mut failed = self.fills.failed.lock().unwrap_or_else(|e| e.into_inner());
-            failed.insert(self.fill.view);
+            self.fills.failures().insert(self.fill.view);
         }
         fail();
     }
@@ -336,7 +356,7 @@ mod tests {
                 }
             });
             assert_eq!((sent.len(), failed), (1, true));
-            assert!(fills.failed().is_empty());
+            assert!(!fills.failed(7));
             drop(running);
             assert!(closed.join().unwrap());
         });
@@ -359,8 +379,33 @@ mod tests {
             || failed.set(failed.get() + 1),
         );
         assert_eq!(failed.get(), 2);
-        assert_eq!(fills.failed(), BTreeSet::from([7]));
-        assert!(fills.failed().is_empty());
+        assert!(fills.failed(7) && !fills.failed(8));
+        fills.settle(7);
+        assert!(!fills.failed(7));
         assert!(fills.running().is_empty());
+    }
+
+    #[test]
+    fn a_refused_answer_to_a_canceled_listing_keeps_the_folder_and_the_next_one() {
+        let fills = Fills::default();
+        let first = begin(&fills, 7, 3 * BATCH);
+        let second = begin(&fills, 7, 3 * BATCH);
+        std::thread::scope(|scope| {
+            // Windows refuses the batch first and calls back a bit later.
+            first.serve(
+                1,
+                |_, _, _| {
+                    scope.spawn(|| {
+                        std::thread::sleep(Duration::from_millis(50));
+                        fills.cancel(FOLDER);
+                    });
+                    Err(read::refusal())
+                },
+                || panic!("answered a canceled request"),
+            );
+        });
+        assert!(!fills.failed(7));
+        let n = BATCH as isize;
+        assert_eq!(answers(&second, |_| {}), (vec![n, n, -n], false));
     }
 }

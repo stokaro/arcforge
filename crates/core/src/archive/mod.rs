@@ -836,6 +836,16 @@ impl StreamLimits {
     pub fn deadline(&self, started: std::time::Instant) -> Option<std::time::Instant> {
         started.checked_add(self.operation_timeout)
     }
+
+    /// The same limits for the rest of the work started at `started`. No
+    /// time limit stays none.
+    pub(in crate::archive) fn remaining(&self, started: std::time::Instant) -> Self {
+        let mut rest = self.clone();
+        if rest.operation_timeout != Duration::MAX {
+            rest.operation_timeout = rest.operation_timeout.saturating_sub(started.elapsed());
+        }
+        rest
+    }
 }
 
 impl Default for StreamLimits {

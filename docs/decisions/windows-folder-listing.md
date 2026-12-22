@@ -53,7 +53,9 @@ agreed unless noted.
   request of one file. After a cancellation, a new request with the same
   key can arrive while the old one is still running.
 - Answering a canceled request with a failure ended the next reader with
-  error 393 on x64. ArcForge sends nothing after a cancellation.
+  error 393 on x64. ArcForge sends nothing once it knows of a cancellation.
+- A transfer for a canceled request fails with error 398, which can happen
+  before the cancel callback arrives.
 - Two readers of one file cause one request. If one of them gives up, the
   other still gets its data, and Windows sends no cancellation.
 - A request without any report for 60 s fails with error 426. Reports with

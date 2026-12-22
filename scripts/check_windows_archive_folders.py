@@ -13,8 +13,10 @@ import json
 from pathlib import Path
 import random
 import subprocess
+import os
 import sys
 import tarfile
+import threading
 import time
 import zipfile
 
@@ -387,6 +389,90 @@ def check_large(helper):
     source.unlink()
 
 
+def cancel_listing(folder, delay):
+    """List a folder on another thread and interrupt the call."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenThread.restype = ctypes.c_void_p
+    kernel.CancelSynchronousIo.argtypes = kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+    result = []
+
+    def look():
+        try:
+            result.append(len(os.listdir(folder)))
+        except OSError as error:
+            result.append(f"error {error.winerror}")
+
+    thread = threading.Thread(target=look)
+    thread.start()
+    handle = kernel.OpenThread(1, False, thread.native_id)
+    assert handle, ctypes.WinError(ctypes.get_last_error())
+    try:
+        time.sleep(delay)
+        while thread.is_alive():
+            kernel.CancelSynchronousIo(handle)
+            thread.join(0.05)
+    finally:
+        kernel.CloseHandle(handle)
+    return result[0]
+
+
+def check_canceled_listing(helper):
+    """Programs give up on a folder that Windows still fills."""
+    files = 12000
+    source = Path("Deep folder.zip")
+    with zipfile.ZipFile(source, "w") as archive:
+        archive.writestr("Read me.txt", b"early")
+        for file in range(files):
+            archive.writestr(f"Listing/File {file}.txt", b"")
+    identifier, view = helper.open(source)
+    folder = view / "Listing"
+    results = [cancel_listing(folder, delay) for delay in (0, 0.02, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5)]
+    event(f"Interrupted listings of {files} files: {results}")
+    assert "error 995" in results, "No listing was interrupted"
+    # Nobody may see a part of the folder as the whole.
+    assert all(result in (files, "error 995") for result in results)
+    assert len(os.listdir(folder)) == files
+    # The helper closes a view that it could not fill within 250 ms.
+    time.sleep(1)
+    assert any(row["id"] == identifier for row in helper.request(list=True)["folders"])
+    assert (view / "Read me.txt").read_bytes() == b"early"
+    helper.request(close=identifier)
+    eventually("Interrupted folder survived", lambda: not view.exists(), 90)
+    source.unlink()
+    event("An interrupted listing left the folder open")
+
+
+def check_handover(source):
+    """Quit during a long removal. The next helper takes over at once."""
+    large = Path("Leftover.zip")
+    with zipfile.ZipFile(large, "w") as archive:
+        for file in range(20000):
+            archive.writestr(f"File {file}.txt", b"")
+    first = Helper()
+    second = None
+    try:
+        _, left = first.open(large)
+        first.process.stdin.close()
+        time.sleep(1)
+        assert first.process.poll() is None and left.exists(), "Removal was too fast to test"
+        second = Helper()
+        start = time.monotonic()
+        _, view = second.open(source)
+        event(f"The next helper opened a folder after {time.monotonic() - start:.1f} s")
+        assert view.parent == left.parent and view.exists()
+        assert first.process.wait(timeout=5) is not None
+        assert left.exists(), "The first helper removed everything"
+        eventually("The leftover folder survived", lambda: not left.exists(), 120)
+        assert (view / "Notes" / "Welcome.txt").is_file()
+    finally:
+        if first.process.poll() is None:
+            first.process.kill()
+        if second:
+            second.stop()
+    large.unlink()
+    event("A new helper finished an interrupted removal")
+
+
 def main():
     if sys.platform != "win32" or ctypes.windll.shell32.IsUserAnAdmin():
         raise AssertionError("This test must run as a standard Windows user")
@@ -415,6 +501,7 @@ def main():
         check_corrupt(helper)
         check_requests(helper)
         check_large(helper)
+        check_canceled_listing(helper)
         root = linked.parent
         keep = root.parent / "Unrelated.txt"
         with keep.open("xb") as file:
@@ -481,6 +568,7 @@ def main():
     sentinel.unlink()
     root.rmdir()
     keep.unlink()
+    check_handover(source)
     event("Clean exit and unrelated file preserved")
 
 
