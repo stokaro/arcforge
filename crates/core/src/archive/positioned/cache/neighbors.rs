@@ -124,11 +124,12 @@ impl DecodedCache {
                     Err(error) if outlet.as_ref().is_some_and(|outlet| outlet.closed) => {
                         return Err(error);
                     }
-                    Err(_) => {
+                    Err(error) => {
                         // A damaged sibling or a full temporary volume must not
-                        // poison the requested file. Leave the failed batch out
-                        // for this mount. Charge its maximum cost before retrying.
-                        self.read_ahead = false;
+                        // poison the requested file. Charge the maximum cost of
+                        // the failed batch before retrying. A full volume can
+                        // have room again later, but damage stays.
+                        self.read_ahead = matches!(error, ArchiveError::SpoolSpace { .. });
                         if let Some(outlet) = outlet.as_deref_mut() {
                             outlet.restart();
                         }
@@ -240,7 +241,8 @@ impl DecodedCache {
                     break;
                 }
                 last = next;
-                if size > bytes - total || self.slots.contains_key(&next) {
+                let ready = self.slots.contains_key(&next) || self.elsewhere.contains(&next);
+                if ready || size > bytes - total {
                     if step == 1 {
                         break;
                     }

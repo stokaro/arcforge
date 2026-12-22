@@ -23,6 +23,9 @@ const CACHE: CacheLimits = CacheLimits {
 /// Files that decode at the same time. Each takes a decoder's memory.
 const READERS: usize = 3;
 
+/// Windows writes this much before the next look at the free space.
+const BETWEEN_ROOM_CHECKS: u64 = 32 << 20;
+
 pub(super) struct Archive {
     index: FolderIndex,
     reads: PositionedReads,
@@ -145,13 +148,21 @@ impl Source for Archive {
             .item(id)
             .filter(|e| !e.encrypted && e.kind == EntryKind::File && e.size == Some(length))
             .ok_or_else(|| io::Error::from(io::ErrorKind::PermissionDenied))?;
-        if let Some(root) = self.root.get() {
-            check_room_in(root, length).map_err(io::Error::other)?;
-        }
         let token = CancellationToken::from_shared_flag(out.canceled());
         let limits = StreamLimits::for_folders();
         let mut progress = |at: FolderReadProgress<'_>| out.decoding(at.decoded, at.total);
-        let mut pieces = Pieces::new(length, |piece| out.send(piece));
+        let mut unchecked = u64::MAX;
+        let mut pieces = Pieces::new(length, |piece, left| {
+            // Other files and other programs take room meanwhile.
+            if unchecked >= BETWEEN_ROOM_CHECKS
+                && let Some(root) = self.root.get()
+            {
+                check_room_in(root, left).map_err(io::Error::other)?;
+                unchecked = 0;
+            }
+            unchecked = unchecked.saturating_add(piece.len() as u64);
+            out.send(piece)
+        });
         self.readers
             .stream(&self.index, id, &limits, &token, &mut progress, &mut pieces)
             .map_err(io::Error::other)?;
@@ -162,13 +173,14 @@ impl Source for Archive {
 /// Cuts a decoded file into pieces for Windows. The last one stays here
 /// until the decoder has checked the file.
 struct Pieces<F> {
+    /// Takes a piece, and how much was left before it.
     send: F,
     piece: Vec<u8>,
     /// What Windows does not have yet, with the bytes in `piece`.
     left: u64,
 }
 
-impl<F: FnMut(&[u8]) -> io::Result<()>> Pieces<F> {
+impl<F: FnMut(&[u8], u64) -> io::Result<()>> Pieces<F> {
     fn new(length: u64, send: F) -> Self {
         Self {
             send,
@@ -181,11 +193,11 @@ impl<F: FnMut(&[u8]) -> io::Result<()>> Pieces<F> {
         if self.piece.len() as u64 != self.left {
             return Err(io::ErrorKind::UnexpectedEof.into());
         }
-        (self.send)(&self.piece)
+        (self.send)(&self.piece, self.left)
     }
 }
 
-impl<F: FnMut(&[u8]) -> io::Result<()>> io::Write for Pieces<F> {
+impl<F: FnMut(&[u8], u64) -> io::Result<()>> io::Write for Pieces<F> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         let whole = self.left.min(TRANSFER_CHUNK as u64) as usize;
         if self.piece.len() == whole {
@@ -193,7 +205,7 @@ impl<F: FnMut(&[u8]) -> io::Result<()>> io::Write for Pieces<F> {
                 return Err(io::Error::other("The file is longer than its record."));
             }
             // A canceled request must not look like a call to repeat.
-            (self.send)(&self.piece).map_err(io::Error::other)?;
+            (self.send)(&self.piece, self.left).map_err(io::Error::other)?;
             self.left -= whole as u64;
             self.piece.clear();
         }
@@ -220,7 +232,9 @@ mod tests {
         for length in [1, PIECE - 1, PIECE, PIECE + 1, 3 * PIECE] {
             let data: Vec<_> = (0..length).map(|n| (n % 251) as u8).collect();
             let sent = std::cell::RefCell::new(Vec::new());
-            let mut pieces = Pieces::new(length as u64, |piece: &[u8]| {
+            let mut pieces = Pieces::new(length as u64, |piece: &[u8], left| {
+                let sent_already: usize = sent.borrow().iter().map(Vec::len).sum();
+                assert_eq!(left, (length - sent_already) as u64);
                 sent.borrow_mut().push(piece.to_vec());
                 Ok(())
             });
@@ -237,16 +251,16 @@ mod tests {
 
     #[test]
     fn a_file_with_another_length_never_becomes_complete() {
-        let mut short = Pieces::new(10, |_: &[u8]| panic!("sent"));
+        let mut short = Pieces::new(10, |_: &[u8], _| panic!("sent"));
         short.write_all(&[0; 9]).unwrap();
         assert!(short.finish().is_err());
-        let mut long = Pieces::new(10, |_: &[u8]| panic!("sent"));
+        let mut long = Pieces::new(10, |_: &[u8], _| panic!("sent"));
         assert!(long.write_all(&[0; 11]).is_err());
     }
 
     #[test]
     fn a_canceled_request_ends_the_write_at_once() {
-        let mut pieces = Pieces::new(3 * PIECE as u64, |_: &[u8]| {
+        let mut pieces = Pieces::new(3 * PIECE as u64, |_: &[u8], _| {
             Err(io::ErrorKind::Interrupted.into())
         });
         assert!(pieces.write_all(&vec![0; 2 * PIECE]).is_err());

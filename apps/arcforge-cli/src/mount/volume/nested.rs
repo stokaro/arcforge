@@ -87,6 +87,8 @@ impl Location<'_> {
         let mut file = self.view().open_file(self.local, cancel)?;
         if let Some(child) = &self.child {
             file.ino.0 += child.base;
+            // The decoder finds the nested folder by this number.
+            file.member.ino = file.ino;
         }
         Ok(file)
     }

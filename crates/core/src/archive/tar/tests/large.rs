@@ -811,13 +811,13 @@ fn a_full_temporary_volume_can_still_fit_the_requested_file_alone() {
             .unwrap(),
         b"first"
     );
-    // Stop reading ahead on this mount, even after space becomes available.
+    // Read ahead again once there is room.
     drop(space);
     cache
         .prepare_folder_read(&index, index.for_entry(1).unwrap(), &cancel)
         .unwrap();
-    assert_eq!((cache.files(), cache.bytes()), (2, 69));
-    assert!(cache.member(2, &cancel).unwrap().is_none());
+    assert_eq!((cache.files(), cache.bytes()), (3, 74));
+    assert!(cache.member(2, &cancel).unwrap().is_some());
 }
 
 #[test]
@@ -872,11 +872,7 @@ fn an_early_file_does_not_wait_for_a_group_that_reaches_a_late_one() {
         let limits = StreamLimits::user_started();
         let mut progress = |at: crate::archive::FolderReadProgress<'_>| progress(at.entries);
         readers
-            .read(&index, item, &limits, &cancel, &mut progress, |cache| {
-                cache.read_at(entry, 0, 5, &ArchiveLimits::default(), &cancel)
-            })
-            .unwrap()
-            .unwrap()
+            .read_at(&index, item, 0, 5, &limits, &cancel, &mut progress)
             .unwrap()
     };
     let mut early = None;

@@ -1,5 +1,6 @@
 //! Private, checked copies of explicitly requested files in one archive.
 
+mod copies;
 mod listing;
 mod neighbors;
 mod outlet;
@@ -12,7 +13,7 @@ use self::listing::{Listing, Member};
 use self::outlet::Outlet;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use super::{PositionedMember, PositionedReads, check};
 use crate::archive::source::{SpoolWriter, TraversalBudget, TraversalLimits};
@@ -32,8 +33,7 @@ pub struct CacheLimits {
 #[derive(Debug)]
 struct Slot {
     last_use: u64,
-    used: Instant,
-    member: PositionedMember,
+    member: Arc<PositionedMember>,
 }
 
 /// A worker's cache for one opened archive. Requesting a batch shares one
@@ -43,6 +43,8 @@ pub struct DecodedCache {
     listing: Arc<Listing>,
     permits_spooling: bool,
     read_ahead: bool,
+    /// Files with a copy in another place. Read-ahead passes them by.
+    elsewhere: BTreeSet<EntryId>,
     reads: PositionedReads,
     limits: CacheLimits,
     slots: BTreeMap<EntryId, Slot>,
@@ -111,6 +113,7 @@ impl DecodedCache {
             listing: Arc::new(listing),
             permits_spooling,
             read_ahead: true,
+            elsewhere: BTreeSet::new(),
             reads,
             limits,
             slots: BTreeMap::new(),
@@ -127,6 +130,7 @@ impl DecodedCache {
             listing: Arc::clone(&self.listing),
             permits_spooling: self.permits_spooling,
             read_ahead: true,
+            elsewhere: BTreeSet::new(),
             reads: self.reads.clone(),
             limits: self.limits,
             slots: BTreeMap::new(),
@@ -154,14 +158,6 @@ impl DecodedCache {
         self.bytes
     }
 
-    /// Drop the private copy of a file that the caller has passed on.
-    pub fn remove(&mut self, entry: EntryId) {
-        if let Some(slot) = self.slots.remove(&entry) {
-            self.order.remove(&(slot.last_use, entry));
-            self.bytes -= slot.member.size();
-        }
-    }
-
     pub fn clear(&mut self) {
         self.slots.clear();
         self.order.clear();
@@ -169,42 +165,21 @@ impl DecodedCache {
         self.bytes = 0;
     }
 
-    /// The size of the copies that nobody has read for `idle`.
-    fn evictable(&self, idle: Duration) -> u64 {
-        self.slots
-            .values()
-            .filter(|slot| slot.used.elapsed() >= idle)
-            .map(|slot| slot.member.size())
-            .sum()
+    /// Move all copies out.
+    fn take(&mut self) -> impl Iterator<Item = (EntryId, Arc<PositionedMember>)> + use<> {
+        let slots = std::mem::take(&mut self.slots);
+        self.clear();
+        slots.into_iter().map(|(id, slot)| (id, slot.member))
     }
 
-    /// Drop such copies until at least `bytes` are free, the least recently
-    /// used one first. Return how much that was.
-    fn evict(&mut self, bytes: u64, idle: Duration) -> u64 {
-        let mut freed = 0;
-        for (age, id) in self.order.clone() {
-            if freed >= bytes {
-                break;
-            }
-            if self.slots[&id].used.elapsed() < idle {
-                continue;
-            }
-            self.order.remove(&(age, id));
-            if let Some(slot) = self.slots.remove(&id) {
-                freed += slot.member.size();
-            }
-        }
-        self.bytes -= freed;
-        freed
+    fn shared(&self, entry: EntryId) -> Option<Arc<PositionedMember>> {
+        let slot = self.slots.get(&entry)?;
+        Some(Arc::clone(&slot.member))
     }
 
     /// Whether a read of this entry needs no decoding.
     pub fn holds(&self, entry: EntryId) -> bool {
         self.slots.contains_key(&entry)
-    }
-
-    fn entries(&self) -> impl Iterator<Item = EntryId> {
-        self.slots.keys().copied()
     }
 
     /// Read up to 128 KiB without decoding. A successful read marks the
@@ -238,7 +213,7 @@ impl DecodedCache {
         self.reads.origin.source.check_unchanged()?;
         cancel.check()?;
         self.listing.member(entry)?;
-        Ok(self.slots.get(&entry).map(|slot| &slot.member))
+        Ok(self.slots.get(&entry).map(|slot| slot.member.as_ref()))
     }
 
     /// Prepare exactly the requested data entries. Progress and totals count
@@ -340,7 +315,6 @@ impl DecodedCache {
         self.order.remove(&(slot.last_use, id));
         self.clock = tick;
         slot.last_use = tick;
-        slot.used = Instant::now();
         self.order.insert((tick, id));
         Ok(())
     }
@@ -431,8 +405,7 @@ impl DecodedCache {
                 id,
                 Slot {
                     last_use: 0,
-                    used: Instant::now(),
-                    member,
+                    member: Arc::new(member),
                 },
             );
         }
