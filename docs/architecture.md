@@ -739,9 +739,8 @@ command DLL and Explorer process do no work for the reader.
   listing back until the last batch, so a program sees all entries or none.
   Requests for the same folder take turns, because Windows loses track of
   them otherwise. A canceled request leaves the folder unfilled for the next
-  reader. If a
-  folder cannot be filled for another reason, Windows shows it as empty and
-  reports no error. The helper then closes the whole view.
+  reader. If a folder cannot be filled for another reason, Windows shows it as
+  empty and reports no error. The helper then closes the whole view.
 - **Reads.** Full hydration lets Windows keep local file data. For that
   reason the helper accepts no passwords and skips encrypted entries.
   Each view decodes up to three files at the same time. Each of the three
