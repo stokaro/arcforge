@@ -123,12 +123,12 @@ Over SMB a read failed after 121 seconds.
 - One process reads the image: `/usr/libexec/diskimagesiod`, under the
   system account `_diskimagesiod`. An ordinary user can see the owner of a
   connection with `nettop`. `netstat -anv` shows it as well, but on macOS 27 it
-  prints nothing when a program outside the system starts it. ArcForge accepts the first such process
-  after it asked macOS to attach the image, and nobody else. A second image
-  had a process of its own. A second account that attached the same address got
-  the existing device. On macOS 13 the device files of the image are readable
-  for everybody (mode 444), on later versions only for their owner. ArcForge
-  sets mode 400.
+  prints nothing when a program outside the system starts it. ArcForge accepts
+  the first such process after it asked macOS to attach the image, and nobody
+  else. A second image had a process of its own. A second account that attached
+  the same address got the existing device. On macOS 13 the device files of the
+  image are readable for everybody (mode 444), on later versions only for their
+  owner. ArcForge sets mode 400.
 - The volume ignores owners, so another account can read it below `/Volumes`,
   as with any disk image. A mount point in a folder with mode 700 prevented
   that.
