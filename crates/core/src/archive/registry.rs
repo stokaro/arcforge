@@ -1206,7 +1206,7 @@ impl ProviderRegistry {
                 .register(super::compound::CompoundProvider)
                 .expect("the compound storage descriptor is valid");
             registry
-                .register(super::views::ObjectProvider)
+                .register(super::views::ObjectProvider::Automatic)
                 .expect("the object view descriptor is valid");
             registry
                 .register(super::views::mail::MailProvider)

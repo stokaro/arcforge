@@ -83,6 +83,32 @@ def pdf(objects, trailer=b"", root=1):
     return bytes(out)
 
 
+KEPT_LINES = b"Keep\nendstream\nendobj\nthese lines.\n"
+
+
+def stored_files():
+    """Two named, unfiltered attachments and an unreachable embedded stream.
+
+    The second one stores its length and parameters in separate objects.
+    """
+    return pdf({
+        1: b"<< /Type /Catalog /Pages 2 0 R /Names 3 0 R >>",
+        2: b"<< /Type /Pages /Kids [11 0 R] /Count 1 >>",
+        3: b"<< /EmbeddedFiles 4 0 R >>",
+        4: b"<< /Kids [5 0 R 6 0 R] >>",
+        5: b"<< /Limits [(a) (a)] /Names [(a) 7 0 R] >>",
+        6: b"<< /Limits [(b) (b)] /Names [(b) 8 0 R] >>",
+        7: b"<< /Type /Filespec /F (part.bin) /EF << /F 9 0 R >> >>",
+        8: b"<< /Type /Filespec /F (readme.txt) /EF << /F 10 0 R >> >>",
+        9: stream(b"/Type /EmbeddedFile /Params << /Size 5 >>", b"\x00\xff\x10\x0a\x01"),
+        10: b"<< /Type /EmbeddedFile /Params 14 0 R /Length 13 0 R >>\nstream\n%s\nendstream" % KEPT_LINES,
+        11: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << >> >>",
+        12: stream(b"/Type /EmbeddedFile", b"Not listed\n"),
+        13: b"%d" % len(KEPT_LINES),
+        14: b"<< /Size 13 0 R >>",
+    })
+
+
 def attachments():
     flate = b"/Filter /FlateDecode"
     objects = {
@@ -489,6 +515,7 @@ def main():
         write(
             Path(sys.argv[2]),
             [
+                ("stored-files.pdf", stored_files()),
                 ("attachments.pdf", attachments()),
                 ("attachments-only-encryption.pdf", attachments_only_encryption()),
                 ("sample-msf2.pdb", msf2(streams)),

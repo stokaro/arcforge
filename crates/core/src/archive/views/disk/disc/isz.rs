@@ -4,9 +4,11 @@
 //! "IsZ!". A pointer's top two bits give the chunk type (zeros, stored,
 //! zlib or bzip2) and the rest its stored length; chunks follow each
 //! other from the data offset. The image is listed as one ISO file.
+mod segments;
 use super::super::super::index::{Index, Piece, Span, bad, le16, le32, le64};
 use super::super::Block;
 use crate::archive::{ArchiveError, FormatDetail};
+pub(super) use segments::open_set;
 
 const SIGNATURE: &[u8; 4] = b"IsZ!";
 /// The largest chunk the shared block reader decodes.
@@ -16,31 +18,47 @@ pub(in crate::archive::views) fn recognizes(prefix: &[u8]) -> bool {
     prefix.len() >= 48 && prefix.starts_with(SIGNATURE) && matches!(prefix[4], 48 | 64)
 }
 
-pub(in crate::archive::views) fn read(ix: &mut Index<'_>, whole: Span) -> Result<(), ArchiveError> {
-    let h = ix.read(whole.part(0, 48)?)?;
-    if !recognizes(&h) || h[5] != 1 {
+pub(in super::super) fn segmented(header: &[u8]) -> bool {
+    if !recognizes(header) {
+        return false;
+    }
+    le64(header, 17) != 0 || le32(header, 39) != 0 || header[34] != 0
+}
+
+struct Header {
+    header_size: u64,
+    total: u64,
+    size: u64,
+    count: u64,
+    chunk: u64,
+    width: u64,
+    data: u64,
+    table: u64,
+}
+
+fn header(h: &[u8]) -> Result<Header, ArchiveError> {
+    if !recognizes(h) || h[5] != 1 {
         return Err(ArchiveError::Unsupported(
             "ArcForge reads ISZ version 1 images.".into(),
         ));
     }
     let header_size = u64::from(h[4]);
-    let sector = le16(&h, 10);
-    let total = le32(&h, 12);
+    let sector = le16(h, 10);
+    let total = le32(h, 12);
     if h[16] != 0 {
         return Err(ArchiveError::Unsupported(
             "Encrypted ISZ images are not supported.".into(),
         ));
     }
-    let segment = le64(&h, 17);
-    let count = le32(&h, 25);
-    let chunk = le32(&h, 29);
-    let width = u64::from(h[33]);
-    let (table, segments, data) = (le32(&h, 35), le32(&h, 39), le32(&h, 43));
-    if segment != 0 || segments != 0 || h[34] != 0 {
+    if h[34] != 0 {
         return Err(ArchiveError::Unsupported(
-            "ISZ images split into segments are not supported.".into(),
+            "Open the first segment of the ISZ image.".into(),
         ));
     }
+    let count = le32(h, 25);
+    let chunk = le32(h, 29);
+    let width = u64::from(h[33]);
+    let (table, data) = (le32(h, 35), le32(h, 43));
     if sector != 2048 {
         return Err(ArchiveError::Unsupported(format!(
             "ISZ images with {sector}-byte sectors are not supported."
@@ -56,6 +74,48 @@ pub(in crate::archive::views) fn read(ix: &mut Index<'_>, whole: Span) -> Result
     if count != size.div_ceil(chunk) || !(1..=4).contains(&width) || data < header_size {
         return Err(bad("invalid ISZ chunk table"));
     }
+    if table != 0 && (table < header_size || table + width * count > data) {
+        return Err(bad("ISZ chunk table overlaps the header or data"));
+    }
+    Ok(Header {
+        header_size,
+        total,
+        size,
+        count,
+        chunk,
+        width,
+        data,
+        table,
+    })
+}
+
+pub(in crate::archive::views) fn read(ix: &mut Index<'_>, whole: Span) -> Result<(), ArchiveError> {
+    let h = ix.read(whole.part(0, 48)?)?;
+    let fields = header(&h)?;
+    if segmented(&h) {
+        return Err(ArchiveError::Unsupported(
+            "Open the first ISZ segment from its own folder.".into(),
+        ));
+    }
+    read_chunks(ix, whole, fields, &[])
+}
+
+fn read_chunks(
+    ix: &mut Index<'_>,
+    whole: Span,
+    fields: Header,
+    segments: &[segments::Part],
+) -> Result<(), ArchiveError> {
+    let Header {
+        total,
+        size,
+        count,
+        chunk,
+        width,
+        data,
+        table,
+        ..
+    } = fields;
     let bits = width * 8 - 2;
     let pointers = if table == 0 {
         None
@@ -68,6 +128,7 @@ pub(in crate::archive::views) fn read(ix: &mut Index<'_>, whole: Span) -> Result
     };
     ix.retain(count.saturating_mul(size_of::<Piece>() as u64))?;
     let mut parts: Vec<Piece> = Vec::new();
+    let mut boundaries = segments.iter().peekable();
     let mut at = data;
     let mut kinds = [false; 4];
     for i in 0..count {
@@ -85,6 +146,11 @@ pub(in crate::archive::views) fn read(ix: &mut Index<'_>, whole: Span) -> Result
         };
         let area = whole.part(at, stored)?;
         at += stored;
+        while let Some(part) = boundaries.next_if(|part| part.past_chunk == i + 1) {
+            if at != part.end || (part.carry != 0 && part.carry >= stored) {
+                return Err(bad("ISZ segment table disagrees with the chunk data"));
+            }
+        }
         let piece = match kind {
             0 => Piece::Zero(logical),
             1 if stored == logical => Piece::Source(area),
@@ -101,6 +167,9 @@ pub(in crate::archive::views) fn read(ix: &mut Index<'_>, whole: Span) -> Result
             }
             (_, piece) => parts.push(piece),
         }
+    }
+    if !segments.is_empty() && (boundaries.next().is_some() || at != whole.len) {
+        return Err(bad("inconsistent ISZ segment length"));
     }
     let codecs: Vec<_> = ["zero chunks", "stored", "zlib", "bzip2"]
         .iter()

@@ -531,25 +531,48 @@ stores big-endian samples. An ISZ image holds one track, `Image.iso`. The
 
 | Image | Read | Not read |
 | --- | --- | --- |
-| CUE sheet | `BINARY` and `MOTOROLA` files beside the sheet. Tracks `AUDIO`, `MODE1/2048`, `MODE1/2352`, `MODE2/2336`, `MODE2/2352`, `CDI/2336` and `CDI/2352`, with `INDEX 00`, `PREGAP` and `POSTGAP`. A sheet may name one file per track. | `CDG` tracks. Sheets that name `WAVE`, `AIFF` or `MP3` files describe an audio rip and are refused. |
+| CUE sheet | `BINARY` and `MOTOROLA` files beside the sheet. Tracks `AUDIO`, `CDG`, `MODE1/2048`, `MODE1/2352`, `MODE2/2336`, `MODE2/2352`, `CDI/2336` and `CDI/2352`, with `INDEX 00`, `PREGAP` and `POSTGAP`. A sheet may name one file per track. | Sheets that name `WAVE`, `AIFF` or `MP3` files describe an audio rip and are refused. |
 | NRG | Nero 5.5 and later (`NER5`) and older (`NERO`) images, disc at once (`DAOX`, `DAOI`) and track at once (`ETN2`, `ETNF`), with 2048-, 2336- and 2352-byte sectors and 96 subchannel bytes, and several sessions. | |
-| MDS | Version 1 descriptors with one MDF, several sessions, CD tracks with 2048-, 2324-, 2336- and 2352-byte sectors and 96 interleaved subchannel bytes, and DVD tracks of 2048-byte sectors. | Version 2 descriptors (DAEMON Tools MDX, encrypted). Data split over several MDF files. |
-| ISZ | Version 1 with 2048-byte sectors: stored, zero, zlib and bzip2 chunks. | Encrypted images and images split into segments. |
+| MDS | Version 1 descriptors with one or more MDFs, several sessions, CD tracks with 2048-, 2324-, 2336- and 2352-byte sectors and 96 interleaved subchannel bytes, and DVD tracks of 2048-byte sectors. | Version 2 descriptors (DAEMON Tools MDX, encrypted). |
+| ISZ | Version 1 with 2048-byte sectors: stored, zero, zlib and bzip2 chunks. Open the first segment of a split image. | Encrypted images. |
 
-The CUE sheet or MDS descriptor names its files; ArcForge looks for each
-one beside the selected file only, under the same rules as the volumes of
+For a `CDG` track, ArcForge separates each 2,448-byte frame into 2,352 bytes
+of audio and 96 bytes of raw P–W subchannel data. Extract `Track 01.wav`
+(or `.aiff`) for the sound and `Track 01.sub` for the subchannels. The
+subchannels retain their original bit order. ArcForge does not display
+karaoke graphics.
+
+An MDS descriptor can give each CD track its own MDF or list several
+parts for a track. The offset applies to the first file in that list.
+For split tracks each part must contribute whole sectors in the order
+the descriptor gives. A split DVD must also match its declared sector count.
+
+For a split ISZ image, open `Disc.isz` with `Disc.i01`, `Disc.i02` and so
+on beside it, or open `Disc.part01.isz` or `Disc.part001.isz` with the
+remaining numbered files. ArcForge uses the segment table in the first
+file and checks file sizes, serial numbers, segment numbers and chunk
+boundaries. It skips each continuation header even when a compressed
+chunk spans two files. No combined image is written.
+
+ArcForge resolves CUE, MDS and ISZ parts beside the selected file only,
+under the same rules as the volumes of
 a multi-part archive, and reads them as one source. A name with a folder,
 a link or a device name is refused. Changing any of the files ends the
 document.
 
-The inspector shows each track's number, mode, sector count, stored bytes,
-pregap and **Start sector**, the disc sector of its index 1. A file
-system on a disc counts sectors from the start of the disc, and ArcForge
-counts it from the track's start sector. A file system written in a later
-session also lists files of the earlier sessions, which lie in other
-tracks; ArcForge leaves those out of the track's listing and says how many
-it skipped. Video CD items stored as Form 2 sectors inside the data track
-are skipped the same way.
+pregap and **Start sector**, the disc sector of its index 1. Open a data
+track inside the image to browse its ISO 9660 directory. Files from an
+earlier session stay available when the directory points to their data
+on another track. Extracting the track itself still gives you just that
+track. A standalone ISO file cannot supply the other tracks.
+
+On a Video CD, ArcForge reads the whole `MPEGAV/AVSEQ01.DAT` file from
+the Mode 2 Form 2 track named by the XA directory record. Each complete
+2048-byte unit in the directory size represents 2324 bytes of payload.
+The output keeps the lead-in and trailing padding of the stream. A gap,
+missing track or wrong sector form prevents that file from being listed.
+The listing warns about skipped files. Interleaved ISO files and mixed
+sector forms within one track remain unsupported.
 
 Opening checks the track layout: track numbers, modes and sector sizes,
 and that every track lies inside its file. Reading a raw data track checks
@@ -592,4 +615,7 @@ python3 research/optical-fixtures/wrappers.py pack wrap-out
 cargo test --locked -p arcforge-core --all-features --lib -- source::tests::filesystems::discs::
 afc list wrap-out/cue-mode1.cue --json
 afc list wrap-out/mds-sessions.mds --inner 1 --json
+# Also install ffmpeg and vcdimager to compare complete exported files.
+cargo build --locked -p arcforge-cli --bin afc
+AFC=target/debug/afc python3 -B research/optical-fixtures/check_disc_view.py -v
 ```

@@ -104,6 +104,7 @@ fn executable_resources_keep_raw_bytes_languages_and_named_ids_separate_from_exp
         )
         .unwrap();
         assert_eq!(done.status, ExtractionStatus::Completed);
+        verify_pe_pairs(&doc, original, &out);
         for item in &doc.entries {
             if !item.is_directory {
                 assert_eq!(
@@ -597,4 +598,505 @@ fn coff_resolves_long_section_names_only_inside_its_string_table() {
     bad[140..148].copy_from_slice(b"/9999999");
     rejected(&bad);
     rejected(&b[..b.len() - 1]);
+}
+
+fn exported_row<'a>(doc: &'a ArchiveSnapshot, path: &str) -> &'a ArchiveEntry {
+    doc.entries
+        .iter()
+        .find(|row| row.name.display == path)
+        .unwrap_or_else(|| panic!("missing export {path}"))
+}
+
+fn verify_pe_pairs(doc: &ArchiveSnapshot, original: &[u8], out: &Path) {
+    for (resource, extension, operation, expected) in [
+        (
+            "GROUP_ICON/101",
+            "ico",
+            "ICO directory with original icon images",
+            reference!("badge.ico"),
+        ),
+        (
+            "BITMAP/103",
+            "bmp",
+            "BMP file header plus original bitmap",
+            reference!("card.bmp"),
+        ),
+        (
+            "STRING/63",
+            "txt",
+            "UTF-16 string table to numbered UTF-8 text",
+            b"1001\t\"Paper & ink\"\n1007\t\"Line two\"\n".as_slice(),
+        ),
+        (
+            "VERSION/109",
+            "txt",
+            "Fixed version fields to UTF-8 text",
+            b"File version 4.3.2.1\nProduct version 4.3.2.1\n".as_slice(),
+        ),
+    ] {
+        let raw = exported_row(doc, &format!("Resources/{resource}/1033.bin"));
+        let converted = exported_row(doc, &format!("Converted/{resource}/1033.{extension}"));
+        assert_ne!(raw.id, converted.id);
+        let at = raw.local_header_offset as usize;
+        assert_eq!(
+            fs::read(out.join(&raw.name.display)).unwrap(),
+            &original[at..at + raw.size as usize]
+        );
+        assert!(
+            !entry_properties(doc, raw)
+                .format_details
+                .iter()
+                .any(|d| d.label == "Transformation")
+        );
+        let properties = entry_properties(doc, converted);
+        let field = |key| {
+            properties
+                .format_details
+                .iter()
+                .find(|d| d.label == key)
+                .unwrap_or_else(|| panic!("missing {key} for {resource}"))
+                .value
+                .as_str()
+        };
+        assert_eq!(field("Transformation"), operation);
+        assert_eq!(
+            field("Original resource"),
+            format!("Entry {} at byte {at}", raw.id)
+        );
+        let result = fs::read(out.join(&converted.name.display)).unwrap();
+        assert_eq!(result, expected, "{resource}");
+        if extension == "ico" {
+            let image = exported_row(doc, "Resources/ICON/1/1033.bin");
+            assert_eq!(field("Image entries"), image.id.to_string());
+            assert_eq!(
+                &result[22..],
+                fs::read(out.join(&image.name.display)).unwrap()
+            );
+        } else if extension == "bmp" {
+            assert_eq!(
+                &result[14..],
+                fs::read(out.join(&raw.name.display)).unwrap()
+            );
+        }
+    }
+}
+
+macro_rules! game_sample {
+    ($file:literal) => {
+        include_bytes!(concat!(
+            "../../../../../research/game-archives/fixtures/",
+            $file
+        ))
+        .as_slice()
+    };
+}
+
+fn verify_raw_exports(
+    file: &TempArchive,
+    doc: &ArchiveSnapshot,
+    original: &[u8],
+    expected: &[(&str, &[u8])],
+) {
+    assert!(
+        !doc.capabilities()
+            .format
+            .operations
+            .contains(&ArchiveCapability::TransformedExport)
+    );
+    assert_eq!(doc.entries.len(), expected.len());
+    let out = file.directory.join("out");
+    let report = extract_archive(
+        doc,
+        &ExtractionSelection::All,
+        &out,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    let mut ids = BTreeSet::new();
+    for &(path, input) in expected {
+        let row = exported_row(doc, path);
+        assert!(ids.insert(row.id));
+        let at = row.local_header_offset as usize;
+        assert_eq!(row.size, input.len() as u64);
+        assert_eq!(&original[at..at + input.len()], input, "{path}");
+        assert_eq!(bytes(doc, path), input, "{path}");
+        assert_eq!(fs::read(out.join(path)).unwrap(), input, "{path}");
+        assert!(
+            !entry_properties(doc, row)
+                .format_details
+                .iter()
+                .any(|d| d.label == "Transformation")
+        );
+    }
+    assert_eq!(fs::read(&file.path).unwrap(), original);
+}
+
+#[test]
+fn game_exports_preserve_the_stored_resources_and_never_advertise_conversions() {
+    let inputs = [
+        (
+            "text/readme.txt",
+            "readme.40.lmp",
+            game_sample!("inputs/text/readme.txt"),
+        ),
+        (
+            "sound/tone.wav",
+            "tone.40.lmp",
+            game_sample!("inputs/sound/tone.wav"),
+        ),
+        (
+            "art/pixels.tga",
+            "pixels.40.lmp",
+            game_sample!("inputs/art/pixels.tga"),
+        ),
+        (
+            "data/big.bin",
+            "big.40.lmp",
+            game_sample!("inputs/data/big.bin"),
+        ),
+    ];
+    for original in [
+        game_sample!("quake.pak"),
+        game_sample!("quake.wad"),
+        game_sample!("goldsrc.wad"),
+    ] {
+        let file = TempArchive::new(original);
+        let doc = read(&file, &Default::default()).unwrap();
+        assert_eq!(doc.capabilities().format.id, "quake-pak");
+        let mut expected = inputs
+            .iter()
+            .map(|&(pak, wad, data)| {
+                (
+                    if original.starts_with(b"PACK") {
+                        pak
+                    } else {
+                        wad
+                    },
+                    data,
+                )
+            })
+            .collect::<Vec<_>>();
+        if original.starts_with(b"WAD3") {
+            // The synthetic 16x16 miptexture includes all levels and its palette.
+            let start = 12 + inputs.iter().map(|i| i.2.len()).sum::<usize>();
+            let texture = &original[start..start + 1150];
+            assert_eq!(&texture[..6], b"bricks");
+            expected.push(("bricks.43.lmp", texture));
+        }
+        verify_raw_exports(&file, &doc, original, &expected);
+        let reopened = read(&file, &Default::default()).unwrap();
+        assert_eq!(doc.metadata_revision, reopened.metadata_revision);
+        for row in &doc.entries {
+            assert_eq!(exported_row(&reopened, &row.name.display).id, row.id);
+        }
+    }
+}
+
+#[test]
+fn game_exports_validate_the_directory_and_payload_ranges_before_listing() {
+    let pak = game_sample!("quake.pak");
+    let table = pak.len() - 4 * 64;
+    let wad = game_sample!("goldsrc.wad");
+    let rows = wad.len() - 5 * 32;
+    for (source, at, patch) in [
+        (pak, table, b"../".as_slice()),
+        (pak, table, b"/"),
+        (pak, table, b"a\\"),
+        (pak, table + 56, &0u32.to_le_bytes()),
+        (pak, table + 56, &(table as u32).to_le_bytes()),
+        (wad, rows + 32, &12u32.to_le_bytes()),
+        (wad, rows + 8, &3u32.to_le_bytes()),
+        (wad, rows + 16, b"a/"),
+    ] {
+        let mut bad = source.to_vec();
+        bad[at..at + patch.len()].copy_from_slice(patch);
+        assert!(
+            matches!(
+                read(&TempArchive::new(&bad), &Default::default()),
+                Err(ArchiveError::InvalidArchive(_))
+            ),
+            "at {at}"
+        );
+    }
+    assert!(matches!(
+        read(
+            &TempArchive::new(game_sample!("bad-pak-size.pak")),
+            &Default::default()
+        ),
+        Err(ArchiveError::InvalidArchive(_))
+    ));
+    let mut compressed = wad.to_vec();
+    compressed[rows + 13] = 1;
+    assert!(
+        matches!(read(&TempArchive::new(&compressed),&Default::default()), Err(ArchiveError::Unsupported(reason)) if reason.contains("WAD"))
+    );
+    for limits in [
+        ArchiveLimits {
+            max_entries: 2,
+            ..Default::default()
+        },
+        ArchiveLimits {
+            max_metadata_bytes: 90,
+            ..Default::default()
+        },
+    ] {
+        assert!(matches!(
+            read(&TempArchive::new(pak), &limits),
+            Err(ArchiveError::LimitExceeded(_))
+        ));
+    }
+    // A Git pack starts with the same four letters and a big-endian version.
+    assert!(!views::ObjectProvider::Automatic.recognizes(b"PACK\0\0\0\x02\0\0\0\x01"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pak_directory_at_32_or_48_mib_is_told_from_a_git_pack_by_its_first_row() {
+    let mut row = b"data/a.bin".to_vec();
+    row.resize(56, 0);
+    row.extend(12u32.to_le_bytes());
+    row.extend(5u32.to_le_bytes());
+    let mut unsafe_name = row.clone();
+    unsafe_name[..3].copy_from_slice(b"../");
+    let mut leftover = row.clone();
+    leftover[20] = b'x';
+    for start in [0x0200_0000u32, 0x0300_0000] {
+        for (directory, is_pak) in [
+            (row.as_slice(), true),
+            (unsafe_name.as_slice(), false),
+            (leftover.as_slice(), false),
+            (&[0x9c; 64], false),
+        ] {
+            let mut head = b"PACK".to_vec();
+            head.extend(start.to_le_bytes());
+            head.extend(64u32.to_le_bytes());
+            head.extend(b"hello");
+            let file = TempArchive::new(&head);
+            let mut out = OpenOptions::new().write(true).open(&file.path).unwrap();
+            out.seek(SeekFrom::Start(start.into())).unwrap();
+            out.write_all(directory).unwrap();
+            drop(out);
+            let opened = read(&file, &Default::default());
+            if is_pak {
+                let doc = opened.unwrap();
+                assert_eq!(doc.capabilities().format.id, "quake-pak");
+                assert_eq!(bytes(&doc, "data/a.bin"), b"hello");
+            } else {
+                assert!(
+                    matches!(&opened, Err(ArchiveError::Unsupported(_))),
+                    "{start:#x}: {:?}",
+                    opened.err()
+                );
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn game_exports_read_past_four_gib_without_buffering_the_gap() {
+    // The byte offset is a 32-bit field. The end of its span is not.
+    let mut pak = b"PACK".to_vec();
+    pak.extend(12u32.to_le_bytes());
+    pak.extend(64u32.to_le_bytes());
+    pak.extend(b"data/high.bin");
+    pak.resize(68, 0);
+    pak.extend((u32::MAX - 1).to_le_bytes());
+    pak.extend(5u32.to_le_bytes());
+    let file = TempArchive::new(&pak);
+    let mut out = OpenOptions::new().write(true).open(&file.path).unwrap();
+    out.seek(SeekFrom::Start(u64::from(u32::MAX) - 1)).unwrap();
+    out.write_all(b"hello").unwrap();
+    drop(out);
+    let doc = read(&file, &Default::default()).unwrap();
+    assert_eq!(doc.entries[0].local_header_offset, u64::from(u32::MAX) - 1);
+    assert_eq!(bytes(&doc, "data/high.bin"), b"hello");
+}
+
+const STORED_PDF: &[u8] =
+    include_bytes!("../../../../../research/documents-debug-media/fixtures/stored-files.pdf");
+
+fn attachments(
+    file: &TempArchive,
+    limits: &ArchiveLimits,
+) -> Result<ArchiveSnapshot, ArchiveError> {
+    let policy = FilenamePolicy::default();
+    let budget = budget();
+    let mut request = OpenRequest::new(&policy, limits, &budget);
+    request.open_as = Some("pdf");
+    registry::builtin_registry().open_request(&file.path, &request)
+}
+
+#[test]
+fn pdf_exports_only_named_streams_by_declared_length_on_explicit_open() {
+    let file = TempArchive::new(STORED_PDF);
+    let limits = ArchiveLimits::default();
+    assert!(read(&file, &limits).is_err());
+    let doc = attachments(&file, &limits).unwrap();
+    assert_eq!(doc.capabilities().format.id, "pdf");
+    verify_raw_exports(
+        &file,
+        &doc,
+        STORED_PDF,
+        &[
+            ("part.bin", b"\x00\xff\x10\x0a\x01"),
+            ("readme.txt", b"Keep\nendstream\nendobj\nthese lines.\n"),
+        ],
+    );
+    let again = attachments(&file, &limits).unwrap();
+    for (name, reference) in [("part.bin", "9 0 R"), ("readme.txt", "10 0 R")] {
+        let row = exported_row(&doc, name);
+        assert!(
+            entry_properties(&doc, row)
+                .format_details
+                .iter()
+                .any(|d| d.label == "Embedded file" && d.value == reference)
+        );
+        assert_eq!(row.id, exported_row(&again, name).id);
+    }
+    for limits in [
+        ArchiveLimits {
+            max_entries: 1,
+            ..Default::default()
+        },
+        ArchiveLimits {
+            max_metadata_bytes: 64,
+            ..Default::default()
+        },
+        ArchiveLimits {
+            max_read_bytes: 24,
+            ..Default::default()
+        },
+    ] {
+        assert!(matches!(
+            attachments(&file, &limits),
+            Err(ArchiveError::LimitExceeded(_))
+        ));
+    }
+}
+
+fn patch_attachment(needle: &[u8], replacement: &[u8]) -> TempArchive {
+    let mut data = STORED_PDF.to_vec();
+    let offset = data
+        .windows(needle.len())
+        .position(|w| w == needle)
+        .unwrap();
+    assert!(needle.len() >= replacement.len());
+    data[offset..offset + needle.len()].fill(b' ');
+    data[offset..offset + replacement.len()].copy_from_slice(replacement);
+    TempArchive::new(&data)
+}
+
+#[test]
+fn pdf_exports_fail_closed_on_invalid_or_unsupported_objects() {
+    for (needle, replacement) in [
+        (b"5 0 R 6 0 R".as_slice(), b"4 0 R".as_slice()),
+        (b"5 0 R 6 0 R", b"5 0 R 5 0 R"),
+        (b"9 0 obj", b"9 1 obj"),
+        (b"/Size 5", b"/Size 4"),
+        (b"13 0 obj\n35", b"13 0 obj\n05"),
+        (b"13 0 obj\n35", b"13 0 obj\n()"),
+        (b"/Length 13 0 R", b"/Length 10 0 R"),
+        (b"/Size 13 0 R", b"/Size 14 0 R"),
+        (b"/F 9 0 R", b"/F 2 0 R"),
+        (b"/F 9 0 R", b"/F 9 1 R"),
+        (b"/Params << /Size 5 >>", b"/Filter /FlateDecode"),
+        (b"/Params << /Size 5 >>", b"/F (external.bin)"),
+        (b"/Params << /Size 5 >>", b"/Length 5"),
+        (b"/Root 1 0 R", b"/Encrypt 1"),
+        (b"startxref", b"startXref"),
+    ] {
+        let file = patch_attachment(needle, replacement);
+        assert!(
+            attachments(&file, &Default::default()).is_err(),
+            "accepted {replacement:?}"
+        );
+    }
+    let file = patch_attachment(b"part.bin", b"../x.bin");
+    let doc = attachments(&file, &Default::default()).unwrap();
+    assert_eq!(bytes(&doc, "..%2Fx.bin"), b"\x00\xff\x10\x0a\x01");
+}
+
+/// A document with one attachment list. Object 1 is the catalog and the
+/// others follow in order.
+fn pdf_document(names: &str, objects: &[Vec<u8>]) -> TempArchive {
+    let catalog = format!("<< /Type /Catalog /Names << /EmbeddedFiles << /Names {names} >> >> >>");
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut table = format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 2);
+    for (i, body) in std::iter::once(catalog.as_bytes())
+        .chain(objects.iter().map(Vec::as_slice))
+        .enumerate()
+    {
+        table.push_str(&format!("{:010} 00000 n \n", out.len()));
+        out.extend(format!("{} 0 obj\n", i + 1).bytes());
+        out.extend(body);
+        out.extend(b"\nendobj\n");
+    }
+    let start = out.len();
+    out.extend(table.bytes());
+    out.extend(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n",
+            objects.len() + 2
+        )
+        .bytes(),
+    );
+    TempArchive::new(&out)
+}
+
+fn embedded_file(length: &str, payload: &[u8]) -> Vec<u8> {
+    let mut out = format!("<< /Type /EmbeddedFile /Length {length} >>\nstream\n").into_bytes();
+    out.extend(payload);
+    out.extend(b"\nendstream");
+    out
+}
+
+#[test]
+fn pdf_attachment_bytes_do_not_count_as_metadata() {
+    let limits = ArchiveLimits {
+        max_metadata_bytes: 4096,
+        ..Default::default()
+    };
+    // Around the read-ahead for the stream dictionary, and well past it.
+    for size in [0, 9_000, 16_300, 16_384, 65_536] {
+        let payload = (0..size).map(|i| (i % 251) as u8).collect::<Vec<_>>();
+        let file = pdf_document(
+            "[(a) << /F (a.bin) /EF << /F 2 0 R >> >>]",
+            &[embedded_file(&size.to_string(), &payload)],
+        );
+        let doc = attachments(&file, &limits).unwrap();
+        assert_eq!(bytes(&doc, "a.bin"), payload);
+    }
+}
+
+#[test]
+fn pdf_attachment_lists_and_names_can_be_separate_objects() {
+    // The list is longer than the read-ahead for a stream dictionary.
+    let count = 700;
+    let list = (0..count)
+        .map(|i| {
+            format!(
+                "(key{i:04}) << /F {} 0 R /EF << /F {} 0 R >> >> ",
+                i * 2 + 3,
+                i * 2 + 4
+            )
+        })
+        .collect::<String>();
+    let mut objects = vec![format!("[{list}]").into_bytes()];
+    for i in 0..count {
+        objects.push(format!("(file{i:04}.txt)").into_bytes());
+        let payload = format!("attachment {i}");
+        objects.push(embedded_file(
+            &payload.len().to_string(),
+            payload.as_bytes(),
+        ));
+    }
+    let file = pdf_document("2 0 R", &objects);
+    let doc = attachments(&file, &Default::default()).unwrap();
+    assert_eq!(doc.entries.len(), count);
+    assert_eq!(bytes(&doc, "file0000.txt"), b"attachment 0");
+    assert_eq!(bytes(&doc, "file0699.txt"), b"attachment 699");
 }

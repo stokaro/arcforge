@@ -598,6 +598,8 @@ mod tests {
                 "object-files",
                 "ihex",
                 "uefi",
+                "quake-pak",
+                "pdf",
                 "eml",
                 "mht",
                 "mbox",
@@ -760,7 +762,9 @@ mod tests {
                 "eml",
                 "mht",
                 "mbox",
-                "tnef"
+                "tnef",
+                "pdf",
+                "quake-pak"
             ]
         );
         assert_eq!(support.unavailable_here, 0);

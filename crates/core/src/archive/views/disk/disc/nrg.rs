@@ -201,5 +201,5 @@ pub(in crate::archive::views) fn read(ix: &mut Index<'_>, whole: Span) -> Result
         },
     );
     ix.fact("Sessions", sessions.to_string());
-    super::publish(ix, whole, tracks)
+    super::publish(ix, whole, tracks, super::NRG)
 }

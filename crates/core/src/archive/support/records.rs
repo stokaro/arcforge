@@ -283,7 +283,7 @@ pub const PROVIDERS: &[ProviderRecord] = &[
             features: &["std", "xz"],
         }],
         targets: SIX_TARGETS,
-        entry_point: "registered: object headers, Intel HEX lines and UEFI file or volume headers",
+        entry_point: "registered: object headers, game resource directories, Intel HEX lines and UEFI file or volume headers, or explicit PDF attachments",
     },
     ProviderRecord {
         id: MAIL_PROVIDER,
@@ -740,7 +740,7 @@ const fn feature(
 }
 
 const NO_TRANSFORM: &str =
-    "ZIP stores each payload as a file; there is no decoded or converted representation to export.";
+    "Files are exported with their original bytes; there is no converted representation to offer.";
 const REPAIR: &str =
     "Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered.";
 
@@ -1766,7 +1766,7 @@ const DISC_OPERATIONS: &[OperationRecord] = &[
     not_offered(O::Repair, S::Unsupported, &[], REPAIR),
 ];
 
-/// A CUE sheet or an MDS descriptor reads the files it names.
+/// Disc descriptors and split images resolve files beside the selected one.
 const SIDECAR_FEATURES: &[FeatureRecord] = &[
     OBJECT_FEATURES[0],
     OBJECT_FEATURES[1],
@@ -1775,7 +1775,7 @@ const SIDECAR_FEATURES: &[FeatureRecord] = &[
         F::Volumes,
         S::Partial,
         &[],
-        "The files the sheet or descriptor names, resolved beside it and read as one source.",
+        "Read the parts identified by the disc descriptor or segment table beside the selected file.",
     ),
     OBJECT_FEATURES[4],
     OBJECT_FEATURES[5],
@@ -3571,7 +3571,7 @@ pub const RECORDS: &[FormatRecord] = &[
             "CUE sheet",
             // The BIN files open through their sheet; alone they are data.
             &["cue"],
-            "BINARY and MOTOROLA files with AUDIO, MODE1/2048, MODE1/2352, MODE2/2336, MODE2/2352, CDI/2336 and CDI/2352 tracks, PREGAP and POSTGAP. The files must be beside the sheet. No CD+G tracks or WAVE, AIFF and MP3 files. See [Disk images](disk-images.md#disc-images-with-tracks-106).",
+            "BINARY and MOTOROLA files with AUDIO, CDG, MODE1/2048, MODE1/2352, MODE2/2336, MODE2/2352, CDI/2336 and CDI/2352 tracks, PREGAP and POSTGAP. The files must be beside the sheet. CDG tracks yield audio and separate raw subchannels. No WAVE, AIFF or MP3 files. See [Disk images](disk-images.md#disc-images-with-tracks-106).",
         )
     },
     disc(
@@ -3587,10 +3587,11 @@ pub const RECORDS: &[FormatRecord] = &[
             "Alcohol 120% image",
             // An MDF opens through its descriptor; .mdf also names databases.
             &["mds"],
-            "MDS version 1 descriptors with one MDF, CD sessions and DVD data, with 2048-, 2324-, 2336- and 2352-byte sectors and 96 interleaved subchannel bytes. No MDS version 2 (MDX) or split MDF files. See [Disk images](disk-images.md#disc-images-with-tracks-106).",
+            "MDS version 1 descriptors with one or more MDFs, CD sessions and DVD data, with 2048-, 2324-, 2336- and 2352-byte sectors and 96 interleaved subchannel bytes. No MDS version 2 (MDX). See [Disk images](disk-images.md#disc-images-with-tracks-106).",
         )
     },
     FormatRecord {
+        features: SIDECAR_FEATURES,
         codecs: &[
             package_codec("stored", "Stored chunks and zero chunks."),
             package_codec("deflate", "zlib chunks."),
@@ -3603,7 +3604,7 @@ pub const RECORDS: &[FormatRecord] = &[
             "isz",
             "ISZ image",
             &["isz"],
-            "ISZ version 1 with 2048-byte sectors and stored, zero, zlib and bzip2 chunks. No encrypted images or images split into segments. See [Disk images](disk-images.md#disc-images-with-tracks-106).",
+            "ISZ version 1 with 2048-byte sectors and stored, zero, zlib and bzip2 chunks. Split images start at .isz with .i01, .part01.isz or .part001.isz. No encrypted images. See [Disk images](disk-images.md#disc-images-with-tracks-106).",
         )
     },
     partition(
@@ -4072,14 +4073,61 @@ pub const RECORDS: &[FormatRecord] = &[
         pending: &[],
         boundary: "Message and attachment attributes with their checksums. Read the plain text and RTF bodies separately and use attachment properties for names, types and IDs. See [Mail](mail.md).",
     },
-    pending(
-        "pdf",
-        "PDF resources",
-        36,
-        &[],
-        &[6],
-        "Attachments, scripts as data, metadata and images as stored were read in a prototype. Decoded images are a separate representation, and encrypted attachments need parser work first. See [PDF, PDB, SWF and FLV](research/documents-debug-media.md).",
-    ),
+    FormatRecord {
+        id: "pdf",
+        label: "PDF attachments",
+        matrix_row: MATRIX_ROWS[36],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &[],
+        provider: Some(OBJECT_PROVIDER),
+        operations: &[
+            not_offered(
+                O::Detect,
+                S::Unsupported,
+                &[],
+                "Choose pdf explicitly. Normal PDF preview does not open an archive.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Stored files from the catalog's EmbeddedFiles name tree.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Names, object references, physical offsets and lengths.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Preview or hash an unfiltered local stream.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Extract original bytes under portable filenames. No page or image conversion.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Check selected object references and lengths and read each payload. No attachment checksum or document integrity claim.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: OBJECT_FEATURES,
+        codecs: &[package_codec("stored", "Stored PDF attachments.")],
+        pending: &[],
+        boundary: "Choose --open-as pdf for stored attachments in a classic single-section PDF. No encryption, updates, filtered streams, page annotations, scripts or external files. See [PDF attachments](research/documents-debug-media.md).",
+    },
     pending(
         "pdb",
         "Program database",
@@ -4152,14 +4200,61 @@ pub const RECORDS: &[FormatRecord] = &[
         &[6],
         "Versions 1 and 2 with their numbered files were read in a prototype. See [game engine archives](research/game-archives.md).",
     ),
-    pending(
-        "quake-pak",
-        "Quake PAK and WAD",
-        40,
-        &["wad"],
-        &[6],
-        "PAK, WAD2 and WAD3 were read in a prototype. Textures stay as stored; a picture is a conversion. See [game engine archives](research/game-archives.md).",
-    ),
+    FormatRecord {
+        id: "quake-pak",
+        label: "Quake PAK and WAD",
+        matrix_row: MATRIX_ROWS[40],
+        further_matrix_rows: &[],
+        aliases: &["wad", "wad2", "wad3"],
+        extensions: &[],
+        provider: Some(OBJECT_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Quake PACK directories and WAD2 or WAD3 headers. A .pak filename alone is ambiguous.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Stored PAK files and uncompressed WAD lumps with separate entry IDs.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Directory order, byte offsets and WAD lump types.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Preview and hash the stored member.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Export the stored bytes. Repeated names keep separate entry IDs and share the output collision rules.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                OBJECT_PROVIDER,
+                "Check structure and lengths and read the payloads. There is no per-member integrity claim.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: OBJECT_FEATURES,
+        codecs: &[package_codec("stored", "Stored files and lumps.")],
+        pending: &[],
+        boundary: "Read-only Quake PAK, WAD2 and GoldSrc WAD3. No compressed lumps or texture conversion. See [game engine archives](research/game-archives.md).",
+    },
     pending(
         "source-map",
         "Quake and Source maps",
