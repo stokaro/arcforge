@@ -11,11 +11,13 @@ mod server;
 use std::collections::BTreeMap;
 use std::fs::{self, DirBuilder, File};
 use std::io::{self, Read};
+use std::net::{Ipv4Addr, TcpStream};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
+use image::Image;
 use server::Server;
 
 /// The bytes of one disk image. Reads arrive on several threads.
@@ -42,6 +44,7 @@ pub struct Folder {
 
 struct View {
     folder: Folder,
+    image: Image,
     source: Arc<dyn Source>,
     server: Server,
 }
@@ -63,13 +66,12 @@ fn number() -> io::Result<u64> {
     Ok(u64::from_ne_bytes(bytes))
 }
 
-/// Remove a base folder and what is mounted in it. Never look into a mounted
-/// volume, and never delete anything but empty folders and the lock.
+/// Remove a base folder. Never look into a mounted volume, and never delete
+/// anything but empty folders and the lock.
 fn remove(base: &Path) -> io::Result<()> {
     for entry in fs::read_dir(base)? {
         let path = entry?.path();
         if path.file_name().is_some_and(|name| name != LOCK) {
-            image::eject(&path, true)?;
             // The system may have removed it already.
             let _ = fs::remove_dir(&path);
         }
@@ -78,19 +80,47 @@ fn remove(base: &Path) -> io::Result<()> {
     fs::remove_dir(base)
 }
 
+/// The base folder that is part of an address, and the server's port.
+fn origin(url: &str) -> Option<(&str, u16)> {
+    let (port, path) = url.strip_prefix("http://127.0.0.1:")?.split_once('/')?;
+    let (base, _) = path.split_once('/')?;
+    base.starts_with(PREFIX)
+        .then_some((base, port.parse().ok()?))
+}
+
 /// Take away what a killed process left behind.
 fn recover(parent: &Path) {
+    let mut images = image::attached().unwrap_or_default();
+    images.retain(Image::is_own);
     let entries = fs::read_dir(parent).into_iter().flatten().flatten();
     for entry in entries {
-        let ours = entry.file_name().to_string_lossy().starts_with(PREFIX);
+        let name = entry.file_name();
+        let ours = name.to_string_lossy().starts_with(PREFIX);
         if !ours || !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             continue;
         }
         let base = entry.path();
         // Without a lock file its process is still starting.
         let lock = File::open(base.join(LOCK));
-        if lock.is_ok_and(|lock| lock.try_lock().is_ok()) {
+        let free = lock.is_ok_and(|lock| lock.try_lock().is_ok());
+        images.retain(|image| {
+            let here = origin(&image.url).is_some_and(|(base, _)| name == base);
+            if here && free {
+                let _ = image.detach();
+            }
+            !here
+        });
+        if free {
             let _ = remove(&base);
+        }
+    }
+    // The others have no folder any more, or it is somewhere else.
+    for image in images {
+        let Some((_, port)) = origin(&image.url) else {
+            continue;
+        };
+        if TcpStream::connect((Ipv4Addr::LOCALHOST, port)).is_err() {
+            let _ = image.detach();
         }
     }
 }
@@ -113,8 +143,18 @@ impl Root {
 
     /// The volumes that are still there. The user can eject one in Finder.
     pub fn folders(&mut self) -> Vec<Folder> {
-        self.views
-            .retain(|_, view| image::is_mounted(&view.folder.path));
+        self.views.retain(|_, view| {
+            let mounted = image::is_mounted(&view.folder.path);
+            if !mounted {
+                // Finder's eject took the image too, a plain unmount did not.
+                let images = image::attached().unwrap_or_default();
+                if images.contains(&view.image) {
+                    let _ = view.image.detach();
+                }
+                let _ = fs::remove_dir(&view.folder.path);
+            }
+            mounted
+        });
         let folders = self.views.values().map(|view| view.folder.clone());
         folders.collect()
     }
@@ -142,15 +182,19 @@ impl Root {
             }
             path = self.base.join(format!("{label} ({n})"));
         }
-        let server = Server::start(Arc::clone(&source))?;
+        let base = self.base.file_name().unwrap_or_default().to_string_lossy();
+        let server = Server::start(Arc::clone(&source), &base)?;
         DirBuilder::new().mode(0o700).create(&path)?;
         let attached = image::attach(&server.url(), &path, &|pid| server.admit(pid), canceled);
-        if let Err(error) = attached {
-            source.interrupt();
-            drop(server);
-            let _ = fs::remove_dir(&path);
-            return Err(error);
-        }
+        let image = match attached {
+            Ok(image) => image,
+            Err(error) => {
+                source.interrupt();
+                drop(server);
+                let _ = fs::remove_dir(&path);
+                return Err(error);
+            }
+        };
         server.attached();
         let folder = Folder {
             id: number()?,
@@ -159,6 +203,7 @@ impl Root {
         };
         let view = View {
             folder: folder.clone(),
+            image,
             source,
             server,
         };
@@ -175,7 +220,12 @@ impl Root {
     /// Eject the volume, or give it back if a program uses it.
     fn end(&mut self, view: View, force: bool) -> io::Result<()> {
         view.source.interrupt();
-        if let Err(error) = image::eject(&view.folder.path, force) {
+        let ejected = if !image::is_mounted(&view.folder.path) || force {
+            view.image.detach()
+        } else {
+            image::eject(&view.folder.path)
+        };
+        if let Err(error) = ejected {
             self.views.insert(view.folder.id, view);
             return Err(error);
         }
@@ -225,5 +275,24 @@ impl Root {
             }
         }
         remove(&self.base)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_address_tells_whose_image_it_is() {
+        let url = "http://127.0.0.1:49152/arcforge-volumes-00ff/1234.img";
+        assert_eq!(origin(url), Some(("arcforge-volumes-00ff", 49152)));
+        for other in [
+            "http://127.0.0.1:49152/arcforge-volumes-00ff.img",
+            "http://127.0.0.1:49152/images/1234.img",
+            "http://127.0.0.1:99999/arcforge-volumes-00ff/1234.img",
+            "http://example.test:80/arcforge-volumes-00ff/1234.img",
+        ] {
+            assert_eq!(origin(other), None, "{other}");
+        }
     }
 }

@@ -133,7 +133,7 @@ fn connect(server: &Server) -> TcpStream {
 
 #[test]
 fn a_foreign_program_gets_nothing_even_with_the_address() {
-    let server = Server::start(Arc::new(Sample::default())).unwrap();
+    let server = Server::start(Arc::new(Sample::default()), "sample").unwrap();
     assert!(ask(&mut connect(&server), &server, "0-9").is_err());
     server.admit(std::process::id());
     assert!(ask(&mut connect(&server), &server, "0-9").is_ok());
@@ -144,7 +144,7 @@ fn a_foreign_program_gets_nothing_even_with_the_address() {
 #[test]
 fn one_connection_answers_ranges_and_survives_a_damaged_file() {
     let source = Arc::new(Sample::default());
-    let server = Server::start(source.clone()).unwrap();
+    let server = Server::start(source.clone(), "sample").unwrap();
     server.admit(std::process::id());
     let mut stream = connect(&server);
     let (head, body) = ask(&mut stream, &server, "50-149").unwrap();
@@ -167,7 +167,7 @@ fn one_connection_answers_ranges_and_survives_a_damaged_file() {
 
 #[test]
 fn stopping_ends_the_connections() {
-    let server = Server::start(Arc::new(Sample::default())).unwrap();
+    let server = Server::start(Arc::new(Sample::default()), "sample").unwrap();
     server.admit(std::process::id());
     let mut stream = connect(&server);
     ask(&mut stream, &server, "0-9").unwrap();

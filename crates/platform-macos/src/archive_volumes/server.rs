@@ -64,12 +64,13 @@ fn secret() -> io::Result<String> {
 }
 
 impl Server {
-    pub fn start(source: Arc<dyn Source>) -> io::Result<Self> {
+    /// `name` is a part of the address that tells whose image it is.
+    pub fn start(source: Arc<dyn Source>, name: &str) -> io::Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let shared = Arc::new(Shared {
             source,
             address: listener.local_addr()?,
-            path: format!("/{}.img", secret()?),
+            path: format!("/{name}/{}.img", secret()?),
             readers: Mutex::default(),
             streams: Mutex::default(),
             stopped: AtomicBool::new(false),

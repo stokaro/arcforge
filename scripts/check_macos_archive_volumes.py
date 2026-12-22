@@ -1,6 +1,11 @@
-"""Check archives as Finder volumes. Run it in a disposable macOS machine,
-in a folder with the arcforge and afc programs."""
+"""Check archives as Finder volumes.
 
+Run it in a disposable macOS machine, in a folder with the arcforge and afc
+programs. With --slow it also reads a file whose decoding takes longer than
+macOS waits for an answer. That needs 3 GB on the disk and several minutes.
+"""
+
+import bz2
 import hashlib
 import json
 import os
@@ -9,7 +14,9 @@ import socket
 import subprocess
 import sys
 import tarfile
+import threading
 import time
+import unicodedata
 import zipfile
 from io import BytesIO
 from pathlib import Path
@@ -102,7 +109,6 @@ def listing(top):
 
 
 def spelled(name):
-    import unicodedata
     return unicodedata.normalize("NFD", name)
 
 
@@ -149,10 +155,165 @@ def mounts():
     return [line for line in text.splitlines() if "arcforge-volumes-" in line]
 
 
+def images():
+    """Disk images that came from ArcForge, with or without a volume."""
+    text = subprocess.run(["hdiutil", "info"], capture_output=True, text=True).stdout
+    return [line for line in text.splitlines() if "/arcforge-volumes-" in line and "image-path" in line]
+
+
 def bases():
     temporary = Path(subprocess.run(
         ["getconf", "DARWIN_USER_TEMP_DIR"], capture_output=True, text=True).stdout.strip())
     return list(temporary.glob("arcforge-volumes-*"))
+
+
+def damaged(helper):
+    """A wrong checksum fails the file and nothing else."""
+    files = {"Small.txt": b"small" * 100, "Large.bin": noise("large", 20 << 20), "Whole.txt": b"whole"}
+    path = Path("Damaged.zip")
+    write_zip(path, files, zipfile.ZIP_DEFLATED)
+    data = bytearray(path.read_bytes())
+    with zipfile.ZipFile(path) as archive:
+        for name in ("Small.txt", "Large.bin"):
+            # The recorded checksum, in the central directory.
+            start = data.rindex(b"PK\x01\x02", 0, data.rindex(name.encode()))
+            assert data[start + 16:start + 20] == archive.getinfo(name).CRC.to_bytes(4, "little")
+            data[start + 16] ^= 1
+    path.write_bytes(data)
+    identifier, view, _ = helper.open(path)
+    for name in ("Small.txt", "Large.bin"):
+        try:
+            (view / name).read_bytes()
+        except OSError as error:
+            event(f"{name} with a wrong checksum: {error.strerror}")
+        else:
+            raise AssertionError(f"{name} opened with a wrong checksum")
+    assert (view / "Whole.txt").read_bytes() == b"whole"
+    helper.request(close=identifier)
+
+
+def many(helper):
+    """More files than one level of the catalog holds, in one folder."""
+    count = 100_000
+    path = Path("Many.zip")
+    write_zip(path, {f"many/file-{n:06}.txt": b"%d" % n for n in range(count)}, zipfile.ZIP_STORED)
+    start = time.monotonic()
+    identifier, view, omitted = helper.open(path)
+    opened = time.monotonic()
+    names = os.listdir(view / "many")
+    listed = time.monotonic()
+    assert omitted == 0 and len(names) == count
+    for number in range(0, count, 997):
+        assert (view / f"many/file-{number:06}.txt").read_bytes() == b"%d" % number
+    mounted = next(line for line in mounts() if str(view) in line)
+    device = mounted.split()[0].replace("/dev/disk", "/dev/rdisk")
+    checked = subprocess.run(["/sbin/fsck_hfs", "-f", "-n", device], capture_output=True, text=True)
+    text = checked.stdout + checked.stderr
+    assert checked.returncode == 0 and "appears to be OK" in text, text
+    helper.request(close=identifier)
+    event(f"{count} files in one folder: open {opened - start:.2f} s, list {listed - opened:.2f} s, no faults")
+
+
+def slow(helper):
+    """The last file of a TAR.BZ2 comes after everything else is decoded."""
+    chunk = noise("slow", 50_000_000)
+    front = 50 * len(chunk)
+    path = Path("Slow.tar.bz2")
+    with open(path, "wb") as out:
+        def rows(*files):
+            tape = BytesIO()
+            with tarfile.open(fileobj=tape, mode="w", format=tarfile.GNU_FORMAT) as archive:
+                for name, data in files:
+                    row = tarfile.TarInfo(name)
+                    row.size = len(data)
+                    archive.addfile(row, BytesIO(data))
+            return tape.getvalue()
+        header = tarfile.TarInfo("Front.bin")
+        header.size = front
+        # An archive ends with two empty blocks, which only the last one keeps.
+        early = rows(("Early.txt", b"early"))[:1024]
+        out.write(bz2.compress(early + header.tobuf(tarfile.GNU_FORMAT)))
+        packed = bz2.compress(chunk, 1)
+        for _ in range(50):
+            out.write(packed)
+        out.write(bz2.compress(bytes(-front % 512) + rows(("Late.txt", b"late"))))
+    start = time.monotonic()
+    identifier, view, _ = helper.open(path)
+    opening = time.monotonic() - start
+    attempts = []
+
+    def late():
+        while True:
+            begun = time.monotonic()
+            try:
+                data = (view / "Late.txt").read_bytes()
+            except OSError as error:
+                attempts.append((error.strerror, time.monotonic() - begun))
+                continue
+            attempts.append((data, time.monotonic() - begun))
+            return
+
+    reader = threading.Thread(target=late)
+    start = time.monotonic()
+    reader.start()
+    time.sleep(3)
+    before = time.monotonic()
+    assert (view / "Early.txt").read_bytes() == b"early"
+    with open(view / "Front.bin", "rb") as source:
+        assert source.read(1 << 20) == chunk[:1 << 20]
+    others = time.monotonic() - before
+    assert reader.is_alive() and others < 5, others
+    reader.join()
+    total = time.monotonic() - start
+    event(f"Slow file: open {opening:.0f} s, attempts "
+          + ", ".join(f"{result!r} after {took:.0f} s" for result, took in attempts)
+          + f", other files meanwhile {others:.2f} s")
+    # Every new start would add a whole decode.
+    assert attempts[-1][0] == b"late" and total < 1.7 * opening + 10, total
+    helper.request(close=identifier)
+
+    # A reader that waits does not hold up the eject.
+    identifier, view, _ = helper.open(path)
+    results = []
+
+    def wait():
+        try:
+            results.append((view / "Late.txt").read_bytes())
+        except OSError as error:
+            results.append(error.strerror)
+
+    reader = threading.Thread(target=wait)
+    reader.start()
+    time.sleep(3)
+    start = time.monotonic()
+    helper.request(close=identifier)
+    took = time.monotonic() - start
+    reader.join(10)
+    assert not mounts() and took < 15 and not reader.is_alive(), (mounts(), took)
+    event(f"Ejected in {took:.1f} s while a program waited: {results}")
+    path.unlink()
+
+
+def canceled(helper):
+    """Cancel at any moment. macOS keeps an image whose tool was stopped."""
+    path = Path("Cancel.zip")
+    write_zip(path, {f"{n}/{n}.txt": b"x" * n for n in range(2000)}, zipfile.ZIP_DEFLATED)
+    completed = stopped = 0
+    slowest = 0
+    for number in range(60):
+        helper.send(open=str(path.resolve()))
+        time.sleep(number * 0.01)
+        begun = time.monotonic()
+        helper.send(cancel=True)
+        reply = json.loads(helper.process.stdout.readline())
+        slowest = max(slowest, time.monotonic() - begun)
+        if "error" in reply:
+            stopped += 1
+        else:
+            completed += 1
+            helper.request(close=reply["id"])
+        assert not images() and not mounts(), (number, reply, images(), mounts())
+    event(f"Canceled {stopped} of {completed + stopped} openings, {slowest:.1f} s at most, nothing left")
 
 
 def main():
@@ -182,6 +343,10 @@ def main():
         if archive.suffix == ".gz":
             assert os.readlink(view / "Link") == "Docs/One"
             assert (view / "Link/Two/Three.bin").stat().st_size == 70_001
+        # Another account of the Mac cannot read the device either.
+        device = next(line for line in mounts() if str(view) in line).split()[0]
+        for node in (device, device.replace("/dev/", "/dev/r")):
+            assert os.stat(node).st_mode & 0o077 == 0, node
         port, path = address()
         assert ask(port, path) == b"", "A foreign program could read the image"
         # A jump into a large file.
@@ -194,6 +359,12 @@ def main():
         event(f"{archive.name}: open {opened - start:.2f} s, all files {done - opened:.2f} s, "
               f"eject {time.monotonic() - done:.2f} s")
 
+    damaged(helper)
+    many(helper)
+    canceled(helper)
+    if "--slow" in sys.argv:
+        slow(helper)
+
     # A program holds a file, so the volume stays and goes on working.
     identifier, view, _ = helper.open(deflated)
     with open(view / "Read me.txt", "rb"):
@@ -203,9 +374,13 @@ def main():
         event(f"Busy: {reply['error']}")
         assert (view / "Docs/Case.txt").read_bytes() == b"upper"
         assert [row["id"] for row in helper.request(list=True)["folders"]] == [identifier]
-    # The user ejects it in Finder.
-    subprocess.run(["diskutil", "eject", str(view)], check=True, stdout=subprocess.DEVNULL)
-    assert helper.request(list=True)["folders"] == []
+    # The user ejects it in Finder, or another tool only unmounts it.
+    for way in ("eject", "unmount"):
+        subprocess.run(["diskutil", way, str(view)], check=True, stdout=subprocess.DEVNULL)
+        assert helper.request(list=True)["folders"] == []
+        assert not images() and not view.exists()
+        identifier, view, _ = helper.open(deflated)
+    helper.request(close=identifier)
     event("Finder's eject closed the folder")
 
     # Finder gives up a volume whose window is open.
@@ -244,9 +419,9 @@ def main():
     assert len(mounts()) == 1
     helper = Helper()
     identifier, view, _ = helper.open(tape)
-    assert len(mounts()) == 1 and len(bases()) == 1, (mounts(), bases())
+    assert len(mounts()) == len(images()) == len(bases()) == 1, (mounts(), images(), bases())
     helper.finish()
-    eventually("A volume survived", lambda: not mounts() and not bases())
+    eventually("A volume survived", lambda: not mounts() and not images() and not bases())
     readers = subprocess.run(["pgrep", "-l", "diskimagesiod"], capture_output=True, text=True)
     event(f"Took over after a crash. Readers left: {readers.stdout.split()}")
     event("Clean exit")

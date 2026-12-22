@@ -1,14 +1,17 @@
 //! Attach and eject a disk image with `diskutil`, as an ordinary user.
 
+use std::fs::{self, Permissions};
 use std::io;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const DISKUTIL: &str = "/usr/sbin/diskutil";
 const POLL: Duration = Duration::from_millis(20);
+/// Attaching takes less than a second. Nothing in it waits for a decoder.
+const PATIENCE: Duration = Duration::from_secs(10);
 
 /// macOS 13 spells the options with one hyphen.
 fn dashes() -> &'static str {
@@ -31,40 +34,132 @@ fn diskutil(args: &[&str]) -> io::Result<Child> {
 }
 
 /// What the tool printed, or its complaint.
-fn finish(mut child: Child, canceled: &dyn Fn() -> bool) -> io::Result<String> {
-    while child.try_wait()?.is_none() {
-        if canceled() {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(io::ErrorKind::Interrupted.into());
-        }
-        thread::sleep(POLL);
-    }
-    // Both fit into their pipes.
+fn finish(child: Child) -> io::Result<()> {
     let output = child.wait_with_output()?;
-    let text = String::from_utf8_lossy(&output.stdout);
     if output.status.success() {
-        return Ok(text.into_owned());
+        return Ok(());
     }
-    let complaint = String::from_utf8_lossy(&output.stderr);
-    let complaint = complaint.lines().chain(text.lines());
-    let complaint = complaint.map(str::trim).find(|line| !line.is_empty());
+    let (text, complaint) = (
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
+    let mut complaint = complaint.lines().chain(text.lines()).map(str::trim);
+    let complaint = complaint.find(|line| !line.is_empty());
     Err(io::Error::other(
         complaint.unwrap_or("diskutil failed.").to_owned(),
     ))
 }
 
 pub(super) fn is_mounted(point: &Path) -> bool {
-    let device = |path: &Path| std::fs::metadata(path).map(|data| data.dev());
+    let device = |path: &Path| fs::metadata(path).map(|data| data.dev());
     match (device(point), point.parent().map(device)) {
         (Ok(own), Some(Ok(parent))) => own != parent,
         _ => false,
     }
 }
 
+/// An attached disk image. It outlives the process that serves it.
+#[derive(Debug, Eq, PartialEq)]
+pub(super) struct Image {
+    pub url: String,
+    /// Such as `/dev/disk4`.
+    pub device: String,
+}
+
+impl Image {
+    /// Whether this account attached it.
+    pub fn is_own(&self) -> bool {
+        let own = fs::metadata(std::env::temp_dir()).map(|data| data.uid());
+        let device = fs::metadata(&self.device).map(|data| data.uid());
+        matches!((own, device), (Ok(own), Ok(device)) if own == device)
+    }
+
+    /// On macOS 13 every account of the Mac can read a new device.
+    fn keep_private(&self) -> io::Result<()> {
+        let raw = self.device.replace("/dev/", "/dev/r");
+        for device in [&self.device, &raw] {
+            fs::set_permissions(device, Permissions::from_mode(0o400))?;
+        }
+        Ok(())
+    }
+
+    /// Take the volume away from all programs and detach the image.
+    pub fn detach(&self) -> io::Result<()> {
+        // It fails if no volume is mounted. The next step tells.
+        let _ = finish(diskutil(&["unmountDisk", "force", &self.device])?);
+        finish(diskutil(&["eject", &self.device])?)
+    }
+}
+
+/// The images that come from a server on this Mac.
+pub(super) fn attached() -> io::Result<Vec<Image>> {
+    let output = Command::new("/usr/bin/hdiutil")
+        .arg("info")
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .output()?;
+    Ok(images(&String::from_utf8_lossy(&output.stdout)))
+}
+
+fn images(info: &str) -> Vec<Image> {
+    // A line of `=` starts each image. Its devices come last, the whole disk
+    // first.
+    let sections = info.split("\n====").filter_map(|section| {
+        let mut lines = section.lines();
+        let url = lines.find_map(|line| line.strip_prefix("image-path"))?;
+        let url = url.trim_start().strip_prefix(':')?.trim();
+        let device = lines.find(|line| line.starts_with("/dev/disk"))?;
+        Some(Image {
+            url: url.to_owned(),
+            device: device.split_whitespace().next()?.to_owned(),
+        })
+    });
+    sections
+        .filter(|image| image.url.starts_with("http://127.0.0.1:"))
+        .collect()
+}
+
 /// Attach the image and mount its volume at `point`. `started` gets the
-/// process that looks at the image first.
+/// process that looks at the image first. No image stays after an error.
 pub(super) fn attach(
+    url: &str,
+    point: &Path,
+    started: &dyn Fn(u32),
+    canceled: &dyn Fn() -> bool,
+) -> io::Result<Image> {
+    let own = || attached().map(|all| all.into_iter().find(|image| image.url == url));
+    let mounted = mount(url, point, started, canceled);
+    let mut image = own()?;
+    if mounted.as_ref().is_err_and(interrupted) {
+        // The system goes on without the tool.
+        let end = Instant::now() + Duration::from_secs(2);
+        while image.is_none() && Instant::now() < end {
+            thread::sleep(POLL * 5);
+            image = own()?;
+        }
+    }
+    let ready = mounted.and_then(|()| match &image {
+        _ if canceled() => Err(io::ErrorKind::Interrupted.into()),
+        Some(image) => image.keep_private(),
+        None => Err(io::Error::other("macOS did not keep the disk image.")),
+    });
+    match (ready, image) {
+        (Ok(()), Some(image)) => Ok(image),
+        (ready, image) => {
+            if let Some(image) = image {
+                image.detach()?;
+            }
+            Err(ready.err().unwrap_or(io::ErrorKind::NotFound.into()))
+        }
+    }
+}
+
+fn interrupted(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::Interrupted
+}
+
+/// Run the tool to its end, because an early one leaves an image behind.
+fn mount(
     url: &str,
     point: &Path,
     started: &dyn Fn(u32),
@@ -73,55 +168,29 @@ pub(super) fn attach(
     let dashes = dashes();
     let read_only = format!("{dashes}readOnly");
     let mount_point = format!("{dashes}mountPoint");
-    let point_name = point
+    let point = point
         .to_str()
         .ok_or_else(|| io::Error::other("Invalid mount point."))?;
-    let args = ["image", "attach", &read_only, &mount_point, point_name, url];
-    let child = diskutil(&args)?;
+    let mut child = diskutil(&["image", "attach", &read_only, &mount_point, point, url])?;
     started(child.id());
-    let done = finish(child, canceled);
-    // The system can go on after its tool has ended.
-    if let Err(error) = done {
-        let _ = eject(point, true);
-        return Err(error);
+    let mut since = None;
+    while child.try_wait()?.is_none() {
+        if canceled() && since.get_or_insert_with(Instant::now).elapsed() > PATIENCE {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        thread::sleep(POLL);
     }
-    if !is_mounted(point) {
-        return Err(io::Error::other("macOS did not mount the archive."));
-    }
-    Ok(())
+    finish(child)
 }
 
-/// The device below a mount point, from a list with rows like
-/// `/dev/disk4 on /Volumes/Name (hfs, local)`.
-fn device<'a>(mounts: &'a str, point: &str) -> Option<&'a str> {
-    let mut rows = mounts.lines().filter_map(|row| row.split_once(" on "));
-    rows.find_map(|(device, rest)| {
-        let rest = rest.strip_prefix(point)?;
-        rest.starts_with(" (").then_some(device)
-    })
-}
-
-/// Unmount the volume and detach its image. Without `force` this fails while
-/// a program uses the volume.
-pub(super) fn eject(point: &Path, force: bool) -> io::Result<()> {
-    if !is_mounted(point) {
-        return Ok(());
-    }
+/// Eject the volume and its image. This fails while a program uses it.
+pub(super) fn eject(point: &Path) -> io::Result<()> {
     let name = point
         .to_str()
         .ok_or_else(|| io::Error::other("Invalid mount point."))?;
-    let run = |args: &[&str]| finish(diskutil(args)?, &|| false).map(drop);
-    if !force {
-        return run(&["eject", name]);
-    }
-    // macOS 13 cannot force an eject, only an unmount.
-    let mounts = Command::new("/sbin/mount").stdin(Stdio::null()).output()?;
-    let mounts = String::from_utf8_lossy(&mounts.stdout);
-    run(&["unmount", "force", name])?;
-    match device(&mounts, name) {
-        Some(device) => run(&["eject", device]),
-        None => Ok(()),
-    }
+    finish(diskutil(&["eject", name])?)
 }
 
 #[cfg(test)]
@@ -129,16 +198,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_device_of_a_mount_point_is_found_by_its_whole_name() {
-        let mounts = "\
-/dev/disk3s1 on / (apfs, sealed, local, read-only)
-/dev/disk5 on /private/tmp/a on b.zip (2) (hfs, local, read-only)
-/dev/disk4 on /private/tmp/a on b.zip (hfs, local, read-only)
+    fn only_images_from_this_mac_are_listed_with_their_whole_disk() {
+        let info = "\
+framework       : 710.60.3
+driver          : 710.60.3
+================================================
+image-path      : /Users/one/Disk image.dmg
+image-type      : read-only disk image
+/dev/disk3\tGUID_partition_scheme
+/dev/disk3s1\t48465300-0000-11AA\t/Volumes/Other
+================================================
+image-path      : http://127.0.0.1:49152/arcforge-volumes-1/2.img
+image-type      : read/write disk image
+mounting user   : admin
+process ID      : 734
+framework name  : DiskImages2
+/dev/disk4\t\t/private/var/folders/v2/T/arcforge-volumes-1/C.zip
+================================================
+image-path      : http://127.0.0.1:49153/arcforge-volumes-1/3.img
+framework name  : DiskImages2
+/dev/disk12
+/dev/disk12s1\t\t/Volumes/image-path : x
 ";
-        let find = |point| device(mounts, point);
-        assert_eq!(find("/private/tmp/a on b.zip (2)"), Some("/dev/disk5"));
-        assert_eq!(find("/private/tmp/a"), None);
-        assert_eq!(find("/"), Some("/dev/disk3s1"));
+        let image = |url: &str, device: &str| Image {
+            url: format!("http://127.0.0.1:{url}"),
+            device: device.into(),
+        };
+        let expected = [
+            image("49152/arcforge-volumes-1/2.img", "/dev/disk4"),
+            image("49153/arcforge-volumes-1/3.img", "/dev/disk12"),
+        ];
+        assert_eq!(images(info), expected);
+        assert_eq!(images("framework : 1\ndriver : 2\n"), []);
     }
 
     #[test]
