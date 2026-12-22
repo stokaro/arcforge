@@ -208,7 +208,9 @@ fn alone(argument: &Arg) -> Arg {
         kept = kept.help(help.to_string());
     }
     if argument.get_action().takes_values() {
-        kept = kept.value_parser(argument.get_value_parser().clone());
+        kept = kept
+            .value_parser(argument.get_value_parser().clone())
+            .require_equals(argument.is_require_equals_set());
         if let Some(names) = argument.get_value_names() {
             kept = kept.value_names(names.to_vec());
         }

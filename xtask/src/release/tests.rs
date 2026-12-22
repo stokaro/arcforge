@@ -115,7 +115,7 @@ fn variant_executable(target: &Target, path: &Path) -> Vec<u8> {
     if target.target.contains("apple") {
         return mac_executable(&target.target, path, target.variant);
     }
-    let arm = target.target.starts_with("aarch64");
+    let arm = target.target.starts_with("aarch64") && !path.ends_with("arcforge-sfx-x64.exe");
     // Long enough for a PE optional header up to NumberOfRvaAndSizes.
     let mut bytes = vec![0; 200];
     if target.target.contains("linux") {
@@ -921,15 +921,17 @@ fn windows_bundles_carry_the_self_extracting_program() -> Result<()> {
         .iter()
         .filter(|target| target.target.contains("windows"))
     {
-        assert_eq!(
-            target.helpers(),
-            [manifest::Helper {
-                package: "arcforge-sfx",
-                file: "arcforge-sfx.exe",
-                alone: true,
-            }]
+        let arm = target.target == "aarch64-pc-windows-msvc";
+        let components = super::backends::components(target);
+        assert!(components.contains(&"arcforge-sfx.exe".to_owned()));
+        assert_eq!(components.contains(&"arcforge-sfx-x64.exe".to_owned()), arm);
+        assert_eq!(target.helpers().len(), if arm { 2 } else { 1 });
+        assert!(
+            target
+                .helpers()
+                .iter()
+                .all(|h| h.package == "arcforge-sfx" && h.alone)
         );
-        assert!(super::backends::components(target).contains(&"arcforge-sfx.exe".to_owned()));
         let directory = Directory::new()?;
         let root = directory.0.join("source");
         let dist = directory.0.join("dist");
@@ -938,6 +940,24 @@ fn windows_bundles_carry_the_self_extracting_program() -> Result<()> {
         bundle_fixture(&root, &dist, target, &expected)?;
         let (unpacked, _) = inspect_package(&root, &dist, target, &expected)?;
         let program = unpacked.0.join("arcforge-sfx.exe");
+        let cross = unpacked.0.join("arcforge-sfx-x64.exe");
+        if arm {
+            crate::package::verify_packaged_binary(&program, target)?;
+            crate::package::verify_packaged_binary(&cross, target)?;
+            crate::package::verify_binary(&cross, "x86_64-pc-windows-msvc")?;
+            let good = fs::read(&cross)?;
+            fs::remove_file(&cross)?;
+            assert!(verify_bundle_inventory(&root, &unpacked.0, target).is_err());
+            fs::copy(&program, &cross)?;
+            assert!(crate::package::verify_packaged_binary(&cross, target).is_err());
+            let mut gui = good.clone();
+            gui[156..158].copy_from_slice(&2_u16.to_le_bytes());
+            fs::write(&cross, gui)?;
+            assert!(crate::package::verify_packaged_binary(&cross, target).is_err());
+            fs::write(&cross, good)?;
+        } else {
+            assert!(!cross.exists());
+        }
         let bytes = fs::read(&program)?;
         assert!(crate::package::verify_binary(&program, &target.target).is_ok());
         fs::remove_file(&program)?;

@@ -755,3 +755,42 @@ fn every_command_in_the_docs_is_accepted() {
     assert!(checked > 100, "only {checked} commands found");
     assert!(refused.is_empty(), "{}", refused.join("\n"));
 }
+
+#[test]
+fn self_extracting_cpu_is_optional_and_never_takes_the_destination() {
+    use super::commands::SfxTarget;
+    let cmd = tree(System::Windows);
+    for (flag, cpu) in [
+        ("--self-extracting", SfxTarget::Native),
+        ("--self-extracting=native", SfxTarget::Native),
+        ("--self-extracting=x64", SfxTarget::X64),
+    ] {
+        let matches = cmd
+            .clone()
+            .try_get_matches_from([
+                "afc",
+                "create",
+                flag,
+                "Notes.exe",
+                "Readme",
+                "--format",
+                "7z",
+            ])
+            .unwrap();
+        let create = matches.subcommand_matches("create").unwrap();
+        assert_eq!(create.get_one::<SfxTarget>("self_extracting"), Some(&cpu));
+        assert_eq!(
+            create.get_one::<std::path::PathBuf>("archive").unwrap(),
+            Path::new("Notes.exe")
+        );
+    }
+    assert!(
+        cmd.try_get_matches_from(["afc", "create", "--self-extracting=unknown", "Notes.exe"])
+            .is_err()
+    );
+    let help = shown("create --self-extracting --help", System::Windows);
+    assert!(
+        help.contains("--self-extracting[=<cpu>]"),
+        "missing optional CPU syntax"
+    );
+}

@@ -337,7 +337,7 @@ fn create_with(
     encryption: Option<&NewArchiveEncryption>,
     cancel: &CancellationToken,
 ) -> Result<CreatedArchive, ArchiveError> {
-    crate::archive::sevenz::with_self_extracting_program(program, || {
+    crate::archive::sevenz::with_self_extracting_program(program, "x86_64", || {
         create_archive_encrypted(
             inputs,
             destination,
@@ -518,7 +518,7 @@ fn a_canceled_or_refused_self_extracting_creation_leaves_no_file_and_keeps_an_ex
 
     let cancel = CancellationToken::new();
     let destination = place.directory.join("Photos (2).exe");
-    let error = crate::archive::sevenz::with_self_extracting_program(&program, || {
+    let error = crate::archive::sevenz::with_self_extracting_program(&program, "x86_64", || {
         create_archive(
             &inputs,
             &destination,
@@ -557,4 +557,86 @@ fn only_arcforge_for_windows_creates_self_extracting_archives() {
     };
     assert!(reason.contains("only ArcForge for Windows"), "{reason}");
     assert!(!destination.exists());
+}
+
+#[test]
+fn the_packaged_program_must_match_the_requested_windows_architecture() {
+    // The test package emulates a native x64 installation on every host.
+    let place = TempArchive::new(b"");
+    let inputs = new_inputs(&place);
+    let arm = arcforge_sfx::pe::test_program(0xaa64, 0x600, b"stub");
+    let wrong = packaged_program(&place, &arm);
+    let out = place.directory.join("Notes.exe");
+    let result = create_with(
+        &wrong,
+        &inputs,
+        &out,
+        &self_extracting(false),
+        None,
+        &CancellationToken::new(),
+    );
+    assert!(matches!(result,Err(ArchiveError::Unsupported(reason)) if reason.contains("x64")));
+    assert!(!out.exists());
+}
+
+#[test]
+fn arm64_uses_the_second_program_only_for_x64_and_never_falls_back() {
+    let place = TempArchive::new(b"");
+    let inputs = new_inputs(&place);
+    let arm = arcforge_sfx::pe::test_program(0xaa64, 0x600, b"arm");
+    let intel = arcforge_sfx::pe::test_program(0x8664, 0x700, b"intel");
+    let native = packaged_program(&place, &arm);
+    let alternate = native.with_file_name("arcforge-sfx-x64.exe");
+    let create = |name: &str, cpu: &'static str, x64| {
+        let mut options = self_extracting(false);
+        let CreateFormat::SevenZip(ref mut settings) = options.format else {
+            unreachable!()
+        };
+        settings.sfx_x64 = x64;
+        let output = place.directory.join(name);
+        let result = crate::archive::sevenz::with_self_extracting_program(&native, cpu, || {
+            create_archive_encrypted(
+                &inputs,
+                &output,
+                &options,
+                None,
+                &StreamLimits::user_started(),
+                &CancellationToken::new(),
+                &mut |_| {},
+            )
+        });
+        if result.is_err() {
+            assert!(!output.exists())
+        }
+        result.map(|created| {
+            (
+                created.report.self_extracting.unwrap(),
+                fs::read(output).unwrap(),
+            )
+        })
+    };
+    assert!(
+        matches!(create("Missing.exe","aarch64",true),Err(ArchiveError::Unsupported(r)) if r.contains("arcforge-sfx-x64.exe"))
+    );
+    fs::write(&alternate, &arm).unwrap();
+    assert!(create("Mismatched.exe", "aarch64", true).is_err());
+    fs::write(&alternate, &intel).unwrap();
+    let (a, bytes) = create("Arm.exe", "aarch64", false).unwrap();
+    assert_eq!(a.architecture, "aarch64");
+    assert_eq!(a.program, "arcforge-sfx.exe");
+    assert!(bytes.starts_with(&arm));
+    let (b, bytes) = create("Compatible.exe", "aarch64", true).unwrap();
+    assert_eq!(b.program, "arcforge-sfx-x64.exe");
+    assert_eq!(b.architecture, "x86_64");
+    assert_eq!(b.program_sha256, sha256(&intel));
+    assert!(bytes.starts_with(&intel));
+    fs::write(&native, &intel).unwrap();
+    assert!(create("Substituted.exe", "aarch64", false).is_err());
+    fs::remove_file(alternate).unwrap();
+    assert!(
+        create("Native.exe", "x86_64", true)
+            .unwrap()
+            .1
+            .starts_with(&intel)
+    );
 }

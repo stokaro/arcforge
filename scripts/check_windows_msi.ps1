@@ -1554,7 +1554,15 @@ Invoke-Check 'per-user-install' {
     $sfx = Get-Machine (Join-Path $UserPrograms 'arcforge-sfx.exe')
     Assert ($gui.subsystem -eq 2 -and $cli.subsystem -eq 3 -and $sfx.subsystem -eq 3) "Subsystems: arcforge.exe $($gui.subsystem), afc.exe $($cli.subsystem), arcforge-sfx.exe $($sfx.subsystem)."
     Assert ($sfx.machine -eq $gui.machine) "arcforge-sfx.exe is for $($sfx.machine), ArcForge for $($gui.machine)."
-    [ordered]@{ install = $run; product = $product; files = $inventory.Count; registry_values = $values; arcforge = $gui; afc = $cli; arcforge_sfx = $sfx; opens_in_arcforge = $decided }
+    $x64Path = Join-Path $UserPrograms 'arcforge-sfx-x64.exe'
+    $x64 = $null
+    if ($gui.machine -eq 'ARM64') {
+        $x64 = Get-Machine $x64Path
+        Assert ($x64.machine -eq 'x64' -and $x64.subsystem -eq 3) 'The x64 extraction program is missing or incompatible.'
+    } else {
+        Assert (-not (Test-Path -LiteralPath $x64Path)) 'Only the Arm64 installer includes a second extraction program.'
+    }
+    [ordered]@{ install = $run; product = $product; files = $inventory.Count; registry_values = $values; arcforge = $gui; afc = $cli; arcforge_sfx = $sfx; arcforge_sfx_x64 = $x64; opens_in_arcforge = $decided }
 }
 
 Invoke-Check 'open-with-lists-arcforge' {

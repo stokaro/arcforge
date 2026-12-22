@@ -245,6 +245,13 @@ pub(crate) struct Mount {
     pub json: Json,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, clap::ValueEnum)]
+pub(crate) enum SfxTarget {
+    Native,
+    #[value(name = "x64")]
+    X64,
+}
+
 #[derive(Args, Debug)]
 pub(crate) struct Create {
     /// The new archive. Its folder must exist
@@ -304,12 +311,13 @@ pub(crate) struct Create {
     /// Compress files together: RAR as one stream, 7z in blocks up to 256 MiB
     #[arg(long)]
     pub solid: bool,
-    /// Write a program that extracts the 7z archive in it
+    /// Create a self-extracting 7z archive for Windows
     ///
-    /// A Windows program (.exe) that extracts into a new folder beside it.
-    /// Needs --format 7z. It cannot have a password.
-    #[arg(long, conflicts_with_all = ["ask_password", "password_stdin", "preset", "preset_file"])]
-    pub self_extracting: bool,
+    /// The .exe extracts into a new folder beside it. Requires --format 7z
+    /// and no password. Omit the CPU to use the native program. Use
+    /// --self-extracting=x64 for x64 PCs and Windows 11 on Arm.
+    #[arg(long, value_enum, num_args=0..=1, require_equals=true, default_missing_value="native", value_name="cpu", conflicts_with_all = ["ask_password", "password_stdin", "preset", "preset_file"])]
+    pub self_extracting: Option<SfxTarget>,
     /// Split a RAR into volumes of at most this size
     ///
     /// Bytes, or a number with k, m, g, KiB, MiB or GiB. RAR 5 names them

@@ -145,6 +145,9 @@ fn following<'a>(
     option: &Arg,
     args: &mut std::iter::Peekable<impl Iterator<Item = &'a OsString>>,
 ) -> Option<OsString> {
+    if option.is_require_equals_set() {
+        return None;
+    }
     let value = args.next_if(|next| {
         let bytes = next.as_encoded_bytes();
         bytes == b"-" || !bytes.starts_with(b"-") || option.is_allow_hyphen_values_set()

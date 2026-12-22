@@ -171,7 +171,7 @@ pub(in crate::archive) fn check_creation(
         return Err(ArchiveError::Unsupported(reason.into()));
     }
     if options.self_extracting {
-        sfx::program()?;
+        sfx::program(options.sfx_x64)?;
     }
     let summary = inputs.preview().summary();
     if !skip_problems
@@ -292,7 +292,7 @@ pub(in crate::archive) fn create_guarded(
             ));
         }
         sfx::check_destination(&target.path)?;
-        Some(sfx::program()?)
+        Some(sfx::program(options.sfx_x64)?)
     } else {
         None
     };

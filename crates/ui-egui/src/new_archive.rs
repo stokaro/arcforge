@@ -78,6 +78,8 @@ enum Step {
     RarFormat,
     /// LZMA2 or Store, for a self-extracting 7z or not.
     SevenZipCompression(bool),
+    /// On Arm64, choose the program after choosing the compression.
+    SevenZipTarget(SevenZipWriteOptions),
     /// A RAR format's levels, a page from this offset.
     RarLevel(RarVersion, u8),
     /// Whether a compressed RAR archive is solid.
@@ -290,6 +292,8 @@ pub(super) struct NewArchive {
     /// Windows, outside a test.
     #[cfg(test)]
     self_extracting_host: bool,
+    #[cfg(test)]
+    arm64_host: bool,
     write_profile: ZipWriteProfile,
     step: Step,
     sources: Vec<PathBuf>,
@@ -628,6 +632,13 @@ impl NewArchive {
         return self.self_extracting_host;
         #[cfg(not(test))]
         arcforge_core::archive::WRITES_SELF_EXTRACTING
+    }
+
+    fn offers_x64(&self) -> bool {
+        #[cfg(test)]
+        return self.arm64_host;
+        #[cfg(not(test))]
+        cfg!(all(windows, target_arch = "aarch64"))
     }
 
     pub(super) fn write_profile(&self) -> ZipWriteProfile {
@@ -1517,6 +1528,14 @@ impl NewArchive {
                 };
                 (question, stream_level_detail(format), actions)
             }
+            Step::SevenZipTarget(options) => (
+                "Which processor will run the archive?",
+                "Choose Arm64 for Windows on Arm, including Windows 10. Choose x64 for PCs with Intel or AMD processors. Windows 11 on Arm can also run the x64 version using emulation.".into(),
+                vec![
+                    ("Arm64",'A', Choice::SevenZipTarget(SevenZipWriteOptions { sfx_x64:false, ..options })),
+                    ("x64",'X', Choice::SevenZipTarget(SevenZipWriteOptions {sfx_x64:true,..options})),
+                ],
+            ),
             Step::SevenZipCompression(self_extracting) => {
                 let mut detail = "LZMA2 compresses the files. Store keeps their original sizes. Set the dictionary, threads and solid blocks in a creation preset. ArcForge writes a single 7z volume.".to_owned();
                 if self_extracting {
@@ -1835,6 +1854,7 @@ enum Choice {
     /// LZMA2 at this level, or Store at 0, for a self-extracting archive
     /// or not.
     SevenZipLevel(u8, bool),
+    SevenZipTarget(SevenZipWriteOptions),
     RarVersion(RarVersion),
     RarLevels(RarVersion, u8),
     RarLevel(RarVersion, u8),
@@ -2407,6 +2427,7 @@ impl ArchiveWorkspace {
                     | Step::Size(_)
                     | Step::StreamLevel(..)
                     | Step::SevenZipCompression(_)
+                    | Step::SevenZipTarget(_)
                     | Step::RarFormat
                     | Step::RarLevel(..)
                     | Step::RarSolid(..)
@@ -2525,10 +2546,20 @@ impl ArchiveWorkspace {
                 let mut options = creation.sevenz().unwrap_or_default();
                 options.level = level;
                 options.self_extracting = self_extracting;
+                options.sfx_x64 = false;
                 if level == 0 {
                     options.dictionary_size = None;
                     options.threads = None;
                 }
+                if self_extracting && creation.offers_x64() {
+                    creation.step = Step::SevenZipTarget(options);
+                    return;
+                }
+                creation.options.format = CreateFormat::SevenZip(options);
+                creation.problem = None;
+                creation.step = Step::Review;
+            }
+            Choice::SevenZipTarget(options) => {
                 creation.options.format = CreateFormat::SevenZip(options);
                 creation.problem = None;
                 creation.step = Step::Review;
@@ -5124,6 +5155,54 @@ mod tests {
         assert!(!typed.exists());
     }
 
+    #[test]
+    fn windows_arm_can_choose_x64_without_changing_the_compression() {
+        for (compression, cpu, expected) in [
+            ("Store", "x64", 0),
+            ("LZMA2", "Arm64", SEVENZ_DEFAULT_LEVEL),
+        ] {
+            let folder = tempfile::tempdir().unwrap();
+            let source = folder.path().join("notes.txt");
+            std::fs::write(&source, b"notes").unwrap();
+            let context = egui::Context::default();
+            let mut workspace = ArchiveWorkspace::default();
+            plan(&mut workspace, &context, vec![source]);
+            let creation = workspace.new_archive.as_mut().unwrap();
+            creation.self_extracting_host = true;
+            creation.arm64_host = true;
+            let path = folder.path().join("Notes.exe");
+            choose_destination(&mut workspace, &context);
+            save_as_type(&mut workspace, path.clone(), PanelFormat::Zip, &context);
+            let question = workspace
+                .new_archive
+                .as_ref()
+                .unwrap()
+                .offer(workspace.appearance, false)
+                .unwrap()
+                .0;
+            assert_eq!(question.question, platform_case("7z Compression"));
+            choose(&mut workspace, &context, compression);
+            let question = workspace
+                .new_archive
+                .as_ref()
+                .unwrap()
+                .offer(workspace.appearance, false)
+                .unwrap()
+                .0;
+            assert_eq!(question.question, "Which processor will run the archive?");
+            assert!(question.detail.contains("Windows 11"), "{question:?}");
+            assert!(question.detail.contains("Windows 10"));
+            choose(&mut workspace, &context, cpu);
+            finish_job(&mut workspace);
+            let creation = workspace.new_archive.as_ref().unwrap();
+            let opt = creation.sevenz().unwrap();
+            assert!(opt.self_extracting);
+            assert_eq!(opt.level, expected);
+            assert_eq!(opt.sfx_x64, cpu == "x64");
+            assert!(!path.exists());
+        }
+    }
+
     /// rfd's chooser, the fallback where no platform panel offers the
     /// types, does not report the filter; the name's suffix chooses the
     /// type, with the same questions and review as a platform panel.
@@ -5188,6 +5267,10 @@ mod tests {
             Step::Compression,
             Step::SevenZipCompression(false),
             Step::SevenZipCompression(true),
+            Step::SevenZipTarget(SevenZipWriteOptions {
+                self_extracting: true,
+                ..Default::default()
+            }),
             Step::RarFormat,
             Step::RarSolid(RarVersion::Rar4, 3),
             Step::PasswordChoice,

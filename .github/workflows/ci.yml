@@ -326,6 +326,9 @@ jobs:
           /usr/bin/arch -x86_64 /usr/bin/uname -m
       - name: Install pinned Rust toolchain
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy --component rustfmt --target "$TARGET"
+      - name: Install the x64 target for self-extracting archives
+        if: matrix.target == 'aarch64-pc-windows-msvc'
+        run: rustup target add x86_64-pc-windows-msvc --toolchain "$RUSTUP_TOOLCHAIN"
       - name: Select the AppKit toolbar SDK for macOS packages
         if: runner.os == 'macOS'
         id: macos-sdk
