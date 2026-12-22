@@ -182,6 +182,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [New Archive](zip-creation/README.md) | Native review, the type in the save panel (#502), compression and compatibility settings, occupied destination, and verified output after retry |
 | [CAB in New Archive](cab-creation/README.md) | The CAB format in the native save-panel readiness records on macOS, Windows, and Linux, plus packaged output checked by 7-Zip |
 | [Links in a new archive's review](created-links/README.md) | New Archive's review of a folder with a link inside it and a link to an absolute path, with the warning, on macOS 15, Windows and Linux |
+| [LHA and LZH preview](lha-preview/README.md) | Japanese names and a member CRC mismatch in Quick Look and Explorer on x64 and ARM64 |
 | [Zstandard questions](zstandard-dialogs/README.md) | Compression level, explicit dictionary selection, default buttons and cancellation on macOS, Windows and Linux |
 | [Compress one file without a ZIP](stream-creation/README.md) | XZ chosen in the save panel (#502), XZ level and stream review dialogs, and the created XZ document with its check, on macOS 26, Windows and Linux |
 | [Reviewed ZIP input permissions](zip-input-permissions/README.md) | Native Add and New Archive reviews for macOS, Windows, and Linux, plus the Linux Save refusal after a disk permission change |

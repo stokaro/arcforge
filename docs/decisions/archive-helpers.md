@@ -38,6 +38,8 @@ host may have only a stream and no permission to create a copy or run a tool.
 
 [Reader tests](../../crates/core/src/archive/lha/tests.rs) use the
 [libarchive fixtures](../../tests/fixtures/libarchive-lha/README.md).
+The [native previews](../../screenshots/lha-preview/README.md) show how the
+same names and damaged member appear in Quick Look and Explorer.
 The separate sandboxed Mac App Store installation check remains in
 [#6](https://github.com/stokaro/arcforge/issues/6).
 
