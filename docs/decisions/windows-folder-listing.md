@@ -6,11 +6,11 @@ Decode up to three files at the same time. Report decoded bytes as progress
 and treat each request of Windows on its own. This answers
 [#910](https://github.com/stokaro/arcforge/issues/910).
 
-The [probe](PROBE_URL) registered a disposable sync root on hosted
-Windows 11 Enterprise 26200 on ARM64 and Windows Server 2025 on x64, with
-real-time protection on. It created files without local data in one folder
-(flat) or in folders of 100 (nested), and timed another process that
-listed them.
+The [probe](https://github.com/stokaro/arcforge/blob/f3b88cdd7858735f9fc623010d024449aadb0ddc/research/explorer-folder-progress/README.md)
+registered a disposable sync root on hosted Windows 11 Enterprise 26200 on
+ARM64 and Windows Server 2025 on x64. It created files without local data in
+one folder (flat) or in folders of 100 (nested), and timed another process
+that listed them. Real-time protection was on for these times.
 
 ## Listing
 
@@ -24,25 +24,25 @@ listed them.
 | Removal, nested | 69–70 s | 41 s |
 | Removal, flat | 153–157 s | 36–37 s |
 
-- Filling on demand costs no more in total, even for a program that visits
+- Filling on demand takes about as long in total for a program that visits
   every folder. A person who opens a few folders waits for those only.
 - A flat folder takes the same time either way. Windows holds an
   on-demand listing back until its last batch, and Explorer cannot say how
   far it is. ArcForge therefore creates the first folder itself, with a
   count in its window and a way to cancel.
-- Batches of 128, 1,024 and 8,192 entries differed less than two runs of
-  the same size. So did one and four threads. A batch of 1,024 takes 0.08
-  to 0.7 s, which bounds the wait for a cancellation. A batch of 8,192
-  took up to 5.9 s.
+- With 20,000 files on Server 2025, batches of 128, 1,024 and 8,192 entries
+  differed no more than two runs of the same size. So did one and four
+  threads. The first batch of 1,024 in a flat folder took 0.08 to 0.7 s,
+  which bounds the wait for a cancellation. A batch of 8,192 took up to
+  5.9 s.
 - The provider used 16 to 18 MB of memory for the flat folder and 8 to 11
-  MB for the nested one. The volume lost 25 to 44 MB, up to 440 bytes per
-  file.
+  MB for the nested one. The free space fell by 44 MB at most, about 460
+  bytes per file.
 - Removal takes two to five times as long as creation. It runs in the
   background and only covers what was filled.
 
-The hosted machines have solid-state disks only. A hard disk remains
-unverified in
-[#943](https://github.com/stokaro/arcforge/issues/943).
+The hosted machines have solid-state or virtual disks. A hard disk remains
+unverified ([#943](https://github.com/stokaro/arcforge/issues/943)).
 
 ## Requests
 

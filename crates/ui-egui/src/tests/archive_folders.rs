@@ -198,7 +198,7 @@ fn a_long_folder_start_is_cancelable_and_does_not_close_the_archive() {
     let fixture = Fixture::new(b"proof.txt");
     let mut workspace = opened_workspace(&fixture, &context);
     workspace.set_archive_folders(
-        |_, _, check| {
+        |_, _, check, _| {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
             while std::time::Instant::now() < deadline {
                 check()?;
