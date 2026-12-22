@@ -2,9 +2,9 @@
 //! Only what `diskimagesiod` sends is understood.
 //!
 //! macOS gives up on an answer after a minute, but a file late in a large
-//! archive can take longer. A redirect starts that minute again. So a request
-//! that takes long is sent back to the same address, while the read goes on
-//! and waits for the next request.
+//! archive can take longer. So a request that takes long is sent back to the
+//! same address, while the read goes on and waits for the next request. macOS
+//! does this 20 times, which is about ten minutes.
 
 use std::io::{self, BufRead, BufReader, Read as _, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
@@ -25,8 +25,8 @@ const PIECE: usize = 1 << 20;
 const MOST_CONNECTIONS: usize = 64;
 /// A connection that sends half a request or takes no bytes ends.
 const PATIENCE: Duration = Duration::from_secs(60);
-/// macOS sends a request again after 30 seconds without an answer.
-const LONGEST_ANSWER: Duration = Duration::from_secs(20);
+/// macOS drops a request after 30 seconds without an answer.
+const LONGEST_ANSWER: Duration = Duration::from_secs(27);
 /// Data that nobody came back for goes after this time.
 const LONGEST_VISIT: Duration = Duration::from_secs(120);
 

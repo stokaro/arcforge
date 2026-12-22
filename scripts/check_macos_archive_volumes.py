@@ -217,7 +217,8 @@ def many(helper):
 def slow(helper):
     """The last file of a TAR.BZ2 comes after everything else is decoded."""
     chunk = noise("slow", 50_000_000)
-    front = 50 * len(chunk)
+    count = 75
+    front = count * len(chunk)
     path = Path("Slow.tar.bz2")
     with open(path, "wb") as out:
         def rows(*files):
@@ -234,7 +235,7 @@ def slow(helper):
         early = rows(("Early.txt", b"early"))[:1024]
         out.write(bz2.compress(early + header.tobuf(tarfile.GNU_FORMAT)))
         packed = bz2.compress(chunk, 1)
-        for _ in range(50):
+        for _ in range(count):
             out.write(packed)
         out.write(bz2.compress(bytes(-front % 512) + rows(("Late.txt", b"late"))))
     start = time.monotonic()
@@ -268,8 +269,10 @@ def slow(helper):
     event(f"Slow file: open {opening:.0f} s, attempts "
           + ", ".join(f"{result!r} after {took:.0f} s" for result, took in attempts)
           + f", other files meanwhile {others:.2f} s")
+    # macOS waits a minute for one answer. A program sees none of that.
+    assert len(attempts) == 1 and total > 65, attempts
     # Every new start would add a whole decode.
-    assert attempts[-1][0] == b"late" and total < 1.7 * opening + 10, total
+    assert total < 1.7 * opening + 10, total
     helper.request(close=identifier)
 
     # A reader that waits does not hold up the eject.
@@ -292,6 +295,43 @@ def slow(helper):
     assert not mounts() and took < 15 and not reader.is_alive(), (mounts(), took)
     event(f"Ejected in {took:.1f} s while a program waited: {results}")
     path.unlink()
+
+
+def moved(helper):
+    """The volume stays with its archive, as with the file of a disk image."""
+    files = {"Large.bin": noise("moved", 20 << 20), "Small.txt": b"small", "Late.txt": b"late"}
+    folder = Path("Later")
+    for path, write in ((Path("Moved.zip"), None), (Path("Moved.tar.gz"), write_tar)):
+        if write:
+            write(path, files)
+        else:
+            write_zip(path, files, zipfile.ZIP_DEFLATED)
+        identifier, view, _ = helper.open(path)
+        with open(view / "Large.bin", "rb") as reader:
+            half = reader.read(10 << 20)
+            other = path.with_name("Another name")
+            path.rename(other)
+            path.write_bytes(b"another file")
+            assert half + reader.read() == files["Large.bin"], path
+        assert (view / "Small.txt").read_bytes() == b"small"
+        folder.mkdir()
+        other = other.rename(folder / path.name)
+        assert (view / "Late.txt").read_bytes() == b"late"
+        time.sleep(15)
+        assert [row["id"] for row in helper.request(list=True)["folders"]] == [identifier]
+        # A volume without its archive is of no use, but nobody loses a file
+        # that is open.
+        with open(view / "Small.txt", "rb"):
+            other.unlink()
+            time.sleep(15)
+            assert [row["id"] for row in helper.request(list=True)["folders"]] == [identifier]
+        start = time.monotonic()
+        eventually("A volume survived its archive", lambda: not mounts() and not images(), 30)
+        took = time.monotonic() - start
+        assert helper.request(list=True)["folders"] == [] and not view.exists()
+        path.unlink()
+        folder.rmdir()
+        event(f"{path.name}: read after two moves, ejected {took:.0f} s after its last reader")
 
 
 def canceled(helper):
@@ -361,6 +401,7 @@ def main():
 
     damaged(helper)
     many(helper)
+    moved(helper)
     canceled(helper)
     if "--slow" in sys.argv:
         slow(helper)

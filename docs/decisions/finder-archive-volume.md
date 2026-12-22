@@ -1,7 +1,9 @@
 # What a mounted archive costs in Finder
 
-**Decision, December 22, 2026.** Measured with prototypes; ArcForge does not
-show archives in Finder yet.
+**Decision, December 22, 2026.** Measured with prototypes. The volume for the
+first point [exists](../architecture.md#read-only-archive-folders-on-macos).
+The command that opens it is the work of
+[#906](https://github.com/stokaro/arcforge/issues/906).
 
 - The direct download and the free build show an archive as a **read-only disk
   image** on macOS 13 and later. ArcForge computes its blocks on request and
@@ -82,12 +84,7 @@ that it "Supports 'ram://&lt;size&gt;', file paths, http[s]".
   read the whole image first. Its reads then wait for each other: a small file
   took 17 seconds behind a slow one. With `diskutil`, a small file and a folder of
   30,000 files opened within half a second meanwhile.
-- **Slow answers.** macOS repeats a request without an answer after 30
-  seconds. After 60 seconds the read fails with `EIO`. Early headers,
-  interim answers (`100`, `102`, `103`), more header lines or chunk extensions
-  do not prolong this. Over SMB a read failed after 121 seconds. The decoder
-  must therefore go on after the request is gone and keep its result for the
-  next attempt.
+- **Slow answers.** See [below](#slow-answers).
 - **Errors.** Status 404 or 500, a closed connection and a short answer each
   failed the read at once, and the next file opened normally. A damaged file
   can fail this way.
@@ -96,6 +93,28 @@ that it "Supports 'ram://&lt;size&gt;', file paths, http[s]".
   failed at once and the eject took 0.1 seconds. ArcForge must end its open
   requests first.
 
+### Slow answers
+
+macOS repeats a request without an answer after 30 seconds. After 60 seconds
+the read fails. Nothing within an answer prolongs this: early headers, interim
+answers (`100`, `102`, `103`), more header lines or chunk extensions. A closed
+connection is tried three times at most. Status 503 fails at once.
+
+A redirect (`302` or `307`) starts the 30 seconds again. macOS follows ten of
+them, starts once more with the first address and follows ten again. The read
+fails at the end of the 22nd request:
+
+| Redirect after | Data after | macOS 13.7.4 | macOS 27.3 |
+| --- | --- | --- | --- |
+| 20 s | 100 s | read | read |
+| 25 s | 400 s | read | read |
+| 25 s | 3,000 s | failed after 550 s | failed after 550 s |
+| 28 s | 700 s | failed after 616 s | failed after 616 s |
+
+ArcForge redirects after 27 seconds, so a program waits up to ten minutes. The
+decoder goes on after that and keeps its result for the next attempt.
+Over SMB a read failed after 121 seconds.
+
 ### Who else can read it
 
 - Every account on the Mac can see the address with `hdiutil info`, and every
@@ -103,10 +122,13 @@ that it "Supports 'ram://&lt;size&gt;', file paths, http[s]".
   nothing.
 - One process reads the image: `/usr/libexec/diskimagesiod`, under the
   system account `_diskimagesiod`. An ordinary user can see the owner of a
-  connection with `netstat -anv`. ArcForge accepts the first such process
+  connection with `nettop`. `netstat -anv` shows it as well, but on macOS 27 it
+  prints nothing when a program outside the system starts it. ArcForge accepts the first such process
   after it asked macOS to attach the image, and nobody else. A second image
   had a process of its own. A second account that attached the same address got
-  the existing device.
+  the existing device. On macOS 13 the device files of the image are readable
+  for everybody (mode 444), on later versions only for their owner. ArcForge
+  sets mode 400.
 - The volume ignores owners, so another account can read it below `/Volumes`,
   as with any disk image. A mount point in a folder with mode 700 prevented
   that.
@@ -120,12 +142,25 @@ open the address with DiskImageMounter. LaunchServices refuses that for
 image without a question. This is a rule of the system, so ArcForge does not
 look for a way around it.
 
-### Not proven yet
+### ArcForge's own volume
 
-The measured volumes were made by `hdiutil`. ArcForge has to lay out the HFS+
-catalog itself from [Apple's description](https://developer.apple.com/library/archive/technotes/tn/tn1150.html).
-Every file needs its exact size first, which a plain `.gz` or `.xz` does not
-record. This is the first task of #951.
+ArcForge lays out the HFS+ volume itself from
+[Apple's description](https://developer.apple.com/library/archive/technotes/tn/tn1150.html),
+and [a check](../development.md#macos-archive-folders) reads it on macOS 13,
+15, 26 and 27. `fsck_hfs` finds no fault. What it showed besides the
+measurements above:
+
+- macOS looks for other file systems when it attaches an image, up to offset
+  2 MiB and in the last 526,848 bytes. A file there would have to be decoded,
+  so the volume keeps both places free of files.
+- One request asks for at most 1 MiB. The requests for a file that a program
+  reads from start to end were up to 12 MiB apart, so a decoder needs a window
+  that reaches as far.
+- `diskutil image attach` cannot be stopped. When its process ends early, macOS
+  attaches the image all the same, with or without a volume. ArcForge looks for
+  its image in `hdiutil info` after a cancellation and detaches it.
+- Every file needs its exact size first, which a plain `.gz` or `.xz` does not
+  record.
 
 ## Large folders on FSKit volumes
 

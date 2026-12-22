@@ -33,8 +33,9 @@ pub trait Source: Send + Sync + 'static {
     fn current(&self) -> bool;
     /// The size of the image. It never changes.
     fn size(&self) -> u64;
-    /// The bytes at `offset`, at least one and at most `limit`. This can take
-    /// as long as it needs.
+    /// The bytes at `offset`, at least one and at most `limit`. A program
+    /// waits up to ten minutes for them. The work for a read should go on
+    /// after that, so that the next attempt finds the data.
     fn read(&self, offset: u64, limit: usize) -> io::Result<Vec<u8>>;
     /// End the running reads with an error. A program that waits for one
     /// would keep the volume busy.
