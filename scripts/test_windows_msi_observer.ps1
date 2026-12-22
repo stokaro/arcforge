@@ -29,9 +29,10 @@ $ast = [System.Management.Automation.Language.Parser]::ParseInput($source, [ref]
 if ($errors.Count) { throw $errors[0] }
 $functions = $ast.FindAll({param($item)
     $item -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-    $item.Name -in @('Get-WindowTextSample', 'Wait-Window', 'Select-OpenWithHosts', 'Test-OpenWithApp', 'Test-OpenWithList')
+    $item.Name -in @('Get-WindowTextSample', 'Wait-Window', 'Select-OpenWithHosts', 'Test-OpenWithApp', 'Test-OpenWithList',
+        'Assert', 'Get-PendingRenames', 'Get-PostponedRemovals', 'Assert-ShortcutRemoved')
 }, $true)
-if ($functions.Count -ne 5) { throw 'Expected five production functions' }
+if ($functions.Count -ne 9) { throw 'Expected nine production functions' }
 foreach ($f in $functions) { . ([scriptblock]::Create($f.Extent.Text)) }
 # A terminal can appear on the hosted desktop while the list loads.
 # Its process, other sessions and earlier choosers must
@@ -117,3 +118,37 @@ foreach ($unrelated in @(
     if (-not $failed) { throw 'An unexpected read error was suppressed' }
 }
 'Checked vanished elements, the owning window, case, exact text and propagation of unrelated errors.'
+
+# A shortcut that another program has open. Windows itself writes the entry.
+Add-Type -Namespace ArcForge -Name Restart -MemberDefinition @'
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern bool MoveFileEx(string existing, IntPtr replacement, uint flags);
+'@
+function Note([string]$Text) { $script:Noted = $Text }
+function Remove-AtRestart([string]$Path) {
+    if (-not [ArcForge.Restart]::MoveFileEx($Path, [IntPtr]::Zero, 4)) {
+        throw [System.ComponentModel.Win32Exception]::new()
+    }
+}
+function Test-Refused([string]$Path) {
+    try { Assert-ShortcutRemoved $Path } catch {
+        if ($_.Exception.Message -ne "The Start menu shortcut remains: $Path") { throw }
+        return $true
+    }
+    $false
+}
+$ExcusedRemovals = @{}
+$shortcut = Join-Path ([IO.Path]::GetTempPath()) "ArcForge $([guid]::NewGuid()).lnk"
+Assert-ShortcutRemoved $shortcut
+Set-Content -LiteralPath $shortcut -Value 'forgotten'
+if (-not (Test-Refused $shortcut)) { throw 'Accepted a forgotten shortcut.' }
+Remove-AtRestart "$shortcut.other"
+if (-not (Test-Refused $shortcut)) { throw 'Accepted the removal of another file.' }
+Remove-AtRestart $shortcut
+Assert-ShortcutRemoved $shortcut
+if ((Test-Path -LiteralPath $shortcut) -or -not $Noted) { throw 'Kept a shortcut that Windows removes later.' }
+Set-Content -LiteralPath $shortcut -Value 'forgotten again'
+if (-not (Test-Refused $shortcut)) { throw 'An old entry excused a new leftover.' }
+Remove-AtRestart $shortcut
+Assert-ShortcutRemoved $shortcut
+'Checked a shortcut that Windows removes at the next restart.'
