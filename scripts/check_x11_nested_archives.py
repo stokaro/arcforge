@@ -109,8 +109,16 @@ def visit(manager, point, output, inner):
             wait("regular ZIP copied", lambda: copied.is_file() and copied.read_bytes() == inner)
             stage("04-copy", destination.name, "atlas")
             require(list(destination.iterdir()) == [copied], "copied an extra directory")
+            # Openbox can keep the last XID in _NET_ACTIVE_WINDOW after
+            # the last window closes. Check the actual X window tree.
+            def listed():
+                tree = subprocess.check_output(["xwininfo", "-root", "-tree"],
+                                               text=True, timeout=5)
+                return hex(int(window)) in tree.split()
+
+            require(listed(), "file manager is missing before Ctrl+W")
             keys("ctrl+w")
-            wait("closed file manager window", lambda: active_window() != window)
+            wait("closed file manager window", lambda: not listed())
         except Exception:
             subprocess.run(["import", "-window", "root", str(output / f"{manager}-failure.png")],
                            timeout=7, check=False)
