@@ -171,8 +171,11 @@ try {
     Save-View $explorer '10-other-file'
     if ((Find-Operation) -eq [IntPtr]::Zero) { throw 'The long read ended before the other file.' }
     $null = [FolderDesktop]::PostMessage($operation, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
-    $null = Wait-For 'the canceled copy to close' { (Find-Operation) -eq [IntPtr]::Zero }
-    $report.canceledAfter = $clock.Elapsed.TotalSeconds
+    # Explorer does not cancel a read that it waits for. Its window goes when
+    # the decoder reaches the file.
+    $stopped = [Diagnostics.Stopwatch]::StartNew()
+    $null = Wait-For -Seconds 120 'the canceled copy to close' { (Find-Operation) -eq [IntPtr]::Zero }
+    $report.canceledAfter = $stopped.Elapsed.TotalSeconds
     $copy = Join-Path $copies 'Field notes.txt'
     if (-not $first.WaitForExit(30000)) { throw 'The canceled copy still runs.' }
     if (Test-Path -LiteralPath $copy) { throw 'The canceled copy left a file.' }

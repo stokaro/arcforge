@@ -58,6 +58,11 @@ agreed unless noted.
   before the cancel callback arrives.
 - Two readers of one file cause one request. If one of them gives up, the
   other still gets its data, and Windows sends no cancellation.
+- Stop in Explorer's copy window cancels nothing while the copy waits for
+  the first bytes. Windows sends no cancellation and the window stays until
+  the decoder reaches the file, 19 and 24 s later for a file behind 768 MiB.
+  Other files of the archive open in the meantime. Closing the folder in
+  ArcForge ends the wait with an error.
 - A request without any report for 60 s fails with error 426. Reports with
   an unchanged value keep it alive.
 - 120 callbacks can block at the same time, and a cancellation still
