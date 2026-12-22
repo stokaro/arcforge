@@ -505,9 +505,30 @@ def interrupted(mode, round, delays, wait, files):
         if trace.exists():
             lines = trace.read_text().splitlines()
             refused = [line for line in lines if "Err(" in line or "answered" in line]
+            event("  ends " + endings(lines))
             event(f"  fills={sum('fill begin' in line for line in lines)} refused={len(refused)}")
             if not good:
                 event("\n".join(line for line in lines if "1024 last=false Ok" not in line)[-9000:])
+
+
+def endings(lines):
+    """How each request ended and how long the next one took to come."""
+    ends, state, ended = [], None, None
+    for line in lines:
+        at = float(line.split()[0])
+        if "fill begin" in line:
+            if ended is not None:
+                ends.append(f"{state}{at - ended:.2f}")
+            state = "Q"
+        elif state and "fill cancel" in line:
+            state += "c"
+        elif state and ("fill sent" in line or "fill extra" in line):
+            kind = "R" if "Err(" in line else "L" if "last=true" in line else "o" if "c" in state else ""
+            if not state.endswith(kind):
+                state += kind
+        elif "fill end" in line:
+            ended = at
+    return " ".join(ends + [f"{state}."])
 
 
 def round_seconds(start):
@@ -526,9 +547,9 @@ def main():
     end = time.monotonic() + 38 * 60
     for round in range(40):
         for files, delays in [(12000, short), (30000, long)]:
-            for mode in ["join-fail", "join"]:
+            for mode in ["join", "join-last", "join-empty", "join-ignore"]:
                 if time.monotonic() < end:
-                    interrupted(mode, round, delays, 90, files)
+                    interrupted(mode, round, delays, 60, files)
                     time.sleep(0.5)
     event("Clean exit and unrelated file preserved")
 

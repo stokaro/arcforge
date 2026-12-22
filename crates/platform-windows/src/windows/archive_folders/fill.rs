@@ -98,6 +98,9 @@ impl Fills {
     }
 
     fn cancel(&self, key: FileKey) {
+        if mode() == "join-ignore" {
+            return;
+        }
         let running = self.running();
         let live = |fill: &&Arc<Fill>| fill.key == key && !fill.abandoned();
         if let Some(fill) = running.iter().find(live) {
@@ -159,6 +162,21 @@ impl Running<'_> {
             let mut left = entries.as_slice();
             loop {
                 if self.fill.stop.load(Ordering::Acquire) {
+                    if self.fill.abandoned() {
+                        // Probe: touch the canceled request once more.
+                        match mode() {
+                            "join-last" => {
+                                let (batch, _) = left.split_at(left.len().min(BATCH));
+                                let done = send(batch, entries.len(), false);
+                                read::note(format_args!("fill extra {done:?}"));
+                            }
+                            "join-empty" => {
+                                let done = send(&[], entries.len(), false);
+                                read::note(format_args!("fill extra {done:?}"));
+                            }
+                            _ => {}
+                        }
+                    }
                     return Err(io::ErrorKind::Interrupted.into());
                 }
                 if !self.source.current() {
@@ -166,7 +184,9 @@ impl Running<'_> {
                 }
                 let (batch, rest) = left.split_at(left.len().min(BATCH));
                 let sent = send(batch, entries.len(), rest.is_empty());
-                if mode().ends_with("persist") && sent.as_ref().is_err_and(read::canceled) {
+                if (mode().ends_with("persist") || mode() == "join-ignore")
+                    && sent.as_ref().is_err_and(read::canceled)
+                {
                     // Go on as if Windows had taken the batch.
                 } else {
                     sent.inspect_err(|error| {
