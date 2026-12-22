@@ -68,13 +68,22 @@ final class ArchiveFileSystem: FSUnaryFileSystem, FSUnaryFileSystemOperations {
             let read = value.withUnsafeMutableBytes { fgetxattr(descriptor, "com.apple.quarantine", $0.baseAddress, length, 0, 0) }
             if read == length { quarantine = value }
         }
+        // Settings of an experiment, separated by commas.
+        var options: Set<String> = []
+        var value = [UInt8](repeating: 0, count: 512)
+        let count = fgetxattr(descriptor, "org.arcforge.probe.options", &value, value.count, 0, 0)
+        if count > 0 {
+            options = Set(String(decoding: value[..<count], as: UTF8.self).split(separator: ",").map(String.init))
+        }
         do {
             let index = try ArchiveIndex.open(fd: descriptor, fileSize: UInt64(info.st_size),
                                               rootTime: Int64(info.st_mtimespec.tv_sec))
             let seconds = Date().timeIntervalSince(started)
             log.info("indexed \(index.entries.count - 1) entries in \(seconds, format: .fixed(precision: 3)) s")
-            let volume = ArchiveVolume(index: index, fd: descriptor, archivePath: url.path,
-                                       name: Self.volumeName(url), quarantine: quarantine, loadSeconds: seconds)
+            let kind = options.contains("limited-xattr") ? LimitedArchiveVolume.self : ArchiveVolume.self
+            let volume = kind.init(index: index, fd: descriptor, archivePath: url.path,
+                                       name: Self.volumeName(url), quarantine: quarantine, loadSeconds: seconds,
+                                       options: options)
             self.resource = pathResource
             fd = descriptor
             containerStatus = .ready

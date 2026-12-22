@@ -35,15 +35,39 @@ struct VolumeCounters: Codable {
     var xattrGets = 0
     var xattrNames: [String: Int] = [:]
     var xattrLists = 0
+    var xattrNameLists = 0
     var refusedWrites = 0
     var refusedByOperation: [String: Int] = [:]
+    var controlLookups: [String: Int] = [:]
     var opens = 0
     var reclaims = 0
 }
 
-final class ArchiveVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperations,
+/// One directory request, in the order of arrival.
+struct ListingCall {
+    let time: Double
+    let directory: UInt64
+    let cookie: UInt64
+    let packed: Int
+    let attributes: Bool
+}
+
+/// Implementing supportedXattrNames(for:) is what turns limited extended
+/// attributes on, so only this volume has the method.
+final class LimitedArchiveVolume: ArchiveVolume {
+    @objc(supportedXattrNamesForItem:)
+    func supportedXattrNames(for item: FSItem) -> [FSFileName] {
+        count { $0.xattrNameLists += 1 }
+        return quarantine == nil ? [] : [FSFileName(data: Self.quarantineName)]
+    }
+}
+
+class ArchiveVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperations,
                            FSVolume.XattrOperations, FSVolume.OpenCloseOperations {
     static let statsName = Data(".arcforge-probe-stats".utf8)
+    /// Empty files at the root that ask Spotlight and Quick Look to stay
+    /// away. The archive's options name those that exist.
+    static let controls = [".metadata_never_index", ".ql_disablethumbnails", ".ql_disablecache"]
 
     let index: ArchiveIndex
     let fd: Int32
@@ -60,9 +84,17 @@ final class ArchiveVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOper
     private var counters = VolumeCounters()
     private let lock = NSLock()
     private let statsID: UInt64
+    private let options: Set<String>
+    /// The most entries to return for one directory request.
+    private let batch: Int
+    private let started = Date()
+    private var listings: [ListingCall] = []
 
-    init(index: ArchiveIndex, fd: Int32, archivePath: String, name: String, quarantine: Data?,
-         loadSeconds: Double) {
+    required init(index: ArchiveIndex, fd: Int32, archivePath: String, name: String, quarantine: Data?,
+         loadSeconds: Double, options: Set<String>) {
+        self.options = options
+        batch = options.compactMap { $0.hasPrefix("batch=") ? Int($0.dropFirst(6)) : nil }.first ?? .max
+        index.gzip?.solid = options.contains("solid")
         self.index = index
         self.fd = fd
         self.archivePath = archivePath
@@ -78,7 +110,7 @@ final class ArchiveVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOper
         try? FileManager.default.removeItem(at: cacheFolder)
     }
 
-    private func count(_ body: (inout VolumeCounters) -> Void) {
+    fileprivate func count(_ body: (inout VolumeCounters) -> Void) {
         lock.lock()
         body(&counters)
         lock.unlock()
@@ -162,6 +194,8 @@ final class ArchiveVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOper
 
     func unmount(replyHandler reply: @escaping () -> Void) {
         log.info("unmount")
+        // For volumes whose extended attributes cannot carry the counters.
+        try? statsJSON().write(to: FileManager.default.temporaryDirectory.appendingPathComponent("last-stats.json"))
         lock.lock()
         contents.removeAll()
         lock.unlock()
@@ -181,11 +215,18 @@ final class ArchiveVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOper
         attributes.fileID = FSItem.Identifier(rawValue: id) ?? .invalid
         attributes.linkCount = 1
         attributes.flags = 0
+        if options.contains("limited-xattr") { attributes.supportsLimitedXAttrs = true }
         if id == statsID {
             attributes.type = .file
             attributes.mode = 0o444
             attributes.size = 65536
             attributes.allocSize = 65536
+            attributes.parentID = .rootDirectory
+            return attributes
+        }
+        if id > statsID {
+            attributes.type = .file
+            attributes.mode = 0o444
             attributes.parentID = .rootDirectory
             return attributes
         }
@@ -244,6 +285,11 @@ final class ArchiveVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOper
         count { $0.lookups += 1 }
         if parent.entryID == ArchiveIndex.rootID && name.data == Self.statsName {
             return reply(item(for: statsID), name, nil)
+        }
+        if parent.entryID == ArchiveIndex.rootID,
+           let control = Self.controls.firstIndex(where: { Data($0.utf8) == name.data && options.contains($0) }) {
+            count { $0.controlLookups[Self.controls[control], default: 0] += 1 }
+            return reply(item(for: statsID + 1 + UInt64(control)), name, nil)
         }
         guard let entry = index.entry(parent.entryID), let id = entry.childIndex[name.data] else {
             count {
@@ -315,7 +361,7 @@ final class ArchiveVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOper
         if attributes != nil && position < 2 { position = 2 }
         let verifierValue = FSDirectoryVerifier(1)
         var packed = 0
-        while true {
+        while packed < batch {
             let next = FSDirectoryCookie(UInt64(position + 1))
             var ok: Bool
             if position == 0 {
@@ -342,6 +388,12 @@ final class ArchiveVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOper
             position += 1
         }
         count { $0.enumeratedEntries += packed }
+        lock.lock()
+        if listings.count < 200_000 {
+            listings.append(ListingCall(time: Date().timeIntervalSince(started), directory: archiveItem.entryID,
+                                        cookie: cookie.rawValue, packed: packed, attributes: attributes != nil))
+        }
+        lock.unlock()
         reply(verifierValue, nil)
     }
 
@@ -416,7 +468,7 @@ final class ArchiveVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOper
             return reply(copied, nil)
         }
         guard let entry = index.entry(archiveItem.entryID), entry.kind == .file else {
-            return reply(0, POSIXError(.EISDIR))
+            return reply(0, archiveItem.entryID > statsID ? nil : POSIXError(.EISDIR))
         }
         if entry.encrypted { return reply(0, POSIXError(.EACCES)) }
         do {
@@ -457,11 +509,12 @@ final class ArchiveVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOper
     // MARK: Extended attributes
 
     var xattrOperationsInhibited: Bool {
-        get { false }
+        get { options.contains("no-xattr") }
         set {}
     }
 
-    private static let quarantineName = Data("com.apple.quarantine".utf8)
+
+    fileprivate static let quarantineName = Data("com.apple.quarantine".utf8)
     /// The kernel keeps file data of the volume in its cache, so reads of
     /// the statistics file return the first snapshot. Extended attributes
     /// reach the module on every call: this one returns fresh counters.
@@ -472,6 +525,16 @@ final class ArchiveVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOper
             var data = statsJSON()
             while data.last == 0x20 || data.last == 0x0a { data.removeLast() }
             return reply(data, nil)
+        }
+        // Pages of the listing trace: time, directory, cookie, entries, attributes.
+        let text = String(decoding: name.data, as: UTF8.self)
+        if text.hasPrefix("org.arcforge.probe.trace."), let page = Int(text.split(separator: ".").last ?? "") {
+            lock.lock()
+            let rows = listings.dropFirst(page * 1000).prefix(1000)
+            lock.unlock()
+            if rows.isEmpty { return reply(nil, POSIXError(.ENOATTR)) }
+            let lines = rows.map { String(format: "%.4f %llu %llu %d %d", $0.time, $0.directory, $0.cookie, $0.packed, $0.attributes ? 1 : 0) }
+            return reply(Data(lines.joined(separator: "\n").utf8), nil)
         }
         count {
             $0.xattrGets += 1
@@ -524,6 +587,8 @@ final class ArchiveVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOper
             "max_rss_bytes": usage.ru_maxrss,
             "pid": getpid(),
             "cache_folder": cacheFolder.path,
+            "options": options.sorted(),
+            "listing_calls": listings.count,
         ]
         if let gzip = index.gzip {
             report["gzip_points"] = gzip.points.count

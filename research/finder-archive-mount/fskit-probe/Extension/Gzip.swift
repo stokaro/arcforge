@@ -29,6 +29,9 @@ final class GzipIndex {
     /// so that a sequential read continues without starting over.
     private var cursors: [UInt64: Inflater] = [:]
     private(set) var decodedForReads: UInt64 = 0
+    /// Behave like a solid 7z or RAR block: no access points and one
+    /// decoder, which starts again for an earlier offset.
+    var solid = false
 
     init(fd: Int32, fileSize: UInt64) {
         self.fd = fd
@@ -52,7 +55,9 @@ final class GzipIndex {
         // Start from whichever is closest before the offset: an inflater
         // left by an earlier read, or an access point.
         var start: Point?
-        for point in points where point.output <= offset { start = point }
+        if !solid {
+            for point in points where point.output <= offset { start = point }
+        }
         let nearestCursor = cursors.keys.filter { $0 <= offset }.max()
         let inflater: Inflater
         if let key = nearestCursor, key >= (start?.output ?? 0), let cursor = cursors.removeValue(forKey: key) {
@@ -81,6 +86,7 @@ final class GzipIndex {
         }
         decodedForReads += UInt64(done)
         if !inflater.ended {
+            if solid { cursors.removeAll() }
             if cursors.count >= 8, let oldest = cursors.keys.min() { cursors.removeValue(forKey: oldest) }
             cursors[inflater.totalOut] = inflater
         }
