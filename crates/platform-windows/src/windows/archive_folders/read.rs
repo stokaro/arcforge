@@ -299,10 +299,21 @@ impl Read<'_> {
                 source: self.source.as_ref(),
                 send,
             };
-            self.source
-                .read(item, pending.start as u64, pending.total(), &delivery)
+            self.source.read(item, pending.total(), &delivery)
         }));
         pending.fail(fail);
+    }
+
+    /// Ask Windows to start over. A cancel waits until that is done, so it
+    /// cannot leave the call or its failure to the next reader of the file.
+    fn restart(&self, restart: impl FnOnce() -> io::Result<()>, deny: impl FnOnce()) {
+        let mut work = lock(&self.pending.work);
+        if work.take().is_some()
+            && let Err(error) = restart()
+            && !canceled(&error)
+        {
+            deny();
+        }
     }
 }
 
@@ -371,7 +382,7 @@ unsafe extern "system" fn fetch(
             );
         }
     };
-    if start < 0 || start % 4096 != 0 || start >= end || end > info.FileSize {
+    if start < 0 || start >= end || end != info.FileSize {
         return denied();
     }
     // SAFETY: the record's identity stays valid through our return.
@@ -380,6 +391,12 @@ unsafe extern "system" fn fetch(
     else {
         return denied();
     };
+    if start > 0 {
+        // Windows keeps the pieces of an attempt that ended early, and
+        // nobody has checked them. It drops them now, and asks again for
+        // the whole file. The program that reads it keeps waiting.
+        return read.restart(|| restart(info).map_err(io::Error::from), denied);
+    }
     read.serve(
         item,
         |at, bytes| {
@@ -403,6 +420,24 @@ pub(super) fn operation(info: &CF_CALLBACK_INFO, kind: CF_OPERATION_TYPE) -> CF_
         RequestKey: info.RequestKey,
         ..Default::default()
     }
+}
+
+fn restart(info: &CF_CALLBACK_INFO) -> windows_api::core::Result<()> {
+    let op = operation(info, CF_OPERATION_TYPE_RESTART_HYDRATION);
+    let mut params = CF_OPERATION_PARAMETERS {
+        ParamSize: (offset_of!(CF_OPERATION_PARAMETERS, Anonymous)
+            + size_of::<CF_OPERATION_PARAMETERS_0_3>()) as u32,
+        Anonymous: CF_OPERATION_PARAMETERS_0 {
+            // Without new metadata or a new identity both stay as they are.
+            RestartHydration: CF_OPERATION_PARAMETERS_0_3 {
+                Flags: CF_OPERATION_RESTART_HYDRATION_FLAG_MARK_IN_SYNC,
+                ..Default::default()
+            },
+        },
+    };
+    // SAFETY: the parameters carry no pointers. They and the callback keys
+    // remain live through CfExecute.
+    unsafe { CfExecute(&op, &mut params) }
 }
 
 fn transfer(
@@ -435,7 +470,7 @@ fn transfer(
 mod tests {
     use super::*;
     use crate::archive_folders::Entry;
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
 
     const MIB: i64 = TRANSFER_CHUNK as i64;
     const FILE: FileKey = (1, 2, 0);
@@ -452,7 +487,7 @@ mod tests {
             Ok(Vec::new())
         }
 
-        fn read(&self, _: u64, _: u64, length: u64, out: &dyn Transfer) -> io::Result<()> {
+        fn read(&self, _: u64, length: u64, out: &dyn Transfer) -> io::Result<()> {
             let chunk = vec![0; TRANSFER_CHUNK];
             for n in 0..length / TRANSFER_CHUNK as u64 {
                 (self.0)(n, out)?;
@@ -513,6 +548,29 @@ mod tests {
             );
         });
         assert_eq!(answers(&second), [(0, 0), (MIB, 0)]);
+    }
+
+    #[test]
+    fn a_canceled_restart_does_nothing_to_the_next_reader() {
+        let state = state(|_, _| Ok(()));
+        let begin = || state.begin(7, FILE, MIB, 2 * MIB).unwrap();
+        let count = |read: &Read<'_>, result: io::Result<()>| {
+            let (called, denied) = (Cell::new(0), Cell::new(0));
+            let restart = || {
+                called.set(called.get() + 1);
+                result
+            };
+            read.restart(restart, || denied.set(denied.get() + 1));
+            (called.get(), denied.get())
+        };
+        assert_eq!(count(&begin(), Ok(())), (1, 0));
+        assert_eq!(count(&begin(), Err(io::Error::other("failed"))), (1, 1));
+        assert_eq!(count(&begin(), Err(refusal())), (1, 0));
+        let first = begin();
+        let second = begin();
+        state.cancel(FILE, MIB, 2 * MIB);
+        assert_eq!(count(&first, Ok(())), (0, 0));
+        assert_eq!(count(&second, Ok(())), (1, 0));
     }
 
     #[test]

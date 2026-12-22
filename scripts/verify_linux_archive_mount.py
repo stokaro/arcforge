@@ -15,6 +15,7 @@ import select
 import shutil
 import signal
 import stat
+import struct
 import subprocess
 import sys
 import tarfile
@@ -456,6 +457,105 @@ def check_long_read(cli, root):
           "after a move and one interrupted reader", flush=True)
 
 
+def check_streams(cli, root):
+    """A large file read in order needs no copy. A jump makes one."""
+    disk = Path("/var/tmp") / f"arcforge-{os.getuid()}"
+    source = root / "Large.zip"
+    noise = random.Random(949).randbytes(1 << 19).hex().encode()
+    files = {
+        "Over.bin": [bytes(1 << 20)] * 1100 + [b"end"],
+        "Damaged.bin": [noise] * 24,
+    }
+    expected = {}
+    with zipfile.ZipFile(source, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
+        for name, parts in files.items():
+            hashed = hashlib.sha256()
+            with archive.open(name, "w") as file:
+                for part in parts:
+                    file.write(part)
+                    hashed.update(part)
+            expected[name] = hashed.digest()
+        crc = struct.pack("<I", archive.getinfo("Damaged.bin").CRC)
+    raw = source.read_bytes()
+    require(raw.count(crc) == 2, "the checksum is not unique")
+    source.write_bytes(raw.replace(crc, bytes([crc[0] ^ 1]) + crc[1:]))
+
+    def copied():
+        sizes = [p.stat().st_blocks * 512 for p in disk.rglob("*") if p.is_file()]
+        return sum(sizes) - before
+
+    env = mount_environment(root)
+    del env["TMPDIR"]
+    before = 0
+    before = copied()
+    child = subprocess.Popen([cli, "mount", "--json", source], env=env, text=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+    try:
+        point = Path(json.loads(child.stdout.readline())["data"]["path"])
+        hashed, most = hashlib.sha256(), 0
+        with (point / "Over.bin").open("rb", buffering=0) as file:
+            while part := file.read(16 << 20):
+                hashed.update(part)
+                most = max(most, copied())
+        require(hashed.digest() == expected["Over.bin"], "contents of a streamed file")
+        require(most < 1 << 20, f"a stream left {most} bytes on the disk")
+        output = root / "Damaged copy.bin"
+        copy = subprocess.run(["cp", point / "Damaged.bin", output], capture_output=True)
+        require(copy.returncode != 0, "cp accepted a file with a bad checksum")
+        output.unlink(missing_ok=True)
+        with (point / "Over.bin").open("rb", buffering=0) as file:
+            require(file.read(4096) == bytes(4096), "the start of a file")
+            file.seek(-3, os.SEEK_END)
+            require(file.read(4096) == b"end", "the end of a file")
+            require(copied() > 1 << 30, "a jump left no copy")
+        child.terminate()
+        child.wait(timeout=15)
+        require(copied() <= 0, "private copy left after a jump")
+    finally:
+        if child.poll() is None:
+            child.terminate()
+            child.wait(timeout=15)
+        child.stdout.close()
+        source.unlink()
+    print("Large files: streamed, checked at the end, copied after a jump", flush=True)
+
+
+def check_paused_reader(cli, root):
+    """A program that pauses in a large file holds up no other one."""
+    source = root / "Paused.zip"
+    large = {name: random.Random(name).randbytes(1 << 19).hex().encode() * 24 for name in "abc"}
+    inner = io.BytesIO()
+    with zipfile.ZipFile(inner, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
+        # The same place in the inner archive as "a" has in the outer one.
+        archive.writestr("a", large["b"])
+    small = {f"{n}.txt": bytes([65 + n]) * 100_000 for n in range(6)}
+    with zipfile.ZipFile(source, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
+        for name, data in [("a", large["a"]), ("c", large["c"]), *small.items(),
+                           ("Inner.zip", inner.getvalue())]:
+            archive.writestr(name, data)
+    with mounted(cli, root, source) as (point, _):
+        for name, data in small.items():
+            require((point / name).read_bytes() == data, name)
+        with (point / "a").open("rb", buffering=0) as paused:
+            start = paused.read(8 << 20)
+            require(start == large["a"][:len(start)] and start, "the start of a file")
+            time.sleep(1.5)
+            others = ["Inner.zip!/a", "c", *small]
+            started = time.monotonic()
+            children = [subprocess.Popen(["sha256sum", point / name], stdout=subprocess.PIPE)
+                        for name in others]
+            found = [child.communicate(timeout=60)[0].split()[0].decode() for child in children]
+            took = time.monotonic() - started
+            expected = [large["b"], large["c"], *small.values()]
+            require(found == [hashlib.sha256(data).hexdigest() for data in expected],
+                    "files beside a paused program")
+            rest = b"".join(iter(lambda: paused.read(1 << 20), b""))
+            require(start + rest == large["a"], "a file after a pause")
+    source.unlink()
+    print(f"Paused reader: eight other files in {took:.1f} s, also from a nested archive",
+          flush=True)
+
+
 def check_copies_on_disk(cli, root):
     """Without TMPDIR, unpacked copies must not go to a /tmp in memory."""
     disk = Path("/var/tmp") / f"arcforge-{os.getuid()}"
@@ -758,6 +858,8 @@ def verify(cli, *, stress):
         check_abandoned_reader(cli, root, source)
         check_long_read(cli, root)
         check_copies_on_disk(cli, root)
+        check_streams(cli, root)
+        check_paused_reader(cli, root)
         if stress:
             check_wide_folder(cli, root)
     finally:

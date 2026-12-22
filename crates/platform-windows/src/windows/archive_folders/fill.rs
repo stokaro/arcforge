@@ -309,7 +309,7 @@ mod tests {
                 .collect())
         }
 
-        fn read(&self, _: u64, _: u64, _: u64, _: &dyn Transfer) -> io::Result<()> {
+        fn read(&self, _: u64, _: u64, _: &dyn Transfer) -> io::Result<()> {
             Err(io::ErrorKind::Unsupported.into())
         }
     }

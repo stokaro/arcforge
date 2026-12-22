@@ -5,6 +5,7 @@ mod connection;
 pub(crate) use connection::detach;
 mod decoder;
 mod filesystem;
+mod stream;
 #[cfg(test)]
 mod tests;
 mod volume;

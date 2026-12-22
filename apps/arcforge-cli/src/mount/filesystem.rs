@@ -15,7 +15,8 @@ use fuser::{
 
 use super::activity::Activity;
 use super::decoder::Decoder;
-use super::volume::{File, READERS, Volume};
+use super::stream::Streams;
+use super::volume::{File, READS, Volume};
 
 const TTL: Duration = Duration::from_secs(1);
 
@@ -23,6 +24,7 @@ pub(super) struct Folder {
     source: Arc<Volume>,
     activity: Arc<Activity>,
     decoder: Decoder,
+    streams: Arc<Streams>,
     next: AtomicU64,
     files: Mutex<HashMap<u64, Arc<File>>>,
 }
@@ -30,7 +32,8 @@ pub(super) struct Folder {
 impl Folder {
     pub fn new(source: Arc<Volume>, activity: Arc<Activity>) -> io::Result<Self> {
         Ok(Self {
-            decoder: Decoder::new(READERS)?,
+            decoder: Decoder::new(READS)?,
+            streams: Arc::default(),
             source,
             activity,
             next: AtomicU64::new(1),
@@ -222,9 +225,10 @@ impl Filesystem for Folder {
         let direct = file.is_direct();
         let lane = file.lane();
         let source = Arc::clone(&self.source);
+        let streams = Arc::clone(&self.streams);
         let cancel = request.cancel.clone();
         let answer = move |start: Result<(), Errno>| match start
-            .and_then(|()| source.read(&file, offset, size, &cancel))
+            .and_then(|()| streams.read(&source, &file, offset, size, &cancel))
         {
             Ok(data) if file.protected => reply.data(&zeroize::Zeroizing::new(data)),
             Ok(data) => reply.data(&data),

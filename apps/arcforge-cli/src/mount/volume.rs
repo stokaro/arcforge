@@ -4,6 +4,7 @@
 
 use std::ffi::OsStr;
 use std::fs;
+use std::io::Write;
 use std::path::Path;
 use std::sync::{Arc, Mutex, RwLock};
 
@@ -13,6 +14,7 @@ mod relocation;
 use direct::{Direct, Readers};
 mod session;
 use super::decoder::Lane;
+use super::stream::Mode;
 pub(super) use session::Volume;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -31,9 +33,12 @@ const CACHE: CacheLimits = CacheLimits {
     max_bytes: 1024 * 1024 * 1024,
 };
 
-/// Files that decode at the same time. Each takes a decoder's memory. Their
-/// private copies share the limit of [`CACHE`].
+/// Files that decode at the same time. Each takes a decoder's memory.
 pub(super) const READERS: usize = 3;
+
+/// Reads that are under way at the same time. Most of them only wait for a
+/// decoder, and must not keep the ones that need none from going on.
+pub(super) const READS: usize = 16;
 
 struct PublicFiles {
     reads: PositionedReads,
@@ -50,7 +55,6 @@ pub(super) struct View {
     public: Option<PublicFiles>,
     private: Option<ProtectedFolderReads>,
     readers: Arc<Mutex<Readers>>,
-    max_cached: u64,
     modified: SystemTime,
     uid: u32,
     gid: u32,
@@ -60,11 +64,19 @@ pub(super) struct View {
 
 pub(super) struct File {
     pub ino: INodeNo,
-    item: ItemId,
+    /// What a decoder needs after the program closed the file.
+    pub(super) member: Member,
     entry: EntryId,
-    len: u64,
+    pub(super) len: u64,
     direct: Option<RwLock<Direct>>,
     pub(super) protected: bool,
+    pub(super) mode: Mutex<Mode>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Member {
+    ino: INodeNo,
+    item: ItemId,
 }
 
 impl File {
@@ -89,6 +101,7 @@ fn errno(error: ArchiveError) -> Errno {
         ArchiveError::SourceChanged => Errno::ESTALE,
         ArchiveError::WrongPassword { .. } | ArchiveError::PasswordRequired { .. } => Errno::EACCES,
         ArchiveError::LimitExceeded(_) => Errno::EFBIG,
+        ArchiveError::SpoolSpace { .. } => Errno::ENOSPC,
         ArchiveError::Unsupported(_) | ArchiveError::UnsupportedLayout(_) => Errno::ENOTSUP,
         _ => Errno::EIO,
     }
@@ -195,7 +208,6 @@ impl View {
             interpretation,
             public,
             private,
-            max_cached: cache_limits.max_bytes,
             modified: metadata.modified().unwrap_or(UNIX_EPOCH),
             disk_bytes: metadata.len(),
             uid: geteuid().as_raw(),
@@ -346,12 +358,12 @@ impl View {
         if direct.as_ref().is_some_and(|reader| reader.size() != len) {
             return Err(Errno::EIO);
         }
-        if direct.is_none() && len > self.max_cached {
-            return Err(Errno::EFBIG);
-        }
         Ok(File {
             ino,
-            item: id(ino)?,
+            member: Member {
+                ino,
+                item: id(ino)?,
+            },
             entry,
             protected,
             direct: direct
@@ -359,6 +371,7 @@ impl View {
                 .transpose()?
                 .map(RwLock::new),
             len,
+            mode: Mutex::default(),
         })
     }
 
@@ -430,7 +443,7 @@ impl View {
             let left = len - bytes.len();
             let part = match &direct {
                 Some(member) => member.read_at(at, left, &limits, cancel).map_err(errno)?,
-                None => self.decoded(file, at, left, &limits, cancel)?,
+                None => self.decoded(file, at, left, cancel)?,
             };
             if part.is_empty() || part.len() > left {
                 return Err(Errno::EIO);
@@ -443,27 +456,33 @@ impl View {
         Ok(bytes)
     }
 
+    /// Decode a public file straight into `sink`. Only success vouches for
+    /// the bytes that are out by then.
+    fn stream(
+        &self,
+        member: Member,
+        cancel: &CancellationToken,
+        sink: &mut dyn Write,
+    ) -> Result<(), Errno> {
+        let limits = StreamLimits::for_folders();
+        self.public_files()?
+            .decoded
+            .stream(&self.index, member.item, &limits, cancel, &mut |_| {}, sink)
+            .map_err(errno)
+    }
+
     fn decoded(
         &self,
         file: &File,
         at: u64,
         len: usize,
-        limits: &ArchiveLimits,
         cancel: &CancellationToken,
     ) -> Result<Vec<u8>, Errno> {
+        let (item, limits) = (file.member.item, StreamLimits::for_folders());
         self.public_files()?
             .decoded
-            .read(
-                &self.index,
-                file.item,
-                &StreamLimits::for_folders(),
-                cancel,
-                &mut |_| {},
-                |cache| cache.read_at(file.entry, at, len, limits, cancel),
-            )
-            .and_then(|data| data)
-            .map_err(errno)?
-            .ok_or(Errno::EIO)
+            .read_at(&self.index, item, at, len, &limits, cancel, &mut |_| {})
+            .map_err(errno)
     }
 
     #[cfg(test)]

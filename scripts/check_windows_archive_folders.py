@@ -8,10 +8,12 @@ Durations go to the log. They come from a debug build.
 
 import ctypes
 import errno
+import hashlib
 import io
 import json
 from pathlib import Path
 import random
+import struct
 import subprocess
 import os
 import sys
@@ -329,6 +331,67 @@ def check_requests(helper):
     event("Canceled, shared and interrupted reads passed")
 
 
+def digest(path):
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").digest()
+
+
+def check_streaming(helper):
+    """Windows gets a file while it is decoded, and programs only a checked one."""
+    source = Path("Large files.zip")
+    noise = random.Random(949).randbytes(1 << 19).hex().encode()
+    files = {
+        "Over one gigabyte.bin": [bytes(1 << 20)] * 1100 + [b"end"],
+        "Interrupted.bin": [noise] * 400 + [b"end"],
+        "Damaged.bin": [noise] * 24,
+    }
+    expected = {}
+    with zipfile.ZipFile(source, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
+        for name, parts in files.items():
+            hashed = hashlib.sha256()
+            with archive.open(name, "w") as file:
+                for part in parts:
+                    file.write(part)
+                    hashed.update(part)
+            expected[name] = hashed.digest()
+        crc = struct.pack("<I", archive.getinfo("Damaged.bin").CRC)
+    raw = source.read_bytes()
+    assert raw.count(crc) == 2
+    source.write_bytes(raw.replace(crc, bytes([crc[0] ^ 1]) + crc[1:]))
+    identifier, view = helper.open(source)
+
+    name = "Over one gigabyte.bin"
+    start = time.monotonic()
+    assert digest(view / name) == expected[name]
+    event(f"Read a file of 1.1 GiB in {time.monotonic() - start:.1f} s")
+
+    # Windows keeps the first part of a canceled read. The next one must
+    # still get a file from a single, checked decode.
+    name = "Interrupted.bin"
+    cancel_read(view / name)
+    start = time.monotonic()
+    assert digest(view / name) == expected[name]
+    event(f"Read an interrupted file of 400 MiB in {time.monotonic() - start:.1f} s")
+
+    def head():
+        with (view / "Damaged.bin").open("rb", buffering=0) as file:
+            return file.read(4096)
+
+    # The first bytes are right and the checksum is not. No read may
+    # succeed, also not after Windows already has most of the file.
+    for attempt in [head, lambda: digest(view / "Damaged.bin"), head]:
+        try:
+            attempt()
+        except OSError as error:
+            assert not isinstance(error, FileNotFoundError)
+        else:
+            raise AssertionError("A program read a file with a bad checksum")
+    helper.request(close=identifier)
+    eventually("Large files survived", lambda: not view.exists(), 60)
+    source.unlink()
+    event("Files that arrive while they are decoded passed")
+
+
 def check_large(helper):
     folders, files, flat = 100, 200, 6000
     source = Path("Many folders.zip")
@@ -502,6 +565,7 @@ def main():
         check_busy(helper, source)
         check_corrupt(helper)
         check_requests(helper)
+        check_streaming(helper)
         check_large(helper)
         check_canceled_listing(helper)
         root = linked.parent

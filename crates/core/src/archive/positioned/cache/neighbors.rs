@@ -3,9 +3,11 @@
 
 use std::time::{Duration, Instant};
 
-use super::{DecodedCache, check};
+use super::{DecodedCache, Outlet, check};
 use crate::archive::folder_index::{FolderIndex, ItemId};
-use crate::archive::{ArchiveError, CancellationToken, EntryId, EntryKind, StreamLimits};
+use crate::archive::{
+    ArchiveError, CancellationToken, EntryId, EntryKind, StreamLimits, StreamProgress,
+};
 
 const MAX_FILES: usize = 16;
 const MAX_FORWARD_MEMBER: u64 = 512 * 1024;
@@ -53,6 +55,33 @@ impl DecodedCache {
         cancel: &CancellationToken,
         progress: ProgressSink<'_>,
     ) -> Result<(), ArchiveError> {
+        self.folder_read(index, item, None, limits, cancel, progress)
+    }
+
+    /// Decode a file that has no copy straight into `sink`. The bytes come
+    /// before their checksum is known, and only success vouches for them.
+    /// Small neighbors get copies as they do for a prepared file.
+    pub(super) fn stream_folder_read(
+        &mut self,
+        index: &FolderIndex,
+        item: ItemId,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+        progress: ProgressSink<'_>,
+        outlet: &mut Outlet<'_>,
+    ) -> Result<(), ArchiveError> {
+        self.folder_read(index, item, Some(outlet), limits, cancel, progress)
+    }
+
+    fn folder_read(
+        &mut self,
+        index: &FolderIndex,
+        item: ItemId,
+        mut outlet: Option<&mut Outlet<'_>>,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+        progress: ProgressSink<'_>,
+    ) -> Result<(), ArchiveError> {
         let start = Instant::now();
         let mut single = limits.clone();
         let deadline = single.deadline(start);
@@ -85,16 +114,25 @@ impl DecodedCache {
             let entries = self.neighbors(index, entry, &batch, cancel)?;
             if entries.len() > 1 {
                 batch = batch.remaining(start);
-                match self.prepare_step(&entries, entry, &batch, cancel, &mut spent, progress) {
+                let out = outlet.as_deref_mut();
+                match self.prepare_step(&entries, entry, out, &batch, cancel, &mut spent, progress)
+                {
                     Ok(()) => return Ok(()),
                     Err(error @ (ArchiveError::Cancelled | ArchiveError::SourceChanged)) => {
                         return Err(error);
                     }
-                    Err(_) => {
+                    Err(error) if outlet.as_ref().is_some_and(|outlet| outlet.closed) => {
+                        return Err(error);
+                    }
+                    Err(error) => {
                         // A damaged sibling or a full temporary volume must not
-                        // poison the requested file. Leave the failed batch out
-                        // for this mount. Charge its maximum cost before retrying.
-                        self.read_ahead = false;
+                        // poison the requested file. Charge the maximum cost of
+                        // the failed batch before retrying. A full volume can
+                        // have room again later, but damage stays.
+                        self.read_ahead = matches!(error, ArchiveError::SpoolSpace { .. });
+                        if let Some(outlet) = outlet.as_deref_mut() {
+                            outlet.restart();
+                        }
                         single.max_total_bytes -= batch.max_total_bytes;
                         single.max_read_bytes -= batch.max_read_bytes;
                     }
@@ -103,15 +141,25 @@ impl DecodedCache {
             check(cancel, deadline)?;
             single = single.remaining(start);
         }
-        self.prepare_step(&[entry], entry, &single, cancel, &mut spent, progress)
+        self.prepare_step(
+            &[entry],
+            entry,
+            outlet,
+            &single,
+            cancel,
+            &mut spent,
+            progress,
+        )
     }
 
     /// Decode one group of a stream. `spent` counts what earlier attempts
     /// decoded in vain, so that progress never claims that work was free.
+    #[allow(clippy::too_many_arguments)]
     fn prepare_step(
         &mut self,
         entries: &[EntryId],
         requested: EntryId,
+        outlet: Option<&mut Outlet<'_>>,
         limits: &StreamLimits,
         cancel: &CancellationToken,
         spent: &mut u64,
@@ -124,9 +172,15 @@ impl DecodedCache {
         }
         let before = *spent;
         let total = before.saturating_add(end);
+        let through = outlet.as_ref().map(|outlet| outlet.entry);
+        let copies: Vec<_> = entries
+            .iter()
+            .copied()
+            .filter(|id| through != Some(*id))
+            .collect();
         let mut report = |decoded| {
             progress(FolderReadProgress {
-                entries,
+                entries: &copies,
                 decoded,
                 total,
             });
@@ -134,12 +188,13 @@ impl DecodedCache {
         if entries.iter().any(|id| !self.slots.contains_key(id)) {
             report(before);
         }
-        self.prepare_group(entries, Some(requested), limits, cancel, &mut |at| {
+        let mut count = |at: StreamProgress| {
             let decoded = at.bytes_discarded.saturating_add(at.total_bytes_written);
             *spent = before.saturating_add(decoded);
             report((*spent).min(total));
-        })
-        .map(|_| ())
+        };
+        self.prepare_group(entries, Some(requested), outlet, limits, cancel, &mut count)
+            .map(|_| ())
     }
 
     fn neighbors(
@@ -186,7 +241,8 @@ impl DecodedCache {
                     break;
                 }
                 last = next;
-                if size > bytes - total || self.slots.contains_key(&next) {
+                let ready = self.slots.contains_key(&next) || self.elsewhere.contains(&next);
+                if ready || size > bytes - total {
                     if step == 1 {
                         break;
                     }

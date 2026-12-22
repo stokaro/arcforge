@@ -3,7 +3,8 @@
 use super::nested::Nested;
 use super::relocation::Pin;
 use super::{
-    Arc, ArchiveError, CancellationToken, Errno, File, FileAttr, INodeNo, OsStr, Path, RwLock, View,
+    Arc, ArchiveError, CancellationToken, Errno, File, FileAttr, INodeNo, Member, OsStr, Path,
+    RwLock, View,
 };
 
 pub(in crate::mount) struct Volume {
@@ -251,6 +252,24 @@ impl Volume {
         cancel: &CancellationToken,
     ) -> Result<Vec<u8>, Errno> {
         self.unlocked(file.ino, |view| view.read(file, offset, size, cancel))
+    }
+
+    /// Whether the cache can serve this file at once.
+    pub fn has_copy(&self, file: &File) -> Result<bool, Errno> {
+        self.unlocked(file.ino, |view| {
+            Ok(view.public_files()?.decoded.holds(file.entry))
+        })
+    }
+
+    /// Decode a file for a program that reads it in order. A move of the
+    /// archive starts the decode again, each time with a new `sink`.
+    pub fn stream<W: std::io::Write>(
+        &self,
+        member: Member,
+        cancel: &CancellationToken,
+        mut sink: impl FnMut() -> W,
+    ) -> Result<(), Errno> {
+        self.unlocked(member.ino, |view| view.stream(member, cancel, &mut sink()))
     }
 
     #[cfg(test)]
