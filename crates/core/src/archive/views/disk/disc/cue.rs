@@ -92,6 +92,7 @@ struct File {
 struct Entry {
     number: u32,
     layout: Layout,
+    cdg: bool,
     /// Sectors of PREGAP and POSTGAP, which no file stores.
     gap_before: u64,
     gap_after: u64,
@@ -191,10 +192,9 @@ fn parse(bytes: &[u8]) -> Result<Vec<File>, ArchiveError> {
                 } else {
                     Layout::Audio
                 };
-                // CD+G (CDG) tracks are refused: no independent reader
-                // agrees on their 2448-byte frames.
-                let layout = match words[2].to_ascii_uppercase().as_str() {
-                    "AUDIO" => audio,
+                let mode = words[2].to_ascii_uppercase();
+                let layout = match mode.as_str() {
+                    "AUDIO" | "CDG" => audio,
                     "MODE1/2048" => Layout::Cooked,
                     "MODE1/2352" => Layout::Mode1,
                     "MODE2/2352" | "CDI/2352" => Layout::Mode2,
@@ -212,6 +212,7 @@ fn parse(bytes: &[u8]) -> Result<Vec<File>, ArchiveError> {
                 files.last_mut().ok_or_else(wrong)?.tracks.push(Entry {
                     number,
                     layout,
+                    cdg: mode == "CDG",
                     gap_before: 0,
                     gap_after: 0,
                     pregap: None,
@@ -297,7 +298,7 @@ pub(super) fn tracks(
         let mut byte = 0u64;
         for (i, t) in file.tracks.iter().enumerate() {
             let start = t.start.expect("parsed with index 1");
-            let pitch = t.layout.pitch();
+            let pitch = super::pitch(t.layout, t.cdg);
             let first = if i == 0 { 0 } else { t.pregap.unwrap_or(start) };
             let lead = start - first;
             let data_at = byte
@@ -316,6 +317,9 @@ pub(super) fn tracks(
                         bad(&format!("{} ends before track {}", place.name, t.number))
                     })?;
                     if !left.is_multiple_of(pitch) {
+                        if t.cdg {
+                            return Err(bad("incomplete CD+G frame"));
+                        }
                         warnings.push(format!(
                             "{} ends with {} bytes that are not a whole sector of track {}.",
                             place.name,
@@ -337,7 +341,7 @@ pub(super) fn tracks(
             tracks.push(Track {
                 number: t.number,
                 layout: t.layout,
-                subchannel: false,
+                subchannel: t.cdg,
                 lba,
                 at: place.at + data_at,
                 sectors: end,
@@ -419,7 +423,7 @@ mod tests {
             Err(ArchiveError::Unsupported(_))
         ));
         assert!(matches!(
-            files(b"FILE \"a.bin\" BINARY\nTRACK 01 CDG\nINDEX 01 00:00:00\n"),
+            files(b"FILE \"a.bin\" BINARY\nTRACK 01 UNKNOWN\nINDEX 01 00:00:00\n"),
             Err(ArchiveError::Unsupported(_))
         ));
     }

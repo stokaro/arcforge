@@ -2,9 +2,38 @@
 
 Research for [#112](https://github.com/stokaro/arcforge/issues/112),
 2026-12-18. Programs and fixtures: [research/game-archives](../../research/game-archives/README.md).
-Nothing here is product support. Every format below stays `planned` or
-`unsupported` in [format support](../formats.md) until its own issue ships
-with tests.
+The original results below describe the prototypes. ArcForge now reads
+stored Quake PAK files and uncompressed WAD2 and WAD3 lumps. See
+[format support](../formats.md) for the current limits.
+
+## Stored resources in ArcForge
+
+ArcForge identifies these containers from the directory header. The
+`.pak` extension alone cannot distinguish a Quake file from another
+engine's archive. A PAK whose directory starts at exactly 32 or 48 MiB has
+the same header as a Git packfile, so ArcForge also checks the first
+directory row. Original PAK paths keep their folder hierarchy. A WAD
+record has a name and a type byte. For example, `bricks.43.lmp` contains
+the complete stored texture with its levels and palette. Extracting it
+does not create a bitmap. There is no checksum for an individual member.
+
+The reader checks the directory, each data range, overlap with other
+records, the entry count and the read and metadata budgets. It refuses
+compressed lumps and unsafe paths. The original directory order gives
+each entry its ID. Filenames use the [object export rules](../object-files.md).
+
+Regenerate the synthetic inputs and check the exported bytes from the
+repository root.
+
+```sh
+python3 -I research/game-archives/make_fixtures.py check research/game-archives/fixtures
+cargo test --locked -p arcforge-core --lib game_exports
+```
+
+The [conformance manifest](../../tests/fixtures/conformance-manifest.json)
+includes `quake-pak/pack` and `quake-pak/wad2`. Each has four original
+inputs, also read back with vgio 1.3.0. The WAD3 test compares all five
+lumps with the synthetic source bytes, including the 1,150-byte texture.
 
 ## Decision
 

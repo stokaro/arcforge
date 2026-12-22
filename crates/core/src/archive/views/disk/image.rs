@@ -5,6 +5,7 @@
 use super::super::super::source::{ImageOrigin, ReadSource, SourceIdentity, SourceLayer};
 use super::super::index::Piece;
 use super::{ArchiveError, FormatDetail, Index, Span, bad};
+use crate::archive::EntryId;
 use std::sync::Arc;
 
 #[derive(Debug)]
@@ -34,14 +35,15 @@ pub(in crate::archive::views) struct Mapping {
     sector: Option<u64>,
     stride: Option<Stride>,
     /// The disc sector of the map's first sector, for a CD data track.
-    disc: Option<u64>,
+    disc: Option<(u64, Box<str>)>,
     pub len: u64,
     pub stored: u64,
 }
 
 impl Mapping {
     pub fn retained(&self) -> u64 {
-        (self.runs.capacity() * size_of::<Run>()) as u64
+        (self.runs.capacity() * size_of::<Run>()
+            + self.disc.as_ref().map_or(0, |(_, name)| name.len())) as u64
     }
     pub(super) fn new() -> Self {
         Self {
@@ -74,8 +76,8 @@ impl Mapping {
     }
 
     /// Record that the map's first sector is sector `lba` of a disc.
-    pub(super) fn on_disc(&mut self, lba: u64) {
-        self.disc = Some(lba);
+    pub(super) fn on_disc(&mut self, lba: u64, name: &str) {
+        self.disc = Some((lba, name.into()));
     }
 
     /// The stored bytes behind `len` logical bytes of one run.
@@ -223,16 +225,17 @@ impl Mapping {
         stored
     }
 
-    /// The second result counts backing bytes. A short physical read
+    /// Count backing reads before checking a sector. A short physical read
     /// stays short so callers cannot confuse it with a sparse region.
     pub fn read(
         &self,
         source: &dyn ReadSource,
         at: u64,
         buf: &mut [u8],
-    ) -> Result<(usize, u64), ArchiveError> {
+        charged: &mut u64,
+    ) -> Result<usize, ArchiveError> {
         if at >= self.len || buf.is_empty() {
-            return Ok((0, 0));
+            return Ok(0);
         }
         let i = self.runs.partition_point(|run| run.end <= at);
         let run = &self.runs[i];
@@ -240,7 +243,7 @@ impl Mapping {
         let n = (run.end - at).min(buf.len() as u64) as usize;
         let Some(base) = run.physical else {
             buf[..n].fill(0);
-            return Ok((n, 0));
+            return Ok(n);
         };
         if let Some(s) = self.stride {
             let index = (at - start) / s.unit;
@@ -254,7 +257,8 @@ impl Mapping {
             let sector = &mut sector[..s.pitch as usize];
             let mut filled = 0;
             while filled < sector.len() {
-                let read = source.read_at(pos + filled as u64, &mut sector[filled..])?;
+                let read =
+                    source.read_counted(pos + filled as u64, &mut sector[filled..], charged)?;
                 if read == 0 || read > sector.len() - filled {
                     return Err(bad("short stored sector"));
                 }
@@ -263,16 +267,16 @@ impl Mapping {
             (s.check)(sector, at / s.unit, s.seed)?;
             let from = (s.offset + within) as usize;
             buf[..n].copy_from_slice(&sector[from..from + n]);
-            return Ok((n, source.stored_bytes(pos, s.pitch)));
+            return Ok(n);
         }
         let pos = base
             .checked_add(at - start)
             .ok_or_else(|| bad("logical block position overflow"))?;
-        let read = source.read_at(pos, &mut buf[..n])?;
+        let read = source.read_counted(pos, &mut buf[..n], charged)?;
         if read == 0 || read > n {
             return Err(bad("short or inconsistent virtual disk block"));
         }
-        Ok((read, source.stored_bytes(pos, read as u64)))
+        Ok(read)
     }
 
     pub fn source(
@@ -281,7 +285,37 @@ impl Mapping {
         identity: &SourceIdentity,
         origin: Arc<ImageOrigin>,
     ) -> Arc<dyn ReadSource> {
+        self.track_source(parent, identity, origin, std::iter::empty())
+    }
+
+    pub fn track_source<'a>(
+        self: &Arc<Self>,
+        parent: Arc<dyn ReadSource>,
+        identity: &SourceIdentity,
+        origin: Arc<ImageOrigin>,
+        tracks: impl Iterator<Item = (EntryId, &'a Arc<Self>)>,
+    ) -> Arc<dyn ReadSource> {
+        let data = if self.disc.is_some() && self.sector == Some(super::disc::USER) {
+            // The input identity ends at the selected entry. Other data
+            // tracks are siblings of that entry, not slices of it.
+            tracks
+                .filter_map(|(id, m)| {
+                    let (_, path) = m.disc.as_ref()?;
+                    let mut sibling = identity.clone();
+                    let SourceLayer::Entry { entry_id, name, .. } = sibling.layers.last_mut()?
+                    else {
+                        return None;
+                    };
+                    *entry_id = id;
+                    *name = path.to_string();
+                    Some(m.source(Arc::clone(&parent), &sibling, Arc::clone(&origin)))
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         Arc::new(Disk {
+            data,
             map: Arc::clone(self),
             parent,
             origin,
@@ -292,6 +326,7 @@ impl Mapping {
 
 #[derive(Debug)]
 struct Disk {
+    data: Vec<Arc<dyn ReadSource>>,
     map: Arc<Mapping>,
     parent: Arc<dyn ReadSource>,
     identity: SourceIdentity,
@@ -303,7 +338,13 @@ impl ReadSource for Disk {
         self.map.sector
     }
     fn disc_sector(&self) -> Option<u64> {
-        self.map.disc
+        self.map.disc.as_ref().map(|(lba, _)| *lba)
+    }
+    fn disc_tracks(&self) -> Vec<Arc<dyn ReadSource>> {
+        self.data.clone()
+    }
+    fn set_files(&self) -> Vec<std::path::PathBuf> {
+        self.parent.set_files()
     }
     fn stored_bytes(&self, at: u64, len: u64) -> u64 {
         self.map.stored_bytes(self.parent.as_ref(), at, len)
@@ -312,7 +353,15 @@ impl ReadSource for Disk {
         self.map.len
     }
     fn read_at(&self, at: u64, buf: &mut [u8]) -> Result<usize, ArchiveError> {
-        Ok(self.map.read(self.parent.as_ref(), at, buf)?.0)
+        self.read_counted(at, buf, &mut 0)
+    }
+    fn read_counted(
+        &self,
+        at: u64,
+        buf: &mut [u8],
+        charged: &mut u64,
+    ) -> Result<usize, ArchiveError> {
+        self.map.read(self.parent.as_ref(), at, buf, charged)
     }
     fn check_unchanged(&self) -> Result<(), ArchiveError> {
         self.parent.check_unchanged()

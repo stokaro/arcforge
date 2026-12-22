@@ -1,15 +1,17 @@
-//! Alcohol 120% descriptors (MDS version 1) and the MDF file they name.
+//! Alcohol 120% descriptors (MDS version 1) and the MDF files they name.
 //! An 88-byte header points to one 24-byte block per session; a session
 //! points to its 80-byte track blocks, which include the lead-in entries
 //! A0 to A2. A track block gives the mode, the stored sector size, the
 //! track's offset in the MDF and an extra block with its pregap and length
-//! in sectors; the pregap is not stored. A footer names the MDF, where
+//! in sectors; the pregap is not stored. Each footer names one MDF, where
 //! "*.mdf" means the descriptor's own name with that extension. All
 //! numbers are little-endian.
 use super::super::super::index::{Index, bad, le16, le32, le64};
 use super::{Layout, Named, Placed, SUBCHANNEL, Track};
 use crate::archive::ArchiveError;
 use crate::archive::source::SidecarReference;
+use std::collections::HashMap;
+use std::ops::Range;
 use std::path::Path;
 
 const SIGNATURE: &[u8; 16] = b"MEDIA DESCRIPTOR";
@@ -115,20 +117,26 @@ fn file_name(b: &[u8], footer: u64) -> Result<String, ArchiveError> {
     let tail = b
         .get(at..)
         .ok_or_else(|| bad("MDS file name outside the file"))?;
+    // The sidecar resolver accepts a single component of at most 255
+    // UTF-8 bytes. Bound the scan even when many footers reuse a string.
     let name = if le32(f, 4) != 0 {
-        let units: Vec<u16> = tail
-            .as_chunks::<2>()
-            .0
+        let pairs = tail.as_chunks::<2>().0;
+        let end = pairs
+            .iter()
+            .take(256)
+            .position(|c| *c == [0, 0])
+            .ok_or_else(|| bad("unterminated or too long UTF-16 MDF name"))?;
+        let units: Vec<u16> = pairs[..end]
             .iter()
             .map(|c| u16::from_le_bytes(*c))
-            .take_while(|u| *u != 0)
             .collect();
         String::from_utf16(&units).map_err(|_| bad("invalid UTF-16 MDF name"))?
     } else {
         let end = tail
             .iter()
+            .take(256)
             .position(|b| *b == 0)
-            .ok_or_else(|| bad("unterminated MDF name"))?;
+            .ok_or_else(|| bad("unterminated or too long MDF name"))?;
         String::from_utf8(tail[..end].to_vec()).map_err(|_| {
             ArchiveError::Unsupported("ArcForge reads MDF names written as UTF-8 or UTF-16.".into())
         })?
@@ -146,25 +154,57 @@ fn tracks_of(h: &Header) -> impl Iterator<Item = &Block> {
         .filter(|t| (1..=99).contains(&t.point))
 }
 
-/// The one MDF a descriptor names.
-pub(super) fn files(b: &[u8], path: &Path) -> Result<Vec<Named>, ArchiveError> {
+/// The unique MDFs in first-use order, and the consecutive run belonging
+/// to each track. Tracks in a single MDF can reuse its position.
+pub(super) struct Plan {
+    header: Header,
+    ranges: Vec<Range<usize>>,
+}
+
+pub(super) fn files(b: &[u8], path: &Path) -> Result<(Vec<Named>, Plan), ArchiveError> {
     let h = header(b)?;
-    let mut name = None;
+    let mut names = Vec::new();
+    let mut positions = HashMap::new();
+    let mut ranges = Vec::new();
+    let mut last = 0;
+    let mut remaining = b.len() as u64 / 16;
     for t in tracks_of(&h) {
-        if t.files != 1 {
-            return Err(ArchiveError::Unsupported(
-                "An MDF split into several files is not supported.".into(),
-            ));
+        if t.point <= last {
+            return Err(bad("MDS track numbers out of order"));
         }
-        let this = file_name(b, t.footer)?;
-        if name.as_ref().is_some_and(|n| *n != this) {
-            return Err(ArchiveError::Unsupported(
-                "Tracks in more than one MDF file are not supported.".into(),
-            ));
+        last = t.point;
+        if t.files == 0 || t.files > remaining {
+            return Err(bad("invalid MDS file count"));
         }
-        name = Some(this);
+        remaining -= t.files;
+        field(b, t.footer, t.files * 16)?;
+        let mut start = None;
+        for i in 0..t.files {
+            let name = file_name(b, t.footer + i * 16)?;
+            let index = match positions.get(&name) {
+                Some(&index) => index,
+                None => {
+                    let index = names.len();
+                    names.push(named(name.clone(), path)?);
+                    positions.insert(name, index);
+                    index
+                }
+            };
+            let first = *start.get_or_insert(index);
+            if first + i as usize != index {
+                return Err(bad("repeated or inconsistent MDF sequence"));
+            }
+        }
+        let first = start.ok_or_else(|| bad("MDS track without an MDF"))?;
+        ranges.push(first..first + t.files as usize);
     }
-    let name = name.ok_or_else(|| bad("MDS descriptor without tracks"))?;
+    if ranges.is_empty() {
+        return Err(bad("MDS descriptor without tracks"));
+    }
+    Ok((names, Plan { header: h, ranges }))
+}
+
+fn named(name: String, path: &Path) -> Result<Named, ArchiveError> {
     let named = match name.strip_prefix("*.") {
         Some(extension) => {
             let derived = path
@@ -186,7 +226,7 @@ pub(super) fn files(b: &[u8], path: &Path) -> Result<Vec<Named>, ArchiveError> {
             display: name,
         },
     };
-    Ok(vec![named])
+    Ok(named)
 }
 
 /// The sector layout of a track block, and whether 96 subchannel bytes
@@ -234,14 +274,15 @@ fn layout(t: &Block, dvd: bool) -> Result<(Layout, bool), ArchiveError> {
     Ok((layout, subchannel))
 }
 
-/// The tracks of a descriptor whose MDF is placed in the joined source.
+/// Match each track to its own files in the joined source. Only its first
+/// file uses the track block's start offset.
 pub(super) fn tracks(
     ix: &mut Index<'_>,
     b: &[u8],
     placed: &[Placed],
+    plan: Plan,
 ) -> Result<Vec<Track>, ArchiveError> {
-    let h = header(b)?;
-    let mdf = placed.first().ok_or_else(|| bad("MDS without its MDF"))?;
+    let h = plan.header;
     for s in &h.sessions {
         let lead_in = s
             .blocks
@@ -257,24 +298,48 @@ pub(super) fn tracks(
         }
     }
     let mut tracks = Vec::new();
-    for t in tracks_of(&h) {
+    for (t, range) in tracks_of(&h).zip(plan.ranges) {
+        ix.check()?;
+        let files = placed
+            .get(range)
+            .ok_or_else(|| bad("missing MDS file sequence"))?;
+        let mdf = files.first().ok_or_else(|| bad("MDS without its MDF"))?;
         let (layout, subchannel) = layout(t, h.dvd)?;
         let pitch = super::pitch(layout, subchannel);
-        let (pregap, sectors) = if h.dvd {
-            // A DVD descriptor has no extra block; its track fills the MDF.
-            let left = mdf
+        let mut available = 0u64;
+        for (i, part) in files.iter().enumerate() {
+            let offset = if i == 0 { t.start } else { 0 };
+            let len = part
                 .len
-                .checked_sub(t.start)
+                .checked_sub(offset)
                 .ok_or_else(|| bad("MDS track starts past the end of its MDF"))?;
-            (0, left / pitch)
+            // A CD can store the next track, with a different sector
+            // size, in the unused tail of this track's final file.
+            let consumes_rest = h.dvd || i + 1 < files.len();
+            if files.len() > 1 && (len == 0 || (consumes_rest && !len.is_multiple_of(pitch))) {
+                return Err(bad("empty or incomplete sectors in split MDF"));
+            }
+            available = available
+                .checked_add(len)
+                .ok_or_else(|| bad("MDF length overflow"))?;
+        }
+        let (pregap, sectors) = if h.dvd {
+            // On a DVD the extra field holds the sector count itself.
+            // A split image needs it to prove that the final file is complete.
+            if files.len() > 1 && t.extra != available / pitch {
+                return Err(bad("split MDF length disagrees with DVD sector count"));
+            }
+            (0, available / pitch)
         } else {
             let extra = field(b, t.extra, 8)?;
             (le32(extra, 0), le32(extra, 4))
         };
-        if t.start
-            .checked_add(sectors.saturating_mul(pitch))
-            .is_none_or(|end| end > mdf.len)
+        if let [_, .., last] = files
+            && sectors <= (available - last.len) / pitch
         {
+            return Err(bad("MDS track does not reach its last MDF"));
+        }
+        if sectors > available / pitch {
             return Err(bad(&format!(
                 "MDS track {} goes past the end of its MDF",
                 t.point
@@ -288,7 +353,11 @@ pub(super) fn tracks(
             at: mdf.at + t.start,
             sectors,
             pregap,
-            file: Some(mdf.name.clone()),
+            file: Some(if files.len() == 1 {
+                mdf.name.clone()
+            } else {
+                format!("{} ({} parts)", mdf.name, files.len())
+            }),
         });
     }
     ix.fact(
