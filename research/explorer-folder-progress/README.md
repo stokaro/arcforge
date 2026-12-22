@@ -25,5 +25,6 @@ listing. `walk` visits every folder. `close` removes the placeholders. `MB` is
 the change of free space on the whole volume, so other activity affects it.
 Two values on a line come from two rounds.
 
-Real-time protection was on. The volumes were an NVMe disk on Windows 11 and
-virtual disks of an unspecified type on Server. No hard disk was available.
+Real-time protection was on for the listing times. Windows reported solid-state
+disks for all volumes except the system disk of Windows 11, a virtual disk of
+an unspecified type. No hard disk was available.
