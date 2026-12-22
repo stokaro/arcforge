@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::UNIX_EPOCH;
 
 use arcforge_core::archive::folder_index::{FolderIndex, FolderPlatform, ItemId};
@@ -15,7 +15,7 @@ use arcforge_core::archive::{
     ExtractionLimits, FilenamePolicy, FolderReaders, FolderStream, FolderStreams, PositionedMember,
     PositionedReads, StreamLimits, StreamWindow, open_archive,
 };
-use arcforge_platform_macos::archive_volumes::Source;
+use arcforge_platform_macos::archive_volumes::{Pin, Source};
 
 /// Private copies for programs that jump in a file, and for small files.
 const CACHE: CacheLimits = CacheLimits {
@@ -64,14 +64,26 @@ struct Decoder {
     readers: FolderReaders,
 }
 
+/// An archive and the volume around it. The user can rename the archive or
+/// move it, as they can with the file of a disk image.
 pub(super) struct Archive {
+    /// The volume keeps the first name.
+    name: String,
+    pin: Pin,
+    opened: RwLock<Arc<Opened>>,
+    /// Held by the read that opens the archive at its new place.
+    moving: Mutex<()>,
+    /// Ends the reads of today. Later ones get a new token.
+    cancel: Mutex<CancellationToken>,
+}
+
+/// The archive at one place.
+struct Opened {
     decoder: Arc<Decoder>,
     reads: PositionedReads,
     streams: FolderStreams<ArchiveError>,
     recent: Mutex<VecDeque<Arc<File>>>,
     omitted: u64,
-    /// Ends the reads of today. Later ones get a new token.
-    cancel: Mutex<CancellationToken>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -84,9 +96,64 @@ impl Archive {
         expected: Option<(&str, Option<&str>)>,
         cancel: &CancellationToken,
     ) -> io::Result<Self> {
+        let pin = Pin::new(path)?;
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let opened = Opened::load(path, &name, expected, cancel).map_err(io::Error::other)?;
+        if !pin.is_at(path) {
+            return Err(io::Error::other("The archive changed. Open it again."));
+        }
+        Ok(Self {
+            name: name.into_owned(),
+            pin,
+            opened: RwLock::new(Arc::new(opened)),
+            moving: Mutex::default(),
+            cancel: Mutex::default(),
+        })
+    }
+
+    pub(super) fn omitted(&self) -> u64 {
+        self.opened().omitted
+    }
+
+    fn opened(&self) -> Arc<Opened> {
+        Arc::clone(&self.opened.read().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// Open the same archive again after a move. The provider reads by name.
+    fn follow(
+        &self,
+        before: &Arc<Opened>,
+        cancel: &CancellationToken,
+    ) -> Result<Arc<Opened>, ArchiveError> {
+        let _moving = lock(&self.moving);
+        let now = self.opened();
+        if !Arc::ptr_eq(&now, before) {
+            return Ok(now);
+        }
+        let path = self.pin.path().ok_or(ArchiveError::SourceChanged)?;
+        let next = Opened::load(&path, &self.name, None, cancel)?;
+        let (old, new) = (&now.decoder.volume, &next.decoder.volume);
+        if !new.index().same_listing(old.index())
+            || new.len() != old.len()
+            || !self.pin.is_at(&path)
+        {
+            return Err(ArchiveError::SourceChanged);
+        }
+        let next = Arc::new(next);
+        *self.opened.write().unwrap_or_else(|e| e.into_inner()) = Arc::clone(&next);
+        Ok(next)
+    }
+}
+
+impl Opened {
+    fn load(
+        path: &Path,
+        name: &str,
+        expected: Option<(&str, Option<&str>)>,
+        cancel: &CancellationToken,
+    ) -> Result<Self, ArchiveError> {
         let limits = ArchiveLimits::user_started();
-        let snapshot = open_archive(path, &FilenamePolicy::default(), &limits, cancel)
-            .map_err(io::Error::other)?;
+        let snapshot = open_archive(path, &FilenamePolicy::default(), &limits, cancel)?;
         if let Some((revision, interpretation)) = expected {
             let current = snapshot
                 .location
@@ -94,30 +161,26 @@ impl Archive {
                 .and_then(|loc| loc.current())
                 .map(|layer| layer.interpretation.id.as_str());
             if revision != snapshot.metadata_revision || current != interpretation {
-                return Err(io::Error::other("The archive changed. Open it again."));
+                return Err(ArchiveError::SourceChanged);
             }
         }
         if snapshot.names_encrypted() {
-            return Err(io::Error::other(
-                "Use Extract for password-protected names.",
-            ));
+            return Err(ArchiveError::PasswordRequired { entry_id: None });
         }
         let plan = ExtractionLimits::default();
-        let index = FolderIndex::build(&snapshot, FolderPlatform::MacOs, &plan, cancel)
-            .map_err(io::Error::other)?;
-        let cache =
-            DecodedCache::for_folder(snapshot, CACHE, &limits, cancel).map_err(io::Error::other)?;
+        let index = FolderIndex::build(&snapshot, FolderPlatform::MacOs, &plan, cancel)?;
+        let cache = DecodedCache::for_folder(snapshot, CACHE, &limits, cancel)?;
         let modified = std::fs::metadata(path)?.modified()?;
         let modified = modified.duration_since(UNIX_EPOCH).unwrap_or_default();
         let mut identity = DefaultHasher::new();
         index.revision().hash(&mut identity);
         let label = VolumeLabel {
-            name: &path.file_name().unwrap_or_default().to_string_lossy(),
+            name,
             identity: identity.finish(),
             modified: modified.as_secs() as i64,
         };
         let omitted = index.omissions().len() as u64;
-        let volume = FolderVolume::new(index, &label, cancel).map_err(io::Error::other)?;
+        let volume = FolderVolume::new(index, &label, cancel)?;
         Ok(Self {
             omitted: omitted + volume.omitted(),
             reads: cache.direct_reads().clone(),
@@ -128,12 +191,7 @@ impl Archive {
             // One decoder always remains for other files.
             streams: FolderStreams::new(READERS - 1, WINDOW, |error| error),
             recent: Mutex::default(),
-            cancel: Mutex::default(),
         })
-    }
-
-    pub(super) fn omitted(&self) -> u64 {
-        self.omitted
     }
 
     fn file(&self, item: ItemId) -> Option<Arc<File>> {
@@ -187,8 +245,13 @@ impl Archive {
         Ok(stream.map_or(Mode::Copy, |stream| Mode::Stream(Arc::new(stream))))
     }
 
-    fn read_file(&self, item: ItemId, offset: u64, length: usize) -> Result<Vec<u8>, ArchiveError> {
-        let cancel = lock(&self.cancel).clone();
+    fn read(
+        &self,
+        item: ItemId,
+        offset: u64,
+        length: usize,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<u8>, ArchiveError> {
         self.reads.check_source()?;
         let file = self.file(item).ok_or(ArchiveError::SourceChanged)?;
         let limits = ArchiveLimits::default();
@@ -196,13 +259,13 @@ impl Archive {
             let mut mode = lock(&file.mode);
             match &*mode {
                 Some(mode) => mode.clone(),
-                None => mode.insert(self.choose(&file, offset, &cancel)?).clone(),
+                None => mode.insert(self.choose(&file, offset, cancel)?).clone(),
             }
         };
         match mode {
-            Mode::Direct(member) => return member.read_at(offset, length, &limits, &cancel),
+            Mode::Direct(member) => return member.read_at(offset, length, &limits, cancel),
             Mode::Stream(stream) => {
-                if let Some(bytes) = stream.read(offset, length, file.size, &cancel)? {
+                if let Some(bytes) = stream.read(offset, length, file.size, cancel)? {
                     return Ok(bytes);
                 }
                 // The other reads finish with the stream. Later ones do not
@@ -211,39 +274,40 @@ impl Archive {
             }
             Mode::Copy => {}
         }
-        let index = self.decoder.volume.index();
-        let limits_of_decode = StreamLimits::for_folders();
-        let read =
-            |cache: &mut DecodedCache| cache.read_at(file.entry, offset, length, &limits, &cancel);
-        self.decoder
-            .readers
-            .read(index, item, &limits_of_decode, &cancel, &mut |_| {}, read)
-            .and_then(|bytes| bytes)?
-            .ok_or(ArchiveError::SourceChanged)
+        let (index, readers) = (self.decoder.volume.index(), &self.decoder.readers);
+        let limits = StreamLimits::for_folders();
+        readers.read_at(index, item, offset, length, &limits, cancel, &mut |_| {})
     }
 }
 
 impl Source for Archive {
     fn current(&self) -> bool {
-        self.reads.check_source().is_ok()
+        self.opened().reads.check_source().is_ok() || self.pin.path().is_some()
     }
 
     fn size(&self) -> u64 {
-        self.decoder.volume.len()
+        self.opened().decoder.volume.len()
     }
 
     fn read(&self, offset: u64, limit: usize) -> io::Result<Vec<u8>> {
-        match self.decoder.volume.part(offset, limit) {
-            Some(VolumePart::Bytes(bytes)) => Ok(bytes),
+        let opened = self.opened();
+        let (item, offset, length) = match opened.decoder.volume.part(offset, limit) {
+            Some(VolumePart::Bytes(bytes)) => return Ok(bytes),
             Some(VolumePart::File {
                 item,
                 offset,
                 length,
-            }) => self
-                .read_file(item, offset, length)
-                .map_err(io::Error::other),
-            None => Err(io::ErrorKind::UnexpectedEof.into()),
-        }
+            }) => (item, offset, length),
+            None => return Err(io::ErrorKind::UnexpectedEof.into()),
+        };
+        let cancel = lock(&self.cancel).clone();
+        let bytes = match opened.read(item, offset, length, &cancel) {
+            Err(ArchiveError::SourceChanged) => self
+                .follow(&opened, &cancel)
+                .and_then(|opened| opened.read(item, offset, length, &cancel)),
+            other => other,
+        };
+        bytes.map_err(io::Error::other)
     }
 
     fn interrupt(&self) {
@@ -300,7 +364,8 @@ mod tests {
 
     /// The files of the volume, each with the place of its first byte.
     fn files(archive: &Archive) -> BTreeMap<String, (u64, u64)> {
-        let volume = &archive.decoder.volume;
+        let opened = archive.opened();
+        let volume = &opened.decoder.volume;
         let mut found = BTreeMap::new();
         let mut at = 0;
         while at < archive.size() {
@@ -396,6 +461,44 @@ mod tests {
         std::fs::rename(work.0.join("Other.zip"), work.0.join("Both.zip")).unwrap();
         assert!(!archive.current());
         assert!(read(&archive, found["One.txt"].0, 3).is_err());
+    }
+
+    #[test]
+    fn a_volume_follows_its_archive_to_another_name_and_folder() {
+        let work = Work::new();
+        let large = noise(LARGE);
+        work.write(&[("Large.bin", &large), ("Small.txt", b"small")]);
+        for (name, program, args) in [
+            ("Tape.tar.gz", "/usr/bin/tar", ["-czf"].as_slice()),
+            ("Pack.zip", "/usr/bin/zip", &["-q", "-1"]),
+            ("Whole.zip", "/usr/bin/zip", &["-q", "-0"]),
+        ] {
+            let args = [args, &[name, "Large.bin", "Small.txt"]].concat();
+            work.run(program, &args);
+            let archive = work.load(name);
+            let found = files(&archive);
+            let (at, size) = found["Large.bin"];
+            let half = size / 2;
+            let first = read(&archive, at, half).unwrap();
+            let folder = work.0.join("Later");
+            std::fs::create_dir(&folder).unwrap();
+            std::fs::rename(work.0.join(name), folder.join("Other name")).unwrap();
+            // Another file under the old name does not matter.
+            work.write(&[(name, b"another")]);
+            assert!(archive.current());
+            let rest = read(&archive, at + half, size - half).unwrap();
+            assert!([first, rest].concat() == large, "{name}");
+            let (at, size) = found["Small.txt"];
+            assert_eq!(read(&archive, at, size).unwrap(), b"small");
+            assert_eq!(files(&archive), found);
+            // Finder's tags change the file, but not the archive.
+            let tag = ["-w", "tag", "red", "Later/Other name"];
+            work.run("/usr/bin/xattr", &tag);
+            assert_eq!(read(&archive, at, size).unwrap(), b"small");
+            std::fs::remove_dir_all(&folder).unwrap();
+            assert!(!archive.current());
+            assert!(read(&archive, at, size).is_err());
+        }
     }
 
     #[test]

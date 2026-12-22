@@ -150,6 +150,10 @@ fn run() -> io::Result<()> {
     let mut watch = false;
     let mut previous = Vec::new();
     loop {
+        #[cfg(target_os = "macos")]
+        if let Some(root) = &mut root {
+            root.close_lost();
+        }
         if root.as_mut().is_some_and(|r| r.count() == 0)
             && let Some(last) = root.take()
             && let Err(error) = last.stop()

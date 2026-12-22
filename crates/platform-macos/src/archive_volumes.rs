@@ -6,6 +6,7 @@
 
 mod image;
 mod owner;
+mod pin;
 mod server;
 
 use std::collections::BTreeMap;
@@ -15,20 +16,25 @@ use std::net::{Ipv4Addr, TcpStream};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
+use std::thread;
+use std::time::{Duration, Instant};
+
+pub use pin::Pin;
 
 use image::Image;
 use server::Server;
 
 /// The bytes of one disk image. Reads arrive on several threads.
 pub trait Source: Send + Sync + 'static {
-    /// Whether the archive is still the one that was opened.
+    /// Whether the archive is still the one that was opened, also under
+    /// another name.
     fn current(&self) -> bool;
     /// The size of the image. It never changes.
     fn size(&self) -> u64;
-    /// The bytes at `offset`, at least one and at most `limit`. macOS gives
-    /// up after 60 seconds and tells the program about an error. It repeats
-    /// a slow request, so the work for it should go on.
+    /// The bytes at `offset`, at least one and at most `limit`. This can take
+    /// as long as it needs.
     fn read(&self, offset: u64, limit: usize) -> io::Result<Vec<u8>>;
     /// End the running reads with an error. A program that waits for one
     /// would keep the volume busy.
@@ -47,6 +53,46 @@ struct View {
     image: Image,
     source: Arc<dyn Source>,
     server: Server,
+    watch: Watch,
+    /// When the volume of a lost archive could not be ejected.
+    refused: Option<Instant>,
+}
+
+/// Look at an archive this often.
+const LOOK: Duration = Duration::from_secs(2);
+/// A disk or a server can be gone for a moment. The archive is lost after
+/// this many looks without it.
+const LOOKS: u32 = 5;
+/// Try again to eject the volume of a lost archive while a program uses it.
+const AGAIN: Duration = Duration::from_secs(10);
+
+/// Notices that an archive is gone. Its place may not answer for a long
+/// time, so this has a thread of its own.
+struct Watch {
+    lost: Arc<AtomicBool>,
+    /// The thread ends with it.
+    _running: mpsc::Sender<()>,
+}
+
+impl Watch {
+    fn start(source: Arc<dyn Source>, look: Duration) -> io::Result<Self> {
+        let lost = Arc::new(AtomicBool::new(false));
+        let (running, stopped) = mpsc::channel();
+        let found = Arc::clone(&lost);
+        thread::Builder::new()
+            .name("archive-volume-watch".into())
+            .spawn(move || {
+                let mut missing = 0;
+                while stopped.recv_timeout(look) == Err(mpsc::RecvTimeoutError::Timeout) {
+                    missing = if source.current() { 0 } else { missing + 1 };
+                    found.store(missing >= LOOKS, Ordering::Release);
+                }
+            })?;
+        Ok(Self {
+            lost,
+            _running: running,
+        })
+    }
 }
 
 const PREFIX: &str = "arcforge-volumes-";
@@ -125,6 +171,20 @@ fn recover(parent: &Path) {
     }
 }
 
+/// A folder for the volume. Finder hides one with a dot in front, and a file
+/// system has names of up to 255 bytes.
+fn folder_name(label: &str) -> String {
+    let label = label.trim_start_matches('.').replace('/', ":");
+    let mut end = label.len().min(240);
+    while !label.is_char_boundary(end) {
+        end -= 1;
+    }
+    match &label[..end] {
+        "" | LOCK => "Archive".into(),
+        name => name.into(),
+    }
+}
+
 impl Root {
     pub fn start() -> io::Result<Self> {
         // The folder of this account, unless somebody changed it.
@@ -172,15 +232,13 @@ impl Root {
         canceled: &dyn Fn() -> bool,
         _progress: &dyn Fn(u64, u64),
     ) -> io::Result<Folder> {
-        if label.is_empty() || label == LOCK || label.starts_with('.') || label.contains('/') {
-            return Err(io::Error::other("Invalid archive name."));
-        }
-        let mut path = self.base.join(label);
+        let name = folder_name(label);
+        let mut path = self.base.join(&name);
         for n in 2..=1000 {
             if !path.try_exists()? {
                 break;
             }
-            path = self.base.join(format!("{label} ({n})"));
+            path = self.base.join(format!("{name} ({n})"));
         }
         let base = self.base.file_name().unwrap_or_default().to_string_lossy();
         let server = Server::start(Arc::clone(&source), &base)?;
@@ -196,6 +254,15 @@ impl Root {
             }
         };
         server.attached();
+        let watch = match Watch::start(Arc::clone(&source), LOOK) {
+            Ok(watch) => watch,
+            Err(error) => {
+                source.interrupt();
+                image.detach()?;
+                let _ = fs::remove_dir(&path);
+                return Err(error);
+            }
+        };
         let folder = Folder {
             id: number()?,
             label: label.to_owned(),
@@ -206,6 +273,8 @@ impl Root {
             image,
             source,
             server,
+            watch,
+            refused: None,
         };
         if canceled() || !view.source.current() {
             self.end(view, true)?;
@@ -232,6 +301,27 @@ impl Root {
         drop(view.server);
         let _ = fs::remove_dir(&view.folder.path);
         Ok(())
+    }
+
+    /// Eject the volumes of archives that somebody deleted or changed. They
+    /// can only show errors. A program that uses one keeps it until then.
+    pub fn close_lost(&mut self) {
+        let lost = |view: &View| {
+            view.watch.lost.load(Ordering::Acquire)
+                && view.refused.is_none_or(|since| since.elapsed() >= AGAIN)
+        };
+        let ids: Vec<_> = self
+            .views
+            .iter()
+            .filter_map(|(id, view)| lost(view).then_some(*id))
+            .collect();
+        for id in ids {
+            if self.close(id).is_err()
+                && let Some(view) = self.views.get_mut(&id)
+            {
+                view.refused = Some(Instant::now());
+            }
+        }
     }
 
     /// Fails while a program has a file of the volume open.
@@ -281,6 +371,59 @@ impl Root {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_archive_name_gives_a_visible_folder() {
+        for (label, expected) in [
+            ("Field Kit.zip", "Field Kit.zip"),
+            (".backup.zip", "backup.zip"),
+            ("...", "Archive"),
+            ("lock", "Archive"),
+            ("a/b.zip", "a:b.zip"),
+        ] {
+            assert_eq!(folder_name(label), expected);
+        }
+        let long = "\u{1f4e6}".repeat(63) + ".7z";
+        assert_eq!(folder_name(&long).len(), 240);
+    }
+
+    #[test]
+    fn an_archive_is_lost_only_after_several_looks_without_it() {
+        struct Gone(AtomicBool);
+        impl Source for Gone {
+            fn current(&self) -> bool {
+                !self.0.load(Ordering::Acquire)
+            }
+            fn size(&self) -> u64 {
+                0
+            }
+            fn read(&self, _: u64, _: usize) -> io::Result<Vec<u8>> {
+                Err(io::ErrorKind::Unsupported.into())
+            }
+            fn interrupt(&self) {}
+        }
+        let source = Arc::new(Gone(AtomicBool::new(false)));
+        let watch = Watch::start(source.clone(), Duration::from_millis(20)).unwrap();
+        thread::sleep(Duration::from_millis(200));
+        assert!(!watch.lost.load(Ordering::Acquire));
+        source.0.store(true, Ordering::Release);
+        assert!(!watch.lost.load(Ordering::Acquire));
+        let end = Instant::now() + Duration::from_secs(20);
+        while !watch.lost.load(Ordering::Acquire) {
+            assert!(Instant::now() < end);
+            thread::sleep(Duration::from_millis(5));
+        }
+        source.0.store(false, Ordering::Release);
+        while watch.lost.load(Ordering::Acquire) {
+            assert!(Instant::now() < end);
+            thread::sleep(Duration::from_millis(5));
+        }
+        drop(watch);
+        while Arc::strong_count(&source) > 1 {
+            assert!(Instant::now() < end);
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
 
     #[test]
     fn an_address_tells_whose_image_it_is() {
