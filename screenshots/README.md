@@ -48,7 +48,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Completion alerts](completion-alerts/README.md) | The notification after a new archive on Windows 11 Arm64 and Windows Server 2025 (portable ZIP, MSI and a fixed build): while minimized, its click, the icon in the notification area, quitting from the taskbar and Do Not Disturb; `afc --after-notify` on macOS 14, 15 and 26 |
 | [Shortcuts actions](shortcuts/README.md) | ArcForge's Create, Extract and Test Archive actions in Shortcuts on macOS 15 and 26: the format menu, a made and checked archive, an extraction, and the stops for an existing name, a password and a damaged archive |
 | [Rendered HTML and Markdown](formatted-preview/README.md) | The inspector's Rendered view of a Markdown and an HTML entry: structure kept, scripts and remote content dropped, on macOS 15 and 26 |
-| [Self-extracting 7z on Windows](sevenz-sfx/README.md) | The Self-extracting 7z type in the native New Archive save panel on Windows x64 and Arm64 |
+| [Self-extracting 7z on Windows](sevenz-sfx/README.md) | The Windows save panel on x64 and Arm64, followed on Arm by the compression and processor questions |
 | [Direct Mode](direct-mode/README.md) | The native alert that turns Direct Mode on, and a rename saved over the archive at once with the file still selected, on macOS 15 and 26 |
 | [Drop Bar and Collect Mode](drop-bar-collect/README.md) | The Test tile in the empty window, and Collect Mode gathering files copied in Finder into New Archive, on macOS 15 and 26 |
 | [Rename the open archive on native desktops](archive-file-relocation/README.md) | Native GTK, KDE, and Windows choosers, Escape and focus return, and a byte-identical archive at its new path |
