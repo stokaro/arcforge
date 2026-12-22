@@ -208,6 +208,14 @@ def main():
     assert helper.request(list=True)["folders"] == []
     event("Finder's eject closed the folder")
 
+    # Finder gives up a volume whose window is open.
+    identifier, view, _ = helper.open(tape)
+    subprocess.run(["open", str(view)], check=True)
+    time.sleep(3)
+    helper.request(close=identifier)
+    assert not mounts()
+    event("Ejected with an open Finder window")
+
     # Another version of the archive must not answer for the old one.
     identifier, view, _ = helper.open(deflated)
     write_zip(deflated, {"Read me.txt": b"other"}, zipfile.ZIP_DEFLATED)
