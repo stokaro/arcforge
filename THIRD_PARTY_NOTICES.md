@@ -134,7 +134,9 @@ ArcForge adds `XzStream::set_dictionary_limit` in
 [`src/xz/reader.rs`](vendor/lzma-rust2/src/xz/reader.rs). The caller can cap
 each block's LZMA2 dictionary before decoding, and the memory check uses
 the retained window. Block checks and index verification still use the
-original stream. In [`src/decoder.rs`](vendor/lzma-rust2/src/decoder.rs),
+original stream. The same file adds `XzStream::set_stop_between_blocks`,
+`between_blocks` and `resume`, so that a decoder can start at a later block.
+The index is then compared with the blocks that this decoder read. In [`src/decoder.rs`](vendor/lzma-rust2/src/decoder.rs),
 ArcForge requests inlining for `LengthCoder::decode` on ARM64 in the
 [LZMA and LZMA2 decoding loop](research/linux-archive-folder/solid/README.md).
 For Linux and macOS on ARM64, ArcForge also specializes forward bit trees
