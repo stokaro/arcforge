@@ -43,7 +43,7 @@ class Repeated:
 
 with tarfile.open(folder / "Expedition.tar.gz", "w:gz", compresslevel=1) as archive:
     for name, size, data in [("Contents.txt", 9, io.BytesIO(b"One page\n")),
-                             ("Recording.wav", 1000 << 20, Repeated()),
+                             ("Recording.wav", 768 << 20, Repeated()),
                              ("Field notes.txt", len(late), io.BytesIO(late))]:
         item = tarfile.TarInfo(name)
         item.size = size
@@ -70,7 +70,8 @@ function Start-ArcForge([string]$Archive) {
     $start.Environment['ARCFORGE_PORTABLE_HOME'] = [IO.Directory]::CreateDirectory((Join-Path $work 'profile')).FullName
     foreach ($value in '--open-as-folder', '--', $Archive) { $start.ArgumentList.Add($value) }
     $script:app = [Diagnostics.Process]::Start($start)
-    $script:main = Wait-For 'archive window' {
+    # Opening a compressed TAR reads all of it once.
+    $script:main = Wait-For -Seconds 120 'archive window' {
         if ($app.HasExited) { throw "ArcForge exited with $($app.ExitCode)" }
         $candidate = [FolderDesktop]::Find($app.Id, (Split-Path -Leaf $Archive), '')
         if ($candidate -ne [IntPtr]::Zero) { $candidate }

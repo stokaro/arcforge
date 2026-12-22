@@ -30,6 +30,14 @@ with the program's provenance known and an ordinary 7z never presented as one.
   [license file](../../crates/sfx-windows/LICENSES.txt) lists exactly the code
   it includes. `--licenses` prints that file, so the notices travel with
   every archive a user gives away.
+- **Processor.** Both packages keep the app and CLI native. The Arm64
+  package also builds the same small program for x64 with its own Cargo
+  invocation. New Archive on Arm asks which processor the recipient uses.
+  Arm64 stays the default because Windows 10 on Arm lacks
+  [x64 emulation](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation).
+  The x64 option uses only the packaged `arcforge-sfx-x64.exe`. The reader
+  checks the requested PE machine before copying any program. There is no
+  user-supplied executable path and no fallback to another processor.
 - **Layout.** The file is the program, byte for byte, then the 7z archive
   where the program's image ends, with nothing after it. The program finds
   the archive from its own PE headers. It refuses to run with a certificate
@@ -82,13 +90,9 @@ with the program's provenance known and an ordinary 7z never presented as one.
 
 These are open tasks.
 
-- **Arm64.** Each Windows package carries the program for its own
-  processor, so the Arm64 package writes archives that run only on Arm64
-  Windows. The x64 program also runs on Arm64 through emulation: shipping it
-  in the Arm64 package, or letting the user choose the processor, is open.
 - **Signing.** When ArcForge's Windows builds are signed
   ([#572](https://github.com/stokaro/arcforge/issues/572)), the signing step
-  must leave `arcforge-sfx.exe` unsigned and sign each finished
+  must leave both extraction programs unsigned and sign each finished
   self-extracting archive instead. ArcForge refuses a signed program, because
   the archive after its image would break the signature.
 - A window with a folder picker, creation on macOS and Linux, and encrypted

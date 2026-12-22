@@ -48,7 +48,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Completion alerts](completion-alerts/README.md) | The notification after a new archive on Windows 11 Arm64 and Windows Server 2025 (portable ZIP, MSI and a fixed build): while minimized, its click, the icon in the notification area, quitting from the taskbar and Do Not Disturb; `afc --after-notify` on macOS 14, 15 and 26 |
 | [Shortcuts actions](shortcuts/README.md) | ArcForge's Create, Extract and Test Archive actions in Shortcuts on macOS 15 and 26: the format menu, a made and checked archive, an extraction, and the stops for an existing name, a password and a damaged archive |
 | [Rendered HTML and Markdown](formatted-preview/README.md) | The inspector's Rendered view of a Markdown and an HTML entry: structure kept, scripts and remote content dropped, on macOS 15 and 26 |
-| [Self-extracting 7z on Windows](sevenz-sfx/README.md) | The Self-extracting 7z type in the native New Archive save panel on Windows x64 and Arm64 |
+| [Self-extracting 7z on Windows](sevenz-sfx/README.md) | The Windows save panel on x64 and Arm64, followed on Arm by the compression and processor questions |
 | [Direct Mode](direct-mode/README.md) | The native alert that turns Direct Mode on, and a rename saved over the archive at once with the file still selected, on macOS 15 and 26 |
 | [Drop Bar and Collect Mode](drop-bar-collect/README.md) | The Test tile in the empty window, and Collect Mode gathering files copied in Finder into New Archive, on macOS 15 and 26 |
 | [Rename the open archive on native desktops](archive-file-relocation/README.md) | Native GTK, KDE, and Windows choosers, Escape and focus return, and a byte-identical archive at its new path |
@@ -68,6 +68,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Protected archive folders](protected-folders/README.md) | Locked ZIP contents, encrypted 7z names, a retry, the unlocked folder and the cached thumbnail after unmounting. |
 | [Archive folders on Windows](windows-archive-folders/README.md) | Explorer, the desktop, a third-party Open panel, Search, Close folder and the installed command. |
 | [Archive folders on Linux](linux-archive-folder/README.md) | Open and unmount read-only archive folders, choose the action in Files, Dolphin, Thunar and Nemo, and compare the earlier FUSE prototype. |
+| [Nested archive folders](nested-archive-folders/README.md) | Enter a ZIP inside another archive in Files and Dolphin, return to its parent, and copy the original ZIP. |
 | [Linux compact File menu](linux-compact-file-menu/README.md) | Scroll track, keyboard navigation, the former Settings location, recent archives, and CSV export at 2.4× app zoom on GNOME and Plasma Wayland |
 | [Linux archive accessibility](gnome-archive-accessibility/README.md) | AT-SPI row selection and disclosure in Outline, retained preview, and Wayland pointer selection on GNOME and KDE Plasma |
 | [Pop-up buttons and their menus](native-pickers/README.md) | Inspector filename encoding with the AppKit and Win32 menus, and the drawn Linux menus of the encoding and Extract policy buttons |

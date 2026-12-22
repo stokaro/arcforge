@@ -12,13 +12,18 @@ fn secret() -> ArchivePassword {
 fn locked(root: &Path, format: CreateFormat, encrypt_names: bool) -> PathBuf {
     let source = root.join("Private.txt");
     fs::write(&source, b"private first line\nmore private text\n").unwrap();
+    locked_input(root, &source, format, encrypt_names)
+}
+
+fn locked_input(root: &Path, source: &Path, format: CreateFormat, encrypt_names: bool) -> PathBuf {
     let archive = root.join(if format == CreateFormat::Zip {
         "view.zip"
     } else {
         "view.7z"
     });
     let cancel = CancellationToken::new();
-    let plan = plan_new_archive_inputs(&[source], &InputLimits::default(), &cancel).unwrap();
+    let plan =
+        plan_new_archive_inputs(&[source.to_owned()], &InputLimits::default(), &cancel).unwrap();
     create_archive_encrypted(
         &plan,
         &archive,
@@ -119,5 +124,29 @@ fn the_desktop_choice_only_applies_to_the_saved_listing_and_format() {
             check_requested_view(&volume, invalid),
             Err(ArchiveError::SourceChanged)
         ));
+    }
+}
+
+#[test]
+fn consent_for_a_protected_folder_does_not_open_the_archives_inside_it() {
+    let cancel = CancellationToken::new();
+    for (format, hidden) in [
+        (CreateFormat::Zip, false),
+        (seven(false), false),
+        (seven(true), true),
+    ] {
+        let tmp = private();
+        let inner = fixture(tmp.path(), CreateCompression::Stored);
+        let outer = locked_input(tmp.path(), &inner, format, hidden);
+        let folder = Volume::open_protected(&outer, &cancel, &secret()).unwrap();
+        let name = inner.file_name().unwrap();
+        let node = folder.lookup(INodeNo(1), name).unwrap();
+        let file = folder.open_file(node, &cancel).unwrap();
+        let original = fs::read(&inner).unwrap();
+        assert_eq!(folder.read(&file, 0, 64, &cancel).unwrap(), original[..64]);
+        let mut address = name.to_owned();
+        address.push("!");
+        assert_eq!(folder.lookup(INodeNo(1), &address), Err(Errno::EACCES));
+        assert_eq!(folder.read(&file, 0, 64, &cancel).unwrap(), original[..64]);
     }
 }

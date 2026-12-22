@@ -900,6 +900,7 @@ pub(super) fn create_options(resolved: &CreatePreset) -> CreateOptions {
                 threads: resolved.threads,
                 solid_block_size: resolved.solid_block_size,
                 self_extracting: false,
+                sfx_x64: false,
             }),
             PresetFormat::Rar(version) => CreateFormat::Rar(RarWriteOptions {
                 version,

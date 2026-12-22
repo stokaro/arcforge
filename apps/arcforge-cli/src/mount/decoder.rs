@@ -18,8 +18,9 @@ const MAX_WAITING: usize = 128;
 type Reply = Box<dyn FnOnce(Result<(), Errno>) + Send>;
 
 /// Reads of the same data follow one another on one worker. They would
-/// only wait for its decode and keep the others from another file.
-pub(super) type Lane = Option<EntryId>;
+/// only wait for its decode and keep the others from another file. An
+/// entry belongs to the outer archive or to a nested folder.
+pub(super) type Lane = Option<(u64, EntryId)>;
 
 struct Job {
     request: Request,

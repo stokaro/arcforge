@@ -249,7 +249,7 @@ pub(crate) fn probe(
 fn purpose(relative: &str) -> &'static str {
     if relative.ends_with("arcforge-alert-gtk") {
         "the GTK alert helper ArcForge starts beside its executable on Linux"
-    } else if relative.ends_with("arcforge-sfx.exe") {
+    } else if relative.ends_with("arcforge-sfx.exe") || relative.ends_with("arcforge-sfx-x64.exe") {
         "the program that starts the self-extracting archives ArcForge creates"
     } else if relative.ends_with("arcforge_preview.dll") {
         "the Explorer preview handler"

@@ -47,6 +47,11 @@ struct OptionRecord {
     short: Option<String>,
     /// What to write after it, or null for an option without a value.
     value: Option<String>,
+    /// Omit both flags for ordinary options so older catalogs stay unchanged.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    value_optional: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    requires_equals: bool,
     values: Vec<String>,
     required: bool,
     repeatable: bool,
@@ -77,6 +82,11 @@ fn option_record(option: &Arg) -> OptionRecord {
         name: format!("--{}", option.get_long().unwrap_or_default()),
         short: option.get_short().map(|short| format!("-{short}")),
         value: value_name(option),
+        value_optional: option.get_action().takes_values()
+            && option
+                .get_num_args()
+                .is_some_and(|count| count.min_values() == 0),
+        requires_equals: option.is_require_equals_set(),
         values: values(option),
         required: option.is_required_set(),
         repeatable: repeats(option),
@@ -155,4 +165,30 @@ pub(crate) fn output(json: bool) -> Output {
         text.push_str(&format!("{path:<width$}  {about}\n"));
     }
     Output { code: 0, text }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn the_cpu_value_is_optional_and_attached_only() {
+        let tree = super::super::tree(System::Windows);
+        let create = record("create".into(), tree.find_subcommand("create").unwrap());
+        let option = |name: &str| {
+            serde_json::to_value(
+                create
+                    .options
+                    .iter()
+                    .find(|item| item.name == name)
+                    .unwrap(),
+            )
+            .unwrap()
+        };
+        let sfx = option("--self-extracting");
+        assert_eq!(sfx["values"], serde_json::json!(["native", "x64"]));
+        assert_eq!(sfx["value_optional"], true);
+        assert_eq!(sfx["requires_equals"], true);
+        assert_eq!(option("--format").get("requires_equals"), None);
+        assert_eq!(option("--format").get("value_optional"), None);
+    }
 }

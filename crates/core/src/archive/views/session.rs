@@ -6,7 +6,8 @@ use super::super::source::{ImageOrigin, ReadSource, SourceIdentity};
 use super::super::{
     ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken, DownloadMark, EntryId,
     EntryStream, FilenamePolicy, FormatDetail, OpenPhase, OpenProgress, OpenProgressSink,
-    ProviderMetadataProperties, StreamLimits, StreamProgress, StreamTotals, StreamedEntry,
+    ProviderMetadataProperties, SkipReason, StreamLimits, StreamProgress, StreamTotals,
+    StreamedEntry,
 };
 use super::index::{Item, Piece, bad};
 use std::io::Write;
@@ -27,6 +28,15 @@ impl Session {
         self.source.check_unchanged()
     }
     fn item(&self, id: EntryId) -> Result<&Item, ArchiveError> {
+        let item = self.record(id)?;
+        if let [Piece::NotRead { reason, .. }] = item.parts.as_slice() {
+            return Err(ArchiveError::Unsupported(reason.clone()));
+        }
+        Ok(item)
+    }
+
+    // Only metadata and extraction planning may inspect an unavailable item.
+    fn record(&self, id: EntryId) -> Result<&Item, ArchiveError> {
         usize::try_from(id)
             .ok()
             .and_then(|i| self.items.get(i))
@@ -172,7 +182,7 @@ impl ArchiveSession for Session {
     fn metadata_properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
         let mut info = match entry {
             Some(id) => self
-                .item(id)
+                .record(id)
                 .map(|item| item.details.clone())
                 .unwrap_or_default(),
             None => self.info.clone(),
@@ -186,6 +196,14 @@ impl ArchiveSession for Session {
             ..Default::default()
         }
     }
+    fn extraction_skip(&self, id: EntryId) -> Option<SkipReason> {
+        matches!(
+            self.record(id).ok()?.parts.as_slice(),
+            [Piece::NotRead { .. }]
+        )
+        .then_some(SkipReason::NotRead)
+    }
+
     fn check_entry(&self, _access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
         self.item(id).map(|_| ())
     }
@@ -330,6 +348,9 @@ impl Reader<'_> {
             for piece in &item.parts {
                 output.check()?;
                 match piece {
+                    Piece::NotRead { reason, .. } => {
+                        return Err(ArchiveError::Unsupported(reason.clone()));
+                    }
                     Piece::Packed(block) => {
                         block.copy(session.source.as_ref(), &mut self.totals, &mut output)?
                     }

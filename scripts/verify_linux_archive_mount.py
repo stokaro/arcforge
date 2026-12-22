@@ -506,6 +506,86 @@ def check_wide_folder(cli, root):
           f"rename plus held and fresh reads {moved:.3f} s", flush=True)
 
 
+def check_nested(cli, root):
+    """Only an explicit lookup may decode a member into a browsable tree."""
+    def wrapped(data, name):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr(name, data)
+        return buffer.getvalue()
+
+    inner = wrapped(PAYLOAD, "Guides/Map.txt")
+    source = root / "Children.zip"
+    with zipfile.ZipFile(source, "x", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("Maps.zip", inner)
+        for index in range(3):
+            archive.writestr(f"Extra{index}.zip", inner)
+        archive.writestr("Other.zip", inner)
+        archive.writestr("Other.zip!", b"ordinary file")
+        archive.writestr("Link.zip", inner)
+        reserved = zipfile.ZipInfo("Link.zip!")
+        reserved.create_system = 3
+        reserved.external_attr = 0o120777 << 16
+        archive.writestr(reserved, b"Link.zip")
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            archive.writestr("Twin.zip", inner)
+            archive.writestr("Twin.zip", inner)
+        archive.writestr("Locked.7z", bytes.fromhex(LOCKED.read_text("ascii")))
+        deep = inner
+        for _ in range(4):
+            deep = wrapped(deep, "Next.zip")
+        archive.writestr("Deep.zip", deep)
+
+    before = digest(source)
+    with mounted(cli, root, source, omitted=1) as (point, child):
+        names = sorted(p.name for p in point.iterdir())
+        require("Maps.zip!" not in names and "Maps.zip" in names, names)
+        require(not any(p.is_file() for p in (root / "private").rglob("*")),
+                "readdir created a temporary file")
+        require((point / "Other.zip!").read_bytes() == b"ordinary file", "shadowed member")
+        require("Link.zip!" not in names and (point / "Link.zip").read_bytes() == inner,
+                "omitted symlink hid the ordinary member")
+        for ambiguous in ["Twin.zip!", "Twin (2).zip!", "Link.zip!"]:
+            denied(lambda: (point / ambiguous).stat(), {errno.ENOENT, errno.ENOTSUP})
+        nested = point / "Maps.zip!"
+        sample = nested / "Guides" / "Map.txt"
+        require(sample.read_bytes() == PAYLOAD, "wrong nested data")
+        require(sorted(p.name for p in point.iterdir()) == names, "parent changed")
+        require((point / "Maps.zip").read_bytes() == inner, "lost original member")
+        require((nested / "..").samefile(point), "wrong containing folder")
+        locked = point / "Locked.7z!"
+        require((locked / "README.txt").is_file(), "encrypted name lost")
+        denied(lambda: (locked / "README.txt").read_bytes(), {errno.EACCES})
+        require((locked / "Blank.txt").read_bytes() == b"", "public sibling")
+        deep = point / "Deep.zip!"
+        for _ in range(3):
+            deep = deep / "Next.zip!"
+        require((deep / "Next.zip").read_bytes() == inner, "depth boundary lost the file")
+        denied(lambda: (deep / "Next.zip!").stat(), {errno.EFBIG})
+        # Maps and Locked plus four levels under Deep occupy six slots.
+        for index in range(2):
+            require((point / f"Extra{index}.zip!/Guides/Map.txt").read_bytes() == PAYLOAD,
+                    "nested member missing before the limit")
+        denied(lambda: (point / "Extra2.zip!").stat(), {errno.ENOSPC})
+        require((point / "Extra2.zip").read_bytes() == inner, "lost member at capacity")
+        require(sample.read_bytes() == PAYLOAD, "another child displaced the first")
+        subprocess.run(["fusermount3", "-u", point], check=True, timeout=15)
+        require_exit(child, {0})
+    require(digest(source) == before, "nested access changed the parent")
+    with mounted(cli, root, source, omitted=1) as (point, child):
+        with viewer_across_detach(point / "Maps.zip!/Guides/Map.txt", child) as held:
+            require(held.read(7) == PAYLOAD[:7], "nested file did not open")
+            replacement = root / "replacement.zip"
+            shutil.copyfile(source, replacement)
+            replacement.replace(source)
+            data = json.loads(require_exit(child, {4}))["data"]
+            require(data["error"]["kind"] == "source_changed", data)
+    require(digest(source) == before, "nested access changed the replacement")
+    print("Nested ZIP: address, original, collision, duplicate, encryption, depth, capacity, close and replacement",
+          flush=True)
+
+
 def check_locked(cli, root):
     source = root / "locked.7z"
     source.write_bytes(bytes.fromhex(LOCKED.read_text("ascii")))
@@ -613,6 +693,7 @@ def verify(cli, *, stress):
         source = root / "files.zip"
         zip_fixture(source)
         check_zip(cli, root, source)
+        check_nested(cli, root)
         check_management(cli, root, source)
         for name in ["guide.tar", "guide.tar.gz"]:
             path = root / name

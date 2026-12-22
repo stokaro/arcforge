@@ -105,6 +105,9 @@ fn powershell(tree: Command) -> String {
         $previous = $element.Text
     }}
 
+    if ($wordToComplete -cmatch '^--[^=]+=') {{
+        $previous = $Matches[0]
+    }}
     $values = @(switch -CaseSensitive ("$command $previous") {{
 {values}    }})
     if ($values.Count -gt 0) {{
@@ -139,7 +142,7 @@ fn powershell_values(
             .get_possible_values()
             .iter()
             .filter(|value| !value.is_hide_set())
-            .map(|value| format!("'{}'", value.get_name()))
+            .map(|value| value.get_name().to_owned())
             .collect();
         if known.is_empty() || !argument.get_action().takes_values() {
             continue;
@@ -150,10 +153,22 @@ fn powershell_values(
         if argument.is_positional() {
             before.push(command.get_name().to_owned());
         }
-        for before in before {
+        for mut before in before {
+            // Complete the entire word when a value has to follow '='.
+            // A word after the bare flag may already be the destination.
+            let prefix = if argument.is_require_equals_set() {
+                before.push('=');
+                before.as_str()
+            } else {
+                ""
+            };
+            let words = known
+                .iter()
+                .map(|name| format!("'{prefix}{name}'"))
+                .collect::<Vec<_>>();
             values.push_str(&format!(
                 "        '{path} {before}' {{ {}; break }}\n",
-                known.join("; ")
+                words.join("; ")
             ));
         }
     }
@@ -208,7 +223,9 @@ fn alone(argument: &Arg) -> Arg {
         kept = kept.help(help.to_string());
     }
     if argument.get_action().takes_values() {
-        kept = kept.value_parser(argument.get_value_parser().clone());
+        kept = kept
+            .value_parser(argument.get_value_parser().clone())
+            .require_equals(argument.is_require_equals_set());
         if let Some(names) = argument.get_value_names() {
             kept = kept.value_names(names.to_vec());
         }

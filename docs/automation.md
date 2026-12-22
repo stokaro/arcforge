@@ -165,6 +165,19 @@ them first. The command needs a top-level archive that the installed
 helper can read with the default filename policy. You can close ArcForge
 and keep using the folder.
 
+To look inside an archive in that folder, press **Ctrl+L** in Files or
+Dolphin. Enter the full path of the archive and append `!`, for example
+`/run/user/1000/arcforge/archive-aB12cd/Library/Atlas.zip!`. Press
+**Enter**. Use **Alt+Left** to return to the parent. Copy `Atlas.zip`
+to get the original ZIP. Copying a folder that contains it also keeps
+the ZIP intact. The extra address never appears in the listing.
+
+A real name ending in `!` takes precedence. Ambiguous names, entries
+that need a password and links cannot open as nested folders. A mount
+keeps up to eight nested folders, up to four levels deep. If an archive
+needs a password or exceeds a [lookup limit](architecture.md#nested-folders-in-a-linux-mount),
+open it in ArcForge. Unmounting releases the nested folders together.
+
 For scripts, run `afc mount photos.zip` in one terminal. When the folder is ready,
 `afc` prints its absolute path and stays in the foreground. In a second
 terminal, use that path with `ls` or `cp`. No file manager starts.
@@ -236,11 +249,13 @@ ahead through adjacent files of at most 512 KiB each. A [batch](architecture.md#
 holds up to 16 files and 4 MiB in total, including the requested file.
 
 Up to three files decode at the same time. Each of the three caches holds
-at most 64 files and 1 GiB of payload. A single file requiring more than
-that to decode fails with `EFBIG`. A file late in a solid archive can take
-long. The read has no time limit, and other files stay readable meanwhile.
-Interrupt the program to stop it. Stored ZIP and ordinary uncompressed TAR
-files can be read in ranges. Use `afc test` for an integrity check.
+at most 64 files and 1 GiB of payload. Each nested folder has three caches
+of its own, with up to 16 files and 64 MiB each. A single file requiring
+more than that to decode fails with `EFBIG`. A file late in a solid archive
+can take long. The read has no time limit, and other files stay readable
+meanwhile. Interrupt the program to stop it. Stored ZIP and ordinary
+uncompressed TAR files can be read in ranges. Use `afc test` for an
+integrity check.
 
 #### Open from a file manager
 
@@ -352,6 +367,12 @@ has no provider for in this build fails with exit code 7 and
 computer. The program has no dependency on a graphical interface library,
 which `cargo xtask layers` checks, needs no display for archive work and
 makes no network connection of its own.
+
+An option with `value_optional: true` accepts its bare spelling. When
+`requires_equals: true` is present, attach the value with `=`. For example,
+on Windows `afc create Photos.exe Photos --format 7z --self-extracting=x64`
+chooses the x64 program. Omitting `=x64` chooses the native program. A
+separate word after this flag is a file name.
 
 ### Packaged CLI verification
 

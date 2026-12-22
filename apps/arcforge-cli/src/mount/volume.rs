@@ -1,5 +1,6 @@
-//! Adapt one core index to Linux metadata and byte reads. A FUSE inode is
-//! the one-based item number in this particular index, never a path on disk.
+//! Adapt one core index to Linux metadata and byte reads. Within one view
+//! the item number is one-based. The nested folder adapter scopes it to
+//! a mount-wide inode before handing it to the kernel.
 
 use std::ffi::OsStr;
 use std::fs;
@@ -7,6 +8,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, RwLock};
 
 mod direct;
+mod nested;
 mod relocation;
 use direct::{Direct, Readers};
 mod session;
@@ -16,9 +18,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use arcforge_core::archive::folder_index::{FolderIndex, FolderItem, FolderPlatform, ItemId};
 use arcforge_core::archive::{
-    ArchiveError, ArchiveLimits, ArchivePassword, CacheLimits, CancellationToken, DecodedCache,
-    EntryId, EntryKind, ExtractionLimits, FilenamePolicy, FolderReaders, PositionedMember,
-    PositionedReads, ProtectedFolderReads, StreamLimits, open_archive_with_password,
+    ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot, CacheLimits, CancellationToken,
+    DecodedCache, EntryId, EntryKind, ExtractionLimits, FilenamePolicy, FolderReaders,
+    PositionedMember, PositionedReads, ProtectedFolderReads, StreamLimits, TraversalBudget,
+    open_archive_with_password,
 };
 use fuser::{Errno, FileAttr, FileType, INodeNo};
 use rustix::process::{getegid, geteuid};
@@ -47,6 +50,7 @@ pub(super) struct View {
     public: Option<PublicFiles>,
     private: Option<ProtectedFolderReads>,
     readers: Arc<Mutex<Readers>>,
+    max_cached: u64,
     modified: SystemTime,
     uid: u32,
     gid: u32,
@@ -56,6 +60,7 @@ pub(super) struct View {
 
 pub(super) struct File {
     pub ino: INodeNo,
+    item: ItemId,
     entry: EntryId,
     len: u64,
     direct: Option<RwLock<Direct>>,
@@ -74,7 +79,7 @@ impl File {
 
     /// The reads that share a decode, or the one window of protected files.
     pub fn lane(&self) -> Lane {
-        (!self.protected).then_some(self.entry)
+        (!self.protected).then_some((nested::base(self.ino), self.entry))
     }
 }
 
@@ -124,6 +129,32 @@ impl View {
             cancel,
             password,
         )?;
+        Self::from_snapshot(path, snapshot, &limits, None, generation, cancel, password)
+    }
+
+    /// `child` bounds the view of a nested archive. Such a view never gets
+    /// a password: the consent covers the archive the user unlocked.
+    fn from_snapshot(
+        path: &Path,
+        snapshot: ArchiveSnapshot,
+        limits: &ArchiveLimits,
+        child: Option<&TraversalBudget>,
+        generation: u64,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+    ) -> Result<Self, ArchiveError> {
+        let mut plan = ExtractionLimits::default();
+        let cache_limits = if let Some(budget) = child {
+            budget.check()?;
+            plan.stream.operation_timeout = budget.remaining_time();
+            plan.stream.max_entries = limits.max_entries;
+            plan.max_output_paths = usize::try_from(limits.max_entries).unwrap_or(usize::MAX);
+            plan.max_plan_bytes =
+                usize::try_from(budget.remaining_metadata()).unwrap_or(usize::MAX);
+            nested::CHILD_CACHE
+        } else {
+            CACHE
+        };
         let entries = snapshot.entries.len() as u64;
         let single = snapshot.source_files().len() == 1;
         let interpretation = snapshot
@@ -131,15 +162,18 @@ impl View {
             .as_ref()
             .and_then(|location| location.current())
             .map(|layer| layer.interpretation.id.clone());
-        let index = FolderIndex::build(
-            &snapshot,
-            FolderPlatform::Linux,
-            &ExtractionLimits::default(),
-            cancel,
-        )?;
+        let index = FolderIndex::build(&snapshot, FolderPlatform::Linux, &plan, cancel)?;
         let metadata = fs::metadata(path).map_err(|_| ArchiveError::SourceChanged)?;
+        // A positioned reader validates the original directory again. It
+        // spends the rest of the lookup budget after indexing, even on ZIP.
+        let mut checks = limits.clone();
+        if let Some(budget) = child {
+            budget.check()?;
+            checks.operation_timeout = checks.operation_timeout.min(budget.remaining_time());
+            checks.max_read_bytes = checks.max_read_bytes.min(budget.remaining_read());
+        }
         let private = password
-            .map(|_| snapshot.protected_folder_reads(&limits, cancel))
+            .map(|_| snapshot.protected_folder_reads(&checks, cancel))
             .transpose()?;
         let public = if snapshot.names_encrypted() {
             if private.is_none() {
@@ -147,7 +181,7 @@ impl View {
             }
             None
         } else {
-            let cache = DecodedCache::for_folder(snapshot, CACHE, &limits, cancel)?;
+            let cache = DecodedCache::for_folder(snapshot, cache_limits, &checks, cancel)?;
             Some(PublicFiles {
                 reads: cache.direct_reads().clone(),
                 decoded: FolderReaders::new(cache, READERS),
@@ -161,6 +195,7 @@ impl View {
             interpretation,
             public,
             private,
+            max_cached: cache_limits.max_bytes,
             modified: metadata.modified().unwrap_or(UNIX_EPOCH),
             disk_bytes: metadata.len(),
             uid: geteuid().as_raw(),
@@ -311,11 +346,12 @@ impl View {
         if direct.as_ref().is_some_and(|reader| reader.size() != len) {
             return Err(Errno::EIO);
         }
-        if direct.is_none() && len > CACHE.max_bytes {
+        if direct.is_none() && len > self.max_cached {
             return Err(Errno::EFBIG);
         }
         Ok(File {
             ino,
+            item: id(ino)?,
             entry,
             protected,
             direct: direct
@@ -419,7 +455,7 @@ impl View {
             .decoded
             .read(
                 &self.index,
-                id(file.ino)?,
+                file.item,
                 &StreamLimits::for_folders(),
                 cancel,
                 &mut |_| {},

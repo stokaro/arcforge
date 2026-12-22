@@ -14,17 +14,18 @@ use super::*;
 use std::sync::mpsc;
 
 mod cache_measure;
+mod nested;
 mod protected;
 mod rename;
 
-fn private() -> TempDir {
+pub(super) fn private() -> TempDir {
     Builder::new()
         .permissions(fs::Permissions::from_mode(0o700))
         .tempdir()
         .unwrap()
 }
 
-fn fixture(root: &Path, compression: CreateCompression) -> PathBuf {
+pub(super) fn fixture(root: &Path, compression: CreateCompression) -> PathBuf {
     let source = root.join("docs");
     fs::create_dir(&source).unwrap();
     let mut payload = vec![b'x'; 200_000];
@@ -311,7 +312,7 @@ fn a_reader_can_be_interrupted_before_dispatch_or_during_a_slow_decode() {
         let start = begin.clone();
         let reply = sent.clone();
         let wait = release.take();
-        decoder.submit(activity.begin(id).unwrap(), Some(7), move |outcome| {
+        decoder.submit(activity.begin(id).unwrap(), Some((0, 7)), move |outcome| {
             if let Some(wait) = wait {
                 start.send(()).unwrap();
                 wait.recv_timeout(timeout).unwrap();
@@ -328,7 +329,7 @@ fn a_reader_can_be_interrupted_before_dispatch_or_during_a_slow_decode() {
         received.recv_timeout(timeout).unwrap(),
         (3, Err(Errno::EINTR))
     );
-    for (id, lane) in [(5, None), (6, Some(8))] {
+    for (id, lane) in [(5, None), (6, Some((0, 8))), (7, Some((1, 7)))] {
         let reply = sent.clone();
         decoder.submit(activity.begin(id).unwrap(), lane, move |outcome| {
             reply.send((id, outcome)).unwrap();

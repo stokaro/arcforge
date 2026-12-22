@@ -4,7 +4,7 @@ use std::time::Instant;
 use super::{FolderIndex, FolderItem, FolderPlatform, ItemId, Omission, names::with_suffix};
 use crate::archive::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveSnapshot, CancellationToken, EntryKind,
-    EntryLink, ExtractionLimits, ModifiedTime, extraction::LinkTarget,
+    EntryLink, ExtractionLimits, ModifiedTime, SkipReason, extraction::LinkTarget,
 };
 
 #[derive(Clone, Copy)]
@@ -50,6 +50,7 @@ pub(super) fn build(
         omissions: Vec::new(),
     };
     let mut builder = Builder {
+        snapshot,
         tree,
         name_budget: limits.max_plan_bytes,
         ordered: BTreeMap::new(),
@@ -101,6 +102,7 @@ pub(super) fn build(
 }
 
 struct Builder<'a> {
+    snapshot: &'a ArchiveSnapshot,
     tree: FolderIndex,
     name_budget: usize,
     // Use original components to identify an implicit folder, even when
@@ -225,7 +227,10 @@ impl<'a> Builder<'a> {
             )
         } else {
             (
-                (entry.kind == EntryKind::File).then_some(entry.id),
+                (entry.kind == EntryKind::File
+                    && self.snapshot.session.extraction_skip(entry.id)
+                        != Some(SkipReason::NotRead))
+                .then_some(entry.id),
                 entry.recorded_size(),
                 entry.encrypted,
             )
