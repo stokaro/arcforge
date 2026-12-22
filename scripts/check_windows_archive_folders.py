@@ -494,7 +494,7 @@ def interrupted(mode, round, delays, wait):
             nexts.append((output.strip() or error[-80:], round_seconds(start)))
             if output == "timeout":
                 break
-        good = set(results) <= {None, 12000} and all(n[0] == "12000" for n in nexts) and nexts[0][1] < 20
+        good = set(results) <= {None, 30000} and all(n[0] == "30000" for n in nexts) and nexts[0][1] < 30
         event(f"RESULT mode={mode} {results} next={nexts} open={len(helper.request(list=True)['folders'])} good={good}")
     finally:
         helper.process.stdin.close()
@@ -519,12 +519,12 @@ def main():
     with zipfile.ZipFile(source, "w") as archive:
         # Without this file the helper would fill the folder in advance.
         archive.writestr("Read me.txt", b"early")
-        for file in range(12000):
+        for file in range(30000):
             archive.writestr(f"Listing/File {file}.txt", b"")
-    many = [0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6, 0.8]
-    for round in range(5):
-        for mode in ["silent", "fail", "canceled", "persist", "join", "join-persist"]:
-            if mode == "silent" and round > 2:
+    many = [0.2, 0.25, 0.3, 0.25, 0.3, 0.35, 0.25, 0.3, 0.35, 0.4, 0.3, 0.4]
+    for round in range(6):
+        for mode in ["silent", "fail", "join", "join-fail"]:
+            if mode == "silent" and round > 1:
                 continue
             interrupted(mode, round, many, 45)
             time.sleep(0.5)

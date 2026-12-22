@@ -255,7 +255,7 @@ pub(super) unsafe extern "system" fn fetch(
     );
     if running.fill.refused.load(Ordering::Acquire) {
         let answer = match mode() {
-            "fail" => Some(STATUS_CLOUD_FILE_UNSUCCESSFUL),
+            "fail" | "join-fail" => Some(STATUS_CLOUD_FILE_UNSUCCESSFUL),
             "canceled" => Some(windows_api::Win32::Foundation::STATUS_CLOUD_FILE_REQUEST_CANCELED),
             _ => None,
         };
