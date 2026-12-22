@@ -36,20 +36,23 @@ try {
     $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
     Get-Process -Name UserOOBEBroker, CloudExperienceHostBroker, WWAHost -ErrorAction SilentlyContinue |
         Where-Object { $_.SessionId -eq $session } | Stop-Process -Force -ErrorAction SilentlyContinue
-    $null = Wait-For 'foreground on Workshop.zip' {
-        if ([ArcForgeDesktop]::GetForegroundWindow() -ne $window) {
-            $ownerId = [ArcForgeDesktop]::ProcessOf([ArcForgeDesktop]::GetForegroundWindow())
-            $owner = Get-Process -Id $ownerId -ErrorAction SilentlyContinue
-            if ($owner -and $owner.ProcessName -in @('StartMenuExperienceHost', 'SearchHost', 'ShellExperienceHost')) {
-                Send-Chord $ownerId 'Escape'
-                Start-Sleep -Milliseconds 400
-            } else {
-                Send-Chord 0 'Alt'
+    function Focus-Workshop {
+        $null = Wait-For 'foreground on Workshop.zip' {
+            if ([ArcForgeDesktop]::GetForegroundWindow() -ne $window) {
+                $ownerId = [ArcForgeDesktop]::ProcessOf([ArcForgeDesktop]::GetForegroundWindow())
+                $owner = Get-Process -Id $ownerId -ErrorAction SilentlyContinue
+                if ($owner -and $owner.ProcessName -in @('StartMenuExperienceHost', 'SearchHost', 'ShellExperienceHost')) {
+                    Send-Chord $ownerId 'Escape'
+                    Start-Sleep -Milliseconds 400
+                } else {
+                    Send-Chord 0 'Alt'
+                }
+                [void][ArcForgeDesktop]::SetForegroundWindow($window)
             }
-            [void][ArcForgeDesktop]::SetForegroundWindow($window)
-        }
-        [ArcForgeDesktop]::GetForegroundWindow() -eq $window
+            [ArcForgeDesktop]::GetForegroundWindow() -eq $window
+        } 80
     }
+    Focus-Workshop
     $area = [System.Windows.Forms.Screen]::FromHandle($window).WorkingArea
     if (-not [WorkshopFrame]::MoveWindow($window, $area.Left + 8, $area.Top + 8,
         [Math]::Min(1280, $area.Width - 16), [Math]::Min(800, $area.Height - 16), $true)) {
@@ -57,6 +60,12 @@ try {
     }
     # Allow the hosted desktop's AutoPlay notification to leave the window.
     Start-Sleep -Seconds 9
+    # Some hosted images display a WSL update prompt during session startup.
+    # Let that prompt expire before bringing the archive to the foreground.
+    $null = Wait-For 'the WSL update prompt to finish' {
+        -not (Get-Process wsl -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $session -and $_.MainWindowHandle })
+    } 75
+    Focus-Workshop
     $bounds = [ArcForgeDesktop]::FrameBounds($window)
     Write-Host ([ArcForgeDesktop]::Describe($app.Id) -join ', ')
     $scale = [ArcForgeDesktop]::GetDpiForWindow($window) / 96.0

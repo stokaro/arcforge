@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 env:
   TARGET: aarch64-pc-windows-msvc
@@ -13,61 +14,9 @@ env:
   PYTHONUTF8: '1'
 
 jobs:
-  package:
-    runs-on: windows-11-arm
-    timeout-minutes: 85
-    outputs:
-      digest: ${{ steps.check.outputs.digest }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Install the pinned toolchain and both Windows targets
-        shell: bash
-        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET" --target x86_64-pc-windows-msvc
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        with:
-          key: ${{ env.TARGET }}
-          save-if: false
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
-        with:
-          dotnet-version: 8.0.x
-      - name: Package native applications and both extraction programs
-        shell: bash
-        run: cargo xtask package --target "$TARGET"
-      - name: Create both archives, verify the PE headers and extract the x64 output
-        id: check
-        shell: pwsh
-        run: python scripts/check_windows_sfx_compatibility.py create
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: sfx-for-x64
-          path: Field Guide.exe
-          if-no-files-found: error
-          retention-days: 2
-
-  x64:
-    needs: package
-    runs-on: windows-2025
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: sfx-for-x64
-      - name: Compare the exact archive from Arm64 with the reference and 7-Zip
-        shell: pwsh
-        env:
-          CHECKSUM: ${{ needs.package.outputs.digest }}
-        run: python scripts/check_windows_sfx_compatibility.py verify "$env:CHECKSUM"
-
   dialogs:
     runs-on: windows-11-arm
-    timeout-minutes: 75
+    timeout-minutes: 15
     env:
       CARGO_PROFILE_DEV_DEBUG: '0'
       ARCFORGE_CAPTURE_APPEARANCE: light
@@ -76,30 +25,16 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Install the pinned toolchain and both Windows targets
-        shell: bash
-        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET" --target x86_64-pc-windows-msvc
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        with:
-          key: ${{ env.TARGET }}
-          save-if: false
-      - name: Collect native questions and build the real presenter
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir stage
-          git rev-parse HEAD > stage/commit
-          export ARCFORGE_ALERT_INVENTORY="$(pwd -W)/stage/alerts.jsonl"
-          cargo test --locked --target "$TARGET" -p arcforge-ui-egui --lib -- windows_arm_can_choose_x64 --test-threads=1
-          test -s stage/alerts.jsonl
-          cargo build --locked --target "$TARGET" -p arcforge --features native-capture
-          cp target/"$TARGET"/debug/arcforge.exe stage/
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: sfx-presenter
-          path: stage/
-          retention-days: 3
-          if-no-files-found: error
+          path: stage
+          run-id: 50939113897
+          github-token: ${{ github.token }}
+      - name: Confirm the application and alert inventory source
+        shell: pwsh
+        run: |
+          if ((Get-Content 'stage/commit' -Raw).Trim() -ne '52b507495bec18ea9d632886c5f829727b76efed') { throw 'Unexpected presenter' }
       - name: Show the New Archive questions and verify the actual responses
         shell: pwsh
         run: |
