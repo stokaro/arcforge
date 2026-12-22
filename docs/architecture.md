@@ -694,6 +694,15 @@ request order. Borrow a range only while the cache owns its slot, and
 return copied bytes across the SDK and C boundaries. No caller receives
 a temporary path. Clear or drop the cache when leaving the archive.
 
+`FolderReaders` lends several caches over one shared listing, each with
+its own limits. A long decode then leaves the other files readable. A
+reader waits for a worker that is about to deliver the same file. It
+starts its own decode if that is shorter by more than one read-ahead
+batch. `prepare_folder_read_with` reports the decoded bytes and the total
+for each attempt, including the data before the file in a solid block or
+a compressed TAR. The total grows when a damaged neighbor forces a
+second attempt. The reported count never goes back.
+
 ### Read-only archive folders on Windows
 
 The [desktop action](automation.md#read-an-archive-as-a-folder-on-windows)
@@ -714,36 +723,54 @@ command DLL and Explorer process do no work for the reader.
 - **Namespace.** One root (`Archive folders`, numbered on collisions)
   holds up to 32 live or retiring views. Each one uses the core Windows
   folder index. It resolves safe hard links to their data entry. Empty files
-  and directories are distinct. The helper populates the tree in batches
-  of at most 1,024 [placeholders](https://learn.microsoft.com/en-us/windows/win32/api/cfapi/nf-cfapi-cfcreateplaceholders).
-  Each identity carries a version, view and item. Directory ACLs restrict
+  and directories are distinct. Each identity carries a version, view and item. Directory ACLs restrict
   ordinary user access to reading and traversal, including on the parent
   where delete-child permission would allow renames. This prevents accidental
   edits. The owner can still change permissions independently.
+- **Listing.** Before Explorer opens, the helper creates the
+  [placeholders](https://learn.microsoft.com/en-us/windows/win32/api/cfapi/nf-cfapi-cfcreateplaceholders)
+  of the first folder in batches of 1,024 and reports each batch to the
+  window. It passes through folders that hold nothing but one folder. Every
+  other folder fills when a program looks into it. Windows holds that
+  listing back until the last batch, so a program sees all entries or none.
+  A canceled request leaves the folder unfilled for the next reader. If a
+  folder cannot be filled for another reason, Windows shows it as empty and
+  reports no error. The helper then closes the whole view.
 - **Reads.** Full hydration lets Windows keep local file data. For that
   reason the helper accepts no passwords and skips encrypted entries.
-  For each view the decoded cache holds up to 64 files totaling at most
-  1 GiB. Windows' own disk use for files and thumbnails is separate.
-  Even stored ZIP members go through the checked decode path before the
+  Each view decodes up to three files at the same time. Each of the three
+  caches holds up to 64 files totaling at most 1 GiB. The private copy of a
+  file goes when Windows has all of it. A read has no time
+  limit. A decoder takes at most the memory of background work, because
+  thumbnails also cause reads. Windows' own disk use for files and
+  thumbnails is separate. Even stored ZIP members go through the checked decode path before the
   first transfer. A callback transfers up to 1 MiB at a time, checking
-  cancellation and source identity. The pending map keys cancellation by
-  connection, transfer and request. A five-second worker reports transferred
-  bytes to Windows while a decoder is busy. This is separate from total
-  archive decode work and the time to publish the tree.
+  cancellation and source identity. Windows gives all requests of one file
+  the same key, even when a new reader follows a canceled one. The helper
+  therefore tracks each request on its own and applies a cancellation to
+  the oldest live one. It answers a request at most once. After Windows
+  cancels, it sends nothing, because the next reader would get that answer.
+  Progress counts decoded and transferred bytes against their sum. The
+  helper reports it at most four times a second, and at least every five
+  seconds to renew the timeout of a waiting request.
 - **Lifetime.** A monitor checks backing files every 250 ms. Detaching a
-  view removes it from the menu and cancels outstanding reads before cleanup.
-  A reader without delete sharing can delay removal. A busy view stays in
-  the cleanup queue. Previously delivered bytes, copies held by another
+  view removes it from the menu and cancels outstanding requests before
+  cleanup. A separate worker removes the files, so a large view does not
+  hold up the others. Closing waits for it for two seconds at most. A reader
+  without delete sharing can delay removal. A busy view stays in the cleanup
+  queue with growing pauses between attempts. Previously delivered bytes, copies held by another
   process and external indexes cannot be recalled.
 - **Recovery.** The helper closes on pipe EOF. It disconnects before
   unregistering its last empty root. On the next open, recovery uses the
-  provider identity on the pinned root and checks the placeholder identity
+  provider identity on the pinned root. It removes the old views in the
+  background and checks the placeholder identity
   and modification state before deleting each entry. A different file ID,
   a foreign entry or a nonempty root prevents destructive cleanup. An
   ordinary directory left by a crash during setup keeps its name and data.
   The MSI never walks user profiles to remove these folders.
 
-See [installer choices](decisions/windows-installer.md#archive-folders)
+See [why folders fill on demand](decisions/windows-folder-listing.md),
+[installer choices](decisions/windows-installer.md#archive-folders)
 and [desktop verification](development.md#windows-archive-folders).
 
 ### Read-only archive folders on Linux

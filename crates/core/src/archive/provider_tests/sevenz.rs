@@ -1187,6 +1187,33 @@ fn a_reader_waits_for_a_file_that_another_one_is_already_decoding() {
 }
 
 #[test]
+fn a_new_decode_leaves_the_copy_in_use_and_a_delivered_one_can_go() {
+    let input = TempArchive::new(&neighboring_files());
+    // Each cache has room for one file only.
+    let (index, cache) = mounted(&input, 1);
+    let readers = FolderReaders::new(cache, 2);
+    let cancel = CancellationToken::new();
+    let decodes = |entry| {
+        let mut count = 0;
+        folder_file(&readers, &index, entry, &cancel, &mut |at| {
+            count += u32::from(at.decoded == 0);
+        })
+        .unwrap();
+        count
+    };
+    assert_eq!([0, 1, 0, 1].map(decodes), [1, 1, 0, 0]);
+    let item = index.for_entry(0).unwrap();
+    let limits = StreamLimits::user_started();
+    let left = readers.read(&index, item, &limits, &cancel, &mut |_| {}, |cache| {
+        cache.remove(0);
+        cache.remove(0);
+        (cache.files(), cache.bytes())
+    });
+    assert_eq!(left, Ok((0, 0)));
+    assert_eq!([1, 0].map(decodes), [0, 1]);
+}
+
+#[test]
 fn a_waiting_reader_takes_over_when_the_shared_decode_is_canceled() {
     let input = TempArchive::new(&neighboring_files());
     let (index, cache) = mounted_pair(&input);

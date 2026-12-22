@@ -152,6 +152,14 @@ impl DecodedCache {
         self.bytes
     }
 
+    /// Drop the private copy of a file that the caller has passed on.
+    pub fn remove(&mut self, entry: EntryId) {
+        if let Some(slot) = self.slots.remove(&entry) {
+            self.order.remove(&(slot.last_use, entry));
+            self.bytes -= slot.member.size();
+        }
+    }
+
     pub fn clear(&mut self) {
         self.slots.clear();
         self.order.clear();

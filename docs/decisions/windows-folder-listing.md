@@ -1,0 +1,66 @@
+# How Explorer lists and reads a large archive
+
+**Decision, December 22, 2026.** Create the first folder of a view before
+Explorer opens and fill every other folder when a program looks into it.
+Decode up to three files at the same time. Report decoded bytes as progress
+and treat each request of Windows on its own. This answers
+[#910](https://github.com/stokaro/arcforge/issues/910).
+
+The [probe](PROBE_URL) registered a disposable sync root on hosted
+Windows 11 Enterprise 26200 on ARM64 and Windows Server 2025 on x64, with
+real-time protection on. It created files without local data in one folder
+(flat) or in folders of 100 (nested), and timed another process that
+listed them.
+
+## Listing
+
+| 100,000 files on Windows 11 | System disk | Local NVMe disk |
+| --- | --- | --- |
+| Nested, everything in advance | 30.1 s | 9.4 s |
+| Nested, on demand: first folder | 0.15 s | 0.08 s |
+| Nested, on demand: one more folder | 0.03 s | 0.01 s |
+| Nested, on demand: a program that visits all of them | 30.5 s | 9.1 s |
+| Flat, either way | 48.6–52.3 s | 8.0–8.2 s |
+| Removal, nested | 69–70 s | 41 s |
+| Removal, flat | 153–157 s | 36–37 s |
+
+- Filling on demand costs no more in total, even for a program that visits
+  every folder. A person who opens a few folders waits for those only.
+- A flat folder takes the same time either way. Windows holds an
+  on-demand listing back until its last batch, and Explorer cannot say how
+  far it is. ArcForge therefore creates the first folder itself, with a
+  count in its window and a way to cancel.
+- Batches of 128, 1,024 and 8,192 entries differed less than two runs of
+  the same size. So did one and four threads. A batch of 1,024 takes 0.08
+  to 0.7 s, which bounds the wait for a cancellation. A batch of 8,192
+  took up to 5.9 s.
+- The provider used 16 to 18 MB of memory for the flat folder and 8 to 11
+  MB for the nested one. The volume lost 25 to 44 MB, up to 440 bytes per
+  file.
+- Removal takes two to five times as long as creation. It runs in the
+  background and only covers what was filled.
+
+The hosted machines have solid-state disks only. A hard disk remains
+unverified in
+[#943](https://github.com/stokaro/arcforge/issues/943).
+
+## Requests
+
+These observations decided how the helper tracks requests. Both systems
+agreed unless noted.
+
+- `RequestKey` was always 0, and `TransferKey` was the same for every
+  request of one file. After a cancellation, a new request with the same
+  key can arrive while the old one is still running.
+- Answering a canceled request with a failure ended the next reader with
+  error 393 on x64. ArcForge sends nothing after a cancellation.
+- Two readers of one file cause one request. If one of them gives up, the
+  other still gets its data, and Windows sends no cancellation.
+- A request without any report for 60 s fails with error 426. Reports with
+  an unchanged value keep it alive.
+- 120 callbacks can block at the same time, and a cancellation still
+  arrives at once.
+- A folder that the provider refused to fill looked empty to another
+  program, without an error. Opening a known name inside it returned error
+  389. An empty listing would hide the failure, so ArcForge closes the
+  view.

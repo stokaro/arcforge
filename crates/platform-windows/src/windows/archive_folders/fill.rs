@@ -319,15 +319,18 @@ mod tests {
     fn closing_waits_for_its_own_requests_and_answers_them() {
         let fills = Fills::default();
         let other = begin(&fills, 8, 1);
-        let closing = AtomicBool::new(false);
+        let sending = AtomicBool::new(false);
         std::thread::scope(|scope| {
             let running = begin(&fills, 7, 3 * BATCH);
             let closed = scope.spawn(|| {
-                closing.store(true, Ordering::Release);
+                while !sending.load(Ordering::Acquire) {
+                    std::thread::yield_now();
+                }
                 fills.settle(7);
                 fills.running().iter().all(|fill| fill.view == 8)
             });
             let (sent, failed) = answers(&running, |_| {
+                sending.store(true, Ordering::Release);
                 while !running.fill.stop.load(Ordering::Acquire) {
                     std::thread::yield_now();
                 }
@@ -337,7 +340,6 @@ mod tests {
             drop(running);
             assert!(closed.join().unwrap());
         });
-        assert!(closing.into_inner());
         assert_eq!(answers(&other, |_| {}), (vec![-1], false));
         assert!(fills.begin(7, FOLDER, |_| None).is_none());
     }

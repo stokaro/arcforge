@@ -66,6 +66,11 @@ jobs:
         timeout-minutes: 5
         run: |
           ./scripts/check_windows_archive_folder_ui.ps1 -Application "target\$env:TARGET\debug\arcforge.exe" -Output "$env:RUNNER_TEMP\folder-ui"
+      - name: Show a large listing and a long read
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        run: |
+          ./scripts/check_windows_archive_folder_progress.ps1 -Application "target\$env:TARGET\debug\arcforge.exe" -Output "$env:RUNNER_TEMP\folder-ui"
       - name: Build and verify the optional packaged Explorer command
         if: ${{ !cancelled() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != '' }}
         timeout-minutes: 8

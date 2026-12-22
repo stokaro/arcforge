@@ -182,6 +182,10 @@ impl Source for Archive {
                     out.send(&chunk)?;
                     at += size as u64;
                 }
+                if (offset, Some(length)) == (0, item.size) {
+                    // Windows has the whole file now and keeps it.
+                    cache.remove(entry);
+                }
                 Ok(())
             })
             .map_err(io::Error::other)?

@@ -26,8 +26,8 @@ pub struct FolderReaders {
 
 #[derive(Debug)]
 struct Pool {
-    /// The most recently used cache is last. Someone who opens one file
-    /// after another keeps to a single set of private copies.
+    /// The most recently used cache is last. A new decode takes the first
+    /// one and leaves the copies that a program is reading in place.
     idle: Vec<DecodedCache>,
     busy: Vec<Busy>,
     next: u64,
@@ -133,7 +133,7 @@ impl FolderReaders {
             let found = match hit {
                 Some(at) => Some(at),
                 None if coming() => None,
-                None => pool.idle.len().checked_sub(1),
+                None => (!pool.idle.is_empty()).then_some(0),
             };
             if let Some(at) = found {
                 let cache = pool.idle.remove(at);

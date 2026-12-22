@@ -123,12 +123,19 @@ the status: the command finishes its work, and the status is that work's.
    in File Explorer and choose **Open as folder with ArcForge**. On Windows
    11 look under **Show more options**. Double-clicking an archive still
    uses your default program.
+   A first folder with many files takes a while to appear. ArcForge shows
+   how many are ready, and you can cancel. Other folders fill when you
+   open them.
 2. Browse the folder in Explorer or select a member in another app's Open
    dialog. Opening a file can use local disk space and take time while
-   ArcForge verifies it. To change a file, extract it to a writable folder.
+   ArcForge verifies it. A file late in a solid archive takes longest.
+   Explorer shows the progress of the whole decode, and you can keep using
+   other files or cancel. To change a file, extract it to a writable folder.
 3. Switch back to ArcForge. Under **File › Archive folders**, select the
    archive and choose **Open folder** to return to it or **Close folder**
    to release it. Closing an Explorer window leaves the folder available.
+   A large folder can stay visible for some minutes while Windows removes
+   its entries.
    Close apps reading the files, then close the folders and quit ArcForge
    before uninstalling it.
 
