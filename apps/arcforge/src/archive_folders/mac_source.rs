@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::UNIX_EPOCH;
 
@@ -54,8 +55,31 @@ struct File {
     item: ItemId,
     entry: EntryId,
     size: u64,
-    /// None until the first read has chosen one.
+    /// How far a stream has brought its program.
+    seen: AtomicU64,
+    /// None until the next read chooses one.
     mode: Mutex<Option<Mode>>,
+}
+
+impl File {
+    /// The same file in an archive that has moved. A program that reads it
+    /// in order goes on like that.
+    fn moved(&self) -> Self {
+        let copy = matches!(&*lock(&self.mode), Some(Mode::Copy));
+        Self {
+            seen: AtomicU64::new(self.seen.load(Ordering::Relaxed)),
+            mode: Mutex::new(copy.then_some(Mode::Copy)),
+            ..*self
+        }
+    }
+
+    /// Replace a stream that is of no use any more.
+    fn leave(&self, old: &Arc<FolderStream<ArchiveError>>, next: Option<Mode>) {
+        let mut mode = lock(&self.mode);
+        if matches!(&*mode, Some(Mode::Stream(stream)) if Arc::ptr_eq(stream, old)) {
+            *mode = next;
+        }
+    }
 }
 
 /// What a decoder thread needs.
@@ -73,7 +97,7 @@ pub(super) struct Archive {
     opened: RwLock<Arc<Opened>>,
     /// Held by the read that opens the archive at its new place.
     moving: Mutex<()>,
-    /// Ends the reads of today. Later ones get a new token.
+    /// Canceled while the volume is ejected.
     cancel: Mutex<CancellationToken>,
 }
 
@@ -139,6 +163,11 @@ impl Archive {
         {
             return Err(ArchiveError::SourceChanged);
         }
+        let known = lock(&now.recent)
+            .iter()
+            .map(|f| Arc::new(f.moved()))
+            .collect();
+        *lock(&next.recent) = known;
         let next = Arc::new(next);
         *self.opened.write().unwrap_or_else(|e| e.into_inner()) = Arc::clone(&next);
         Ok(next)
@@ -205,6 +234,7 @@ impl Opened {
                     item,
                     entry: row.data_entry?,
                     size: row.size?,
+                    seen: AtomicU64::new(0),
                     mode: Mutex::default(),
                 })
             }
@@ -231,11 +261,15 @@ impl Opened {
             return Ok(Mode::Direct(Arc::new(member)));
         }
         let ready = self.decoder.readers.holds(file.entry);
-        if offset != 0 || file.size <= SMALLEST_STREAM || ready {
+        // The first requests for a file arrive together, in any order.
+        let seen = file.seen.load(Ordering::Relaxed);
+        let start = seen.saturating_sub(WINDOW.behind as u64);
+        let near = (start..seen + WINDOW.ahead as u64).contains(&offset);
+        if !near || file.size <= SMALLEST_STREAM || ready {
             return Ok(Mode::Copy);
         }
         let (decoder, item) = (Arc::clone(&self.decoder), file.item);
-        let stream = self.streams.start(move |output| {
+        let stream = self.streams.start_at(start, move |output| {
             let (limits, mut sink) = (StreamLimits::for_folders(), output.from_start());
             let index = decoder.volume.index();
             let cancel = output.cancel();
@@ -264,14 +298,23 @@ impl Opened {
         };
         match mode {
             Mode::Direct(member) => return member.read_at(offset, length, &limits, cancel),
-            Mode::Stream(stream) => {
-                if let Some(bytes) = stream.read(offset, length, file.size, cancel)? {
+            Mode::Stream(stream) => match stream.read(offset, length, file.size, cancel) {
+                Ok(Some(bytes)) => {
+                    let end = offset + length as u64;
+                    file.seen.fetch_max(end, Ordering::Relaxed);
                     return Ok(bytes);
                 }
                 // The other reads finish with the stream. Later ones do not
                 // start another.
-                *lock(&file.mode) = Some(Mode::Copy);
-            }
+                Ok(None) => file.leave(&stream, Some(Mode::Copy)),
+                Err(error) => {
+                    // A disk can recover. Damaged data stays as it is.
+                    if matches!(error, ArchiveError::Io(_)) {
+                        file.leave(&stream, None);
+                    }
+                    return Err(error);
+                }
+            },
             Mode::Copy => {}
         }
         let (index, readers) = (self.decoder.volume.index(), &self.decoder.readers);
@@ -310,8 +353,12 @@ impl Source for Archive {
         bytes.map_err(io::Error::other)
     }
 
-    fn interrupt(&self) {
-        std::mem::take(&mut *lock(&self.cancel)).cancel();
+    fn pause(&self) {
+        lock(&self.cancel).cancel();
+    }
+
+    fn resume(&self) {
+        *lock(&self.cancel) = CancellationToken::new();
     }
 }
 
@@ -445,16 +492,48 @@ mod tests {
     }
 
     #[test]
-    fn an_interrupted_volume_reads_on_and_a_changed_archive_does_not() {
+    fn a_large_file_needs_no_copy_whatever_comes_first() {
+        let work = Work::new();
+        let large = noise(2 * LARGE);
+        work.write(&[("Large.bin", &large)]);
+        work.run("/usr/bin/zip", &["-q", "-1", "Packed.zip", "Large.bin"]);
+        let mut archive = work.load("Packed.zip");
+        let (at, size) = files(&archive)["Large.bin"];
+        let streams = |archive: &Archive| {
+            let opened = archive.opened();
+            let recent = lock(&opened.recent);
+            matches!(&*lock(&recent[0].mode), Some(Mode::Stream(_)))
+        };
+        let piece = 1 << 20;
+        for part in [2, 0, 1, 9, 3] {
+            let found = read(&archive, at + part * piece, piece).unwrap();
+            assert!(found == large[(part * piece) as usize..][..piece as usize]);
+            assert!(streams(&archive), "{part}");
+        }
+        let front = read(&archive, at, size - 8 * piece).unwrap();
+        // A move in the middle of the file.
+        std::fs::rename(work.0.join("Packed.zip"), work.0.join("Other.zip")).unwrap();
+        let rest = read(&archive, at + size - 8 * piece, 8 * piece).unwrap();
+        assert!([front, rest].concat() == large);
+        assert!(streams(&archive));
+        // A jump over most of the file.
+        archive = work.load("Other.zip");
+        let last = read(&archive, at + size - piece, piece).unwrap();
+        assert!(last == large[(size - piece) as usize..]);
+        assert!(!streams(&archive));
+    }
+
+    #[test]
+    fn a_paused_volume_reads_on_and_a_changed_archive_does_not() {
         let work = Work::new();
         work.write(&[("One.txt", b"one"), ("Two.txt", b"two")]);
         work.run("/usr/bin/zip", &["-q", "Both.zip", "One.txt", "Two.txt"]);
         let archive = work.load("Both.zip");
         let found = files(&archive);
         assert_eq!(read(&archive, found["One.txt"].0, 3).unwrap(), b"one");
-        let before = lock(&archive.cancel).clone();
-        archive.interrupt();
-        assert!(before.is_cancelled());
+        archive.pause();
+        assert!(read(&archive, found["Two.txt"].0, 3).is_err());
+        archive.resume();
         assert_eq!(read(&archive, found["Two.txt"].0, 3).unwrap(), b"two");
         assert!(archive.current());
         work.run("/usr/bin/zip", &["-q", "Other.zip", "Two.txt"]);

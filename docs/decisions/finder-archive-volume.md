@@ -91,7 +91,8 @@ that it "Supports 'ram://&lt;size&gt;', file paths, http[s]".
 - **Eject.** A program that waits for a read blocks `diskutil eject` and
   the forced unmount for up to 58 seconds. When the server ended, the read
   failed at once and the eject took 0.1 seconds. ArcForge must end its open
-  requests first.
+  requests first, and refuse new ones until the volume is gone. A program that
+  copies a folder asks for the next file at once.
   macOS asks every program that watches volumes before it ejects one, and waits
   ten seconds for a program that does not answer. On macOS 26 and 27 that
   happened to the first eject within a minute after login, and not later. It
@@ -132,7 +133,9 @@ Over SMB a read failed after 121 seconds.
   else. A second image had a process of its own. A second account that attached
   the same address got the existing device. On macOS 13 the device files of the
   image are readable for everybody (mode 444), on later versions only for their
-  owner. ArcForge sets mode 400.
+  owner. ArcForge sets mode 400 as soon as the image is attached. A program of
+  another account that opens the device within that moment on macOS 13 can go on
+  reading it.
 - The volume ignores owners, so another account can read it below `/Volumes`,
   as with any disk image. A mount point in a folder with mode 700 prevented
   that.

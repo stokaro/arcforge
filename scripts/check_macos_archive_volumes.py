@@ -297,6 +297,76 @@ def slow(helper):
     path.unlink()
 
 
+def private_copies():
+    folder = Path(subprocess.run(
+        ["getconf", "DARWIN_USER_TEMP_DIR"], capture_output=True, text=True).stdout.strip())
+    return [str(path) for path in folder.glob("arcforge-[0-9]*/*/*") if path.is_dir()]
+
+
+def number_reused():
+    """The number of an ejected disk goes to the next one."""
+    subprocess.run(["hdiutil", "create", "-quiet", "-size", "10m", "-fs", "HFS+", "-volname", "Foreign",
+                    "Foreign.dmg"], check=True)
+    helper = Helper()
+    first, one, _ = helper.open(Path("Stored.zip"))
+    second, two, _ = helper.open(Path("Deflated.zip"))
+    device = next(line for line in mounts() if str(one) in line).split()[0]
+    subprocess.run(["diskutil", "eject", str(one)], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["hdiutil", "attach", "-quiet", "Foreign.dmg"], check=True)
+    text = subprocess.run(["mount"], capture_output=True, text=True).stdout
+    foreign = next(line for line in text.splitlines() if "/Volumes/Foreign" in line)
+    same = re.match(device + r"(s\d+)? ", foreign) is not None
+    with open("/Volumes/Foreign/Open.txt", "w") as held:
+        helper.request(close=first)
+        assert os.path.ismount("/Volumes/Foreign"), "A foreign disk was ejected"
+        # The first close leaves the other volume alone.
+        assert (two / "Read me.txt").read_bytes() == b"hello"
+        helper.finish()
+        held.write("still there")
+    assert not mounts() and not images() and not bases(), (mounts(), images(), bases())
+    subprocess.run(["diskutil", "eject", "/Volumes/Foreign"], check=True, stdout=subprocess.DEVNULL)
+    event(f"A disk {'with the same number' if same else 'with another number'} stayed")
+
+
+def busy_copy(helper):
+    """An eject that is refused does not break the copy that is in its way."""
+    files = {f"{n}.bin": noise(f"copy {n}", 24 << 20) for n in range(8)}
+    path = Path("Copy.zip")
+    write_zip(path, files, zipfile.ZIP_DEFLATED)
+    identifier, view, _ = helper.open(path)
+    copy = subprocess.Popen(["cp", "-R", str(view), "Copied"], stderr=subprocess.PIPE, text=True)
+    refused = []
+    while copy.poll() is None:
+        time.sleep(0.05)
+        helper.send(close=identifier)
+        reply = json.loads(helper.process.stdout.readline())
+        if "error" not in reply:
+            break
+        refused.append(reply["error"])
+    assert copy.wait(60) == 0 and refused, (copy.stderr.read(), refused)
+    for name, data in files.items():
+        assert Path("Copied", name).read_bytes() == data, name
+    if mounts():
+        helper.request(close=identifier)
+    event(f"A copy survived {len(refused)} refused ejects: {refused[0]}")
+
+    # On quit there is no way back. The next file must not start another read.
+    helper = Helper()
+    identifier, view, _ = helper.open(path)
+    subprocess.run(["rm", "-rf", "Copied"], check=True)
+    copy = subprocess.Popen(["cp", "-R", str(view), "Copied"], stderr=subprocess.DEVNULL)
+    time.sleep(0.5)
+    start = time.monotonic()
+    helper.finish()
+    took = time.monotonic() - start
+    copy.wait(60)
+    left = private_copies()
+    assert not mounts() and not images() and took < 15 and not left, (mounts(), took, left)
+    event(f"Quit in {took:.1f} s during a copy, no private copies left")
+    subprocess.run(["rm", "-rf", "Copied"], check=True)
+    path.unlink()
+
+
 def moved(helper):
     """The volume stays with its archive, as with the file of a disk image."""
     files = {"Large.bin": noise("moved", 20 << 20), "Small.txt": b"small", "Late.txt": b"late"}
@@ -403,6 +473,8 @@ def main():
     many(helper)
     moved(helper)
     canceled(helper)
+    busy_copy(helper)
+    number_reused()
     if "--slow" in sys.argv:
         slow(helper)
 
@@ -450,6 +522,7 @@ def main():
     helper.finish()
     assert not mounts() and not bases(), (mounts(), bases())
     held.close()
+    assert not private_copies(), private_copies()
     event(f"Quit in {time.monotonic() - start:.2f} s")
 
     # A killed helper leaves a volume, and the next one takes it away.
@@ -463,6 +536,7 @@ def main():
     assert len(mounts()) == len(images()) == len(bases()) == 1, (mounts(), images(), bases())
     helper.finish()
     eventually("A volume survived", lambda: not mounts() and not images() and not bases())
+    eventually("Private copies of a killed helper", lambda: not private_copies())
     readers = subprocess.run(["pgrep", "-l", "diskimagesiod"], capture_output=True, text=True)
     event(f"Took over after a crash. Readers left: {readers.stdout.split()}")
     event("Clean exit")

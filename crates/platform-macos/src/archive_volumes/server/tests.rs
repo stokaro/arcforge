@@ -52,7 +52,7 @@ fn a_range_stays_inside_the_image() {
 }
 
 #[test]
-fn only_the_reader_from_before_the_end_of_attaching_gets_bytes() {
+fn only_the_first_reader_gets_bytes() {
     let process = |pid, reader| owner::Process { pid, reader };
     let mut readers = Readers {
         helper: Some(10),
@@ -61,11 +61,20 @@ fn only_the_reader_from_before_the_end_of_attaching_gets_bytes() {
     assert!(!readers.admits(process(9, false)));
     assert!(readers.admits(process(10, false)));
     assert!(readers.admits(process(11, true)));
+    // Another account can attach the address too.
+    assert!(!readers.admits(process(12, true)));
     readers.helper = None;
     readers.attached = true;
     assert!(readers.admits(process(11, true)));
     // Another image, the helper, and a program that got a used number.
     assert!(!readers.admits(process(12, true)));
+    assert!(
+        !Readers {
+            attached: true,
+            ..Readers::default()
+        }
+        .admits(process(12, true))
+    );
     assert!(!readers.admits(process(10, false)));
     assert!(!readers.admits(process(11, false)));
 }
@@ -115,10 +124,12 @@ impl Source for Sample {
         Ok((offset..end).map(|at| at as u8).collect())
     }
 
-    fn interrupt(&self) {
+    fn pause(&self) {
         *self.interrupted.lock().unwrap() = true;
         self.changed.notify_all();
     }
+
+    fn resume(&self) {}
 }
 
 fn ask(stream: &mut TcpStream, server: &Server, range: &str) -> io::Result<(String, Vec<u8>)> {
@@ -185,7 +196,7 @@ fn one_connection_answers_ranges_and_survives_a_damaged_file() {
         let waiting = scope.spawn(|| ask(&mut stream, &server, "900-901").unwrap());
         assert!(ask(&mut connect(&server), &server, "0-9").is_ok());
         assert!(!waiting.is_finished());
-        source.interrupt();
+        source.pause();
         assert!(waiting.join().unwrap().0.starts_with("HTTP/1.1 500 "));
     });
     // An error in the middle leaves the answer short.
@@ -217,6 +228,17 @@ fn a_slow_read_sends_the_request_back_and_goes_on() {
 }
 
 #[test]
+fn the_time_before_a_read_counts() {
+    let step = Duration::from_secs(5);
+    let source = Arc::new(Sample::default());
+    let server = Server::start_with(source, "sample", step).unwrap();
+    let asked = Instant::now().checked_sub(step).unwrap();
+    let start = Instant::now();
+    assert!(server.shared.read(800, 10, asked).is_none());
+    assert!(start.elapsed() < step);
+}
+
+#[test]
 fn many_connections_read_at_the_same_time() {
     let server = Server::start(Arc::new(Sample::default()), "sample").unwrap();
     server.admit(std::process::id());
@@ -245,8 +267,12 @@ fn stopping_ends_the_connections() {
     server.admit(std::process::id());
     let mut stream = connect(&server);
     ask(&mut stream, &server, "0-9").unwrap();
-    let address = server.shared.address;
+    let shared = Arc::downgrade(&server.shared);
     drop(server);
     assert_eq!(stream.read(&mut [0]).unwrap_or(0), 0);
-    assert!(TcpStream::connect(address).is_err());
+    let end = Instant::now() + Duration::from_secs(20);
+    while shared.strong_count() > 0 {
+        assert!(Instant::now() < end);
+        thread::sleep(Duration::from_millis(5));
+    }
 }

@@ -52,11 +52,11 @@ fn ended_early() -> ArchiveError {
 }
 
 impl<E: Clone> Pipe<E> {
-    fn new(size: StreamWindow, error: fn(ArchiveError) -> E) -> Self {
+    fn new(size: StreamWindow, start: u64, error: fn(ArchiveError) -> E) -> Self {
         Self {
             size,
             window: Mutex::new(Window {
-                start: 0,
+                start,
                 data: VecDeque::new(),
                 skip: 0,
                 end: None,
@@ -244,6 +244,16 @@ impl<E: Clone + Send + 'static> FolderStreams<E> {
         &self,
         decode: impl FnOnce(&StreamOutput<E>) -> Result<(), E> + Send + 'static,
     ) -> Option<FolderStream<E>> {
+        self.start_at(0, decode)
+    }
+
+    /// As [`start`](Self::start), for a program that has read up to about
+    /// `offset`. The decoder still begins with the first byte.
+    pub fn start_at(
+        &self,
+        offset: u64,
+        decode: impl FnOnce(&StreamOutput<E>) -> Result<(), E> + Send + 'static,
+    ) -> Option<FolderStream<E>> {
         let mut running = self.running.lock().unwrap_or_else(|e| e.into_inner());
         running.retain(|(_, thread)| !thread.is_finished());
         let active: Vec<_> = running
@@ -257,7 +267,7 @@ impl<E: Clone + Send + 'static> FolderStreams<E> {
             }
             pipe.close();
         }
-        let pipe = Arc::new(Pipe::new(self.window, self.error));
+        let pipe = Arc::new(Pipe::new(self.window, offset, self.error));
         let output = StreamOutput(Arc::clone(&pipe));
         let thread = thread::Builder::new()
             .name("folder-stream".into())
@@ -309,7 +319,7 @@ mod tests {
         end: Result<(), ArchiveError>,
         read: impl FnOnce(&Pipe<ArchiveError>, &CancellationToken),
     ) -> usize {
-        let pipe = Pipe::new(WINDOW, |error| error);
+        let pipe = Pipe::new(WINDOW, 0, |error| error);
         thread::scope(|scope| {
             let decoder = scope.spawn(|| {
                 let data = data(LARGE);
@@ -369,7 +379,7 @@ mod tests {
 
     #[test]
     fn only_the_end_of_the_file_reports_a_wrong_checksum() {
-        let pipe = Pipe::new(WINDOW, |error| error);
+        let pipe = Pipe::new(WINDOW, 0, |error| error);
         let cancel = CancellationToken::new();
         Input(&pipe).write_all(&data(8192)).unwrap();
         pipe.finish(Err(ArchiveError::SourceChanged));
@@ -382,7 +392,7 @@ mod tests {
 
     #[test]
     fn the_last_read_waits_for_the_checksum_and_can_be_interrupted() {
-        let pipe = Pipe::new(WINDOW, |error| error);
+        let pipe = Pipe::new(WINDOW, 0, |error| error);
         let cancel = CancellationToken::new();
         Input(&pipe).write_all(&data(8192)).unwrap();
         thread::scope(|scope| {
@@ -398,8 +408,25 @@ mod tests {
     }
 
     #[test]
+    fn a_later_start_waits_for_its_place_and_keeps_nothing_before_it() {
+        let streams = FolderStreams::new(1, WINDOW, |error| error);
+        let cancel = CancellationToken::new();
+        let place = 2 * (BEHIND + AHEAD);
+        let stream = streams.start_at(place as u64, |output| {
+            assert!(output.from_start().write_all(&data(LARGE)).is_ok());
+            Ok(())
+        });
+        let stream = stream.unwrap();
+        let read = |at: usize| stream.read(at as u64, 4096, LARGE as u64, &cancel).unwrap();
+        assert_eq!(read(place - 4096), None);
+        for at in [place + 8192, place, LARGE - 4096] {
+            assert_eq!(read(at).unwrap()[0], byte(at));
+        }
+    }
+
+    #[test]
     fn a_repeated_start_does_not_repeat_bytes() {
-        let pipe = Pipe::new(WINDOW, |error| error);
+        let pipe = Pipe::new(WINDOW, 0, |error| error);
         let cancel = CancellationToken::new();
         Input(&pipe).write_all(&data(5000)).unwrap();
         pipe.restart();

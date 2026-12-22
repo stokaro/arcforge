@@ -37,9 +37,11 @@ pub trait Source: Send + Sync + 'static {
     /// waits up to ten minutes for them. The work for a read should go on
     /// after that, so that the next attempt finds the data.
     fn read(&self, offset: u64, limit: usize) -> io::Result<Vec<u8>>;
-    /// End the running reads with an error. A program that waits for one
-    /// would keep the volume busy.
-    fn interrupt(&self);
+    /// End the running reads with an error, and refuse others until
+    /// [`resume`](Self::resume). A program that waits for one would keep the
+    /// volume busy for as long.
+    fn pause(&self);
+    fn resume(&self);
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -98,6 +100,8 @@ impl Watch {
 
 const PREFIX: &str = "arcforge-volumes-";
 const LOCK: &str = "lock";
+/// A process makes the lock right after its folder.
+const STARTING: Duration = Duration::from_secs(60);
 
 /// The volumes of one process, in a folder that no other account can enter.
 pub struct Root {
@@ -114,13 +118,17 @@ fn number() -> io::Result<u64> {
 }
 
 /// Remove a base folder. Never look into a mounted volume, and never delete
-/// anything but empty folders and the lock.
+/// anything but empty folders and the lock. The lock goes last, because
+/// nobody takes away a volume without one.
 fn remove(base: &Path) -> io::Result<()> {
     for entry in fs::read_dir(base)? {
         let path = entry?.path();
         if path.file_name().is_some_and(|name| name != LOCK) {
-            // The system may have removed it already.
-            let _ = fs::remove_dir(&path);
+            match fs::remove_dir(&path) {
+                // The system may have removed it already.
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                _ => {}
+            }
         }
     }
     let _ = fs::remove_file(base.join(LOCK));
@@ -135,9 +143,24 @@ fn origin(url: &str) -> Option<(&str, u16)> {
         .then_some((base, port.parse().ok()?))
 }
 
+/// Whether the process that made a base folder has ended.
+fn is_abandoned(base: &Path) -> bool {
+    match File::open(base.join(LOCK)) {
+        Ok(lock) => lock.try_lock().is_ok(),
+        // Its process is still starting, unless that was long ago.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let made = fs::metadata(base).and_then(|data| data.modified());
+            made.is_ok_and(|made| made.elapsed().is_ok_and(|age| age > STARTING))
+        }
+        Err(_) => false,
+    }
+}
+
 /// Take away what a killed process left behind.
 fn recover(parent: &Path) {
-    let mut images = image::attached().unwrap_or_default();
+    let Ok(mut images) = image::attached() else {
+        return;
+    };
     images.retain(Image::is_own);
     let entries = fs::read_dir(parent).into_iter().flatten().flatten();
     for entry in entries {
@@ -147,9 +170,7 @@ fn recover(parent: &Path) {
             continue;
         }
         let base = entry.path();
-        // Without a lock file its process is still starting.
-        let lock = File::open(base.join(LOCK));
-        let free = lock.is_ok_and(|lock| lock.try_lock().is_ok());
+        let free = is_abandoned(&base);
         images.retain(|image| {
             let here = origin(&image.url).is_some_and(|(base, _)| name == base);
             if here && free {
@@ -186,6 +207,30 @@ fn folder_name(label: &str) -> String {
     }
 }
 
+fn eject(view: &View, force: bool) -> io::Result<()> {
+    let point = &view.folder.path;
+    if force || !image::is_mounted(point) {
+        view.source.pause();
+        return view.image.detach();
+    }
+    // The eject would fail, but only after its reads were lost.
+    if let Some(program) = image::user(point) {
+        return Err(io::Error::new(
+            io::ErrorKind::ResourceBusy,
+            format!("\u{201c}{program}\u{201d} is using the archive folder."),
+        ));
+    }
+    view.source.pause();
+    image::eject(point).or_else(|error| {
+        // Finder can be faster.
+        if image::is_mounted(point) {
+            Err(error)
+        } else {
+            view.image.detach()
+        }
+    })
+}
+
 impl Root {
     pub fn start() -> io::Result<Self> {
         // The folder of this account, unless somebody changed it.
@@ -208,10 +253,7 @@ impl Root {
             let mounted = image::is_mounted(&view.folder.path);
             if !mounted {
                 // Finder's eject took the image too, a plain unmount did not.
-                let images = image::attached().unwrap_or_default();
-                if images.contains(&view.image) {
-                    let _ = view.image.detach();
-                }
+                let _ = view.image.detach();
                 let _ = fs::remove_dir(&view.folder.path);
             }
             mounted
@@ -248,7 +290,7 @@ impl Root {
         let image = match attached {
             Ok(image) => image,
             Err(error) => {
-                source.interrupt();
+                source.pause();
                 drop(server);
                 let _ = fs::remove_dir(&path);
                 return Err(error);
@@ -258,7 +300,7 @@ impl Root {
         let watch = match Watch::start(Arc::clone(&source), LOOK) {
             Ok(watch) => watch,
             Err(error) => {
-                source.interrupt();
+                source.pause();
                 image.detach()?;
                 let _ = fs::remove_dir(&path);
                 return Err(error);
@@ -289,13 +331,8 @@ impl Root {
 
     /// Eject the volume, or give it back if a program uses it.
     fn end(&mut self, view: View, force: bool) -> io::Result<()> {
-        view.source.interrupt();
-        let ejected = if !image::is_mounted(&view.folder.path) || force {
-            view.image.detach()
-        } else {
-            image::eject(&view.folder.path)
-        };
-        if let Err(error) = ejected {
+        if let Err(error) = eject(&view, force) {
+            view.source.resume();
             self.views.insert(view.folder.id, view);
             return Err(error);
         }
@@ -357,15 +394,17 @@ impl Root {
     /// Eject everything. Nobody can read a volume after this process, so a
     /// program that still uses one loses it.
     pub fn stop(mut self) -> io::Result<()> {
-        for (_, view) in std::mem::take(&mut self.views) {
-            let id = view.folder.id;
+        let mut result = Ok(());
+        for (id, view) in std::mem::take(&mut self.views) {
             if self.end(view, false).is_err()
                 && let Some(view) = self.views.remove(&id)
+                && let Err(error) = self.end(view, true)
             {
-                self.end(view, true)?;
+                // The others can still go. The next start tries this again.
+                result = Err(error);
             }
         }
-        remove(&self.base)
+        result.and_then(|()| remove(&self.base))
     }
 }
 
@@ -401,7 +440,8 @@ mod tests {
             fn read(&self, _: u64, _: usize) -> io::Result<Vec<u8>> {
                 Err(io::ErrorKind::Unsupported.into())
             }
-            fn interrupt(&self) {}
+            fn pause(&self) {}
+            fn resume(&self) {}
         }
         let source = Arc::new(Gone(AtomicBool::new(false)));
         let watch = Watch::start(source.clone(), Duration::from_millis(20)).unwrap();
@@ -424,6 +464,30 @@ mod tests {
             assert!(Instant::now() < end);
             thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    #[test]
+    fn a_base_folder_keeps_its_lock_until_everything_else_is_gone() {
+        let work = tempfile::tempdir().unwrap();
+        let base = work.path().join("base");
+        let held = base.join("Archive.zip/file");
+        fs::create_dir_all(&held).unwrap();
+        // Its process may be starting.
+        assert!(!is_abandoned(&base));
+        let lock = File::create(base.join(LOCK)).unwrap();
+        lock.lock().unwrap();
+        assert!(!is_abandoned(&base));
+        drop(lock);
+        assert!(is_abandoned(&base));
+        assert!(remove(&base).is_err());
+        assert!(is_abandoned(&base));
+        fs::remove_dir(held).unwrap();
+        remove(&base).unwrap();
+        assert!(!base.exists());
+        fs::create_dir(&base).unwrap();
+        let long_ago = std::time::SystemTime::now() - 2 * STARTING;
+        File::open(&base).unwrap().set_modified(long_ago).unwrap();
+        assert!(is_abandoned(&base));
     }
 
     #[test]

@@ -52,26 +52,28 @@ struct Read {
     ready: Condvar,
 }
 
-/// Who gets bytes. The address becomes visible to other accounts only once
-/// the image is attached, so the readers until then are the right ones.
+/// Who gets bytes. Other accounts can see the address as soon as `diskutil`
+/// runs with it. Each image has a reader of its own. If a foreign one comes
+/// first, ours is refused and the image is not attached.
 #[derive(Default)]
 struct Readers {
     /// `diskutil`, which looks at the image first.
     helper: Option<u32>,
-    known: Vec<u32>,
+    reader: Option<u32>,
     attached: bool,
 }
 
 impl Readers {
     fn admits(&mut self, process: owner::Process) -> bool {
-        if self.known.contains(&process.pid) {
-            return process.reader;
-        }
         if process.reader && !self.attached {
-            self.known.push(process.pid);
-            return true;
+            self.reader.get_or_insert(process.pid);
         }
-        self.helper == Some(process.pid)
+        let known = if process.reader {
+            self.reader
+        } else {
+            self.helper
+        };
+        known == Some(process.pid)
     }
 }
 
@@ -196,6 +198,8 @@ impl Shared {
     }
 
     fn serve(self: &Arc<Self>, mut stream: TcpStream) -> io::Result<()> {
+        // The first request waits while the tools look for its sender.
+        let mut accepted = Some(Instant::now());
         stream.set_nodelay(true)?;
         if !self.admits(stream.peer_addr()?) {
             return Ok(());
@@ -209,6 +213,7 @@ impl Shared {
             if input.fill_buf()?.is_empty() {
                 return Ok(());
             }
+            let asked = accepted.take().unwrap_or_else(Instant::now);
             stream.set_read_timeout(Some(PATIENCE))?;
             let mut head = Vec::new();
             loop {
@@ -224,7 +229,7 @@ impl Shared {
             let host = self.address.to_string();
             match Request::parse(&head, &host, &self.path, self.source.size()) {
                 Ok(request) => {
-                    if !self.answer(&mut stream, &request)? {
+                    if !self.answer(&mut stream, &request, asked)? {
                         return Ok(());
                     }
                 }
@@ -236,8 +241,13 @@ impl Shared {
     }
 
     /// Read a piece of the source, or give None if it takes longer than a
-    /// request can wait. The read goes on for the next request.
-    fn read(self: &Arc<Self>, start: u64, length: usize) -> Option<Result<Arc<Vec<u8>>, ()>> {
+    /// request from `asked` can wait. The read goes on for the next request.
+    fn read(
+        self: &Arc<Self>,
+        start: u64,
+        length: usize,
+        asked: Instant,
+    ) -> Option<Result<Arc<Vec<u8>>, ()>> {
         let mut reads = lock(&self.reads);
         reads.retain(|read| {
             lock(&read.result).is_none() || lock(&read.asked).elapsed() < LONGEST_VISIT
@@ -272,11 +282,12 @@ impl Shared {
         };
         *lock(&read.asked) = Instant::now();
         drop(reads);
+        let left = self.longest_answer.saturating_sub(asked.elapsed());
         let result = {
             let result = lock(&read.result);
             let (result, _) = read
                 .ready
-                .wait_timeout_while(result, self.longest_answer, |result| result.is_none())
+                .wait_timeout_while(result, left, |result| result.is_none())
                 .unwrap_or_else(|e| e.into_inner());
             result.clone()
         };
@@ -288,12 +299,17 @@ impl Shared {
     }
 
     /// Return whether the connection takes another request.
-    fn answer(self: &Arc<Self>, stream: &mut TcpStream, request: &Request) -> io::Result<bool> {
+    fn answer(
+        self: &Arc<Self>,
+        stream: &mut TcpStream,
+        request: &Request,
+        asked: Instant,
+    ) -> io::Result<bool> {
         let Range { mut start, end } = request.range;
         // Wait for the first bytes before promising them.
         let mut piece = Arc::default();
         if request.body {
-            match self.read(start, piece_of(end - start)) {
+            match self.read(start, piece_of(end - start), asked) {
                 Some(Ok(bytes)) => piece = bytes,
                 Some(Err(())) => {
                     let status = "500 Internal Server Error";
@@ -341,7 +357,7 @@ impl Shared {
             // It is too late to send the request back, but macOS asks for one
             // piece at a time. After an error here the answer is too short.
             piece = loop {
-                match self.read(start, piece_of(end - start)) {
+                match self.read(start, piece_of(end - start), Instant::now()) {
                     Some(Ok(bytes)) => break bytes,
                     None if !self.stopped.load(Ordering::Acquire) => {}
                     _ => return Ok(false),

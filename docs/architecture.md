@@ -828,8 +828,8 @@ flowchart LR
 - **Volume.** `FolderVolume` in the core lays an HFS+ volume over the folder
   index. It keeps a row for each item and computes every part of the volume
   when macOS reads it, so no catalog and no file has to exist. Names that
-  HFS+ cannot hold or that differ only in Unicode form are left out and
-  counted. Names that differ only in case stay apart. A file needs its exact
+  HFS+ cannot hold are left out and counted. Names that differ only in case
+  stay apart, and one that differs only in Unicode form gets a number. A file needs its exact
   size, so an archive that does not record it has to be measured first.
   Encrypted files are left out, because every program could read them later.
   `.metadata_never_index` keeps Spotlight away.
@@ -837,13 +837,15 @@ flowchart LR
   loopback port and a random path. Every program on the Mac can connect, and
   the path is no secret. So the server looks up who is at the other end with
   `nettop` and `ps`. It answers the first `diskimagesiod` process after
-  it asked macOS to attach the image, and nobody else. The mount point lies
+  it asked macOS to attach the image, and nobody else. If another account
+  attached the same address first, the image would not open. The mount point lies
   in a folder with mode 700, and the device files get mode 400.
 - **Reads.** macOS asks for at most 1 MiB at a time, up to 12 MiB away from
   the last request, and does not say which program reads or when a file is
   closed. Stored ZIP and TAR members come straight from the archive. Compressed
   files over 8 MiB come from a decoder with a window of 32 MiB, and from a
-  private copy after a longer jump. Three files decode at the same time. A
+  private copy after a longer jump. The window moves along when the archive is
+  renamed. Three files decode at the same time. A
   wrong checksum fails the last read of a streamed file and the first read
   of a smaller one.
 - **Slow reads.** macOS drops a request after 30 seconds, tries once more and
@@ -857,10 +859,12 @@ flowchart LR
   there and compares the listing before it goes on. This also covers the
   Trash. If somebody changes or deletes the archive, reads fail. After about ten
   seconds the helper ejects the volume, as soon as no program uses it.
-- **Lifetime.** Closing asks macOS to eject the volume and gives it back if a
-  program has a file open. All waiting reads end first, because macOS cannot
-  eject a volume with a pending read. When the helper ends, it takes the
-  volume away by force. A canceled attach can leave an image without a
+- **Lifetime.** Closing first asks `lsof` for a program that uses the volume,
+  and names it instead of ejecting. So a copy goes on when an eject is
+  refused. Otherwise all reads fail until the volume is gone, because macOS
+  cannot eject it while one waits. When the helper ends, it takes the volume
+  away by force. Before it detaches a disk it checks that the number still
+  belongs to its image, because the next disk gets a free number. A canceled attach can leave an image without a
   volume, so the helper looks for its image after every attempt and detaches
   it. The next helper finds what a killed one left by the address of the
   image, and never touches the images of a running one.

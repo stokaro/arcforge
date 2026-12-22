@@ -83,8 +83,13 @@ impl Image {
         Ok(())
     }
 
-    /// Take the volume away from all programs and detach the image.
+    /// Take the volume away from all programs and detach the image, unless
+    /// that has happened already.
     pub fn detach(&self) -> io::Result<()> {
+        // The next disk gets the number of one that is gone.
+        if !attached()?.contains(self) {
+            return Ok(());
+        }
         // It fails if no volume is mounted. The next step tells.
         let _ = finish(diskutil(&["unmountDisk", "force", &self.device])?);
         finish(diskutil(&["eject", &self.device])?)
@@ -98,6 +103,9 @@ pub(super) fn attached() -> io::Result<Vec<Image>> {
         .env("LC_ALL", "C")
         .stdin(Stdio::null())
         .output()?;
+    if !output.status.success() {
+        return Err(io::Error::other("macOS did not list its disk images."));
+    }
     Ok(images(&String::from_utf8_lossy(&output.stdout)))
 }
 
@@ -129,7 +137,11 @@ pub(super) fn attach(
 ) -> io::Result<Image> {
     let own = || attached().map(|all| all.into_iter().find(|image| image.url == url));
     let mounted = mount(url, point, started, canceled);
-    let mut image = own()?;
+    let mut image = own().inspect_err(|_| {
+        if is_mounted(point) {
+            let _ = eject(point);
+        }
+    })?;
     if mounted.as_ref().is_err_and(interrupted) {
         // The system goes on without the tool.
         let end = Instant::now() + Duration::from_secs(2);
@@ -193,6 +205,52 @@ pub(super) fn eject(point: &Path) -> io::Result<()> {
     finish(diskutil(&["eject", name])?)
 }
 
+/// A program of this account that has something of the volume open, as far as
+/// it would prevent an eject.
+pub(super) fn user(point: &Path) -> Option<String> {
+    let mut child = Command::new("/usr/sbin/lsof")
+        .args(["-n", "-P", "-w", "+c", "0", "-F", "pcfa", "+f", "--"])
+        .arg(point)
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    // Another volume can make it wait. The eject finds out by itself.
+    let end = Instant::now() + PATIENCE;
+    while child.try_wait().ok()?.is_none() {
+        if Instant::now() > end {
+            let _ = child.kill();
+            break;
+        }
+        thread::sleep(POLL);
+    }
+    let output = child.wait_with_output().ok()?;
+    using(&String::from_utf8_lossy(&output.stdout))
+}
+
+/// Finder watches a folder with a descriptor that has no access mode. macOS
+/// ejects the volume all the same.
+fn using(list: &str) -> Option<String> {
+    let mut name = "";
+    let mut open = "";
+    for line in list.lines() {
+        match line.split_at_checked(1)? {
+            ("c", command) => name = command,
+            ("f", file) => {
+                open = file;
+                if matches!(file, "cwd" | "rtd" | "txt" | "mem") {
+                    return Some(name.to_owned());
+                }
+            }
+            ("a", "r" | "w" | "u") if !open.is_empty() => return Some(name.to_owned()),
+            _ => {}
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -230,6 +288,20 @@ framework name  : DiskImages2
         ];
         assert_eq!(images(info), expected);
         assert_eq!(images("framework : 1\ndriver : 2\n"), []);
+    }
+
+    #[test]
+    fn a_program_with_an_open_file_uses_the_volume_and_a_watcher_does_not() {
+        let watcher = "p1\ncFinder\nf12\na \nf13\na \n";
+        assert_eq!(using(watcher), None);
+        assert_eq!(using(""), None);
+        for (row, name) in [
+            ("p2\nccp\nf3\nar\n", "cp"),
+            ("p2\ncMy App\nfcwd\na \n", "My App"),
+            ("p2\ncTool\nftxt\na \n", "Tool"),
+        ] {
+            assert_eq!(using(&format!("{watcher}{row}")).as_deref(), Some(name));
+        }
     }
 
     #[test]

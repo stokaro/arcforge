@@ -20,12 +20,15 @@ pub(crate) fn install(workspace: &mut arcforge_ui_egui::ArchiveWorkspace) {
 
 use std::cell::RefCell;
 use std::io::{self, BufRead, Read, Write};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use arcforge_core::archive::CancellationToken;
+use arcforge_core::archive::source::remove_private_copies;
+use arcforge_core::archive::temporary::{end_process_session, process_session};
 #[cfg(target_os = "macos")]
 use arcforge_platform_macos::archive_volumes::{Folder, Root};
 #[cfg(windows)]
@@ -89,7 +92,10 @@ fn execute(
     let expected = request["revision"]
         .as_str()
         .map(|revision| (revision, request["interpretation"].as_str()));
-    let archive = Arc::new(source::Archive::load(path, expected, token)?);
+    // A defect in one format must not take the other volumes away.
+    let load = AssertUnwindSafe(|| source::Archive::load(path, expected, token));
+    let defect = |_| Err(io::Error::other("ArcForge could not read the archive."));
+    let archive = Arc::new(catch_unwind(load).unwrap_or_else(defect)?);
     let registered = match root {
         Some(registered) => registered,
         None => root.insert(Root::start()?),
@@ -194,7 +200,16 @@ fn run() -> io::Result<()> {
 }
 
 pub(super) fn serve() -> ExitCode {
-    match run() {
+    // What a killed helper left would make the desktop ask about it.
+    let _ = std::thread::Builder::new()
+        .name("abandoned-copies".into())
+        .spawn(|| process_session().map(|session| session.clear_abandoned_work()));
+    let result = run();
+    // A thread can still hold an archive that waits for its disk. No new
+    // copy may appear before the process ends.
+    std::mem::forget(remove_private_copies());
+    end_process_session();
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("ArcForge archive folder helper. {error}");
