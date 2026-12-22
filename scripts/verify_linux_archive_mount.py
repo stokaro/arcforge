@@ -63,6 +63,22 @@ def tar_fixture(path):
             archive.addfile(link)
 
 
+class Repeated:
+    """A block of data repeated for as long as someone reads it."""
+
+    def __init__(self, block):
+        self.block, self.at = block, 0
+
+    def read(self, size):
+        parts = []
+        while size:
+            start = self.at % len(self.block)
+            parts.append(self.block[start:start + size])
+            self.at += len(parts[-1])
+            size -= len(parts[-1])
+        return b"".join(parts)
+
+
 def digest(path):
     return hashlib.sha256(path.read_bytes()).digest()
 
@@ -396,6 +412,52 @@ signal.pause()
     print("Reader exited without closing a file or directory, idle unmount completed", flush=True)
 
 
+def check_long_read(cli, root):
+    """A late file of a compressed stream must not hold up the other files."""
+    source = root / "Expedition.tar.gz"
+    late = b"Written after the recording.\n"
+    block = random.Random(944).randbytes(1 << 19).hex().encode()
+    with tarfile.open(source, "w:gz", compresslevel=1) as archive:
+        for name, size, data in [("Contents.txt", 9, io.BytesIO(b"One page\n")),
+                                 ("Recording.wav", 384 << 20, Repeated(block)),
+                                 ("Field notes.txt", len(late), io.BytesIO(late))]:
+            member = tarfile.TarInfo(name)
+            member.size = size
+            archive.addfile(member, data)
+    before = digest(source)
+    with mounted(cli, root, source) as (point, _):
+        def reader():
+            return subprocess.Popen(["cat", "Field notes.txt"], cwd=point,
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+
+        started = time.monotonic()
+        gone, kept = reader(), reader()
+        try:
+            time.sleep(0.3)
+            require((point / "Contents.txt").read_bytes() == b"One page\n", "early file")
+            early = time.monotonic() - started - 0.3
+            require(gone.poll() is None and kept.poll() is None, "the early file had to wait")
+            gone.kill()
+            gone.wait(timeout=5)
+            # Following a move must not wait for the running decode either.
+            source.rename(root / "Renamed.tar.gz")
+            require(len(os.listdir(point)) == 3, "listing after a move")
+            moved = time.monotonic() - started
+            require(kept.poll() is None, "the move had to wait")
+            data, _ = kept.communicate(timeout=600)
+            require(kept.returncode == 0 and data == late, "late file")
+        finally:
+            for child in [gone, kept]:
+                if child.poll() is None:
+                    child.kill()
+                child.wait(timeout=30)
+                child.stdout.close()
+        total = time.monotonic() - started
+    require(digest(root / "Renamed.tar.gz") == before, "a long read changed the archive")
+    print(f"Long read: another file in {early:.2f} s, listing after a move at {moved:.2f} s, "
+          f"late file at {total:.1f} s", flush=True)
+
+
 def check_wide_folder(cli, root):
     """Repeat an entire directory walk on the mounted index in parallel."""
     source = root / "wide.zip"
@@ -563,6 +625,7 @@ def verify(cli, *, stress):
         check_rename(cli, root, source)
         check_lifetime(cli, root, source)
         check_abandoned_reader(cli, root, source)
+        check_long_read(cli, root)
         if stress:
             check_wide_folder(cli, root)
     finally:

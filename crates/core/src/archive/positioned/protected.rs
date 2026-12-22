@@ -110,7 +110,10 @@ impl ProtectedFolderReads {
         if id >= self.source.entry_count {
             return Err(ArchiveError::EntryNotFound(id));
         }
-        let limits = StreamLimits::default();
+        let limits = StreamLimits {
+            max_entry_bytes: StreamLimits::default().max_entry_bytes,
+            ..StreamLimits::for_folders()
+        };
         if size > limits.max_entry_bytes {
             return Err(ArchiveError::LimitExceeded(
                 "protected folder member".into(),

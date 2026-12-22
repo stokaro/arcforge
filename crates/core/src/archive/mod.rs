@@ -820,6 +820,17 @@ impl StreamLimits {
         }
     }
 
+    /// Limits for a file that a program reads from a mounted archive. The
+    /// program can give up, so neither time nor the distance to the file
+    /// ends the read. Requests also come from thumbnails, so a decoder gets
+    /// the memory of background work.
+    pub fn for_folders() -> Self {
+        Self {
+            decoder_memory: Self::default().decoder_memory,
+            ..Self::user_started()
+        }
+    }
+
     /// The deadline for work started at `started`, or `None` without a time
     /// limit.
     pub fn deadline(&self, started: std::time::Instant) -> Option<std::time::Instant> {

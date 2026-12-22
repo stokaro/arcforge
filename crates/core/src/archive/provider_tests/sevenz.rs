@@ -1214,6 +1214,35 @@ fn a_new_decode_leaves_the_copy_in_use_and_a_delivered_one_can_go() {
 }
 
 #[test]
+fn a_reader_waits_for_a_copy_in_a_cache_that_is_in_use() {
+    let input = TempArchive::new(&neighboring_files());
+    let (index, cache) = mounted_pair(&input);
+    let readers = FolderReaders::new(cache, 2);
+    let (index, readers) = (&index, &readers);
+    let cancel = CancellationToken::new();
+    folder_file(readers, index, 0, &cancel, &mut |_| {}).unwrap();
+    let item = index.for_entry(0).unwrap();
+    let limits = StreamLimits::for_folders();
+    std::thread::scope(|scope| {
+        let (done, neighbor) = std::sync::mpsc::channel();
+        readers
+            .read(index, item, &limits, &cancel, &mut |_| {}, |_| {
+                scope.spawn(move || {
+                    let cancel = CancellationToken::new();
+                    let mut decoded = false;
+                    let data = folder_file(readers, index, 1, &cancel, &mut |_| decoded = true);
+                    done.send((data, decoded)).unwrap();
+                });
+                // Both files are in the cache on loan here.
+                let early = neighbor.recv_timeout(std::time::Duration::from_millis(100));
+                assert!(early.is_err(), "{early:?}");
+            })
+            .unwrap();
+        assert_eq!(neighbor.recv().unwrap(), (Ok(b"second".to_vec()), false));
+    });
+}
+
+#[test]
 fn a_waiting_reader_takes_over_when_the_shared_decode_is_canceled() {
     let input = TempArchive::new(&neighboring_files());
     let (index, cache) = mounted_pair(&input);

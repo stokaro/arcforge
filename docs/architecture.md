@@ -696,9 +696,9 @@ a temporary path. Clear or drop the cache when leaving the archive.
 
 `FolderReaders` lends several caches over one shared listing, each with
 its own limits. A long decode then leaves the other files readable. A
-reader waits for a worker that is about to deliver the same file. It
-starts its own decode if that is shorter by more than one read-ahead
-batch. `prepare_folder_read_with` reports the decoded bytes and the total
+reader waits for a worker that is about to deliver the same file, or that
+has a copy of it in the cache it is using. It starts its own decode if that
+is shorter by more than one read-ahead batch. `prepare_folder_read_with` reports the decoded bytes and the total
 for each attempt, including the data before the file in a solid block or
 a compressed TAR. The total grows when a damaged neighbor forces a
 second attempt. The reported count never goes back.
@@ -833,10 +833,15 @@ reader, if available. Request direct I/O so that cached kernel pages
 cannot outlive the reader's source checks. Applications that require
 memory mapping may need a separately extracted file.
 
-Four FUSE dispatch threads serve metadata and direct reads. A separate
-worker serializes reads that need the decoded cache, with at most 128
-queued jobs. Interrupting a pending request replies without waiting for
-the current decode. The worker checks cancellation for an active job.
+Four FUSE dispatch threads serve metadata and direct reads. Three other
+workers take the reads that need decoding, with at most 128 queued jobs.
+Reads of one file follow one another on one worker, and so do all reads of
+protected files. The others stay free for different files through
+`FolderReaders`. Interrupting a pending request replies without waiting for
+the current decode. The worker checks cancellation for an active job. No
+time limit ends a decode. A request holds no lock while it runs, so a moved
+archive can reopen during a long decode. That read then starts again on the
+new path.
 A cache miss on an ordinary mounted file may request a short run of
 neighbors in the same directory. Listing and opening do no read-ahead.
 Reading a hard link only requests its target file. The core checks that

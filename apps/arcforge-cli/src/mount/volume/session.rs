@@ -2,7 +2,7 @@
 //! verified move may replace it. A stale session cannot resume on new data.
 use super::relocation::Pin;
 use super::{
-    ArchiveError, CancellationToken, Errno, File, FileAttr, INodeNo, OsStr, Path, RwLock, View,
+    Arc, ArchiveError, CancellationToken, Errno, File, FileAttr, INodeNo, OsStr, Path, RwLock, View,
 };
 
 pub(in crate::mount) struct Volume {
@@ -16,7 +16,7 @@ pub(in crate::mount) struct Volume {
 }
 
 struct Active {
-    view: View,
+    view: Arc<View>,
     pin: Option<Pin>,
     label: Option<crate::mount::Label>,
 }
@@ -37,7 +37,7 @@ impl Active {
         }
         // Keep the inode numbers and cookies, but no cached members or
         // readers opened against the old name.
-        self.view = next;
+        self.view = Arc::new(next);
         if let Some(label) = &self.label {
             let _ = label.update(&path);
         }
@@ -76,7 +76,7 @@ impl Volume {
             entries: view.entries,
             disk_bytes: view.disk_bytes,
             active: RwLock::new(Some(Active {
-                view,
+                view: Arc::new(view),
                 pin,
                 label: None,
             })),
@@ -101,25 +101,36 @@ impl Volume {
         self.omitted
     }
 
-    // One shared lock per request. A move serializes the rebuild, with a
-    // single retry for requests that raced with it. An observed ambiguity
-    // permanently invalidates the mount, even if a path is restored.
-    fn access<T>(&self, mut operation: impl FnMut(&View) -> Result<T, Errno>) -> Result<T, Errno> {
+    // A move serializes the rebuild, with a single retry for requests that
+    // raced with it. An observed ambiguity permanently invalidates the
+    // mount, even if a path is restored. No lock is held during the
+    // operation. Otherwise a rebuild, and with it every other request,
+    // would have to wait for a long decode.
+    pub(in crate::mount) fn access<T>(
+        &self,
+        mut operation: impl FnMut(&View) -> Result<T, Errno>,
+    ) -> Result<T, Errno> {
         for attempt in 0..=1 {
             if self.cancel.is_cancelled() {
                 return Err(Errno::EINTR);
             }
-            let generation = {
+            let (view, unmoved) = {
                 let read = self.active.read().map_err(|_| Errno::EIO)?;
                 let active = read.as_ref().ok_or(Errno::ESTALE)?;
-                if active.pin.as_ref().is_none_or(Pin::original_free) {
-                    match operation(&active.view) {
-                        Err(Errno::ESTALE) => {}
-                        result => return result,
+                let unmoved = active.pin.as_ref().is_none_or(Pin::original_free);
+                (Arc::clone(&active.view), unmoved)
+            };
+            if unmoved {
+                match operation(&view) {
+                    Err(Errno::ESTALE) => {}
+                    result => {
+                        let active = self.active.read().map_err(|_| Errno::EIO)?;
+                        return active.as_ref().ok_or(Errno::ESTALE).and(result);
                     }
                 }
-                active.view.generation
-            };
+            }
+            let generation = view.generation;
+            drop(view);
             let mut write = self.active.write().map_err(|_| Errno::EIO)?;
             let active = write.as_mut().ok_or(Errno::ESTALE)?;
             if generation == active.view.generation

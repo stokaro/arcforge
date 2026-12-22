@@ -124,8 +124,8 @@ the status: the command finishes its work, and the status is that work's.
    11 look under **Show more options**. Double-clicking an archive still
    uses your default program.
    A first folder with many files takes a while to appear. ArcForge shows
-   how many are ready, and you can cancel. Other folders fill when you
-   open them.
+   how many are ready, and **Stop** cancels. Other folders fill when
+   you open them.
 2. Browse the folder in Explorer or select a member in another app's Open
    dialog. Opening a file can use local disk space and take time while
    ArcForge verifies it. A file late in a solid archive takes longest.
@@ -233,11 +233,14 @@ cause `afc` to decode that file to private temporary storage. For solid
 7z and compressed TAR, `afc` can keep earlier files in the same
 directory and stream, even across a large file. It can also read
 ahead through adjacent files of at most 512 KiB each. A [batch](architecture.md#read-only-archive-folders-on-linux)
-holds up to 16 files and 4 MiB in total, including the requested file. The cache holds at most 64 files and
-1 GiB of payload in total. A single file
-requiring more than that to decode fails with `EFBIG`. Stored ZIP and
-ordinary uncompressed TAR files can be read in ranges. Use `afc test`
-for an integrity check.
+holds up to 16 files and 4 MiB in total, including the requested file.
+
+Up to three files decode at the same time. Each of the three caches holds
+at most 64 files and 1 GiB of payload. A single file requiring more than
+that to decode fails with `EFBIG`. A file late in a solid archive can take
+long. The read has no time limit, and other files stay readable meanwhile.
+Interrupt the program to stop it. Stored ZIP and ordinary uncompressed TAR
+files can be read in ranges. Use `afc test` for an integrity check.
 
 #### Open from a file manager
 

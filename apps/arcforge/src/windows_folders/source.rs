@@ -146,13 +146,7 @@ impl Source for Archive {
             .filter(|end| item.size.is_some_and(|size| *end <= size))
             .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
         let token = CancellationToken::from_shared_flag(out.canceled());
-        // The reader can cancel and Explorer shows progress. Neither time
-        // nor the distance to the file may end the read. Requests also
-        // come from thumbnails, so keep the memory limit of such work.
-        let limits = StreamLimits {
-            decoder_memory: StreamLimits::default().decoder_memory,
-            ..StreamLimits::user_started()
-        };
+        let limits = StreamLimits::for_folders();
         let checks = ArchiveLimits::default();
         // Windows may keep the bytes after this request. A positioned
         // read of a stored ZIP member only verifies a range, so serve it

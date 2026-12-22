@@ -38,6 +38,8 @@ struct Busy {
     worker: u64,
     /// The files on their way. None while the worker is still choosing.
     group: Option<Vec<EntryId>>,
+    /// The copies that come back with the cache.
+    held: Vec<EntryId>,
     /// What this worker has yet to decode, and nobody knows at the start.
     left: u64,
 }
@@ -95,6 +97,11 @@ impl FolderReaders {
         Ok(read(cache))
     }
 
+    /// The number of private copies in the caches that nobody is using.
+    pub fn files(&self) -> usize {
+        self.pool().idle.iter().map(DecodedCache::files).sum()
+    }
+
     fn pool(&self) -> MutexGuard<'_, Pool> {
         self.pool.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -125,7 +132,8 @@ impl FolderReaders {
             let coming = || {
                 pool.busy.iter().any(|busy| match &busy.group {
                     Some(group) => {
-                        group.contains(&entry) && busy.left <= work.saturating_add(WORTH_WAITING)
+                        (group.contains(&entry) || busy.held.contains(&entry))
+                            && busy.left <= work.saturating_add(WORTH_WAITING)
                     }
                     None => true,
                 })
@@ -142,6 +150,7 @@ impl FolderReaders {
                 pool.busy.push(Busy {
                     worker: id,
                     group: hit.map(|_| Vec::new()),
+                    held: cache.entries().collect(),
                     left: 0,
                 });
                 return Ok(Worker {

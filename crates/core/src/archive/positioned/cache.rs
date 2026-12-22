@@ -172,6 +172,10 @@ impl DecodedCache {
         self.slots.contains_key(&entry)
     }
 
+    fn entries(&self) -> impl Iterator<Item = EntryId> {
+        self.slots.keys().copied()
+    }
+
     /// Read up to 128 KiB without decoding. A successful read marks the
     /// entry recently used. A miss or error leaves eviction order intact.
     pub fn read_at(
