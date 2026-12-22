@@ -25,6 +25,9 @@ const SETTLE: Duration = Duration::from_secs(10);
 /// How long to wait before a refused batch goes out again.
 const PAUSE: Duration = Duration::from_millis(100);
 const LONGEST_PAUSE: Duration = Duration::from_secs(1);
+/// Requests that wait for Windows to take a refused batch. Each one holds a
+/// thread of Windows, which has 120 or a few more for all folders.
+const MOST_PARKED: usize = 32;
 
 struct Fill {
     view: u64,
@@ -32,6 +35,8 @@ struct Fill {
     stop: AtomicBool,
     /// Another request for the same folder waits.
     next: AtomicBool,
+    /// Windows refuses the batches at the moment.
+    parked: AtomicBool,
 }
 
 #[derive(Default)]
@@ -77,6 +82,7 @@ impl Fills {
             key,
             stop: AtomicBool::new(false),
             next: AtomicBool::new(false),
+            parked: AtomicBool::new(false),
         });
         running.push(fill.clone());
         Some(Running {
@@ -134,7 +140,8 @@ impl Running<'_> {
     /// Windows refuses a batch when the program that asked has given up. It
     /// can still attach the next program to this request without a word, so
     /// silence would leave that one waiting. Offer the batch again until
-    /// Windows takes it, sends a new request or the folder closes.
+    /// Windows takes it, sends a new request or the folder closes. If too
+    /// many folders wait like this, the first one falls silent after all.
     fn serve(
         &self,
         item: u64,
@@ -155,10 +162,9 @@ impl Running<'_> {
                 let (batch, rest) = left.split_at(left.len().min(BATCH));
                 match send(batch, entries.len(), rest.is_empty()) {
                     Err(error) if read::canceled(&error) => {
-                        if self.fill.next.load(Ordering::Acquire) {
+                        if self.fill.next.load(Ordering::Acquire) || !self.park(pause) {
                             return Ok(());
                         }
-                        self.wait(pause);
                         pause = LONGEST_PAUSE.min(pause * 2);
                         continue;
                     }
@@ -167,6 +173,7 @@ impl Running<'_> {
                 if rest.is_empty() {
                     return Ok(());
                 }
+                self.fill.parked.store(false, Ordering::Release);
                 pause = PAUSE;
                 left = rest;
             }
@@ -180,15 +187,24 @@ impl Running<'_> {
         fail();
     }
 
-    fn wait(&self, time: Duration) {
+    /// Wait before the next offer. False if this request has to make room.
+    fn park(&self, time: Duration) -> bool {
         let fill = &self.fill;
-        let ended = self
-            .fills
-            .changed
-            .wait_timeout_while(self.fills.running(), time, |_| {
-                !fill.next.load(Ordering::Acquire) && !fill.stop.load(Ordering::Acquire)
-            });
+        let running = self.fills.running();
+        fill.parked.store(true, Ordering::Release);
+        let mut parked = running
+            .iter()
+            .filter(|fill| fill.parked.load(Ordering::Acquire));
+        if parked.clone().count() > MOST_PARKED
+            && parked.next().is_some_and(|first| Arc::ptr_eq(first, fill))
+        {
+            return false;
+        }
+        let ended = self.fills.changed.wait_timeout_while(running, time, |_| {
+            !fill.next.load(Ordering::Acquire) && !fill.stop.load(Ordering::Acquire)
+        });
         drop(ended);
+        true
     }
 }
 
@@ -406,6 +422,38 @@ mod tests {
         assert_eq!(failed.get(), 1);
         assert!(!fills.failed(7));
         assert!(fills.running().is_empty());
+    }
+
+    #[test]
+    fn only_so_many_refused_requests_hold_a_thread() {
+        let fills = Fills::default();
+        let answered = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            for folder in 0..=MOST_PARKED {
+                let running = fills
+                    .begin(7, (1, 2, folder as i64), |_| Some(Arc::new(Children(1))))
+                    .unwrap();
+                let answered = &answered;
+                scope.spawn(move || {
+                    running.serve(
+                        1,
+                        |_, _, _| Err(read::refusal()),
+                        || answered.store(true, Ordering::Release),
+                    );
+                });
+            }
+            // The first one leaves without an answer, the others stay.
+            while fills.running().len() > MOST_PARKED {
+                std::thread::yield_now();
+            }
+            assert!(fills.running().iter().all(|fill| fill.key.2 != 0));
+            assert!(!answered.load(Ordering::Acquire));
+            std::thread::sleep(Duration::from_millis(300));
+            assert_eq!(fills.running().len(), MOST_PARKED);
+            fills.settle(7);
+        });
+        assert!(answered.load(Ordering::Acquire));
+        assert!(!fills.failed(7) && fills.running().is_empty());
     }
 
     #[test]

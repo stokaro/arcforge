@@ -746,7 +746,8 @@ command DLL and Explorer process do no work for the reader.
   them otherwise. A cancellation does not end a request, because Windows can
   attach the next program to it without a word. The helper offers a refused
   batch again until Windows takes it, sends a new request or the view
-  closes. If a folder cannot be filled for another reason, Windows shows it as
+  closes. At most 32 requests wait like this, because each holds a thread of
+  Windows. If a folder cannot be filled for another reason, Windows shows it as
   empty and reports no error. The helper then closes the whole view.
 - **Reads.** Full hydration lets Windows keep local file data. For that
   reason the helper accepts no passwords and skips encrypted entries.
