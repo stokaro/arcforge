@@ -698,19 +698,28 @@ request order. Borrow a range only while the cache owns its slot, and
 return copied bytes across the SDK and C boundaries. No caller receives
 a temporary path. Clear or drop the cache when leaving the archive.
 
-`FolderReaders` lends several caches over one shared listing. A long
-decode then leaves the other files readable. All copies together stay
-within one byte limit. A worker reserves room for its file before it
-decodes and evicts the oldest copies of any idle cache. It leaves a copy
-that a program read within the last second for up to ten seconds, because
-two programs that read large files would otherwise make each other decode
-again. Without enough room it waits for the other workers. A
-reader waits for a worker that is about to deliver the same file, or that
-has a copy of it in the cache it is using. It starts its own decode if that
-is shorter by more than one read-ahead batch. `prepare_folder_read_with` reports the decoded bytes and the total
+`FolderReaders` runs a few decoders over one shared listing. Each starts with
+an empty cache. A finished copy moves to a store that all readers share, so
+no decoder keeps a ready file from another program, however long its own
+program pauses. A reader waits only for a worker that is about to deliver the
+same file, or for a free decoder. It starts its own decode if that is shorter
+by more than one read-ahead batch.
+
+The limits of the store hold for copies that no program is using. A copy
+counts as in use for a second after its last read. A larger one that was not
+read to its end stays longer, one second for each 4 MiB and at most five
+minutes, because a player that goes on after a pause would otherwise wait for
+another decode. A copy over the whole byte limit does not push out the small
+ones. The disk keeps its free space reserve in any case: if a new copy does
+not fit, every copy that no program read within the last second goes, and the
+decode runs again. A copy that something else deleted is made again.
+
+`prepare_folder_read_with` reports the decoded bytes and the total
 for each attempt, including the data before the file in a solid block or
 a compressed TAR. The total grows when a damaged neighbor forces a
-second attempt. The reported count never goes back.
+second attempt. The reported count never goes back. When the second attempt
+of a streamed file skips what the program has already, it compares the
+checksum of that part.
 
 ### Read-only archive folders on Windows
 
@@ -759,7 +768,8 @@ command DLL and Explorer process do no work for the reader.
   has it drop them and starts the next attempt from the beginning.
   [The decision](decisions/archive-folder-streaming.md) has the evidence.
   Small neighbors in a solid block still get private copies, at most 128 MiB
-  together. A file has no size limit, but its volume must keep 256 MiB free. A read has no time
+  together. A file has no size limit, but its volume must keep 256 MiB free. The helper
+  looks again after every 32 MiB. A read has no time
   limit. A decoder takes at most the memory of background work, because
   thumbnails also cause reads. Windows' own disk use for files and
   thumbnails is separate. Even stored ZIP members go through the checked decode path.
@@ -857,11 +867,11 @@ reader, if available. Request direct I/O so that cached kernel pages
 cannot outlive the reader's source checks. Applications that require
 memory mapping may need a separately extracted file.
 
-Four FUSE dispatch threads serve metadata and direct reads. Three other
-workers take the reads that need decoding, with at most 128 queued jobs.
+Four FUSE dispatch threads serve metadata and direct reads. Sixteen other
+workers take the reads of compressed files, with at most 128 queued jobs.
 Reads of one file follow one another on one worker, and so do all reads of
-protected files. The others stay free for different files through
-`FolderReaders`. Interrupting a pending request replies without waiting for
+protected files. Most workers only wait for data: `FolderReaders` decodes up
+to three files at the same time. Interrupting a pending request replies without waiting for
 the current decode. The worker checks cancellation for an active job. No
 time limit ends a decode. A read holds no lock on the mounted view, so a
 moved archive can reopen during a long decode. That read then starts again
@@ -877,8 +887,8 @@ private copy from then on. Two files can stream at the same time, which leaves
 one decoder for others. A third one uses a copy, or takes the place of a
 stream that nobody has read for a second.
 
-The copies of one mounted archive share 1 GiB. A larger file gets a copy when
-no other one is in use, if the disk keeps 256 MiB free.
+The copies of one mounted archive that no program is using share 1 GiB. A
+file of any size gets a copy, if the disk keeps 256 MiB free.
 The copies are in a private folder below `/var/tmp` unless `TMPDIR` names
 another place. `/tmp` is in memory on Fedora, Arch and Debian 13, and
 [systemd](https://github.com/systemd/systemd/blob/main/docs/TEMPORARY_DIRECTORIES.md)
