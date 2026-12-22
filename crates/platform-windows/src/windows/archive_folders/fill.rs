@@ -29,6 +29,7 @@ struct Fill {
     stop: AtomicBool,
     /// Windows gave up on this request and must not get an answer.
     abandoned: AtomicBool,
+    refused: AtomicBool,
 }
 
 /// Probe only: what to do with a canceled listing.
@@ -78,7 +79,16 @@ impl Fills {
             key,
             stop: AtomicBool::new(false),
             abandoned: AtomicBool::new(false),
+            refused: AtomicBool::new(false),
         });
+        if mode().starts_with("join") {
+            while running.iter().any(|fill| fill.key == key) {
+                running = self
+                    .changed
+                    .wait(running)
+                    .unwrap_or_else(|e| e.into_inner());
+            }
+        }
         running.push(fill.clone());
         Some(Running {
             fills: self,
@@ -155,12 +165,20 @@ impl Running<'_> {
                     return Err(io::Error::other("The archive changed."));
                 }
                 let (batch, rest) = left.split_at(left.len().min(BATCH));
-                send(batch, entries.len(), rest.is_empty()).inspect_err(|error| {
-                    if read::canceled(error) {
-                        read::await_cancel(|| self.fill.abandoned());
-                        self.fill.abandon();
-                    }
-                })?;
+                let sent = send(batch, entries.len(), rest.is_empty());
+                if mode().ends_with("persist") && sent.as_ref().is_err_and(read::canceled) {
+                    // Go on as if Windows had taken the batch.
+                } else {
+                    sent.inspect_err(|error| {
+                        if read::canceled(error) {
+                            read::await_cancel(|| self.fill.abandoned());
+                            if !self.fill.abandoned() {
+                                self.fill.refused.store(true, Ordering::Release);
+                            }
+                            self.fill.abandon();
+                        }
+                    })?;
+                }
                 if rest.is_empty() {
                     return Ok(());
                 }
@@ -187,9 +205,7 @@ pub(super) unsafe extern "system" fn cancel(
             "fill cancel key={:x} request={}",
             info.TransferKey, info.RequestKey
         ));
-        if mode() != "ignore" {
-            FILLS.cancel(read::key(info));
-        }
+        FILLS.cancel(read::key(info));
     }
 }
 
@@ -237,11 +253,10 @@ pub(super) unsafe extern "system" fn fetch(
         },
         fail,
     );
-    if running.fill.abandoned() {
+    if running.fill.refused.load(Ordering::Acquire) {
         let answer = match mode() {
             "fail" => Some(STATUS_CLOUD_FILE_UNSUCCESSFUL),
             "canceled" => Some(windows_api::Win32::Foundation::STATUS_CLOUD_FILE_REQUEST_CANCELED),
-            "empty" => Some(NTSTATUS(0)),
             _ => None,
         };
         if let Some(status) = answer {

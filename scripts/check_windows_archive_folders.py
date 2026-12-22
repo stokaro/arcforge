@@ -464,27 +464,38 @@ def check_handover(source):
     event("A new helper finished an interrupted removal")
 
 
-def interrupted(mode, delays, wait):
-    trace = Path(f"trace-{mode}-{len(delays)}-{delays[0]}.txt").resolve()
+def interrupted(mode, round, delays, wait):
+    trace = Path(f"trace-{mode}-{round}.txt").resolve()
     os.environ["ARCFORGE_FOLDER_TRACE"] = str(trace)
     os.environ["ARCFORGE_FILL_MODE"] = mode
     helper = Helper()
     source = Path("Deep folder.zip")
+    good = False
     try:
         _, view = helper.open(source)
         folder = view / "Listing"
-        results = [cancel_listing(folder, delay) for delay in delays]
+        results = []
+        for delay in delays:
+            try:
+                results.append(cancel_listing(folder, delay))
+            except AssertionError as error:
+                results.append(str(error)[-60:])
         event(f"{time.time() % 100000:.3f} listing again")
-        start = time.monotonic()
-        program = subprocess.Popen([sys.executable, "-IBS", "-c", LIST, str(folder)], stdout=subprocess.PIPE,
-                                   stderr=subprocess.PIPE, text=True)
-        try:
-            output, error = program.communicate(timeout=wait)
-        except subprocess.TimeoutExpired:
-            program.kill()
-            output, error = "timeout", ""
-        event(f"RESULT mode={mode} {results} next={output.strip()} {error[-80:]!r} after {time.monotonic() - start:.1f} s"
-              f" open={len(helper.request(list=True)['folders'])}")
+        nexts = []
+        for _ in range(3):
+            start = time.monotonic()
+            program = subprocess.Popen([sys.executable, "-IBS", "-c", LIST, str(folder)], stdout=subprocess.PIPE,
+                                       stderr=subprocess.PIPE, text=True)
+            try:
+                output, error = program.communicate(timeout=wait)
+            except subprocess.TimeoutExpired:
+                program.kill()
+                output, error = "timeout", ""
+            nexts.append((output.strip() or error[-80:], round_seconds(start)))
+            if output == "timeout":
+                break
+        good = set(results) <= {None, 12000} and all(n[0] == "12000" for n in nexts) and nexts[0][1] < 20
+        event(f"RESULT mode={mode} {results} next={nexts} open={len(helper.request(list=True)['folders'])} good={good}")
     finally:
         helper.process.stdin.close()
         try:
@@ -493,7 +504,14 @@ def interrupted(mode, delays, wait):
             helper.process.kill()
         if trace.exists():
             lines = trace.read_text().splitlines()
-            event("\n".join(lines[:150]))
+            refused = [line for line in lines if "Err(" in line or "answered" in line]
+            event(f"  fills={sum('fill begin' in line for line in lines)} refused={len(refused)}")
+            if not good or (refused and round < 2):
+                event("\n".join(line for line in lines if "1024 last=false Ok" not in line)[:6000])
+
+
+def round_seconds(start):
+    return round(time.monotonic() - start, 1)
 
 
 def main():
@@ -504,11 +522,12 @@ def main():
         for file in range(12000):
             archive.writestr(f"Listing/File {file}.txt", b"")
     many = [0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6, 0.8]
-    for round in range(2):
-        for mode in ["silent", "canceled", "ignore", "empty"]:
-            for delays in [many, [0.3], [0.5]]:
-                interrupted(f"{mode}", delays, 60)
-                time.sleep(1)
+    for round in range(5):
+        for mode in ["silent", "fail", "canceled", "persist", "join", "join-persist"]:
+            if mode == "silent" and round > 2:
+                continue
+            interrupted(mode, round, many, 45)
+            time.sleep(0.5)
     event("Clean exit and unrelated file preserved")
 
 

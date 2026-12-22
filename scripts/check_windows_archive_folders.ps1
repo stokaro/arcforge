@@ -30,7 +30,7 @@ try {
     $child = Start-Process -FilePath $python -ArgumentList '-IB', '-u', 'test.py' -Credential $identity -LoadUserProfile `
         -WorkingDirectory $work -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
     try {
-        if (-not $child.WaitForExit(1500000)) { throw 'The provider test exceeded ten minutes.' }
+        if (-not $child.WaitForExit(2400000)) { throw 'The provider test exceeded ten minutes.' }
         $child.WaitForExit()
         $completed = Select-String -LiteralPath $out -Pattern '^Clean exit and unrelated file preserved$' -Quiet
         if (-not $completed -or ($null -ne $child.ExitCode -and $child.ExitCode -ne 0)) {
