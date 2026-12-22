@@ -163,6 +163,7 @@ pub(super) fn component(raw: &[u8]) -> String {
 pub(super) struct Index<'a> {
     /// Physical input when the parser switches to a payload address space.
     input: Option<Arc<dyn ReadSource>>,
+    payload_map_bytes: u64,
     source: Arc<dyn ReadSource>,
     mark_path: std::path::PathBuf,
     meter: ReadMeter,
@@ -214,6 +215,7 @@ impl<'a> Index<'a> {
             hash: Sha256::new().chain_update(source.len().to_le_bytes()),
             mark_path,
             input: None,
+            payload_map_bytes: 0,
             source,
             entries: Vec::new(),
             items: Vec::new(),
@@ -231,7 +233,10 @@ impl<'a> Index<'a> {
         origin: Arc<ImageOrigin>,
     ) -> Span {
         let map = Arc::new(map);
-        self.use_payload(map.source(Arc::clone(&self.source), self.source.identity(), origin));
+        self.use_payload(
+            map.source(Arc::clone(&self.source), self.source.identity(), origin),
+            map.retained(),
+        );
         Span::whole(self.source.len())
     }
 
@@ -239,7 +244,8 @@ impl<'a> Index<'a> {
         Arc::clone(&self.source)
     }
 
-    pub(super) fn use_payload(&mut self, source: Arc<dyn ReadSource>) {
+    pub(super) fn use_payload(&mut self, source: Arc<dyn ReadSource>, retained: u64) {
+        self.payload_map_bytes = self.payload_map_bytes.saturating_add(retained);
         self.input.get_or_insert_with(|| Arc::clone(&self.source));
         self.source = source;
     }
@@ -414,16 +420,17 @@ impl<'a> Index<'a> {
         while position < len {
             self.check()?;
             let end = (len - position).min(32768) + position;
-            let n = self
-                .source
-                .read_at(span.at + position as u64, &mut bytes[position..end])?;
+            let mut charge = 0;
+            let read = self.source.read_counted(
+                span.at + position as u64,
+                &mut bytes[position..end],
+                &mut charge,
+            );
+            self.meter.add(charge);
+            let n = read?;
             if n == 0 {
                 return Err(bad("short object read"));
             }
-            self.meter.add(
-                self.source
-                    .stored_bytes(span.at + position as u64, n as u64),
-            );
             position += n;
         }
         self.hash.update(span.at.to_le_bytes());
@@ -620,6 +627,7 @@ impl<'a> Index<'a> {
             },
             session: Arc::new(Session {
                 input,
+                payload_map_bytes: self.payload_map_bytes,
                 source: self.source,
                 origin,
                 format: format.into(),

@@ -252,7 +252,6 @@ fn add(ix: &mut Index<'_>, whole: Span, t: Track, cdg: bool) -> Result<(), Archi
             Layout::Cooked | Layout::Form2Cooked => {
                 let mut map = Mapping::with_sector(t.layout.pitch());
                 map.data(ix, span)?;
-                map.on_disc(t.lba);
                 (
                     map,
                     if t.layout == Layout::Cooked {
@@ -299,13 +298,14 @@ fn add(ix: &mut Index<'_>, whole: Span, t: Track, cdg: bool) -> Result<(), Archi
                 }
                 let mut map = Mapping::strided(stride)?;
                 map.sectors(ix, span.at, t.sectors)?;
-                map.on_disc(t.lba);
                 (map, if form2 { "dat" } else { "iso" })
             }
         };
-    let (map, extension) = parts;
+    let (mut map, extension) = parts;
+    let path = name(extension);
+    map.on_disc(t.lba, &path);
     ix.add(
-        name(extension),
+        path,
         b"",
         span.at,
         vec![Piece::Disk(Arc::new(map))],

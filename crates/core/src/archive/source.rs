@@ -95,6 +95,19 @@ pub trait ReadSource: fmt::Debug + Send + Sync {
     /// an end. An offset past the end is not an error.
     fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<usize, ArchiveError>;
 
+    /// Account for backing bytes even if a sector check fails after the
+    /// read. A direct source only needs to count successful reads.
+    fn read_counted(
+        &self,
+        offset: u64,
+        buffer: &mut [u8],
+        charged: &mut u64,
+    ) -> Result<usize, ArchiveError> {
+        let n = self.read_at(offset, buffer)?;
+        *charged = charged.saturating_add(self.stored_bytes(offset, n as u64));
+        Ok(n)
+    }
+
     /// Sector size when an enclosing volume declares it. Plain byte
     /// sources leave the choice to the partition reader.
     fn logical_sector(&self) -> Option<u64> {
@@ -648,6 +661,15 @@ impl ReadSource for SourceSlice {
     }
 
     fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<usize, ArchiveError> {
+        self.read_counted(offset, buffer, &mut 0)
+    }
+
+    fn read_counted(
+        &self,
+        offset: u64,
+        buffer: &mut [u8],
+        charged: &mut u64,
+    ) -> Result<usize, ArchiveError> {
         let Some(available) = self.length.checked_sub(offset).filter(|left| *left > 0) else {
             return Ok(0);
         };
@@ -656,7 +678,9 @@ impl ReadSource for SourceSlice {
             .offset
             .checked_add(offset)
             .ok_or_else(|| ArchiveError::InvalidArchive("source slice offset overflows".into()))?;
-        let read = self.parent.read_at(at, &mut buffer[..count])?;
+        let read = self
+            .parent
+            .read_counted(at, &mut buffer[..count], charged)?;
         // A parent that returned more than asked for would break the window.
         if read > count {
             return Err(ArchiveError::InvalidArchive(

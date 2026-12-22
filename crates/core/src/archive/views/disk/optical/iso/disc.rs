@@ -33,7 +33,10 @@ impl Disc {
         if sources.len() > MAX_TRACK as usize {
             return Err(invalid());
         }
-        ix.retain((sources.len() * size_of::<Track>()) as u64)?;
+        let retained = (size_of::<Disc>()
+            + sources.len() * (size_of::<Track>() + size_of::<Arc<dyn ReadSource>>()))
+            as u64;
+        ix.retain(retained)?;
         let mut tracks = Vec::with_capacity(sources.len());
         let mut end = 0;
         for source in sources {
@@ -70,7 +73,7 @@ impl Disc {
             tracks,
             iso,
         });
-        ix.use_payload(view.clone());
+        ix.use_payload(view.clone(), retained);
         Ok(Some(view))
     }
 
@@ -113,6 +116,15 @@ impl ReadSource for Disc {
     }
 
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<usize, ArchiveError> {
+        self.read_counted(offset, buf, &mut 0)
+    }
+
+    fn read_counted(
+        &self,
+        offset: u64,
+        buf: &mut [u8],
+        charged: &mut u64,
+    ) -> Result<usize, ArchiveError> {
         if buf.is_empty() || offset >= self.len() {
             return Ok(0);
         }
@@ -120,7 +132,8 @@ impl ReadSource for Disc {
             .track(offset)
             .ok_or_else(|| bad("missing disc sector"))?;
         let n = (t.bytes.end() - offset).min(buf.len() as u64) as usize;
-        t.source.read_at(offset - t.bytes.at, &mut buf[..n])
+        t.source
+            .read_counted(offset - t.bytes.at, &mut buf[..n], charged)
     }
 
     fn stored_bytes(&self, mut offset: u64, len: u64) -> u64 {

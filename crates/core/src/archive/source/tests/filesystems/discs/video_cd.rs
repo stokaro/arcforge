@@ -175,3 +175,74 @@ fn a_partial_slice_cannot_see_other_tracks() {
         assert!(part.disc_tracks().is_empty());
     }
 }
+
+#[test]
+fn opening_the_iso_alone_keeps_unrelated_files_and_empty_xa_records() {
+    for size in [FRAMES * 2048, 0] {
+        let (f, _) = video(START, size, true, false);
+        let doc = open(&f.0.join("Data.iso"), &budget(), None).unwrap();
+        assert!(names(&doc).iter().any(|name| name == "BLANK.TXT"));
+        if size == 0 {
+            assert_eq!(read_entry(&doc, entry(&doc, FILE)).unwrap(), b"");
+            assert!(doc.warnings.is_empty());
+        } else {
+            assert!(!names(&doc).iter().any(|name| name == FILE));
+            assert_eq!(doc.warnings.len(), 1);
+        }
+    }
+}
+
+#[test]
+fn a_sector_rejected_after_read_counts_as_input_only() {
+    let (_f, doc) = video(START, FRAMES * 2048, true, true);
+    for (inner, name) in [(&files(&doc), FILE), (&doc, "Track 02.dat")] {
+        let id = entry(inner, name);
+        let cancel = CancellationToken::new();
+        let mut stream = begin_stream(inner, &StreamLimits::default(), &cancel).unwrap();
+        let mut bytes = Vec::new();
+        assert!(matches!(
+            stream.copy_entry(id, &mut bytes, &mut |_| {}),
+            Err(ArchiveError::InvalidArchive(_))
+        ));
+        assert_eq!(bytes.len(), 4 * 2324);
+        assert_eq!(stream.totals().bytes_read, 5 * 2352);
+    }
+}
+
+#[test]
+fn equal_length_tracks_keep_distinct_source_identities() {
+    let (f, _) = video(START, FRAMES * 2048, true, false);
+    let mut second = image(PLAIN);
+    second[90 * 2048] ^= 1;
+    f.write("Second.iso", &second);
+    let cue = f.write(
+        "Equal.cue",
+        br#"FILE "Data.iso" BINARY
+ TRACK 01 MODE1/2048
+ INDEX 01 00:00:00
+FILE "Second.iso" BINARY
+ TRACK 02 MODE1/2048
+ INDEX 01 00:00:00
+"#,
+    );
+    let doc = open(&cue, &budget(), None).unwrap();
+    let inner = files(&doc);
+    let source = &inner.origin.as_ref().unwrap().source;
+    let tracks = source.disc_tracks();
+    assert_eq!(tracks.len(), 2);
+    for (i, track) in tracks.iter().enumerate() {
+        let label = format!("Track {:02}.iso", i + 1);
+        assert!(matches!(track.identity().layers.as_slice(),
+            [..,SourceLayer::Entry{entry_id,name,..},SourceLayer::LogicalDisk{..}]
+                if *entry_id==entry(&doc,&label) && *name==label));
+    }
+    assert_eq!(tracks[0].identity(), source.identity());
+    assert_ne!(tracks[0].identity(), tracks[1].identity());
+}
+
+#[test]
+fn the_disc_table_is_included_in_the_traversal_budget() {
+    let (_f, doc) = video(START, FRAMES * 2048, true, false);
+    let inner = files(&doc);
+    assert!(inner.session.map_bytes() >= 2 * size_of::<Arc<dyn ReadSource>>() as u64);
+}

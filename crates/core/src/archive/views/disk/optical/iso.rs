@@ -122,7 +122,7 @@ pub(super) fn read(ix: &mut Index<'_>, whole: Span, base: u64) -> Result<(), Arc
     facts(ix, &primary, &tree, joliet.is_some(), torito);
     if outside != 0 {
         ix.warnings.push(format!(
-            "ArcForge skipped {outside} files because the required disc sectors are missing or have a different format."
+            "ArcForge skipped {outside} {} because the required disc sectors are missing or have a different format.", if outside==1 { "file" } else { "files" }
         ));
     }
     if associated {
@@ -353,7 +353,8 @@ impl Walk<'_, '_> {
                 if extent_data {
                     let ear = u64::from(record.bytes[1]);
                     let first = record.extent().saturating_add(ear);
-                    let range = if record.form2() {
+                    let xa = record.form2();
+                    let range = if xa {
                         self.disc
                             .as_ref()
                             .filter(|_| self.block == SECTOR)
@@ -364,9 +365,13 @@ impl Walk<'_, '_> {
                     };
                     let part = match range {
                         Ok(span) => span,
-                        Err(_) if self.on_disc && record.size() == 0 => self.volume.part(0, 0)?,
+                        Err(_) if (self.on_disc || xa) && record.size() == 0 => {
+                            self.volume.part(0, 0)?
+                        }
                         Err(_)
-                            if self.on_disc && pending.is_none() && record.flags() & 0x80 == 0 =>
+                            if (self.on_disc || xa)
+                                && pending.is_none()
+                                && record.flags() & 0x80 == 0 =>
                         {
                             self.outside += 1;
                             continue;
