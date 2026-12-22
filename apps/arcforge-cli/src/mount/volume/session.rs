@@ -32,6 +32,7 @@ impl Active {
         if !next.single
             || self.view.interpretation != next.interpretation
             || !self.view.index.same_listing(&next.index)
+            || self.nested.follow(&path, cancel).is_none()
             || !pin.confirm(&path)
             || next.check_source().is_err()
         {
@@ -39,7 +40,6 @@ impl Active {
         }
         // Keep the inode numbers and cookies, but no cached members or
         // readers opened against the old name.
-        self.nested = Nested::new(&path);
         self.view = next;
         if let Some(label) = &self.label {
             let _ = label.update(&path);

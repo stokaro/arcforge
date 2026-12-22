@@ -88,6 +88,11 @@ fn the_member_is_still_a_file_and_only_the_explicit_address_enters_it() {
     assert_eq!(fs::read(&outer).unwrap(), unchanged);
     let moved = tmp.path().join("old.zip");
     fs::rename(&outer, &moved).unwrap();
+    volume.check_source().unwrap();
+    assert_eq!(volume.read(&held, 199_998, 2, &cancel).unwrap(), b"xy");
+    assert_eq!(child(&volume, guides, "Map.zip!"), inside);
+    assert_eq!(child(&volume, docs, "a.txt"), note);
+    assert_eq!(names(&volume, guides), before);
     fs::copy(&moved, &outer).unwrap();
     assert_eq!(volume.read(&held, 0, 1, &cancel), Err(Errno::ESTALE));
     assert_eq!(volume.attr(inside).unwrap_err(), Errno::ESTALE);

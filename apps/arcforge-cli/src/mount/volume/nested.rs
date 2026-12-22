@@ -20,8 +20,8 @@ const CHILD_CACHE: CacheLimits = CacheLimits {
     max_files: 16,
     max_bytes: 64 << 20,
 };
-// Lower bits are local item numbers. Reserve a fresh range on every verified
-// rename so an old open handle cannot point to a different archive.
+// Lower bits are local item numbers. A slot never changes its meaning, even
+// across a verified move. A different listing invalidates the entire mount.
 const STRIDE: u64 = 1 << 40;
 
 #[derive(Clone)]
@@ -103,6 +103,27 @@ impl Nested {
             children: RwLock::default(),
             opening: Mutex::new(()),
         }
+    }
+
+    // The volume holds the write lock. No request can still own an Arc to
+    // a child. Preserve its slot and cookies only after verifying the entire
+    // chain again at the new path. Any failure retires the whole session.
+    pub(super) fn follow(&mut self, path: &Path, cancel: &CancellationToken) -> Option<()> {
+        self.path = path.to_owned();
+        let mut children = std::mem::take(self.children.get_mut().ok()?);
+        for child in &mut children {
+            let child = Arc::get_mut(child)?;
+            let next = self.open(&child.chain, cancel).ok()?;
+            if next.interpretation != child.view.interpretation
+                || !next.index.same_listing(&child.view.index)
+                || next.check_source().is_err()
+            {
+                return None;
+            }
+            child.view = next;
+        }
+        *self.children.get_mut().ok()? = children;
+        Some(())
     }
 
     pub(super) fn at<'a>(&self, root: &'a View, ino: INodeNo) -> Result<Location<'a>, Errno> {
@@ -191,12 +212,7 @@ impl Nested {
         if slot >= MAX_VIEWS {
             return Err(Errno::ENOSPC);
         }
-        let base = root
-            .generation
-            .checked_mul(MAX_VIEWS)
-            .and_then(|g| g.checked_add(slot + 1))
-            .and_then(|n| n.checked_mul(STRIDE))
-            .ok_or(Errno::EOVERFLOW)?;
+        let base = (slot + 1) * STRIDE;
         let mut chain = here
             .child
             .as_ref()
