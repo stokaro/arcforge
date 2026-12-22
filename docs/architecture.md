@@ -748,13 +748,19 @@ command DLL and Explorer process do no work for the reader.
   empty and reports no error. The helper then closes the whole view.
 - **Reads.** Full hydration lets Windows keep local file data. For that
   reason the helper accepts no passwords and skips encrypted entries.
-  Each view decodes up to three files at the same time. Their private
-  copies take at most 1 GiB together. The private copy of a
-  file goes when Windows has all of it. A read has no time
+  Each view decodes up to three files at the same time and hands the data to
+  Windows as it comes, without a copy of its own. Windows lets no program
+  read a byte before it has the whole file. The helper holds back the last
+  piece until the decoder has checked the file, so a wrong checksum fails the
+  read. Windows keeps the pieces of an attempt that ended early. The helper
+  has it drop them and starts the next attempt from the beginning.
+  [The decision](decisions/archive-folder-streaming.md) has the evidence.
+  Small neighbors in a solid block still get private copies, at most 128 MiB
+  together. A file has no size limit, but its volume must keep 256 MiB free. A read has no time
   limit. A decoder takes at most the memory of background work, because
   thumbnails also cause reads. Windows' own disk use for files and
-  thumbnails is separate. Even stored ZIP members go through the checked decode path before the
-  first transfer. A callback transfers up to 1 MiB at a time, checking
+  thumbnails is separate. Even stored ZIP members go through the checked decode path.
+  A callback transfers up to 1 MiB at a time, checking
   cancellation and source identity. Windows gives all requests of one file
   the same key, even when a new reader follows a canceled one. The helper
   therefore tracks each request on its own and applies a cancellation to
@@ -857,6 +863,19 @@ the current decode. The worker checks cancellation for an active job. No
 time limit ends a decode. A read holds no lock on the mounted view, so a
 moved archive can reopen during a long decode. That read then starts again
 on the new path.
+
+A program that reads a compressed file over 8 MiB from its start gets the
+data as it is decoded. The decoder has its own thread. It works up to 8 MiB
+ahead and then waits for the program. The last 1 MiB stays for reads that
+arrive out of order. This is the only case in which a program sees data before
+its checksum is verified. The last read of the file waits for the check and
+fails if it is wrong. A jump ends the stream, and this open file uses a
+private copy from then on. Two files can stream at the same time, which leaves
+one decoder for others. A third one uses a copy, or takes the place of a
+stream that nobody has read for a second.
+
+The copies of one mounted archive share 1 GiB. A larger file gets a copy when
+no other one is in use, if the disk keeps 256 MiB free.
 The copies are in a private folder below `/var/tmp` unless `TMPDIR` names
 another place. `/tmp` is in memory on Fedora, Arch and Debian 13, and
 [systemd](https://github.com/systemd/systemd/blob/main/docs/TEMPORARY_DIRECTORIES.md)

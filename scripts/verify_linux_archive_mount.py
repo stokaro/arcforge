@@ -15,6 +15,7 @@ import select
 import shutil
 import signal
 import stat
+import struct
 import subprocess
 import sys
 import tarfile
@@ -456,6 +457,69 @@ def check_long_read(cli, root):
           "after a move and one interrupted reader", flush=True)
 
 
+def check_streams(cli, root):
+    """A large file read in order needs no copy. A jump makes one."""
+    disk = Path("/var/tmp") / f"arcforge-{os.getuid()}"
+    source = root / "Large.zip"
+    noise = random.Random(949).randbytes(1 << 19).hex().encode()
+    files = {
+        "Over.bin": [bytes(1 << 20)] * 1100 + [b"end"],
+        "Damaged.bin": [noise] * 24,
+    }
+    expected = {}
+    with zipfile.ZipFile(source, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
+        for name, parts in files.items():
+            hashed = hashlib.sha256()
+            with archive.open(name, "w") as file:
+                for part in parts:
+                    file.write(part)
+                    hashed.update(part)
+            expected[name] = hashed.digest()
+        crc = struct.pack("<I", archive.getinfo("Damaged.bin").CRC)
+    raw = source.read_bytes()
+    require(raw.count(crc) == 2, "the checksum is not unique")
+    source.write_bytes(raw.replace(crc, bytes([crc[0] ^ 1]) + crc[1:]))
+
+    def copied():
+        sizes = [p.stat().st_blocks * 512 for p in disk.rglob("*") if p.is_file()]
+        return sum(sizes) - before
+
+    env = mount_environment(root)
+    del env["TMPDIR"]
+    before = 0
+    before = copied()
+    child = subprocess.Popen([cli, "mount", "--json", source], env=env, text=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+    try:
+        point = Path(json.loads(child.stdout.readline())["data"]["path"])
+        hashed, most = hashlib.sha256(), 0
+        with (point / "Over.bin").open("rb", buffering=0) as file:
+            while part := file.read(16 << 20):
+                hashed.update(part)
+                most = max(most, copied())
+        require(hashed.digest() == expected["Over.bin"], "contents of a streamed file")
+        require(most < 1 << 20, f"a stream left {most} bytes on the disk")
+        output = root / "Damaged copy.bin"
+        copy = subprocess.run(["cp", point / "Damaged.bin", output], capture_output=True)
+        require(copy.returncode != 0, "cp accepted a file with a bad checksum")
+        output.unlink(missing_ok=True)
+        with (point / "Over.bin").open("rb", buffering=0) as file:
+            require(file.read(4096) == bytes(4096), "the start of a file")
+            file.seek(-3, os.SEEK_END)
+            require(file.read(4096) == b"end", "the end of a file")
+            require(copied() > 1 << 30, "a jump left no copy")
+        child.terminate()
+        child.wait(timeout=15)
+        require(copied() <= 0, "private copy left after a jump")
+    finally:
+        if child.poll() is None:
+            child.terminate()
+            child.wait(timeout=15)
+        child.stdout.close()
+        source.unlink()
+    print("Large files: streamed, checked at the end, copied after a jump", flush=True)
+
+
 def check_copies_on_disk(cli, root):
     """Without TMPDIR, unpacked copies must not go to a /tmp in memory."""
     disk = Path("/var/tmp") / f"arcforge-{os.getuid()}"
@@ -758,6 +822,7 @@ def verify(cli, *, stress):
         check_abandoned_reader(cli, root, source)
         check_long_read(cli, root)
         check_copies_on_disk(cli, root)
+        check_streams(cli, root)
         if stress:
             check_wide_folder(cli, root)
     finally:

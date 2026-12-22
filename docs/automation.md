@@ -152,7 +152,7 @@ A reader that already has data may keep it.
 
 **Limits.** Windows can retain files it has read. This view excludes
 encrypted files and requires visible names. Use **Extract** for protected
-files, entries larger than 1 GiB or items the folder left out. A status
+files or items the folder left out. A status
 message counts omissions. Apps can keep thumbnails, local copies and
 history after you close a folder. A crash can also leave local data until
 the next time you open a folder. See [storage and cleanup](architecture.md#read-only-archive-folders-on-windows).
@@ -240,9 +240,11 @@ to authorize the new location.
 
 #### Read ordinary files
 
-Opening the folder does not unpack the whole archive. An application
-that reads a compressed member, including a thumbnail generator, can
-cause `afc` to decode that file to private temporary storage. For solid
+Opening the folder does not unpack the archive. A program that reads a
+large file from start to end, such as `cp`, gets the data as `afc` decodes it.
+If the checksum is wrong, the last read fails, so check for errors before you
+use what you copied. A program that jumps in a compressed file, or reads one
+of up to 8 MiB, causes `afc` to decode that file to private temporary storage. For solid
 7z and compressed TAR, `afc` can keep earlier files in the same
 directory and stream, even across a large file. It can also read
 ahead through adjacent files of at most 512 KiB each. A [batch](architecture.md#read-only-archive-folders-on-linux)
@@ -251,9 +253,10 @@ holds up to 16 files and 4 MiB in total, including the requested file.
 Up to three files decode at the same time. The copies of one mounted
 archive take at most 1 GiB together, and those of each nested folder at
 most 64 MiB. The oldest copies go first. A single file larger than that
-fails with `EFBIG` if it has to be decoded. The copies are below `/var/tmp`,
+gets a copy when no other one is in use. The copies are below `/var/tmp`,
 because `/tmp` is in memory on many systems. Set `TMPDIR` to use another
-folder. ArcForge leaves 256 MiB of that disk free. A file late in a solid
+folder. ArcForge leaves 256 MiB of that disk free, and a read that needs more
+fails with `ENOSPC`. A file late in a solid
 archive can take long. The read has no time limit, and other files stay
 readable meanwhile. Interrupt the program to stop it. Stored ZIP and
 ordinary uncompressed TAR files can be read in ranges. Use `afc test` for
