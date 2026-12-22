@@ -79,7 +79,7 @@ agreed unless noted.
   made 9,952 of 12,000 files look like the whole folder. ArcForge now
   ignores the cancellation. It offers a refused batch again until Windows
   takes it, asks anew or the folder closes. The next listing was then complete
-  in all of 160 runs with 8 to 12 interrupted ones before it, after 21 s at
+  in all of 237 runs with 8 to 12 interrupted ones before it, after 25 s at
   most for 30,000 files. A pause of up to 200 s in between changed nothing.
 - A folder that the provider refused to fill looked empty to another
   program, without an error. Opening a known name inside it returned error
