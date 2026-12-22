@@ -1016,7 +1016,8 @@ are Windows, macOS, and Linux on x86-64 and ARM64. [FreeBSD core and CLI
 portability](freebsd.md) is secondary.
 
 On Windows, [`arcforge.exe`](../apps/arcforge/src/main.rs) uses the GUI
-subsystem. `afc.exe` and `arcforge-sfx.exe` use the console subsystem so
+subsystem. `afc.exe`, `arcforge-sfx.exe` and the Arm64 bundle's additional
+`arcforge-sfx-x64.exe` use the console subsystem so
 terminal users and scripts can read their output and exit status. The
 [package verifier](../xtask/src/package.rs) checks the PE subsystem of
 each executable.

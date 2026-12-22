@@ -279,6 +279,12 @@ computer. The program has no dependency on a graphical interface library,
 which `cargo xtask layers` checks, needs no display for archive work and
 makes no network connection of its own.
 
+An option with `value_optional: true` accepts its bare spelling. When
+`requires_equals: true` is present, attach the value with `=`. For example,
+on Windows `afc create Photos.exe Photos --format 7z --self-extracting=x64`
+chooses the x64 program. Omitting `=x64` chooses the native program. A
+separate word after this flag is a file name.
+
 ### Packaged CLI verification
 
 The six release targets run the workspace command contract and exercise the
