@@ -392,6 +392,7 @@ fn skip_reason(reason: SkipReason) -> &'static str {
         SkipReason::LinkNotCreated => "the system did not create the link",
         SkipReason::SpecialFile => "devices and FIFOs are not created",
         SkipReason::UnknownType => "the entry type has no file to create",
+        SkipReason::NotRead => "the entry could not be read. See its details for the reason",
         SkipReason::LinkUnresolved => "the hard link names no file in the archive",
         SkipReason::Superseded => "a later entry has the same path",
         SkipReason::MacMetadataFolder => "it held only macOS metadata",

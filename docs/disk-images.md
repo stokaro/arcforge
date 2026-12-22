@@ -375,6 +375,16 @@ when there are no extended attributes. Extraction on macOS applies it as the fil
 metadata; elsewhere **Keep** writes the `._name` file. The private
 `com.apple.system.*` attributes and the decmpfs header are not copied.
 
+An unreadable member stays in the listing with a **Not read** detail.
+An unknown Apple compression type affects only the file that uses it.
+An empty attribute name, a name longer than 127 bytes or an AppleDouble
+member of 4 GiB or more prevents only the synthetic `._name` file from
+being built. The data fork remains available. Preview and direct reads
+return the reason. Extraction skips that entry with `not_read`, preserves
+other files and never writes an empty substitute. Damaged trees, invalid
+compression headers, failed checksums and exhausted budgets still stop the
+operation.
+
 Opening checks every B-tree node's kind, level and record offsets and the
 counts its header keeps; on APFS also each object's Fletcher-64 checksum,
 type and transaction. Every catalog record or inode must be reached from

@@ -669,6 +669,15 @@ pub(crate) fn layout(
     attributes: &[(&str, u64)],
     resource_fork: u64,
 ) -> Result<Vec<u8>, &'static str> {
+    if attributes.len() > usize::from(u16::MAX) {
+        return Err("The number of extended attributes exceeds 65,535.");
+    }
+    if attributes
+        .iter()
+        .any(|(name, _)| name.is_empty() || name.len() > MAX_NAME_BYTES)
+    {
+        return Err("An extended attribute name is empty or longer than 127 bytes.");
+    }
     let mut data = HEADER.to_vec();
     data.extend_from_slice(b"Mac OS X        ");
     data.extend_from_slice(&2_u16.to_be_bytes());
@@ -678,14 +687,20 @@ pub(crate) fn layout(
         .map(|(name, _)| (ATTR_ENTRY_BYTES + name.len() + 1 + 3) & !3)
         .sum();
     let data_start = finder_start + FINDER_INFO_BYTES + ATTR_PAD + ATTR_HEADER_BYTES + entries;
-    let data_length = attributes
-        .iter()
-        .try_fold(0_u64, |sum, (_, value)| sum.checked_add(*value))
-        .ok_or("attribute values too long")?;
-    let narrow = |n: u64| u32::try_from(n).map_err(|_| "AppleDouble member over 4 GiB");
-    let attributes_end = narrow(data_start as u64 + data_length)?;
+    const TOO_LARGE: &str = "The AppleDouble member must be smaller than 4 GiB.";
+    let narrow = |n: u64| u32::try_from(n).map_err(|_| TOO_LARGE);
+    let data_length = attributes.iter().try_fold(0_u64, |sum, (_, value)| {
+        sum.checked_add(*value).ok_or(TOO_LARGE)
+    })?;
+    let attributes_end = narrow(
+        (data_start as u64)
+            .checked_add(data_length)
+            .ok_or(TOO_LARGE)?,
+    )?;
     let finder_end = attributes_end;
-    let fork_end = narrow(u64::from(finder_end) + resource_fork)?;
+    let fork_end = finder_end
+        .checked_add(narrow(resource_fork)?)
+        .ok_or(TOO_LARGE)?;
     for (id, start, end) in [
         (FINDER_INFO, finder_start as u32, finder_end),
         (RESOURCE_FORK, finder_end, fork_end),
@@ -695,13 +710,6 @@ pub(crate) fn layout(
         data.extend_from_slice(&(end - start).to_be_bytes());
     }
     data.extend_from_slice(&finder_info);
-    if attributes.len() > usize::from(u16::MAX)
-        || attributes
-            .iter()
-            .any(|(name, _)| name.is_empty() || name.len() > MAX_NAME_BYTES)
-    {
-        return Err("unsupported attribute names");
-    }
     data.extend_from_slice(&[0; ATTR_PAD]);
     data.extend_from_slice(ATTR_MAGIC);
     data.extend_from_slice(&0_u32.to_be_bytes());
