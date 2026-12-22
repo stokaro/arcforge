@@ -4477,20 +4477,37 @@ fn nested_save_rejects_parent_conflicts_and_leaves_the_saved_child() {
     }
     let staged = stage_nested_replacement(&parent, &saved, edits, &cancel).unwrap();
     let result_path = folder.0.join("result.zip");
-    assert!(matches!(
-        crate::archive::save_archive_copy(
-            &parent,
-            ArchiveEdits {
-                files: &staged,
-                ..edits
-            },
-            &result_path,
-            &StreamLimits::user_started(),
-            &stopped,
-        ),
-        Err(ArchiveError::Cancelled)
-    ));
-    assert!(!result_path.exists());
+    let contents = || {
+        fs::read_dir(&folder.0)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let before = contents();
+    let reached_review = std::cell::Cell::new(false);
+    let at_review = CancellationToken::new();
+    let result = crate::archive::save_archive_reviewed(
+        &parent,
+        ArchiveEdits {
+            files: &staged,
+            ..edits
+        },
+        crate::archive::SaveTarget::NewFile(&result_path),
+        &StreamLimits::user_started(),
+        &at_review,
+        &|review| {
+            assert!(review.file_metadata.stage_verified);
+            assert!(!reached_review.replace(true));
+            assert!(!result_path.try_exists().unwrap());
+            assert_ne!(contents(), before);
+            at_review.cancel();
+            Ok(crate::archive::RewriteReviewDecision::Approved)
+        },
+    );
+    assert!(reached_review.get());
+    assert!(matches!(result, Err(ArchiveError::Cancelled)));
+    assert_eq!(contents(), before);
+    assert!(!result_path.try_exists().unwrap());
     assert_eq!(fs::read(&outer).unwrap(), original);
     assert_eq!(fs::read(&saved_path).unwrap(), edited);
     assert!(matches!(
