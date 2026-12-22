@@ -97,11 +97,11 @@ impl Filesystem for Folder {
         Ok(())
     }
 
-    fn lookup(&self, _req: &Request, parent: INodeNo, name: &OsStr, reply: ReplyEntry) {
+    fn lookup(&self, req: &Request, parent: INodeNo, name: &OsStr, reply: ReplyEntry) {
         let attr = self
             .activity
-            .touch()
-            .and_then(|()| self.source.lookup_attr(parent, name));
+            .begin(req.request_id().0)
+            .and_then(|request| self.source.lookup_attr(parent, name, &request.cancel));
         match attr {
             Ok(attr) => reply.entry(&TTL, &attr, Generation(0)),
             Err(error) => reply.error(error),

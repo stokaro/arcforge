@@ -1021,7 +1021,10 @@ fn smoke_uses_empty_path(arguments: &[&str]) -> bool {
 /// and refuse the request with its usage (exit 2), not fail to start.
 fn check_helpers(directory: &Path, target: &Target) -> Result<()> {
     for helper in target.helpers() {
-        let (file, helper) = (helper.file, helper.package);
+        let file = helper.file;
+        // A self-extracting program reports the installed stem. Both CPU
+        // builds come from the same Cargo package.
+        let helper = file.strip_suffix(".exe").unwrap_or(file);
         let rebuild = target.rebuild();
         let output = Command::new(directory.join(file))
             .current_dir(directory)

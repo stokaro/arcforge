@@ -479,3 +479,157 @@ fn apfs_refuses_encryption_and_fusion_rather_than_listing_part() {
     // NX_INCOMPAT_FUSION in every container superblock.
     unsupported(&changed(&original, 1, 0, true, |o| o[65] |= 1), "Fusion");
 }
+
+fn assert_unread_item(bytes: &[u8], name: &str, reason: &str) {
+    use crate::archive::registry::EntryAccess;
+    use crate::archive::{ExtractionLimits, ExtractionSelection, extract_archive};
+    let dir = Folder::new();
+    let file = dir.write("Field Kit", bytes);
+    let doc = open(&file, &budget(), None).unwrap();
+    let id = entry(&doc, name);
+    let row = doc.entry(id).unwrap();
+    assert!(row.warnings.iter().any(|w| w.contains(reason)), "{row:?}");
+    assert!(
+        doc.session
+            .metadata_properties(Some(id))
+            .format_details
+            .iter()
+            .any(|d| d.value.contains(reason))
+    );
+    for access in [EntryAccess::Preview, EntryAccess::Extract] {
+        assert!(
+            matches!(doc.check_entry(access,id), Err(ArchiveError::Unsupported(r)) if r.contains(reason))
+        );
+    }
+    assert!(
+        matches!(read_entry(&doc, id), Err(ArchiveError::Unsupported(r)) if r.contains(reason))
+    );
+    let guide = entry(&doc, "Docs/Guide.txt");
+    assert_eq!(read_entry(&doc, guide).unwrap(), b"Blue notes.\n");
+    use crate::archive::folder_index::{FolderIndex, FolderPlatform, ItemId};
+    for platform in [
+        FolderPlatform::Linux,
+        FolderPlatform::Windows,
+        FolderPlatform::MacOs,
+    ] {
+        let index = FolderIndex::build(
+            &doc,
+            platform,
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        let docs = index.lookup(ItemId::ROOT, "Docs").unwrap();
+        let good = index.lookup(docs, "Guide.txt").unwrap();
+        assert_eq!(index.item(good).unwrap().data_entry, Some(guide));
+        let unavailable = index.item(index.for_entry(id).unwrap()).unwrap();
+        assert_eq!(unavailable.source, Some(id));
+        assert_eq!(unavailable.data_entry, None);
+    }
+    let out = dir.0.join("saved");
+    let report = extract_archive(
+        &doc,
+        &ExtractionSelection::ExactEntries(vec![id, guide]),
+        &out,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.skipped.len(), 1);
+    assert_eq!(report.skipped[0].entry_id, Some(id));
+    assert_eq!(
+        report.skipped[0].reason,
+        crate::archive::SkipReason::NotRead
+    );
+    if name.starts_with("._") {
+        assert_eq!(row.container.size, None);
+        assert_eq!(
+            read_entry(&doc, entry(&doc, "Notes.txt")).unwrap(),
+            b"Resource notes.\n"
+        );
+    } else {
+        assert_eq!(row.container.size, Some(300000));
+    }
+    assert!(!out.join(name).exists());
+    assert_eq!(
+        fs::read(out.join("Docs/Guide.txt")).unwrap(),
+        b"Blue notes.\n"
+    );
+    assert_eq!(fs::read(file).unwrap(), bytes);
+}
+
+#[test]
+fn unknown_apple_compression_leaves_the_other_files_readable() {
+    for (sample, apfs) in [(HFSPLUS, false), (HFSX, false), (APFS, true)] {
+        let mut bytes = image(sample);
+        // HFSX also has a stale copy in the journal. Change the live attributes tree.
+        let start = if apfs {
+            0
+        } else {
+            be32(&bytes, 1024 + 352 + 16) * be32(&bytes, 1024 + 40)
+        };
+        let at = start
+            + bytes[start..]
+                .windows(16)
+                .position(|v| v.starts_with(b"fpmc") && v[8..] == 300000_u64.to_le_bytes())
+                .unwrap();
+        bytes[at + 4..at + 8].copy_from_slice(&99_u32.to_le_bytes());
+        if apfs {
+            let block = at / 4096 * 4096;
+            seal(&mut bytes[block..block + 4096]);
+        }
+        assert_unread_item(&bytes, "Compressed/Zeros.bin", "type 99");
+    }
+}
+
+#[test]
+fn an_empty_apple_attribute_name_only_blocks_its_appledouble_entry() {
+    let mut bytes = image(HFSPLUS);
+    let key: Vec<u8> = "com.example.note"
+        .encode_utf16()
+        .flat_map(u16::to_be_bytes)
+        .collect();
+    let start = bytes.windows(key.len()).position(|v| v == key).unwrap();
+    assert_eq!(be16(&bytes, start - 2), 16);
+    bytes[start - 2..start].fill(0);
+    assert_unread_item(&bytes, "._Notes.txt", "attribute name");
+}
+
+#[test]
+fn appledouble_size_and_name_limits_apply_before_reading_any_fork_bytes() {
+    let layout = |name: &str, value: u64, resource| {
+        apple_double::layout([0; 32], &[(name, value)], resource)
+    };
+    let name = "n".repeat(127);
+    let header = layout(&name, 0, 0).unwrap();
+    let space = u64::from(u32::MAX) - header.len() as u64;
+    assert_eq!(layout(&name, 1, space - 1).unwrap().len(), header.len());
+    for (attr, fork) in [
+        (0, space + 1),
+        (space + 1, 0),
+        (1, space),
+        (u64::MAX, 0),
+        (0, u64::MAX),
+    ] {
+        assert!(layout(&name, attr, fork).unwrap_err().contains("4 GiB"));
+    }
+    assert!(
+        layout(&"a".repeat(128), 0, 0)
+            .unwrap_err()
+            .contains("attribute name")
+    );
+    assert!(
+        layout(&"é".repeat(64), 0, 0)
+            .unwrap_err()
+            .contains("attribute name")
+    );
+}
+
+#[test]
+fn broken_decmpfs_headers_remain_structural_errors() {
+    let mut bytes = image(HFSPLUS);
+    let at = bytes.windows(4).position(|w| w == b"fpmc").unwrap();
+    bytes[at] ^= 1;
+    invalid(&bytes, "decmpfs header");
+}

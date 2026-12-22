@@ -41,6 +41,9 @@ pub struct SevenZipWriteOptions {
     /// Write a self-extracting archive for Windows: the program the Windows
     /// package carries, then the 7z (#120). The new file is a `.exe`.
     pub self_extracting: bool,
+    /// Use the x64 program even when creating the archive on Arm64.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sfx_x64: bool,
 }
 
 impl Default for SevenZipWriteOptions {
@@ -59,6 +62,7 @@ impl SevenZipWriteOptions {
             threads: None,
             solid_block_size: None,
             self_extracting: false,
+            sfx_x64: false,
         }
     }
 
@@ -67,6 +71,7 @@ impl SevenZipWriteOptions {
         use PresetSetting as S;
         let stored = self.level == 0;
         [
+            (self.sfx_x64 && !self.self_extracting).then_some((S::Format, "An x64 extraction program requires a self-extracting archive")),
             (!SEVENZ_LEVELS.contains(&self.level)).then_some((S::Level, "7z level must be 0 through 9")),
             self.dictionary_size.and_then(|size| {
                 if stored {
@@ -141,8 +146,15 @@ impl SevenZipWriteOptions {
         } else {
             method
         };
-        if self.self_extracting {
-            format!("{method}, self-extracting for Windows")
+        if self.sfx_x64 {
+            format!("{method}, self-extracting for Windows x64")
+        } else if self.self_extracting {
+            let cpu = if cfg!(target_arch = "aarch64") {
+                "Arm64"
+            } else {
+                "x64"
+            };
+            format!("{method}, self-extracting for Windows {cpu}")
         } else {
             method
         }

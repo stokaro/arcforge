@@ -36,6 +36,19 @@ pub(crate) struct Helper {
     /// self-extracting program is copied into the archives users make, and
     /// carries the licenses of exactly the code its own features include.
     pub alone: bool,
+    /// Cargo target and output filename when a second build is shipped
+    /// under a distinct name beside the native program.
+    cross: Option<(&'static str, &'static str)>,
+}
+
+impl Helper {
+    pub fn build_target<'a>(&self, native: &'a str) -> &'a str {
+        self.cross.map_or(native, |(target, _)| target)
+    }
+
+    pub fn output(&self) -> &'static str {
+        self.cross.map_or(self.file, |(_, file)| file)
+    }
 }
 
 /// One architecture of the universal bundle.
@@ -178,24 +191,43 @@ impl Target {
 
     /// Executables installed next to the GUI: on Linux, the GTK alert
     /// helper (#172), which ArcForge finds beside its own executable; on
-    /// Windows, the program that starts a self-extracting 7z archive
-    /// (#120), which ArcForge copies into each one it creates.
+    /// Windows, the native program that starts a self-extracting archive
+    /// and on Arm64, a second copy for x64 recipients.
     pub fn helpers(&self) -> &'static [Helper] {
+        const NATIVE: Helper = Helper {
+            package: "arcforge-sfx",
+            file: "arcforge-sfx.exe",
+            alone: true,
+            cross: None,
+        };
         if self.target.contains("linux") {
             &[Helper {
                 package: "arcforge-alert-gtk",
                 file: "arcforge-alert-gtk",
                 alone: false,
+                cross: None,
             }]
+        } else if self.target == "aarch64-pc-windows-msvc" {
+            &[
+                NATIVE,
+                Helper {
+                    file: "arcforge-sfx-x64.exe",
+                    cross: Some(("x86_64-pc-windows-msvc", NATIVE.file)),
+                    ..NATIVE
+                },
+            ]
         } else if self.target.contains("windows") {
-            &[Helper {
-                package: "arcforge-sfx",
-                file: "arcforge-sfx.exe",
-                alone: true,
-            }]
+            &[NATIVE]
         } else {
             &[]
         }
+    }
+
+    pub fn binary_target(&self, path: &Path) -> &str {
+        self.helpers()
+            .iter()
+            .find(|helper| path.file_name().is_some_and(|name| name == helper.file))
+            .map_or(&self.target, |helper| helper.build_target(&self.target))
     }
 
     /// Libraries installed next to the GUI: on Windows, the Explorer

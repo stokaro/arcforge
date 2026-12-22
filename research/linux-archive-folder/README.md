@@ -871,9 +871,10 @@ includes separate tasks for the optional host service
     mount channel, disable **Open as Folder** with a reason. Keep browsing,
     editing and extraction available. The [optional host service study](flatpak.md)
     is a separate task for a future release.
-14. **Nested archives in a mounted folder.** Show an archive inside the mount
-    as a folder when it is opened, following the same-window decision for
-    nested archives.
+14. **Nested archives in a mounted folder.** [Implemented](../../docs/automation.md#read-an-archive-as-a-folder-on-linux).
+    Use the location bar to enter `Atlas.zip!`. The regular file stays
+    available as `Atlas.zip`. [Files and Dolphin](../../screenshots/nested-archive-folders/README.md)
+    show how to go back and copy the original.
 15. **Stress and fuzz the mount.** Hostile names and links, folders with
     100,000 entries, parallel readers, killed readers, unmount while busy, and
     an archive replaced during a read.

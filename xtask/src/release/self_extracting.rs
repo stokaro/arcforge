@@ -136,8 +136,10 @@ fn listed_entries(listing: &str) -> Result<BTreeMap<String, bool>> {
 
 /// What the CLI's JSON, 7-Zip's output and the two trees say about the new
 /// archive, checked against the bundle's program.
-pub(super) fn checks(
+fn checks(
     report: &Value,
+    name: &str,
+    architecture: &str,
     program: &[u8],
     seven_zip: SevenZipOutput<'_>,
     input: &BTreeMap<String, Option<String>>,
@@ -146,13 +148,14 @@ pub(super) fn checks(
     let sfx = &report["data"]["report"]["self_extracting"];
     let program_sha256 = format!("{:x}", Sha256::digest(program));
     let length = program.len() as u64;
-    if sfx["program"] != PROGRAM
+    if sfx["program"] != name
+        || sfx["architecture"] != architecture
         || sfx["program_sha256"] != program_sha256
         || sfx["program_bytes"] != length
         || sfx["archive_offset"] != length
     {
         return Err(format!(
-            "the CLI did not report the bundle's {PROGRAM} ({length} bytes, SHA-256 {program_sha256}): {sfx}"
+            "the CLI did not report the bundle's {name} for {architecture} ({length} bytes, SHA-256 {program_sha256}): {sfx}"
         )
         .into());
     }
@@ -204,7 +207,8 @@ pub(super) fn checks(
         .into());
     }
     Ok(json!({
-        "program": PROGRAM,
+        "program": name,
+        "architecture": architecture,
         "program_bytes": length,
         "program_sha256": program_sha256,
         "entries": input.len(),
@@ -220,16 +224,46 @@ pub(super) fn verify(directory: &Path, target: &Target) -> Result<Option<Value>>
         return Ok(None);
     }
     let seven_zip = seven_zip()?;
-    write_input(directory)?;
     let cli = directory.join(target.cli()?);
+    let native = target
+        .target
+        .split_once('-')
+        .ok_or("missing target architecture")?
+        .0;
+    let mut result = verify_one(directory, &cli, &seven_zip, PROGRAM, native)?;
+    if let Some(helper) = target
+        .helpers()
+        .iter()
+        .find(|h| h.output() == PROGRAM && h.file != PROGRAM)
+    {
+        let work = directory.join("sfx-x64");
+        fs::create_dir(&work)?;
+        result["compatible_x64"] = verify_one(&work, &cli, &seven_zip, helper.file, "x86_64")?;
+    }
+    Ok(Some(result))
+}
+
+fn verify_one(
+    directory: &Path,
+    cli: &Path,
+    seven_zip: &Path,
+    name: &str,
+    architecture: &str,
+) -> Result<Value> {
+    write_input(directory)?;
+    let option = if name == PROGRAM {
+        "--self-extracting"
+    } else {
+        "--self-extracting=x64"
+    };
     let created = super::run_smoke_command(
         directory,
         "sfx-create",
-        Command::new(&cli).args([
+        Command::new(cli).args([
             "create",
             "--format",
             "7z",
-            "--self-extracting",
+            option,
             "--solid",
             "--json",
             "--",
@@ -238,7 +272,11 @@ pub(super) fn verify(directory: &Path, target: &Target) -> Result<Option<Value>>
         ]),
     )?;
     let report: Value = serde_json::from_slice(&created)?;
-    let program = fs::read(directory.join(PROGRAM))?;
+    let program = fs::read(cli.with_file_name(name))?;
+    let executable = fs::read(directory.join(ARCHIVE))?;
+    if !executable.starts_with(&program) {
+        return Err(format!("{ARCHIVE} does not start with the packaged {name}").into());
+    }
     if directory.join(OUTPUT).exists() {
         return Err(format!("{OUTPUT} exists before the self-extracting archive runs").into());
     }
@@ -268,22 +306,24 @@ pub(super) fn verify(directory: &Path, target: &Target) -> Result<Option<Value>>
     let archive = super::run_smoke_command(
         directory,
         "sfx-7zip-list",
-        Command::new(&seven_zip).args(["l", "-slt", ARCHIVE]),
+        Command::new(seven_zip).args(["l", "-slt", ARCHIVE]),
     )?;
     // Without the switch, 7-Zip on Windows prints names in the system's code
     // page and replaces what does not fit.
     let entries = super::run_smoke_command(
         directory,
         "sfx-7zip-entries",
-        Command::new(&seven_zip).args(["l", "-ba", "-sccUTF-8", ARCHIVE]),
+        Command::new(seven_zip).args(["l", "-ba", "-sccUTF-8", ARCHIVE]),
     )?;
     let test = super::run_smoke_command(
         directory,
         "sfx-7zip-test",
-        Command::new(&seven_zip).args(["t", ARCHIVE]),
+        Command::new(seven_zip).args(["t", ARCHIVE]),
     )?;
     let mut result = checks(
         &report,
+        name,
+        architecture,
         &program,
         SevenZipOutput {
             archive: &String::from_utf8_lossy(&archive).replace("\r\n", "\n"),
@@ -293,12 +333,9 @@ pub(super) fn verify(directory: &Path, target: &Target) -> Result<Option<Value>>
         &input,
         &output,
     )?;
-    result["archive_sha256"] = json!(format!(
-        "{:x}",
-        Sha256::digest(fs::read(directory.join(ARCHIVE))?)
-    ));
+    result["archive_sha256"] = json!(format!("{:x}", Sha256::digest(&executable)));
     result["seven_zip"]["program"] = json!(seven_zip.display().to_string());
-    Ok(Some(result))
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -338,7 +375,16 @@ mod tests {
         input: &BTreeMap<String, Option<String>>,
         output: &BTreeMap<String, Option<String>>,
     ) -> bool {
-        checks(report, &[7_u8; 4096], seven_zip, input, output).is_err()
+        checks(
+            report,
+            PROGRAM,
+            "x86_64",
+            &[7_u8; 4096],
+            seven_zip,
+            input,
+            output,
+        )
+        .is_err()
     }
 
     #[test]
@@ -349,9 +395,35 @@ mod tests {
             entries: ENTRIES,
             test: TEST,
         };
-        let checked = checks(&report(&program), &program, good, &trees(), &trees())?;
+        let checked = checks(
+            &report(&program),
+            PROGRAM,
+            "x86_64",
+            &program,
+            good,
+            &trees(),
+            &trees(),
+        )?;
         assert_eq!(checked["seven_zip"]["offset"], 4096);
         assert_eq!(checked["files"], 2);
+        let mut wrong_cpu = report(&program);
+        wrong_cpu["data"]["report"]["self_extracting"]["architecture"] = json!("aarch64");
+        assert!(refused(&wrong_cpu, good, &trees(), &trees()));
+        let mut alternate = report(&program);
+        let x64 = "arcforge-sfx-x64.exe";
+        alternate["data"]["report"]["self_extracting"]["program"] = json!(x64);
+        assert!(refused(&alternate, good, &trees(), &trees()));
+        let checked = checks(
+            &alternate,
+            x64,
+            "x86_64",
+            &program,
+            good,
+            &trees(),
+            &trees(),
+        )?;
+        assert_eq!(checked["program"], x64);
+        assert_eq!(checked["architecture"], "x86_64");
 
         // Another program than the bundle's.
         assert!(refused(&report(&[8_u8; 4096]), good, &trees(), &trees()));

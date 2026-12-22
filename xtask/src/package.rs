@@ -99,12 +99,13 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         .configure(root, Some(&target), &mut build)?;
     crate::run(&mut build)?;
     for helper in delivery.helpers().iter().filter(|helper| helper.alone) {
+        let architecture = helper.build_target(&target);
         let mut alone = crate::cargo(root);
-        alone.args(["build", "--locked", "--release", "--target", &target]);
+        alone.args(["build", "--locked", "--release", "--target", architecture]);
         alone.args(["-p", helper.package]);
         delivery
             .variant
-            .configure(root, Some(&target), &mut alone)?;
+            .configure(root, Some(architecture), &mut alone)?;
         crate::run(&mut alone)?;
     }
 
@@ -143,9 +144,15 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
         copy_file(&source, &staging.join(destination))?;
     }
     for helper in delivery.helpers() {
-        let source = binary_dir.join(helper.file);
-        verify_packaged_binary(&source, delivery)?;
-        copy_file(&source, &staging.join(helper.file))?;
+        let source = delivery
+            .variant
+            .target_directory(&target_dir)
+            .join(helper.build_target(&target))
+            .join("release")
+            .join(helper.output());
+        let installed = staging.join(helper.file);
+        copy_file(&source, &installed)?;
+        verify_packaged_binary(&installed, delivery)?;
     }
     for library in delivery.libraries() {
         let source = binary_dir.join(library.file);
@@ -549,6 +556,7 @@ pub(crate) fn mode(path: &Path) -> u32 {
                 | "arcforge.exe"
                 | "afc.exe"
                 | "arcforge-sfx.exe"
+                | "arcforge-sfx-x64.exe"
                 | "arcforge-alert-gtk"
                 | "arcforge-quicklook"
                 | "arcforge-share"
@@ -654,8 +662,9 @@ pub(crate) fn verify_binary(path: &Path, target: &str) -> Result<()> {
 /// Check an executable a bundle ships: its CPU and, on macOS, the
 /// deployment target, the SDK and the libraries it loads.
 pub(crate) fn verify_packaged_binary(path: &Path, target: &crate::release::Target) -> Result<()> {
-    verify_binary(path, &target.target)?;
-    verify_complete(path, &target.target)?;
+    let architecture = target.binary_target(path);
+    verify_binary(path, architecture)?;
+    verify_complete(path, architecture)?;
     if let Some(minimum) = &target.minimum_macos {
         let gui = path.file_name().is_some_and(|name| name == "arcforge");
         // The Shortcuts extension has a minimum of its own
@@ -1225,7 +1234,7 @@ fn pe_has_expected_subsystem(file: &mut File, offset: u32, path: &Path) -> Resul
         Some("arcforge.exe") => 2_u16, // IMAGE_SUBSYSTEM_WINDOWS_GUI
         // IMAGE_SUBSYSTEM_WINDOWS_CUI: the self-extracting program runs in
         // a console window too.
-        Some("afc.exe" | "arcforge-sfx.exe") => 3_u16,
+        Some("afc.exe" | "arcforge-sfx.exe" | "arcforge-sfx-x64.exe") => 3_u16,
         _ => return Ok(true),
     };
     // The PE signature and COFF file header precede the optional header.

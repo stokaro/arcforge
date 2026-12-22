@@ -1,0 +1,453 @@
+{
+  "os": "Linux",
+  "architecture": "aarch64",
+  "rust": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "profile": "release",
+  "sizes_bytes": {
+    "small.zip": 127,
+    "installer.bin": 6426,
+    "payload.zip": 134219318,
+    "solid.7z": 19756,
+    "nested.zip": 134219438
+  },
+  "inputs": {
+    "small": "small.zip",
+    "installer": "installer.bin",
+    "zip": "payload.zip",
+    "solid": "solid.7z",
+    "nested": "nested.zip"
+  },
+  "sha256": {
+    "small.zip": "d902cf9603ebb28a837e00c19fb0598c00af7fb4cc8cac3afa606f574cbd12f6",
+    "installer.bin": "4155e7ee10f1660fb1d85d007c3614722cd00a80907756f50f2ec23ece61f631",
+    "payload.zip": "d68c089966ef14f7059bac978014f423e09fd82c36d9b23b613f21a5b64fbcf0",
+    "solid.7z": "a67f38bcb5f38899a4a205b268444dda732d7781d9b6c6a1f2a438846bf538b3",
+    "nested.zip": "0a4962cc4ea6ee25407b1d9ce6c78e5e10bb19c56efeec0e2b02354ff317207a"
+  },
+  "stop_at_bytes": 33619968,
+  "repeats": [
+    {
+      "small": {
+        "entries": 1,
+        "format": "zip",
+        "job": "small",
+        "list_ns": 396044,
+        "peak_temp_bytes": 0,
+        "preview_bytes": 11,
+        "preview_ns": 24792,
+        "preview_sha256": "ecbf796afb56a34376e32b0dafd6dd78b63287d4bd45bcebd6b11ebed5b5fcfe",
+        "stream_bytes": 11,
+        "stream_ns": 26333,
+        "temp_after_bytes": 0,
+        "stream_bytes_per_second": 417726,
+        "peak_rss_bytes": 13340672
+      },
+      "installer": {
+        "entries": 4,
+        "format": "nsis",
+        "job": "installer",
+        "list_ns": 3287722,
+        "peak_temp_bytes": 0,
+        "preview_bytes": 2160,
+        "preview_ns": 82542,
+        "preview_sha256": "25a119ae7bb2020523bd21155508659b0a4fa6dc0199890976b0f3422e2b2064",
+        "stream_bytes": 2160,
+        "stream_ns": 94917,
+        "temp_after_bytes": 0,
+        "stream_bytes_per_second": 22756724,
+        "peak_rss_bytes": 19861504
+      },
+      "zip": {
+        "entries": 16,
+        "format": "zip",
+        "job": "zip",
+        "list_ns": 201251,
+        "peak_temp_bytes": 0,
+        "preview_bytes": 8388608,
+        "preview_ns": 1069921,
+        "preview_sha256": "2c5fe446a8bc20b159ca18ede80a66c980e9c2c30c9772c16fc753e890858143",
+        "stream_bytes": 8388608,
+        "stream_ns": 1062088,
+        "temp_after_bytes": 0,
+        "stream_bytes_per_second": 7898223122,
+        "peak_rss_bytes": 21417984
+      },
+      "solid": {
+        "entries": 2,
+        "format": "7z",
+        "job": "solid",
+        "list_ns": 172084,
+        "peak_temp_bytes": 0,
+        "preview_bytes": 23,
+        "preview_ns": 24532351,
+        "preview_sha256": "6772047ef3ea73706f4a3a2353afee941ce92dea9851a468419edfd9d3c6c154",
+        "stream_bytes": 134217728,
+        "stream_ns": 40741752,
+        "temp_after_bytes": 0,
+        "stream_bytes_per_second": 3294353369,
+        "peak_rss_bytes": 22016000
+      },
+      "nested": {
+        "entries": 16,
+        "format": "zip",
+        "job": "nested",
+        "list_ns": 28655910,
+        "peak_temp_bytes": 134219318,
+        "preview_bytes": 8388608,
+        "preview_ns": 1372505,
+        "preview_sha256": "2c5fe446a8bc20b159ca18ede80a66c980e9c2c30c9772c16fc753e890858143",
+        "spool_file_bytes": 134219318,
+        "spool_removed": true,
+        "stream_bytes": 8388608,
+        "stream_ns": 1148297,
+        "temp_after_bytes": 0,
+        "stream_bytes_per_second": 7305259876,
+        "peak_rss_bytes": 22155264
+      },
+      "extract": {
+        "peak_rss_bytes": 14675968,
+        "passes": [
+          {
+            "bytes": 134217728,
+            "elapsed_us": 19955,
+            "job": "extract",
+            "pass": "first",
+            "stop_us": null
+          },
+          {
+            "bytes": 134217728,
+            "elapsed_us": 27946,
+            "job": "extract",
+            "pass": "repeat",
+            "stop_us": null
+          }
+        ]
+      },
+      "stop-extract": {
+        "peak_rss_bytes": 14675968,
+        "passes": [
+          {
+            "bytes": 33619968,
+            "elapsed_us": 8769,
+            "job": "stop-extract",
+            "pass": "stop",
+            "stop_us": 9
+          }
+        ]
+      },
+      "preview": {
+        "peak_rss_bytes": 21884928,
+        "passes": [
+          {
+            "bytes": 134217728,
+            "elapsed_us": 25102,
+            "job": "preview",
+            "pass": "first",
+            "stop_us": null
+          },
+          {
+            "bytes": 134217728,
+            "elapsed_us": 24018,
+            "job": "preview",
+            "pass": "repeat",
+            "stop_us": null
+          }
+        ]
+      },
+      "stop-preview": {
+        "peak_rss_bytes": 21393408,
+        "passes": [
+          {
+            "bytes": 33619968,
+            "elapsed_us": 6546,
+            "job": "stop-preview",
+            "pass": "stop",
+            "stop_us": 109
+          }
+        ]
+      }
+    },
+    {
+      "small": {
+        "entries": 1,
+        "format": "zip",
+        "job": "small",
+        "list_ns": 155000,
+        "peak_temp_bytes": 0,
+        "preview_bytes": 11,
+        "preview_ns": 20584,
+        "preview_sha256": "ecbf796afb56a34376e32b0dafd6dd78b63287d4bd45bcebd6b11ebed5b5fcfe",
+        "stream_bytes": 11,
+        "stream_ns": 26584,
+        "temp_after_bytes": 0,
+        "stream_bytes_per_second": 413782,
+        "peak_rss_bytes": 13340672
+      },
+      "installer": {
+        "entries": 4,
+        "format": "nsis",
+        "job": "installer",
+        "list_ns": 3115638,
+        "peak_temp_bytes": 0,
+        "preview_bytes": 2160,
+        "preview_ns": 84584,
+        "preview_sha256": "25a119ae7bb2020523bd21155508659b0a4fa6dc0199890976b0f3422e2b2064",
+        "stream_bytes": 2160,
+        "stream_ns": 84501,
+        "temp_after_bytes": 0,
+        "stream_bytes_per_second": 25561827,
+        "peak_rss_bytes": 19873792
+      },
+      "zip": {
+        "entries": 16,
+        "format": "zip",
+        "job": "zip",
+        "list_ns": 207793,
+        "peak_temp_bytes": 0,
+        "preview_bytes": 8388608,
+        "preview_ns": 1120046,
+        "preview_sha256": "2c5fe446a8bc20b159ca18ede80a66c980e9c2c30c9772c16fc753e890858143",
+        "stream_bytes": 8388608,
+        "stream_ns": 1064462,
+        "temp_after_bytes": 0,
+        "stream_bytes_per_second": 7880608232,
+        "peak_rss_bytes": 21417984
+      },
+      "solid": {
+        "entries": 2,
+        "format": "7z",
+        "job": "solid",
+        "list_ns": 155084,
+        "peak_temp_bytes": 0,
+        "preview_bytes": 23,
+        "preview_ns": 24212309,
+        "preview_sha256": "6772047ef3ea73706f4a3a2353afee941ce92dea9851a468419edfd9d3c6c154",
+        "stream_bytes": 134217728,
+        "stream_ns": 30114458,
+        "temp_after_bytes": 0,
+        "stream_bytes_per_second": 4456919928,
+        "peak_rss_bytes": 22032384
+      },
+      "nested": {
+        "entries": 16,
+        "format": "zip",
+        "job": "nested",
+        "list_ns": 27376488,
+        "peak_temp_bytes": 134219318,
+        "preview_bytes": 8388608,
+        "preview_ns": 1317339,
+        "preview_sha256": "2c5fe446a8bc20b159ca18ede80a66c980e9c2c30c9772c16fc753e890858143",
+        "spool_file_bytes": 134219318,
+        "spool_removed": true,
+        "stream_bytes": 8388608,
+        "stream_ns": 1155963,
+        "temp_after_bytes": 0,
+        "stream_bytes_per_second": 7256813583,
+        "peak_rss_bytes": 22155264
+      },
+      "extract": {
+        "peak_rss_bytes": 14675968,
+        "passes": [
+          {
+            "bytes": 134217728,
+            "elapsed_us": 19706,
+            "job": "extract",
+            "pass": "first",
+            "stop_us": null
+          },
+          {
+            "bytes": 134217728,
+            "elapsed_us": 19879,
+            "job": "extract",
+            "pass": "repeat",
+            "stop_us": null
+          }
+        ]
+      },
+      "stop-extract": {
+        "peak_rss_bytes": 14667776,
+        "passes": [
+          {
+            "bytes": 33619968,
+            "elapsed_us": 8027,
+            "job": "stop-extract",
+            "pass": "stop",
+            "stop_us": 9
+          }
+        ]
+      },
+      "preview": {
+        "peak_rss_bytes": 22061056,
+        "passes": [
+          {
+            "bytes": 134217728,
+            "elapsed_us": 25616,
+            "job": "preview",
+            "pass": "first",
+            "stop_us": null
+          },
+          {
+            "bytes": 134217728,
+            "elapsed_us": 25314,
+            "job": "preview",
+            "pass": "repeat",
+            "stop_us": null
+          }
+        ]
+      },
+      "stop-preview": {
+        "peak_rss_bytes": 21393408,
+        "passes": [
+          {
+            "bytes": 33619968,
+            "elapsed_us": 6768,
+            "job": "stop-preview",
+            "pass": "stop",
+            "stop_us": 82
+          }
+        ]
+      }
+    },
+    {
+      "small": {
+        "entries": 1,
+        "format": "zip",
+        "job": "small",
+        "list_ns": 133626,
+        "peak_temp_bytes": 0,
+        "preview_bytes": 11,
+        "preview_ns": 29334,
+        "preview_sha256": "ecbf796afb56a34376e32b0dafd6dd78b63287d4bd45bcebd6b11ebed5b5fcfe",
+        "stream_bytes": 11,
+        "stream_ns": 27917,
+        "temp_after_bytes": 0,
+        "stream_bytes_per_second": 394025,
+        "peak_rss_bytes": 13340672
+      },
+      "installer": {
+        "entries": 4,
+        "format": "nsis",
+        "job": "installer",
+        "list_ns": 3031138,
+        "peak_temp_bytes": 0,
+        "preview_bytes": 2160,
+        "preview_ns": 89208,
+        "preview_sha256": "25a119ae7bb2020523bd21155508659b0a4fa6dc0199890976b0f3422e2b2064",
+        "stream_bytes": 2160,
+        "stream_ns": 97375,
+        "temp_after_bytes": 0,
+        "stream_bytes_per_second": 22182284,
+        "peak_rss_bytes": 20221952
+      },
+      "zip": {
+        "entries": 16,
+        "format": "zip",
+        "job": "zip",
+        "list_ns": 193918,
+        "peak_temp_bytes": 0,
+        "preview_bytes": 8388608,
+        "preview_ns": 1112254,
+        "preview_sha256": "2c5fe446a8bc20b159ca18ede80a66c980e9c2c30c9772c16fc753e890858143",
+        "stream_bytes": 8388608,
+        "stream_ns": 1063547,
+        "temp_after_bytes": 0,
+        "stream_bytes_per_second": 7887388145,
+        "peak_rss_bytes": 21417984
+      },
+      "solid": {
+        "entries": 2,
+        "format": "7z",
+        "job": "solid",
+        "list_ns": 158709,
+        "peak_temp_bytes": 0,
+        "preview_bytes": 23,
+        "preview_ns": 24291726,
+        "preview_sha256": "6772047ef3ea73706f4a3a2353afee941ce92dea9851a468419edfd9d3c6c154",
+        "stream_bytes": 134217728,
+        "stream_ns": 29723873,
+        "temp_after_bytes": 0,
+        "stream_bytes_per_second": 4515485852,
+        "peak_rss_bytes": 21999616
+      },
+      "nested": {
+        "entries": 16,
+        "format": "zip",
+        "job": "nested",
+        "list_ns": 27317363,
+        "peak_temp_bytes": 134219318,
+        "preview_bytes": 8388608,
+        "preview_ns": 1347422,
+        "preview_sha256": "2c5fe446a8bc20b159ca18ede80a66c980e9c2c30c9772c16fc753e890858143",
+        "spool_file_bytes": 134219318,
+        "spool_removed": true,
+        "stream_bytes": 8388608,
+        "stream_ns": 1208422,
+        "temp_after_bytes": 0,
+        "stream_bytes_per_second": 6941786892,
+        "peak_rss_bytes": 22151168
+      },
+      "extract": {
+        "peak_rss_bytes": 14675968,
+        "passes": [
+          {
+            "bytes": 134217728,
+            "elapsed_us": 19689,
+            "job": "extract",
+            "pass": "first",
+            "stop_us": null
+          },
+          {
+            "bytes": 134217728,
+            "elapsed_us": 19690,
+            "job": "extract",
+            "pass": "repeat",
+            "stop_us": null
+          }
+        ]
+      },
+      "stop-extract": {
+        "peak_rss_bytes": 14577664,
+        "passes": [
+          {
+            "bytes": 33619968,
+            "elapsed_us": 5139,
+            "job": "stop-extract",
+            "pass": "stop",
+            "stop_us": 10
+          }
+        ]
+      },
+      "preview": {
+        "peak_rss_bytes": 21884928,
+        "passes": [
+          {
+            "bytes": 134217728,
+            "elapsed_us": 24722,
+            "job": "preview",
+            "pass": "first",
+            "stop_us": null
+          },
+          {
+            "bytes": 134217728,
+            "elapsed_us": 24404,
+            "job": "preview",
+            "pass": "repeat",
+            "stop_us": null
+          }
+        ]
+      },
+      "stop-preview": {
+        "peak_rss_bytes": 21393408,
+        "passes": [
+          {
+            "bytes": 33619968,
+            "elapsed_us": 6352,
+            "job": "stop-preview",
+            "pass": "stop",
+            "stop_us": 70
+          }
+        ]
+      }
+    }
+  ]
+}

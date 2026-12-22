@@ -17,6 +17,7 @@ use super::ArchiveError;
 
 /// The program's file name in the Windows package.
 pub(in crate::archive) const PROGRAM: &str = "arcforge-sfx.exe";
+const X64_PROGRAM: &str = "arcforge-sfx-x64.exe";
 
 /// More than the program will ever be: a larger file is not the program.
 const MAX_PROGRAM_BYTES: u64 = 16 << 20;
@@ -24,6 +25,7 @@ const MAX_PROGRAM_BYTES: u64 = 16 << 20;
 /// The program, read and checked.
 pub(super) struct Program {
     pub(super) bytes: Vec<u8>,
+    name: &'static str,
     architecture: &'static str,
 }
 
@@ -34,7 +36,7 @@ impl Program {
 
     pub(super) fn report(&self) -> Box<SelfExtractingReport> {
         Box::new(SelfExtractingReport {
-            program: PROGRAM.into(),
+            program: self.name.into(),
             architecture: self.architecture.into(),
             program_bytes: self.len(),
             program_sha256: format!("{:x}", Sha256::digest(&self.bytes)),
@@ -46,27 +48,31 @@ impl Program {
 #[cfg(test)]
 thread_local! {
     /// The program a test creates archives with, on any host.
-    static TEST_PROGRAM: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+    static TEST_PROGRAM: std::cell::RefCell<Option<(PathBuf, &'static str)>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Create archives with the program at `path` while `run` runs, on this
 /// thread.
 #[cfg(test)]
-pub(in crate::archive) fn with_program<T>(path: &Path, run: impl FnOnce() -> T) -> T {
+pub(in crate::archive) fn with_program<T>(
+    path: &Path,
+    native: &'static str,
+    run: impl FnOnce() -> T,
+) -> T {
     struct Reset;
     impl Drop for Reset {
         fn drop(&mut self) {
             TEST_PROGRAM.with(|program| program.borrow_mut().take());
         }
     }
-    TEST_PROGRAM.with(|program| *program.borrow_mut() = Some(path.to_owned()));
+    TEST_PROGRAM.with(|program| *program.borrow_mut() = Some((path.to_owned(), native)));
     let _reset = Reset;
     run()
 }
 
 /// Where the program is: next to the running ArcForge, in its Windows
 /// package. Other packages have none.
-fn location() -> Result<PathBuf, ArchiveError> {
+fn location() -> Result<(PathBuf, &'static str), ArchiveError> {
     #[cfg(test)]
     if let Some(path) = TEST_PROGRAM.with(|program| program.borrow().clone()) {
         return Ok(path);
@@ -81,16 +87,29 @@ fn location() -> Result<PathBuf, ArchiveError> {
             "ArcForge cannot tell where it is installed, so it cannot find {PROGRAM}: {error}"
         ))
     })?;
-    Ok(executable.with_file_name(PROGRAM))
+    Ok((executable.with_file_name(PROGRAM), std::env::consts::ARCH))
 }
 
 /// The program, read from the package and checked: a refusal names what
 /// is wrong with it.
-pub(super) fn program() -> Result<Program, ArchiveError> {
-    let path = location()?;
+pub(super) fn program(x64: bool) -> Result<Program, ArchiveError> {
+    let (path, native) = location()?;
+    read_program(path, native, x64)
+}
+
+fn read_program(native_path: PathBuf, native: &str, x64: bool) -> Result<Program, ArchiveError> {
+    let (path, name, expected) = if x64 && native == "aarch64" {
+        (
+            native_path.with_file_name(X64_PROGRAM),
+            X64_PROGRAM,
+            "x86_64",
+        )
+    } else {
+        (native_path, PROGRAM, native)
+    };
     let refused = |reason: &str| {
         ArchiveError::Unsupported(format!(
-            "{PROGRAM}, the program that starts a self-extracting archive, {reason}; reinstall ArcForge"
+            "{name}, the program that starts a self-extracting archive, {reason}; reinstall ArcForge"
         ))
     };
     let mut file = File::open(&path).map_err(|error| match error.kind() {
@@ -103,7 +122,16 @@ pub(super) fn program() -> Result<Program, ArchiveError> {
         .read_to_end(&mut bytes)
         .map_err(|error| refused(&format!("cannot be read: {error}")))?;
     let architecture = check(&bytes).map_err(refused)?;
+    if architecture != expected {
+        let cpu = if expected == "aarch64" {
+            "Arm64"
+        } else {
+            "x64"
+        };
+        return Err(refused(&format!("is not for {cpu} Windows")));
+    }
     Ok(Program {
+        name,
         bytes,
         architecture,
     })
@@ -294,6 +322,7 @@ mod tests {
             std::env::temp_dir().join(format!("arcforge-sfx-check-{}.exe", std::process::id())),
         );
         let program = Program {
+            name: PROGRAM,
             bytes: pe::test_program(0x8664, 0x600, b"stub"),
             architecture: "x86_64",
         };

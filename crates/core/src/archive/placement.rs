@@ -143,6 +143,9 @@ pub enum SkipReason {
     /// An entry of a type that has no file to create, such as a Solaris
     /// ACL or a GNU volume header in a TAR.
     UnknownType,
+    /// The archive lists the member but its data cannot be read. The
+    /// entry warning describes the unsupported format or representation.
+    NotRead,
     /// A hard link whose file is not in the archive, or names a folder or
     /// a device.
     LinkUnresolved,

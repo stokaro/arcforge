@@ -176,7 +176,25 @@ pub(super) fn metadata(
     }
     let sizes: Vec<(&str, u64)> = kept.iter().map(|(n, v)| (n.as_str(), v.len())).collect();
     let size = fork.map_or(0, |f| f.size);
-    let header = apple_double::layout(finder_info, &sizes, size).map_err(bad)?;
+    let path = filesystem::unix_path(parent, &format!("._{name}"))?;
+    let header = match apple_double::layout(finder_info, &sizes, size) {
+        Ok(header) => header,
+        Err(reason) => {
+            // The forks have already been checked. Only the synthesized
+            // sidecar is outside the format's limits, not the data fork.
+            ix.add(
+                path,
+                raw,
+                0,
+                vec![Piece::NotRead {
+                    reason: format!("AppleDouble metadata was not read. {reason}"),
+                    size: None,
+                }],
+                Vec::new(),
+            )?;
+            return Ok(());
+        }
+    };
     let mut pieces = vec![Piece::Ready(header)];
     for (_, value) in &kept {
         match value {
@@ -197,7 +215,6 @@ pub(super) fn metadata(
     if !kept.is_empty() {
         holds.push(format!("{} extended attributes", kept.len()));
     }
-    let path = filesystem::unix_path(parent, &format!("._{name}"))?;
     ix.add(
         path,
         raw,
@@ -238,9 +255,10 @@ pub(super) fn decompressed(
         7 | 8 => Codec::AppleLzvn,
         11 | 12 => Codec::AppleLzfse,
         _ => {
-            return Err(ArchiveError::Unsupported(format!(
-                "{path} uses Apple file compression type {method}, which ArcForge does not read."
-            )));
+            return Ok(vec![Piece::NotRead {
+                reason: format!("ArcForge cannot read Apple file compression type {method}."),
+                size: Some(size),
+            }]);
         }
     };
     if size == 0 {

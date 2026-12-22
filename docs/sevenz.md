@@ -109,7 +109,13 @@ A self-extracting 7z is a Windows program with a 7z archive after it: run, it ex
 afc create Photos.exe Photos --format 7z --self-extracting
 ```
 
-with `--level` and `--solid` as for a 7z. The file starts with `arcforge-sfx.exe`, the program the Windows package installs beside `arcforge.exe`, copied byte for byte; the 7z follows the program's image. `--json` reports the program, its processor, size and SHA-256, and where the archive starts.
+Use `--level` and `--solid` as for a 7z. On Windows on Arm, New Archive asks which processor will run the archive after you choose the compression method. Choose **Arm64** for an Arm PC, including Windows 10 on Arm. Choose **x64** to share with Intel or AMD PCs. [Windows 11 on Arm](https://learn.microsoft.com/en-us/windows/arm/apps-on-arm-x86-emulation) can also run that version through emulation.
+
+```sh
+afc create Photos.exe Photos --format 7z --self-extracting=x64
+```
+
+The bare flag and `--self-extracting=native` use the package's own processor. The x64 package already creates x64 archives. Attach the value with `=` so the next file name stays an input. ArcForge copies the selected program byte for byte from the installation directory, then writes the 7z immediately after it. The Arm64 package includes `arcforge-sfx-x64.exe` alongside the native `arcforge-sfx.exe`. The app refuses a missing program or one for the wrong processor. `--json` reports its name, processor, size, SHA-256 and the archive offset.
 
 The program is a console program. Run without options, it extracts into a new folder named after itself, next to the `.exe`: `Photos`, or `Photos (2)` and so on when that name is taken, as File Explorer names copies. `-o FOLDER` puts that folder in another one, `-l` lists the archive and `-t` tests it, `-y` does not wait for Enter at the end, and `--licenses` prints the licenses of the program and of the code it includes. It exits 0 when it succeeds, 1 when the archive is damaged or holds something it does not extract, 2 for a wrong option or no archive, and 3 when it cannot write.
 
@@ -127,8 +133,7 @@ ArcForge opens a self-extracting 7z, its own or another writer's, as the program
 
 Limitations, open:
 
-- The Arm64 package carries an Arm64 program, so its self-extracting archives run only on Arm64 Windows. The x64 program also runs there through emulation; shipping it in the Arm64 package, or offering the processor as a choice, is open.
-- Signing: once ArcForge's Windows builds are signed (#572), sign the finished self-extracting archive, never `arcforge-sfx.exe` itself. ArcForge refuses a signed program, because the archive after its image would break the signature.
+- Follow [#572](https://github.com/stokaro/arcforge/issues/572) for signing. Both extraction programs must stay unsigned. Sign the finished self-extracting archive only.
 - There is no window with a folder picker, no creation on macOS or Linux, and no encrypted self-extracting archive.
 
 The [decision](decisions/sevenz-sfx.md) records why ArcForge has its own program.

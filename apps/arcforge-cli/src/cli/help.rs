@@ -726,7 +726,18 @@ pub(crate) fn spec(option: &Arg) -> String {
         spec.push_str(long);
     }
     if let Some(value) = value_name(option) {
-        spec.push_str(&format!(" <{value}>"));
+        if option.is_require_equals_set() {
+            if option
+                .get_num_args()
+                .is_some_and(|count| count.min_values() == 0)
+            {
+                spec.push_str(&format!("[=<{value}>]"));
+            } else {
+                spec.push_str(&format!("=<{value}>"));
+            }
+        } else {
+            spec.push_str(&format!(" <{value}>"));
+        }
     }
     spec
 }

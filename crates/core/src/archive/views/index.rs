@@ -104,6 +104,12 @@ impl Ranges {
 
 #[derive(Debug)]
 pub(super) enum Piece {
+    /// An intact directory record whose payload cannot be represented.
+    /// Always the only piece. Even a declared size of zero is not readable.
+    NotRead {
+        reason: String,
+        size: Option<u64>,
+    },
     Source(Span),
     Disk(Arc<super::disk::Mapping>),
     Udif(Arc<super::disk::Udif>),
@@ -431,7 +437,7 @@ impl<'a> Index<'a> {
         name: &[u8],
         at: u64,
         parts: Vec<Piece>,
-        details: Vec<FormatDetail>,
+        mut details: Vec<FormatDetail>,
     ) -> Result<EntryId, ArchiveError> {
         self.check_count(1)?;
         let mut size = 0u64;
@@ -441,6 +447,16 @@ impl<'a> Index<'a> {
         let mut workspace = 0u64;
         for piece in &parts {
             let n = match piece {
+                Piece::NotRead { reason, size } => {
+                    if parts.len() != 1 {
+                        return Err(bad("unreadable entry mixed with file data"));
+                    }
+                    // One copy in the piece, one in the row warning. The
+                    // details below are included in the usual metadata cost.
+                    self.retain(2 * reason.len() as u64 + size_of::<String>() as u64)?;
+                    details.push(FormatDetail::new("Not read", reason.clone()));
+                    size.unwrap_or(0)
+                }
                 Piece::Source(span) => {
                     Span::whole(self.source.len()).part(span.at, span.len)?;
                     input = input
@@ -521,7 +537,13 @@ impl<'a> Index<'a> {
             .ok_or_else(|| bad("listing size overflow"))?;
         let raw = name.iter().map(|b| format!("{b:02x}")).collect();
         let mut row = entry(id, path, raw, size, false, at);
-        if let Some(block) = parts.iter().find_map(|piece| match piece {
+        if let [Piece::NotRead { reason, size }] = parts.as_slice() {
+            row.warnings.push(reason.clone());
+            row.container.size = *size;
+            row.container.codec = None;
+            row.container.packed_size = None;
+            row.compressed_size = 0;
+        } else if let Some(block) = parts.iter().find_map(|piece| match piece {
             Piece::Packed(block) => Some(block),
             _ => None,
         }) {

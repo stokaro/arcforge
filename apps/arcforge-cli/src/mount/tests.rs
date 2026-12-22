@@ -14,17 +14,18 @@ use super::*;
 use std::sync::mpsc;
 
 mod cache_measure;
+mod nested;
 mod protected;
 mod rename;
 
-fn private() -> TempDir {
+pub(super) fn private() -> TempDir {
     Builder::new()
         .permissions(fs::Permissions::from_mode(0o700))
         .tempdir()
         .unwrap()
 }
 
-fn fixture(root: &Path, compression: CreateCompression) -> PathBuf {
+pub(super) fn fixture(root: &Path, compression: CreateCompression) -> PathBuf {
     let source = root.join("docs");
     fs::create_dir(&source).unwrap();
     let mut payload = vec![b'x'; 200_000];
