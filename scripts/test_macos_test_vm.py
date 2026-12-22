@@ -39,7 +39,7 @@ def fake_release() -> bytes:
 
 class ImageTests(unittest.TestCase):
     def test_every_version_has_a_cirrus_labs_base_image(self):
-        self.assertEqual(sorted(vm.IMAGES), ["12", "13", "14", "15", "26"])
+        self.assertEqual(sorted(vm.IMAGES), ["12", "13", "14", "15", "26", "27"])
         self.assertEqual(vm.IMAGES["12"], "ghcr.io/cirruslabs/macos-monterey-base:latest")
         self.assertEqual(vm.IMAGES["13"], "ghcr.io/cirruslabs/macos-ventura-base:latest")
         self.assertEqual(vm.IMAGES["14"], "ghcr.io/cirruslabs/macos-sonoma-base:latest")
@@ -56,7 +56,7 @@ class ImageTests(unittest.TestCase):
         self.assertRegex(digest, r"^[0-9a-f]{64}$")
 
     def test_the_capture_alert_is_postponed_from_macos_15(self):
-        self.assertEqual([version for version in vm.IMAGES if vm.postpones_capture_alert(version)], ["15", "26"])
+        self.assertEqual([version for version in vm.IMAGES if vm.postpones_capture_alert(version)], ["15", "26", "27"])
 
 
 class LegacyCloneTests(unittest.TestCase):
