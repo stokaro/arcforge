@@ -105,6 +105,10 @@ pub struct Rules {
     pub demand: bool,
     pub batch: usize,
     pub blocking: bool,
+    /// Batches of one folder that are sent at the same time.
+    pub threads: usize,
+    /// 1: fail with the last-batch flag. 2: without it. 3: never answer.
+    pub refuse: u8,
 }
 
 struct State {
@@ -116,6 +120,7 @@ struct State {
     active: AtomicUsize,
     peak: AtomicUsize,
     detached: AtomicBool,
+    first: Mutex<Option<f64>>,
 }
 
 static STATE: LazyLock<Mutex<Option<Arc<State>>>> = LazyLock::new(Mutex::default);
@@ -125,6 +130,13 @@ fn state() -> Arc<State> {
 }
 
 impl State {
+    fn first(&self) {
+        self.first
+            .lock()
+            .unwrap()
+            .get_or_insert_with(|| ms(self.started));
+    }
+
     fn log(&self, event: &str, value: Value) {
         let mut row = json!({"event": event, "at_ms": ms(self.started)});
         for (key, value) in value.as_object().expect("object") {
@@ -165,6 +177,7 @@ impl Provider {
             active: AtomicUsize::new(0),
             peak: AtomicUsize::new(0),
             detached: AtomicBool::new(false),
+            first: Mutex::default(),
         }));
         let marker = b"explorer-progress-probe";
         let registration = CF_SYNC_REGISTRATION {
@@ -246,20 +259,41 @@ impl Provider {
         Ok(self.root.join("Archive.zip"))
     }
 
+    /// Create one folder after another. Batches of one folder can overlap.
     pub fn publish_all(&self, view: &Path) -> Any<()> {
         let state = state();
         let mut todo = vec![(view.to_owned(), TOP)];
         while let Some((path, id)) = todo.pop() {
-            for rows in state.layout.children(id).chunks(state.rules.batch) {
-                create(&path, rows, false)?;
-                todo.extend(
-                    rows.iter()
-                        .filter(|r| r.size.is_none())
-                        .map(|r| (path.join(&r.name), r.id)),
-                );
+            let rows = state.layout.children(id);
+            let batches: Vec<_> = rows.chunks(state.rules.batch).collect();
+            let next = AtomicUsize::new(0);
+            let failed = AtomicBool::new(false);
+            std::thread::scope(|scope| {
+                for _ in 0..state.rules.threads {
+                    scope.spawn(|| {
+                        while let Some(rows) = batches.get(next.fetch_add(1, Ordering::Relaxed)) {
+                            if create(&path, rows, false).is_err() {
+                                failed.store(true, Ordering::Release);
+                            }
+                            state.first();
+                        }
+                    });
+                }
+            });
+            if failed.load(Ordering::Acquire) {
+                return Err("a batch failed".into());
             }
+            todo.extend(
+                rows.iter()
+                    .filter(|r| r.size.is_none())
+                    .map(|r| (path.join(&r.name), r.id)),
+            );
         }
         Ok(())
+    }
+
+    pub fn first_batch(&self) -> Option<f64> {
+        *state().first.lock().unwrap()
     }
 
     pub fn state(&self, path: &Path) -> Any<String> {
@@ -483,6 +517,42 @@ impl Request {
         }
     }
 
+    fn placeholders(
+        &self,
+        entries: &[Row],
+        total: usize,
+        flags: CF_OPERATION_TRANSFER_PLACEHOLDERS_FLAGS,
+        status: NTSTATUS,
+    ) -> Result<(), String> {
+        let mut table = table(entries, true);
+        let mut params = CF_OPERATION_PARAMETERS {
+            ParamSize: (offset_of!(CF_OPERATION_PARAMETERS, Anonymous)
+                + size_of::<CF_OPERATION_PARAMETERS_0_4>()) as u32,
+            Anonymous: CF_OPERATION_PARAMETERS_0 {
+                TransferPlaceholders: CF_OPERATION_PARAMETERS_0_4 {
+                    Flags: flags,
+                    CompletionStatus: status,
+                    PlaceholderTotalCount: total as i64,
+                    PlaceholderArray: table.rows.as_mut_ptr(),
+                    PlaceholderCount: table.rows.len() as u32,
+                    EntriesProcessed: 0,
+                },
+            },
+        };
+        // SAFETY: the table owns the rows and their pointers.
+        let sent = unsafe {
+            CfExecute(
+                &self.operation(CF_OPERATION_TYPE_TRANSFER_PLACEHOLDERS),
+                &mut params,
+            )
+        };
+        let failed = table.rows.iter().filter(|r| r.Result.is_err()).count();
+        if sent.is_err() || failed > 0 {
+            return Err(format!("{sent:?}, {failed} failed rows"));
+        }
+        Ok(())
+    }
+
     fn transfer(
         &self,
         offset: i64,
@@ -673,61 +743,60 @@ unsafe extern "system" fn placeholders(
     let started = Instant::now();
     // SAFETY: the platform's record for this callback type.
     let request = unsafe { Request::new(raw) };
-    let detached = state.detached.load(Ordering::Acquire);
-    let entries = if detached {
-        Vec::new()
+    let refuse = if state.detached.load(Ordering::Acquire) {
+        1
     } else {
-        state.layout.children(request.id)
+        state.rules.refuse
     };
-    let total = entries.len();
-    let mut done = 0;
-    let mut result = Ok(());
-    loop {
-        let end = (done + state.rules.batch).min(total);
-        let mut table = table(&entries[done..end], true);
-        let mut params = CF_OPERATION_PARAMETERS {
-            ParamSize: (offset_of!(CF_OPERATION_PARAMETERS, Anonymous)
-                + size_of::<CF_OPERATION_PARAMETERS_0_4>()) as u32,
-            Anonymous: CF_OPERATION_PARAMETERS_0 {
-                TransferPlaceholders: CF_OPERATION_PARAMETERS_0_4 {
-                    Flags: if end == total {
-                        CF_OPERATION_TRANSFER_PLACEHOLDERS_FLAG_DISABLE_ON_DEMAND_POPULATION
-                    } else {
-                        CF_OPERATION_TRANSFER_PLACEHOLDERS_FLAG_NONE
-                    },
-                    CompletionStatus: if detached {
-                        STATUS_CLOUD_FILE_UNSUCCESSFUL
-                    } else {
-                        NTSTATUS(0)
-                    },
-                    PlaceholderTotalCount: total as i64,
-                    PlaceholderArray: table.rows.as_mut_ptr(),
-                    PlaceholderCount: table.rows.len() as u32,
-                    EntriesProcessed: 0,
-                },
-            },
-        };
-        // SAFETY: the table owns the rows and their pointers.
-        let sent = unsafe {
-            CfExecute(
-                &request.operation(CF_OPERATION_TYPE_TRANSFER_PLACEHOLDERS),
-                &mut params,
-            )
-        };
-        let failed = table.rows.iter().filter(|r| r.Result.is_err()).count();
-        done = end;
-        if sent.is_err() || failed > 0 {
-            result = Err(format!("{sent:?}, {failed} failed rows"));
-            break;
-        }
-        if done == total {
-            break;
-        }
-    }
     let mut row = request.json();
-    row["rows"] = done.into();
+    if refuse != 0 {
+        if refuse < 3 {
+            let flags = if refuse == 1 {
+                CF_OPERATION_TRANSFER_PLACEHOLDERS_FLAG_DISABLE_ON_DEMAND_POPULATION
+            } else {
+                CF_OPERATION_TRANSFER_PLACEHOLDERS_FLAG_NONE
+            };
+            let sent = request.placeholders(&[], 0, flags, STATUS_CLOUD_FILE_UNSUCCESSFUL);
+            row["result"] = format!("{sent:?}").into();
+        }
+        state.log("refused placeholders", row);
+        return;
+    }
+    let entries = state.layout.children(request.id);
+    let total = entries.len();
+    let batches: Vec<_> = entries.chunks(state.rules.batch).collect();
+    let (last, others) = batches.split_last().expect("rows");
+    let next = AtomicUsize::new(0);
+    let errors = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..state.rules.threads.min(others.len()) {
+            scope.spawn(|| {
+                while let Some(rows) = others.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    if let Err(e) = request.placeholders(
+                        rows,
+                        total,
+                        CF_OPERATION_TRANSFER_PLACEHOLDERS_FLAG_NONE,
+                        NTSTATUS(0),
+                    ) {
+                        errors.lock().unwrap().push(e);
+                    }
+                    state.first();
+                }
+            });
+        }
+    });
+    if let Err(e) = request.placeholders(
+        last,
+        total,
+        CF_OPERATION_TRANSFER_PLACEHOLDERS_FLAG_DISABLE_ON_DEMAND_POPULATION,
+        NTSTATUS(0),
+    ) {
+        errors.lock().unwrap().push(e);
+    }
+    state.first();
+    row["rows"] = total.into();
     row["ms"] = ms(started).into();
-    row["result"] = format!("{result:?}").into();
+    row["errors"] = json!(errors.into_inner().unwrap());
     state.log("placeholders", row);
 }
 

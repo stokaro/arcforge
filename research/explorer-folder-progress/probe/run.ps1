@@ -32,8 +32,10 @@ if ($Part -eq 'reads') {
         $file = "$Output\$name.json"
         @{ file = $file; process = (Start-Process $Probe -ArgumentList 'reads', 'C:\probe-reads', $name -PassThru -NoNewWindow -RedirectStandardOutput $file) }
     }
-    $file = "$Output\empty.json"
-    $jobs += @{ file = $file; process = (Start-Process $Probe -ArgumentList 'empty', 'C:\probe-empty' -PassThru -NoNewWindow -RedirectStandardOutput $file) }
+    foreach ($name in 'empty', 'refuse') {
+        $file = "$Output\$name.json"
+        $jobs += @{ file = $file; process = (Start-Process $Probe -ArgumentList $name, "C:\probe-$name" -PassThru -NoNewWindow -RedirectStandardOutput $file) }
+    }
     foreach ($job in $jobs) {
         if (-not $job.process.WaitForExit(150000)) { "$($job.file) did not finish"; $job.process.Kill() }
         "== $($job.file)"; Get-Content $job.file
@@ -43,14 +45,15 @@ if ($Part -eq 'reads') {
 $drives = @('C') + @(Get-Volume | Where-Object { $_.DriveLetter -eq 'D' -and $_.FileSystem -eq 'NTFS' } | ForEach-Object { 'D' })
 if ($Part -eq 'batches') {
     $plan = foreach ($round in 1..2) { foreach ($layout in 'flat', 'nested') {
-        foreach ($shape in 'eager 128', 'eager 1024', 'eager 8192', 'demand 128', 'demand 1024', 'demand 8192') { , @($layout, '20000') + $shape.Split(' ') }
+        foreach ($shape in 'eager 128 1', 'eager 1024 1', 'eager 8192 1', 'eager 1024 4', 'demand 128 1', 'demand 1024 1', 'demand 8192 1', 'demand 1024 4') { "$layout 20000 $shape" }
     } }
 } else {
-    $plan = foreach ($layout in 'flat', 'nested') { foreach ($shape in 'eager 1024', 'demand 1024', 'demand 8192') { , @($layout, '100000') + $shape.Split(' ') } }
+    $plan = foreach ($layout in 'flat', 'nested') { foreach ($shape in 'eager 1024 1', 'eager 1024 4', 'demand 1024 1', 'demand 1024 4') { "$layout 100000 $shape" } }
 }
 foreach ($drive in $drives) {
     foreach ($item in $plan) {
-        $line = & $Probe populate "${drive}:\probe-populate" @item
+        $words = $item.Split(' ')
+        $line = & $Probe populate "${drive}:\probe-populate" @words
         $line = $line -replace '^\{', "{`"drive`":`"$drive`","
         $line | Tee-Object -Append "$Output\$Part.jsonl"
     }

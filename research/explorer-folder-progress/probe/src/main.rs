@@ -47,7 +47,14 @@ fn free(path: &Path) -> u64 {
 }
 
 /// One listing presentation. The reader is another process.
-fn populate(base: &Path, layout: &str, count: u64, demand: bool, batch: usize) -> Any<Value> {
+fn populate(
+    base: &Path,
+    layout: &str,
+    count: u64,
+    demand: bool,
+    batch: usize,
+    threads: usize,
+) -> Any<Value> {
     let layout_kind = Layout::parse(layout, count);
     let before = free(base);
     let started = Instant::now();
@@ -58,6 +65,8 @@ fn populate(base: &Path, layout: &str, count: u64, demand: bool, batch: usize) -
             demand,
             batch,
             blocking: false,
+            threads,
+            refuse: 0,
         },
     )?;
     let connected = ms(started);
@@ -97,16 +106,41 @@ fn populate(base: &Path, layout: &str, count: u64, demand: bool, batch: usize) -
         .take(3)
         .cloned()
         .collect();
+    let first_batch = provider.first_batch();
     let closing = Instant::now();
     let closed = provider.stop();
     Ok(json!({
-        "layout": layout, "count": count, "demand": demand, "batch": batch,
+        "layout": layout, "count": count, "demand": demand, "batch": batch, "threads": threads, "first_batch_ms": first_batch,
         "connected_ms": connected, "published_ms": published, "usable_ms": usable,
         "first_list": top, "second_list": again, "inner_list": inner,
         "walk": walk, "walk_ms": walk_ms, "placeholder_callbacks": callbacks, "first_callbacks": slow,
         "disk_bytes": used, "peak_working_set": reader::peak(),
         "close": closed.err().map(|e| e.to_string()), "close_ms": ms(closing),
     }))
+}
+
+/// What another program sees when the provider cannot fill a folder.
+fn refuse(base: &Path) -> Any<Value> {
+    let mut out = json!({});
+    for refuse in 1..=3 {
+        let provider = Provider::start(
+            base,
+            Layout::parse("nested", 1000),
+            Rules {
+                demand: true,
+                batch: 1024,
+                blocking: false,
+                threads: 1,
+                refuse,
+            },
+        )?;
+        let view = provider.publish_top()?;
+        let first = finish(child(&["list", &view.to_string_lossy()])?);
+        let again = finish(child(&["list", &view.to_string_lossy()])?);
+        let state = provider.state(&view)?;
+        out[refuse.to_string()] = json!({"first": first, "again": again, "state": state, "events": provider.events(), "close": provider.stop().err().map(|e| e.to_string())});
+    }
+    Ok(out)
 }
 
 /// Enumerate and delete folders the platform has not filled yet, from
@@ -119,6 +153,8 @@ fn empty(base: &Path) -> Any<Value> {
             demand: true,
             batch: 1024,
             blocking: false,
+            threads: 1,
+            refuse: 0,
         },
     )?;
     let view = provider.publish_top()?;
@@ -175,6 +211,8 @@ fn reads(base: &Path, scenario: &str) -> Any<Value> {
             demand: false,
             batch: 1024,
             blocking,
+            threads: 1,
+            refuse: 0,
         },
     )?;
     let view = provider.publish_top()?;
@@ -234,14 +272,16 @@ fn main() -> Any<()> {
     let part: Vec<&str> = args.iter().map(String::as_str).collect();
     let started = Instant::now();
     let mut value = match part.as_slice() {
-        ["populate", base, layout, count, mode, batch] => populate(
+        ["populate", base, layout, count, mode, batch, threads] => populate(
             Path::new(base),
             layout,
             count.parse()?,
             *mode == "demand",
             batch.parse()?,
+            threads.parse()?,
         ),
         ["empty", base] => empty(Path::new(base)),
+        ["refuse", base] => refuse(Path::new(base)),
         ["reads", base, scenario] => reads(Path::new(base), scenario),
         ["list", path] => reader::list(&PathBuf::from(path)),
         ["walk", path] => reader::walk(&PathBuf::from(path)),
