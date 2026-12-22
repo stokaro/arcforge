@@ -15,6 +15,7 @@ SHA-256.
   ole-cfb         7-Zip for the storage directory and streams
   pe, object-files  7-Zip and the original LLVM bitmap and section inputs
   quake-pak          synthetic inputs independently read back by vgio
+  pdf                stored attachments checked with Poppler pdfdetach
   ihex, uefi        7-Zip payloads and physical records from the data-only examples
   mbr, gpt, apm, raw-disk  fixed sector ranges reported by sfdisk and mmls
   fat, exfat, ntfs, ext2/3/4  generator data checked by 7-Zip or icat
@@ -1162,6 +1163,16 @@ def expectations(fixture, manifest, scratch):
     format_id = fixture["format"]
     if format_id in ("pe", "object-files"):
         reader, entries = read_object(fixture, data, scratch)
+    elif format_id == "pdf":
+        # The two original stored_files() payloads after pdfdetach -saveall.
+        # Its third embedded file is not reachable through the catalog.
+        if fixture["id"] != "pdf/stored-files":
+            raise SystemExit(f"{fixture['id']}: missing independent PDF attachment data")
+        reader = {"name": "Poppler pdfdetach", "version": "25.03.0"}
+        entries = [
+            entry("part.bin", "file", b"\x00\xff\x10\x0a\x01"),
+            entry("readme.txt", "file", b"Keep\nendstream\nendobj\nthese lines.\n"),
+        ]
     elif format_id == "quake-pak":
         reader, entries = read_game(fixture)
     elif format_id == "dmg":

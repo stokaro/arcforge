@@ -1540,6 +1540,22 @@
       "test": "unverified"
     },
     {
+      "id": "pdf/stored-files",
+      "provider": "object-views-rs",
+      "format": "pdf",
+      "entry_point": "explicit",
+      "source": "research/documents-debug-media/fixtures/stored-files.pdf",
+      "name": "stored-files.pdf",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/documents-debug-media/generate.py"},
+      "input_sha256": "5daffbc9febf84e3b22338c428ffbe4fb3e63da0e1204178a45c4db22bb8a950",
+      "expected_by": {"name": "Poppler pdfdetach", "version": "25.03.0"},
+      "entries": [
+        {"id": 0, "path": "part.bin", "kind": "file", "size": 5, "sha256": "39a76b2dc5c144a04be5ff8c9d0df5bfd48f74b707454dfcd0011027177d0244"},
+        {"id": 1, "path": "readme.txt", "kind": "file", "size": 35, "sha256": "cd39b021d6c0678a780915e43b4de9c8e7088ab327ed7e2cdcd3f08e245506c8"}
+      ],
+      "test": "unverified"
+    },
+    {
       "id": "object-files/elf",
       "provider": "object-views-rs",
       "format": "object-files",

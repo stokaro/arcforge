@@ -30,7 +30,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `cab-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `lzxd 0.2.7` | all six release targets | registered: opening a file that starts with MSCF and four zero bytes |
 | `wim-rs` | 0.2.0-dev | native Rust | bundled | `sha1 0.11.0`, `quick-xml 0.41.0` | all six release targets | registered: opening a file whose first bytes are the MSWIM signature |
 | `disk-images-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6` | all six release targets | registered: checked disk signatures and an explicit raw disk view |
-| `object-views-rs` | 0.2.0-dev | native Rust | bundled | `arcforge-lzma-rust2 0.26.0+arcforge` (std, xz) | all six release targets | registered: object headers, game resource directories, Intel HEX lines and UEFI file or volume headers |
+| `object-views-rs` | 0.2.0-dev | native Rust | bundled | `arcforge-lzma-rust2 0.26.0+arcforge` (std, xz) | all six release targets | registered: object headers, game resource directories, Intel HEX lines and UEFI file or volume headers, or explicit PDF attachments |
 | `mail-rs` | 0.2.0-dev | native Rust | bundled | `encoding_rs 0.8.44`, `jiff 1.0.3` | all six release targets | registered: a mail header block, a mailbox From line, the TNEF signature, or a .eml, .mht or .mbox name |
 | `compound-rs` | 0.2.0-dev | native Rust | bundled | none | all six release targets | registered: the eight-byte compound file signature and a checked sector layout |
 | `rars` | 0.13.3+arcforge | native Rust | bundled | `arcforge-rars 0.13.3+arcforge` (default), `crc32fast 1.5.6`, `blake2s_simd 1.0.5`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `sha2 0.11.3`, `chardetng 1.0.0`, `encoding_rs 0.8.44`, `rayon 1.12.0` | all six release targets | registered: opening a file whose first bytes are a RAR signature, or a program with a RAR archive in its first 8 MiB that no other provider claims |
@@ -50,7 +50,7 @@ Epic #6 row: ZIP/ZIP64 Stored/Deflate/basic edits; Extended ZIP codecs/AES-256 r
 | metadata | verified | 2 fixture(s), 7 test(s), 3 case(s), 6 target(s) at `44bee5a6a688` |  |
 | read_stream | verified | 2 fixture(s), 7 test(s), 3 case(s), 6 target(s) at `44bee5a6a688` |  |
 | raw_extract | verified | 2 fixture(s), 7 test(s), 3 case(s), 6 target(s) at `44bee5a6a688` |  |
-| transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
 | test | verified | 2 fixture(s), 7 test(s), 3 case(s), 6 target(s) at `44bee5a6a688` |  |
 | create | verified | 2 fixture(s), 7 test(s), 3 case(s), 6 target(s) at `44bee5a6a688` |  |
 | rewrite | partial |  | Save keeps every entry's data as it is, in any method this build reads, and needs the password of encrypted ones; a symbolic link keeps its target, renamed, moved or copied too. It refuses an archive that keeps an entry it cannot read, a special entry, a folder with data, or general-purpose flags other than encryption, UTF-8 names and Deflate options. A change that would break a digital signature is refused while the signature's files stay in the package (JAR, APK, Office Open XML, OpenDocument, EPUB, NuGet, MSIX); an APK with a signing block is read only. |
@@ -97,7 +97,7 @@ Epic #6 row: ZIP/ZIP64 Stored/Deflate/basic edits. Provider: `zip-rs`. The varia
 | metadata | verified | 2 fixture(s), 7 test(s), 3 case(s), 6 target(s) at `44bee5a6a688` |  |
 | read_stream | verified | 2 fixture(s), 7 test(s), 3 case(s), 6 target(s) at `44bee5a6a688` |  |
 | raw_extract | verified | 2 fixture(s), 7 test(s), 3 case(s), 6 target(s) at `44bee5a6a688` |  |
-| transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
 | test | verified | 2 fixture(s), 7 test(s), 3 case(s), 6 target(s) at `44bee5a6a688` |  |
 | create | partial |  | ZIP64 records are written when sizes, offsets or counts need them. Writes past 4 GiB are verified on some targets only; see docs/zip64-verification.md. Symbolic links are stored as links, as Info-ZIP's zip -y stores them, and never followed (docs/zip-browser.md#links-in-created-archives). |
 | rewrite | partial |  | Turned off for an archive with a ZIP64 extensible data sector, with the same entry limits as ZIP. Writes past 4 GiB are verified on some targets only; see docs/zip64-verification.md. |
@@ -144,7 +144,7 @@ Epic #6 row: ZIP/ZIP64 Stored/Deflate/basic edits. Provider: `zip-scan`. A read-
 | metadata | partial |  | Local-header metadata only; links, permissions and comments live in the missing directory. |
 | read_stream | partial |  | Stored and Deflate entries, checked against the local header's size and CRC. |
 | raw_extract | partial |  | Stored and Deflate entries, checked against the local header's size and CRC. |
-| transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
 | test | partial |  | Every recovered entry is read and checked; damaged entries are reported one by one. |
 | create | unsupported |  | A recovered listing describes an existing file. |
 | rewrite | unsupported |  | Saving a recovered listing would publish unconfirmed metadata. |
@@ -175,7 +175,7 @@ Epic #6 row: 7z, solid/non-solid, codecs/filters, encrypted headers/content; 7z 
 | metadata | partial |  | Names, types, sizes, modification times, member CRCs, methods, filters and encryption. Solid blocks share packed bytes. Info shows where the archive of a self-extracting 7z starts. |
 | read_stream | partial | 21 fixture(s), 13 test(s), 1 case(s), 6 target(s) at `44bee5a6a688` | Copy, LZMA, LZMA2, BZip2 and Deflate, each with up to one BCJ (x86, ARM, ARM Thumb, ARM64, PowerPC, SPARC, IA-64, RISC-V) or Delta filter, in one packed stream, AES-256 encrypted or not. PPMd, Deflate64, BCJ2 and other methods are listed and named when a read needs them. Preview checks the member CRC and bounds the output, solid prefix, and filter lookahead; an automatic preview whose prefix, lookahead, packed bytes or header are over its budget waits for Load Preview. |
 | raw_extract | partial |  | Extract files and directories through shared placement. Solid reads decode through the selected entries without writing the prefix. A file the password does not decrypt fails its CRC and is reported as Wrong password. |
-| transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
 | test | partial |  | Checks entry sizes, recorded CRCs, and completed compression blocks. |
 | create | partial | 21 fixture(s), 13 test(s), 1 case(s), 6 target(s) at `44bee5a6a688` | Creates 7z archives with Store or LZMA2, one block for each file or solid blocks of up to 256 MiB, encrypted with AES-256 and with encrypted names when asked, and verifies each output before publication, with progress and Stop and no entry, size or time limit unless the caller sets one; the stage keeps the free-space reserve of its volume. On Windows it also creates self-extracting archives: ArcForge's own console program, then the 7z, in a .exe, without a password, checked as the program will read it before it is published (#120). |
 | rewrite | partial | 21 fixture(s), 13 test(s), 1 case(s), 6 target(s) at `44bee5a6a688` | Delete, rename, new folders, and files added or replaced from disk, saved as a new file or in place; a 7z after a program opens read-only, as a save would leave the program out. An ordinary save copies unchanged blocks with file CRCs, including encrypted blocks and methods ArcForge does not decode. A block that loses or replaces a file is decoded, checked and coded again, Copy as Copy and every other method as LZMA2, keeping its filter and encryption. New files are encrypted with the archive's password when anything in it is, and the header stays encrypted when it was. Splitting a block ArcForge does not decode, and an archive with header records it does not keep, are refused before anything is written. Set Password rewrites content with a new AES-256 key or removes encryption. A password change refuses blocks that need recoding if ArcForge cannot decode them or cannot check the retained data against file or block CRCs. |
@@ -929,7 +929,7 @@ Epic #6 row: CAB None/MSZIP/LZX/Quantum, cabinet sets. Provider: `cab-rs`. Micro
 | metadata | partial |  | Names, UTF-8 where a file's attributes say so, sizes, MS-DOS times, attributes, each file's folder and method, the cabinets of a set and their reserved space. An Authenticode signature is reported as present and never checked, so neither opening nor testing says who signed the cabinet. |
 | read_stream | partial |  | Stored, MSZIP, LZX and Quantum folders, LZX with windows of 32 KiB to 2 MiB and Quantum with windows of 1 KiB to 2 MiB. A file in a stored folder reads its own blocks; one in a compressed folder is decoded from the folder's start, within the preview's read, memory and time limits. Each block checksum the cabinet records is compared as the block is read. |
 | raw_extract | partial |  | Files through the shared placement and collision policy: a path outside the destination is refused, and two files of one name stay two entries, which an extraction to one folder refuses. Each folder is decoded once, in archive order. Attributes are shown and not applied. |
-| transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
 | test | partial |  | Decodes every file and compares the checksum of every data block that records one; a file in blocks without a checksum is reported unverified. A cabinet records no checksum of decoded data. |
 | create | partial |  | Writes one cabinet with stored files. The staged file is checked against the selected inputs before publishing. Parent paths imply folders, and empty folders are refused. |
 | rewrite | unsupported |  | Rewriting is unavailable: a changed cabinet would lose its Authenticode signature, and an installer would no longer find it in its set. |
@@ -962,7 +962,7 @@ Epic #6 row: WIM/split WIM/ESD/solid variants; Numbered raw byte splits/native Z
 | metadata | partial |  | For the file: the images with their names and editions, compression, parts, identifier and integrity table. For an entry: times, attributes, short name, owner, group and number of access rules, alternate data streams, hard links, reparse point, SHA-1 and how its data is stored. |
 | read_stream | partial |  | Stored, XPRESS, LZX and LZMS data, alone or in solid resources, decoded a chunk at a time and compared with its SHA-1. A file in solid data needs the chunk around it, 64 MiB in an ESD file, within the preview's read, memory and time limits. |
 | raw_extract | partial |  | Files through the shared placement and collision policy, in the order of solid data. No privilege or mounting is needed, and none is used: security descriptors, attributes, short names and alternate data streams are shown and not applied. |
-| transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
 | test | partial |  | Decodes the data of every file and alternate data stream and compares its SHA-1. The metadata of every image is compared when the file opens. The integrity table, which covers the file as stored, is not compared. |
 | create | partial |  | Writes a WIM with one image: LZX, XPRESS or stored data in chunks of 32 KiB, equal files stored once, and an integrity table. The new file is read back and compared with the selected inputs before it is published. |
 | rewrite | partial |  | Deletes, renames, adds and replaces files and makes folders inside the images of a WIM in one file with stored, XPRESS or LZX data. Kept data and the other images are copied as they are stored. A split, solid or LZMS file, one marked read-only and one with damage is read only, and the images themselves cannot be added, removed or renamed. |
@@ -1058,7 +1058,7 @@ Epic #6 row: ELF/Mach-O universal/COFF/TE. Provider: `object-views-rs`. Also: el
 | metadata | partial |  | Record identities, physical offsets and section identifiers. No signature validation. |
 | read_stream | partial |  | Preview and hash the selected view without starting the program. |
 | raw_extract | partial |  | Export the stored bytes. Repeated names keep separate entry IDs and share the output collision rules. |
-| transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
 | test | partial |  | Check structure and lengths and read the payloads. There is no per-section integrity claim. |
 | create | unsupported |  | Read only. |
 | rewrite | unsupported |  | Read only. |
@@ -1088,7 +1088,7 @@ Epic #6 row: MSI/MSM tables and logical payload tree. Provider: `compound-rs`. S
 | metadata | partial |  | Synthetic JSON views of the Registry, ServiceInstall, Environment, Shortcut and CustomAction tables identify their source. No installation code runs. |
 | read_stream | partial |  | Embedded and neighboring cabinets, explicitly chosen loose files and the original compound streams. Missing sources are identified per file. |
 | raw_extract | partial |  | Static payloads, original streams and labeled table views are separate selections. Target names use long names. Installation properties and transforms are not applied. |
-| transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
 | test | partial |  | Check table links, storage, media, decoded lengths and any cabinet block checksums. No installer signature verification. |
 | create | unsupported |  | Read only. |
 | rewrite | unsupported |  | Read only. |
@@ -2132,7 +2132,7 @@ Epic #6 row: OLE/CFB compound storage. Provider: `compound-rs`. Raw OLE streams,
 | metadata | partial |  | The original UTF-16LE name bytes, directory ID, class ID, state and recorded FILETIME values. Control characters are shown by number. |
 | read_stream | partial |  | Mini-stream and regular sectors in allocation order. Preview and hashing read the selected bytes. |
 | raw_extract | partial |  | The original stream payloads, with the shared path and collision checks. There is no conversion to a document. |
-| transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
 | test | partial |  | Readability, allocation and stream lengths only. The container has no payload checksums. Signatures are not validated. |
 | create | unsupported |  | Read only. |
 | rewrite | unsupported |  | Read only. |
@@ -2280,6 +2280,36 @@ Epic #6 row: TBB/TNEF-winmail.dat. Provider: `mail-rs`. Also: winmail.dat, ms-tn
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Attachment data, attached Outlook messages as TNEF streams, and the plain text body. |
 
+### PDF attachments (`pdf`)
+
+Epic #6 row: PDF attachments/annotations/scripts/metadata/images/media. Provider: `object-views-rs`. Choose --open-as pdf for stored attachments in a classic single-section PDF. No encryption, updates, filtered streams, page annotations, scripts or external files. See [PDF attachments](research/documents-debug-media.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | unsupported |  | Choose pdf explicitly. Normal PDF preview does not open an archive. |
+| list | partial |  | Stored files from the catalog's EmbeddedFiles name tree. |
+| metadata | partial |  | Names, object references, physical offsets and lengths. |
+| read_stream | partial |  | Preview or hash an unfiltered local stream. |
+| raw_extract | partial |  | Extract original bytes under portable filenames. No page or image conversion. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
+| test | partial |  | Check selected object references and lengths and read each payload. No attachment checksum or document integrity claim. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Stored PDF attachments. |
+
 ### Quake PAK and WAD (`quake-pak`)
 
 Epic #6 row: Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP. Provider: `object-views-rs`. Also: wad, wad2, wad3. Read-only Quake PAK, WAD2 and GoldSrc WAD3. No compressed lumps or texture conversion. See [game engine archives](research/game-archives.md).
@@ -2291,7 +2321,7 @@ Epic #6 row: Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP. Provider: `object-views-rs`. Al
 | metadata | partial |  | Directory order, byte offsets and WAD lump types. |
 | read_stream | partial |  | Preview and hash the stored member. |
 | raw_extract | partial |  | Export the stored bytes. Repeated names keep separate entry IDs and share the output collision rules. |
-| transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
 | test | partial |  | Check structure and lengths and read the payloads. There is no per-member integrity claim. |
 | create | unsupported |  | Read only. |
 | rewrite | unsupported |  | Read only. |
@@ -2329,7 +2359,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | Outlook PST mailbox (`pst`) | PST/OST |  | #6 | The Unicode and the ANSI layout were read in a prototype; the ANSI evidence is generated files only. A message exported as EML is rebuilt from properties, not the message that was received. See [mailboxes](research/mailboxes.md). |
 | Outlook OST mailbox (`ost`) | PST/OST |  | #6 | The Unicode layout and the 4 KiB-page layout of Outlook 2013 and later were read in a prototype. The ANSI layout has no sample, and a store encrypted by Windows Information Protection can only be named. See [mailboxes](research/mailboxes.md). |
 | The Bat! TBB message base (`tbb`) | TBB/TNEF-winmail.dat |  | #6 | Holds the messages as they were received; not an MBox. Read in a prototype without its index. Encrypted bases have no sample. See [mailboxes](research/mailboxes.md). |
-| PDF resources (`pdf`) | PDF attachments/annotations/scripts/metadata/images/media |  | #6 | Attachments, scripts as data, metadata and images as stored were read in a prototype. Decoded images are a separate representation, and encrypted attachments need parser work first. See [PDF, PDB, SWF and FLV](research/documents-debug-media.md). |
 | Program database (`pdb`) | PDB/MSF/MSFZ | msf | #6 | MSF 7.00 and 2.00 were read in a prototype; the 2.00 evidence is a converted file. A source path and its checksum are not the source file. See [PDF, PDB, SWF and FLV](research/documents-debug-media.md). |
 | Portable program database (`portable-pdb`) | PDB/MSF/MSFZ |  | #6 | .NET metadata, not MSF. Read in a prototype, alone and out of a program. See [PDF, PDB, SWF and FLV](research/documents-debug-media.md). |
 | Compressed program database (`msfz`) | PDB/MSF/MSFZ |  | #6 | MSFZ 0 is experimental by its own specification, and no file written by a Microsoft tool was found. See [PDF, PDB, SWF and FLV](research/documents-debug-media.md). |

@@ -1,23 +1,56 @@
 //! Read stored Quake PAK files and WAD2/3 lumps. A type byte identifies
 //! a lump in its container. It does not imply a rendered image or sound.
 use super::index::{Index, Ranges, Span, bad, component, le32};
+use crate::archive::registry::SignatureProbe;
 use crate::archive::{ArchiveError, FormatDetail};
 
-pub(super) fn label(header: &[u8]) -> Option<&'static str> {
+const PAK_ROW: usize = 64;
+
+/// The container that these 12 bytes describe. A Git packfile can have the
+/// same bytes as a PAK whose directory starts at 32 or 48 MiB.
+pub(super) fn container(header: &[u8]) -> Option<&'static str> {
     let head = header.get(..12)?;
     match &head[..4] {
-        // Git packfiles have the same magic and a big-endian version.
-        b"PACK"
-            if !matches!(&head[4..8], [0, 0, 0, 2 | 3])
-                && le32(head, 4) >= 12
-                && le32(head, 8).is_multiple_of(64) =>
-        {
+        b"PACK" if le32(head, 4) >= 12 && le32(head, 8).is_multiple_of(PAK_ROW as u64) => {
             Some("Quake PAK")
         }
         b"WAD2" => Some("Quake WAD2"),
         b"WAD3" => Some("GoldSrc WAD3"),
         _ => None,
     }
+}
+
+/// Git packfiles have the PAK magic and a big-endian version, 2 or 3.
+fn git_version(header: &[u8]) -> bool {
+    header.starts_with(b"PACK\0\0\0\x02") || header.starts_with(b"PACK\0\0\0\x03")
+}
+
+/// The container, if the header alone identifies it.
+pub(super) fn label(header: &[u8]) -> Option<&'static str> {
+    container(header).filter(|_| !git_version(header))
+}
+
+/// Tell a PAK from a Git packfile by the first row of the directory.
+pub(super) fn directory_probe(header: &[u8]) -> Option<SignatureProbe> {
+    container(header)?;
+    (git_version(header) && le32(header, 8) != 0).then(|| SignatureProbe {
+        offset: le32(header, 4),
+        length: PAK_ROW,
+        identify: |row| is_pak_row(row).then_some(super::QUAKE),
+    })
+}
+
+// Compressed Git data can hold a short name by chance. Require the zero
+// after the name and zeros in the rest of its field as well.
+fn is_pak_row(row: &[u8]) -> bool {
+    let Some((field, range)) = row.split_at_checked(56) else {
+        return false;
+    };
+    name(field).is_ok_and(|text| {
+        text.len() < field.len()
+            && !text.iter().any(u8::is_ascii_control)
+            && field[text.len()..].iter().all(|b| *b == 0)
+    }) && le32(range, 0) >= 12
 }
 
 fn name(field: &[u8]) -> Result<&[u8], ArchiveError> {
@@ -42,7 +75,11 @@ pub(super) fn read(
 ) -> Result<(), ArchiveError> {
     let pak = header.starts_with(b"PACK");
     let (a, b) = (le32(header, 4), le32(header, 8));
-    let (start, count, width) = if pak { (a, b / 64, 64) } else { (b, a, 32) };
+    let (start, count, width) = if pak {
+        (a, b / PAK_ROW as u64, PAK_ROW as u64)
+    } else {
+        (b, a, 32)
+    };
     index.check_count(count)?;
     let table = file.table(start, count, width)?;
     let mut ranges = Ranges::default();

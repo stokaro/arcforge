@@ -10,7 +10,9 @@ stored Quake PAK files and uncompressed WAD2 and WAD3 lumps. See
 
 ArcForge identifies these containers from the directory header. The
 `.pak` extension alone cannot distinguish a Quake file from another
-engine's archive. Original PAK paths keep their folder hierarchy. A WAD
+engine's archive. A PAK whose directory starts at exactly 32 or 48 MiB has
+the same header as a Git packfile, so ArcForge also checks the first
+directory row. Original PAK paths keep their folder hierarchy. A WAD
 record has a name and a type byte. For example, `bricks.43.lmp` contains
 the complete stored texture with its levels and palette. Extracting it
 does not create a bitmap. There is no checksum for an individual member.
