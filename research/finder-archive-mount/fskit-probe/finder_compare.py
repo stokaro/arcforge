@@ -41,8 +41,13 @@ def xattr(name, path):
 
 
 def counters(mountpoint):
-    text = xattr("org.arcforge.probe.stats", mountpoint)
-    return json.loads(text) if text else None
+    # The value can grow between the question for its size and the read.
+    for _ in range(10):
+        text = xattr("org.arcforge.probe.stats", mountpoint)
+        if text:
+            return json.loads(text)
+        time.sleep(0.2)
+    return None
 
 
 def last_counters():
@@ -144,6 +149,7 @@ def main():
         # Read the rows only, not the title or the path.
         seen = subprocess.run([os.path.join(here, "wait-text"), options.text, str(options.limit), "160,150,1340,640"],
                               capture_output=True, text=True)
+        result["recognizer"] = seen.stderr.strip()[-200:]
         result["rows_after"] = float(seen.stdout) if seen.returncode == 0 else None
     else:
         time.sleep(options.cancel)

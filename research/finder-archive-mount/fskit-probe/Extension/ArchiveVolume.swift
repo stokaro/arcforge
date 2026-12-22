@@ -148,6 +148,22 @@ class ArchiveVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperations
         capabilities.doesNotSupportSettingFilePermissions = true
         // An archive can hold "Read Me" and "README"; both stay visible.
         capabilities.caseFormat = .sensitive
+        // Options to find out which capability changes what Finder does.
+        if options.contains("no-persistent-ids") { capabilities.supportsPersistentObjectIDs = false }
+        if options.contains("case-insensitive") { capabilities.caseFormat = .insensitiveCasePreserving }
+        if options.contains("all-capabilities") {
+            capabilities.supportsHardLinks = true
+            capabilities.supportsJournal = true
+            capabilities.supportsActiveJournal = true
+            capabilities.supportsSparseFiles = true
+            capabilities.supportsZeroRuns = true
+            capabilities.supportsHiddenFiles = true
+            capabilities.supportsDocumentID = true
+            capabilities.supportsSharedSpace = true
+            capabilities.supportsVolumeGroups = true
+            capabilities.doesNotSupportSettingFilePermissions = false
+            capabilities.doesNotSupportImmutableFiles = false
+        }
         return capabilities
     }
 
