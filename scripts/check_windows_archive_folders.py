@@ -499,12 +499,16 @@ def interrupted(mode, delays, wait):
 def main():
     source = Path("Deep folder.zip")
     with zipfile.ZipFile(source, "w") as archive:
-        for file in range(30000):
+        # Without this file the helper would fill the folder in advance.
+        archive.writestr("Read me.txt", b"early")
+        for file in range(12000):
             archive.writestr(f"Listing/File {file}.txt", b"")
-    for mode in ["silent", "canceled", "ignore"]:
-        for delays in [[0.12], [0.16], [0.2, 0.25, 0.3], [0.1, 0.14, 0.18, 0.22, 0.26, 0.3, 0.35, 0.4]]:
-            interrupted(mode, delays, 100)
-            time.sleep(1)
+    many = [0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6, 0.8]
+    for round in range(2):
+        for mode in ["silent", "canceled", "ignore", "empty"]:
+            for delays in [many, [0.3], [0.5]]:
+                interrupted(f"{mode}", delays, 60)
+                time.sleep(1)
     event("Clean exit and unrelated file preserved")
 
 
