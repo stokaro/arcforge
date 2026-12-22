@@ -271,13 +271,25 @@ fn reserve(base: &Path) -> io::Result<(PathBuf, File)> {
 /// Only a root with one of our markers may be updated. Never take over
 /// another sync provider.
 fn register(path: &Path, flag: CF_REGISTER_FLAGS) -> io::Result<()> {
+    // The helper alone puts folders into the root. Windows must not ask
+    // for the content of the root itself.
+    let flags = flag | CF_REGISTER_FLAG_DISABLE_ON_DEMAND_POPULATION_ON_ROOT;
+    register_as(path, MARKER, CF_POPULATION_POLICY_FULL, flags)
+}
+
+fn register_as(
+    path: &Path,
+    marker: &[u8],
+    population: CF_POPULATION_POLICY_PRIMARY,
+    flags: CF_REGISTER_FLAGS,
+) -> io::Result<()> {
     let descriptor = CF_SYNC_REGISTRATION {
         StructSize: size_of::<CF_SYNC_REGISTRATION>() as u32,
         ProviderName: w!("ArcForge"),
         ProviderVersion: w!("1"),
         ProviderId: ID,
-        SyncRootIdentity: MARKER.as_ptr().cast(),
-        SyncRootIdentityLength: MARKER.len() as u32,
+        SyncRootIdentity: marker.as_ptr().cast(),
+        SyncRootIdentityLength: marker.len() as u32,
         ..Default::default()
     };
     let policies = CF_SYNC_POLICIES {
@@ -287,7 +299,7 @@ fn register(path: &Path, flag: CF_REGISTER_FLAGS) -> io::Result<()> {
             Modifier: CF_HYDRATION_POLICY_MODIFIER_NONE,
         },
         Population: CF_POPULATION_POLICY {
-            Primary: CF_POPULATION_POLICY_FULL,
+            Primary: population,
             Modifier: CF_POPULATION_POLICY_MODIFIER_NONE,
         },
         InSync: CF_INSYNC_POLICY_NONE,
@@ -295,9 +307,6 @@ fn register(path: &Path, flag: CF_REGISTER_FLAGS) -> io::Result<()> {
         PlaceholderManagement: CF_PLACEHOLDER_MANAGEMENT_POLICY_DEFAULT,
     };
     let name = wide(path);
-    // The helper alone puts folders into the root. Windows must not ask
-    // for the content of the root itself.
-    let flags = flag | CF_REGISTER_FLAG_DISABLE_ON_DEMAND_POPULATION_ON_ROOT;
     // SAFETY: registration inputs remain valid until the call returns.
     unsafe { CfRegisterSyncRoot(PCWSTR(name.as_ptr()), &descriptor, &policies, flags) }
         .map_err(|e| io::Error::other(format!("Open as folder needs local NTFS storage and Windows Cloud Files. Use Extract instead. {e}")))
@@ -364,6 +373,31 @@ mod tests {
         });
         // Fails if a lock or a note is left.
         fs::remove_dir(base).unwrap();
+    }
+
+    /// A crash of an earlier version leaves its root and files behind.
+    #[test]
+    fn a_root_of_an_earlier_version_is_updated_in_place() {
+        let base = &std::env::temp_dir().join(format!("arcforge-older-{}", std::process::id()));
+        let old = base.join("Archive folders");
+        fs::create_dir_all(&old).unwrap();
+        register_as(
+            &old,
+            EAGER_MARKER,
+            CF_POPULATION_POLICY_ALWAYS_FULL,
+            CF_REGISTER_FLAG_NONE,
+        )
+        .unwrap();
+        fs::write(old.join("Left behind.txt"), "x").unwrap();
+        let found = reserve(base).map(|(path, file)| (path, marker(&file).unwrap()));
+        let again = reserve(base).map(|(path, _)| path);
+        let left = fs::read(old.join("Left behind.txt"));
+        // SAFETY: the terminated path outlives the call.
+        unsafe { CfUnregisterSyncRoot(PCWSTR(wide(&old).as_ptr())) }.unwrap();
+        fs::remove_dir_all(base).unwrap();
+        assert_eq!(found.unwrap(), (old.clone(), Some(MARKER)));
+        assert_eq!(again.unwrap(), old);
+        assert_eq!(left.unwrap(), b"x");
     }
 
     #[test]
