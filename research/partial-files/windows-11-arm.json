@@ -1,0 +1,757 @@
+{
+ "dehydrate": {
+  "close": null,
+  "dehydrate": "Ok(Ok(()))",
+  "events": [
+   {
+    "at_ms": 347.8,
+    "event": "fetch",
+    "flags": 0,
+    "id": 34,
+    "process": 8004,
+    "range": [
+     0,
+     16777216,
+     0,
+     0
+    ],
+    "request": "0",
+    "size": 16777216,
+    "thread": 5132,
+    "transfer": "1dd922f54bf95e1"
+   },
+   {
+    "at": 15728640,
+    "at_ms": 763.3,
+    "count": 1048576,
+    "event": "tail failed",
+    "id": 34,
+    "result": "Ok(())"
+   },
+   {
+    "at_ms": 775.9,
+    "event": "fetch",
+    "flags": 0,
+    "id": 34,
+    "process": 6176,
+    "range": [
+     0,
+     16777216,
+     0,
+     0
+    ],
+    "request": "0",
+    "size": 16777216,
+    "thread": 5132,
+    "transfer": "1dd922f54bf95e1"
+   },
+   {
+    "at": 16777216,
+    "at_ms": 1160.1,
+    "canceled": false,
+    "event": "pieces",
+    "id": 34,
+    "process": 6176,
+    "request": "0",
+    "result": "Ok(())",
+    "size": 16777216,
+    "thread": 6768,
+    "transfer": "1dd922f54bf95e1"
+   },
+   {
+    "event": "summary",
+    "peak_callbacks": 1
+   }
+  ],
+  "first": {
+   "ms": 416.1,
+   "result": "Err(Os { code: 389, kind: Uncategorized, message: \"The cloud operation was unsuccessful.\" })",
+   "total_ms": 416.1,
+   "wrong": 4079
+  },
+  "present": {
+   "ranges": [
+    [
+     0,
+     15728640
+    ]
+   ],
+   "result": "Ok(())"
+  },
+  "present again": {
+   "ranges": [],
+   "result": "Ok(())"
+  },
+  "second": {
+   "content": true,
+   "ms": 587.5,
+   "result": "Ok(16777216)",
+   "total_ms": 587.5
+  },
+  "total_ms": 1962.1
+ },
+ "during": {
+  "close": null,
+  "events": [
+   {
+    "at_ms": 349.8,
+    "event": "fetch",
+    "flags": 0,
+    "id": 35,
+    "process": 3308,
+    "range": [
+     0,
+     67108864,
+     0,
+     0
+    ],
+    "request": "0",
+    "size": 67108864,
+    "thread": 8344,
+    "transfer": "1dd922f54bf95e2"
+   },
+   {
+    "at": 67108864,
+    "at_ms": 5073.1,
+    "canceled": false,
+    "event": "pieces",
+    "id": 35,
+    "process": 3308,
+    "request": "0",
+    "result": "Ok(())",
+    "size": 67108864,
+    "thread": 5920,
+    "transfer": "1dd922f54bf95e2"
+   },
+   {
+    "event": "summary",
+    "peak_callbacks": 1
+   }
+  ],
+  "head": {
+   "ms": 3907.5,
+   "result": "Ok(4096)",
+   "total_ms": 3907.5,
+   "wrong": 0
+  },
+  "total_ms": 5910.3,
+  "whole": {
+   "content": true,
+   "ms": 4979.6,
+   "result": "Ok(67108864)",
+   "total_ms": 4979.6
+  }
+ },
+ "host": {
+  "cpu": {
+   "Name": "Cobalt 200",
+   "NumberOfLogicalProcessors": 4
+  },
+  "defender": {
+   "AMRunningMode": "Normal",
+   "AntivirusSignatureVersion": "1.465.81.0",
+   "OnAccessProtectionEnabled": true,
+   "RealTimeProtectionEnabled": true
+  },
+  "defender_before": {
+   "AMRunningMode": "Normal",
+   "AntivirusSignatureVersion": "1.465.81.0",
+   "OnAccessProtectionEnabled": true,
+   "RealTimeProtectionEnabled": true
+  },
+  "disks": [
+   {
+    "BusType": "NVMe",
+    "FriendlyName": "Virtual_Disk NVME Premium",
+    "MediaType": "SSD",
+    "Size": 274877906944
+   },
+   {
+    "BusType": "NVMe",
+    "FriendlyName": "Microsoft NVMe Direct Disk v2",
+    "MediaType": "SSD",
+    "Size": 236223201280
+   }
+  ],
+  "exclusions": [
+   "C:\\",
+   "D:\\"
+  ],
+  "os": {
+   "BuildNumber": "26200",
+   "Caption": "Microsoft Windows 11 Enterprise",
+   "TotalVisibleMemorySize": 16766980
+  },
+  "search": "Running",
+  "volumes": [
+   {
+    "DriveLetter": "D",
+    "FileSystem": "NTFS",
+    "Size": 236205371392,
+    "SizeRemaining": 233966772224
+   },
+   {
+    "DriveLetter": "C",
+    "FileSystem": "NTFS",
+    "Size": 274284392448,
+    "SizeRemaining": 130067124224
+   }
+  ]
+ },
+ "huge": {
+  "close": null,
+  "events": [
+   {
+    "at_ms": 351.1,
+    "event": "fetch",
+    "flags": 0,
+    "id": 30,
+    "process": 8960,
+    "range": [
+     0,
+     5368709120,
+     0,
+     0
+    ],
+    "request": "0",
+    "size": 5368709120,
+    "thread": 10496,
+    "transfer": "1dd922f54bf95e3"
+   },
+   {
+    "at": 5368709120,
+    "at_ms": 63438.0,
+    "canceled": false,
+    "event": "pieces",
+    "id": 30,
+    "process": 8960,
+    "request": "0",
+    "result": "Ok(())",
+    "size": 5368709120,
+    "thread": 6788,
+    "transfer": "1dd922f54bf95e3"
+   },
+   {
+    "event": "summary",
+    "peak_callbacks": 1
+   }
+  ],
+  "huge": {
+   "bytes": 5368709120,
+   "content": true,
+   "first_ms": 63090.1,
+   "ms": 82406.5,
+   "result": "Ok(())",
+   "total_ms": 82406.7
+  },
+  "present": {
+   "ranges": [
+    [
+     0,
+     5368709120
+    ]
+   ],
+   "result": "Ok(())"
+  },
+  "total_ms": 83617.5
+ },
+ "restart": {
+  "close": null,
+  "events": [
+   {
+    "at_ms": 348.8,
+    "event": "fetch",
+    "flags": 0,
+    "id": 33,
+    "process": 8976,
+    "range": [
+     0,
+     16777216,
+     0,
+     0
+    ],
+    "request": "0",
+    "size": 16777216,
+    "thread": 4128,
+    "transfer": "1dd922f54bf95e0"
+   },
+   {
+    "at": 15728640,
+    "at_ms": 757.1,
+    "count": 1048576,
+    "event": "tail failed",
+    "id": 33,
+    "result": "Ok(())"
+   },
+   {
+    "at_ms": 769.7,
+    "event": "fetch",
+    "flags": 0,
+    "id": 33,
+    "process": 9140,
+    "range": [
+     15728640,
+     1048576,
+     0,
+     0
+    ],
+    "request": "0",
+    "size": 16777216,
+    "thread": 4128,
+    "transfer": "1dd922f54bf95e0"
+   },
+   {
+    "at_ms": 770.0,
+    "event": "fetch",
+    "flags": 0,
+    "id": 33,
+    "process": 9140,
+    "range": [
+     0,
+     16777216,
+     0,
+     0
+    ],
+    "request": "0",
+    "size": 16777216,
+    "thread": 4128,
+    "transfer": "1dd922f54bf95e0"
+   },
+   {
+    "at_ms": 770.0,
+    "event": "restart",
+    "id": 33,
+    "result": "Ok(())"
+   },
+   {
+    "at_ms": 770.0,
+    "event": "duplicate key",
+    "id": 33,
+    "process": 9140,
+    "request": "0",
+    "size": 16777216,
+    "thread": 4128,
+    "transfer": "1dd922f54bf95e0"
+   },
+   {
+    "at": 16777216,
+    "at_ms": 1159.4,
+    "canceled": false,
+    "event": "pieces",
+    "id": 33,
+    "process": 9140,
+    "request": "0",
+    "result": "Ok(())",
+    "size": 16777216,
+    "thread": 2164,
+    "transfer": "1dd922f54bf95e0"
+   },
+   {
+    "event": "summary",
+    "peak_callbacks": 1
+   }
+  ],
+  "first": {
+   "ms": 408.8,
+   "result": "Err(Os { code: 389, kind: Uncategorized, message: \"The cloud operation was unsuccessful.\" })",
+   "total_ms": 408.8,
+   "wrong": 4079
+  },
+  "present": {
+   "ranges": [
+    [
+     0,
+     15728640
+    ]
+   ],
+   "result": "Ok(())"
+  },
+  "present again": {
+   "ranges": [
+    [
+     0,
+     16777216
+    ]
+   ],
+   "result": "Ok(())"
+  },
+  "second": {
+   "content": true,
+   "ms": 525.3,
+   "result": "Ok(16777216)",
+   "total_ms": 525.3
+  },
+  "third": {
+   "content": true,
+   "ms": 19.3,
+   "result": "Ok(16777216)",
+   "total_ms": 19.3
+  },
+  "total_ms": 1932.9
+ },
+ "resume": {
+  "again": {
+   "content": true,
+   "ms": 315.6,
+   "result": "Ok(67108864)",
+   "total_ms": 315.7
+  },
+  "canceled": {
+   "cancel": "Ok(())",
+   "content": true,
+   "ms": 1264.6,
+   "result": "Err((Some(995), \"The I/O operation has been aborted because of either a thread exit or an application request. (os error 995)\"))",
+   "total_ms": 1264.6
+  },
+  "close": null,
+  "events": [
+   {
+    "at_ms": 258.4,
+    "event": "fetch",
+    "flags": 0,
+    "id": 31,
+    "process": 7932,
+    "range": [
+     0,
+     67108864,
+     0,
+     0
+    ],
+    "request": "0",
+    "size": 67108864,
+    "thread": 7684,
+    "transfer": "1dd922f54bf95de"
+   },
+   {
+    "at_ms": 1431.5,
+    "event": "cancel",
+    "flags": 0,
+    "id": 31,
+    "process": 0,
+    "range": [
+     15728640,
+     51380224
+    ],
+    "request": "0",
+    "same_keys": true,
+    "same_transfer": 1,
+    "size": 67108864,
+    "thread": 7684,
+    "transfer": "1dd922f54bf95de"
+   },
+   {
+    "at_ms": 1507.1,
+    "event": "fetch",
+    "flags": 0,
+    "id": 31,
+    "process": 5012,
+    "range": [
+     15728640,
+     51380224,
+     0,
+     0
+    ],
+    "request": "0",
+    "size": 67108864,
+    "thread": 7684,
+    "transfer": "1dd922f54bf95de"
+   },
+   {
+    "at_ms": 1507.1,
+    "event": "duplicate key",
+    "id": 31,
+    "process": 5012,
+    "request": "0",
+    "size": 67108864,
+    "thread": 7684,
+    "transfer": "1dd922f54bf95de"
+   },
+   {
+    "at": 15728640,
+    "at_ms": 1543.9,
+    "canceled": true,
+    "event": "pieces",
+    "id": 31,
+    "process": 7932,
+    "request": "0",
+    "result": "Ok(())",
+    "size": 67108864,
+    "thread": 708,
+    "transfer": "1dd922f54bf95de"
+   },
+   {
+    "at": 67108864,
+    "at_ms": 4774.5,
+    "canceled": false,
+    "event": "pieces",
+    "id": 31,
+    "process": 5012,
+    "request": "0",
+    "result": "Ok(())",
+    "size": 67108864,
+    "thread": 4768,
+    "transfer": "1dd922f54bf95de"
+   },
+   {
+    "event": "summary",
+    "peak_callbacks": 1
+   }
+  ],
+  "head": {
+   "ms": 3217.8,
+   "result": "Ok(4096)",
+   "total_ms": 3217.8,
+   "wrong": 0
+  },
+  "present": {
+   "ranges": [
+    [
+     0,
+     15728640
+    ]
+   ],
+   "result": "Ok(())"
+  },
+  "total_ms": 5634.8
+ },
+ "tail": {
+  "Odd.bin": {
+   "first": {
+    "ms": 457.7,
+    "result": "Err(Os { code: 389, kind: Uncategorized, message: \"The cloud operation was unsuccessful.\" })",
+    "total_ms": 457.7,
+    "wrong": 4079
+   },
+   "norecall": {
+    "ms": 0.5,
+    "result": "Err(Os { code: 389, kind: Uncategorized, message: \"The cloud operation was unsuccessful.\" })",
+    "total_ms": 0.5,
+    "wrong": 4079
+   },
+   "present": {
+    "ranges": [
+     [
+      0,
+      16777216
+     ]
+    ],
+    "result": "Ok(())"
+   },
+   "second": {
+    "ms": 16.5,
+    "result": "Ok(4096)",
+    "total_ms": 16.5,
+    "wrong": 0
+   },
+   "third": {
+    "content": true,
+    "ms": 84.9,
+    "result": "Ok(16789561)",
+    "total_ms": 84.9
+   }
+  },
+  "Tail.bin": {
+   "first": {
+    "ms": 397.7,
+    "result": "Err(Os { code: 389, kind: Uncategorized, message: \"The cloud operation was unsuccessful.\" })",
+    "total_ms": 397.7,
+    "wrong": 4079
+   },
+   "norecall": {
+    "ms": 0.5,
+    "result": "Err(Os { code: 389, kind: Uncategorized, message: \"The cloud operation was unsuccessful.\" })",
+    "total_ms": 0.5,
+    "wrong": 4079
+   },
+   "present": {
+    "ranges": [
+     [
+      0,
+      15728640
+     ]
+    ],
+    "result": "Ok(())"
+   },
+   "second": {
+    "ms": 37.4,
+    "result": "Ok(4096)",
+    "total_ms": 37.4,
+    "wrong": 0
+   },
+   "third": {
+    "content": true,
+    "ms": 82.3,
+    "result": "Ok(16777216)",
+    "total_ms": 82.3
+   }
+  },
+  "close": null,
+  "events": [
+   {
+    "at_ms": 346.7,
+    "event": "fetch",
+    "flags": 0,
+    "id": 32,
+    "process": 6600,
+    "range": [
+     0,
+     16777216,
+     0,
+     0
+    ],
+    "request": "0",
+    "size": 16777216,
+    "thread": 7912,
+    "transfer": "1dd922f54bf95df"
+   },
+   {
+    "at": 15728640,
+    "at_ms": 743.8,
+    "count": 1048576,
+    "event": "tail failed",
+    "id": 32,
+    "result": "Ok(())"
+   },
+   {
+    "at_ms": 756.2,
+    "event": "fetch",
+    "flags": 0,
+    "id": 32,
+    "process": 3080,
+    "range": [
+     15728640,
+     1048576,
+     0,
+     0
+    ],
+    "request": "0",
+    "size": 16777216,
+    "thread": 7912,
+    "transfer": "1dd922f54bf95df"
+   },
+   {
+    "at": 15728640,
+    "at_ms": 756.4,
+    "count": 1048576,
+    "event": "tail failed",
+    "id": 32,
+    "result": "Ok(())"
+   },
+   {
+    "at_ms": 764.3,
+    "event": "fetch",
+    "flags": 0,
+    "id": 32,
+    "process": 7328,
+    "range": [
+     15728640,
+     1048576,
+     0,
+     0
+    ],
+    "request": "0",
+    "size": 16777216,
+    "thread": 7912,
+    "transfer": "1dd922f54bf95df"
+   },
+   {
+    "at": 16777216,
+    "at_ms": 784.1,
+    "canceled": false,
+    "event": "pieces",
+    "id": 32,
+    "process": 7328,
+    "request": "0",
+    "result": "Ok(())",
+    "size": 16777216,
+    "thread": 1308,
+    "transfer": "1dd922f54bf95df"
+   },
+   {
+    "at_ms": 905.4,
+    "event": "fetch",
+    "flags": 0,
+    "id": 36,
+    "process": 10548,
+    "range": [
+     0,
+     16789561,
+     0,
+     0
+    ],
+    "request": "0",
+    "size": 16789561,
+    "thread": 7912,
+    "transfer": "1dd922f54bf95e4"
+   },
+   {
+    "at": 16777216,
+    "at_ms": 1362.6,
+    "count": 12345,
+    "event": "tail failed",
+    "id": 36,
+    "result": "Ok(())"
+   },
+   {
+    "at_ms": 1374.9,
+    "event": "fetch",
+    "flags": 0,
+    "id": 36,
+    "process": 3544,
+    "range": [
+     16777216,
+     12345,
+     0,
+     0
+    ],
+    "request": "0",
+    "size": 16789561,
+    "thread": 7912,
+    "transfer": "1dd922f54bf95e4"
+   },
+   {
+    "at": 16777216,
+    "at_ms": 1375.2,
+    "count": 12345,
+    "event": "tail failed",
+    "id": 36,
+    "result": "Ok(())"
+   },
+   {
+    "at_ms": 1383.2,
+    "event": "fetch",
+    "flags": 0,
+    "id": 36,
+    "process": 1436,
+    "range": [
+     16777216,
+     12345,
+     0,
+     0
+    ],
+    "request": "0",
+    "size": 16789561,
+    "thread": 7912,
+    "transfer": "1dd922f54bf95e4"
+   },
+   {
+    "at": 16789561,
+    "at_ms": 1398.6,
+    "canceled": false,
+    "event": "pieces",
+    "id": 36,
+    "process": 1436,
+    "request": "0",
+    "result": "Ok(())",
+    "size": 16789561,
+    "thread": 8364,
+    "transfer": "1dd922f54bf95e4"
+   },
+   {
+    "event": "summary",
+    "peak_callbacks": 1
+   }
+  ],
+  "total_ms": 2077.4
+ }
+}
