@@ -586,6 +586,12 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/compound/module.msm" => {
             include_bytes!("../../../tests/fixtures/compound/module.msm")
         }
+        "research/game-archives/fixtures/quake.pak" => {
+            include_bytes!("../../../research/game-archives/fixtures/quake.pak")
+        }
+        "research/game-archives/fixtures/quake.wad" => {
+            include_bytes!("../../../research/game-archives/fixtures/quake.wad")
+        }
         "tests/fixtures/object-views/bitmap.bin" => {
             include_bytes!("../../../tests/fixtures/object-views/bitmap.bin")
         }

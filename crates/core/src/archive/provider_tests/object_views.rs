@@ -104,6 +104,7 @@ fn executable_resources_keep_raw_bytes_languages_and_named_ids_separate_from_exp
         )
         .unwrap();
         assert_eq!(done.status, ExtractionStatus::Completed);
+        verify_pe_pairs(&doc, original, &out);
         for item in &doc.entries {
             if !item.is_directory {
                 assert_eq!(
@@ -597,4 +598,277 @@ fn coff_resolves_long_section_names_only_inside_its_string_table() {
     bad[140..148].copy_from_slice(b"/9999999");
     rejected(&bad);
     rejected(&b[..b.len() - 1]);
+}
+
+fn exported_row<'a>(doc: &'a ArchiveSnapshot, path: &str) -> &'a ArchiveEntry {
+    doc.entries
+        .iter()
+        .find(|row| row.name.display == path)
+        .unwrap_or_else(|| panic!("missing export {path}"))
+}
+
+fn verify_pe_pairs(doc: &ArchiveSnapshot, original: &[u8], out: &Path) {
+    for (resource, extension, operation, expected) in [
+        (
+            "GROUP_ICON/101",
+            "ico",
+            "ICO directory with original icon images",
+            reference!("badge.ico"),
+        ),
+        (
+            "BITMAP/103",
+            "bmp",
+            "BMP file header plus original bitmap",
+            reference!("card.bmp"),
+        ),
+        (
+            "STRING/63",
+            "txt",
+            "UTF-16 string table to numbered UTF-8 text",
+            b"1001\t\"Paper & ink\"\n1007\t\"Line two\"\n".as_slice(),
+        ),
+        (
+            "VERSION/109",
+            "txt",
+            "Fixed version fields to UTF-8 text",
+            b"File version 4.3.2.1\nProduct version 4.3.2.1\n".as_slice(),
+        ),
+    ] {
+        let raw = exported_row(doc, &format!("Resources/{resource}/1033.bin"));
+        let converted = exported_row(doc, &format!("Converted/{resource}/1033.{extension}"));
+        assert_ne!(raw.id, converted.id);
+        let at = raw.local_header_offset as usize;
+        assert_eq!(
+            fs::read(out.join(&raw.name.display)).unwrap(),
+            &original[at..at + raw.size as usize]
+        );
+        assert!(
+            !entry_properties(doc, raw)
+                .format_details
+                .iter()
+                .any(|d| d.label == "Transformation")
+        );
+        let properties = entry_properties(doc, converted);
+        let field = |key| {
+            properties
+                .format_details
+                .iter()
+                .find(|d| d.label == key)
+                .unwrap_or_else(|| panic!("missing {key} for {resource}"))
+                .value
+                .as_str()
+        };
+        assert_eq!(field("Transformation"), operation);
+        assert_eq!(
+            field("Original resource"),
+            format!("Entry {} at byte {at}", raw.id)
+        );
+        let result = fs::read(out.join(&converted.name.display)).unwrap();
+        assert_eq!(result, expected, "{resource}");
+        if extension == "ico" {
+            let image = exported_row(doc, "Resources/ICON/1/1033.bin");
+            assert_eq!(field("Image entries"), image.id.to_string());
+            assert_eq!(
+                &result[22..],
+                fs::read(out.join(&image.name.display)).unwrap()
+            );
+        } else if extension == "bmp" {
+            assert_eq!(
+                &result[14..],
+                fs::read(out.join(&raw.name.display)).unwrap()
+            );
+        }
+    }
+}
+
+macro_rules! game_sample {
+    ($file:literal) => {
+        include_bytes!(concat!(
+            "../../../../../research/game-archives/fixtures/",
+            $file
+        ))
+        .as_slice()
+    };
+}
+
+fn verify_raw_exports(
+    file: &TempArchive,
+    doc: &ArchiveSnapshot,
+    original: &[u8],
+    expected: &[(&str, &[u8])],
+) {
+    assert!(
+        !doc.capabilities()
+            .format
+            .operations
+            .contains(&ArchiveCapability::TransformedExport)
+    );
+    assert_eq!(doc.entries.len(), expected.len());
+    let out = file.directory.join("out");
+    let report = extract_archive(
+        doc,
+        &ExtractionSelection::All,
+        &out,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    let mut ids = BTreeSet::new();
+    for &(path, input) in expected {
+        let row = exported_row(doc, path);
+        assert!(ids.insert(row.id));
+        let at = row.local_header_offset as usize;
+        assert_eq!(row.size, input.len() as u64);
+        assert_eq!(&original[at..at + input.len()], input, "{path}");
+        assert_eq!(bytes(doc, path), input, "{path}");
+        assert_eq!(fs::read(out.join(path)).unwrap(), input, "{path}");
+        assert!(
+            !entry_properties(doc, row)
+                .format_details
+                .iter()
+                .any(|d| d.label == "Transformation")
+        );
+    }
+    assert_eq!(fs::read(&file.path).unwrap(), original);
+}
+
+#[test]
+fn game_exports_preserve_the_stored_resources_and_never_advertise_conversions() {
+    let inputs = [
+        (
+            "text/readme.txt",
+            "readme.40.lmp",
+            game_sample!("inputs/text/readme.txt"),
+        ),
+        (
+            "sound/tone.wav",
+            "tone.40.lmp",
+            game_sample!("inputs/sound/tone.wav"),
+        ),
+        (
+            "art/pixels.tga",
+            "pixels.40.lmp",
+            game_sample!("inputs/art/pixels.tga"),
+        ),
+        (
+            "data/big.bin",
+            "big.40.lmp",
+            game_sample!("inputs/data/big.bin"),
+        ),
+    ];
+    for original in [
+        game_sample!("quake.pak"),
+        game_sample!("quake.wad"),
+        game_sample!("goldsrc.wad"),
+    ] {
+        let file = TempArchive::new(original);
+        let doc = read(&file, &Default::default()).unwrap();
+        assert_eq!(doc.capabilities().format.id, "quake-pak");
+        let mut expected = inputs
+            .iter()
+            .map(|&(pak, wad, data)| {
+                (
+                    if original.starts_with(b"PACK") {
+                        pak
+                    } else {
+                        wad
+                    },
+                    data,
+                )
+            })
+            .collect::<Vec<_>>();
+        if original.starts_with(b"WAD3") {
+            // The synthetic 16x16 miptexture includes all levels and its palette.
+            let start = 12 + inputs.iter().map(|i| i.2.len()).sum::<usize>();
+            let texture = &original[start..start + 1150];
+            assert_eq!(&texture[..6], b"bricks");
+            expected.push(("bricks.43.lmp", texture));
+        }
+        verify_raw_exports(&file, &doc, original, &expected);
+        let reopened = read(&file, &Default::default()).unwrap();
+        assert_eq!(doc.metadata_revision, reopened.metadata_revision);
+        for row in &doc.entries {
+            assert_eq!(exported_row(&reopened, &row.name.display).id, row.id);
+        }
+    }
+}
+
+#[test]
+fn game_exports_validate_the_directory_and_payload_ranges_before_listing() {
+    let pak = game_sample!("quake.pak");
+    let table = pak.len() - 4 * 64;
+    let wad = game_sample!("goldsrc.wad");
+    let rows = wad.len() - 5 * 32;
+    for (source, at, patch) in [
+        (pak, table, b"../".as_slice()),
+        (pak, table, b"/"),
+        (pak, table, b"a\\"),
+        (pak, table + 56, &0u32.to_le_bytes()),
+        (pak, table + 56, &(table as u32).to_le_bytes()),
+        (wad, rows + 32, &12u32.to_le_bytes()),
+        (wad, rows + 8, &3u32.to_le_bytes()),
+        (wad, rows + 16, b"a/"),
+    ] {
+        let mut bad = source.to_vec();
+        bad[at..at + patch.len()].copy_from_slice(patch);
+        assert!(
+            matches!(
+                read(&TempArchive::new(&bad), &Default::default()),
+                Err(ArchiveError::InvalidArchive(_))
+            ),
+            "at {at}"
+        );
+    }
+    assert!(matches!(
+        read(
+            &TempArchive::new(game_sample!("bad-pak-size.pak")),
+            &Default::default()
+        ),
+        Err(ArchiveError::InvalidArchive(_))
+    ));
+    let mut compressed = wad.to_vec();
+    compressed[rows + 13] = 1;
+    assert!(
+        matches!(read(&TempArchive::new(&compressed),&Default::default()), Err(ArchiveError::Unsupported(reason)) if reason.contains("WAD"))
+    );
+    for limits in [
+        ArchiveLimits {
+            max_entries: 2,
+            ..Default::default()
+        },
+        ArchiveLimits {
+            max_metadata_bytes: 90,
+            ..Default::default()
+        },
+    ] {
+        assert!(matches!(
+            read(&TempArchive::new(pak), &limits),
+            Err(ArchiveError::LimitExceeded(_))
+        ));
+    }
+    // A Git pack starts with the same four letters and a big-endian version.
+    assert!(!views::ObjectProvider.recognizes(b"PACK\0\0\0\x02\0\0\0\x01"));
+}
+
+#[cfg(unix)]
+#[test]
+fn game_exports_read_past_four_gib_without_buffering_the_gap() {
+    // The byte offset is a 32-bit field. The end of its span is not.
+    let mut pak = b"PACK".to_vec();
+    pak.extend(12u32.to_le_bytes());
+    pak.extend(64u32.to_le_bytes());
+    pak.extend(b"data/high.bin");
+    pak.resize(68, 0);
+    pak.extend((u32::MAX - 1).to_le_bytes());
+    pak.extend(5u32.to_le_bytes());
+    let file = TempArchive::new(&pak);
+    let mut out = OpenOptions::new().write(true).open(&file.path).unwrap();
+    out.seek(SeekFrom::Start(u64::from(u32::MAX) - 1)).unwrap();
+    out.write_all(b"hello").unwrap();
+    drop(out);
+    let doc = read(&file, &Default::default()).unwrap();
+    assert_eq!(doc.entries[0].local_header_offset, u64::from(u32::MAX) - 1);
+    assert_eq!(bytes(&doc, "data/high.bin"), b"hello");
 }

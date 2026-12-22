@@ -30,7 +30,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `cab-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `lzxd 0.2.7` | all six release targets | registered: opening a file that starts with MSCF and four zero bytes |
 | `wim-rs` | 0.2.0-dev | native Rust | bundled | `sha1 0.11.0`, `quick-xml 0.41.0` | all six release targets | registered: opening a file whose first bytes are the MSWIM signature |
 | `disk-images-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6` | all six release targets | registered: checked disk signatures and an explicit raw disk view |
-| `object-views-rs` | 0.2.0-dev | native Rust | bundled | `arcforge-lzma-rust2 0.26.0+arcforge` (std, xz) | all six release targets | registered: object headers, Intel HEX lines and UEFI file or volume headers |
+| `object-views-rs` | 0.2.0-dev | native Rust | bundled | `arcforge-lzma-rust2 0.26.0+arcforge` (std, xz) | all six release targets | registered: object headers, game resource directories, Intel HEX lines and UEFI file or volume headers |
 | `mail-rs` | 0.2.0-dev | native Rust | bundled | `encoding_rs 0.8.44`, `jiff 1.0.3` | all six release targets | registered: a mail header block, a mailbox From line, the TNEF signature, or a .eml, .mht or .mbox name |
 | `compound-rs` | 0.2.0-dev | native Rust | bundled | none | all six release targets | registered: the eight-byte compound file signature and a checked sector layout |
 | `rars` | 0.13.3+arcforge | native Rust | bundled | `arcforge-rars 0.13.3+arcforge` (default), `crc32fast 1.5.6`, `blake2s_simd 1.0.5`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `sha2 0.11.3`, `chardetng 1.0.0`, `encoding_rs 0.8.44`, `rayon 1.12.0` | all six release targets | registered: opening a file whose first bytes are a RAR signature, or a program with a RAR archive in its first 8 MiB that no other provider claims |
@@ -2280,6 +2280,36 @@ Epic #6 row: TBB/TNEF-winmail.dat. Provider: `mail-rs`. Also: winmail.dat, ms-tn
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Attachment data, attached Outlook messages as TNEF streams, and the plain text body. |
 
+### Quake PAK and WAD (`quake-pak`)
+
+Epic #6 row: Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP. Provider: `object-views-rs`. Also: wad, wad2, wad3. Read-only Quake PAK, WAD2 and GoldSrc WAD3. No compressed lumps or texture conversion. See [game engine archives](research/game-archives.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Quake PACK directories and WAD2 or WAD3 headers. A .pak filename alone is ambiguous. |
+| list | partial |  | Stored PAK files and uncompressed WAD lumps with separate entry IDs. |
+| metadata | partial |  | Directory order, byte offsets and WAD lump types. |
+| read_stream | partial |  | Preview and hash the stored member. |
+| raw_extract | partial |  | Export the stored bytes. Repeated names keep separate entry IDs and share the output collision rules. |
+| transformed_export | unsupported |  | ZIP stores each payload as a file; there is no decoded or converted representation to export. |
+| test | partial |  | Check structure and lengths and read the payloads. There is no per-member integrity claim. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Stored files and lumps. |
+
 ## Pending formats
 
 Each row is planned for every operation; the linked issues own the work and the boundary says what a future provider must not assume.
@@ -2309,7 +2339,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | FreeSpace VP (`freespace-vp`) | Egosoft CAT/PCK/PBD/PBB; FreeSpace VP; Relic BIG/SGA | vp | #6 | Version 2 was read in a prototype. The compressed variant has no description that can be used. See [game engine archives](research/game-archives.md). |
 | Relic BIG and SGA (`relic`) | Egosoft CAT/PCK/PBD/PBB; FreeSpace VP; Relic BIG/SGA | big, sga | #6 | Homeworld BIG without compression and SGA 2 were read in a prototype. SGA 3 to 11 have no independent sample. See [game engine archives](research/game-archives.md). |
 | Valve VPK (`vpk`) | Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP |  | #6 | Versions 1 and 2 with their numbered files were read in a prototype. See [game engine archives](research/game-archives.md). |
-| Quake PAK and WAD (`quake-pak`) | Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP | wad | #6 | PAK, WAD2 and WAD3 were read in a prototype. Textures stay as stored; a picture is a conversion. See [game engine archives](research/game-archives.md). |
 | Quake and Source maps (`source-map`) | Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP | bsp, vbsp | #6 | Lumps and the ZIP inside a Source map were read in a prototype. Compressed lumps have no sample. See [game engine archives](research/game-archives.md). |
 | Steam GCF, NCF and Xbox XZP (`steam-cache`) | Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP | gcf, ncf, xzp | #6 | No permissive description and no legal sample was found. See [game engine archives](research/game-archives.md). |
 | MPQ (MoPaQ) (`mpq`) | MPQ/MoPaQ/relevant SC2 variants | mopaq, sc2replay, sc2map, s2ma, w3x, w3m | #6 | Versions 1 to 4 with the classic tables and StarCraft II replays were read in a prototype; maps have no sample. Names come only from the list file. CASC is another format and is not covered. See [game engine archives](research/game-archives.md). |

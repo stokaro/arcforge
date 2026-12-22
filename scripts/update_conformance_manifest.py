@@ -14,6 +14,7 @@ SHA-256.
   rar             UnRAR 7 (ARCFORGE_UNRAR, or unrar on PATH)
   ole-cfb         7-Zip for the storage directory and streams
   pe, object-files  7-Zip and the original LLVM bitmap and section inputs
+  quake-pak          synthetic inputs independently read back by vgio
   ihex, uefi        7-Zip payloads and physical records from the data-only examples
   mbr, gpt, apm, raw-disk  fixed sector ranges reported by sfdisk and mmls
   fat, exfat, ntfs, ext2/3/4  generator data checked by 7-Zip or icat
@@ -777,6 +778,19 @@ def read_optical(fixture):
     return readers.get(fixture["id"]) or readers[fixture["format"]], entries
 
 
+def read_game(fixture):
+    """The known inputs to make_fixtures.py, in directory order, also
+    read back with vgio 1.3.0. WAD2 stores only a stem and a lump type."""
+    root = ROOT / "research" / "game-archives" / "fixtures" / "inputs"
+    wad = {"quake-pak/pack": False, "quake-pak/wad2": True}[fixture["id"]]
+    files = []
+    for path in ("text/readme.txt", "art/pixels.tga", "sound/tone.wav", "data/big.bin"):
+        source = root / path
+        name = f"{source.stem}.40.lmp" if wad else path
+        files.append(entry(name, "file", source.read_bytes()))
+    return {"name": "vgio", "version": "1.3.0"}, files
+
+
 def read_disc(fixture):
     """research/optical-fixtures/wrappers.py wrapped the optical images in
     tracks, and libmirage read each track back as the image it holds
@@ -1148,6 +1162,8 @@ def expectations(fixture, manifest, scratch):
     format_id = fixture["format"]
     if format_id in ("pe", "object-files"):
         reader, entries = read_object(fixture, data, scratch)
+    elif format_id == "quake-pak":
+        reader, entries = read_game(fixture)
     elif format_id == "dmg":
         reader, entries = read_dmg(fixture)
     elif format_id in ("vdi", "vhd", "vhdx", "vmdk", "qcow", "qcow2"):

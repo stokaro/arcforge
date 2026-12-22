@@ -165,6 +165,13 @@ went to, and what happened to each piece of metadata (applied, or not applied
 with the reason on macOS; skipped elsewhere). The PE case (`pe/bitmap`) pairs each raw resource
 with a BMP entry. It checks the BMP header, the source bitmap bytes after
 the header, the transformation label and the original entry ID and offset.
+The `object_views` tests use four PE images and compare the extracted ICO
+directory and bitmap, all numbered strings and both version fields with
+their original resources. The icon points back to the group and the
+separate icon image. Each original entry keeps its source bytes and has
+no transformation label. Run
+`cargo test --locked -p arcforge-core --lib object_views::` to check the
+pairs and the [stored game files and lumps](research/game-archives.md#stored-resources-in-arcforge).
 The [firmware examples](firmware-files.md) connect each converted HEX range
 to the source lines and each LZMA child to the original section and offset
 in the decoded stream. Both original and decoded exports must also match

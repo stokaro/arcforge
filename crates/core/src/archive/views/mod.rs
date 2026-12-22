@@ -2,6 +2,7 @@
 //! the source. Generated headers and text stay separate from original data.
 pub(in crate::archive) mod disk;
 mod firmware;
+mod game;
 mod ihex;
 mod image;
 mod index;
@@ -24,6 +25,7 @@ use std::sync::Arc;
 pub(super) const PROVIDER: &str = "object-views-rs";
 const PE: &str = "pe";
 const OBJECT: &str = "object-files";
+const QUAKE: &str = "quake-pak";
 const IHEX: &str = "ihex";
 const UEFI: &str = "uefi";
 const POLICY: MetadataPolicy = MetadataPolicy::new(
@@ -63,6 +65,11 @@ impl ObjectProvider {
             label: "ELF, Mach-O, COFF and TE sections".into(),
             ..pe.clone()
         };
+        let quake = FormatCapabilities {
+            id: QUAKE.into(),
+            label: "Quake PAK and WAD".into(),
+            ..objects.clone()
+        };
         pe.operations.push(ArchiveCapability::TransformedExport);
         let hex = FormatCapabilities {
             id: IHEX.into(),
@@ -79,7 +86,7 @@ impl ObjectProvider {
         ProviderDescriptor {
             id: PROVIDER.into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            variants: vec![pe, objects, hex, uefi],
+            variants: vec![pe, objects, hex, uefi, quake],
         }
     }
 }
@@ -112,7 +119,7 @@ pub(super) fn signature(bytes: &[u8]) -> Option<&'static str> {
     if let Some(label) = disk::table_label(bytes) {
         return Some(label);
     }
-    if let Some(label) = mail::label(bytes) {
+    if let Some(label) = game::label(bytes).or_else(|| mail::label(bytes)) {
         return Some(label);
     }
     ObjectProvider.recognizes(bytes).then(|| {
@@ -133,7 +140,8 @@ impl ArchiveProvider for ObjectProvider {
         Self::describe()
     }
     fn recognizes(&self, prefix: &[u8]) -> bool {
-        if ihex::recognizes(prefix) || firmware::recognizes(prefix) {
+        if game::label(prefix).is_some() || ihex::recognizes(prefix) || firmware::recognizes(prefix)
+        {
             return true;
         }
         if let Some(at) = pe_offset(prefix) {
@@ -158,7 +166,9 @@ impl ArchiveProvider for ObjectProvider {
     }
     fn recognized_format(&self, _name: &str, prefix: &[u8]) -> Option<String> {
         Some(
-            if ihex::recognizes(prefix) {
+            if game::label(prefix).is_some() {
+                QUAKE
+            } else if ihex::recognizes(prefix) {
                 IHEX
             } else if firmware::recognizes(prefix) {
                 UEFI
@@ -215,7 +225,10 @@ fn open_source(
     let whole = Span::whole(host.len());
     let mut index = Index::new(host, source.meter, limits, cancel, progress);
     let bytes = index.read(whole.part(0, whole.len.min(64))?)?;
-    let format = if ihex::recognizes(&bytes) {
+    let format = if let Some(label) = game::label(&bytes) {
+        game::read(&mut index, whole, &bytes, label)?;
+        QUAKE
+    } else if ihex::recognizes(&bytes) {
         ihex::read(&mut index, whole)?;
         IHEX
     } else if firmware::recognizes(&bytes) {
