@@ -272,12 +272,15 @@ impl Shared {
         };
         *lock(&read.asked) = Instant::now();
         drop(reads);
-        let result = lock(&read.result);
-        let (result, _) = read
-            .ready
-            .wait_timeout_while(result, self.longest_answer, |result| result.is_none())
-            .unwrap_or_else(|e| e.into_inner());
-        let result = result.clone();
+        let result = {
+            let result = lock(&read.result);
+            let (result, _) = read
+                .ready
+                .wait_timeout_while(result, self.longest_answer, |result| result.is_none())
+                .unwrap_or_else(|e| e.into_inner());
+            result.clone()
+        };
+        // The list is always locked before a result, never after it.
         if result.is_some() {
             lock(&self.reads).retain(|other| !Arc::ptr_eq(other, &read));
         }

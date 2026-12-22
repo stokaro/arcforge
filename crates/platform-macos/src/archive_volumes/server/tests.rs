@@ -217,6 +217,29 @@ fn a_slow_read_sends_the_request_back_and_goes_on() {
 }
 
 #[test]
+fn many_connections_read_at_the_same_time() {
+    let server = Server::start(Arc::new(Sample::default()), "sample").unwrap();
+    server.admit(std::process::id());
+    thread::scope(|scope| {
+        for reader in 0..8 {
+            let server = &server;
+            scope.spawn(move || {
+                let mut stream = connect(server);
+                for turn in 0..400 {
+                    // Some of them ask for the same bytes.
+                    let start = 300 + (reader / 2 * 50 + turn) % 400;
+                    let range = format!("{start}-{}", start + 9);
+                    let (head, body) = ask(&mut stream, server, &range).unwrap();
+                    assert!(head.starts_with("HTTP/1.1 206 "));
+                    assert_eq!(body[0], start as u8);
+                }
+            });
+        }
+    });
+    assert!(lock(&server.shared.reads).is_empty());
+}
+
+#[test]
 fn stopping_ends_the_connections() {
     let server = Server::start(Arc::new(Sample::default()), "sample").unwrap();
     server.admit(std::process::id());
