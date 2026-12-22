@@ -527,12 +527,28 @@ const COMPLETIONS: &[(&str, &[&str], &[&str])] = &[
         &["stop"],
     ),
     ("afc names con", &["convert"], &["preview"]),
+    #[cfg(windows)]
+    (
+        "afc create --format 7z --self-extracting=x",
+        &["--self-extracting=x64"],
+        &["x64", "native"],
+    ),
+    #[cfg(windows)]
+    (
+        "afc create --format 7z --self-extracting x",
+        &[],
+        &["x64", "native"],
+    ),
 ];
 
 /// Ask `complete` for each line and compare.
 fn completes(shell: &str, complete: impl Fn(&str) -> Output) {
     for (line, wanted, unwanted) in COMPLETIONS {
         if cfg!(windows) && line.starts_with("afc mc ") {
+            continue;
+        }
+        // Only PowerShell expands --option=value into a single token here.
+        if line.contains("--self-extracting") && !matches!(shell, "pwsh" | "powershell") {
             continue;
         }
         let output = complete(line);

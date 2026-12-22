@@ -2932,3 +2932,29 @@ fn only_the_macs_own_architecture_counts_as_native() -> Result<()> {
     assert!(universal::machine(other).is_err());
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn the_bundled_helpers_report_the_installed_file_names() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let manifest = Manifest::load(&crate::workspace_root()?)?;
+    let target = manifest.target("aarch64-pc-windows-msvc")?;
+    let folder = Directory::new()?;
+    // The program reports its own file stem before any archive data is read.
+    for helper in target.helpers() {
+        let path = folder.0.join(helper.file);
+        fs::write(
+            &path,
+            "#!/bin/sh\nname=${0##*/}\necho \"${name%.exe}: no archive\" >&2\nexit 2\n",
+        )?;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+    }
+    check_helpers(&folder.0, target)?;
+    let alternate = folder.0.join("arcforge-sfx-x64.exe");
+    fs::write(
+        alternate,
+        "#!/bin/sh\necho 'arcforge-sfx: wrong name' >&2\nexit 2\n",
+    )?;
+    assert!(check_helpers(&folder.0, target).is_err());
+    Ok(())
+}

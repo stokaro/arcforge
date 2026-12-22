@@ -794,3 +794,10 @@ fn self_extracting_cpu_is_optional_and_never_takes_the_destination() {
         "missing optional CPU syntax"
     );
 }
+
+#[test]
+fn windows_cpu_completion_uses_an_equals_sign() {
+    let code = script(completion::Dialect::PowerShell, &tree(System::Windows));
+    assert!(code.contains("'--self-extracting=x64'"));
+    assert!(!code.contains("'afc;create --self-extracting' { 'native'; 'x64'"));
+}
