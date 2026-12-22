@@ -190,6 +190,11 @@ pub(super) struct Member {
     pub stored_size: u64,
     /// CRC-32 of the header records, to recognize them on a later read.
     pub header_crc: u32,
+    /// CRC-32 of the content as stored, from [`Self::content_offset`] on. A
+    /// compressed TAR has it, as its listing decodes everything. A later
+    /// decode that starts in the middle must give the same data.
+    #[serde(default)]
+    pub data_crc: Option<u32>,
     pub typeflag: u8,
     pub kind: MemberKind,
     pub format: HeaderFormat,
@@ -987,6 +992,7 @@ impl Walker {
             data_offset: end,
             stored_size: 0,
             header_crc: crc,
+            data_crc: None,
             typeflag: b'g',
             kind: MemberKind::Other(b'g'),
             format: HeaderFormat::of(block),
@@ -1365,6 +1371,7 @@ impl Walker {
                 data_offset,
                 stored_size,
                 header_crc: 0,
+                data_crc: None,
                 typeflag,
                 kind,
                 format,
@@ -1526,6 +1533,23 @@ pub(super) fn copy_content(
     maps: &MapStore,
     sink: &mut dyn FnMut(&[u8]) -> Result<(), ArchiveError>,
 ) -> Result<u64, ArchiveError> {
+    let Some(listed) = member.data_crc.filter(|_| input.start_sum()) else {
+        return copy_stored(input, member, maps, sink);
+    };
+    let size = copy_stored(input, member, maps, sink)?;
+    let whole = input.position() == member.data_offset + member.stored_size;
+    if input.sum() != Some(listed) && whole {
+        return Err(ArchiveError::SourceChanged);
+    }
+    Ok(size)
+}
+
+fn copy_stored(
+    input: &mut dyn TarInput,
+    member: &Member,
+    maps: &MapStore,
+    sink: &mut dyn FnMut(&[u8]) -> Result<(), ArchiveError>,
+) -> Result<u64, ArchiveError> {
     // No larger than the stored bytes: a zeroed 64 KiB for each small
     // member costs more than reading it.
     let mut buffer = vec![0_u8; member.stored_size.clamp(1, 64 * 1024) as usize];
@@ -1675,6 +1699,12 @@ pub(super) fn list(
         let mut member = member;
         let end = member.end_offset();
         let mut left = end - input.position();
+        // The padding does not count.
+        let mut padding = 0;
+        if input.start_sum() {
+            let content_end = member.data_offset + member.stored_size;
+            padding = end - content_end.max(input.position());
+        }
         let complete = (|| {
             if apple_double_name(&member) && member.size < HEADER_PEEK {
                 member.apple_double = Some(ListedAppleDouble::NoHeader);
@@ -1712,12 +1742,16 @@ pub(super) fn list(
                 });
             }
             while left > 0 {
-                let step = left.min(input.skip_step());
+                if left == padding {
+                    member.data_crc = input.sum();
+                    padding = 0;
+                }
+                let step = (left - padding).min(input.skip_step());
                 if input.skip(step)? != step {
                     return Err(truncated(member.header_offset));
                 }
                 left -= step;
-                if left > 0 {
+                if left > padding {
                     let at = input.source_position();
                     reported = (at, members.len() as u64);
                     progress(Listed {
@@ -1726,6 +1760,9 @@ pub(super) fn list(
                         members: members.len() as u64,
                     });
                 }
+            }
+            if let Some(crc) = input.sum() {
+                member.data_crc = Some(crc);
             }
             Ok(())
         })();

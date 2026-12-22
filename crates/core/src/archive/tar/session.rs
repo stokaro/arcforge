@@ -2,7 +2,8 @@
 //!
 //! Every read starts from a fresh handle on the source, checked to be the
 //! file that was opened. A raw TAR seeks to each member. A compressed TAR
-//! is decoded from its start on a thread; members asked for in archive
+//! is decoded on a thread from the last point before the member that the
+//! listing remembered, or from its start; members asked for in archive
 //! order are read in one pass, and a member before the current position
 //! starts the decode again.
 
@@ -13,7 +14,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Instant, SystemTime};
 
 use crc32fast::Hasher;
@@ -21,7 +22,7 @@ use same_file::Handle;
 
 use super::super::registry::{ArchiveSession, EntryAccess, WrittenArchive};
 use super::super::stream::{
-    DecodeBudget, Decoded, StreamFacts, StreamFailure, StreamFormat, declared_memory,
+    DecodeBudget, Decoded, Point, Points, StreamFacts, StreamFailure, StreamFormat, declared_memory,
 };
 use super::super::{
     AppleDoubleContent, ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits,
@@ -61,6 +62,8 @@ pub(super) struct Outer {
     pub decoded: Option<Decoded>,
     /// Data after the stream, where the decoder says.
     pub trailing: Option<Option<u64>>,
+    /// Where a decode of the stream can start besides its first byte.
+    pub points: Arc<Points>,
 }
 
 impl Outer {
@@ -241,6 +244,7 @@ impl TarSession {
                 pipe: None,
                 budget: Box::new(budget),
                 retired: 0,
+                points: Some(Arc::clone(&outer.points)),
             },
         })
     }
@@ -311,8 +315,14 @@ enum Reader {
         budget: Box<ReadBudget>,
         /// Compressed bytes read by decodes that were restarted.
         retired: u64,
+        /// Where a decode can start. None for work that needs the check of
+        /// the whole stream.
+        points: Option<Arc<Points>>,
     },
 }
+
+/// The least decoded data that is worth another start.
+const WORTH_A_START: u64 = 16 * 1024 * 1024;
 
 impl Reader {
     fn bytes_read(&self) -> u64 {
@@ -326,14 +336,14 @@ impl Reader {
 
     /// Position the input at `member`'s first header record, check that the
     /// records are the ones listed, and leave it at the content. A
-    /// compressed TAR decodes the bytes before the content to pass them;
-    /// `passed` hears how many, after every skip step and once at the
-    /// content, so a caller can report them and the work done for them.
-    /// On the way it checks the header records of the members in `headers`
-    /// it passes, the same way, and moves them to `headers.checked`.
-    /// `through` is where the bytes the caller reads in order from the
-    /// member's header on end: a raw TAR reads up to there in large reads,
-    /// from the file, when the member comes up.
+    /// compressed TAR decodes the bytes before the content to pass them,
+    /// from the last point it can start at; `passed` hears how many, after
+    /// every skip step and once at the content, so a caller can report them
+    /// and the work done for them. On the way it checks the header records
+    /// of the members in `headers` it passes, the same way, and moves them
+    /// to `headers.checked`. `through` is where the bytes the caller reads
+    /// in order from the member's header on end: a raw TAR reads up to there
+    /// in large reads, from the file, when the member comes up.
     fn seek_member(
         &mut self,
         session: &TarSession,
@@ -342,35 +352,73 @@ impl Reader {
         headers: &mut AheadHeaders,
         passed: &mut dyn FnMut(u64),
     ) -> Result<&mut dyn TarInput, ArchiveError> {
-        let (input, decoded_from): (&mut dyn TarInput, _) = match self {
+        if let Self::Pipe { points, .. } = self
+            && points.is_some()
+        {
+            let result = self.pass_to_content(session, member, through, headers, passed);
+            match (result, &mut *self) {
+                // What a point gave is not what was listed. The start of the
+                // stream has the answer, whatever is wrong with the point.
+                (
+                    Err(ArchiveError::SourceChanged | ArchiveError::InvalidArchive(_)),
+                    Self::Pipe {
+                        pipe: Some(pipe),
+                        points,
+                        ..
+                    },
+                ) if pipe.started() > 0 => *points = None,
+                (result, _) => {
+                    result?;
+                    return Ok(self.input());
+                }
+            }
+        }
+        self.pass_to_content(session, member, through, headers, passed)?;
+        Ok(self.input())
+    }
+
+    fn input(&mut self) -> &mut dyn TarInput {
+        match self {
+            Self::Raw(input) => input,
+            Self::Pipe { pipe, .. } => pipe.as_mut().expect("started to pass a member"),
+        }
+    }
+
+    fn pass_to_content(
+        &mut self,
+        session: &TarSession,
+        member: &Member,
+        through: u64,
+        headers: &mut AheadHeaders,
+        passed: &mut dyn FnMut(u64),
+    ) -> Result<(), ArchiveError> {
+        let decoded_from = match self {
             Self::Raw(input) => {
                 input.seek_to(member.header_offset)?;
                 input.read_through(through);
-                (input, None)
+                None
             }
-            Self::Pipe {
-                format,
-                pipe,
-                budget,
-                retired,
-            } => {
-                if pipe
-                    .as_ref()
-                    .is_none_or(|pipe| pipe.position() > member.header_offset)
-                {
-                    if let Some(old) = pipe.take() {
-                        *retired += old.bytes_read();
-                    }
-                    let mut next = budget.clone();
-                    next.max_read = next.max_read.saturating_sub(*retired);
-                    *pipe = Some(PipeInput::spawn(
-                        session.reopen()?,
-                        *format,
-                        &next,
-                        session.dictionary_window(),
-                    )?);
+            Self::Pipe { pipe, points, .. } => {
+                // The headers on the way need the data from there on.
+                let at = pipe.as_ref().map(PipeInput::position);
+                let behind = at.filter(|&at| at <= member.header_offset);
+                let first = (headers.ahead)
+                    .range(behind.unwrap_or(0)..member.header_offset)
+                    .next()
+                    .map_or(member.header_offset, |(&offset, _)| offset);
+                let point = points.as_ref().and_then(|points| points.before(first));
+                let start = point.as_ref().map_or(0, |point| point.output);
+                let whole =
+                    points.is_some() || (pipe.as_ref()).is_none_or(|pipe| pipe.started() == 0);
+                if !whole || behind.is_none_or(|at| start >= at.saturating_add(WORTH_A_START)) {
+                    self.start(session, point)?;
                 }
-                let pipe = pipe.as_mut().expect("started above");
+                let Self::Pipe {
+                    pipe: Some(pipe), ..
+                } = self
+                else {
+                    unreachable!("started above")
+                };
                 let from = pipe.position();
                 let on_the_way: Vec<_> = headers
                     .ahead
@@ -384,9 +432,10 @@ impl Reader {
                     headers.checked.insert(offset);
                 }
                 skip_to(pipe, member.header_offset, from, passed)?;
-                (pipe, Some(from))
+                Some(from)
             }
         };
+        let input = self.input();
         check_header(
             input,
             member.data_offset - member.header_offset,
@@ -399,7 +448,43 @@ impl Reader {
         if let Some(from) = decoded_from {
             passed(input.position() - from);
         }
-        Ok(input)
+        Ok(())
+    }
+
+    /// Start a decode of the compressed stream, in place of the current one.
+    fn start(&mut self, session: &TarSession, from: Option<Point>) -> Result<(), ArchiveError> {
+        let Self::Pipe {
+            format,
+            pipe,
+            budget,
+            retired,
+            ..
+        } = self
+        else {
+            return Ok(());
+        };
+        if let Some(old) = pipe.take() {
+            *retired += old.bytes_read();
+        }
+        let mut next = budget.clone();
+        next.max_read = next.max_read.saturating_sub(*retired);
+        *pipe = Some(PipeInput::spawn_part(
+            session.reopen()?,
+            *format,
+            &next,
+            session.dictionary_window(),
+            (from, None),
+            None,
+        )?);
+        Ok(())
+    }
+
+    /// Read what comes next with the check of the whole stream: a decode from
+    /// its first byte that `finish` can see to the end.
+    fn read_whole(&mut self) {
+        if let Self::Pipe { points, .. } = self {
+            *points = None;
+        }
     }
 }
 
@@ -701,12 +786,14 @@ impl ArchiveSession for TarSession {
     }
 
     fn decoded_before(&self, entry: EntryId) -> u64 {
-        // An uncompressed TAR seeks to the member.
-        if self.outer.is_none() {
+        // An uncompressed TAR seeks to the member, a compressed one to the
+        // last point before it.
+        let Some(outer) = &self.outer else {
             return 0;
-        }
-        self.member(entry)
-            .map_or(0, |member| member.content_offset())
+        };
+        self.member(entry).map_or(0, |member| {
+            member.content_offset() - outer.points.start_before(member.header_offset)
+        })
     }
 
     fn supports_positioned_reads(&self) -> bool {
@@ -779,8 +866,10 @@ impl ArchiveSession for TarSession {
             memory: limits.decoder_memory,
             recorded_size: self.recorded_size(),
         })?;
-        // A preview decodes from the start of the stream.
-        let to_reach = self.outer.is_some().then(|| member.content_offset());
+        // A preview decodes from the last point before the member. Another
+        // member can hold the entry's data.
+        let to_reach = (self.outer.as_ref())
+            .map(|outer| member.content_offset() - outer.points.start_before(member.header_offset));
         let copying = |read: usize, decoded: u64| {
             OpenProgress::bytes(OpenPhase::Copying, read as u64, Some(member.size))
                 .decoded(decoded, to_reach)
@@ -1128,6 +1217,7 @@ impl EntryStream for TarEntries<'_> {
         progress: &mut dyn FnMut(StreamProgress),
     ) -> Result<StreamedEntry, ArchiveError> {
         let covered = self.covered();
+        self.reader.read_whole();
         let result = self.read(entry, sink, progress).map(|bytes| StreamedEntry {
             entry_id: entry,
             bytes_written: bytes,
@@ -1163,13 +1253,7 @@ impl EntryStream for TarEntries<'_> {
         if let Some((_, error)) = &self.damage {
             return Err(error.clone());
         }
-        if let Reader::Pipe {
-            format,
-            pipe,
-            budget,
-            retired,
-        } = &mut self.reader
-        {
+        if let Reader::Pipe { pipe, .. } = &self.reader {
             // A claim needs the stream's check, at its end. A pass that read
             // every member is checked too, as that costs only the rest of
             // the stream after the last member.
@@ -1179,18 +1263,16 @@ impl EntryStream for TarEntries<'_> {
                 && pipe
                     .as_ref()
                     .is_some_and(|pipe| pipe.position() >= self.session.listing.end_offset);
-            if self.claimed || at_end {
-                if pipe.is_none() {
-                    let mut next = budget.clone();
-                    next.max_read = next.max_read.saturating_sub(*retired);
-                    *pipe = Some(PipeInput::spawn(
-                        self.session.reopen()?,
-                        *format,
-                        &next,
-                        self.session.dictionary_window(),
-                    )?);
-                }
-                let pipe = pipe.as_mut().expect("started above");
+            // A claim is for a decode from the first byte.
+            let missing = pipe.as_ref().is_none_or(|pipe| pipe.started() > 0);
+            if self.claimed && missing {
+                self.reader.start(self.session, None)?;
+            }
+            if let Reader::Pipe {
+                pipe: Some(pipe), ..
+            } = &mut self.reader
+                && (self.claimed || at_end)
+            {
                 match pipe.finish()? {
                     Ok(_) | Err(StreamFailure::TrailingData { .. }) => {}
                     Err(failure) => return Err(failure.into()),

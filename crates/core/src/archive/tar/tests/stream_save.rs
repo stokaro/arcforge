@@ -557,6 +557,7 @@ fn xz_and_zstd_headers_the_open_could_not_read_are_reviewed() {
         facts: unknown,
         decoded: None,
         trailing: None,
+        points: Default::default(),
     });
     assert_eq!(
         plan.review

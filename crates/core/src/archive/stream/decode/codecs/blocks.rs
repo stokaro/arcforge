@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use bzip2::{Decompress, Status};
 
-use super::super::{CHUNK, CopyError, Input, Output, StreamFailure, copy_member};
+use super::super::{CHUNK, CopyError, Input, Output, Place, StreamFailure, copy_member};
 
 const BLOCK: u64 = 0x3141_5926_5359;
 const END: u64 = 0x1772_4538_5090;
@@ -393,26 +393,37 @@ fn wait(done: &Receiver<Done>, output: &Output<'_>) -> Result<Done, StreamFailur
 pub(super) fn stream(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(), StreamFailure> {
     let mut level = [0];
     input.read_exact_or_truncated(&mut level)?;
+    rest(input, output, (level[0], 0, 0))
+}
+
+/// Decode a stream from a block on, which starts `bit` bits into the next
+/// byte. `crc` is the CRC of the blocks before it.
+pub(super) fn rest(
+    input: &mut Input<'_>,
+    output: &mut Output<'_>,
+    (level, bit, crc): (u8, usize, u32),
+) -> Result<(), StreamFailure> {
     let mut source = Source {
         input,
         bytes: Vec::new(),
-        start: 0,
-        seen: 1,
+        start: bit,
+        seen: bit + 1,
         ended: false,
     };
     thread::scope(|scope| {
         let pool = Pool::new(scope, threads(output));
-        blocks(level[0], &mut source, pool, output)
+        blocks(level, crc, &mut source, pool, output)
     })
 }
 
 fn blocks(
     level: u8,
+    mut crc: u32,
     source: &mut Source<'_, '_>,
     mut pool: Pool<'_, '_>,
     output: &mut Output<'_>,
 ) -> Result<(), StreamFailure> {
-    let mut crc = 0_u32;
+    let mut at = source.input.position * 8 + source.start as u64;
     let mut end = match source.head(0, MARK)? {
         Some(BLOCK) => Mark::Block,
         Some(END) => Mark::End,
@@ -457,6 +468,7 @@ fn blocks(
         end = next.end;
         let mut done = wait(&next.done, output)?;
         while matches!(done, Done::Failed) {
+            output.check()?;
             // The mark behind the block may belong to its data.
             let more = match queue.pop_front() {
                 Some(next) => Some((next.block, next.end)),
@@ -470,6 +482,13 @@ fn blocks(
             end = mark;
             done = decode(&alone(level, &block));
         }
+        // This block is sound, so it does start here.
+        output.point(at / 8, || Place::Bzip2 {
+            bit: (at % 8) as u8,
+            level,
+            crc,
+        });
+        at += block.count as u64;
         match done {
             Done::Data(data) => {
                 for chunk in data.chunks(CHUNK) {

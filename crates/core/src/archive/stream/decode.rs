@@ -16,6 +16,11 @@ use super::{StreamFailure, StreamFormat};
 
 #[cfg_attr(arcforge_variant = "unpacker-free", path = "decode/absent.rs")]
 mod codecs;
+mod inflate;
+mod points;
+
+use points::Place;
+pub(in crate::archive) use points::{Point, Points};
 
 pub(super) const CHUNK: usize = 64 * 1024;
 /// The most of a gzip file name or comment that Info shows. The whole text
@@ -458,9 +463,33 @@ struct Output<'a> {
     written: u64,
     budget: DecodeBudget<'a>,
     progress: &'a mut dyn FnMut(u64),
+    /// Where to note the places a later decode can start at.
+    points: Option<&'a Points>,
 }
 
 impl Output<'_> {
+    /// Whether it is time for another point.
+    fn due(&self) -> bool {
+        self.points.is_some_and(|points| points.due(self.written))
+    }
+
+    fn keep(&self, point: Point) {
+        if let Some(points) = self.points {
+            points.add(point);
+        }
+    }
+
+    /// A decoder can start here, at the byte `input` of the stream.
+    fn point(&self, input: u64, place: impl FnOnce() -> Place) {
+        if self.due() {
+            self.keep(Point {
+                output: self.written,
+                input,
+                place: place(),
+            });
+        }
+    }
+
     /// Cancellation and the deadline.
     fn check(&self) -> Result<(), StreamFailure> {
         self.budget
@@ -621,33 +650,13 @@ pub fn decode(
     budget: &DecodeBudget<'_>,
     progress: &mut dyn FnMut(u64),
 ) -> Result<Decoded, StreamFailure> {
-    decode_with_dictionary_window(format, input, sink, budget, None, progress)
+    decode_with(format, input, sink, budget, None, None, progress)
 }
 
-/// Decode with an additional dictionary bound from a member or block walk.
-/// A bad size can only shrink the decoder's window. The decoder still
-/// validates the format's checks, member trailers, and index records.
-pub(in crate::archive) fn decode_with_dictionary_window(
-    format: StreamFormat,
-    input: &mut dyn Read,
-    sink: &mut dyn Write,
-    budget: &DecodeBudget<'_>,
-    dictionary_window: Option<u64>,
-    progress: &mut dyn FnMut(u64),
-) -> Result<Decoded, StreamFailure> {
-    decode_with(
-        format,
-        input,
-        sink,
-        budget,
-        dictionary_window,
-        None,
-        progress,
-    )
-}
-
-/// [`decode_with_dictionary_window`], with the Zstandard dictionary the
-/// user chose for the stream.
+/// [`decode`] with an additional dictionary bound from a member or block
+/// walk, and the Zstandard dictionary the user chose for the stream. A bad
+/// size can only shrink the decoder's window. The decoder still validates
+/// the format's checks, member trailers, and index records.
 pub(in crate::archive) fn decode_with(
     format: StreamFormat,
     input: &mut dyn Read,
@@ -663,10 +672,52 @@ pub(in crate::archive) fn decode_with(
         written: 0,
         budget: *budget,
         progress,
+        points: None,
     };
+    let options = (dictionary_window, zstd_dictionary);
+    decode_from(format, &mut input, &mut output, options, None)
+}
+
+/// Decode the rest of a stream from a point on, or all of it without one,
+/// and note where later decodes can start. At a point, `input` starts with
+/// the point's byte, and the positions in the result count from the start of
+/// the stream. Its number of members does not.
+pub(in crate::archive) fn decode_part(
+    format: StreamFormat,
+    input: &mut dyn Read,
+    sink: &mut dyn Write,
+    budget: &DecodeBudget<'_>,
+    dictionary_window: Option<u64>,
+    from: Option<&Point>,
+    points: Option<&Points>,
+) -> Result<Decoded, StreamFailure> {
+    let mut input = Input::new(input, *budget);
+    let mut output = Output {
+        sink,
+        written: 0,
+        budget: *budget,
+        progress: &mut |_| {},
+        points,
+    };
+    if let Some(point) = from {
+        input.position = point.input;
+        output.written = point.output;
+    }
+    let options = (dictionary_window, None);
+    let place = from.map(|point| &point.place);
+    decode_from(format, &mut input, &mut output, options, place)
+}
+
+fn decode_from(
+    format: StreamFormat,
+    input: &mut Input<'_>,
+    output: &mut Output<'_>,
+    options: (Option<u64>, Option<&ZstdDictionary>),
+    from: Option<&Place>,
+) -> Result<Decoded, StreamFailure> {
     let (members, checked) = match format {
-        StreamFormat::Gzip => gzip(&mut input, &mut output)?,
-        StreamFormat::Zlib => zlib(&mut input, &mut output)?,
+        StreamFormat::Gzip => gzip(input, output, from)?,
+        StreamFormat::Zlib => zlib(input, output)?,
         StreamFormat::Bzip2
         | StreamFormat::Xz
         | StreamFormat::LzmaAlone
@@ -675,13 +726,7 @@ pub(in crate::archive) fn decode_with(
         | StreamFormat::Lzip
         | StreamFormat::DeflateRaw
         | StreamFormat::Lzma2Raw
-        | StreamFormat::Compress => codecs::decode(
-            format,
-            &mut input,
-            &mut output,
-            dictionary_window,
-            zstd_dictionary,
-        )?,
+        | StreamFormat::Compress => codecs::decode(format, input, output, options, from)?,
     };
     output.sink.flush().map_err(|error| StreamFailure::Io {
         detail: error.to_string(),
@@ -813,23 +858,38 @@ fn gzip_header(input: &mut Input<'_>) -> Result<GzipFields, StreamFailure> {
     })
 }
 
-fn gzip(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(u64, bool), StreamFailure> {
+fn gzip(
+    input: &mut Input<'_>,
+    output: &mut Output<'_>,
+    from: Option<&Place>,
+) -> Result<(u64, bool), StreamFailure> {
     let mut members = 0;
+    let mut resumed = match from {
+        Some(Place::Deflate(restart)) => Some(inflate::Member::resume(restart, input, output)?),
+        _ => None,
+    };
     loop {
-        gzip_header(input)?;
-        let mut crc = crc32fast::Hasher::new();
-        let mut decoder = flate2::bufread::DeflateDecoder::new(&mut *input);
-        let copied = copy_member(&mut decoder, output, &mut |chunk| crc.update(chunk));
-        drop(decoder);
-        let size = copied.map_err(|error| error.into_failure(input, deflate_error))?;
+        let mut member = match resumed.take() {
+            Some(member) => member,
+            None => {
+                output.point(input.position, || Place::Member);
+                gzip_header(input)?;
+                inflate::Member::new()
+            }
+        };
+        member.run(input, output)?;
         let mut trailer = [0; 8];
         input.read_exact_or_truncated(&mut trailer)?;
-        if u32::from_le_bytes([trailer[0], trailer[1], trailer[2], trailer[3]]) != crc.finalize() {
+        if u32::from_le_bytes([trailer[0], trailer[1], trailer[2], trailer[3]])
+            != member.crc.finalize()
+        {
             return Err(StreamFailure::CheckMismatch {
                 check: "gzip CRC-32",
             });
         }
-        if u32::from_le_bytes([trailer[4], trailer[5], trailer[6], trailer[7]]) != size as u32 {
+        if u32::from_le_bytes([trailer[4], trailer[5], trailer[6], trailer[7]])
+            != member.size as u32
+        {
             return Err(StreamFailure::CheckMismatch {
                 check: "gzip size (ISIZE)",
             });

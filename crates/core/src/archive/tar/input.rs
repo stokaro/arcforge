@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use super::super::source::ReadMeter;
 use super::super::stream::{
-    DecodeBudget, Decoded, StreamFailure, StreamFormat, decode, decode_with_dictionary_window,
+    DecodeBudget, Decoded, Point, Points, StreamFailure, StreamFormat, decode, decode_part,
 };
 use super::super::{ArchiveError, CancellationToken, DecoderMemory};
 
@@ -53,6 +53,17 @@ pub(in crate::archive) trait TarInput {
     /// between steps. A skip that only seeks needs no steps.
     fn skip_step(&self) -> u64 {
         u64::MAX
+    }
+
+    /// Take the CRC-32 of the bytes passed from here on. Only a compressed
+    /// TAR does, where every byte comes by anyway.
+    fn start_sum(&mut self) -> bool {
+        false
+    }
+
+    /// The CRC-32 since [`Self::start_sum`].
+    fn sum(&mut self) -> Option<u32> {
+        None
     }
 
     /// Fill `buffer`, or return how many bytes there were before the end.
@@ -408,6 +419,10 @@ pub(in crate::archive) struct PipeInput {
     chunk: Vec<u8>,
     at: usize,
     position: u64,
+    /// Where in the decoded bytes the decode started.
+    started: u64,
+    /// The CRC-32 of the bytes passed since the reader asked for it.
+    sum: Option<crc32fast::Hasher>,
     /// The decode's result, once the last decoded byte was read.
     ended: Option<Result<Decoded, StreamFailure>>,
     read: Arc<AtomicU64>,
@@ -429,25 +444,43 @@ impl PipeInput {
 
     /// As [`Self::spawn`], adding each compressed read to `meter` as well.
     pub(in crate::archive) fn spawn_metered(
-        mut file: File,
+        file: File,
         format: StreamFormat,
         budget: &ReadBudget,
         dictionary_window: Option<u64>,
         meter: Option<&ReadMeter>,
     ) -> Result<Self, ArchiveError> {
-        file.seek(SeekFrom::Start(0))?;
+        Self::spawn_part(file, format, budget, dictionary_window, (None, None), meter)
+    }
+
+    /// Start decoding an open file at `from`, or at its start without one,
+    /// and note in `points` where later decodes can start.
+    pub(in crate::archive) fn spawn_part(
+        mut file: File,
+        format: StreamFormat,
+        budget: &ReadBudget,
+        dictionary_window: Option<u64>,
+        (from, points): (Option<Point>, Option<Arc<Points>>),
+        meter: Option<&ReadMeter>,
+    ) -> Result<Self, ArchiveError> {
+        let (start, output) = from.as_ref().map_or((0, 0), |at| (at.input, at.output));
+        file.seek(SeekFrom::Start(start))?;
         #[cfg(test)]
         let file = super::tests::progress::observe_file_reads(file);
-        Self::spawn_decoder(file, budget, meter, move |input, sink, budget| {
-            decode_with_dictionary_window(
+        let mut pipe = Self::spawn_decoder(file, budget, meter, move |input, sink, budget| {
+            decode_part(
                 format,
                 input,
                 sink,
                 budget,
                 dictionary_window,
-                &mut |_| {},
+                from.as_ref(),
+                points.as_deref(),
             )
-        })
+        })?;
+        pipe.position = output;
+        pipe.started = output;
+        Ok(pipe)
     }
 
     /// Start decoding the compressed bytes `file` reads from where it is.
@@ -528,10 +561,26 @@ impl PipeInput {
             chunk: Vec::new(),
             at: 0,
             position: 0,
+            started: 0,
+            sum: None,
             ended: None,
             read,
             budget: budget.clone(),
         })
+    }
+
+    /// Where in the decoded bytes the decode started: 0 for a whole decode.
+    pub(in crate::archive) fn started(&self) -> u64 {
+        self.started
+    }
+
+    /// Pass `count` bytes of the chunk.
+    fn pass(&mut self, count: usize) {
+        if let Some(sum) = &mut self.sum {
+            sum.update(&self.chunk[self.at..self.at + count]);
+        }
+        self.at += count;
+        self.position += count as u64;
     }
 
     /// Compressed bytes the decoder has read.
@@ -619,8 +668,7 @@ impl TarInput for PipeInput {
         }
         let count = buffer.len().min(self.chunk.len() - self.at);
         buffer[..count].copy_from_slice(&self.chunk[self.at..self.at + count]);
-        self.at += count;
-        self.position += count as u64;
+        self.pass(count);
         Ok(count)
     }
 
@@ -639,8 +687,7 @@ impl TarInput for PipeInput {
                 continue;
             }
             let step = left.min((self.chunk.len() - self.at) as u64);
-            self.at += step as usize;
-            self.position += step;
+            self.pass(step as usize);
             left -= step;
         }
         Ok(count)
@@ -660,6 +707,15 @@ impl TarInput for PipeInput {
 
     fn skip_step(&self) -> u64 {
         SKIP_STEP
+    }
+
+    fn start_sum(&mut self) -> bool {
+        self.sum = Some(crc32fast::Hasher::new());
+        true
+    }
+
+    fn sum(&mut self) -> Option<u32> {
+        self.sum.take().map(crc32fast::Hasher::finalize)
     }
 }
 

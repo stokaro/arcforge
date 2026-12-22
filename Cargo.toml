@@ -59,6 +59,9 @@ sevenz-rust2 = { package = "arcforge-sevenz-rust2", path = "vendor/sevenz-rust2"
 # faster than miniz_oxide (#875), choosing AVX2, PCLMULQDQ or the Arm CRC
 # instructions when the processor has them.
 flate2 = { version = "1", default-features = false, features = ["zlib-rs", "runtime_detection"] }
+# The same decoder, called directly for gzip members: flate2 does not say
+# where a Deflate block ends, and a later read starts at one (#955).
+zlib-rs = { version = "=0.6.9", default-features = false, features = ["std", "rust-allocator"] }
 # The low Deflate levels, where zlib-rs writes larger or slower output,
 # called directly because flate2 builds one backend (#875). The version
 # flate2's own miniz_oxide backend uses, so the output is what ArcForge wrote
