@@ -464,12 +464,12 @@ def check_handover(source):
     event("A new helper finished an interrupted removal")
 
 
-def interrupted(mode, round, delays, wait):
-    trace = Path(f"trace-{mode}-{round}.txt").resolve()
+def interrupted(mode, round, delays, wait, files):
+    trace = Path(f"trace-{mode}-{files}-{round}.txt").resolve()
     os.environ["ARCFORGE_FOLDER_TRACE"] = str(trace)
     os.environ["ARCFORGE_FILL_MODE"] = mode
     helper = Helper()
-    source = Path("Deep folder.zip")
+    source = Path(f"Deep folder {files}.zip")
     good = False
     try:
         _, view = helper.open(source)
@@ -494,8 +494,8 @@ def interrupted(mode, round, delays, wait):
             nexts.append((output.strip() or error[-80:], round_seconds(start)))
             if output == "timeout":
                 break
-        good = set(results) <= {None, 30000} and all(n[0] == "30000" for n in nexts) and nexts[0][1] < 30
-        event(f"RESULT mode={mode} {results} next={nexts} open={len(helper.request(list=True)['folders'])} good={good}")
+        good = set(results) <= {None, files} and all(n[0] == str(files) for n in nexts) and nexts[0][1] < 30
+        event(f"RESULT mode={mode} files={files} {results} next={nexts} open={len(helper.request(list=True)['folders'])} good={good}")
     finally:
         helper.process.stdin.close()
         try:
@@ -506,52 +506,30 @@ def interrupted(mode, round, delays, wait):
             lines = trace.read_text().splitlines()
             refused = [line for line in lines if "Err(" in line or "answered" in line]
             event(f"  fills={sum('fill begin' in line for line in lines)} refused={len(refused)}")
-            if not good or (refused and round < 2):
-                event("\n".join(line for line in lines if "1024 last=false Ok" not in line)[:6000])
+            if not good:
+                event("\n".join(line for line in lines if "1024 last=false Ok" not in line)[-9000:])
 
 
 def round_seconds(start):
     return round(time.monotonic() - start, 1)
 
 
-def together(mode, files):
-    os.environ["ARCFORGE_FOLDER_TRACE"] = str(Path(f"trace-two-{mode}.txt").resolve())
-    os.environ["ARCFORGE_FILL_MODE"] = mode
-    source = Path("Deep folder.zip")
-    with zipfile.ZipFile(source, "w") as archive:
-        archive.writestr("Read me.txt", b"early")
-        for file in range(files):
-            archive.writestr(f"Listing/File {file}.txt", b"")
-    helper = Helper()
-    try:
-        _, view = helper.open(source)
-        start = time.monotonic()
-        programs = []
-        for _ in range(3):
-            programs.append(subprocess.Popen([sys.executable, "-IBS", "-c", LIST, str(view / "Listing")],
-                                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True))
-            time.sleep(1)
-        for number, program in enumerate(programs):
-            try:
-                output, error = program.communicate(timeout=400)
-            except subprocess.TimeoutExpired:
-                program.kill()
-                output, error = "timeout", ""
-            event(f"RESULT two mode={mode} files={files} program {number}: {output.strip()} {error[-120:]!r}"
-                  f" after {time.monotonic() - start:.1f} s")
-    finally:
-        helper.process.stdin.close()
-        try:
-            helper.process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            helper.process.kill()
-        lines = Path(os.environ["ARCFORGE_FOLDER_TRACE"]).read_text().splitlines()
-        event("\n".join(line for line in lines if "1024 last=false Ok" not in line)[:3000])
-
-
 def main():
-    together("join", 150000)
-    together("silent", 150000)
+    for files in [12000, 30000]:
+        with zipfile.ZipFile(f"Deep folder {files}.zip", "w") as archive:
+            # Without this file the helper would fill the folder in advance.
+            archive.writestr("Read me.txt", b"early")
+            for file in range(files):
+                archive.writestr(f"Listing/File {file}.txt", b"")
+    short = [0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6, 0.8]
+    long = [0.2, 0.25, 0.3, 0.25, 0.3, 0.35, 0.25, 0.3, 0.35, 0.4, 0.3, 0.4]
+    end = time.monotonic() + 38 * 60
+    for round in range(40):
+        for files, delays in [(12000, short), (30000, long)]:
+            for mode in ["join-fail", "join"]:
+                if time.monotonic() < end:
+                    interrupted(mode, round, delays, 90, files)
+                    time.sleep(0.5)
     event("Clean exit and unrelated file preserved")
 
 
