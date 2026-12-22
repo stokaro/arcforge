@@ -9,7 +9,7 @@ import zipfile
 
 import pyatspi
 
-from check_wayland_archive_go import keys, wait, walk
+from check_wayland_archive_go import keys, snapshot, wait, walk
 from check_wayland_window_captions import capture
 from check_x11_archive_open_scroll import xdotool
 from check_x11_document_windows import visible_windows
@@ -305,6 +305,33 @@ def run(program, output, source):
         report.write_text(json.dumps({**json.loads(report.read_text()),
                                      "protected_after_unmount": evidence}, indent=2) + "\n")
 
+    def check_stop():
+        """Give up on a large archive while the folder still opens."""
+        nonlocal proc, window
+        large = output / "Field Records.zip"
+        with zipfile.ZipFile(large, "x") as fixture:
+            for number in range(150_000):
+                fixture.writestr(f"Record {number:06}.txt", b"")
+        proc = subprocess.Popen([program, "--", large], env=env, stdout=log, stderr=log)
+        wait("the large listing", lambda: find("Record 000000.txt", "table row"))
+        window = wait("the large archive window", lambda: next(
+            (key for key, title in visible_windows(proc.pid).items() if large.name in title), None))
+        activate()
+        keys("alt+f")
+        hover("Open as Folder")
+        xdotool("click", "1")
+        stop = wait("Stop beside the status", lambda: point("Stop"))
+        # The spinner moves, so no two frames are equal.
+        snapshot(output / "12-stop-opening.png")
+        xdotool("mousemove", *stop, "click", "1")
+        wait("the canceled opening", lambda: find("Opening the folder was canceled."))
+        assert not folders()
+        step("13-stopped")
+        keys("alt+F4")
+        assert proc.wait(timeout=12) == 0
+        time.sleep(1)
+        assert not folders()
+
     def check_live():
         folder = wait("the read-only mount", opened)
         inspect(folder, 1)
@@ -385,6 +412,7 @@ def run(program, output, source):
             else:
                 check_live()
                 check_consent()
+                check_stop()
         except Exception:
             import traceback
             traceback.print_exc()
