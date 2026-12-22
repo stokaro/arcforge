@@ -3,13 +3,19 @@
 
 use std::sync::Arc;
 
-use arcforge_core::archive::{CancellationToken, FolderStream, FolderStreams};
+use arcforge_core::archive::{CancellationToken, FolderStream, FolderStreams, StreamWindow};
 use fuser::Errno;
 
 use super::volume::{File, READERS, Volume, errno};
 
 /// A smaller file is decoded in a moment. As a copy it also serves jumps.
 const SMALLEST: u64 = 8 << 20;
+
+/// The kernel sends some reads of one file out of order, but close together.
+const WINDOW: StreamWindow = StreamWindow {
+    behind: 1 << 20,
+    ahead: 8 << 20,
+};
 
 /// How an open file is read. It starts with a stream if its first read is
 /// at the start, and changes to a copy for good after a jump. Closing the
@@ -28,7 +34,7 @@ pub(super) struct Streams(FolderStreams<Errno>);
 impl Default for Streams {
     fn default() -> Self {
         // One decoder always remains for other files.
-        Self(FolderStreams::new(READERS - 1, errno))
+        Self(FolderStreams::new(READERS - 1, WINDOW, errno))
     }
 }
 

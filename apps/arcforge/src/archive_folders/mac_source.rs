@@ -13,7 +13,7 @@ use arcforge_core::archive::folder_volume::{FolderVolume, VolumeLabel, VolumePar
 use arcforge_core::archive::{
     ArchiveError, ArchiveLimits, CacheLimits, CancellationToken, DecodedCache, EntryId,
     ExtractionLimits, FilenamePolicy, FolderReaders, FolderStream, FolderStreams, PositionedMember,
-    PositionedReads, StreamLimits, open_archive,
+    PositionedReads, StreamLimits, StreamWindow, open_archive,
 };
 use arcforge_platform_macos::archive_volumes::Source;
 
@@ -29,15 +29,23 @@ const READERS: usize = 3;
 /// A smaller file is decoded in a moment. As a copy it also serves jumps.
 const SMALLEST_STREAM: u64 = 8 << 20;
 
+/// The kernel asks for the parts of a file in any order. They were at most
+/// 12 MiB apart on macOS 13 and 27.
+const WINDOW: StreamWindow = StreamWindow {
+    behind: 16 << 20,
+    ahead: 16 << 20,
+};
+
 /// A disk image has no open or close. Remember how these files are read.
 const RECENT: usize = 64;
 
 /// How macOS reads one file.
+#[derive(Clone)]
 enum Mode {
     /// Stored as it is.
-    Direct(Box<PositionedMember>),
+    Direct(Arc<PositionedMember>),
     /// In order, while it is decoded.
-    Stream(FolderStream<ArchiveError>),
+    Stream(Arc<FolderStream<ArchiveError>>),
     /// From a private copy.
     Copy,
 }
@@ -118,7 +126,7 @@ impl Archive {
                 readers: FolderReaders::new(cache, READERS),
             }),
             // One decoder always remains for other files.
-            streams: FolderStreams::new(READERS - 1, |error| error),
+            streams: FolderStreams::new(READERS - 1, WINDOW, |error| error),
             recent: Mutex::default(),
             cancel: Mutex::default(),
         })
@@ -162,7 +170,7 @@ impl Archive {
             if member.size() != file.size {
                 return Err(ArchiveError::SourceChanged);
             }
-            return Ok(Mode::Direct(Box::new(member)));
+            return Ok(Mode::Direct(Arc::new(member)));
         }
         let ready = self.decoder.readers.holds(file.entry);
         if offset != 0 || file.size <= SMALLEST_STREAM || ready {
@@ -176,7 +184,7 @@ impl Archive {
             let readers = &decoder.readers;
             readers.stream(index, item, &limits, cancel, &mut |_| {}, &mut sink)
         });
-        Ok(stream.map_or(Mode::Copy, Mode::Stream))
+        Ok(stream.map_or(Mode::Copy, |stream| Mode::Stream(Arc::new(stream))))
     }
 
     fn read_file(&self, item: ItemId, offset: u64, length: usize) -> Result<Vec<u8>, ArchiveError> {
@@ -184,23 +192,25 @@ impl Archive {
         self.reads.check_source()?;
         let file = self.file(item).ok_or(ArchiveError::SourceChanged)?;
         let limits = ArchiveLimits::default();
-        let mut mode = lock(&file.mode);
-        if mode.is_none() {
-            *mode = Some(self.choose(&file, offset, &cancel)?);
-        }
-        match &*mode {
-            Some(Mode::Direct(member)) => {
-                return member.read_at(offset, length, &limits, &cancel);
+        let mode = {
+            let mut mode = lock(&file.mode);
+            match &*mode {
+                Some(mode) => mode.clone(),
+                None => mode.insert(self.choose(&file, offset, &cancel)?).clone(),
             }
-            Some(Mode::Stream(stream)) => {
+        };
+        match mode {
+            Mode::Direct(member) => return member.read_at(offset, length, &limits, &cancel),
+            Mode::Stream(stream) => {
                 if let Some(bytes) = stream.read(offset, length, file.size, &cancel)? {
                     return Ok(bytes);
                 }
-                *mode = Some(Mode::Copy);
+                // The other reads finish with the stream. Later ones do not
+                // start another.
+                *lock(&file.mode) = Some(Mode::Copy);
             }
-            _ => {}
+            Mode::Copy => {}
         }
-        drop(mode);
         let index = self.decoder.volume.index();
         let limits_of_decode = StreamLimits::for_folders();
         let read =
@@ -238,5 +248,170 @@ impl Source for Archive {
 
     fn interrupt(&self) {
         std::mem::take(&mut *lock(&self.cancel)).cancel();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+    use std::path::PathBuf;
+    use std::process::Command;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    const LARGE: usize = 3 * SMALLEST_STREAM as usize;
+
+    struct Work(PathBuf);
+
+    impl Work {
+        fn new() -> Self {
+            static NUMBER: AtomicU32 = AtomicU32::new(0);
+            let number = NUMBER.fetch_add(1, Ordering::Relaxed);
+            let name = format!("arcforge-mac-source-{}-{number}", std::process::id());
+            let path = std::env::temp_dir().join(name);
+            std::fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+
+        fn write(&self, files: &[(&str, &[u8])]) {
+            for (name, data) in files {
+                std::fs::write(self.0.join(name), data).unwrap();
+            }
+        }
+
+        fn run(&self, program: &str, args: &[&str]) {
+            let mut command = Command::new(program);
+            command.args(args).current_dir(&self.0);
+            // Otherwise tar adds a file for each extended attribute.
+            command.env("COPYFILE_DISABLE", "1");
+            assert!(command.output().unwrap().status.success(), "{program}");
+        }
+
+        fn load(&self, name: &str) -> Archive {
+            Archive::load(&self.0.join(name), None, &CancellationToken::new()).unwrap()
+        }
+    }
+
+    impl Drop for Work {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// The files of the volume, each with the place of its first byte.
+    fn files(archive: &Archive) -> BTreeMap<String, (u64, u64)> {
+        let volume = &archive.decoder.volume;
+        let mut found = BTreeMap::new();
+        let mut at = 0;
+        while at < archive.size() {
+            at += match volume.part(at, 4096).unwrap() {
+                VolumePart::File { item, .. } => {
+                    let row = volume.index().item(item).unwrap();
+                    let size = row.size.unwrap();
+                    found.insert(row.name().to_owned(), (at, size));
+                    size.next_multiple_of(4096)
+                }
+                VolumePart::Bytes(bytes) => bytes.len() as u64,
+            };
+        }
+        found
+    }
+
+    /// The disk image server asks like this, with short answers.
+    fn read(archive: &Archive, at: u64, length: u64) -> io::Result<Vec<u8>> {
+        let mut out = Vec::new();
+        while (out.len() as u64) < length {
+            let left = (length - out.len() as u64).min(1 << 20) as usize;
+            out.extend(archive.read(at + out.len() as u64, left)?);
+        }
+        Ok(out)
+    }
+
+    fn noise(length: usize) -> Vec<u8> {
+        let mut state = 1_u32;
+        let next = |_| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 24) as u8
+        };
+        (0..length).map(next).collect()
+    }
+
+    #[test]
+    fn files_read_the_same_in_order_out_of_order_and_after_a_jump() {
+        let work = Work::new();
+        let large = noise(LARGE);
+        work.write(&[("Large.bin", &large), ("Small.txt", b"small")]);
+        work.run(
+            "/usr/bin/tar",
+            &["-czf", "Packed.tar.gz", "Large.bin", "Small.txt"],
+        );
+        work.run(
+            "/usr/bin/zip",
+            &["-q", "-0", "Stored.zip", "Large.bin", "Small.txt"],
+        );
+        work.run(
+            "/usr/bin/zip",
+            &["-q", "-1", "Packed.zip", "Large.bin", "Small.txt"],
+        );
+        for name in ["Packed.tar.gz", "Stored.zip", "Packed.zip"] {
+            let archive = work.load(name);
+            assert_eq!(archive.omitted(), 0);
+            let found = files(&archive);
+            let (at, size) = found["Large.bin"];
+            assert_eq!(size, LARGE as u64);
+            // Two halves of the file at the same time, as the kernel does it.
+            let half = 4 << 20;
+            for start in (0..size).step_by(2 * half as usize) {
+                let archive = &archive;
+                let read = move |from: u64| read(archive, at + from, half).unwrap();
+                std::thread::scope(|scope| {
+                    let later = scope.spawn(move || read(start + half));
+                    let mut both = read(start);
+                    both.extend(later.join().unwrap());
+                    assert!(both == large[start as usize..][..both.len()], "{name}");
+                });
+            }
+            let middle = LARGE / 2 - 3;
+            let jump = read(&archive, at + middle as u64, 100).unwrap();
+            assert_eq!(jump, large[middle..][..100], "{name}");
+            let (at, size) = found["Small.txt"];
+            assert_eq!(read(&archive, at, size).unwrap(), b"small");
+        }
+    }
+
+    #[test]
+    fn an_interrupted_volume_reads_on_and_a_changed_archive_does_not() {
+        let work = Work::new();
+        work.write(&[("One.txt", b"one"), ("Two.txt", b"two")]);
+        work.run("/usr/bin/zip", &["-q", "Both.zip", "One.txt", "Two.txt"]);
+        let archive = work.load("Both.zip");
+        let found = files(&archive);
+        assert_eq!(read(&archive, found["One.txt"].0, 3).unwrap(), b"one");
+        let before = lock(&archive.cancel).clone();
+        archive.interrupt();
+        assert!(before.is_cancelled());
+        assert_eq!(read(&archive, found["Two.txt"].0, 3).unwrap(), b"two");
+        assert!(archive.current());
+        work.run("/usr/bin/zip", &["-q", "Other.zip", "Two.txt"]);
+        std::fs::rename(work.0.join("Other.zip"), work.0.join("Both.zip")).unwrap();
+        assert!(!archive.current());
+        assert!(read(&archive, found["One.txt"].0, 3).is_err());
+    }
+
+    #[test]
+    fn a_locked_file_is_left_out_and_counted() {
+        let work = Work::new();
+        work.write(&[("Open.txt", b"open"), ("Locked.txt", b"locked")]);
+        work.run("/usr/bin/zip", &["-q", "Mixed.zip", "Open.txt"]);
+        work.run(
+            "/usr/bin/zip",
+            &["-q", "-P", "test", "Mixed.zip", "Locked.txt"],
+        );
+        let archive = work.load("Mixed.zip");
+        assert_eq!(archive.omitted(), 1);
+        assert_eq!(
+            files(&archive).into_keys().collect::<Vec<_>>(),
+            ["Open.txt"]
+        );
     }
 }

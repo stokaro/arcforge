@@ -11,11 +11,14 @@ use std::time::{Duration, Instant};
 
 use crate::archive::{ArchiveError, CancellationToken};
 
-/// The decoder works this far ahead of the program and then waits.
-const AHEAD: usize = 8 << 20;
-
-/// What stays behind the last read, for reads that arrive out of order.
-const BEHIND: usize = 1 << 20;
+/// How much of a file a stream keeps in memory.
+#[derive(Clone, Copy, Debug)]
+pub struct StreamWindow {
+    /// What stays behind the last read, for reads that arrive out of order.
+    pub behind: usize,
+    /// The decoder works this far ahead of the program and then waits.
+    pub ahead: usize,
+}
 
 /// A stream without reads for this long gives way to another one.
 const IDLE: Duration = Duration::from_secs(1);
@@ -40,6 +43,7 @@ struct Pipe<E> {
     window: Mutex<Window<E>>,
     changed: Condvar,
     cancel: CancellationToken,
+    size: StreamWindow,
     error: fn(ArchiveError) -> E,
 }
 
@@ -48,8 +52,9 @@ fn ended_early() -> ArchiveError {
 }
 
 impl<E: Clone> Pipe<E> {
-    fn new(error: fn(ArchiveError) -> E) -> Self {
+    fn new(size: StreamWindow, error: fn(ArchiveError) -> E) -> Self {
         Self {
+            size,
             window: Mutex::new(Window {
                 start: 0,
                 data: VecDeque::new(),
@@ -84,7 +89,7 @@ impl<E: Clone> Pipe<E> {
                 return Err((self.error)(ArchiveError::Cancelled));
             }
             window.read = Instant::now();
-            let reach = window.start + (BEHIND + AHEAD) as u64;
+            let reach = window.start + (self.size.behind + self.size.ahead) as u64;
             if window.closed || at < window.start || end > reach {
                 return Ok(None);
             }
@@ -104,7 +109,7 @@ impl<E: Clone> Pipe<E> {
         let from = (at - window.start) as usize;
         let mut bytes = Vec::with_capacity(len);
         bytes.extend(window.data.range(from..from + len));
-        let old = (from + len).saturating_sub(BEHIND);
+        let old = (from + len).saturating_sub(self.size.behind);
         window.data.drain(..old);
         window.start += old as u64;
         self.changed.notify_all();
@@ -148,15 +153,16 @@ impl<E: Clone> Write for Input<'_, E> {
             window.skip -= known as u64;
             return Ok(known);
         }
+        let most = self.0.size.behind + self.0.size.ahead;
         window = self
             .0
             .changed
-            .wait_while(window, |w| !w.closed && w.data.len() >= BEHIND + AHEAD)
+            .wait_while(window, |w| !w.closed && w.data.len() >= most)
             .unwrap_or_else(|e| e.into_inner());
         if window.closed {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
-        let count = bytes.len().min(BEHIND + AHEAD - window.data.len());
+        let count = bytes.len().min(most - window.data.len());
         window.data.extend(&bytes[..count]);
         self.0.changed.notify_all();
         Ok(count)
@@ -216,16 +222,18 @@ type Running<E> = (Arc<Pipe<E>>, JoinHandle<()>);
 pub struct FolderStreams<E: Clone + Send + 'static> {
     running: Mutex<Vec<Running<E>>>,
     count: usize,
+    window: StreamWindow,
     error: fn(ArchiveError) -> E,
 }
 
 impl<E: Clone + Send + 'static> FolderStreams<E> {
     /// Each stream keeps a decoder, so `count` should leave one for the
     /// other files.
-    pub fn new(count: usize, error: fn(ArchiveError) -> E) -> Self {
+    pub fn new(count: usize, window: StreamWindow, error: fn(ArchiveError) -> E) -> Self {
         Self {
             running: Mutex::default(),
             count,
+            window,
             error,
         }
     }
@@ -249,7 +257,7 @@ impl<E: Clone + Send + 'static> FolderStreams<E> {
             }
             pipe.close();
         }
-        let pipe = Arc::new(Pipe::new(self.error));
+        let pipe = Arc::new(Pipe::new(self.window, self.error));
         let output = StreamOutput(Arc::clone(&pipe));
         let thread = thread::Builder::new()
             .name("folder-stream".into())
@@ -281,7 +289,13 @@ impl<E: Clone + Send + 'static> Drop for FolderStreams<E> {
 mod tests {
     use super::*;
 
+    const BEHIND: usize = 1 << 20;
+    const AHEAD: usize = 8 << 20;
     const LARGE: usize = 3 * (BEHIND + AHEAD);
+    const WINDOW: StreamWindow = StreamWindow {
+        behind: BEHIND,
+        ahead: AHEAD,
+    };
 
     fn byte(at: usize) -> u8 {
         (at % 251) as u8
@@ -295,7 +309,7 @@ mod tests {
         end: Result<(), ArchiveError>,
         read: impl FnOnce(&Pipe<ArchiveError>, &CancellationToken),
     ) -> usize {
-        let pipe = Pipe::new(|error| error);
+        let pipe = Pipe::new(WINDOW, |error| error);
         thread::scope(|scope| {
             let decoder = scope.spawn(|| {
                 let data = data(LARGE);
@@ -355,7 +369,7 @@ mod tests {
 
     #[test]
     fn only_the_end_of_the_file_reports_a_wrong_checksum() {
-        let pipe = Pipe::new(|error| error);
+        let pipe = Pipe::new(WINDOW, |error| error);
         let cancel = CancellationToken::new();
         Input(&pipe).write_all(&data(8192)).unwrap();
         pipe.finish(Err(ArchiveError::SourceChanged));
@@ -368,7 +382,7 @@ mod tests {
 
     #[test]
     fn the_last_read_waits_for_the_checksum_and_can_be_interrupted() {
-        let pipe = Pipe::new(|error| error);
+        let pipe = Pipe::new(WINDOW, |error| error);
         let cancel = CancellationToken::new();
         Input(&pipe).write_all(&data(8192)).unwrap();
         thread::scope(|scope| {
@@ -385,7 +399,7 @@ mod tests {
 
     #[test]
     fn a_repeated_start_does_not_repeat_bytes() {
-        let pipe = Pipe::new(|error| error);
+        let pipe = Pipe::new(WINDOW, |error| error);
         let cancel = CancellationToken::new();
         Input(&pipe).write_all(&data(5000)).unwrap();
         pipe.restart();
@@ -397,7 +411,7 @@ mod tests {
 
     #[test]
     fn a_stream_without_reads_makes_room_and_a_failed_decoder_ends_its_file() {
-        let streams = FolderStreams::new(1, |error| error);
+        let streams = FolderStreams::new(1, WINDOW, |error| error);
         let cancel = CancellationToken::new();
         let write = |output: &StreamOutput<ArchiveError>| {
             let _ = output.from_start().write_all(&data(LARGE));

@@ -24,6 +24,10 @@ const LARGEST_BLOCK: u32 = 65_536;
 /// The volume header lies here and, as a copy, as far from the end.
 const HEADER_AT: usize = 1024;
 const EXTENTS_NODE: usize = 4096;
+/// macOS reads up to here, and up to 526,848 bytes from the end, to find out
+/// what kind of disk it has. A file there would have to be decoded.
+const NO_FILES_BEFORE: u32 = 2 << 20;
+const NO_FILES_AT_END: u32 = 1 << 20;
 /// The first number that a volume can give to a file or folder.
 const FIRST_ID: u32 = 16;
 /// Seconds from 1904 to 1970.
@@ -59,11 +63,11 @@ pub struct FolderVolume {
     identity: u64,
     omitted: u64,
     block: u32,
-    /// In blocks. The allocation map, the extents tree, the catalog and the
-    /// files follow each other from block 1. The last block is the end.
+    /// In blocks. The allocation map, the catalog, the files and the extents
+    /// tree follow each other from block 1. The last block is the end.
     map: u32,
-    extents: u32,
     tree: u32,
+    extents: u32,
     total: u32,
 }
 
@@ -113,9 +117,10 @@ impl FolderVolume {
         let (mut rows, omitted, block) = Rows::new(index, label, cancel)?;
         let catalog = Catalog::new(&rows, cancel)?;
         let blocks = |bytes: u64| u32::try_from(bytes.div_ceil(block.into())).ok();
-        let extents = 1;
+        let extents = NO_FILES_AT_END / block;
         let layout = || {
             let tree = blocks(u64::from(catalog.used_nodes()) * NODE as u64)?;
+            let tree = tree.max(NO_FILES_BEFORE / block);
             let fixed = extents + tree;
             let rest = 2_u32.checked_add(fixed)?.checked_add(rows.blocks())?;
             // The map covers itself.
@@ -130,7 +135,7 @@ impl FolderVolume {
             }
         };
         let (map, tree, total) = layout().ok_or_else(too_large)?;
-        rows.data = 1 + map + extents + tree;
+        rows.data = 1 + map + tree;
         Ok(Self {
             rows,
             catalog,
@@ -138,8 +143,8 @@ impl FolderVolume {
             omitted,
             block,
             map,
-            extents,
             tree,
+            extents,
             total,
         })
     }
@@ -167,32 +172,33 @@ impl FolderVolume {
         let size = u64::from(self.block);
         let block = (offset / size) as u32;
         let from = |start: u32| offset - u64::from(start) * size;
-        let tree = 1 + self.map + self.extents;
+        let tree = 1 + self.map;
         let data = self.rows.data;
+        let end = self.total - 1;
         let bytes = if block == 0 {
             let mut bytes = vec![0; self.block as usize];
             bytes[HEADER_AT..HEADER_AT + 512].copy_from_slice(&self.header());
             piece(bytes, from(0), limit)
         } else if block <= self.map {
             self.map_part(from(1), limit)
-        } else if block < tree {
-            let nodes = self.extents * self.block / EXTENTS_NODE as u32;
-            let mut bytes = catalog::empty_tree(EXTENTS_NODE, nodes);
-            bytes.resize((self.extents * self.block) as usize, 0);
-            piece(bytes, from(1 + self.map), limit)
         } else if block < data {
             let at = from(tree);
             let node = (at / NODE as u64) as u32;
             let nodes = (u64::from(self.tree) * size / NODE as u64) as u32;
             let bytes = self.catalog.node(&self.rows, node, nodes);
             piece(bytes, at % NODE as u64, limit)
-        } else if block < self.total - 1 {
+        } else if block < end - self.extents {
             return Some(self.rows.data(from(data), size, limit));
+        } else if block < end {
+            let nodes = self.extents * self.block / EXTENTS_NODE as u32;
+            let mut bytes = catalog::empty_tree(EXTENTS_NODE, nodes);
+            bytes.resize((self.extents * self.block) as usize, 0);
+            piece(bytes, from(end - self.extents), limit)
         } else {
             let mut bytes = vec![0; self.block as usize];
             let at = bytes.len() - HEADER_AT;
             bytes[at..at + 512].copy_from_slice(&self.header());
-            piece(bytes, from(self.total - 1), limit)
+            piece(bytes, from(end), limit)
         };
         Some(VolumePart::Bytes(bytes))
     }
@@ -224,14 +230,13 @@ impl FolderVolume {
         put(&[0, 0, 0, 0, 0, 0]);
         put(&[(self.identity >> 32) as u32, self.identity as u32]);
         let size = u64::from(self.block);
-        let mut start = 1;
-        for (blocks, length) in [
-            (self.map, u64::from(self.map) * size),
-            (self.extents, u64::from(self.extents) * size),
-            (self.tree, u64::from(self.tree) * size),
+        for (start, blocks) in [
+            (1, self.map),
+            (self.total - 1 - self.extents, self.extents),
+            (1 + self.map, self.tree),
         ] {
+            let length = u64::from(blocks) * size;
             out.extend(fork(length, start, blocks, self.block));
-            start += blocks;
         }
         out.resize(512, 0);
         match out.try_into() {

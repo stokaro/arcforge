@@ -91,6 +91,16 @@ pub(super) fn attach(
     Ok(())
 }
 
+/// The device below a mount point, from a list with rows like
+/// `/dev/disk4 on /Volumes/Name (hfs, local)`.
+fn device<'a>(mounts: &'a str, point: &str) -> Option<&'a str> {
+    let mut rows = mounts.lines().filter_map(|row| row.split_once(" on "));
+    rows.find_map(|(device, rest)| {
+        let rest = rest.strip_prefix(point)?;
+        rest.starts_with(" (").then_some(device)
+    })
+}
+
 /// Unmount the volume and detach its image. Without `force` this fails while
 /// a program uses the volume.
 pub(super) fn eject(point: &Path, force: bool) -> io::Result<()> {
@@ -100,10 +110,41 @@ pub(super) fn eject(point: &Path, force: bool) -> io::Result<()> {
     let name = point
         .to_str()
         .ok_or_else(|| io::Error::other("Invalid mount point."))?;
-    let args: &[&str] = if force {
-        &["eject", "force", name]
-    } else {
-        &["eject", name]
-    };
-    finish(diskutil(args)?, &|| false).map(drop)
+    let run = |args: &[&str]| finish(diskutil(args)?, &|| false).map(drop);
+    if !force {
+        return run(&["eject", name]);
+    }
+    // macOS 13 cannot force an eject, only an unmount.
+    let mounts = Command::new("/sbin/mount").stdin(Stdio::null()).output()?;
+    let mounts = String::from_utf8_lossy(&mounts.stdout);
+    run(&["unmount", "force", name])?;
+    match device(&mounts, name) {
+        Some(device) => run(&["eject", device]),
+        None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_device_of_a_mount_point_is_found_by_its_whole_name() {
+        let mounts = "\
+/dev/disk3s1 on / (apfs, sealed, local, read-only)
+/dev/disk5 on /private/tmp/a on b.zip (2) (hfs, local, read-only)
+/dev/disk4 on /private/tmp/a on b.zip (hfs, local, read-only)
+";
+        let find = |point| device(mounts, point);
+        assert_eq!(find("/private/tmp/a on b.zip (2)"), Some("/dev/disk5"));
+        assert_eq!(find("/private/tmp/a"), None);
+        assert_eq!(find("/"), Some("/dev/disk3s1"));
+    }
+
+    #[test]
+    fn an_ordinary_folder_is_not_mounted() {
+        assert!(!is_mounted(&std::env::temp_dir()));
+        assert!(!is_mounted(Path::new("/missing")));
+        assert!(is_mounted(Path::new("/dev")));
+    }
 }

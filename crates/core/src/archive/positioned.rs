@@ -6,7 +6,7 @@ mod protected;
 mod streams;
 pub use cache::{CacheLimits, DecodedCache, FolderReadProgress, FolderReaders};
 pub use protected::ProtectedFolderReads;
-pub use streams::{FolderStream, FolderStreams, StreamOutput};
+pub use streams::{FolderStream, FolderStreams, StreamOutput, StreamWindow};
 
 use std::sync::Arc;
 use std::time::Instant;

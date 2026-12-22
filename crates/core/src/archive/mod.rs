@@ -170,7 +170,7 @@ pub use placement::{BlockReason, ConflictChoice, ExistingKind, SkipReason};
 pub use portable_cleanup::*;
 pub use positioned::{
     CacheLimits, DecodedCache, FolderReadProgress, FolderReaders, FolderStream, FolderStreams,
-    PositionedMember, PositionedReads, ProtectedFolderReads, StreamOutput,
+    PositionedMember, PositionedReads, ProtectedFolderReads, StreamOutput, StreamWindow,
 };
 pub use preview_host::*;
 pub use preview_model::*;

@@ -222,6 +222,21 @@ fn a_folder_that_does_not_fit_takes_its_files_along() {
 }
 
 #[test]
+fn macos_meets_no_file_when_it_looks_for_the_kind_of_disk() {
+    let volume = volume(&changed(&["First.bin", "Last.bin"], |entries| {
+        entries[0].container.size = Some(5 << 20);
+    }));
+    let end = volume.len();
+    // Offsets that the disk image reader of macOS 13 and 27 asked for.
+    let start = [0, 512, 32_768, 131_072, 262_144, 524_288, 1 << 20];
+    let back = [2560, 1024, 512, 12, 132_096, 526_848].map(|at| end - at);
+    for at in start.into_iter().chain(back) {
+        let part = volume.part(at, 2048);
+        assert!(matches!(part, Some(VolumePart::Bytes(_))), "{at} of {end}");
+    }
+}
+
+#[test]
 fn a_huge_file_takes_larger_blocks_and_its_last_byte_is_in_place() {
     const SIZE: u64 = 20 << 40;
     let archive = changed(&["Huge.bin", "Small.txt"], |entries| {
