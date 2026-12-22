@@ -146,10 +146,10 @@ fn read_chunks(
         };
         let area = whole.part(at, stored)?;
         at += stored;
-        if let Some(part) = boundaries.next_if(|part| part.past_chunk == i + 1)
-            && (at != part.end || (part.carry != 0 && part.carry >= stored))
-        {
-            return Err(bad("ISZ segment table disagrees with the chunk data"));
+        while let Some(part) = boundaries.next_if(|part| part.past_chunk == i + 1) {
+            if at != part.end || (part.carry != 0 && part.carry >= stored) {
+                return Err(bad("ISZ segment table disagrees with the chunk data"));
+            }
         }
         let piece = match kind {
             0 => Piece::Zero(logical),

@@ -400,6 +400,7 @@ pub(super) struct Named {
 pub(in crate::archive::views) fn open_set(
     source: ProviderSource,
     format: &'static str,
+    head: Vec<u8>,
     sidecars: Option<&SidecarAccess>,
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
@@ -416,7 +417,7 @@ pub(in crate::archive::views) fn open_set(
         )));
     };
     if format == ISZ {
-        return isz::open_set(source, access, limits, cancel, progress);
+        return isz::open_set(source, &head[..48], access, limits, cancel, progress);
     }
     let ProviderSource { path, file, meter } = source;
     let marked = file.try_clone()?;
@@ -427,8 +428,16 @@ pub(in crate::archive::views) fn open_set(
     if length > MAX_DESCRIPTOR.min(limits.max_metadata_bytes) {
         return Err(bad(&format!("{kind} longer than 1 MiB")));
     }
-    let text = part_bytes(&selected, 0, length, cancel)?;
-    meter.add(length);
+    let mut text = head;
+    let at = text.len() as u64;
+    let rest = length.checked_sub(at).ok_or(ArchiveError::SourceChanged)?;
+    if rest > limits.max_read_bytes.saturating_sub(meter.total()) {
+        return Err(ArchiveError::LimitExceeded("disc descriptor".into()));
+    }
+    if rest != 0 {
+        text.extend(part_bytes(&selected, at, rest, cancel)?);
+        meter.add(rest);
+    }
     let (named, mds) = if format == CUE {
         (cue::files(&text)?, None)
     } else {

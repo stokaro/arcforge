@@ -27,6 +27,7 @@ fn cdg_preserves_each_pcm_frame_and_its_raw_subchannel() {
     let source = f.write("Concert.bin", &frames);
     let doc = open(&cue, &budget(), None).unwrap();
     assert_eq!(names(&doc), ["Track 01.wav", "Track 01.sub"]);
+    assert_eq!(doc.source_files().len(), 2);
     let sound = entry(&doc, "Track 01.wav");
     let graphics = entry(&doc, "Track 01.sub");
     assert_ne!(sound, graphics);

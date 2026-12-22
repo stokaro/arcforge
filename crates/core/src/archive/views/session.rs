@@ -15,6 +15,7 @@ use std::time::Instant;
 
 #[derive(Debug)]
 pub(super) struct Session {
+    pub input: Arc<dyn ReadSource>,
     pub source: Arc<dyn ReadSource>,
     pub origin: Arc<ImageOrigin>,
     pub format: String,
@@ -91,7 +92,10 @@ impl ArchiveSession for Session {
             .then(|| "the exported views do not contain the whole original file".into())
     }
     fn source_length(&self) -> Option<u64> {
-        Some(self.source.len())
+        Some(self.input.len())
+    }
+    fn volume_files(&self) -> Vec<std::path::PathBuf> {
+        self.input.set_files()
     }
     fn bytes_read_opening(&self) -> Option<u64> {
         Some(self.read)

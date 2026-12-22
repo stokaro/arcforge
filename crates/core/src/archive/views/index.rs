@@ -161,6 +161,8 @@ pub(super) fn component(raw: &[u8]) -> String {
 }
 
 pub(super) struct Index<'a> {
+    /// Physical input when the parser switches to a payload address space.
+    input: Option<Arc<dyn ReadSource>>,
     source: Arc<dyn ReadSource>,
     mark_path: std::path::PathBuf,
     meter: ReadMeter,
@@ -211,6 +213,7 @@ impl<'a> Index<'a> {
             memory: None,
             hash: Sha256::new().chain_update(source.len().to_le_bytes()),
             mark_path,
+            input: None,
             source,
             entries: Vec::new(),
             items: Vec::new(),
@@ -228,6 +231,7 @@ impl<'a> Index<'a> {
         origin: Arc<ImageOrigin>,
     ) -> Span {
         let map = Arc::new(map);
+        self.input.get_or_insert_with(|| Arc::clone(&self.source));
         self.source = map.source(Arc::clone(&self.source), self.source.identity(), origin);
         Span::whole(self.source.len())
     }
@@ -594,18 +598,20 @@ impl<'a> Index<'a> {
         ));
         self.source.check_unchanged()?;
         self.check()?;
+        let input = self.input.unwrap_or_else(|| Arc::clone(&self.source));
         Ok(OpenedArchive {
             format: format.into(),
             metadata_revision: format!("{:x}", self.hash.finalize()),
             disabled: Vec::new(),
             contents: ArchiveContents {
                 entries: self.entries,
-                compressed_size: self.source.len(),
+                compressed_size: input.len(),
                 uncompressed_size: self.total,
                 comment_hex: String::new(),
                 warnings: self.warnings,
             },
             session: Arc::new(Session {
+                input,
                 source: self.source,
                 origin,
                 format: format.into(),

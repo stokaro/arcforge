@@ -272,35 +272,18 @@ impl DiskProvider {
     pub(in crate::archive) const TABLE: Self = Self { raw: false };
 
     /// The format of a selected file whose tracks are in other files.
-    fn set_format(&self, source: &ProviderSource) -> Result<Option<&'static str>, ArchiveError> {
+    fn head(&self, ix: &mut Index<'_>, whole: Span) -> Result<Vec<u8>, ArchiveError> {
         if self.raw {
-            return Ok(None);
+            return Ok(Vec::new());
         }
-        let length = source.file.metadata()?.len();
-        let mut head = vec![0; 512.min(length) as usize];
-        let mut at = 0;
-        while at < head.len() {
-            let n = super::super::source::read_file_at(
-                &source.file,
-                length,
-                at as u64,
-                &mut head[at..],
-            )?;
-            if n == 0 {
-                return Err(ArchiveError::SourceChanged);
-            }
-            at += n;
-        }
-        source.meter.add(head.len() as u64);
-        Ok(signature(&head).filter(|format| {
-            disc::is_set(format) || (*format == ISZ && disc::isz::segmented(&head))
-        }))
+        ix.read(whole.part(0, 512.min(whole.len))?)
     }
 
     fn open_region(
         &self,
         source: ProviderSource,
-        window: SourceWindow,
+        window: Option<SourceWindow>,
+        sidecars: Option<&SidecarAccess>,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
         progress: &OpenProgressSink,
@@ -310,15 +293,32 @@ impl DiskProvider {
             path: source.path.clone(),
             file: source.file.try_clone()?,
         });
-        let host = Arc::new(HostFile::from_open(source.path, source.file, None, true)?);
-        let ix = Index::new(host, source.meter, limits, cancel, progress).within(window)?;
-        self.open_index(ix, Span::whole(window.len()), origin)
+        let host = Arc::new(HostFile::from_open(
+            source.path.clone(),
+            source.file.try_clone()?,
+            None,
+            true,
+        )?);
+        let full = SourceWindow::whole(host.len());
+        let range = window.unwrap_or(full);
+        let mut ix =
+            Index::new(host, source.meter.clone(), limits, cancel, progress).within(range)?;
+        let whole = Span::whole(range.len());
+        let head = self.head(&mut ix, whole)?;
+        if window.is_none()
+            && let Some(format) = signature(&head)
+            && (disc::is_set(format) || (format == ISZ && disc::isz::segmented(&head)))
+        {
+            return disc::open_set(source, format, head, sidecars, limits, cancel, progress);
+        }
+        self.open_index(ix, whole, origin, head)
     }
     fn open_index(
         &self,
         mut ix: Index<'_>,
         whole: Span,
         origin: Arc<ImageOrigin>,
+        head: Vec<u8>,
     ) -> Result<OpenedArchive, ArchiveError> {
         let format = if self.raw {
             ix.raw(
@@ -329,7 +329,6 @@ impl DiskProvider {
             )?;
             RAW
         } else {
-            let head = ix.read(whole.part(0, 512.min(whole.len))?)?;
             let trailer = if let Some(probe) = self.trailer_signature(whole.len) {
                 (probe.identify)(&ix.read(whole.part(probe.offset, probe.length as u64)?)?)
             } else {
@@ -526,7 +525,7 @@ impl ArchiveProvider for DiskProvider {
                 .ok_or_else(|| bad("missing disk origin"))?,
         );
         let whole = Span::whole(source.len());
-        let ix = Index::from_source(
+        let mut ix = Index::from_source(
             source,
             origin.path.clone(),
             meter.clone(),
@@ -534,7 +533,8 @@ impl ArchiveProvider for DiskProvider {
             cancel,
             progress,
         );
-        self.open_index(ix, whole, origin)
+        let head = self.head(&mut ix, whole)?;
+        self.open_index(ix, whole, origin, head)
     }
     fn reads_windows(&self) -> bool {
         true
@@ -551,11 +551,7 @@ impl ArchiveProvider for DiskProvider {
         _: Option<&ArchivePassword>,
     ) -> Result<OpenedArchive, ArchiveError> {
         let progress = OpenProgressSink::default();
-        if let Some(format) = self.set_format(&source)? {
-            return disc::open_set(source, format, None, limits, cancel, &progress);
-        }
-        let window = SourceWindow::whole(source.file.metadata()?.len());
-        self.open_region(source, window, limits, cancel, &progress)
+        self.open_region(source, None, None, limits, cancel, &progress)
     }
     /// Disc descriptors and split ISZ images resolve neighbors through `sidecars`.
     fn open_with_sidecars(
@@ -572,11 +568,7 @@ impl ArchiveProvider for DiskProvider {
         if matches!(placement, ArchivePlacement::AfterProgram { .. }) {
             return Ok(None);
         }
-        if let Some(format) = self.set_format(&source)? {
-            return disc::open_set(source, format, sidecars, limits, cancel, progress).map(Some);
-        }
-        let window = SourceWindow::whole(source.file.metadata()?.len());
-        self.open_region(source, window, limits, cancel, progress)
+        self.open_region(source, None, sidecars, limits, cancel, progress)
             .map(Some)
     }
     fn open_window(
@@ -591,7 +583,7 @@ impl ArchiveProvider for DiskProvider {
         progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
         source.meter = meter.clone();
-        self.open_region(source, window, limits, cancel, progress)
+        self.open_region(source, Some(window), None, limits, cancel, progress)
     }
 }
 

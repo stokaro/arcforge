@@ -51,7 +51,8 @@ fn table(first: &[u8], header: &Header, raw: &[u8]) -> Result<Vec<Part>, Archive
             || start != offset
             || len < start
             || chunk != next
-            || count == 0
+            // The final segment can contain just the end of the last chunk.
+            || (count == 0 && !(next == header.count && start > header.header_size && len == start && carry == 0))
             || count > header.count - next
         {
             return Err(invalid());
@@ -101,6 +102,7 @@ fn name(path: &Path, index: usize) -> Result<OsString, ArchiveError> {
 /// The index reads the same bytes again for the revision check.
 pub(in super::super) fn open_set(
     source: ProviderSource,
+    first: &[u8],
     access: &SidecarAccess,
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
@@ -113,10 +115,8 @@ pub(in super::super) fn open_set(
     });
     let parts = Parts::new(Arc::clone(&access.resolver), Arc::default(), &access.budget);
     let selected = parts.push_selected(&path, file)?;
-    let first = part_bytes(&selected, 0, 48, cancel)?;
-    meter.add(48);
-    let header = super::header(&first)?;
-    let at = le32(&first, 39);
+    let header = super::header(first)?;
+    let at = le32(first, 39);
     let end = if header.table > at {
         header.table
     } else {
@@ -124,7 +124,7 @@ pub(in super::super) fn open_set(
     };
     if at < header.header_size
         || at >= end
-        || le64(&first, 17) == 0
+        || le64(first, 17) == 0
         || header.data > selected.len()
         || (header.table != 0
             && header.table < at
@@ -140,7 +140,7 @@ pub(in super::super) fn open_set(
     }
     let raw = part_bytes(&selected, at, len, cancel)?;
     meter.add(len);
-    let entries = table(&first, &header, &raw)?;
+    let entries = table(first, &header, &raw)?;
     if entries[0].len != selected.len() {
         return Err(bad("incorrect first ISZ segment size"));
     }
@@ -163,7 +163,7 @@ pub(in super::super) fn open_set(
     let physical = Span::whole(joined.len());
     let mut ix = Index::from_source(joined, path, meter, limits, cancel, progress);
     let h = ix.read(physical.part(0, header.header_size)?)?;
-    if h[..48] != first || ix.read(physical.part(at, len)?)? != raw {
+    if &h[..48] != first || ix.read(physical.part(at, len)?)? != raw {
         return Err(ArchiveError::SourceChanged);
     }
     let mut map = Mapping::new();

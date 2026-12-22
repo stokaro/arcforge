@@ -37,6 +37,7 @@ fn split_dvd_combines_sectors_and_detects_a_changed_second_part() {
     assert!(open(&mds, &budget(), None).is_err());
     let last = f.write("part2.mdf", &data[CUT..]);
     let doc = open(&mds, &budget(), None).unwrap();
+    assert_eq!(doc.source_files().len(), 3);
     let id = entry(&doc, "Track 01.iso");
     assert!(read_entry(&doc, id).unwrap() == data);
     let stopped = budget();

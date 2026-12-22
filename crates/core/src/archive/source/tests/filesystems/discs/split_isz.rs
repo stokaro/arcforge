@@ -126,3 +126,60 @@ fn mismatched_sizes_headers_and_table_boundaries_are_rejected() {
         assert!(open(&path, &budget(), None).is_err(), "table byte {at}");
     }
 }
+
+#[test]
+fn the_input_set_keeps_its_physical_names_and_size() {
+    let (a, b) = split(&stored(), 7, 7 * 32768, 6401);
+    let f = Folder::new();
+    let first = f.write("Disc.isz", &a);
+    let last = f.write("Disc.i01", &b);
+    let doc = open(&first, &budget(), None).unwrap();
+    let names = doc.source_files();
+    assert_eq!(names.len(), 2);
+    assert_eq!(names[0].file_name(), first.file_name());
+    assert_eq!(names[1].file_name(), last.file_name());
+    assert_eq!(doc.archive_bytes(), (a.len() + b.len()) as u64);
+}
+
+#[test]
+fn a_continuation_can_finish_only_the_last_chunk() {
+    let plain = image(PLAIN);
+    let (a, b) = split(&stored(), 13, plain.len(), 71);
+    let f = Folder::new();
+    let path = f.write("Disc.isz", &a);
+    f.write("Disc.i01", &b);
+    let doc = open(&path, &budget(), None).unwrap();
+    let id = entry(&doc, "Image.iso");
+    assert!(read_entry(&doc, id).unwrap() == plain);
+    let (a, b) = split(&stored(), 13, plain.len(), 0);
+    f.write("Disc.isz", &a);
+    f.write("Disc.i01", &b);
+    assert!(open(&path, &budget(), None).is_err());
+}
+
+#[test]
+fn the_disc_probe_respects_the_remaining_read_budget() {
+    let (a, _) = split(&stored(), 7, 7 * 32768, 6401);
+    let f = Folder::new();
+    let path = f.write("Disc.isz", &a);
+    for left in [24, 512] {
+        let source = ProviderSource::open(&path).unwrap();
+        let meter = source.meter.clone();
+        meter.add(19);
+        let limits = ArchiveLimits {
+            max_read_bytes: left + 19,
+            ..ArchiveLimits::default()
+        };
+        let result = crate::archive::views::disk::DiskProvider::TABLE.open(
+            source,
+            &FilenamePolicy::default(),
+            &limits,
+            budget().cancellation(),
+            None,
+        );
+        assert!(meter.total() <= limits.max_read_bytes);
+        if left < 48 {
+            assert!(matches!(result, Err(ArchiveError::LimitExceeded(_))));
+        }
+    }
+}
