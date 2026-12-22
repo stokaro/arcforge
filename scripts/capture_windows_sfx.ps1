@@ -25,6 +25,7 @@ $app = Start-Process -FilePath "$folder/arcforge.exe" -WorkingDirectory $folder 
     -ArgumentList @('--show-alerts', 'shown.jsonl', 'answers.jsonl', '--', 'Workshop.zip') `
     -RedirectStandardError "$folder/desktop.log"
 $window = [IntPtr]::Zero
+$guard = $null
 try {
     $window = Wait-For 'Archive workspace' {
         $app.Refresh()
@@ -60,11 +61,20 @@ try {
     }
     # Allow the hosted desktop's AutoPlay notification to leave the window.
     Start-Sleep -Seconds 9
-    # Some hosted images display a WSL update prompt during session startup.
-    # Let that prompt expire before bringing the archive to the foreground.
-    $null = Wait-For 'the WSL update prompt to finish' {
-        -not (Get-Process wsl -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $session -and $_.MainWindowHandle })
-    } 75
+    # The hosted Arm image can repeat its WSL update prompt in Windows
+    # Terminal. This isolated job does not run Linux commands.
+    if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+        $guard = Start-ThreadJob -ArgumentList $session -ScriptBlock {
+            param($desktop)
+            while ($true) {
+                Get-Process -Name wsl -ErrorAction SilentlyContinue |
+                    Where-Object { $_.SessionId -eq $desktop -and $_.Path -eq "$env:SystemRoot\System32\wsl.exe" } |
+                    Stop-Process -ErrorAction SilentlyContinue
+                Start-Sleep -Milliseconds 250
+            }
+        }
+        Start-Sleep -Milliseconds 1800
+    }
     Focus-Workshop
     $bounds = [ArcForgeDesktop]::FrameBounds($window)
     Write-Host ([ArcForgeDesktop]::Describe($app.Id) -join ', ')
@@ -109,5 +119,6 @@ try {
     }
     throw $errorRecord
 } finally {
+    if ($guard) { Stop-Job $guard; Remove-Job $guard }
     if (-not $app.HasExited) { $app.Kill(); $app.WaitForExit() }
 }
