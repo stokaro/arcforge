@@ -92,7 +92,7 @@ impl File {
     }
 }
 
-fn errno(error: ArchiveError) -> Errno {
+pub(super) fn errno(error: ArchiveError) -> Errno {
     match error {
         ArchiveError::Cancelled => Errno::EINTR,
         ArchiveError::SourceChanged => Errno::ESTALE,

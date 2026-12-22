@@ -3,8 +3,10 @@
 
 mod cache;
 mod protected;
+mod streams;
 pub use cache::{CacheLimits, DecodedCache, FolderReadProgress, FolderReaders};
 pub use protected::ProtectedFolderReads;
+pub use streams::{FolderStream, FolderStreams, StreamOutput};
 
 use std::sync::Arc;
 use std::time::Instant;
