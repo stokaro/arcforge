@@ -3,6 +3,7 @@
 Run through check_windows_archive_folders.ps1 on a Windows runner. Python
 plays the desktop's parent process. The child gets commands only on its
 own stdin and a normal exit is EOF. Tests use synthetic ZIP and TAR files.
+Durations go to the log. They come from a debug build.
 """
 
 import ctypes
@@ -10,7 +11,9 @@ import errno
 import io
 import json
 from pathlib import Path
+import random
 import subprocess
+import os
 import sys
 import tarfile
 import time
@@ -21,8 +24,8 @@ def event(name):
     print(name, flush=True)
 
 
-def eventually(label, condition):
-    limit = time.monotonic() + 15
+def eventually(label, condition, seconds=15):
+    limit = time.monotonic() + seconds
     while not condition():
         if time.monotonic() >= limit:
             raise AssertionError(label)
@@ -52,20 +55,27 @@ class Helper:
             encoding="utf-8", errors="strict",
         )
 
-    def request(self, **args):
-        process = self.process
-        process.stdin.write(json.dumps(args) + "\n")
-        process.stdin.flush()
-        line = process.stdout.readline()
-        if not line:
-            raise AssertionError(f"No response to {list(args)}. Exit {process.poll()}")
-        reply = json.loads(line)
+    def send(self, **args):
+        self.process.stdin.write(json.dumps(args) + "\n")
+        self.process.stdin.flush()
+
+    def request(self, progress=None, **args):
+        self.send(**args)
+        while True:
+            line = self.process.stdout.readline()
+            if not line:
+                raise AssertionError(f"No response to {list(args)}. Exit {self.process.poll()}")
+            reply = json.loads(line)
+            if "progress" not in reply:
+                break
+            if progress:
+                progress(*reply["progress"])
         if "error" in reply:
             raise AssertionError(reply["error"])
         return reply
 
-    def open(self, file):
-        reply = self.request(open=str(file.resolve()))
+    def open(self, file, progress=None):
+        reply = self.request(progress, open=str(file.resolve()))
         path = Path(reply["path"])
         assert path.is_absolute() and path.is_dir()
         return reply["id"], path
@@ -217,6 +227,254 @@ def check_busy(helper, source):
     event("Busy folder retired and cleaned up")
 
 
+def make_solid(path, late):
+    """A late file behind so much data that reaching it takes a while."""
+    block = random.Random(910).randbytes(1 << 19).hex().encode()
+    with tarfile.open(path, "w:gz", compresslevel=1) as archive:
+        for name, size in [("Early.txt", 5), ("Large.bin", 512 << 20), ("Late.txt", len(late))]:
+            item = tarfile.TarInfo(name)
+            item.size = size
+            data = {"Early.txt": b"early", "Late.txt": late}.get(name)
+            archive.addfile(item, io.BytesIO(data) if data else Repeated(block))
+
+
+class Repeated:
+    def __init__(self, block):
+        self.block, self.at = block, 0
+
+    def read(self, count):
+        start = self.at % len(self.block)
+        part = self.block[start:start + count]
+        self.at += len(part)
+        return part + (self.read(count - len(part)) if len(part) < count else b"")
+
+
+READ = "import pathlib,sys; sys.stdout.buffer.write(pathlib.Path(sys.argv[1]).read_bytes())"
+
+
+def reader(path):
+    return subprocess.Popen(
+        [sys.executable, "-IB", "-c", READ, str(path)],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+
+
+def cancel_read(path):
+    """Start an asynchronous read and give up while Windows still waits."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.restype = ctypes.c_void_p
+    kernel.CreateFileW.argtypes = [
+        ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p,
+        ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p,
+    ]
+    for name in ["ReadFile", "CancelIoEx", "GetOverlappedResult", "CloseHandle"]:
+        getattr(kernel, name).argtypes = None
+
+    class Overlapped(ctypes.Structure):
+        _fields_ = [("status", ctypes.c_size_t), ("done", ctypes.c_size_t),
+                    ("offset", ctypes.c_uint64), ("event", ctypes.c_void_p)]
+
+    file = kernel.CreateFileW(str(path), 0x80000000, 7, None, 3, 0x40000000, None)
+    assert file != ctypes.c_void_p(-1).value, ctypes.WinError(ctypes.get_last_error())
+    file = ctypes.c_void_p(file)
+    try:
+        state, buffer, count = Overlapped(), ctypes.create_string_buffer(4096), ctypes.c_uint32()
+        assert not kernel.ReadFile(file, buffer, 4096, None, ctypes.byref(state))
+        assert ctypes.get_last_error() == 997, ctypes.WinError(ctypes.get_last_error())
+        time.sleep(1)
+        assert kernel.CancelIoEx(file, ctypes.byref(state)), "The read ended before the cancellation"
+        assert not kernel.GetOverlappedResult(file, ctypes.byref(state), ctypes.byref(count), True)
+        assert ctypes.get_last_error() == 995, ctypes.WinError(ctypes.get_last_error())
+    finally:
+        kernel.CloseHandle(file)
+
+
+def check_requests(helper):
+    source, late = Path("Solid.tar.gz"), b"behind half a gigabyte\n"
+    make_solid(source, late)
+    identifier, view = helper.open(source)
+    cancel_read(view / "Late.txt")
+    # The next reader follows at once, while the first decoder still stops.
+    # Every one of these readers waits for the same late file.
+    readers = [reader(view / "Late.txt") for _ in range(2)]
+    try:
+        start = time.monotonic()
+        assert (view / "Early.txt").read_bytes() == b"early"
+        event(f"Read an unrelated file in {time.monotonic() - start:.2f} s during a long decode")
+        assert all(one.poll() is None for one in readers), "The archive decoded too fast to test"
+        readers[0].kill()
+        output, error = readers[1].communicate(timeout=100)
+        assert output == late, error
+        event(f"A new reader got the late file {time.monotonic() - start:.1f} s after a cancellation")
+    finally:
+        for one in readers:
+            one.kill()
+            one.communicate()
+    assert (view / "Late.txt").read_bytes() == late
+    helper.request(close=identifier)
+
+    # Closing the folder ends a read with an error, not with a hang.
+    identifier, view = helper.open(source)
+    waiting = reader(view / "Late.txt")
+    try:
+        time.sleep(1)
+        assert waiting.poll() is None
+        helper.request(close=identifier)
+        output, error = waiting.communicate(timeout=20)
+        assert waiting.returncode and not output and b"OSError" in error, (output, error)
+    finally:
+        waiting.kill()
+    eventually("Closed folder survived its reader", lambda: not view.exists())
+    source.unlink()
+    event("Canceled, shared and interrupted reads passed")
+
+
+def check_large(helper):
+    folders, files, flat = 100, 200, 6000
+    source = Path("Many folders.zip")
+    with zipfile.ZipFile(source, "w") as archive:
+        for folder in range(folders):
+            for file in range(files):
+                archive.writestr(f"Project/Folder {folder}/File {file}.txt", b"")
+    start = time.monotonic()
+    identifier, view = helper.open(source)
+    opened = time.monotonic()
+    assert len(list((view / "Project").iterdir())) == folders
+    # A folder has no rows until Windows asks, and then all of them.
+    names = {path.name for path in (view / "Project" / "Folder 7").iterdir()}
+    assert names == {f"File {file}.txt" for file in range(files)}
+    listed = time.monotonic()
+    refused(lambda: (view / "Project" / "Folder 7" / "New.txt").write_bytes(b"edited"))
+    refused(lambda: (view / "Project" / "Folder 7").rename(view / "Project" / "Renamed"))
+    everything = sum(1 for path in view.rglob("*.txt"))
+    assert everything == folders * files, everything
+    walked = time.monotonic()
+    helper.request(close=identifier)
+    eventually("Large folder survived", lambda: not view.exists(), 90)
+    event(f"{folders * files} files in {folders} folders: open {opened - start:.1f} s, "
+          f"one folder {listed - opened:.2f} s, all {walked - listed:.1f} s, "
+          f"removal {time.monotonic() - walked:.1f} s")
+    source.unlink()
+
+    source = Path("One folder.zip")
+    with zipfile.ZipFile(source, "w") as archive:
+        for file in range(flat):
+            archive.writestr(f"File {file}.txt", b"")
+    seen = []
+    start = time.monotonic()
+    identifier, view = helper.open(source, lambda done, total: seen.append((done, total)))
+    event(f"{flat} files in one folder: open {time.monotonic() - start:.1f} s, progress {seen}")
+    assert seen == sorted(seen) and seen[0] == (0, flat) and len(seen) > 2
+    assert len(list(view.iterdir())) == flat
+    helper.request(close=identifier)
+    eventually("Flat folder survived", lambda: not view.exists(), 90)
+    canceled = []
+
+    def stop(done, total):
+        if done and not canceled:
+            canceled.append(time.monotonic())
+            helper.send(cancel=True)
+
+    try:
+        helper.open(source, stop)
+    except AssertionError as error:
+        assert canceled and "canceled" in str(error), error
+        event(f"Canceled a listing in {time.monotonic() - canceled[0]:.2f} s")
+    else:
+        raise AssertionError("Opening ignored the cancellation")
+    assert all(row["label"] != source.name for row in helper.request(list=True)["folders"])
+    # The rest of the canceled folder goes in the background.
+    eventually("Canceled folder survived", lambda: not view.exists(), 90)
+    source.unlink()
+
+
+LIST = "import os,sys; print(len(os.listdir(sys.argv[1])))"
+
+
+def cancel_listing(folder, delay):
+    """List a folder in another program and end that program."""
+    program = subprocess.Popen(
+        [sys.executable, "-IBS", "-c", LIST, str(folder)],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    time.sleep(delay)
+    ended = program.poll() is not None
+    program.kill()
+    output, error = program.communicate(timeout=30)
+    # Nobody may see a part of the folder as the whole, or an error.
+    assert not error, error
+    return int(output) if ended else None
+
+
+def check_canceled_listing(helper):
+    """Programs give up on a folder that Windows still fills."""
+    files = 12000
+    source = Path("Deep folder.zip")
+    with zipfile.ZipFile(source, "w") as archive:
+        archive.writestr("Read me.txt", b"early")
+        for file in range(files):
+            archive.writestr(f"Listing/File {file}.txt", b"")
+            archive.writestr(f"Unread/File {file}.txt", b"")
+    identifier, view = helper.open(source)
+    folder = view / "Listing"
+    results = [cancel_listing(folder, delay) for delay in (0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6, 0.8)]
+    event(f"Interrupted listings of {files} files: {results}")
+    assert None in results, "No listing was interrupted"
+    assert set(results) <= {None, files}
+    # Several requests of the ended programs still wait. The next program
+    # may not wait for the timeout of one that got lost.
+    start = time.monotonic()
+    following = subprocess.run(
+        [sys.executable, "-IBS", "-c", LIST, str(folder)], capture_output=True, text=True, timeout=45,
+    )
+    assert following.stdout.strip() == str(files), following
+    event(f"The next listing was complete after {time.monotonic() - start:.1f} s")
+    # The helper closes a view that it could not fill within 250 ms.
+    time.sleep(1)
+    assert any(row["id"] == identifier for row in helper.request(list=True)["folders"])
+    assert (view / "Read me.txt").read_bytes() == b"early"
+    event("An interrupted listing left the folder open")
+    # Nobody lists this one again, so its request still waits at the end.
+    for delay in (0.25, 0.3, 0.35):
+        cancel_listing(view / "Unread", delay)
+    start = time.monotonic()
+    helper.request(close=identifier)
+    eventually("Interrupted folder survived", lambda: not view.exists(), 90)
+    source.unlink()
+    event(f"Removed it {time.monotonic() - start:.1f} s after another interruption")
+
+
+def check_handover(source):
+    """Quit during a long removal. The next helper takes over at once."""
+    large = Path("Leftover.zip")
+    with zipfile.ZipFile(large, "w") as archive:
+        for file in range(20000):
+            archive.writestr(f"File {file}.txt", b"")
+    first = Helper()
+    second = None
+    try:
+        _, left = first.open(large)
+        first.process.stdin.close()
+        time.sleep(1)
+        assert first.process.poll() is None and left.exists(), "Removal was too fast to test"
+        second = Helper()
+        start = time.monotonic()
+        _, view = second.open(source)
+        event(f"The next helper opened a folder after {time.monotonic() - start:.1f} s")
+        assert view.parent == left.parent and view.exists()
+        assert first.process.wait(timeout=5) is not None
+        assert left.exists(), "The first helper removed everything"
+        eventually("The leftover folder survived", lambda: not left.exists(), 120)
+        assert (view / "Notes" / "Welcome.txt").is_file()
+    finally:
+        if first.process.poll() is None:
+            first.process.kill()
+        if second:
+            second.stop()
+    large.unlink()
+    event("A new helper finished an interrupted removal")
+
+
 def main():
     if sys.platform != "win32" or ctypes.windll.shell32.IsUserAnAdmin():
         raise AssertionError("This test must run as a standard Windows user")
@@ -243,6 +501,9 @@ def main():
         event("Hard links and close passed")
         check_busy(helper, source)
         check_corrupt(helper)
+        check_requests(helper)
+        check_large(helper)
+        check_canceled_listing(helper)
         root = linked.parent
         keep = root.parent / "Unrelated.txt"
         with keep.open("xb") as file:
@@ -285,7 +546,8 @@ def main():
         helper = Helper()
         make_zip(source, data)
         _, reopened = helper.open(source)
-        assert reopened.parent == root and not linked.exists()
+        assert reopened.parent == root
+        eventually("The interrupted view survived a restart", lambda: not linked.exists())
         assert (reopened / "Notes" / "Welcome.txt").read_bytes() == data
         event("Recovery from an interrupted provider passed")
     finally:
@@ -308,6 +570,7 @@ def main():
     sentinel.unlink()
     root.rmdir()
     keep.unlink()
+    check_handover(source)
     event("Clean exit and unrelated file preserved")
 
 

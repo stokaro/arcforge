@@ -95,7 +95,21 @@ fn the_member_is_still_a_file_and_only_the_explicit_address_enters_it() {
     );
     assert_eq!(fs::read(&outer).unwrap(), unchanged);
     let moved = tmp.path().join("old.zip");
-    fs::rename(&outer, &moved).unwrap();
+    // The archive moves while a read inside the nested folder runs.
+    let mut starts = 0;
+    let part = volume.unlocked(note, |view| {
+        starts += 1;
+        if starts == 1 {
+            fs::rename(&outer, &moved).unwrap();
+            let other = std::thread::scope(|scope| {
+                let lookup = scope.spawn(|| child(&volume, docs, "a.txt"));
+                lookup.join().unwrap()
+            });
+            assert_eq!(other, note);
+        }
+        view.read(&held, 199_998, 2, &cancel)
+    });
+    assert_eq!((part, starts), (Ok(b"xy".to_vec()), 2));
     volume.check_source().unwrap();
     assert_eq!(volume.read(&held, 199_998, 2, &cancel).unwrap(), b"xy");
     assert_eq!(child(&volume, guides, "Map.zip!"), inside);

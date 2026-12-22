@@ -21,9 +21,9 @@ use super::tests::Scratch;
 
 pub(in crate::archive) const PASSWORD: &str = "derivation";
 
-/// RAR allows 2^24; 2^18 takes long enough to be seen and stopped in a
-/// test build without making the suite slow.
-const HIGH_COUNT: u8 = 18;
+/// RAR allows 2^24; 2^20 takes long enough to be seen and stopped on a
+/// processor with SHA instructions without making the suite slow.
+const HIGH_COUNT: u8 = 20;
 
 pub(in crate::archive) fn password() -> ArchivePassword {
     ArchivePassword::new(PASSWORD.to_owned()).unwrap()

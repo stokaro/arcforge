@@ -123,12 +123,19 @@ the status: the command finishes its work, and the status is that work's.
    in File Explorer and choose **Open as folder with ArcForge**. On Windows
    11 look under **Show more options**. Double-clicking an archive still
    uses your default program.
+   A first folder with many files takes a while to appear. ArcForge shows
+   how many are ready, and **Stop** cancels. Other folders fill when
+   you open them.
 2. Browse the folder in Explorer or select a member in another app's Open
    dialog. Opening a file can use local disk space and take time while
-   ArcForge verifies it. To change a file, extract it to a writable folder.
+   ArcForge verifies it. A file late in a solid archive takes longest.
+   Explorer shows the progress of the whole decode, and you can keep using
+   other files or cancel. To change a file, extract it to a writable folder.
 3. Switch back to ArcForge. Under **File › Archive folders**, select the
    archive and choose **Open folder** to return to it or **Close folder**
    to release it. Closing an Explorer window leaves the folder available.
+   A large folder can stay visible for some minutes while Windows removes
+   its entries.
    Close apps reading the files, then close the folders and quit ArcForge
    before uninstalling it.
 
@@ -239,12 +246,18 @@ cause `afc` to decode that file to private temporary storage. For solid
 7z and compressed TAR, `afc` can keep earlier files in the same
 directory and stream, even across a large file. It can also read
 ahead through adjacent files of at most 512 KiB each. A [batch](architecture.md#read-only-archive-folders-on-linux)
-holds up to 16 files and 4 MiB in total, including the requested file. The outer archive cache holds at most 64 files
-and 1 GiB of payload. Each nested folder has its own cache of up to
-16 files and 64 MiB. A single file
-requiring more than that to decode fails with `EFBIG`. Stored ZIP and
-ordinary uncompressed TAR files can be read in ranges. Use `afc test`
-for an integrity check.
+holds up to 16 files and 4 MiB in total, including the requested file.
+
+Up to three files decode at the same time. The copies of one mounted
+archive take at most 1 GiB together, and those of each nested folder at
+most 64 MiB. The oldest copies go first. A single file larger than that
+fails with `EFBIG` if it has to be decoded. The copies are below `/var/tmp`,
+because `/tmp` is in memory on many systems. Set `TMPDIR` to use another
+folder. ArcForge leaves 256 MiB of that disk free. A file late in a solid
+archive can take long. The read has no time limit, and other files stay
+readable meanwhile. Interrupt the program to stop it. Stored ZIP and
+ordinary uncompressed TAR files can be read in ranges. Use `afc test` for
+an integrity check.
 
 #### Open from a file manager
 

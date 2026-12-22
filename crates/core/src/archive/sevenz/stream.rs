@@ -206,6 +206,16 @@ impl ArchiveSession for Session {
             && self.opened_read.saturating_add(layout.packed_size) <= limits.max_read_bytes
     }
 
+    fn decoded_before(&self, entry: EntryId) -> u64 {
+        self.entry(entry)
+            .ok()
+            .and_then(|(index, _)| {
+                let block = self.archive.stream_map.file_block_index[index]?;
+                Some(self.prefix_bytes(&self.blocks[block], index))
+            })
+            .unwrap_or_default()
+    }
+
     fn solid_group(&self, entry: EntryId) -> Option<u64> {
         let (index, record) = self.entry(entry).ok()?;
         let block =

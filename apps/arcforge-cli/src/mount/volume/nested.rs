@@ -31,7 +31,13 @@ struct Step {
     interpretation: Option<String>,
 }
 
-struct Child {
+/// The part of an inode number that names its nested folder, 0 for the
+/// outer archive.
+pub(super) fn base(ino: INodeNo) -> u64 {
+    ino.0 - ino.0 % STRIDE
+}
+
+pub(super) struct Child {
     base: u64,
     source: INodeNo,
     parent: FileAttr,
@@ -51,8 +57,14 @@ pub(super) struct Location<'a> {
     local: INodeNo,
 }
 
-impl Location<'_> {
+impl Child {
     pub(super) fn view(&self) -> &View {
+        &self.view
+    }
+}
+
+impl Location<'_> {
+    fn view(&self) -> &View {
         self.child.as_ref().map_or(self.root, |child| &child.view)
     }
 
@@ -105,14 +117,14 @@ impl Nested {
         }
     }
 
-    // The volume holds the write lock. No request can still own an Arc to
-    // a child. Preserve its slot and cookies only after verifying the entire
-    // chain again at the new path. Any failure retires the whole session.
+    // The volume holds the write lock. A read can still own an Arc to an
+    // old child, which it finds stale at its end. Preserve the slot and
+    // cookies only after verifying the entire chain again at the new path.
+    // Any failure retires the whole session.
     pub(super) fn follow(&mut self, path: &Path, cancel: &CancellationToken) -> Option<()> {
         self.path = path.to_owned();
         let mut children = std::mem::take(self.children.get_mut().ok()?);
         for child in &mut children {
-            let child = Arc::get_mut(child)?;
             let (next, budget) = self.open(&child.chain, cancel).ok()?;
             if next.interpretation != child.view.interpretation
                 || !next.index.same_listing(&child.view.index)
@@ -121,30 +133,35 @@ impl Nested {
                 return None;
             }
             budget.check().ok()?;
-            child.view = next;
+            *child = Arc::new(Child {
+                base: child.base,
+                source: child.source,
+                parent: child.parent,
+                chain: child.chain.clone(),
+                view: next,
+            });
         }
         *self.children.get_mut().ok()? = children;
         Some(())
     }
 
     pub(super) fn at<'a>(&self, root: &'a View, ino: INodeNo) -> Result<Location<'a>, Errno> {
-        let local = INodeNo(ino.0 % STRIDE);
-        let base = ino.0 - local.0;
-        let child = if base == 0 {
-            None
-        } else {
-            root.check_source()?;
-            Some(
-                self.children
-                    .read()
-                    .map_err(|_| Errno::EIO)?
-                    .iter()
-                    .find(|c| c.base == base)
-                    .cloned()
-                    .ok_or(Errno::ENOENT)?,
-            )
-        };
-        Ok(Location { root, child, local })
+        Ok(Location {
+            root,
+            child: self.child(root, ino)?,
+            local: INodeNo(ino.0 % STRIDE),
+        })
+    }
+
+    pub(super) fn child(&self, root: &View, ino: INodeNo) -> Result<Option<Arc<Child>>, Errno> {
+        let base = base(ino);
+        if base == 0 {
+            return Ok(None);
+        }
+        root.check_source()?;
+        let children = self.children.read().map_err(|_| Errno::EIO)?;
+        let child = children.iter().find(|c| c.base == base).cloned();
+        child.ok_or(Errno::ENOENT).map(Some)
     }
 
     pub(super) fn lookup(

@@ -3,7 +3,7 @@
 use super::nested::Nested;
 use super::relocation::Pin;
 use super::{
-    ArchiveError, CancellationToken, Errno, File, FileAttr, INodeNo, OsStr, Path, RwLock, View,
+    Arc, ArchiveError, CancellationToken, Errno, File, FileAttr, INodeNo, OsStr, Path, RwLock, View,
 };
 
 pub(in crate::mount) struct Volume {
@@ -17,13 +17,17 @@ pub(in crate::mount) struct Volume {
 }
 
 struct Active {
-    view: View,
+    view: Arc<View>,
     nested: Nested,
     pin: Option<Pin>,
     label: Option<crate::mount::Label>,
 }
 
 impl Active {
+    fn original_free(&self) -> bool {
+        self.pin.as_ref().is_none_or(Pin::original_free)
+    }
+
     fn follow(&mut self, cancel: &CancellationToken) -> Option<()> {
         let pin = self.pin.as_mut()?;
         let path = pin.moved_to()?;
@@ -40,7 +44,7 @@ impl Active {
         }
         // Keep the inode numbers and cookies, but no cached members or
         // readers opened against the old name.
-        self.view = next;
+        self.view = Arc::new(next);
         if let Some(label) = &self.label {
             let _ = label.update(&path);
         }
@@ -80,7 +84,7 @@ impl Volume {
             entries: view.entries,
             disk_bytes: view.disk_bytes,
             active: RwLock::new(Some(Active {
-                view,
+                view: Arc::new(view),
                 nested: Nested::new(path),
                 pin,
                 label: None,
@@ -106,27 +110,64 @@ impl Volume {
         self.omitted
     }
 
-    // One shared lock per request. A move serializes the rebuild, with a
-    // single retry for requests that raced with it. An observed ambiguity
-    // permanently invalidates the mount, even if a path is restored.
+    /// One shared lock per request.
     fn access<T>(
         &self,
         mut operation: impl FnMut(&View, &Nested) -> Result<T, Errno>,
+    ) -> Result<T, Errno> {
+        self.follow_moves(|| {
+            let read = self.active.read().map_err(|_| Errno::EIO)?;
+            let active = read.as_ref().ok_or(Errno::ESTALE)?;
+            let result = match active.original_free() {
+                true => operation(&active.view, &active.nested),
+                false => Err(Errno::ESTALE),
+            };
+            Ok((active.view.generation, result))
+        })
+    }
+
+    /// Work on the archive or nested folder of an inode without the lock.
+    /// A move, and with it every other request, would otherwise have to
+    /// wait for a long decode.
+    pub(in crate::mount) fn unlocked<T>(
+        &self,
+        ino: INodeNo,
+        mut operation: impl FnMut(&View) -> Result<T, Errno>,
+    ) -> Result<T, Errno> {
+        self.follow_moves(|| {
+            let (root, child) = {
+                let read = self.active.read().map_err(|_| Errno::EIO)?;
+                let active = read.as_ref().ok_or(Errno::ESTALE)?;
+                let child = match active.original_free() {
+                    true => active.nested.child(&active.view, ino),
+                    false => Err(Errno::ESTALE),
+                };
+                (Arc::clone(&active.view), child)
+            };
+            let result = child.and_then(|child| {
+                let result = operation(child.as_ref().map_or(&root, |child| child.view()))?;
+                // The mount may have ended meanwhile.
+                let read = self.active.read().map_err(|_| Errno::EIO)?;
+                read.as_ref().ok_or(Errno::ESTALE).and(Ok(result))
+            });
+            Ok((root.generation, result))
+        })
+    }
+
+    // A move serializes the rebuild, with a single retry for requests that
+    // raced with it. An observed ambiguity permanently invalidates the
+    // mount, even if a path is restored.
+    fn follow_moves<T>(
+        &self,
+        mut request: impl FnMut() -> Result<(u64, Result<T, Errno>), Errno>,
     ) -> Result<T, Errno> {
         for attempt in 0..=1 {
             if self.cancel.is_cancelled() {
                 return Err(Errno::EINTR);
             }
-            let generation = {
-                let read = self.active.read().map_err(|_| Errno::EIO)?;
-                let active = read.as_ref().ok_or(Errno::ESTALE)?;
-                if active.pin.as_ref().is_none_or(Pin::original_free) {
-                    match operation(&active.view, &active.nested) {
-                        Err(Errno::ESTALE) => {}
-                        result => return result,
-                    }
-                }
-                active.view.generation
+            let generation = match request()? {
+                (generation, Err(Errno::ESTALE)) => generation,
+                (_, result) => return result,
             };
             let mut write = self.active.write().map_err(|_| Errno::EIO)?;
             let active = write.as_mut().ok_or(Errno::ESTALE)?;
@@ -209,12 +250,7 @@ impl Volume {
         size: u32,
         cancel: &CancellationToken,
     ) -> Result<Vec<u8>, Errno> {
-        self.access(|v, nested| {
-            nested
-                .at(v, file.ino)?
-                .view()
-                .read(file, offset, size, cancel)
-        })
+        self.unlocked(file.ino, |view| view.read(file, offset, size, cancel))
     }
 
     #[cfg(test)]

@@ -293,7 +293,9 @@ pub(crate) fn install_desktop(workspace: &mut ArchiveWorkspace) {
         workspace.set_archive_folder_restriction(reason);
     } else {
         workspace.set_archive_folders(
-            arcforge_platform_linux::archive_folders::open,
+            |path, expected, check, _| {
+                arcforge_platform_linux::archive_folders::open(path, expected, check)
+            },
             arcforge_platform_linux::archive_folders::show,
         );
         workspace

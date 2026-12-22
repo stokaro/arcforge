@@ -12,6 +12,7 @@ pub(crate) fn install(workspace: &mut arcforge_ui_egui::ArchiveWorkspace) {
     workspace.set_windows_folder_session(client::snapshot, client::check, client::close);
 }
 
+use std::cell::RefCell;
 use std::io::{self, BufRead, Read, Write};
 use std::path::Path;
 use std::process::ExitCode;
@@ -33,6 +34,7 @@ fn execute(
     root: &mut Option<Root>,
     request: &Value,
     token: &CancellationToken,
+    progress: &dyn Fn(u64, u64),
 ) -> io::Result<Value> {
     if request["list"] == true {
         let folders: Vec<_> = root
@@ -83,7 +85,7 @@ fn execute(
         Some(registered) => registered,
         None => root.insert(Root::start()?),
     };
-    let folder = registered.open(label, archive.clone(), &|| token.is_cancelled())?;
+    let folder = registered.open(label, archive.clone(), &|| token.is_cancelled(), progress)?;
     let mut reply = describe(&folder);
     reply["omitted"] = archive.omitted().into();
     Ok(reply)
@@ -123,7 +125,15 @@ fn run() -> io::Result<()> {
         .name("archive-folder-input".into())
         .spawn(|| listen(tx))?;
     let mut root: Option<Root> = None;
-    let mut output = io::stdout().lock();
+    let output = RefCell::new(io::stdout().lock());
+    let send = |value: &Value| {
+        let mut output = output.borrow_mut();
+        writeln!(output, "{value}").and_then(|()| output.flush())
+    };
+    // The reply after it finds a closed pipe.
+    let progress = |done: u64, total: u64| {
+        let _ = send(&json!({ "progress": [done, total] }));
+    };
     let mut watch = false;
     let mut previous = Vec::new();
     loop {
@@ -137,7 +147,7 @@ fn run() -> io::Result<()> {
             Ok((request, token)) => {
                 watch |= request["watch"] == true;
                 Some(
-                    execute(&mut root, &request, &token)
+                    execute(&mut root, &request, &token, &progress)
                         .unwrap_or_else(|e| json!({"error": e.to_string()})),
                 )
             }
@@ -148,20 +158,14 @@ fn run() -> io::Result<()> {
             let folders = root.as_ref().map(Root::folders).unwrap_or_default();
             if folders != previous {
                 let snapshot: Vec<_> = folders.iter().map(describe).collect();
-                let update = json!({"snapshot": snapshot});
-                if writeln!(output, "{update}")
-                    .and_then(|()| output.flush())
-                    .is_err()
-                {
+                if send(&json!({ "snapshot": snapshot })).is_err() {
                     break;
                 }
                 previous = folders;
             }
         }
         if let Some(reply) = reply
-            && writeln!(output, "{reply}")
-                .and_then(|()| output.flush())
-                .is_err()
+            && send(&reply).is_err()
         {
             break;
         }

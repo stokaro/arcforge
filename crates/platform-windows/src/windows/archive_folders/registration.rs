@@ -6,6 +6,7 @@ use std::io;
 use std::mem::offset_of;
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use windows_api::Win32::Storage::CloudFilters::*;
 use windows_api::Win32::Storage::FileSystem::{
@@ -16,10 +17,18 @@ use windows_api::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, Lo
 use windows_api::Win32::UI::Shell::{FOLDERID_LocalAppData, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
 use windows_api::core::{GUID, PCWSTR, w};
 
-use super::{access, members, read, wide};
+use super::{access, read, wide};
 
 const ID: GUID = GUID::from_u128(0x0621df01_afd0_42b1_a529_34b7397f21ea);
-const MARKER: &[u8] = b"org.stokaro.arcforge/archive-folders/v1";
+const MARKER: &[u8] = b"org.stokaro.arcforge/archive-folders/v2";
+/// Earlier versions created every folder in advance and told Windows so.
+const EAGER_MARKER: &[u8] = b"org.stokaro.arcforge/archive-folders/v1";
+
+/// One process at a time owns the root. The next one leaves a note.
+const LOCK: &str = ".archive-folders.lock";
+const NEXT: &str = ".archive-folders.next";
+/// The helper of a closed window looks for the note about once a second.
+const HANDOVER: Duration = Duration::from_secs(5);
 
 pub(super) struct Registration {
     path: PathBuf,
@@ -103,13 +112,7 @@ impl Registration {
             ));
         }
         check_volume(&pin)?;
-        let lock = OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .share_mode(0)
-            .custom_flags((FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT).0)
-            .open(base.join(".archive-folders.lock"))
-            .map_err(|_| io::Error::other("Another ArcForge process is using archive folders."))?;
+        let lock = acquire(&base, HANDOVER)?;
         let (path, directory) = reserve(&base)?;
         // A writable parent with FILE_DELETE_CHILD could let Explorer
         // rename even an individually read-only archive folder.
@@ -136,12 +139,16 @@ impl Registration {
             _lock: lock,
             _base: pin,
         };
-        members::recover(&registration.path)?;
         Ok(registration)
     }
 
     pub(super) fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Whether another helper waits for this root.
+    pub(super) fn wanted(&self) -> bool {
+        wanted(self.path.parent().unwrap_or(&self.path))
     }
 
     pub(super) fn state(&self) -> &'static read::State {
@@ -174,6 +181,40 @@ impl Registration {
     }
 }
 
+fn reservation(base: &Path, name: &str) -> io::Result<File> {
+    OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .share_mode(0)
+        .custom_flags((FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT).0)
+        .open(base.join(name))
+}
+
+/// The helper of a closed window can still be removing a large folder. Ask
+/// it to leave the rest to us.
+fn acquire(base: &Path, patience: Duration) -> io::Result<File> {
+    let until = Instant::now() + patience;
+    let mut note = None;
+    loop {
+        if let Ok(lock) = reservation(base, LOCK) {
+            return Ok(lock);
+        }
+        if Instant::now() >= until {
+            return Err(io::Error::other(
+                "Another ArcForge process is using archive folders.",
+            ));
+        }
+        if note.is_none() {
+            note = reservation(base, NEXT).ok();
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn wanted(base: &Path) -> bool {
+    base.join(NEXT).try_exists().unwrap_or(false)
+}
+
 impl Drop for Registration {
     fn drop(&mut self) {
         let _ = self.stop();
@@ -191,8 +232,11 @@ fn reserve(base: &Path) -> io::Result<(PathBuf, File)> {
     for n in 1..=32 {
         let path = candidate(n);
         if let Ok(file) = access::inspect(&path)
-            && owned(&file).unwrap_or(false)
+            && let Ok(Some(marker)) = marker(&file)
         {
+            if marker != MARKER {
+                register(&path, CF_REGISTER_FLAG_UPDATE)?;
+            }
             return Ok((path, file));
         }
     }
@@ -207,7 +251,7 @@ fn reserve(base: &Path) -> io::Result<(PathBuf, File)> {
         if directory.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
             return Err(io::Error::other("The archive folder changed during setup."));
         }
-        if let Err(error) = register(&path) {
+        if let Err(error) = register(&path, CF_REGISTER_FLAG_NONE) {
             drop(directory);
             let _ = fs::remove_dir(&path);
             return Err(error);
@@ -224,14 +268,28 @@ fn reserve(base: &Path) -> io::Result<(PathBuf, File)> {
     ))
 }
 
-fn register(path: &Path) -> io::Result<()> {
+/// Only a root with one of our markers may be updated. Never take over
+/// another sync provider.
+fn register(path: &Path, flag: CF_REGISTER_FLAGS) -> io::Result<()> {
+    // The helper alone puts folders into the root. Windows must not ask
+    // for the content of the root itself.
+    let flags = flag | CF_REGISTER_FLAG_DISABLE_ON_DEMAND_POPULATION_ON_ROOT;
+    register_as(path, MARKER, CF_POPULATION_POLICY_FULL, flags)
+}
+
+fn register_as(
+    path: &Path,
+    marker: &[u8],
+    population: CF_POPULATION_POLICY_PRIMARY,
+    flags: CF_REGISTER_FLAGS,
+) -> io::Result<()> {
     let descriptor = CF_SYNC_REGISTRATION {
         StructSize: size_of::<CF_SYNC_REGISTRATION>() as u32,
         ProviderName: w!("ArcForge"),
         ProviderVersion: w!("1"),
         ProviderId: ID,
-        SyncRootIdentity: MARKER.as_ptr().cast(),
-        SyncRootIdentityLength: MARKER.len() as u32,
+        SyncRootIdentity: marker.as_ptr().cast(),
+        SyncRootIdentityLength: marker.len() as u32,
         ..Default::default()
     };
     let policies = CF_SYNC_POLICIES {
@@ -241,7 +299,7 @@ fn register(path: &Path) -> io::Result<()> {
             Modifier: CF_HYDRATION_POLICY_MODIFIER_NONE,
         },
         Population: CF_POPULATION_POLICY {
-            Primary: CF_POPULATION_POLICY_ALWAYS_FULL,
+            Primary: population,
             Modifier: CF_POPULATION_POLICY_MODIFIER_NONE,
         },
         InSync: CF_INSYNC_POLICY_NONE,
@@ -250,17 +308,21 @@ fn register(path: &Path) -> io::Result<()> {
     };
     let name = wide(path);
     // SAFETY: registration inputs remain valid until the call returns.
-    // No UPDATE flag. Never take over an existing sync provider.
-    unsafe { CfRegisterSyncRoot(PCWSTR(name.as_ptr()), &descriptor, &policies, CF_REGISTER_FLAG_NONE) }
+    unsafe { CfRegisterSyncRoot(PCWSTR(name.as_ptr()), &descriptor, &policies, flags) }
         .map_err(|e| io::Error::other(format!("Open as folder needs local NTFS storage and Windows Cloud Files. Use Extract instead. {e}")))
 }
 
 fn owned(file: &File) -> io::Result<bool> {
+    Ok(marker(file)?.is_some())
+}
+
+/// Our marker on this very directory, if it has one.
+fn marker(file: &File) -> io::Result<Option<&'static [u8]>> {
     let mut buffer = [0_u64; 2048];
     let mut count = 0;
     let offset = offset_of!(CF_SYNC_ROOT_STANDARD_INFO, SyncRootIdentity);
     // SAFETY: an aligned, initialized output covers the fixed header and
-    // the variable identity. Only compare the exact expected marker.
+    // the variable identity. Only compare the exact expected markers.
     unsafe {
         CfGetSyncRootInfoByHandle(
             access::handle(file),
@@ -269,14 +331,18 @@ fn owned(file: &File) -> io::Result<bool> {
             size_of_val(&buffer) as u32,
             Some(&mut count),
         )?;
-        if (count as usize) < offset + MARKER.len() {
-            return Ok(false);
-        }
         let info = &*buffer.as_ptr().cast::<CF_SYNC_ROOT_STANDARD_INFO>();
-        Ok(info.SyncRootIdentityLength as usize == MARKER.len()
-            && info.SyncRootFileId == access::file_id(file)?.1
-            && std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>().add(offset), MARKER.len())
-                == MARKER)
+        let length = info.SyncRootIdentityLength as usize;
+        if (count as usize) < offset
+            || count as usize - offset < length
+            || info.SyncRootFileId != access::file_id(file)?.1
+        {
+            return Ok(None);
+        }
+        let found = std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>().add(offset), length);
+        Ok([MARKER, EAGER_MARKER]
+            .into_iter()
+            .find(|marker| *marker == found))
     }
 }
 
@@ -286,6 +352,53 @@ mod tests {
     use windows_api::Win32::System::SystemServices::{
         FILE_PERSISTENT_ACLS, FILE_SUPPORTS_REPARSE_POINTS,
     };
+
+    #[test]
+    fn the_next_helper_asks_for_the_root_and_reports_one_that_stays() {
+        let name = format!("arcforge-root-{}", std::process::id());
+        let base = &std::env::temp_dir().join(name);
+        fs::create_dir(base).unwrap();
+        let lock = acquire(base, Duration::ZERO).unwrap();
+        assert!(!wanted(base));
+        let error = acquire(base, Duration::from_millis(60)).unwrap_err();
+        assert!(error.to_string().contains("Another ArcForge process"));
+        assert!(!wanted(base));
+        std::thread::scope(|scope| {
+            let next = scope.spawn(|| acquire(base, Duration::from_secs(20)));
+            while !wanted(base) {
+                std::thread::yield_now();
+            }
+            drop(lock);
+            next.join().unwrap().unwrap();
+        });
+        // Fails if a lock or a note is left.
+        fs::remove_dir(base).unwrap();
+    }
+
+    /// A crash of an earlier version leaves its root and files behind.
+    #[test]
+    fn a_root_of_an_earlier_version_is_updated_in_place() {
+        let base = &std::env::temp_dir().join(format!("arcforge-older-{}", std::process::id()));
+        let old = base.join("Archive folders");
+        fs::create_dir_all(&old).unwrap();
+        register_as(
+            &old,
+            EAGER_MARKER,
+            CF_POPULATION_POLICY_ALWAYS_FULL,
+            CF_REGISTER_FLAG_NONE,
+        )
+        .unwrap();
+        fs::write(old.join("Left behind.txt"), "x").unwrap();
+        let found = reserve(base).map(|(path, file)| (path, marker(&file).unwrap()));
+        let again = reserve(base).map(|(path, _)| path);
+        let left = fs::read(old.join("Left behind.txt"));
+        // SAFETY: the terminated path outlives the call.
+        unsafe { CfUnregisterSyncRoot(PCWSTR(wide(&old).as_ptr())) }.unwrap();
+        fs::remove_dir_all(base).unwrap();
+        assert_eq!(found.unwrap(), (old.clone(), Some(MARKER)));
+        assert_eq!(again.unwrap(), old);
+        assert_eq!(left.unwrap(), b"x");
+    }
 
     #[test]
     fn only_a_volume_that_can_hold_and_protect_placeholders_can_host_the_root() {

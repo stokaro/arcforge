@@ -51,6 +51,27 @@ pub(super) fn fixture(root: &Path, compression: CreateCompression) -> PathBuf {
 }
 
 #[test]
+fn copies_go_to_a_private_folder_on_the_disk_unless_the_user_chose_one() {
+    let disk = private();
+    let user = rustix::process::geteuid().as_raw();
+    let root = disk.path().join(format!("arcforge-{user}"));
+    assert_eq!(copies_on_disk(Some(OsStr::new("/mine")), disk.path()), None);
+    assert!(!root.exists());
+    for unset in [None, Some(OsStr::new(""))] {
+        assert_eq!(copies_on_disk(unset, disk.path()), Some(root.clone()));
+    }
+    let mode = fs::metadata(&root).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
+    // The check leaves nothing inside.
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+
+    fs::remove_dir(&root).unwrap();
+    symlink("/", &root).unwrap();
+    assert_eq!(copies_on_disk(None, disk.path()), None);
+    assert_eq!(copies_on_disk(None, &disk.path().join("missing")), None);
+}
+
+#[test]
 fn the_mountpoint_is_unique_private_and_cleanup_never_recurses() {
     let tmp = private();
     let private_dir = tmp.path().join("arcforge");
@@ -289,14 +310,13 @@ fn ready_line_preserves_the_path_and_is_a_single_document() {
     );
 }
 
-// Hold the single decoder deliberately. A canceled queued read must get
-// its response while that decoder is still occupied, without a second
-// FUSE worker having to wait on the cache.
+// Hold the decode of one file deliberately. A canceled queued read must get
+// its response meanwhile, and so must a read of another file.
 #[test]
 fn a_reader_can_be_interrupted_before_dispatch_or_during_a_slow_decode() {
     use super::decoder::Decoder;
     let activity = Arc::new(Activity::default());
-    let decoder = Decoder::new().unwrap();
+    let decoder = Decoder::new(2).unwrap();
     assert_eq!(activity.interrupt(1), Err(Errno::EAGAIN));
     let tmp = private();
     let source = Volume::open(
@@ -313,7 +333,7 @@ fn a_reader_can_be_interrupted_before_dispatch_or_during_a_slow_decode() {
         let start = begin.clone();
         let reply = sent.clone();
         let wait = release.take();
-        decoder.submit(activity.begin(id).unwrap(), move |outcome| {
+        decoder.submit(activity.begin(id).unwrap(), Some((0, 7)), move |outcome| {
             if let Some(wait) = wait {
                 start.send(()).unwrap();
                 wait.recv_timeout(timeout).unwrap();
@@ -330,6 +350,13 @@ fn a_reader_can_be_interrupted_before_dispatch_or_during_a_slow_decode() {
         received.recv_timeout(timeout).unwrap(),
         (3, Err(Errno::EINTR))
     );
+    for (id, lane) in [(5, None), (6, Some((0, 8))), (7, Some((1, 7)))] {
+        let reply = sent.clone();
+        decoder.submit(activity.begin(id).unwrap(), lane, move |outcome| {
+            reply.send((id, outcome)).unwrap();
+        });
+        assert_eq!(received.recv_timeout(timeout).unwrap(), (id, Ok(())));
+    }
     finish.send(()).unwrap();
     for id in [1, 2, 4] {
         assert_eq!(received.recv_timeout(timeout).unwrap(), (id, Ok(())));

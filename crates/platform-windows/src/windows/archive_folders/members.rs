@@ -1,11 +1,11 @@
 //! Publish only checked path components. The same opaque identity routes
 //! callbacks and distinguishes our placeholders from unrelated local files.
 
-use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io;
 use std::mem::offset_of;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use windows_api::Win32::Storage::CloudFilters::*;
 use windows_api::Win32::Storage::FileSystem::{
@@ -16,9 +16,11 @@ use windows_api::core::PCWSTR;
 use super::{Entry, Folder, Source, access, wide};
 
 const TAG: &[u8; 16] = b"ArcForgeFolderV1";
-pub(super) const KEY_SIZE: usize = TAG.len() + 16;
+const KEY_SIZE: usize = TAG.len() + 16;
 const FIRST: u64 = 1;
-const BATCH: usize = 1024;
+/// Larger batches took no less time in total on the measured disks and
+/// make a cancellation wait longer.
+pub(super) const BATCH: usize = 1024;
 const MAX_DEPTH: usize = 256;
 
 fn identity(view: u64, item: u64) -> [u8; KEY_SIZE] {
@@ -29,13 +31,26 @@ fn identity(view: u64, item: u64) -> [u8; KEY_SIZE] {
     value
 }
 
-pub(super) fn decode(value: &[u8]) -> Option<(u64, u64)> {
+fn decode(value: &[u8]) -> Option<(u64, u64)> {
     if value.len() != KEY_SIZE || !value.starts_with(TAG) {
         return None;
     }
     let view = u64::from_le_bytes(value[16..24].try_into().ok()?);
     let item = u64::from_le_bytes(value[24..].try_into().ok()?);
     (view != 0 && item != 0).then_some((view, item))
+}
+
+/// The view and item that a callback is about.
+///
+/// # Safety
+/// The record must come from a running Cloud Files callback.
+pub(super) unsafe fn identity_of(info: &CF_CALLBACK_INFO) -> Option<(u64, u64)> {
+    if info.FileIdentity.is_null() || info.FileIdentityLength as usize != KEY_SIZE {
+        return None;
+    }
+    // SAFETY: the platform supplied the checked number of identity
+    // bytes. Decode as bytes without relying on pointer alignment.
+    decode(unsafe { std::slice::from_raw_parts(info.FileIdentity.cast::<u8>(), KEY_SIZE) })
 }
 
 pub(super) fn validate(name: &str) -> io::Result<()> {
@@ -52,60 +67,85 @@ pub(super) fn validate(name: &str) -> io::Result<()> {
     Ok(())
 }
 
-fn create(parent: &Path, view: u64, entries: &[Entry]) -> io::Result<()> {
-    let base = wide(parent);
-    let mut names = Vec::with_capacity(entries.len());
-    let mut keys = Vec::with_capacity(entries.len());
-    for entry in entries {
-        validate(&entry.name)?;
-        names.push(wide(Path::new(&entry.name)));
-        keys.push(identity(view, entry.id));
-    }
-    let mut rows = Vec::with_capacity(entries.len());
-    for (i, entry) in entries.iter().enumerate() {
-        let time = entry
-            .modified
-            .and_then(|seconds| seconds.checked_add(11_644_473_600))
-            .and_then(|seconds| seconds.checked_mul(10_000_000))
-            .filter(|t| *t > 0)
-            .unwrap_or_default();
-        let directory = entry.size.is_none();
-        let mut flags = CF_PLACEHOLDER_CREATE_FLAG_MARK_IN_SYNC;
-        if directory {
-            flags |= CF_PLACEHOLDER_CREATE_FLAG_DISABLE_ON_DEMAND_POPULATION;
+/// Placeholder records and the names and identities they point to.
+pub(super) struct Rows {
+    rows: Vec<CF_PLACEHOLDER_CREATE_INFO>,
+    _names: Vec<Vec<u16>>,
+    _keys: Vec<[u8; KEY_SIZE]>,
+}
+
+impl Rows {
+    /// Windows asks for the content of a directory when a program opens
+    /// it, unless `filled` promises that the caller creates it now.
+    pub(super) fn new(view: u64, entries: &[Entry], filled: bool) -> io::Result<Self> {
+        let mut names = Vec::with_capacity(entries.len());
+        let mut keys = Vec::with_capacity(entries.len());
+        for entry in entries {
+            validate(&entry.name)?;
+            names.push(wide(Path::new(&entry.name)));
+            keys.push(identity(view, entry.id));
         }
-        let length = i64::try_from(entry.size.unwrap_or_default())
-            .map_err(|_| io::Error::other("A file is too large for Explorer."))?;
-        rows.push(CF_PLACEHOLDER_CREATE_INFO {
-            RelativeFileName: PCWSTR(names[i].as_ptr()),
-            FsMetadata: CF_FS_METADATA {
-                BasicInfo: FILE_BASIC_INFO {
-                    CreationTime: time,
-                    LastAccessTime: time,
-                    LastWriteTime: time,
-                    ChangeTime: time,
-                    FileAttributes: if directory {
-                        FILE_ATTRIBUTE_DIRECTORY
-                    } else {
-                        FILE_ATTRIBUTE_READONLY
-                    }
-                    .0,
+        let mut rows = Vec::with_capacity(entries.len());
+        for (i, entry) in entries.iter().enumerate() {
+            let time = entry
+                .modified
+                .and_then(|seconds| seconds.checked_add(11_644_473_600))
+                .and_then(|seconds| seconds.checked_mul(10_000_000))
+                .filter(|t| *t > 0)
+                .unwrap_or_default();
+            let directory = entry.size.is_none();
+            let mut flags = CF_PLACEHOLDER_CREATE_FLAG_MARK_IN_SYNC;
+            if directory && (filled || entry.empty) {
+                flags |= CF_PLACEHOLDER_CREATE_FLAG_DISABLE_ON_DEMAND_POPULATION;
+            }
+            let length = i64::try_from(entry.size.unwrap_or_default())
+                .map_err(|_| io::Error::other("A file is too large for Explorer."))?;
+            rows.push(CF_PLACEHOLDER_CREATE_INFO {
+                RelativeFileName: PCWSTR(names[i].as_ptr()),
+                FsMetadata: CF_FS_METADATA {
+                    BasicInfo: FILE_BASIC_INFO {
+                        CreationTime: time,
+                        LastAccessTime: time,
+                        LastWriteTime: time,
+                        ChangeTime: time,
+                        FileAttributes: if directory {
+                            FILE_ATTRIBUTE_DIRECTORY
+                        } else {
+                            FILE_ATTRIBUTE_READONLY
+                        }
+                        .0,
+                    },
+                    FileSize: length,
                 },
-                FileSize: length,
-            },
-            FileIdentity: keys[i].as_ptr().cast(),
-            FileIdentityLength: KEY_SIZE as u32,
-            Flags: flags,
-            ..Default::default()
-        });
+                FileIdentity: keys[i].as_ptr().cast(),
+                FileIdentityLength: KEY_SIZE as u32,
+                Flags: flags,
+                ..Default::default()
+            });
+        }
+        Ok(Self {
+            rows,
+            _names: names,
+            _keys: keys,
+        })
     }
+
+    pub(super) fn as_mut_slice(&mut self) -> &mut [CF_PLACEHOLDER_CREATE_INFO] {
+        &mut self.rows
+    }
+}
+
+fn create(parent: &Path, view: u64, entries: &[Entry], filled: bool) -> io::Result<()> {
+    let base = wide(parent);
+    let mut table = Rows::new(view, entries, filled)?;
+    let rows = table.as_mut_slice();
     let mut count = 0;
-    // SAFETY: all names, identities and the row slice stay alive and
-    // stable until the synchronous creation call returns. Never supersede.
+    // SAFETY: the table owns all names, identities and rows until the
+    // synchronous creation call returns. Never supersede.
     unsafe {
         CfCreatePlaceholders(
             PCWSTR(base.as_ptr()),
-            &mut rows,
+            rows,
             CF_CREATE_FLAG_STOP_ON_ERROR,
             Some(&mut count),
         )
@@ -122,11 +162,16 @@ fn create(parent: &Path, view: u64, entries: &[Entry]) -> io::Result<()> {
     Ok(())
 }
 
+/// Create the folder that Explorer is about to show, complete and with
+/// progress. Its subfolders fill when a program opens them. An archive
+/// often holds a single folder. Continue there, so that the first folder
+/// with a choice is ready too.
 pub(super) fn publish(
     base: &Path,
     folder: &Folder,
     source: &dyn Source,
     cancel: &dyn Fn() -> bool,
+    progress: &dyn Fn(u64, u64),
 ) -> io::Result<()> {
     let label = folder
         .path
@@ -134,29 +179,16 @@ pub(super) fn publish(
         .and_then(|s| s.to_str())
         .ok_or_else(|| io::Error::other("Invalid archive folder name."))?;
     let locked = access::Permissions::new(false)?;
-    create(
-        base,
-        folder.id,
-        &[Entry {
-            name: label.into(),
-            id: FIRST,
-            size: None,
-            modified: None,
-        }],
-    )?;
-    let mut visited = BTreeSet::new();
-    let mut todo = vec![(folder.path.clone(), FIRST, 0)];
-    while let Some((path, parent, depth)) = todo.pop() {
-        if cancel() || !source.current() {
-            return Err(io::Error::other(
-                "The archive changed or opening was canceled.",
-            ));
-        }
-        if depth > MAX_DEPTH || !visited.insert(parent) {
-            return Err(io::Error::other(
-                "The archive folder tree is too deep or cyclic.",
-            ));
-        }
+    let top = Entry {
+        name: label.into(),
+        id: FIRST,
+        size: None,
+        modified: None,
+        empty: false,
+    };
+    create(base, folder.id, &[top], true)?;
+    let (mut path, mut parent) = (folder.path.clone(), FIRST);
+    for _ in 0..MAX_DEPTH {
         let guard = access::inspect(&path)?;
         if key(&guard)? != (folder.id, parent) {
             return Err(io::Error::other("The archive folder was replaced."));
@@ -164,19 +196,29 @@ pub(super) fn publish(
         // New placeholders inherit read and traverse permissions. The
         // provider can populate a parent with WRITE_DAC as its owner.
         locked.apply(&guard)?;
-        for entries in source.children(parent)?.chunks(BATCH) {
+        let entries = source.children(parent)?;
+        let only = match entries.as_slice() {
+            [one] if one.size.is_none() && !one.empty => Some(one),
+            _ => None,
+        };
+        let mut done = 0;
+        for batch in entries.chunks(BATCH) {
             if cancel() || !source.current() {
                 return Err(io::Error::other(
                     "The archive changed or opening was canceled.",
                 ));
             }
-            create(&path, folder.id, entries)?;
-            for item in entries.iter().filter(|e| e.size.is_none()) {
-                todo.push((path.join(&item.name), item.id, depth + 1));
-            }
+            progress(done, entries.len() as u64);
+            create(&path, folder.id, batch, only.is_some())?;
+            done += batch.len() as u64;
         }
+        let Some(only) = only else {
+            return Ok(());
+        };
+        path.push(&only.name);
+        parent = only.id;
     }
-    Ok(())
+    Err(io::Error::other("The archive folder tree is too deep."))
 }
 
 fn key(file: &File) -> io::Result<(u64, u64)> {
@@ -235,24 +277,27 @@ pub(super) fn show(folder: &Folder, canceled: &dyn Fn() -> bool) -> io::Result<(
     Ok(())
 }
 
-/// Recovery only considers our top-level folder markers. A normal file,
-/// a junction, or a marker from another view cannot authorize removal.
-pub(super) fn recover(root: &Path) -> io::Result<()> {
+/// Folders that an earlier helper left behind. Recovery only considers our
+/// top-level markers. A normal file, a junction, or a marker from another
+/// view cannot authorize removal.
+pub(super) fn abandoned(root: &Path) -> io::Result<Vec<(u64, PathBuf)>> {
+    let mut found = Vec::new();
     for entry in fs::read_dir(root)? {
         let path = entry?.path();
         if let Ok((id, FIRST)) = access::inspect(&path).and_then(|file| key(&file)) {
-            remove(&path, id)?;
+            found.push((id, path));
         }
     }
-    Ok(())
+    Ok(found)
 }
 
-pub(super) fn remove(path: &Path, view: u64) -> io::Result<()> {
+/// False if time ran out first. The next call continues.
+pub(super) fn remove(path: &Path, view: u64, until: Instant) -> io::Result<bool> {
     let permission = access::Permissions::new(true)?;
     if !path.try_exists()? {
-        return Ok(());
+        return Ok(true);
     }
-    remove_entry(path, view, &permission, 0)
+    remove_entry(path, view, &permission, 0, until)
 }
 
 fn remove_entry(
@@ -260,7 +305,8 @@ fn remove_entry(
     view: u64,
     permission: &access::Permissions,
     depth: usize,
-) -> io::Result<()> {
+    until: Instant,
+) -> io::Result<bool> {
     let file = access::inspect(path)
         .map_err(|e| io::Error::other(format!("Inspect archive item. {e}")))?;
     let (owner, item) =
@@ -272,7 +318,10 @@ fn remove_entry(
     }
     if file.metadata()?.is_dir() {
         for entry in fs::read_dir(path)? {
-            remove_entry(&entry?.path(), view, permission, depth + 1)?;
+            let gone = remove_entry(&entry?.path(), view, permission, depth + 1, until)?;
+            if !gone || Instant::now() >= until {
+                return Ok(false);
+            }
         }
     }
     access::delete(path, file, permission).map_err(|e| {
@@ -281,5 +330,6 @@ fn remove_entry(
         } else {
             io::Error::other(format!("Remove archive item. {e}"))
         }
-    })
+    })?;
+    Ok(true)
 }

@@ -60,6 +60,42 @@ fn a_rename_preserves_open_files_and_the_listing_without_reusing_old_readers() {
 }
 
 #[test]
+fn a_running_read_holds_up_neither_a_move_nor_the_end_of_the_mount() {
+    let tmp = private();
+    let archive = fixture(tmp.path(), CreateCompression::Deflate { level: 6 });
+    let token = CancellationToken::new();
+    let volume = Volume::open(&archive, &token).unwrap();
+    let dir = volume.lookup(INodeNo(1), "docs".as_ref()).unwrap();
+    let node = volume.lookup(dir, "a.txt".as_ref()).unwrap();
+    let later = tmp.path().join("later.zip");
+    // Look a name up from another thread, as another program would.
+    let lookup = |volume: &Volume| {
+        std::thread::scope(|scope| {
+            let (sent, received) = mpsc::channel();
+            scope.spawn(move || sent.send(volume.lookup(dir, "a.txt".as_ref())));
+            received.recv_timeout(Duration::from_secs(5)).unwrap()
+        })
+    };
+    let mut starts = 0;
+    let size = volume.unlocked(node, |view| {
+        starts += 1;
+        if starts == 1 {
+            fs::rename(&archive, &later).unwrap();
+            assert_eq!(lookup(&volume), Ok(node));
+        }
+        view.attr(node).map(|attr| attr.size)
+    });
+    assert_eq!((size, starts), (Ok(200_000), 2));
+    let end = volume.unlocked(node, |_| {
+        fs::copy(&later, &archive).unwrap();
+        assert_eq!(lookup(&volume), Err(Errno::ESTALE));
+        fs::remove_file(&archive).unwrap();
+        Ok(())
+    });
+    assert_eq!(end, Err(Errno::ESTALE));
+}
+
+#[test]
 fn a_move_with_an_ambiguous_source_cannot_refresh_an_open_file() {
     for event in ["delete", "changed", "aliased", "renamed link", "replaced"] {
         let tmp = private();

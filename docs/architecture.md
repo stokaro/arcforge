@@ -698,6 +698,20 @@ request order. Borrow a range only while the cache owns its slot, and
 return copied bytes across the SDK and C boundaries. No caller receives
 a temporary path. Clear or drop the cache when leaving the archive.
 
+`FolderReaders` lends several caches over one shared listing. A long
+decode then leaves the other files readable. All copies together stay
+within one byte limit. A worker reserves room for its file before it
+decodes and evicts the oldest copies of any idle cache. It leaves a copy
+that a program read within the last second for up to ten seconds, because
+two programs that read large files would otherwise make each other decode
+again. Without enough room it waits for the other workers. A
+reader waits for a worker that is about to deliver the same file, or that
+has a copy of it in the cache it is using. It starts its own decode if that
+is shorter by more than one read-ahead batch. `prepare_folder_read_with` reports the decoded bytes and the total
+for each attempt, including the data before the file in a solid block or
+a compressed TAR. The total grows when a damaged neighbor forces a
+second attempt. The reported count never goes back.
+
 ### Read-only archive folders on Windows
 
 The [desktop action](automation.md#read-an-archive-as-a-folder-on-windows)
@@ -718,36 +732,63 @@ command DLL and Explorer process do no work for the reader.
 - **Namespace.** One root (`Archive folders`, numbered on collisions)
   holds up to 32 live or retiring views. Each one uses the core Windows
   folder index. It resolves safe hard links to their data entry. Empty files
-  and directories are distinct. The helper populates the tree in batches
-  of at most 1,024 [placeholders](https://learn.microsoft.com/en-us/windows/win32/api/cfapi/nf-cfapi-cfcreateplaceholders).
-  Each identity carries a version, view and item. Directory ACLs restrict
+  and directories are distinct. Each identity carries a version, view and item. Directory ACLs restrict
   ordinary user access to reading and traversal, including on the parent
   where delete-child permission would allow renames. This prevents accidental
   edits. The owner can still change permissions independently.
+- **Listing.** Before Explorer opens, the helper creates the
+  [placeholders](https://learn.microsoft.com/en-us/windows/win32/api/cfapi/nf-cfapi-cfcreateplaceholders)
+  of the first folder in batches of 1,024 and reports each batch to the
+  window. It passes through folders that hold nothing but one folder. Every
+  other folder fills when a program looks into it. Windows holds that
+  listing back until the last batch, so a program sees all entries or none.
+  Requests for the same folder take turns, because Windows loses track of
+  them otherwise. A cancellation does not end a request, because Windows can
+  attach the next program to it without a word. The helper offers a refused
+  batch again until Windows takes it, sends a new request or the view
+  closes. At most 32 requests wait like this, because each holds a thread of
+  Windows. If a folder cannot be filled for another reason, Windows shows it as
+  empty and reports no error. The helper then closes the whole view.
 - **Reads.** Full hydration lets Windows keep local file data. For that
   reason the helper accepts no passwords and skips encrypted entries.
-  For each view the decoded cache holds up to 64 files totaling at most
-  1 GiB. Windows' own disk use for files and thumbnails is separate.
-  Even stored ZIP members go through the checked decode path before the
+  Each view decodes up to three files at the same time. Their private
+  copies take at most 1 GiB together. The private copy of a
+  file goes when Windows has all of it. A read has no time
+  limit. A decoder takes at most the memory of background work, because
+  thumbnails also cause reads. Windows' own disk use for files and
+  thumbnails is separate. Even stored ZIP members go through the checked decode path before the
   first transfer. A callback transfers up to 1 MiB at a time, checking
-  cancellation and source identity. The pending map keys cancellation by
-  connection, transfer and request. A five-second worker reports transferred
-  bytes to Windows while a decoder is busy. This is separate from total
-  archive decode work and the time to publish the tree.
+  cancellation and source identity. Windows gives all requests of one file
+  the same key, even when a new reader follows a canceled one. The helper
+  therefore tracks each request on its own and applies a cancellation to
+  the oldest live one. It answers a request at most once. As soon as it
+  learns of a cancellation it sends nothing more, because the next reader
+  would get that answer. Windows can refuse a transfer as canceled before
+  the callback arrives. That is no failure and does not close the view.
+  Progress counts decoded and transferred bytes against their sum. The
+  helper reports it at most four times a second, and at least every five
+  seconds to renew the timeout of a waiting request.
 - **Lifetime.** A monitor checks backing files every 250 ms. Detaching a
-  view removes it from the menu and cancels outstanding reads before cleanup.
-  A reader without delete sharing can delay removal. A busy view stays in
-  the cleanup queue. Previously delivered bytes, copies held by another
+  view removes it from the menu and cancels outstanding requests before
+  cleanup. A separate worker removes the files. It gives each closed view a
+  second at a time, so a large one does not hold up the others. Closing
+  waits for it for two seconds at most. A reader
+  without delete sharing can delay removal. A busy view stays in the cleanup
+  queue with growing pauses between attempts. Previously delivered bytes, copies held by another
   process and external indexes cannot be recalled.
-- **Recovery.** The helper closes on pipe EOF. It disconnects before
+- **Recovery.** The helper closes on pipe EOF and first finishes the
+  removal. If another helper waits for the root, it stops there and leaves
+  the rest to that one. It disconnects before
   unregistering its last empty root. On the next open, recovery uses the
-  provider identity on the pinned root and checks the placeholder identity
+  provider identity on the pinned root. It removes the old views in the
+  background and checks the placeholder identity
   and modification state before deleting each entry. A different file ID,
   a foreign entry or a nonempty root prevents destructive cleanup. An
   ordinary directory left by a crash during setup keeps its name and data.
   The MSI never walks user profiles to remove these folders.
 
-See [installer choices](decisions/windows-installer.md#archive-folders)
+See [why folders fill on demand](decisions/windows-folder-listing.md),
+[installer choices](decisions/windows-installer.md#archive-folders)
 and [desktop verification](development.md#windows-archive-folders).
 
 ### Read-only archive folders on Linux
@@ -810,10 +851,21 @@ reader, if available. Request direct I/O so that cached kernel pages
 cannot outlive the reader's source checks. Applications that require
 memory mapping may need a separately extracted file.
 
-Four FUSE dispatch threads serve metadata and direct reads. A separate
-worker serializes reads that need the decoded cache, with at most 128
-queued jobs. Interrupting a pending request replies without waiting for
-the current decode. The worker checks cancellation for an active job.
+Four FUSE dispatch threads serve metadata and direct reads. Three other
+workers take the reads that need decoding, with at most 128 queued jobs.
+Reads of one file follow one another on one worker, and so do all reads of
+protected files. The others stay free for different files through
+`FolderReaders`. Interrupting a pending request replies without waiting for
+the current decode. The worker checks cancellation for an active job. No
+time limit ends a decode. A read holds no lock on the mounted view, so a
+moved archive can reopen during a long decode. That read then starts again
+on the new path.
+The copies are in a private folder below `/var/tmp` unless `TMPDIR` names
+another place. `/tmp` is in memory on Fedora, Arch and Debian 13, and
+[systemd](https://github.com/systemd/systemd/blob/main/docs/TEMPORARY_DIRECTORIES.md)
+reserves it for small files. If `/var/tmp` is unusable, the usual temporary
+folder serves. The desktop's startup scan does not look there, so each mount
+removes what a killed one left.
 A cache miss on an ordinary mounted file may request a short run of
 neighbors in the same directory. Listing and opening do no read-ahead.
 Reading a hard link only requests its target file. The core checks that
@@ -890,7 +942,8 @@ read allowance to positioned validation. Check the deadline and the
 request's cancellation token before publishing a view.
 
 At most eight nested views share the mount's lifetime. Each view has
-its own inode range and decoded cache of up to 16 files or 64 MiB.
+its own inode range and three decoded caches of up to 16 files each and
+64 MiB together.
 A new path can return `EAGAIN` while another opens. Ordinary reads
 continue. At capacity, a new nested path returns `ENOSPC`. The original
 files and the existing views remain accessible. A verified move must

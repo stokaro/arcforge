@@ -54,6 +54,22 @@ Files window. Look in `$root/replay/flow` for frames 02, 03 and 05. On
 a machine without the device, the driver checks the unavailable message
 instead. macOS and Windows do not offer this Linux command.
 
+### Stop while a folder opens
+
+![Stop beside Opening archive as a folder in the status row, with 150,000 records listed above](22-stop-opening.png)
+
+An archive with 150,000 files takes a few seconds to open as a folder. The
+status row shows the work and offers **Stop**. The window keeps responding.
+
+![The status row says that opening the folder was canceled](23-stopped.png)
+
+After **Stop**, the archive is usable again. No folder is mounted, also not
+a second later.
+
+These frames come from [run 51099614168](https://github.com/stokaro/arcforge/actions/runs/51099614168)
+with the product sources of `a2be2e502`, on the same desktop and with the
+same driver as above. They are frames 12 and 13 of the driver.
+
 ## From the file manager
 
 | GNOME Files 51.0.1 | Dolphin 26.08.1 |

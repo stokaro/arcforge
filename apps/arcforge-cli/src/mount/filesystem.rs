@@ -15,7 +15,7 @@ use fuser::{
 
 use super::activity::Activity;
 use super::decoder::Decoder;
-use super::volume::{File, Volume};
+use super::volume::{File, READERS, Volume};
 
 const TTL: Duration = Duration::from_secs(1);
 
@@ -30,7 +30,7 @@ pub(super) struct Folder {
 impl Folder {
     pub fn new(source: Arc<Volume>, activity: Arc<Activity>) -> io::Result<Self> {
         Ok(Self {
-            decoder: Decoder::new()?,
+            decoder: Decoder::new(READERS)?,
             source,
             activity,
             next: AtomicU64::new(1),
@@ -220,6 +220,7 @@ impl Filesystem for Folder {
             Err(error) => return reply.error(error),
         };
         let direct = file.is_direct();
+        let lane = file.lane();
         let source = Arc::clone(&self.source);
         let cancel = request.cancel.clone();
         let answer = move |start: Result<(), Errno>| match start
@@ -232,7 +233,7 @@ impl Filesystem for Folder {
         if direct {
             answer(Ok(()));
         } else {
-            self.decoder.submit(request, answer);
+            self.decoder.submit(request, lane, answer);
         }
     }
 

@@ -2,11 +2,15 @@
 
 mod listing;
 mod neighbors;
+mod readers;
+
+pub use self::neighbors::FolderReadProgress;
+pub use self::readers::FolderReaders;
 
 use self::listing::{Listing, Member};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use super::{PositionedMember, PositionedReads, check};
 use crate::archive::source::{SpoolWriter, TraversalBudget, TraversalLimits};
@@ -26,6 +30,7 @@ pub struct CacheLimits {
 #[derive(Debug)]
 struct Slot {
     last_use: u64,
+    used: Instant,
     member: PositionedMember,
 }
 
@@ -33,7 +38,7 @@ struct Slot {
 /// decoder pass over a solid source. Only copied bytes leave the cache.
 /// Clear or drop the cache at unmount.
 pub struct DecodedCache {
-    listing: Listing,
+    listing: Arc<Listing>,
     permits_spooling: bool,
     read_ahead: bool,
     reads: PositionedReads,
@@ -101,11 +106,27 @@ impl DecodedCache {
             ..limits
         };
         Self {
-            listing,
+            listing: Arc::new(listing),
             permits_spooling,
             read_ahead: true,
             reads,
             limits,
+            slots: BTreeMap::new(),
+            order: BTreeSet::new(),
+            clock: 0,
+            bytes: 0,
+        }
+    }
+
+    /// An empty cache for another worker on the same checked listing. A
+    /// long decode in one worker then does not hold up the files of others.
+    fn for_another_worker(&self) -> Self {
+        Self {
+            listing: Arc::clone(&self.listing),
+            permits_spooling: self.permits_spooling,
+            read_ahead: true,
+            reads: self.reads.clone(),
+            limits: self.limits,
             slots: BTreeMap::new(),
             order: BTreeSet::new(),
             clock: 0,
@@ -131,11 +152,57 @@ impl DecodedCache {
         self.bytes
     }
 
+    /// Drop the private copy of a file that the caller has passed on.
+    pub fn remove(&mut self, entry: EntryId) {
+        if let Some(slot) = self.slots.remove(&entry) {
+            self.order.remove(&(slot.last_use, entry));
+            self.bytes -= slot.member.size();
+        }
+    }
+
     pub fn clear(&mut self) {
         self.slots.clear();
         self.order.clear();
         self.clock = 0;
         self.bytes = 0;
+    }
+
+    /// The size of the copies that nobody has read for `idle`.
+    fn evictable(&self, idle: Duration) -> u64 {
+        self.slots
+            .values()
+            .filter(|slot| slot.used.elapsed() >= idle)
+            .map(|slot| slot.member.size())
+            .sum()
+    }
+
+    /// Drop such copies until at least `bytes` are free, the least recently
+    /// used one first. Return how much that was.
+    fn evict(&mut self, bytes: u64, idle: Duration) -> u64 {
+        let mut freed = 0;
+        for (age, id) in self.order.clone() {
+            if freed >= bytes {
+                break;
+            }
+            if self.slots[&id].used.elapsed() < idle {
+                continue;
+            }
+            self.order.remove(&(age, id));
+            if let Some(slot) = self.slots.remove(&id) {
+                freed += slot.member.size();
+            }
+        }
+        self.bytes -= freed;
+        freed
+    }
+
+    /// Whether a read of this entry needs no decoding.
+    pub fn holds(&self, entry: EntryId) -> bool {
+        self.slots.contains_key(&entry)
+    }
+
+    fn entries(&self) -> impl Iterator<Item = EntryId> {
+        self.slots.keys().copied()
     }
 
     /// Read up to 128 KiB without decoding. A successful read marks the
@@ -260,6 +327,7 @@ impl DecodedCache {
         self.order.remove(&(slot.last_use, id));
         self.clock = tick;
         slot.last_use = tick;
+        slot.used = Instant::now();
         self.order.insert((tick, id));
         Ok(())
     }
@@ -336,6 +404,7 @@ impl DecodedCache {
                 id,
                 Slot {
                     last_use: 0,
+                    used: Instant::now(),
                     member,
                 },
             );

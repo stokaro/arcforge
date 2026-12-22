@@ -12,7 +12,19 @@ const MAX_FORWARD_MEMBER: u64 = 512 * 1024;
 // Reaching the request already requires decoding the prefix. Bound
 // the number of listing lookups even on streams with millions of entries.
 const PREFIX_LOOKUPS: usize = 64;
-const MAX_BATCH: u64 = 4 * 1024 * 1024;
+pub(super) const MAX_BATCH: u64 = 4 * 1024 * 1024;
+
+/// How much of the data that a folder read has to decode is done. The
+/// total includes what comes before the file in its compressed stream.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct FolderReadProgress<'a> {
+    /// The files that this attempt will add to the cache.
+    pub entries: &'a [EntryId],
+    pub decoded: u64,
+    pub total: u64,
+}
+
+type ProgressSink<'a> = &'a mut dyn FnMut(FolderReadProgress<'_>);
 
 impl DecodedCache {
     /// Prepare one mounted file on a cache miss. Keep a short run of small
@@ -26,18 +38,23 @@ impl DecodedCache {
         item: ItemId,
         cancel: &CancellationToken,
     ) -> Result<(), ArchiveError> {
-        self.prepare_folder_read_with_progress(index, item, cancel, &mut |_| {})
+        self.prepare_folder_read_with(index, item, &StreamLimits::default(), cancel, &mut |_| {})
     }
 
-    pub(in crate::archive) fn prepare_folder_read_with_progress(
+    /// The same for a caller that shows progress and can cancel, and so
+    /// chooses its own limits for reaching a file late in a large stream.
+    /// The first report of an attempt comes before any decoding. A copy
+    /// that is already there causes no report.
+    pub fn prepare_folder_read_with(
         &mut self,
         index: &FolderIndex,
         item: ItemId,
+        limits: &StreamLimits,
         cancel: &CancellationToken,
-        progress: &mut dyn FnMut(crate::archive::StreamProgress),
+        progress: ProgressSink<'_>,
     ) -> Result<(), ArchiveError> {
         let start = Instant::now();
-        let mut single = StreamLimits::default();
+        let mut single = limits.clone();
         let deadline = single.deadline(start);
         check(cancel, deadline)?;
         if !self.listing.matches_folder(index) {
@@ -47,43 +64,82 @@ impl DecodedCache {
         let entry = item
             .data_entry
             .ok_or_else(|| ArchiveError::Unsupported("this folder item has no file data".into()))?;
+        let mut spent = 0;
         // A hard link can name an item in another directory. Serve its
         // bytes, but never speculate in the target directory through a link.
-        if !self.read_ahead || item.source != Some(entry) || self.slots.contains_key(&entry) {
-            return self
-                .prepare(&[entry], &single, cancel, progress)
-                .map(|_| ());
-        }
-        let mut batch = StreamLimits {
-            max_entries: MAX_FILES as u64,
-            max_entry_bytes: MAX_BATCH,
-            max_total_bytes: single.max_total_bytes / 8,
-            max_read_bytes: single.max_read_bytes / 8,
-            operation_timeout: Duration::from_secs(30).min(single.operation_timeout),
-            ..single.clone()
-        };
-        let entries = self.neighbors(index, entry, &batch, cancel)?;
-        if entries.len() > 1 {
-            batch.operation_timeout = batch.operation_timeout.saturating_sub(start.elapsed());
-            match self.prepare_group(&entries, Some(entry), &batch, cancel, progress) {
-                Ok(_) => return Ok(()),
-                Err(error @ (ArchiveError::Cancelled | ArchiveError::SourceChanged)) => {
-                    return Err(error);
-                }
-                Err(_) => {
-                    // A damaged sibling or a full temporary volume must not
-                    // poison the requested file. Leave the failed batch out
-                    // for this mount. Charge its maximum cost before retrying.
-                    self.read_ahead = false;
-                    single.max_total_bytes -= batch.max_total_bytes;
-                    single.max_read_bytes -= batch.max_read_bytes;
+        if self.read_ahead && item.source == Some(entry) && !self.slots.contains_key(&entry) {
+            let mut batch = StreamLimits {
+                max_entries: MAX_FILES as u64,
+                max_entry_bytes: MAX_BATCH,
+                max_total_bytes: single.max_total_bytes / 8,
+                max_read_bytes: single.max_read_bytes / 8,
+                // Without a time limit, giving up on the batch would only
+                // decode the same data from the start again.
+                operation_timeout: if single.operation_timeout == Duration::MAX {
+                    Duration::MAX
+                } else {
+                    Duration::from_secs(30).min(single.operation_timeout)
+                },
+                ..single.clone()
+            };
+            let entries = self.neighbors(index, entry, &batch, cancel)?;
+            if entries.len() > 1 {
+                batch = batch.remaining(start);
+                match self.prepare_step(&entries, entry, &batch, cancel, &mut spent, progress) {
+                    Ok(()) => return Ok(()),
+                    Err(error @ (ArchiveError::Cancelled | ArchiveError::SourceChanged)) => {
+                        return Err(error);
+                    }
+                    Err(_) => {
+                        // A damaged sibling or a full temporary volume must not
+                        // poison the requested file. Leave the failed batch out
+                        // for this mount. Charge its maximum cost before retrying.
+                        self.read_ahead = false;
+                        single.max_total_bytes -= batch.max_total_bytes;
+                        single.max_read_bytes -= batch.max_read_bytes;
+                    }
                 }
             }
+            check(cancel, deadline)?;
+            single = single.remaining(start);
         }
-        check(cancel, deadline)?;
-        single.operation_timeout = single.operation_timeout.saturating_sub(start.elapsed());
-        self.prepare(&[entry], &single, cancel, progress)
-            .map(|_| ())
+        self.prepare_step(&[entry], entry, &single, cancel, &mut spent, progress)
+    }
+
+    /// Decode one group of a stream. `spent` counts what earlier attempts
+    /// decoded in vain, so that progress never claims that work was free.
+    fn prepare_step(
+        &mut self,
+        entries: &[EntryId],
+        requested: EntryId,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+        spent: &mut u64,
+        progress: ProgressSink<'_>,
+    ) -> Result<(), ArchiveError> {
+        let mut end = 0;
+        for &id in entries {
+            let size = self.member_size(id)?;
+            end = end.max(self.reads.session.decoded_before(id).saturating_add(size));
+        }
+        let before = *spent;
+        let total = before.saturating_add(end);
+        let mut report = |decoded| {
+            progress(FolderReadProgress {
+                entries,
+                decoded,
+                total,
+            });
+        };
+        if entries.iter().any(|id| !self.slots.contains_key(id)) {
+            report(before);
+        }
+        self.prepare_group(entries, Some(requested), limits, cancel, &mut |at| {
+            let decoded = at.bytes_discarded.saturating_add(at.total_bytes_written);
+            *spent = before.saturating_add(decoded);
+            report((*spent).min(total));
+        })
+        .map(|_| ())
     }
 
     fn neighbors(

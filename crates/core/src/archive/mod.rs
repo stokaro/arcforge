@@ -168,7 +168,8 @@ pub use password::{
 pub use placement::{BlockReason, ConflictChoice, ExistingKind, SkipReason};
 pub use portable_cleanup::*;
 pub use positioned::{
-    CacheLimits, DecodedCache, PositionedMember, PositionedReads, ProtectedFolderReads,
+    CacheLimits, DecodedCache, FolderReadProgress, FolderReaders, PositionedMember,
+    PositionedReads, ProtectedFolderReads,
 };
 pub use preview_host::*;
 pub use preview_model::*;
@@ -819,10 +820,31 @@ impl StreamLimits {
         }
     }
 
+    /// Limits for a file that a program reads from a mounted archive. The
+    /// program can give up, so neither time nor the distance to the file
+    /// ends the read. Requests also come from thumbnails, so a decoder gets
+    /// the memory of background work.
+    pub fn for_folders() -> Self {
+        Self {
+            decoder_memory: Self::default().decoder_memory,
+            ..Self::user_started()
+        }
+    }
+
     /// The deadline for work started at `started`, or `None` without a time
     /// limit.
     pub fn deadline(&self, started: std::time::Instant) -> Option<std::time::Instant> {
         started.checked_add(self.operation_timeout)
+    }
+
+    /// The same limits for the rest of the work started at `started`. No
+    /// time limit stays none.
+    pub(in crate::archive) fn remaining(&self, started: std::time::Instant) -> Self {
+        let mut rest = self.clone();
+        if rest.operation_timeout != Duration::MAX {
+            rest.operation_timeout = rest.operation_timeout.saturating_sub(started.elapsed());
+        }
+        rest
     }
 }
 

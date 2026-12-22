@@ -304,6 +304,8 @@ the interactive desktop. The former creates a temporary local user for
 the [test](../scripts/check_windows_archive_folders.py) and removes that
 account and workspace afterward. The latter uses the runner desktop,
 a generated archive and the [window replay](../scripts/check_windows_archive_folder_ui.ps1).
+The reader test also cancels reads during a long decode, reads another
+file meanwhile, and opens and cancels large listings.
 Check the Windows edition and account in each report. A Server capture
 does not establish Windows 10 or Windows 11 client behavior. The regular
 MSI check covers installation, invocation and removal.

@@ -9377,6 +9377,13 @@ impl ArchiveWorkspace {
                 self.cancel();
             }
         }
+        #[cfg(any(windows, target_os = "linux"))]
+        if self.archive_folders.can_cancel() {
+            ui.spinner();
+            if ui.small_button("Stop").clicked() {
+                self.archive_folders.cancel();
+            }
+        }
         self.post_action_row(ui);
         self.operations_row(ui);
         let mut toggle_changes = false;

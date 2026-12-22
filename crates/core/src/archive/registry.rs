@@ -732,6 +732,12 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         false
     }
 
+    /// How many bytes this file's decoder has to pass before its data, such
+    /// as the earlier files of a solid block. A listing answers this.
+    fn decoded_before(&self, _entry: EntryId) -> u64 {
+        0
+    }
+
     /// Verify the source once for a group of direct member reads.
     fn start_positioned(
         &self,

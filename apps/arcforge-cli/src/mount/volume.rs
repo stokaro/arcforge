@@ -12,14 +12,16 @@ mod nested;
 mod relocation;
 use direct::{Direct, Readers};
 mod session;
+use super::decoder::Lane;
 pub(super) use session::Volume;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use arcforge_core::archive::folder_index::{FolderIndex, FolderItem, FolderPlatform, ItemId};
 use arcforge_core::archive::{
     ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot, CacheLimits, CancellationToken,
-    DecodedCache, EntryId, EntryKind, ExtractionLimits, FilenamePolicy, PositionedMember,
-    PositionedReads, ProtectedFolderReads, TraversalBudget, open_archive_with_password,
+    DecodedCache, EntryId, EntryKind, ExtractionLimits, FilenamePolicy, FolderReaders,
+    PositionedMember, PositionedReads, ProtectedFolderReads, StreamLimits, TraversalBudget,
+    open_archive_with_password,
 };
 use fuser::{Errno, FileAttr, FileType, INodeNo};
 use rustix::process::{getegid, geteuid};
@@ -29,12 +31,16 @@ const CACHE: CacheLimits = CacheLimits {
     max_bytes: 1024 * 1024 * 1024,
 };
 
+/// Files that decode at the same time. Each takes a decoder's memory. Their
+/// private copies share the limit of [`CACHE`].
+pub(super) const READERS: usize = 3;
+
 struct PublicFiles {
     reads: PositionedReads,
-    cache: Mutex<DecodedCache>,
+    decoded: FolderReaders,
 }
 
-struct View {
+pub(super) struct View {
     generation: u64,
     single: bool,
     index: FolderIndex,
@@ -69,6 +75,11 @@ impl File {
 
     pub fn is_direct(&self) -> bool {
         self.direct.is_some()
+    }
+
+    /// The reads that share a decode, or the one window of protected files.
+    pub fn lane(&self) -> Lane {
+        (!self.protected).then_some((nested::base(self.ino), self.entry))
     }
 }
 
@@ -173,7 +184,7 @@ impl View {
             let cache = DecodedCache::for_folder(snapshot, cache_limits, &checks, cancel)?;
             Some(PublicFiles {
                 reads: cache.direct_reads().clone(),
-                cache: Mutex::new(cache),
+                decoded: FolderReaders::new(cache, READERS),
             })
         };
         Ok(Self {
@@ -440,19 +451,17 @@ impl View {
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
     ) -> Result<Vec<u8>, Errno> {
-        let entry = file.entry;
-        let mut cache = self.public_files()?.cache.lock().map_err(|_| Errno::EIO)?;
-        if let Some(data) = cache
-            .read_at(entry, at, len, limits, cancel)
-            .map_err(errno)?
-        {
-            return Ok(data);
-        }
-        cache
-            .prepare_folder_read(&self.index, file.item, cancel)
-            .map_err(errno)?;
-        cache
-            .read_at(entry, at, len, limits, cancel)
+        self.public_files()?
+            .decoded
+            .read(
+                &self.index,
+                file.item,
+                &StreamLimits::for_folders(),
+                cancel,
+                &mut |_| {},
+                |cache| cache.read_at(file.entry, at, len, limits, cancel),
+            )
+            .and_then(|data| data)
             .map_err(errno)?
             .ok_or(Errno::EIO)
     }
@@ -461,6 +470,6 @@ impl View {
     pub fn cached_files(&self) -> usize {
         self.public
             .as_ref()
-            .map_or(0, |files| files.cache.lock().unwrap().files())
+            .map_or(0, |files| files.decoded.files())
     }
 }
