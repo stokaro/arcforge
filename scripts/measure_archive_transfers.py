@@ -1,4 +1,4 @@
-"""Time large ZIP extraction and a late solid read in fresh release processes.
+"""Time provider workflows, ZIP extraction and a late solid read in fresh release processes.
 
 Run at the repository root with Python 3.11+ and GNU time, macOS time or Windows PowerShell.
 The output records no paths. Preparation and independent byte checks run
@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import shutil
 import subprocess
 import tempfile
 from zipfile import ZipFile, ZipInfo
@@ -21,6 +22,8 @@ SIZE = 128 * MIB
 MEMBER = 8 * MIB
 STOP_AT = 32 * MIB + 64 * 1024
 JOBS = ("extract", "stop-extract", "preview", "stop-preview")
+PROFILES = {"small": "small.zip", "installer": "installer.bin", "zip": "payload.zip",
+            "solid": "solid.7z", "nested": "nested.zip"}
 TEST = "archive::provider_tests::transfer_response::measure_transfer_response"
 
 
@@ -61,6 +64,12 @@ def run(executable, root, job):
     peaks = re.findall(pattern, proc.stdout if windows else proc.stderr, re.MULTILINE)
     if len(peaks) != 1 or not int(peaks[0]):
         raise ValueError(f"expected a single peak resident size for {job}: {peaks}")
+    if job in PROFILES:
+        rows = re.findall(r"PROFILE \| (.+)", proc.stdout)
+        if len(rows) != 1:
+            raise ValueError(f"{job}: expected one provider profile")
+        result = verify_profile(root, job, json.loads(rows[0]))
+        return {**result, "peak_rss_bytes": int(peaks[0]) * scale}
     rows = [json.loads(row) for row in re.findall(r"TRANSFER \| (.+)", proc.stdout)]
     expected = ["stop"] if job.startswith("stop-") else ["first", "repeat"]
     if [row["pass"] for row in rows] != expected:
@@ -115,9 +124,66 @@ def verify_output(folder, size):
         size -= MEMBER
 
 
+def write_profiles(root):
+    with ZipFile(root / "small.zip", "x") as archive:
+        info = ZipInfo("notes.txt")
+        info.create_system = 0
+        archive.writestr(info, b"Lab notes.\n")
+    with ZipFile(root / "nested.zip", "x") as archive:
+        info = ZipInfo("payload.zip")
+        info.create_system = 0
+        with archive.open(info, "w") as member, (root / "payload.zip").open("rb") as source:
+            shutil.copyfileobj(source, member)
+    installer = Path(__file__).resolve().parents[1] / "tests/fixtures/nsis/solid-lzma.bin"
+    shutil.copyfile(installer, root / "installer.bin")
+
+
+def verify_profile(root, job, row):
+    """Check all measured bytes independently, after the child has exited."""
+    format_id, entries, peak = "zip", 1, 0
+    if job == "small":
+        preview = chunk = b"Lab notes.\n"
+        size = len(chunk)
+    elif job == "installer":
+        format_id, entries = "nsis", 4
+        preview = chunk = b"Data from the second file.\n" * 80
+        size = len(chunk)
+    elif job == "solid":
+        format_id, entries = "7z", 2
+        preview, chunk, size = b"end of the solid block\n", b"p" * MIB, SIZE
+    elif job in ("zip", "nested"):
+        chunk, size, entries = block(0), MEMBER, SIZE // MEMBER
+        preview = chunk * (MEMBER // MIB)
+        if job == "nested":
+            peak = (root / "payload.zip").stat().st_size
+    else:
+        raise ValueError(f"unknown provider profile {job}")
+    required = {
+        "job": job, "format": format_id, "entries": entries,
+        "stream_bytes": size, "preview_bytes": len(preview),
+        "preview_sha256": hashlib.sha256(preview).hexdigest(),
+        "peak_temp_bytes": peak, "temp_after_bytes": 0,
+    }
+    if job == "nested":
+        required.update(spool_file_bytes=peak, spool_removed=True)
+    for key, expected in required.items():
+        if type(row.get(key)) is not type(expected) or row[key] != expected:
+            raise ValueError(f"{job}: expected {key} {expected}, found {row.get(key)}")
+    for key in ("list_ns", "preview_ns", "stream_ns"):
+        if type(row.get(key)) is not int or row[key] <= 0:
+            raise ValueError(f"{job}: invalid duration for {key}")
+    with (root / f"{job}.output").open("rb") as output:
+        for start in range(0, size, len(chunk)):
+            if output.read(len(chunk)) != chunk:
+                raise ValueError(f"{job}: wrong stream bytes at offset {start}")
+        if output.read(1):
+            raise ValueError(f"{job}: unexpected extra bytes in the stream")
+    return {**row, "stream_bytes_per_second": size * 1_000_000_000 // row["stream_ns"]}
+
+
 def fingerprints(root):
     files = {}
-    for name in ("payload.zip", "solid.7z"):
+    for name in PROFILES.values():
         with (root / name).open("rb") as stream:
             files[name] = hashlib.file_digest(stream, "sha256").hexdigest()
     return files
@@ -128,8 +194,10 @@ def measure():
     with tempfile.TemporaryDirectory(prefix="arcforge-transfer-") as directory:
         root = Path(directory).resolve()
         write_zip(root / "payload.zip")
+        write_profiles(root)
         run(executable, root, "prepare")
         originals = fingerprints(root)
+        sizes = {name: (root / name).stat().st_size for name in originals}
         repeats = []
         for _ in range(3):
             with tempfile.TemporaryDirectory(dir=root) as work:
@@ -137,7 +205,7 @@ def measure():
                 for name in originals:
                     os.link(root / name, trial / name)
                 observations = {}
-                for job in JOBS:
+                for job in (*PROFILES, *JOBS):
                     observations[job] = run(executable, trial, job)
                     if any(not (trial / name).samefile(root / name) for name in originals):
                         raise ValueError(f"{job} replaced an input")
@@ -149,6 +217,7 @@ def measure():
     return {
         "os": platform.system(), "architecture": platform.machine(),
         "rust": subprocess.check_output(["rustc", "-V"], text=True).strip(),
+        "profile": "release", "sizes_bytes": sizes, "inputs": PROFILES,
         "sha256": originals, "stop_at_bytes": STOP_AT, "repeats": repeats,
     }
 
