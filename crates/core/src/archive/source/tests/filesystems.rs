@@ -93,6 +93,106 @@ fn the_partition_to_filesystem_path_needs_no_spool_or_extra_sector() {
     ));
 }
 
+/// Observe every physical read below the image mapper. No host window is
+/// exposed, so the file system and partition readers must use this source.
+#[derive(Debug)]
+struct ObservedDisk {
+    bytes: HostFile,
+    origin: Arc<ImageOrigin>,
+    allowed: std::sync::Mutex<SourceWindow>,
+    reads: AtomicUsize,
+}
+
+impl ReadSource for ObservedDisk {
+    fn len(&self) -> u64 {
+        self.bytes.len()
+    }
+    fn identity(&self) -> &SourceIdentity {
+        self.bytes.identity()
+    }
+    fn check_unchanged(&self) -> Result<(), ArchiveError> {
+        self.bytes.check_unchanged()
+    }
+    fn image_origin(&self) -> Option<&Arc<ImageOrigin>> {
+        Some(&self.origin)
+    }
+
+    fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<usize, ArchiveError> {
+        let request = SourceWindow::new(offset, buffer.len() as u64).unwrap();
+        let range = *self.allowed.lock().unwrap();
+        assert!(
+            request.start() >= range.start() && request.end() <= range.end(),
+            "{request:?} escaped {range:?}"
+        );
+        self.reads.fetch_add(1, Ordering::Relaxed);
+        self.bytes.read_at(offset, buffer)
+    }
+}
+
+#[test]
+fn mapped_partition_reads_stay_inside_the_volume_even_with_an_extra_physical_sector() {
+    const START: u64 = 2048 * 512;
+    const SIZE: u64 = 2880 * 512;
+    for sectors in [2880_u16, 2881] {
+        let dir = Folder::new();
+        let mut data = image(JOURNAL);
+        // Keep real bytes on both sides. A one-sector overrun would
+        // succeed against the image but must fail against the partition.
+        data.extend([0xa5; 512]);
+        let at = START as usize + 19;
+        data[at..at + 2].copy_from_slice(&sectors.to_le_bytes());
+        let path = dir.write("journal.img", &data);
+        let trace = Arc::new(ObservedDisk {
+            bytes: HostFile::open_selected(&path).unwrap(),
+            origin: Arc::new(ImageOrigin {
+                path: path.clone(),
+                file: fs::File::open(&path).unwrap(),
+            }),
+            allowed: std::sync::Mutex::new(SourceWindow::whole(data.len() as u64)),
+            reads: AtomicUsize::new(0),
+        });
+        let budget = TraversalBudget::new(
+            TraversalLimits {
+                max_temp_bytes: 0,
+                ..Default::default()
+            },
+            &CancellationToken::new(),
+        );
+        let limits = ArchiveLimits::default();
+        let names = FilenamePolicy::default();
+        let disk = open_detected(
+            builtin_registry(),
+            trace.clone(),
+            "journal.img",
+            &path,
+            None,
+            &OpenRequest::new(&names, &limits, &budget),
+        )
+        .unwrap();
+        let window = disk.session.entry_window(0).unwrap().unwrap();
+        assert_eq!((window.start(), window.len()), (START, SIZE));
+        assert!(trace.reads.swap(0, Ordering::Relaxed) > 0);
+        *trace.allowed.lock().unwrap() = window;
+        let result = nested(&disk, 0, &budget, Some(0));
+        assert!(trace.reads.swap(0, Ordering::Relaxed) > 0);
+        if sectors == 2880 {
+            let volume = result.unwrap();
+            let layers = &volume.location.as_ref().unwrap().layers;
+            assert_eq!(layers.len(), 2);
+            let entry = layers[1].entry.as_ref().unwrap();
+            assert_eq!(entry.entry_id, 0);
+            assert_eq!(entry.parent_snapshot, disk.id);
+            assert_eq!(entry.parent_revision, disk.metadata_revision);
+            drop(disk);
+            verify_fat(&volume);
+            assert!(trace.reads.load(Ordering::Relaxed) > 0);
+        } else {
+            assert!(matches!(result, Err(ArchiveError::InvalidArchive(_))));
+        }
+        assert_eq!(fs::read(path).unwrap(), data);
+    }
+}
+
 fn invalid(data: &[u8], reason: &str) {
     let f = Folder::new();
     let path = f.write("unknown", data);

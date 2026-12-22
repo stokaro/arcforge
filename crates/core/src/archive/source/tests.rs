@@ -4479,6 +4479,22 @@ fn nested_save_rejects_parent_conflicts_and_leaves_the_saved_child() {
     let result_path = folder.0.join("result.zip");
     assert!(matches!(
         crate::archive::save_archive_copy(
+            &parent,
+            ArchiveEdits {
+                files: &staged,
+                ..edits
+            },
+            &result_path,
+            &StreamLimits::user_started(),
+            &stopped,
+        ),
+        Err(ArchiveError::Cancelled)
+    ));
+    assert!(!result_path.exists());
+    assert_eq!(fs::read(&outer).unwrap(), original);
+    assert_eq!(fs::read(&saved_path).unwrap(), edited);
+    assert!(matches!(
+        crate::archive::save_archive_copy(
             &same_bytes_other_parent,
             ArchiveEdits {
                 files: &staged,

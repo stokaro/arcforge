@@ -234,6 +234,73 @@ fn the_pe_view_is_still_available_and_a_stray_marker_is_not_an_installer() {
     );
 }
 
+/// A single installer, two simultaneous readers, then Open As back to
+/// the first view. Their entry IDs are local to the selected view.
+#[test]
+fn switching_between_installer_and_resources_keeps_both_exports_bound_to_their_view() {
+    let source = reference!("solid-lzma.bin");
+    let file = TempArchive::new(source);
+    let cancel = CancellationToken::new();
+    let budget = TraversalBudget::new(TraversalLimits::default(), &cancel);
+    let names = FilenamePolicy::default();
+    let limits = ArchiveLimits::default();
+    let registry = registry::builtin_registry();
+    let mut request = OpenRequest::new(&names, &limits, &budget);
+    let install = registry.open_request(&file.path, &request).unwrap();
+    let installer = &install.location.as_ref().unwrap().layers[0];
+    assert_eq!(installer.interpretation.id, format!("nsis@{START}"));
+    let pe = installer
+        .alternatives
+        .iter()
+        .find(|view| view.id == "pe@0")
+        .unwrap();
+    request.open_as = Some(&pe.id);
+    let resources = registry.open_request(&file.path, &request).unwrap();
+    let program = &resources.location.as_ref().unwrap().layers[0];
+    assert_eq!(&program.interpretation, pe);
+    assert!(program.alternatives.contains(&installer.interpretation));
+    assert_ne!(resources.id, install.id);
+    assert_ne!(resources.metadata_revision, install.metadata_revision);
+
+    request.open_as = Some(&installer.interpretation.id);
+    let again = registry.open_request(&file.path, &request).unwrap();
+    assert_ne!(again.id, install.id);
+    assert_eq!(again.metadata_revision, install.metadata_revision);
+    assert_eq!(again.location, install.location);
+    let payload = "Guides/Second.txt";
+    let expected = b"Data from the second file.\n".repeat(80);
+    for (view, folder, name, content) in [
+        (
+            &resources,
+            "resource",
+            "Resources/RCDATA/106/1036.bin",
+            b"Carnet\n".as_slice(),
+        ),
+        (&install, "original", payload, expected.as_slice()),
+        (&again, "reopened", payload, expected.as_slice()),
+    ] {
+        let id = view
+            .entries
+            .iter()
+            .find(|e| e.name.display == name)
+            .unwrap()
+            .id;
+        let target = file.directory.join(folder);
+        let done = extract_archive(
+            view,
+            &ExtractionSelection::ExactEntries(vec![id]),
+            &target,
+            &Default::default(),
+            &cancel,
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(done.status, ExtractionStatus::Completed);
+        assert_eq!(fs::read(target.join(name)).unwrap(), content);
+    }
+    assert_eq!(fs::read(&file.path).unwrap(), source);
+}
+
 fn changed(offset: usize, value: u32) -> Vec<u8> {
     let mut bytes = reference!("stored.bin").to_vec();
     bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
