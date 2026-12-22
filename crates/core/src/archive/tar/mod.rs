@@ -585,6 +585,10 @@ fn open_presented(
             )?;
             let mut listing = parse::list(&mut input, walk, true, &mut report)?;
             let result = input.finish()?;
+            #[cfg(test)]
+            if tests::late::SPOIL.take() {
+                points.spoil();
+            }
             let tar_bytes = input.position();
             let (decoded, trailing) = match result {
                 Ok(decoded) => (Some(decoded), None),

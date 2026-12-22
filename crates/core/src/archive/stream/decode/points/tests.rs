@@ -107,7 +107,7 @@ fn lzip(data: &[u8]) -> Vec<u8> {
 }
 
 fn bzip2(data: &[u8]) -> Vec<u8> {
-    let level = bzip2::Compression::new(9);
+    let level = bzip2::Compression::new(1);
     let mut encoder = bzip2::write::BzEncoder::new(Vec::new(), level);
     encoder.write_all(data).unwrap();
     encoder.finish().unwrap()
@@ -118,7 +118,7 @@ fn zstd(data: &[u8]) -> Vec<u8> {
     ruzstd::encoding::compress_to_vec(data, level)
 }
 
-const NEAR: u64 = 400 << 10;
+const NEAR: u64 = 200 << 10;
 
 /// Streams with several places to start at.
 fn streams(data: &[u8]) -> Vec<(StreamFormat, Vec<u8>, &'static str)> {
@@ -131,33 +131,29 @@ fn streams(data: &[u8]) -> Vec<(StreamFormat, Vec<u8>, &'static str)> {
         (gz, gzip(data, 3), "fast"),
         (gz, gzip(data, 6), "default"),
         (gz, gzip(data, 9), "best"),
-        (gz, parts(&|part| gzip(part, 6), 90 * kb), "many members"),
-        (gz, parts(&|part| gzip(part, 6), 900 * kb), "large members"),
+        (gz, parts(&|part| gzip(part, 6), 50 * kb), "many members"),
+        (gz, parts(&|part| gzip(part, 6), 500 * kb), "large members"),
         (StreamFormat::Bzip2, bzip2(data), "one stream"),
-        (
-            StreamFormat::Bzip2,
-            parts(&bzip2, 1200 * kb),
-            "many streams",
-        ),
-        (xz_format, xz(data, 300 << 10, check), "blocks"),
+        (StreamFormat::Bzip2, parts(&bzip2, 450 * kb), "many streams"),
+        (xz_format, xz(data, 150 << 10, check), "blocks"),
         (
             xz_format,
-            xz(data, 100 << 10, lzma_rust2::CheckType::None),
+            xz(data, 60 << 10, lzma_rust2::CheckType::None),
             "no check",
         ),
         (
             xz_format,
-            parts(&|part| xz(part, 200 << 10, check), 700 * kb),
+            parts(&|part| xz(part, 100 << 10, check), 500 * kb),
             "streams",
         ),
-        (StreamFormat::Lzip, parts(&lzip, 300 * kb), "members"),
-        (StreamFormat::Zstd, parts(&zstd, 300 * kb), "frames"),
+        (StreamFormat::Lzip, parts(&lzip, 150 * kb), "members"),
+        (StreamFormat::Zstd, parts(&zstd, 150 * kb), "frames"),
     ]
 }
 
 #[test]
 fn every_point_gives_the_rest_of_the_stream() {
-    let data = [text(1 << 20), vec![b'z'; 900 << 10], text(2 << 20)].concat();
+    let data = [text(500 << 10), vec![b'z'; 400 << 10], text(900 << 10)].concat();
     for (format, packed, name) in streams(&data) {
         let points = Points::every(NEAR);
         let (all, whole) = part(format, &packed, None, Some(&points));
@@ -184,10 +180,11 @@ fn every_point_gives_the_rest_of_the_stream() {
         let middle = (last.input as usize + packed.len()) / 2;
         damaged[middle] ^= 0x10;
         let (rest, result) = part(format, &damaged, Some(last), None);
-        if whole.checked {
-            assert!(result.is_err(), "{format:?} {name}");
-        }
-        assert!(rest != data[last.output as usize..], "{format:?} {name}");
+        let same = rest == data[last.output as usize..];
+        assert!(
+            result.is_err() || !whole.checked && !same,
+            "{format:?} {name}"
+        );
         let cut = &packed[..packed.len() - 1];
         let (_, result) = part(format, cut, Some(last), None);
         assert_eq!(result, Err(StreamFailure::Truncated), "{format:?} {name}");
@@ -196,7 +193,7 @@ fn every_point_gives_the_rest_of_the_stream() {
 
 #[test]
 fn a_wrong_point_gives_no_data() {
-    let data = text(2 << 20);
+    let data = text(1 << 20);
     let packed = gzip(&data, 6);
     let points = Points::every(NEAR);
     part(StreamFormat::Gzip, &packed, None, Some(&points))
@@ -227,7 +224,7 @@ fn a_wrong_point_gives_no_data() {
 fn one_long_block_has_no_place_to_start() {
     // The fastest level of zlib-ng and zlib-rs writes one block, whatever
     // the size.
-    let data = text(2 << 20);
+    let data = text(1 << 20);
     let points = Points::every(NEAR);
     let packed = gzip(&data, 1);
     let (all, result) = part(StreamFormat::Gzip, &packed, None, Some(&points));

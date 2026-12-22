@@ -127,7 +127,7 @@ impl Points {
     #[cfg(test)]
     pub(in crate::archive) fn spoil(&self) {
         for point in &mut self.kept().points {
-            point.input += 1;
+            point.input += 1000;
         }
     }
 }

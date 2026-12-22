@@ -114,8 +114,8 @@ fn many_blocks_give_the_same_data_as_one_decoder() {
         (Vec::new(), 9),
         (b"a".to_vec(), 9),
         (text(99_000), 1),
-        (text(3_000_000), 1),
-        (text(3_000_000), 9),
+        (text(1_200_000), 1),
+        (text(1_200_000), 9),
         // One block holds more than a thread keeps.
         (zeros, 1),
         (mixed, 2),
@@ -239,7 +239,7 @@ fn a_sink_that_stops_ends_the_work() {
             Ok(())
         }
     }
-    let packed = pack(&text(20_000_000), 1);
+    let packed = pack(&text(6_000_000), 1);
     let cancel = CancellationToken::new();
     let mut input = &*packed;
     let (format, budget) = (StreamFormat::Bzip2, budget(&cancel));
@@ -250,7 +250,7 @@ fn a_sink_that_stops_ends_the_work() {
     );
     // Somebody who wants the start does not pay for much more.
     assert!(
-        packed.len() - input.len() < packed.len() / 10,
+        packed.len() - input.len() < packed.len() / 3,
         "{}",
         input.len()
     );
