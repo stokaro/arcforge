@@ -30,6 +30,23 @@ struct Fill {
     /// Windows gave up on this request and must not get an answer.
     abandoned: AtomicBool,
     refused: AtomicBool,
+    /// Windows refuses the batches of this request at the moment.
+    parked: AtomicBool,
+    /// Another request for the same folder waits.
+    next: AtomicBool,
+}
+
+/// Probe only: keep filling after a cancellation.
+fn offers() -> bool {
+    matches!(mode(), "join-offer" | "join-resume")
+}
+
+/// Probe only: rows that Windows has taken, by folder.
+static TAKEN: LazyLock<Mutex<std::collections::BTreeMap<FileKey, usize>>> =
+    LazyLock::new(Default::default);
+
+fn taken() -> MutexGuard<'static, std::collections::BTreeMap<FileKey, usize>> {
+    TAKEN.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Probe only: what to do with a canceled listing.
@@ -80,9 +97,12 @@ impl Fills {
             stop: AtomicBool::new(false),
             abandoned: AtomicBool::new(false),
             refused: AtomicBool::new(false),
+            parked: AtomicBool::new(false),
+            next: AtomicBool::new(false),
         });
         if mode().starts_with("join") {
-            while running.iter().any(|fill| fill.key == key) {
+            while let Some(other) = running.iter().find(|fill| fill.key == key) {
+                other.next.store(true, Ordering::Release);
                 running = self
                     .changed
                     .wait(running)
@@ -98,7 +118,7 @@ impl Fills {
     }
 
     fn cancel(&self, key: FileKey) {
-        if mode() == "join-ignore" {
+        if mode() == "join-ignore" || offers() {
             return;
         }
         let running = self.running();
@@ -160,6 +180,11 @@ impl Running<'_> {
         let done = catch_unwind(AssertUnwindSafe(|| -> io::Result<()> {
             let entries = self.source.children(item)?;
             let mut left = entries.as_slice();
+            if mode() == "join-resume" {
+                let had = taken().get(&self.fill.key).copied().unwrap_or(0);
+                read::note(format_args!("fill resume {had}"));
+                left = &left[had..];
+            }
             loop {
                 if self.fill.stop.load(Ordering::Acquire) {
                     if self.fill.abandoned() {
@@ -184,6 +209,23 @@ impl Running<'_> {
                 }
                 let (batch, rest) = left.split_at(left.len().min(BATCH));
                 let sent = send(batch, entries.len(), rest.is_empty());
+                if offers() {
+                    if sent.as_ref().is_err_and(read::canceled) {
+                        self.fill.parked.store(true, Ordering::Release);
+                        if self.fill.next.load(Ordering::Acquire) {
+                            self.fill.abandon();
+                            return Err(io::ErrorKind::Interrupted.into());
+                        }
+                        std::thread::sleep(Duration::from_millis(100));
+                        continue;
+                    }
+                    if sent.is_ok() {
+                        if self.fill.parked.swap(false, Ordering::AcqRel) {
+                            read::note(format_args!("fill unparked"));
+                        }
+                        taken().insert(self.fill.key, entries.len() - rest.len());
+                    }
+                }
                 if (mode().ends_with("persist") || mode() == "join-ignore")
                     && sent.as_ref().is_err_and(read::canceled)
                 {
