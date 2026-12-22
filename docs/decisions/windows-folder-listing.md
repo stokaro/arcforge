@@ -70,9 +70,17 @@ agreed unless noted.
 - A program that gives up on a listing makes Windows ask for the folder
   again, up to 90 times for eight programs in a row. While several of those
   requests sent their batches side by side, the next listing waited for more
-  than 45 s in 18 of 18 runs on x64, whatever ArcForge answered. One request
-  at a time took 2 to 5 s in all 10 runs. ArcForge therefore fills a folder
-  for one request at a time.
+  than 45 s in 18 of 18 runs on x64. ArcForge therefore fills a folder for one
+  request at a time.
+- Windows can attach the next program to a listing it has canceled, without
+  a new request. ArcForge fell silent after a cancellation, and that program
+  waited for minutes in about a third of the runs. A failure as the answer did
+  not help either. Skipping the batches that Windows refused once
+  made 9,952 of 12,000 files look like the whole folder. ArcForge now
+  ignores the cancellation. It offers a refused batch again until Windows
+  takes it, asks anew or the folder closes. The next listing was then complete
+  in all of 160 runs with 8 to 12 interrupted ones before it, after 21 s at
+  most for 30,000 files. A pause of up to 200 s in between changed nothing.
 - A folder that the provider refused to fill looked empty to another
   program, without an error. Opening a known name inside it returned error
   389. An empty listing would hide the failure, so ArcForge closes the
