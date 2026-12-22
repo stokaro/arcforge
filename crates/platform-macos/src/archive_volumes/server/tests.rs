@@ -1,5 +1,5 @@
 use super::*;
-use std::sync::Condvar;
+use std::sync::atomic::AtomicU32;
 
 const HOST: &str = "127.0.0.1:8099";
 const PATH: &str = "/secret.img";
@@ -12,12 +12,16 @@ fn parse(head: &str) -> Result<Request, &'static str> {
 fn a_request_needs_the_secret_path_and_the_right_host() {
     let head =
         |path, host| format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nRange: bytes=0-9\r\n\r\n");
-    let good = Request {
+    let good = |visit| Request {
         body: true,
+        visit,
         partial: true,
         range: 0..10,
     };
-    assert_eq!(parse(&head(PATH, HOST)), Ok(good));
+    assert_eq!(parse(&head(PATH, HOST)), Ok(good(0)));
+    assert_eq!(parse(&head("/secret.img?12", HOST)), Ok(good(12)));
+    assert!(parse(&head("/secret.img?x", HOST)).is_err());
+    assert!(parse(&head("/secret.img2", HOST)).is_err());
     assert_eq!(parse(&head("/", HOST)), Err("404 Not Found"));
     // The name of a web page that points to this address.
     assert!(parse(&head(PATH, "example.com:8099")).is_err());
@@ -66,11 +70,21 @@ fn only_the_reader_from_before_the_end_of_attaching_gets_bytes() {
     assert!(!readers.admits(process(11, false)));
 }
 
-/// Bytes 200 to 299 are damaged, and 900 waits for an interruption.
+/// Bytes 200 to 299 are damaged, 800 takes until `finish`, and 900 waits
+/// for an interruption.
 #[derive(Default)]
 struct Sample {
     interrupted: Mutex<bool>,
+    finished: Mutex<bool>,
+    slow_reads: AtomicU32,
     changed: Condvar,
+}
+
+impl Sample {
+    fn finish(&self) {
+        *self.finished.lock().unwrap() = true;
+        self.changed.notify_all();
+    }
 }
 
 impl Source for Sample {
@@ -83,6 +97,11 @@ impl Source for Sample {
     }
 
     fn read(&self, offset: u64, limit: usize) -> io::Result<Vec<u8>> {
+        if offset == 800 {
+            self.slow_reads.fetch_add(1, Ordering::Relaxed);
+            let finished = self.finished.lock().unwrap();
+            drop(self.changed.wait_while(finished, |done| !*done));
+        }
         if offset == 900 {
             let interrupted = self.interrupted.lock().unwrap();
             drop(self.changed.wait_while(interrupted, |done| !*done));
@@ -103,11 +122,19 @@ impl Source for Sample {
 }
 
 fn ask(stream: &mut TcpStream, server: &Server, range: &str) -> io::Result<(String, Vec<u8>)> {
-    let shared = &server.shared;
+    ask_at(stream, server, &server.shared.path, range)
+}
+
+fn ask_at(
+    stream: &mut TcpStream,
+    server: &Server,
+    path: &str,
+    range: &str,
+) -> io::Result<(String, Vec<u8>)> {
+    let address = server.shared.address;
     write!(
         stream,
-        "GET {} HTTP/1.1\r\nHost: {}\r\nRange: bytes={range}\r\n\r\n",
-        shared.path, shared.address
+        "GET {path} HTTP/1.1\r\nHost: {address}\r\nRange: bytes={range}\r\n\r\n"
     )?;
     let mut head = Vec::new();
     while !head.ends_with(b"\r\n\r\n") {
@@ -163,6 +190,30 @@ fn one_connection_answers_ranges_and_survives_a_damaged_file() {
     });
     // An error in the middle leaves the answer short.
     assert!(ask(&mut connect(&server), &server, "150-250").is_err());
+}
+
+#[test]
+fn a_slow_read_sends_the_request_back_and_goes_on() {
+    let source = Arc::new(Sample::default());
+    let step = Duration::from_millis(50);
+    let server = Server::start_with(source.clone(), "sample", step).unwrap();
+    server.admit(std::process::id());
+    let mut stream = connect(&server);
+    let mut path = server.shared.path.clone();
+    for visit in 1..=3 {
+        let (head, body) = ask_at(&mut stream, &server, &path, "800-809").unwrap();
+        assert!(head.starts_with("HTTP/1.1 307 ") && body.is_empty());
+        path = format!("{}?{visit}", server.shared.path);
+        assert!(head.contains(&format!("Location: {path}\r\n")), "{head}");
+    }
+    // Other data comes at once meanwhile.
+    assert!(ask(&mut stream, &server, "0-9").is_ok());
+    source.finish();
+    let (head, body) = ask_at(&mut stream, &server, &path, "800-809").unwrap();
+    assert!(head.starts_with("HTTP/1.1 206 "));
+    assert_eq!(body, (800..810).map(|at| at as u8).collect::<Vec<_>>());
+    assert_eq!(source.slow_reads.load(Ordering::Relaxed), 1);
+    assert!(lock(&server.shared.reads).is_empty());
 }
 
 #[test]

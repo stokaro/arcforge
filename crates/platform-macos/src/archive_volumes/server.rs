@@ -1,13 +1,19 @@
 //! Give macOS the bytes of a disk image over HTTP on the loopback address.
 //! Only what `diskimagesiod` sends is understood.
+//!
+//! macOS gives up on an answer after a minute, but a file late in a large
+//! archive can take longer. A redirect starts that minute again. So a request
+//! that takes long is sent back to the same address, while the read goes on
+//! and waits for the next request.
 
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Read as _, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::ops::Range;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::{Source, owner};
 
@@ -19,6 +25,10 @@ const PIECE: usize = 1 << 20;
 const MOST_CONNECTIONS: usize = 64;
 /// A connection that sends half a request or takes no bytes ends.
 const PATIENCE: Duration = Duration::from_secs(60);
+/// macOS sends a request again after 30 seconds without an answer.
+const LONGEST_ANSWER: Duration = Duration::from_secs(20);
+/// Data that nobody came back for goes after this time.
+const LONGEST_VISIT: Duration = Duration::from_secs(120);
 
 struct Shared {
     source: Arc<dyn Source>,
@@ -26,7 +36,20 @@ struct Shared {
     path: String,
     readers: Mutex<Readers>,
     streams: Mutex<Vec<(u64, TcpStream)>>,
+    reads: Mutex<Vec<Arc<Read>>>,
+    longest_answer: Duration,
     stopped: AtomicBool,
+}
+
+/// One read of the source. Several requests can wait for it, one after
+/// another or at the same time.
+struct Read {
+    start: u64,
+    length: usize,
+    /// When a request last asked for it.
+    asked: Mutex<Instant>,
+    result: Mutex<Option<Result<Arc<Vec<u8>>, ()>>>,
+    ready: Condvar,
 }
 
 /// Who gets bytes. The address becomes visible to other accounts only once
@@ -66,6 +89,14 @@ fn secret() -> io::Result<String> {
 impl Server {
     /// `name` is a part of the address that tells whose image it is.
     pub fn start(source: Arc<dyn Source>, name: &str) -> io::Result<Self> {
+        Self::start_with(source, name, LONGEST_ANSWER)
+    }
+
+    fn start_with(
+        source: Arc<dyn Source>,
+        name: &str,
+        longest_answer: Duration,
+    ) -> io::Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let shared = Arc::new(Shared {
             source,
@@ -73,6 +104,8 @@ impl Server {
             path: format!("/{name}/{}.img", secret()?),
             readers: Mutex::default(),
             streams: Mutex::default(),
+            reads: Mutex::default(),
+            longest_answer,
             stopped: AtomicBool::new(false),
         });
         let serving = Arc::clone(&shared);
@@ -118,11 +151,11 @@ impl Drop for Server {
 
 impl Shared {
     fn streams(&self) -> MutexGuard<'_, Vec<(u64, TcpStream)>> {
-        self.streams.lock().unwrap_or_else(|e| e.into_inner())
+        lock(&self.streams)
     }
 
     fn readers(&self) -> MutexGuard<'_, Readers> {
-        self.readers.lock().unwrap_or_else(|e| e.into_inner())
+        lock(&self.readers)
     }
 
     fn accept(self: &Arc<Self>, listener: &TcpListener) {
@@ -162,7 +195,7 @@ impl Shared {
         process.is_some_and(|process| self.readers().admits(process))
     }
 
-    fn serve(&self, mut stream: TcpStream) -> io::Result<()> {
+    fn serve(self: &Arc<Self>, mut stream: TcpStream) -> io::Result<()> {
         stream.set_nodelay(true)?;
         if !self.admits(stream.peer_addr()?) {
             return Ok(());
@@ -190,7 +223,11 @@ impl Shared {
             }
             let host = self.address.to_string();
             match Request::parse(&head, &host, &self.path, self.source.size()) {
-                Ok(request) => self.answer(&mut stream, &request)?,
+                Ok(request) => {
+                    if !self.answer(&mut stream, &request)? {
+                        return Ok(());
+                    }
+                }
                 Err(status) => {
                     write!(stream, "HTTP/1.1 {status}\r\nContent-Length: 0\r\n\r\n")?;
                 }
@@ -198,16 +235,77 @@ impl Shared {
         }
     }
 
-    fn answer(&self, stream: &mut TcpStream, request: &Request) -> io::Result<()> {
+    /// Read a piece of the source, or give None if it takes longer than a
+    /// request can wait. The read goes on for the next request.
+    fn read(self: &Arc<Self>, start: u64, length: usize) -> Option<Result<Arc<Vec<u8>>, ()>> {
+        let mut reads = lock(&self.reads);
+        reads.retain(|read| {
+            lock(&read.result).is_none() || lock(&read.asked).elapsed() < LONGEST_VISIT
+        });
+        let known = |read: &&Arc<Read>| read.start == start && read.length == length;
+        let read = match reads.iter().find(known) {
+            Some(read) => Arc::clone(read),
+            None => {
+                let read = Arc::new(Read {
+                    start,
+                    length,
+                    asked: Mutex::new(Instant::now()),
+                    result: Mutex::default(),
+                    ready: Condvar::new(),
+                });
+                let (source, output) = (Arc::clone(&self.source), Arc::clone(&read));
+                let started = thread::Builder::new()
+                    .name("archive-volume-read".into())
+                    .spawn(move || {
+                        // A defect in a decoder must not keep macOS waiting.
+                        let read = AssertUnwindSafe(|| source.read(start, length));
+                        let bytes = catch_unwind(read).ok().and_then(Result::ok);
+                        *lock(&output.result) = Some(bytes.map(Arc::new).ok_or(()));
+                        output.ready.notify_all();
+                    });
+                if started.is_err() {
+                    return Some(Err(()));
+                }
+                reads.push(Arc::clone(&read));
+                read
+            }
+        };
+        *lock(&read.asked) = Instant::now();
+        drop(reads);
+        let result = lock(&read.result);
+        let (result, _) = read
+            .ready
+            .wait_timeout_while(result, self.longest_answer, |result| result.is_none())
+            .unwrap_or_else(|e| e.into_inner());
+        let result = result.clone();
+        if result.is_some() {
+            lock(&self.reads).retain(|other| !Arc::ptr_eq(other, &read));
+        }
+        result
+    }
+
+    /// Return whether the connection takes another request.
+    fn answer(self: &Arc<Self>, stream: &mut TcpStream, request: &Request) -> io::Result<bool> {
         let Range { mut start, end } = request.range;
         // Wait for the first bytes before promising them.
-        let mut piece = Vec::new();
+        let mut piece = Arc::default();
         if request.body {
-            match self.source.read(start, piece_of(end - start)) {
-                Ok(bytes) => piece = bytes,
-                Err(_) => {
+            match self.read(start, piece_of(end - start)) {
+                Some(Ok(bytes)) => piece = bytes,
+                Some(Err(())) => {
                     let status = "500 Internal Server Error";
-                    return write!(stream, "HTTP/1.1 {status}\r\nContent-Length: 0\r\n\r\n");
+                    write!(stream, "HTTP/1.1 {status}\r\nContent-Length: 0\r\n\r\n")?;
+                    return Ok(true);
+                }
+                None => {
+                    let next = request.visit + 1;
+                    write!(
+                        stream,
+                        "HTTP/1.1 307 Temporary Redirect\r\nLocation: {}?{next}\r\n\
+                         Content-Length: 0\r\n\r\n",
+                        self.path
+                    )?;
+                    return Ok(true);
                 }
             }
         }
@@ -226,7 +324,7 @@ impl Shared {
         );
         stream.write_all(head.as_bytes())?;
         if !request.body {
-            return Ok(());
+            return Ok(true);
         }
         loop {
             if piece.is_empty() || piece.len() as u64 > end - start {
@@ -235,12 +333,23 @@ impl Shared {
             stream.write_all(&piece)?;
             start += piece.len() as u64;
             if start == end {
-                return Ok(());
+                return Ok(true);
             }
-            // An error here ends the connection, so the answer is too short.
-            piece = self.source.read(start, piece_of(end - start))?;
+            // It is too late to send the request back, but macOS asks for one
+            // piece at a time. After an error here the answer is too short.
+            piece = loop {
+                match self.read(start, piece_of(end - start)) {
+                    Some(Ok(bytes)) => break bytes,
+                    None if !self.stopped.load(Ordering::Acquire) => {}
+                    _ => return Ok(false),
+                }
+            };
         }
     }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn piece_of(left: u64) -> usize {
@@ -259,6 +368,8 @@ impl Drop for Connection<'_> {
 #[derive(Debug, Eq, PartialEq)]
 struct Request {
     body: bool,
+    /// How many times it was sent back here already.
+    visit: u64,
     partial: bool,
     range: Range<u64>,
 }
@@ -274,9 +385,14 @@ impl Request {
             Some("HEAD") => false,
             _ => return Err("405 Method Not Allowed"),
         };
-        if first.next() != Some(path) {
-            return Err("404 Not Found");
-        }
+        let target = first.next().and_then(|target| target.strip_prefix(path));
+        let visit = match target.ok_or("404 Not Found")? {
+            "" => 0,
+            query => {
+                let count = query.strip_prefix('?').and_then(|count| count.parse().ok());
+                count.ok_or("404 Not Found")?
+            }
+        };
         let mut found = None;
         let mut named = false;
         for line in lines.take_while(|line| !line.is_empty()) {
@@ -298,6 +414,7 @@ impl Request {
         };
         Ok(Self {
             body,
+            visit,
             partial: found.is_some(),
             range,
         })
