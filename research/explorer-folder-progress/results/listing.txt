@@ -1,0 +1,54 @@
+batches-windows-2025 Microsoft Windows Server 2025 Datacenter 26100 RTP True [('Virtual_Disk NVME Premium', 'SSD'), ('Microsoft NVMe Direct Disk v2', 'SSD')]
+large-windows-11-arm Microsoft Windows 11 Enterprise 26200 RTP True [('Msft Virtual Disk', 'Unspecified'), ('Microsoft NVMe Direct Disk v2', 'SSD')]
+reads-windows-11-arm Microsoft Windows 11 Enterprise 26200 RTP True [('Msft Virtual Disk', 'Unspecified'), ('Microsoft NVMe Direct Disk v2', 'SSD')]
+reads-windows-2025 Microsoft Windows Server 2025 Datacenter 26100 RTP False [('Microsoft NVMe Direct Disk v2', 'SSD'), ('Virtual_Disk NVME Premium', 'SSD')]
+== batches-windows-2025
+C flat 20000 eager 128 1 | 1st batch 76 510 | usable 8834 10869 | list 10 12 | inner 0 0 | walk 0 0 | rows 20000 None | MB 0 161 | ws 8 8 | close 16469 24056 
+C flat 20000 eager 1024 1 | 1st batch 208 177 | usable 6856 5683 | list 48 10 | inner 0 0 | walk 0 0 | rows 20000 None | MB 10 10 | ws 8 8 | close 16933 17954 
+C flat 20000 eager 8192 1 | 1st batch 1340 5907 | usable 4835 14142 | list 10 15 | inner 0 0 | walk 0 0 | rows 20000 None | MB 10 18 | ws 10 10 | close 16832 20186 
+C flat 20000 eager 1024 4 | 1st batch 186 218 | usable 4656 7067 | list 10 10 | inner 0 0 | walk 0 0 | rows 20000 None | MB 10 0 | ws 9 9 | close 17583 19634 
+C flat 20000 demand 128 1 | 1st batch 69 103 | usable 7332 5266 | list 7315 5231 | inner 0 0 | walk 0 0 | rows 20000 None | MB 10 10 | ws 8 8 | close 22964 18343 
+C flat 20000 demand 1024 1 | 1st batch 192 198 | usable 3927 5642 | list 3904 5624 | inner 0 0 | walk 0 0 | rows 20000 None | MB 10 10 | ws 8 8 | close 17685 16633 
+C flat 20000 demand 8192 1 | 1st batch 2858 1946 | usable 9987 7537 | list 9970 7520 | inner 0 0 | walk 0 0 | rows 20000 None | MB 4 10 | ws 10 10 | close 20253 22264 
+C flat 20000 demand 1024 4 | 1st batch 189 202 | usable 4608 5224 | list 4592 5207 | inner 0 0 | walk 0 0 | rows 20000 None | MB 10 3 | ws 9 9 | close 17206 16689 
+C nested 20000 eager 128 1 | 1st batch 34 32 | usable 7258 7436 | list 0 0 | inner 0 0 | walk 31 31 | rows 200 20000 | MB 10 10 | ws 7 7 | close 14432 13083 
+C nested 20000 eager 1024 1 | 1st batch 48 46 | usable 8613 6899 | list 0 0 | inner 0 0 | walk 35 31 | rows 200 20000 | MB 0 10 | ws 7 7 | close 17201 14233 
+C nested 20000 eager 8192 1 | 1st batch 188 48 | usable 11109 8683 | list 0 0 | inner 0 0 | walk 32 31 | rows 200 20000 | MB 10 10 | ws 7 7 | close 17898 14132 
+C nested 20000 eager 1024 4 | 1st batch 45 48 | usable 7793 7702 | list 0 0 | inner 0 0 | walk 31 31 | rows 200 20000 | MB 0 10 | ws 7 7 | close 14414 16527 
+C nested 20000 demand 128 1 | 1st batch 46 41 | usable 62 56 | list 46 41 | inner 0 0 | walk 9826 9176 | rows 200 20000 | MB 2 12 | ws 7 7 | close 23194 16240 
+C nested 20000 demand 1024 1 | 1st batch 89 68 | usable 92 71 | list 74 53 | inner 0 0 | walk 8652 8544 | rows 200 20000 | MB 10 11 | ws 7 7 | close 16453 13855 
+C nested 20000 demand 8192 1 | 1st batch 59 60 | usable 61 62 | list 44 46 | inner 0 0 | walk 10797 9583 | rows 200 20000 | MB 10 4 | ws 7 7 | close 13989 12685 
+C nested 20000 demand 1024 4 | 1st batch 68 59 | usable 70 62 | list 53 45 | inner 0 0 | walk 9085 7091 | rows 200 20000 | MB 10 10 | ws 7 7 | close 20671 18821 
+D flat 20000 eager 128 1 | 1st batch 24 14 | usable 1875 1743 | list 7 7 | inner 0 0 | walk 0 0 | rows 20000 None | MB 0 8 | ws 8 8 | close 5250 5073 
+D flat 20000 eager 1024 1 | 1st batch 77 92 | usable 1667 1821 | list 7 7 | inner 0 0 | walk 0 0 | rows 20000 None | MB 8 2 | ws 8 8 | close 5371 5228 
+D flat 20000 eager 8192 1 | 1st batch 700 727 | usable 1824 1767 | list 7 6 | inner 0 0 | walk 0 0 | rows 20000 None | MB 8 8 | ws 10 10 | close 5467 5115 
+D flat 20000 eager 1024 4 | 1st batch 84 86 | usable 1801 1661 | list 7 7 | inner 0 0 | walk 0 0 | rows 20000 None | MB 8 8 | ws 9 9 | close 5225 5234 
+D flat 20000 demand 128 1 | 1st batch 25 24 | usable 1801 1678 | list 1786 1664 | inner 0 0 | walk 0 0 | rows 20000 None | MB 8 0 | ws 8 8 | close 5238 5201 
+D flat 20000 demand 1024 1 | 1st batch 96 92 | usable 1669 1796 | list 1655 1782 | inner 0 0 | walk 0 0 | rows 20000 None | MB 8 1 | ws 8 8 | close 5263 5097 
+D flat 20000 demand 8192 1 | 1st batch 607 629 | usable 1706 1781 | list 1692 1767 | inner 0 0 | walk 0 0 | rows 20000 None | MB 8 8 | ws 10 10 | close 5198 5170 
+D flat 20000 demand 1024 4 | 1st batch 88 88 | usable 1726 1728 | list 1712 1713 | inner 0 0 | walk 0 0 | rows 20000 None | MB 0 0 | ws 9 9 | close 5165 5217 
+D nested 20000 eager 128 1 | 1st batch 11 12 | usable 1833 1987 | list 0 0 | inner 0 0 | walk 24 25 | rows 200 20000 | MB 8 1 | ws 7 7 | close 5701 5694 
+D nested 20000 eager 1024 1 | 1st batch 16 16 | usable 1934 1910 | list 0 0 | inner 0 0 | walk 24 26 | rows 200 20000 | MB 8 8 | ws 7 7 | close 5655 5921 
+D nested 20000 eager 8192 1 | 1st batch 18 16 | usable 1958 1900 | list 0 0 | inner 0 0 | walk 24 24 | rows 200 20000 | MB 0 8 | ws 7 7 | close 5696 5773 
+D nested 20000 eager 1024 4 | 1st batch 16 17 | usable 1948 1889 | list 0 0 | inner 0 0 | walk 24 24 | rows 200 20000 | MB 8 0 | ws 7 7 | close 5689 5640 
+D nested 20000 demand 128 1 | 1st batch 22 21 | usable 29 28 | list 15 15 | inner 0 0 | walk 1900 1782 | rows 200 20000 | MB 8 8 | ws 7 7 | close 5578 5735 
+D nested 20000 demand 1024 1 | 1st batch 27 27 | usable 28 29 | list 15 15 | inner 0 0 | walk 1873 1968 | rows 200 20000 | MB 8 8 | ws 7 7 | close 5642 5687 
+D nested 20000 demand 8192 1 | 1st batch 27 26 | usable 29 28 | list 15 14 | inner 0 0 | walk 1926 1900 | rows 200 20000 | MB 1 8 | ws 7 7 | close 5613 5734 
+D nested 20000 demand 1024 4 | 1st batch 30 27 | usable 34 29 | list 19 14 | inner 0 0 | walk 1869 1941 | rows 200 20000 | MB 8 1 | ws 7 7 | close 5648 5824 
+== large-windows-11-arm
+C flat 100000 eager 1024 1 | 1st batch 744 | usable 49549 | list 528 | inner 0 | walk 0 | rows 100000 None | MB 0 | ws 16 | close 153098 
+C flat 100000 eager 1024 4 | 1st batch 177 | usable 48612 | list 59 | inner 0 | walk 0 | rows 100000 None | MB 42 | ws 17 | close 156795 
+C flat 100000 demand 1024 1 | 1st batch 179 | usable 52348 | list 52325 | inner 0 | walk 0 | rows 100000 None | MB 44 | ws 16 | close 155166 
+C flat 100000 demand 1024 4 | 1st batch 180 | usable 50081 | list 50058 | inner 0 | walk 0 | rows 100000 None | MB 34 | ws 18 | close 155679 
+C nested 100000 eager 1024 1 | 1st batch 146 | usable 30130 | list 1 | inner 0 | walk 180 | rows 1000 100000 | MB 41 | ws 8 | close 69820 
+C nested 100000 eager 1024 4 | 1st batch 138 | usable 30129 | list 1 | inner 0 | walk 174 | rows 1000 100000 | MB 33 | ws 8 | close 69176 
+C nested 100000 demand 1024 1 | 1st batch 148 | usable 151 | list 129 | inner 26 | walk 30478 | rows 1000 100000 | MB 42 | ws 10 | close 69866 
+C nested 100000 demand 1024 4 | 1st batch 173 | usable 176 | list 130 | inner 25 | walk 30511 | rows 1000 100000 | MB 41 | ws 10 | close 69142 
+D flat 100000 eager 1024 1 | 1st batch 98 | usable 8211 | list 37 | inner 0 | walk 0 | rows 100000 None | MB 0 | ws 16 | close 36728 
+D flat 100000 eager 1024 4 | 1st batch 82 | usable 8134 | list 38 | inner 0 | walk 0 | rows 100000 None | MB 41 | ws 17 | close 36688 
+D flat 100000 demand 1024 1 | 1st batch 100 | usable 8014 | list 7993 | inner 0 | walk 0 | rows 100000 None | MB 33 | ws 16 | close 37020 
+D flat 100000 demand 1024 4 | 1st batch 100 | usable 8025 | list 8004 | inner 0 | walk 0 | rows 100000 None | MB 41 | ws 18 | close 36431 
+D nested 100000 eager 1024 1 | 1st batch 65 | usable 9386 | list 0 | inner 0 | walk 120 | rows 1000 100000 | MB 25 | ws 9 | close 41087 
+D nested 100000 eager 1024 4 | 1st batch 64 | usable 9290 | list 1 | inner 0 | walk 117 | rows 1000 100000 | MB 32 | ws 9 | close 40623 
+D nested 100000 demand 1024 1 | 1st batch 80 | usable 83 | list 62 | inner 8 | walk 9120 | rows 1000 100000 | MB 24 | ws 11 | close 40895 
+D nested 100000 demand 1024 4 | 1st batch 77 | usable 80 | list 60 | inner 8 | walk 9024 | rows 1000 100000 | MB 32 | ws 11 | close 40893 
