@@ -1102,10 +1102,44 @@ $lists | ConvertTo-Json -Depth 4 -Compress
 function Get-PathEntries([string]$Scope) {
     @(([Environment]::GetEnvironmentVariable('PATH', $Scope) -split ';') | Where-Object { $_ })
 }
+function Get-PendingRenames {
+    $key = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager'
+    $value = Get-ItemProperty -LiteralPath $key -Name PendingFileRenameOperations -ErrorAction SilentlyContinue
+    if ($value) { $value.PendingFileRenameOperations }
+}
+# How often Windows has postponed the removal of a file to the next restart.
+# The entries are pairs of a file and its new name. No name means removal.
+function Get-PostponedRemovals([string]$Path, [string[]]$Pending) {
+    $count = 0
+    for ($i = 0; $i + 1 -lt $Pending.Count; $i += 2) {
+        $file = $Pending[$i] -replace '^\*\d+', ''
+        if ($file -eq "\??\$Path" -and -not $Pending[$i + 1]) { ++$count }
+    }
+    $count
+}
+# Windows Installer cannot remove a shortcut that another program has open,
+# such as the Start menu. It leaves that to the next restart. An entry stays in
+# the list until then, so each one excuses a single leftover.
+$ExcusedRemovals = @{}
+function Assert-ShortcutRemoved([string]$Shortcut) {
+    if (-not (Test-Path -LiteralPath $Shortcut)) { return }
+    $postponed = Get-PostponedRemovals $Shortcut @(Get-PendingRenames)
+    Assert ($postponed -gt [int]$ExcusedRemovals[$Shortcut]) "The Start menu shortcut remains: $Shortcut"
+    $ExcusedRemovals[$Shortcut] = $postponed
+    Note "Another program had $Shortcut open. Windows removes it at the next restart."
+    # The following checks need a menu without it.
+    $deadline = [datetime]::UtcNow.AddSeconds(60)
+    while (Test-Path -LiteralPath $Shortcut) {
+        try { Remove-Item -LiteralPath $Shortcut -Force -ErrorAction Stop } catch {
+            if ([datetime]::UtcNow -gt $deadline) { throw }
+            Start-Sleep -Milliseconds 250
+        }
+    }
+}
 function Assert-Removed([string]$Folder, [string]$Shortcut) {
     Assert-NotInstalled
     Assert (-not (Test-Path -LiteralPath $Folder)) "The installation folder remains: $Folder"
-    Assert (-not (Test-Path -LiteralPath $Shortcut)) "The Start menu shortcut remains: $Shortcut"
+    Assert-ShortcutRemoved $Shortcut
     Assert-Unregistered
     foreach ($scope in 'User', 'Machine') {
         $entry = @(Get-PathEntries $scope | Where-Object { $_.TrimEnd('\') -eq $Folder.TrimEnd('\') })
