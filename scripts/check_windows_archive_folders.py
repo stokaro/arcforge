@@ -464,8 +464,8 @@ def check_handover(source):
     event("A new helper finished an interrupted removal")
 
 
-def interrupted(mode, round, delays, wait, files):
-    trace = Path(f"trace-{mode}-{files}-{round}.txt").resolve()
+def interrupted(mode, round, delays, wait, files, idle=0):
+    trace = Path(f"trace-{time.time_ns()}.txt").resolve()
     os.environ["ARCFORGE_FOLDER_TRACE"] = str(trace)
     os.environ["ARCFORGE_FILL_MODE"] = mode
     helper = Helper()
@@ -480,6 +480,7 @@ def interrupted(mode, round, delays, wait, files):
                 results.append(cancel_listing(folder, delay))
             except AssertionError as error:
                 results.append(str(error)[-60:])
+        time.sleep(idle)
         event(f"{time.time() % 100000:.3f} listing again")
         nexts = []
         for _ in range(3):
@@ -495,7 +496,7 @@ def interrupted(mode, round, delays, wait, files):
             if output == "timeout":
                 break
         good = set(results) <= {None, files} and all(n[0] == str(files) for n in nexts) and nexts[0][1] < 30
-        event(f"RESULT mode={mode} files={files} {results} next={nexts} open={len(helper.request(list=True)['folders'])} good={good}")
+        event(f"RESULT mode={mode} idle={idle} files={files} {results} next={nexts} open={len(helper.request(list=True)['folders'])} good={good}")
     finally:
         helper.process.stdin.close()
         try:
@@ -506,6 +507,11 @@ def interrupted(mode, round, delays, wait, files):
             lines = trace.read_text().splitlines()
             refused = [line for line in lines if "Err(" in line or "answered" in line]
             event("  ends " + endings(lines))
+            codes = {}
+            for line in refused:
+                code = line[line.index("Err("):] if "Err(" in line else line.split(" ", 2)[-1]
+                codes[code] = codes.get(code, 0) + 1
+            event(f"  {codes}")
             event(f"  fills={sum('fill begin' in line for line in lines)} refused={len(refused)}")
             if not good:
                 event("\n".join(line for line in lines if "1024 last=false Ok" not in line)[-6000:])
@@ -551,10 +557,11 @@ def main():
     end = time.monotonic() + 38 * 60
     for round in range(40):
         for files, delays in [(12000, short), (30000, long)]:
-            for mode in ["join-resume", "join-offer", "join-resume", "join-offer", "join"]:
-                if time.monotonic() < end:
-                    interrupted(mode, round, delays, 60, files)
-                    time.sleep(0.5)
+            for mode in ["callback", "silent"]:
+                for idle in [0, 0, [20, 75, 130, 200][round % 4]]:
+                    if time.monotonic() < end:
+                        interrupted(mode, round, delays, 60, files, idle)
+                        time.sleep(0.5)
     event("Clean exit and unrelated file preserved")
 
 

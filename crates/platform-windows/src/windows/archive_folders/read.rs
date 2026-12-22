@@ -349,7 +349,11 @@ pub(super) fn callbacks() -> [CF_CALLBACK_REGISTRATION; 5] {
             Callback: Some(fill::fetch),
         },
         CF_CALLBACK_REGISTRATION {
-            Type: CF_CALLBACK_TYPE_CANCEL_FETCH_PLACEHOLDERS,
+            Type: if std::env::var_os("ARCFORGE_FILL_MODE").is_some_and(|mode| mode == "silent") {
+                CF_CALLBACK_TYPE_NONE
+            } else {
+                CF_CALLBACK_TYPE_CANCEL_FETCH_PLACEHOLDERS
+            },
             Callback: Some(fill::cancel),
         },
         CF_CALLBACK_REGISTRATION {

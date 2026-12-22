@@ -22,49 +22,16 @@ use super::{Entry, Source};
 /// A batch takes well under a second. Do not let a stuck one hold up the
 /// cleanup of other folders, which tries again later.
 const SETTLE: Duration = Duration::from_secs(10);
+/// How long to wait before a refused batch goes out again.
+const PAUSE: Duration = Duration::from_millis(100);
+const LONGEST_PAUSE: Duration = Duration::from_secs(1);
 
 struct Fill {
     view: u64,
     key: FileKey,
     stop: AtomicBool,
-    /// Windows gave up on this request and must not get an answer.
-    abandoned: AtomicBool,
-    refused: AtomicBool,
-    /// Windows refuses the batches of this request at the moment.
-    parked: AtomicBool,
     /// Another request for the same folder waits.
     next: AtomicBool,
-}
-
-/// Probe only: keep filling after a cancellation.
-fn offers() -> bool {
-    matches!(mode(), "join-offer" | "join-resume")
-}
-
-/// Probe only: rows that Windows has taken, by folder.
-static TAKEN: LazyLock<Mutex<std::collections::BTreeMap<FileKey, usize>>> =
-    LazyLock::new(Default::default);
-
-fn taken() -> MutexGuard<'static, std::collections::BTreeMap<FileKey, usize>> {
-    TAKEN.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// Probe only: what to do with a canceled listing.
-fn mode() -> &'static str {
-    static MODE: LazyLock<String> =
-        LazyLock::new(|| std::env::var("ARCFORGE_FILL_MODE").unwrap_or_default());
-    &MODE
-}
-
-impl Fill {
-    fn abandon(&self) {
-        self.abandoned.store(true, Ordering::Release);
-        self.stop.store(true, Ordering::Release);
-    }
-
-    fn abandoned(&self) -> bool {
-        self.abandoned.load(Ordering::Acquire)
-    }
 }
 
 #[derive(Default)]
@@ -81,6 +48,11 @@ impl Fills {
         self.running.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Wait for another request that fills the same folder. When programs
+    /// give up on a listing, Windows asks again, dozens of times. If those
+    /// requests send their batches side by side, it loses track of them, and
+    /// the next listing waits for minutes.
+    ///
     /// Look the source up under the lock. A folder that is closing either
     /// has no source any more or finds this request and stops it.
     fn begin(
@@ -90,42 +62,28 @@ impl Fills {
         source: impl FnOnce(u64) -> Option<Arc<dyn Source>>,
     ) -> Option<Running<'_>> {
         let mut running = self.running();
+        while let Some(other) = running.iter().find(|fill| fill.key == key) {
+            if !other.next.swap(true, Ordering::AcqRel) {
+                self.changed.notify_all();
+            }
+            running = self
+                .changed
+                .wait(running)
+                .unwrap_or_else(|e| e.into_inner());
+        }
         let source = source(view)?;
         let fill = Arc::new(Fill {
             view,
             key,
             stop: AtomicBool::new(false),
-            abandoned: AtomicBool::new(false),
-            refused: AtomicBool::new(false),
-            parked: AtomicBool::new(false),
             next: AtomicBool::new(false),
         });
-        if mode().starts_with("join") {
-            while let Some(other) = running.iter().find(|fill| fill.key == key) {
-                other.next.store(true, Ordering::Release);
-                running = self
-                    .changed
-                    .wait(running)
-                    .unwrap_or_else(|e| e.into_inner());
-            }
-        }
         running.push(fill.clone());
         Some(Running {
             fills: self,
             source,
             fill,
         })
-    }
-
-    fn cancel(&self, key: FileKey) {
-        if mode() == "join-ignore" || offers() {
-            return;
-        }
-        let running = self.running();
-        let live = |fill: &&Arc<Fill>| fill.key == key && !fill.abandoned();
-        if let Some(fill) = running.iter().find(live) {
-            fill.abandon();
-        }
     }
 
     fn failures(&self) -> MutexGuard<'_, BTreeSet<u64>> {
@@ -146,6 +104,7 @@ impl Fills {
         for fill in running.iter().filter(|fill| fill.view == view) {
             fill.stop.store(true, Ordering::Release);
         }
+        self.changed.notify_all();
         let ended = self.changed.wait_timeout_while(running, SETTLE, |running| {
             running.iter().any(|fill| fill.view == view)
         });
@@ -171,6 +130,11 @@ impl Drop for Running<'_> {
 
 impl Running<'_> {
     /// Send every child, the last batch marked as such, or fail once.
+    ///
+    /// Windows refuses a batch when the program that asked has given up. It
+    /// can still attach the next program to this request without a word, so
+    /// silence would leave that one waiting. Offer the batch again until
+    /// Windows takes it, sends a new request or the folder closes.
     fn serve(
         &self,
         item: u64,
@@ -180,74 +144,34 @@ impl Running<'_> {
         let done = catch_unwind(AssertUnwindSafe(|| -> io::Result<()> {
             let entries = self.source.children(item)?;
             let mut left = entries.as_slice();
-            if mode() == "join-resume" {
-                let had = taken().get(&self.fill.key).copied().unwrap_or(0);
-                read::note(format_args!("fill resume {had}"));
-                left = &left[had..];
-            }
+            let mut pause = PAUSE;
             loop {
                 if self.fill.stop.load(Ordering::Acquire) {
-                    if self.fill.abandoned() {
-                        // Probe: touch the canceled request once more.
-                        match mode() {
-                            "join-last" => {
-                                let (batch, _) = left.split_at(left.len().min(BATCH));
-                                let done = send(batch, entries.len(), false);
-                                read::note(format_args!("fill extra {done:?}"));
-                            }
-                            "join-empty" => {
-                                let done = send(&[], entries.len(), false);
-                                read::note(format_args!("fill extra {done:?}"));
-                            }
-                            _ => {}
-                        }
-                    }
                     return Err(io::ErrorKind::Interrupted.into());
                 }
                 if !self.source.current() {
                     return Err(io::Error::other("The archive changed."));
                 }
                 let (batch, rest) = left.split_at(left.len().min(BATCH));
-                let sent = send(batch, entries.len(), rest.is_empty());
-                if offers() {
-                    if sent.as_ref().is_err_and(read::canceled) {
-                        self.fill.parked.store(true, Ordering::Release);
+                match send(batch, entries.len(), rest.is_empty()) {
+                    Err(error) if read::canceled(&error) => {
                         if self.fill.next.load(Ordering::Acquire) {
-                            self.fill.abandon();
-                            return Err(io::ErrorKind::Interrupted.into());
+                            return Ok(());
                         }
-                        std::thread::sleep(Duration::from_millis(100));
+                        self.wait(pause);
+                        pause = LONGEST_PAUSE.min(pause * 2);
                         continue;
                     }
-                    if sent.is_ok() {
-                        if self.fill.parked.swap(false, Ordering::AcqRel) {
-                            read::note(format_args!("fill unparked"));
-                        }
-                        taken().insert(self.fill.key, entries.len() - rest.len());
-                    }
-                }
-                if (mode().ends_with("persist") || mode() == "join-ignore")
-                    && sent.as_ref().is_err_and(read::canceled)
-                {
-                    // Go on as if Windows had taken the batch.
-                } else {
-                    sent.inspect_err(|error| {
-                        if read::canceled(error) {
-                            read::await_cancel(|| self.fill.abandoned());
-                            if !self.fill.abandoned() {
-                                self.fill.refused.store(true, Ordering::Release);
-                            }
-                            self.fill.abandon();
-                        }
-                    })?;
+                    sent => sent?,
                 }
                 if rest.is_empty() {
                     return Ok(());
                 }
+                pause = PAUSE;
                 left = rest;
             }
         }));
-        if matches!(done, Ok(Ok(()))) || self.fill.abandoned() {
+        if matches!(done, Ok(Ok(()))) {
             return;
         }
         if !self.fill.stop.load(Ordering::Acquire) {
@@ -255,19 +179,27 @@ impl Running<'_> {
         }
         fail();
     }
+
+    fn wait(&self, time: Duration) {
+        let fill = &self.fill;
+        let ended = self
+            .fills
+            .changed
+            .wait_timeout_while(self.fills.running(), time, |_| {
+                !fill.next.load(Ordering::Acquire) && !fill.stop.load(Ordering::Acquire)
+            });
+        drop(ended);
+    }
 }
 
+/// Probe only: note the callback and do nothing.
 pub(super) unsafe extern "system" fn cancel(
     raw: *const CF_CALLBACK_INFO,
     _: *const CF_CALLBACK_PARAMETERS,
 ) {
     // SAFETY: Cloud Files supplies the record for the callback's lifetime.
     if let Some(info) = unsafe { raw.as_ref() } {
-        read::note(format_args!(
-            "fill cancel key={:x} request={}",
-            info.TransferKey, info.RequestKey
-        ));
-        FILLS.cancel(read::key(info));
+        read::note(format_args!("fill cancel key={:x}", info.TransferKey));
     }
 }
 
@@ -315,31 +247,7 @@ pub(super) unsafe extern "system" fn fetch(
         },
         fail,
     );
-    if running.fill.refused.load(Ordering::Acquire) {
-        let answer = match mode() {
-            "fail" | "join-fail" => Some(STATUS_CLOUD_FILE_UNSUCCESSFUL),
-            "canceled" => Some(windows_api::Win32::Foundation::STATUS_CLOUD_FILE_REQUEST_CANCELED),
-            _ => None,
-        };
-        if let Some(status) = answer {
-            let done = transfer(
-                info,
-                None,
-                0,
-                CF_OPERATION_TRANSFER_PLACEHOLDERS_FLAG_NONE,
-                status,
-            );
-            read::note(format_args!(
-                "fill answered key={:x} {status:?} {done:?}",
-                info.TransferKey
-            ));
-        }
-    }
-    read::note(format_args!(
-        "fill end key={:x} abandoned={}",
-        info.TransferKey,
-        running.fill.abandoned()
-    ));
+    read::note(format_args!("fill end key={:x}", info.TransferKey));
 }
 
 fn transfer(
@@ -412,11 +320,13 @@ mod tests {
         }
     }
 
-    const FOLDER: FileKey = (1, 2, 0);
+    fn folder(view: u64) -> FileKey {
+        (1, 2, view as i64)
+    }
 
     fn begin(fills: &Fills, view: u64, count: usize) -> Running<'_> {
         fills
-            .begin(view, FOLDER, |_| Some(Arc::new(Children(count))))
+            .begin(view, folder(view), |_| Some(Arc::new(Children(count))))
             .unwrap()
     }
 
@@ -451,14 +361,99 @@ mod tests {
         assert!(fills.running().is_empty());
     }
 
+    /// Windows refuses some batches after a program gave up.
     #[test]
-    fn a_canceled_listing_stops_unanswered_and_the_next_one_is_complete() {
+    fn a_refused_batch_goes_out_again_until_windows_takes_it() {
+        let fills = Fills::default();
+        let n = BATCH as isize;
+        let (taken, refusals) = (RefCell::new(Vec::new()), Cell::new(0));
+        begin(&fills, 7, 2 * BATCH + 1).serve(
+            1,
+            |rows, _, last| {
+                if taken.borrow().len() == 1 && refusals.get() < 2 {
+                    refusals.set(refusals.get() + 1);
+                    return Err(read::refusal());
+                }
+                let n = rows.len() as isize;
+                taken.borrow_mut().push(if last { -n } else { n });
+                Ok(())
+            },
+            || panic!("answered a canceled request"),
+        );
+        assert_eq!((taken.into_inner(), refusals.get()), (vec![n, n, -1], 2));
+        assert!(!fills.failed(7));
+    }
+
+    #[test]
+    fn a_refused_request_gives_way_to_the_next_one() {
         let fills = Fills::default();
         let n = BATCH as isize;
         let first = begin(&fills, 7, 3 * BATCH);
-        let second = begin(&fills, 7, 3 * BATCH);
-        assert_eq!(answers(&first, |_| fills.cancel(FOLDER)), (vec![n], false));
-        assert_eq!(answers(&second, |_| {}), (vec![n, n, -n], false));
+        std::thread::scope(|scope| {
+            let next = scope.spawn(|| answers(&begin(&fills, 7, 3 * BATCH), |_| {}));
+            first.serve(
+                1,
+                |_, _, _| Err(read::refusal()),
+                || panic!("answered a canceled request"),
+            );
+            drop(first);
+            assert_eq!(next.join().unwrap(), (vec![n, n, -n], false));
+        });
+        assert!(!fills.failed(7));
+    }
+
+    #[test]
+    fn closing_ends_a_request_that_windows_refuses() {
+        let fills = Fills::default();
+        let failed = Cell::new(0);
+        let offered = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let running = begin(&fills, 7, 1);
+            scope.spawn(|| {
+                while !offered.load(Ordering::Acquire) {
+                    std::thread::yield_now();
+                }
+                fills.settle(7);
+            });
+            running.serve(
+                1,
+                |_, _, _| {
+                    offered.store(true, Ordering::Release);
+                    Err(read::refusal())
+                },
+                || failed.set(failed.get() + 1),
+            );
+            drop(running);
+        });
+        assert_eq!(failed.get(), 1);
+        assert!(!fills.failed(7));
+        assert!(fills.running().is_empty());
+    }
+
+    #[test]
+    fn requests_for_one_folder_take_turns() {
+        let fills = Fills::default();
+        let first = begin(&fills, 7, 1);
+        let open = AtomicBool::new(true);
+        let looked = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let next = scope.spawn(|| {
+                let source = |_| {
+                    looked.store(true, Ordering::Release);
+                    let open = open.load(Ordering::Acquire);
+                    open.then(|| Arc::new(Children(1)) as Arc<dyn Source>)
+                };
+                fills.begin(7, folder(7), source).is_none()
+            });
+            // Another folder does not wait.
+            assert_eq!(answers(&begin(&fills, 8, 1), |_| {}), (vec![-1], false));
+            std::thread::sleep(Duration::from_millis(50));
+            assert!(!looked.load(Ordering::Acquire));
+            // The folder closes before the next request has its turn.
+            open.store(false, Ordering::Release);
+            drop(first);
+            assert!(next.join().unwrap());
+        });
     }
 
     #[test]
@@ -487,7 +482,7 @@ mod tests {
             assert!(closed.join().unwrap());
         });
         assert_eq!(answers(&other, |_| {}), (vec![-1], false));
-        assert!(fills.begin(7, FOLDER, |_| None).is_none());
+        assert!(fills.begin(7, folder(7), |_| None).is_none());
     }
 
     #[test]
@@ -509,29 +504,5 @@ mod tests {
         fills.settle(7);
         assert!(!fills.failed(7));
         assert!(fills.running().is_empty());
-    }
-
-    #[test]
-    fn a_refused_answer_to_a_canceled_listing_keeps_the_folder_and_the_next_one() {
-        let fills = Fills::default();
-        let first = begin(&fills, 7, 3 * BATCH);
-        let second = begin(&fills, 7, 3 * BATCH);
-        std::thread::scope(|scope| {
-            // Windows refuses the batch first and calls back a bit later.
-            first.serve(
-                1,
-                |_, _, _| {
-                    scope.spawn(|| {
-                        std::thread::sleep(Duration::from_millis(50));
-                        fills.cancel(FOLDER);
-                    });
-                    Err(read::refusal())
-                },
-                || panic!("answered a canceled request"),
-            );
-        });
-        assert!(!fills.failed(7));
-        let n = BATCH as isize;
-        assert_eq!(answers(&second, |_| {}), (vec![n, n, -n], false));
     }
 }
