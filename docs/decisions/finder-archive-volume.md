@@ -92,6 +92,10 @@ that it "Supports 'ram://&lt;size&gt;', file paths, http[s]".
   the forced unmount for up to 58 seconds. When the server ended, the read
   failed at once and the eject took 0.1 seconds. ArcForge must end its open
   requests first.
+  macOS asks every program that watches volumes before it ejects one, and waits
+  ten seconds for a program that does not answer. On macOS 26 and 27 that
+  happened to the first eject within a minute after login, and not later. It
+  does not depend on the image.
 
 ### Slow answers
 
