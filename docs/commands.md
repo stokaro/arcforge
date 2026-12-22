@@ -173,6 +173,11 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 
 ## Windows
 
+**File › Open as folder** opens a read-only view in Explorer. When a view
+is available, **File › Archive folders** lists the open views and offers
+**Open folder** and **Close folder** for each. See [Windows archive
+folders](automation.md#read-an-archive-as-a-folder-on-windows).
+
 <!-- commands: windows -->
 
 | Menu | Command | Shortcut |
@@ -183,6 +188,7 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | File | Open archive… | Ctrl+O |
 | File | Open by path… |  |
 | File | Open as… |  |
+| File | Open as folder |  |
 | File | Close archive | Ctrl+W |
 | File | Revert to saved |  |
 | File | Rename archive… |  |
@@ -304,7 +310,9 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 ## Linux
 
 **File › Open as Folder** opens the saved archive read-only in the file
-manager. **File › Mounted Archives** lists folders opened from the desktop
+manager. Protected archives ask whether to share decrypted files with
+other apps. See [the choices and their lifetime](automation.md#choose-whether-to-share-protected-files).
+**File › Mounted Archives** lists folders opened from the desktop
 or with `afc mount`. Each has **Open Folder** and **Unmount**. Close files
 in a folder before unmounting it. See [Archive folders](automation.md#read-an-archive-as-a-folder-on-linux)
 for the requirements and limits.

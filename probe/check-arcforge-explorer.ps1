@@ -140,20 +140,12 @@ function Find-DropPoint([IntPtr]$Window) {
     }
 }
 
-function Press-SourceRow([int]$X, [int]$Y) {
-    # Give the first hover its own frame before the button press. The
-    # pointer can still be over Explorer from a previous gesture.
-    if (-not [DropDesktop]::SetCursorPos($X, $Y)) { throw 'Could not move to the archive row.' }
-    Start-Sleep -Milliseconds 120
-    if ([DropDesktop]::GetForegroundWindow() -ne $source -or -not [DropDesktop]::Hits($source, $X, $Y)) {
-        throw 'The ArcForge source lost input immediately before the drag.'
-    }
-    [DropDesktop]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
-}
-
 # Wait until the source row and an Explorer drop point stay exposed. Close
 # the hosted runner's first-run prompts that can cover them.
-function Wait-DropPoint([int]$x, [int]$y, [string]$trial) {
+function Wait-DropPoint([int]$x, [int]$y, [string]$trial, [switch]$Capture) {
+    # Check exposure with the pointer already hovering over the source.
+    # Moving from Explorer can activate a different window on these hosts.
+    if (-not [DropDesktop]::SetCursorPos($x, $y)) { throw 'Could not move to the archive row.' }
     $exposed = [Diagnostics.Stopwatch]::new()
     $dismissed = [Collections.Generic.HashSet[IntPtr]]::new()
     try {
@@ -192,7 +184,17 @@ function Wait-DropPoint([int]$x, [int]$y, [string]$trial) {
                 return
             }
             if (-not $exposed.IsRunning) { $exposed.Start() }
-            if ($exposed.ElapsedMilliseconds -gt 1200) { $point }
+            if ($exposed.ElapsedMilliseconds -le 1200) { return }
+            if ($Capture) { Capture-Desktop (Join-Path $Output "explorer-ready-$trial.png") }
+            # A popup during capture invalidates readiness, not a gesture.
+            # Mouse down occurs exactly once after this bounded wait.
+            if ([DropDesktop]::GetForegroundWindow() -ne $source -or
+                -not [DropDesktop]::Hits($source, $x, $y) -or
+                -not [DropDesktop]::Hits($explorer, $point.X, $point.Y)) {
+                $exposed.Reset()
+                return
+            }
+            $point
         }
     } catch {
         Capture-Desktop (Join-Path $Output "explorer-obscured-$trial.png")
@@ -296,7 +298,7 @@ try {
             $y = [int]($bounds.Top + $bounds.Height / 2)
             $point = Wait-DropPoint $x $y $Scene
             Write-Output "Dragging $Name from $x,$y to $($point.X),$($point.Y)" | Out-Host
-            Press-SourceRow $x $y
+            [DropDesktop]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
             try {
                 Start-Sleep -Milliseconds 170
                 for ($step = 1; $step -le 15; $step++) {
@@ -374,8 +376,17 @@ try {
                 $automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
             $null = Wait-For 'Guide in the destination window and the end of the second drag' {
                 if (Read-Texts | Where-Object { $_ -eq 'Esc to stop' }) { return }
-                $automation::FromHandle($explorer).FindAll(
-                    [System.Windows.Automation.TreeScope]::Descendants, $items) |
+                # UI Automation can invalidate Explorer's list during a refresh.
+                # Ask for a fresh root on the next poll. The same 25-second
+                # deadline and visible list item are still required.
+                try {
+                    $root = $automation::FromHandle($explorer)
+                    $visible = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $items)
+                } catch [System.Management.Automation.MethodInvocationException] {
+                    Write-Warning "Explorer list unavailable during refresh: $($_.Exception.GetBaseException().Message)"
+                    return
+                }
+                $visible |
                     Where-Object { -not $_.Current.IsOffscreen -and $_.Current.Name -cin 'Guide', 'Guide.txt' } |
                     Select-Object -First 1
             }
@@ -402,7 +413,7 @@ try {
     }
     for ($trial = 1; $trial -le 5; $trial++) {
         $conflict = $trial -ge 4
-        if ($conflict) {
+        if ($trial -eq 4) {
             $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $file))
             if (-not $VirtualFile) { $null = [IO.Directory]::CreateDirectory($empty) }
             [IO.File]::WriteAllText($file, $existing)
@@ -418,12 +429,11 @@ try {
         $bounds = $row.Current.BoundingRectangle
         $x = [int]($bounds.Left + [Math]::Min(66, $bounds.Width / 2))
         $y = [int]($bounds.Top + $bounds.Height / 2)
-        $dropPoint = Wait-DropPoint $x $y $trial
+        $dropPoint = Wait-DropPoint $x $y $trial -Capture
         $dropX = $dropPoint.X
         $dropY = $dropPoint.Y
         Write-Output "Trial $trial from $x,$y to $dropX,$dropY"
-        Capture-Desktop (Join-Path $Output "explorer-ready-$trial.png")
-        Press-SourceRow $x $y
+        [DropDesktop]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
         try {
             Start-Sleep -Milliseconds 170
             for ($step = 1; $step -le 15; $step++) {
@@ -445,6 +455,7 @@ try {
             } else {
                 [bool](Get-ChildItem -LiteralPath $destination.FullName -Force)
             }
+            Capture-Desktop (Join-Path $Output "explorer-held-$trial.png")
             if ($destinationChanged -or (Test-StagedDrop)) {
                 throw 'The held gesture wrote a file before release.'
             }
@@ -503,7 +514,9 @@ try {
         } elseif ($trial -eq 4) {
             $null = Wait-For 'cleanup of private staging after canceling the conflict' { -not (Test-StagedDrop) }
             if ([IO.File]::ReadAllText($file) -cne $existing) { throw 'Cancel changed the preexisting file.' }
-            Move-Item -LiteralPath (Join-Path $destination.FullName $rootName) -Destination (Join-Path $Output "Copy $trial")
+            # Drag again to the very file whose replacement we just canceled.
+            # Moving it away and recreating it can race Explorer's folder refresh.
+            Capture-Desktop (Join-Path $Output "explorer-after-cancel.png")
             Write-Output 'Verified that canceling the Explorer conflict preserved the preexisting file.'
         } else {
             try {

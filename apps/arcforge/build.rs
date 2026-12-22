@@ -12,6 +12,10 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
         && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc")
     {
+        // Server Core can lack the Cloud Files component. Only the child
+        // provider process needs it. It checks the system DLL before use.
+        println!("cargo:rustc-link-arg-bin=arcforge=/DELAYLOAD:cldapi.dll");
+        println!("cargo:rustc-link-lib=delayimp");
         let resources = resource_file(application_icon, notice);
         println!("cargo:rustc-link-arg-bin=arcforge={}", resources.display());
         println!("cargo:rustc-link-arg-bin=arcforge=/MANIFEST:EMBED");

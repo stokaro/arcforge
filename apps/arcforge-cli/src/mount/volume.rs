@@ -17,9 +17,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use arcforge_core::archive::folder_index::{FolderIndex, FolderItem, FolderPlatform, ItemId};
 use arcforge_core::archive::{
-    ArchiveError, ArchiveLimits, ArchiveSnapshot, CacheLimits, CancellationToken, DecodedCache,
-    EntryId, EntryKind, ExtractionLimits, FilenamePolicy, PositionedMember, PositionedReads,
-    TraversalBudget, open_archive,
+    ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot, CacheLimits, CancellationToken,
+    DecodedCache, EntryId, EntryKind, ExtractionLimits, FilenamePolicy, PositionedMember,
+    PositionedReads, ProtectedFolderReads, TraversalBudget, open_archive_with_password,
 };
 use fuser::{Errno, FileAttr, FileType, INodeNo};
 use rustix::process::{getegid, geteuid};
@@ -29,14 +29,21 @@ const CACHE: CacheLimits = CacheLimits {
     max_bytes: 1024 * 1024 * 1024,
 };
 
+struct PublicFiles {
+    reads: PositionedReads,
+    cache: Mutex<DecodedCache>,
+}
+
 struct View {
     generation: u64,
     single: bool,
     index: FolderIndex,
     interpretation: Option<String>,
-    reads: PositionedReads,
+    // A folder with hidden names has no disk cache at all. In a mixed
+    // archive the public files keep their normal access path.
+    public: Option<PublicFiles>,
+    private: Option<ProtectedFolderReads>,
     readers: Arc<Mutex<Readers>>,
-    cache: Mutex<DecodedCache>,
     max_cached: u64,
     modified: SystemTime,
     uid: u32,
@@ -51,6 +58,7 @@ pub(super) struct File {
     entry: EntryId,
     len: u64,
     direct: Option<RwLock<Direct>>,
+    pub(super) protected: bool,
 }
 
 impl File {
@@ -100,12 +108,21 @@ impl View {
         path: &Path,
         cancel: &CancellationToken,
         generation: u64,
+        password: Option<&ArchivePassword>,
     ) -> Result<Self, ArchiveError> {
         let limits = ArchiveLimits::user_started();
-        let snapshot = open_archive(path, &FilenamePolicy::default(), &limits, cancel)?;
-        Self::from_snapshot(path, snapshot, &limits, None, generation, cancel)
+        let snapshot = open_archive_with_password(
+            path,
+            &FilenamePolicy::default(),
+            &limits,
+            cancel,
+            password,
+        )?;
+        Self::from_snapshot(path, snapshot, &limits, None, generation, cancel, password)
     }
 
+    /// `child` bounds the view of a nested archive. Such a view never gets
+    /// a password: the consent covers the archive the user unlocked.
     fn from_snapshot(
         path: &Path,
         snapshot: ArchiveSnapshot,
@@ -113,6 +130,7 @@ impl View {
         child: Option<&TraversalBudget>,
         generation: u64,
         cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
     ) -> Result<Self, ArchiveError> {
         let mut plan = ExtractionLimits::default();
         let cache_limits = if let Some(budget) = child {
@@ -143,15 +161,29 @@ impl View {
             checks.operation_timeout = checks.operation_timeout.min(budget.remaining_time());
             checks.max_read_bytes = checks.max_read_bytes.min(budget.remaining_read());
         }
-        let cache = DecodedCache::for_folder(snapshot, cache_limits, &checks, cancel)?;
+        let private = password
+            .map(|_| snapshot.protected_folder_reads(&checks, cancel))
+            .transpose()?;
+        let public = if snapshot.names_encrypted() {
+            if private.is_none() {
+                return Err(ArchiveError::PasswordRequired { entry_id: None });
+            }
+            None
+        } else {
+            let cache = DecodedCache::for_folder(snapshot, cache_limits, &checks, cancel)?;
+            Some(PublicFiles {
+                reads: cache.direct_reads().clone(),
+                cache: Mutex::new(cache),
+            })
+        };
         Ok(Self {
             generation,
             readers: Arc::default(),
             single,
             index,
             interpretation,
-            reads: cache.direct_reads().clone(),
-            cache: Mutex::new(cache),
+            public,
+            private,
             max_cached: cache_limits.max_bytes,
             modified: metadata.modified().unwrap_or(UNIX_EPOCH),
             disk_bytes: metadata.len(),
@@ -162,7 +194,15 @@ impl View {
     }
 
     pub fn check_source(&self) -> Result<(), Errno> {
-        self.reads.check_source().map_err(errno)
+        match &self.private {
+            Some(private) => private.check_source(),
+            None => self.public_files()?.reads.check_source(),
+        }
+        .map_err(errno)
+    }
+
+    fn public_files(&self) -> Result<&PublicFiles, Errno> {
+        self.public.as_ref().ok_or(Errno::EACCES)
     }
 
     fn item(&self, ino: INodeNo) -> Result<&FolderItem, Errno> {
@@ -277,15 +317,21 @@ impl View {
         if item.kind == EntryKind::Directory {
             return Err(Errno::EISDIR);
         }
-        if item.encrypted {
+        let protected = item.encrypted || self.public.is_none();
+        if protected && self.private.is_none() {
             return Err(Errno::EACCES);
         }
         let entry = item.data_entry.ok_or(Errno::ENOTSUP)?;
         let len = item.size.ok_or(Errno::ENOTSUP)?;
-        let direct = self
-            .reads
-            .open(entry, &ArchiveLimits::default(), cancel)
-            .map_err(errno)?;
+        let direct = if protected {
+            self.check_source()?;
+            None
+        } else {
+            self.public_files()?
+                .reads
+                .open(entry, &ArchiveLimits::default(), cancel)
+                .map_err(errno)?
+        };
         if direct.as_ref().is_some_and(|reader| reader.size() != len) {
             return Err(Errno::EIO);
         }
@@ -296,6 +342,7 @@ impl View {
             ino,
             item: id(ino)?,
             entry,
+            protected,
             direct: direct
                 .map(|member| Direct::register(&self.readers, member))
                 .transpose()?
@@ -323,6 +370,7 @@ impl View {
             return Ok(Some(member));
         }
         let member = self
+            .public_files()?
             .reads
             .open(file.entry, limits, cancel)
             .map_err(errno)?
@@ -356,6 +404,14 @@ impl View {
             return Err(Errno::EFBIG);
         }
         let limits = ArchiveLimits::default();
+        if file.protected {
+            return self
+                .private
+                .as_ref()
+                .ok_or(Errno::EACCES)?
+                .read_at(file.entry, file.len, offset, len, cancel)
+                .map_err(errno);
+        }
         let direct = self.reader(file, &limits, cancel)?;
         let mut bytes = Vec::new();
         while bytes.len() < len {
@@ -385,7 +441,7 @@ impl View {
         cancel: &CancellationToken,
     ) -> Result<Vec<u8>, Errno> {
         let entry = file.entry;
-        let mut cache = self.cache.lock().map_err(|_| Errno::EIO)?;
+        let mut cache = self.public_files()?.cache.lock().map_err(|_| Errno::EIO)?;
         if let Some(data) = cache
             .read_at(entry, at, len, limits, cancel)
             .map_err(errno)?
@@ -403,6 +459,8 @@ impl View {
 
     #[cfg(test)]
     pub fn cached_files(&self) -> usize {
-        self.cache.lock().unwrap().files()
+        self.public
+            .as_ref()
+            .map_or(0, |files| files.cache.lock().unwrap().files())
     }
 }

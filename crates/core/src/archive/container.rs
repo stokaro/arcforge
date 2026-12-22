@@ -83,6 +83,8 @@ pub fn codec_label(id: &str) -> Cow<'_, str> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ChecksumAlgorithm {
+    /// CRC-16/ARC as stored in an LHA member header.
+    Crc16,
     Crc32,
     /// RAR 5's optional BLAKE2sp file hash.
     Blake2sp,

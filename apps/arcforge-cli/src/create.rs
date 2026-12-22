@@ -7,8 +7,8 @@ use arcforge_core::archive::post_action::{
     ArchivedInputs, PostActionOperation, PreparedPostActions, WrittenArchive, display_path,
 };
 use arcforge_core::archive::preset::{
-    CreateOutputs, CreatePreset, CreateRequest, Destination as Resolved, PasswordPolicy,
-    PresetFormat, PresetLevel, ZipCompression,
+    CreateOutputs, CreatePreset, CreateRequest, Destination as Resolved, NamePattern,
+    PasswordPolicy, PresetFormat, PresetLevel, ZipCompression,
 };
 use arcforge_core::archive::rar::{
     RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_SMALLEST_LEVEL, RarVersion, RarWriteOptions,
@@ -24,7 +24,7 @@ use arcforge_core::archive::{
     CreatePhase, CreateProgress, CreateReport, InputFilter, InputLimits, InputPlan,
     NewArchiveEncryption, StreamLimits, WorkPhase, WorkProgress, WorkProgressSink, ZipSizeMode,
     check_create_batch, check_creation, create_archive_batch_encrypted, create_archive_encrypted,
-    escape_display, plan_create_batch, plan_filtered_archive_inputs,
+    escape_display, plan_create_batch_with_names, plan_filtered_archive_inputs,
 };
 
 use super::cli::args::Compression;
@@ -43,6 +43,7 @@ use super::{
 struct Request {
     sources: Vec<PathBuf>,
     output: Destination,
+    name_pattern: Option<NamePattern>,
     options: CreateOptions,
     limits: StreamLimits,
     json: bool,
@@ -529,9 +530,10 @@ fn separate(request: &Request, directory: &Path) -> Output {
         Ok(output) => output,
         Err(error) => return archive_error(error, request.json),
     };
-    let plan = match plan_create_batch(
+    let plan = match plan_create_batch_with_names(
         &request.sources,
         output,
+        request.name_pattern.as_ref(),
         request.filter.as_ref(),
         &input_limits,
         &cancel,
@@ -990,6 +992,7 @@ fn request(mut create: Create) -> Result<Request, Usage> {
             .finish()?
             .into_input(),
         preset: None,
+        name_pattern: None,
         after: post_actions::Options::from(create.after)
             .into_actions(create.json.json, create.dry_run)?,
         sources: create.inputs,
@@ -1102,6 +1105,7 @@ fn with_preset(
         encrypt_names: resolved.encrypt_names,
         filter: filter.finish()?.into_input(),
         preset: Some(plan),
+        name_pattern: resolved.name_pattern,
         after: after.into_actions(create.json.json, create.dry_run)?,
         sources: create.inputs,
     })

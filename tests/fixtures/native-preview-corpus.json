@@ -2,6 +2,33 @@
  "schema": 1,
  "cases": [
   {
+   "file": "Japanese Names.lzh",
+   "covers": "CP932 LHA names, including the trail byte 0x5c in 表",
+   "preview": {"state": {"kind": "complete"}, "items": 2, "bytes": 12, "hidden": 0, "unknown_sizes": 0, "rows": [
+    {"name": "漢字.txt", "kind": "file", "size": 8, "modified": "2011-03-18 18:27:53"},
+    {"name": "表.txt", "kind": "file", "size": 4, "modified": "2011-03-18 18:28:12"}
+   ]},
+   "unpacker_free": {"state": {"kind": "unavailable", "reason": {"kind": "unsupported"}}},
+   "bytes": [
+    "4d002d6c68302d080000000800000029a4834d200219484d070046a40300000b00018abf8e9a2e7478741b0041347080",
+    "249ae5cb0174aae9319ae5cb0174aae9319ae5cb01060000d1230700008abf8e9a82a982c84b002d6c68302d04000000",
+    "040000003ca4834d2002e85b4d070046a4030000090001955c2e7478741b00419a6513369ae5cb01a0eb113d9ae5cb01",
+    "a0eb113d9ae5cb01060000ec2d0700006c69737400"
+   ]
+  },
+  {
+   "file": "Damaged Member.lha",
+   "covers": "a damaged second stored LHA member invalidates the entire preview",
+   "preview": {"state": {"kind": "unavailable", "reason": {"kind": "corrupt"}}},
+   "unpacker_free": {"state": {"kind": "unavailable", "reason": {"kind": "unsupported"}}},
+   "bytes": [
+    "4d002d6c68302d080000000800000029a4834d200219484d070046a40300000b00018abf8e9a2e7478741b0041347080",
+    "249ae5cb0174aae9319ae5cb0174aae9319ae5cb01060000d1230700008abf8e9a82a982c84b002d6c68302d04000000",
+    "040000003ca4834d2002e85b4d070046a4030000090001955c2e7478741b00419a6513369ae5cb01a0eb113d9ae5cb01",
+    "a0eb113d9ae5cb01060000ec2d0700006c69737500"
+   ]
+  },
+  {
    "file": "Trip Photos.zip",
    "covers": "folders with and without a record, hidden items, two files with one name",
    "fixture": "native-preview.hex",

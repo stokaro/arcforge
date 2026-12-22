@@ -166,8 +166,8 @@ fn deliver(
 /// over it and refuses the drop until it has the list, and the compositor
 /// delivers the drop without waiting for the source, so the files must exist
 /// before the list names them. With `early`, such a request makes the files
-/// be written then; they are kept only if the drop finishes, and removed
-/// otherwise when the result is dropped.
+/// be written then. A released, accepted Copy commits an already delivered
+/// list even if the receiver declines later. A hover alone is reversible.
 fn run_offer(
     offer: &mut Offer,
     prepare: PrepareFiles,
@@ -185,19 +185,23 @@ fn run_offer(
     let mut delivered = false;
     while !canceled() {
         dispatch_pending(offer)?;
+        // A release alone does not establish that the receiver accepted
+        // the URI list and Copy. Once it has both, it can open the paths
+        // without requesting another list. Process this before a possible
+        // Cancelled in the same dispatch, and still report the refusal.
+        let dropped = offer.released && offer.accepts_uri && offer.copy_action;
+        if dropped
+            && delivered
+            && let Some(hand_off) = pending.take()
+        {
+            hand_off(FileListDelivery::Sent)?;
+        }
         if let Some(result) = offer.finished {
-            let taken = result && delivered;
-            if taken && let Some(hand_off) = pending.take() {
-                hand_off(FileListDelivery::Sent)?;
-            }
-            return Ok(taken);
+            return Ok(result && delivered && pending.is_none());
         }
         if started.elapsed() > TRANSFER_LIMIT {
             return Err("File transfer did not finish in the compositor".into());
         }
-        // A physical release alone does not establish that the receiver
-        // accepted the file format and the Copy operation.
-        let dropped = offer.released && offer.accepts_uri && offer.copy_action;
         let asked_early = early && !offer.released;
         if (dropped || asked_early) && !offer.requests.is_empty() {
             if dropped && let Some(error) = early_error.take() {
@@ -240,14 +244,8 @@ fn run_offer(
                 if canceled() {
                     return Ok(false);
                 }
-                // Record before first sharing, or preserve copies a receiver
-                // already opened from the list it read during motion.
-                let delivery = if delivered {
-                    FileListDelivery::Sent
-                } else {
-                    FileListDelivery::Unsent
-                };
-                hand_off(delivery)?;
+                // An early delivery has already been handed off above.
+                hand_off(FileListDelivery::Unsent)?;
             }
             if let Some(uris) = &payload {
                 for fd in std::mem::take(&mut offer.requests) {
@@ -615,6 +613,42 @@ mod tests {
             assert_eq!(list, "file:///private/copy/Notes.txt\r\n");
             assert_eq!(result, Err("Could not write the recovery record".into()));
             assert!(!scene.removed.load(Ordering::Relaxed));
+        }
+    }
+
+    #[test]
+    fn only_a_released_copy_keeps_hover_files_after_a_late_refusal() {
+        for (release, selected, batch, keep) in [
+            (true, true, true, true),
+            (true, true, false, true),
+            (true, false, true, false),
+            (false, true, true, false),
+        ] {
+            let mut scene = asked_during_motion();
+            let files = prepare(&scene);
+            let mut reader = scene.reader.try_clone().unwrap();
+            let mut offer = std::mem::replace(&mut scene.offer, Offer::new(scene.source.clone()));
+            let mut sent = false;
+            let result = run_offer(&mut offer, files, true, &|| false, |state| {
+                if !sent && !received(&mut reader).is_empty() {
+                    state.accepts_uri = true;
+                    state.copy_action = selected;
+                    if release {
+                        send(&scene, state, wl_data_source::Event::DndDropPerformed);
+                    }
+                    sent = true;
+                    if !batch {
+                        return Ok(());
+                    }
+                }
+                if sent {
+                    send(&scene, state, wl_data_source::Event::Cancelled);
+                }
+                Ok(())
+            });
+            assert_eq!(result, Ok(false), "no confirmation from the receiver");
+            assert_eq!(scene.handed.load(Ordering::Relaxed), keep);
+            assert_eq!(scene.removed.load(Ordering::Relaxed), !keep);
         }
     }
 

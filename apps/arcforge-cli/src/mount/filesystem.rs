@@ -225,6 +225,7 @@ impl Filesystem for Folder {
         let answer = move |start: Result<(), Errno>| match start
             .and_then(|()| source.read(&file, offset, size, &cancel))
         {
+            Ok(data) if file.protected => reply.data(&zeroize::Zeroizing::new(data)),
             Ok(data) => reply.data(&data),
             Err(error) => reply.error(error),
         };

@@ -18,9 +18,16 @@ from check_x11_document_windows import visible_windows
 def run(program, output, source):
     if (os.getenv("ARCFORGE_REPLAY_SESSION") != "x11"
             or Path(os.environ["XDG_RUNTIME_DIR"]) != output.parent / "runtime"
+            or Path(os.environ["XDG_CONFIG_HOME"]) != output.parent / "config"
             or Path(os.environ["XDG_DATA_HOME"]) != output.parent / "data"):
         raise RuntimeError("Run through run_linux_desktop_replay.sh in a disposable X11 session")
     output.mkdir()
+    # The frame check compares every pixel twice. A blinking GTK caret
+    # can alternate between successive captures on the slower runners.
+    gtk = output.parent / "config" / "gtk-4.0"
+    gtk.mkdir(exist_ok=True)
+    with (gtk / "settings.ini").open("x") as settings_file:
+        settings_file.write("[Settings]\ngtk-cursor-blink=false\n")
     settings = output / "settings"
     settings.mkdir()
     (settings / "settings.json").write_text(json.dumps({
@@ -182,6 +189,122 @@ def run(program, output, source):
         wait("the second archive to close", lambda: not existing())
         assert child.read_bytes() == original
 
+    def check_consent():
+        nonlocal proc, window
+        from check_linux_file_transfer import HELPER, helper_running
+
+        def active_question(phrase):
+            try:
+                owner = xdotool("getwindowpid", xdotool("getactivewindow"))
+                task = Path("/proc") / owner
+                if Path(os.readlink(task / "exe")).name != HELPER or not helper_running(proc):
+                    return
+                arguments = (task / "cmdline").read_bytes().split(b"\0")
+                if any(phrase.encode() in arg for arg in arguments):
+                    return arguments
+            except (FileNotFoundError, PermissionError, subprocess.CalledProcessError):
+                return
+
+        def ask(stem):
+            activate()
+            keys("alt+f")
+            hover("Open as Folder")
+            xdotool("click", "1")
+            wait("the folder consent question", lambda: active_question("for other apps?"))
+            assert not folders()
+            step(stem)
+
+        def unlock(retry=False):
+            args = wait("the private password field", lambda: active_question("for this folder."))
+            assert not any(arg.startswith(b"--remember") for arg in args)
+            assert (b"--retry=yes" in args) == retry
+            assert not folders()
+
+        def leave(folder):
+            close_files(folder)
+            assert manage("--unmount", folder)["unmounted"] == str(folder)
+            wait("removing the protected mount", lambda: not folders() and not folder.exists())
+
+        def retained(folder):
+            # Report only matches in this isolated user's profile. Both data
+            # locations are set by run_linux_desktop_replay.sh before D-Bus.
+            recent = Path(env["XDG_DATA_HOME"]) / "recently-used.xbel"
+            cache = Path(env["XDG_CACHE_HOME"]) / "thumbnails"
+            marker = (folder.as_uri() + "/").encode()
+            return dict(recent_files=recent.is_file() and marker in recent.read_bytes(),
+                        thumbnails=sum(marker in f.read_bytes() for f in cache.rglob("*.png")
+                                       if f.is_file()))
+
+        sample = output / "Notes.txt"
+        sample.write_text("Test entry for a protected folder.\n")
+        picture = output / "Badge.svg"
+        picture.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96">'
+                           '<circle cx="48" cy="48" r="44" fill="#13765b"/></svg>')
+        evidence = {}
+        for suffix in ["zip", "7z"]:
+            hidden = suffix == "7z"
+            chosen = output / ("Private." + suffix)
+            cmd = [cli, "create", chosen, sample, picture, "--format", suffix, "--password-stdin"]
+            if hidden:
+                cmd.append("--encrypt-names")
+            # Synthetic data only. The password typed here is never a user credential.
+            subprocess.run(cmd, input=b"sage\n", env=env, check=True, capture_output=True, timeout=30)
+            original = chosen.read_bytes()
+            proc = subprocess.Popen([program, "--", chosen], env=env, stdout=log, stderr=log)
+            if hidden:
+                wait("the initial 7z question", lambda: active_question("Enter the password"))
+                time.sleep(0.35)
+                keys(*"sage", "Return")
+            wait("the protected listing", lambda: find("Notes.txt", "table row"))
+            window = wait("the archive window", lambda: next(
+                (key for key, title in visible_windows(proc.pid).items() if chosen.name in title), None))
+            ask("09-protected-names" if hidden else "06-protected-contents")
+            keys("Return" if hidden else "Escape")
+            wait("canceling consent", lambda: not helper_running(proc))
+            assert not folders()
+            if not hidden:
+                ask("06a-default")
+                keys("Return")
+                folder = wait("read-only public names", lambda: opened(chosen))
+                wait("the locked folder in Files", lambda: files_window(folder))
+                try:
+                    (folder / sample.name).read_bytes()
+                except PermissionError:
+                    pass
+                else:
+                    raise AssertionError("ordinary consent exposed a protected entry")
+                assert not helper_running(proc)
+                leave(folder)
+            ask("10-unlock-names" if hidden else "07-unlock-files")
+            keys("alt+u")
+            unlock()
+            if not hidden:
+                step("07a-folder-password")
+                keys(*"wrong", "Return")
+                wait("retry shown", lambda: active_question("--retry=yes"))
+                unlock(retry=True)
+                step("07b-retry")
+            time.sleep(0.35)
+            keys(*"sage", "Return")
+            folder = wait("the authorized view", lambda: opened(chosen))
+            wait("the unlocked folder in Files", lambda: files_window(folder))
+            assert (folder / sample.name).read_bytes() == sample.read_bytes()
+            assert (folder / picture.name).read_bytes() == picture.read_bytes()
+            time.sleep(2)
+            step("11-seven-zip-view" if hidden else "08-unlocked-view")
+            assert not helper_running(proc)
+            leave(folder)
+            time.sleep(0.5)
+            evidence[suffix] = retained(folder)
+            assert chosen.read_bytes() == original
+            activate()
+            keys("alt+F4")
+            assert proc.wait(timeout=12) == 0
+            assert not folders()
+        report = output / "replay.json"
+        report.write_text(json.dumps({**json.loads(report.read_text()),
+                                     "protected_after_unmount": evidence}, indent=2) + "\n")
+
     def check_live():
         folder = wait("the read-only mount", opened)
         inspect(folder, 1)
@@ -261,6 +384,7 @@ def run(program, output, source):
                 assert "/dev/fuse" in why and why in (output / "controls.txt").read_text()
             else:
                 check_live()
+                check_consent()
         except Exception:
             import traceback
             traceback.print_exc()
@@ -281,7 +405,7 @@ def run(program, output, source):
                 monitor.terminate()
                 monitor.wait(timeout=5)
                 for item in folders():
-                    if item["archive"] in (archive.name, "-Second 日本語.zip"):
+                    if item["archive"] in (archive.name, "-Second 日本語.zip", "Private.zip", "Private.7z"):
                         close_files(Path(item["path"]))
                         subprocess.run([cli, "mount", "--unmount", item["path"]], env=env, timeout=16)
     assert archive.read_bytes() == before

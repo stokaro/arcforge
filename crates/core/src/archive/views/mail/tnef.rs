@@ -1,6 +1,6 @@
 //! Transport Neutral Encapsulation Format (MS-OXTNEF), the `winmail.dat`
 //! that Outlook and Exchange attach to a message. The attachments, their
-//! names and the plain text body are listed from the attributes; the bytes
+//! names and plain text and RTF bodies come from the attributes. The bytes
 //! stay in the source. Every attribute's checksum is checked on open.
 
 use super::super::index::{Index, Piece, Span, bad, le16, le32};
@@ -25,7 +25,8 @@ const ATT_ATTACHMENT: u64 = 0x9005;
 const ATT_TNEF_VERSION: u64 = 0x9006;
 const ATT_OEM_CODEPAGE: u64 = 0x9007;
 
-/// MAPI properties read from an attachment's attributes.
+/// MAPI properties read from a message or an attachment.
+const PR_RTF_COMPRESSED: u64 = 0x1009;
 const PR_DISPLAY_NAME: u64 = 0x3001;
 const PR_ATTACH_DATA: u64 = 0x3701;
 const PR_ATTACH_FILENAME: u64 = 0x3704;
@@ -118,6 +119,7 @@ pub(super) fn read(
     let mut stream = Stream { codepage: None };
     let mut attachments: Vec<Attachment> = Vec::new();
     let mut body: Option<(Span, u64)> = None;
+    let mut rtf = None;
     let mut at = 6_u64;
     let mut count = 0_u64;
     let mut truncated = None;
@@ -198,7 +200,27 @@ pub(super) fn read(
             }
             (1, ATT_FROM) => {}
             (1, ATT_BODY) => body = Some((data, at)),
-            (1, ATT_MSG_PROPS) => {}
+            (1, ATT_MSG_PROPS) => {
+                let mut properties = Properties::default();
+                match properties.read(layout.ix, &stream, data, Scope::Message) {
+                    Ok(()) => {
+                        if let Some(span) = properties.rtf {
+                            if rtf.is_some() {
+                                layout
+                                    .ix
+                                    .warnings
+                                    .push("Duplicate RTF message property.".into());
+                            } else {
+                                rtf = Some((span, at));
+                            }
+                        }
+                    }
+                    Err(ArchiveError::InvalidArchive(reason)) => layout.ix.warnings.push(format!(
+                        "The message properties at byte {at} are damaged: {reason}"
+                    )),
+                    Err(error) => return Err(error),
+                }
+            }
             (2, ATT_ATTACH_TITLE) if length <= MAX_TEXT => {
                 let text = stream.text(&layout.ix.read(data)?);
                 if let Some(attachment) = attachments.last_mut() {
@@ -234,12 +256,16 @@ pub(super) fn read(
             }
             (2, ATT_ATTACHMENT) => {
                 let mut properties = Properties::default();
-                if let Err(error) = properties.read(layout.ix, &stream, data)
-                    && let Some(attachment) = attachments.last_mut()
-                {
-                    attachment
-                        .problems
-                        .push(format!("Its MAPI properties are damaged: {error}"));
+                match properties.read(layout.ix, &stream, data, Scope::Attachment) {
+                    Ok(()) => {}
+                    Err(ArchiveError::InvalidArchive(reason)) => {
+                        if let Some(attachment) = attachments.last_mut() {
+                            attachment
+                                .problems
+                                .push(format!("Its MAPI properties are damaged: {reason}"));
+                        }
+                    }
+                    Err(error) => return Err(error),
                 }
                 if let Some(attachment) = attachments.last_mut() {
                     properties.apply(attachment);
@@ -272,6 +298,28 @@ pub(super) fn read(
             vec![Piece::Source(span)],
             details,
         )?;
+    }
+    if let Some((span, at)) = rtf {
+        match super::rtf::inspect(layout.ix, span) {
+            Ok(piece) => {
+                let path = layout.unique(folder, "Message.rtf");
+                layout.ix.add(
+                    path,
+                    b"Message.rtf",
+                    span.at,
+                    vec![piece],
+                    vec![
+                        FormatDetail::new("MAPI property", "PR_RTF_COMPRESSED".into()),
+                        FormatDetail::new("Content type", "application/rtf".into()),
+                        FormatDetail::new("Attribute at", at.to_string()),
+                    ],
+                )?;
+            }
+            Err(ArchiveError::InvalidArchive(reason)) => layout.ix.warnings.push(format!(
+                "The RTF message at byte {at} could not be decoded: {reason}"
+            )),
+            Err(error) => return Err(error),
+        }
     }
     for (number, attachment) in attachments.into_iter().enumerate() {
         attachment_entry(layout, folder, number + 1, attachment)?;
@@ -351,7 +399,12 @@ fn attachment_entry(
     Ok(())
 }
 
-/// The MAPI properties of an attachment (MS-OXTNEF 2.1.3.4), read a field
+enum Scope {
+    Message,
+    Attachment,
+}
+
+/// The MAPI properties of a message or attachment, read a field
 /// at a time; only strings up to [`MAX_TEXT`] are kept.
 #[derive(Default)]
 struct Properties {
@@ -364,6 +417,7 @@ struct Properties {
     method: Option<u64>,
     object: Option<Span>,
     binary: Option<Span>,
+    rtf: Option<Span>,
 }
 
 impl Properties {
@@ -385,6 +439,7 @@ impl Properties {
         ix: &mut Index<'_>,
         stream: &Stream,
         data: Span,
+        scope: Scope,
     ) -> Result<(), ArchiveError> {
         let mut cursor = Cursor {
             at: data.at,
@@ -407,6 +462,10 @@ impl Properties {
                     }
                     _ => return Err(bad("named property kind")),
                 }
+            }
+            let rtf = matches!(scope, Scope::Message) && id == PR_RTF_COMPRESSED;
+            if rtf && kind != 0x0102 {
+                return Err(bad("invalid RTF property type"));
             }
             let multiple = kind & 0x1000 != 0;
             let base = kind & 0x0fff;
@@ -434,13 +493,17 @@ impl Properties {
                 }
                 None => {
                     let values = cursor.u32(ix)?;
+                    if rtf && (values != 1 || self.rtf.is_some()) {
+                        return Err(bad("expected one RTF property value"));
+                    }
                     for value in 0..values {
                         let length = cursor.u32(ix)?;
                         let span = Span {
                             at: cursor.at,
                             len: length,
                         };
-                        let text = matches!(base, 0x001e | 0x001f)
+                        let text = matches!(scope, Scope::Attachment)
+                            && matches!(base, 0x001e | 0x001f)
                             && value == 0
                             && length <= MAX_TEXT
                             && matches!(
@@ -477,6 +540,9 @@ impl Properties {
                             }
                             cursor.skip(padded(length) - length)?;
                         } else {
+                            if rtf {
+                                self.rtf = Some(span);
+                            }
                             if base == 0x0102 && id == PR_ATTACH_DATA && value == 0 {
                                 self.binary = Some(span);
                             }

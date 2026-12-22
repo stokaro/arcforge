@@ -179,7 +179,7 @@ pub(super) fn creation(
         problems.push(PresetProblem::new(
             S::EncryptNames,
             format!(
-                "a {} archive cannot hide the names of its entries. Choose RAR, or leave the names readable",
+                "a {} archive cannot hide the names of its entries. Choose 7z or RAR, or leave the names readable",
                 format.label()
             ),
         ));

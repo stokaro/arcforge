@@ -13,7 +13,9 @@ use crate::text::{Formats, Source, cell, message, summary};
 
 #[test]
 fn the_shared_corpus_shows_its_rows_summary_and_states() {
-    for case in corpus::cases() {
+    for case in corpus::cases(
+        arcforge_core::BuildVariant::CURRENT == arcforge_core::BuildVariant::UnpackerFree,
+    ) {
         let (name, expected) = (&case.file, &case.preview);
         let length = case.bytes.len() as u64;
         let source = Source {

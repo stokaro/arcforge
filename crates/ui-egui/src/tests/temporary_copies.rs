@@ -2638,8 +2638,35 @@ fn the_file_manager_controls_the_copy_after_handoff() {
     assert!(!workspace.archive_drag_writing());
     (request.complete)(Ok(true));
     workspace.update_archive_drag();
-    assert_eq!(workspace.status, "Extracted to the drop destination");
+    assert_eq!(
+        workspace.status,
+        "Sent file paths. If a file opens empty, use Extract…"
+    );
     assert_eq!(workspace.temporary.copies().len(), 1);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_receiver_can_decline_after_reading_the_file_list() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    drag_first_row(&mut workspace, &context);
+    let (request, work) = workspace.prepare_linux_archive_drag(&context).unwrap();
+    workspace.native_archive_drag_started(work, &context);
+    let copies = ((request.plan)().unwrap().write)().unwrap().unwrap();
+    copies.hand_off().unwrap();
+    // An intervening repaint adopts the handed-off copies before XdndFinished.
+    workspace.update_archive_drag();
+    assert_eq!(workspace.temporary.copies().len(), 1);
+    (request.complete)(Ok(false));
+    workspace.update_archive_drag();
+    assert_eq!(
+        workspace.status,
+        "Drop not confirmed. If a file opens empty, use Extract…"
+    );
+    assert_eq!(workspace.temporary.copies().len(), 1);
+    assert!(workspace.error.is_none());
 }
 
 #[cfg(target_os = "linux")]
@@ -3494,4 +3521,74 @@ fn an_app_on_windows_gets_recorded_copies_that_stay_watched_after_closing() {
         asked.lock().unwrap()[0].question,
         "Do you want to update “notes.txt” in “fixture.zip”?"
     );
+}
+
+#[cfg(windows)]
+#[test]
+fn archive_drag_releases_unclaimed_explorer_copies_after_the_last_reader() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let fixture = Fixture::new(b"Notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    drag_first_row(&mut workspace, &context);
+    let (request, work) = workspace.prepare_windows_archive_drag(&context).unwrap();
+    assert!(request.explorer_copies);
+    workspace.native_archive_drag_started(work, &context);
+    let mut copies = (request.open)(true).unwrap();
+    copies.prepare_explorer_handoff().unwrap();
+    let payload = copies.paths()[0].clone();
+    let private = payload.parent().unwrap().parent().unwrap();
+    assert!(private.join("copy.json").is_file());
+    let reader = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&payload)
+        .unwrap();
+
+    // Explorer reported a performed COPY. The app handoff closure is
+    // dropped on a worker while the session and a final reader are live.
+    let cleanup = std::thread::spawn(move || drop(copies));
+    (request.complete)(Ok(crate::DropOutcome::Copied));
+    workspace.update_archive_drag();
+    std::thread::sleep(Duration::from_millis(150));
+    drop(reader);
+    cleanup.join().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while private.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    assert!(
+        !private.exists(),
+        "an unclaimed copy survives the completed transfer"
+    );
+    assert!(workspace.temporary.copies().is_empty());
+}
+
+#[cfg(windows)]
+#[test]
+fn archive_drag_keeps_edits_and_the_only_copy_after_explorer_reports_copy() {
+    use std::io::Write;
+    for edited in [true, false] {
+        let fixture = Fixture::new(b"Notes.txt");
+        let context = egui::Context::default();
+        let mut workspace = workspace_for(&fixture, &context);
+        drag_first_row(&mut workspace, &context);
+        let (request, _work) = workspace.prepare_windows_archive_drag(&context).unwrap();
+        let mut copies = (request.open)(true).unwrap();
+        copies.prepare_explorer_handoff().unwrap();
+        let path = copies.paths()[0].clone();
+        let mut expected = fs::read(&path).unwrap();
+        if edited {
+            let modified = fs::metadata(&path).unwrap().modified().unwrap();
+            expected[0] ^= 1;
+            let mut file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+            file.write_all(&expected).unwrap();
+            file.set_modified(modified).unwrap();
+        } else {
+            fs::rename(&fixture.path, fixture.directory.join("moved.zip")).unwrap();
+        }
+        drop(copies);
+        assert_eq!(fs::read(path).unwrap(), expected);
+    }
 }

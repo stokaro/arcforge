@@ -354,6 +354,13 @@ impl Reader<'_> {
                     Piece::Packed(block) => {
                         block.copy(session.source.as_ref(), &mut self.totals, &mut output)?
                     }
+                    Piece::RichText(body) => body.copy(
+                        session.source.as_ref(),
+                        &mut buffer,
+                        &mut self.totals.bytes_read,
+                        self.totals.bytes_discarded,
+                        &mut output,
+                    )?,
                     Piece::Transfer(transfer) => {
                         let discarded = self.totals.bytes_discarded;
                         let mut decoder = transfer.encoding.decoder();

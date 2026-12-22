@@ -569,7 +569,7 @@ impl DocumentDesktop {
                     self.archive_action_request(request, action, resolved, context);
                     return;
                 }
-                #[cfg(target_os = "linux")]
+                #[cfg(any(windows, target_os = "linux"))]
                 Intent::OpenAsFolder => {
                     self.archive_action_request(
                         request,

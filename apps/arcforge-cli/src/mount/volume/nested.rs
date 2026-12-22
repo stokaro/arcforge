@@ -301,7 +301,15 @@ impl Nested {
             }
             snapshot = registry.open_nested(&snapshot, step.entry, &request)?;
         }
-        let view = View::from_snapshot(&self.path, snapshot, &limits, Some(&budget), 0, cancel)?;
+        let view = View::from_snapshot(
+            &self.path,
+            snapshot,
+            &limits,
+            Some(&budget),
+            0,
+            cancel,
+            None,
+        )?;
         Ok((view, budget))
     }
 }
@@ -320,7 +328,7 @@ mod tests {
         let limits = ArchiveLimits::default();
         let snapshot = open_archive(&path, &FilenamePolicy::default(), &limits, &cancel).unwrap();
         let budget = TraversalBudget::new(remaining, &cancel);
-        let result = View::from_snapshot(&path, snapshot, &limits, Some(&budget), 0, &cancel);
+        let result = View::from_snapshot(&path, snapshot, &limits, Some(&budget), 0, &cancel, None);
         assert!(
             matches!(result, Err(ArchiveError::LimitExceeded(_))),
             "{:?}",

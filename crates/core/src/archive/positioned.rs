@@ -2,7 +2,9 @@
 //! opening the session, opening each member and reading each byte range.
 
 mod cache;
+mod protected;
 pub use cache::{CacheLimits, DecodedCache};
+pub use protected::ProtectedFolderReads;
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -65,14 +67,23 @@ impl ArchiveSnapshot {
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
     ) -> Result<PositionedReads, ArchiveError> {
-        let deadline = limits.deadline(Instant::now());
-        check(cancel, deadline)?;
-        self.require(ArchiveCapability::Extract)?;
+        cancel.check()?;
         if self.is_lent() || self.inside_encrypted_layer() || self.names_encrypted() {
             return Err(ArchiveError::Unsupported(
                 "this source cannot serve direct member reads".into(),
             ));
         }
+        self.checked_positioned_reads(limits, cancel)
+    }
+
+    fn checked_positioned_reads(
+        &self,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<PositionedReads, ArchiveError> {
+        let deadline = limits.deadline(Instant::now());
+        check(cancel, deadline)?;
+        self.require(ArchiveCapability::Extract)?;
         let entry_count = self.entries.len() as u64;
         if entry_count > limits.max_entries {
             return Err(ArchiveError::LimitExceeded(

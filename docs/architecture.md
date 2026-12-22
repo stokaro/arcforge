@@ -215,7 +215,7 @@ An external integration can register a host-side `ArchiveProvider` adapter and r
 
 `archive::support` holds one record per format variant or epic #6 matrix row (`RECORDS`), the providers that implement them (`PROVIDERS`) and the matrix rows themselves. A record lists all ten support operations (detect, list, metadata, read stream, raw extract, transformed export, test, create, rewrite, repair), six features (content and header encryption, solid streams, volumes, comments, metadata preservation) and its codecs by direction. A format no provider ships yet has a pending record that names its owning issues and the boundary a future provider must keep. Aliases and extensions belong to a record and are never counted as formats.
 
-The six statuses have fixed meanings, listed in [docs/formats.md](formats.md). A verified operation, feature or codec needs evidence: independent fixtures, named tests, the targets they ran on and the source revision. Partial needs a note naming the subset. Planned needs an issue. Unavailable is never written in a record: it is computed at run time when an offered operation's provider is missing on this machine, such as an optional helper that is not installed, or a bundled provider that is not built for the target. `ArchiveError::ProviderUnavailable` and `OpenFailure::ProviderUnavailable` (exit code 13) keep that case apart from an unsupported format, corrupt input, a rejected password (`WrongPassword`, exit code 14), a password that was needed and not given (`PasswordRequired`, exit code 15, which the RAR provider reports for encrypted headers and entries) and a limit. The RAR provider produces `WrongPassword`, with `PasswordEvidence::CheckValue` when the archive's check value refused the password and `PasswordEvidence::Checksum` when only the decrypted data's checksum failed, which damage would also cause. The libarchive helper (#76), which reads LHA through the system's `bsdtar`, produces `ProviderUnavailable` where that program is missing, too old or fails its check, and the Mac App Store edition runs only macOS's own `/usr/bin/bsdtar`; the [archive helper decision](decisions/archive-helpers.md) records the program checks, the two runs and their limits.
+The six statuses have fixed meanings, listed in [docs/formats.md](formats.md). A verified operation, feature or codec needs evidence: independent fixtures, named tests, the targets they ran on and the source revision. Partial needs a note naming the subset. Planned needs an issue. Unavailable is never written in a record: it is computed at run time when an offered operation's provider is missing on this machine, such as an optional helper that is not installed, or a bundled provider that is not built for the target. `ArchiveError::ProviderUnavailable` and `OpenFailure::ProviderUnavailable` (exit code 13) keep that case apart from an unsupported format, corrupt input, a rejected password (`WrongPassword`, exit code 14), a password that was needed and not given (`PasswordRequired`, exit code 15, which the RAR provider reports for encrypted headers and entries) and a limit. The RAR provider produces `WrongPassword`, with `PasswordEvidence::CheckValue` when the archive's check value refused the password and `PasswordEvidence::Checksum` when only the decrypted data's checksum failed, which damage would also cause. The LHA reader opens the same checked file or lent source as the other built-in readers. It stores member offsets and checks decoded lengths and CRC-16 on open and again during Test. The [archive helper decision](decisions/archive-helpers.md) records the older libarchive adapter, now available only by explicit registration.
 
 Every capability maps to one support operation (`SupportOperation::of`). `support::validate` checks the records against each compiled `ProviderDescriptor`: the operations a record offers must be exactly those the descriptor declares, and the same holds for content encryption, volumes, comments, metadata policies, the decoded codecs and the codecs the writer produces (`FormatCapabilities::write_compression`). Solid streams are declared by `FormatCapabilities::solid_streams`. Header encryption has no descriptor flag yet, so no compiled variant may claim it. Offered operations need a record provider; a bundled provider must be compiled and declare the variant. Validation also rejects duplicate identities, features or codecs, aliases or extensions that are another record's identity, missing operations or features, pending records with features or codecs, matrix rows without a record, verified claims without complete evidence and provider versions that differ from the compiled ones. Core tests run it, check that evidence paths, tests and targets exist and that provider dependency versions match `Cargo.lock`, and keep `docs/formats.md` equal to `support::render_markdown()`. The CLI's `formats`, `doctor`'s `format_support` summary, the desktop's Help diagnostics and the inspector's implementation row and disabled-operation reasons (`ArchiveCapabilities::unavailable_reason`) all read these records. A reason names a provider missing on this machine as unavailable, a capability the variant does not declare as not offered, and otherwise the record's unsupported or planned status with its note and issues. The format summaries in `formats` and `doctor` also count this machine's provider availability.
 
@@ -480,7 +480,20 @@ cleanup. Stop can detach the source from a receiver that has not finished.
 If it has already published paths and has no confirmed copy receipt, it
 retains those paths before releasing the transfer. Explorer copies have a
 recovery grace marker before ArcForge publishes paths. After a confirmed
-folder copy the temporary sources can still be cleaned immediately.
+folder copy, the cleanup worker retries a bounded number of times if
+Explorer still holds a reader. For an unclaimed recovery copy each attempt
+rechecks the bytes and the source. It keeps an edited file, a copy whose
+source has disappeared or changed, and any copy it can no longer verify.
+The same short retry schedule applies to locked staging directories for
+archive drops and virtual files.
+
+A Wayland receiver may have read the URI list during motion. If the
+compositor already reported a drop with the copy action and the list
+was delivered, a late cancellation cannot retract those files. Canceling
+before the drop still withdraws the offer. Linux feedback distinguishes
+path delivery from confirmation by the destination. The
+[receiver tests](../screenshots/drop-receivers/README.md) include a
+sandbox that sees the name and cannot read the payload.
 
 The X11 drag source in `arcforge-platform-linux` runs on a worker with an X connection of its own. winit keeps the implicit pointer grab of the press that started the gesture, so the worker never grabs the pointer: it follows it with `QueryPointer`, sends XDND messages to the aware window below it, skipping the ArcForge window, and owns `XdndSelection`. The workspace plans a drag in two steps. Planning reserves the session's folder numbers and names the final paths without writing anything, so a receiver that asks for the list during the hold gets them. Writing creates the copies at exactly those paths, refuses to hand over a list that differs, and records the copies as dragged out before any receiver reads a path. The worker writes after the release over an accepting window and only then sends `XdndDrop`, or, when no list was asked for during the hold, on the first request after the drop. The window's cursor, which X shows during the grab wherever the pointer is, reports whether the window below takes the files.
 
@@ -683,6 +696,58 @@ request order. Borrow a range only while the cache owns its slot, and
 return copied bytes across the SDK and C boundaries. No caller receives
 a temporary path. Clear or drop the cache when leaving the archive.
 
+### Read-only archive folders on Windows
+
+The [desktop action](automation.md#read-an-archive-as-a-folder-on-windows)
+asks a separate `arcforge.exe` process to reopen a saved top-level archive.
+The platform adapter owns the [Cloud Files registration](https://learn.microsoft.com/en-us/windows/win32/api/cfapi/nf-cfapi-cfregistersyncroot),
+callbacks, permissions and Explorer launch. The desktop entry point maps
+core folder items and checked reads onto that boundary. The CLI, shell
+command DLL and Explorer process do no work for the reader.
+
+- **Session.** Each app process starts its helper on demand. A lock under
+  the user's LocalAppData ArcForge directory excludes a second registration.
+  The parent sends bounded, line-delimited JSON over private standard pipes.
+  Opening carries an absolute path, metadata revision and interpretation.
+  The helper reopens the source and checks both identifiers. Subsequent
+  commands use opaque view IDs. An input worker can signal cancellation
+  while the command worker is building a folder. The UI displays snapshots
+  of live views and does no synchronous pipe or directory reads in the menu.
+- **Namespace.** One root (`Archive folders`, numbered on collisions)
+  holds up to 32 live or retiring views. Each one uses the core Windows
+  folder index. It resolves safe hard links to their data entry. Empty files
+  and directories are distinct. The helper populates the tree in batches
+  of at most 1,024 [placeholders](https://learn.microsoft.com/en-us/windows/win32/api/cfapi/nf-cfapi-cfcreateplaceholders).
+  Each identity carries a version, view and item. Directory ACLs restrict
+  ordinary user access to reading and traversal, including on the parent
+  where delete-child permission would allow renames. This prevents accidental
+  edits. The owner can still change permissions independently.
+- **Reads.** Full hydration lets Windows keep local file data. For that
+  reason the helper accepts no passwords and skips encrypted entries.
+  For each view the decoded cache holds up to 64 files totaling at most
+  1 GiB. Windows' own disk use for files and thumbnails is separate.
+  Even stored ZIP members go through the checked decode path before the
+  first transfer. A callback transfers up to 1 MiB at a time, checking
+  cancellation and source identity. The pending map keys cancellation by
+  connection, transfer and request. A five-second worker reports transferred
+  bytes to Windows while a decoder is busy. This is separate from total
+  archive decode work and the time to publish the tree.
+- **Lifetime.** A monitor checks backing files every 250 ms. Detaching a
+  view removes it from the menu and cancels outstanding reads before cleanup.
+  A reader without delete sharing can delay removal. A busy view stays in
+  the cleanup queue. Previously delivered bytes, copies held by another
+  process and external indexes cannot be recalled.
+- **Recovery.** The helper closes on pipe EOF. It disconnects before
+  unregistering its last empty root. On the next open, recovery uses the
+  provider identity on the pinned root and checks the placeholder identity
+  and modification state before deleting each entry. A different file ID,
+  a foreign entry or a nonempty root prevents destructive cleanup. An
+  ordinary directory left by a crash during setup keeps its name and data.
+  The MSI never walks user profiles to remove these folders.
+
+See [installer choices](decisions/windows-installer.md#archive-folders)
+and [desktop verification](development.md#windows-archive-folders).
+
 ### Read-only archive folders on Linux
 
 `afc mount` owns one foreground FUSE session. It lives in the CLI so
@@ -701,6 +766,28 @@ workspace. It rechecks the mount and source before asking the file manager
 to show the folder. Canceling during startup stops this child. Close and
 Quit leave a folder that was handed off in place. Completion from an older
 document generation cannot replace the current status.
+
+For a protected folder, an [explicit choice](automation.md#choose-whether-to-share-protected-files)
+belongs to the current document generation and exactly one mount.
+Only the unlock action opens the password field. The worker sends a
+single line and the expected revision and interpretation to the child
+through its private stdin pipe. The child checks the expected view
+before mounting. The normal CLI password input reads only one line.
+No secret goes into a command argument, environment variable or saved
+setting. Wrong credentials can return to the foreground prompt. FUSE
+requests can never open a prompt. A protected mount cannot rebind on a move.
+
+`ProtectedFolderReads` keeps the positioned handles private. Before
+publishing it, check a supported protected member when available.
+ZIP checks each stream with its normal CRC or authentication code.
+A solid 7z member without a file CRC requires a covering block CRC.
+Continue to the last member on the same decoder, charging the same
+budget, or refuse the read. A cache miss checks the complete stream
+before exposing bytes. The one 16 MiB window per mount is cleared on
+replacement and teardown. Hits still check cancellation and the source.
+Never spool or prefetch these members. Apply the same rule to every
+member if the names are encrypted. The operating system and other apps
+can keep copies, including thumbnails, after unmounting.
 
 The File menu and Find a Command request a fresh list on a worker.
 The CLI and desktop use the same session discovery in
@@ -757,7 +844,7 @@ and elapsed time against the original request first. This limits work
 independently of which process asked for the file. Large streams and
 cache misses in different groups can still require repeated decoding.
 
-A Linux mount can follow a local rename without changing how other
+A locked or ordinary Linux mount can follow a local rename without changing how other
 clients check their sources. The helper holds the original regular file
 and watches that inode before opening the provider. A move requires an
 unambiguous move event, a single link, the same device, inode, owner,

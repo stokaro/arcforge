@@ -1013,8 +1013,7 @@ fn operations(
         results.push(("raw_extract", Some("transformed"), problems));
     }
 
-    // Test: the outcome the format's checks allow, where the record offers
-    // it. LHA does not: its open already extracts and checks every member.
+    // Test only when the format advertises an independent check.
     let offers_test =
         crate::archive::support::format_record(&fixture.format).is_some_and(|record| {
             record

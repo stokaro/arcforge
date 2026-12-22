@@ -350,6 +350,7 @@ dependencies = [
  "caseless",
  "crc32fast",
  "deflate64",
+ "delharc",
  "encoding_rs",
  "ferrosys-lzfse",
  "flate2",
@@ -1577,6 +1578,18 @@ name = "deflate64"
 version = "0.1.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "26bf8fc351c5ed29b5c2f0cbbac1b209b74f60ecd62e675a998df72c49af5204"
+
+[[package]]
+name = "delharc"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9cfdcd2bee8dc367afd9064f3b0849156a4c29fc70d98370dae62773594d04dd"
+dependencies = [
+ "bitflags 2.13.2",
+ "bytemuck",
+ "chrono",
+ "memchr",
+]
 
 [[package]]
 name = "digest"

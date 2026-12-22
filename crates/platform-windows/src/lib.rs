@@ -26,6 +26,8 @@ pub fn archive_icons(choice: Option<ArchiveIconStyle>) -> Result<Option<ArchiveI
 }
 
 #[cfg(windows)]
+pub use windows::archive_folders;
+#[cfg(windows)]
 pub use windows::desktop_open;
 
 #[cfg(windows)]

@@ -47,7 +47,7 @@ const APP_STORE_ENTITLEMENTS: [(&str, &str); 2] = [
 /// on macOS 27.2); the app imports the rest, see [`IMPORTED_TYPES`]. A
 /// static library, `.a`, has no type in macOS, and ArcForge does not give
 /// it one: it opens by content from the open panel.
-pub(crate) const CONTENT_TYPES: [&str; 24] = [
+pub(crate) const CONTENT_TYPES: [&str; 25] = [
     "public.zip-archive",
     "com.pkware.zip-archive",
     "org.7-zip.7-zip-archive",
@@ -72,6 +72,7 @@ pub(crate) const CONTENT_TYPES: [&str; 24] = [
     "net.zlib.zlib-archive",
     "com.redhat.rpm-archive",
     "org.debian.deb-archive",
+    "org.7-zip.lha-archive",
 ];
 
 /// Types macOS 27.2 does not declare: their extensions get a dynamic type,
@@ -79,10 +80,10 @@ pub(crate) const CONTENT_TYPES: [&str; 24] = [
 /// stay owned by their formats. RAR, Zstandard and Brotli use the
 /// identifiers other archive apps import. Neither `.taz` nor `.tlz` is
 /// declared: `.tar.Z` and `.tar.lz` take the type of their last suffix.
-/// The RPM and Debian package types are the identifiers other archive apps
+/// The RPM, Debian package and LHA types are the identifiers other archive apps
 /// import.
 /// (identifier, description, extensions, MIME type)
-pub(crate) const IMPORTED_TYPES: [(&str, &str, &[&str], Option<&str>); 9] = [
+pub(crate) const IMPORTED_TYPES: [(&str, &str, &[&str], Option<&str>); 10] = [
     (
         "com.rarlab.rar-archive",
         "RAR Archive",
@@ -126,6 +127,12 @@ pub(crate) const IMPORTED_TYPES: [(&str, &str, &[&str], Option<&str>); 9] = [
         "Debian Package",
         &["deb"],
         Some("application/vnd.debian.binary-package"),
+    ),
+    (
+        "org.7-zip.lha-archive",
+        "LHA Archive",
+        &["lzh", "lha"],
+        Some("application/x-lzh-compressed"),
     ),
 ];
 
@@ -623,6 +630,28 @@ mod tests {
             crate::package::macos_bundle_info_plist(Variant::Full, "12.3")
                 .contains("<key>CFBundleIdentifier</key><string>com.stokaro.arcforge</string>"),
             "the extension ID extends the app's"
+        );
+    }
+
+    #[test]
+    fn lha_open_with_and_quick_look_share_the_archive_type() {
+        let id = "<string>org.7-zip.lha-archive</string>";
+        assert!(info_plist(&sdk(), "12.3").contains(id));
+        for variant in [Variant::Full, Variant::Free, Variant::AppStore] {
+            let app = crate::package::macos_bundle_info_plist(variant, "12.3");
+            let declaration = app
+                .split("<key>UTTypeIdentifier</key>")
+                .find(|s| s.starts_with(id))
+                .unwrap();
+            let tags = declaration.split("</dict>").next().unwrap();
+            for suffix in ["lzh", "lha"] {
+                assert!(tags.contains(&format!("<string>{suffix}</string>")));
+            }
+            assert!(document_types_plist(variant).contains(id));
+            assert!(document_types_plist(variant).contains("ArcForge-LHA.icns"));
+        }
+        assert!(
+            !crate::package::macos_bundle_info_plist(Variant::UnpackerFree, "12.3").contains(id)
         );
     }
 

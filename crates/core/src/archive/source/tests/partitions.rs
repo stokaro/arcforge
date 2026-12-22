@@ -413,3 +413,33 @@ fn partition_reads_share_the_open_budget() {
         "{result:?}"
     );
 }
+
+#[test]
+fn direct_lha_reads_a_partition_in_place_without_staging_a_file() {
+    let member = fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/libarchive-lha/test_read_format_lha_lh6.lzh"),
+    )
+    .unwrap();
+    let mut image = MBR.to_vec();
+    image[512..9 * 512].fill(0);
+    image[512..512 + member.len()].copy_from_slice(&member);
+    let dir = Folder::new();
+    let path = dir.write("archive.img", &image);
+    let traversal = TraversalBudget::new(
+        TraversalLimits {
+            max_temp_bytes: 0,
+            ..Default::default()
+        },
+        &CancellationToken::new(),
+    );
+    let parent = open(&path, &traversal, None).unwrap();
+    let child = nested(&parent, 0, &traversal, Some(0)).unwrap();
+    assert_eq!(child.capabilities.provider, "lha-rs");
+    drop(parent);
+    assert_eq!(
+        read_entry(&child, entry(&child, "file2")).unwrap().len(),
+        78
+    );
+    assert_eq!(traversal.usage().temp_bytes, 0);
+}

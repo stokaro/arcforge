@@ -326,8 +326,8 @@ reading only. The GUI shows the folder tree and the CLI uses the same entries in
    the CLI, labeled as rebuilt, with the list of what was lost and the recipients
    from the recipient table. Streams. Depends on 1. Tests: round trip with Python's
    `email`.
-4. **Decompress the RTF body in PST, OST and winmail.dat.** One streaming LZFu
-   decoder for item 1 and for the TNEF body that [Mail](../mail.md) leaves out.
+4. **Decompress the RTF body in PST and OST.** Reuse the streaming LZFu
+   decoder that [Mail](../mail.md) uses for winmail.dat.
 5. **Browse and extract The Bat! message bases.** `0001 Subject.eml` raw plus its
    parts, deleted flag and received time in Info. Uses the mbox listing. Tests:
    `messages.tbb`, the two damage cases, a generated base above 4 GB.

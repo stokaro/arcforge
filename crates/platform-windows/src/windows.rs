@@ -10,6 +10,7 @@
 //! array owned by this function's stack frame, which outlives the call.
 //! `TaskDialogIndirect` does not retain them after it returns.
 
+pub mod archive_folders;
 mod outbound_drag;
 pub use outbound_drag::{ArchiveDrag, DropCompletion, PreparedDrop, VirtualContent, VirtualFile};
 
@@ -19,6 +20,8 @@ mod dialog_focus;
 mod dialog_template;
 #[cfg(test)]
 mod dialog_tests;
+#[cfg(any(test, arcforge_explorer_dll))]
+mod explorer_command;
 mod extraction_conflicts;
 mod extraction_form;
 mod extraction_progress;

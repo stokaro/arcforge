@@ -1394,6 +1394,102 @@ fn the_info_card_menu_offers_the_other_interpretations() {
     assert_eq!(titles, ["Open as ZIP"]);
 }
 
+pub(super) fn zstd_fixture(name: &str) -> Vec<u8> {
+    let hex = include_str!("../../../../tests/fixtures/zstd-dictionary.txt")
+        .lines()
+        .find(|line| line.split_whitespace().next() == Some(name))
+        .unwrap()
+        .split_whitespace()
+        .nth(3)
+        .unwrap();
+    (0..hex.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
+        .collect()
+}
+
+#[test]
+fn zstd_native_dictionary_waits_for_a_choice_and_cancel_does_not_open_a_file() {
+    let folder = tempfile::tempdir().unwrap();
+    let archive = folder.path().join("Meeting notes.txt.zst");
+    let dictionary = folder.path().join("dictionary.dict");
+    let bytes = zstd_fixture("zstd/with-dictionary.zst");
+    fs::write(&archive, &bytes).unwrap();
+    fs::write(&dictionary, zstd_fixture("zstd/dictionary.dict")).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_desktop(Arc::new(Shown::default()));
+    for attempt in 0..3 {
+        workspace.open(archive.clone(), &context);
+        finish_job(&mut workspace);
+        let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
+            panic!("a nearby dictionary is never loaded automatically");
+        };
+        let actions = failed.actions(true, true);
+        let alert = failed.native_alert(&actions, workspace.appearance);
+        assert_eq!(actions, [FailureAction::ChooseFile, FailureAction::Reveal]);
+        assert_eq!(alert.default_label(), FailureAction::ChooseFile.label());
+        assert!(
+            alert.question.contains("Meeting notes.txt.zst"),
+            "{}",
+            alert.question
+        );
+        assert_eq!(alert.kind, crate::AlertKind::Question);
+        assert!(alert.details.is_none());
+        assert_eq!(
+            alert.detail,
+            "Choose the file for dictionary 1067990964. ArcForge uses only the file you select."
+        );
+        if attempt == 0 {
+            crate::alert_inventory::record(&alert);
+            workspace.answer_open_failure(&failed, None, &context);
+            assert!(workspace.native_picker_request.is_none());
+        } else {
+            workspace.answer_open_failure(&failed, Some(FailureAction::ChooseFile), &context);
+            assert!(matches!(
+                workspace.native_picker_request.take(),
+                Some(crate::NativePickerPurpose::Sidecar)
+            ));
+            if attempt == 2 {
+                let other = folder.path().join("wrong.dict");
+                fs::write(&other, zstd_fixture("zstd/other.dict")).unwrap();
+                workspace.sidecar_chosen(Some(other), &context);
+                finish_job(&mut workspace);
+                let Some(Pending::Ask(retry)) = workspace.open_failure.take() else {
+                    panic!("a different dictionary should explain the mismatch");
+                };
+                let again = retry.native_alert(&retry.actions(true, true), workspace.appearance);
+                assert_eq!(again.kind, crate::AlertKind::Error);
+                assert!(
+                    again.detail.contains("wrong.dict") && again.detail.contains("1067990964"),
+                    "{}",
+                    again.detail
+                );
+                workspace.answer_open_failure(&retry, Some(FailureAction::ChooseFile), &context);
+                assert!(matches!(
+                    workspace.native_picker_request.take(),
+                    Some(crate::NativePickerPurpose::Sidecar)
+                ));
+            }
+            workspace.sidecar_chosen((attempt == 2).then(|| dictionary.clone()), &context);
+            if attempt == 2 {
+                finish_job(&mut workspace);
+                assert!(workspace.document.is_some());
+                break;
+            }
+        }
+        assert!(workspace.document.is_none());
+        assert!(workspace.sidecar_choice.is_none());
+        assert!(
+            workspace
+                .sidecar_files
+                .as_ref()
+                .is_none_or(|(_, files)| files.is_empty())
+        );
+    }
+    assert_eq!(fs::read(archive).unwrap(), bytes);
+}
+
 /// A wrong file chosen for a missing volume fails the open as a refused
 /// choice: it is forgotten and Choose File… is offered again, so the next
 /// open asks for the volume again (#84).
@@ -2062,6 +2158,7 @@ fn a_file_that_needs_more_memory_than_is_available_offers_open_anyway() {
         password_source: None,
         nested: None,
         refused: None,
+        rejected_choice: false,
     };
     let available = failed(MemoryLimit::Available { bytes: GIB });
     let actions = available.actions(true, false);
@@ -2122,6 +2219,7 @@ fn open_anyway_keeps_the_password_and_agrees_to_the_amount_for_that_open() {
         password_source: Some(crate::password_prompt::Source::Typed { remember: true }),
         nested: None,
         refused: None,
+        rejected_choice: false,
     };
     workspace.answer_open_failure(&failed, Some(FailureAction::OpenAnyway), &context);
     let request = incoming.try_recv().expect("the open is repeated");

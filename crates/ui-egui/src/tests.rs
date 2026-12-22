@@ -12838,7 +12838,7 @@ mod activity;
 mod add_inputs;
 mod appearance;
 mod apple_double;
-#[cfg(target_os = "linux")]
+#[cfg(any(windows, target_os = "linux"))]
 mod archive_folders;
 mod archive_passwords;
 mod collect;

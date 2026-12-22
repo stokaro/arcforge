@@ -19,7 +19,7 @@ arcforge-save-name.workspace = true
 # A form window owns the alerts about it.
 raw-window-handle.workspace = true
 sha2.workspace = true
-windows-api = { package = "windows", version = "=0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Imaging", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Com_Marshal", "Win32_System_Com_StructuredStorage", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_SystemServices", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
+windows-api = { package = "windows", version = "=0.62.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_CloudFilters", "Win32_Storage_FileSystem", "Win32_System_CorrelationVector", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_Graphics_Imaging", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Com_Marshal", "Win32_System_Com_StructuredStorage", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_SystemServices", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
 # The `implement` macro of windows-api names this crate in the code it
 # generates, for the Save dialog's event sink.
 windows-core = "=0.62.2"
@@ -32,10 +32,12 @@ arcforge-save-name.workspace = true
 # The private windows module is this crate's only Win32 FFI boundary. It
 # locally permits the TaskDialogIndirect, password dialog, popup menu, menu
 # appearance, Open with, Show in Explorer, Save dialog, form window, window
-# station and processor calls; portable code denies it.
+# station, processor calls and Cloud Files callbacks. Portable code denies it.
 [lints.rust]
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
+# Only the explicit Explorer DLL build exports its class factory.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(arcforge_explorer_dll)"] }
 
 [lints.clippy]
 dbg_macro = "deny"

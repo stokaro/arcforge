@@ -1233,17 +1233,22 @@ impl ArchiveWorkspace {
         focus
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     fn mounted_archives_menu(&self) -> MenuEntry {
         let mounts = &self.archive_folders.mounts;
         let enabled = !mounts.is_empty() && self.workspace_idle() && !self.blocks_selection;
+        // Filenames are data. Preserve their case on every desktop.
+        // Case variants need not be adjacent in the sorted list.
+        let mut counts = std::collections::BTreeMap::new();
+        for mount in mounts {
+            let key = arcforge_core::archive::escape_display(&mount.label).to_lowercase();
+            *counts.entry(key).or_insert(0_usize) += 1;
+        }
         let entries = mounts
             .iter()
-            .enumerate()
-            .map(|(index, mount)| {
+            .map(|mount| {
                 let mut label = arcforge_core::archive::escape_display(&mount.label);
-                // The session list is sorted by label. Use the mount directory
-                // to disambiguate both duplicate names and shortened names.
+                let duplicate = counts.get(&label.to_lowercase()).is_some_and(|&n| n > 1);
                 let shortened = label.chars().count() > 44;
                 if shortened {
                     let end: String = label.chars().rev().take(15).collect();
@@ -1254,35 +1259,42 @@ impl ArchiveWorkspace {
                         .chain(end.chars().rev())
                         .collect();
                 }
-                let duplicate = (index > 0 && mounts[index - 1].label == mount.label)
-                    || mounts
-                        .get(index + 1)
-                        .is_some_and(|next| next.label == mount.label);
                 if (shortened || duplicate)
                     && let Some(name) = mount.key.path.file_name()
                 {
                     label.push_str(" — ");
-                    label.push_str(&name.to_string_lossy());
+                    label.push_str(&arcforge_core::archive::escape_display(
+                        &name.to_string_lossy(),
+                    ));
                 }
-                submenu(
-                    &label,
+                MenuEntry::Submenu {
+                    title: label,
                     enabled,
-                    vec![
+                    entries: vec![
                         action(
                             "Open Folder",
                             enabled,
                             Command::OpenMountedFolder(mount.key.clone()),
                         ),
                         action(
-                            "Unmount",
+                            if cfg!(windows) {
+                                "Close Folder"
+                            } else {
+                                "Unmount"
+                            },
                             enabled,
                             Command::UnmountArchive(mount.key.clone()),
                         ),
                     ],
-                )
+                }
             })
             .collect();
-        submenu("Mounted Archives", enabled, entries)
+        let title = if cfg!(windows) {
+            "Archive Folders"
+        } else {
+            "Mounted Archives"
+        };
+        submenu(title, enabled, entries)
     }
 
     fn file_menu(&self, state: &ToolbarState, settings: SettingsMenu) -> Vec<MenuEntry> {
@@ -1357,7 +1369,7 @@ impl ArchiveWorkspace {
             action("Open by Path…", state.can_open_by_path, Command::OpenByPath),
             action("Open As…", state.can_open_as, Command::OpenAs),
         ];
-        #[cfg(target_os = "linux")]
+        #[cfg(any(windows, target_os = "linux"))]
         if self.archive_folders.installed() {
             menu.push(action(
                 "Open as Folder",

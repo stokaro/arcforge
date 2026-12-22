@@ -2,6 +2,8 @@
 //! mailbox its mailbox module wrote and a TNEF stream that Debian's tnef
 //! read, each part against what those readers decoded, as recorded in
 //! tests/fixtures/mail/manifest.txt.
+mod rtf;
+
 use super::*;
 use sha2::{Digest, Sha256};
 

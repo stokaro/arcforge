@@ -117,6 +117,8 @@ pub(super) enum Piece {
     /// Text-encoded bytes of the source, decoded as they are read: a MIME
     /// part in base64 or quoted-printable.
     Transfer(super::mail::Transfer),
+    /// LZFu message body stored in a TNEF MAPI property.
+    RichText(super::mail::RichText),
     /// Logical bytes without backing storage, including unwritten file tails.
     Zero(u64),
     Ready(Vec<u8>),
@@ -474,6 +476,15 @@ impl<'a> Index<'a> {
                     workspace = workspace.max(block.memory());
                     block.len()
                 }
+                Piece::RichText(body) => {
+                    let span = body.source;
+                    Span::whole(self.source.len()).part(span.at, span.len)?;
+                    input = input
+                        .checked_add(self.source.stored_bytes(span.at, span.len))
+                        .ok_or_else(|| bad("RTF input length overflow"))?;
+                    workspace = workspace.max(super::mail::RichText::WORKSPACE);
+                    body.decoded
+                }
                 Piece::Transfer(transfer) => {
                     let span = transfer.source;
                     Span::whole(self.source.len()).part(span.at, span.len)?;
@@ -539,11 +550,12 @@ impl<'a> Index<'a> {
             row.container.codec = Some(block.codec.name().into());
             row.container.packed_size = (discarded == 0).then_some(input);
             row.compressed_size = row.container.packed_size.unwrap_or_default();
-        } else if let Some(transfer) = parts.iter().find_map(|piece| match piece {
-            Piece::Transfer(transfer) => Some(transfer),
+        } else if let Some(encoding) = parts.iter().find_map(|piece| match piece {
+            Piece::Transfer(transfer) => Some(transfer.encoding.name()),
+            Piece::RichText(_) => Some("LZFu"),
             _ => None,
         }) {
-            row.container.codec = Some(transfer.encoding.name().into());
+            row.container.codec = Some(encoding.into());
             row.container.packed_size = Some(input);
             row.compressed_size = input;
         } else if input != size {

@@ -57,7 +57,9 @@ fn rows(
 #[test]
 fn the_shared_corpus_shows_its_rows_summary_and_states() {
     let folder = tempfile::tempdir().unwrap();
-    for case in corpus::cases() {
+    for case in corpus::cases(
+        arcforge_core::BuildVariant::CURRENT == arcforge_core::BuildVariant::UnpackerFree,
+    ) {
         let (name, expected) = (&case.file, &case.preview);
         let path = folder.path().join(name);
         std::fs::write(&path, &case.bytes).unwrap();

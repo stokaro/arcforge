@@ -116,6 +116,40 @@ uses the new command names from the same table. Exit codes kept their meaning.
 A reader that closes standard output early, as `head` does, does not change
 the status: the command finishes its work, and the status is that work's.
 
+### Read an archive as a folder on Windows
+
+1. Open a saved ZIP, 7z or TAR in ArcForge and choose **File › Open as
+   folder**. With the MSI installed, you can also right-click one archive
+   in File Explorer and choose **Open as folder with ArcForge**. On Windows
+   11 look under **Show more options**. Double-clicking an archive still
+   uses your default program.
+2. Browse the folder in Explorer or select a member in another app's Open
+   dialog. Opening a file can use local disk space and take time while
+   ArcForge verifies it. To change a file, extract it to a writable folder.
+3. Switch back to ArcForge. Under **File › Archive folders**, select the
+   archive and choose **Open folder** to return to it or **Close folder**
+   to release it. Closing an Explorer window leaves the folder available.
+   Close apps reading the files, then close the folders and quit ArcForge
+   before uninstalling it.
+
+Use a local NTFS volume for your Windows profile's local app data. This
+feature requires Windows Cloud Files. There is no cloud account or upload.
+If the feature is unavailable, choose **Extract**. Portable mode still
+needs the per-user Windows folder while a view is open.
+
+Save pending changes first. Open an inner archive separately and use the
+default filename interpretation. A damaged or changed document cannot
+open a folder. If the original is moved, replaced, deleted or modified,
+ArcForge retires that view. Open the saved file again for a new view.
+A reader that already has data may keep it.
+
+**Limits.** Windows can retain files it has read. This view excludes
+encrypted files and requires visible names. Use **Extract** for protected
+files, entries larger than 1 GiB or items the folder left out. A status
+message counts omissions. Apps can keep thumbnails, local copies and
+history after you close a folder. A crash can also leave local data until
+the next time you open a folder. See [storage and cleanup](architecture.md#read-only-archive-folders-on-windows).
+
 ### Read an archive as a folder on Linux
 
 Choose **File › Open as Folder** to browse the saved archive in your file
@@ -166,8 +200,38 @@ and is `null` otherwise. Neither field verifies member contents. `omitted`
 counts entries left out of the [folder index](architecture.md#read-only-archive-folders-on-linux),
 such as a link pointing outside the archive. Without `--json`, a nonzero
 count goes to stderr. An entry can appear but still be unreadable. For
-example, opening a password-protected file fails with `EACCES`. There
-is no password prompt. The command never writes changes back.
+example, opening a locked file fails with `EACCES`. The command never
+writes changes back.
+
+#### Choose whether to share protected files
+
+Opening an archive in ArcForge grants no other app access. When you
+choose **Open as Folder** for a protected archive, **Keep Files Locked**
+lists public names, lets you read ordinary files and refuses protected
+content. If the names themselves are encrypted, the default is to cancel.
+
+Choose **Unlock for This Folder…** and enter the password to share the
+contents with other programs running under your account. This is a new
+choice for each folder, even if ArcForge already knows the password.
+Background reads never ask for one. Unmounting ends access through this
+folder. It cannot remove a thumbnail or copy another program already made.
+[See what Files kept after unmounting](../screenshots/protected-folders/README.md).
+
+For the same choice at a terminal, run
+`afc mount notes.7z --include-protected --ask-password`. For automation,
+replace `--ask-password` with `--password-stdin` and supply one password
+line on standard input. Neither flag works without `--include-protected`.
+The ordinary `afc mount` shows only the locked view and refuses an archive
+with hidden names. A wrong password stops startup or allows another
+terminal attempt. A file with a different password stays unreadable.
+
+Unlocked reads use a separate memory window of up to 16 MiB. A miss can
+require decoding the entire member and checking the rest of a solid block.
+The helper refuses a protected file over the default 1 GiB member limit.
+Moving an archive with an unlocked mount ends that session. Open it again
+to authorize the new location.
+
+#### Read ordinary files
 
 Opening the folder does not unpack the whole archive. An application
 that reads a compressed member, including a thumbnail generator, can
@@ -226,7 +290,7 @@ You can also run `fusermount3 -u "$path"` or press Ctrl+C in the original
 terminal. Idle
 folders close after 900 seconds by default. `--idle-seconds` accepts
 1 through 86400. An open file or directory keeps the folder alive.
-A local archive in a single regular file can be renamed or moved on
+Without `--include-protected`, a single local file can move on
 the same file system while the folder stays open. The folder path stays
 the same. The label in `--list` follows a verified move. The first read
 may wait for ArcForge to check the listing again. Keep the original name

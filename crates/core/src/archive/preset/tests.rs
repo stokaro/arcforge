@@ -32,6 +32,7 @@ fn every_create_setting() -> CreatePreset {
         recovery_record: Some(5),
         recovery_volumes: Some(RarRecoveryVolumes::Percent(10)),
         outputs: Some(CreateOutputs::One),
+        name_pattern: None,
         destination: Some(DestinationPolicy::Folder(full("backup"))),
         filter: Some(
             FilterRules::from_json(
@@ -251,8 +252,8 @@ fn what_is_not_a_preset_is_refused_with_the_setting() {
         }
     }
     assert_eq!(
-        Preset::from_value(&json!({"version": 2, "kind": "sync", "new": true})),
-        Err(PresetError::NewerVersion { version: 2 })
+        Preset::from_value(&json!({"version": 3, "kind": "sync", "new": true})),
+        Err(PresetError::NewerVersion { version: 3 })
     );
 }
 
@@ -976,7 +977,7 @@ fn a_file_that_is_no_preset_file_is_refused_whole() {
         (
             json!({"version": 1, "presets": [good, {
                 "name": "Later",
-                "preset": {"version": 2, "kind": "create"},
+                "preset": {"version": 3, "kind": "create"},
             }]})
             .to_string(),
             "newer ArcForge",
@@ -1271,4 +1272,94 @@ fn compression_controls_reject_values_the_writer_cannot_apply() {
         },
         S::VolumeSize,
     );
+}
+
+#[test]
+fn a_name_pattern_covers_one_input_several_and_the_selected_folder() {
+    let saved = json!({
+        "version": 2, "kind": "create", "format": "7z",
+        "name_pattern": "Weekly-{name}-final",
+        "destination": {"place": "beside"}
+    });
+    let preset = Preset::from_value(&saved).unwrap();
+    assert_eq!(preset.to_value(), saved);
+    let Preset::Create(values) = preset else {
+        unreachable!()
+    };
+    let folder = full("Reports");
+    let inputs = [folder.join("café.txt"), folder.join("week.txt")];
+    let settings = Settings::default();
+    let one = resolve_create(&create(&values, &inputs[..1]), &settings);
+    assert_eq!(
+        one.destination,
+        Destination::Path(folder.join("Weekly-café.txt-final.7z"))
+    );
+    assert!(one.static_problems().is_empty());
+    let many = resolve_create(&create(&values, &inputs), &settings);
+    assert_eq!(
+        many.destination,
+        Destination::Path(folder.join("Weekly-Reports-final.7z"))
+    );
+    let mut request = create(&values, &inputs);
+    request.path = Some(full("Chosen.7z"));
+    let chosen = resolve_create(&request, &settings);
+    assert_eq!(chosen.destination, Destination::Path(full("Chosen.7z")));
+    let legacy = json!({"version":1,"kind":"create","format":"7z"});
+    assert_eq!(Preset::from_value(&legacy).unwrap().to_value(), legacy);
+}
+
+#[test]
+fn a_name_pattern_never_writes_a_path_or_exceeds_one_portable_component() {
+    let value = |text: &str| json!({"version":2,"kind":"create","name_pattern":text});
+    for text in [
+        "",
+        "ambiguous",
+        "{name}-{name}",
+        "{other}-{name}",
+        "/{name}",
+        "../{name}",
+        r"..\{name}",
+        "C:{name}",
+        "{name} ",
+        "{name}.",
+        "NUL.{name}",
+        "{name}\n",
+        "bad\u{202e}{name}",
+        "{name}*",
+    ] {
+        assert!(Preset::from_value(&value(text)).is_err(), "{text:?}");
+    }
+    let mut older = value("Weekly-{name}");
+    older["version"] = json!(1);
+    assert!(Preset::from_value(&older).is_err());
+    let Preset::Create(values) = Preset::from_value(&value("Weekly-{name}")).unwrap() else {
+        unreachable!()
+    };
+    let inputs = [full(&"a".repeat(250))];
+    let request = create(&values, &inputs);
+    let plan = resolve_create(&request, &Settings::default());
+    assert!(!plan.static_problems().is_empty());
+    assert_eq!(plan.destination, Destination::Ask);
+}
+
+#[test]
+fn a_name_pattern_checks_a_real_fallback_stem_only_after_source_selection() {
+    let values = CreatePreset {
+        format: Some(PresetFormat::Zip),
+        name_pattern: Some(NamePattern::parse(&format!("{}{{name}}", "a".repeat(245))).unwrap()),
+        ..Default::default()
+    };
+    let settings = Settings::default();
+    let preflight = resolve_create(&create(&values, &[]), &settings);
+    assert!(preflight.suggested_name.is_none());
+    assert!(preflight.static_problems().is_empty());
+    let sources = [full("One").join("a"), full("Two").join("b")];
+    let cross_folder = resolve_create(&create(&values, &sources), &settings);
+    assert!(
+        cross_folder
+            .static_problems()
+            .iter()
+            .any(|issue| issue.setting == PresetSetting::NamePattern)
+    );
+    assert_eq!(cross_folder.destination, Destination::Ask);
 }

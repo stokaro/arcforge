@@ -15,6 +15,7 @@ use std::sync::mpsc;
 
 mod cache_measure;
 mod nested;
+mod protected;
 mod rename;
 
 pub(super) fn private() -> TempDir {

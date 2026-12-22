@@ -2,63 +2,27 @@
 //! recognizes one, what it offers for it, and the small archive the
 //! program check converts.
 
+use crate::archive::lha::{FORMAT, LhaProvider, recognizes};
 use crate::archive::registry::{ArchiveProvider, OpenedArchive, ProviderSource};
-use crate::archive::zip_metadata::policy::EXTRACT_DEFAULT;
 use crate::archive::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken,
-    FilenamePolicy, FormatCapabilities, MetadataOperation, MetadataPolicy, ProviderDescriptor,
+    FilenamePolicy, ProviderDescriptor,
 };
 
-pub(crate) const FORMAT: &str = "lha";
-/// The methods libarchive decodes: stored, the LZHUFF windows of 8, 32 and
-/// 64 KiB, and the directory marker, which has no data.
-pub(crate) const METHODS: [&str; 4] = ["lh0", "lh5", "lh6", "lh7"];
-
-const POLICY: MetadataPolicy = MetadataPolicy::new(
-    MetadataOperation::Extract,
-    "Extract files with filesystem defaults. Owners, groups and modes recorded in the archive are shown and not applied.",
-    &[EXTRACT_DEFAULT],
-);
-
-/// The provider record's format, read through the helper. Its open goes
-/// through the source layer, which copies the helper's output and opens the
-/// copy with the TAR reader; [`ArchiveProvider::open`] alone refuses.
-pub(crate) struct HelperProvider;
-
-impl HelperProvider {
-    pub(crate) fn describe() -> ProviderDescriptor {
-        ProviderDescriptor {
-            id: super::PROVIDER.into(),
-            version: env!("CARGO_PKG_VERSION").into(),
-            variants: vec![FormatCapabilities {
-                id: FORMAT.into(),
-                label: "LHA archive".into(),
-                extension: "lzh".into(),
-                operations: vec![
-                    ArchiveCapability::List,
-                    ArchiveCapability::Info,
-                    ArchiveCapability::Preview,
-                    ArchiveCapability::Extract,
-                    ArchiveCapability::Hash,
-                ],
-                preview_compression: METHODS.map(String::from).to_vec(),
-                extraction_compression: METHODS.map(String::from).to_vec(),
-                write_compression: Vec::new(),
-                write_encryption: Vec::new(),
-                encrypted_content: false,
-                encrypted_headers: false,
-                multi_disk: false,
-                solid_streams: false,
-                metadata_policies: vec![POLICY],
-                write: false,
-            }],
-        }
-    }
-}
+/// The optional reference adapter. Use a separate registry. It runs only
+/// on an explicit request and is never a fallback for damaged archives.
+pub struct HelperProvider;
 
 impl ArchiveProvider for HelperProvider {
     fn descriptor(&self) -> ProviderDescriptor {
-        Self::describe()
+        let mut descriptor = LhaProvider.descriptor();
+        descriptor.id = super::PROVIDER.into();
+        for variant in &mut descriptor.variants {
+            variant
+                .operations
+                .retain(|op| *op != ArchiveCapability::Test);
+        }
+        descriptor
     }
 
     fn recognizes(&self, prefix: &[u8]) -> bool {
@@ -82,38 +46,6 @@ impl ArchiveProvider for HelperProvider {
                 .into(),
         ))
     }
-}
-
-/// Whether `prefix` starts with an LHA member header, as libarchive's own
-/// check reads one: the method between dashes at offset 2, the header
-/// level at offset 20, and the attribute byte that levels 1 to 3 fix at
-/// 0x20. Levels 0 and 1 also carry a checksum of the header, which must
-/// match when the prefix holds the header.
-pub(crate) fn recognizes(prefix: &[u8]) -> bool {
-    if prefix.len() < 22 || prefix[0] == 0 {
-        return false;
-    }
-    let method = &prefix[2..7];
-    if method[0] != b'-' || method[1] != b'l' || method[4] != b'-' {
-        return false;
-    }
-    let level = prefix[20];
-    let known = match (method[2], method[3]) {
-        (b'h', b'0'..=b'7' | b'd') => level == 0 || (level <= 3 && prefix[19] == 0x20),
-        (b'z', b's' | b'4' | b'5') => level == 0,
-        _ => false,
-    };
-    if !known {
-        return false;
-    }
-    if level <= 1 {
-        let size = usize::from(prefix[0]);
-        if let Some(header) = prefix.get(2..2 + size) {
-            let sum = header.iter().fold(0u8, |sum, &byte| sum.wrapping_add(byte));
-            return sum == prefix[1];
-        }
-    }
-    true
 }
 
 /// The file the program check expects back.
