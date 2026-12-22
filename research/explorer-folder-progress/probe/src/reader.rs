@@ -38,6 +38,21 @@ pub fn list(path: &Path) -> Any<Value> {
     Ok(json!({"rows": count, "first_ms": first, "ms": ms(started)}))
 }
 
+/// The raw result of the first directory query.
+pub fn find(path: &Path) -> Any<Value> {
+    use windows::Win32::Storage::FileSystem::{FindClose, FindFirstFileW, WIN32_FIND_DATAW};
+    let name = crate::provider::wide(&path.join("*"));
+    let mut data = WIN32_FIND_DATAW::default();
+    // SAFETY: a terminated pattern and a live output record.
+    let result = unsafe {
+        FindFirstFileW(windows::core::PCWSTR(name.as_ptr()), &mut data).inspect(|h| {
+            let _ = FindClose(*h);
+        })
+    };
+    let exists = std::fs::exists(path.join("Folder 00001"));
+    Ok(json!({"find": format!("{result:?}"), "known_child": format!("{exists:?}")}))
+}
+
 pub fn walk(path: &Path) -> Any<Value> {
     let started = Instant::now();
     let mut todo = vec![path.to_owned()];

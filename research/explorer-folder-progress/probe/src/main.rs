@@ -122,7 +122,7 @@ fn populate(
 /// What another program sees when the provider cannot fill a folder.
 fn refuse(base: &Path) -> Any<Value> {
     let mut out = json!({});
-    for refuse in 1..=3 {
+    for refuse in 1..=2 {
         let provider = Provider::start(
             base,
             Layout::parse("nested", 1000),
@@ -135,8 +135,8 @@ fn refuse(base: &Path) -> Any<Value> {
             },
         )?;
         let view = provider.publish_top()?;
-        let first = finish(child(&["list", &view.to_string_lossy()])?);
-        let again = finish(child(&["list", &view.to_string_lossy()])?);
+        let first = finish(child(&["find", &view.to_string_lossy()])?);
+        let again = finish(child(&["find", &view.to_string_lossy()])?);
         let state = provider.state(&view)?;
         out[refuse.to_string()] = json!({"first": first, "again": again, "state": state, "events": provider.events(), "close": provider.stop().err().map(|e| e.to_string())});
     }
@@ -284,6 +284,7 @@ fn main() -> Any<()> {
         ["refuse", base] => refuse(Path::new(base)),
         ["reads", base, scenario] => reads(Path::new(base), scenario),
         ["list", path] => reader::list(&PathBuf::from(path)),
+        ["find", path] => reader::find(Path::new(path)),
         ["walk", path] => reader::walk(&PathBuf::from(path)),
         ["write", path] => reader::write(&PathBuf::from(path)),
         ["read", path, cancel] => reader::read(Path::new(path), cancel.parse()?),
