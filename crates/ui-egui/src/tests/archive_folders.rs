@@ -114,7 +114,7 @@ fn an_archive_folder_uses_the_open_version_and_reports_omitted_entries() {
     let mut workspace = opened_workspace(&fixture, &context);
     assert_eq!(file_command(&workspace), None);
     workspace.set_archive_folders(
-        |path, expected, check| {
+        |path, expected, check, _| {
             let (revision, interpretation) = expected.unwrap();
             assert!(path.is_file());
             assert_eq!(interpretation, Some("zip@0"));
@@ -139,6 +139,35 @@ fn an_archive_folder_uses_the_open_version_and_reports_omitted_entries() {
 }
 
 #[test]
+fn opening_a_large_folder_shows_how_far_it_is_until_it_is_canceled() {
+    let fixture = Fixture::new(b"proof.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_archive_folders(
+        |_, _, check, progress| {
+            progress(1024, 100_000);
+            loop {
+                check()?;
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        },
+        no_show,
+    );
+    workspace.dispatch_command(WorkspaceCommand::OpenAsFolder, &context);
+    assert_eq!(workspace.status, "Opening archive as a folder…");
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !workspace.status.ends_with("1024 of 100000 entries") {
+        assert!(std::time::Instant::now() < until, "{}", workspace.status);
+        workspace.poll_archive_folders();
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert!(workspace.archive_folders.cancel());
+    finish_opening(&mut workspace);
+    assert!(workspace.error.is_none(), "{:?}", workspace.error);
+    assert_eq!(workspace.status, "Opening the folder was canceled.");
+}
+
+#[test]
 fn archive_folder_commands_refuse_staged_unavailable_or_stale_documents() {
     let fixture = Fixture::new(b"proof.txt");
     let context = egui::Context::default();
@@ -146,13 +175,13 @@ fn archive_folder_commands_refuse_staged_unavailable_or_stale_documents() {
         ArchiveWorkspace::default(),
         workspace_with_staged_deletion(&fixture, &context),
     ] {
-        workspace.set_archive_folders(|_, _, _| panic!("the helper started"), no_show);
+        workspace.set_archive_folders(|_, _, _, _| panic!("the helper started"), no_show);
         assert_eq!(file_command(&workspace), Some(false));
         workspace.dispatch_command(WorkspaceCommand::OpenAsFolder, &context);
         assert!(!workspace.file_job_active());
     }
     let mut workspace = opened_workspace(&fixture, &context);
-    workspace.set_archive_folders(|_, _, _| panic!("the helper started"), no_show);
+    workspace.set_archive_folders(|_, _, _, _| panic!("the helper started"), no_show);
     workspace.source_changed = true;
     assert_eq!(file_command(&workspace), Some(false));
     workspace.source_changed = false;
@@ -199,7 +228,7 @@ fn the_menu_uses_prepared_properties_and_the_actual_provider_capability() {
     let mut doc = fixture.document();
     Arc::get_mut(&mut doc).unwrap().properties.header_encrypted = Some(true);
     let mut workspace = ArchiveWorkspace::default();
-    workspace.set_archive_folders(|_, _, _| panic!("the helper started"), no_show);
+    workspace.set_archive_folders(|_, _, _, _| panic!("the helper started"), no_show);
     workspace.document = Some(doc);
     assert_eq!(
         file_command(&workspace),
@@ -216,7 +245,7 @@ fn the_menu_uses_prepared_properties_and_the_actual_provider_capability() {
     encoder.write_all(b"year,total\n2026,1\n").unwrap();
     encoder.finish().unwrap();
     let mut workspace = ArchiveWorkspace::default();
-    workspace.set_archive_folders(|_, _, _| panic!("the helper started"), no_show);
+    workspace.set_archive_folders(|_, _, _, _| panic!("the helper started"), no_show);
     workspace.open(path, &context);
     finish_job(&mut workspace);
     assert!(
@@ -242,7 +271,7 @@ fn the_menu_uses_prepared_properties_and_the_actual_provider_capability() {
 fn a_refresh_never_retargets_a_menu_item_or_a_command_search_result() {
     use arcforge_platform_fs::archive_folders::{MountKey, MountedArchive};
     let mut workspace = ArchiveWorkspace::default();
-    workspace.set_archive_folders(|_, _, _| unreachable!(), no_show);
+    workspace.set_archive_folders(|_, _, _, _| unreachable!(), no_show);
     let mounted = |id| MountedArchive {
         key: MountKey {
             id,
@@ -272,7 +301,7 @@ fn a_refresh_never_retargets_a_menu_item_or_a_command_search_result() {
         "a cached choice cannot move under the pointer"
     );
     workspace.archive_folders = Default::default();
-    workspace.set_archive_folders(|_, _, _| unreachable!(), no_show);
+    workspace.set_archive_folders(|_, _, _, _| unreachable!(), no_show);
     workspace.archive_folders.mounts = vec![mounted(2)];
     assert_ne!(unmount(&workspace).unwrap(), original);
     workspace.blocks_selection = true;
@@ -285,7 +314,7 @@ fn a_routed_archive_open_cannot_race_a_pending_folder_request() {
     let second = Fixture::new(b"replacement.txt");
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
-    workspace.set_archive_folders(|_, _, _| Ok(0), no_show);
+    workspace.set_archive_folders(|_, _, _, _| Ok(0), no_show);
     workspace.dispatch_command(WorkspaceCommand::OpenAsFolder, &context);
     let generation = workspace.generation;
     workspace.open_routed_archive(second.path.clone(), &context);
@@ -309,7 +338,7 @@ fn the_folder_action_runs_for_a_new_window_and_an_existing_document() {
             ArchiveWorkspace::default()
         };
         workspace.set_archive_folders(
-            |path, expected, check| {
+            |path, expected, check, _| {
                 assert!(path.is_file());
                 assert_eq!(expected.unwrap().1, Some("zip@0"));
                 check()?;
@@ -344,7 +373,7 @@ fn opening_as_a_folder_from_a_file_manager_preserves_staged_edits() {
     let fixture = Fixture::new(b"proof.txt");
     let context = egui::Context::default();
     let mut workspace = workspace_with_staged_deletion(&fixture, &context);
-    workspace.set_archive_folders(|_, _, _| panic!("the helper started"), no_show);
+    workspace.set_archive_folders(|_, _, _, _| panic!("the helper started"), no_show);
     workspace.file_manager_action_on_owned_archive(
         &fixture.path,
         crate::ArchiveFileAction::OpenAsFolder,
@@ -390,7 +419,7 @@ mod protection {
         let fixture = protected_zip();
         let context = egui::Context::default();
         let mut workspace = opened_workspace(&fixture, &context);
-        workspace.set_archive_folders(|_, _, _| Ok(3), no_show);
+        workspace.set_archive_folders(|_, _, _, _| Ok(3), no_show);
         workspace.set_protected_folder_action(|_, _, _, _| panic!("credentials not offered"));
         let questions = script_alerts(&mut workspace, &[Cancel, Action(0), Action(1)]);
         let prompts = prompt(&mut workspace, &[None]);
@@ -415,7 +444,7 @@ mod protection {
         let fixture = protected_zip();
         let context = egui::Context::default();
         let mut workspace = opened_workspace(&fixture, &context);
-        workspace.set_archive_folders(|_, _, _| panic!("opening without consent"), no_show);
+        workspace.set_archive_folders(|_, _, _, _| panic!("opening without consent"), no_show);
         workspace.set_protected_folder_action(|path, (revision, format), password, check| {
             assert!(path.is_file());
             assert!(!revision.is_empty());
@@ -469,7 +498,7 @@ mod protection {
             document: Some(doc),
             ..Default::default()
         };
-        workspace.set_archive_folders(|_, _, _| panic!("name disclosure"), no_show);
+        workspace.set_archive_folders(|_, _, _, _| panic!("name disclosure"), no_show);
         workspace.set_protected_folder_action(|_, _, _, _| panic!("stale choice"));
         let alerts = script_alerts(&mut workspace, &[Cancel, Action(0)]);
         let prompts = prompt(&mut workspace, &[]);
@@ -496,7 +525,7 @@ fn closing_a_folder_checks_the_chosen_windows_view_again() {
     use arcforge_platform_fs::archive_folders::{MountKey, MountedArchive};
     let mut workspace = ArchiveWorkspace::default();
     let context = egui::Context::default();
-    workspace.set_archive_folders(|_, _, _| unreachable!(), no_show);
+    workspace.set_archive_folders(|_, _, _, _| unreachable!(), no_show);
     workspace.set_windows_folder_session(
         || {
             vec![MountedArchive {
@@ -524,7 +553,7 @@ fn closing_a_folder_checks_the_chosen_windows_view_again() {
 fn archive_folder_titles_preserve_names_and_disambiguate_case_variants() {
     use arcforge_platform_fs::archive_folders::{MountKey, MountedArchive};
     let mut workspace = ArchiveWorkspace::default();
-    workspace.set_archive_folders(|_, _, _| unreachable!(), no_show);
+    workspace.set_archive_folders(|_, _, _, _| unreachable!(), no_show);
     workspace.archive_folders.mounts = [
         ("Field Guide.zip", "mount-1"),
         ("Field Notes.zip", "mount-2"),

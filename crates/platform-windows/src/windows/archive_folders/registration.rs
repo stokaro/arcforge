@@ -16,10 +16,12 @@ use windows_api::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, Lo
 use windows_api::Win32::UI::Shell::{FOLDERID_LocalAppData, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
 use windows_api::core::{GUID, PCWSTR, w};
 
-use super::{access, members, read, wide};
+use super::{access, read, wide};
 
 const ID: GUID = GUID::from_u128(0x0621df01_afd0_42b1_a529_34b7397f21ea);
-const MARKER: &[u8] = b"org.stokaro.arcforge/archive-folders/v1";
+const MARKER: &[u8] = b"org.stokaro.arcforge/archive-folders/v2";
+/// Earlier versions created every folder in advance and told Windows so.
+const EAGER_MARKER: &[u8] = b"org.stokaro.arcforge/archive-folders/v1";
 
 pub(super) struct Registration {
     path: PathBuf,
@@ -136,7 +138,6 @@ impl Registration {
             _lock: lock,
             _base: pin,
         };
-        members::recover(&registration.path)?;
         Ok(registration)
     }
 
@@ -191,8 +192,11 @@ fn reserve(base: &Path) -> io::Result<(PathBuf, File)> {
     for n in 1..=32 {
         let path = candidate(n);
         if let Ok(file) = access::inspect(&path)
-            && owned(&file).unwrap_or(false)
+            && let Ok(Some(marker)) = marker(&file)
         {
+            if marker != MARKER {
+                register(&path, CF_REGISTER_FLAG_UPDATE)?;
+            }
             return Ok((path, file));
         }
     }
@@ -207,7 +211,7 @@ fn reserve(base: &Path) -> io::Result<(PathBuf, File)> {
         if directory.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
             return Err(io::Error::other("The archive folder changed during setup."));
         }
-        if let Err(error) = register(&path) {
+        if let Err(error) = register(&path, CF_REGISTER_FLAG_NONE) {
             drop(directory);
             let _ = fs::remove_dir(&path);
             return Err(error);
@@ -224,7 +228,9 @@ fn reserve(base: &Path) -> io::Result<(PathBuf, File)> {
     ))
 }
 
-fn register(path: &Path) -> io::Result<()> {
+/// Only a root with one of our markers may be updated. Never take over
+/// another sync provider.
+fn register(path: &Path, flag: CF_REGISTER_FLAGS) -> io::Result<()> {
     let descriptor = CF_SYNC_REGISTRATION {
         StructSize: size_of::<CF_SYNC_REGISTRATION>() as u32,
         ProviderName: w!("ArcForge"),
@@ -241,7 +247,7 @@ fn register(path: &Path) -> io::Result<()> {
             Modifier: CF_HYDRATION_POLICY_MODIFIER_NONE,
         },
         Population: CF_POPULATION_POLICY {
-            Primary: CF_POPULATION_POLICY_ALWAYS_FULL,
+            Primary: CF_POPULATION_POLICY_FULL,
             Modifier: CF_POPULATION_POLICY_MODIFIER_NONE,
         },
         InSync: CF_INSYNC_POLICY_NONE,
@@ -249,18 +255,25 @@ fn register(path: &Path) -> io::Result<()> {
         PlaceholderManagement: CF_PLACEHOLDER_MANAGEMENT_POLICY_DEFAULT,
     };
     let name = wide(path);
+    // The helper alone puts folders into the root. Windows must not ask
+    // for the content of the root itself.
+    let flags = flag | CF_REGISTER_FLAG_DISABLE_ON_DEMAND_POPULATION_ON_ROOT;
     // SAFETY: registration inputs remain valid until the call returns.
-    // No UPDATE flag. Never take over an existing sync provider.
-    unsafe { CfRegisterSyncRoot(PCWSTR(name.as_ptr()), &descriptor, &policies, CF_REGISTER_FLAG_NONE) }
+    unsafe { CfRegisterSyncRoot(PCWSTR(name.as_ptr()), &descriptor, &policies, flags) }
         .map_err(|e| io::Error::other(format!("Open as folder needs local NTFS storage and Windows Cloud Files. Use Extract instead. {e}")))
 }
 
 fn owned(file: &File) -> io::Result<bool> {
+    Ok(marker(file)?.is_some())
+}
+
+/// Our marker on this very directory, if it has one.
+fn marker(file: &File) -> io::Result<Option<&'static [u8]>> {
     let mut buffer = [0_u64; 2048];
     let mut count = 0;
     let offset = offset_of!(CF_SYNC_ROOT_STANDARD_INFO, SyncRootIdentity);
     // SAFETY: an aligned, initialized output covers the fixed header and
-    // the variable identity. Only compare the exact expected marker.
+    // the variable identity. Only compare the exact expected markers.
     unsafe {
         CfGetSyncRootInfoByHandle(
             access::handle(file),
@@ -269,14 +282,18 @@ fn owned(file: &File) -> io::Result<bool> {
             size_of_val(&buffer) as u32,
             Some(&mut count),
         )?;
-        if (count as usize) < offset + MARKER.len() {
-            return Ok(false);
-        }
         let info = &*buffer.as_ptr().cast::<CF_SYNC_ROOT_STANDARD_INFO>();
-        Ok(info.SyncRootIdentityLength as usize == MARKER.len()
-            && info.SyncRootFileId == access::file_id(file)?.1
-            && std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>().add(offset), MARKER.len())
-                == MARKER)
+        let length = info.SyncRootIdentityLength as usize;
+        if (count as usize) < offset
+            || count as usize - offset < length
+            || info.SyncRootFileId != access::file_id(file)?.1
+        {
+            return Ok(None);
+        }
+        let found = std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>().add(offset), length);
+        Ok([MARKER, EAGER_MARKER]
+            .into_iter()
+            .find(|marker| *marker == found))
     }
 }
 

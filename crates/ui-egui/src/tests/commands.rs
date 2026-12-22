@@ -195,7 +195,7 @@ fn every_command_has_a_menu_item_or_a_reason_for_none() {
     let mut workspace = opened_workspace(&fixture, &context);
     workspace.set_managed_windows();
     #[cfg(any(windows, target_os = "linux"))]
-    workspace.set_archive_folders(|_, _, _| unreachable!(), |_, _| unreachable!());
+    workspace.set_archive_folders(|_, _, _, _| unreachable!(), |_, _| unreachable!());
     // Windows and Linux list the remembered passwords only with a store.
     workspace.set_credential_store(RememberedPasswords::new(Arc::new(MemoryStore::new(
         StoreKind::SecretService,
@@ -242,7 +242,7 @@ fn each_edition_has_the_commands_the_table_gives_it() {
     let mut workspace = opened_workspace(&fixture, &context);
     workspace.set_managed_windows();
     #[cfg(any(windows, target_os = "linux"))]
-    workspace.set_archive_folders(|_, _, _| unreachable!(), |_, _| unreachable!());
+    workspace.set_archive_folders(|_, _, _, _| unreachable!(), |_, _| unreachable!());
     for &edition in EVERY {
         workspace.edition = edition;
         let found = find_commands(&workspace.desktop_menus());
@@ -369,7 +369,7 @@ fn commands_document_lists_the_menus_of_this_system() {
     let mut workspace = ArchiveWorkspace::default();
     workspace.set_managed_windows();
     #[cfg(any(windows, target_os = "linux"))]
-    workspace.set_archive_folders(|_, _, _| unreachable!(), |_, _| unreachable!());
+    workspace.set_archive_folders(|_, _, _, _| unreachable!(), |_, _| unreachable!());
     #[cfg(windows)]
     let commands = find_commands(&workspace.desktop_menus());
     #[cfg(target_os = "linux")]

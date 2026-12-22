@@ -6,6 +6,8 @@ mod consent;
 
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use arcforge_core::archive::{ArchiveCapability, ArchiveLimits, CancellationToken, FilenamePolicy};
 #[cfg(windows)]
@@ -20,9 +22,14 @@ use arcforge_platform_fs::archive_folders::MountOutcome;
 use zeroize::Zeroizing;
 
 /// The file manager accepts the folder only after the installed helper opens
-/// the same interpretation and metadata revision as the workspace.
-pub type MountArchive =
-    fn(&Path, Option<(&str, Option<&str>)>, &dyn Fn() -> Result<(), String>) -> Result<u64, String>;
+/// the same interpretation and metadata revision as the workspace. A helper
+/// that prepares many entries first reports how many of them are done.
+pub type MountArchive = fn(
+    &Path,
+    Option<(&str, Option<&str>)>,
+    &dyn Fn() -> Result<(), String>,
+    &dyn Fn(u64, u64),
+) -> Result<u64, String>;
 
 /// Mount one authorized view. The helper must check the supplied revision
 /// and interpretation before it makes any decrypted content available.
@@ -74,6 +81,7 @@ enum Outcome {
 struct Pending {
     generation: u64,
     reply: Receiver<Result<Outcome, String>>,
+    progress: Arc<Mutex<Option<(u64, u64)>>>,
     cancel: Option<CancellationToken>,
 }
 
@@ -302,6 +310,8 @@ impl ArchiveWorkspace {
         let cancel =
             (!matches!(command, WorkspaceCommand::UnmountArchive(_))).then(CancellationToken::new);
         let token = cancel.clone();
+        let progress = Arc::new(Mutex::new(None));
+        let reported = progress.clone();
         let context = context.clone();
         let spawn = std::thread::Builder::new()
             .name("archive-folder-command".into())
@@ -371,7 +381,13 @@ impl ArchiveWorkspace {
                                     }
                                 }
                             } else {
-                                (actions.mount)(snapshot.path(), Some(expected), &current)?
+                                let report = |done, total| {
+                                    if let Ok(mut latest) = reported.lock() {
+                                        *latest = Some((done, total));
+                                    }
+                                    context.request_repaint_after(Duration::from_millis(100));
+                                };
+                                (actions.mount)(snapshot.path(), Some(expected), &current, &report)?
                             };
                             let mut message = match omitted {
                                 0 => "Opened the archive as a read-only folder.".into(),
@@ -399,6 +415,7 @@ impl ArchiveWorkspace {
         self.archive_folders.pending = Some(Pending {
             generation: self.generation,
             reply,
+            progress,
             cancel,
         });
         self.error = None;
@@ -417,7 +434,7 @@ impl ArchiveWorkspace {
             if !state.mounts.is_empty()
                 && let Some(context) = &self.repaint
             {
-                context.request_repaint_after(std::time::Duration::from_secs(1));
+                context.request_repaint_after(Duration::from_secs(1));
             }
         }
         if let Some(listing) = &state.listing {
@@ -438,7 +455,17 @@ impl ArchiveWorkspace {
             return;
         }
         let result = match job.reply.try_recv() {
-            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Empty) => {
+                let latest = job
+                    .progress
+                    .lock()
+                    .ok()
+                    .and_then(|mut latest| latest.take());
+                if let Some((done, total)) = latest {
+                    self.status = format!("Opening archive as a folder… {done} of {total} entries");
+                }
+                return;
+            }
             Err(TryRecvError::Disconnected) => Err("The archive folder worker stopped.".into()),
             Ok(result) => result,
         };

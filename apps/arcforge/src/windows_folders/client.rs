@@ -15,6 +15,7 @@ const STALE: &str = "The archive folder is no longer open.";
 const POLL: Duration = Duration::from_millis(100);
 type Listing = Mutex<Vec<MountedArchive>>;
 type Check<'a> = &'a dyn Fn() -> Result<(), String>;
+type Report<'a> = &'a dyn Fn(u64, u64);
 
 static CLIENT: Mutex<Option<Client>> = Mutex::new(None);
 // The reader owns its snapshot. A crashed helper disappears from the menu
@@ -116,11 +117,32 @@ impl Client {
     }
 
     fn request(&mut self, message: Value, check: Check<'_>) -> Result<Value, String> {
+        self.request_with(message, check, &|_, _| {})
+    }
+
+    fn request_with(
+        &mut self,
+        message: Value,
+        check: Check<'_>,
+        report: Report<'_>,
+    ) -> Result<Value, String> {
         check()?;
         self.send(message)?;
         let mut stopped = None;
         loop {
-            match self.replies.recv_timeout(POLL) {
+            let reply = match self.replies.recv_timeout(POLL) {
+                Ok(value) if value.get("progress").is_some() => {
+                    let row = &value["progress"];
+                    if let (Some(done), Some(total)) = (row[0].as_u64(), row[1].as_u64())
+                        && stopped.is_none()
+                    {
+                        report(done, total);
+                    }
+                    Err(mpsc::RecvTimeoutError::Timeout)
+                }
+                reply => reply,
+            };
+            match reply {
                 Ok(value) => {
                     // Drain the response even after cancellation. A late
                     // successful open must release the new view, not leave
@@ -189,6 +211,7 @@ pub(super) fn open(
     path: &Path,
     expected: Option<(&str, Option<&str>)>,
     check: Check<'_>,
+    report: Report<'_>,
 ) -> Result<u64, String> {
     let (revision, interpretation) = expected.ok_or("Open the archive before opening a folder.")?;
     let path = std::path::absolute(path).map_err(|e| e.to_string())?;
@@ -200,11 +223,12 @@ pub(super) fn open(
         Some(client) => client,
         None => guard.insert(Client::start().map_err(|e| e.to_string())?),
     };
-    let result = client.request(
+    let result = client.request_with(
         json!({
             "open": path, "revision": revision, "interpretation": interpretation, "watch": true
         }),
         check,
+        report,
     )?;
     let folder = key(&result).ok_or(DISCONNECTED)?;
     if let Err(error) = client.show(&folder, check) {

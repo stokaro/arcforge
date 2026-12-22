@@ -3,27 +3,41 @@
 
 use std::io;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, TryLockError};
-use std::time::Duration;
 
-use arcforge_core::archive::folder_index::{FolderIndex, FolderPlatform, ItemId};
+use arcforge_core::archive::folder_index::{FolderIndex, FolderItem, FolderPlatform, ItemId};
 use arcforge_core::archive::{
     ArchiveLimits, CacheLimits, CancellationToken, DecodedCache, EntryKind, ExtractionLimits,
-    FilenamePolicy, PositionedReads, open_archive,
+    FilenamePolicy, FolderReadProgress, FolderReaders, PositionedReads, StreamLimits, open_archive,
 };
-use arcforge_platform_windows::archive_folders::{Entry, Source};
+use arcforge_platform_windows::archive_folders::{Entry, Source, TRANSFER_CHUNK, Transfer};
 
 const CACHE: CacheLimits = CacheLimits {
     max_files: 64,
     max_bytes: 1024 * 1024 * 1024,
 };
 
+/// Files that decode at the same time. Each takes a decoder's memory and
+/// one set of private copies.
+const READERS: usize = 3;
+
 pub(super) struct Archive {
     index: FolderIndex,
     reads: PositionedReads,
-    cache: Mutex<DecodedCache>,
-    omitted: AtomicU64,
+    readers: FolderReaders,
+    omitted: u64,
+}
+
+/// The size of an item in Explorer, or None for a directory. Explorer
+/// would retain decrypted bytes even if the helper crashed. Leave out a
+/// locked file and one that cannot be read in full.
+fn shown(item: &FolderItem) -> Option<Option<u64>> {
+    match item.kind {
+        EntryKind::Directory => Some(None),
+        EntryKind::File if !item.encrypted && item.data_entry.is_some() => {
+            item.size.filter(|size| *size <= CACHE.max_bytes).map(Some)
+        }
+        _ => None,
+    }
 }
 
 fn entry_id(value: u64) -> io::Result<ItemId> {
@@ -66,16 +80,24 @@ impl Archive {
         .map_err(io::Error::other)?;
         let cache =
             DecodedCache::for_folder(snapshot, CACHE, &limits, cancel).map_err(io::Error::other)?;
+        let hidden = index.items().filter(|item| shown(item).is_none()).count();
         Ok(Self {
-            omitted: AtomicU64::new(index.omissions().len() as u64),
+            omitted: (index.omissions().len() + hidden) as u64,
             index,
             reads: cache.direct_reads().clone(),
-            cache: Mutex::new(cache),
+            readers: FolderReaders::new(cache, READERS),
         })
     }
 
+    fn has_children(&self, id: ItemId) -> bool {
+        let shown = |&id: &ItemId| self.index.item(id).and_then(shown).is_some();
+        self.index
+            .children(id)
+            .is_some_and(|children| children.iter().any(shown))
+    }
+
     pub(super) fn omitted(&self) -> u64 {
-        self.omitted.load(Ordering::Acquire)
+        self.omitted
     }
 }
 
@@ -95,39 +117,21 @@ impl Source for Archive {
                 .index
                 .item(id)
                 .ok_or_else(|| io::Error::other("Missing archive entry."))?;
-            let size = match item.kind {
-                EntryKind::Directory => None,
-                EntryKind::File
-                    if !item.encrypted
-                        && item.data_entry.is_some()
-                        && item.size.is_some_and(|size| size <= CACHE.max_bytes) =>
-                {
-                    item.size
-                }
-                _ => {
-                    // Explorer would retain decrypted bytes even if the
-                    // helper crashed. Do not publish a locked or fake file.
-                    self.omitted.fetch_add(1, Ordering::Relaxed);
-                    continue;
-                }
+            let Some(size) = shown(item) else {
+                continue;
             };
             rows.push(Entry {
                 id: id.get() as u64,
                 name: item.name().into(),
                 size,
                 modified: item.modified.utc_seconds,
+                empty: size.is_none() && !self.has_children(id),
             });
         }
         Ok(rows)
     }
 
-    fn read(
-        &self,
-        id: u64,
-        offset: u64,
-        count: usize,
-        canceled: Arc<AtomicBool>,
-    ) -> io::Result<Vec<u8>> {
+    fn read(&self, id: u64, offset: u64, length: u64, out: &dyn Transfer) -> io::Result<()> {
         let id = entry_id(id)?;
         let item = self
             .index
@@ -137,56 +141,49 @@ impl Source for Archive {
         let entry = item
             .data_entry
             .ok_or_else(|| io::Error::other("Missing archive payload."))?;
-        let len = item
-            .size
-            .ok_or_else(|| io::Error::other("Unknown file size."))?;
-        if count > 1024 * 1024
-            || len
-                .checked_sub(offset)
-                .is_none_or(|left| left < count as u64)
-        {
-            return Err(io::Error::from(io::ErrorKind::InvalidInput));
-        }
-        let token = CancellationToken::from_shared_flag(canceled);
-        let limits = ArchiveLimits::default();
-        // Cloud Files may keep the bytes after this callback. A positioned
-        // read of a stored ZIP member only verifies a range, so hydrate
-        // from the same complete, checked stream as a compressed member.
-        let mut cache = loop {
-            if token.is_cancelled() {
-                return Err(io::Error::from(io::ErrorKind::Interrupted));
-            }
-            match self.cache.try_lock() {
-                Ok(cache) => break cache,
-                Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(10)),
-                Err(TryLockError::Poisoned(_)) => {
-                    return Err(io::Error::other("Decoded archive cache unavailable."));
-                }
-            }
+        let end = offset
+            .checked_add(length)
+            .filter(|end| item.size.is_some_and(|size| *end <= size))
+            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+        let token = CancellationToken::from_shared_flag(out.canceled());
+        // The reader can cancel and Explorer shows progress. Neither time
+        // nor the distance to the file may end the read. Requests also
+        // come from thumbnails, so keep the memory limit of such work.
+        let limits = StreamLimits {
+            decoder_memory: StreamLimits::default().decoder_memory,
+            ..StreamLimits::user_started()
         };
-        let mut bytes = Vec::with_capacity(count);
-        while bytes.len() < count {
-            let at = offset + bytes.len() as u64;
-            let left = count - bytes.len();
-            let part = if let Some(bytes) = cache
-                .read_at(entry, at, left, &limits, &token)
-                .map_err(io::Error::other)?
-            {
-                bytes
-            } else {
-                cache
-                    .prepare_folder_read(&self.index, id, &token)
-                    .map_err(io::Error::other)?;
-                cache
-                    .read_at(entry, at, left, &limits, &token)
-                    .map_err(io::Error::other)?
-                    .ok_or_else(|| io::Error::other("Missing decoded archive entry."))?
-            };
-            if part.is_empty() || part.len() > left {
-                return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
-            }
-            bytes.extend_from_slice(&part);
-        }
-        Ok(bytes)
+        let checks = ArchiveLimits::default();
+        // Windows may keep the bytes after this request. A positioned
+        // read of a stored ZIP member only verifies a range, so serve it
+        // from the same complete, checked stream as a compressed member.
+        let mut progress = |at: FolderReadProgress<'_>| out.decoding(at.decoded, at.total);
+        self.readers
+            .read(&self.index, id, &limits, &token, &mut progress, |cache| {
+                let mut at = offset;
+                let mut chunk = Vec::with_capacity(TRANSFER_CHUNK);
+                while at < end {
+                    let size = (end - at).min(TRANSFER_CHUNK as u64) as usize;
+                    chunk.clear();
+                    while chunk.len() < size {
+                        let part = cache
+                            .read_at(
+                                entry,
+                                at + chunk.len() as u64,
+                                size - chunk.len(),
+                                &checks,
+                                &token,
+                            )
+                            .map_err(io::Error::other)?
+                            .filter(|part| !part.is_empty())
+                            .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))?;
+                        chunk.extend_from_slice(&part);
+                    }
+                    out.send(&chunk)?;
+                    at += size as u64;
+                }
+                Ok(())
+            })
+            .map_err(io::Error::other)?
     }
 }

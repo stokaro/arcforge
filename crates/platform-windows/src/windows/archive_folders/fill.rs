@@ -1,0 +1,364 @@
+//! Fill a folder when a program first looks into it. Windows holds the
+//! listing back until the last batch, so nobody sees a part as the whole.
+
+use std::collections::BTreeSet;
+use std::io;
+use std::mem::offset_of;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard};
+use std::time::Duration;
+
+use windows_api::Win32::Foundation::{
+    ERROR_ALREADY_EXISTS, NTSTATUS, STATUS_CLOUD_FILE_UNSUCCESSFUL,
+};
+use windows_api::Win32::Storage::CloudFilters::*;
+use windows_api::core::HRESULT;
+
+use super::members::{self, BATCH, Rows};
+use super::read::{self, FileKey};
+use super::{Entry, Source};
+
+/// A batch takes well under a second. Do not let a stuck one hold up the
+/// cleanup of other folders, which tries again later.
+const SETTLE: Duration = Duration::from_secs(10);
+
+struct Fill {
+    view: u64,
+    key: FileKey,
+    stop: AtomicBool,
+    /// Windows gave up on this request and must not get an answer.
+    abandoned: AtomicBool,
+}
+
+#[derive(Default)]
+pub(super) struct Fills {
+    running: Mutex<Vec<Arc<Fill>>>,
+    changed: Condvar,
+    failed: Mutex<BTreeSet<u64>>,
+}
+
+pub(super) static FILLS: LazyLock<Fills> = LazyLock::new(Fills::default);
+
+impl Fills {
+    fn running(&self) -> MutexGuard<'_, Vec<Arc<Fill>>> {
+        self.running.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Look the source up under the lock. A folder that is closing either
+    /// has no source any more or finds this request and stops it.
+    fn begin(
+        &self,
+        view: u64,
+        key: FileKey,
+        source: impl FnOnce(u64) -> Option<Arc<dyn Source>>,
+    ) -> Option<Running<'_>> {
+        let mut running = self.running();
+        let source = source(view)?;
+        let fill = Arc::new(Fill {
+            view,
+            key,
+            stop: AtomicBool::new(false),
+            abandoned: AtomicBool::new(false),
+        });
+        running.push(fill.clone());
+        Some(Running {
+            fills: self,
+            source,
+            fill,
+        })
+    }
+
+    fn cancel(&self, key: FileKey) {
+        let running = self.running();
+        let live = |fill: &&Arc<Fill>| fill.key == key && !fill.abandoned.load(Ordering::Acquire);
+        if let Some(fill) = running.iter().find(live) {
+            fill.abandoned.store(true, Ordering::Release);
+            fill.stop.store(true, Ordering::Release);
+        }
+    }
+
+    /// Archive folders with a request that failed since the last call. To
+    /// other programs a directory that Windows could not fill looks empty,
+    /// so the folder cannot stay open.
+    pub(super) fn failed(&self) -> BTreeSet<u64> {
+        std::mem::take(&mut *self.failed.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// Stop the requests of a closed folder and wait for them, so that no
+    /// file appears while the folder is being removed.
+    pub(super) fn settle(&self, view: u64) {
+        let running = self.running();
+        for fill in running.iter().filter(|fill| fill.view == view) {
+            fill.stop.store(true, Ordering::Release);
+        }
+        let _ = self.changed.wait_timeout_while(running, SETTLE, |running| {
+            running.iter().any(|fill| fill.view == view)
+        });
+    }
+}
+
+struct Running<'a> {
+    fills: &'a Fills,
+    source: Arc<dyn Source>,
+    fill: Arc<Fill>,
+}
+
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        self.fills
+            .running()
+            .retain(|fill| !Arc::ptr_eq(fill, &self.fill));
+        self.fills.changed.notify_all();
+    }
+}
+
+impl Running<'_> {
+    /// Send every child, the last batch marked as such, or fail once.
+    fn serve(
+        &self,
+        item: u64,
+        send: impl Fn(&[Entry], usize, bool) -> io::Result<()>,
+        fail: impl FnOnce(),
+    ) {
+        let done = catch_unwind(AssertUnwindSafe(|| -> io::Result<()> {
+            let entries = self.source.children(item)?;
+            let mut left = entries.as_slice();
+            loop {
+                if self.fill.stop.load(Ordering::Acquire) {
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
+                if !self.source.current() {
+                    return Err(io::Error::other("The archive changed."));
+                }
+                let (batch, rest) = left.split_at(left.len().min(BATCH));
+                send(batch, entries.len(), rest.is_empty())?;
+                if rest.is_empty() {
+                    return Ok(());
+                }
+                left = rest;
+            }
+        }));
+        if matches!(done, Ok(Ok(()))) || self.fill.abandoned.load(Ordering::Acquire) {
+            return;
+        }
+        if !self.fill.stop.load(Ordering::Acquire) {
+            let mut failed = self.fills.failed.lock().unwrap_or_else(|e| e.into_inner());
+            failed.insert(self.fill.view);
+        }
+        fail();
+    }
+}
+
+pub(super) unsafe extern "system" fn cancel(
+    raw: *const CF_CALLBACK_INFO,
+    _: *const CF_CALLBACK_PARAMETERS,
+) {
+    // SAFETY: Cloud Files supplies the record for the callback's lifetime.
+    if let Some(info) = unsafe { raw.as_ref() } {
+        FILLS.cancel(read::key(info));
+    }
+}
+
+pub(super) unsafe extern "system" fn fetch(
+    raw: *const CF_CALLBACK_INFO,
+    _: *const CF_CALLBACK_PARAMETERS,
+) {
+    // SAFETY: Cloud Files supplies the record for the callback's lifetime.
+    let Some(info) = (unsafe { raw.as_ref() }) else {
+        return;
+    };
+    let fail = || {
+        // Do not mark the directory as complete.
+        let flags = CF_OPERATION_TRANSFER_PLACEHOLDERS_FLAG_NONE;
+        let _ = transfer(info, None, 0, flags, STATUS_CLOUD_FILE_UNSUCCESSFUL);
+    };
+    // SAFETY: the record's identity stays valid through our return.
+    let request = unsafe { members::identity_of(info) };
+    let Some((running, view, item)) = request.and_then(|(view, item)| {
+        let running = FILLS.begin(view, read::key(info), |view| read::STATE.source(view))?;
+        Some((running, view, item))
+    }) else {
+        return fail();
+    };
+    running.serve(
+        item,
+        |entries, total, last| {
+            let mut rows = Rows::new(view, entries, false)?;
+            let flags = if last {
+                CF_OPERATION_TRANSFER_PLACEHOLDERS_FLAG_DISABLE_ON_DEMAND_POPULATION
+            } else {
+                CF_OPERATION_TRANSFER_PLACEHOLDERS_FLAG_NONE
+            };
+            transfer(info, Some(&mut rows), total, flags, NTSTATUS(0))
+        },
+        fail,
+    );
+}
+
+fn transfer(
+    info: &CF_CALLBACK_INFO,
+    rows: Option<&mut Rows>,
+    total: usize,
+    flags: CF_OPERATION_TRANSFER_PLACEHOLDERS_FLAGS,
+    status: NTSTATUS,
+) -> io::Result<()> {
+    let rows = rows.map_or(&mut [][..], Rows::as_mut_slice);
+    let mut params = CF_OPERATION_PARAMETERS {
+        ParamSize: (offset_of!(CF_OPERATION_PARAMETERS, Anonymous)
+            + size_of::<CF_OPERATION_PARAMETERS_0_4>()) as u32,
+        Anonymous: CF_OPERATION_PARAMETERS_0 {
+            TransferPlaceholders: CF_OPERATION_PARAMETERS_0_4 {
+                Flags: flags,
+                CompletionStatus: status,
+                PlaceholderTotalCount: total as i64,
+                PlaceholderArray: rows.as_mut_ptr(),
+                PlaceholderCount: rows.len() as u32,
+                EntriesProcessed: 0,
+            },
+        },
+    };
+    let operation = read::operation(info, CF_OPERATION_TYPE_TRANSFER_PLACEHOLDERS);
+    // SAFETY: the rows own every name and identity they point to, and
+    // outlive this synchronous call.
+    let sent = unsafe { CfExecute(&operation, &mut params) };
+    // An earlier, canceled request can have left some of the files behind.
+    // Nobody else may write here, so they are the same ones.
+    let exists = HRESULT::from_win32(ERROR_ALREADY_EXISTS.0);
+    let failed = rows
+        .iter()
+        .map(|row| row.Result)
+        .find(|result| result.is_err() && *result != exists);
+    match (failed, sent) {
+        (Some(result), _) => result.ok().map_err(io::Error::from),
+        (None, Err(error)) if error.code() != exists => Err(error.into()),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Transfer;
+    use super::*;
+    use std::cell::{Cell, RefCell};
+
+    struct Children(usize);
+
+    impl Source for Children {
+        fn current(&self) -> bool {
+            true
+        }
+
+        fn children(&self, _: u64) -> io::Result<Vec<Entry>> {
+            Ok((0..self.0)
+                .map(|n| Entry {
+                    id: n as u64 + 2,
+                    name: format!("{n}"),
+                    size: Some(0),
+                    modified: None,
+                    empty: false,
+                })
+                .collect())
+        }
+
+        fn read(&self, _: u64, _: u64, _: u64, _: &dyn Transfer) -> io::Result<()> {
+            Err(io::ErrorKind::Unsupported.into())
+        }
+    }
+
+    const FOLDER: FileKey = (1, 2, 0);
+
+    fn begin(fills: &Fills, view: u64, count: usize) -> Running<'_> {
+        fills
+            .begin(view, FOLDER, |_| Some(Arc::new(Children(count))))
+            .unwrap()
+    }
+
+    /// Batch sizes, the last one negated, and whether the request failed.
+    fn answers(running: &Running<'_>, before: impl Fn(usize)) -> (Vec<isize>, bool) {
+        let (sent, failed) = (RefCell::new(Vec::new()), Cell::new(false));
+        running.serve(
+            1,
+            |rows, _, last| {
+                let n = rows.len() as isize;
+                sent.borrow_mut().push(if last { -n } else { n });
+                before(sent.borrow().len());
+                Ok(())
+            },
+            || failed.set(true),
+        );
+        (sent.into_inner(), failed.get())
+    }
+
+    #[test]
+    fn only_the_last_batch_completes_a_folder() {
+        let fills = Fills::default();
+        let n = BATCH as isize;
+        for (count, sent) in [
+            (0, vec![0]),
+            (3, vec![-3]),
+            (BATCH, vec![-n]),
+            (2 * BATCH + 1, vec![n, n, -1]),
+        ] {
+            assert_eq!(answers(&begin(&fills, 7, count), |_| {}), (sent, false));
+        }
+        assert!(fills.running().is_empty());
+    }
+
+    #[test]
+    fn a_canceled_listing_stops_unanswered_and_the_next_one_is_complete() {
+        let fills = Fills::default();
+        let n = BATCH as isize;
+        let first = begin(&fills, 7, 3 * BATCH);
+        let second = begin(&fills, 7, 3 * BATCH);
+        assert_eq!(answers(&first, |_| fills.cancel(FOLDER)), (vec![n], false));
+        assert_eq!(answers(&second, |_| {}), (vec![n, n, -n], false));
+    }
+
+    #[test]
+    fn closing_waits_for_its_own_requests_and_answers_them() {
+        let fills = Fills::default();
+        let other = begin(&fills, 8, 1);
+        let closing = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let running = begin(&fills, 7, 3 * BATCH);
+            let closed = scope.spawn(|| {
+                closing.store(true, Ordering::Release);
+                fills.settle(7);
+                fills.running().iter().all(|fill| fill.view == 8)
+            });
+            let (sent, failed) = answers(&running, |_| {
+                while !running.fill.stop.load(Ordering::Acquire) {
+                    std::thread::yield_now();
+                }
+            });
+            assert_eq!((sent.len(), failed), (1, true));
+            assert!(fills.failed().is_empty());
+            drop(running);
+            assert!(closed.join().unwrap());
+        });
+        assert!(closing.into_inner());
+        assert_eq!(answers(&other, |_| {}), (vec![-1], false));
+        assert!(fills.begin(7, FOLDER, |_| None).is_none());
+    }
+
+    #[test]
+    fn a_failed_batch_or_reader_reports_the_archive_folder_once() {
+        let fills = Fills::default();
+        let failed = Cell::new(0);
+        begin(&fills, 7, 2 * BATCH).serve(
+            1,
+            |_, _, _| Err(io::Error::other("disk full")),
+            || failed.set(failed.get() + 1),
+        );
+        begin(&fills, 7, 1).serve(
+            1,
+            |_, _, _| panic!("defect"),
+            || failed.set(failed.get() + 1),
+        );
+        assert_eq!(failed.get(), 2);
+        assert_eq!(fills.failed(), BTreeSet::from([7]));
+        assert!(fills.failed().is_empty());
+        assert!(fills.running().is_empty());
+    }
+}
