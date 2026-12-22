@@ -737,7 +737,9 @@ command DLL and Explorer process do no work for the reader.
   window. It passes through folders that hold nothing but one folder. Every
   other folder fills when a program looks into it. Windows holds that
   listing back until the last batch, so a program sees all entries or none.
-  A canceled request leaves the folder unfilled for the next reader. If a
+  Requests for the same folder take turns, because Windows loses track of
+  them otherwise. A canceled request leaves the folder unfilled for the next
+  reader. If a
   folder cannot be filled for another reason, Windows shows it as empty and
   reports no error. The helper then closes the whole view.
 - **Reads.** Full hydration lets Windows keep local file data. For that

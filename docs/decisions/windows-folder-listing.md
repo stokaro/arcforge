@@ -67,6 +67,12 @@ agreed unless noted.
   an unchanged value keep it alive.
 - 120 callbacks can block at the same time, and a cancellation still
   arrives at once.
+- A program that gives up on a listing makes Windows ask for the folder
+  again, up to 90 times for eight programs in a row. While several of those
+  requests sent their batches side by side, the next listing waited for more
+  than 45 s in 18 of 18 runs on x64, whatever ArcForge answered. One request
+  at a time took 2 to 5 s in all 10 runs. ArcForge therefore fills a folder
+  for one request at a time.
 - A folder that the provider refused to fill looked empty to another
   program, without an error. Opening a known name inside it returned error
   389. An empty listing would hide the failure, so ArcForge closes the

@@ -420,8 +420,13 @@ def check_canceled_listing(helper):
     event(f"Interrupted listings of {files} files: {results}")
     assert None in results, "No listing was interrupted"
     assert set(results) <= {None, files}
+    # Several requests of the ended programs still wait. The next program
+    # may not wait for the timeout of one that got lost.
     start = time.monotonic()
-    assert len(os.listdir(folder)) == files
+    following = subprocess.run(
+        [sys.executable, "-IBS", "-c", LIST, str(folder)], capture_output=True, text=True, timeout=45,
+    )
+    assert following.stdout.strip() == str(files), following
     event(f"The next listing was complete after {time.monotonic() - start:.1f} s")
     # The helper closes a view that it could not fill within 250 ms.
     time.sleep(1)

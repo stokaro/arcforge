@@ -56,6 +56,11 @@ impl Fills {
         self.running.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Wait for another request that fills the same folder. When programs
+    /// give up on a listing, Windows asks again, dozens of times. If those
+    /// requests send their batches side by side, it loses track of them, and
+    /// the next listing waits for minutes.
+    ///
     /// Look the source up under the lock. A folder that is closing either
     /// has no source any more or finds this request and stops it.
     fn begin(
@@ -64,7 +69,13 @@ impl Fills {
         key: FileKey,
         source: impl FnOnce(u64) -> Option<Arc<dyn Source>>,
     ) -> Option<Running<'_>> {
-        let mut running = self.running();
+        let running = self.running();
+        let mut running = self
+            .changed
+            .wait_while(running, |running| {
+                running.iter().any(|fill| fill.key == key)
+            })
+            .unwrap_or_else(|e| e.into_inner());
         let source = source(view)?;
         let fill = Arc::new(Fill {
             view,
@@ -286,11 +297,13 @@ mod tests {
         }
     }
 
-    const FOLDER: FileKey = (1, 2, 0);
+    fn folder(view: u64) -> FileKey {
+        (1, 2, view as i64)
+    }
 
     fn begin(fills: &Fills, view: u64, count: usize) -> Running<'_> {
         fills
-            .begin(view, FOLDER, |_| Some(Arc::new(Children(count))))
+            .begin(view, folder(view), |_| Some(Arc::new(Children(count))))
             .unwrap()
     }
 
@@ -330,9 +343,39 @@ mod tests {
         let fills = Fills::default();
         let n = BATCH as isize;
         let first = begin(&fills, 7, 3 * BATCH);
-        let second = begin(&fills, 7, 3 * BATCH);
-        assert_eq!(answers(&first, |_| fills.cancel(FOLDER)), (vec![n], false));
-        assert_eq!(answers(&second, |_| {}), (vec![n, n, -n], false));
+        std::thread::scope(|scope| {
+            let next = scope.spawn(|| answers(&begin(&fills, 7, 3 * BATCH), |_| {}));
+            let stopped = answers(&first, |_| fills.cancel(folder(7)));
+            assert_eq!(stopped, (vec![n], false));
+            drop(first);
+            assert_eq!(next.join().unwrap(), (vec![n, n, -n], false));
+        });
+    }
+
+    #[test]
+    fn requests_for_one_folder_take_turns() {
+        let fills = Fills::default();
+        let first = begin(&fills, 7, 1);
+        let open = AtomicBool::new(true);
+        let looked = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let next = scope.spawn(|| {
+                let source = |_| {
+                    looked.store(true, Ordering::Release);
+                    let open = open.load(Ordering::Acquire);
+                    open.then(|| Arc::new(Children(1)) as Arc<dyn Source>)
+                };
+                fills.begin(7, folder(7), source).is_none()
+            });
+            // Another folder does not wait.
+            assert_eq!(answers(&begin(&fills, 8, 1), |_| {}), (vec![-1], false));
+            std::thread::sleep(Duration::from_millis(50));
+            assert!(!looked.load(Ordering::Acquire));
+            // The folder closes before the next request has its turn.
+            open.store(false, Ordering::Release);
+            drop(first);
+            assert!(next.join().unwrap());
+        });
     }
 
     #[test]
@@ -361,7 +404,7 @@ mod tests {
             assert!(closed.join().unwrap());
         });
         assert_eq!(answers(&other, |_| {}), (vec![-1], false));
-        assert!(fills.begin(7, FOLDER, |_| None).is_none());
+        assert!(fills.begin(7, folder(7), |_| None).is_none());
     }
 
     #[test]
@@ -389,7 +432,6 @@ mod tests {
     fn a_refused_answer_to_a_canceled_listing_keeps_the_folder_and_the_next_one() {
         let fills = Fills::default();
         let first = begin(&fills, 7, 3 * BATCH);
-        let second = begin(&fills, 7, 3 * BATCH);
         std::thread::scope(|scope| {
             // Windows refuses the batch first and calls back a bit later.
             first.serve(
@@ -397,7 +439,7 @@ mod tests {
                 |_, _, _| {
                     scope.spawn(|| {
                         std::thread::sleep(Duration::from_millis(50));
-                        fills.cancel(FOLDER);
+                        fills.cancel(folder(7));
                     });
                     Err(read::refusal())
                 },
@@ -405,7 +447,9 @@ mod tests {
             );
         });
         assert!(!fills.failed(7));
+        drop(first);
         let n = BATCH as isize;
-        assert_eq!(answers(&second, |_| {}), (vec![n, n, -n], false));
+        let next = begin(&fills, 7, 3 * BATCH);
+        assert_eq!(answers(&next, |_| {}), (vec![n, n, -n], false));
     }
 }
