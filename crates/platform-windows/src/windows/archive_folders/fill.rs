@@ -31,6 +31,13 @@ struct Fill {
     abandoned: AtomicBool,
 }
 
+/// Probe only: what to do with a canceled listing.
+fn mode() -> &'static str {
+    static MODE: LazyLock<String> =
+        LazyLock::new(|| std::env::var("ARCFORGE_FILL_MODE").unwrap_or_default());
+    &MODE
+}
+
 impl Fill {
     fn abandon(&self) {
         self.abandoned.store(true, Ordering::Release);
@@ -176,7 +183,13 @@ pub(super) unsafe extern "system" fn cancel(
 ) {
     // SAFETY: Cloud Files supplies the record for the callback's lifetime.
     if let Some(info) = unsafe { raw.as_ref() } {
-        FILLS.cancel(read::key(info));
+        read::note(format_args!(
+            "fill cancel key={:x} request={}",
+            info.TransferKey, info.RequestKey
+        ));
+        if mode() != "ignore" {
+            FILLS.cancel(read::key(info));
+        }
     }
 }
 
@@ -201,19 +214,55 @@ pub(super) unsafe extern "system" fn fetch(
     }) else {
         return fail();
     };
+    read::note(format_args!(
+        "fill begin key={:x} request={} item={item}",
+        info.TransferKey, info.RequestKey
+    ));
     running.serve(
         item,
         |entries, total, last| {
+            let count = entries.len();
             let mut rows = Rows::new(view, entries, false)?;
             let flags = if last {
                 CF_OPERATION_TRANSFER_PLACEHOLDERS_FLAG_DISABLE_ON_DEMAND_POPULATION
             } else {
                 CF_OPERATION_TRANSFER_PLACEHOLDERS_FLAG_NONE
             };
-            transfer(info, Some(&mut rows), total, flags, NTSTATUS(0))
+            let done = transfer(info, Some(&mut rows), total, flags, NTSTATUS(0));
+            read::note(format_args!(
+                "fill sent key={:x} {count} last={last} {done:?}",
+                info.TransferKey
+            ));
+            done
         },
         fail,
     );
+    if running.fill.abandoned() {
+        let answer = match mode() {
+            "fail" => Some(STATUS_CLOUD_FILE_UNSUCCESSFUL),
+            "canceled" => Some(windows_api::Win32::Foundation::STATUS_CLOUD_FILE_REQUEST_CANCELED),
+            "empty" => Some(NTSTATUS(0)),
+            _ => None,
+        };
+        if let Some(status) = answer {
+            let done = transfer(
+                info,
+                None,
+                0,
+                CF_OPERATION_TRANSFER_PLACEHOLDERS_FLAG_NONE,
+                status,
+            );
+            read::note(format_args!(
+                "fill answered key={:x} {status:?} {done:?}",
+                info.TransferKey
+            ));
+        }
+    }
+    read::note(format_args!(
+        "fill end key={:x} abandoned={}",
+        info.TransferKey,
+        running.fill.abandoned()
+    ));
 }
 
 fn transfer(

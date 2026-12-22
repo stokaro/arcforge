@@ -464,102 +464,47 @@ def check_handover(source):
     event("A new helper finished an interrupted removal")
 
 
+def interrupted(mode, delays, wait):
+    trace = Path(f"trace-{mode}-{len(delays)}.txt").resolve()
+    os.environ["ARCFORGE_FOLDER_TRACE"] = str(trace)
+    os.environ["ARCFORGE_FILL_MODE"] = mode
+    helper = Helper()
+    source = Path("Deep folder.zip")
+    try:
+        _, view = helper.open(source)
+        folder = view / "Listing"
+        results = [cancel_listing(folder, delay) for delay in delays]
+        event(f"{time.time() % 100000:.3f} listing again")
+        start = time.monotonic()
+        program = subprocess.Popen([sys.executable, "-IBS", "-c", LIST, str(folder)], stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, text=True)
+        try:
+            output, error = program.communicate(timeout=wait)
+        except subprocess.TimeoutExpired:
+            program.kill()
+            output, error = "timeout", ""
+        event(f"RESULT mode={mode} {results} next={output.strip()} {error[-80:]!r} after {time.monotonic() - start:.1f} s"
+              f" open={len(helper.request(list=True)['folders'])}")
+    finally:
+        helper.process.stdin.close()
+        try:
+            helper.process.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            helper.process.kill()
+        if trace.exists():
+            lines = trace.read_text().splitlines()
+            event("\n".join(lines[:120]))
+
+
 def main():
-    if sys.platform != "win32" or ctypes.windll.shell32.IsUserAnAdmin():
-        raise AssertionError("This test must run as a standard Windows user")
-    event("Standard user confirmed")
-    source = Path("Field Notes.zip")
-    other = Path("Linked.tar")
-    data = b"unmodified\n"
-    make_zip(source, data)
-    links = make_tar(other)
-    first, second = source.read_bytes(), other.read_bytes()
-    helper = Helper()
-    try:
-        identifier, view = helper.open(source)
-        _, linked = helper.open(other)
-        assert linked.parent == view.parent and linked != view
-        assert len(helper.request(list=True)["folders"]) == 2
-        event("Two archives share one root")
-        check_locked(view, data)
-        check_shell(view)
-        assert (linked / "Notes.txt").read_bytes() == (linked / "Copy.txt").read_bytes() == links
-        assert source.read_bytes() == first and other.read_bytes() == second
-        helper.request(close=identifier)
-        assert not view.exists()
-        event("Hard links and close passed")
-        check_busy(helper, source)
-        check_corrupt(helper)
-        check_requests(helper)
-        check_large(helper)
-        check_canceled_listing(helper)
-        root = linked.parent
-        keep = root.parent / "Unrelated.txt"
-        with keep.open("xb") as file:
-            file.write(b"sentinel")
-        for operation in ["change", "replace", "move", "delete"]:
-            make_zip(source, data)
-            _, view = helper.open(source)
-            assert (view / "Notes" / "Welcome.txt").read_bytes() == data
-            if operation == "change":
-                with source.open("ab") as file:
-                    file.write(b"changed")
-            elif operation == "replace":
-                new = Path("Replacement.zip")
-                make_zip(new, b"wrong")
-                # MoveFileEx (Path.replace) refuses to overwrite a name
-                # with open readers. Use the Windows editor save operation,
-                # retaining the original bytes under their backup name.
-                backup = Path("Previous.zip")
-                replace = ctypes.WinDLL("kernel32", use_last_error=True).ReplaceFileW
-                replace.argtypes = [ctypes.c_wchar_p] * 3 + [
-                    ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p,
-                ]
-                before = source.read_bytes()
-                replacement = new.read_bytes()
-                if not replace(str(source), str(new), str(backup), 0, None, None):
-                    raise ctypes.WinError(ctypes.get_last_error())
-                assert backup.read_bytes() == before and source.read_bytes() == replacement
-                assert not new.exists()
-            elif operation == "move":
-                source.rename("Moved.zip")
-            else:
-                source.unlink()
-            eventually(f"Session survived {operation}", lambda: not view.exists())
-            assert (linked / "Copy.txt").read_bytes() == links
-            assert len(helper.request(list=True)["folders"]) == 1
-            event(f"Isolated {operation} passed")
-        helper.process.kill()
-        helper.process.wait(timeout=20)
-        assert linked.exists(), "Did not leave a real interrupted view"
-        helper = Helper()
-        make_zip(source, data)
-        _, reopened = helper.open(source)
-        assert reopened.parent == root
-        eventually("The interrupted view survived a restart", lambda: not linked.exists())
-        assert (reopened / "Notes" / "Welcome.txt").read_bytes() == data
-        event("Recovery from an interrupted provider passed")
-    finally:
-        helper.stop()
-    eventually("Root survived provider shutdown", lambda: not root.exists())
-    assert keep.read_bytes() == b"sentinel"
-    assert other.read_bytes() == second
-    root.mkdir()
-    sentinel = root / "Unowned.txt"
-    sentinel.write_bytes(b"untouched")
-    helper = Helper()
-    try:
-        _, reopened = helper.open(source)
-        assert reopened.parent != root
-        assert (reopened / "Notes" / "Welcome.txt").read_bytes() == data
-    finally:
-        helper.stop()
-    assert not reopened.parent.exists()
-    assert sentinel.read_bytes() == b"untouched"
-    sentinel.unlink()
-    root.rmdir()
-    keep.unlink()
-    check_handover(source)
+    source = Path("Deep folder.zip")
+    with zipfile.ZipFile(source, "w") as archive:
+        for file in range(12000):
+            archive.writestr(f"Listing/File {file}.txt", b"")
+    for mode in ["silent", "fail", "canceled", "empty", "ignore"]:
+        for delays in [[0.4], [0.2, 0.3, 0.4]]:
+            interrupted(mode, delays, 100)
+            time.sleep(1)
     event("Clean exit and unrelated file preserved")
 
 

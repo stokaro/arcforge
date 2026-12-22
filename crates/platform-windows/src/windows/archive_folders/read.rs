@@ -27,6 +27,34 @@ const REPORT_INTERVAL: Duration = Duration::from_millis(250);
 /// right after it. Never tell requests apart by this key alone.
 pub(super) type FileKey = (i64, i64, i64);
 
+/// Probe only: append one line to the file named in the environment.
+pub(super) fn note(text: std::fmt::Arguments<'_>) {
+    use std::io::Write;
+    static FILE: LazyLock<Option<Mutex<std::fs::File>>> = LazyLock::new(|| {
+        let path = std::env::var_os("ARCFORGE_FOLDER_TRACE")?;
+        std::fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(path)
+            .ok()
+            .map(Mutex::new)
+    });
+    if let Some(file) = &*FILE {
+        let at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis()
+            % 100_000_000;
+        let thread = std::thread::current().id();
+        let _ = writeln!(
+            lock(file),
+            "{:>9}.{:03} {thread:?} {text}",
+            at / 1000,
+            at % 1000
+        );
+    }
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -345,6 +373,10 @@ unsafe extern "system" fn cancel(
         if let (Some(info), Some(params)) = (raw.as_ref(), params.as_ref()) {
             let range = params.Anonymous.Cancel.Anonymous.FetchData;
             let end = range.FileOffset.saturating_add(range.Length);
+            note(format_args!(
+                "read cancel key={:x} {}..{end} flags={:?}",
+                info.TransferKey, range.FileOffset, params.Anonymous.Cancel.Flags
+            ));
             STATE.cancel(key(info), range.FileOffset, end);
         }
     }
@@ -384,16 +416,27 @@ unsafe extern "system" fn fetch(
     else {
         return denied();
     };
+    note(format_args!(
+        "read begin key={:x} item={item} {start}..{end}",
+        info.TransferKey
+    ));
     read.serve(
         item,
         |at, bytes| {
             transfer(info, at, bytes.len() as i64, NTSTATUS(0), Some(bytes))
                 .map_err(io::Error::from)
+                .inspect_err(|e| note(format_args!("read send error at={at} {e}")))
         },
         |at, length| {
-            let _ = transfer(info, at, length, STATUS_CLOUD_FILE_UNSUCCESSFUL, None);
+            let done = transfer(info, at, length, STATUS_CLOUD_FILE_UNSUCCESSFUL, None);
+            note(format_args!("read failed at={at} {done:?}"));
         },
     );
+    note(format_args!(
+        "read end key={:x} abandoned={}",
+        info.TransferKey,
+        read.pending.abandoned()
+    ));
 }
 
 /// Address an operation to the request behind a callback.

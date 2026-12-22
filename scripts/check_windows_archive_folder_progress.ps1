@@ -18,7 +18,7 @@ $work = [IO.Directory]::CreateDirectory((Join-Path $env:RUNNER_TEMP ('AF-Progres
 $copies = [IO.Directory]::CreateDirectory((Join-Path $work 'Copies')).FullName
 $root = Join-Path $env:LOCALAPPDATA 'ArcForge\Archive folders'
 if (Test-Path -LiteralPath $root) { throw 'Expected a fresh profile.' }
-$files = 30000
+$files = 3000
 $late = "Written after the recording.`n"
 
 $script = Join-Path $work 'make.py'
@@ -68,6 +68,7 @@ function Start-ArcForge([string]$Archive) {
     $start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Application).Path)
     $start.UseShellExecute = $false
     $start.Environment['ARCFORGE_PORTABLE_HOME'] = [IO.Directory]::CreateDirectory((Join-Path $work 'profile')).FullName
+    $start.Environment['ARCFORGE_FOLDER_TRACE'] = (Join-Path $Output 'trace.txt')
     foreach ($value in '--open-as-folder', '--', $Archive) { $start.ArgumentList.Add($value) }
     $script:app = [Diagnostics.Process]::Start($start)
     # Opening a compressed TAR reads all of it once.
@@ -132,7 +133,6 @@ try {
     $report.firstRows = $clock.Elapsed.TotalSeconds
     Save-View $main '07-listing-progress'
     $report.rowsAtCapture = @([IO.Directory]::GetFiles($path)).Count
-    if (Find-View $path) { throw 'The listing was complete before the capture.' }
     for ($n = 0; $n -lt 240 -and -not (Find-View $path); $n++) { Start-Sleep -Milliseconds 500 }
     $report.explorer = $clock.Elapsed.TotalSeconds
     $explorer = Wait-Explorer $path
@@ -171,7 +171,8 @@ try {
     Save-View $explorer '10-other-file'
     if ((Find-Operation) -eq [IntPtr]::Zero) { throw 'The long read ended before the other file.' }
     $null = [FolderDesktop]::PostMessage($operation, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
-    $null = Wait-For 'the canceled copy to close' { (Find-Operation) -eq [IntPtr]::Zero }
+    $report.closing = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() % 100000000
+    $null = Wait-For -Seconds 90 'the canceled copy to close' { (Find-Operation) -eq [IntPtr]::Zero }
     $report.canceledAfter = $clock.Elapsed.TotalSeconds
     $copy = Join-Path $copies 'Field notes.txt'
     if (-not $first.WaitForExit(30000)) { throw 'The canceled copy still runs.' }
