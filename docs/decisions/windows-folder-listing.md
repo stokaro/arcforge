@@ -74,13 +74,13 @@ agreed unless noted.
   request at a time.
 - Windows can attach the next program to a listing it has canceled, without
   a new request. ArcForge fell silent after a cancellation, and that program
-  waited for minutes in about a third of the runs. A failure as the answer did
-  not help either. Skipping the batches that Windows refused once
-  made 9,952 of 12,000 files look like the whole folder. ArcForge now
-  ignores the cancellation. It offers a refused batch again until Windows
-  takes it, asks anew or the folder closes. The next listing was then complete
-  in all of 237 runs with 8 to 12 interrupted ones before it, after 25 s at
-  most for 30,000 files. A pause of up to 200 s in between changed nothing.
+  waited for minutes in 17 of 42 runs. A failure as the answer did not help
+  either. Skipping the batches that Windows refused once made 9,952 of 12,000
+  files look like the whole folder. ArcForge now ignores the cancellation. It
+  offers a refused batch again until Windows takes it, asks anew or the folder
+  closes. The next listing was then complete in all of 237 runs with 8 to 12
+  interrupted ones before it, after 25 s at most for 30,000 files. A pause of
+  up to 200 s in between changed nothing.
 - A folder that the provider refused to fill looked empty to another
   program, without an error. Opening a known name inside it returned error
   389. An empty listing would hide the failure, so ArcForge closes the
