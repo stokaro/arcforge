@@ -9,6 +9,7 @@ import sys
 import time
 import zipfile
 
+from check_linux_file_transfer import select_all_then
 from check_wayland_archive_go import keys, wait
 from check_wayland_window_captions import capture
 from check_x11_archive_open_scroll import active_window, xdotool
@@ -34,6 +35,13 @@ def navigate(path):
     keys("Return")
 
 
+def clipboard_has_only(original):
+    read = subprocess.run(["xclip", "-selection", "clipboard", "-t", "text/uri-list", "-o"],
+                          capture_output=True, text=True, timeout=5)
+    files = [line for line in read.stdout.splitlines() if line and not line.startswith("#")]
+    return read.returncode == 0 and files == [original.as_uri()]
+
+
 def visit(manager, point, output, inner):
     library = point / "Library"
     destination = output / f"Copy-{manager}"
@@ -49,7 +57,7 @@ def visit(manager, point, output, inner):
                     name = xdotool("getwindowname", window, stderr=subprocess.PIPE)
                 except subprocess.CalledProcessError as error:
                     # The prior window may have disappeared after getactivewindow.
-                    if "BadWindow" in (error.stderr or "") and active_window() != window:
+                    if "BadWindow" in (error.stderr or ""):
                         return None
                     raise
                 return window if title in name else None
@@ -81,11 +89,21 @@ def visit(manager, point, output, inner):
                     == b"Region,Amount\nNorth,420\n", "wrong budget")
             keys("alt+Left")
             stage("03-back", "Library", "atlas")
-            keys("ctrl+a")
-            keys("ctrl+c")
-            time.sleep(0.25)
+            # The address bar can retain keyboard focus after a history
+            # change. Click empty space in the single-item view first.
+            def focus_files():
+                xdotool("mousemove", "--window", window, "825", "530", "click", "1")
+                xdotool("mousemove", "20", "20")
+                time.sleep(0.4)
+
+            focus_files()
+            select_all_then("ctrl+c")
+            original = library / "Atlas.zip"
+            wait("original Atlas.zip URI on the clipboard", lambda: clipboard_has_only(original))
             navigate(destination)
             wait("copy destination", lambda: active(destination.name) == window)
+            focus_files()
+            require(clipboard_has_only(original), "lost original file on navigation")
             keys("ctrl+v")
             copied = destination / "Atlas.zip"
             wait("regular ZIP copied", lambda: copied.is_file() and copied.read_bytes() == inner)
