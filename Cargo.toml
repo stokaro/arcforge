@@ -65,6 +65,8 @@ flate2 = { version = "1", default-features = false, features = ["zlib-rs", "runt
 # before.
 miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-alloc"] }
 crc32fast = "1"
+# LHA members, using the checked tree traversal from the legacy archive study.
+delharc = { version = "=0.8.0", default-features = false, features = ["std", "no-unsafe-assertions"] }
 # Standalone compressed streams (#80): pure-Rust codecs only.
 # bzip2 defaults to libbz2-rs-sys, the Rust port of libbzip2; no C library.
 bzip2 = "=0.6.1"

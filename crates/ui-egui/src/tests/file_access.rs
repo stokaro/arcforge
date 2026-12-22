@@ -167,6 +167,32 @@ fn asked() -> Vec<(PathBuf, String)> {
     ASKED.take()
 }
 
+#[test]
+fn zstd_native_dictionary_never_needs_authority_over_the_parent_folder() {
+    let context = egui::Context::default();
+    let (mut workspace, state) = sandboxed(&context);
+    let folder = tempfile::tempdir().unwrap();
+    let archive = folder.path().join("Meeting notes.txt.zst");
+    fs::write(
+        &archive,
+        super::open_failure::zstd_fixture("zstd/with-dictionary.zst"),
+    )
+    .unwrap();
+    state.name(&archive);
+    workspace.set_desktop(Arc::new(super::open_failure::Shown::default()));
+    workspace.open(archive, &context);
+    finish_job(&mut workspace);
+    assert!(
+        workspace.file_access.is_none(),
+        "asking for the parent cannot supply a dictionary"
+    );
+    assert!(matches!(
+        workspace.open_failure,
+        Some(crate::open_failure::Pending::Ask(_))
+    ));
+    assert!(asked().is_empty());
+}
+
 /// A workspace in a sandbox that allows nothing yet.
 fn sandboxed(context: &egui::Context) -> (ArchiveWorkspace, Arc<State>) {
     let state = Arc::<State>::default();

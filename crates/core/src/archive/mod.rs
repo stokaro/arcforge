@@ -36,6 +36,8 @@ mod integrity;
 #[cfg(test)]
 mod interrupted_writer;
 mod inventory;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod lha;
 mod listing;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod mc_tree;

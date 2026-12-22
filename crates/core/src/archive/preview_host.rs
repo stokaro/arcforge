@@ -43,7 +43,7 @@ pub struct PreviewLimits {
     /// The most a private copy of a lent stream may hold, for a format
     /// whose provider reads only files, such as 7z, RAR or TAR from
     /// Explorer's `IStream`. 0 refuses those formats; a larger stream is
-    /// refused at this limit. ZIP is read in place and needs no copy.
+    /// refused at this limit. ZIP and LHA are read in place.
     pub lent_copy_bytes: u64,
 }
 
@@ -178,7 +178,7 @@ pub const PANIC_DIAGNOSTIC: &str = "the archive reader stopped unexpectedly";
 /// Open `source` and build its model, for `ticket`. Run it on a worker
 /// thread. The source, and any private copy of it, is dropped before this
 /// returns. A path is never copied: a split's parts are not joined. A lent
-/// stream is read in place (ZIP) or copied within `lent_copy_bytes`.
+/// stream is read in place (ZIP and LHA) or copied within `lent_copy_bytes`.
 ///
 /// A panic in a provider or the host's reader is contained here: the
 /// request ends `Unavailable(Unreadable)` with [`PANIC_DIAGNOSTIC`], and a

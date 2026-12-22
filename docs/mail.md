@@ -117,8 +117,21 @@ and `Content-ID` from the attachment's MAPI properties, and the
 attachment's modification time is the entry's time. The plain text body
 (`attBody`) is `Message.txt`. An attached Outlook message is
 `<name>.tnef`, the TNEF stream of its `PR_ATTACH_DATA_OBJ`, which can be
-opened in turn. The compressed RTF body (`PR_RTF_COMPRESSED`) is not
-decoded.
+opened in turn.
+
+The message's `PR_RTF_COMPRESSED` property in `attMAPIProps` becomes
+`Message.rtf`. An attachment with the same name becomes `Message (2).rtf`.
+The two entries contain the original body bytes and the attachment bytes
+respectively. ArcForge does not render Rich Text or run embedded objects.
+
+ArcForge checks the header and both lengths before exposing the body.
+For [LZFu](https://learn.microsoft.com/en-us/openspecs/exchange_server_protocols/ms-oxrtfcp/592e0b55-8b86-45ae-b9d1-b4830e2969ea)
+it checks the end reference and the compressed payload's CRC. For
+[uncompressed MELA](https://learn.microsoft.com/en-us/openspecs/exchange_server_protocols/ms-oxrtfcp/20dbae84-b3ef-407a-9e8b-11f748c7d845)
+the checksum field is ignored. The decoder uses a 4 KiB sliding window
+and reads the property again on demand. A damaged body produces a warning.
+Other readable parts stay available. Cancellation and resource limits
+still apply to the entire operation.
 
 ## Why ArcForge parses mail itself
 
