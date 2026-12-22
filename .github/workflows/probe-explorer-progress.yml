@@ -1,0 +1,37 @@
+name: Explorer progress probe
+
+on:
+  push:
+    branches: [probe/910-explorer-progress]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: ${{ matrix.part }} (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2025, windows-11-arm]
+        part: [reads, batches, large]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          cargo build --release --locked --target-dir "$env:RUNNER_TEMP\t"
+          exit $LASTEXITCODE
+        working-directory: research/explorer-folder-progress/probe
+      - name: Measure
+        shell: powershell
+        run: ./research/explorer-folder-progress/probe/run.ps1 -Probe "$env:RUNNER_TEMP\t\release\explorer-progress-probe.exe" -Part ${{ matrix.part }} -Output "$env:RUNNER_TEMP\out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: ${{ matrix.part }}-${{ matrix.runner }}
+          path: ${{ runner.temp }}/out
+          retention-days: 14
