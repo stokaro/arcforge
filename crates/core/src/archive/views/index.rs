@@ -169,6 +169,9 @@ pub(super) fn component(raw: &[u8]) -> String {
 }
 
 pub(super) struct Index<'a> {
+    /// Physical input when the parser switches to a payload address space.
+    input: Option<Arc<dyn ReadSource>>,
+    payload_map_bytes: u64,
     source: Arc<dyn ReadSource>,
     mark_path: std::path::PathBuf,
     meter: ReadMeter,
@@ -219,6 +222,8 @@ impl<'a> Index<'a> {
             memory: None,
             hash: Sha256::new().chain_update(source.len().to_le_bytes()),
             mark_path,
+            input: None,
+            payload_map_bytes: 0,
             source,
             entries: Vec::new(),
             items: Vec::new(),
@@ -227,6 +232,32 @@ impl<'a> Index<'a> {
             warnings: Vec::new(),
         }
     }
+    /// Keep the reads, deadlines and revision already accumulated while
+    /// checking a disk's headers. The following offsets refer to the
+    /// verified payload mapping, including blocks split across files.
+    pub(super) fn use_disk_mapping(
+        &mut self,
+        map: super::disk::Mapping,
+        origin: Arc<ImageOrigin>,
+    ) -> Span {
+        let map = Arc::new(map);
+        self.use_payload(
+            map.source(Arc::clone(&self.source), self.source.identity(), origin),
+            map.retained(),
+        );
+        Span::whole(self.source.len())
+    }
+
+    pub(super) fn disc_input(&self) -> Arc<dyn ReadSource> {
+        Arc::clone(&self.source)
+    }
+
+    pub(super) fn use_payload(&mut self, source: Arc<dyn ReadSource>, retained: u64) {
+        self.payload_map_bytes = self.payload_map_bytes.saturating_add(retained);
+        self.input.get_or_insert_with(|| Arc::clone(&self.source));
+        self.source = source;
+    }
+
     /// Restrict every read and export to a checked part of the file.
     pub fn within(
         mut self,
@@ -364,6 +395,24 @@ impl<'a> Index<'a> {
         Ok(bytes)
     }
 
+    /// Read a record whose header length is not known yet. The bytes after
+    /// the header can belong to a payload, so the caller reports the
+    /// metadata it found through [`Self::charge_metadata`].
+    pub(super) fn read_ahead(&mut self, span: Span) -> Result<Vec<u8>, ArchiveError> {
+        self.limits
+            .decoder_memory
+            .check(self.retained.saturating_add(span.len))?;
+        self.read_span(span)
+    }
+
+    pub(super) fn charge_metadata(&mut self, count: u64) -> Result<(), ArchiveError> {
+        if count > self.remaining_metadata() {
+            return Err(ArchiveError::LimitExceeded("object metadata bytes".into()));
+        }
+        self.metadata_read += count;
+        Ok(())
+    }
+
     // A whole-image checksum also reads the file payload. Charge the
     // input and live buffer without counting file bytes as metadata.
     pub(super) fn visit_payload(
@@ -397,16 +446,17 @@ impl<'a> Index<'a> {
         while position < len {
             self.check()?;
             let end = (len - position).min(32768) + position;
-            let n = self
-                .source
-                .read_at(span.at + position as u64, &mut bytes[position..end])?;
+            let mut charge = 0;
+            let read = self.source.read_counted(
+                span.at + position as u64,
+                &mut bytes[position..end],
+                &mut charge,
+            );
+            self.meter.add(charge);
+            let n = read?;
             if n == 0 {
                 return Err(bad("short object read"));
             }
-            self.meter.add(
-                self.source
-                    .stored_bytes(span.at + position as u64, n as u64),
-            );
             position += n;
         }
         self.hash.update(span.at.to_le_bytes());
@@ -615,18 +665,21 @@ impl<'a> Index<'a> {
         ));
         self.source.check_unchanged()?;
         self.check()?;
+        let input = self.input.unwrap_or_else(|| Arc::clone(&self.source));
         Ok(OpenedArchive {
             format: format.into(),
             metadata_revision: format!("{:x}", self.hash.finalize()),
             disabled: Vec::new(),
             contents: ArchiveContents {
                 entries: self.entries,
-                compressed_size: self.source.len(),
+                compressed_size: input.len(),
                 uncompressed_size: self.total,
                 comment_hex: String::new(),
                 warnings: self.warnings,
             },
             session: Arc::new(Session {
+                input,
+                payload_map_bytes: self.payload_map_bytes,
                 source: self.source,
                 origin,
                 format: format.into(),

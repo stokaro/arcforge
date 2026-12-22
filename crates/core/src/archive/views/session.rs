@@ -16,6 +16,8 @@ use std::time::Instant;
 
 #[derive(Debug)]
 pub(super) struct Session {
+    pub input: Arc<dyn ReadSource>,
+    pub payload_map_bytes: u64,
     pub source: Arc<dyn ReadSource>,
     pub origin: Arc<ImageOrigin>,
     pub format: String,
@@ -55,7 +57,7 @@ impl ArchiveSession for Session {
                 [Piece::Udif(image)] => image.retained(),
                 _ => 0,
             })
-            .sum()
+            .fold(self.payload_map_bytes, u64::saturating_add)
     }
     fn mapped_entry(
         &self,
@@ -79,10 +81,17 @@ impl ArchiveSession for Session {
             } else {
                 parent
             };
-            return Ok(Some(map.source(
+            let tracks = self.items.iter().enumerate().filter_map(|(id, item)| {
+                match item.parts.as_slice() {
+                    [Piece::Disk(other)] => Some((id as EntryId, other)),
+                    _ => None,
+                }
+            });
+            return Ok(Some(map.track_source(
                 Arc::clone(backing),
                 identity,
                 Arc::clone(&self.origin),
+                tracks,
             )));
         }
         Ok(None)
@@ -101,7 +110,10 @@ impl ArchiveSession for Session {
             .then(|| "the exported views do not contain the whole original file".into())
     }
     fn source_length(&self) -> Option<u64> {
-        Some(self.source.len())
+        Some(self.input.len())
+    }
+    fn volume_files(&self) -> Vec<std::path::PathBuf> {
+        self.input.set_files()
     }
     fn bytes_read_opening(&self) -> Option<u64> {
         Some(self.read)
@@ -384,11 +396,14 @@ impl Reader<'_> {
                         while at < span.end() {
                             output.check()?;
                             let len = (span.end() - at).min(buffer.len() as u64) as usize;
-                            let n = session.source.read_at(at, &mut buffer[..len])?;
+                            let n = session.source.read_counted(
+                                at,
+                                &mut buffer[..len],
+                                &mut self.totals.bytes_read,
+                            )?;
                             if n == 0 {
                                 return Err(bad("short object read"));
                             }
-                            self.totals.bytes_read += session.source.stored_bytes(at, n as u64);
                             decoder.feed(&buffer[..n], &mut |bytes| send(bytes, &mut output));
                             at += n as u64;
                         }
@@ -411,8 +426,12 @@ impl Reader<'_> {
                         let mut at = 0;
                         while at < map.len {
                             output.check()?;
-                            let (n, cost) = map.read(session.source.as_ref(), at, &mut buffer)?;
-                            self.totals.bytes_read += cost;
+                            let n = map.read(
+                                session.source.as_ref(),
+                                at,
+                                &mut buffer,
+                                &mut self.totals.bytes_read,
+                            )?;
                             output.send(&buffer[..n], self.totals.bytes_discarded)?;
                             at += n as u64;
                         }
@@ -441,11 +460,14 @@ impl Reader<'_> {
                         while at < span.end() {
                             output.check()?;
                             let len = (span.end() - at).min(buffer.len() as u64) as usize;
-                            let n = session.source.read_at(at, &mut buffer[..len])?;
+                            let n = session.source.read_counted(
+                                at,
+                                &mut buffer[..len],
+                                &mut self.totals.bytes_read,
+                            )?;
                             if n == 0 {
                                 return Err(bad("short object read"));
                             }
-                            self.totals.bytes_read += session.source.stored_bytes(at, n as u64);
                             output.send(&buffer[..n], self.totals.bytes_discarded)?;
                             at += n as u64;
                         }

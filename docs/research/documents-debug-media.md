@@ -3,7 +3,39 @@
 Research for [#111](https://github.com/stokaro/arcforge/issues/111), 2026-12-18.
 The code, fixtures and sample list are in
 [research/documents-debug-media](../../research/documents-debug-media/README.md).
-Nothing here is product support.
+The results below describe the prototypes. ArcForge itself reads one part,
+the stored PDF attachments described next. See
+[format support](../formats.md) for the current limits.
+
+## Stored PDF attachments in ArcForge
+
+A PDF opens as a document. To list its attachments instead, choose the
+format yourself.
+
+```sh
+afc list report.pdf --open-as pdf
+afc extract report.pdf --open-as pdf -o attachments
+```
+
+The reader follows the catalog to the `EmbeddedFiles` name tree and never
+searches the file for signatures. A stream that the tree does not name is
+not listed. Each attachment ends at its declared length, so `endstream`
+inside a text file does not cut it. The length, the parameters, the names
+and the lists can be separate objects. A name such as `../x.bin` becomes
+one safe filename.
+
+It refuses compressed or encrypted streams, incremental updates,
+cross-reference streams, links to external files and two names for one
+stream. It does not read page annotations or scripts. An attachment has no
+checksum that ArcForge verifies.
+
+Regenerate `stored-files.pdf` with `generate.py`, then compare the exported
+files with Poppler. The same script checks the PAK, WAD and PE exports.
+
+```sh
+cargo test --locked -p arcforge-core --lib pdf_
+AFC=target/debug/afc python3 -B research/object-fixtures/check_exports.py -v
+```
 
 ## Decision
 

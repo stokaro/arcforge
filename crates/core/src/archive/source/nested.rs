@@ -808,7 +808,7 @@ fn explicit_reader(
             offset: 0,
             length,
             confidence: Confidence::Explicit,
-            evidence: "Explicitly selected. No header identifies this format.".into(),
+            evidence: "Explicitly selected, not detected from the contents.".into(),
             route: Route::Window,
         };
         Some((

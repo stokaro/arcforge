@@ -3,8 +3,11 @@
 //! the optical fixtures and checked it with libmirage, isoinfo, bchunk,
 //! nrg2iso, mdf2iso and libcdio before packing it.
 use super::*;
+
 use sha3::Shake256;
 use sha3::digest::{ExtendableOutput as _, Update as _, XofReader};
+
+mod cdg;
 
 macro_rules! disk {
     ($name:literal) => {
@@ -16,6 +19,15 @@ macro_rules! disk {
     };
 }
 
+mod split_isz;
+mod split_mds;
+mod video_cd;
+
+const ISZ_ZLIB: &[u8] = disk!("isz-zlib.isz");
+const ISZ_BZIP2: &[u8] = disk!("isz-bzip2.isz");
+const MDS_CD: &[u8] = disk!("mds-cd.mds");
+const MDS_DVD: &[u8] = disk!("mds-dvd.mds");
+const MOTOROLA: &[u8] = disk!("cue-motorola.bin");
 const PLAIN: &[u8] = disk!("plain.iso");
 const HDIUTIL: &[u8] = disk!("hdiutil-joliet.iso");
 const SESSION2: &[u8] = disk!("session2.iso");
@@ -58,7 +70,7 @@ const IMAGES: &[(&str, Files)] = &[
         "cue-motorola.cue",
         &[
             ("cue-motorola.cue", disk!("cue-motorola.cue")),
-            ("cue-motorola.bin", disk!("cue-motorola.bin")),
+            ("cue-motorola.bin", MOTOROLA),
         ],
     ),
     ("nrg-dao.nrg", &[("nrg-dao.nrg", disk!("nrg-dao.nrg"))]),
@@ -69,10 +81,7 @@ const IMAGES: &[(&str, Files)] = &[
     ),
     (
         "mds-cd.mds",
-        &[
-            ("mds-cd.mds", disk!("mds-cd.mds")),
-            ("mds-cd.mdf", disk!("mds-cd.mdf")),
-        ],
+        &[("mds-cd.mds", MDS_CD), ("mds-cd.mdf", disk!("mds-cd.mdf"))],
     ),
     (
         "mds-sessions.mds",
@@ -84,15 +93,12 @@ const IMAGES: &[(&str, Files)] = &[
     (
         "mds-dvd.mds",
         &[
-            ("mds-dvd.mds", disk!("mds-dvd.mds")),
+            ("mds-dvd.mds", MDS_DVD),
             ("mds-dvd.mdf", disk!("mds-dvd.mdf")),
         ],
     ),
-    ("isz-zlib.isz", &[("isz-zlib.isz", disk!("isz-zlib.isz"))]),
-    (
-        "isz-bzip2.isz",
-        &[("isz-bzip2.isz", disk!("isz-bzip2.isz"))],
-    ),
+    ("isz-zlib.isz", &[("isz-zlib.isz", ISZ_ZLIB)]),
+    ("isz-bzip2.isz", &[("isz-bzip2.isz", ISZ_BZIP2)]),
 ];
 
 /// What each track holds and the disc sector of its index 1, as libmirage
@@ -334,7 +340,7 @@ fn an_isz_image_inflates_zlib_and_bzip2_chunks_to_the_original_image() {
 }
 
 #[test]
-fn a_data_track_opens_as_its_file_system_and_skips_files_in_other_sessions() {
+fn a_data_track_reads_its_file_system_and_files_from_previous_sessions() {
     for name in [
         "cue-mode1.cue",
         "nrg-subchannel.nrg",
@@ -363,11 +369,12 @@ fn a_data_track_opens_as_its_file_system_and_skips_files_in_other_sessions() {
         b"Written in the second session.\n"
     );
     assert_eq!(read_entry(&inner, entry(&inner, "BLANK.TXT")).unwrap(), b"");
-    assert!(!names(&inner).iter().any(|n| n == "README.TXT"));
     assert_eq!(
-        inner.warnings,
-        ["ArcForge skipped 6 files whose data is in other tracks or sessions of the disc."]
+        read_entry(&inner, entry(&inner, "README.TXT")).unwrap(),
+        b"ArcForge optical input\n"
     );
+    assert!(inner.warnings.is_empty(), "{:?}", inner.warnings);
+    assert!(read_entry(&doc, entry(&doc, "Track 02.iso")).unwrap() == image(SESSION2));
 }
 
 #[test]
@@ -474,8 +481,8 @@ fn cue_sheets_refuse_audio_rips_unknown_modes_and_tracks_outside_their_files() {
     );
     refused(
         "cue-mode1.cue",
-        sheet("AUDIO", "CDG"),
-        "CUE track mode CDG is not supported",
+        sheet("AUDIO", "UNKNOWN"),
+        "CUE track mode UNKNOWN is not supported",
         true,
     );
     refused(
@@ -577,8 +584,8 @@ fn nrg_mds_and_isz_refuse_what_they_cannot_read() {
     refused(
         "isz-zlib.isz",
         |_, bytes| bytes[39] = 64,
-        "ISZ images split into segments are not supported",
-        true,
+        "invalid ISZ segment table",
+        false,
     );
     // Chunks hold whole sectors.
     refused(
