@@ -2,7 +2,7 @@ name: Explorer progress probe
 
 on:
   push:
-    branches: [probe/910-explorer-progress]
+    branches: [probe/949-partial-files]
 
 permissions:
   contents: read

@@ -124,6 +124,51 @@ pub fn read(path: &Path, cancel_ms: u64) -> Any<Value> {
     Ok(json!({"result": format!("{result:?}"), "content": good, "ms": ms(started)}))
 }
 
+/// Read a large file in order and check every byte.
+pub fn scan(path: &Path) -> Any<Value> {
+    let started = Instant::now();
+    let mut file = std::fs::File::open(path)?;
+    let mut buffer = vec![0; 1 << 20];
+    let (mut at, mut good, mut first) = (0u64, true, None);
+    let result = loop {
+        match file.read(&mut buffer) {
+            Ok(0) => break Ok(()),
+            Ok(count) => {
+                first.get_or_insert_with(|| ms(started));
+                good &= buffer[..count]
+                    .iter()
+                    .enumerate()
+                    .all(|(n, b)| *b == crate::provider::byte(at + n as u64));
+                at += count as u64;
+            }
+            Err(error) => break Err(error),
+        }
+    };
+    Ok(
+        json!({"result": format!("{result:?}"), "bytes": at, "content": good, "first_ms": first, "ms": ms(started)}),
+    )
+}
+
+/// Read only the first bytes.
+pub fn head(path: &Path, norecall: bool) -> Any<Value> {
+    let started = Instant::now();
+    let mut buffer = [0; 4096];
+    let flags = if norecall {
+        windows::Win32::Storage::FileSystem::FILE_FLAG_OPEN_NO_RECALL.0
+    } else {
+        0
+    };
+    let result = OpenOptions::new()
+        .read(true)
+        .custom_flags(flags)
+        .open(path)
+        .and_then(|mut file| file.read(&mut buffer));
+    let wrong = (0..4096)
+        .filter(|&n| buffer[n] != crate::provider::byte(n as u64))
+        .count();
+    Ok(json!({"result": format!("{result:?}"), "wrong": wrong, "ms": ms(started)}))
+}
+
 /// Two overlapping requests for one handle. Cancel only the first.
 pub fn ranges(path: &Path) -> Any<Value> {
     let started = Instant::now();

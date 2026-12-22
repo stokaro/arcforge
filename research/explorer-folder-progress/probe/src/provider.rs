@@ -34,6 +34,17 @@ pub fn byte(at: u64) -> u8 {
     (at % 251) as u8
 }
 
+/// Files that the provider sends piece by piece.
+pub const PARTIAL: [(u64, &str, u64); 7] = [
+    (30, "Huge.bin", 5 << 30),
+    (31, "Resume.bin", 64 << 20),
+    (32, "Tail.bin", 16 << 20),
+    (33, "Restart.bin", 16 << 20),
+    (34, "Dehydrate.bin", 16 << 20),
+    (35, "During.bin", 64 << 20),
+    (36, "Odd.bin", (16 << 20) + 12345),
+];
+
 #[derive(Clone, Copy)]
 pub enum Layout {
     Flat(u64),
@@ -88,6 +99,11 @@ impl Layout {
                         name: (*name).into(),
                         size: Some(8 << 20),
                     })
+                    .chain(PARTIAL.iter().map(|(id, name, size)| Row {
+                        id: *id,
+                        name: (*name).into(),
+                        size: Some(*size),
+                    }))
                     .chain((0..120).map(|n| Row {
                         id: 1000 + n,
                         name: format!("Crowd {n:03}.bin"),
@@ -121,6 +137,8 @@ struct State {
     peak: AtomicUsize,
     detached: AtomicBool,
     first: Mutex<Option<f64>>,
+    /// Fetches of each file so far.
+    fetches: Mutex<BTreeMap<u64, u32>>,
 }
 
 static STATE: LazyLock<Mutex<Option<Arc<State>>>> = LazyLock::new(Mutex::default);
@@ -178,6 +196,7 @@ impl Provider {
             peak: AtomicUsize::new(0),
             detached: AtomicBool::new(false),
             first: Mutex::default(),
+            fetches: Mutex::default(),
         }));
         let marker = b"explorer-progress-probe";
         let registration = CF_SYNC_REGISTRATION {
@@ -294,6 +313,45 @@ impl Provider {
 
     pub fn first_batch(&self) -> Option<f64> {
         *state().first.lock().unwrap()
+    }
+
+    /// Bytes of the file that the platform keeps on the disk.
+    pub fn present(&self, path: &Path) -> Any<Value> {
+        let file = open(path, FILE_READ_ATTRIBUTES.0)?;
+        let mut ranges = [CF_FILE_RANGE::default(); 32];
+        let mut bytes = 0;
+        // SAFETY: a live handle and an output of the stated size.
+        let result = unsafe {
+            CfGetPlaceholderRangeInfo(
+                HANDLE(file.as_raw_handle()),
+                CF_PLACEHOLDER_RANGE_INFO_ONDISK,
+                0,
+                i64::MAX,
+                ranges.as_mut_ptr().cast(),
+                size_of_val(&ranges) as u32,
+                Some(&mut bytes),
+            )
+        };
+        let rows: Vec<_> = ranges[..bytes as usize / size_of::<CF_FILE_RANGE>()]
+            .iter()
+            .map(|r| json!([r.StartingOffset, r.Length]))
+            .collect();
+        Ok(json!({"result": format!("{result:?}"), "ranges": rows}))
+    }
+
+    pub fn dehydrate(&self, path: &Path) -> String {
+        // SAFETY: a live handle and no overlapped structure.
+        let result =
+            open(path, (FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES).0).map(|file| unsafe {
+                CfDehydratePlaceholder(
+                    HANDLE(file.as_raw_handle()),
+                    0,
+                    -1,
+                    CF_DEHYDRATE_FLAG_NONE,
+                    None,
+                )
+            });
+        format!("{result:?}")
     }
 
     pub fn state(&self, path: &Path) -> Any<String> {
@@ -553,6 +611,27 @@ impl Request {
         Ok(())
     }
 
+    /// Ask the platform to drop what it has of the file and start again.
+    fn restart(&self) -> windows::core::Result<()> {
+        let mut params = CF_OPERATION_PARAMETERS {
+            ParamSize: (offset_of!(CF_OPERATION_PARAMETERS, Anonymous)
+                + size_of::<CF_OPERATION_PARAMETERS_0_3>()) as u32,
+            Anonymous: CF_OPERATION_PARAMETERS_0 {
+                RestartHydration: CF_OPERATION_PARAMETERS_0_3 {
+                    Flags: CF_OPERATION_RESTART_HYDRATION_FLAG_MARK_IN_SYNC,
+                    ..Default::default()
+                },
+            },
+        };
+        // SAFETY: no pointers in the parameters.
+        unsafe {
+            CfExecute(
+                &self.operation(CF_OPERATION_TYPE_RESTART_HYDRATION),
+                &mut params,
+            )
+        }
+    }
+
     fn transfer(
         &self,
         offset: i64,
@@ -642,7 +721,69 @@ unsafe extern "system" fn fetch(
     }
 }
 
+/// Send a file in order, and check what the platform does with a part of it.
+fn pieces(state: &State, request: Request, offset: i64, length: i64, cancel: &AtomicBool) {
+    let attempt = {
+        let mut fetches = state.fetches.lock().unwrap();
+        let count = fetches.entry(request.id).or_default();
+        *count += 1;
+        *count
+    };
+    let end = offset + length;
+    if request.id == 33 && attempt == 2 {
+        let result = request.restart();
+        state.log(
+            "restart",
+            json!({"id": request.id, "result": format!("{result:?}")}),
+        );
+        return;
+    }
+    // Wrong bytes in the first attempt show whether they survive.
+    let wrong = (matches!(request.id, 33 | 34) && attempt == 1) as u8;
+    let pause = if matches!(request.id, 31 | 35) { 50 } else { 0 };
+    let mut at = offset;
+    let mut result = Ok(());
+    let mut chunk = Vec::with_capacity(1 << 20);
+    while at < end && result.is_ok() && !cancel.load(Ordering::Acquire) {
+        let count = (end - at).min(1 << 20);
+        let last = at + count == end;
+        if last
+            && matches!(request.id, 32 | 33 | 34 | 36)
+            && attempt <= 2
+            && !(attempt == 2 && request.id == 34)
+        {
+            let failed = request.transfer(at, count, STATUS_CLOUD_FILE_UNSUCCESSFUL, None);
+            state.log(
+                "tail failed",
+                json!({"id": request.id, "at": at, "count": count, "result": format!("{failed:?}")}),
+            );
+            return;
+        }
+        chunk.clear();
+        chunk.extend((at..at + count).map(|n| byte(n as u64).wrapping_add(wrong)));
+        result = request.transfer(at, count, NTSTATUS(0), Some(&chunk));
+        at += count;
+        if pause > 0 {
+            std::thread::sleep(Duration::from_millis(pause));
+        }
+    }
+    let mut row = request.json();
+    row["at"] = at.into();
+    row["result"] = format!("{result:?}").into();
+    row["canceled"] = cancel.load(Ordering::Acquire).into();
+    state.log("pieces", row);
+}
+
 fn serve(state: &State, request: Request, offset: i64, length: i64, cancel: &AtomicBool) {
+    if (30..40).contains(&request.id) {
+        pieces(state, request, offset, length, cancel);
+        state
+            .requests
+            .lock()
+            .unwrap()
+            .remove(&(request.transfer, request.request));
+        return;
+    }
     // Stop, Fail and Late differ after a cancel. Silent never reports.
     let (delay, report) = match request.id {
         10 | 11 => (4, true),

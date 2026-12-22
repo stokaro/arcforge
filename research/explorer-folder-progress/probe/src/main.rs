@@ -259,6 +259,55 @@ fn reads(base: &Path, scenario: &str) -> Any<Value> {
         "steady" => {
             out["steady"] = finish(child(&["read", &file("Steady.bin"), "0"])?);
         }
+        "huge" => {
+            out["huge"] = finish(child(&["scan", &file("Huge.bin")])?);
+            out["present"] = provider.present(&view.join("Huge.bin"))?;
+        }
+        // Give up in the middle, then read again.
+        "resume" => {
+            let path = view.join("Resume.bin");
+            out["canceled"] = finish(child(&["read", &file("Resume.bin"), "1200"])?);
+            out["present"] = provider.present(&path)?;
+            out["head"] = finish(child(&["head", &file("Resume.bin"), "norecall"])?);
+            out["again"] = finish(child(&["read", &file("Resume.bin"), "0"])?);
+        }
+        // The last piece fails twice. Can a program read the first ones?
+        "tail" => {
+            for name in ["Tail.bin", "Odd.bin"] {
+                let path = view.join(name);
+                let mut row = json!({});
+                row["first"] = finish(child(&["head", &file(name), "plain"])?);
+                row["present"] = provider.present(&path)?;
+                row["norecall"] = finish(child(&["head", &file(name), "norecall"])?);
+                row["second"] = finish(child(&["head", &file(name), "plain"])?);
+                row["third"] = finish(child(&["read", &file(name), "0"])?);
+                out[name] = row;
+            }
+        }
+        // The first attempt sent wrong bytes. Start again in the second.
+        "restart" => {
+            let path = view.join("Restart.bin");
+            out["first"] = finish(child(&["head", &file("Restart.bin"), "plain"])?);
+            out["present"] = provider.present(&path)?;
+            out["second"] = finish(child(&["read", &file("Restart.bin"), "0"])?);
+            out["present again"] = provider.present(&path)?;
+            out["third"] = finish(child(&["read", &file("Restart.bin"), "0"])?);
+        }
+        "dehydrate" => {
+            let path = view.join("Dehydrate.bin");
+            out["first"] = finish(child(&["head", &file("Dehydrate.bin"), "plain"])?);
+            out["present"] = provider.present(&path)?;
+            out["dehydrate"] = provider.dehydrate(&path).into();
+            out["present again"] = provider.present(&path)?;
+            out["second"] = finish(child(&["read", &file("Dehydrate.bin"), "0"])?);
+        }
+        // Another program reads the start while the rest is on its way.
+        "during" => {
+            let one = child(&["read", &file("During.bin"), "0"])?;
+            pause(1.0);
+            out["head"] = finish(child(&["head", &file("During.bin"), "plain"])?);
+            out["whole"] = finish(one);
+        }
         _ => return Err("scenario".into()),
     }
     pause(0.5);
@@ -288,6 +337,8 @@ fn main() -> Any<()> {
         ["walk", path] => reader::walk(&PathBuf::from(path)),
         ["write", path] => reader::write(&PathBuf::from(path)),
         ["read", path, cancel] => reader::read(Path::new(path), cancel.parse()?),
+        ["scan", path] => reader::scan(Path::new(path)),
+        ["head", path, how] => reader::head(Path::new(path), *how == "norecall"),
         ["ranges", path] => reader::ranges(Path::new(path)),
         ["crowd", path, count] => reader::crowd(Path::new(path), count.parse()?),
         _ => Err("usage".into()),

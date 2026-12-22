@@ -28,16 +28,16 @@ if ($Part -ne 'reads') {
 } | ConvertTo-Json -Depth 4 | Tee-Object "$Output\host.json"
 if ($Part -eq 'reads') {
     # Waiting dominates. Every scenario has its own process and root.
-    $jobs = foreach ($name in 'cancel', 'kill', 'shared', 'ranges', 'crowd-blocking', 'crowd-async', 'silent', 'steady') {
+    $jobs = foreach ($name in 'resume', 'tail', 'restart', 'dehydrate', 'during', 'huge') {
         $file = "$Output\$name.json"
         @{ file = $file; process = (Start-Process $Probe -ArgumentList 'reads', 'C:\probe-reads', $name -PassThru -NoNewWindow -RedirectStandardOutput $file) }
     }
-    foreach ($name in 'empty', 'refuse') {
+    foreach ($name in @()) {
         $file = "$Output\$name.json"
         $jobs += @{ file = $file; process = (Start-Process $Probe -ArgumentList $name, "C:\probe-$name" -PassThru -NoNewWindow -RedirectStandardOutput $file) }
     }
     foreach ($job in $jobs) {
-        if (-not $job.process.WaitForExit(150000)) { "$($job.file) did not finish"; $job.process.Kill() }
+        if (-not $job.process.WaitForExit(600000)) { "$($job.file) did not finish"; $job.process.Kill() }
         "== $($job.file)"; Get-Content $job.file
     }
     exit 0
