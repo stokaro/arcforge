@@ -461,10 +461,8 @@ struct Output<'a> {
 }
 
 impl Output<'_> {
-    fn write(&mut self, bytes: &[u8]) -> Result<(), StreamFailure> {
-        if bytes.is_empty() {
-            return Ok(());
-        }
+    /// Cancellation and the deadline.
+    fn check(&self) -> Result<(), StreamFailure> {
         self.budget
             .cancel
             .check()
@@ -472,6 +470,14 @@ impl Output<'_> {
         if self.budget.expired() {
             return Err(StreamFailure::limit(self.budget.time_limit));
         }
+        Ok(())
+    }
+
+    fn write(&mut self, bytes: &[u8]) -> Result<(), StreamFailure> {
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        self.check()?;
         let written = self.written + bytes.len() as u64;
         if written > self.budget.max_output {
             return Err(StreamFailure::limit(self.budget.output_limit));

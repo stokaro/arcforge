@@ -1,6 +1,8 @@
 //! Stream decoders other than gzip and zlib. A build that leaves these
 //! formats out has `absent.rs` in place of this file.
 
+mod blocks;
+
 use std::io::{self, BufRead as _, Read as _};
 
 use super::super::lzw;
@@ -102,15 +104,6 @@ fn end_raw(input: &mut Input<'_>) -> Result<(u64, bool), StreamFailure> {
 
 // bzip2 -----------------------------------------------------------------
 
-fn bzip2_error(error: &io::Error) -> StreamFailure {
-    match error.kind() {
-        io::ErrorKind::UnexpectedEof => StreamFailure::Truncated,
-        // libbzip2 reports a block or stream CRC mismatch and invalid data
-        // with the same code, so the two cannot be told apart.
-        _ => StreamFailure::damaged("the bzip2 data or one of its CRCs is invalid"),
-    }
-}
-
 fn bzip2(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(u64, bool), StreamFailure> {
     let mut members = 0;
     loop {
@@ -128,10 +121,8 @@ fn bzip2(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(u64, bool), 
                 },
             );
         }
-        let mut decoder = bzip2::bufread::BzDecoder::new(&mut *input);
-        let copied = copy_member(&mut decoder, output, &mut |_| {});
-        drop(decoder);
-        copied.map_err(|error| error.into_failure(input, bzip2_error))?;
+        input.consume(3);
+        blocks::stream(input, output)?;
         members += 1;
         if !next_member(input, b"BZh")? {
             return Ok((members, true));
