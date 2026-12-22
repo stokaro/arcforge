@@ -303,6 +303,18 @@ impl Read<'_> {
         }));
         pending.fail(fail);
     }
+
+    /// Ask Windows to start over. A cancel waits until that is done, so it
+    /// cannot leave the call or its failure to the next reader of the file.
+    fn restart(&self, restart: impl FnOnce() -> io::Result<()>, deny: impl FnOnce()) {
+        let mut work = lock(&self.pending.work);
+        if work.take().is_some()
+            && let Err(error) = restart()
+            && !canceled(&error)
+        {
+            deny();
+        }
+    }
 }
 
 pub(super) fn callbacks() -> [CF_CALLBACK_REGISTRATION; 4] {
@@ -373,21 +385,18 @@ unsafe extern "system" fn fetch(
     if start < 0 || start >= end || end != info.FileSize {
         return denied();
     }
-    if start > 0 {
-        // Windows keeps the pieces of an attempt that ended early, and
-        // nobody has checked them. It drops them now, and asks again for
-        // the whole file. The program that reads it keeps waiting.
-        if restart(info).is_err() {
-            denied();
-        }
-        return;
-    }
     // SAFETY: the record's identity stays valid through our return.
     let Some((read, item)) = unsafe { members::identity_of(info) }
         .and_then(|(view, item)| Some((STATE.begin(view, key(info), start, end)?, item)))
     else {
         return denied();
     };
+    if start > 0 {
+        // Windows keeps the pieces of an attempt that ended early, and
+        // nobody has checked them. It drops them now, and asks again for
+        // the whole file. The program that reads it keeps waiting.
+        return read.restart(|| restart(info).map_err(io::Error::from), denied);
+    }
     read.serve(
         item,
         |at, bytes| {
@@ -461,7 +470,7 @@ fn transfer(
 mod tests {
     use super::*;
     use crate::archive_folders::Entry;
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
 
     const MIB: i64 = TRANSFER_CHUNK as i64;
     const FILE: FileKey = (1, 2, 0);
@@ -539,6 +548,29 @@ mod tests {
             );
         });
         assert_eq!(answers(&second), [(0, 0), (MIB, 0)]);
+    }
+
+    #[test]
+    fn a_canceled_restart_does_nothing_to_the_next_reader() {
+        let state = state(|_, _| Ok(()));
+        let begin = || state.begin(7, FILE, MIB, 2 * MIB).unwrap();
+        let count = |read: &Read<'_>, result: io::Result<()>| {
+            let (called, denied) = (Cell::new(0), Cell::new(0));
+            let restart = || {
+                called.set(called.get() + 1);
+                result
+            };
+            read.restart(restart, || denied.set(denied.get() + 1));
+            (called.get(), denied.get())
+        };
+        assert_eq!(count(&begin(), Ok(())), (1, 0));
+        assert_eq!(count(&begin(), Err(io::Error::other("failed"))), (1, 1));
+        assert_eq!(count(&begin(), Err(refusal())), (1, 0));
+        let first = begin();
+        let second = begin();
+        state.cancel(FILE, MIB, 2 * MIB);
+        assert_eq!(count(&first, Ok(())), (0, 0));
+        assert_eq!(count(&second, Ok(())), (1, 0));
     }
 
     #[test]

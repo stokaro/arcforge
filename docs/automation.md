@@ -251,9 +251,10 @@ ahead through adjacent files of at most 512 KiB each. A [batch](architecture.md#
 holds up to 16 files and 4 MiB in total, including the requested file.
 
 Up to three files decode at the same time. The copies of one mounted
-archive take at most 1 GiB together, and those of each nested folder at
-most 64 MiB. The oldest copies go first. A single file larger than that
-gets a copy when no other one is in use. The copies are below `/var/tmp`,
+archive that no program is using take at most 1 GiB together, and those of
+each nested folder at most 64 MiB. The oldest copies go first. A larger file
+gets a copy too, and keeps it for up to five minutes after the last read. The
+copies are below `/var/tmp`,
 because `/tmp` is in memory on many systems. Set `TMPDIR` to use another
 folder. ArcForge leaves 256 MiB of that disk free, and a read that needs more
 fails with `ENOSPC`. A file late in a solid

@@ -33,9 +33,12 @@ const CACHE: CacheLimits = CacheLimits {
     max_bytes: 1024 * 1024 * 1024,
 };
 
-/// Files that decode at the same time. Each takes a decoder's memory. Their
-/// private copies share the limit of [`CACHE`].
+/// Files that decode at the same time. Each takes a decoder's memory.
 pub(super) const READERS: usize = 3;
+
+/// Reads that are under way at the same time. Most of them only wait for a
+/// decoder, and must not keep the ones that need none from going on.
+pub(super) const READS: usize = 16;
 
 struct PublicFiles {
     reads: PositionedReads,
@@ -440,7 +443,7 @@ impl View {
             let left = len - bytes.len();
             let part = match &direct {
                 Some(member) => member.read_at(at, left, &limits, cancel).map_err(errno)?,
-                None => self.decoded(file, at, left, &limits, cancel)?,
+                None => self.decoded(file, at, left, cancel)?,
             };
             if part.is_empty() || part.len() > left {
                 return Err(Errno::EIO);
@@ -473,22 +476,13 @@ impl View {
         file: &File,
         at: u64,
         len: usize,
-        limits: &ArchiveLimits,
         cancel: &CancellationToken,
     ) -> Result<Vec<u8>, Errno> {
+        let (item, limits) = (file.member.item, StreamLimits::for_folders());
         self.public_files()?
             .decoded
-            .read(
-                &self.index,
-                file.member.item,
-                &StreamLimits::for_folders(),
-                cancel,
-                &mut |_| {},
-                |cache| cache.read_at(file.entry, at, len, limits, cancel),
-            )
-            .and_then(|data| data)
-            .map_err(errno)?
-            .ok_or(Errno::EIO)
+            .read_at(&self.index, item, at, len, &limits, cancel, &mut |_| {})
+            .map_err(errno)
     }
 
     #[cfg(test)]

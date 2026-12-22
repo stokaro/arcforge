@@ -16,7 +16,7 @@ use fuser::{
 use super::activity::Activity;
 use super::decoder::Decoder;
 use super::stream::Streams;
-use super::volume::{File, READERS, Volume};
+use super::volume::{File, READS, Volume};
 
 const TTL: Duration = Duration::from_secs(1);
 
@@ -32,7 +32,7 @@ pub(super) struct Folder {
 impl Folder {
     pub fn new(source: Arc<Volume>, activity: Arc<Activity>) -> io::Result<Self> {
         Ok(Self {
-            decoder: Decoder::new(READERS)?,
+            decoder: Decoder::new(READS)?,
             streams: Arc::default(),
             source,
             activity,
