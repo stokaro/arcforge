@@ -27,8 +27,10 @@ def fixture(outer):
 
 def navigate(path):
     keys("ctrl+l")
+    time.sleep(0.20)
     keys("ctrl+a")
-    xdotool("type", "--clearmodifiers", "--delay", "14", "--", str(path))
+    # Slow key events can accept an inline completion partway through a path.
+    xdotool("type", "--clearmodifiers", "--delay", "0", "--", str(path))
     keys("Return")
 
 
@@ -41,9 +43,16 @@ def visit(manager, point, output, inner):
         try:
             def active(title):
                 window = active_window()
-                if window and title in xdotool("getwindowname", window):
-                    return window
-                return None
+                if not window:
+                    return None
+                try:
+                    name = xdotool("getwindowname", window, stderr=subprocess.PIPE)
+                except subprocess.CalledProcessError as error:
+                    # The prior window may have disappeared after getactivewindow.
+                    if "BadWindow" in (error.stderr or "") and active_window() != window:
+                        return None
+                    raise
+                return window if title in name else None
 
             window = wait(f"{manager} showing Library", lambda: active("Library"))
             xdotool("windowsize", "--sync", window, "1100", "710")
