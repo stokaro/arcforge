@@ -18,16 +18,25 @@ Mount a read-only folder, print its path and stay in the foreground.
 
 Usage
   afc mount <archive> [--idle-seconds <seconds>] [--json]
+  afc mount <archive> --include-protected (--ask-password | --password-stdin)
+      [--idle-seconds <seconds>] [--json]
   afc mount --list [--json]
   afc mount --unmount <folder> [--json]
 
 Examples
   afc mount photos.zip
   afc mount source.tar --idle-seconds 300
+  afc mount notes.7z --include-protected --ask-password
   afc mount --list
 
       --idle-seconds <seconds>  Unmount after 1 to 86400 idle seconds. The
                                 default is 900.
+      --include-protected       Allow other apps on this account to read
+                                decrypted names and files for this mount only.
+      --ask-password            Ask for the archive password in this terminal
+                                before mounting.
+      --password-stdin          Read one password from a pipe or file on
+                                standard input before mounting.
       --list                    List this account's mounted archives.
       --unmount <folder>        Unmount a folder shown by --list.
 
@@ -38,19 +47,27 @@ Mount a read-only folder, print its path and stay in the foreground.
 
 Usage
   afc mount <archive> [--idle-seconds <seconds>] [--json]
+  afc mount <archive> --include-protected (--ask-password | --password-stdin)
+      [--idle-seconds <seconds>] [--json]
   afc mount --list [--json]
   afc mount --unmount <folder> [--json]
 
 Examples
   afc mount photos.zip
   afc mount source.tar --idle-seconds 300
+  afc mount notes.7z --include-protected --ask-password
   afc mount --list
 
 This needs FUSE and a private XDG_RUNTIME_DIR. Only your account can browse the
 folder. ArcForge never starts a file.
 
-Files are read on demand. A compressed file can take up to 1 GiB of private
-temporary space. Encrypted files cannot be opened.
+Ordinary compressed files can take up to 1 GiB of private temporary space.
+Encrypted contents stay locked by default. An encrypted directory requires
+permission to reveal its names.
+
+With --include-protected, other apps on your account can read decrypted files.
+Search, recent items and thumbnail services may keep information after unmount.
+No file read prompts for a password.
 
 Press Ctrl+C or unmount the folder to stop. The default idle timeout is 15
 minutes. It pauses while a file or folder is open.
@@ -70,6 +87,14 @@ Options
           List this account's mounted archives.
       --unmount <folder>
           Unmount a folder shown by --list.
+      --include-protected
+          Allow other apps on this account to read decrypted names and files for
+          this mount only.
+      --ask-password
+          Ask for the archive password in this terminal before mounting.
+      --password-stdin
+          Read one password from a pipe or file on standard input before
+          mounting.
       --idle-seconds <seconds>
           Unmount after 1 to 86400 idle seconds. The default is 900.
 

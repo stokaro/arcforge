@@ -42,6 +42,9 @@ pub(crate) struct Association {
     pub type_name: String,
     pub extensions: Vec<String>,
     pub extract: bool,
+    /// Only formats backed by an in-process positioned reader. This
+    /// command has a smaller scope than the general Extract action.
+    pub open_as_folder: bool,
     pub test: bool,
     /// Whether File Explorer's preview pane reads it: a format an optional
     /// helper program reads is left out, since a preview runs none.
@@ -150,6 +153,11 @@ pub(crate) fn associations(formats: &Value) -> Result<Vec<Association>> {
             type_name,
             extensions,
             extract: !id.starts_with("rar") && ships("raw_extract"),
+            open_as_folder: ships("raw_extract")
+                && matches!(
+                    id,
+                    "zip" | "zip64" | "7z" | "tar-ustar" | "tar-gnu" | "tar-pax"
+                ),
             test: !id.starts_with("rar") && ships("test"),
             preview: row["provider"]
                 .as_str()
@@ -213,6 +221,12 @@ pub(crate) fn associations_source(associations: &[Association]) -> Result<String
         for extension in &association.extensions {
             let file_type = format!("SystemFileAssociations\\.{extension}");
             for (supported, name, label, flag) in [
+                (
+                    association.open_as_folder,
+                    "OpenAsFolder",
+                    "Open as folder with ArcForge",
+                    "--open-as-folder",
+                ),
                 (
                     association.extract,
                     "Extract",
@@ -888,6 +902,7 @@ mod tests {
                 type_name: "ZIP archive".into(),
                 extensions: vec!["zip".into()],
                 extract: true,
+                open_as_folder: true,
                 test: true,
                 preview: true,
             },
@@ -896,6 +911,7 @@ mod tests {
                 type_name: "TAR (USTAR) archive".into(),
                 extensions: vec!["tar".into(), "tgz".into()],
                 extract: true,
+                open_as_folder: true,
                 test: false,
                 preview: true,
             },
@@ -911,6 +927,8 @@ mod tests {
             r#"Key="DefaultIcon" Type="string" Value="&quot;[INSTALLFOLDER]arcforge.exe&quot;,-[IconSeries]03""#,
             r#"Key="SupportedTypes" Name=".tar""#,
             r#"Key="FileAssociations" Name=".tgz" Type="string" Value="ArcForge.tarustar""#,
+            r#"SystemFileAssociations\.tar\shell\ArcForge.OpenAsFolder"#,
+            r#"SystemFileAssociations\.tgz\shell\ArcForge.OpenAsFolder"#,
             r#"Key="Software\RegisteredApplications" Name="ArcForge""#,
         ] {
             assert!(source.contains(expected), "missing {expected}\n{source}");
@@ -958,9 +976,22 @@ mod tests {
             json!({"operation": "raw_extract", "status": "partial"}),
             json!({"operation": "test", "status": "planned"}),
         ]);
-        let formats = associations(&listing(vec![zip, iso]))?;
+        let mut seven = format("7z", "7z", &["7z"], "verified");
+        seven["operations"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"operation":"raw_extract","status":"verified"}));
+        let formats = associations(&listing(vec![zip, iso, seven]))?;
         let source = associations_source(&formats)?;
         for (key, flag) in [
+            (
+                "SystemFileAssociations\\.zip\\shell\\ArcForge.OpenAsFolder",
+                "--open-as-folder",
+            ),
+            (
+                "SystemFileAssociations\\.7z\\shell\\ArcForge.OpenAsFolder",
+                "--open-as-folder",
+            ),
             (
                 "AllFilesystemObjects\\shell\\ArcForge.Compress",
                 "--compress",
@@ -991,6 +1022,7 @@ mod tests {
             )));
         }
         assert!(!source.contains("SystemFileAssociations\\.iso\\shell\\ArcForge.Test"));
+        assert!(!source.contains("SystemFileAssociations\\.iso\\shell\\ArcForge.OpenAsFolder"));
         Ok(())
     }
 
@@ -1003,6 +1035,7 @@ mod tests {
             type_name: "compress compressed file".into(),
             extensions: vec!["Z".into(), "taz".into()],
             extract: false,
+            open_as_folder: false,
             test: false,
             preview: true,
         }])

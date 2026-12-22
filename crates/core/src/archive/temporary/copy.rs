@@ -962,6 +962,38 @@ impl TemporaryCopy {
         }
     }
 
+    // Explorer can report COPY while it still has a non-delete-sharing
+    // reader. PreparedDrop drops these unclaimed offers on its cleanup
+    // worker. A reader may also edit the file before closing it, so repeat
+    // the complete comparison on every attempt and retain on uncertainty.
+    #[cfg(windows)]
+    fn release_explorer_offer(&mut self) {
+        let started = Instant::now();
+        for delay in std::iter::once(0).chain(super::TRANSFER_RETRY_MS) {
+            if delay != 0 {
+                std::thread::sleep(Duration::from_millis(delay));
+            }
+            match self.state_until(&|| started.elapsed() >= RELEASE_CHECK_TIME) {
+                Ok(CopyState::Missing) => {}
+                Ok(CopyState::Unmodified)
+                    if self.details.record.dragged_source.as_deref().map_or_else(
+                        || self.details.source.is_file(),
+                        dragged_source_unchanged,
+                    ) => {}
+                Err(error) if private::locked(&error) => continue,
+                _ => break,
+            }
+            match self.remove_files() {
+                Ok(()) => return,
+                Err(RemoveFailure::Locked) => continue,
+                Err(RemoveFailure::Failed(_)) => break,
+            }
+        }
+        if self.retain_files().is_err() {
+            self.finish();
+        }
+    }
+
     fn retain_files(&mut self) -> io::Result<()> {
         let previous = std::mem::replace(&mut self.details.record.retained, true);
         if let Err(error) = self.write_record() {
@@ -993,6 +1025,11 @@ impl TemporaryCopy {
 impl Drop for TemporaryCopy {
     fn drop(&mut self) {
         if !self.open {
+            return;
+        }
+        #[cfg(windows)]
+        if !self.handed_off && self.details.record.dragged_out_at.is_some() {
+            self.release_explorer_offer();
             return;
         }
         // An editor can change bytes without changing the metadata. Drop

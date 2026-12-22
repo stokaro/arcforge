@@ -42,7 +42,7 @@ pub(super) struct SystemOpen {
 /// Work the user explicitly requested for an archive in a file manager.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ArchiveFileAction {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     OpenAsFolder,
     Extract,
     Test,
@@ -424,7 +424,7 @@ impl ArchiveWorkspace {
     fn run_file_manager_action(&mut self, action: ArchiveFileAction, context: &egui::Context) {
         let state = self.toolbar_state();
         let command = match action {
-            #[cfg(target_os = "linux")]
+            #[cfg(any(windows, target_os = "linux"))]
             ArchiveFileAction::OpenAsFolder => {
                 if let Some(reason) = self.archive_folders.restriction() {
                     self.error = Some(reason.explanation().into());

@@ -57,6 +57,28 @@ impl Fixture {
         self.path(name).to_str().unwrap().to_owned()
     }
 
+    fn protected_command(&self, args: &[&str]) -> Value {
+        let mut command = self.command(args);
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        use std::io::Write as _;
+        writeln!(child.stdin.take().unwrap(), "{SECRET}").unwrap();
+        let output = child.wait_with_output().unwrap();
+        let said = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(output.status.success(), "{said}");
+        assert!(!said.contains(SECRET), "{said}");
+
+        serde_json::from_slice(&output.stdout).unwrap()
+    }
+
     fn settings(&self) -> PathBuf {
         self.path("home/settings.json")
     }
@@ -547,7 +569,7 @@ fn a_password_comes_with_the_command_or_is_asked_for() {
         assert_eq!(plan["data"]["names_encrypted"], true);
     }
 
-    let mut command = fixture.command(&[
+    let done = fixture.protected_command(&[
         "create",
         "work",
         "--preset",
@@ -556,23 +578,6 @@ fn a_password_comes_with_the_command_or_is_asked_for() {
         "--password-stdin",
         "--json",
     ]);
-    let mut child = command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    use std::io::Write as _;
-    writeln!(child.stdin.take().unwrap(), "{SECRET}").unwrap();
-    let output = child.wait_with_output().unwrap();
-    let said = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(output.status.success(), "{said}");
-    assert!(!said.contains(SECRET), "{said}");
-    let done: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(done["data"]["names_encrypted"], true);
     let password = done["data"]["preset"]["settings"]
         .as_array()
@@ -1086,7 +1091,7 @@ fn an_import_adds_everything_or_leaves_the_settings_alone() {
 fn a_preset_of_a_newer_version_is_shown_kept_and_exported() {
     let fixture = Fixture::new();
     fs::create_dir(fixture.path("home")).unwrap();
-    let newer = json!({"version": 2, "kind": "sync", "every": "day"});
+    let newer = json!({"version": 3, "kind": "sync", "every": "day"});
     fs::write(
         fixture.settings(),
         json!({"presets": [
@@ -1311,4 +1316,194 @@ fn compression_controls_allow_grouping_whole_stored_7z_files() {
     assert_eq!(plan["dictionary_bytes"]["availability"], "unavailable");
     fixture.ok(&args);
     assert!(!fixture.listed(&destination).is_empty());
+}
+
+#[test]
+fn name_pattern_survives_transfer_and_applies_to_the_preview_and_every_output() {
+    let source = Fixture::new();
+    let value = json!({
+        "kind": "create", "version": 2, "format": "zip", "name_pattern": "Send-{name}-v1",
+        "destination": {"place":"beside"}
+    });
+    source.save("Send", Preset::from_value(&value).unwrap());
+    source.ok(&["preset", "export", "Send", "--output", "send.json"]);
+    let fixture = Fixture::new();
+    fixture.ok(&["preset", "import", &source.text("send.json")]);
+    let again: Value = serde_json::from_str(&fixture.ok(&["preset", "export", "Send"])).unwrap();
+    assert_eq!(again["presets"][0]["preset"], value);
+    let common = ["create", "--preset", "Send", "--preset-destination"];
+    for (items, filename) in [
+        (vec!["work/notes.txt"], "work/Send-notes.txt-v1.zip"),
+        (
+            vec!["work/log/more.txt", "work/log/trace.log"],
+            "work/log/Send-log-v1.zip",
+        ),
+    ] {
+        let args = [&common[..], &items[..]].concat();
+        let data = fixture.json(&[&args[..], &["--dry-run", "--json"]].concat());
+        let planned = Path::new(data["data"]["destination"].as_str().unwrap());
+        // A Windows fixture uses a canonical (verbatim) path, while the
+        // CLI reports a display path. Only the parent exists in a dry run.
+        assert!(planned.is_absolute());
+        assert_eq!(
+            planned
+                .parent()
+                .unwrap()
+                .canonicalize()
+                .unwrap()
+                .join(planned.file_name().unwrap()),
+            fixture.path(filename)
+        );
+        assert!(!fixture.path(filename).exists());
+        fixture.ok(&args);
+        assert!(fixture.path(filename).is_file());
+    }
+    fixture.ok(&["create", "mine.zip", "--preset", "Send", "work/notes.txt"]);
+    assert!(fixture.path("mine.zip").is_file());
+
+    fs::create_dir(fixture.path("folder")).unwrap();
+    let args = [
+        "create",
+        "--preset",
+        "Send",
+        "--each",
+        "folder",
+        "work/notes.txt",
+        "work/log/more.txt",
+    ];
+    let result = fixture.json(&[&args[..], &["--dry-run", "--json"]].concat());
+    let mut names: Vec<_> = result["data"]["plan"]["archives"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["filename"].as_str().unwrap())
+        .collect();
+    names.sort_unstable();
+    assert_eq!(names, ["Send-more.txt-v1.zip", "Send-notes.txt-v1.zip"]);
+    let output = fixture.path("folder/Send-notes.txt-v1.zip");
+    fs::write(&output, b"keep").unwrap();
+    assert!(!fixture.run(&args).status.success());
+    assert_eq!(fs::read(&output).unwrap(), b"keep");
+    assert_eq!(fs::read_dir(fixture.path("folder")).unwrap().count(), 1);
+    fs::remove_file(output).unwrap();
+    fixture.ok(&args);
+    for name in names {
+        assert!(fixture.path(&format!("folder/{name}")).is_file());
+    }
+}
+
+#[test]
+fn name_pattern_refuses_two_portable_aliases_before_publishing_either() {
+    let fixture = Fixture::new();
+    let value = json!({"kind":"create","version":2,"format":"zip","name_pattern":"Weekly-{name}"});
+    fixture.save("Send", Preset::from_value(&value).unwrap());
+    fs::create_dir(fixture.path("folder")).unwrap();
+    fs::write(fixture.path("work/log/Notes.txt"), b"new").unwrap();
+    let output = fixture.run(&[
+        "create",
+        "--preset",
+        "Send",
+        "--each",
+        "folder",
+        "work/notes.txt",
+        "work/log/Notes.txt",
+    ]);
+    let why = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success() && why.contains("same output name"),
+        "{why}"
+    );
+    assert_eq!(fs::read_dir(fixture.path("folder")).unwrap().count(), 0);
+}
+
+#[test]
+fn switching_to_7z_keeps_the_password_choice_and_can_protect_the_listing() {
+    let fixture = Fixture::new();
+    for hide in [true, false] {
+        let profile = if hide { "Private" } else { "Listed" };
+        fixture.save(
+            profile,
+            Preset::Create(CreatePreset {
+                format: Some(PresetFormat::Rar(RarVersion::Rar5)),
+                password: Some(PasswordPolicy::Ask),
+                encrypt_names: Some(hide),
+                ..Default::default()
+            }),
+        );
+        let target = format!("{profile}.7z");
+        let args = [
+            "create", &target, "work", "--preset", profile, "--format", "7z", "--json",
+        ];
+        let plan = fixture.json(&[&args[..], &["--dry-run"]].concat());
+        assert_eq!(plan["data"]["encrypted"], true);
+        assert_eq!(plan["data"]["names_encrypted"], hide);
+        let done = fixture.protected_command(&[&args[..], &["--password-stdin"]].concat());
+        assert_eq!(done["data"]["encrypted"], true);
+        assert_eq!(done["data"]["names_encrypted"], hide);
+        if hide {
+            fixture.refused(&["list", &target], 15);
+        } else {
+            assert!(!fixture.listed(&target).is_empty());
+        }
+        fixture.protected_command(&["test", &target, "--password-stdin", "--json"]);
+        if hide {
+            fixture.refused(
+                &[
+                    "create",
+                    "wrong.zip",
+                    "work",
+                    "--preset",
+                    profile,
+                    "--format",
+                    "zip",
+                    "--dry-run",
+                ],
+                2,
+            );
+            assert!(!fixture.path("wrong.zip").exists());
+        }
+    }
+}
+
+#[test]
+fn name_pattern_uses_the_same_unicode_spelling_for_one_output_and_each() {
+    let fixture = Fixture::new();
+    let value = json!({
+        "kind": "create", "version": 2, "format": "zip", "name_pattern": "Send-{name}",
+        "destination": {"place":"beside"}
+    });
+    fixture.save("Send", Preset::from_value(&value).unwrap());
+    let source = "work/Cafe\u{301}.txt";
+    fs::write(fixture.path(source), b"notes").unwrap();
+    let single = fixture.json(&[
+        "create",
+        "--preset",
+        "Send",
+        "--preset-destination",
+        source,
+        "--dry-run",
+        "--json",
+    ]);
+    let batch = fixture.json(&[
+        "create",
+        "--preset",
+        "Send",
+        "--each",
+        "work",
+        source,
+        "--dry-run",
+        "--json",
+    ]);
+    let filename = Path::new(single["data"]["destination"].as_str().unwrap())
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert_eq!(
+        filename,
+        batch["data"]["plan"]["archives"][0]["filename"]
+            .as_str()
+            .unwrap()
+    );
+    assert_eq!(filename, "Send-Café.txt.zip");
 }

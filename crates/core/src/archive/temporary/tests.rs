@@ -2770,3 +2770,42 @@ fn a_copy_of_an_apple_double_file_holds_its_bytes() {
     assert_eq!(fs::read(copy.path()).unwrap(), member);
     copy.remove().unwrap();
 }
+
+#[cfg(windows)]
+#[test]
+fn archive_drag_releases_staging_when_a_receiver_briefly_holds_the_file() {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::time::{Duration, Instant};
+
+    let scratch = Scratch::new();
+    let session = Session::start(&scratch.root()).unwrap();
+    let folder = session
+        .private_folder("archive-drop", Sensitivity::Sensitive)
+        .unwrap();
+    let directory = folder.path().to_owned();
+    let payload = directory.join("Notes.txt");
+    fs::write(&payload, b"already copied").unwrap();
+    let reader = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&payload)
+        .unwrap();
+
+    // Explorer can report COPY while a reader still holds one staged file.
+    // The session stays open after the reader goes away.
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(150));
+        drop(reader);
+    });
+    drop(folder);
+    release.join().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while directory.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    assert!(
+        !directory.exists(),
+        "staged data remains until session exit"
+    );
+    end_session(session);
+}

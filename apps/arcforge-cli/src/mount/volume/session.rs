@@ -26,7 +26,7 @@ impl Active {
         let pin = self.pin.as_mut()?;
         let path = pin.moved_to()?;
         let generation = self.view.generation.checked_add(1)?;
-        let next = View::open(&path, cancel, generation).ok()?;
+        let next = View::open(&path, cancel, generation, None).ok()?;
         if !next.single
             || self.view.interpretation != next.interpretation
             || !self.view.index.same_listing(&next.index)
@@ -48,7 +48,25 @@ impl Active {
 impl Volume {
     pub fn open(path: &Path, cancel: &CancellationToken) -> Result<Self, ArchiveError> {
         let pin = Pin::start(path);
-        let view = View::open(path, cancel, 0)?;
+        let view = View::open(path, cancel, 0, None)?;
+        Self::start(view, pin, cancel)
+    }
+
+    pub fn open_protected(
+        path: &Path,
+        cancel: &CancellationToken,
+        password: &super::ArchivePassword,
+    ) -> Result<Self, ArchiveError> {
+        let view = View::open(path, cancel, 0, Some(password))?;
+        // Never transfer a one-time grant to a reopened archive.
+        Self::start(view, None, cancel)
+    }
+
+    fn start(
+        view: View,
+        pin: Option<Pin>,
+        cancel: &CancellationToken,
+    ) -> Result<Self, ArchiveError> {
         let pin = pin.filter(|p| view.single && p.attached());
         Ok(Self {
             cancel: cancel.clone(),

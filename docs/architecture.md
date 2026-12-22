@@ -478,7 +478,20 @@ cleanup. Stop can detach the source from a receiver that has not finished.
 If it has already published paths and has no confirmed copy receipt, it
 retains those paths before releasing the transfer. Explorer copies have a
 recovery grace marker before ArcForge publishes paths. After a confirmed
-folder copy the temporary sources can still be cleaned immediately.
+folder copy, the cleanup worker retries a bounded number of times if
+Explorer still holds a reader. For an unclaimed recovery copy each attempt
+rechecks the bytes and the source. It keeps an edited file, a copy whose
+source has disappeared or changed, and any copy it can no longer verify.
+The same short retry schedule applies to locked staging directories for
+archive drops and virtual files.
+
+A Wayland receiver may have read the URI list during motion. If the
+compositor already reported a drop with the copy action and the list
+was delivered, a late cancellation cannot retract those files. Canceling
+before the drop still withdraws the offer. Linux feedback distinguishes
+path delivery from confirmation by the destination. The
+[receiver tests](../screenshots/drop-receivers/README.md) include a
+sandbox that sees the name and cannot read the payload.
 
 The X11 drag source in `arcforge-platform-linux` runs on a worker with an X connection of its own. winit keeps the implicit pointer grab of the press that started the gesture, so the worker never grabs the pointer: it follows it with `QueryPointer`, sends XDND messages to the aware window below it, skipping the ArcForge window, and owns `XdndSelection`. The workspace plans a drag in two steps. Planning reserves the session's folder numbers and names the final paths without writing anything, so a receiver that asks for the list during the hold gets them. Writing creates the copies at exactly those paths, refuses to hand over a list that differs, and records the copies as dragged out before any receiver reads a path. The worker writes after the release over an accepting window and only then sends `XdndDrop`, or, when no list was asked for during the hold, on the first request after the drop. The window's cursor, which X shows during the grab wherever the pointer is, reports whether the window below takes the files.
 
@@ -681,6 +694,58 @@ request order. Borrow a range only while the cache owns its slot, and
 return copied bytes across the SDK and C boundaries. No caller receives
 a temporary path. Clear or drop the cache when leaving the archive.
 
+### Read-only archive folders on Windows
+
+The [desktop action](automation.md#read-an-archive-as-a-folder-on-windows)
+asks a separate `arcforge.exe` process to reopen a saved top-level archive.
+The platform adapter owns the [Cloud Files registration](https://learn.microsoft.com/en-us/windows/win32/api/cfapi/nf-cfapi-cfregistersyncroot),
+callbacks, permissions and Explorer launch. The desktop entry point maps
+core folder items and checked reads onto that boundary. The CLI, shell
+command DLL and Explorer process do no work for the reader.
+
+- **Session.** Each app process starts its helper on demand. A lock under
+  the user's LocalAppData ArcForge directory excludes a second registration.
+  The parent sends bounded, line-delimited JSON over private standard pipes.
+  Opening carries an absolute path, metadata revision and interpretation.
+  The helper reopens the source and checks both identifiers. Subsequent
+  commands use opaque view IDs. An input worker can signal cancellation
+  while the command worker is building a folder. The UI displays snapshots
+  of live views and does no synchronous pipe or directory reads in the menu.
+- **Namespace.** One root (`Archive folders`, numbered on collisions)
+  holds up to 32 live or retiring views. Each one uses the core Windows
+  folder index. It resolves safe hard links to their data entry. Empty files
+  and directories are distinct. The helper populates the tree in batches
+  of at most 1,024 [placeholders](https://learn.microsoft.com/en-us/windows/win32/api/cfapi/nf-cfapi-cfcreateplaceholders).
+  Each identity carries a version, view and item. Directory ACLs restrict
+  ordinary user access to reading and traversal, including on the parent
+  where delete-child permission would allow renames. This prevents accidental
+  edits. The owner can still change permissions independently.
+- **Reads.** Full hydration lets Windows keep local file data. For that
+  reason the helper accepts no passwords and skips encrypted entries.
+  For each view the decoded cache holds up to 64 files totaling at most
+  1 GiB. Windows' own disk use for files and thumbnails is separate.
+  Even stored ZIP members go through the checked decode path before the
+  first transfer. A callback transfers up to 1 MiB at a time, checking
+  cancellation and source identity. The pending map keys cancellation by
+  connection, transfer and request. A five-second worker reports transferred
+  bytes to Windows while a decoder is busy. This is separate from total
+  archive decode work and the time to publish the tree.
+- **Lifetime.** A monitor checks backing files every 250 ms. Detaching a
+  view removes it from the menu and cancels outstanding reads before cleanup.
+  A reader without delete sharing can delay removal. A busy view stays in
+  the cleanup queue. Previously delivered bytes, copies held by another
+  process and external indexes cannot be recalled.
+- **Recovery.** The helper closes on pipe EOF. It disconnects before
+  unregistering its last empty root. On the next open, recovery uses the
+  provider identity on the pinned root and checks the placeholder identity
+  and modification state before deleting each entry. A different file ID,
+  a foreign entry or a nonempty root prevents destructive cleanup. An
+  ordinary directory left by a crash during setup keeps its name and data.
+  The MSI never walks user profiles to remove these folders.
+
+See [installer choices](decisions/windows-installer.md#archive-folders)
+and [desktop verification](development.md#windows-archive-folders).
+
 ### Read-only archive folders on Linux
 
 `afc mount` owns one foreground FUSE session. It lives in the CLI so
@@ -699,6 +764,28 @@ workspace. It rechecks the mount and source before asking the file manager
 to show the folder. Canceling during startup stops this child. Close and
 Quit leave a folder that was handed off in place. Completion from an older
 document generation cannot replace the current status.
+
+For a protected folder, an [explicit choice](automation.md#choose-whether-to-share-protected-files)
+belongs to the current document generation and exactly one mount.
+Only the unlock action opens the password field. The worker sends a
+single line and the expected revision and interpretation to the child
+through its private stdin pipe. The child checks the expected view
+before mounting. The normal CLI password input reads only one line.
+No secret goes into a command argument, environment variable or saved
+setting. Wrong credentials can return to the foreground prompt. FUSE
+requests can never open a prompt. A protected mount cannot rebind on a move.
+
+`ProtectedFolderReads` keeps the positioned handles private. Before
+publishing it, check a supported protected member when available.
+ZIP checks each stream with its normal CRC or authentication code.
+A solid 7z member without a file CRC requires a covering block CRC.
+Continue to the last member on the same decoder, charging the same
+budget, or refuse the read. A cache miss checks the complete stream
+before exposing bytes. The one 16 MiB window per mount is cleared on
+replacement and teardown. Hits still check cancellation and the source.
+Never spool or prefetch these members. Apply the same rule to every
+member if the names are encrypted. The operating system and other apps
+can keep copies, including thumbnails, after unmounting.
 
 The File menu and Find a Command request a fresh list on a worker.
 The CLI and desktop use the same session discovery in
@@ -755,7 +842,7 @@ and elapsed time against the original request first. This limits work
 independently of which process asked for the file. Large streams and
 cache misses in different groups can still require repeated decoding.
 
-A Linux mount can follow a local rename without changing how other
+A locked or ordinary Linux mount can follow a local rename without changing how other
 clients check their sources. The helper holds the original regular file
 and watches that inode before opening the provider. A move requires an
 unambiguous move event, a single link, the same device, inode, owner,

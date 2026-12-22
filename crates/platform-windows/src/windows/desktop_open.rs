@@ -39,6 +39,7 @@ const OPEN_ACTIVATED: usize = 0x4146_4f32;
 const COMPRESS: usize = 0x4146_4f40;
 const EXTRACT: usize = 0x4146_4f42;
 const TEST: usize = 0x4146_4f44;
+const OPEN_AS_FOLDER: usize = 0x4146_4f46;
 const TIMEOUT_MS: u32 = 3_000;
 const MAX_BYTES: usize = 1024 * 1024;
 const PENDING: usize = 16;
@@ -52,13 +53,16 @@ pub enum Intent {
     Compress,
     Extract,
     Test,
+    OpenAsFolder,
 }
 
 impl Intent {
     pub fn validate_count(self, count: usize) -> Result<(), &'static str> {
         match self {
             Self::Compress if count == 0 => Err("Select files or folders to compress"),
-            Self::Extract | Self::Test if count != 1 => Err("Select exactly one archive"),
+            Self::Extract | Self::Test | Self::OpenAsFolder if count != 1 => {
+                Err("Select exactly one archive")
+            }
             _ => Ok(()),
         }
     }
@@ -76,6 +80,7 @@ impl Intent {
             Self::Compress => COMPRESS | flag,
             Self::Extract => EXTRACT | flag,
             Self::Test => TEST | flag,
+            Self::OpenAsFolder => OPEN_AS_FOLDER | flag,
         }
     }
 
@@ -88,6 +93,7 @@ impl Intent {
                     COMPRESS => Self::Compress,
                     EXTRACT => Self::Extract,
                     TEST => Self::Test,
+                    OPEN_AS_FOLDER => Self::OpenAsFolder,
                     _ => return None,
                 };
                 Some((intent, message & 1 != 0))
@@ -594,6 +600,19 @@ mod tests {
     }
 
     #[test]
+    fn opening_a_folder_needs_one_archive_and_preserves_activation() {
+        let intent = Intent::OpenAsFolder;
+        assert!(intent.validate_count(0).is_err());
+        assert!(intent.validate_count(1).is_ok());
+        assert!(intent.validate_count(2).is_err());
+        for active in [true, false] {
+            let code = intent.message(active);
+            assert_eq!(Intent::from_message(code), Some((intent, active)));
+            assert_ne!(code, Intent::OpenArchives.message(active));
+        }
+    }
+
+    #[test]
     fn a_second_process_hands_over_its_native_paths() {
         const CHILD_PROFILE: &str = "ARCFORGE_TEST_WINDOWS_OPEN_PROFILE";
         const TEST: &str =
@@ -605,6 +624,7 @@ mod tests {
                 Intent::Compress,
                 Intent::Extract,
                 Intent::Test,
+                Intent::OpenAsFolder,
             ] {
                 let launch =
                     listen_or_forward(Path::new(&profile), std::slice::from_ref(&relative), intent)
@@ -650,7 +670,8 @@ mod tests {
                 Intent::OpenArchives,
                 Intent::Compress,
                 Intent::Extract,
-                Intent::Test
+                Intent::Test,
+                Intent::OpenAsFolder,
             ]
         );
         let expected = std::path::absolute(directory.join(relative)).unwrap();

@@ -17,8 +17,9 @@ use crate::archive::rar::RarRecoveryVolumes;
 use crate::archive::tar::TarVariant;
 use crate::archive::{AppleDoubleChoice, ConflictChoice, FilterRules, Placement, escape_display};
 
-/// The version this ArcForge writes, and the newest it reads.
-pub const PRESET_VERSION: u32 = 1;
+/// The newest version this ArcForge reads. Only a preset that uses a
+/// naming rule needs version 2. Older ArcForge versions preserve it opaquely.
+pub const PRESET_VERSION: u32 = 2;
 
 /// Why a preset cannot be read. Nothing was changed, and no text in it
 /// repeats what a password setting holds.
@@ -210,6 +211,8 @@ struct StoredCreate {
     #[serde(skip_serializing_if = "Option::is_none")]
     outputs: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    name_pattern: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     destination: Option<StoredDestination>,
     #[serde(skip_serializing_if = "Option::is_none")]
     filter: Option<Value>,
@@ -308,7 +311,11 @@ impl Preset {
 impl From<&CreatePreset> for StoredCreate {
     fn from(preset: &CreatePreset) -> Self {
         Self {
-            version: PRESET_VERSION,
+            version: if preset.name_pattern.is_some() {
+                PRESET_VERSION
+            } else {
+                1
+            },
             kind: PresetKind::Create.name().into(),
             format: preset.format.map(PresetFormat::name),
             compression: preset.compression.map(|value| word(COMPRESSIONS, &value)),
@@ -329,6 +336,10 @@ impl From<&CreatePreset> for StoredCreate {
                 RarRecoveryVolumes::Percent(percent) => StoredRecoveryVolumes::Percent(percent),
             }),
             outputs: preset.outputs.map(|value| word(OUTPUTS, &value)),
+            name_pattern: preset
+                .name_pattern
+                .as_ref()
+                .map(|pattern| pattern.as_str().to_owned()),
             destination: preset.destination.as_ref().map(stored_destination),
             filter: preset.filter.as_ref().map(stored_filter),
             gitignore: preset.gitignore,
@@ -387,6 +398,19 @@ impl TryFrom<StoredCreate> for CreatePreset {
                 StoredRecoveryVolumes::Percent(percent) => RarRecoveryVolumes::Percent(percent),
             }),
             outputs: value(OUTPUTS, S::Outputs, stored.outputs)?,
+            name_pattern: stored
+                .name_pattern
+                .as_deref()
+                .map(|text| {
+                    if stored.version < 2 {
+                        return Err(wrong(
+                            S::NamePattern,
+                            "a name pattern needs preset version 2",
+                        ));
+                    }
+                    super::NamePattern::parse(text).map_err(|why| wrong(S::NamePattern, why))
+                })
+                .transpose()?,
             destination: stored.destination.map(destination).transpose()?,
             filter: stored.filter.as_ref().map(filter).transpose()?,
             gitignore: stored.gitignore,
@@ -400,7 +424,7 @@ impl TryFrom<StoredCreate> for CreatePreset {
 impl From<&ExtractPreset> for StoredExtract {
     fn from(preset: &ExtractPreset) -> Self {
         Self {
-            version: PRESET_VERSION,
+            version: 1,
             kind: PresetKind::Extract.name().into(),
             destination: preset.destination.as_ref().map(stored_destination),
             placement: preset.placement.map(|value| word(PLACEMENTS, &value)),

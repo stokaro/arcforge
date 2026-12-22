@@ -1600,6 +1600,15 @@ with the standard columns. A manual width stays as the user set it.
 The [disk image gallery](../../screenshots/disk-images/README.md) shows
 both full names at the same window sizes, including the 960-point Windows client.
 
+### When a drop delivers a name but no readable file
+
+In the [Linux receiver comparison](../../screenshots/drop-receivers/README.md),
+Files copied the bytes. A Flatpak editor displayed the same kind of
+path in its title and left the document empty. Report what ArcForge can
+confirm, including a late refusal, in the existing accessible status line.
+Keep **Extract…** visible there as the next action. A dialog on every
+successful transfer would interrupt repeated drags.
+
 ## State inventory
 
 This table records intended behavior and the boundaries of the current extraction slice. A target is not a claim that its acceptance criteria are complete. The [native workspace gallery](../../screenshots/betterzip-native-workspace/README.md) contains inspected macOS 26 native windows/Open panel and Windows/Linux client scenes for PR head `2a231383216c71624d8706ff7247901fa9800730`, captured from the identical CI merge tree. It records actual dimensions, source/fixture hashes and remaining differences. The native chrome and picker replace the earlier rejected form; overall BetterZip 6 fidelity and full native interaction coverage remain open.
@@ -1631,6 +1640,16 @@ This table records intended behavior and the boundaries of the current extractio
 | Native archive hierarchy preview | Owner's Quick Look scene | The [shared bounded hierarchy model](../native-preview-model.md) preserves record identities, hidden-item counts and provider-specific payload availability. The macOS [Quick Look extension](../../crates/quicklook-macos/README.md) (#96) shows it in an AppKit outline: Name, Date Modified and Size by default, Packed Size, Ratio and Kind from the header menu as in Finder, Finder's own kind strings from LaunchServices, dates in the longest of the locale's long, medium and short styles that fits the column, as in Finder's list view, but never "Today" or "Yesterday", because an archive does not record the time zone of a time, columns that fit the panel by giving way in Name while a divider drag trades width with the last column, as in Finder's list view, expansion tooltips for truncated text, system icons per type, a summary from `NSByteCountFormatter`, Show Hidden Items keeping expansion, and Open in ArcForge. It improves on the reference with typed states for damaged, encrypted, partial, too-large and multi-volume archives instead of a blank panel, and puts Open in ArcForge under the states only the application can resolve. The [Explorer preview handler](../../crates/preview-windows/README.md) (#97) shows the same model in File Explorer's preview pane on Windows x64 and ARM64 for every listed format, with Explorer's own list control, tree glyphs, keyboard rules and status line rather than a copy of the Quick Look layout | Every format the core opens by path is declared, and each loaded with its expected state inside the Quick Look sandbox through `qlmanage` on macOS 27.2.1 and through Finder's Space bar on Apple silicon macOS 15.8 and Intel macOS 15.7. A RAR volume set shows Other Volumes Needed with Open in ArcForge, because the sandbox grants the first volume only. The [macOS evidence](../../screenshots/native-archive-preview/macos/README.md) has Finder panel captures with window chrome from CI and client-area frames of the real controller; the [Windows evidence](../../screenshots/native-archive-preview/windows/README.md) covers the preview pane. Open in ArcForge opens a URL with the file's path that ArcForge accepts only from its own extension, checked by code signature before it reads the path; it needs one sandbox exception, Launch Services opens, so the direct edition has it and the App Store edition has neither the exception nor the button ([decision](../decisions/native-preview-hosts.md#open-in-arcforge)). The native check clicks it in Finder's panel on macOS 15 on Apple silicon, on Intel and under Rosetta 2, and on Apple silicon macOS 26, with ArcForge not running and running, and forged requests open nothing. Explorer offers no command area, so there is no Open in ArcForge button on Windows. Installer activation (#98) remains planned; a preview pane is not an Explorer namespace extension |
 | Linux archive preview / folder browsing | The owner's Quick Look hierarchy, Files with Sushi and Dolphin's own archive folders | The [Linux study](../decisions/linux-archive-preview.md) tested GTK disclosure rows, duplicate identity and a hidden-item toggle in the native service. Dolphin already supplies navigation. | [Native frames](../../screenshots/linux-archive-preview/README.md) show a handler conflict and an archive refused by KIO. Keep Open With and leave the research module out of packages. |
 | Scripting / automation | Owner's Script Editor source image | API examples only; [#15](https://github.com/stokaro/arcforge/issues/15) investigates a typed shared-operation contract, portable scripting options and an optional AppleScript adapter | Engine choice, execution semantics, job/cancellation behavior and platform adapters are research scope; source displayed in an editor is not execution proof |
+
+[Windows archive folders](../../screenshots/windows-archive-folders/README.md)
+keep the editor available while Explorer opens an independent read-only
+view. File → Archive folders lists the live views and lets a user close
+one without closing its archive.
+
+[Protected folder choices](../../screenshots/protected-folders/README.md)
+separate unlocking the listing in ArcForge from granting access to
+other apps. Files created a thumbnail that survived unmounting. Keep the
+default private and mention that consequence before unlocking.
 
 Native ArcForge evidence is indexed in [screenshots](../../screenshots/README.md). Build/CLI smoke results cover their stated targets only; they cannot establish native desktop behavior on other operating systems.
 

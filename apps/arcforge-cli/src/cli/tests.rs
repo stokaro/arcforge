@@ -311,6 +311,8 @@ fn mounting_a_read_only_folder_is_a_linux_command() {
         "mount example.zip",
         "mount --idle-seconds 1 a.tar",
         "mount --json photos.zip",
+        "mount --include-protected --password-stdin photos.zip",
+        "mount photos.7z --include-protected --ask-password --idle-seconds 10",
         "mount --list",
         "mount --list --json",
         "mount --unmount /private/archive-AbC123",
@@ -331,6 +333,11 @@ fn mounting_a_read_only_folder_is_a_linux_command() {
         "mount example.zip --idle-seconds 86401",
         "mount example.zip --output /somewhere",
         "mount --ask-password example.zip",
+        "mount --password-stdin example.zip",
+        "mount --include-protected example.zip",
+        "mount --include-protected --ask-password --password-stdin example.zip",
+        "mount --include-protected --ask-password --list",
+        "mount --include-protected --password-stdin --unmount /tmp/archive-AbC123",
     ] {
         assert!(read(&words(line), System::Linux).is_err(), "{line}");
     }
@@ -340,6 +347,7 @@ fn mounting_a_read_only_folder_is_a_linux_command() {
         "Ctrl+C",
         "FUSE",
         "--idle-seconds",
+        "--include-protected",
         "--list",
         "--unmount",
     ] {

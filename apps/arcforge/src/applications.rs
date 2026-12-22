@@ -286,6 +286,8 @@ impl arcforge_ui_egui::Applications for Platform {
 
 /// The desktop's file manager and the system's name for the Help menu.
 pub(crate) fn install_desktop(workspace: &mut ArchiveWorkspace) {
+    #[cfg(windows)]
+    crate::windows_folders::install(workspace);
     #[cfg(target_os = "linux")]
     if let Some(reason) = arcforge_platform_fs::archive_folders::MountRestriction::current() {
         workspace.set_archive_folder_restriction(reason);
@@ -294,6 +296,8 @@ pub(crate) fn install_desktop(workspace: &mut ArchiveWorkspace) {
             arcforge_platform_linux::archive_folders::open,
             arcforge_platform_linux::archive_folders::show,
         );
+        workspace
+            .set_protected_folder_action(arcforge_platform_linux::archive_folders::open_protected);
     }
     #[cfg(any(
         target_os = "macos",

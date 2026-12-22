@@ -177,6 +177,53 @@ Contract: [Windows installer](../release.md#windows-installer).
     the extension since, the property names a key that does not exist and the
     other handler survives the uninstallation.
 
+## Archive folders
+
+The [read-only view](../automation.md#read-an-archive-as-a-folder-on-windows)
+lives in the ArcForge desktop. The Windows Installer adds a classic,
+single-selection **Open as folder with ArcForge** verb under
+`SystemFileAssociations` for the ZIP, 7z and TAR associations with a
+shipped extractor. The verb is never the default. It runs the installed
+executable with `--open-as-folder -- "%1"`. Launching from Explorer and
+the File menu use the same document checks. No parser loads into Explorer.
+The feature needs no new MSI custom action, service or kernel driver.
+
+The optional Windows 11 command uses an
+[identity package with external location](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/grant-identity-to-nonpackaged-apps)
+and a [packaged Explorer command](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/integrate-packaged-app-with-file-explorer).
+Its [manifest](../../integrations/windows/folder-command/AppxManifest.xml)
+registers a single COM class in a surrogate. The class checks the selection
+and passes one absolute `.zip`, `.7z` or `.tar` path to the executable beside
+its DLL, as a separate argument. The shell decides where to display the
+command. The extension takes no ownership of file associations.
+
+The optional identity uses a
+[write virtualization exclusion](https://learn.microsoft.com/en-us/windows/msix/desktop/flexible-virtualization)
+for `%LOCALAPPDATA%\ArcForge`. Explorer and the helper need the same
+physical parent, including `.archive-folders.lock`, `Archive folders`
+and any numbered replacement root. Excluding only the first root left
+Explorer unable to see a folder the helper had opened. The exclusion
+covers this application's local directory. Other directories and the
+registry keep their default virtualization rules. The
+[registration replay](../../scripts/check_windows_folder_command.ps1)
+compares the default application and open command for ZIP, 7z and TAR
+before registration, with the command active and after removal.
+
+The standard MSI and ZIP work independently of the identity package.
+Do not install an unsigned identity or change trust policy on a customer
+machine. The separate package needs its own trusted signature and a
+matching executable manifest before registration. Remove that registration
+before replacing or removing its external files. See [building and verifying
+the extension](../development.md#windows-archive-folders). Signing the
+distributed files and shipping the optional identity are separate release
+work in [#572](https://github.com/stokaro/arcforge/issues/572).
+
+The desktop owns the [per-user root](../architecture.md#read-only-archive-folders-on-windows).
+Close readers and exit ArcForge before uninstall. After a crash, open a
+folder again in ArcForge and close it normally first. The installer cannot
+safely identify foreign files or stop every user session. It removes its
+own verbs and binaries and leaves data recovery to the owner.
+
 ## Portable mode
 
 The ZIP is the portable mode. Unpacking and running it writes no registry

@@ -1615,6 +1615,12 @@ impl ArchiveSession for SourceState {
         )
     }
 
+    fn protected_folder_tail(&self, id: EntryId) -> Result<Option<EntryId>, ArchiveError> {
+        // Each ZIP stream checks its own CRC or AES authentication code.
+        self.check_entry(EntryAccess::Extract, id)?;
+        Ok(None)
+    }
+
     fn begin_positioned_stream<'a>(
         &'a self,
         reads: &'a super::PositionedReads,

@@ -23,7 +23,7 @@ use arcforge_core::archive::{
     StreamLimits, WorkPhase, WorkProgress, WorkProgressSink, archive_properties,
     check_create_batch_options, check_creation_options, check_staged_files,
     create_archive_batch_encrypted, export_listing_with_progress, extract_archive_reviewed,
-    plan_copy, plan_create_batch, plan_filtered_archive_inputs, plan_inputs, plan_move,
+    plan_copy, plan_create_batch_with_names, plan_filtered_archive_inputs, plan_inputs, plan_move,
     plan_new_folder, plan_portable_cleanup_with_progress, plan_rename_with_edits,
     preview_entry_payload_with_progress, project_names, reinterpret,
     revalidate_archive_with_progress, save_archive_reviewed_with_progress, test_archive,
@@ -2615,6 +2615,16 @@ pub(super) fn execute(
             gitignore,
             preset,
         } => {
+            // A rule that expands to an invalid name must never fall back
+            // to a different file in the save panel.
+            let resolved = preset.as_ref().map(|preset| &preset.resolved);
+            if let Some(problem) = resolved.and_then(|plan| {
+                plan.static_problems().iter().find(|problem| {
+                    problem.setting == arcforge_core::archive::preset::PresetSetting::NamePattern
+                })
+            }) {
+                return Err(ArchiveError::InvalidDestination(problem.to_string()));
+            }
             let filter = super::preset_use::input_filter(filter.as_ref(), *gitignore)?;
             let filter = filter.as_ref();
             let input_limits = if *unlimited {
@@ -2623,8 +2633,14 @@ pub(super) fn execute(
                 InputLimits::from(&write_limits)
             };
             let (plan, summary) = if let Some(output) = *separate {
-                let batch =
-                    plan_create_batch(sources, output, filter, &input_limits, &request.cancel)?;
+                let batch = plan_create_batch_with_names(
+                    sources,
+                    output,
+                    resolved.and_then(|plan| plan.name_pattern.as_ref()),
+                    filter,
+                    &input_limits,
+                    &request.cancel,
+                )?;
                 let mut summary = PlanSummary::default();
                 for archive in batch.archives() {
                     summary.added += archive.summary.added;

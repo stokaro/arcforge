@@ -1,0 +1,315 @@
+"""Exercise the actual Cloud Files provider as a disposable standard user.
+
+Run through check_windows_archive_folders.ps1 on a Windows runner. Python
+plays the desktop's parent process. The child gets commands only on its
+own stdin and a normal exit is EOF. Tests use synthetic ZIP and TAR files.
+"""
+
+import ctypes
+import errno
+import io
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tarfile
+import time
+import zipfile
+
+
+def event(name):
+    print(name, flush=True)
+
+
+def eventually(label, condition):
+    limit = time.monotonic() + 15
+    while not condition():
+        if time.monotonic() >= limit:
+            raise AssertionError(label)
+        time.sleep(0.1)
+
+
+def refused(action):
+    try:
+        action()
+    except OSError as error:
+        # ERROR_ACCESS_DENIED or a read-only volume. Missing files and
+        # invalid paths must never make this test pass.
+        # CPython's CRT-backed open() reports only EACCES.
+        if error.winerror in (5, 19) or (
+            error.winerror is None and error.errno == errno.EACCES
+        ):
+            return
+        raise
+    raise AssertionError(f"Folder accepted a write from line {action.__code__.co_firstlineno}")
+
+
+class Helper:
+    def __init__(self):
+        self.process = subprocess.Popen(
+            [str(Path("arcforge.exe").resolve()), "--archive-folder-helper"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            encoding="utf-8", errors="strict",
+        )
+
+    def request(self, **args):
+        process = self.process
+        process.stdin.write(json.dumps(args) + "\n")
+        process.stdin.flush()
+        line = process.stdout.readline()
+        if not line:
+            raise AssertionError(f"No response to {list(args)}. Exit {process.poll()}")
+        reply = json.loads(line)
+        if "error" in reply:
+            raise AssertionError(reply["error"])
+        return reply
+
+    def open(self, file):
+        reply = self.request(open=str(file.resolve()))
+        path = Path(reply["path"])
+        assert path.is_absolute() and path.is_dir()
+        return reply["id"], path
+
+    def stop(self):
+        if self.process.poll() is None:
+            self.process.stdin.close()
+            assert self.process.wait(timeout=45) == 0
+
+
+def make_zip(path, value):
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.write("sample.png", "Pangolin.png")
+        archive.writestr("Notes/Welcome.txt", value)
+        archive.writestr("Notes/Empty.txt", b"")
+        archive.writestr("Bytes.bin", bytes(range(256)) * 8193)
+        archive.writestr("Read me.txt", b"first")
+        archive.writestr("READ ME.txt", b"second")
+
+
+def make_tar(path):
+    data = b"contents of a hard link\n"
+    with tarfile.open(path, "w") as archive:
+        item = tarfile.TarInfo("Notes.txt")
+        item.size = len(data)
+        archive.addfile(item, io.BytesIO(data))
+        link = tarfile.TarInfo("Copy.txt")
+        link.type = tarfile.LNKTYPE
+        link.linkname = item.name
+        archive.addfile(link)
+    return data
+
+
+def check_shell(view):
+    # The third-party client runs in the same standard account as the
+    # provider. Accept only the window owned by this exact process.
+    inspected = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-File", "shell.ps1", str(view)],
+        timeout=65,
+        check=False,
+    )
+    title = "Choose a projected file"
+    script = """
+import tkinter as tk
+from tkinter import filedialog
+from pathlib import Path
+import sys
+root = tk.Tk()
+root.withdraw()
+expected = Path(sys.argv[1])
+chosen = filedialog.askopenfilename(parent=root, title=sys.argv[2],
+                                  initialdir=str(expected.parent), initialfile=expected.name)
+if not chosen or Path(chosen) != expected or Path(chosen).read_bytes() != b"unmodified\\n":
+    raise ValueError("Unexpected selection in the file dialog")
+"""
+    welcome = view / "Notes" / "Welcome.txt"
+    picker = subprocess.Popen([sys.executable, "-IB", "-c", script, str(welcome), title])
+    try:
+        user = ctypes.windll.user32
+        user.FindWindowW.restype = ctypes.c_void_p
+        user.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
+        user.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+
+        user.IsWindowVisible.argtypes = [ctypes.c_void_p]
+        user.IsWindowEnabled.argtypes = [ctypes.c_void_p]
+
+        def ready():
+            window = user.FindWindowW("#32770", title)
+            owner = ctypes.c_ulong()
+            if window:
+                user.GetWindowThreadProcessId(window, ctypes.byref(owner))
+            if owner.value == picker.pid and user.IsWindowVisible(window) and user.IsWindowEnabled(window):
+                # The native dialog sets its initial selection asynchronously.
+                time.sleep(1)
+                user.GetWindowThreadProcessId(window, ctypes.byref(owner))
+                return owner.value == picker.pid and user.PostMessageW(window, 0x111, 1, 0)
+            return False
+
+        eventually("the standard user's open dialog", ready)
+        assert picker.wait(timeout=20) == 0
+        event("Python/Tk selected the projected file and verified its bytes")
+    finally:
+        if picker.poll() is None:
+            picker.kill()
+            picker.wait()
+    inspected.check_returncode()
+
+
+def check_locked(path, expected):
+    folder = path / "Notes"
+    file = folder / "Welcome.txt"
+    assert file.read_bytes() == expected
+    assert (folder / "Empty.txt").read_bytes() == b""
+    text = [p for p in path.iterdir() if p.suffix.lower() == ".txt"]
+    assert len(text) == 2, [p.name for p in path.iterdir()]
+    assert {p.read_bytes() for p in text} == {b"first", b"second"}
+    with (path / "Bytes.bin").open("rb") as stream:
+        stream.seek(1_048_579)
+        assert stream.read(8192) == (bytes(range(256)) * 33)[3:8195]
+        stream.seek(-32, 2)
+        assert stream.read() == bytes(range(224, 256))
+    event("Names, empty and multi-chunk reads passed")
+    for action in [
+        lambda: (path.parent / "New").mkdir(),
+        lambda: (path / "New").mkdir(),
+        lambda: (folder / "New").mkdir(),
+        lambda: (folder / "New.txt").write_bytes(b"edited"),
+        lambda: file.write_bytes(b"edited"),
+        lambda: file.rename(folder / "Renamed.txt"),
+        lambda: file.unlink(),
+        lambda: folder.rename(path / "Renamed"),
+        lambda: path.rename(path.with_name("Renamed")),
+    ]:
+        refused(action)
+    assert file.read_bytes() == expected
+    event("Read-only file and directory checks passed")
+
+
+def check_corrupt(helper):
+    damaged = Path("Damaged.zip")
+    marker = b"stored file with a known checksum"
+    with zipfile.ZipFile(damaged, "w", zipfile.ZIP_STORED) as archive:
+        archive.writestr("Wrong.txt", marker)
+        archive.writestr("Right.txt", b"good")
+    raw = damaged.read_bytes()
+    assert raw.count(marker) == 1
+    damaged.write_bytes(raw.replace(marker, b"!" + marker[1:]))
+    identifier, view = helper.open(damaged)
+    assert (view / "Right.txt").read_bytes() == b"good"
+    assert (view / "Wrong.txt").is_file()
+    try:
+        (view / "Wrong.txt").read_bytes()
+    except OSError as error:
+        assert not isinstance(error, FileNotFoundError)
+        event("Rejected stored data with a bad checksum")
+    else:
+        raise AssertionError("Windows received corrupt stored data")
+    assert (view / "Right.txt").read_bytes() == b"good"
+    helper.request(close=identifier)
+
+
+def check_busy(helper, source):
+    identifier, view = helper.open(source)
+    with (view / "Notes" / "Welcome.txt").open("rb") as held:
+        assert held.read(1) == b"u"
+        helper.request(close=identifier)
+        assert all(row["id"] != identifier for row in helper.request(list=True)["folders"])
+    eventually("Busy folder survived release", lambda: not view.exists())
+    event("Busy folder retired and cleaned up")
+
+
+def main():
+    if sys.platform != "win32" or ctypes.windll.shell32.IsUserAnAdmin():
+        raise AssertionError("This test must run as a standard Windows user")
+    event("Standard user confirmed")
+    source = Path("Field Notes.zip")
+    other = Path("Linked.tar")
+    data = b"unmodified\n"
+    make_zip(source, data)
+    links = make_tar(other)
+    first, second = source.read_bytes(), other.read_bytes()
+    helper = Helper()
+    try:
+        identifier, view = helper.open(source)
+        _, linked = helper.open(other)
+        assert linked.parent == view.parent and linked != view
+        assert len(helper.request(list=True)["folders"]) == 2
+        event("Two archives share one root")
+        check_locked(view, data)
+        check_shell(view)
+        assert (linked / "Notes.txt").read_bytes() == (linked / "Copy.txt").read_bytes() == links
+        assert source.read_bytes() == first and other.read_bytes() == second
+        helper.request(close=identifier)
+        assert not view.exists()
+        event("Hard links and close passed")
+        check_busy(helper, source)
+        check_corrupt(helper)
+        root = linked.parent
+        keep = root.parent / "Unrelated.txt"
+        with keep.open("xb") as file:
+            file.write(b"sentinel")
+        for operation in ["change", "replace", "move", "delete"]:
+            make_zip(source, data)
+            _, view = helper.open(source)
+            assert (view / "Notes" / "Welcome.txt").read_bytes() == data
+            if operation == "change":
+                with source.open("ab") as file:
+                    file.write(b"changed")
+            elif operation == "replace":
+                new = Path("Replacement.zip")
+                make_zip(new, b"wrong")
+                # MoveFileEx (Path.replace) refuses to overwrite a name
+                # with open readers. Use the Windows editor save operation,
+                # retaining the original bytes under their backup name.
+                backup = Path("Previous.zip")
+                replace = ctypes.WinDLL("kernel32", use_last_error=True).ReplaceFileW
+                replace.argtypes = [ctypes.c_wchar_p] * 3 + [
+                    ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p,
+                ]
+                before = source.read_bytes()
+                replacement = new.read_bytes()
+                if not replace(str(source), str(new), str(backup), 0, None, None):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                assert backup.read_bytes() == before and source.read_bytes() == replacement
+                assert not new.exists()
+            elif operation == "move":
+                source.rename("Moved.zip")
+            else:
+                source.unlink()
+            eventually(f"Session survived {operation}", lambda: not view.exists())
+            assert (linked / "Copy.txt").read_bytes() == links
+            assert len(helper.request(list=True)["folders"]) == 1
+            event(f"Isolated {operation} passed")
+        helper.process.kill()
+        helper.process.wait(timeout=20)
+        assert linked.exists(), "Did not leave a real interrupted view"
+        helper = Helper()
+        make_zip(source, data)
+        _, reopened = helper.open(source)
+        assert reopened.parent == root and not linked.exists()
+        assert (reopened / "Notes" / "Welcome.txt").read_bytes() == data
+        event("Recovery from an interrupted provider passed")
+    finally:
+        helper.stop()
+    eventually("Root survived provider shutdown", lambda: not root.exists())
+    assert keep.read_bytes() == b"sentinel"
+    assert other.read_bytes() == second
+    root.mkdir()
+    sentinel = root / "Unowned.txt"
+    sentinel.write_bytes(b"untouched")
+    helper = Helper()
+    try:
+        _, reopened = helper.open(source)
+        assert reopened.parent != root
+        assert (reopened / "Notes" / "Welcome.txt").read_bytes() == data
+    finally:
+        helper.stop()
+    assert not reopened.parent.exists()
+    assert sentinel.read_bytes() == b"untouched"
+    sentinel.unlink()
+    root.rmdir()
+    keep.unlink()
+    event("Clean exit and unrelated file preserved")
+
+
+if __name__ == "__main__":
+    main()

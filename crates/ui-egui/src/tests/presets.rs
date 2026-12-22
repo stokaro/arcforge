@@ -1013,3 +1013,36 @@ fn compression_controls_follow_the_writer_and_survive_reopening_the_settings() {
     assert_eq!(values.solid_block_size, None);
     assert!(desk.row(PRESET, "Compression").detail.contains("32 KiB"));
 }
+
+#[test]
+fn name_pattern_edits_keep_only_the_last_valid_rule_on_disk() {
+    let mut desk = Desk::new(FormHost::Modeless);
+    desk.press(SETTINGS, "Presets", "New…");
+    desk.type_in("Name pattern", "Weekly-{name}-final");
+    let good = desk.preset("New archive");
+    let Preset::Create(options) = &good else {
+        unreachable!()
+    };
+    assert_eq!(
+        options.name_pattern.as_ref().unwrap().as_str(),
+        "Weekly-{name}-final"
+    );
+    desk.type_in("Name pattern", "../{name}");
+    let row = desk.row(PRESET, "Name pattern");
+    assert!(matches!(&row.control, Control::Text {value,..} if value == "../{name}"));
+    assert_eq!(desk.preset("New archive"), good);
+    assert_eq!(
+        desk.written()
+            .presets()
+            .named("New archive")
+            .unwrap()
+            .value
+            .as_ref(),
+        Ok(&good)
+    );
+    desk.type_in("Name pattern", "");
+    let Preset::Create(options) = desk.preset("New archive") else {
+        unreachable!()
+    };
+    assert!(options.name_pattern.is_none());
+}

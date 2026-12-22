@@ -2231,7 +2231,20 @@ On macOS, use the app window or its Dock icon to open a dragged file. A drop ont
 
 On Wayland, some file managers ask for the file list while the pointer is over them. Thunar requires the list before accepting a drop, and Nautilus can prefetch it during hover. Under X11, ArcForge answers with the paths the files will have and writes them before it tells the window of the drop. Wayland delivers the drop to the receiver without waiting for the source, so a file list sent early must name files that already exist. When the selection is one that a macOS drag offers apps (files only, together at most 128 MB, as above), ArcForge writes the copies when a receiver asks during the hold and then sends their paths. The drop hands them over like any other Linux drop, and a canceled drag removes them again. A folder or a larger selection is written only after the drop, so Thunar refuses it; use **Extract…**, or drag to GNOME Files, which can accept a drop without the list arriving during hover.
 
-On Linux ArcForge offers the dropped files as a `text/uri-list` only, and not through the document portal's file transfer (`application/vnd.portal.filetransfer`). GTK 4 receivers, sandboxed ones included, ask for `text/uri-list` first and fall back to the portal type only when a source offers no file list; GTK 3 receivers list `text/uri-list` first as well, and a GTK 3 file manager such as Thunar does not ask for the portal type at all. Offering it would not change what they receive, and on Wayland it would not change when they ask. A sandboxed app, such as a Flatpak, that cannot see the system temporary folder cannot open a copy dropped on it; use **Open With** or **Extract…** for such an app.
+On Linux, ArcForge sends file paths (`text/uri-list`). A receiver can
+accept a list without reading the files. **Sent file paths** reports the
+transfer. **Drop not confirmed** means that the receiver did not confirm
+the drop after ArcForge sent the paths. Check the destination before
+trying again.
+
+If an editor opens an empty document, close it without saving, choose
+**Extract…** in ArcForge and pick a folder the editor can read. Open the
+extracted file from that folder. A sandboxed app can see a filename while
+its copy in the host's temporary folder is out of reach. ArcForge does
+not offer the document portal's separate file transfer type. Adding that
+type alongside the URI list would still let the recipient request paths
+first. See the [desktop replays](../screenshots/drop-receivers/README.md)
+for the observed behavior.
 
 Under X11 ArcForge is an XDND source for receivers of protocol versions 3 to 5. The drag leaves ArcForge when the pointer leaves the window with the button held; inside the window the same gesture moves entries. X11 has no drag image, so the pointer shows the cursor theme's copy cursor over a window that takes the files and its no-drop cursor elsewhere. ArcForge's own window never takes the drop. A file manager such as Thunar asks for the file list as soon as the pointer is over it and refuses the drop until it has one, so it gets the paths the files will have. ArcForge writes the files there only after the release over a window that took them, and before it tells that window of the drop. A release anywhere else, or Escape while the button is held, writes nothing. Direct save (XDS) is not offered: Thunar, the main file manager that takes it, chooses the file list when both are offered.
 

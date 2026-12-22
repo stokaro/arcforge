@@ -4941,6 +4941,23 @@ if let fixture = environment["ARCFORGE_CAPTURE_WRITER"] {
         try press(Key.space)
         let preset = try awaitState("Edit did not show the preset") { formWindow("ArcForgePreset") }
         pause(1)
+        if environment["ARCFORGE_CAPTURE_NAMING"] == "1" {
+            try reach("row.8")
+            try shoot("01-pattern-before", window: preset)
+            try press(Key.a, .maskCommand)
+            try type("Weekly-{name}-final")
+            try press(Key.tab)
+            let _: Bool = try awaitState("The name pattern was not saved") {
+                guard let data = try? Data(contentsOf: settingsFile),
+                      let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let presets = dict["presets"] as? [[String: Any]],
+                      let value = presets.first?["value"] as? [String: Any],
+                      value["name_pattern"] as? String == "Weekly-{name}-final" else { return nil }
+                return true
+            }
+            record("edit the name pattern", keys: "Tab, Command-A, Weekly-{name}-final, Tab")
+            try shoot("01-pattern-after", window: preset)
+        }
         try reach("pages")
         _ = try select("Format", in: preset, table: "pages")
         pause(0.6)

@@ -17,7 +17,7 @@ impl WorkspaceCommand {
     /// every edition has.
     fn feature(&self) -> Option<EditionFeature> {
         Some(match self {
-            #[cfg(target_os = "linux")]
+            #[cfg(any(windows, target_os = "linux"))]
             Self::OpenAsFolder | Self::OpenMountedFolder(_) | Self::UnmountArchive(_) => {
                 return None;
             }

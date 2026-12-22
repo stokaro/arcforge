@@ -65,6 +65,8 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Compact toolbar overflow](compact-toolbar-overflow/README.md) | Native overflow on macOS and Windows, with keyboard command focus and retained selection on GNOME and Plasma |
 | [Settings on Linux](linux-settings-menu/README.md) | Configure ArcForge on Plasma in both Breeze themes, and Edit > Preferences on X11 |
 | [Linux archive preview study](linux-archive-preview/README.md) | Sushi's GTK hierarchy inside Files, handler order, limits and stock Dolphin folder navigation on Ubuntu 26.10 |
+| [Protected archive folders](protected-folders/README.md) | Locked ZIP contents, encrypted 7z names, a retry, the unlocked folder and the cached thumbnail after unmounting. |
+| [Archive folders on Windows](windows-archive-folders/README.md) | Explorer, the desktop, a third-party Open panel, Search, Close folder and the installed command. |
 | [Archive folders on Linux](linux-archive-folder/README.md) | Open and unmount read-only archive folders, choose the action in Files, Dolphin, Thunar and Nemo, and compare the earlier FUSE prototype. |
 | [Linux compact File menu](linux-compact-file-menu/README.md) | Scroll track, keyboard navigation, the former Settings location, recent archives, and CSV export at 2.4× app zoom on GNOME and Plasma Wayland |
 | [Linux archive accessibility](gnome-archive-accessibility/README.md) | AT-SPI row selection and disclosure in Outline, retained preview, and Wayland pointer selection on GNOME and KDE Plasma |
@@ -170,6 +172,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Live appearance on Plasma Wayland](plasma-live-appearance/README.md) | Breeze and workspace palette changes in one loaded archive, including the Light override and return to Follow System Style |
 | [Dark appearance](system-appearance/README.md) | The staged-changes window, the unsaved-changes alert and the row menu in the dark appearance on macOS 26, Windows and Linux |
 | [Copy archive entries to Finder](macos-finder-archive-drop/README.md) | Selected ZIP entries delivered to Finder on macOS 15 and 26, with Escape, Cancel, and Keep Both evidence |
+| [What a drop delivers](drop-receivers/README.md) | X11 file managers, an editor save, a sandboxed recipient and the accessible fallback, with checks on Wayland, Finder and File Explorer. |
 | [Drop archive entries onto apps](archive-app-drop/README.md) | Recorded copies opened from an app window, TextEdit's Dock icon, Notepad and Mousepad, with the update, quit and before-closing questions on macOS 15 and 26, Windows x64 and ARM64, and Linux X11 |
 | [Copy archive entries on Wayland](wayland-archive-drop/README.md) | A mixed selection delivered to Nautilus and recovery of a Mousepad edit after quitting |
 | [Drop onto an X11 launcher](x11-archive-launcher/README.md) | Escape over an Xfce launcher and verified recovery copy opened by Mousepad |
