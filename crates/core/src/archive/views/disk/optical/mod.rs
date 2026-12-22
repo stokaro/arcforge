@@ -49,9 +49,8 @@ pub(super) fn identify(
     Ok(found)
 }
 
-/// Read the file system. On a data track of a CD image, sector numbers
-/// count from the start of the disc, so the track's first disc sector is
-/// subtracted from each of them.
+/// UDF addresses sectors relative to this track's base. ISO can also
+/// address the other data tracks of the same disc.
 pub(super) fn read(ix: &mut Index<'_>, whole: Span, format: &str) -> Result<(), ArchiveError> {
     let base = ix.disc_sector().unwrap_or(0);
     if format == UDF {

@@ -549,14 +549,19 @@ a multi-part archive, and reads them as one source. A name with a folder,
 a link or a device name is refused. Changing any of the files ends the
 document.
 
-The inspector shows each track's number, mode, sector count, stored bytes,
-pregap and **Start sector**, the disc sector of its index 1. A file
-system on a disc counts sectors from the start of the disc, and ArcForge
-counts it from the track's start sector. A file system written in a later
-session also lists files of the earlier sessions, which lie in other
-tracks; ArcForge leaves those out of the track's listing and says how many
-it skipped. Video CD items stored as Form 2 sectors inside the data track
-are skipped the same way.
+pregap and **Start sector**, the disc sector of its index 1. Open a data
+track inside the image to browse its ISO 9660 directory. Files from an
+earlier session stay available when the directory points to their data
+on another track. Extracting the track itself still gives you just that
+track. A standalone ISO file cannot supply the other tracks.
+
+On a Video CD, ArcForge reads the whole `MPEGAV/AVSEQ01.DAT` file from
+the Mode 2 Form 2 track named by the XA directory record. Each complete
+2048-byte unit in the directory size represents 2324 bytes of payload.
+The output keeps the lead-in and trailing padding of the stream. A gap,
+missing track or wrong sector form prevents that file from being listed.
+The listing warns about skipped files. Interleaved ISO files and mixed
+sector forms within one track remain unsupported.
 
 Opening checks the track layout: track numbers, modes and sector sizes,
 and that every track lies inside its file. Reading a raw data track checks
@@ -599,4 +604,7 @@ python3 research/optical-fixtures/wrappers.py pack wrap-out
 cargo test --locked -p arcforge-core --all-features --lib -- source::tests::filesystems::discs::
 afc list wrap-out/cue-mode1.cue --json
 afc list wrap-out/mds-sessions.mds --inner 1 --json
+# Also install ffmpeg and vcdimager to compare complete exported files.
+cargo build --locked -p arcforge-cli --bin afc
+AFC=target/debug/afc python3 -B research/optical-fixtures/check_disc_view.py -v
 ```

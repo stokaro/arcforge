@@ -32,15 +32,16 @@ This record says how ArcForge maps the stored bytes to the files it shows.
    its EDC. A Form 2 sector may leave its EDC zero, as ECMA-130 allows. A
    Form 2 sector inside a Form 1 track fails the read with an Unsupported
    error instead of returning wrong bytes.
-3. **Every track records its disc sector.** The inspector shows the
-   disc sector of each track's index 1 as **Start sector**. A data track
-   lends it to the file system reader, which subtracts it from every
-   absolute sector number. A file system written in a later session lists
-   files of earlier sessions where they are, in other tracks; such a file
-   is not in the track's file, so it is left out and the listing warns how
-   many were skipped. The same applies to the Mode 2 Form 2 items a Video
-   CD lists in its data track. Reading those files would need a disc view
-   across tracks and sector forms; that is pending in #6.
+3. **Read the directory from the selected track and files from the disc.**
+   ISO 9660 extents use absolute disc addresses. A later session can
+   refer to an earlier file without storing it again. A Video CD can
+   point to an MPEG stream on a separate Mode 2 Form 2 track. ArcForge
+   keeps a range for each data track and reads it on demand. Only XA
+   records marked Form 2 can address the 2324-byte payloads. Audio,
+   pregaps and omitted tracks leave gaps. An incomplete file is skipped
+   with a warning. A broken directory or an incomplete multi-extent file
+   stops the listing. Opening an individual track as bytes still returns
+   that track alone. UDF keeps its track-relative reader.
 4. **Where the disc starts.** NRG and MDS images record each track's
    sector. A CUE sheet records offsets in its files, so ArcForge counts the
    disc from the first track's index 1, which the Red Book places at
@@ -117,3 +118,10 @@ libmirage 3.2.10 reads each image back: its track bytes and disc sectors
 must match, and its own sector check passes on every raw sector. bchunk,
 nrg2iso, mdf2iso and libcdio's cd-read convert the simplest images, and
 isoinfo reads the second session's file system at its disc sector.
+
+[The disc view check](../../research/optical-fixtures/check_disc_view.py)
+compares four files from the second session with `isoinfo -T`, including
+files from the first session. It also builds a Video CD with FFmpeg and
+VCDImager. It compares all the bytes of the MPEG file with the sectors
+reported by `vcd-info`, then checks the unpadded stream against `vcdxrip`
+and the original clip.

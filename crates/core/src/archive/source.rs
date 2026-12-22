@@ -108,6 +108,12 @@ pub trait ReadSource: fmt::Debug + Send + Sync {
         None
     }
 
+    /// Data tracks in disc order, only for a complete track of an
+    /// optical image. Offsets into this source still refer to it alone.
+    fn disc_tracks(&self) -> Vec<Arc<dyn ReadSource>> {
+        Vec::new()
+    }
+
     /// Backing bytes read for an in-bounds logical range. Sparse
     /// sources exclude holes. The output and metadata limits still
     /// apply to all bytes returned to the caller.
@@ -620,6 +626,13 @@ impl ReadSource for SourceSlice {
     }
     fn disc_sector(&self) -> Option<u64> {
         self.parent.disc_sector().filter(|_| self.offset == 0)
+    }
+    fn disc_tracks(&self) -> Vec<Arc<dyn ReadSource>> {
+        if self.offset == 0 && self.length == self.parent.len() {
+            self.parent.disc_tracks()
+        } else {
+            Vec::new()
+        }
     }
     fn stored_bytes(&self, offset: u64, length: u64) -> u64 {
         self.parent

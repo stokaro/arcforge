@@ -1,12 +1,15 @@
 //! ISO 9660 with Joliet, the ISO 9660:1999 descriptor, Rock Ridge and
 //! zisofs. The volume descriptors select one directory tree; nothing
 //! merges names from different trees.
+mod disc;
 use super::super::super::index::{Index, Piece, Span, bad, le16, le32};
 use super::super::{filesystem, packed::Block};
 use super::rock::{self, Rock};
 use super::{Item, Kind, LINK_LIMIT, SECTOR};
 use crate::archive::{ArchiveError, FormatDetail};
+use disc::Disc;
 use std::collections::{HashSet, VecDeque};
+use std::sync::Arc;
 
 /// A volume descriptor set longer than this is not an optical image.
 const DESCRIPTORS: u64 = 64;
@@ -62,9 +65,12 @@ pub(super) fn read(ix: &mut Index<'_>, whole: Span, base: u64) -> Result<(), Arc
     if !matches!(block, 512 | 1024 | 2048) {
         return Err(bad("invalid ISO 9660 logical block size"));
     }
+    let disc = Disc::open(ix)?;
+    let (volume, base) = disc.as_ref().map_or((whole, base), |view| (view.iso, 0));
     let mut walk = Walk {
         ix,
-        volume: whole,
+        volume,
+        disc,
         block,
         base: base
             .checked_mul(SECTOR / block)
@@ -116,7 +122,7 @@ pub(super) fn read(ix: &mut Index<'_>, whole: Span, base: u64) -> Result<(), Arc
     facts(ix, &primary, &tree, joliet.is_some(), torito);
     if outside != 0 {
         ix.warnings.push(format!(
-            "ArcForge skipped {outside} files whose data is in other tracks or sessions of the disc."
+            "ArcForge skipped {outside} files because the required disc sectors are missing or have a different format."
         ));
     }
     if associated {
@@ -178,6 +184,7 @@ fn facts(ix: &mut Index<'_>, primary: &[u8], tree: &Tree, joliet: bool, torito: 
 struct Walk<'a, 'b> {
     ix: &'a mut Index<'b>,
     volume: Span,
+    disc: Option<Arc<Disc>>,
     block: u64,
     /// The logical block of the volume's first byte, counted from the
     /// start of the disc.
@@ -185,7 +192,7 @@ struct Walk<'a, 'b> {
     /// Whether the volume is one track of a disc image, so files may lie
     /// in its other tracks.
     on_disc: bool,
-    /// Files whose data is in other tracks or sessions.
+    /// Files without a complete range of sectors in the declared format.
     outside: u64,
     skip: Option<usize>,
     names: Names,
@@ -212,6 +219,14 @@ impl Record {
     fn name(&self) -> &[u8] {
         &self.bytes[33..33 + usize::from(self.bytes[32])]
     }
+    // CD-ROM XA stores a big-endian attribute word at offset 4 of
+    // the 14-byte System Use record after the padded file identifier.
+    fn form2(&self) -> bool {
+        let start = (33 + self.name().len()).next_multiple_of(2);
+        self.bytes.get(start..start + 14).is_some_and(|xa| {
+            &xa[6..8] == b"XA" && u16::from_be_bytes([xa[4], xa[5]]) & 0x1000 != 0
+        })
+    }
     fn special(&self) -> bool {
         matches!(self.name(), [0] | [1])
     }
@@ -224,7 +239,10 @@ impl Walk<'_, '_> {
             .ok_or_else(|| bad("ISO 9660 extent before its track"))?
             .checked_mul(self.block)
             .ok_or_else(|| bad("ISO 9660 extent overflow"))?;
-        self.volume.part(at, len)
+        let area = self.volume.part(at, len)?;
+        self.disc
+            .as_ref()
+            .map_or(Ok(area), |disc| disc.checked(area))
     }
 
     /// Records of one directory extent. A record never crosses a 2048-byte
@@ -335,20 +353,25 @@ impl Walk<'_, '_> {
                 if extent_data {
                     let ear = u64::from(record.bytes[1]);
                     let first = record.extent().saturating_add(ear);
-                    let outside = self.on_disc
-                        && pending.is_none()
-                        && record.flags() & 0x80 == 0
-                        && self.span(first, record.size()).is_err();
-                    let part = if outside && record.size() == 0 {
-                        // An empty file needs none of its sectors.
-                        self.volume.part(0, 0)?
-                    } else if outside {
-                        // A Video CD's MPEG files, or files an earlier
-                        // session wrote, are in other tracks.
-                        self.outside += 1;
-                        continue;
+                    let range = if record.form2() {
+                        self.disc
+                            .as_ref()
+                            .filter(|_| self.block == SECTOR)
+                            .ok_or_else(|| bad("XA Form 2 data needs the original disc tracks"))
+                            .and_then(|disc| disc.form2(first, record.size()))
                     } else {
-                        self.span(first, record.size())?
+                        self.span(first, record.size())
+                    };
+                    let part = match range {
+                        Ok(span) => span,
+                        Err(_) if self.on_disc && record.size() == 0 => self.volume.part(0, 0)?,
+                        Err(_)
+                            if self.on_disc && pending.is_none() && record.flags() & 0x80 == 0 =>
+                        {
+                            self.outside += 1;
+                            continue;
+                        }
+                        Err(e) => return Err(e),
                     };
                     let parts = match pending.take() {
                         Some((name, mut parts)) if name == original => {

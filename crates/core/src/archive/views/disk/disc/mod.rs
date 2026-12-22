@@ -34,9 +34,9 @@ pub(in crate::archive::views) const MDS: &str = "mds";
 pub(in crate::archive::views) const ISZ: &str = "isz";
 
 /// A disc holds tracks 1 to 99.
-const MAX_TRACK: u32 = 99;
+pub(super) const MAX_TRACK: u32 = 99;
 /// The user bytes of a data sector, as a file system reads them.
-const USER: u64 = 2048;
+pub(super) const USER: u64 = 2048;
 /// A CUE sheet or MDS descriptor is text or a few tables.
 const MAX_DESCRIPTOR: u64 = 1 << 20;
 
@@ -70,7 +70,7 @@ pub(super) const SUBCHANNEL: u64 = 96;
 /// The bytes of one CD frame, raw sector or audio.
 const FRAME: u64 = 2352;
 /// The user bytes of a Mode 2 Form 2 sector.
-const FORM2_USER: u64 = 2324;
+pub(super) const FORM2_USER: u64 = 2324;
 
 impl Layout {
     pub fn pitch(self) -> u64 {
@@ -249,21 +249,18 @@ fn add(ix: &mut Index<'_>, whole: Span, t: Track, cdg: bool) -> Result<(), Archi
                 }
                 return Ok(());
             }
-            Layout::Form2Cooked => {
-                ix.add(
-                    name("dat"),
-                    b"",
-                    span.at,
-                    vec![Piece::Source(span)],
-                    details,
-                )?;
-                return Ok(());
-            }
-            Layout::Cooked => {
-                let mut map = Mapping::with_sector(USER);
+            Layout::Cooked | Layout::Form2Cooked => {
+                let mut map = Mapping::with_sector(t.layout.pitch());
                 map.data(ix, span)?;
                 map.on_disc(t.lba);
-                (map, "iso")
+                (
+                    map,
+                    if t.layout == Layout::Cooked {
+                        "iso"
+                    } else {
+                        "dat"
+                    },
+                )
             }
             raw => {
                 // A raw track must start with a sector of its mode. Its first
@@ -302,9 +299,7 @@ fn add(ix: &mut Index<'_>, whole: Span, t: Track, cdg: bool) -> Result<(), Archi
                 }
                 let mut map = Mapping::strided(stride)?;
                 map.sectors(ix, span.at, t.sectors)?;
-                if !form2 {
-                    map.on_disc(t.lba);
-                }
+                map.on_disc(t.lba);
                 (map, if form2 { "dat" } else { "iso" })
             }
         };

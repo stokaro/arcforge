@@ -70,10 +70,18 @@ impl ArchiveSession for Session {
             } else {
                 parent
             };
-            return Ok(Some(map.source(
+            let tracks = self
+                .items
+                .iter()
+                .filter_map(|item| match item.parts.as_slice() {
+                    [Piece::Disk(other)] => Some(other),
+                    _ => None,
+                });
+            return Ok(Some(map.track_source(
                 Arc::clone(backing),
                 identity,
                 Arc::clone(&self.origin),
+                tracks,
             )));
         }
         Ok(None)

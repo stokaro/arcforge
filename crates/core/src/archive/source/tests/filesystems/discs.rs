@@ -21,11 +21,13 @@ macro_rules! disk {
 
 mod split_isz;
 mod split_mds;
+mod video_cd;
 
 const ISZ_ZLIB: &[u8] = disk!("isz-zlib.isz");
 const ISZ_BZIP2: &[u8] = disk!("isz-bzip2.isz");
 const MDS_CD: &[u8] = disk!("mds-cd.mds");
 const MDS_DVD: &[u8] = disk!("mds-dvd.mds");
+const MOTOROLA: &[u8] = disk!("cue-motorola.bin");
 const PLAIN: &[u8] = disk!("plain.iso");
 const HDIUTIL: &[u8] = disk!("hdiutil-joliet.iso");
 const SESSION2: &[u8] = disk!("session2.iso");
@@ -68,7 +70,7 @@ const IMAGES: &[(&str, Files)] = &[
         "cue-motorola.cue",
         &[
             ("cue-motorola.cue", disk!("cue-motorola.cue")),
-            ("cue-motorola.bin", disk!("cue-motorola.bin")),
+            ("cue-motorola.bin", MOTOROLA),
         ],
     ),
     ("nrg-dao.nrg", &[("nrg-dao.nrg", disk!("nrg-dao.nrg"))]),
@@ -338,7 +340,7 @@ fn an_isz_image_inflates_zlib_and_bzip2_chunks_to_the_original_image() {
 }
 
 #[test]
-fn a_data_track_opens_as_its_file_system_and_skips_files_in_other_sessions() {
+fn a_data_track_reads_its_file_system_and_files_from_previous_sessions() {
     for name in [
         "cue-mode1.cue",
         "nrg-subchannel.nrg",
@@ -367,11 +369,12 @@ fn a_data_track_opens_as_its_file_system_and_skips_files_in_other_sessions() {
         b"Written in the second session.\n"
     );
     assert_eq!(read_entry(&inner, entry(&inner, "BLANK.TXT")).unwrap(), b"");
-    assert!(!names(&inner).iter().any(|n| n == "README.TXT"));
     assert_eq!(
-        inner.warnings,
-        ["ArcForge skipped 6 files whose data is in other tracks or sessions of the disc."]
+        read_entry(&inner, entry(&inner, "README.TXT")).unwrap(),
+        b"ArcForge optical input\n"
     );
+    assert!(inner.warnings.is_empty(), "{:?}", inner.warnings);
+    assert!(read_entry(&doc, entry(&doc, "Track 02.iso")).unwrap() == image(SESSION2));
 }
 
 #[test]

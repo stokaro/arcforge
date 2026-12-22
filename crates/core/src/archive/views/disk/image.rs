@@ -281,7 +281,23 @@ impl Mapping {
         identity: &SourceIdentity,
         origin: Arc<ImageOrigin>,
     ) -> Arc<dyn ReadSource> {
+        self.track_source(parent, identity, origin, std::iter::empty())
+    }
+
+    pub fn track_source<'a>(
+        self: &Arc<Self>,
+        parent: Arc<dyn ReadSource>,
+        identity: &SourceIdentity,
+        origin: Arc<ImageOrigin>,
+        tracks: impl Iterator<Item = &'a Arc<Self>>,
+    ) -> Arc<dyn ReadSource> {
+        let data = if self.disc.is_some() && self.sector == Some(super::disc::USER) {
+            tracks.filter(|m| m.disc.is_some()).cloned().collect()
+        } else {
+            Vec::new()
+        };
         Arc::new(Disk {
+            data,
             map: Arc::clone(self),
             parent,
             origin,
@@ -292,6 +308,7 @@ impl Mapping {
 
 #[derive(Debug)]
 struct Disk {
+    data: Vec<Arc<Mapping>>,
     map: Arc<Mapping>,
     parent: Arc<dyn ReadSource>,
     identity: SourceIdentity,
@@ -304,6 +321,21 @@ impl ReadSource for Disk {
     }
     fn disc_sector(&self) -> Option<u64> {
         self.map.disc
+    }
+    fn disc_tracks(&self) -> Vec<Arc<dyn ReadSource>> {
+        self.data
+            .iter()
+            .map(|m| {
+                m.source(
+                    Arc::clone(&self.parent),
+                    &self.identity,
+                    Arc::clone(&self.origin),
+                )
+            })
+            .collect()
+    }
+    fn set_files(&self) -> Vec<std::path::PathBuf> {
+        self.parent.set_files()
     }
     fn stored_bytes(&self, at: u64, len: u64) -> u64 {
         self.map.stored_bytes(self.parent.as_ref(), at, len)

@@ -231,9 +231,17 @@ impl<'a> Index<'a> {
         origin: Arc<ImageOrigin>,
     ) -> Span {
         let map = Arc::new(map);
-        self.input.get_or_insert_with(|| Arc::clone(&self.source));
-        self.source = map.source(Arc::clone(&self.source), self.source.identity(), origin);
+        self.use_payload(map.source(Arc::clone(&self.source), self.source.identity(), origin));
         Span::whole(self.source.len())
+    }
+
+    pub(super) fn disc_input(&self) -> Arc<dyn ReadSource> {
+        Arc::clone(&self.source)
+    }
+
+    pub(super) fn use_payload(&mut self, source: Arc<dyn ReadSource>) {
+        self.input.get_or_insert_with(|| Arc::clone(&self.source));
+        self.source = source;
     }
 
     /// Restrict every read and export to a checked part of the file.
