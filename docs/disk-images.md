@@ -380,7 +380,8 @@ An unknown Apple compression type affects only the file that uses it.
 An empty attribute name, a name longer than 127 bytes or an AppleDouble
 member of 4 GiB or more prevents only the synthetic `._name` file from
 being built. The data fork remains available. Preview and direct reads
-return the reason. Extraction skips that entry with `not_read`, preserves
+return the reason. Folder views retain the name and source entry without
+a payload ID. Extraction skips that entry with `not_read`, preserves
 other files and never writes an empty substitute. Damaged trees, invalid
 compression headers, failed checksums and exhausted budgets still stop the
 operation.

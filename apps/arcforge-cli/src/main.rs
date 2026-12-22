@@ -1865,6 +1865,7 @@ fn skip_reason(reason: arcforge_core::archive::SkipReason) -> &'static str {
         R::LinkUnresolved => "the hard link names no file in the archive",
         R::Superseded => "a later entry has the same path",
         R::MacMetadataFolder => "it held only macOS metadata, which is applied or left out",
+        R::NotRead => "the entry could not be read. See its details for the reason",
     }
 }
 

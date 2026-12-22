@@ -506,6 +506,26 @@ fn assert_unread_item(bytes: &[u8], name: &str, reason: &str) {
     );
     let guide = entry(&doc, "Docs/Guide.txt");
     assert_eq!(read_entry(&doc, guide).unwrap(), b"Blue notes.\n");
+    use crate::archive::folder_index::{FolderIndex, FolderPlatform, ItemId};
+    for platform in [
+        FolderPlatform::Linux,
+        FolderPlatform::Windows,
+        FolderPlatform::MacOs,
+    ] {
+        let index = FolderIndex::build(
+            &doc,
+            platform,
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        let docs = index.lookup(ItemId::ROOT, "Docs").unwrap();
+        let good = index.lookup(docs, "Guide.txt").unwrap();
+        assert_eq!(index.item(good).unwrap().data_entry, Some(guide));
+        let unavailable = index.item(index.for_entry(id).unwrap()).unwrap();
+        assert_eq!(unavailable.source, Some(id));
+        assert_eq!(unavailable.data_entry, None);
+    }
     let out = dir.0.join("saved");
     let report = extract_archive(
         &doc,

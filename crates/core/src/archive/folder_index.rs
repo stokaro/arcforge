@@ -65,7 +65,8 @@ pub struct FolderItem {
     /// True if this component has a different spelling in the listing.
     pub renamed: bool,
     /// The ordinary file with the payload, including for a hard link or copy.
-    /// This describes identity only, including for locked files.
+    /// This describes identity only, including for locked files. Entries
+    /// listed as not read keep their source ID but have no data entry.
     pub data_entry: Option<EntryId>,
     name: Box<str>,
     folded: Option<Box<str>>,
