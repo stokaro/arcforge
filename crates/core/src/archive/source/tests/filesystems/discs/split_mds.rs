@@ -80,8 +80,7 @@ fn split_dvd_refuses_partial_sectors_and_false_tables() {
     }
 }
 
-#[test]
-fn distinct_cd_files_use_local_offsets_and_cannot_alias() {
+fn two_tracks() -> Vec<u8> {
     let mut b = image(MDS_CD);
     let first = TRACK + 3 * 80;
     let second = first + 80;
@@ -99,6 +98,49 @@ fn distinct_cd_files_use_local_offsets_and_cannot_alias() {
         write_u32(&mut b, at + 4, 75);
     }
     names_at(&mut b, 528);
+    b
+}
+
+#[test]
+fn the_last_part_can_also_start_an_unrelated_data_track() {
+    let mut b = two_tracks();
+    let first = TRACK + 3 * 80;
+    let second = first + 80;
+    write_u32(&mut b, first + 48, 2);
+    b[second] = 0xaa;
+    b[second + 2] = 0x14;
+    b[second + 16..second + 18].copy_from_slice(&2048u16.to_le_bytes());
+    write_u32(&mut b, second + 40, 25 * 2352);
+    let pcm = audio();
+    let data = vec![7u8; 75 * 2048];
+    let f = Folder::new();
+    let mds = f.write("Disc.mds", &b);
+    f.write("part1.mdf", &pcm[..50 * 2352]);
+    let mut tail = pcm[50 * 2352..].to_vec();
+    tail.extend(&data);
+    f.write("part2.mdf", &tail);
+    let doc = open(&mds, &budget(), None).unwrap();
+    assert!(read_entry(&doc, entry(&doc, "Track 01.wav")).unwrap() == wav(&pcm));
+    assert!(read_entry(&doc, entry(&doc, "Track 02.iso")).unwrap() == data);
+}
+
+#[test]
+fn a_split_track_must_reach_its_last_file() {
+    let mut b = two_tracks();
+    write_u32(&mut b, TRACK + 3 * 80 + 48, 2);
+    let f = Folder::new();
+    let mds = f.write("Disc.mds", &b);
+    f.write("part1.mdf", &audio());
+    f.write("part2.mdf", &audio());
+    assert!(matches!(
+        open(&mds, &budget(), None),
+        Err(ArchiveError::InvalidArchive(_))
+    ));
+}
+
+#[test]
+fn distinct_cd_files_use_local_offsets_and_cannot_alias() {
+    let b = two_tracks();
     let f = Folder::new();
     let mds = f.write("CD.mds", &b);
     let data = audio();

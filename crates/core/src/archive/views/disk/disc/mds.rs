@@ -313,7 +313,10 @@ pub(super) fn tracks(
                 .len
                 .checked_sub(offset)
                 .ok_or_else(|| bad("MDS track starts past the end of its MDF"))?;
-            if files.len() > 1 && (len == 0 || !len.is_multiple_of(pitch)) {
+            // A CD can store the next track, with a different sector
+            // size, in the unused tail of this track's final file.
+            let consumes_rest = h.dvd || i + 1 < files.len();
+            if files.len() > 1 && (len == 0 || (consumes_rest && !len.is_multiple_of(pitch))) {
                 return Err(bad("empty or incomplete sectors in split MDF"));
             }
             available = available
@@ -331,6 +334,11 @@ pub(super) fn tracks(
             let extra = field(b, t.extra, 8)?;
             (le32(extra, 0), le32(extra, 4))
         };
+        if let [_, .., last] = files
+            && sectors <= (available - last.len) / pitch
+        {
+            return Err(bad("MDS track does not reach its last MDF"));
+        }
         if sectors > available / pitch {
             return Err(bad(&format!(
                 "MDS track {} goes past the end of its MDF",
