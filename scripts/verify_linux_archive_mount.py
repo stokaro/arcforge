@@ -520,6 +520,42 @@ def check_streams(cli, root):
     print("Large files: streamed, checked at the end, copied after a jump", flush=True)
 
 
+def check_paused_reader(cli, root):
+    """A program that pauses in a large file holds up no other one."""
+    source = root / "Paused.zip"
+    large = {name: random.Random(name).randbytes(1 << 19).hex().encode() * 24 for name in "abc"}
+    inner = io.BytesIO()
+    with zipfile.ZipFile(inner, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
+        # The same place in the inner archive as "a" has in the outer one.
+        archive.writestr("a", large["b"])
+    small = {f"{n}.txt": bytes([65 + n]) * 100_000 for n in range(6)}
+    with zipfile.ZipFile(source, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
+        for name, data in [("a", large["a"]), ("c", large["c"]), *small.items(),
+                           ("Inner.zip", inner.getvalue())]:
+            archive.writestr(name, data)
+    with mounted(cli, root, source) as (point, _):
+        for name, data in small.items():
+            require((point / name).read_bytes() == data, name)
+        with (point / "a").open("rb", buffering=0) as paused:
+            start = paused.read(8 << 20)
+            require(start == large["a"][:len(start)] and start, "the start of a file")
+            time.sleep(1.5)
+            others = ["Inner.zip!/a", "c", *small]
+            started = time.monotonic()
+            children = [subprocess.Popen(["sha256sum", point / name], stdout=subprocess.PIPE)
+                        for name in others]
+            found = [child.communicate(timeout=60)[0].split()[0].decode() for child in children]
+            took = time.monotonic() - started
+            expected = [large["b"], large["c"], *small.values()]
+            require(found == [hashlib.sha256(data).hexdigest() for data in expected],
+                    "files beside a paused program")
+            rest = b"".join(iter(lambda: paused.read(1 << 20), b""))
+            require(start + rest == large["a"], "a file after a pause")
+    source.unlink()
+    print(f"Paused reader: eight other files in {took:.1f} s, also from a nested archive",
+          flush=True)
+
+
 def check_copies_on_disk(cli, root):
     """Without TMPDIR, unpacked copies must not go to a /tmp in memory."""
     disk = Path("/var/tmp") / f"arcforge-{os.getuid()}"
@@ -823,6 +859,7 @@ def verify(cli, *, stress):
         check_long_read(cli, root)
         check_copies_on_disk(cli, root)
         check_streams(cli, root)
+        check_paused_reader(cli, root)
         if stress:
             check_wide_folder(cli, root)
     finally:
