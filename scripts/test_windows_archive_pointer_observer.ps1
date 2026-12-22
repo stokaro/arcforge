@@ -6,6 +6,7 @@ Set-StrictMode -Version Latest
 # test also exercises a separate failure that must escape its catch clause.
 if ($IsWindows) {
     Add-Type -AssemblyName UIAutomationClient
+    Add-Type -AssemblyName UIAutomationTypes
 } else {
     Add-Type -TypeDefinition 'namespace System.Windows.Automation { public class ElementNotAvailableException : System.Exception {} }'
 }
