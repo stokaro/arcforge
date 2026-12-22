@@ -1,6 +1,7 @@
 //! Fill a folder when a program first looks into it. Windows holds the
 //! listing back until the last batch, so nobody sees a part as the whole.
 
+use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::io;
 use std::mem::offset_of;
@@ -148,6 +149,7 @@ impl Running<'_> {
         send: impl Fn(&[Entry], usize, bool) -> io::Result<()>,
         fail: impl FnOnce(),
     ) {
+        let refused = Cell::new(false);
         let done = catch_unwind(AssertUnwindSafe(|| -> io::Result<()> {
             let entries = self.source.children(item)?;
             let mut left = entries.as_slice();
@@ -162,6 +164,7 @@ impl Running<'_> {
                 send(batch, entries.len(), rest.is_empty()).inspect_err(|error| {
                     if read::canceled(error) {
                         read::await_cancel(|| self.fill.abandoned());
+                        refused.set(!self.fill.abandoned());
                         self.fill.abandon();
                     }
                 })?;
@@ -171,7 +174,17 @@ impl Running<'_> {
                 left = rest;
             }
         }));
-        if matches!(done, Ok(Ok(()))) || self.fill.abandoned() {
+        if matches!(done, Ok(Ok(()))) {
+            return;
+        }
+        if self.fill.abandoned() {
+            // Windows can refuse a batch without canceling the request. It
+            // then keeps the request until a timeout, and the next listing
+            // waits for that. An answer ends it. It harms nobody, because
+            // the next request has to wait for this one.
+            if refused.get() {
+                fail();
+            }
             return;
         }
         if !self.fill.stop.load(Ordering::Acquire) {
@@ -271,7 +284,7 @@ fn transfer(
 mod tests {
     use super::super::Transfer;
     use super::*;
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
 
     struct Children(usize);
 
@@ -426,6 +439,23 @@ mod tests {
         fills.settle(7);
         assert!(!fills.failed(7));
         assert!(fills.running().is_empty());
+    }
+
+    #[test]
+    fn a_refusal_without_a_cancellation_is_answered_and_keeps_the_folder() {
+        let fills = Fills::default();
+        let (sent, failed) = (Cell::new(0), Cell::new(0));
+        let request = begin(&fills, 7, 3 * BATCH);
+        request.serve(
+            1,
+            |_, _, _| {
+                sent.set(sent.get() + 1);
+                Err(read::refusal())
+            },
+            || failed.set(failed.get() + 1),
+        );
+        assert_eq!((sent.get(), failed.get()), (1, 1));
+        assert!(!fills.failed(7));
     }
 
     #[test]
