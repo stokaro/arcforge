@@ -168,7 +168,8 @@ pub use password::{
 pub use placement::{BlockReason, ConflictChoice, ExistingKind, SkipReason};
 pub use portable_cleanup::*;
 pub use positioned::{
-    CacheLimits, DecodedCache, PositionedMember, PositionedReads, ProtectedFolderReads,
+    CacheLimits, DecodedCache, FolderReadProgress, FolderReaders, PositionedMember,
+    PositionedReads, ProtectedFolderReads,
 };
 pub use preview_host::*;
 pub use preview_model::*;

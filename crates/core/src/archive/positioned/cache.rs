@@ -2,6 +2,10 @@
 
 mod listing;
 mod neighbors;
+mod readers;
+
+pub use self::neighbors::FolderReadProgress;
+pub use self::readers::FolderReaders;
 
 use self::listing::{Listing, Member};
 use std::collections::{BTreeMap, BTreeSet};
@@ -33,7 +37,7 @@ struct Slot {
 /// decoder pass over a solid source. Only copied bytes leave the cache.
 /// Clear or drop the cache at unmount.
 pub struct DecodedCache {
-    listing: Listing,
+    listing: Arc<Listing>,
     permits_spooling: bool,
     read_ahead: bool,
     reads: PositionedReads,
@@ -101,11 +105,28 @@ impl DecodedCache {
             ..limits
         };
         Self {
-            listing,
+            listing: Arc::new(listing),
             permits_spooling,
             read_ahead: true,
             reads,
             limits,
+            slots: BTreeMap::new(),
+            order: BTreeSet::new(),
+            clock: 0,
+            bytes: 0,
+        }
+    }
+
+    /// An empty cache for another worker on the same checked listing. A
+    /// long decode in one worker then does not hold up the files of others.
+    /// Each keeps its own copies within its own limits.
+    fn for_another_worker(&self) -> Self {
+        Self {
+            listing: Arc::clone(&self.listing),
+            permits_spooling: self.permits_spooling,
+            read_ahead: true,
+            reads: self.reads.clone(),
+            limits: self.limits,
             slots: BTreeMap::new(),
             order: BTreeSet::new(),
             clock: 0,
@@ -136,6 +157,11 @@ impl DecodedCache {
         self.order.clear();
         self.clock = 0;
         self.bytes = 0;
+    }
+
+    /// Whether a read of this entry needs no decoding.
+    pub fn holds(&self, entry: EntryId) -> bool {
+        self.slots.contains_key(&entry)
     }
 
     /// Read up to 128 KiB without decoding. A successful read marks the

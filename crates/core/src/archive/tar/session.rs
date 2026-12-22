@@ -700,6 +700,15 @@ impl ArchiveSession for TarSession {
         a.sparse.is_none() && b.sparse.is_none() && a.end_offset() == b.header_offset
     }
 
+    fn decoded_before(&self, entry: EntryId) -> u64 {
+        // An uncompressed TAR seeks to the member.
+        if self.outer.is_none() {
+            return 0;
+        }
+        self.member(entry)
+            .map_or(0, |member| member.content_offset())
+    }
+
     fn supports_positioned_reads(&self) -> bool {
         true
     }

@@ -821,6 +821,74 @@ fn a_full_temporary_volume_can_still_fit_the_requested_file_alone() {
 }
 
 #[test]
+fn progress_counts_the_compressed_tar_before_the_file_but_not_a_seek() {
+    let folder = Folder::new();
+    let mut raw = Raw::default();
+    raw.file(Magic::Ustar, "first/large", &[b'a'; 3000]).file(
+        Magic::Ustar,
+        "second/late",
+        b"requested",
+    );
+    let raw = raw.end();
+    let whole = folder.write("plain.tar", &raw);
+    let packed = folder.write("packed.tar.gz", &gzip(&raw));
+    // The second file's data follows two headers and 3,000 padded bytes.
+    let start = 512 + 3072 + 512;
+    for (path, total) in [(whole, 9), (packed, start + 9)] {
+        let (index, mut cache) = mounted_group(&path, 2);
+        let mut last = 0;
+        cache
+            .prepare_folder_read_with(
+                &index,
+                index.for_entry(1).unwrap(),
+                &StreamLimits::user_started(),
+                &CancellationToken::new(),
+                &mut |at| {
+                    assert_eq!(at.total, total);
+                    assert!(at.decoded >= last);
+                    last = at.decoded;
+                },
+            )
+            .unwrap();
+        assert_eq!(last, total, "{}", path.display());
+    }
+}
+
+#[test]
+fn an_early_file_does_not_wait_for_a_group_that_reaches_a_late_one() {
+    use crate::archive::FolderReaders;
+
+    let folder = Folder::new();
+    let mut raw = Raw::default();
+    raw.file(Magic::Ustar, "early", b"first")
+        .file(Magic::Ustar, "large", &vec![0; 6 << 20])
+        .file(Magic::Ustar, "late", b"third");
+    let path = folder.write("group.tar.gz", &gzip(&raw.end()));
+    let (index, cache) = mounted_group(&path, 3);
+    let readers = FolderReaders::new(cache, 2);
+    let read = |entry, progress: &mut dyn FnMut(&[EntryId])| {
+        let cancel = CancellationToken::new();
+        let item = index.for_entry(entry).unwrap();
+        let limits = StreamLimits::user_started();
+        let mut progress = |at: crate::archive::FolderReadProgress<'_>| progress(at.entries);
+        readers
+            .read(&index, item, &limits, &cancel, &mut progress, |cache| {
+                cache.read_at(entry, 0, 5, &ArchiveLimits::default(), &cancel)
+            })
+            .unwrap()
+            .unwrap()
+            .unwrap()
+    };
+    let mut early = None;
+    let late = read(2, &mut |entries| {
+        assert_eq!(entries, [0, 2]);
+        early.get_or_insert_with(|| read(0, &mut |_| {}));
+    });
+    assert_eq!(late, b"third");
+    assert_eq!(early.as_deref(), Some(&b"first"[..]));
+}
+
+#[test]
 fn an_unread_neighbor_is_evicted_before_a_file_the_client_requested() {
     let folder = Folder::new();
     let mut raw = Raw::default();

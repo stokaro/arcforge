@@ -148,6 +148,11 @@ impl FolderIndex {
         self.items.get(id.index())
     }
 
+    /// Every item of the tree, the root included, in no promised order.
+    pub fn items(&self) -> impl Iterator<Item = &FolderItem> {
+        self.items.iter()
+    }
+
     pub fn for_entry(&self, entry: EntryId) -> Option<ItemId> {
         *self.by_entry.get(usize::try_from(entry).ok()?)?
     }

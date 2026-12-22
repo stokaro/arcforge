@@ -1,4 +1,6 @@
 use super::*;
+use crate::archive::folder_index::FolderIndex;
+use crate::archive::{FolderReadProgress, FolderReaders};
 
 fn solid_fixture() -> TempArchive {
     fixture(include_str!(
@@ -992,8 +994,12 @@ fn neighboring_files() -> Vec<u8> {
     )
 }
 
-fn mounted_pair(source: &TempArchive) -> (crate::archive::folder_index::FolderIndex, DecodedCache) {
-    use crate::archive::folder_index::{FolderIndex, FolderPlatform};
+fn mounted_pair(source: &TempArchive) -> (FolderIndex, DecodedCache) {
+    mounted(source, 2)
+}
+
+fn mounted(source: &TempArchive, max_files: usize) -> (FolderIndex, DecodedCache) {
+    use crate::archive::folder_index::FolderPlatform;
     let snapshot = source.open();
     let cancel = CancellationToken::new();
     let index = FolderIndex::build(
@@ -1006,7 +1012,7 @@ fn mounted_pair(source: &TempArchive) -> (crate::archive::folder_index::FolderIn
     let cache = DecodedCache::for_folder(
         snapshot,
         CacheLimits {
-            max_files: 2,
+            max_files,
             max_bytes: 11,
         },
         &ArchiveLimits::default(),
@@ -1031,13 +1037,19 @@ fn a_bad_later_solid_crc_does_not_hide_the_requested_member() {
     let limits = ArchiveLimits::default();
     let mut attempted = Vec::new();
     cache
-        .prepare_folder_read_with_progress(&index, index.for_entry(0).unwrap(), &cancel, &mut |p| {
-            if p.entry_bytes_written > 0 && attempted.last() != Some(&p.entry_id) {
-                attempted.push(p.entry_id);
-            }
-        })
+        .prepare_folder_read_with(
+            &index,
+            index.for_entry(0).unwrap(),
+            &StreamLimits::default(),
+            &cancel,
+            &mut |at| {
+                if attempted.last().map(Vec::as_slice) != Some(at.entries) {
+                    attempted.push(at.entries.to_vec());
+                }
+            },
+        )
         .unwrap();
-    assert_eq!(attempted, [0, 1, 0]);
+    assert_eq!(attempted, [vec![1, 0], vec![0]]);
     assert_eq!((cache.files(), cache.bytes()), (1, 5));
     assert_eq!(
         cache.read_at(0, 0, 5, &limits, &cancel).unwrap().unwrap(),
@@ -1052,16 +1064,168 @@ fn a_bad_later_solid_crc_does_not_hide_the_requested_member() {
 }
 
 #[test]
+fn progress_of_a_mounted_read_counts_the_block_before_the_file_and_repeated_work() {
+    let limits = StreamLimits::user_started();
+    let cancel = CancellationToken::new();
+    let input = TempArchive::new(&neighboring_files());
+    let (index, mut cache) = mounted_pair(&input);
+    let mut seen = Vec::new();
+    let second = index.for_entry(1).unwrap();
+    cache
+        .prepare_folder_read_with(&index, second, &limits, &cancel, &mut |at| {
+            seen.push((at.decoded, at.total));
+        })
+        .unwrap();
+    // "first" has to be decoded to reach "second".
+    assert!(seen.iter().all(|at| at.1 == 11), "{seen:?}");
+    assert!(seen.is_sorted(), "{seen:?}");
+    assert_eq!(seen[0].0, 0);
+    assert_eq!(seen.last(), Some(&(11, 11)));
+    // A copy that is already there takes no work.
+    cache
+        .prepare_folder_read_with(&index, second, &limits, &cancel, &mut |at| panic!("{at:?}"))
+        .unwrap();
+
+    // The damaged neighbor ends the first attempt after 11 bytes. The
+    // second one decodes the requested five bytes again.
+    let mut bytes = neighboring_files();
+    let offset = next_header(&bytes);
+    let at = bytes[offset..]
+        .windows(4)
+        .position(|part| part == crc32fast::hash(b"second").to_le_bytes())
+        .unwrap();
+    bytes[offset + at] ^= 1;
+    let input = TempArchive::new(&with_start_header_crcs(bytes));
+    let (index, mut cache) = mounted_pair(&input);
+    let mut last = (0, 0);
+    cache
+        .prepare_folder_read_with(
+            &index,
+            index.for_entry(0).unwrap(),
+            &limits,
+            &cancel,
+            &mut |at| {
+                assert!(at.decoded >= last.0, "{at:?} after {last:?}");
+                last = (at.decoded, at.total);
+            },
+        )
+        .unwrap();
+    assert_eq!(last, (16, 16));
+}
+
+/// The bytes of a small file through a set of folder readers.
+fn folder_file(
+    readers: &FolderReaders,
+    index: &FolderIndex,
+    entry: EntryId,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(FolderReadProgress<'_>),
+) -> Result<Vec<u8>, ArchiveError> {
+    let item = index.for_entry(entry).unwrap();
+    let limits = StreamLimits::user_started();
+    readers
+        .read(index, item, &limits, cancel, progress, |cache| {
+            cache.read_at(entry, 0, 100, &ArchiveLimits::default(), cancel)
+        })?
+        .map(Option::unwrap)
+}
+
+#[test]
+fn a_file_opens_while_another_reader_decodes_and_after_that_one_gives_up() {
+    let input = TempArchive::new(&neighboring_files());
+    // Room for a single file leaves no room to read ahead.
+    let (index, cache) = mounted(&input, 1);
+    let readers = FolderReaders::new(cache, 2);
+    let cancel = CancellationToken::new();
+    let mut other = None;
+    let outcome = folder_file(&readers, &index, 1, &cancel, &mut |at| {
+        assert_eq!(at.entries, [1]);
+        if other.is_none() {
+            let own = CancellationToken::new();
+            other = Some(folder_file(&readers, &index, 0, &own, &mut |_| {}));
+            cancel.cancel();
+        }
+    });
+    assert_eq!(outcome, Err(ArchiveError::Cancelled));
+    assert_eq!(other, Some(Ok(b"first".to_vec())));
+    // Nothing of the canceled read stays behind, and both workers are back.
+    let mut decoded = 0;
+    let again = folder_file(&readers, &index, 1, &CancellationToken::new(), &mut |at| {
+        decoded = at.decoded;
+    });
+    assert_eq!((again, decoded), (Ok(b"second".to_vec()), 11));
+}
+
+#[test]
+fn a_reader_waits_for_a_file_that_another_one_is_already_decoding() {
+    let input = TempArchive::new(&neighboring_files());
+    let (index, cache) = mounted_pair(&input);
+    let readers = FolderReaders::new(cache, 2);
+    let (index, readers) = (&index, &readers);
+    std::thread::scope(|scope| {
+        let mut waiting = None;
+        let cancel = CancellationToken::new();
+        let first = folder_file(readers, index, 0, &cancel, &mut |at| {
+            assert_eq!(at.entries, [1, 0]);
+            waiting.get_or_insert_with(|| {
+                // This reader can be canceled while it waits.
+                let gone = CancellationToken::new();
+                gone.cancel();
+                let gone = folder_file(readers, index, 1, &gone, &mut |_| {});
+                assert_eq!(gone, Err(ArchiveError::Cancelled));
+                scope.spawn(move || {
+                    let cancel = CancellationToken::new();
+                    folder_file(readers, index, 1, &cancel, &mut |at| {
+                        panic!("decoded again: {at:?}")
+                    })
+                })
+            });
+        });
+        assert_eq!(first, Ok(b"first".to_vec()));
+        assert_eq!(waiting.unwrap().join().unwrap(), Ok(b"second".to_vec()));
+    });
+}
+
+#[test]
+fn a_waiting_reader_takes_over_when_the_shared_decode_is_canceled() {
+    let input = TempArchive::new(&neighboring_files());
+    let (index, cache) = mounted_pair(&input);
+    let readers = FolderReaders::new(cache, 1);
+    let (index, readers) = (&index, &readers);
+    std::thread::scope(|scope| {
+        let mut waiting = None;
+        let cancel = CancellationToken::new();
+        let first = folder_file(readers, index, 0, &cancel, &mut |_| {
+            waiting.get_or_insert_with(|| {
+                scope.spawn(move || {
+                    let cancel = CancellationToken::new();
+                    folder_file(readers, index, 1, &cancel, &mut |_| {})
+                })
+            });
+            cancel.cancel();
+        });
+        assert_eq!(first, Err(ArchiveError::Cancelled));
+        assert_eq!(waiting.unwrap().join().unwrap(), Ok(b"second".to_vec()));
+    });
+}
+
+#[test]
 fn canceling_during_a_solid_neighbor_discards_the_whole_unpublished_group() {
     let input = TempArchive::new(&neighboring_files());
     let (index, mut cache) = mounted_pair(&input);
     let cancel = CancellationToken::new();
     let first = index.for_entry(0).unwrap();
-    let outcome = cache.prepare_folder_read_with_progress(&index, first, &cancel, &mut |p| {
-        if p.entry_id == 1 && p.entry_bytes_written > 0 {
-            cancel.cancel();
-        }
-    });
+    let outcome = cache.prepare_folder_read_with(
+        &index,
+        first,
+        &StreamLimits::default(),
+        &cancel,
+        &mut |at| {
+            if at.decoded > 5 {
+                cancel.cancel();
+            }
+        },
+    );
     assert_eq!(outcome, Err(ArchiveError::Cancelled));
     assert!(cancel.is_cancelled());
     assert_eq!((cache.files(), cache.bytes()), (0, 0));

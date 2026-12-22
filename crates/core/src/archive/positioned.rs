@@ -3,7 +3,7 @@
 
 mod cache;
 mod protected;
-pub use cache::{CacheLimits, DecodedCache};
+pub use cache::{CacheLimits, DecodedCache, FolderReadProgress, FolderReaders};
 pub use protected::ProtectedFolderReads;
 
 use std::sync::Arc;
