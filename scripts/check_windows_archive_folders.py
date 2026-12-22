@@ -465,7 +465,7 @@ def check_handover(source):
 
 
 def interrupted(mode, delays, wait):
-    trace = Path(f"trace-{mode}-{len(delays)}.txt").resolve()
+    trace = Path(f"trace-{mode}-{len(delays)}-{delays[0]}.txt").resolve()
     os.environ["ARCFORGE_FOLDER_TRACE"] = str(trace)
     os.environ["ARCFORGE_FILL_MODE"] = mode
     helper = Helper()
@@ -493,16 +493,16 @@ def interrupted(mode, delays, wait):
             helper.process.kill()
         if trace.exists():
             lines = trace.read_text().splitlines()
-            event("\n".join(lines[:120]))
+            event("\n".join(lines[:150]))
 
 
 def main():
     source = Path("Deep folder.zip")
     with zipfile.ZipFile(source, "w") as archive:
-        for file in range(12000):
+        for file in range(30000):
             archive.writestr(f"Listing/File {file}.txt", b"")
-    for mode in ["silent", "fail", "canceled", "empty", "ignore"]:
-        for delays in [[0.4], [0.2, 0.3, 0.4]]:
+    for mode in ["silent", "canceled", "ignore"]:
+        for delays in [[0.12], [0.16], [0.2, 0.25, 0.3], [0.1, 0.14, 0.18, 0.22, 0.26, 0.3, 0.35, 0.4]]:
             interrupted(mode, delays, 100)
             time.sleep(1)
     event("Clean exit and unrelated file preserved")
