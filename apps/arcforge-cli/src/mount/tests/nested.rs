@@ -62,6 +62,14 @@ fn the_member_is_still_a_file_and_only_the_explicit_address_enters_it() {
     );
     assert_eq!(volume.attr(file).unwrap().kind, FileType::RegularFile);
 
+    let stopped = CancellationToken::new();
+    stopped.cancel();
+    assert_eq!(
+        volume
+            .lookup_attr(guides, "Map.zip!".as_ref(), &stopped)
+            .unwrap_err(),
+        Errno::EINTR,
+    );
     let inside = child(&volume, guides, "Map.zip!");
     assert_ne!(inside, file);
     assert_eq!(volume.attr(inside).unwrap().kind, FileType::Directory);
@@ -118,5 +126,42 @@ fn a_real_member_with_the_suffix_always_wins() {
     assert_eq!(
         volume.lookup(guides, "unknown.zip!".as_ref()),
         Err(Errno::ENOENT)
+    );
+}
+
+#[test]
+fn an_omitted_symlink_still_reserves_its_address() {
+    let tmp = private();
+    let group = tmp.path().join("Guides");
+    fs::create_dir(&group).unwrap();
+    let inner = fixture(tmp.path(), CreateCompression::Stored);
+    fs::copy(&inner, group.join("Map.zip")).unwrap();
+    fs::write(group.join("Map.zip!"), b"Map.zip").unwrap();
+    let outer = tmp.path().join("outer.zip");
+    pack(&group, &outer);
+    // Mark the second member as a Unix symlink. Its target cannot be
+    // resolved from the directory so it has no projected item.
+    let mut bytes = fs::read(&outer).unwrap();
+    let pos = bytes
+        .windows(46 + b"Guides/Map.zip!".len())
+        .position(|w| w.starts_with(b"PK\x01\x02") && &w[46..] == b"Guides/Map.zip!")
+        .unwrap();
+    bytes[pos + 5] = 3;
+    bytes[pos + 38..pos + 42].copy_from_slice(&(0o120_777_u32 << 16).to_le_bytes());
+    fs::write(&outer, bytes).unwrap();
+
+    let cancel = CancellationToken::new();
+    let volume = Volume::open(&outer, &cancel).unwrap();
+    let guides = child(&volume, INodeNo(1), "Guides");
+    let file = child(&volume, guides, "Map.zip");
+    assert_eq!(names(&volume, guides).len(), 3);
+    assert_eq!(
+        volume.lookup(guides, "Map.zip!".as_ref()),
+        Err(Errno::ENOTSUP)
+    );
+    let handle = volume.open_file(file, &cancel).unwrap();
+    assert_eq!(
+        volume.read(&handle, 0, 1 << 20, &cancel).unwrap(),
+        fs::read(inner).unwrap()
     );
 }

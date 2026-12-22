@@ -16,7 +16,7 @@ use super::{
 // the whole path, including any ancestors decoded on the way to the new view.
 const DEPTH: u32 = 4;
 const MAX_VIEWS: u64 = 8;
-const CHILD_CACHE: CacheLimits = CacheLimits {
+pub(super) const CHILD_CACHE: CacheLimits = CacheLimits {
     max_files: 16,
     max_bytes: 64 << 20,
 };
@@ -113,13 +113,14 @@ impl Nested {
         let mut children = std::mem::take(self.children.get_mut().ok()?);
         for child in &mut children {
             let child = Arc::get_mut(child)?;
-            let next = self.open(&child.chain, cancel).ok()?;
+            let (next, budget) = self.open(&child.chain, cancel).ok()?;
             if next.interpretation != child.view.interpretation
                 || !next.index.same_listing(&child.view.index)
                 || next.check_source().is_err()
             {
                 return None;
             }
+            budget.check().ok()?;
             child.view = next;
         }
         *self.children.get_mut().ok()? = children;
@@ -223,14 +224,12 @@ impl Nested {
             interpretation: view.interpretation.clone(),
         });
         let parent = here.attr()?;
-        let next = self.open(&chain, cancel).map_err(errno)?;
+        let (next, budget) = self.open(&chain, cancel).map_err(errno)?;
         root.check_source()?;
         let mut attr = next.attr(INodeNo(1))?;
         attr.ino.0 += base;
         let mut children = self.children.write().map_err(|_| Errno::EIO)?;
-        if cancel.is_cancelled() {
-            return Err(Errno::EINTR);
-        }
+        budget.check().map_err(errno)?;
         children.push(Arc::new(Child {
             base,
             source,
@@ -244,7 +243,11 @@ impl Nested {
     // The mounted index discarded editing metadata. Reopen through the
     // registry only on an explicit first visit. Use the same entry IDs,
     // revision and interpretation at each hop, never a path from the archive.
-    fn open(&self, chain: &[Step], cancel: &CancellationToken) -> Result<View, ArchiveError> {
+    fn open(
+        &self,
+        chain: &[Step],
+        cancel: &CancellationToken,
+    ) -> Result<(View, TraversalBudget), ArchiveError> {
         if chain.len() > DEPTH as usize {
             return Err(ArchiveError::LimitExceeded("nested folder depth".into()));
         }
@@ -282,17 +285,62 @@ impl Nested {
                     entry_id: Some(step.entry),
                 });
             }
-            if snapshot
-                .entries
-                .iter()
-                .any(|e| e.id != step.entry && e.name.display == entry.name.display)
-            {
+            // The projected folder omits some entries, including links
+            // without a verified target. Their names are still reserved.
+            let address = format!("{}!", entry.name.display);
+            if snapshot.entries.iter().any(|e| {
+                (e.id != step.entry && e.name.display == entry.name.display)
+                    || e.name
+                        .display
+                        .strip_prefix(&address)
+                        .is_some_and(|tail| tail.is_empty() || tail.starts_with('/'))
+            }) {
                 return Err(ArchiveError::Unsupported(
                     "ambiguous archive member name".into(),
                 ));
             }
             snapshot = registry.open_nested(&snapshot, step.entry, &request)?;
         }
-        View::from_snapshot(&self.path, snapshot, &limits, CHILD_CACHE, 0, cancel)
+        let view = View::from_snapshot(&self.path, snapshot, &limits, Some(&budget), 0, cancel)?;
+        Ok((view, budget))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mount::tests::{fixture, private};
+    use arcforge_core::archive::{CreateCompression, open_archive};
+    use std::time::Duration;
+
+    fn finalize(remaining: TraversalLimits) {
+        let tmp = private();
+        let path = fixture(tmp.path(), CreateCompression::Stored);
+        let cancel = CancellationToken::new();
+        let limits = ArchiveLimits::default();
+        let snapshot = open_archive(&path, &FilenamePolicy::default(), &limits, &cancel).unwrap();
+        let budget = TraversalBudget::new(remaining, &cancel);
+        let result = View::from_snapshot(&path, snapshot, &limits, Some(&budget), 0, &cancel);
+        assert!(
+            matches!(result, Err(ArchiveError::LimitExceeded(_))),
+            "{:?}",
+            result.err()
+        );
+    }
+
+    #[test]
+    fn final_indexing_respects_the_original_deadline() {
+        finalize(TraversalLimits {
+            time_limit: Duration::ZERO,
+            ..Default::default()
+        });
+    }
+
+    #[test]
+    fn final_positioned_validation_respects_the_remaining_reads() {
+        finalize(TraversalLimits {
+            max_read_bytes: 1,
+            ..Default::default()
+        });
     }
 }

@@ -17,8 +17,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use arcforge_core::archive::folder_index::{FolderIndex, FolderItem, FolderPlatform, ItemId};
 use arcforge_core::archive::{
-    ArchiveError, ArchiveLimits, CacheLimits, CancellationToken, DecodedCache, EntryId, EntryKind,
-    ExtractionLimits, FilenamePolicy, PositionedMember, PositionedReads, open_archive,
+    ArchiveError, ArchiveLimits, ArchiveSnapshot, CacheLimits, CancellationToken, DecodedCache,
+    EntryId, EntryKind, ExtractionLimits, FilenamePolicy, PositionedMember, PositionedReads,
+    TraversalBudget, open_archive,
 };
 use fuser::{Errno, FileAttr, FileType, INodeNo};
 use rustix::process::{getegid, geteuid};
@@ -102,17 +103,29 @@ impl View {
     ) -> Result<Self, ArchiveError> {
         let limits = ArchiveLimits::user_started();
         let snapshot = open_archive(path, &FilenamePolicy::default(), &limits, cancel)?;
-        Self::from_snapshot(path, snapshot, &limits, CACHE, generation, cancel)
+        Self::from_snapshot(path, snapshot, &limits, None, generation, cancel)
     }
 
     fn from_snapshot(
         path: &Path,
-        snapshot: arcforge_core::archive::ArchiveSnapshot,
+        snapshot: ArchiveSnapshot,
         limits: &ArchiveLimits,
-        cache_limits: CacheLimits,
+        child: Option<&TraversalBudget>,
         generation: u64,
         cancel: &CancellationToken,
     ) -> Result<Self, ArchiveError> {
+        let mut plan = ExtractionLimits::default();
+        let cache_limits = if let Some(budget) = child {
+            budget.check()?;
+            plan.stream.operation_timeout = budget.remaining_time();
+            plan.stream.max_entries = limits.max_entries;
+            plan.max_output_paths = usize::try_from(limits.max_entries).unwrap_or(usize::MAX);
+            plan.max_plan_bytes =
+                usize::try_from(budget.remaining_metadata()).unwrap_or(usize::MAX);
+            nested::CHILD_CACHE
+        } else {
+            CACHE
+        };
         let entries = snapshot.entries.len() as u64;
         let single = snapshot.source_files().len() == 1;
         let interpretation = snapshot
@@ -120,14 +133,17 @@ impl View {
             .as_ref()
             .and_then(|location| location.current())
             .map(|layer| layer.interpretation.id.clone());
-        let index = FolderIndex::build(
-            &snapshot,
-            FolderPlatform::Linux,
-            &ExtractionLimits::default(),
-            cancel,
-        )?;
+        let index = FolderIndex::build(&snapshot, FolderPlatform::Linux, &plan, cancel)?;
         let metadata = fs::metadata(path).map_err(|_| ArchiveError::SourceChanged)?;
-        let cache = DecodedCache::for_folder(snapshot, cache_limits, limits, cancel)?;
+        // A positioned reader validates the original directory again. It
+        // spends the rest of the lookup budget after indexing, even on ZIP.
+        let mut checks = limits.clone();
+        if let Some(budget) = child {
+            budget.check()?;
+            checks.operation_timeout = checks.operation_timeout.min(budget.remaining_time());
+            checks.max_read_bytes = checks.max_read_bytes.min(budget.remaining_read());
+        }
+        let cache = DecodedCache::for_folder(snapshot, cache_limits, &checks, cancel)?;
         Ok(Self {
             generation,
             readers: Arc::default(),
