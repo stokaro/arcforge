@@ -19,8 +19,11 @@ macro_rules! disk {
     };
 }
 
+mod split_isz;
 mod split_mds;
 
+const ISZ_ZLIB: &[u8] = disk!("isz-zlib.isz");
+const ISZ_BZIP2: &[u8] = disk!("isz-bzip2.isz");
 const MDS_CD: &[u8] = disk!("mds-cd.mds");
 const MDS_DVD: &[u8] = disk!("mds-dvd.mds");
 const PLAIN: &[u8] = disk!("plain.iso");
@@ -92,11 +95,8 @@ const IMAGES: &[(&str, Files)] = &[
             ("mds-dvd.mdf", disk!("mds-dvd.mdf")),
         ],
     ),
-    ("isz-zlib.isz", &[("isz-zlib.isz", disk!("isz-zlib.isz"))]),
-    (
-        "isz-bzip2.isz",
-        &[("isz-bzip2.isz", disk!("isz-bzip2.isz"))],
-    ),
+    ("isz-zlib.isz", &[("isz-zlib.isz", ISZ_ZLIB)]),
+    ("isz-bzip2.isz", &[("isz-bzip2.isz", ISZ_BZIP2)]),
 ];
 
 /// What each track holds and the disc sector of its index 1, as libmirage
@@ -581,8 +581,8 @@ fn nrg_mds_and_isz_refuse_what_they_cannot_read() {
     refused(
         "isz-zlib.isz",
         |_, bytes| bytes[39] = 64,
-        "ISZ images split into segments are not supported",
-        true,
+        "invalid ISZ segment table",
+        false,
     );
     // Chunks hold whole sectors.
     refused(

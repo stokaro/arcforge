@@ -260,8 +260,8 @@ fn variant(id: &str, label: &str) -> FormatCapabilities {
         write_encryption: Vec::new(),
         encrypted_content: false,
         encrypted_headers: false,
-        // A CUE sheet or an MDS descriptor reads the files it names.
-        multi_disk: disc::is_set(id),
+        // Descriptors and split ISZ images can read neighboring files.
+        multi_disk: disc::is_set(id) || id == ISZ,
         solid_streams: false,
         metadata_policies: vec![POLICY],
         write: false,
@@ -292,7 +292,9 @@ impl DiskProvider {
             at += n;
         }
         source.meter.add(head.len() as u64);
-        Ok(signature(&head).filter(|format| disc::is_set(format)))
+        Ok(signature(&head).filter(|format| {
+            disc::is_set(format) || (*format == ISZ && disc::isz::segmented(&head))
+        }))
     }
 
     fn open_region(
@@ -538,7 +540,7 @@ impl ArchiveProvider for DiskProvider {
         true
     }
     fn needs_sidecars(&self, format: &str) -> bool {
-        disc::is_set(format)
+        disc::is_set(format) || format == ISZ
     }
     fn open(
         &self,
@@ -555,8 +557,7 @@ impl ArchiveProvider for DiskProvider {
         let window = SourceWindow::whole(source.file.metadata()?.len());
         self.open_region(source, window, limits, cancel, &progress)
     }
-    /// A CUE sheet or an MDS descriptor resolves the files that hold its
-    /// tracks through `sidecars`.
+    /// Disc descriptors and split ISZ images resolve neighbors through `sidecars`.
     fn open_with_sidecars(
         &self,
         source: ProviderSource,

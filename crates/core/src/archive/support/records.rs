@@ -1763,7 +1763,7 @@ const DISC_OPERATIONS: &[OperationRecord] = &[
     not_offered(O::Repair, S::Unsupported, &[], REPAIR),
 ];
 
-/// A CUE sheet or an MDS descriptor reads the files it names.
+/// Disc descriptors and split images resolve files beside the selected one.
 const SIDECAR_FEATURES: &[FeatureRecord] = &[
     OBJECT_FEATURES[0],
     OBJECT_FEATURES[1],
@@ -1772,7 +1772,7 @@ const SIDECAR_FEATURES: &[FeatureRecord] = &[
         F::Volumes,
         S::Partial,
         &[],
-        "The files the sheet or descriptor names, resolved beside it and read as one source.",
+        "Read the parts identified by the disc descriptor or segment table beside the selected file.",
     ),
     OBJECT_FEATURES[4],
     OBJECT_FEATURES[5],
@@ -3588,6 +3588,7 @@ pub const RECORDS: &[FormatRecord] = &[
         )
     },
     FormatRecord {
+        features: SIDECAR_FEATURES,
         codecs: &[
             package_codec("stored", "Stored chunks and zero chunks."),
             package_codec("deflate", "zlib chunks."),
@@ -3600,7 +3601,7 @@ pub const RECORDS: &[FormatRecord] = &[
             "isz",
             "ISZ image",
             &["isz"],
-            "ISZ version 1 with 2048-byte sectors and stored, zero, zlib and bzip2 chunks. No encrypted images or images split into segments. See [Disk images](disk-images.md#disc-images-with-tracks-106).",
+            "ISZ version 1 with 2048-byte sectors and stored, zero, zlib and bzip2 chunks. Split images start at .isz with .i01, .part01.isz or .part001.isz. No encrypted images. See [Disk images](disk-images.md#disc-images-with-tracks-106).",
         )
     },
     partition(

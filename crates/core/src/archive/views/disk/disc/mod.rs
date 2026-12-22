@@ -396,7 +396,7 @@ pub(super) struct Named {
     pub display: String,
 }
 
-/// Open a CUE sheet or an MDS descriptor with the files it names.
+/// Open a disc descriptor or the first segment with its neighboring files.
 pub(in crate::archive::views) fn open_set(
     source: ProviderSource,
     format: &'static str,
@@ -405,16 +405,19 @@ pub(in crate::archive::views) fn open_set(
     cancel: &CancellationToken,
     progress: &OpenProgressSink,
 ) -> Result<OpenedArchive, ArchiveError> {
-    let kind = if format == CUE {
-        "A CUE sheet"
-    } else {
-        "An MDS file"
+    let kind = match format {
+        CUE => "A CUE sheet",
+        ISZ => "A split ISZ image",
+        _ => "An MDS file",
     };
     let Some(access) = sidecars else {
         return Err(ArchiveError::Unsupported(format!(
             "{kind} names the files that hold its tracks. Open it from its own folder, not from inside another file."
         )));
     };
+    if format == ISZ {
+        return isz::open_set(source, access, limits, cancel, progress);
+    }
     let ProviderSource { path, file, meter } = source;
     let marked = file.try_clone()?;
     // The index meters every read, so the parts count into a private counter.
@@ -424,7 +427,7 @@ pub(in crate::archive::views) fn open_set(
     if length > MAX_DESCRIPTOR.min(limits.max_metadata_bytes) {
         return Err(bad(&format!("{kind} longer than 1 MiB")));
     }
-    let text = whole_part(&selected, length, cancel)?;
+    let text = part_bytes(&selected, 0, length, cancel)?;
     meter.add(length);
     let (named, mds) = if format == CUE {
         (cue::files(&text)?, None)
@@ -485,8 +488,9 @@ pub(super) struct Placed {
     pub name: String,
 }
 
-fn whole_part(
+fn part_bytes(
     file: &Arc<PartFile>,
+    start: u64,
     length: u64,
     cancel: &CancellationToken,
 ) -> Result<Vec<u8>, ArchiveError> {
@@ -494,7 +498,7 @@ fn whole_part(
     let mut at = 0;
     while at < bytes.len() {
         cancel.check()?;
-        let n = file.read_at(at as u64, &mut bytes[at..])?;
+        let n = file.read_at(start + at as u64, &mut bytes[at..])?;
         if n == 0 {
             return Err(ArchiveError::SourceChanged);
         }

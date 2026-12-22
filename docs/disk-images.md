@@ -523,7 +523,7 @@ stores big-endian samples. An ISZ image holds one track, `Image.iso`. The
 | CUE sheet | `BINARY` and `MOTOROLA` files beside the sheet. Tracks `AUDIO`, `CDG`, `MODE1/2048`, `MODE1/2352`, `MODE2/2336`, `MODE2/2352`, `CDI/2336` and `CDI/2352`, with `INDEX 00`, `PREGAP` and `POSTGAP`. A sheet may name one file per track. | Sheets that name `WAVE`, `AIFF` or `MP3` files describe an audio rip and are refused. |
 | NRG | Nero 5.5 and later (`NER5`) and older (`NERO`) images, disc at once (`DAOX`, `DAOI`) and track at once (`ETN2`, `ETNF`), with 2048-, 2336- and 2352-byte sectors and 96 subchannel bytes, and several sessions. | |
 | MDS | Version 1 descriptors with one or more MDFs, several sessions, CD tracks with 2048-, 2324-, 2336- and 2352-byte sectors and 96 interleaved subchannel bytes, and DVD tracks of 2048-byte sectors. | Version 2 descriptors (DAEMON Tools MDX, encrypted). |
-| ISZ | Version 1 with 2048-byte sectors: stored, zero, zlib and bzip2 chunks. | Encrypted images and images split into segments. |
+| ISZ | Version 1 with 2048-byte sectors: stored, zero, zlib and bzip2 chunks. Open the first segment of a split image. | Encrypted images. |
 
 For a `CDG` track, ArcForge separates each 2,448-byte frame into 2,352 bytes
 of audio and 96 bytes of raw P–W subchannel data. Extract `Track 01.wav`
@@ -536,8 +536,15 @@ parts for a track. The offset applies to the first file in that list.
 For split tracks each part must contribute whole sectors in the order
 the descriptor gives. A split DVD must also match its declared sector count.
 
-The CUE sheet or MDS descriptor names its files; ArcForge looks for each
-one beside the selected file only, under the same rules as the volumes of
+For a split ISZ image, open `Disc.isz` with `Disc.i01`, `Disc.i02` and so
+on beside it, or open `Disc.part01.isz` or `Disc.part001.isz` with the
+remaining numbered files. ArcForge uses the segment table in the first
+file and checks file sizes, serial numbers, segment numbers and chunk
+boundaries. It skips each continuation header even when a compressed
+chunk spans two files. No combined image is written.
+
+ArcForge resolves CUE, MDS and ISZ parts beside the selected file only,
+under the same rules as the volumes of
 a multi-part archive, and reads them as one source. A name with a folder,
 a link or a device name is refused. Changing any of the files ends the
 document.

@@ -219,6 +219,19 @@ impl<'a> Index<'a> {
             warnings: Vec::new(),
         }
     }
+    /// Keep the reads, deadlines and revision already accumulated while
+    /// checking a disk's headers. The following offsets refer to the
+    /// verified payload mapping, including blocks split across files.
+    pub(super) fn use_disk_mapping(
+        &mut self,
+        map: super::disk::Mapping,
+        origin: Arc<ImageOrigin>,
+    ) -> Span {
+        let map = Arc::new(map);
+        self.source = map.source(Arc::clone(&self.source), self.source.identity(), origin);
+        Span::whole(self.source.len())
+    }
+
     /// Restrict every read and export to a checked part of the file.
     pub fn within(
         mut self,

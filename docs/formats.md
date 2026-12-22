@@ -1259,7 +1259,7 @@ Epic #6 row: NRG/CUE-BIN/MDF-MDS/ISZ. Provider: `disk-images-rs`. BINARY and MOT
 | content_encryption | unsupported |  | Opaque bytes only. |
 | header_encryption | unsupported |  | No header password. |
 | solid_streams | unsupported |  | Independent file ranges. |
-| volumes | partial |  | The files the sheet or descriptor names, resolved beside it and read as one source. |
+| volumes | partial |  | Read the parts identified by the disc descriptor or segment table beside the selected file. |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
 
@@ -1319,7 +1319,7 @@ Epic #6 row: NRG/CUE-BIN/MDF-MDS/ISZ. Provider: `disk-images-rs`. MDS version 1 
 | content_encryption | unsupported |  | Opaque bytes only. |
 | header_encryption | unsupported |  | No header password. |
 | solid_streams | unsupported |  | Independent file ranges. |
-| volumes | partial |  | The files the sheet or descriptor names, resolved beside it and read as one source. |
+| volumes | partial |  | Read the parts identified by the disc descriptor or segment table beside the selected file. |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
 
@@ -1329,7 +1329,7 @@ Epic #6 row: NRG/CUE-BIN/MDF-MDS/ISZ. Provider: `disk-images-rs`. MDS version 1 
 
 ### ISZ image (`isz`)
 
-Epic #6 row: NRG/CUE-BIN/MDF-MDS/ISZ. Provider: `disk-images-rs`. ISZ version 1 with 2048-byte sectors and stored, zero, zlib and bzip2 chunks. No encrypted images or images split into segments. See [Disk images](disk-images.md#disc-images-with-tracks-106).
+Epic #6 row: NRG/CUE-BIN/MDF-MDS/ISZ. Provider: `disk-images-rs`. ISZ version 1 with 2048-byte sectors and stored, zero, zlib and bzip2 chunks. Split images start at .isz with .i01, .part01.isz or .part001.isz. No encrypted images. See [Disk images](disk-images.md#disc-images-with-tracks-106).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -1349,7 +1349,7 @@ Epic #6 row: NRG/CUE-BIN/MDF-MDS/ISZ. Provider: `disk-images-rs`. ISZ version 1 
 | content_encryption | unsupported |  | Opaque bytes only. |
 | header_encryption | unsupported |  | No header password. |
 | solid_streams | unsupported |  | Independent file ranges. |
-| volumes | unsupported |  | A single file. |
+| volumes | partial |  | Read the parts identified by the disc descriptor or segment table beside the selected file. |
 | comments | unsupported |  | The format has no comments. |
 | metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
 

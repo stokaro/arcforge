@@ -55,8 +55,10 @@ This record says how ArcForge maps the stored bytes to the files it shows.
    descriptor name the files that hold the sectors. ArcForge resolves each
    name beside the selected file under the open's sidecar policy (no
    folders, links or device names) and reads them as one source with it,
-   so a change to any of them ends the document. An NRG or ISZ file is
-   read alone.
+   so a change to any of them ends the document. An ISZ image can use a segment
+   table to locate its neighboring parts. The index checks their headers
+   before mapping the payload spans so a decoder sees only chunk data.
+   A single ISZ file and an NRG image need no neighbors.
 6. **No ISO writing.** BetterZip's homepage lists ISO among the formats
    BetterZip creates ("BetterZip creates archives in ZIP, DMG, TAR, TGZ,
    TBZ, TXZ, TZ, Zstandard, Brotli, 7-Zip, XAR, ISO", [macitbetter.com](https://macitbetter.com/)),
@@ -74,14 +76,14 @@ This record says how ArcForge maps the stored bytes to the files it shows.
 Each is refused with a message that names it, and stays pending in #6:
 
 - MDS version 2 descriptors (DAEMON Tools MDX), which are encrypted.
-- Encrypted ISZ images, and ISZ images split into segments (`.i01`, `.partNN.isz`).
+- Encrypted ISZ images.
 - CUE sheets that name WAVE, AIFF or MP3 files: they describe an audio rip,
   not a disc image.
 - Files of a disc that lie outside the opened track (decision 3).
 
 ## Evidence
 
-Run `python3 -B research/optical-fixtures/check_sets.py -v` from the
+Run `python3 -B research/optical-fixtures/check_sets.py -v DiscSets` from the
 repository root with the dependencies of `wrappers.py`. On Debian 13,
 libMirage 3.2.10-1 read exactly 176,400 bytes of known PCM from 75 CD+G
 frames with nonzero subchannels. This corrects the earlier observation
@@ -94,6 +96,18 @@ with two 75-sector audio tracks in separate files. libMirage recovered
 all 524,288 bytes of the DVD and both distinct tracks starting at disc
 sectors 0 and 75. ArcForge uses the MDS footer order, checks identities
 before joining the files, and rejects an incomplete split sector.
+
+The [ISZ format description](https://www.ezbsystems.com/isz/iszspec.txt)
+defines the segment table, continuation headers and chunk boundaries.
+For split ISZ use [libMirage at 3b3bb8c](https://github.com/cdemu/cdemu/tree/3b3bb8ca01f48233cc04902a0fafe60308f3961e/libmirage)
+with GObject introspection, the ISZ filter and ISO reader enabled.
+The Debian 13 build of 3.2.10 rejects the second segment as a starting
+file. With the newer library and its typelib on the search path, run
+`python3 -B research/optical-fixtures/check_sets.py -v SegmentedImages`.
+It recovered the same 401,408 bytes with all three naming conventions.
+For both zlib and bzip2 it recovered the original 921,600 bytes with
+a cut between chunks and a cut 71 bytes before the end of a chunk.
+These tools run only during independent verification.
 
 [wrappers.py](../../research/optical-fixtures/wrappers.py) writes every
 fixture around the ISO 9660 images of the [optical
