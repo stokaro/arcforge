@@ -477,6 +477,7 @@ def check_canceled_listing(helper):
         archive.writestr("Read me.txt", b"early")
         for file in range(files):
             archive.writestr(f"Listing/File {file}.txt", b"")
+            archive.writestr(f"Unread/File {file}.txt", b"")
     identifier, view = helper.open(source)
     folder = view / "Listing"
     results = [cancel_listing(folder, delay) for delay in (0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6, 0.8)]
@@ -495,10 +496,15 @@ def check_canceled_listing(helper):
     time.sleep(1)
     assert any(row["id"] == identifier for row in helper.request(list=True)["folders"])
     assert (view / "Read me.txt").read_bytes() == b"early"
+    event("An interrupted listing left the folder open")
+    # Nobody lists this one again, so its request still waits at the end.
+    for delay in (0.25, 0.3, 0.35):
+        cancel_listing(view / "Unread", delay)
+    start = time.monotonic()
     helper.request(close=identifier)
     eventually("Interrupted folder survived", lambda: not view.exists(), 90)
     source.unlink()
-    event("An interrupted listing left the folder open")
+    event(f"Removed it {time.monotonic() - start:.1f} s after another interruption")
 
 
 def check_handover(source):

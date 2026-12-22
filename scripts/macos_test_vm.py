@@ -11,8 +11,9 @@ with --authorized-keys.
 
     golden VERSION build the golden image arcforge-macosVERSION-golden from
                    the Cirrus Labs base image (macOS 12 Monterey, 13
-                   Ventura, 14 Sonoma, 15 Sequoia or 26 Tahoe): SSH keys,
-                   privacy grants, no screen lock, then shut down and kept
+                   Ventura, 14 Sonoma, 15 Sequoia, 26 Tahoe or 27 Golden
+                   Gate): SSH keys, privacy grants, no screen lock, then
+                   shut down and kept
     run VERSION    clone the golden image, start it headless with a virtual
                    display, wait for SSH and the logged-in desktop, copy
                    files in, run a command, copy results out, delete the clone
@@ -70,6 +71,7 @@ IMAGES = {
     "14": "ghcr.io/cirruslabs/macos-sonoma-base:latest",
     "15": "ghcr.io/cirruslabs/macos-sequoia-base:latest",
     "26": "ghcr.io/cirruslabs/macos-tahoe-base:latest",
+    "27": "ghcr.io/cirruslabs/macos-golden-gate-base:latest",
 }
 # The macOS 12 base image is stored in Tart's first disk layout (disk.v1
 # layers), which Tart 2.32 and later no longer pull (openai/tart#1204).
@@ -429,8 +431,13 @@ cat >> ~/.ssh/authorized_keys <<'KEYS'
 KEYS
 sort -u -o ~/.ssh/authorized_keys ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys
 AGENT="$(realpath /opt/homebrew/bin/tart-guest-agent 2>/dev/null || echo /opt/homebrew/bin/tart-guest-agent)"
-for database in "/Library/Application Support/com.apple.TCC/TCC.db" \\
-    "$HOME/Library/Application Support/com.apple.TCC/TCC.db"; do
+# macOS 27 keeps the user's database in a container of tccd.
+user_database="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
+if [ ! -e "$user_database" ]; then
+  user_database="$(sudo find /private/var/containers/Data/ProtectedSystem -user "$USER" \\
+    -path '*/com.apple.TCC/TCC.db' -print -quit)"
+fi
+for database in "/Library/Application Support/com.apple.TCC/TCC.db" "$user_database"; do
   sudo sqlite3 "$database" <<SQL
 {sql}
 SQL

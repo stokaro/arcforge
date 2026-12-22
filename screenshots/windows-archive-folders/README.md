@@ -16,6 +16,9 @@ folder independently from the archive.
 | [04 · Search](windows-11-arm64/04-search.png) | Searching this folder for `checklist` returns the document at the projected path. |
 | [05 · Close folder](windows-11-arm64/05-folder-menu.png) | File → Archive folders → Field Guide.zip offers Open folder and Close folder. The capture includes the full native submenus and the last File item. Closing removes the folder while the app stays open. |
 | [06 · Installed command](windows-11-arm64/06-msi-folder.png) | The classic MSI command on a ZIP with an accented name and leading dash opens Explorer on the member with a Cyrillic name. |
+| [07 · Large folder opens](windows-11-arm64/07-listing-progress.png) | An archive with 30,000 files in one folder. The status row counts the entries and offers Stop. The list and the Inspector stay visible. |
+| [08 · Large folder in Explorer](windows-11-arm64/08-large-folder.png) | Explorer opens after the last entry and shows 30,000 items. |
+| [09 · Late file](windows-11-arm64/09-late-file.png) | Explorer copies a small file that lies behind 768 MB in a TAR.GZ. Its own copy window offers Cancel while ArcForge decodes. |
 
 ## Windows Server 2025 on x64
 
@@ -23,7 +26,10 @@ folder independently from the archive.
 desktop shows a small file icon for the PNG. The separate Windows PNG
 handler check obtained the thumbnail from the projected data on both
 architectures. The [installed command](server-2025-x64/06-msi-folder.png)
-shows the same member in Explorer.
+shows the same member in Explorer. The [opening of a large
+folder](server-2025-x64/07-listing-progress.png), the [folder in
+Explorer](server-2025-x64/08-large-folder.png) and the [copy of a late
+file](server-2025-x64/09-late-file.png) match the ARM64 scenes.
 
 ## Capture and replay
 
@@ -56,6 +62,13 @@ commands have no corresponding macOS or Linux surface. See the separate
    original and verifies shutdown before removal. These are the 800 × 600
    `05f-explorer-folder.png` frames from PrintWindow with PW_RENDERFULLCONTENT.
    The installer report records the window size but does not measure DPI.
+3. Scenes 07–09 came from [run 51099339584](https://github.com/stokaro/arcforge/actions/runs/51099339584)
+   at `05d5c70f1d29b1786305da6cec4cd53e0cfe0d91`, on the same systems, screen
+   and window size. The [progress script](../../scripts/check_windows_archive_folder_progress.ps1)
+   makes Survey.zip and Expedition.tar.gz, opens both and drives Explorer.
+   The test build is not optimized. On ARM64 and x64 the first entries appeared
+   after 9.7 and 5.7 s and Explorer after 32 and 27 s. While the late file was
+   on its way, another file of the same archive opened within 0.02 s.
 
 ## Separate checks for a standard user and for the optional command
 

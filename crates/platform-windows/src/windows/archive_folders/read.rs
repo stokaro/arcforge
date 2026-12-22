@@ -305,7 +305,7 @@ impl Read<'_> {
     }
 }
 
-pub(super) fn callbacks() -> [CF_CALLBACK_REGISTRATION; 5] {
+pub(super) fn callbacks() -> [CF_CALLBACK_REGISTRATION; 4] {
     [
         CF_CALLBACK_REGISTRATION {
             Type: CF_CALLBACK_TYPE_FETCH_DATA,
@@ -318,10 +318,6 @@ pub(super) fn callbacks() -> [CF_CALLBACK_REGISTRATION; 5] {
         CF_CALLBACK_REGISTRATION {
             Type: CF_CALLBACK_TYPE_FETCH_PLACEHOLDERS,
             Callback: Some(fill::fetch),
-        },
-        CF_CALLBACK_REGISTRATION {
-            Type: CF_CALLBACK_TYPE_CANCEL_FETCH_PLACEHOLDERS,
-            Callback: Some(fill::cancel),
         },
         CF_CALLBACK_REGISTRATION {
             Type: CF_CALLBACK_TYPE_NONE,
