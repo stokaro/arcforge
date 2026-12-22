@@ -161,7 +161,12 @@ fn opening_a_large_folder_shows_how_far_it_is_until_it_is_canceled() {
         workspace.poll_archive_folders();
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
-    assert!(workspace.archive_folders.cancel());
+    let size = egui::vec2(1280.0, 800.0);
+    let output = native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    let (stop, _) = painted_text_rect(&output, "Stop").expect("a button beside the count");
+    let button = egui::PointerButton::Primary;
+    click_workspace(&context, &mut workspace, size, stop.center(), button, 1);
+    assert!(!workspace.archive_folders.can_cancel());
     finish_opening(&mut workspace);
     assert!(workspace.error.is_none(), "{:?}", workspace.error);
     assert_eq!(workspace.status, "Opening the folder was canceled.");
