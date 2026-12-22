@@ -3584,7 +3584,7 @@ pub const RECORDS: &[FormatRecord] = &[
             "Alcohol 120% image",
             // An MDF opens through its descriptor; .mdf also names databases.
             &["mds"],
-            "MDS version 1 descriptors with one MDF, CD sessions and DVD data, with 2048-, 2324-, 2336- and 2352-byte sectors and 96 interleaved subchannel bytes. No MDS version 2 (MDX) or split MDF files. See [Disk images](disk-images.md#disc-images-with-tracks-106).",
+            "MDS version 1 descriptors with one or more MDFs, CD sessions and DVD data, with 2048-, 2324-, 2336- and 2352-byte sectors and 96 interleaved subchannel bytes. No MDS version 2 (MDX). See [Disk images](disk-images.md#disc-images-with-tracks-106).",
         )
     },
     FormatRecord {

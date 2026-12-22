@@ -426,10 +426,13 @@ pub(in crate::archive::views) fn open_set(
     }
     let text = whole_part(&selected, length, cancel)?;
     meter.add(length);
-    let named = match format {
-        CUE => cue::files(&text)?,
-        _ => mds::files(&text, &path)?,
+    let (named, mds) = if format == CUE {
+        (cue::files(&text)?, None)
+    } else {
+        let (files, plan) = mds::files(&text, &path)?;
+        (files, Some(plan))
     };
+    let mut resolved = std::collections::HashSet::new();
     let mut files = Vec::with_capacity(named.len());
     for name in &named {
         cancel.check()?;
@@ -440,6 +443,9 @@ pub(in crate::archive::views) fn open_set(
             &[access.selected],
             &access.budget,
         )?;
+        if mds.is_some() && !resolved.insert(file.key()) {
+            return Err(bad("MDS names the same MDF more than once"));
+        }
         files.push(file);
     }
     let joined = Arc::new(JoinedSource::new(Arc::clone(&parts))?);
@@ -460,12 +466,12 @@ pub(in crate::archive::views) fn open_set(
         });
         start += file.len();
     }
-    let tracks = match format {
-        CUE => {
+    let tracks = match mds {
+        None => {
             ix.fact("Disc format", "CUE sheet");
             cue::tracks(&text, &placed, &mut ix.warnings)?
         }
-        _ => mds::tracks(&mut ix, &text, &placed)?,
+        Some(plan) => mds::tracks(&mut ix, &text, &placed, plan)?,
     };
     publish(&mut ix, whole, tracks, format)?;
     let origin = Arc::new(ImageOrigin { path, file: marked });

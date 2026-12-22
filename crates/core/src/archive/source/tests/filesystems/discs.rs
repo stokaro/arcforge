@@ -19,6 +19,10 @@ macro_rules! disk {
     };
 }
 
+mod split_mds;
+
+const MDS_CD: &[u8] = disk!("mds-cd.mds");
+const MDS_DVD: &[u8] = disk!("mds-dvd.mds");
 const PLAIN: &[u8] = disk!("plain.iso");
 const HDIUTIL: &[u8] = disk!("hdiutil-joliet.iso");
 const SESSION2: &[u8] = disk!("session2.iso");
@@ -72,10 +76,7 @@ const IMAGES: &[(&str, Files)] = &[
     ),
     (
         "mds-cd.mds",
-        &[
-            ("mds-cd.mds", disk!("mds-cd.mds")),
-            ("mds-cd.mdf", disk!("mds-cd.mdf")),
-        ],
+        &[("mds-cd.mds", MDS_CD), ("mds-cd.mdf", disk!("mds-cd.mdf"))],
     ),
     (
         "mds-sessions.mds",
@@ -87,7 +88,7 @@ const IMAGES: &[(&str, Files)] = &[
     (
         "mds-dvd.mds",
         &[
-            ("mds-dvd.mds", disk!("mds-dvd.mds")),
+            ("mds-dvd.mds", MDS_DVD),
             ("mds-dvd.mdf", disk!("mds-dvd.mdf")),
         ],
     ),

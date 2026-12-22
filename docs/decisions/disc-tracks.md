@@ -5,7 +5,7 @@ Status: decided in [#106](https://github.com/stokaro/arcforge/issues/106),
 tracks](../disk-images.md#disc-images-with-tracks-106). Variants that are
 not read stay pending in [#6](https://github.com/stokaro/arcforge/issues/6).
 
-A CUE sheet, a Nero NRG image, an Alcohol MDS descriptor with its MDF and an
+A CUE sheet, a Nero NRG image, an Alcohol MDS descriptor and its files and an
 UltraISO ISZ image all store a disc as tracks of sectors. A track may hold
 2048-byte data sectors, raw 2352-byte sectors with headers and error
 correction, Mode 2 Form 2 sectors of 2324 user bytes, or audio, and some
@@ -75,7 +75,6 @@ Each is refused with a message that names it, and stays pending in #6:
 
 - MDS version 2 descriptors (DAEMON Tools MDX), which are encrypted.
 - Encrypted ISZ images, and ISZ images split into segments (`.i01`, `.partNN.isz`).
-- MDS descriptors whose data is split over several MDF files.
 - CUE sheets that name WAVE, AIFF or MP3 files: they describe an audio rip,
   not a disc image.
 - Files of a disc that lie outside the opened track (decision 3).
@@ -89,6 +88,12 @@ frames with nonzero subchannels. This corrects the earlier observation
 about 2,352-byte spacing. The Rust test checks both the PCM and each
 96-byte trailer against the same patterns. The frame layout applies
 only to explicit `CDG` tracks in CUE sheets.
+
+The same check reads a 256-sector DVD split after sector 92 and a CD
+with two 75-sector audio tracks in separate files. libMirage recovered
+all 524,288 bytes of the DVD and both distinct tracks starting at disc
+sectors 0 and 75. ArcForge uses the MDS footer order, checks identities
+before joining the files, and rejects an incomplete split sector.
 
 [wrappers.py](../../research/optical-fixtures/wrappers.py) writes every
 fixture around the ISO 9660 images of the [optical

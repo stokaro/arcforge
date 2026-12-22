@@ -1299,7 +1299,7 @@ Epic #6 row: NRG/CUE-BIN/MDF-MDS/ISZ. Provider: `disk-images-rs`. Nero 5.5 and l
 
 ### Alcohol 120% image (`mds`)
 
-Epic #6 row: NRG/CUE-BIN/MDF-MDS/ISZ. Provider: `disk-images-rs`. MDS version 1 descriptors with one MDF, CD sessions and DVD data, with 2048-, 2324-, 2336- and 2352-byte sectors and 96 interleaved subchannel bytes. No MDS version 2 (MDX) or split MDF files. See [Disk images](disk-images.md#disc-images-with-tracks-106).
+Epic #6 row: NRG/CUE-BIN/MDF-MDS/ISZ. Provider: `disk-images-rs`. MDS version 1 descriptors with one or more MDFs, CD sessions and DVD data, with 2048-, 2324-, 2336- and 2352-byte sectors and 96 interleaved subchannel bytes. No MDS version 2 (MDX). See [Disk images](disk-images.md#disc-images-with-tracks-106).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
