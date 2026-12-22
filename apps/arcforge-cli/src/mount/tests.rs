@@ -17,6 +17,7 @@ mod cache_measure;
 mod nested;
 mod protected;
 mod rename;
+mod streams;
 
 pub(super) fn private() -> TempDir {
     Builder::new()
