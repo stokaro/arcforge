@@ -577,6 +577,7 @@ images stay on the host, built from the Cirrus Labs base images:
 | `arcforge-macos14-golden` | `ghcr.io/cirruslabs/macos-sonoma-base` | 14.8.7 (23J520) | 28 GB |
 | `arcforge-macos15-golden` | `ghcr.io/cirruslabs/macos-sequoia-base` | 15.7.7 (24G720) | 31 GB |
 | `arcforge-macos26-golden` | `ghcr.io/cirruslabs/macos-tahoe-base` | 26.6.2 (25G83) | 32 GB |
+| `arcforge-macos27-golden` | `ghcr.io/cirruslabs/macos-golden-gate-base` | 27.3 (26C62) | 35 GB |
 
 Each has 4 CPUs, 8 GB of memory and a 1920×1080 display; the user `admin`
 (password `admin`) logs in automatically, the screen never locks or
@@ -645,6 +646,9 @@ macOS build, the exit status and the seconds of each step; the exit status
 is the command's. A clone reaches SSH about 10 seconds after the clone
 starts and is deleted in a few seconds; the Quick Look check above takes
 about 6.5 minutes from clone to delete, 5.5 of them in the check.
+
+The [Finder measurements](decisions/finder-archive-volume.md#reproduce) use
+the macOS 26 and 27 images.
 
 `--keep` leaves the clone running for `python3 scripts/macos_test_vm.py
 ssh CLONE`, `status` lists the VMs and their disk use, and `clean` deletes
