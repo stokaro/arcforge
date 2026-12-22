@@ -8,7 +8,11 @@ disposable macOS 26.6.2 virtual machine. Its source and run instructions are on
 the `probe/finder-archive-mount` branch under
 `research/finder-archive-mount/fskit-probe/`. That branch is not merged.
 
-Sources were checked and measurements taken on 2026-12-19.
+Sources were checked and measurements taken on 2026-12-19. Three days later
+the [decision on the volume](../../docs/decisions/finder-archive-volume.md)
+replaced the recommendation below for the direct download and the free build:
+they serve the archive as a read-only disk image. FSKit remains the way for the
+App Store editions.
 
 ## Summary
 
@@ -624,7 +628,9 @@ folders, which Finder Services and the Open With menu already cover.
   reads it in chunks, so serving a synthesized HFS+ or ISO image of an archive
   over a local HTTP server is possible in theory. It means building a file
   system image on the fly; no project doing this was found. Converting the
-  archive to a real DMG is a full extraction.
+  archive to a real DMG is a full extraction. Measured later and
+  [chosen](../../docs/decisions/finder-archive-volume.md#which-volume), with
+  `diskutil image attach` instead of `hdiutil`.
 - macOS 27 DiskImageKit is for Virtualization disk images, not for mounting
   archives ([macOS 27 release notes](https://developer.apple.com/documentation/macos-release-notes/macos-27-release-notes)).
 - Extract to a temporary folder and open it in Finder. It works in every

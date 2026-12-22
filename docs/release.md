@@ -1062,7 +1062,9 @@ In order, the checks are:
 3. The unpacked ZIP runs from a folder with spaces and Cyrillic: its CLI
    passes check 7 and its desktop opens an archive. Afterward no registry
    entry, association, shortcut or PATH entry is left.
-4. A failing installation rolls back completely.
+4. A failing installation rolls back completely. Here and in the other
+   checks, a shortcut that another program has open may wait for the next
+   restart, if Windows has it on its list.
 5. A per-user installation, at the full UI level a double click uses,
    installs exactly the bundle's files, the shortcut and the HKCU entries,
    and changes no default or user choice. Every type that had a program
