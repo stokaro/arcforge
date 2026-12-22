@@ -2,12 +2,14 @@
 
 mod listing;
 mod neighbors;
+mod outlet;
 mod readers;
 
 pub use self::neighbors::FolderReadProgress;
 pub use self::readers::FolderReaders;
 
 use self::listing::{Listing, Member};
+use self::outlet::Outlet;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -250,13 +252,14 @@ impl DecodedCache {
         cancel: &CancellationToken,
         progress: &mut dyn FnMut(StreamProgress),
     ) -> Result<StreamTotals, ArchiveError> {
-        self.prepare_group(entries, None, limits, cancel, progress)
+        self.prepare_group(entries, None, None, limits, cancel, progress)
     }
 
     fn prepare_group(
         &mut self,
         entries: &[EntryId],
         requested_file: Option<EntryId>,
+        outlet: Option<&mut Outlet<'_>>,
         limits: &StreamLimits,
         cancel: &CancellationToken,
         progress: &mut dyn FnMut(StreamProgress),
@@ -264,15 +267,19 @@ impl DecodedCache {
         let deadline = limits.deadline(Instant::now());
         check(cancel, deadline)?;
         self.reads.origin.source.check_unchanged()?;
-        if entries.len() > self.limits.max_files
+        // This file gets no copy and takes no room.
+        let through = outlet.as_ref().map(|outlet| outlet.entry);
+        let copies = entries.len() - usize::from(through.is_some());
+        if copies > self.limits.max_files
             || entries.len() as u64 > limits.max_entries
-            || (!entries.is_empty() && self.limits.max_bytes == 0)
+            || (copies > 0 && self.limits.max_bytes == 0)
         {
             return Err(ArchiveError::LimitExceeded("decoded cache capacity".into()));
         }
         let mut group = BTreeSet::new();
         let mut missing = BTreeMap::new();
         let mut bytes = 0u64;
+        let mut kept = 0u64;
         for &id in entries {
             check(cancel, deadline)?;
             if !group.insert(id) {
@@ -280,9 +287,12 @@ impl DecodedCache {
             }
             let size = self.member_size(id)?;
             bytes = bytes.checked_add(size).ok_or_else(size_limit)?;
+            if through != Some(id) {
+                kept += size;
+            }
             if size > limits.max_entry_bytes
                 || bytes > limits.max_total_bytes
-                || bytes > self.limits.max_bytes
+                || kept > self.limits.max_bytes
             {
                 return Err(size_limit());
             }
@@ -301,11 +311,14 @@ impl DecodedCache {
             check(cancel, deadline)?;
             StreamTotals::default()
         } else {
-            self.decode(&group, missing, limits, deadline, cancel, progress)?
+            self.decode(&group, missing, outlet, limits, deadline, cancel, progress)?
         };
         // Refresh in the order requested by the caller, independent of
         // the order in which the provider had to decode the entries.
         for &id in entries {
+            if through == Some(id) {
+                continue;
+            }
             if requested_file.is_some_and(|file| file != id) {
                 // A new neighbor has no client access yet. Evict it before
                 // any file the user has read, until its first real hit.
@@ -332,16 +345,21 @@ impl DecodedCache {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn decode(
         &mut self,
         group: &BTreeSet<EntryId>,
         missing: BTreeMap<EntryId, u64>,
+        mut outlet: Option<&mut Outlet<'_>>,
         limits: &StreamLimits,
         deadline: Option<Instant>,
         cancel: &CancellationToken,
         progress: &mut dyn FnMut(StreamProgress),
     ) -> Result<StreamTotals, ArchiveError> {
-        let needed = missing.values().sum();
+        let through = outlet.as_ref().map(|outlet| outlet.entry);
+        let copies = missing.iter().filter(|(id, _)| through != Some(**id));
+        let count = copies.clone().count();
+        let needed = copies.map(|(_, size)| size).sum();
         let budget = TraversalBudget::new(
             TraversalLimits {
                 max_read_bytes: limits.max_read_bytes,
@@ -363,7 +381,7 @@ impl DecodedCache {
                 .session
                 .begin_positioned_stream(&self.reads, &request, cancel)?;
         stream.preflight_entries(&mut missing.keys().copied())?;
-        let victims = self.victims(group, missing.len(), needed, cancel, deadline)?;
+        let victims = self.victims(group, count, needed, cancel, deadline)?;
         for (age, id) in victims {
             check(cancel, deadline)?;
             if let Some(slot) = self.slots.remove(&id) {
@@ -374,6 +392,15 @@ impl DecodedCache {
         let mut ready = Vec::new();
         for (id, size) in missing {
             check(cancel, deadline)?;
+            if let Some(outlet) = outlet.as_deref_mut().filter(|outlet| outlet.entry == id) {
+                let copied = stream.copy_entry(id, outlet, progress)?;
+                if copied.entry_id != id || copied.bytes_written != size {
+                    return Err(ArchiveError::InvalidArchive(
+                        "a file disagrees with its recorded size".into(),
+                    ));
+                }
+                continue;
+            }
             let mut writer = SpoolWriter::create(&budget, "payload", Some(size), size)?;
             let copied = stream.copy_entry(id, &mut writer, progress)?;
             let backing = Arc::clone(&self.reads.origin.source);

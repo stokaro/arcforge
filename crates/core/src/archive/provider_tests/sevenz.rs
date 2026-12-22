@@ -1032,14 +1032,7 @@ fn mounted_within(
 
 #[test]
 fn a_bad_later_solid_crc_does_not_hide_the_requested_member() {
-    let mut bytes = neighboring_files();
-    let offset = next_header(&bytes);
-    let at = bytes[offset..]
-        .windows(4)
-        .position(|part| part == crc32fast::hash(b"second").to_le_bytes())
-        .unwrap();
-    bytes[offset + at] ^= 1;
-    let input = TempArchive::new(&with_start_header_crcs(bytes));
+    let input = damaged_second_file();
     let (index, mut cache) = mounted_pair(&input);
     let cancel = CancellationToken::new();
     let limits = ArchiveLimits::default();
@@ -1096,14 +1089,7 @@ fn progress_of_a_mounted_read_counts_the_block_before_the_file_and_repeated_work
 
     // The damaged neighbor ends the first attempt after 11 bytes. The
     // second one decodes the requested five bytes again.
-    let mut bytes = neighboring_files();
-    let offset = next_header(&bytes);
-    let at = bytes[offset..]
-        .windows(4)
-        .position(|part| part == crc32fast::hash(b"second").to_le_bytes())
-        .unwrap();
-    bytes[offset + at] ^= 1;
-    let input = TempArchive::new(&with_start_header_crcs(bytes));
+    let input = damaged_second_file();
     let (index, mut cache) = mounted_pair(&input);
     let mut last = (0, 0);
     cache
@@ -1204,6 +1190,87 @@ fn a_file_over_the_shared_limit_leaves_the_other_copies() {
     assert_eq!(read(0), Ok(b"first".to_vec()));
     assert!(matches!(read(1), Err(ArchiveError::LimitExceeded(_))));
     assert_eq!(readers.bytes(), 5);
+}
+
+fn streamed(
+    readers: &FolderReaders,
+    index: &FolderIndex,
+    entry: EntryId,
+    sink: &mut dyn std::io::Write,
+) -> Result<(), ArchiveError> {
+    let limits = StreamLimits::user_started();
+    let cancel = CancellationToken::new();
+    let item = index.for_entry(entry).unwrap();
+    readers.stream(index, item, &limits, &cancel, &mut |_| {}, sink)
+}
+
+/// The two files with a wrong checksum for the second one.
+fn damaged_second_file() -> TempArchive {
+    let mut bytes = neighboring_files();
+    let offset = next_header(&bytes);
+    let at = bytes[offset..]
+        .windows(4)
+        .position(|part| part == crc32fast::hash(b"second").to_le_bytes())
+        .unwrap();
+    bytes[offset + at] ^= 1;
+    TempArchive::new(&with_start_header_crcs(bytes))
+}
+
+#[test]
+fn a_streamed_file_needs_no_room_and_uses_an_existing_copy_once() {
+    let input = TempArchive::new(&neighboring_files());
+    // "second" has six bytes and would never fit as a copy.
+    let (index, cache) = mounted_within(&input, 2, 5);
+    let readers = FolderReaders::new(cache, 1);
+    for _ in 0..2 {
+        let mut data = Vec::new();
+        streamed(&readers, &index, 1, &mut data).unwrap();
+        assert_eq!(data, b"second");
+    }
+    let cancel = CancellationToken::new();
+    folder_file(&readers, &index, 0, &cancel, &mut |_| {}).unwrap();
+    assert_eq!((readers.files(), readers.bytes()), (1, 5));
+    let mut data = Vec::new();
+    streamed(&readers, &index, 0, &mut data).unwrap();
+    assert_eq!((data.as_slice(), readers.files()), (&b"first"[..], 0));
+}
+
+#[test]
+fn a_damaged_neighbor_does_not_repeat_or_lose_streamed_bytes() {
+    let input = damaged_second_file();
+    let (index, cache) = mounted_pair(&input);
+    let readers = FolderReaders::new(cache, 1);
+    let mut data = Vec::new();
+    streamed(&readers, &index, 0, &mut data).unwrap();
+    assert_eq!(data, b"first");
+    let mut data = Vec::new();
+    let result = streamed(&readers, &index, 1, &mut data);
+    // The bytes are out, and the result says not to trust them.
+    assert!(matches!(result, Err(ArchiveError::InvalidArchive(_))));
+    assert_eq!(data, b"second");
+}
+
+#[test]
+fn a_receiver_that_refuses_bytes_ends_the_decode() {
+    struct Closed(usize);
+    impl std::io::Write for Closed {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            self.0 += 1;
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let input = TempArchive::new(&neighboring_files());
+    let (index, cache) = mounted_pair(&input);
+    let readers = FolderReaders::new(cache, 1);
+    let mut sink = Closed(0);
+    assert!(streamed(&readers, &index, 0, &mut sink).is_err());
+    assert_eq!(sink.0, 1);
+    let mut data = Vec::new();
+    streamed(&readers, &index, 0, &mut data).unwrap();
+    assert_eq!(data, b"first");
 }
 
 #[test]
