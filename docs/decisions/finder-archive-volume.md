@@ -1,26 +1,133 @@
 # What a mounted archive costs in Finder
 
-**Decision, December 22, 2026.** Measured with a prototype; ArcForge does not
-mount archives in Finder yet
-([#905](https://github.com/stokaro/arcforge/issues/905),
-[#906](https://github.com/stokaro/arcforge/issues/906)). When it does:
+**Decision, December 22, 2026.** Measured with prototypes; ArcForge does not
+show archives in Finder yet.
 
-- Before it mounts an archive with more than 10,000 entries in one folder,
-  say how long Finder needs: about 20 seconds for 30,000 files and three
-  minutes for 100,000. Offer the ArcForge window as the first choice and
-  **Open in Finder** as the second.
-- Offer **Eject** in ArcForge while Finder still loads, and force the unmount
-  after the user confirms it. Closing the Finder window stops nothing.
-- Answer `.metadata_never_index` at the root of the volume.
+- The direct download and the free build show an archive as a **read-only disk
+  image** on macOS 13 and later. ArcForge computes its blocks on request and
+  serves them over HTTP on the loopback address
+  ([#951](https://github.com/stokaro/arcforge/issues/951)). Finder shows
+  100,000 files in one folder within 4 to 18 seconds. This needs no signature
+  or entitlement from Apple.
+- The App Store editions cannot attach such an image. They keep the FSKit
+  module on macOS 27 ([#905](https://github.com/stokaro/arcforge/issues/905)),
+  where the same folder takes three minutes. Before they mount an archive with
+  more than 10,000 entries in one folder, they say how long Finder needs: about
+  20 seconds for 30,000 files and three minutes for 100,000. They offer the
+  ArcForge window as the first choice and **Open in Finder** as the second.
+- Both offer **Eject** in ArcForge while Finder still loads, and force the
+  unmount after the user confirms it
+  ([#906](https://github.com/stokaro/arcforge/issues/906)). Closing the Finder
+  window stops nothing.
+- Both answer `.metadata_never_index` at the root of the volume.
 - Do not count on `.ql_disablethumbnails`. Finder draws the previews anyway.
   Never decode a solid block again for the next read. Keep its decoded data,
   or access points for a compressed TAR, for as long as the volume is mounted.
 
-This answers [#907](https://github.com/stokaro/arcforge/issues/907).
-[The report for Apple](../research/finder-fskit-report.md) is written but not
-sent.
+This answers [#907](https://github.com/stokaro/arcforge/issues/907) and
+[#950](https://github.com/stokaro/arcforge/issues/950). Apple has
+[the report about FSKit volumes](../research/finder-fskit-report.md) since
+December 22, 2026.
 
-## Large folders
+## Which volume
+
+[The scripts](https://github.com/stokaro/arcforge/tree/2ed432c9c759aee5ec46ccd27b3fee5f86035293/research/finder-archive-mount/other-volumes)
+timed each kind of volume with the same files and the same Finder script as
+below. Seconds until the first rows, all runs:
+
+| Volume | Files | macOS 26.6.2 | macOS 27.3 |
+| --- | --- | --- | --- |
+| **HFS+ image over HTTP** | 10,000 | 1.8, 12.5 | 1.7, 11.9 |
+| | 30,000 | 4.2, 5.4 | 1.6, 1.6 |
+| | 100,000 | 17.6, 10.8 | 9.3, 3.7 |
+| SMB share | 10,000 | 0.9–14.0 | 0.9–12.5 |
+| | 30,000 | 2.2–9.2 | 0.8 |
+| | 100,000 | 7.3–37.5 | 2.3–2.7 |
+| NFS export | 10,000 | 28 | not recognized |
+| | 30,000 | 82 | 62 |
+| | 100,000 | none after 400 | none after 400 |
+| HFS+ image on the disk | 100,000 | 13.8–24.9 | 9.5–13.7 |
+| APFS image on the disk | 100,000 | 4.0–4.8 | 7.1–8.4 |
+| FSKit module | 100,000 | 180 | 172 |
+
+The 12 seconds for 10,000 files came with the first folder after a volume was
+attached again. Local images showed the same. Finder was idle 9 to 29 seconds
+after it opened 100,000 files on the image over HTTP.
+
+Finder was timed on macOS 26 and 27 only. HFS+, APFS and SMB report
+`VOL_CAP_FMT_PATH_FROM_ID`. NFS does not, and its time grows like that of FSKit.
+
+| | Image over HTTP | SMB share | NFS export | FSKit module |
+| --- | --- | --- | --- | --- |
+| Signature or entitlement | none | none | none | team signature and entitlement |
+| Rights and prompts | ordinary user, no prompt | ordinary user, no prompt | administrator | the user turns the module on |
+| App Sandbox | refused | `mount_smbfs` refused | refused ([study](../../research/finder-archive-mount/README.md#loopback-network-volume)) | macOS 27 |
+| Oldest macOS | 13 | not tested below 26 | not tested below 26 | 26.4 |
+| Unmount | `diskutil eject`, also from Finder | `umount` | failed as busy | `umount`, busy while Finder loads |
+| What ArcForge has to write | an HFS+ catalog and a small HTTP server | an SMB 2/3 server with login and signing | an NFS server | the module |
+
+NFS is out because of its times and rights. SMB is as fast as the image, but
+its server is far more work, and all of that code parses input from other
+programs.
+
+### How macOS reads the image
+
+`diskutil image attach --readOnly http://…` takes an address. Its help says
+that it "Supports 'ram://&lt;size&gt;', file paths, http[s]".
+
+- Attaching a 550 MB image took 19 requests and 80 KB. Finder's work on 140,000
+  files read 53 MB, almost all of it the catalog. macOS 13 spells the option
+  `-readOnly`. macOS 12 has no such command.
+- `hdiutil attach` takes the same address and works on macOS 12 too, but it
+  read the whole image first. Its reads then wait for each other: a small file
+  took 17 seconds behind a slow one. With `diskutil`, a small file and a folder of
+  30,000 files opened within half a second meanwhile.
+- **Slow answers.** macOS repeats a request without an answer after 30
+  seconds. After 60 seconds the read fails with `EIO`. Early headers,
+  interim answers (`100`, `102`, `103`), more header lines or chunk extensions
+  do not prolong this. Over SMB a read failed after 121 seconds. The decoder
+  must therefore go on after the request is gone and keep its result for the
+  next attempt.
+- **Errors.** Status 404 or 500, a closed connection and a short answer each
+  failed the read at once, and the next file opened normally. A damaged file
+  can fail this way.
+- **Eject.** A program that waits for a read blocks `diskutil eject` and
+  the forced unmount for up to 58 seconds. When the server ended, the read
+  failed at once and the eject took 0.1 seconds. ArcForge must end its open
+  requests first.
+
+### Who else can read it
+
+- Every account on the Mac can see the address with `hdiutil info`, and every
+  program can connect to the loopback address. A secret path alone protects
+  nothing.
+- One process reads the image: `/usr/libexec/diskimagesiod`, under the
+  system account `_diskimagesiod`. An ordinary user can see the owner of a
+  connection with `netstat -anv`. ArcForge accepts the first such process
+  after it asked macOS to attach the image, and nobody else. A second image
+  had a process of its own. A second account that attached the same address got
+  the existing device.
+- The volume ignores owners, so another account can read it below `/Volumes`,
+  as with any disk image. A mount point in a folder with mode 700 prevented
+  that.
+- The server listens on `127.0.0.1` only. Nothing is visible on the network.
+
+### App Sandbox
+
+`diskutil` and `hdiutil` failed inside the sandbox, and so did a request to
+open the address with DiskImageMounter. LaunchServices refuses that for
+"sandboxed callers only". Outside the sandbox DiskImageMounter mounted the
+image without a question. This is a rule of the system, so ArcForge does not
+look for a way around it.
+
+### Not proven yet
+
+The measured volumes were made by `hdiutil`. ArcForge has to lay out the HFS+
+catalog itself from [Apple's description](https://developer.apple.com/library/archive/technotes/tn/tn1150.html).
+Every file needs its exact size first, which a plain `.gz` or `.xz` does not
+record. This is the first task of #951.
+
+## Large folders on FSKit volumes
 
 Time until Finder shows the first rows in list view. "Probe" is the read-only
 [FSKit module of the study](https://github.com/stokaro/arcforge/tree/c89994001686ec72d56953b0666706cfe9739900/research/finder-archive-mount/fskit-probe)
@@ -108,4 +215,5 @@ python3 -I quiet_volume.py OUT
 
 The figures come from virtual machines with 6 processors and 12 GB of memory
 on an Apple M5 Pro, two at a time. Each figure is one run, except for 30,000
-files. Measure again when Apple answers the report or a new macOS version changes FSKit.
+files. Measure again when Apple answers the report or a new macOS version
+changes FSKit.
