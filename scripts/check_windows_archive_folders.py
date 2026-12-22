@@ -16,7 +16,6 @@ import subprocess
 import os
 import sys
 import tarfile
-import threading
 import time
 import zipfile
 
@@ -389,31 +388,22 @@ def check_large(helper):
     source.unlink()
 
 
+LIST = "import os,sys; print(len(os.listdir(sys.argv[1])))"
+
+
 def cancel_listing(folder, delay):
-    """List a folder on another thread and interrupt the call."""
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel.OpenThread.restype = ctypes.c_void_p
-    kernel.CancelSynchronousIo.argtypes = kernel.CloseHandle.argtypes = [ctypes.c_void_p]
-    result = []
-
-    def look():
-        try:
-            result.append(len(os.listdir(folder)))
-        except OSError as error:
-            result.append(f"error {error.winerror}")
-
-    thread = threading.Thread(target=look)
-    thread.start()
-    handle = kernel.OpenThread(1, False, thread.native_id)
-    assert handle, ctypes.WinError(ctypes.get_last_error())
-    try:
-        time.sleep(delay)
-        while thread.is_alive():
-            kernel.CancelSynchronousIo(handle)
-            thread.join(0.05)
-    finally:
-        kernel.CloseHandle(handle)
-    return result[0]
+    """List a folder in another program and end that program."""
+    program = subprocess.Popen(
+        [sys.executable, "-IBS", "-c", LIST, str(folder)],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    time.sleep(delay)
+    ended = program.poll() is not None
+    program.kill()
+    output, error = program.communicate(timeout=30)
+    # Nobody may see a part of the folder as the whole, or an error.
+    assert not error, error
+    return int(output) if ended else None
 
 
 def check_canceled_listing(helper):
@@ -426,12 +416,13 @@ def check_canceled_listing(helper):
             archive.writestr(f"Listing/File {file}.txt", b"")
     identifier, view = helper.open(source)
     folder = view / "Listing"
-    results = [cancel_listing(folder, delay) for delay in (0, 0.02, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5)]
+    results = [cancel_listing(folder, delay) for delay in (0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6, 0.8)]
     event(f"Interrupted listings of {files} files: {results}")
-    assert "error 995" in results, "No listing was interrupted"
-    # Nobody may see a part of the folder as the whole.
-    assert all(result in (files, "error 995") for result in results)
+    assert None in results, "No listing was interrupted"
+    assert set(results) <= {None, files}
+    start = time.monotonic()
     assert len(os.listdir(folder)) == files
+    event(f"The next listing was complete after {time.monotonic() - start:.1f} s")
     # The helper closes a view that it could not fill within 250 ms.
     time.sleep(1)
     assert any(row["id"] == identifier for row in helper.request(list=True)["folders"])

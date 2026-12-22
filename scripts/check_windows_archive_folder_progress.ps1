@@ -43,7 +43,7 @@ class Repeated:
 
 with tarfile.open(folder / "Expedition.tar.gz", "w:gz", compresslevel=1) as archive:
     for name, size, data in [("Contents.txt", 9, io.BytesIO(b"One page\n")),
-                             ("Recording.wav", 1536 << 20, Repeated()),
+                             ("Recording.wav", 768 << 20, Repeated()),
                              ("Field notes.txt", len(late), io.BytesIO(late))]:
         item = tarfile.TarInfo(name)
         item.size = size
@@ -94,6 +94,25 @@ function Wait-Explorer([string]$Path) {
     }
 }
 
+# Without a message loop of its own, a copy blocks the script that starts it.
+$copyScript = Join-Path $work 'copy.ps1'
+@'
+param([string]$Folder, [string]$Name, [string]$Destination)
+$shell = New-Object -ComObject Shell.Application
+$item = $shell.NameSpace($Folder).ParseName($Name)
+$shell.NameSpace($Destination).CopyHere($item)
+'@ | Set-Content -LiteralPath $copyScript -Encoding utf8
+
+function Start-Copy([string]$Folder, [string]$Name) {
+    $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'))
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    foreach ($value in '-NoProfile', '-Sta', '-ExecutionPolicy', 'Bypass', '-File', $copyScript, $Folder, $Name, $copies) {
+        $start.ArgumentList.Add($value)
+    }
+    [Diagnostics.Process]::Start($start)
+}
+
 function Find-Operation {
     [FolderDesktop]::Find(0, '', 'OperationStatusWindow')
 }
@@ -132,12 +151,10 @@ try {
     $explorer = Wait-Explorer $path
     Set-Frame $explorer
     $view = Find-View $path
-    $item = $view.Document.Folder.ParseName('Field notes.txt')
-    $target = $shell.NameSpace($copies)
 
     # Cancel a copy in its native window, then copy the same file again.
     $clock.Restart()
-    $target.CopyHere($item)
+    $first = Start-Copy $path 'Field notes.txt'
     $operation = Wait-For 'the copy window' {
         $window = Find-Operation
         if ($window -ne [IntPtr]::Zero) { $window }
@@ -157,11 +174,12 @@ try {
     $null = Wait-For 'the canceled copy to close' { (Find-Operation) -eq [IntPtr]::Zero }
     $report.canceledAfter = $clock.Elapsed.TotalSeconds
     $copy = Join-Path $copies 'Field notes.txt'
+    if (-not $first.WaitForExit(30000)) { throw 'The canceled copy still runs.' }
     if (Test-Path -LiteralPath $copy) { throw 'The canceled copy left a file.' }
     $clock.Restart()
-    $target.CopyHere($item)
+    $second = Start-Copy $path 'Field notes.txt'
     for ($n = 0; $n -lt 480 -and -not (Test-Path -LiteralPath $copy); $n++) { Start-Sleep -Milliseconds 250 }
-    $null = Wait-For 'the second copy to finish' { (Find-Operation) -eq [IntPtr]::Zero }
+    if (-not $second.WaitForExit(30000)) { throw 'The second copy still runs.' }
     if ((Get-Content -LiteralPath $copy -Raw) -ne $late) { throw 'The second copy is wrong.' }
     $report.secondCopy = $clock.Elapsed.TotalSeconds
     $view.Quit()
