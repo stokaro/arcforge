@@ -91,12 +91,13 @@ fn too_large() -> ArchiveError {
     ArchiveError::Unsupported("The archive is too large for a disk image.".into())
 }
 
-/// The name of an item that the volume can show. It leaves out files whose
-/// size is unknown until somebody decodes them, and names that do not fit.
+/// The name of an item that the volume can show. It leaves out locked files,
+/// files whose size is unknown until somebody decodes them, and names that do
+/// not fit.
 fn name_of(item: &FolderItem) -> Option<Vec<u16>> {
     let known = match item.kind {
         EntryKind::Directory => true,
-        EntryKind::File => item.size.is_some() && item.data_entry.is_some(),
+        EntryKind::File => !item.encrypted && item.size.is_some() && item.data_entry.is_some(),
         _ => item.link_target().is_some(),
     };
     names::on_volume(item.name()).filter(|_| known)

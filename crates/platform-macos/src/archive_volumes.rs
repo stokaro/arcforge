@@ -119,11 +119,18 @@ impl Root {
         folders.collect()
     }
 
+    /// Volumes, including those the user has ejected since the last look.
+    pub fn count(&self) -> usize {
+        self.views.len()
+    }
+
+    /// Nothing is counted here. The system lists a folder when it needs it.
     pub fn open(
         &mut self,
         label: &str,
         source: Arc<dyn Source>,
         canceled: &dyn Fn() -> bool,
+        _progress: &dyn Fn(u64, u64),
     ) -> io::Result<Folder> {
         if label.is_empty() || label == LOCK || label.starts_with('.') || label.contains('/') {
             return Err(io::Error::other("Invalid archive name."));
@@ -189,7 +196,7 @@ impl Root {
     }
 
     /// Show the volume in Finder.
-    pub fn show(&self, id: u64) -> io::Result<()> {
+    pub fn show(&self, id: u64, _canceled: &dyn Fn() -> bool) -> io::Result<()> {
         let view = self
             .views
             .get(&id)

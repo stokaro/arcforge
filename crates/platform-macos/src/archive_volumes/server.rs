@@ -224,19 +224,21 @@ impl Shared {
             end - start
         );
         stream.write_all(head.as_bytes())?;
-        while request.body {
+        if !request.body {
+            return Ok(());
+        }
+        loop {
             if piece.is_empty() || piece.len() as u64 > end - start {
                 return Err(io::ErrorKind::InvalidData.into());
             }
             stream.write_all(&piece)?;
             start += piece.len() as u64;
             if start == end {
-                break;
+                return Ok(());
             }
             // An error here ends the connection, so the answer is too short.
             piece = self.source.read(start, piece_of(end - start))?;
         }
-        Ok(())
     }
 }
 
