@@ -17,7 +17,7 @@ use crate::variant::Variant;
 /// providers, the Apple, bzip2, xz, LZMA and Zstandard codecs, the cabinet
 /// codecs, the ciphers and key derivation of encrypted archives, and the
 /// SHA-3 backend used only by RPM.
-pub(crate) const EXCLUDED: [&str; 22] = [
+pub(crate) const EXCLUDED: [&str; 23] = [
     "arcforge-rars",
     "arcforge-sevenz-rust2",
     "ferrosys-lzfse",
@@ -35,6 +35,7 @@ pub(crate) const EXCLUDED: [&str; 22] = [
     "deflate64",
     "ppmd-rust",
     "lzxd",
+    "delharc",
     "arcforge-quantum",
     "sha3",
     "keccak",

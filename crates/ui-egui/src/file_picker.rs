@@ -65,8 +65,8 @@ pub struct SaveFormats {
     pub label: String,
     pub formats: Vec<SaveFormat>,
     pub selected: usize,
-    /// The name of the one file the new file is made of, when it is one:
-    /// that name with a type's suffix keeps it, as `Notes.tar.gz` for a
+    /// The resolved preset stem or the unmodified single input's name.
+    /// The panel keeps it when switching types, as in `Notes.tar.gz` for a
     /// gzip file of `Notes.tar`. See [`arcforge_save_name::SaveTypes`].
     pub input: Option<String>,
 }
@@ -89,7 +89,14 @@ impl SaveFormats {
     /// offered suffix gets the reported format's.
     pub fn answer(&self, name: &str, suggested: &str, chosen: usize) -> (String, usize) {
         let extensions = self.extensions();
-        self.types(&extensions).answer(name, suggested, chosen)
+        let types = self.types(&extensions);
+        if name == suggested && chosen != self.selected {
+            // Some choosers return the unchanged suggestion after a filter
+            // switch. Apply the same suffix rule as an in-panel switch.
+            (types.name_for(name, Some(self.selected), chosen), chosen)
+        } else {
+            types.answer(name, suggested, chosen)
+        }
     }
 
     /// Each format's suffix, for [`arcforge_save_name::SaveTypes`].

@@ -1702,12 +1702,42 @@ Invoke-Check 'open-archive-through-registration' {
     [ArcForgeWindows]::Close($untitled[0])
     Assert ((Get-FileHash -LiteralPath $Sample).Hash -eq $sampleHash) 'Canceling compression changed the selected file.'
 
+    # Resolve the selected ZIP through the installed command. Read the
+    # projected member, then leave the root to the normal desktop shutdown.
+    $folderRoot = Join-Path $env:LOCALAPPDATA 'ArcForge\Archive folders'
+    Assert (-not (Test-Path -LiteralPath $folderRoot)) 'The archive folder test needs a fresh root.'
+    $folderPath = Join-Path $folderRoot $secondName
+    $browser = New-Object -ComObject Shell.Application
+    $view = $null
+    Invoke-ExplorerAction $secondArchive 'Open as folder with ArcForge'
+    $deadline = (Get-Date).AddSeconds(45)
+    try {
+        do {
+            foreach ($candidate in @($browser.Windows())) {
+                try {
+                    if ($candidate.Document.Folder.Self.Path -eq $folderPath) {
+                        $view = $candidate
+                        break
+                    }
+                } catch { continue }
+            }
+            if (-not $view) { Start-Sleep -Milliseconds 250 }
+        } until ($view -or (Get-Date) -ge $deadline)
+        Assert ($null -ne $view) 'Explorer did not open the selected archive as a folder.'
+        $member = Join-Path $folderPath ([IO.Path]::GetFileName($Sample))
+        Assert ((Get-FileHash -LiteralPath $member).Hash -eq $sampleHash) 'The projected file differs from its source.'
+        Save-Capture ([IntPtr]([long]$view.HWND)) '05f-explorer-folder' 'Explorer opened the selected ZIP as a read-only folder through the installed command' -Fit
+    } finally { if ($view) { $view.Quit() } }
+
     [ArcForgeWindows]::Close($second[0])
     [ArcForgeWindows]::Close($window[0])
     Assert-Closed $process 'ArcForge did not close.'
+    $deadline = (Get-Date).AddSeconds(20)
+    while ((Test-Path -LiteralPath $folderRoot) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 250 }
+    Assert (-not (Test-Path -LiteralPath $folderRoot)) 'ArcForge left an archive folder after closing, before uninstall.'
     Assert ((Get-FileHash -LiteralPath $Archive).Hash -eq $archiveHash -and (Get-FileHash -LiteralPath $secondArchive).Hash -eq $archiveHash) 'The registered opens changed archive bytes.'
     Assert-DefaultsKept $Before (Get-Associations) 'Opening an archive' | Out-Null
-    [ordered]@{ method = 'ShellExecuteExW with the ZIP ProgID and Explorer item verbs'; prog_id = $progId; command = $command; title = $window[3]; second_title = $second[3]; same_process = $true; explorer_actions = @('Compress', 'Extract', 'Test') }
+    [ordered]@{ method = 'ShellExecuteExW with the ZIP ProgID and Explorer item verbs'; prog_id = $progId; command = $command; title = $window[3]; second_title = $second[3]; same_process = $true; explorer_actions = @('Compress', 'Extract', 'Test', 'Open as folder') }
 } -KeepInstalled
 
 Invoke-Check 'open-with-dialog' {

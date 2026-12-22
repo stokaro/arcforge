@@ -31,11 +31,11 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `wim-rs` | 0.2.0-dev | native Rust | bundled | `sha1 0.11.0`, `quick-xml 0.41.0` | all six release targets | registered: opening a file whose first bytes are the MSWIM signature |
 | `disk-images-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6` | all six release targets | registered: checked disk signatures and an explicit raw disk view |
 | `object-views-rs` | 0.2.0-dev | native Rust | bundled | `arcforge-lzma-rust2 0.26.0+arcforge` (std, xz) | all six release targets | registered: object headers, game resource directories, Intel HEX lines and UEFI file or volume headers, or explicit PDF attachments |
-| `mail-rs` | 0.2.0-dev | native Rust | bundled | `encoding_rs 0.8.44`, `jiff 1.0.3` | all six release targets | registered: a mail header block, a mailbox From line, the TNEF signature, or a .eml, .mht or .mbox name |
+| `mail-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `encoding_rs 0.8.44`, `jiff 1.0.3` | all six release targets | registered: a mail header block, a mailbox From line, the TNEF signature, or a .eml, .mht or .mbox name |
 | `compound-rs` | 0.2.0-dev | native Rust | bundled | none | all six release targets | registered: the eight-byte compound file signature and a checked sector layout |
 | `rars` | 0.13.3+arcforge | native Rust | bundled | `arcforge-rars 0.13.3+arcforge` (default), `crc32fast 1.5.6`, `blake2s_simd 1.0.5`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `sha2 0.11.3`, `chardetng 1.0.0`, `encoding_rs 0.8.44`, `rayon 1.12.0` | all six release targets | registered: opening a file whose first bytes are a RAR signature, or a program with a RAR archive in its first 8 MiB that no other provider claims |
 | `sevenz-rust2` | 0.27.0 | native Rust | bundled | `arcforge-sevenz-rust2 0.27.0+arcforge` (compress), `arcforge-lzma-rust2 0.26.0+arcforge` (std, optimization), `crc32fast 1.5.6` | all six release targets | registered: opening a file whose first bytes are the 7z signature |
-| `libarchive-helper` | 0.2.0-dev | helper process | optional | `sha2 0.10.9` | all six release targets | registered: opening a file whose first bytes are an LHA member header; libarchive's bsdtar 3.5.2 or later, found at run time, writes the members as a PAX TAR |
+| `lha-rs` | 0.2.0-dev | native Rust | bundled | `delharc 0.8.0` (std, no-unsafe-assertions) | all six release targets | registered: LHA and LZH member headers at the start of the supplied file or archive entry |
 
 ## Shipped formats
 
@@ -986,17 +986,17 @@ Epic #6 row: WIM/split WIM/ESD/solid variants; Numbered raw byte splits/native Z
 
 ### LHA archive (`lha`)
 
-Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `libarchive-helper`. LHA and LZH archives read through libarchive's bsdtar, found at run time; see [archive helpers](decisions/archive-helpers.md). Without the program the format is unavailable; the Mac App Store edition runs only macOS's own /usr/bin/bsdtar. ARJ is a separate pending record. Reading LHA without a helper program is planned; see [old archives](research/legacy-archives.md).
+Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `lha-rs`. LHA and LZH use the bundled [in-process reader](decisions/archive-helpers.md). ARJ is a separate pending record.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
-| detect | partial |  | An LHA member header at the start of the file, as libarchive checks it: a method between dashes, header levels 0 to 3, and the header checksum of levels 0 and 1. A self-extracting LHA program is not recognized. |
-| list | partial |  | libarchive's bsdtar writes the members as a PAX TAR, which ArcForge copies privately and lists with its TAR reader. Names are as libarchive reads them: from code page 932 for an archive made on MS-DOS or Windows, otherwise as their bytes on macOS and Linux. On Windows, tar.exe gives names only in the system code page, and an archive with other names does not open. |
-| metadata | partial |  | Names, sizes, times, modes, owners and link targets as libarchive reports them. The LHA header's own fields, such as its level and CRC-16, are not shown, and names cannot be read again in another encoding. |
-| read_stream | partial |  | Preview and hash from the private copy, whose data libarchive checked against each member's CRC-16 when the archive opened. |
-| raw_extract | partial |  | Files, folders and symbolic links from the checked copy, through the shared placement, link and collision policy. |
+| detect | partial |  | Member headers at the start of the file, levels 0 through 3. Self-extracting programs are not recognized. |
+| list | partial |  | LHA and LZH, read in process without a temporary copy. MS-DOS and Windows names default to code page 932. Other names use their original bytes. |
+| metadata | partial |  | Original names and sizes, compression method, header level, CRC-16, timestamps, Unix modes, numeric user and group IDs, and link targets when present. |
+| read_stream | partial |  | Read, preview and hash one member at a time. Check its decoded length and CRC-16 before reporting success. |
+| raw_extract | partial |  | Files, folders and symbolic links through the shared placement, link and collision policy. |
 | transformed_export | unsupported |  | LHA stores each member's bytes; there is no other representation to export. |
-| test | unsupported |  | Opening already tests every member: libarchive extracts each one and checks its CRC-16, and the archive opens only when every check passes and the data agrees with the copy. |
+| test | partial |  | Read each selected member again and verify its decoded length and CRC-16. |
 | create | unsupported |  | Read only. |
 | rewrite | unsupported |  | Read only. |
 | repair | unsupported |  | A damaged LHA archive does not open. |
@@ -1007,15 +1007,15 @@ Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `libarchive-helper`. LHA and LZH arc
 | header_encryption | unsupported |  | LHA has no encryption. |
 | solid_streams | unsupported |  | Each member is compressed on its own. |
 | volumes | unsupported |  | A single file. |
-| comments | unsupported |  | libarchive does not report the comments some LHA headers carry. |
+| comments | unsupported |  | Comments in LHA headers are not displayed. |
 | metadata_preservation | partial |  | Modification times and safe permissions can be restored, as for TAR. Owners are shown and never applied. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
 | lh0 | partial | unsupported |  | Stored. |
-| lh5 | partial | unsupported |  | LZHUFF with an 8 KiB window, decoded by libarchive. |
-| lh6 | partial | unsupported |  | LZHUFF with a 32 KiB window, decoded by libarchive. |
-| lh7 | partial | unsupported |  | LZHUFF with a 64 KiB window, decoded by libarchive. |
+| lh5 | partial | unsupported |  | LZHUFF with an 8 KiB window, decoded by delharc. |
+| lh6 | partial | unsupported |  | LZHUFF with a 32 KiB window, decoded by delharc. |
+| lh7 | partial | unsupported |  | LZHUFF with a 64 KiB window, decoded by delharc. |
 
 ### Windows program resources (`pe`)
 
@@ -2252,7 +2252,7 @@ Epic #6 row: MIME/EML/MHT/MBox. Provider: `mail-rs`. Also: mailbox. mboxo and mb
 
 ### TNEF winmail.dat (`tnef`)
 
-Epic #6 row: TBB/TNEF-winmail.dat. Provider: `mail-rs`. Also: winmail.dat, ms-tnef. Message and attachment attributes with their checksums, and the attachment MAPI properties for names, types and IDs. The compressed RTF body is not decoded. See [Mail](mail.md).
+Epic #6 row: TBB/TNEF-winmail.dat. Provider: `mail-rs`. Also: winmail.dat, ms-tnef. Message and attachment attributes with their checksums. Read the plain text and RTF bodies separately and use attachment properties for names, types and IDs. See [Mail](mail.md).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -2278,7 +2278,8 @@ Epic #6 row: TBB/TNEF-winmail.dat. Provider: `mail-rs`. Also: winmail.dat, ms-tn
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
-| stored | partial | unsupported |  | Attachment data, attached Outlook messages as TNEF streams, and the plain text body. |
+| stored | partial | unsupported |  | Attachments, attached Outlook messages as TNEF streams, plain text and stored RTF bodies. |
+| LZFu | partial | unsupported |  | Compressed RTF message bodies with checked lengths, end reference and CRC. |
 
 ### PDF attachments (`pdf`)
 

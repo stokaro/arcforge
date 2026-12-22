@@ -87,7 +87,7 @@ fn said(model: &ArchivePreviewModel) -> Value {
 #[test]
 fn native_preview_corpus() {
     let mut wrong = Vec::new();
-    for case in corpus::cases() {
+    for case in corpus::cases(crate::BuildVariant::CURRENT == crate::BuildVariant::UnpackerFree) {
         let (name, data) = (case.file.as_str(), case.bytes);
         let temporary = TempArchive::new(&data);
         let path = temporary.directory.join(name);

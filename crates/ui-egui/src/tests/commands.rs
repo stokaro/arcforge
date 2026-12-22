@@ -28,7 +28,7 @@ macro_rules! commands {
     };
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(windows, target_os = "linux"))]
 fn mount_key() -> arcforge_platform_fs::archive_folders::MountKey {
     arcforge_platform_fs::archive_folders::MountKey {
         id: 1,
@@ -70,11 +70,11 @@ commands! {
     C::OpenArchive => C::OpenArchive, IN_A_MENU, EVERY;
     C::OpenByPath => C::OpenByPath, IN_A_MENU, EVERY;
     C::OpenAs => C::OpenAs, IN_A_MENU, EVERY;
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     C::OpenAsFolder => C::OpenAsFolder, IN_A_MENU, EVERY;
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     C::OpenMountedFolder(_) => C::OpenMountedFolder(mount_key()), Some("one per mounted archive"), EVERY;
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     C::UnmountArchive(_) => C::UnmountArchive(mount_key()), Some("one per mounted archive"), EVERY;
     C::OpenAsInterpretation(_) => C::OpenAsInterpretation(String::new()), Some("Open As… asks for it"), EVERY;
     C::OpenSettings => C::OpenSettings, IN_A_MENU, EVERY;
@@ -194,7 +194,7 @@ fn every_command_has_a_menu_item_or_a_reason_for_none() {
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
     workspace.set_managed_windows();
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     workspace.set_archive_folders(|_, _, _| unreachable!(), |_, _| unreachable!());
     // Windows and Linux list the remembered passwords only with a store.
     workspace.set_credential_store(RememberedPasswords::new(Arc::new(MemoryStore::new(
@@ -241,7 +241,7 @@ fn each_edition_has_the_commands_the_table_gives_it() {
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
     workspace.set_managed_windows();
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     workspace.set_archive_folders(|_, _, _| unreachable!(), |_, _| unreachable!());
     for &edition in EVERY {
         workspace.edition = edition;
@@ -368,7 +368,7 @@ fn shortcut_text(shortcut: &egui::KeyboardShortcut) -> String {
 fn commands_document_lists_the_menus_of_this_system() {
     let mut workspace = ArchiveWorkspace::default();
     workspace.set_managed_windows();
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     workspace.set_archive_folders(|_, _, _| unreachable!(), |_, _| unreachable!());
     #[cfg(windows)]
     let commands = find_commands(&workspace.desktop_menus());

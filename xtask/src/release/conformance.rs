@@ -2016,7 +2016,6 @@ impl CoreManifest {
                     Some("transformed"),
                     !fixture["transformed"].is_null(),
                 ),
-                // LHA offers no Test, so the core runs no case for it.
                 ("test", None, fixture["test"] != "not_offered"),
             ];
             for (operation, assertion, runs) in operations {

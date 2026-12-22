@@ -1270,3 +1270,289 @@ fn compression_controls_in_the_7z_review_use_the_writer_estimate() {
         assert!(detail.contains(phrase), "missing {phrase} in {detail}");
     }
 }
+
+#[test]
+fn name_pattern_in_the_review_and_save_panel_matches_the_cli() {
+    let mut stage = Stage::new(|settings, _| {
+        add(
+            settings,
+            "Team",
+            Preset::Create(CreatePreset {
+                format: Some(PresetFormat::SevenZip),
+                name_pattern: Some(
+                    arcforge_core::archive::preset::NamePattern::parse("Weekly-{name}-final")
+                        .unwrap(),
+                ),
+                destination: Some(DestinationPolicy::Ask),
+                ..Default::default()
+            }),
+        );
+    });
+    stage.review(LISTED);
+    let suggested = "Weekly-Field Notes-final.7z";
+    assert_eq!(
+        stage
+            .workspace
+            .new_archive
+            .as_ref()
+            .unwrap()
+            .destination_request()
+            .1,
+        suggested
+    );
+    assert!(stage.detail().contains(suggested), "{}", stage.detail());
+}
+
+#[test]
+fn a_transferred_7z_preset_keeps_its_rule_and_looks_up_only_a_local_reference() {
+    use arcforge_core::archive::preset::{NamePattern, PresetFile};
+    use arcforge_core::settings::NameInUse;
+
+    let id = CredentialId::new().unwrap();
+    let mut origin = Settings::default();
+    add(
+        &mut origin,
+        "Send",
+        Preset::Create(CreatePreset {
+            format: Some(PresetFormat::SevenZip),
+            name_pattern: Some(NamePattern::parse("Send-{name}").unwrap()),
+            password: Some(PasswordPolicy::Stored(id.clone())),
+            encrypt_names: Some(true),
+            ..Default::default()
+        }),
+    );
+    let store = RememberedPasswords::new(Arc::new(MemoryStore::new(StoreKind::Keychain)));
+    store
+        .remember(
+            &CredentialKey::for_preset(&id),
+            &ArchivePassword::new("local-sentinel".into()).unwrap(),
+        )
+        .unwrap();
+    let text = PresetFile::export(&[origin.presets().named("Send").unwrap()]).unwrap();
+    assert!(text.contains(id.as_str()));
+    assert!(!text.contains("local-sentinel"));
+    let file = PresetFile::from_json(text.as_bytes()).unwrap();
+    let imported = |local| {
+        let mut stage = Stage::new(|settings, _| {
+            settings.import_presets(&file, NameInUse::Refuse).unwrap();
+        });
+        stage.workspace.set_credential_store(local);
+        stage
+    };
+
+    let mut here = imported(store);
+    here.workspace
+        .set_native_password_prompt(Box::new(|_, _| panic!("the local store has it")));
+    here.review(LISTED);
+    assert!(
+        here.detail().contains("file names are encrypted too"),
+        "{}",
+        here.detail()
+    );
+    assert!(!here.detail().contains("local-sentinel"));
+    here.answer("Choose Destination…");
+    let archive = here.archives().join("Send-Field Notes.7z");
+    here.workspace
+        .creation_destination_picked(Some(archive.clone()), None, &here.context);
+    finish_job(&mut here.workspace);
+    let doc = here.workspace.document.as_ref().unwrap();
+    assert_eq!(doc.snapshot.path(), archive);
+    assert_ne!(doc.snapshot.password_status(), PasswordStatus::NotNeeded);
+
+    let mut away = imported(RememberedPasswords::new(Arc::new(MemoryStore::new(
+        StoreKind::Keychain,
+    ))));
+    away.workspace
+        .set_native_password_prompt(Box::new(|request, _| {
+            assert!(
+                request
+                    .detail
+                    .starts_with("The password of the preset is not in "),
+                "{}",
+                request.detail
+            );
+            Box::pin(std::future::ready(PasswordAnswer::Cancel))
+        }));
+    away.review(LISTED);
+    assert_eq!(away.labels()[0], platform_case("No Password"));
+    away.dismiss();
+    assert!(
+        away.detail().contains("asks for a password"),
+        "{}",
+        away.detail()
+    );
+    assert!(away.workspace.document.is_none());
+    assert!(!away.archives().join("Send-Field Notes.7z").exists());
+}
+
+#[test]
+fn a_name_pattern_covers_a_selection_and_each_output_without_replacing_files() {
+    use arcforge_core::archive::preset::{CreateOutputs, NamePattern};
+    let review = |outputs, taken| {
+        let mut stage = Stage::new(|settings, folder| {
+            add(
+                settings,
+                "Team",
+                Preset::Create(CreatePreset {
+                    format: Some(PresetFormat::Zip),
+                    name_pattern: Some(NamePattern::parse("Send-{name}-v1").unwrap()),
+                    destination: Some(DestinationPolicy::Folder(folder.join("Archives"))),
+                    outputs: Some(outputs),
+                    ..Default::default()
+                }),
+            );
+        });
+        if taken {
+            fs::write(stage.archives().join("Send-notes.txt-v1.zip"), b"keep").unwrap();
+        }
+        let sources = vec![
+            stage.source().join("notes.txt"),
+            stage.source().join("debug.log"),
+        ];
+        stage.workspace.dispatch_command(LISTED, &stage.context);
+        stage.workspace.creation_sources_picked(Some(sources));
+        stage.service();
+        stage.answer("Review Contents…");
+        stage
+    };
+
+    let mut group = review(CreateOutputs::One, false);
+    assert!(
+        group.detail().contains("Send-Field Notes-v1.zip"),
+        "{}",
+        group.detail()
+    );
+    group.answer("Create Archive");
+    assert!(group.archives().join("Send-Field Notes-v1.zip").is_file());
+
+    let mut separate = review(CreateOutputs::Each, false);
+    assert!(
+        separate.detail().contains("Send-{name}-v1"),
+        "{}",
+        separate.detail()
+    );
+    separate.answer("Create Archives");
+    for name in ["Send-notes.txt-v1.zip", "Send-debug.log-v1.zip"] {
+        assert!(
+            separate.archives().join(name).is_file(),
+            "{:?}",
+            separate.workspace.error
+        );
+    }
+
+    let mut conflict = review(CreateOutputs::Each, true);
+    conflict.answer("Create Archives");
+    assert_eq!(
+        fs::read(conflict.archives().join("Send-notes.txt-v1.zip")).unwrap(),
+        b"keep"
+    );
+    assert!(!conflict.archives().join("Send-debug.log-v1.zip").exists());
+}
+
+fn review_pattern(format: PresetFormat, pattern: String, leaf: &str, ask: bool) -> Stage {
+    use arcforge_core::archive::preset::NamePattern;
+
+    let mut stage = Stage::new(|settings, folder| {
+        add(
+            settings,
+            "Team",
+            Preset::Create(CreatePreset {
+                format: Some(format),
+                name_pattern: Some(NamePattern::parse(&pattern).unwrap()),
+                destination: Some(if ask {
+                    DestinationPolicy::Ask
+                } else {
+                    DestinationPolicy::Folder(folder.join("Archives"))
+                }),
+                ..Default::default()
+            }),
+        );
+    });
+    let source = stage.source().join(leaf);
+    fs::write(&source, b"A short report").unwrap();
+    stage.workspace.dispatch_command(LISTED, &stage.context);
+    assert!(
+        stage.workspace.new_archive.is_some(),
+        "preflight: {:?}",
+        stage.workspace.error
+    );
+    stage.workspace.creation_sources_picked(Some(vec![source]));
+    stage.service();
+    stage.answer("Review Contents…");
+    stage
+}
+
+#[test]
+fn name_pattern_preserves_a_decorated_tar_input_in_a_stream_panel() {
+    use arcforge_core::archive::stream::StreamFormat;
+    let stage = review_pattern(
+        PresetFormat::Stream(StreamFormat::Gzip),
+        "Weekly-{name}".into(),
+        "Notes.tar",
+        true,
+    );
+    let creation = stage.workspace.new_archive.as_ref().unwrap();
+    let (_, suggested, _, formats) = creation.destination_request();
+    assert_eq!(suggested, "Weekly-Notes.tar.gz");
+    let gzip = formats.selected;
+    let compressed_tar = formats
+        .formats
+        .iter()
+        .position(|f| f.extension == "tar.gz")
+        .unwrap();
+    assert_eq!(
+        formats.answer(&suggested, &suggested, gzip),
+        (suggested.clone(), gzip)
+    );
+    assert_eq!(
+        formats.answer(&suggested, &suggested, compressed_tar),
+        ("Weekly-Notes.tar.tar.gz".into(), compressed_tar)
+    );
+    assert_eq!(formats.input.as_deref(), Some("Weekly-Notes.tar"));
+}
+
+#[test]
+fn name_pattern_preflight_does_not_invent_a_seven_letter_input() {
+    let prefix = "A".repeat(245);
+    let stage = review_pattern(PresetFormat::Zip, format!("{prefix}{{name}}"), "a", true);
+    let (_, suggested, _, _) = stage
+        .workspace
+        .new_archive
+        .as_ref()
+        .unwrap()
+        .destination_request();
+    assert_eq!(suggested, format!("{prefix}a.zip"));
+}
+
+#[test]
+fn name_pattern_respects_the_panel_choice_after_a_type_change() {
+    let mut stage = review_pattern(
+        PresetFormat::Zip,
+        "Weekly-{name}".into(),
+        "notes.txt",
+        false,
+    );
+    option(&mut stage, "Choose Destination…");
+    let explicit = stage.folder.path().join("Custom.tar");
+    stage.workspace.native_picker_request = None;
+    let index = stage
+        .workspace
+        .new_archive
+        .as_ref()
+        .unwrap()
+        .panel_formats()
+        .iter()
+        .position(|f| *f == PanelFormat::Tar(None))
+        .unwrap();
+    stage.workspace.creation_destination_picked(
+        Some(explicit.clone()),
+        Some(index),
+        &stage.context,
+    );
+    stage.service();
+    stage.answer("PAX");
+    assert!(stage.detail().contains("Custom.tar"), "{}", stage.detail());
+    stage.answer("Create Archive");
+    assert!(explicit.is_file(), "{:?}", stage.workspace.error);
+    assert_eq!(fs::read_dir(stage.archives()).unwrap().count(), 0);
+}

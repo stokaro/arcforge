@@ -1,25 +1,60 @@
-//! File > Open as Folder and the current Linux session's mounted archives.
-//! Fetch the mount table when File opens. Listing must never keep a mount alive.
+//! File > Open as Folder and the current session's read-only archives.
+//! On Linux, fetch the mount table when File opens. On Windows, read
+//! the helper's in-memory snapshot for the native menu.
+
+mod consent;
 
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use arcforge_core::archive::{ArchiveCapability, ArchiveLimits, CancellationToken, FilenamePolicy};
-use arcforge_platform_fs::archive_folders::{MountRestriction, MountedArchive, mounted_archives};
+#[cfg(windows)]
+use arcforge_platform_fs::archive_folders::MountKey;
+#[cfg(target_os = "linux")]
+use arcforge_platform_fs::archive_folders::mounted_archives;
+use arcforge_platform_fs::archive_folders::{MountRestriction, MountedArchive};
 
+use self::consent::Consent;
 use super::{ArchiveWorkspace, WorkspaceCommand};
+use arcforge_platform_fs::archive_folders::MountOutcome;
+use zeroize::Zeroizing;
 
 /// The file manager accepts the folder only after the installed helper opens
 /// the same interpretation and metadata revision as the workspace.
 pub type MountArchive =
     fn(&Path, Option<(&str, Option<&str>)>, &dyn Fn() -> Result<(), String>) -> Result<u64, String>;
 
+/// Mount one authorized view. The helper must check the supplied revision
+/// and interpretation before it makes any decrypted content available.
+pub type MountProtectedArchive = fn(
+    &Path,
+    (&str, Option<&str>),
+    &str,
+    &dyn Fn() -> Result<(), String>,
+) -> Result<MountOutcome, String>;
+
 /// Open an existing mount while observing cancellation.
+#[cfg(target_os = "linux")]
 pub type ShowFolder = fn(&Path, &dyn Fn() -> Result<(), String>) -> Result<(), String>;
+
+/// Windows also rechecks the helper's ID at the instant Explorer opens.
+#[cfg(windows)]
+pub type ShowFolder = fn(&MountKey, &dyn Fn() -> Result<(), String>) -> Result<(), String>;
+
+#[cfg(windows)]
+#[derive(Clone, Copy)]
+struct WindowsSession {
+    snapshot: fn() -> Vec<MountedArchive>,
+    check: ShowFolder,
+    close: fn(&MountKey) -> Result<(), String>,
+}
 
 #[derive(Clone, Copy)]
 struct Actions {
+    #[cfg(windows)]
+    session: Option<WindowsSession>,
     mount: MountArchive,
+    protected: Option<MountProtectedArchive>,
     show: ShowFolder,
 }
 
@@ -31,9 +66,14 @@ enum Integration {
     Available(Actions),
 }
 
+enum Outcome {
+    Message(String),
+    RetryPassword,
+}
+
 struct Pending {
     generation: u64,
-    reply: Receiver<Result<String, String>>,
+    reply: Receiver<Result<Outcome, String>>,
     cancel: Option<CancellationToken>,
 }
 
@@ -52,6 +92,7 @@ pub(super) struct Folders {
     listing: Option<Receiver<Vec<MountedArchive>>>,
     pub(super) mounts: Vec<MountedArchive>,
     pending: Option<Pending>,
+    consent: Option<Consent>,
 }
 
 impl Folders {
@@ -66,8 +107,12 @@ impl Folders {
         }
     }
 
+    pub(super) fn asking(&self) -> bool {
+        self.consent.is_some()
+    }
+
     pub(super) fn busy(&self) -> bool {
-        self.pending.is_some()
+        self.pending.is_some() || self.asking()
     }
 
     pub(super) fn can_cancel(&self) -> bool {
@@ -85,6 +130,7 @@ impl Folders {
         false
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) fn menu(&mut self, open: bool, context: &egui::Context) {
         if std::mem::replace(&mut self.in_file_menu, open)
             || !open
@@ -113,9 +159,41 @@ impl Folders {
 }
 
 impl ArchiveWorkspace {
-    /// Provide the Linux file manager and its installed archive helper.
+    /// Provide the file manager and its installed archive helper.
     pub fn set_archive_folders(&mut self, mount: MountArchive, show: ShowFolder) {
-        self.archive_folders.integration = Integration::Available(Actions { mount, show });
+        self.archive_folders.integration = Integration::Available(Actions {
+            mount,
+            show,
+            #[cfg(windows)]
+            session: None,
+            protected: None,
+        });
+    }
+
+    /// Only snapshot runs on the UI thread. Check and close run in
+    /// the background, using both the helper-issued ID and exact path.
+    #[cfg(windows)]
+    pub fn set_windows_folder_session(
+        &mut self,
+        snapshot: fn() -> Vec<MountedArchive>,
+        check: ShowFolder,
+        close: fn(&MountKey) -> Result<(), String>,
+    ) {
+        if let Integration::Available(actions) = &mut self.archive_folders.integration {
+            actions.session = Some(WindowsSession {
+                snapshot,
+                check,
+                close,
+            });
+        }
+    }
+
+    /// The ordinary folder action remains available on systems without a
+    /// private password channel. It can only open a public listing.
+    pub fn set_protected_folder_action(&mut self, open: MountProtectedArchive) {
+        if let Integration::Available(actions) = &mut self.archive_folders.integration {
+            actions.protected = Some(open);
+        }
     }
 
     /// Keep a package-specific explanation without enabling local mount actions.
@@ -135,7 +213,14 @@ impl ArchiveWorkspace {
                 let snapshot = &doc.source;
                 !snapshot.is_lent()
                     && !snapshot.inside_encrypted_layer()
-                    && doc.properties.header_encrypted != Some(true)
+                    && (doc.properties.header_encrypted != Some(true)
+                        || (matches!(
+                            self.archive_folders.integration,
+                            Integration::Available(Actions {
+                                protected: Some(_),
+                                ..
+                            })
+                        ) && self.native_passwords.is_some()))
                     && snapshot.supports_positioned_reads()
                     && doc.snapshot.policy == FilenamePolicy::default()
                     && snapshot.capabilities().supports(ArchiveCapability::Extract)
@@ -145,6 +230,34 @@ impl ArchiveWorkspace {
     pub(super) fn archive_folder_command(
         &mut self,
         command: WorkspaceCommand,
+        context: &egui::Context,
+    ) {
+        if matches!(command, WorkspaceCommand::OpenAsFolder)
+            && matches!(
+                self.archive_folders.integration,
+                Integration::Available(Actions {
+                    protected: Some(_),
+                    ..
+                })
+            )
+            && self.can_open_as_folder()
+            && let Some(document) = &self.document
+        {
+            let hidden = document.properties.header_encrypted == Some(true);
+            if hidden || document.properties.archive.encrypted_entries != 0 {
+                self.error = None;
+                self.archive_folders.consent = Some(Consent::choose(self.generation, hidden));
+                context.request_repaint();
+                return;
+            }
+        }
+        self.start_folder_command(command, None, context);
+    }
+
+    fn start_folder_command(
+        &mut self,
+        command: WorkspaceCommand,
+        password: Option<Zeroizing<String>>,
         context: &egui::Context,
     ) {
         let Integration::Available(actions) = self.archive_folders.integration else {
@@ -167,8 +280,22 @@ impl ArchiveWorkspace {
             {
                 return;
             }
-            WorkspaceCommand::OpenMountedFolder(_) => (None, "Opening mounted folder…"),
-            WorkspaceCommand::UnmountArchive(_) => (None, "Unmounting archive…"),
+            WorkspaceCommand::OpenMountedFolder(_) => (
+                None,
+                if cfg!(windows) {
+                    "Opening archive folder…"
+                } else {
+                    "Opening mounted folder…"
+                },
+            ),
+            WorkspaceCommand::UnmountArchive(_) => (
+                None,
+                if cfg!(windows) {
+                    "Closing archive folder…"
+                } else {
+                    "Unmounting archive…"
+                },
+            ),
             _ => return,
         };
         let (sender, reply) = mpsc::channel();
@@ -179,7 +306,7 @@ impl ArchiveWorkspace {
         let spawn = std::thread::Builder::new()
             .name("archive-folder-command".into())
             .spawn(move || {
-                let run = || -> Result<String, String> {
+                let run = || -> Result<Outcome, String> {
                     let check = || {
                         if token.as_ref().is_some_and(CancellationToken::is_cancelled) {
                             Err("Opening the folder was canceled.".to_owned())
@@ -190,38 +317,74 @@ impl ArchiveWorkspace {
                     check()?;
                     match command {
                         WorkspaceCommand::OpenMountedFolder(folder) => {
+                            #[cfg(target_os = "linux")]
                             folder.check().map_err(|e| e.to_string())?;
+                            #[cfg(windows)]
+                            (actions.session.ok_or("No archive folder session.")?.check)(
+                                &folder, &check,
+                            )?;
+                            #[cfg(target_os = "linux")]
                             (actions.show)(&folder.path, &check)?;
-                            Ok("Opened the read-only folder.".into())
+                            #[cfg(windows)]
+                            (actions.show)(&folder, &check)?;
+                            Ok(Outcome::Message("Opened the read-only folder.".into()))
                         }
                         WorkspaceCommand::UnmountArchive(folder) => {
-                            folder.unmount().map_err(|e| e.to_string())?;
-                            Ok("Archive unmounted.".into())
+                            #[cfg(target_os = "linux")]
+                            {
+                                folder.unmount().map_err(|e| e.to_string())?;
+                                Ok(Outcome::Message("Archive unmounted.".into()))
+                            }
+                            #[cfg(windows)]
+                            {
+                                let session =
+                                    actions.session.ok_or("No archive folder session.")?;
+                                (session.check)(&folder, &check)?;
+                                (session.close)(&folder)?;
+                                Ok(Outcome::Message("Archive folder closed.".into()))
+                            }
                         }
                         _ => {
                             let snapshot = opening.ok_or("No archive is open.")?;
                             let token = token.as_ref().ok_or("No mount request.")?;
-                            let reads = snapshot
-                                .positioned_reads(&ArchiveLimits::user_started(), token)
+                            let unchanged = snapshot
+                                .folder_source_check(&ArchiveLimits::user_started(), token)
                                 .map_err(|e| e.to_string())?;
                             let interpretation = snapshot
                                 .location
                                 .as_ref()
                                 .and_then(|loc| loc.current())
                                 .map(|layer| layer.interpretation.id.as_str());
-                            let omitted = (actions.mount)(
-                                snapshot.path(),
-                                Some((&snapshot.metadata_revision, interpretation)),
-                                &|| {
-                                    check()?;
-                                    reads.check_source().map_err(|e| e.to_string())
-                                },
-                            )?;
-                            Ok(match omitted {
+                            let expected = (snapshot.metadata_revision.as_str(), interpretation);
+                            let current = || {
+                                check()?;
+                                unchanged().map_err(|e| e.to_string())
+                            };
+                            let omitted = if let Some(password) = password.as_ref() {
+                                let open = actions
+                                    .protected
+                                    .ok_or("This installation cannot open protected folders.")?;
+                                match open(snapshot.path(), expected, password, &current)? {
+                                    MountOutcome::Opened { omitted } => omitted,
+                                    MountOutcome::WrongPassword => {
+                                        return Ok(Outcome::RetryPassword);
+                                    }
+                                }
+                            } else {
+                                (actions.mount)(snapshot.path(), Some(expected), &current)?
+                            };
+                            let mut message = match omitted {
                                 0 => "Opened the archive as a read-only folder.".into(),
                                 1 => "Opened a read-only folder. 1 entry omitted.".into(),
                                 n => format!("Opened a read-only folder. {n} entries omitted."),
-                            })
+                            };
+                            if cfg!(windows) && omitted > 0 {
+                                message.push_str(" Use Extract for protected or large files.");
+                            }
+                            if password.is_some() {
+                                message.push_str(" Unmount to end access to protected files.");
+                            }
+                            Ok(Outcome::Message(message))
                         }
                     }
                 };
@@ -244,6 +407,19 @@ impl ArchiveWorkspace {
 
     pub(super) fn poll_archive_folders(&mut self) {
         let state = &mut self.archive_folders;
+        #[cfg(windows)]
+        if let Integration::Available(Actions {
+            session: Some(session),
+            ..
+        }) = state.integration
+        {
+            state.mounts = (session.snapshot)();
+            if !state.mounts.is_empty()
+                && let Some(context) = &self.repaint
+            {
+                context.request_repaint_after(std::time::Duration::from_secs(1));
+            }
+        }
         if let Some(listing) = &state.listing {
             match listing.try_recv() {
                 Ok(mounts) => {
@@ -271,10 +447,18 @@ impl ArchiveWorkspace {
             .as_ref()
             .is_some_and(CancellationToken::is_cancelled);
         state.pending = None;
+        #[cfg(target_os = "linux")]
         state.mounts.clear();
         state.in_file_menu = false;
         match result {
-            Ok(message) => self.status = message,
+            Ok(Outcome::Message(message)) => self.status = message,
+            Ok(Outcome::RetryPassword) if !canceled => {
+                self.archive_folders.consent = Some(Consent::password(self.generation, true));
+                if let Some(context) = &self.repaint {
+                    context.request_repaint();
+                }
+            }
+            Ok(Outcome::RetryPassword) => self.status = "Opening the folder was canceled.".into(),
             Err(_) if canceled => self.status = "Opening the folder was canceled.".into(),
             Err(message) => {
                 self.error = Some(message);

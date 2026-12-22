@@ -2,9 +2,11 @@
 
 Research for [#113](https://github.com/stokaro/arcforge/issues/113),
 2026-12-18. Programs and fixtures: [research/legacy-archives](../../research/legacy-archives/README.md).
-Nothing here is product support. Every format below stays `planned` or
-`unsupported` in [format support](../formats.md) until its own issue ships
-with tests.
+This report describes the prototypes on that date. Check
+[format support](../formats.md) for the current subset. The
+[in-process LHA reader](../decisions/archive-helpers.md) now covers the
+methods the original helper read. The other methods in slice 5 are still
+research.
 
 ## Decision
 
@@ -36,7 +38,7 @@ Offsets are decimal from the start of the file.
 
 | Family and variant | Identified by | Candidate (version, license) | Fixture and result | Status | Next step |
 | --- | --- | --- | --- | --- | --- |
-| LHA `-lh0-`, `-lh5-`, `-lh6-`, `-lh7-`, `-lhd-`, header levels 0 to 3 | `-l??-` at 2, header checksum | delharc 0.8.0, MIT OR Apache-2.0 plus lhasa's ISC notice. Today: bsdtar helper | 144 of lhasa's test files with only these methods equal lhasa | prototype works | Slice 5 |
+| LHA `-lh0-`, `-lh5-`, `-lh6-`, `-lh7-`, `-lhd-`, header levels 0 to 3 | `-l??-` at 2, header checksum | delharc 0.8.0, MIT OR Apache-2.0 plus lhasa's ISC notice. At the time of this study, bsdtar helper | 144 of lhasa's test files with only these methods equal lhasa | prototype works | Slice 5 |
 | LHA `-lh1-`, `-lh4-`, `-lhx-` | same | delharc (`lhx` feature) | `lh1-64k.lzh`, `lh4.lzh`, `lhx.lzh` equal lhasa | prototype works | Slice 5 |
 | LHA `-lh2-`, `-lh3-` | same | none found: delharc and lhasa both refuse them | lhasa has `unlha32/lh2.lzh` and `lh3.lzh` (ISC), not committed | candidate not run | Slice 5: refuse by name; then describe the methods from those files |
 | LArc `-lzs-`, `-lz4-`, `-lz5-` | same | delharc | `initial.lzs`, `lzs.lzs` equal lhasa | prototype works | Slice 5 |

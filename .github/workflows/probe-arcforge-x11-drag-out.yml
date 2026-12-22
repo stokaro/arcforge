@@ -23,6 +23,8 @@ jobs:
         with:
           persist-credentials: false
       - name: Install native X11 replay packages
+        env:
+          DEBIAN_FRONTEND: noninteractive
         run: |
           sudo apt-get -o Acquire::https::Timeout=45 -o Acquire::Retries=2 update
           sudo apt-get -o Acquire::https::Timeout=45 -o Acquire::Retries=2 install -y --no-install-recommends \
@@ -31,30 +33,55 @@ jobs:
             xvfb xauth x11-utils x11-xkb-utils libxkbcommon-x11-0 dbus-x11 libglib2.0-bin openbox python3-xlib \
             xdg-desktop-portal xdg-desktop-portal-gtk xdotool xclip libxtst6 libxfixes3 libxcursor1 \
             adwaita-icon-theme thunar mousepad imagemagick tesseract-ocr tesseract-ocr-eng \
-            at-spi2-core python3-pyatspi
-          rustup toolchain install 1.100.1 --profile minimal
+            at-spi2-core python3-pyatspi nautilus dolphin flatpak breeze-icon-theme libqt5svg5 yaru-theme-icon
+      - name: Prepare the Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal
       - name: Build ArcForge and the GTK alert helper
         run: cargo +1.100.1 build --locked -p arcforge -p arcforge-alert-gtk
       - name: Check the XDND source with a scripted display
         run: cargo +1.100.1 test --locked -p arcforge-platform-linux x11_drag::tests
-      - name: Replay drags to Thunar and Mousepad
+      - name: Replay drags to Files, Dolphin and Thunar, then save an edit in Mousepad
         env:
-          # The copy and no-drop cursors come from the theme by name.
           XCURSOR_THEME: Adwaita
         run: |
+          mkdir -p "$RUNNER_TEMP/arcforge-x11-drag"
           export ARCFORGE_ALERT_GTK="$GITHUB_WORKSPACE/target/debug/arcforge-alert-gtk"
-          dpkg-query -W thunar mousepad openbox > "$RUNNER_TEMP/x11-versions.txt"
+          dpkg-query -W thunar mousepad openbox nautilus dolphin breeze-icon-theme libqt5svg5 yaru-theme-icon > "$RUNNER_TEMP/x11-versions.txt"
+          status=0
+          for receiver in thunar nautilus dolphin; do
+            export ARCFORGE_X11_RECEIVER="$receiver"
+            bash scripts/run_linux_desktop_replay.sh x11 "$GITHUB_WORKSPACE/target/debug/arcforge" \
+              "$RUNNER_TEMP/arcforge-x11-drag/$receiver" "$GITHUB_SHA" check_linux_drag_out.py || status=1
+          done
+          exit "$status"
+      - name: Check a drop to an unmodified Flatpak Text Editor
+        if: github.event_name == 'workflow_dispatch' && !cancelled() && hashFiles('target/debug/arcforge') != ''
+        env:
+          XCURSOR_THEME: Adwaita
+          ARCFORGE_X11_RECEIVER: flatpak
+        run: |
+          mkdir -p "$RUNNER_TEMP/arcforge-x11-drag"
+          export ARCFORGE_ALERT_GTK="$GITHUB_WORKSPACE/target/debug/arcforge-alert-gtk"
+          export FLATPAK_USER_DIR="$RUNNER_TEMP/arcforge-flatpak"
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub org.gnome.TextEditor
+          {
+            flatpak --version
+            flatpak info --user --show-commit org.gnome.TextEditor
+            flatpak info --user --show-runtime org.gnome.TextEditor
+            flatpak info --user --show-permissions org.gnome.TextEditor
+          } >> "$RUNNER_TEMP/x11-versions.txt"
           bash scripts/run_linux_desktop_replay.sh x11 "$GITHUB_WORKSPACE/target/debug/arcforge" \
-            "$RUNNER_TEMP/arcforge-x11-drag" "$GITHUB_SHA" check_linux_drag_out.py
+            "$RUNNER_TEMP/arcforge-x11-drag/flatpak" "$GITHUB_SHA" check_linux_drag_out.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.1
         if: always() && !cancelled()
         with:
           name: arcforge-x11-drag-out
           path: |
             ${{ runner.temp }}/x11-versions.txt
-            ${{ runner.temp }}/arcforge-x11-drag/*.log
-            ${{ runner.temp }}/arcforge-x11-drag/*.txt
-            ${{ runner.temp }}/arcforge-x11-drag/flow/*.log
-            ${{ runner.temp }}/arcforge-x11-drag/flow/*.png
-            ${{ runner.temp }}/arcforge-x11-drag/flow/report.json
+            ${{ runner.temp }}/arcforge-x11-drag/*/*.log
+            ${{ runner.temp }}/arcforge-x11-drag/*/*.txt
+            ${{ runner.temp }}/arcforge-x11-drag/*/flow/*.log
+            ${{ runner.temp }}/arcforge-x11-drag/*/flow/*.png
+            ${{ runner.temp }}/arcforge-x11-drag/*/flow/report.json
           retention-days: 14

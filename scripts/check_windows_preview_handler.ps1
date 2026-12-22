@@ -249,6 +249,7 @@ public static class ArcForgePreviewPane
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, uint attribute, out NativeRect value, int size);
     [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, uint process);
     [DllImport("user32.dll")] private static extern uint GetGuiResources(IntPtr process, uint kind);
+    [DllImport("kernel32.dll")] public static extern uint GetACP();
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern IntPtr VirtualAllocEx(IntPtr process, IntPtr address, UIntPtr size, uint type, uint protect);
@@ -1716,6 +1717,9 @@ function Test-CorpusCase([Collections.IDictionary]$Case) {
             }[$expected['state']['reason']['kind']]
         }
         $entry.title = $state.Title
+        if ($file -eq 'Damaged Member.lha') {
+            $entry.capture = Save-Capture 'corpus-damaged-member'
+        }
         if (-not $state.StatusVisible -or $state.Title -cne $title) { $wrong.Add("the pane says '$($state.Title)', not '$title'") }
         $entry.wrong = @($wrong)
         return $entry
@@ -1757,7 +1761,7 @@ function Test-CorpusCase([Collections.IDictionary]$Case) {
     if ($state.Rows -ne $rows.Count -or ($shown -join "`n") -cne ($names -join "`n")) {
         $wrong.Add("the $($state.Rows) rows are $($shown -join ' | '), not $($names -join ' | ')")
     }
-    if ($file -in 'Nested.zip', 'Unicode Names.zip', 'Invalid Names.zip') {
+    if ($file -in 'Nested.zip', 'Unicode Names.zip', 'Invalid Names.zip', 'Japanese Names.lzh') {
         $entry.capture = Save-Capture "corpus-$([IO.Path]::GetFileNameWithoutExtension($file).ToLowerInvariant() -replace ' ', '-')"
     }
     $entry.wrong = @($wrong)
@@ -1773,6 +1777,9 @@ try {
         installationType = $os.InstallationType
         architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
         processArchitecture = [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString()
+        # The LHA corpus has CP932 names, including a trail byte of 0x5C.
+        # Record the system code page independently of the console encoding.
+        ansiCodePage = [ArcForgePreviewPane]::GetACP()
         runnerImage = "$env:ImageOS $env:ImageVersion"
     }
     $Report.dll = [ordered]@{

@@ -70,7 +70,7 @@ fn synonyms(title: &str, menu: &str) -> String {
 /// mount's label, so keep its session identity in the search result too.
 fn command_key(menu: &str, title: &str, _command: &MenuCommand) -> u32 {
     let bytes = menu.bytes().chain([0]).chain(title.bytes());
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     if let MenuCommand::Workspace(
         crate::WorkspaceCommand::OpenMountedFolder(key)
         | crate::WorkspaceCommand::UnmountArchive(key),

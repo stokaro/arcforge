@@ -1,8 +1,8 @@
 //! Archive formats read through a separate program (#76).
 //!
-//! The first and only backend is libarchive's `bsdtar`, for LHA and LZH
-//! archives, which ArcForge does not read itself. The program never writes
-//! a file and never sees a name on its command line: it reads the archive
+//! The built-in LHA reader works in process. Callers explicitly registering
+//! the reference adapter in a separate registry can still compare libarchive's
+//! bsdtar with that reader. The program reads an archive without a path
 //! on its standard input and writes the same members as a PAX TAR to its
 //! standard output. ArcForge copies that TAR into a private file of the
 //! source layer, under the open's limits, and reads the copy with its own
@@ -32,7 +32,7 @@ use std::time::Instant;
 
 use sha2::{Digest, Sha256};
 
-pub(crate) use lha::HelperProvider;
+pub use lha::HelperProvider;
 
 /// What ArcForge reads itself from an LHA archive's member headers, to
 /// show beside what the TAR copy carries: the method and compressed size

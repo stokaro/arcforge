@@ -36,6 +36,8 @@ mod integrity;
 #[cfg(test)]
 mod interrupted_writer;
 mod inventory;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod lha;
 mod listing;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod mc_tree;
@@ -165,7 +167,9 @@ pub use password::{
 };
 pub use placement::{BlockReason, ConflictChoice, ExistingKind, SkipReason};
 pub use portable_cleanup::*;
-pub use positioned::{CacheLimits, DecodedCache, PositionedMember, PositionedReads};
+pub use positioned::{
+    CacheLimits, DecodedCache, PositionedMember, PositionedReads, ProtectedFolderReads,
+};
 pub use preview_host::*;
 pub use preview_model::*;
 pub use provider::DownloadMark;

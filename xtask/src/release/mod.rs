@@ -1625,11 +1625,9 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                     != json!(["list", "info", "preview", "extract", "test", "hash"])
                 || value["data"]["providers"][12]["write"] != false
                 || value["data"]["providers"][12]["encrypted_content"] != false
-                // LHA is read through the system's bsdtar, and listed here
-                // whether the program is there or not (#76).
-                || value["data"]["providers"][13]["name"] != "libarchive-helper"
+                || value["data"]["providers"][13]["name"] != "lha-rs"
                 || value["data"]["providers"][13]["operations"]
-                    != json!(["list", "info", "preview", "extract", "hash"])
+                    != json!(["list", "info", "preview", "extract", "test", "hash"])
                 || value["data"]["providers"][13]["write"] != false
                 || value["data"]["providers"][13]["encrypted_content"] != false)
         {

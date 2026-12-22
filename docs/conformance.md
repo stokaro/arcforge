@@ -29,8 +29,8 @@ another by declared mutations, as `zip-recovered` is cut from a CPython ZIP
 before its central directory. `test` is the outcome the format's own checks
 allow: `verified`, or `unverified` where the format records no data check
 (raw TAR, raw Deflate, raw LZMA2, `.lzma`, Brotli, `.Z`, a scanned ZIP).
-`not_offered` marks a format whose record offers no Test (LHA); it has no
-`test` case.
+A format with no Test operation uses `not_offered` and has no `test` case.
+LHA checks member sizes and CRC-16 again in its `test` case.
 The `explicit` entry point passes the fixture's format through Open As.
 These cases exercise listing and reading without claiming automatic detection.
 `unwritten` lists members an

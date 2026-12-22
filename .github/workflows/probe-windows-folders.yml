@@ -1,0 +1,107 @@
+name: Windows archive folders
+
+on:
+  push:
+    branches: [probe/p2-explorer-folders]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Archive as a folder (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+      TARGET: ${{ matrix.target }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: windows-archive-test-${{ matrix.target }}
+      - name: Build the desktop and folder helper
+        run: |
+          rustup toolchain install "1.100.1-$env:TARGET" --target $env:TARGET --profile minimal
+          cargo build --locked --target $env:TARGET -p arcforge
+          exit $LASTEXITCODE
+      - name: Check Windows Search on the disposable desktop
+        run: |
+          $search = Get-Service WSearch -ErrorAction SilentlyContinue
+          if ($search -and $search.Status -ne 'Running') {
+            "SEARCH_START=$($search.StartType)" >> $env:GITHUB_ENV
+            if ($search.StartType -eq 'Disabled') { Set-Service WSearch -StartupType Manual }
+            Start-Service WSearch
+          }
+      - name: Open two archives and check read-only access as a standard user
+        shell: powershell
+        timeout-minutes: 8
+        run: |
+          ./scripts/check_windows_archive_folders.ps1 -Application "target\$env:TARGET\debug\arcforge.exe"
+      - name: Prepare the CI-only native GUI renderer
+        if: ${{ !cancelled() }}
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Choose a desktop size that fits the full folder menu
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: ./scripts/probe_p1_parity_display.ps1 -Action Select -Report "$env:RUNNER_TEMP\folder-size.json"
+      - name: Open through ArcForge, Explorer and a third-party file dialog
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: |
+          ./scripts/check_windows_archive_folder_ui.ps1 -Application "target\$env:TARGET\debug\arcforge.exe" -Output "$env:RUNNER_TEMP\folder-ui"
+      - name: Build and verify the optional packaged Explorer command
+        if: ${{ !cancelled() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != '' }}
+        timeout-minutes: 8
+        shell: powershell
+        run: |
+          cargo rustc --locked --target $env:TARGET -p arcforge-platform-windows --lib --crate-type cdylib -- --cfg arcforge_explorer_dll -D warnings
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./scripts/check_windows_folder_command.ps1 -Application "target\$env:TARGET\debug\arcforge.exe" -Library "target\$env:TARGET\debug\arcforge_platform_windows.dll"
+      - name: Restore the hosted desktop size
+        if: always()
+        shell: powershell
+        run: |
+          $report = "$env:RUNNER_TEMP\folder-size.json"
+          if (Test-Path -LiteralPath $report) { ./scripts/probe_p1_parity_display.ps1 -Action Restore -Report $report }
+      - name: Restore the hosted search service
+        if: always() && env.SEARCH_START != ''
+        run: |
+          Stop-Service WSearch
+          if ($env:SEARCH_START -eq 'Disabled') { Set-Service WSearch -StartupType Disabled }
+      - name: Save actual desktop observations
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: explorer-folders-${{ matrix.target }}
+          path: ${{ runner.temp }}/folder-ui
+          retention-days: 10
+          if-no-files-found: warn
+      - name: Remove the CI-only renderer
+        if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
+        run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup
+      - name: Exercise archive folder actions and second-process handoff
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test --locked --target $env:TARGET -p arcforge --bin arcforge windows_folders
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked --target $env:TARGET -p arcforge-platform-windows --lib -- desktop_open explorer_command archive_folders
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked --target $env:TARGET -p arcforge-ui-egui --lib -- archive_folders tests::commands::
+          exit $LASTEXITCODE

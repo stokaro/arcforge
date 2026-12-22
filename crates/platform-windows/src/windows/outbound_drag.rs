@@ -1044,6 +1044,11 @@ fn perform_drag(owner: HWND, job: Job) -> Option<Transfer> {
     let mut effect = DROPEFFECT_NONE;
     // SAFETY: The interfaces live through the modal loop, and effect is writable.
     let outcome = unsafe { DoDragDrop(&data, &source, DROPEFFECT_COPY, &raw mut effect) };
+    #[cfg(feature = "native-capture")]
+    eprintln!(
+        "archive drop: OLE drag returned {outcome:?}, effect {}",
+        effect.0
+    );
     drop(source);
     let transfer = Transfer {
         operation,

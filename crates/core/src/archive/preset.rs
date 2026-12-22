@@ -20,6 +20,7 @@
 
 mod document;
 mod format;
+mod naming;
 mod problems;
 mod resolve;
 #[cfg(test)]
@@ -32,6 +33,7 @@ use serde::Serialize;
 
 pub use document::{PRESET_VERSION, PresetError};
 pub use format::{PresetFormat, PresetLevel, ZipCompression};
+pub use naming::NamePattern;
 pub use problems::PresetProblem;
 pub use resolve::{
     CreateRequest, Destination, ExtractRequest, Origin, ResolvedCreate, ResolvedExtract,
@@ -139,6 +141,8 @@ pub struct CreatePreset {
     /// RAR 5 volume sets: recovery volumes.
     pub recovery_volumes: Option<RarRecoveryVolumes>,
     pub outputs: Option<CreateOutputs>,
+    /// Decorate generated output names, leaving explicit file paths alone.
+    pub name_pattern: Option<NamePattern>,
     pub destination: Option<DestinationPolicy>,
     /// Which of the selected files and folders go into the archive.
     pub filter: Option<FilterRules>,
@@ -229,6 +233,7 @@ pub enum PresetSetting {
     /// a preset.
     ZipWriteLimits,
     Outputs,
+    NamePattern,
     Destination,
     Placement,
     ExistingFiles,
@@ -263,6 +268,7 @@ impl PresetSetting {
             Self::RecoveryVolumes => "recovery_volumes",
             Self::ZipWriteLimits => "zip_write_limits",
             Self::Outputs => "outputs",
+            Self::NamePattern => "name_pattern",
             Self::Destination => "destination",
             Self::Placement => "placement",
             Self::ExistingFiles => "existing_files",
@@ -297,6 +303,7 @@ impl PresetSetting {
             Self::RecoveryVolumes => "Recovery volumes",
             Self::ZipWriteLimits => "ZIP write limits",
             Self::Outputs => "Archives",
+            Self::NamePattern => "Name pattern",
             Self::Destination => "Destination",
             Self::Placement => "Extract into",
             Self::ExistingFiles => "If a file exists",

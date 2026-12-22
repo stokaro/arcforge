@@ -310,10 +310,7 @@ pub(crate) const TOPICS: &[Topic] = &[
                     "test or hash found no damage but could not check everything",
                 ),
                 ("12", "A limit stopped test or hash"),
-                (
-                    "13",
-                    "A program that the format needs is not there, such as bsdtar for LHA",
-                ),
+                ("13", "A program that the format needs is not installed"),
                 ("14", "The password is wrong"),
                 ("15", "A password is needed and none was given"),
                 (

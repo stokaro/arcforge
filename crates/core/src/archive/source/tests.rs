@@ -175,6 +175,79 @@ fn replace(path: &Path, bytes: &[u8]) {
     fs::rename(&staged, path).unwrap();
 }
 
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+#[test]
+fn direct_lha_uses_only_the_checked_zip_copy_and_refuses_a_replaced_parent() {
+    use crate::archive::{IntegrityMode, TestOutcome, test_archive};
+    let root = Folder::new();
+    let data = fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/libarchive-lha/test_read_format_lha_lh6.lzh"),
+    )
+    .unwrap();
+    let file = root.write("container.zip", &zip(&[("notes.lzh", &data)]));
+    // A ZIP member must go through its parent stream for CRC verification.
+    // Allow precisely that copy, with no room for a second archive.
+    let length = data.len() as u64;
+    let traversal = TraversalBudget::new(
+        TraversalLimits {
+            max_temp_bytes: length,
+            ..Default::default()
+        },
+        &CancellationToken::new(),
+    );
+    let parent = open(&file, &traversal, None).unwrap();
+    let doc = nested(
+        &parent,
+        entry(&parent, "notes.lzh"),
+        &traversal,
+        Some(length),
+    )
+    .unwrap();
+    assert_eq!(traversal.usage().temp_bytes, length);
+    assert_eq!(doc.capabilities.provider, "lha-rs");
+    let file1 = entry(&doc, "file1");
+    let test = |limits: &StreamLimits| {
+        test_archive(
+            &doc,
+            &[file1].into(),
+            IntegrityMode::Test,
+            limits,
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+    };
+    let report = test(&StreamLimits::default()).unwrap();
+    assert!(!report.whole_archive);
+    assert_eq!(report.outcome, TestOutcome::Verified);
+    assert_eq!(report.bytes_verified, 60);
+    assert_eq!(read_entry(&doc, file1).unwrap().len(), 60);
+    let limited = test(&StreamLimits {
+        max_entry_bytes: 59,
+        ..StreamLimits::default()
+    })
+    .unwrap();
+    // Per-entry caps skip that entry. A depleted shared budget stops the test.
+    assert_eq!(limited.outcome, TestOutcome::Unverified);
+    assert_eq!(limited.bytes_verified, 0);
+    let stopped = test(&StreamLimits {
+        max_total_bytes: 59,
+        ..StreamLimits::default()
+    })
+    .unwrap();
+    assert_eq!(stopped.outcome, TestOutcome::Incomplete);
+    assert_eq!(stopped.bytes_verified, 0);
+    replace(&file, &zip(&[("other.txt", b"new parent")]));
+    assert!(matches!(
+        test(&StreamLimits::default()),
+        Err(ArchiveError::SourceChanged)
+    ));
+    assert!(matches!(
+        read_entry(&doc, file1),
+        Err(ArchiveError::SourceChanged)
+    ));
+}
+
 // Detection.
 
 #[test]

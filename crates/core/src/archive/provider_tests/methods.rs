@@ -576,3 +576,34 @@ fn no_error_or_report_holds_the_password() {
         assert!(!seen.contains("sentinel"), "{name}");
     }
 }
+
+#[test]
+fn protected_folder_probes_a_supported_file_even_when_a_smaller_one_is_unsupported() {
+    // Both headers of the first member describe a vendor we cannot read.
+    let mut bytes = corpus("7zip-aes128.zip");
+    let tags: Vec<_> = bytes
+        .windows(4)
+        .enumerate()
+        .filter_map(|(at, tag)| (tag == [1, 0x99, 7, 0]).then_some(at))
+        .collect();
+    assert_eq!(tags.len(), 4);
+    for at in [tags[0], tags[2]] {
+        bytes[at + 6..at + 8].copy_from_slice(b"XX");
+    }
+    let file = TempArchive::new(&bytes);
+    let snapshot = open_with(&file.path, PASSWORD).unwrap();
+    let [small, larger] = &snapshot.entries[..] else {
+        panic!()
+    };
+    assert!(small.recorded_size() < larger.recorded_size());
+    let cancel = CancellationToken::new();
+    let folder = snapshot
+        .protected_folder_reads(&ArchiveLimits::default(), &cancel)
+        .unwrap();
+    let read = |file: &ArchiveEntry| {
+        let size = file.recorded_size().unwrap();
+        folder.read_at(file.id, size, 0, size as usize, &cancel)
+    };
+    assert!(matches!(read(small), Err(ArchiveError::Unsupported(_))));
+    assert_eq!(read(larger).unwrap(), payload(&larger.name.display));
+}

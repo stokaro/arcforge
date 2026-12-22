@@ -46,6 +46,7 @@ mod key {
     pub const PLACEMENT: u16 = 5;
     pub const FILES: u16 = 6;
     pub const FOLDERS: u16 = 7;
+    pub const NAME_PATTERN: u16 = 8;
     pub const FORMAT: u16 = 10;
     pub const COMPRESSION: u16 = 11;
     pub const LEVEL: u16 = 12;
@@ -448,7 +449,7 @@ impl ArchiveWorkspace {
                     wrap: Preset::Create,
                     problems: &problems,
                 };
-                general.extend(creation_lines(&values));
+                general.extend(creation_lines(&values, state));
                 vec![
                     Section {
                         title: "Format",
@@ -1051,6 +1052,7 @@ impl ArchiveWorkspace {
             },
             FormEvent::Edit { row, text } => match row {
                 key::NAME => self.rename_preset(text, context),
+                key::NAME_PATTERN => self.edit_name_pattern(text, context),
                 key::ARGUMENTS => self.edit_arguments(text, context),
                 _ => {}
             },
@@ -1151,6 +1153,31 @@ impl ArchiveWorkspace {
             && renamed.name != item.name
         {
             self.keep_preset(renamed.clone(), context);
+        }
+    }
+
+    fn edit_name_pattern(&mut self, text: String, context: &egui::Context) {
+        let Some(state) = &mut self.forms.preset else {
+            return;
+        };
+        let pattern = (!text.is_empty())
+            .then(|| arcforge_core::archive::preset::NamePattern::parse(&text))
+            .transpose();
+        match pattern {
+            Ok(pattern) => {
+                state.refused = None;
+                self.change_preset(
+                    |preset| {
+                        if let Preset::Create(options) = preset {
+                            options.name_pattern = pattern;
+                        }
+                    },
+                    context,
+                );
+            }
+            Err(reason) => {
+                state.refused = Some((key::NAME_PATTERN, text, format!("Name pattern: {reason}.")))
+            }
         }
     }
 
@@ -1292,7 +1319,13 @@ fn program_name(path: &Path) -> String {
     )
 }
 
-fn creation_lines(values: &Values<'_, CreatePreset>) -> Vec<Line> {
+fn creation_lines(values: &Values<'_, CreatePreset>, state: &State) -> Vec<Line> {
+    let refused = state.refused(key::NAME_PATTERN);
+    let value = values
+        .values
+        .name_pattern
+        .as_ref()
+        .map_or("", |pattern| pattern.as_str());
     vec![
         values.destination(
             |values| &mut values.destination,
@@ -1309,6 +1342,20 @@ fn creation_lines(values: &Values<'_, CreatePreset>) -> Vec<Line> {
             ],
             |_| String::new(),
         ),
+        row(
+            key::NAME_PATTERN,
+            "Name pattern",
+            refused.map_or(
+                "Use {name} once. ArcForge adds the extension. Leave blank for the usual name.",
+                |(_, reason)| reason,
+            ),
+            Control::Text {
+                value: refused.map_or(value, |(text, _)| text).to_owned(),
+                hint: "Weekly-{name}".into(),
+                live: false,
+            },
+        )
+        .into(),
     ]
 }
 

@@ -43,6 +43,8 @@ jobs:
       - name: Build and verify the actual Rust adapter
         run: |
           rustup toolchain install "1.100.1-$env:TARGET" --target $env:TARGET --profile minimal
+          cargo test --locked --target $env:TARGET -p arcforge-core --lib archive_drag_releases_staging
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --target $env:TARGET -p arcforge-platform-windows --lib windows::outbound_drag
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --target $env:TARGET -p arcforge-ui-egui --lib archive_drag

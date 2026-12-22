@@ -34,6 +34,22 @@ def completed(stdout):
     return subprocess.CompletedProcess([], 0, stdout=stdout, stderr="")
 
 
+class LhaOpenWithTests(unittest.TestCase):
+    def test_only_the_installed_app_and_an_unchanged_existing_default_pass(self):
+        app = Path("/Applications/ArcForge.app")
+        before = {"Japanese Names.lzh": {"default": "/Applications/Other.app"},
+                  "Damaged Member.lha": {"default": None}}
+        after = {name: {"default": prior["default"] or str(app), "handlers": [str(app)]}
+                 for name, prior in before.items()}
+        self.assertEqual(check.open_with_problems(before, after, app), [])
+        after["Japanese Names.lzh"]["default"] = str(app)
+        self.assertEqual(len(check.open_with_problems(before, after, app)), 1)
+        after["Damaged Member.lha"]["handlers"] = ["/tmp/ArcForge.app"]
+        self.assertEqual(len(check.open_with_problems(before, after, app)), 2)
+        del after["Damaged Member.lha"]
+        self.assertEqual(len(check.open_with_problems(before, after, app)), 2)
+
+
 class StoreCleanupTests(unittest.TestCase):
     app = Path("/Applications/ArcForge.app")
     fixture = Path("/tmp/Preview.zip")

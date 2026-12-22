@@ -39,6 +39,8 @@ mod window_size;
 mod windows_clipboard;
 #[cfg(windows)]
 mod windows_extraction;
+#[cfg(windows)]
+mod windows_folders;
 
 #[derive(Debug, Eq, PartialEq)]
 enum Startup {
@@ -62,7 +64,6 @@ fn file_manager_intent(flag: &std::ffi::OsStr) -> Option<open_requests::Intent> 
         "--compress" => Some(Intent::Compress),
         "--extract-archive" => Some(Intent::Extract),
         "--test-archive" => Some(Intent::Test),
-        #[cfg(target_os = "linux")]
         "--open-as-folder" => Some(Intent::OpenAsFolder),
         _ => None,
     }
@@ -147,6 +148,13 @@ fn parse_args(args: Vec<OsString>) -> Result<Startup, &'static str> {
 }
 
 fn main() -> ExitCode {
+    #[cfg(windows)]
+    if std::env::args_os()
+        .skip(1)
+        .eq([std::ffi::OsStr::new("--archive-folder-helper")])
+    {
+        return windows_folders::serve();
+    }
     let startup = match parse_args(std::env::args_os().skip(1).collect()) {
         Ok(startup) => startup,
         Err(error) => {
@@ -177,7 +185,7 @@ fn main() -> ExitCode {
             println!(
                 "\nUse arcforge --compress -- PATH [PATH ...] to review selected files in New Archive.\nUse arcforge --extract-archive -- ARCHIVE to choose an extraction destination\nor arcforge --test-archive -- ARCHIVE to check the archive."
             );
-            #[cfg(target_os = "linux")]
+            #[cfg(any(windows, target_os = "linux"))]
             println!("Use arcforge --open-as-folder -- ARCHIVE to browse a read-only folder.");
             return ExitCode::SUCCESS;
         }
@@ -226,7 +234,7 @@ fn main() -> ExitCode {
     #[cfg(target_os = "macos")]
     let restored = None;
     let options = platform::native_options(restored);
-    match eframe::run_native(
+    let result = eframe::run_native(
         "ArcForge",
         options,
         Box::new(move |creation| {
@@ -244,7 +252,10 @@ fn main() -> ExitCode {
                 startup_request,
             )))
         }),
-    ) {
+    );
+    #[cfg(windows)]
+    windows_folders::shutdown();
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("arcforge: could not start the desktop application: {error}");
@@ -614,7 +625,6 @@ mod tests {
         for (flag, intent) in [
             ("--extract-archive", Intent::Extract),
             ("--test-archive", Intent::Test),
-            #[cfg(target_os = "linux")]
             ("--open-as-folder", Intent::OpenAsFolder),
         ] {
             assert_eq!(

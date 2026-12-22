@@ -3,7 +3,7 @@
 
 use super::*;
 
-fn no_show(_: &Path, _: &dyn Fn() -> Result<(), String>) -> Result<(), String> {
+fn no_show<T: ?Sized>(_: &T, _: &dyn Fn() -> Result<(), String>) -> Result<(), String> {
     panic!("an unexpected request to reopen a mounted folder")
 }
 
@@ -19,7 +19,14 @@ fn file_command(workspace: &ArchiveWorkspace) -> Option<bool> {
             command: MenuCommand::Workspace(WorkspaceCommand::OpenAsFolder),
             ..
         } => {
-            assert_eq!(title, "Open as Folder");
+            assert_eq!(
+                title,
+                if cfg!(windows) {
+                    "Open as folder"
+                } else {
+                    "Open as Folder"
+                }
+            );
             Some(*enabled)
         }
         _ => None,
@@ -38,6 +45,7 @@ fn finish_opening(workspace: &mut ArchiveWorkspace) {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn flatpak_explains_the_disabled_action_and_keeps_zip_commands() {
     use arcforge_platform_fs::archive_folders::MountRestriction;
@@ -229,6 +237,7 @@ fn the_menu_uses_prepared_properties_and_the_actual_provider_capability() {
     assert!(!workspace.file_job_active());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_refresh_never_retargets_a_menu_item_or_a_command_search_result() {
     use arcforge_platform_fs::archive_folders::{MountKey, MountedArchive};
@@ -344,4 +353,227 @@ fn opening_as_a_folder_from_a_file_manager_preserves_staged_edits() {
     assert!(workspace.has_unsaved_changes());
     assert!(workspace.error.as_deref().unwrap().contains("staged"));
     assert!(!workspace.file_job_active());
+}
+
+#[cfg(target_os = "linux")]
+mod protection {
+    use super::super::archive_passwords::{corpus, prompt};
+    use super::super::temporary_copies::script_alerts;
+    use super::*;
+    use crate::lifecycle::NativeAlertAnswer::{Action, Cancel};
+    use arcforge_platform_fs::archive_folders::MountOutcome;
+
+    fn protected_zip() -> Fixture {
+        let fixture = Fixture::new(b"unused.txt");
+        fs::write(&fixture.path, corpus::corpus("7zip-aes256.zip")).unwrap();
+        fixture
+    }
+
+    fn settle(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
+        loop {
+            workspace.service_native_picker(&NoNativeParent, context);
+            workspace.poll();
+            if !workspace.archive_folders.busy() {
+                return;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "folder prompt did not finish"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(4));
+        }
+    }
+
+    #[test]
+    fn encrypted_contents_stay_locked_by_default_and_cancel_publishes_nothing() {
+        let fixture = protected_zip();
+        let context = egui::Context::default();
+        let mut workspace = opened_workspace(&fixture, &context);
+        workspace.set_archive_folders(|_, _, _| Ok(3), no_show);
+        workspace.set_protected_folder_action(|_, _, _, _| panic!("credentials not offered"));
+        let questions = script_alerts(&mut workspace, &[Cancel, Action(0), Action(1)]);
+        let prompts = prompt(&mut workspace, &[None]);
+        for status in ["canceled", "3 entries omitted", "canceled"] {
+            workspace.dispatch_command(WorkspaceCommand::OpenAsFolder, &context);
+            assert!(workspace.native_alert_pending());
+            assert!(!workspace.can_open_as_folder());
+            settle(&mut workspace, &context);
+            assert!(workspace.error.is_none(), "{:?}", workspace.error);
+            assert!(workspace.status.contains(status), "{}", workspace.status);
+        }
+        let alerts = questions.lock().unwrap();
+        assert_eq!(alerts.len(), 3);
+        assert_eq!(alerts[0].default_label(), "Keep Files Locked");
+        assert_eq!(alerts[0].actions[1].label, "Unlock for This Folder…");
+        assert!(alerts[0].detail.contains("thumbnails"));
+        assert_eq!(prompts.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn mount_retry_requires_another_answer_and_never_remembers_a_password() {
+        let fixture = protected_zip();
+        let context = egui::Context::default();
+        let mut workspace = opened_workspace(&fixture, &context);
+        workspace.set_archive_folders(|_, _, _| panic!("opening without consent"), no_show);
+        workspace.set_protected_folder_action(|path, (revision, format), password, check| {
+            assert!(path.is_file());
+            assert!(!revision.is_empty());
+            assert_eq!(format, Some("zip@0"));
+            check()?;
+            match password {
+                "miss" => Ok(MountOutcome::WrongPassword),
+                "for this view" => Ok(MountOutcome::Opened { omitted: 0 }),
+                _ => panic!("unexpected handoff"),
+            }
+        });
+        let alerts = script_alerts(&mut workspace, &[Action(1), Cancel]);
+        let prompts = prompt(
+            &mut workspace,
+            &[Some(("miss", "")), Some(("for this view", ""))],
+        );
+        workspace.dispatch_command(WorkspaceCommand::OpenAsFolder, &context);
+        settle(&mut workspace, &context);
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        assert!(workspace.status.contains("Unmount"), "{}", workspace.status);
+        assert!(!workspace.status.contains("for this view"));
+        assert_eq!(
+            workspace
+                .document
+                .as_ref()
+                .unwrap()
+                .source
+                .password_status(),
+            arcforge_core::archive::PasswordStatus::Missing
+        );
+        workspace.dispatch_command(WorkspaceCommand::OpenAsFolder, &context);
+        settle(&mut workspace, &context);
+        assert_eq!(alerts.lock().unwrap().len(), 2);
+        let asked = prompts.lock().unwrap();
+        assert_eq!(asked.len(), 2);
+        assert!(!asked[0].retry && asked[1].retry);
+        assert!(
+            asked
+                .iter()
+                .all(|q| q.remember.is_none() && q.confirm.is_none() && q.aids.is_none())
+        );
+    }
+
+    #[test]
+    fn protected_names_default_to_cancel_and_a_stale_question_cannot_unlock_a_new_archive() {
+        let fixture = protected_zip();
+        let context = egui::Context::default();
+        let mut doc = fixture.document();
+        Arc::get_mut(&mut doc).unwrap().properties.header_encrypted = Some(true);
+        let mut workspace = ArchiveWorkspace {
+            document: Some(doc),
+            ..Default::default()
+        };
+        workspace.set_archive_folders(|_, _, _| panic!("name disclosure"), no_show);
+        workspace.set_protected_folder_action(|_, _, _, _| panic!("stale choice"));
+        let alerts = script_alerts(&mut workspace, &[Cancel, Action(0)]);
+        let prompts = prompt(&mut workspace, &[]);
+        assert_eq!(file_command(&workspace), Some(true));
+        workspace.dispatch_command(WorkspaceCommand::OpenAsFolder, &context);
+        settle(&mut workspace, &context);
+        {
+            let asked = alerts.lock().unwrap();
+            assert_eq!(asked[0].default_label(), "Cancel");
+            assert_eq!(asked[0].actions.len(), 1);
+            assert!(asked[0].detail.contains("names"));
+        }
+        workspace.dispatch_command(WorkspaceCommand::OpenAsFolder, &context);
+        workspace.generation += 1;
+        settle(&mut workspace, &context);
+        assert_eq!(alerts.lock().unwrap().len(), 1);
+        assert!(prompts.lock().unwrap().is_empty());
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn closing_a_folder_checks_the_chosen_windows_view_again() {
+    use arcforge_platform_fs::archive_folders::{MountKey, MountedArchive};
+    let mut workspace = ArchiveWorkspace::default();
+    let context = egui::Context::default();
+    workspace.set_archive_folders(|_, _, _| unreachable!(), no_show);
+    workspace.set_windows_folder_session(
+        || {
+            vec![MountedArchive {
+                key: MountKey {
+                    id: 27,
+                    path: r"C:\Archives\Test.zip".into(),
+                },
+                label: "Test.zip".into(),
+            }]
+        },
+        |_, _| Err("The archive folder was replaced.".into()),
+        |_| panic!("never close a stale folder"),
+    );
+    workspace.poll();
+    let old = workspace.archive_folders.mounts[0].key.clone();
+    workspace.dispatch_command(WorkspaceCommand::UnmountArchive(old), &context);
+    finish_opening(&mut workspace);
+    assert_eq!(
+        workspace.error.as_deref(),
+        Some("The archive folder was replaced.")
+    );
+}
+
+#[test]
+fn archive_folder_titles_preserve_names_and_disambiguate_case_variants() {
+    use arcforge_platform_fs::archive_folders::{MountKey, MountedArchive};
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_archive_folders(|_, _, _| unreachable!(), no_show);
+    workspace.archive_folders.mounts = [
+        ("Field Guide.zip", "mount-1"),
+        ("Field Notes.zip", "mount-2"),
+        ("Field guide.zip", "mount-3"),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, (name, leaf))| MountedArchive {
+        label: name.into(),
+        key: MountKey {
+            id: i as u64 + 1,
+            path: std::path::Path::new("Archives").join(leaf),
+        },
+    })
+    .collect();
+    let menus = workspace.desktop_menus();
+    let MenuEntry::Submenu { entries, .. } = &menus[0] else {
+        panic!("no File menu")
+    };
+    let titles = entries
+        .iter()
+        .filter_map(|entry| match entry {
+            MenuEntry::Submenu { entries, .. } => Some(entries),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|entry| match entry {
+            MenuEntry::Submenu { title, entries, .. }
+                if entries.iter().any(|entry| {
+                    matches!(
+                        entry,
+                        MenuEntry::Item {
+                            command: MenuCommand::Workspace(WorkspaceCommand::OpenMountedFolder(_)),
+                            ..
+                        }
+                    )
+                }) =>
+            {
+                Some(title.as_str())
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        titles,
+        [
+            "Field Guide.zip — mount-1",
+            "Field Notes.zip",
+            "Field guide.zip — mount-3"
+        ]
+    );
 }

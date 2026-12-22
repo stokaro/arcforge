@@ -8,8 +8,8 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
     ($env:GITHUB_REF_NAME -ne 'probe/p1-parity-replay' -and
-        $env:GITHUB_WORKFLOW_REF -notmatch '/[.]github/workflows/windows-type-scale[.]yml@')) {
-    throw 'The display change requires a disposable GitHub-hosted Windows scale workflow.'
+        $env:GITHUB_WORKFLOW_REF -notmatch '/[.]github/workflows/(windows-type-scale|probe-windows-folders)[.]yml@')) {
+    throw 'The display change requires a disposable GitHub-hosted desktop replay.'
 }
 
 Add-Type -Namespace ArcForge.ParityDisplay -Name Native -MemberDefinition @'

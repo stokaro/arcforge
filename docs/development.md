@@ -286,6 +286,57 @@ Tests use synthetic archives and isolated temporary directories for archive beha
 
 The [provider conformance harness](conformance.md) runs every provider over the fixtures of [one manifest](../tests/fixtures/conformance-manifest.json): the shared negative cases, raw and transformed extraction, and an independent reader for every write. `cargo test -p arcforge-core --lib conformance` runs it; `ARCFORGE_CONFORMANCE_REPORT=<file>` also writes its JSON report. After changing a fixture, `scripts/update_conformance_manifest.py` records the expected entries from CPython, 7-Zip and UnRAR.
 
+### Windows archive folders
+
+Use an isolated Windows profile with a local NTFS volume. With a saved
+test archive, choose **File › Open as folder**, open a member from a file
+dialog, then choose **File › Archive folders › [archive] › Close folder**.
+Do the same through **Open as folder with ArcForge** on an installed
+build. Verify both a normal exit and a restart after a stopped helper.
+A closed Explorer window alone leaves the view active.
+
+The [Windows archive folders workflow](../.github/workflows/probe-windows-folders.yml)
+runs on a manual dispatch or a push to `probe/p2-explorer-folders`.
+Its disposable hosted VMs separate the standard-account reader test from
+the interactive desktop. The former creates a temporary local user for
+the [test](../scripts/check_windows_archive_folders.py) and removes that
+account and workspace afterward. The latter uses the runner desktop,
+a generated archive and the [window replay](../scripts/check_windows_archive_folder_ui.ps1).
+Check the Windows edition and account in each report. A Server capture
+does not establish Windows 10 or Windows 11 client behavior. The regular
+MSI check covers installation, invocation and removal.
+
+For the optional Windows 11 [Explorer command](decisions/windows-installer.md#archive-folders),
+start with unsigned binaries built from the same commit and for the same
+architecture. In a Windows SDK environment, for example on ARM64, set
+`$publisher` to the intended signing certificate's exact subject and choose a
+new output directory. Set `$version` to the package's four-part version.
+
+```powershell
+$target = 'aarch64-pc-windows-msvc'
+cargo build --locked --target $target -p arcforge
+cargo rustc --locked --target $target -p arcforge-platform-windows --lib --crate-type cdylib -- --cfg arcforge_explorer_dll -D warnings
+$stage = ./scripts/build_windows_folder_command.ps1 `
+    -Application "target\$target\debug\arcforge.exe" `
+    -Library "target\$target\debug\arcforge_platform_windows.dll" `
+    -Publisher $publisher -Version $version -Output .\folder-command-stage
+```
+
+The [builder](../scripts/build_windows_folder_command.ps1) merges the identity
+into a new copy of the desktop manifest and stages an external application
+directory and an unsigned MSIX. It does not install or sign anything. Use
+`x86_64-pc-windows-msvc` for x64. Keep application dependencies beside the
+staged executable and sign the staged binaries and identity package before
+distribution. A package registered with `Add-AppxPackage -Path $stage.Package
+-ExternalLocation $stage.ExternalLocation` depends on that directory.
+Remove the matching package registration before deleting it.
+
+The [hosted replay](../scripts/check_windows_folder_command.ps1) uses a
+temporary test identity and no release secrets. It checks a supported
+selection and an unrelated item through the registered command, reads the
+selected file from the new view and checks the archive again. It removes
+its package and test certificate. Keep this replay off personal desktops.
+
 ### Linux archive folders
 
 The `afc mount` build uses the pure Rust interface of `fuser` without a
@@ -300,7 +351,8 @@ python3 -B scripts/verify_linux_archive_mount.py --cli target/debug/afc
 
 The verifier creates its own runtime directory and synthetic archives.
 It checks actual reads and directory traversal, permission flags, links,
-a protected member, cancellation, external unmount, idle expiry, source
+locked files, explicit unlock, wrong passwords, encrypted names,
+cancellation, external unmount, idle expiry, source
 changes and cleanup. Unit tests can run without a device. They cannot
 verify the kernel path. See the [command contract](automation.md#read-an-archive-as-a-folder-on-linux)
 and the [Linux file manager research](../research/linux-archive-folder/README.md).

@@ -1,0 +1,307 @@
+//! One application-owned registration per user. Reconnect after a crash only
+//! if both the directory's file ID and the existing provider marker match.
+
+use std::fs::{self, File, OpenOptions};
+use std::io;
+use std::mem::offset_of;
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+
+use windows_api::Win32::Storage::CloudFilters::*;
+use windows_api::Win32::Storage::FileSystem::{
+    FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_DELETE_ON_CLOSE, FILE_FLAG_OPEN_REPARSE_POINT,
+};
+use windows_api::Win32::System::Com::CoTaskMemFree;
+use windows_api::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
+use windows_api::Win32::UI::Shell::{FOLDERID_LocalAppData, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+use windows_api::core::{GUID, PCWSTR, w};
+
+use super::{access, members, read, wide};
+
+const ID: GUID = GUID::from_u128(0x0621df01_afd0_42b1_a529_34b7397f21ea);
+const MARKER: &[u8] = b"org.stokaro.arcforge/archive-folders/v1";
+
+pub(super) struct Registration {
+    path: PathBuf,
+    key: Option<CF_CONNECTION_KEY>,
+    directory: Option<File>,
+    _lock: File,
+    _base: File,
+}
+
+pub(super) fn known_folder(id: &GUID) -> io::Result<PathBuf> {
+    // SAFETY: ask Windows for a known directory and copy the terminated
+    // path before freeing the shell allocation exactly once.
+    let path = unsafe {
+        let local = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None)?;
+        use std::os::windows::ffi::OsStringExt as _;
+        let result = PathBuf::from(std::ffi::OsString::from_wide(local.as_wide()));
+        CoTaskMemFree(Some(local.0.cast()));
+        result
+    };
+    if !path.is_absolute() {
+        return Err(io::Error::other("Windows did not provide a local folder."));
+    }
+    Ok(path)
+}
+
+fn home() -> io::Result<PathBuf> {
+    let mut path = known_folder(&FOLDERID_LocalAppData)?;
+    path.push("ArcForge");
+    fs::create_dir_all(&path)?;
+    Ok(path)
+}
+
+fn validate_volume(name: &str, flags: u32) -> io::Result<()> {
+    use windows_api::Win32::System::SystemServices::{
+        FILE_PERSISTENT_ACLS, FILE_SUPPORTS_REPARSE_POINTS,
+    };
+    let required = FILE_PERSISTENT_ACLS | FILE_SUPPORTS_REPARSE_POINTS;
+    if name.eq_ignore_ascii_case("NTFS") && flags & required == required {
+        Ok(())
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "Open as folder needs local NTFS storage with access controls and placeholders. Use Extract instead.",
+        ))
+    }
+}
+
+fn check_volume(directory: &File) -> io::Result<()> {
+    use windows_api::Win32::Storage::FileSystem::GetVolumeInformationByHandleW;
+
+    let mut name = [0u16; 64];
+    let mut flags = 0;
+    // SAFETY: the directory stays open for this call. The API writes only
+    // to the borrowed flags and the supplied file system name buffer.
+    unsafe {
+        GetVolumeInformationByHandleW(
+            access::handle(directory),
+            None,
+            None,
+            None,
+            Some(&mut flags),
+            Some(&mut name),
+        )?;
+    }
+    let end = name.iter().position(|c| *c == 0).unwrap_or(name.len());
+    validate_volume(&String::from_utf16_lossy(&name[..end]), flags)
+}
+
+impl Registration {
+    pub(super) fn start() -> io::Result<Self> {
+        // SAFETY: load only the system component. The helper keeps it
+        // loaded for its lifetime, including all Cloud Files callbacks.
+        unsafe { LoadLibraryExW(w!("cldapi.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32) }.map_err(
+            |_| io::Error::other("Open as folder needs Windows Cloud Files. Use Extract instead."),
+        )?;
+        let base = home()?;
+        let pin = access::inspect(&base)?;
+        if pin.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
+            return Err(io::Error::other(
+                "Choose local storage for the ArcForge application folder.",
+            ));
+        }
+        check_volume(&pin)?;
+        let lock = OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .share_mode(0)
+            .custom_flags((FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT).0)
+            .open(base.join(".archive-folders.lock"))
+            .map_err(|_| io::Error::other("Another ArcForge process is using archive folders."))?;
+        let (path, directory) = reserve(&base)?;
+        // A writable parent with FILE_DELETE_CHILD could let Explorer
+        // rename even an individually read-only archive folder.
+        access::Permissions::new(false)?.apply(&directory)?;
+        let table = read::callbacks();
+        let name = wide(&path);
+        // SAFETY: terminated wide path and callback table. Callback
+        // functions are static and never dereference a context pointer.
+        let key = unsafe {
+            CfConnectSyncRoot(
+                PCWSTR(name.as_ptr()),
+                table.as_ptr(),
+                None,
+                CF_CONNECT_FLAG_BLOCK_SELF_IMPLICIT_HYDRATION,
+            )
+        }
+        .map_err(|e| {
+            io::Error::other(format!("Windows could not connect the archive folder. {e}"))
+        })?;
+        let registration = Self {
+            path,
+            key: Some(key),
+            directory: Some(directory),
+            _lock: lock,
+            _base: pin,
+        };
+        members::recover(&registration.path)?;
+        Ok(registration)
+    }
+
+    pub(super) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub(super) fn state(&self) -> &'static read::State {
+        &read::STATE
+    }
+
+    pub(super) fn stop(&mut self) -> io::Result<()> {
+        let Some(key) = self.key.take() else {
+            return Ok(());
+        };
+        // SAFETY: disconnect exactly once, before releasing the guard and
+        // registration. The OS may still invoke a callback until return.
+        unsafe { CfDisconnectSyncRoot(key)? };
+        let file = self
+            .directory
+            .take()
+            .ok_or_else(|| io::Error::other("Missing root handle."))?;
+        if !owned(&file)? || fs::read_dir(&self.path)?.next().is_some() {
+            return Err(io::Error::other(
+                "Some files remain in the archive folder. ArcForge kept them.",
+            ));
+        }
+        access::Permissions::new(true)?.apply(&file)?;
+        let path = wide(&self.path);
+        // SAFETY: a live handle pins the checked root and the UTF-16
+        // path remains terminated and live for the unregister operation.
+        unsafe { CfUnregisterSyncRoot(PCWSTR(path.as_ptr()))? };
+        drop(file);
+        fs::remove_dir(&self.path)
+    }
+}
+
+impl Drop for Registration {
+    fn drop(&mut self) {
+        let _ = self.stop();
+    }
+}
+
+/// Prefer an existing, verifiably owned root after a crash. A crash
+/// between mkdir and register, or between unregister and rmdir, can
+/// leave an ordinary directory. Never claim it, even when it is empty.
+fn reserve(base: &Path) -> io::Result<(PathBuf, File)> {
+    let candidate = |n| match n {
+        1 => base.join("Archive folders"),
+        _ => base.join(format!("Archive folders ({n})")),
+    };
+    for n in 1..=32 {
+        let path = candidate(n);
+        if let Ok(file) = access::inspect(&path)
+            && owned(&file).unwrap_or(false)
+        {
+            return Ok((path, file));
+        }
+    }
+    for n in 1..=32 {
+        let path = candidate(n);
+        match fs::create_dir(&path) {
+            Ok(()) => (),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+        let directory = access::inspect(&path)?;
+        if directory.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
+            return Err(io::Error::other("The archive folder changed during setup."));
+        }
+        if let Err(error) = register(&path) {
+            drop(directory);
+            let _ = fs::remove_dir(&path);
+            return Err(error);
+        }
+        if !owned(&directory)? {
+            return Err(io::Error::other(
+                "Windows did not register the archive folder.",
+            ));
+        }
+        return Ok((path, directory));
+    }
+    Err(io::Error::other(
+        "There is no available archive folder location.",
+    ))
+}
+
+fn register(path: &Path) -> io::Result<()> {
+    let descriptor = CF_SYNC_REGISTRATION {
+        StructSize: size_of::<CF_SYNC_REGISTRATION>() as u32,
+        ProviderName: w!("ArcForge"),
+        ProviderVersion: w!("1"),
+        ProviderId: ID,
+        SyncRootIdentity: MARKER.as_ptr().cast(),
+        SyncRootIdentityLength: MARKER.len() as u32,
+        ..Default::default()
+    };
+    let policies = CF_SYNC_POLICIES {
+        StructSize: size_of::<CF_SYNC_POLICIES>() as u32,
+        Hydration: CF_HYDRATION_POLICY {
+            Primary: CF_HYDRATION_POLICY_FULL,
+            Modifier: CF_HYDRATION_POLICY_MODIFIER_NONE,
+        },
+        Population: CF_POPULATION_POLICY {
+            Primary: CF_POPULATION_POLICY_ALWAYS_FULL,
+            Modifier: CF_POPULATION_POLICY_MODIFIER_NONE,
+        },
+        InSync: CF_INSYNC_POLICY_NONE,
+        HardLink: CF_HARDLINK_POLICY_NONE,
+        PlaceholderManagement: CF_PLACEHOLDER_MANAGEMENT_POLICY_DEFAULT,
+    };
+    let name = wide(path);
+    // SAFETY: registration inputs remain valid until the call returns.
+    // No UPDATE flag. Never take over an existing sync provider.
+    unsafe { CfRegisterSyncRoot(PCWSTR(name.as_ptr()), &descriptor, &policies, CF_REGISTER_FLAG_NONE) }
+        .map_err(|e| io::Error::other(format!("Open as folder needs local NTFS storage and Windows Cloud Files. Use Extract instead. {e}")))
+}
+
+fn owned(file: &File) -> io::Result<bool> {
+    let mut buffer = [0_u64; 2048];
+    let mut count = 0;
+    let offset = offset_of!(CF_SYNC_ROOT_STANDARD_INFO, SyncRootIdentity);
+    // SAFETY: an aligned, initialized output covers the fixed header and
+    // the variable identity. Only compare the exact expected marker.
+    unsafe {
+        CfGetSyncRootInfoByHandle(
+            access::handle(file),
+            CF_SYNC_ROOT_INFO_STANDARD,
+            buffer.as_mut_ptr().cast(),
+            size_of_val(&buffer) as u32,
+            Some(&mut count),
+        )?;
+        if (count as usize) < offset + MARKER.len() {
+            return Ok(false);
+        }
+        let info = &*buffer.as_ptr().cast::<CF_SYNC_ROOT_STANDARD_INFO>();
+        Ok(info.SyncRootIdentityLength as usize == MARKER.len()
+            && info.SyncRootFileId == access::file_id(file)?.1
+            && std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>().add(offset), MARKER.len())
+                == MARKER)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows_api::Win32::System::SystemServices::{
+        FILE_PERSISTENT_ACLS, FILE_SUPPORTS_REPARSE_POINTS,
+    };
+
+    #[test]
+    fn only_a_volume_that_can_hold_and_protect_placeholders_can_host_the_root() {
+        let required = FILE_PERSISTENT_ACLS | FILE_SUPPORTS_REPARSE_POINTS;
+        for (name, flags) in [
+            ("exFAT", 0),
+            ("FAT32", 0),
+            ("NTFS", FILE_PERSISTENT_ACLS),
+            ("NTFS", FILE_SUPPORTS_REPARSE_POINTS),
+            ("ReFS", required),
+        ] {
+            let error = validate_volume(name, flags).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+            assert!(error.to_string().contains("NTFS"));
+            assert!(error.to_string().contains("Extract"));
+        }
+        validate_volume("NTFS", required | 0x100).unwrap();
+    }
+}
