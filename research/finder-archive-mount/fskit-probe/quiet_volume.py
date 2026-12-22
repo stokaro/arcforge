@@ -4,7 +4,7 @@
 
 Makes an archive with pictures and text files and mounts it with different
 control files at the root of the volume. For each case it records what was
-read in the first 45 seconds after the mount and 45 seconds after Spotlight
+read in the first 30 seconds after the mount and 30 seconds after Spotlight
 was asked to index the volume, while Finder shows the folder as icons, and
 when a program opens a file on purpose. "decoded" counts the
 bytes that a solid archive has to decompress for those reads. Disk images
@@ -37,6 +37,14 @@ CASES = {
     "solid-never-index": ("tar.gz", ["solid", NEVER]),
     "solid-no-thumbnails": ("tar.gz", ["solid", THUMBNAILS]),
     "solid-controls": ("tar.gz", ["solid", NEVER, THUMBNAILS, CACHE]),
+    # The same archive with access points, so a read starts near its data.
+    "indexed": ("tar.gz", []),
+}
+IMAGES = {
+    "image": ([], False),
+    "image-never-index": ([NEVER], False),
+    "image-read-only": ([], True),
+    "image-no-thumbnails": ([THUMBNAILS, CACHE], False),
 }
 
 
@@ -51,21 +59,25 @@ def picture(seed, side=384):
             + chunk(b"IDAT", zlib.compress(rows, 1)) + chunk(b"IEND", b""))
 
 
-def files():
-    found = {f"files/picture-{n:02d}.png": picture(n) for n in range(30)}
+def files(name):
+    """New pictures for each case. Finder keeps thumbnails by inode and date,
+    so equal archives would share them."""
+    found = {f"files/picture-{n:02d}.png": picture(f"{name}-{n}") for n in range(30)}
     for n in range(10):
         found[f"files/text-{n:02d}.txt"] = f"The {WORD} number {n}.\n".encode() * 200
     return found
 
 
-def make(out, content):
-    with zipfile.ZipFile(f"{out}/files.zip", "w", zipfile.ZIP_DEFLATED) as archive:
-        for name, data in content.items():
-            archive.writestr(name, data)
-    with tarfile.open(f"{out}/files.tar.gz", "w:gz", compresslevel=1) as archive:
+def make(path, content):
+    if path.endswith(".zip"):
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+            for name, data in content.items():
+                archive.writestr(name, data)
+        return
+    with tarfile.open(path, "w:gz", compresslevel=1) as archive:
         for name, data in content.items():
             row = tarfile.TarInfo(name)
-            row.size = len(data)
+            row.size, row.mtime = len(data), int(time.time())
             archive.addfile(row, io.BytesIO(data))
 
 
@@ -90,7 +102,7 @@ def spotlight(mountpoint):
                          .stdout.split())}
 
 
-def index(mountpoint, seconds=45):
+def index(mountpoint, seconds):
     """What Spotlight does by itself, then what it does when it is asked to
     index the volume."""
     result = {}
@@ -107,6 +119,7 @@ def index(mountpoint, seconds=45):
 
 
 def show_icons(mountpoint, out, name):
+    run("qlmanage", "-r", "cache")
     osa(f'''
         set f to (POSIX file "{mountpoint}/files") as alias
         tell application "Finder"
@@ -121,10 +134,11 @@ def show_icons(mountpoint, out, name):
     osa('tell application "Finder" to close every window')
 
 
-def archive_case(name, out, content):
+def archive_case(name, out):
+    content = files(name)
     kind, options = CASES[name]
     archive = f"{out}/{name}.{kind}"
-    subprocess.run(["cp", f"{out}/files.{kind}", archive], check=True)
+    make(archive, content)
     subprocess.run(["xattr", "-w", "org.arcforge.probe.options", ",".join(options) or "plain", archive], check=True)
     mountpoint = f"/Volumes/{name}"
     subprocess.run(["sudo", "-n", "install", "-d", "-o", str(os.getuid()), mountpoint], check=True)
@@ -133,7 +147,7 @@ def archive_case(name, out, content):
     result = {"options": options, "archive": os.path.getsize(archive)}
     try:
         start = reading(mountpoint)
-        result["spotlight"] = index(mountpoint)
+        result["spotlight"] = index(mountpoint, 30)
         result["after_mount"] = reading(mountpoint, start)
         start = reading(mountpoint)
         show_icons(mountpoint, out, name)
@@ -162,22 +176,25 @@ def archive_case(name, out, content):
     return result
 
 
-def image_case(name, out, content, marker=False, readonly=False):
-    """The same files on an ordinary APFS disk image."""
+def image_case(name, out):
+    """The same kind of files on an ordinary APFS disk image."""
+    controls, readonly = IMAGES[name]
+    content = files(name)
     folder = f"{out}/{name}-source"
     for path, data in content.items():
         os.makedirs(os.path.dirname(f"{folder}/{path}"), exist_ok=True)
         with open(f"{folder}/{path}", "wb") as stream:
             stream.write(data)
-    if marker:
-        with open(f"{folder}/{NEVER}", "wb"):
+    for control in controls:
+        with open(f"{folder}/{control}", "wb"):
             pass
     image = f"{out}/{name}.dmg"
     run("hdiutil", "create", "-ov", "-fs", "APFS", "-volname", name, "-srcfolder", folder,
         "-format", "UDZO" if readonly else "UDRW", image)
     run("hdiutil", "attach", image)
     mountpoint = f"/Volumes/{name}"
-    result = {"mounted": os.path.isdir(f"{mountpoint}/files"), "spotlight": index(mountpoint)}
+    result = {"mounted": os.path.isdir(f"{mountpoint}/files"), "spotlight": index(mountpoint, 60)}
+    show_icons(mountpoint, out, name)
     run("hdiutil", "detach", "-force", mountpoint)
     return result
 
@@ -185,18 +202,12 @@ def image_case(name, out, content, marker=False, readonly=False):
 def main():
     out = os.path.abspath(sys.argv[1])
     os.makedirs(out, exist_ok=True)
-    content = files()
-    make(out, content)
     # The test images switch Spotlight off for every volume.
     run("sudo", "-n", "mdutil", "-a", "-i", "on")
     time.sleep(5)
-    results = {"macos": run("sw_vers", "-productVersion"), "content": sum(map(len, content.values()))}
-    wanted = sys.argv[2:] or ["image", "image-never-index", "image-read-only", *CASES]
-    for name in wanted:
-        if name in CASES:
-            results[name] = archive_case(name, out, content)
-        else:
-            results[name] = image_case(name, out, content, "never" in name, "read-only" in name)
+    results = {"macos": run("sw_vers", "-productVersion"), "content": sum(map(len, files("size").values()))}
+    for name in sys.argv[2:] or [*IMAGES, *CASES]:
+        results[name] = archive_case(name, out) if name in CASES else image_case(name, out)
         print(name, json.dumps(results[name]), flush=True)
         with open(f"{out}/quiet.json", "w") as stream:
             json.dump(results, stream, indent=1)
