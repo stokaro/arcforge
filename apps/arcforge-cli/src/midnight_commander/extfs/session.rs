@@ -227,17 +227,22 @@ mod tests {
             .unwrap();
     }
 
+    // Production intentionally lets Midnight Commander inherit this descriptor.
+    // Parallel tests can spawn unrelated children in the same interval. Model
+    // an ended session explicitly, even if a child still has a duplicate.
+    fn leave_unlocked(session: Session) -> std::path::PathBuf {
+        session._lock.unlock().unwrap();
+        session.profile.keep()
+    }
+
     #[test]
     fn a_profile_whose_lock_is_free_is_removed_and_a_held_one_is_kept() {
         let temp = tempfile::tempdir().unwrap();
         let held = start(temp.path()).unwrap();
         let ended = start(temp.path()).unwrap();
-        let ended_path = ended.path().to_owned();
-        std::fs::write(ended_path.join("left"), b"x").unwrap();
-        // A crash: the lock goes with the process, the profile stays.
-        let Session { profile, _lock } = ended;
-        drop(_lock);
-        let _kept = profile.keep();
+        std::fs::write(ended.path().join("left"), b"x").unwrap();
+        let _inherited = ended._lock.try_clone().unwrap();
+        let ended_path = leave_unlocked(ended);
 
         assert_eq!(sweep(temp.path(), NOW), 1);
         assert!(!ended_path.exists());
@@ -250,10 +255,7 @@ mod tests {
     fn a_new_profile_and_a_profile_without_a_lock_wait_before_removal() {
         let temp = tempfile::tempdir().unwrap();
         let ended = start(temp.path()).unwrap();
-        let path = ended.path().to_owned();
-        let Session { profile, _lock } = ended;
-        drop(_lock);
-        let _kept = profile.keep();
+        let path = leave_unlocked(ended);
         assert_eq!(sweep(temp.path(), AGES), 0, "a minute has not passed");
         age(&path, 120);
         assert_eq!(sweep(temp.path(), AGES), 1);
