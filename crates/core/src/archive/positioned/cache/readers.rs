@@ -28,7 +28,8 @@ const COPY_CHUNK: usize = 128 * 1024;
 const PATIENCE: Duration = Duration::from_secs(10);
 
 /// A fixed number of caches over the same checked listing. All their copies
-/// together stay within the byte limit of the first one.
+/// together stay within the byte limit of the first one, except that a file
+/// over the limit gets a copy when no other one is in use.
 #[derive(Debug)]
 pub struct FolderReaders {
     reads: PositionedReads,
@@ -67,15 +68,16 @@ impl Pool {
     /// decode. None means that the room is in use now.
     fn reserve(&mut self, at: usize, missing: Option<u64>, waited: Duration) -> Option<u64> {
         let need = match missing {
-            // Refused later. Nothing has to go for it.
-            Some(size) if size > self.max_bytes => 0,
             Some(size) => size,
             // An empty file needs a cache that is not at its limit.
             None => u64::from(self.idle[at].bytes() == 0),
         };
         let leased: u64 = self.busy.iter().map(|busy| busy.lease).sum();
         let held: u64 = self.idle.iter().map(DecodedCache::bytes).sum();
-        let mut free = self.max_bytes.saturating_sub(leased + held);
+        // A file over the limit gets its room alone. The free space of the
+        // disk then is the limit.
+        let limit = self.max_bytes.max(need);
+        let mut free = limit.saturating_sub(leased + held);
         if free < need {
             let idle = if waited < PATIENCE {
                 IN_USE
@@ -83,7 +85,7 @@ impl Pool {
                 Duration::ZERO
             };
             let room: u64 = self.idle.iter().map(|cache| cache.evictable(idle)).sum();
-            if free + room < need && need <= self.max_bytes {
+            if free + room < need {
                 return None;
             }
             for cache in &mut self.idle {
@@ -186,6 +188,11 @@ impl FolderReaders {
         cache.stream_folder_read(index, item, &limits, cancel, &mut report, &mut outlet)
     }
 
+    /// Whether a private copy of this file is ready.
+    pub fn holds(&self, entry: EntryId) -> bool {
+        self.pool().idle.iter().any(|cache| cache.holds(entry))
+    }
+
     /// The number of private copies in the caches that nobody is using.
     pub fn files(&self) -> usize {
         self.pool().idle.iter().map(DecodedCache::files).sum()
@@ -247,7 +254,12 @@ impl FolderReaders {
             let found = match hit {
                 Some(at) => Some(at),
                 None if coming() => None,
-                None => (!pool.idle.is_empty()).then_some(0),
+                None => match usage {
+                    Use::Copy => (!pool.idle.is_empty()).then_some(0),
+                    // A long stream keeps the copies of its cache from the
+                    // others. Take the one with the least.
+                    Use::Stream => (0..pool.idle.len()).min_by_key(|&n| pool.idle[n].bytes()),
+                },
             };
             let room = match usage {
                 // An empty file still takes a place.

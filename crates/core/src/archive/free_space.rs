@@ -88,6 +88,23 @@ pub(crate) fn check_needed(space: Option<Space>, needed: u64) -> Result<(), Arch
     }
 }
 
+/// Refuse to put `needed` bytes on the volume of `folder` if less than the
+/// reserve would stay free. This is for data that the system writes itself.
+pub fn check_room_in(folder: &std::path::Path, needed: u64) -> Result<(), ArchiveError> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        const FILE_READ_ATTRIBUTES: u32 = 0x80;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        options
+            .access_mode(FILE_READ_ATTRIBUTES)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS);
+    }
+    check_needed(volume_space(options.open(folder)?), needed)
+}
+
 /// A file sink that stops once the destination volume has less than the
 /// reserve free. `volume` is a second handle to the file being written, or
 /// to the folder it is in, so the query asks the volume the bytes actually
@@ -432,6 +449,13 @@ mod tests {
         // Nothing recorded: the write guard decides.
         assert!(check_needed(space(0), 0).is_ok());
         assert!(check_needed(space(FREE_SPACE_RESERVE + 10), 10).is_ok());
+        let folder = std::env::temp_dir();
+        assert!(super::check_room_in(&folder, 1).is_ok());
+        assert!(matches!(
+            super::check_room_in(&folder, u64::MAX),
+            Err(ArchiveError::InsufficientSpace { .. })
+        ));
+        assert!(super::check_room_in(&folder.join("missing folder"), 1).is_err());
         assert_eq!(
             check_needed(space(FREE_SPACE_RESERVE + 10), 11),
             Err(ArchiveError::InsufficientSpace {

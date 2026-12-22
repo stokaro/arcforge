@@ -86,6 +86,9 @@ fn execute(
         None => root.insert(Root::start()?),
     };
     let folder = registered.open(label, archive.clone(), &|| token.is_cancelled(), progress)?;
+    if let Some(root) = folder.path.parent() {
+        archive.stored_in(root);
+    }
     let mut reply = describe(&folder);
     reply["omitted"] = archive.omitted().into();
     Ok(reply)

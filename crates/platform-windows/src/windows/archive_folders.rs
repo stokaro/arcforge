@@ -43,14 +43,14 @@ pub struct Entry {
 /// A source sends pieces of this size, and a shorter one only at the end.
 pub const TRANSFER_CHUNK: usize = 1 << 20;
 
-/// One request of Windows for a range of a file.
+/// One request of Windows for a file.
 pub trait Transfer {
     /// An independent flag that only ever becomes true.
     fn canceled(&self) -> Arc<AtomicBool>;
-    /// Work before the first piece, in bytes that the source decodes.
+    /// Work beside the delivery, in bytes that the source decodes.
     fn decoding(&self, done: u64, total: u64);
-    /// Hand over the next piece. It must be verified already, because
-    /// Windows keeps it.
+    /// Hand over the next piece. No program can read any of them before
+    /// the last one arrives, so that one has to wait until all are checked.
     fn send(&self, bytes: &[u8]) -> io::Result<()>;
 }
 
@@ -58,7 +58,8 @@ pub trait Transfer {
 pub trait Source: Send + Sync + 'static {
     fn current(&self) -> bool;
     fn children(&self, parent: u64) -> io::Result<Vec<Entry>>;
-    fn read(&self, id: u64, offset: u64, length: u64, out: &dyn Transfer) -> io::Result<()>;
+    /// Send all `length` bytes of a file from its start.
+    fn read(&self, id: u64, length: u64, out: &dyn Transfer) -> io::Result<()>;
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

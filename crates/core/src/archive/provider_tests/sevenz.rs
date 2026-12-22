@@ -1181,15 +1181,21 @@ fn the_copies_of_all_workers_share_one_limit() {
 }
 
 #[test]
-fn a_file_over_the_shared_limit_leaves_the_other_copies() {
+fn a_file_over_the_shared_limit_gets_a_copy_after_the_others_are_gone() {
     let input = TempArchive::new(&neighboring_files());
     let (index, cache) = mounted_within(&input, 1, 5);
     let readers = FolderReaders::new(cache, 2);
     let cancel = CancellationToken::new();
     let read = |entry| folder_file(&readers, &index, entry, &cancel, &mut |_| {});
     assert_eq!(read(0), Ok(b"first".to_vec()));
-    assert!(matches!(read(1), Err(ArchiveError::LimitExceeded(_))));
-    assert_eq!(readers.bytes(), 5);
+    let started = std::time::Instant::now();
+    assert_eq!(read(1), Ok(b"second".to_vec()));
+    // The first copy counts as in use for a moment.
+    assert!(started.elapsed() >= std::time::Duration::from_millis(900));
+    assert_eq!((readers.files(), readers.bytes()), (1, 6));
+    assert!(readers.holds(1) && !readers.holds(0));
+    assert_eq!(read(0), Ok(b"first".to_vec()));
+    assert_eq!((readers.files(), readers.bytes()), (1, 5));
 }
 
 fn streamed(
