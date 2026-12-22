@@ -1,5 +1,6 @@
 //! All requests in a mount share one set of provider handles. Only a
 //! verified move may replace it. A stale session cannot resume on new data.
+use super::nested::Nested;
 use super::relocation::Pin;
 use super::{
     ArchiveError, CancellationToken, Errno, File, FileAttr, INodeNo, OsStr, Path, RwLock, View,
@@ -17,6 +18,7 @@ pub(in crate::mount) struct Volume {
 
 struct Active {
     view: View,
+    nested: Nested,
     pin: Option<Pin>,
     label: Option<crate::mount::Label>,
 }
@@ -37,6 +39,7 @@ impl Active {
         }
         // Keep the inode numbers and cookies, but no cached members or
         // readers opened against the old name.
+        self.nested = Nested::new(&path);
         self.view = next;
         if let Some(label) = &self.label {
             let _ = label.update(&path);
@@ -59,6 +62,7 @@ impl Volume {
             disk_bytes: view.disk_bytes,
             active: RwLock::new(Some(Active {
                 view,
+                nested: Nested::new(path),
                 pin,
                 label: None,
             })),
@@ -86,7 +90,10 @@ impl Volume {
     // One shared lock per request. A move serializes the rebuild, with a
     // single retry for requests that raced with it. An observed ambiguity
     // permanently invalidates the mount, even if a path is restored.
-    fn access<T>(&self, mut operation: impl FnMut(&View) -> Result<T, Errno>) -> Result<T, Errno> {
+    fn access<T>(
+        &self,
+        mut operation: impl FnMut(&View, &Nested) -> Result<T, Errno>,
+    ) -> Result<T, Errno> {
         for attempt in 0..=1 {
             if self.cancel.is_cancelled() {
                 return Err(Errno::EINTR);
@@ -95,7 +102,7 @@ impl Volume {
                 let read = self.active.read().map_err(|_| Errno::EIO)?;
                 let active = read.as_ref().ok_or(Errno::ESTALE)?;
                 if active.pin.as_ref().is_none_or(Pin::original_free) {
-                    match operation(&active.view) {
+                    match operation(&active.view, &active.nested) {
                         Err(Errno::ESTALE) => {}
                         result => return result,
                     }
@@ -119,7 +126,7 @@ impl Volume {
     }
 
     pub fn check_source(&self) -> Result<(), Errno> {
-        let result = self.access(View::check_source);
+        let result = self.access(|v, _| v.check_source());
         if self.cancel.is_cancelled() {
             Err(Errno::EINTR)
         } else {
@@ -141,19 +148,24 @@ impl Volume {
 
     #[cfg(test)]
     pub fn lookup(&self, parent: INodeNo, name: &OsStr) -> Result<INodeNo, Errno> {
-        self.access(|v| v.lookup(parent, name))
+        self.lookup_attr(parent, name, &self.cancel).map(|a| a.ino)
     }
 
-    pub fn lookup_attr(&self, parent: INodeNo, name: &OsStr) -> Result<FileAttr, Errno> {
-        self.access(|v| v.lookup_attr(parent, name))
+    pub fn lookup_attr(
+        &self,
+        parent: INodeNo,
+        name: &OsStr,
+        cancel: &CancellationToken,
+    ) -> Result<FileAttr, Errno> {
+        self.access(|v, nested| nested.lookup(v, parent, name, cancel))
     }
 
     pub fn attr(&self, ino: INodeNo) -> Result<FileAttr, Errno> {
-        self.access(|v| v.attr(ino))
+        self.access(|v, nested| nested.at(v, ino)?.attr())
     }
 
     pub fn link(&self, ino: INodeNo) -> Result<String, Errno> {
-        self.access(|v| v.link(ino).map(str::to_owned))
+        self.access(|v, nested| nested.at(v, ino)?.link())
     }
 
     pub fn list(
@@ -164,11 +176,11 @@ impl Volume {
     ) -> Result<(), Errno> {
         // View::list checks freshness before the first callback. It can
         // never return ESTALE once it has emitted part of this page.
-        self.access(|v| v.list(ino, offset, &mut full))
+        self.access(|v, nested| nested.at(v, ino)?.list(offset, &mut full))
     }
 
     pub fn open_file(&self, ino: INodeNo, cancel: &CancellationToken) -> Result<File, Errno> {
-        self.access(|v| v.open_file(ino, cancel))
+        self.access(|v, nested| nested.at(v, ino)?.open(cancel))
     }
 
     pub fn read(
@@ -178,7 +190,12 @@ impl Volume {
         size: u32,
         cancel: &CancellationToken,
     ) -> Result<Vec<u8>, Errno> {
-        self.access(|v| v.read(file, offset, size, cancel))
+        self.access(|v, nested| {
+            nested
+                .at(v, file.ino)?
+                .view()
+                .read(file, offset, size, cancel)
+        })
     }
 
     #[cfg(test)]

@@ -1,5 +1,6 @@
-//! Adapt one core index to Linux metadata and byte reads. A FUSE inode is
-//! the one-based item number in this particular index, never a path on disk.
+//! Adapt one core index to Linux metadata and byte reads. Within one view
+//! the item number is one-based. The nested folder adapter scopes it to
+//! a mount-wide inode before handing it to the kernel.
 
 use std::ffi::OsStr;
 use std::fs;
@@ -7,6 +8,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, RwLock};
 
 mod direct;
+mod nested;
 mod relocation;
 use direct::{Direct, Readers};
 mod session;
@@ -34,6 +36,7 @@ struct View {
     reads: PositionedReads,
     readers: Arc<Mutex<Readers>>,
     cache: Mutex<DecodedCache>,
+    max_cached: u64,
     modified: SystemTime,
     uid: u32,
     gid: u32,
@@ -43,6 +46,7 @@ struct View {
 
 pub(super) struct File {
     pub ino: INodeNo,
+    item: ItemId,
     entry: EntryId,
     len: u64,
     direct: Option<RwLock<Direct>>,
@@ -98,6 +102,17 @@ impl View {
     ) -> Result<Self, ArchiveError> {
         let limits = ArchiveLimits::user_started();
         let snapshot = open_archive(path, &FilenamePolicy::default(), &limits, cancel)?;
+        Self::from_snapshot(path, snapshot, &limits, CACHE, generation, cancel)
+    }
+
+    fn from_snapshot(
+        path: &Path,
+        snapshot: arcforge_core::archive::ArchiveSnapshot,
+        limits: &ArchiveLimits,
+        cache_limits: CacheLimits,
+        generation: u64,
+        cancel: &CancellationToken,
+    ) -> Result<Self, ArchiveError> {
         let entries = snapshot.entries.len() as u64;
         let single = snapshot.source_files().len() == 1;
         let interpretation = snapshot
@@ -112,7 +127,7 @@ impl View {
             cancel,
         )?;
         let metadata = fs::metadata(path).map_err(|_| ArchiveError::SourceChanged)?;
-        let cache = DecodedCache::for_folder(snapshot, CACHE, &limits, cancel)?;
+        let cache = DecodedCache::for_folder(snapshot, cache_limits, limits, cancel)?;
         Ok(Self {
             generation,
             readers: Arc::default(),
@@ -121,6 +136,7 @@ impl View {
             interpretation,
             reads: cache.direct_reads().clone(),
             cache: Mutex::new(cache),
+            max_cached: cache_limits.max_bytes,
             modified: metadata.modified().unwrap_or(UNIX_EPOCH),
             disk_bytes: metadata.len(),
             uid: geteuid().as_raw(),
@@ -257,11 +273,12 @@ impl View {
         if direct.as_ref().is_some_and(|reader| reader.size() != len) {
             return Err(Errno::EIO);
         }
-        if direct.is_none() && len > CACHE.max_bytes {
+        if direct.is_none() && len > self.max_cached {
             return Err(Errno::EFBIG);
         }
         Ok(File {
             ino,
+            item: id(ino)?,
             entry,
             direct: direct
                 .map(|member| Direct::register(&self.readers, member))
@@ -360,7 +377,7 @@ impl View {
             return Ok(data);
         }
         cache
-            .prepare_folder_read(&self.index, id(file.ino)?, cancel)
+            .prepare_folder_read(&self.index, file.item, cancel)
             .map_err(errno)?;
         cache
             .read_at(entry, at, len, limits, cancel)
