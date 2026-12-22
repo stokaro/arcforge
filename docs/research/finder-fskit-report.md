@@ -1,12 +1,11 @@
 # Report for Apple: Finder and large folders on FSKit volumes
 
-**Status, December 22, 2026: not sent.** Sending it needs the owner's Apple
-account. [#907](https://github.com/stokaro/arcforge/issues/907) holds the
-measurements. Add the feedback number here once it exists.
-
-Paste the text below into Feedback Assistant, area "Finder", type "Incorrect
-or unexpected behavior". Attach a sysdiagnose taken while the window shows
-"Loading…".
+**Status: sent on December 22, 2026** through Feedback Assistant, area "Finder",
+type "Application Slow/Unresponsive", without a sysdiagnose. Add the feedback
+number here once it is known.
+[#907](https://github.com/stokaro/arcforge/issues/907) holds the measurements.
+[Another kind of volume](../decisions/finder-archive-volume.md#which-volume)
+avoids the problem outside the App Store.
 
 ## Title
 
