@@ -152,3 +152,101 @@ fn a_large_folder_fills_several_levels_of_the_catalog() {
         assert_eq!(read(&listed, entry.unwrap().id), path.as_bytes());
     }
 }
+
+/// Entries with metadata that the ZIP fixture does not write.
+fn changed(names: &[&str], change: impl FnOnce(&mut [ArchiveEntry])) -> ArchiveSnapshot {
+    let entries: Vec<_> = names
+        .iter()
+        .map(|name| EntryFixture::stored(name.as_bytes(), name.as_bytes()))
+        .collect();
+    let file = TempArchive::new(&zip_fixture(&entries, b"").bytes);
+    let mut snapshot = file.open();
+    change(&mut snapshot.entries);
+    snapshot
+}
+
+#[test]
+fn links_rights_and_dates_reach_the_volume() {
+    let names = ["Docs/Guide.txt", "Tools/run", "Tools/Latest"];
+    let archive = changed(&names, |entries| {
+        entries[1].posix_permissions = Some(0o775);
+        entries[2].kind = EntryKind::Symlink;
+        entries[2].link = Some(EntryLink::Symbolic {
+            target: Some("../Docs/Guide.txt".into()),
+            directory: None,
+            junction: false,
+        });
+        entries[0].modified_time.utc_seconds = Some(1_600_000_000);
+    });
+    let volume = volume(&archive);
+    assert_eq!(volume.omitted(), 0);
+    let whole = image(&volume, 1 << 20, |item| {
+        let entry = volume.index().item(item).unwrap().data_entry.unwrap();
+        names[entry as usize].as_bytes().to_vec()
+    });
+    let listed = whole.open();
+    let find = |path: &str| {
+        let entry = listed.entries.iter().find(|e| e.name.display == path);
+        entry.unwrap_or_else(|| panic!("{path} is missing"))
+    };
+    let link = find("Tools/Latest");
+    assert_eq!(link.kind, EntryKind::Symlink);
+    // A disk image keeps the target of a link as its content.
+    assert_eq!(read(&listed, link.id), b"../Docs/Guide.txt");
+    let mode = |path| find(path).unix_mode.unwrap() & 0o7777;
+    assert_eq!(mode("Tools/run"), 0o555);
+    assert_eq!(mode("Docs/Guide.txt"), 0o444);
+    assert_eq!(mode("Docs"), 0o555);
+    let date = |path| find(path).modified_time.utc_seconds;
+    assert_eq!(date("Docs/Guide.txt"), Some(1_600_000_000));
+    assert_eq!(date("Tools"), Some(LABEL.modified));
+}
+
+#[test]
+fn a_folder_that_does_not_fit_takes_its_files_along() {
+    // Each letter becomes three units, so the name needs 300.
+    let folder = "\u{1d6}".repeat(100);
+    let inside = format!("{folder}/Inside.txt");
+    let names = ["Kept.txt", &inside, ".metadata_never_index"];
+    let entries = names.map(|name| EntryFixture {
+        flags: 0x800,
+        ..EntryFixture::stored(name.as_bytes(), b"text")
+    });
+    let file = TempArchive::new(&zip_fixture(&entries, b"").bytes);
+    let archive = file.open();
+    let volume = volume(&archive);
+    assert_eq!(volume.omitted(), 2);
+    let whole = image(&volume, 1 << 20, |item| content(&archive, &volume, item));
+    let expected = [names[2], names[0]].map(|name| (name.to_owned(), b"text".to_vec()));
+    assert_eq!(files(&whole.open()), BTreeMap::from(expected));
+}
+
+#[test]
+fn a_huge_file_takes_larger_blocks_and_its_last_byte_is_in_place() {
+    const SIZE: u64 = 20 << 40;
+    let archive = changed(&["Huge.bin", "Small.txt"], |entries| {
+        entries[0].container.size = Some(SIZE);
+    });
+    let volume = volume(&archive);
+    let Some(VolumePart::Bytes(start)) = volume.part(0, 4096) else {
+        panic!("The volume starts with its header.");
+    };
+    let block = u32::from_be_bytes(start[1024 + 40..][..4].try_into().unwrap());
+    assert_eq!(block, 16_384);
+    let huge = volume.index().for_entry(0).unwrap();
+    let begin = (0..volume.len())
+        .step_by(block as usize)
+        .find(|&at| matches!(volume.part(at, 1), Some(VolumePart::File { .. })))
+        .unwrap();
+    let last = VolumePart::File {
+        item: huge,
+        offset: SIZE - 1,
+        length: 1,
+    };
+    assert_eq!(volume.part(begin + SIZE - 1, 4096), Some(last));
+    assert!(matches!(
+        volume.part(begin + SIZE, 4096),
+        Some(VolumePart::File { item, offset: 0, .. }) if item != huge
+    ));
+    assert_eq!(volume.part(volume.len(), 1), None);
+}

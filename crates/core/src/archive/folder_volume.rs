@@ -430,11 +430,9 @@ impl Rows {
         (self.children.len() as u32 - folders, folders)
     }
 
-    /// HFS+ counts from 1904 to 2040.
     fn date(&self, item: Option<&FolderItem>) -> u32 {
         let own = item.and_then(|item| item.modified.utc_seconds);
-        let seconds = own.unwrap_or(self.modified).saturating_add(EPOCH);
-        seconds.clamp(1, u32::MAX.into()) as u32
+        date(own.unwrap_or(self.modified))
     }
 
     fn key(&self, record: Record) -> (u32, Vec<u16>) {
@@ -543,6 +541,11 @@ fn id_of(row: u32) -> ItemId {
         Some(id) => id,
         None => ItemId::ROOT,
     }
+}
+
+/// HFS+ counts from 1904 to 2040. Zero means no date.
+fn date(unix: i64) -> u32 {
+    unix.saturating_add(EPOCH).clamp(1, u32::MAX.into()) as u32
 }
 
 fn write_name(name: &[u16], out: &mut Vec<u8>) {
