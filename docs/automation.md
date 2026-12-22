@@ -124,6 +124,19 @@ them first. The command needs a top-level archive that the installed
 helper can read with the default filename policy. You can close ArcForge
 and keep using the folder.
 
+To look inside an archive in that folder, press **Ctrl+L** in Files or
+Dolphin. Enter the full path of the archive and append `!`, for example
+`/run/user/1000/arcforge/archive-aB12cd/Library/Atlas.zip!`. Press
+**Enter**. Use **Alt+Left** to return to the parent. Copy `Atlas.zip`
+to get the original ZIP. Copying a folder that contains it also keeps
+the ZIP intact. The extra address never appears in the listing.
+
+A real name ending in `!` takes precedence. Ambiguous names, entries
+that need a password and links cannot open as nested folders. A mount
+keeps up to eight nested folders, up to four levels deep. If an archive
+needs a password or exceeds a [lookup limit](architecture.md#nested-folders-in-a-linux-mount),
+open it in ArcForge. Unmounting releases the nested folders together.
+
 For scripts, run `afc mount photos.zip` in one terminal. When the folder is ready,
 `afc` prints its absolute path and stays in the foreground. In a second
 terminal, use that path with `ls` or `cp`. No file manager starts.
@@ -162,8 +175,9 @@ cause `afc` to decode that file to private temporary storage. For solid
 7z and compressed TAR, `afc` can keep earlier files in the same
 directory and stream, even across a large file. It can also read
 ahead through adjacent files of at most 512 KiB each. A [batch](architecture.md#read-only-archive-folders-on-linux)
-holds up to 16 files and 4 MiB in total, including the requested file. The cache holds at most 64 files and
-1 GiB of payload in total. A single file
+holds up to 16 files and 4 MiB in total, including the requested file. The outer archive cache holds at most 64 files
+and 1 GiB of payload. Each nested folder has its own cache of up to
+16 files and 64 MiB. A single file
 requiring more than that to decode fails with `EFBIG`. Stored ZIP and
 ordinary uncompressed TAR files can be read in ranges. Use `afc test`
 for an integrity check.

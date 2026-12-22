@@ -783,6 +783,31 @@ reason for stopping and reports a teardown failure as a warning when both
 occur. Cleanup only attempts to remove the original, empty directory.
 It never recursively removes a mount point.
 
+#### Nested folders in a Linux mount
+
+Only a lookup such as `Library/Atlas.zip!` asks for a nested folder.
+Check the projected names first. Reserve real names even when the index
+left a link out. Reject duplicates, renamed entries, hard links and
+protected data. Listing, reading and copying `Atlas.zip` still use its
+regular inode. No recursive listing enters a nested folder.
+
+On first access, reopen the outer archive through the registry. Match
+the metadata revision, interpretation and entry ID at each step. The
+registry checks the source chain and the traversal budget. A new path
+may descend four levels. Allow 15 seconds, 256 MiB each of reads and
+decoding, 32 MiB of metadata and 64 MiB of temporary storage per traversal.
+Limit the final index to 100,000 items and pass the remaining time and
+read allowance to positioned validation. Check the deadline and the
+request's cancellation token before publishing a view.
+
+At most eight nested views share the mount's lifetime. Each view has
+its own inode range and decoded cache of up to 16 files or 64 MiB.
+A new path can return `EAGAIN` while another opens. Ordinary reads
+continue. At capacity, a new nested path returns `ENOSPC`. The original
+files and the existing views remain accessible. A verified move must
+rebuild every view with the same listing before any handle resumes.
+Replacement invalidates the entire mount. Unmounting releases all views.
+
 ## Large files and checked offsets
 
 The following boundaries apply to the current ZIP reader and future providers:

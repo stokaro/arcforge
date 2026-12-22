@@ -1165,6 +1165,16 @@ of their keys. Unmodified arrows keep their existing row and outline behavior.
 [Dolphin's Go menu](https://docs.kde.org/stable_kf6/en/dolphin/dolphin/command-reference.html) ·
 [Native folder navigation replays](../../screenshots/archive-folder-go/README.md)
 
+#### Nested archives in Linux file managers
+
+Users can copy an archive as one file and still inspect its contents in
+the current window. [Files](https://help.gnome.org/gnome-help/files-show-directory-path.html)
+and [Dolphin](https://docs.kde.org/stable_kf6/en/dolphin/dolphin/command-reference.html)
+both have an editable location and history. Use Ctrl+L to enter the full
+path with a trailing `!` and Alt+Left to return. This works without
+replacing the normal double-click action or adding a second folder to
+every listing. See the [two file managers](../../screenshots/nested-archive-folders/README.md).
+
 #### Desktop menu shortcut labels
 
 The Windows and Linux menus show keyboard shortcuts for common File and Edit

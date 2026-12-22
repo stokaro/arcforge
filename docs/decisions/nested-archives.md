@@ -88,6 +88,15 @@ chain as the window's own state. A new window can follow as a modifier
 gesture (Command-double-click on macOS, as Finder opens a folder in a new
 tab or window) once there is a reason; it is not part of the first slice.
 
+### A nested archive in a Linux file manager
+
+In a read-only Linux mount, the original entry must remain a file for
+copy, drag and Open With. An explicit [address ending in `!`](../automation.md#read-an-archive-as-a-folder-on-linux)
+opens its contents in the current window. The file manager owns history
+and Back. A second visible folder for every archive would also let a
+recursive copy traverse and unpack every child. We keep that alternate
+address out of directory listings.
+
 ### Gestures
 
 The Go menu already binds Back, Forward, Open Folder and Enclosing Folder
