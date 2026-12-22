@@ -647,6 +647,9 @@ is the command's. A clone reaches SSH about 10 seconds after the clone
 starts and is deleted in a few seconds; the Quick Look check above takes
 about 6.5 minutes from clone to delete, 5.5 of them in the check.
 
+The [Finder measurements](decisions/finder-archive-volume.md#reproduce) use
+the macOS 26 and 27 images.
+
 `--keep` leaves the clone running for `python3 scripts/macos_test_vm.py
 ssh CLONE`, `status` lists the VMs and their disk use, and `clean` deletes
 every clone. To reset a golden image, rebuild it; the base image (18 to
