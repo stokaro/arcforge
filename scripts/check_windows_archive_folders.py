@@ -514,20 +514,44 @@ def round_seconds(start):
     return round(time.monotonic() - start, 1)
 
 
-def main():
+def together(mode, files):
+    os.environ["ARCFORGE_FOLDER_TRACE"] = str(Path(f"trace-two-{mode}.txt").resolve())
+    os.environ["ARCFORGE_FILL_MODE"] = mode
     source = Path("Deep folder.zip")
     with zipfile.ZipFile(source, "w") as archive:
-        # Without this file the helper would fill the folder in advance.
         archive.writestr("Read me.txt", b"early")
-        for file in range(30000):
+        for file in range(files):
             archive.writestr(f"Listing/File {file}.txt", b"")
-    many = [0.2, 0.25, 0.3, 0.25, 0.3, 0.35, 0.25, 0.3, 0.35, 0.4, 0.3, 0.4]
-    for round in range(6):
-        for mode in ["silent", "fail", "join", "join-fail"]:
-            if mode == "silent" and round > 1:
-                continue
-            interrupted(mode, round, many, 45)
-            time.sleep(0.5)
+    helper = Helper()
+    try:
+        _, view = helper.open(source)
+        start = time.monotonic()
+        programs = []
+        for _ in range(3):
+            programs.append(subprocess.Popen([sys.executable, "-IBS", "-c", LIST, str(view / "Listing")],
+                                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True))
+            time.sleep(1)
+        for number, program in enumerate(programs):
+            try:
+                output, error = program.communicate(timeout=400)
+            except subprocess.TimeoutExpired:
+                program.kill()
+                output, error = "timeout", ""
+            event(f"RESULT two mode={mode} files={files} program {number}: {output.strip()} {error[-120:]!r}"
+                  f" after {time.monotonic() - start:.1f} s")
+    finally:
+        helper.process.stdin.close()
+        try:
+            helper.process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            helper.process.kill()
+        lines = Path(os.environ["ARCFORGE_FOLDER_TRACE"]).read_text().splitlines()
+        event("\n".join(line for line in lines if "1024 last=false Ok" not in line)[:3000])
+
+
+def main():
+    together("join", 150000)
+    together("silent", 150000)
     event("Clean exit and unrelated file preserved")
 
 
