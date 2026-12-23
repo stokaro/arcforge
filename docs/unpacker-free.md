@@ -52,6 +52,7 @@ window says that ArcForge Unpacker Free does not open a gzip file alone.
 | Copy and Paste of files between an archive and Finder or another window | Extract Selected writes the selected files and folders into a folder. Paste in an empty window still opens an archive. |
 | Editing a file of the archive in another application and writing it back | Open With opens a copy. What the other application saves stays in that copy. |
 | Presets, filters and the actions after an archive operation | Not in the menus or in Settings. |
+| Open as Folder in Finder | Not in the menus or in Settings. The App Sandbox does not let it attach a volume. |
 | `afc` and the Quick Look extension | Not in the application. |
 
 What it leaves out is not in the application at all, not only hidden. The RAR

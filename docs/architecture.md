@@ -813,8 +813,9 @@ A separate `arcforge` process shows an archive as a read-only disk image
 ([why an image](decisions/finder-archive-volume.md#which-volume)). The
 direct download and the free build can do this on macOS 13 and later. The
 App Sandbox forbids it. The helper takes the same commands over its private
-pipes as on Windows. No menu command starts it yet
-([#906](https://github.com/stokaro/arcforge/issues/906)).
+pipes as on Windows. **File › Open as Folder in Finder** starts it, as does
+an archive opened from Finder when the user has
+[turned that on](automation.md#read-an-archive-as-a-folder-on-macos).
 
 ```mermaid
 flowchart LR
@@ -869,6 +870,16 @@ flowchart LR
   for its image after every attempt and detaches it. The next helper finds
   what a killed one left by the address of the image, and never touches the
   images of a running one.
+
+- **What the desktop shows.** The helper sends a list of the folders, the
+  reads that a program has waited for some seconds already, and one message
+  for each archive that changed. Every window shows them. **Stop** goes to the
+  helper past a command that is still running, because that command may be
+  what waits.
+- **Quitting.** The last window asks the helper who uses the volumes before
+  it closes. If a program does, the user decides. Otherwise the window closes
+  at once. If the desktop crashes, the helper sees its pipe close and
+  ejects everything.
 
 See [the check in virtual machines](development.md#macos-archive-folders).
 

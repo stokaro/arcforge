@@ -23,6 +23,8 @@ fn file_command(workspace: &ArchiveWorkspace) -> Option<bool> {
                 title,
                 if cfg!(windows) {
                     "Open as folder"
+                } else if cfg!(target_os = "macos") {
+                    "Open as Folder in Finder"
                 } else {
                     "Open as Folder"
                 }
@@ -136,6 +138,8 @@ fn an_archive_folder_uses_the_open_version_and_reports_omitted_entries() {
         workspace.status
     );
     assert!(workspace.status.contains("2 entries omitted"));
+    // Nothing else says so on macOS, where the status bar is hidden.
+    assert!(workspace.status_bar_visible());
 }
 
 #[test]
@@ -531,19 +535,20 @@ fn closing_a_folder_checks_the_chosen_windows_view_again() {
     let mut workspace = ArchiveWorkspace::default();
     let context = egui::Context::default();
     workspace.set_archive_folders(|_, _, _, _| unreachable!(), no_show);
-    workspace.set_windows_folder_session(
-        || {
+    workspace.set_folder_session(crate::FolderSession {
+        snapshot: || {
             vec![MountedArchive {
                 key: MountKey {
                     id: 27,
                     path: r"C:\Archives\Test.zip".into(),
                 },
                 label: "Test.zip".into(),
+                read: None,
             }]
         },
-        |_, _| Err("The archive folder was replaced.".into()),
-        |_| panic!("never close a stale folder"),
-    );
+        check: |_, _| Err("The archive folder was replaced.".into()),
+        close: |_, _| panic!("never close a stale folder"),
+    });
     workspace.poll();
     let old = workspace.archive_folders.mounts[0].key.clone();
     workspace.dispatch_command(WorkspaceCommand::UnmountArchive(old), &context);
@@ -572,6 +577,7 @@ fn archive_folder_titles_preserve_names_and_disambiguate_case_variants() {
             id: i as u64 + 1,
             path: std::path::Path::new("Archives").join(leaf),
         },
+        read: None,
     })
     .collect();
     let menus = workspace.desktop_menus();
@@ -610,4 +616,201 @@ fn archive_folder_titles_preserve_names_and_disambiguate_case_variants() {
             "Field guide.zip — mount-3"
         ]
     );
+}
+
+#[cfg(target_os = "macos")]
+mod finder {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    use super::super::temporary_copies::script_alerts;
+    use super::*;
+    use crate::lifecycle::NativeAlertAnswer::{Action, Cancel};
+    use crate::{ChangedFolder, FolderClose, FolderSession};
+    use arcforge_platform_fs::archive_folders::{LongRead, MountKey, MountedArchive};
+
+    fn folder() -> MountedArchive {
+        MountedArchive {
+            key: MountKey {
+                id: 27,
+                path: "/private/volumes/Test.zip".into(),
+            },
+            label: "Test.zip".into(),
+            read: None,
+        }
+    }
+
+    const SESSION: FolderSession = FolderSession {
+        snapshot: || vec![folder()],
+        check: |_, _| Ok(()),
+        close: |_, _| unreachable!(),
+        stop_read: |_, _| unreachable!(),
+        users: || Vec::new(),
+        changed: Vec::new,
+        dismiss: |_| unreachable!(),
+    };
+
+    fn workspace(session: FolderSession) -> ArchiveWorkspace {
+        let mut workspace = ArchiveWorkspace::default();
+        workspace.set_archive_folders(|_, _, _, _| unreachable!(), no_show);
+        workspace.set_folder_session(session);
+        workspace.poll();
+        workspace
+    }
+
+    /// Run the workspace until `done`, as the frames of its window would.
+    fn frames(
+        workspace: &mut ArchiveWorkspace,
+        context: &egui::Context,
+        mut done: impl FnMut(&mut ArchiveWorkspace) -> bool,
+    ) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !done(workspace) {
+            workspace.service_native_picker(&NoNativeParent, context);
+            workspace.poll();
+            assert!(Instant::now() < deadline, "the folder command hangs");
+            std::thread::sleep(Duration::from_millis(3));
+        }
+    }
+
+    #[test]
+    fn a_folder_in_use_is_ejected_by_force_only_after_the_user_chose_it() {
+        static FORCED: Mutex<Vec<bool>> = Mutex::new(Vec::new());
+        let context = egui::Context::default();
+        let mut workspace = workspace(FolderSession {
+            close: |key, force| {
+                assert_eq!(key.id, 27);
+                FORCED.lock().unwrap().push(force);
+                Ok(if force {
+                    FolderClose::Closed
+                } else {
+                    FolderClose::Busy("“Preview” is using the archive folder.".into())
+                })
+            },
+            ..SESSION
+        });
+        let alerts = script_alerts(&mut workspace, &[Cancel, Action(0), Action(1)]);
+        let eject = WorkspaceCommand::UnmountArchive(folder().key);
+        workspace.dispatch_command(eject.clone(), &context);
+        frames(&mut workspace, &context, |w| !w.archive_folders.busy());
+        assert_eq!(workspace.status, "The folder stays open.");
+        assert_eq!(*FORCED.lock().unwrap(), [false]);
+        workspace.dispatch_command(eject, &context);
+        frames(&mut workspace, &context, |w| !w.archive_folders.busy());
+        assert_eq!(workspace.status, "Archive folder ejected.");
+        assert_eq!(*FORCED.lock().unwrap(), [false, false, false, true]);
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        let alerts = alerts.lock().unwrap();
+        assert_eq!(alerts.len(), 3);
+        assert!(alerts[0].question.contains("“Test.zip”"));
+        assert!(alerts[0].detail.starts_with("“Preview” is using"));
+        assert_eq!(alerts[0].default_label(), "Try Again");
+        assert_eq!(alerts[0].destructive, Some(1));
+    }
+
+    #[test]
+    fn the_last_window_closes_at_once_unless_a_program_uses_a_folder() {
+        let context = egui::Context::default();
+        let mut idle = workspace(SESSION);
+        // Another window stays, and the folders stay with it.
+        idle.set_quits_with_window(false);
+        assert!(!idle.hold_window_close());
+        idle.set_quits_with_window(true);
+        frames(&mut idle, &context, |w| !w.hold_window_close());
+        assert!(idle.agreed_to_eject_folders());
+
+        let mut busy = workspace(FolderSession {
+            users: || vec![("Test.zip".into(), "Preview".into())],
+            ..SESSION
+        });
+        let alerts = script_alerts(&mut busy, &[Cancel, Action(0)]);
+        busy.set_quits_with_window(true);
+        assert!(busy.hold_window_close());
+        frames(&mut busy, &context, |w| {
+            assert!(!w.agreed_to_eject_folders());
+            w.hold_window_close();
+            w.take_window_close_canceled()
+        });
+        frames(&mut busy, &context, |w| !w.hold_window_close());
+        let alerts = alerts.lock().unwrap();
+        assert_eq!(alerts.len(), 2);
+        assert!(alerts[1].detail.contains("“Preview”"));
+        assert_eq!(alerts[1].default_label(), "Cancel");
+    }
+
+    #[test]
+    fn a_window_says_what_finder_does_not() {
+        static STOPPED: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+        let mut workspace = workspace(FolderSession {
+            snapshot: || {
+                vec![MountedArchive {
+                    read: Some(LongRead {
+                        entry: 7,
+                        name: "Late.txt".into(),
+                        decoded: 45,
+                        total: 100,
+                    }),
+                    ..folder()
+                }]
+            },
+            stop_read: |_, entry| STOPPED.lock().unwrap().push(entry),
+            changed: || {
+                vec![ChangedFolder {
+                    label: "Old.zip".into(),
+                    path: "/archives/Old.zip".into(),
+                    replaced: true,
+                }]
+            },
+            dismiss: |path| assert_eq!(path, std::path::Path::new("/archives/Old.zip")),
+            ..SESSION
+        });
+        let context = egui::Context::default();
+        context.enable_accesskit();
+        let mut frame = |click: Option<&str>| {
+            let mut events = Vec::new();
+            for _ in 0..2 {
+                let input = egui::RawInput {
+                    events: std::mem::take(&mut events),
+                    ..Default::default()
+                };
+                assert!(workspace.status_bar_visible());
+                let mut output = context.run_ui(input, |ui| workspace.folder_rows(ui));
+                output.textures_delta.clear();
+                let nodes = output.platform_output.accesskit_update.unwrap().nodes;
+                let labels: Vec<_> = nodes
+                    .iter()
+                    .filter_map(|(id, node)| Some((*id, node.label().or(node.value())?.to_owned())))
+                    .collect();
+                let Some(target) = click else {
+                    return labels.into_iter().map(|(_, label)| label).collect();
+                };
+                if let Some((id, _)) = labels.iter().find(|(_, label)| label == target) {
+                    events.push(egui::Event::AccessKitActionRequest(
+                        egui::accesskit::ActionRequest {
+                            action: egui::accesskit::Action::Click,
+                            target_tree: egui::accesskit::TreeId::ROOT,
+                            target_node: *id,
+                            data: None,
+                        },
+                    ));
+                }
+            }
+            Vec::new()
+        };
+        let shown = frame(None).join("\n");
+        assert!(
+            shown.contains("A program is waiting for “Late.txt”: 45%"),
+            "{shown}"
+        );
+        assert!(shown.contains("“Old.zip” changed."), "{shown}");
+        // This window does not show the archive.
+        assert!(!shown.contains("Extract…"), "{shown}");
+        frame(Some("Stop"));
+        assert_eq!(*STOPPED.lock().unwrap(), [7]);
+        frame(Some("Open New Version"));
+        assert_eq!(
+            workspace.take_folder_request().as_deref(),
+            Some(std::path::Path::new("/archives/Old.zip"))
+        );
+    }
 }

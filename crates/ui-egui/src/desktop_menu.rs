@@ -1233,7 +1233,7 @@ impl ArchiveWorkspace {
         focus
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     fn mounted_archives_menu(&self) -> MenuEntry {
         let mounts = &self.archive_folders.mounts;
         let enabled = !mounts.is_empty() && self.workspace_idle() && !self.blocks_selection;
@@ -1272,13 +1272,19 @@ impl ArchiveWorkspace {
                     enabled,
                     entries: vec![
                         action(
-                            "Open Folder",
+                            if cfg!(target_os = "macos") {
+                                "Show in Finder"
+                            } else {
+                                "Open Folder"
+                            },
                             enabled,
                             Command::OpenMountedFolder(mount.key.clone()),
                         ),
                         action(
                             if cfg!(windows) {
                                 "Close Folder"
+                            } else if cfg!(target_os = "macos") {
+                                "Eject"
                             } else {
                                 "Unmount"
                             },
@@ -1289,10 +1295,10 @@ impl ArchiveWorkspace {
                 }
             })
             .collect();
-        let title = if cfg!(windows) {
-            "Archive Folders"
-        } else {
+        let title = if cfg!(target_os = "linux") {
             "Mounted Archives"
+        } else {
+            "Archive Folders"
         };
         submenu(title, enabled, entries)
     }
@@ -1369,22 +1375,31 @@ impl ArchiveWorkspace {
             action("Open by Path…", state.can_open_by_path, Command::OpenByPath),
             action("Open As…", state.can_open_as, Command::OpenAs),
         ];
-        #[cfg(any(windows, target_os = "linux"))]
-        if self.archive_folders.installed() {
+        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+        if !Command::OpenAsFolder.offered_in(self.edition()) {
+            // Unpacker Free says nothing about folders.
+        } else if self.archive_folders.installed() {
             menu.push(action(
-                "Open as Folder",
+                if cfg!(target_os = "macos") {
+                    "Open as Folder in Finder"
+                } else {
+                    "Open as Folder"
+                },
                 self.can_open_as_folder(),
                 Command::OpenAsFolder,
             ));
             menu.push(self.mounted_archives_menu());
-        } else if self.archive_folders.restriction()
-            == Some(arcforge_platform_fs::archive_folders::MountRestriction::Flatpak)
-        {
-            menu.push(action(
-                "Open as Folder (no mount access in Flatpak)",
-                false,
-                Command::OpenAsFolder,
-            ));
+        } else if let Some(reason) = self.archive_folders.restriction() {
+            use arcforge_platform_fs::archive_folders::MountRestriction;
+            let title = match reason {
+                MountRestriction::Flatpak => "Open as Folder (no mount access in Flatpak)",
+                MountRestriction::OldMacOs => "Open as Folder in Finder (needs macOS 13)",
+                MountRestriction::AppStore => "Open as Folder in Finder (not in this edition)",
+                MountRestriction::Snap => "",
+            };
+            if !title.is_empty() {
+                menu.push(action(title, false, Command::OpenAsFolder));
+            }
         }
         menu.extend([
             action("Close Archive", state.can_close, Command::CloseArchive),

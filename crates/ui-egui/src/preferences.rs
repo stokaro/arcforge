@@ -52,6 +52,8 @@ pub(super) enum Change {
     ShowHiddenFiles(bool),
     #[cfg(target_os = "macos")]
     UseSystemViewerForPreviews(bool),
+    #[cfg(target_os = "macos")]
+    OpenArchivesAsFolders(bool),
     Panes {
         favorites: bool,
         inspector: bool,
@@ -211,6 +213,10 @@ impl Change {
             Self::UseSystemViewerForPreviews(use_system) => {
                 settings.set_use_system_viewer_for_previews(*use_system);
             }
+            #[cfg(target_os = "macos")]
+            Self::OpenArchivesAsFolders(folders) => {
+                settings.set_opens_archives_as_folders(*folders);
+            }
             Self::Panes {
                 favorites,
                 inspector,
@@ -279,6 +285,8 @@ impl Change {
             Self::ShowHiddenFiles(_) => "hidden files choice",
             #[cfg(target_os = "macos")]
             Self::UseSystemViewerForPreviews(_) => "preview viewer choice",
+            #[cfg(target_os = "macos")]
+            Self::OpenArchivesAsFolders(_) => "choice for archives from Finder",
             Self::Panes { .. } => "pane layout",
             Self::ListView(_) => "list view",
             Self::LargeListIcons(_) => "list icon size",

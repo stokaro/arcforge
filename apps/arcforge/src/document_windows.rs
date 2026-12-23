@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use arcforge_core::archive::source::FileKey;
+#[cfg(target_os = "macos")]
+use arcforge_core::settings::Settings;
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 use arcforge_ui_egui::ArchiveFileAction;
 use eframe::egui::{self, ViewportCommand, ViewportId};
@@ -23,7 +25,13 @@ struct Child {
 
 enum DocumentRequest {
     System(SystemRequest),
-    InWindow { path: PathBuf, target: ViewportId },
+    InWindow {
+        path: PathBuf,
+        target: ViewportId,
+    },
+    /// Open the new version of a changed archive as a folder.
+    #[cfg(target_os = "macos")]
+    NewVersion(PathBuf),
 }
 
 impl DocumentRequest {
@@ -35,6 +43,8 @@ impl DocumentRequest {
             }
             Self::System(request) => &request.paths,
             Self::InWindow { path, .. } => std::slice::from_ref(path),
+            #[cfg(target_os = "macos")]
+            Self::NewVersion(path) => std::slice::from_ref(path),
         }
     }
 }
@@ -44,6 +54,10 @@ impl DocumentRequest {
 struct ResolvedRequests {
     requests: Vec<DocumentRequest>,
     keys: HashMap<PathBuf, Option<FileKey>>,
+    /// The setting for archives that Finder opens, read with the requests,
+    /// because any window can change it.
+    #[cfg(target_os = "macos")]
+    as_folders: bool,
 }
 
 struct Routing {
@@ -62,7 +76,12 @@ impl ResolvedRequests {
             keys.entry(path)
                 .or_insert_with_key(|path| FileKey::at_path(path).ok());
         }
-        Self { requests, keys }
+        Self {
+            requests,
+            keys,
+            #[cfg(target_os = "macos")]
+            as_folders: false,
+        }
     }
 
     fn same_source(&self, first: &Path, second: &Path) -> bool {
@@ -91,6 +110,9 @@ pub(crate) struct DocumentDesktop {
     resolving: Option<Routing>,
     closing: BTreeSet<ViewportId>,
     quitting: bool,
+    /// A window that is gone has asked about the folders in Finder.
+    #[cfg(target_os = "macos")]
+    folders_agreed: bool,
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     wayland_targets: crate::wayland_drop::WaylandDropTargets,
 }
@@ -122,6 +144,8 @@ impl DocumentDesktop {
             resolving: None,
             closing: BTreeSet::new(),
             quitting: false,
+            #[cfg(target_os = "macos")]
+            folders_agreed: false,
             #[cfg(any(target_os = "linux", target_os = "freebsd"))]
             wayland_targets: Default::default(),
         }
@@ -146,6 +170,11 @@ impl DocumentDesktop {
                                 }
                                 DocumentRequest::InWindow { path, target } => {
                                     self.open_in_window(path, target, &resolved, context)
+                                }
+                                #[cfg(target_os = "macos")]
+                                DocumentRequest::NewVersion(path) => {
+                                    let action = ArchiveFileAction::NewVersionAsFolder;
+                                    self.also_as_folder(path, action, &resolved, context);
                                 }
                             }
                         }
@@ -184,10 +213,19 @@ impl DocumentDesktop {
         let paths = self.owned_paths().map(Path::to_path_buf).collect();
         let (send, receive) = mpsc::channel();
         let repaint = context.clone();
+        #[cfg(target_os = "macos")]
+        let settings = self.settings.clone();
         match std::thread::Builder::new()
             .name("archive window routing".into())
             .spawn(move || {
-                let resolved = ResolvedRequests::resolve(requests, paths);
+                #[allow(unused_mut, reason = "only macOS has the setting")]
+                let mut resolved = ResolvedRequests::resolve(requests, paths);
+                #[cfg(target_os = "macos")]
+                {
+                    resolved.as_folders = settings
+                        .and_then(|path| Settings::load(&path).ok())
+                        .is_some_and(|settings| settings.opens_archives_as_folders());
+                }
                 let _ = send.send(resolved);
                 repaint.request_repaint_of(ViewportId::ROOT);
             }) {
@@ -323,6 +361,25 @@ impl DocumentDesktop {
         context.request_repaint_of(id);
     }
 
+    fn stop_quitting(&mut self) {
+        self.quitting = false;
+        #[cfg(target_os = "macos")]
+        {
+            self.folders_agreed = false;
+        }
+    }
+
+    /// The end of the program takes the folders in Finder away. Its last
+    /// window asks first, and with Quit the first one that closes.
+    #[cfg(target_os = "macos")]
+    fn tell_quitting(&mut self, id: ViewportId) {
+        let windows = self.children.len() + usize::from(!self.root_hidden);
+        let quits = !self.folders_agreed && (self.quitting || windows == 1);
+        if let Some(workspace) = self.workspace_mut(id) {
+            workspace.set_quits_with_window(quits);
+        }
+    }
+
     fn finish_root_close(&mut self, context: &egui::Context) {
         let root = ViewportId::ROOT;
         if !self.closing.contains(&root) {
@@ -341,6 +398,10 @@ impl DocumentDesktop {
         }
         context.send_viewport_cmd(ViewportCommand::CancelClose);
         if !self.root.workspace.hold_window_close() {
+            #[cfg(target_os = "macos")]
+            {
+                self.folders_agreed |= self.root.workspace.agreed_to_eject_folders();
+            }
             self.root.workspace.save_layout(context);
             self.root.workspace.release_closed_document();
             self.closing.remove(&root);
@@ -358,16 +419,22 @@ impl DocumentDesktop {
         } else {
             return;
         };
-        if window.workspace.take_window_close_canceled() {
-            self.closing.remove(&id);
-            self.quitting = false;
-        }
+        let canceled = window.workspace.take_window_close_canceled();
         let quit = window.workspace.take_quit_request();
         let new = window.workspace.take_new_window_request();
         if let Some(path) = window.workspace.take_window_open_request() {
             self.queued
                 .push(DocumentRequest::InWindow { path, target: id });
             context.request_repaint_of(ViewportId::ROOT);
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(path) = window.workspace.take_folder_request() {
+            self.queued.push(DocumentRequest::NewVersion(path));
+            context.request_repaint_of(ViewportId::ROOT);
+        }
+        if canceled {
+            self.closing.remove(&id);
+            self.stop_quitting();
         }
         if quit {
             self.quitting = true;
@@ -539,6 +606,23 @@ impl DocumentDesktop {
         context.request_repaint_of(ViewportId::ROOT);
     }
 
+    /// Finder comes forward with the folder, so the window stays behind it.
+    #[cfg(target_os = "macos")]
+    fn also_as_folder(
+        &mut self,
+        path: PathBuf,
+        action: ArchiveFileAction,
+        resolved: &ResolvedRequests,
+        context: &egui::Context,
+    ) {
+        let request = SystemRequest {
+            paths: vec![path],
+            activated: true,
+            ..Default::default()
+        };
+        self.archive_action_request(request, action, resolved, context);
+    }
+
     fn open_request(
         &mut self,
         request: SystemRequest,
@@ -606,6 +690,13 @@ impl DocumentDesktop {
         }
         let mut activated = None;
         for path in request.paths {
+            // An open in the background shows nothing in front.
+            #[cfg(target_os = "macos")]
+            if resolved.as_folders && request.activated {
+                let action = ArchiveFileAction::AlsoAsFolder;
+                self.also_as_folder(path, action, resolved, context);
+                continue;
+            }
             let id = if let Some((id, window)) = self.window_holding(&path, resolved) {
                 window.workspace.note_repeated_system_open();
                 id
@@ -781,7 +872,7 @@ impl eframe::App for DocumentDesktop {
         };
         if canceled {
             self.closing.remove(&id);
-            self.quitting = false;
+            self.stop_quitting();
             context.send_viewport_cmd(ViewportCommand::CancelClose);
             ui.input_mut(|input| {
                 if let Some(viewport) = input.raw.viewports.get_mut(&id) {
@@ -791,6 +882,8 @@ impl eframe::App for DocumentDesktop {
                 }
             });
         }
+        #[cfg(target_os = "macos")]
+        self.tell_quitting(id);
         let native_close = ui.input(|input| input.viewport().close_requested());
         if native_close {
             self.closing.insert(id);
@@ -807,6 +900,10 @@ impl eframe::App for DocumentDesktop {
         if let Some(child) = self.children.get_mut(&id) {
             if self.closing.contains(&id) && !child.window.workspace.hold_window_close() {
                 child.window.workspace.save_layout(&context);
+                #[cfg(target_os = "macos")]
+                {
+                    self.folders_agreed |= child.window.workspace.agreed_to_eject_folders();
+                }
                 self.children.remove(&id);
                 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
                 self.wayland_targets.forget(id);

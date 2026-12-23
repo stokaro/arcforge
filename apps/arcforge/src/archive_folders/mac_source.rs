@@ -1,20 +1,20 @@
 //! The bytes of a disk image: a computed HFS+ volume around the files of an
 //! archive. The helper has no password store and never asks for a password.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use arcforge_core::archive::folder_index::{FolderIndex, FolderPlatform, ItemId};
 use arcforge_core::archive::folder_volume::{FolderVolume, VolumeLabel, VolumePart};
 use arcforge_core::archive::{
     ArchiveError, ArchiveLimits, CacheLimits, CancellationToken, DecodedCache, EntryId,
-    ExtractionLimits, FilenamePolicy, FolderReaders, FolderStream, FolderStreams, PositionedMember,
-    PositionedReads, StreamLimits, StreamWindow, open_archive,
+    ExtractionLimits, FilenamePolicy, FolderReadProgress, FolderReaders, FolderStream,
+    FolderStreams, PositionedMember, PositionedReads, StreamLimits, StreamWindow, open_archive,
 };
 use arcforge_platform_macos::archive_volumes::{Pin, Source};
 
@@ -39,6 +39,99 @@ const WINDOW: StreamWindow = StreamWindow {
 
 /// A disk image has no open or close. Remember how these files are read.
 const RECENT: usize = 64;
+
+/// The desktop names a file that a program has waited for this long.
+const LONG: Duration = Duration::from_secs(2);
+
+/// A program can go on asking for a file that the user stopped. It gets
+/// errors until it has not asked for this long.
+const QUIET: Duration = Duration::from_secs(5);
+
+/// A file that a program waits for.
+struct Wait {
+    entry: EntryId,
+    readers: usize,
+    since: Instant,
+    decoded: u64,
+    total: u64,
+    cancel: CancellationToken,
+}
+
+/// The files that programs wait for, and those that the user stopped.
+#[derive(Default)]
+struct Waits {
+    running: BTreeMap<ItemId, Wait>,
+    stopped: BTreeMap<ItemId, Instant>,
+}
+
+/// One read of a file.
+struct Waiting<'a> {
+    waits: &'a Mutex<Waits>,
+    item: ItemId,
+    cancel: CancellationToken,
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        let mut waits = lock(self.waits);
+        if let Some(wait) = waits.running.get_mut(&self.item) {
+            wait.readers -= 1;
+            if wait.readers == 0 {
+                waits.running.remove(&self.item);
+            }
+        }
+    }
+}
+
+impl Waits {
+    /// Count a read in, unless the user has just stopped this file.
+    fn begin<'a>(
+        waits: &'a Mutex<Self>,
+        item: ItemId,
+        entry: EntryId,
+        cancel: &CancellationToken,
+        now: Instant,
+    ) -> Result<Waiting<'a>, ArchiveError> {
+        let mut all = lock(waits);
+        all.stopped
+            .retain(|_, last| now.duration_since(*last) < QUIET);
+        if let Some(last) = all.stopped.get_mut(&item) {
+            *last = now;
+            return Err(ArchiveError::Cancelled);
+        }
+        let wait = all.running.entry(item).or_insert_with(|| Wait {
+            entry,
+            readers: 0,
+            since: now,
+            decoded: 0,
+            total: 0,
+            cancel: cancel.child(),
+        });
+        wait.readers += 1;
+        // An eject can come first. Some decoders see only their own token.
+        if cancel.is_cancelled() {
+            wait.cancel.cancel();
+        }
+        let cancel = wait.cancel.clone();
+        Ok(Waiting {
+            waits,
+            item,
+            cancel,
+        })
+    }
+
+    fn report(&mut self, item: ItemId, at: &FolderReadProgress<'_>) {
+        if let Some(wait) = self.running.get_mut(&item) {
+            (wait.decoded, wait.total) = (at.decoded, at.total);
+        }
+    }
+
+    fn cancel_all(&self) {
+        for wait in self.running.values() {
+            wait.cancel.cancel();
+        }
+    }
+}
 
 /// How macOS reads one file.
 #[derive(Clone)]
@@ -99,6 +192,15 @@ pub(super) struct Archive {
     moving: Mutex<()>,
     /// Canceled while the volume is ejected.
     cancel: Mutex<CancellationToken>,
+    waits: Arc<Mutex<Waits>>,
+}
+
+/// The file that a program has waited for longest.
+pub(super) struct LongRead {
+    pub entry: EntryId,
+    pub name: String,
+    pub decoded: u64,
+    pub total: u64,
 }
 
 /// The archive at one place.
@@ -108,6 +210,7 @@ struct Opened {
     streams: FolderStreams<ArchiveError>,
     recent: Mutex<VecDeque<Arc<File>>>,
     omitted: u64,
+    waits: Arc<Mutex<Waits>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -122,7 +225,9 @@ impl Archive {
     ) -> io::Result<Self> {
         let pin = Pin::new(path)?;
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let opened = Opened::load(path, &name, expected, cancel).map_err(io::Error::other)?;
+        let waits = Arc::default();
+        let opened =
+            Opened::load(path, &name, expected, &waits, cancel).map_err(io::Error::other)?;
         if !pin.is_at(path) {
             return Err(io::Error::other("The archive changed. Open it again."));
         }
@@ -132,7 +237,38 @@ impl Archive {
             opened: RwLock::new(Arc::new(opened)),
             moving: Mutex::default(),
             cancel: Mutex::default(),
+            waits,
         })
+    }
+
+    /// A file whose data comes late in the archive can take minutes.
+    pub(super) fn long_read(&self, now: Instant) -> Option<LongRead> {
+        let waits = lock(&self.waits);
+        let (item, wait) = waits
+            .running
+            .iter()
+            .filter(|(_, wait)| now.duration_since(wait.since) >= LONG)
+            .min_by_key(|(_, wait)| wait.since)?;
+        let opened = self.opened();
+        let name = opened.decoder.volume.index().item(*item)?.name().to_owned();
+        Some(LongRead {
+            entry: wait.entry,
+            name,
+            decoded: wait.decoded,
+            total: wait.total,
+        })
+    }
+
+    /// Give the programs that wait for this file an error.
+    pub(super) fn stop_read(&self, entry: EntryId, now: Instant) {
+        let mut waits = lock(&self.waits);
+        let Waits { running, stopped } = &mut *waits;
+        for (item, wait) in running {
+            if wait.entry == entry {
+                wait.cancel.cancel();
+                stopped.insert(*item, now);
+            }
+        }
     }
 
     pub(super) fn omitted(&self) -> u64 {
@@ -155,7 +291,7 @@ impl Archive {
             return Ok(now);
         }
         let path = self.pin.path().ok_or(ArchiveError::SourceChanged)?;
-        let next = Opened::load(&path, &self.name, None, cancel)?;
+        let next = Opened::load(&path, &self.name, None, &self.waits, cancel)?;
         let (old, new) = (&now.decoder.volume, &next.decoder.volume);
         if !new.index().same_listing(old.index())
             || new.len() != old.len()
@@ -179,6 +315,7 @@ impl Opened {
         path: &Path,
         name: &str,
         expected: Option<(&str, Option<&str>)>,
+        waits: &Arc<Mutex<Waits>>,
         cancel: &CancellationToken,
     ) -> Result<Self, ArchiveError> {
         let limits = ArchiveLimits::user_started();
@@ -220,6 +357,7 @@ impl Opened {
             // One decoder always remains for other files.
             streams: FolderStreams::new(READERS - 1, WINDOW, |error| error),
             recent: Mutex::default(),
+            waits: Arc::clone(waits),
         })
     }
 
@@ -269,12 +407,14 @@ impl Opened {
             return Ok(Mode::Copy);
         }
         let (decoder, item) = (Arc::clone(&self.decoder), file.item);
+        let waits = Arc::clone(&self.waits);
         let stream = self.streams.start_at(start, move |output| {
             let (limits, mut sink) = (StreamLimits::for_folders(), output.from_start());
             let index = decoder.volume.index();
             let cancel = output.cancel();
             let readers = &decoder.readers;
-            readers.stream(index, item, &limits, cancel, &mut |_| {}, &mut sink)
+            let mut report = |at: FolderReadProgress<'_>| lock(&waits).report(item, &at);
+            readers.stream(index, item, &limits, cancel, &mut report, &mut sink)
         });
         Ok(stream.map_or(Mode::Copy, |stream| Mode::Stream(Arc::new(stream))))
     }
@@ -296,8 +436,13 @@ impl Opened {
                 None => mode.insert(self.choose(&file, offset, cancel)?).clone(),
             }
         };
+        if let Mode::Direct(member) = mode {
+            return member.read_at(offset, length, &limits, cancel);
+        }
+        let waiting = Waits::begin(&self.waits, item, file.entry, cancel, Instant::now())?;
+        let cancel = &waiting.cancel;
         match mode {
-            Mode::Direct(member) => return member.read_at(offset, length, &limits, cancel),
+            Mode::Direct(_) => {}
             Mode::Stream(stream) => match stream.read(offset, length, file.size, cancel) {
                 Ok(Some(bytes)) => {
                     let end = offset + length as u64;
@@ -308,8 +453,9 @@ impl Opened {
                 // start another.
                 Ok(None) => file.leave(&stream, Some(Mode::Copy)),
                 Err(error) => {
-                    // A disk can recover. Damaged data stays as it is.
-                    if matches!(error, ArchiveError::Io(_)) {
+                    // A disk can recover, and the user stops only what runs
+                    // now. Damaged data stays as it is.
+                    if matches!(error, ArchiveError::Io(_) | ArchiveError::Cancelled) {
                         file.leave(&stream, None);
                     }
                     return Err(error);
@@ -319,7 +465,8 @@ impl Opened {
         }
         let (index, readers) = (self.decoder.volume.index(), &self.decoder.readers);
         let limits = StreamLimits::for_folders();
-        readers.read_at(index, item, offset, length, &limits, cancel, &mut |_| {})
+        let mut report = |at: FolderReadProgress<'_>| lock(&self.waits).report(item, &at);
+        readers.read_at(index, item, offset, length, &limits, cancel, &mut report)
     }
 }
 
@@ -355,6 +502,7 @@ impl Source for Archive {
 
     fn pause(&self) {
         lock(&self.cancel).cancel();
+        lock(&self.waits).cancel_all();
     }
 
     fn resume(&self) {
@@ -601,6 +749,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        arcforge_variant = "unpacker-free",
+        ignore = "it opens no protected archive"
+    )]
     fn a_locked_file_is_left_out_and_counted() {
         let work = Work::new();
         work.write(&[("Open.txt", b"open"), ("Locked.txt", b"locked")]);

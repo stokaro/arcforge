@@ -19,6 +19,11 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 
 ## macOS
 
+**File › Open as Folder in Finder** opens a read-only volume in Finder.
+**File › Archive Folders** lists the open ones, each with **Show in Finder**
+and **Eject**, and with **Stop Reading** while a program waits for a file. See
+[Archive folders on macOS](automation.md#read-an-archive-as-a-folder-on-macos).
+
 <!-- commands: macos -->
 
 | Menu | Command | Shortcut |
@@ -40,6 +45,8 @@ The macOS build that GitHub publishes is the [free edition](install-macos.md#wha
 | File | Open by Path… |  |
 | File › Open Recent | Clear Recent Archives |  |
 | File | Open As… |  |
+| File | Open as Folder in Finder |  |
+| File › Archive Folders | No Open Folders |  |
 | File | Quick Look | Command-Y |
 | File | Close Archive | Command-W |
 | File | Extract All… | Command-R |

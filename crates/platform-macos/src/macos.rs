@@ -479,6 +479,9 @@ enum Action {
     ClearCollection,
     InstallSpotlight,
     RemoveSpotlight,
+    OpenAsFolder,
+    ArchiveFolder,
+    StopFolderRead,
 }
 
 /// The tags of the View > Sort By and View > Columns items for each
@@ -495,6 +498,20 @@ const EXTRACT_PRESET_TAG: isize = 1600;
 const OPEN_RECENT_TAG: isize = 1800;
 const REMOVE_RECENT_TAG: isize = 1900;
 const RECENT_TAG_COUNT: usize = 100;
+/// Three items for each folder. The helper keeps 32 folders at most.
+const FOLDER_TAG: isize = 2000;
+const FOLDER_ITEMS: [crate::FolderItem; 3] = [
+    crate::FolderItem::Show,
+    crate::FolderItem::Eject,
+    crate::FolderItem::StopRead,
+];
+
+/// The position of a folder in the state's list, and what its item does.
+fn folder_item(tag: isize) -> Option<(usize, crate::FolderItem)> {
+    let index = usize::try_from(tag.checked_sub(FOLDER_TAG)?).ok()?;
+    let item = FOLDER_ITEMS[index % FOLDER_ITEMS.len()];
+    (index < 32 * FOLDER_ITEMS.len()).then_some((index / FOLDER_ITEMS.len(), item))
+}
 
 fn recent_index(tag: isize, base: isize) -> Option<usize> {
     let index = usize::try_from(tag.checked_sub(base)?).ok()?;
@@ -577,6 +594,11 @@ impl Action {
                     .0
                     .clone(),
             )),
+            Self::ArchiveFolder | Self::StopFolderRead => {
+                let (index, item) = folder_item(tag)?;
+                let folder = state.archive_folders.get(index)?;
+                Some(Command::ArchiveFolder(folder.id, item))
+            }
             Self::RemoveRecentArchive => Some(Command::RemoveRecentArchive(
                 state
                     .recent_archives
@@ -705,6 +727,11 @@ impl Action {
             117 => Self::ClearCollection,
             118 => Self::InstallSpotlight,
             119 => Self::RemoveSpotlight,
+            120 => Self::OpenAsFolder,
+            tag if let Some((_, item)) = folder_item(tag) => match item {
+                crate::FolderItem::StopRead => Self::StopFolderRead,
+                _ => Self::ArchiveFolder,
+            },
             tag if recent_index(tag, OPEN_RECENT_TAG).is_some() => Self::OpenRecentArchive,
             tag if recent_index(tag, REMOVE_RECENT_TAG).is_some() => Self::RemoveRecentArchive,
             tag if preset(tag, CREATE_PRESET_TAG).is_some() => Self::CreatePreset,
@@ -761,6 +788,10 @@ impl Action {
             Self::ConvertArchive => state.can_convert_archive,
             Self::Reopen => state.can_reopen,
             Self::OpenAs => state.can_open_as,
+            Self::OpenAsFolder => state.can_open_as_folder,
+            Self::ArchiveFolder => state.can_use_folders,
+            // A running task does not block it.
+            Self::StopFolderRead => true,
             Self::ArchivePassword => state.can_change_password,
             Self::ForgetPassword => state.can_forget_password,
             Self::ForgetAllPasswords => state.can_forget_all_passwords,
@@ -848,7 +879,10 @@ impl Action {
             Self::Open => Command::OpenArchive,
             Self::OpenByPath => Command::OpenByPath,
             Self::ClearRecentArchives => Command::ClearRecentArchives,
-            Self::OpenRecentArchive | Self::RemoveRecentArchive => return None,
+            Self::OpenRecentArchive
+            | Self::RemoveRecentArchive
+            | Self::ArchiveFolder
+            | Self::StopFolderRead => return None,
             Self::Settings => Command::OpenSettings,
             Self::ZipWriteLimits => Command::ZipWriteLimits,
             Self::MacMetadata => Command::MacMetadata,
@@ -875,6 +909,7 @@ impl Action {
             Self::ConvertArchive => Command::ConvertArchive,
             Self::Reopen => Command::ReopenArchive,
             Self::OpenAs => Command::OpenAs,
+            Self::OpenAsFolder => Command::OpenAsFolder,
             Self::ArchivePassword => Command::ArchivePassword,
             Self::ForgetPassword => Command::ForgetRememberedPassword,
             Self::ForgetAllPasswords => Command::ForgetAllRememberedPasswords,
@@ -994,6 +1029,8 @@ struct TargetIvars {
     /// The submenus of the File menu that list the saved presets.
     preset_menus: RefCell<Vec<(PresetList, Retained<NSMenu>)>>,
     recent_menu: OnceCell<Retained<NSMenu>>,
+    folder_menu: OnceCell<Retained<NSMenu>>,
+    open_as_folder: OnceCell<Retained<NSMenuItem>>,
     /// Whether new menu items are kept in `menu_items` for state updates.
     /// Items built for the customization sheet's palette are not: the sheet
     /// builds a fresh set each time it opens.
@@ -1684,6 +1721,8 @@ impl ShellTarget {
             menu_items: RefCell::new(Vec::new()),
             preset_menus: RefCell::new(Vec::new()),
             recent_menu: OnceCell::new(),
+            folder_menu: OnceCell::new(),
+            open_as_folder: OnceCell::new(),
             register_items: Cell::new(true),
             edition: edition.name.map(str::to_owned),
             application: edition.application.to_owned(),
@@ -2248,6 +2287,46 @@ impl ShellTarget {
             "",
             Action::ClearRecentArchives,
         );
+    }
+
+    /// File > Archive Folders: each open folder with its own commands.
+    fn update_folder_menu(&self, menu: &NSMenu, state: &State) {
+        self.ivars().menu_items.borrow_mut().retain(|(action, _)| {
+            !matches!(action, Action::ArchiveFolder | Action::StopFolderRead)
+        });
+        for item in menu.itemArray() {
+            menu.removeItem(&item);
+        }
+        for (folder, index) in state.archive_folders.iter().zip(0..) {
+            let commands = new_menu(self.mtm(), &folder.title);
+            let waits = folder.waits_for.as_deref();
+            for (title, action, offset) in [
+                (Some("Show in Finder".to_owned()), Action::ArchiveFolder, 0),
+                (Some("Eject".to_owned()), Action::ArchiveFolder, 1),
+                (
+                    waits.map(|name| format!("Stop Reading “{name}”")),
+                    Action::StopFolderRead,
+                    2,
+                ),
+            ] {
+                if let Some(title) = title {
+                    let item = self.add_menu_item(&commands, &title, "", action);
+                    item.setTag(FOLDER_TAG + index * FOLDER_ITEMS.len() as isize + offset);
+                }
+            }
+            add_submenu(menu, &folder.title, &commands, self.mtm());
+        }
+        if state.archive_folders.is_empty() {
+            self.add_menu_item(menu, "No Open Folders", "", Action::Unavailable);
+        }
+    }
+
+    /// Say why the command is not there for this edition or this Mac.
+    fn explain_folders(&self, state: &State) {
+        if let Some(item) = self.ivars().open_as_folder.get() {
+            let reason = state.no_folders.map(NSString::from_str);
+            item.setToolTip(reason.as_deref());
+        }
     }
 
     /// List the folders the user added below Downloads (#67). The menu
@@ -2990,6 +3069,17 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     add_submenu(&file, "Open Recent", recent, mtm);
     // The other ways to read a file whose Info lists "Can also open as".
     target.add_menu_item(&file, "Open As…", "", Action::OpenAs);
+    if !target.leaves_out(Action::OpenAsFolder) {
+        let title = "Open as Folder in Finder";
+        let item = target.add_menu_item(&file, title, "", Action::OpenAsFolder);
+        target.ivars().open_as_folder.get_or_init(|| item);
+        let folders = target
+            .ivars()
+            .folder_menu
+            .get_or_init(|| new_menu(mtm, "Archive Folders"));
+        target.update_folder_menu(folders, &target.ivars().state.borrow());
+        add_submenu(&file, "Archive Folders", folders, mtm);
+    }
     // Finder's File menu has it with the same key.
     target.add_menu_item(&file, "Quick Look", "y", Action::QuickLook);
     target.add_menu_item(&file, "Close Archive", "w", Action::Close);
@@ -4764,6 +4854,14 @@ impl NativeShell {
             && let Some(menu) = self.target.ivars().recent_menu.get()
         {
             self.target.update_recent_menu(menu, state);
+        }
+        if before.archive_folders != state.archive_folders
+            && let Some(menu) = self.target.ivars().folder_menu.get()
+        {
+            self.target.update_folder_menu(menu, state);
+        }
+        if before.no_folders != state.no_folders {
+            self.target.explain_folders(state);
         }
         if before.move_places != state.move_places
             || before.can_move_archive != state.can_move_archive

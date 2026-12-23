@@ -914,10 +914,9 @@ impl CancellationToken {
     }
 
     /// A token that is canceled when this one is, and can also be
-    /// canceled alone. Its [`shared_flag`](Self::shared_flag) is its own,
-    /// so whoever made it sets that flag when this token is canceled, for
-    /// a reader library that sees only the flag.
-    pub(crate) fn child(&self) -> Self {
+    /// canceled alone. Some reader libraries see only its own flag, so
+    /// whoever made it also cancels it when this token is canceled.
+    pub fn child(&self) -> Self {
         Self {
             flag: Arc::default(),
             parent: Some(Arc::new(self.clone())),

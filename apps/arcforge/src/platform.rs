@@ -1226,6 +1226,27 @@ impl NativeShell {
                         arcforge_platform_macos::Command::ContextMenuChoice(choice) => {
                             workspace.answer_context_menu(choice, context);
                         }
+                        arcforge_platform_macos::Command::ArchiveFolder(id, item) => {
+                            use arcforge_platform_macos::FolderItem;
+                            use arcforge_ui_egui::WorkspaceCommand;
+                            // The menu may be older than the list.
+                            let folders = workspace.open_archive_folders();
+                            let folder = folders.iter().find(|folder| folder.key.id == id);
+                            let command = folder.and_then(|folder| {
+                                let key = folder.key.clone();
+                                Some(match item {
+                                    FolderItem::Show => WorkspaceCommand::OpenMountedFolder(key),
+                                    FolderItem::Eject => WorkspaceCommand::UnmountArchive(key),
+                                    FolderItem::StopRead => WorkspaceCommand::StopFolderRead(
+                                        key,
+                                        folder.read.as_ref()?.entry,
+                                    ),
+                                })
+                            });
+                            if let Some(command) = command {
+                                workspace.dispatch_command(command, context);
+                            }
+                        }
                         arcforge_platform_macos::Command::OpenRecentArchive(path) => {
                             workspace.open_recent_archive(path, context);
                         }
@@ -2713,6 +2734,7 @@ fn workspace_command(
     use arcforge_ui_egui::{Column, FilterStart, HelpItem, WorkspaceCommand as Workspace};
     Some(match command {
         Native::ContextMenuChoice(_)
+        | Native::ArchiveFolder(..)
         | Native::OpenRecentArchive(_)
         | Native::RemoveRecentArchive(_)
         | Native::ClearRecentArchives
@@ -2731,6 +2753,7 @@ fn workspace_command(
         Native::OpenArchive => Workspace::OpenArchive,
         Native::OpenByPath => Workspace::OpenByPath,
         Native::OpenAs => Workspace::OpenAs,
+        Native::OpenAsFolder => Workspace::OpenAsFolder,
         Native::ArchivePassword => Workspace::ArchivePassword,
         Native::ForgetRememberedPassword => Workspace::ForgetRememberedPassword,
         Native::ForgetAllRememberedPasswords => Workspace::ForgetAllRememberedPasswords,
@@ -2992,6 +3015,21 @@ fn native_state(
         can_open: state.can_open,
         can_open_by_path: state.can_open_by_path,
         recent_archives: workspace.recent_archive_items().collect(),
+        can_open_as_folder: state.can_open_as_folder,
+        no_folders: workspace.archive_folder_restriction(),
+        can_use_folders: state.can_use_folders,
+        archive_folders: workspace
+            .open_archive_folders()
+            .iter()
+            .map(|folder| arcforge_platform_macos::OpenFolder {
+                id: folder.key.id,
+                title: arcforge_core::archive::escape_display(&folder.label),
+                waits_for: folder
+                    .read
+                    .as_ref()
+                    .map(|read| arcforge_core::archive::escape_display(&read.name)),
+            })
+            .collect(),
         can_choose_write_limits: state.can_choose_write_limits,
         can_choose_mac_metadata: state.can_choose_mac_metadata,
         can_close: state.can_close,

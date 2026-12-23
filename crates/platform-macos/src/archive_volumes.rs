@@ -104,6 +104,11 @@ const LOCK: &str = "lock";
 /// A process makes the lock right after its folder.
 const STARTING: Duration = Duration::from_secs(60);
 
+/// `diskimagesiod` reads an image from a server since macOS 13.
+pub fn supported() -> bool {
+    objc2::available!(macos = 13.0)
+}
+
 /// The volumes of one process, in a folder that no other account can enter.
 pub struct Root {
     base: PathBuf,
@@ -215,17 +220,17 @@ fn eject(view: &View, force: bool) -> io::Result<()> {
         return view.image.detach();
     }
     // The eject would fail, but only after its reads were lost.
+    let busy = |text: String| io::Error::new(io::ErrorKind::ResourceBusy, text);
     if let Some(program) = image::user(point) {
-        return Err(io::Error::new(
-            io::ErrorKind::ResourceBusy,
-            format!("\u{201c}{program}\u{201d} is using the archive folder."),
-        ));
+        return Err(busy(format!(
+            "\u{201c}{program}\u{201d} is using the archive folder."
+        )));
     }
     view.source.pause();
     image::eject(point).or_else(|error| {
         // Finder can be faster.
         if image::is_mounted(point) {
-            Err(error)
+            Err(busy(error.to_string()))
         } else {
             view.image.detach()
         }
@@ -342,8 +347,33 @@ impl Root {
         Ok(())
     }
 
-    /// Eject the volumes of archives that somebody deleted or changed. They
-    /// can only show errors. A program that uses one keeps it until then.
+    /// The volumes that a program uses, and its name.
+    pub fn users(&self) -> Vec<(String, String)> {
+        let user = |view: &View| {
+            let program = image::user(&view.folder.path)?;
+            Some((view.folder.label.clone(), program))
+        };
+        self.views.values().filter_map(user).collect()
+    }
+
+    /// Whether the archive is still the file that the volume shows.
+    pub fn is_current(&self, id: u64) -> bool {
+        self.views
+            .get(&id)
+            .is_some_and(|view| view.source.current())
+    }
+
+    /// Volumes that can only show errors, because somebody deleted or
+    /// changed the archive.
+    pub fn lost(&self) -> Vec<u64> {
+        let lost = |view: &View| view.watch.lost.load(Ordering::Acquire);
+        let rows = self.views.iter();
+        rows.filter_map(|(id, view)| lost(view).then_some(*id))
+            .collect()
+    }
+
+    /// Eject the volumes of lost archives. A program that uses one keeps it
+    /// until then.
     pub fn close_lost(&mut self) {
         let lost = |view: &View| {
             view.watch.lost.load(Ordering::Acquire)
@@ -489,7 +519,13 @@ mod tests {
         lock.lock().unwrap();
         assert!(!is_abandoned(&base));
         drop(lock);
-        assert!(is_abandoned(&base));
+        // A program that another test starts just now can hold the lock
+        // for a moment.
+        let end = Instant::now() + Duration::from_secs(10);
+        while !is_abandoned(&base) {
+            assert!(Instant::now() < end);
+            thread::sleep(Duration::from_millis(5));
+        }
         assert!(remove(&base).is_err());
         assert!(is_abandoned(&base));
         fs::remove_dir(held).unwrap();

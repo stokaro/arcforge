@@ -42,8 +42,15 @@ pub(super) struct SystemOpen {
 /// Work the user explicitly requested for an archive in a file manager.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ArchiveFileAction {
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     OpenAsFolder,
+    /// The setting asks for a folder, and the user has only opened the file.
+    /// An archive that cannot be one is no error.
+    #[cfg(target_os = "macos")]
+    AlsoAsFolder,
+    /// The archive changed. Its old view may still be in the window.
+    #[cfg(target_os = "macos")]
+    NewVersionAsFolder,
     Extract,
     Test,
     /// Extract everything with a preset: an archive dropped on a preset in
@@ -54,6 +61,9 @@ pub enum ArchiveFileAction {
 pub(super) enum PendingFileAction {
     Opening(PathBuf, ArchiveFileAction),
     Ready(ArchiveFileAction),
+    /// The window reads the archive again.
+    #[cfg(target_os = "macos")]
+    Reloading(ArchiveFileAction),
 }
 
 /// The files of a request that were left out, shown once its first opens.
@@ -343,6 +353,12 @@ impl ArchiveWorkspace {
             self.open_routed_archive(path, context);
             return;
         };
+        #[cfg(target_os = "macos")]
+        let action = match action {
+            // It is read now.
+            ArchiveFileAction::NewVersionAsFolder => ArchiveFileAction::OpenAsFolder,
+            action => action,
+        };
         self.open_routed_archive(path.clone(), context);
         if self
             .opening_document
@@ -370,6 +386,18 @@ impl ArchiveWorkspace {
                 if !self.archive_window_paths().any(|source| source == path) =>
             {
                 self.file_manager_action = None;
+            }
+            #[cfg(target_os = "macos")]
+            Some(PendingFileAction::Reloading(_))
+                if self.reloading.is_some() || !self.workspace_idle() => {}
+            #[cfg(target_os = "macos")]
+            Some(PendingFileAction::Reloading(action)) => {
+                let action = *action;
+                self.file_manager_action = None;
+                // Canceled or failed, which the window has said already.
+                if !self.source_changed {
+                    self.run_file_manager_action(action, context);
+                }
             }
             Some(PendingFileAction::Ready(action)) => {
                 let action = *action;
@@ -424,7 +452,23 @@ impl ArchiveWorkspace {
     fn run_file_manager_action(&mut self, action: ArchiveFileAction, context: &egui::Context) {
         let state = self.toolbar_state();
         let command = match action {
-            #[cfg(any(windows, target_os = "linux"))]
+            #[cfg(target_os = "macos")]
+            ArchiveFileAction::AlsoAsFolder => {
+                if !self.can_open_as_folder() {
+                    return;
+                }
+                super::WorkspaceCommand::OpenAsFolder
+            }
+            #[cfg(target_os = "macos")]
+            ArchiveFileAction::NewVersionAsFolder => {
+                self.source_changed = true;
+                self.reopen(context);
+                self.file_manager_action = Some(PendingFileAction::Reloading(
+                    ArchiveFileAction::OpenAsFolder,
+                ));
+                return;
+            }
+            #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
             ArchiveFileAction::OpenAsFolder => {
                 if let Some(reason) = self.archive_folders.restriction() {
                     self.error = Some(reason.explanation().into());

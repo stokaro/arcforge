@@ -889,6 +889,24 @@ pub enum WorkspaceControl {
     ToolbarOverflow,
 }
 
+/// What a folder's submenu offers.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FolderItem {
+    Show,
+    Eject,
+    /// Give the programs that wait for its slowest file an error.
+    StopRead,
+}
+
+/// An archive that is open as a folder in Finder.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct OpenFolder {
+    pub id: u64,
+    pub title: String,
+    /// A file that a program has waited for long.
+    pub waits_for: Option<String>,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Command {
     PortableCleanup,
@@ -903,6 +921,10 @@ pub enum Command {
     ConvertArchive,
     /// File > Open As…: open the archive file another way (#53).
     OpenAs,
+    /// File > Open as Folder in Finder (#906).
+    OpenAsFolder,
+    /// File > Archive Folders: what to do with the folder with this ID.
+    ArchiveFolder(u64, FolderItem),
     /// File > Set Password…: a new password for the open archive's files,
     /// or none (#77).
     ArchivePassword,
@@ -1212,6 +1234,12 @@ pub struct State {
     pub can_open: bool,
     pub can_open_by_path: bool,
     pub recent_archives: Vec<(std::path::PathBuf, String)>,
+    pub can_open_as_folder: bool,
+    /// Why this edition or this Mac has no archive folders.
+    pub no_folders: Option<&'static str>,
+    pub archive_folders: Vec<OpenFolder>,
+    /// No other task blocks the commands of the open folders.
+    pub can_use_folders: bool,
     pub can_choose_write_limits: bool,
     pub can_choose_mac_metadata: bool,
     pub can_close: bool,
@@ -1336,6 +1364,10 @@ impl Default for State {
             can_open: true,
             can_open_by_path: true,
             recent_archives: Vec::new(),
+            can_open_as_folder: false,
+            no_folders: None,
+            archive_folders: Vec::new(),
+            can_use_folders: false,
             can_choose_write_limits: true,
             can_choose_mac_metadata: true,
             can_close: false,

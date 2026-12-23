@@ -1166,6 +1166,10 @@ impl ArchiveWorkspace {
             self.ask_transition(Transition::CloseWindow);
             return true;
         }
+        #[cfg(target_os = "macos")]
+        if self.hold_quit_for_folders() {
+            return true;
+        }
         // Copies for other apps are released first; a changed one is
         // asked about before ArcForge quits.
         self.hold_exit()
