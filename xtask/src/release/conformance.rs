@@ -640,6 +640,9 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/disk/apfs.img.gz#disk" => {
             include_bytes!("../../../tests/fixtures/disk/apfs.img.gz")
         }
+        "tests/fixtures/disk/apfs-snapshots.img.gz#disk" => {
+            include_bytes!("../../../tests/fixtures/disk/apfs-snapshots.img.gz")
+        }
         "tests/fixtures/disk/vdi-dynamic.img.gz#disk" => {
             include_bytes!("../../../tests/fixtures/disk/vdi-dynamic.img.gz")
         }
