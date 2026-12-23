@@ -3,16 +3,22 @@
 //! finds each volume; a volume's own object map finds the nodes of its
 //! file-system tree. ArcForge walks that tree whole, checks every node's
 //! checksum, type and level, and reaches each record from the root folder.
-//! Encrypted and sealed volumes and Fusion containers are refused, and
-//! snapshots are named; none is read in part.
+//! Encrypted and sealed volumes and Fusion containers are refused; none is
+//! read in part. A volume's snapshots are a view of their own, and a volume
+//! marked to go back to one of them shows the files of that snapshot.
 mod btree;
 mod files;
+mod snapshots;
 
 use super::super::index::{Index, Span, bad, le32, le64};
 use crate::archive::{ArchiveError, FormatDetail};
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
+pub(super) use snapshots::{has as has_snapshots, read as read_snapshots};
+
 pub(super) const APFS: &str = "apfs";
+pub(super) const SNAPSHOTS: &str = "apfs-snapshots";
 
 const ENCRYPTED: u64 = 0x1000_0000;
 const TYPE_MASK: u64 = 0xffff;
@@ -22,6 +28,9 @@ const BTREE_NODE: u64 = 3;
 const OMAP: u64 = 0x0b;
 const FS: u64 = 0x0d;
 const FSTREE: u64 = 0x0e;
+const SNAPSHOT_TREE: u64 = 0x10;
+/// An object found by its block and not through an object map.
+const PHYSICAL: u64 = 0x4000_0000;
 /// Container features ArcForge reads: version 1 and 2 layouts.
 const KNOWN_CONTAINER: u64 = 0x3;
 const FUSION: u64 = 0x100;
@@ -153,9 +162,16 @@ impl Omap {
     }
 }
 
+/// A container superblock and the block that holds it.
+type Checkpoint = (u64, Vec<u8>);
+
 /// The newest container superblock with a valid checksum among the copy in
-/// block zero and those in the checkpoint area.
-fn checkpoint(ix: &mut Index<'_>, image: Span) -> Result<(Container, Vec<u8>), ArchiveError> {
+/// block zero and those in the checkpoint area. A container unmounted
+/// cleanly has two of the same transaction, which differ in their counters.
+fn checkpoint(
+    ix: &mut Index<'_>,
+    image: Span,
+) -> Result<(Container, Vec<Checkpoint>), ArchiveError> {
     let head = ix.read(image.part(0, 4096)?)?;
     if !identify(&head) {
         return Err(bad("missing APFS container superblock"));
@@ -180,23 +196,25 @@ fn checkpoint(ix: &mut Index<'_>, image: Span) -> Result<(Container, Vec<u8>), A
     if base.checked_add(count).is_none_or(|end| end > blocks) {
         return Err(bad("APFS checkpoint area outside the container"));
     }
-    let mut newest = first;
-    for i in 0..count {
+    let mut newest = vec![(0, first)];
+    for addr in base..base + count {
         ix.check()?;
-        let b = ix.read(image.part((base + i) * block, block)?)?;
-        if le32(&b, 24) & TYPE_MASK == NX_SUPERBLOCK
-            && identify(&b)
-            && checksum(&b) == le64(&b, 0)
-            && le64(&b, 16) > le64(&newest, 16)
+        let b = ix.read(image.part(addr * block, block)?)?;
+        if le32(&b, 24) & TYPE_MASK != NX_SUPERBLOCK || !identify(&b) || checksum(&b) != le64(&b, 0)
         {
-            newest = b;
+            continue;
+        }
+        match le64(&b, 16).cmp(&le64(&newest[0].1, 16)) {
+            Ordering::Greater => newest = vec![(addr, b)],
+            Ordering::Equal => newest.push((addr, b)),
+            Ordering::Less => {}
         }
     }
-    let nx = newest;
-    if le32(&nx, 36) != block || le64(&nx, 40) != blocks {
+    let nx = &newest[0].1;
+    if le32(nx, 36) != block || le64(nx, 40) != blocks {
         return Err(bad("APFS checkpoint disagrees with the container size"));
     }
-    let features = le64(&nx, 64);
+    let features = le64(nx, 64);
     if features & FUSION != 0 {
         return Err(ArchiveError::Unsupported(
             "This is a Fusion APFS container, which spans two disks. ArcForge does not read it."
@@ -212,39 +230,40 @@ fn checkpoint(ix: &mut Index<'_>, image: Span) -> Result<(Container, Vec<u8>), A
         image,
         block,
         blocks,
-        xid: le64(&nx, 16),
+        xid: le64(nx, 16),
     };
-    Ok((container, nx))
+    Ok((container, newest))
 }
 
-/// A volume of the container, with the object map and tree of its files.
-struct Volume {
+/// The most volumes a container has, and where their object IDs start in
+/// its superblock.
+const MAX_VOLUMES: u64 = 100;
+const VOLUMES: usize = 184;
+
+/// The superblock of a volume, or of one of its snapshots.
+struct Superblock {
+    /// The block that holds it.
+    addr: u64,
+    data: Vec<u8>,
     name: String,
-    features: u64,
-    omap: Omap,
-    root: u64,
-    snapshots: u64,
+    /// Why ArcForge does not read the volume's files.
+    refusal: Option<String>,
 }
 
-impl Volume {
-    fn read(
-        ix: &mut Index<'_>,
-        c: &Container,
-        omap: &Omap,
-        oid: u64,
-    ) -> Result<Result<Self, (String, String)>, ArchiveError> {
-        let addr = omap.find(oid, c.xid)?;
-        let (v, _) = c.object(ix, addr, FS, 0)?;
-        if le64(&v, 8) != oid || &v[32..36] != b"APSB" {
+impl Superblock {
+    /// The superblock at `addr` with object ID `oid`.
+    fn read(ix: &mut Index<'_>, c: &Container, addr: u64, oid: u64) -> Result<Self, ArchiveError> {
+        let (data, _) = c.object(ix, addr, FS, 0)?;
+        if le64(&data, 8) != oid || &data[32..36] != b"APSB" {
             return Err(bad("invalid APFS volume superblock"));
         }
-        let raw = &v[704..960];
+        let raw = &data[704..960];
         let raw = &raw[..raw.iter().position(|&b| b == 0).unwrap_or(raw.len())];
         let name = std::str::from_utf8(raw)
             .map_err(|_| bad("invalid APFS volume name"))?
             .to_owned();
-        let features = le64(&v, 56);
-        let refusal = if le64(&v, 264) & UNENCRYPTED == 0 {
+        let features = le64(&data, 56);
+        let refusal = if le64(&data, 264) & UNENCRYPTED == 0 {
             Some("is encrypted. ArcForge does not unlock APFS volumes.")
         } else if features & SEALED != 0 {
             Some("is a sealed system volume, which ArcForge does not read yet.")
@@ -252,41 +271,96 @@ impl Volume {
             Some("uses features that ArcForge does not read yet.")
         } else {
             None
-        };
-        if let Some(reason) = refusal {
-            return Ok(Err((
-                name.clone(),
-                format!("The APFS volume “{name}” {reason}"),
-            )));
         }
-        if le32(&v, 116) != BTREE || le32(&v, 120) != (0x4000_0000 | BTREE) {
+        .map(|reason| format!("The APFS volume “{name}” {reason}"));
+        Ok(Self {
+            addr,
+            data,
+            name,
+            refusal,
+        })
+    }
+
+    /// The superblocks of every volume, in the order the container `nx`
+    /// lists them.
+    fn all(ix: &mut Index<'_>, c: &Container, nx: &[u8]) -> Result<Vec<Self>, ArchiveError> {
+        let omap = Omap::read(ix, c, le64(nx, 160))?;
+        let mut volumes = Vec::new();
+        for i in 0..le32(nx, 180).min(MAX_VOLUMES) as usize {
+            let oid = le64(nx, VOLUMES + 8 * i);
+            if oid != 0 {
+                volumes.push(Self::read(ix, c, omap.find(oid, c.xid)?, oid)?);
+            }
+        }
+        if volumes.is_empty() {
+            return Err(bad("APFS container without volumes"));
+        }
+        Ok(volumes)
+    }
+
+    fn snapshots(&self) -> u64 {
+        le64(&self.data, 216)
+    }
+}
+
+/// A volume whose files are read, with the object map and tree of them.
+struct Volume {
+    name: String,
+    features: u64,
+    omap: Omap,
+    /// The transaction whose files are read.
+    xid: u64,
+    root: u64,
+    snapshots: u64,
+    /// The snapshot the volume is marked to go back to. macOS shows its
+    /// files from the next mount on, and so does ArcForge.
+    reverts: Option<String>,
+}
+
+impl Volume {
+    /// The files of the volume with superblock `live`, or the reason why
+    /// they are not read.
+    fn read(
+        ix: &mut Index<'_>,
+        c: &Container,
+        live: &Superblock,
+    ) -> Result<Result<Self, String>, ArchiveError> {
+        if let Some(reason) = &live.refusal {
+            return Ok(Err(reason.clone()));
+        }
+        // A snapshot keeps a superblock without an object map: the live
+        // map holds the objects of every snapshot.
+        let omap = le64(&live.data, 128);
+        let target = snapshots::target(ix, c, live)?;
+        let past = match &target {
+            Some(snapshot) => Some(snapshot.superblock(ix, c, live)?),
+            None => None,
+        };
+        let shown = past.as_ref().unwrap_or(live);
+        if let Some(reason) = &shown.refusal {
+            return Ok(Err(reason.clone()));
+        }
+        if le32(&shown.data, 116) != BTREE || le32(&shown.data, 120) != (PHYSICAL | BTREE) {
             return Err(bad("unexpected APFS volume tree types"));
         }
-        let omap = Omap::read(ix, c, le64(&v, 128))?;
         Ok(Ok(Self {
-            name,
-            features,
-            omap,
-            root: le64(&v, 136),
-            snapshots: le64(&v, 216),
+            name: shown.name.clone(),
+            features: le64(&shown.data, 56),
+            omap: Omap::read(ix, c, omap)?,
+            xid: target.as_ref().map_or(c.xid, |snapshot| snapshot.xid),
+            root: le64(&shown.data, 136),
+            snapshots: live.snapshots(),
+            reverts: target.map(|snapshot| snapshot.name),
         }))
     }
 }
 
 pub(super) fn read(ix: &mut Index<'_>, image: Span) -> Result<(), ArchiveError> {
-    let (c, nx) = checkpoint(ix, image)?;
-    let omap = Omap::read(ix, &c, le64(&nx, 160))?;
-    let most = le32(&nx, 180).min(100) as usize;
-    let ids: Vec<u64> = (0..most)
-        .map(|i| le64(&nx, 184 + 8 * i))
-        .filter(|&oid| oid != 0)
-        .collect();
-    if ids.is_empty() {
-        return Err(bad("APFS container without volumes"));
-    }
+    let (c, newest) = checkpoint(ix, image)?;
     let mut volumes = Vec::new();
-    for &oid in &ids {
-        volumes.push(Volume::read(ix, &c, &omap, oid)?);
+    for live in Superblock::all(ix, &c, &newest[0].1)? {
+        let volume = Volume::read(ix, &c, &live)?;
+        volumes.push(volume.map_err(|reason| (live.name, reason)));
     }
     ix.fact("File system", "APFS");
     ix.fact("Block size", c.block.to_string());
@@ -312,10 +386,13 @@ pub(super) fn read(ix: &mut Index<'_>, image: Span) -> Result<(), ArchiveError> 
             if volume.snapshots > 0 {
                 details.push((
                     "Snapshots",
-                    format!(
-                        "{}; ArcForge shows the current files only",
-                        volume.snapshots
-                    ),
+                    format!("{}; see APFS snapshots in Open As", volume.snapshots),
+                ));
+            }
+            if let Some(name) = &volume.reverts {
+                details.push((
+                    "Goes back to",
+                    format!("The snapshot “{name}”, whose files are shown"),
                 ));
             }
         }

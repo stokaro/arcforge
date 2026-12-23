@@ -898,10 +898,13 @@ pub(in crate::archive) fn open_detected(
         let provider = registry
             .provider(&chosen.provider)
             .ok_or_else(unrecognized)?;
-        let view = provider
-            .adapter
-            .raw_view()
-            .filter(|v| v.format == chosen.format)
+        // The source was recognized as the format whose view this is.
+        let view = detection
+            .interpretations
+            .iter()
+            .filter(|i| i.provider == chosen.provider && i.confidence == Confidence::Signature)
+            .flat_map(|i| provider.adapter.views(&i.format))
+            .find(|v| v.format == chosen.format)
             .ok_or_else(unrecognized)?;
         Some(RegisteredProvider {
             adapter: (view.reader)(),

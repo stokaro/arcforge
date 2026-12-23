@@ -162,6 +162,9 @@ impl ArchiveSession for Session {
             "apfs" => {
                 "Opening checks the checksum, type and level of every metadata object, the B-tree counts and each inode's links. APFS keeps no checksum for file contents; reading a compressed file checks each chunk."
             }
+            "apfs-snapshots" => {
+                "Opening checks the snapshot records and each snapshot's superblock. Opening a snapshot checks its files."
+            }
             format if super::disk::is_volume(format) => {
                 "Volume layout, directory records and file allocation are checked. The filesystem does not verify the contents of ordinary files."
             }
