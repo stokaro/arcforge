@@ -8,13 +8,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     SC_CLOSE, SC_KEYMENU, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
-    WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETFOCUS, WM_SIZE, WM_SYSCOMMAND,
+    WM_POINTERDOWN, WM_POINTERUP, WM_POINTERUPDATE, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETFOCUS,
+    WM_SIZE, WM_SYSCOMMAND,
 };
 use xaml_core::{EventRevoker, Interface};
 
 use super::bindings::*;
 use super::watch::{Watch, Watcher};
-use super::{Island, Local, Xaml, below_title, string, text, theme};
+use super::{Island, Local, Xaml, below_title, pointer, string, text, theme};
 use crate::{Alert, Answer, OwnerWindow};
 
 type Done = Box<dyn FnOnce(Answer)>;
@@ -95,7 +96,7 @@ fn show(
         if let Some(shown) = opening.get().and_then(std::rc::Weak::upgrade)
             && let Err(error) = shown.open()
         {
-            shown.finish(Answer::Unavailable(text(error)));
+            shown.finish(Answer::Unavailable(text(error)), true);
         }
     })?);
     let closed = Local::new((Rc::downgrade(&shown), Rc::downgrade(xaml)));
@@ -113,7 +114,7 @@ fn show(
         };
         // The island cannot go away while WinUI calls this handler.
         let ending = Rc::clone(&shown);
-        if let Err(reason) = xaml.later(move || ending.finish(answer)) {
+        if let Err(reason) = xaml.later(move || ending.finish(answer, true)) {
             eprintln!("arcforge: the WinUI dialog did not close: {reason}");
         }
     })?);
@@ -142,13 +143,16 @@ impl Dialog {
         Ok(())
     }
 
-    fn finish(self: Rc<Self>, answer: Answer) {
+    fn finish(self: Rc<Self>, answer: Answer, keyboard: bool) {
         let Some(done) = self.done.take() else {
             return;
         };
         self.events.borrow_mut().clear();
         self.watch.borrow_mut().take();
-        self.island.return_focus();
+        // Not into a window that is being destroyed.
+        if keyboard {
+            self.island.return_focus();
+        }
         drop(self);
         done(answer);
     }
@@ -177,8 +181,14 @@ impl Watcher for Dialog {
             // The menu headings are in the title row, beside the island.
             WM_LBUTTONDOWN | WM_LBUTTONUP | WM_LBUTTONDBLCLK | WM_RBUTTONDOWN | WM_RBUTTONUP
             | WM_MOUSEMOVE => true,
+            // The mouse comes back as the messages above.
+            WM_POINTERDOWN | WM_POINTERUP | WM_POINTERUPDATE => !pointer::is_mouse(wparam),
             _ => false,
         }
+    }
+
+    fn end(self: Rc<Self>) {
+        self.finish(Answer::Cancel, false);
     }
 
     fn tick(&self) {

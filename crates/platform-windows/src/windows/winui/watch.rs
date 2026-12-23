@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
-use windows_sys::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer, WM_NCDESTROY, WM_TIMER};
+use windows_sys::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer, WM_DESTROY, WM_TIMER};
 
 /// The subclass ID and the timer ID. The other subclasses of the window have
 /// their own procedures.
@@ -16,6 +16,9 @@ pub(super) trait Watcher {
     fn message(&self, message: u32, wparam: WPARAM, lparam: LPARAM) -> bool;
     /// Every [`PERIOD`] milliseconds.
     fn tick(&self);
+    /// The window goes away. End the surface before this returns, while its
+    /// own windows still exist.
+    fn end(self: Rc<Self>);
 }
 
 const PERIOD: u32 = 50;
@@ -70,7 +73,9 @@ unsafe extern "system" fn on_message(
         watcher.tick();
         return 0;
     }
-    if message != WM_NCDESTROY && watcher.message(message, wparam, lparam) {
+    if message == WM_DESTROY {
+        watcher.end();
+    } else if watcher.message(message, wparam, lparam) {
         return 0;
     }
     // SAFETY: The arguments that Windows passed.

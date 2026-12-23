@@ -55,7 +55,7 @@ impl Strip {
         let context = ui.ctx().clone();
         let area = egui::Panel::bottom("winui-strip")
             .exact_size(HEIGHT)
-            .frame(egui::Frame::new())
+            .frame(egui::Frame::new().fill(ui.visuals().panel_fill))
             .show(ui, |ui| ui.max_rect())
             .inner;
         let scale = context.pixels_per_point();

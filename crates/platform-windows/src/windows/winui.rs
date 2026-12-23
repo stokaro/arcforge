@@ -33,7 +33,9 @@ mod bindings {
 }
 mod application;
 mod dialog;
+mod holder;
 mod menu;
+mod pointer;
 mod runtime;
 mod strip;
 mod trace;
@@ -75,8 +77,13 @@ impl Xaml {
         }
         let begun = std::time::Instant::now();
         let started = Self::start().map(Rc::new);
+        // SAFETY: Reads a setting of the process.
+        let pointer = unsafe { windows_sys::Win32::UI::Input::Pointer::IsMouseInPointerEnabled() };
         match &started {
-            Ok(_) => eprintln!("arcforge: WinUI started in {:?}", begun.elapsed()),
+            Ok(_) => eprintln!(
+                "arcforge: WinUI started in {:?}, mouse in pointer {pointer}",
+                begun.elapsed()
+            ),
             Err(reason) => eprintln!("arcforge: WinUI is not available: {reason}"),
         }
         XAML.with(|slot| *slot.borrow_mut() = Some(started.clone()));
@@ -208,55 +215,17 @@ struct Island {
     owner: HWND,
     window: HWND,
     /// Dropped after `source`, which is in it.
-    holder: Option<Holder>,
-}
-
-/// A plain child window between the ArcForge window and an island.
-struct Holder(HWND);
-
-impl Holder {
-    fn new(owner: HWND) -> Option<Self> {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{
-            CreateWindowExW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_CONTROLPARENT,
-            WS_VISIBLE,
-        };
-        std::env::var_os("ARCFORGE_WINUI_HOLDER")?;
-        let class = super::wide("STATIC");
-        // SAFETY: A system class and a live parent on this thread.
-        let window = unsafe {
-            CreateWindowExW(
-                WS_EX_CONTROLPARENT,
-                class.as_ptr(),
-                std::ptr::null(),
-                WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
-                0,
-                0,
-                1,
-                1,
-                owner,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null(),
-            )
-        };
-        (!window.is_null()).then_some(Self(window))
-    }
-}
-
-impl Drop for Holder {
-    fn drop(&mut self) {
-        // SAFETY: The window belongs to this thread; a destroyed one fails.
-        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::DestroyWindow(self.0) };
-    }
+    holder: holder::Holder,
 }
 
 impl Island {
     fn new(owner: HWND, place: RECT) -> xaml_core::Result<Self> {
         let source = DesktopWindowXamlSource::new()?;
-        let holder = Holder::new(owner);
+        let holder = holder::Holder::new(owner).ok_or_else(xaml_core::Error::from_thread)?;
         source.Initialize(WindowId {
-            value: holder.as_ref().map_or(owner, |holder| holder.0) as usize as u64,
+            value: holder.window() as usize as u64,
         })?;
+        pointer::keep_mouse_messages(owner);
         let site = source.SiteBridge()?;
         let bridge: IDesktopSiteBridge = site.cast()?;
         let window = bridge.WindowId()?.value as usize as HWND;
@@ -285,29 +254,11 @@ impl Island {
     }
 
     /// Put the island at `place`, in client pixels of the owner.
-    fn place(&self, mut place: RECT) -> xaml_core::Result<()> {
-        if let Some(holder) = &self.holder {
-            use windows_sys::Win32::UI::WindowsAndMessaging::{
-                HWND_TOP, SWP_NOACTIVATE, SetWindowPos,
-            };
-            // SAFETY: A window of this thread.
-            unsafe {
-                SetWindowPos(
-                    holder.0,
-                    HWND_TOP,
-                    place.left,
-                    place.top,
-                    (place.right - place.left).max(1),
-                    (place.bottom - place.top).max(1),
-                    SWP_NOACTIVATE,
-                )
-            };
-            place.right -= std::mem::take(&mut place.left);
-            place.bottom -= std::mem::take(&mut place.top);
-        }
+    fn place(&self, place: RECT) -> xaml_core::Result<()> {
+        self.holder.place(place);
         self.bridge.MoveAndResize(RectInt32 {
-            x: place.left,
-            y: place.top,
+            x: 0,
+            y: 0,
             width: (place.right - place.left).max(1),
             height: (place.bottom - place.top).max(1),
         })

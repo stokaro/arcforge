@@ -6,13 +6,13 @@ use std::rc::Rc;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     WA_INACTIVE, WM_ACTIVATE, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MOUSEHWHEEL, WM_MOUSEWHEEL,
-    WM_NCLBUTTONDOWN, WM_NCRBUTTONDOWN, WM_RBUTTONDOWN, WM_SIZE,
+    WM_NCLBUTTONDOWN, WM_NCRBUTTONDOWN, WM_POINTERDOWN, WM_RBUTTONDOWN, WM_SIZE,
 };
 use xaml_core::{EventRevoker, Interface};
 
 use super::bindings::*;
 use super::watch::{Watch, Watcher};
-use super::{Island, Local, Xaml, text};
+use super::{Island, Local, Xaml, pointer, text};
 use crate::{MenuItem, MenuRequest};
 
 type Done = Box<dyn FnOnce(Option<usize>)>;
@@ -84,7 +84,7 @@ fn build(xaml: &Rc<Xaml>, request: &MenuRequest) -> xaml_core::Result<Rc<Menu>> 
             && let Err(error) = menu.open()
         {
             eprintln!("arcforge: cannot show the WinUI menu: {}", text(error));
-            menu.finish();
+            menu.finish(true);
         }
     })?);
     let closed = Local::new((Rc::downgrade(&menu), Rc::downgrade(xaml)));
@@ -95,7 +95,7 @@ fn build(xaml: &Rc<Xaml>, request: &MenuRequest) -> xaml_core::Result<Rc<Menu>> 
         {
             // The click of the chosen item can come after this event.
             let ending = Rc::clone(&menu);
-            if let Err(reason) = xaml.later(move || ending.finish()) {
+            if let Err(reason) = xaml.later(move || ending.finish(true)) {
                 eprintln!("arcforge: the WinUI menu did not close: {reason}");
             }
         }
@@ -202,13 +202,16 @@ impl Menu {
         }
     }
 
-    fn finish(self: Rc<Self>) {
+    fn finish(self: Rc<Self>, keyboard: bool) {
         let Some(done) = self.done.take() else {
             return;
         };
         self.events.borrow_mut().clear();
         self.watch.borrow_mut().take();
-        self.island.return_focus();
+        // Not into a window that is being destroyed.
+        if keyboard {
+            self.island.return_focus();
+        }
         let chosen = self.chosen.get();
         drop(self);
         done(chosen);
@@ -224,6 +227,10 @@ impl Watcher for Menu {
                 self.close();
                 true
             }
+            WM_POINTERDOWN if !pointer::is_mouse(wparam) => {
+                self.close();
+                true
+            }
             WM_NCLBUTTONDOWN | WM_NCRBUTTONDOWN | WM_SIZE => {
                 self.close();
                 false
@@ -236,6 +243,11 @@ impl Watcher for Menu {
             }
             _ => false,
         }
+    }
+
+    fn end(self: Rc<Self>) {
+        self.chosen.set(None);
+        self.finish(false);
     }
 
     fn tick(&self) {

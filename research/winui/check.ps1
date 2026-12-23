@@ -22,6 +22,10 @@ public struct GuiThread {
 }
 [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
 public static extern bool GetGUIThreadInfo(uint thread, ref GuiThread info);
+[System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+public static extern bool SetCursorPos(int x, int y);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern void mouse_event(uint flags, uint x, uint y, uint data, System.UIntPtr extra);
 '@
 $null = New-Item -ItemType Directory -Force -Path $Output
 $settings = (New-Item -ItemType Directory -Path (Join-Path $Output 'settings')).FullName
@@ -33,22 +37,41 @@ New-FixtureZip $archive ([ordered]@{
         'Notes.txt' = "Notes.`n"; 'Plan.txt' = "Plan.`n"; 'Report.txt' = "Report.`n"; 'Table.csv' = "a,b`n"
     })
 
-$start = [Diagnostics.ProcessStartInfo]::new([IO.Path]::GetFullPath($Application))
-$start.UseShellExecute = $false
-$start.RedirectStandardError = $true
-$start.WorkingDirectory = [IO.Path]::GetFullPath($Output)
-$start.Environment['ARCFORGE_PORTABLE_HOME'] = $settings
-$start.Environment['TEMP'] = $temporary
-$start.Environment['TMP'] = $temporary
-$start.ArgumentList.Add('--')
-$start.ArgumentList.Add([IO.Path]::GetFullPath($archive))
-$clock = [Diagnostics.Stopwatch]::StartNew()
-$app = [Diagnostics.Process]::Start($start)
 $log = [Collections.Concurrent.ConcurrentQueue[string]]::new()
-$null = Register-ObjectEvent -InputObject $app -EventName ErrorDataReceived -MessageData $log -Action {
-    if ($EventArgs.Data) { $Event.MessageData.Enqueue($EventArgs.Data) }
+$clock = [Diagnostics.Stopwatch]::new()
+function Start-ArcForge {
+    $start = [Diagnostics.ProcessStartInfo]::new([IO.Path]::GetFullPath($Application))
+    $start.UseShellExecute = $false
+    $start.RedirectStandardError = $true
+    $start.WorkingDirectory = [IO.Path]::GetFullPath($Output)
+    $start.Environment['ARCFORGE_PORTABLE_HOME'] = $settings
+    $start.Environment['TEMP'] = $temporary
+    $start.Environment['TMP'] = $temporary
+    $start.ArgumentList.Add('--')
+    $start.ArgumentList.Add([IO.Path]::GetFullPath($archive))
+    $clock.Restart()
+    $script:app = [Diagnostics.Process]::Start($start)
+    $null = Register-ObjectEvent -InputObject $app -EventName ErrorDataReceived -MessageData $log -Action {
+        if ($EventArgs.Data) { $Event.MessageData.Enqueue($EventArgs.Data) }
+    }
+    $app.BeginErrorReadLine()
 }
-$app.BeginErrorReadLine()
+
+function Wait-Archive {
+    $script:window = Wait-For 'the archive window and its rows' {
+        $found = [ArcForgeDesktop]::Find($app.Id, 'Project.zip', $false)
+        if ($found -ne [IntPtr]::Zero -and (Find-Row $found 'Notes.txt')) { $found }
+    } 60
+}
+
+function Wait-Front {
+    $null = Wait-For 'the ArcForge window to be in front' {
+        [void][ArcForgeDesktop]::SetForegroundWindow($script:window)
+        [ArcForgeDesktop]::GetForegroundWindow() -eq $script:window
+    }
+}
+
+Start-ArcForge
 
 $report = [ordered]@{
     status = 'passed'
@@ -122,20 +145,14 @@ function Wait-NoQuestion { $null = Wait-For 'the question to close' { -not (Find
 
 try {
     Step 'start' {
-        $script:window = Wait-For 'the archive window and its rows' {
-            $found = [ArcForgeDesktop]::Find($app.Id, 'Project.zip', $false)
-            if ($found -ne [IntPtr]::Zero -and (Find-Row $found 'Notes.txt')) { $found }
-        } 60
+        Wait-Archive
         $elapsed = [math]::Round($clock.Elapsed.TotalMilliseconds)
         [ArcForgeDesktop]::MoveIntoView($script:window, 8, 8)
         Start-Sleep -Milliseconds 1500
         Picture '01-window'
         [ordered]@{ first_rows_ms = $elapsed; private_mb = Memory }
     }
-    $null = Wait-For 'the ArcForge window to be in front' {
-        [void][ArcForgeDesktop]::SetForegroundWindow($script:window)
-        [ArcForgeDesktop]::GetForegroundWindow() -eq $script:window
-    }
+    Wait-Front
 
     Step 'tab-order' {
         $names = foreach ($turn in 1..24) {
@@ -218,7 +235,32 @@ try {
         Start-Sleep -Milliseconds 900
         $after = @([ArcForgeDesktop]::Describe($app.Id)).Count
         Picture '05-menu-dismissed'
+        if ($after -ge $before) { throw "The click left the menu open: $before windows, then $after." }
+        if ((Key-Window) -ne 'ArcForge') { throw "The keyboard went to $(Key-Window)." }
         [ordered]@{ windows_open = $before; windows_after = $after; focused = Focused-Name }
+    }
+
+    # WinUI changes how Windows reports the mouse to the whole process.
+    Step 'mouse' {
+        $place = (Find-Row $script:window 'Report.txt').Current.BoundingRectangle
+        [ArcForgeDesktop]::ClickAt($script:window, [int]($place.Left + 120), [int]($place.Top + $place.Height / 2), $true)
+        $null = Wait-For 'Report.txt selected by a click' { Test-Selected $script:window 'Report.txt' }
+        $place = (Find-Row $script:window 'Notes.txt').Current.BoundingRectangle
+        $null = [ArcForgeTrial.Native]::SetCursorPos([int]($place.Left + 120), [int]($place.Top + $place.Height / 2))
+        Start-Sleep -Milliseconds 100
+        foreach ($button in 0x0008, 0x0010) {
+            [ArcForgeTrial.Native]::mouse_event($button, 0, 0, 0, [UIntPtr]::Zero)
+            Start-Sleep -Milliseconds 50
+        }
+        $null = Wait-For 'the menu of a right click' {
+            if ($Expected -eq 'win32') { [ArcForgeDesktop]::Popups($app.Id) }
+            else { @([ArcForgeDesktop]::Describe($app.Id)) -match 'PopupWindowSiteBridge' }
+        }
+        Start-Sleep -Milliseconds 400
+        Picture '05-right-click'
+        Send-Chord $app.Id 'Escape'
+        Start-Sleep -Milliseconds 500
+        if (-not (Test-Selected $script:window 'Notes.txt')) { throw 'The right click did not select Notes.txt.' }
     }
 
     Step 'stage-a-change' {
@@ -341,6 +383,21 @@ try {
         [ArcForgeDesktop]::ClickAt($target, [int]($place.Left + $place.Width / 2), [int]($place.Top + $place.Height / 2), $true)
         if (-not $app.WaitForExit(20000)) { throw 'ArcForge did not end.' }
         if ($app.ExitCode -ne 0) { throw "ArcForge ended with code $($app.ExitCode)." }
+    }
+
+    # The window goes away under an open menu.
+    if ($app.HasExited) { Start-ArcForge }
+    Step 'close-with-menu' {
+        Wait-Archive
+        Wait-Front
+        $null = Select-ArchiveRow $app.Id 'Plan.txt'
+        Send-Chord $app.Id 'Shift+F10'
+        Start-Sleep -Milliseconds 900
+        $open = @([ArcForgeDesktop]::Describe($app.Id))
+        [ArcForgeDesktop]::Close($script:window)
+        if (-not $app.WaitForExit(20000)) { throw 'ArcForge did not end.' }
+        if ($app.ExitCode -ne 0) { throw "ArcForge ended with code $($app.ExitCode)." }
+        [ordered]@{ windows = $open }
     }
 } finally {
     if (-not $app.HasExited) { $app.Kill(); $null = $app.WaitForExit(5000) }
