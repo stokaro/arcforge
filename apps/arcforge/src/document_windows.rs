@@ -988,6 +988,10 @@ mod tests {
     /// Finder writes the time of the open into the file.
     #[cfg(target_os = "macos")]
     #[test]
+    #[cfg_attr(
+        arcforge_variant = "unpacker-free",
+        ignore = "it opens no archive as a folder"
+    )]
     fn a_repeated_open_as_a_folder_does_not_look_like_a_change() {
         use std::sync::Mutex;
         use std::time::{Duration, Instant, UNIX_EPOCH};
