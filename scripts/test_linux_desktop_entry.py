@@ -18,15 +18,16 @@ ROOT = Path(__file__).resolve().parents[1]
 LAUNCHER = ROOT / "assets/brand/org.stokaro.arcforge.desktop"
 FOLDER_LAUNCHER = LAUNCHER.with_name("org.stokaro.arcforge.folder.desktop")
 DEFAULT_NAME = "org.stokaro.arcforge.TestArchiveHandler.desktop"
-ARCHIVE_TYPES = (
-    "application/zip",
-    "application/x-7z-compressed",
-    "application/x-tar",
-    "application/x-compressed-tar",
-    "application/x-bzip-compressed-tar",
-    "application/x-xz-compressed-tar",
-    "application/x-zstd-compressed-tar",
-)
+
+
+def declared_types(launcher):
+    rows = launcher.read_text(encoding="utf-8").splitlines()
+    types = next(row for row in rows if row.startswith("MimeType="))
+    return tuple(types.partition("=")[2].strip(";").split(";"))
+
+
+ARCHIVE_TYPES = declared_types(LAUNCHER)
+FOLDER_TYPES = declared_types(FOLDER_LAUNCHER)
 NATIVE_APP = os.environ.get("ARCFORGE_ZIP_ASSOCIATION_APP")
 
 
@@ -92,14 +93,15 @@ class DesktopEntryTests(unittest.TestCase):
                 listing = self.command("gio", "mime", mime).splitlines()
                 self.assertIn(DEFAULT_NAME, listing[0], listing)
                 self.assertIn(LAUNCHER.name, [line.strip() for line in listing[1:]], listing)
-                self.assertIn(FOLDER_LAUNCHER.name, [line.strip() for line in listing[1:]], listing)
+                offered = [line.strip() for line in listing[1:]]
+                self.assertEqual(FOLDER_LAUNCHER.name in offered, mime in FOLDER_TYPES, listing)
         self.assertEqual(self.defaults.read_bytes(), previous_defaults)
 
     def test_plasma_has_a_service_action_instead_of_two_equal_priority_handlers(self):
         # KService 6 gives installed handlers equal weight until the user picks one.
         self.assertIn("NotShowIn=KDE;", self.folder_launcher.read_text().splitlines())
         self.assertIn("NoDisplay=true", self.folder_launcher.read_text().splitlines())
-        actions = LAUNCHER.with_name("org.stokaro.arcforge.archive-actions.desktop").read_text()
+        actions = LAUNCHER.with_name("org.stokaro.arcforge.folder-action.desktop").read_text()
         names = next(row for row in actions.splitlines() if row.startswith("Actions="))
         self.assertIn("openAsFolderWithArcForge", names.partition("=")[2].split(";"))
         _, action = actions.split("[Desktop Action openAsFolderWithArcForge]\n")
@@ -115,7 +117,8 @@ class DesktopEntryTests(unittest.TestCase):
             with self.subTest(mime=mime):
                 listing = self.command("gio", "mime", mime).splitlines()
                 self.assertIn(LAUNCHER.name, listing[0], listing)
-                self.assertIn(FOLDER_LAUNCHER.name, [line.strip() for line in listing[1:]], listing)
+                offered = [line.strip() for line in listing[1:]]
+                self.assertEqual(FOLDER_LAUNCHER.name in offered, mime in FOLDER_TYPES, listing)
         self.assertFalse(self.defaults.exists())
 
     def test_removing_the_launcher_withdraws_only_arcforge(self):

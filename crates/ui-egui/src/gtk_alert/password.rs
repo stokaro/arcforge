@@ -87,9 +87,7 @@ fn arguments(request: &PasswordRequest, parent: Option<&str>, toolkit: Toolkit) 
         Appearance::Light => arguments.push("--color-scheme=light".to_owned()),
         Appearance::Dark => arguments.push("--color-scheme=dark".to_owned()),
     }
-    if request.close_requested.is_some() {
-        arguments.push("--dismiss-on-stdin=eof".to_owned());
-    }
+    arguments.push("--dismiss-on-stdin=eof".to_owned());
     arguments
 }
 
@@ -355,6 +353,7 @@ mod tests {
                 "--field=Password",
                 "--parent=wayland:9f2c",
                 "--color-scheme=dark",
+                "--dismiss-on-stdin=eof",
             ]
         );
     }
@@ -498,6 +497,7 @@ mod tests {
                 "--suggest=_Suggest",
                 "--match=The passwords match.",
                 "--mismatch=The passwords do not match.",
+                "--dismiss-on-stdin=eof",
             ]
         );
         let kde = arguments(&request, None, Toolkit::Kde);
@@ -508,6 +508,7 @@ mod tests {
                 "--confirm=Confirm Password",
                 "--remember=_Remember password in the keyring",
                 "--remember-checked=yes",
+                "--dismiss-on-stdin=eof",
             ]
         );
     }

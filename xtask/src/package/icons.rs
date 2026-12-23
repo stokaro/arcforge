@@ -2,7 +2,7 @@
 use std::collections::BTreeSet;
 
 use super::quicklook::{CONTENT_TYPES, UNPACKER_CONTENT_TYPES};
-use super::{DOLPHIN_ARCHIVE_MENU, DOLPHIN_SERVICE_MENU};
+use super::{DOLPHIN_ARCHIVE_MENU, DOLPHIN_FOLDER_MENU, DOLPHIN_SERVICE_MENU};
 use crate::variant::Variant;
 
 mod verify;
@@ -98,6 +98,10 @@ pub(crate) fn application_icon_files(target: &str, variant: Variant) -> Vec<(Str
         add(
             "org.stokaro.arcforge.archive-actions.desktop",
             DOLPHIN_ARCHIVE_MENU,
+        );
+        add(
+            "org.stokaro.arcforge.folder-action.desktop",
+            DOLPHIN_FOLDER_MENU,
         );
         let theme = "share/icons/hicolor";
         add(

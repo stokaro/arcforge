@@ -514,11 +514,22 @@ impl eframe::App for DesktopApp {
             let mut observation = window_size::Observation::of(ui.ctx());
             observation.moving = self.native_shell.window_moving();
             let now = std::time::Instant::now();
-            let (fit, look_again) = self.window_size.fit(observation, now);
-            if let Some([width, height]) = fit {
+            let space = || platform::window_space(frame);
+            let (fit, look_again) = self.window_size.fit(observation, now, space);
+            if let Some(fit) = fit {
                 let zoom = ui.ctx().zoom_factor();
-                self.native_shell
-                    .request_inner_size(ui.ctx(), eframe::egui::vec2(width / zoom, height / zoom));
+                if let Some([width, height]) = fit.inner {
+                    self.native_shell.request_inner_size(
+                        ui.ctx(),
+                        eframe::egui::vec2(width / zoom, height / zoom),
+                    );
+                }
+                if let Some([left, top]) = fit.position {
+                    ui.ctx()
+                        .send_viewport_cmd(eframe::egui::ViewportCommand::OuterPosition(
+                            eframe::egui::pos2(left / zoom, top / zoom),
+                        ));
+                }
             }
             if let Some(look_again) = look_again {
                 ui.ctx().request_repaint_after(look_again);

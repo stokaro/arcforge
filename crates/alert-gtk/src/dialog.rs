@@ -248,30 +248,14 @@ fn show(request: &Request, draft: Option<&str>) -> Result<(Answer, Option<String
     } else if entry.is_some() {
         return Err("the path input requires a window owner".into());
     }
-    let dismissal = if request.dismiss_on_stdin_eof {
-        let closed = Arc::new(AtomicBool::new(false));
-        let signal = closed.clone();
-        std::thread::Builder::new()
-            .name("arcforge-parent-pipe".into())
-            .spawn(move || {
-                let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
-                signal.store(true, Ordering::Release);
-            })
-            .map_err(|error| format!("could not monitor the parent pipe: {error}"))?;
-        let dialog = dialog.clone();
-        let close = request.close.clone();
-        Some(glib::timeout_add_local(
-            Duration::from_millis(50),
-            move || {
-                if closed.load(Ordering::Acquire) {
-                    dialog.response(&close);
-                }
-                glib::ControlFlow::Continue
-            },
-        ))
-    } else {
-        None
-    };
+    let dismissal = request
+        .dismiss_on_stdin_eof
+        .then(|| {
+            let dialog = dialog.clone();
+            let close = request.close.clone();
+            when_owner_ends(move || dialog.response(&close))
+        })
+        .transpose()?;
     if let Some((field, _)) = &entry {
         gtk::prelude::GtkWindowExt::set_focus(&dialog, Some(field));
     }
@@ -298,6 +282,29 @@ fn show(request: &Request, draft: Option<&str>) -> Result<(Answer, Option<String
         (text != initial).then(|| text.to_string())
     });
     Ok((answer, edited))
+}
+
+/// Call `close` on the GTK thread once ArcForge closes the other end of
+/// standard input, on purpose or because it ended.
+pub fn when_owner_ends(close: impl Fn() + 'static) -> Result<glib::SourceId, String> {
+    let ended = Arc::new(AtomicBool::new(false));
+    let signal = ended.clone();
+    std::thread::Builder::new()
+        .name("arcforge-parent-pipe".into())
+        .spawn(move || {
+            let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+            signal.store(true, Ordering::Release);
+        })
+        .map_err(|error| format!("could not monitor the parent pipe: {error}"))?;
+    Ok(glib::timeout_add_local(
+        Duration::from_millis(50),
+        move || {
+            if ended.load(Ordering::Acquire) {
+                close();
+            }
+            glib::ControlFlow::Continue
+        },
+    ))
 }
 
 fn path_entry(dialog: &adw::MessageDialog, draft: &str) -> gtk::Entry {

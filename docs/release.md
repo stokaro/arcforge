@@ -140,8 +140,8 @@ access. Snap coverage uses simulated package flags.
 
 Both packages install the desktop launchers and icons under `/usr/share`,
 and the build record, dependency inventory and documentation under
-`/usr/share/doc/arcforge`. The regular **ArcForge** entry handles ZIP,
-7z, TAR and TAR compressed with gzip, bzip2, XZ or Zstandard. It sends
+`/usr/share/doc/arcforge`. The regular **ArcForge** entry handles the
+[archive types listed below](#application-icon). It sends
 all selected local paths together. The AppImage carries this entry for
 desktop integration tools.
 
@@ -590,18 +590,36 @@ An installation can put the executable on `PATH` and install the contents of
 `share/` under an XDG data directory such as `~/.local/share`. The portable
 archive does not install these files on extraction.
 
-The installed Linux desktop entry offers ArcForge in **Open With** for ZIP,
-7z, TAR, and supported compressed TAR types. The file manager passes the
+The installed Linux desktop entry offers ArcForge in **Open With** for:
+
+- archives: ZIP, 7z, RAR, TAR and compressed TAR, CAB, WIM, LHA, CPIO, XAR
+  and `ar`;
+- single compressed files: gzip, bzip2, XZ, Zstandard, Brotli, lzip, LZMA,
+  zlib and compress;
+- DEB and RPM packages, ISO discs and DMG disk images.
+
+The entry leaves out readable types that mainly belong to another kind of
+program: mail messages, virtual machine disks, raw partition images, cue
+sheets and Windows installers. If ArcForge were the only program for such a
+type, a double-click would open it there. **File > Open** and the command
+line read them all. ArcForge installs no icon for packages and disc images,
+which keep the icon of the desktop.
+
+The file manager passes the
 selected local paths together after the option separator. Installing the
-entry keeps the user's existing default handler preference.
+entry keeps the user's existing default handler preference. Plasma and GNOME
+have their own lists of default programs, and these win as well. A desktop
+without a list may choose any registered program until the user does.
 [Freedesktop desktop entry specification](https://specifications.freedesktop.org/desktop-entry/latest/exec-variables.html)
 
 On KDE Dolphin, the DEB and RPM install **Compress with ArcForge…** for
 local files and folders. The selected paths go into the normal **New
 Archive** dialog of the running ArcForge. The dialog lets you review the
 inputs and choose where to save, or confirm a destination supplied by the
-default preset. For a single local ZIP, 7z, TAR, or supported compressed TAR,
+default preset. For a single local archive of the types above,
 the packages also install **Extract with ArcForge…** and **Test with ArcForge**.
+**Open as Folder with ArcForge** appears for ZIP, 7z, TAR and compressed TAR,
+the types that ArcForge can [show as a folder](automation.md#read-an-archive-as-a-folder-on-linux).
 The installed service entries are removed on uninstall. Dolphin lets you
 disable these actions in its context-menu settings. A custom XDG install can
 put the service entries from `share/kio/servicemenus/` in the corresponding
@@ -1001,7 +1019,7 @@ ArcForge.
 The MSI also installs File Explorer actions for a single selected item.
 **Compress with ArcForge…** opens the normal creation review for a file or
 folder. **Extract with ArcForge…** and **Test with ArcForge** appear for
-non-RAR archive types with those shipped operations. They use the normal destination
+the archive types with those shipped operations. They use the normal destination
 review and archive test. **Open as folder with ArcForge** opens one
 supported ZIP, 7z or TAR as a [read-only folder](automation.md#read-an-archive-as-a-folder-on-windows).
 On Windows 11 the classic actions appear under **Show more options**.

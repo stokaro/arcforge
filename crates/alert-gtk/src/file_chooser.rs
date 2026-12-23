@@ -8,6 +8,9 @@
 //! NUL byte; with `--formats` a last `format=N` record, also followed by a
 //! NUL byte, gives the index of the type the user left chosen. A dismissal
 //! prints nothing.
+//!
+//! With `--dismiss-on-stdin=eof` before the mode, the chooser is dismissed
+//! when standard input ends, which also happens when ArcForge ends.
 
 use std::{
     cell::RefCell,
@@ -20,6 +23,10 @@ use std::{
 };
 
 use gtk::{FileChooserAction, ResponseType, gio, glib, prelude::*};
+
+/// Before the other arguments: ArcForge holds standard input open for as
+/// long as it waits for the chooser.
+const OWNED: &str = "--dismiss-on-stdin=eof";
 
 pub(crate) fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
     match choose(args.collect()).and_then(|(paths, format)| write_paths(&paths, format)) {
@@ -104,7 +111,11 @@ fn with_suffix(
 type Answer = (Vec<PathBuf>, Option<usize>);
 
 fn choose(args: Vec<OsString>) -> Result<Answer, String> {
-    let [mode, parent, title, directory, name, filter @ ..] = args.as_slice() else {
+    let (args, owned) = match args.as_slice() {
+        [first, rest @ ..] if first == OWNED => (rest, true),
+        all => (all, false),
+    };
+    let [mode, parent, title, directory, name, filter @ ..] = args else {
         return Err("Incomplete file chooser request".into());
     };
     let (action, multiple, accept) = match mode.to_str() {
@@ -239,8 +250,17 @@ fn choose(args: Vec<OsString>) -> Result<Answer, String> {
             main_loop.quit();
         }
     });
+    let owner = owned
+        .then(|| {
+            let dialog = dialog.clone();
+            crate::dialog::when_owner_ends(move || dialog.response(ResponseType::Cancel))
+        })
+        .transpose()?;
     dialog.present();
     main_loop.run();
+    if let Some(owner) = owner {
+        owner.remove();
+    }
     response
         .take()
         .unwrap_or_else(|| Err("The file chooser closed without a response.".into()))

@@ -311,6 +311,9 @@ plugin with a `kdemain` entry, found under `kf6/kio`; KIO starts it in
 There are no Rust bindings for KIO in
 [cxx-kde-frameworks](https://invent.kde.org/libraries/cxx-kde-frameworks/-/tree/master/cxx-kde-frameworks/src).
 
+A [comparison in Dolphin 26.08.1](../../docs/decisions/dolphin-archive-worker.md)
+with this setting on and off led to the decision not to write a worker for now.
+
 Dolphin shows any local folder, so a FUSE mount works there without a worker.
 Solid lists only some FUSE types (sshfs, rclone, encfs and a few more), so a
 `fuse.arcforge` mount does not appear in the Places panel
@@ -822,9 +825,8 @@ is preserved below. Track desktop integration in
 [#896](https://github.com/stokaro/arcforge/issues/896) and stress tests in
 [#897](https://github.com/stokaro/arcforge/issues/897).
 The [remaining work](https://github.com/stokaro/arcforge/issues/1)
-includes separate tasks for the optional host service
-([#902](https://github.com/stokaro/arcforge/issues/902)) and Dolphin worker
-([#903](https://github.com/stokaro/arcforge/issues/903)).
+includes a separate task for the optional host service
+([#902](https://github.com/stokaro/arcforge/issues/902)).
 
 1. **Mount helper in the Linux platform crate.** A small program, or an `afc
    mount` command, that owns the FUSE sessions, mounts under
@@ -886,9 +888,8 @@ includes separate tasks for the optional host service
 18. **LZMA2 decoding speed.** The [paired measurements](solid/README.md)
     separate the raw stream, archive reader and file-manager costs. The
     x86-64 gap remains in the raw decoder.
-19. **Optional KIO worker for Dolphin.** Only if the mount is not enough: a
-    separate LGPL C++ worker that asks the helper over D-Bus, for users who
-    turn on "Browse compressed files as folders".
+19. **Optional KIO worker for Dolphin.** [Decided against for now](../../docs/decisions/dolphin-archive-worker.md),
+    with the smallest useful design and four conditions for deciding again.
 
 ## Reproduce
 
@@ -916,3 +917,11 @@ from loading libc, so `lab-setup.sh` moves it to another path. GNOME's
 thumbnailers and glycin run in bubblewrap, which could not create a user
 namespace in this container; thumbnails in Files were therefore not observed.
 [results.jsonl](results.jsonl) holds every run.
+
+The comparison of Dolphin's archive folders with **Open as Folder with
+ArcForge** ran in an Ubuntu 26.10 container (ARM64) with Dolphin, kio-extras
+and Ark 26.08.1, kio-fuse 5.1.1, FUSE 3.18.3, Mousepad, Openbox, Xvfb,
+xdotool, xclip and ImageMagick. It needs the same container options.
+[compare.sh](dolphin/compare.sh) makes the archives, runs Dolphin with the
+setting off and on, and writes pictures and
+[observations.jsonl](dolphin/observations.jsonl).

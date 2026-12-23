@@ -25,7 +25,7 @@ use std::any::Any;
 use std::ffi::{OsStr, OsString};
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 
 use arcforge_core::settings::Appearance;
 
@@ -210,7 +210,9 @@ fn command(
     if matches!(dialog, Dialog::OpenPath) {
         command.arg("--open-path");
     }
-    command.args(&invocation.arguments).stdin(Stdio::null());
+    command
+        .args(&invocation.arguments)
+        .arg("--dismiss-on-stdin=eof");
     match toolkit {
         Toolkit::Gtk => {
             if let Some(backend) = backend(parent) {
@@ -235,9 +237,6 @@ fn command(
                 .args([icon, dismiss]);
         }
     }
-    if alert.close_requested.is_some() {
-        command.arg("--dismiss-on-stdin=eof");
-    }
     Ok((command, invocation))
 }
 
@@ -248,11 +247,8 @@ fn ask(
     toolkit: Toolkit,
 ) -> Result<NativeAlertAnswer, String> {
     let (mut command, invocation) = command(helper, alert, parent, toolkit, Dialog::Alert)?;
-    let output = match alert.close_requested.as_deref() {
-        Some(close_requested) => super::alert_process::output(&mut command, close_requested),
-        None => command.output().map(Some),
-    }
-    .map_err(|error| format!("could not run the alert helper: {error}"))?;
+    let output = super::alert_process::output(&mut command, alert.close_requested.as_deref())
+        .map_err(|error| format!("could not run the alert helper: {error}"))?;
     match output {
         Some(output) => answer(&output, &invocation.responses),
         None => Ok(NativeAlertAnswer::Cancel),
@@ -578,7 +574,8 @@ mod tests {
             source_changed: false,
         }
         .native_alert("report.zip");
-        alert.close_requested = Some(std::sync::Arc::default());
+        // Not withdrawn by ArcForge, but closed when ArcForge ends.
+        alert.close_requested = None;
         let helper = Path::new(KDE_HELPER);
         assert!(command(helper, &alert, None, Toolkit::Kde, Dialog::Alert).is_err());
         for (parent, platform) in [("x11:1a00007", "xcb"), ("wayland:9f2c", "wayland")] {

@@ -152,13 +152,13 @@ pub(crate) fn associations(formats: &Value) -> Result<Vec<Association>> {
             prog_id,
             type_name,
             extensions,
-            extract: !id.starts_with("rar") && ships("raw_extract"),
+            extract: ships("raw_extract"),
             open_as_folder: ships("raw_extract")
                 && matches!(
                     id,
                     "zip" | "zip64" | "7z" | "tar-ustar" | "tar-gnu" | "tar-pax"
                 ),
-            test: !id.starts_with("rar") && ships("test"),
+            test: ships("test"),
             preview: row["provider"]
                 .as_str()
                 .is_some_and(|provider| bundled.contains(provider)),
