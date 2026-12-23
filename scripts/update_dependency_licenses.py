@@ -23,7 +23,7 @@ LICENSES = ROOT / "licenses"
 VERSION = "cargo-about 0.9.3"
 # ArcForge's builds of other projects' crates, published under ArcForge's
 # prefix; their notices are their own, not ArcForge's LICENSE.
-FORKS = ("arcforge-rars@", "arcforge-zip@", "arcforge-sevenz-rust2@", "arcforge-lzma-rust2@")
+FORKS = ("arcforge-rars@", "arcforge-zip@", "arcforge-lzma-rust2@")
 
 
 def own(name: str) -> bool:
@@ -242,7 +242,6 @@ def main() -> None:
     files += [p for p in vendor.rglob("*LICENSE*") if p.is_file()]
     files += [ROOT / "vendor/accesskit_macos/Cargo.toml", *sorted((ROOT / "vendor/accesskit_macos").glob("LICENSE*"))]
     files += [ROOT / "vendor/eframe/Cargo.toml", ROOT / "vendor/eframe/LICENSE-MIT"]
-    files += [ROOT / "vendor/sevenz-rust2/Cargo.toml", ROOT / "vendor/sevenz-rust2/LICENSE"]
     files += [ROOT / "vendor/lzma-rust2/Cargo.toml", ROOT / "vendor/lzma-rust2/LICENSE"]
     files += [ROOT / "vendor/zip/Cargo.toml", ROOT / "vendor/zip/LICENSE"]
     files += [ROOT / "vendor/smithay-clipboard/Cargo.toml", ROOT / "vendor/smithay-clipboard/LICENSE"]

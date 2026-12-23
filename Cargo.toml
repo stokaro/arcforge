@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
-exclude = ["vendor/accesskit_macos", "vendor/eframe", "vendor/lzma-rust2", "vendor/pdfcraft-renderer/*", "vendor/sevenz-rust2", "vendor/smithay-clipboard", "vendor/zip"]
+exclude = ["vendor/accesskit_macos", "vendor/eframe", "vendor/lzma-rust2", "vendor/pdfcraft-renderer/*", "vendor/smithay-clipboard", "vendor/zip"]
 default-members = ["apps/arcforge", "apps/arcforge-cli"]
 
 [workspace.package]
@@ -54,7 +54,11 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Deflate entries at levels 1 and 2 written by miniz_oxide called directly (#875).
 zip = { package = "arcforge-zip", path = "vendor/zip", version = "=9.8.3", default-features = false }
-sevenz-rust2 = { package = "arcforge-sevenz-rust2", path = "vendor/sevenz-rust2", version = "=0.27.0", default-features = false }
+sevenz-rust2 = { version = "=0.30.0", default-features = false }
+# The AES-256 layer of 7z blocks, which ArcForge decrypts itself. sevenz-rust2
+# encrypts with the same two crates.
+aes = { version = "0.9", default-features = false }
+cbc = { version = "0.2", default-features = false }
 # Deflate for ZIP, gzip and zlib on zlib-rs, which compresses and decompresses
 # faster than miniz_oxide (#875), choosing AVX2, PCLMULQDQ or the Arm CRC
 # instructions when the processor has them.

@@ -1,7 +1,9 @@
 //! The in-process 7z reader. Metadata comes from sevenz-rust2; entry I/O
 //! uses one bounded decoder cursor so consecutive solid members cost one pass.
 
+mod aes;
 mod create;
+mod header;
 mod options;
 mod program;
 mod rewrite;
@@ -22,15 +24,17 @@ pub(in crate::archive) use sfx::with_program as with_self_extracting_program;
 
 use std::fmt::Write as _;
 use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
+use aes::Password;
+use header::Skipped;
 use same_file::Handle;
-use sevenz_rust2::{Archive, ArchiveEntry as SevenZipEntry, Block, Coder, EncoderMethod, Password};
-use sha2::{Digest, Sha256};
+use sevenz_rust2::{Archive, ArchiveEntry as SevenZipEntry, Block, Coder, EncoderMethod};
+use sha2::Sha256;
 
 use super::provider::{BudgetReader, StagingZip};
 use super::registry::{ArchivePlacement, ProgramArchive, ProgramSearch};
@@ -45,7 +49,7 @@ use super::{
 };
 
 pub(super) const PROVIDER: &str = "sevenz-rust2";
-pub(super) const VERSION: &str = "0.27.0";
+pub(super) const VERSION: &str = "0.30.0";
 /// The methods ArcForge decodes. Each is read through ArcForge's own chain
 /// of decoders, with at most one AES-256 layer below it and one
 /// length-preserving filter above it.
@@ -344,8 +348,8 @@ fn open_source(
         limits,
         cancel,
     );
-    let key = password.map(header_password).transpose()?;
-    let (archive, metadata) =
+    let key = password.map(Password::new).transpose()?;
+    let (archive, metadata, skipped) =
         read_header_with_progress(&mut reader, limits, key.as_ref(), progress)?;
     let entry_limit = limits.max_entries;
     if archive.files.len() as u64 > entry_limit {
@@ -379,12 +383,6 @@ fn open_source(
         return Err(ArchiveError::SourceChanged);
     }
     let compressed_size = blocks.iter().map(|block| block.packed_size).sum();
-    // The decoded header holds at least every name in UTF-16 with its
-    // terminator, and at least what is stored when it is not encoded.
-    let names = archive.files.iter().fold(0_u64, |total, file| {
-        total.saturating_add(2 * (file.name.encode_utf16().count() as u64 + 1))
-    });
-    let header_bytes = names.max(metadata.size);
     let encrypted_blocks = blocks.iter().any(BlockLayout::encrypted);
     // A password is kept when something needs it: the headers it opened,
     // or encrypted entries it may open.
@@ -401,6 +399,7 @@ fn open_source(
         },
         Session {
             archive,
+            skipped,
             blocks,
             path,
             start,
@@ -408,7 +407,6 @@ fn open_source(
             stamp,
             limits: limits.clone(),
             metadata,
-            header_bytes,
             opened_read: reader.bytes_read(),
             encrypted_blocks,
             password: Mutex::new(kept),
@@ -418,10 +416,9 @@ fn open_source(
     ))
 }
 
-/// The password as 7z derives its keys from it: the text in UTF-16LE.
-fn header_password(password: &ArchivePassword) -> Result<Password, ArchiveError> {
+/// The text of a password. 7z derives its keys from it in UTF-16LE.
+fn password_text(password: &ArchivePassword) -> Result<&str, ArchiveError> {
     std::str::from_utf8(password.expose())
-        .map(Password::new)
         .map_err(|_| ArchiveError::Unsupported("a 7z password must be UTF-8 text".into()))
 }
 
@@ -447,138 +444,26 @@ struct Header {
     data_end: u64,
     /// The size of the next header as stored, encoded or not.
     size: u64,
+    /// The size of the plain header, and what decoding it takes.
+    plain: u64,
+    decoder: u64,
     /// The header is encrypted, so the password opened it.
     encrypted: bool,
-}
-
-/// Hash the actual bytes consumed by metadata parsing, including the packed
-/// header when the writer stored it away from the final header descriptor.
-struct HeaderReader<'a> {
-    input: &'a mut BudgetReader,
-    digest: Sha256,
-    position: u64,
-    signature: &'a [u8; HEADER_BYTES as usize],
-    /// Header bytes read so far, for the open's progress.
-    consumed: u64,
-    progress: &'a OpenProgressSink,
-    /// The header's reads in all, as far as they are known: the start
-    /// header and the next header, then the packed header an encoded one
-    /// names, once its descriptor is read.
-    total: Option<u64>,
-    /// The first bytes of the next header, kept as they are read until an
-    /// encoded header's packed size can be known from them.
-    descriptor: Descriptor,
-}
-
-/// Where the next header is and what of it has been read.
-struct Descriptor {
-    start: u64,
-    size: u64,
-    bytes: Vec<u8>,
-    resolved: bool,
-}
-
-impl Descriptor {
-    /// The most of the next header that is kept to find a packed size.
-    const KEPT: u64 = 64;
-
-    fn new(start: u64, size: u64) -> Self {
-        Self {
-            start,
-            size,
-            bytes: Vec::new(),
-            resolved: size == 0,
-        }
-    }
-
-    /// Keep what of `read`, read at `position`, belongs to the next
-    /// header's first bytes. Once they are all kept, the bytes an encoded
-    /// header adds to the reads: `Some(0)` for a plain header, `None` when
-    /// they cannot be told.
-    fn add(&mut self, position: u64, read: &[u8]) -> Option<Option<u64>> {
-        if self.resolved {
-            return None;
-        }
-        let wanted = self.size.min(Self::KEPT);
-        let from = self.start + self.bytes.len() as u64;
-        let end = position + read.len() as u64;
-        if position <= from && from < end {
-            let take = (end - from).min(wanted - self.bytes.len() as u64);
-            let at = (from - position) as usize;
-            self.bytes.extend_from_slice(&read[at..at + take as usize]);
-        }
-        if (self.bytes.len() as u64) < wanted {
-            return None;
-        }
-        self.resolved = true;
-        Some(encoded_packed_size(&self.bytes))
-    }
-}
-
-/// The packed bytes an encoded header's descriptor names, from its first
-/// bytes: 0 when the header is not encoded, `None` when its pack streams
-/// do not fit in what is kept.
-fn encoded_packed_size(descriptor: &[u8]) -> Option<u64> {
-    let Some(rest) = descriptor.strip_prefix(&[0x17]) else {
-        return Some(0);
-    };
-    // PackInfo: the streams' offset, their count, then each one's size.
-    let rest = rest.strip_prefix(&[0x06])?;
-    let (_, rest) = header_uint(rest)?;
-    let (count, rest) = header_uint(rest)?;
-    let mut rest = rest.strip_prefix(&[0x09])?;
-    let mut packed = 0_u64;
-    for _ in 0..count {
-        let (size, tail) = header_uint(rest)?;
-        packed = packed.checked_add(size)?;
-        rest = tail;
-    }
-    Some(packed)
-}
-
-impl Read for HeaderReader<'_> {
-    fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
-        let n = self.input.read(output)?;
-        self.consumed += n as u64;
-        if let Some(packed) = self.descriptor.add(self.position, &output[..n]) {
-            self.total = self
-                .total
-                .zip(packed)
-                .and_then(|(total, packed)| total.checked_add(packed));
-        }
-        self.progress.report(OpenProgress::bytes(
-            OpenPhase::Reading,
-            self.consumed,
-            self.total,
-        ));
-        if self.position < HEADER_BYTES {
-            let start = self.position as usize;
-            let len = n.min(self.signature.len() - start);
-            if output[..len] != self.signature[start..start + len] {
-                return Err(io::Error::other(ArchiveError::SourceChanged));
-            }
-        }
-        self.position += n as u64;
-        self.digest.update(&output[..n]);
-        Ok(n)
-    }
-}
-
-impl Seek for HeaderReader<'_> {
-    fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
-        let offset = self.input.seek(position)?;
-        self.position = offset;
-        self.digest.update(offset.to_le_bytes());
-        Ok(offset)
-    }
 }
 
 fn read_header(
     reader: &mut BudgetReader,
     limits: &ArchiveLimits,
     password: Option<&Password>,
-) -> Result<(Archive, Header), ArchiveError> {
+) -> Result<(Archive, Header, Skipped), ArchiveError> {
     read_header_with_progress(reader, limits, password, &OpenProgressSink::default())
+}
+
+fn metadata_budget(limits: &ArchiveLimits) -> Option<u64> {
+    let budget = limits
+        .max_central_directory_bytes
+        .min(limits.max_metadata_bytes);
+    (budget != u64::MAX).then_some(budget)
 }
 
 /// What the header, raw and decoded, and its decoder may take under
@@ -587,12 +472,9 @@ fn read_header(
 /// with one keep it within that budget and at most 2 MiB: background work
 /// at that bound, or a user's own metadata limit.
 pub(super) fn header_memory(limits: &ArchiveLimits) -> DecoderMemory {
-    let allowance = limits
-        .max_central_directory_bytes
-        .min(limits.max_metadata_bytes);
-    if allowance == u64::MAX {
+    let Some(allowance) = metadata_budget(limits) else {
         return limits.decoder_memory;
-    }
+    };
     let bytes = allowance.min(HEADER_MEMORY_KIB as u64 * 1024);
     match limits.decoder_memory {
         DecoderMemory::Background(limit) => DecoderMemory::Background(bytes.min(limit)),
@@ -601,9 +483,42 @@ pub(super) fn header_memory(limits: &ArchiveLimits) -> DecoderMemory {
     }
 }
 
-/// [`header_memory`] in whole KiB, as the parser takes it.
-fn header_memory_kib(memory: DecoderMemory) -> usize {
-    usize::try_from(memory.allowance() / 1024).unwrap_or(usize::MAX)
+/// The most the parser takes for the header and what it makes of it, beyond
+/// `header_memory`, under limits with a metadata budget: for each entry its
+/// record, name, block and coders. An ordinary archive needs up to half of
+/// it. A crafted header can declare more blocks than entries.
+const PARSED_ENTRY_BYTES: u64 = 1024;
+
+impl Header {
+    /// Whether the header can be read under `limits`.
+    fn check(&self, limits: &ArchiveLimits) -> Result<(), ArchiveError> {
+        header_memory(limits).check(header_need(self.plain, self.decoder, limits))
+    }
+}
+
+/// What a plain header of `size` bytes takes, with its decoder. The parser
+/// then has a copy of its own. A metadata budget counts that copy with the
+/// parsed records.
+fn header_need(size: u64, decoder: u64, limits: &ArchiveLimits) -> u64 {
+    let need = size.saturating_add(decoder);
+    if metadata_budget(limits).is_some() {
+        need
+    } else {
+        need.max(size.saturating_mul(2))
+    }
+}
+
+/// How much the parser may take for a header of `size` bytes and its
+/// records.
+fn parser_memory(size: u64, limits: &ArchiveLimits) -> u64 {
+    let allowance = header_memory(limits).allowance();
+    if metadata_budget(limits).is_none() {
+        return allowance;
+    }
+    // The names, in UTF-16 and then in UTF-8.
+    let names = size.saturating_mul(3);
+    let records = limits.max_entries.saturating_mul(PARSED_ENTRY_BYTES);
+    allowance.saturating_add(names).saturating_add(records)
 }
 
 /// [`read_header`], reporting the header bytes read to `progress`. The
@@ -617,15 +532,15 @@ fn read_header_with_progress(
     limits: &ArchiveLimits,
     password: Option<&Password>,
     progress: &OpenProgressSink,
-) -> Result<(Archive, Header), ArchiveError> {
-    match read_header_once(reader, limits, None, progress) {
+) -> Result<(Archive, Header, Skipped), ArchiveError> {
+    match header::read_once(reader, limits, None, progress) {
         Err(ArchiveError::PasswordRequired { .. }) => {}
         result => return result,
     }
     let Some(password) = password else {
         return Err(ArchiveError::PasswordRequired { entry_id: None });
     };
-    read_header_once(reader, limits, Some(password), progress).map_err(|error| match error {
+    header::read_once(reader, limits, Some(password), progress).map_err(|error| match error {
         error @ (ArchiveError::Cancelled
         | ArchiveError::LimitExceeded(_)
         | ArchiveError::MemoryNeeded { .. }
@@ -636,86 +551,6 @@ fn read_header_with_progress(
             evidence: PasswordEvidence::Checksum,
         },
     })
-}
-
-/// One read of the header, with `password` for an encrypted one.
-fn read_header_once(
-    reader: &mut BudgetReader,
-    limits: &ArchiveLimits,
-    password: Option<&Password>,
-    progress: &OpenProgressSink,
-) -> Result<(Archive, Header), ArchiveError> {
-    let source_len = reader.seek(SeekFrom::End(0))?;
-    reader.rewind()?;
-    let mut signature = [0; HEADER_BYTES as usize];
-    reader.read_exact(&mut signature)?;
-    if !SevenZipProvider.recognizes(&signature) {
-        return Err(invalid("missing the 7z signature"));
-    }
-    if signature[6] != 0 {
-        return Err(unsupported("major version"));
-    }
-    if crc32fast::hash(&signature[12..]) != u32_field(&signature[8..12]) {
-        return Err(invalid("start header checksum mismatch"));
-    }
-    let data_end = HEADER_BYTES
-        .checked_add(u64_field(&signature[12..20]))
-        .ok_or_else(|| invalid("next header offset overflows"))?;
-    let header_size = u64_field(&signature[20..28]);
-    data_end
-        .checked_add(header_size)
-        .filter(|&end| end <= source_len)
-        .ok_or_else(|| invalid("next header lies outside the source file"))?;
-    let memory = header_memory(limits);
-    memory.check(header_size)?;
-    let memory_kib = header_memory_kib(memory);
-    let position = reader.seek(SeekFrom::Start(0))?;
-    let mut hashed = HeaderReader {
-        input: reader,
-        digest: Sha256::new(),
-        position,
-        signature: &signature,
-        consumed: 0,
-        progress,
-        total: HEADER_BYTES.checked_add(header_size),
-        descriptor: Descriptor::new(data_end, header_size),
-    };
-    hashed.digest.update(source_len.to_le_bytes());
-    hashed.digest.update(signature);
-    hashed.digest.update([u8::from(password.is_some())]);
-    // A reference empty 7z has no next header. There is nothing to parse.
-    let archive = if header_size == 0 {
-        if data_end != HEADER_BYTES || u32_field(&signature[28..32]) != 0 {
-            return Err(invalid("inconsistent empty next header"));
-        }
-        Archive::default()
-    } else {
-        let empty = Password::empty();
-        Archive::read_with_memory_limit(&mut hashed, password.unwrap_or(&empty), memory_kib)
-            .map_err(|error| header_memory_error(error, memory))?
-    };
-    hashed.input.check()?;
-    Ok((
-        archive,
-        Header {
-            revision: hashed.digest.finalize(),
-            data_end,
-            size: header_size,
-            encrypted: password.is_some(),
-        },
-    ))
-}
-
-fn header_uint(input: &[u8]) -> Option<(u64, &[u8])> {
-    let (&first, tail) = input.split_first()?;
-    let extra = first.leading_ones() as usize;
-    let (low, rest) = tail.split_at_checked(extra)?;
-    let mut bytes = [0; 8];
-    bytes[..extra].copy_from_slice(low);
-    if extra < bytes.len() {
-        bytes[extra] = first & (0x7f >> extra);
-    }
-    Some((u64::from_le_bytes(bytes), rest))
 }
 
 /// [`header_error`], with the parser's refusal of a header or header
@@ -751,7 +586,7 @@ fn header_error(error: sevenz_rust2::Error) -> ArchiveError {
         Error::Io(error, _)
             if error
                 .get_ref()
-                .is_some_and(|cause| cause.is::<lzma_rust2::EncoderCancelled>()) =>
+                .is_some_and(|cause| cause.is::<sevenz_rust2::EncoderCancelled>()) =>
         {
             ArchiveError::Cancelled
         }
@@ -767,7 +602,19 @@ fn header_error(error: sevenz_rust2::Error) -> ArchiveError {
 }
 
 fn decoder_error(error: io::Error) -> ArchiveError {
-    if error.kind() == io::ErrorKind::InvalidInput {
+    let damage = match error.kind() {
+        io::ErrorKind::InvalidInput => true,
+        // The LZMA decoder says so about data that breaks its rules. A
+        // refusal of ArcForge or an error of the system stays what it is.
+        io::ErrorKind::Other => {
+            error.raw_os_error().is_none()
+                && !error
+                    .get_ref()
+                    .is_some_and(|inner| inner.is::<ArchiveError>())
+        }
+        _ => false,
+    };
+    if damage {
         invalid(&error.to_string())
     } else {
         error.into()
@@ -1003,11 +850,7 @@ impl BlockDecoderSpec {
     // stream, an optional AES-256 layer, the method, and an optional filter.
     fn of(block: &Block, packed_size: u64) -> Result<Self, ArchiveError> {
         let count = block.coders.len();
-        if block
-            .coders
-            .iter()
-            .any(|coder| coder.input_stream_count() != 1)
-        {
+        if block.coders.iter().any(|coder| coder.num_in_streams() != 1) {
             return Err(invalid(
                 "compression and filter coders must have one input stream",
             ));
@@ -1035,10 +878,13 @@ impl BlockDecoderSpec {
             }
             None => None,
         };
-        let (_, coder) = chain
-            .next()
-            .ok_or_else(|| invalid("missing packed coder"))?;
-        let method = Method::of(coder)?;
+        let method = match chain.next() {
+            Some((_, coder)) => Method::of(coder)?,
+            // Some writers encrypt a header without packing it, and leave
+            // the Copy coder out.
+            None if encryption.is_some() => Method::Stored,
+            None => return Err(invalid("missing packed coder")),
+        };
         let filter = chain
             .next()
             .map(|(_, coder)| Filter::of(coder))
@@ -1147,11 +993,11 @@ fn layout(archive: &Archive, data_end: u64) -> Result<Vec<BlockLayout>, ArchiveE
                 Err(multi_stream(block))
             };
             // Every coder but AES puts out the block's data: the method
-            // and a length-preserving filter.
+            // and a length-preserving filter. AES alone does too.
             let encrypted_index = BlockDecoderSpec::encrypted_index(block);
             if decoder.is_ok()
                 && (0..block.coders.len())
-                    .filter(|&index| Some(index) != encrypted_index)
+                    .filter(|&index| Some(index) != encrypted_index || block.coders.len() == 1)
                     .any(|index| size != block.get_unpack_size_at_index(index))
             {
                 return Err(invalid("entry sizes do not fill their compression block"));
@@ -1285,6 +1131,8 @@ fn entry_at(
 #[derive(Debug)]
 struct Session {
     archive: Archive,
+    /// The header's records that a save would lose.
+    skipped: Skipped,
     blocks: Vec<BlockLayout>,
     path: PathBuf,
     /// Where the archive starts in its file: after the program of a
@@ -1295,9 +1143,6 @@ struct Session {
     stamp: SourceStamp,
     limits: ArchiveLimits,
     metadata: Header,
-    /// The least the decoded header can hold, which each preview decodes
-    /// again.
-    header_bytes: u64,
     /// Bytes of the file the open read: the header a preview reads again,
     /// and what a script's read limit is charged for the open.
     opened_read: u64,
@@ -1328,7 +1173,7 @@ impl Session {
         let password = self
             .password()
             .ok_or(ArchiveError::PasswordRequired { entry_id: None })?;
-        header_password(&password).map(Some)
+        Password::new(&password).map(Some)
     }
 
     /// Note that a decoded encrypted block matched its CRC, which proves the
@@ -1341,8 +1186,7 @@ impl Session {
     /// entry count and the header allowance of `limits`: what an open under
     /// them would accept.
     fn recheck_within(&self, limits: &ArchiveLimits) -> bool {
-        self.archive.files.len() as u64 <= limits.max_entries
-            && header_memory(limits).limit_for(self.header_bytes).is_none()
+        self.archive.files.len() as u64 <= limits.max_entries && self.metadata.check(limits).is_ok()
     }
 
     fn entry(&self, id: EntryId) -> Result<(usize, &SevenZipEntry), ArchiveError> {
@@ -1368,7 +1212,9 @@ impl Session {
         }
         let key = self.header_key()?;
         match read_header(reader, limits, key.as_ref()) {
-            Ok((_, header)) if header == self.metadata && unchanged(reader.one_file()?)? => Ok(()),
+            Ok((_, header, _)) if header == self.metadata && unchanged(reader.one_file()?)? => {
+                Ok(())
+            }
             Err(
                 error @ (ArchiveError::Cancelled
                 | ArchiveError::LimitExceeded(_)

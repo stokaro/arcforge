@@ -9,7 +9,7 @@ use std::sync::atomic::Ordering;
 use crc32fast::Hasher;
 use lzma_rust2::filter::{bcj::BcjReader, delta::DeltaReader};
 use lzma_rust2::{Lzma2Reader, LzmaReader};
-use sevenz_rust2::{Aes256Sha256Decoder, ArchiveEntry as SevenZipEntry, Password};
+use sevenz_rust2::ArchiveEntry as SevenZipEntry;
 
 use super::super::source::{ReadMeter, SourceWindow};
 use std::path::Path;
@@ -24,7 +24,8 @@ use super::super::{
     WorkProgressSink, ZipReplacementMetadata, ZipReplacementPermissions,
 };
 use super::{
-    Binding, BlockLayout, BudgetReader, Filter, Method, Session, SourceStamp, header_password,
+    Binding, BlockDecoderSpec, BlockLayout, BudgetReader, Filter, Method, Session, SourceStamp,
+    aes::{Decrypted, Password},
     invalid, kind, unsupported,
 };
 
@@ -86,7 +87,7 @@ impl Session {
         cancel: &CancellationToken,
     ) -> Result<Entries<'a>, ArchiveError> {
         let key = match self.password() {
-            Some(password) if self.encrypted_blocks => Some(header_password(&password)?),
+            Some(password) if self.encrypted_blocks => Some(Password::new(&password)?),
             _ => None,
         };
         Ok(Entries {
@@ -236,7 +237,7 @@ impl ArchiveSession for Session {
         cancel.check()?;
         // 7z keeps no check value: the password is kept, and reading an
         // encrypted entry shows whether it is right.
-        header_password(password)?;
+        Password::new(password)?;
         let mut kept = self.password.lock().unwrap_or_else(PoisonError::into_inner);
         if !kept.as_ref().is_some_and(|kept| kept.same(password)) {
             *kept = Some(password.share());
@@ -275,7 +276,7 @@ impl ArchiveSession for Session {
         let id = probe.ok_or_else(|| unsupported("no readable encrypted entry has a checksum to check the password before extraction"))? as EntryId;
         // The candidate is local to this decoder. Other reads of the open
         // document cannot pick it up before this check has passed.
-        let key = header_password(password)?;
+        let key = Password::new(password)?;
         let mut entries = self.entries(
             Binding::Archive(&self.path),
             limits,
@@ -834,16 +835,16 @@ impl Read for SharedInput {
     }
 }
 
-type Packed = BufReader<io::Take<SharedInput>>;
+type Packed<R> = BufReader<io::Take<R>>;
 
 /// The compressed stream of a block: its packed bytes, or what the AES
 /// layer decrypts from them, without the padding to the AES block.
-enum Compressed {
-    Plain(Packed),
-    Encrypted(Box<BufReader<io::Take<Aes256Sha256Decoder<Packed>>>>),
+pub(super) enum Compressed<R: Read> {
+    Plain(Packed<R>),
+    Encrypted(Box<BufReader<io::Take<Decrypted<Packed<R>>>>>),
 }
 
-impl Compressed {
+impl<R: Read> Compressed<R> {
     /// Whether the method read the whole compressed stream, and the AES
     /// layer then found only its padding before the end of the packed
     /// bytes.
@@ -879,7 +880,7 @@ impl Compressed {
     }
 }
 
-impl Read for Compressed {
+impl<R: Read> Read for Compressed<R> {
     fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
         match self {
             Self::Plain(reader) => reader.read(output),
@@ -888,7 +889,7 @@ impl Read for Compressed {
     }
 }
 
-impl BufRead for Compressed {
+impl<R: Read> BufRead for Compressed<R> {
     fn fill_buf(&mut self) -> io::Result<&[u8]> {
         match self {
             Self::Plain(reader) => reader.fill_buf(),
@@ -907,15 +908,60 @@ impl BufRead for Compressed {
 /// A block's method over its compressed stream. The BZip2 and Deflate
 /// decoders read through the stream's buffer and take only the bytes they
 /// use, so the check at the end sees what they left.
-enum Decoder {
-    Stored(Compressed),
-    Lzma(Box<LzmaReader<Compressed>>),
-    Lzma2(Box<Lzma2Reader<Compressed>>),
-    Bzip2(Box<bzip2::bufread::BzDecoder<Compressed>>),
-    Deflate(Box<flate2::bufread::DeflateDecoder<Compressed>>),
+pub(super) enum Decoder<R: Read> {
+    Stored(Compressed<R>),
+    Lzma(Box<LzmaReader<Compressed<R>>>),
+    Lzma2(Box<Lzma2Reader<Compressed<R>>>),
+    Bzip2(Box<bzip2::bufread::BzDecoder<Compressed<R>>>),
+    Deflate(Box<flate2::bufread::DeflateDecoder<Compressed<R>>>),
 }
 
-impl Decoder {
+impl<R: Read> Decoder<R> {
+    /// The method of `spec` over the packed bytes of `layout`, which start
+    /// where `input` is.
+    pub(super) fn new(
+        spec: &BlockDecoderSpec,
+        layout: &BlockLayout,
+        input: R,
+        password: Option<&Password>,
+    ) -> Result<Self, ArchiveError> {
+        let packed = BufReader::with_capacity(CHUNK_BYTES, input.take(layout.packed_size));
+        let input = match &spec.encryption {
+            None => Compressed::Plain(packed),
+            Some(encryption) => {
+                let password = password.ok_or_else(|| invalid("missing password"))?;
+                let decrypted = Decrypted::new(packed, &encryption.properties, password)?;
+                Compressed::Encrypted(Box::new(BufReader::with_capacity(
+                    CHUNK_BYTES,
+                    decrypted.take(encryption.size),
+                )))
+            }
+        };
+        Ok(match spec.method {
+            Method::Stored => Decoder::Stored(input),
+            Method::Lzma {
+                dictionary,
+                properties,
+            } => {
+                let window = super::window(dictionary, layout.size);
+                let mut reader =
+                    LzmaReader::new_with_props(input, layout.size, properties, window, None)
+                        .map_err(super::decoder_error)?;
+                reader.set_relaxed_end_condition(false);
+                Decoder::Lzma(Box::new(reader))
+            }
+            Method::Lzma2 { dictionary } => Decoder::Lzma2(Box::new(Lzma2Reader::new(
+                input,
+                super::window(dictionary, layout.size),
+                None,
+            ))),
+            Method::Bzip2 => Decoder::Bzip2(Box::new(bzip2::bufread::BzDecoder::new(input))),
+            Method::Deflate => {
+                Decoder::Deflate(Box::new(flate2::bufread::DeflateDecoder::new(input)))
+            }
+        })
+    }
+
     fn finish_packed(self) -> Result<(), ArchiveError> {
         let input = match self {
             Self::Stored(input) => input,
@@ -934,7 +980,7 @@ impl Decoder {
     }
 }
 
-impl Read for Decoder {
+impl<R: Read> Read for Decoder<R> {
     fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
         match self {
             Self::Stored(reader) => reader.read(output),
@@ -949,7 +995,7 @@ impl Read for Decoder {
 // Charge decoded work upstream of BCJ's fixed-size lookahead buffer. The
 // counter survives a cursor restart and counts even discarded lookahead.
 struct BudgetedDecoder {
-    decoder: Decoder,
+    decoder: Decoder<SharedInput>,
     remaining: Rc<Cell<u64>>,
 }
 
@@ -1066,45 +1112,7 @@ impl Cursor {
             .reader
             .borrow_mut()
             .seek(SeekFrom::Start(layout.start))?;
-        let packed = BufReader::with_capacity(CHUNK_BYTES, input.clone().take(layout.packed_size));
-        let input = match &spec.encryption {
-            None => Compressed::Plain(packed),
-            Some(encryption) => {
-                let password = password.ok_or_else(|| invalid("missing password"))?;
-                let decrypted = Aes256Sha256Decoder::new(packed, &encryption.properties, password)
-                    .map_err(|error| match error {
-                        sevenz_rust2::Error::PasswordRequired => invalid("missing password"),
-                        error => unsupported(&format!("AES-256 properties: {error}")),
-                    })?;
-                Compressed::Encrypted(Box::new(BufReader::with_capacity(
-                    CHUNK_BYTES,
-                    decrypted.take(encryption.size),
-                )))
-            }
-        };
-        let decoder = match spec.method {
-            Method::Stored => Decoder::Stored(input),
-            Method::Lzma {
-                dictionary,
-                properties,
-            } => {
-                let window = super::window(dictionary, layout.size);
-                let mut reader =
-                    LzmaReader::new_with_props(input, layout.size, properties, window, None)
-                        .map_err(super::decoder_error)?;
-                reader.set_relaxed_end_condition(false);
-                Decoder::Lzma(Box::new(reader))
-            }
-            Method::Lzma2 { dictionary } => Decoder::Lzma2(Box::new(Lzma2Reader::new(
-                input,
-                super::window(dictionary, layout.size),
-                None,
-            ))),
-            Method::Bzip2 => Decoder::Bzip2(Box::new(bzip2::bufread::BzDecoder::new(input))),
-            Method::Deflate => {
-                Decoder::Deflate(Box::new(flate2::bufread::DeflateDecoder::new(input)))
-            }
-        };
+        let decoder = Decoder::new(&spec, layout, input.clone(), password)?;
         Ok(Self {
             block: block_index,
             next_entry: layout.first_entry,
