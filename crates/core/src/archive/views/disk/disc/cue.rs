@@ -1,14 +1,21 @@
-//! CUE sheets: text that names BINARY or MOTOROLA files and the tracks in
-//! them. A MOTOROLA file holds big-endian audio. A sheet of WAVE, AIFF or
-//! MP3 files describes an audio rip, not a disc image. Every
-//! line is a known command; a track needs index 1, and its sectors run
+//! CUE sheets: text that names files and the tracks in them. A BINARY file
+//! holds sectors, and a MOTOROLA file the same with big-endian audio. A WAVE
+//! or AIFF file holds the sound of an audio CD after a header ([`sound`]).
+//! Every line is a known command; a track needs index 1, and its sectors run
 //! until the next track's pregap or the end of its file. Positions count
 //! sectors of the file, so a file with tracks of different sector sizes
 //! is walked track by track.
+//!
+//! Many sheets are not UTF-8, because older programs write the encoding of
+//! the Windows they ran on. Only the names of the files have to be read, so
+//! the lines stay bytes.
+//!
+//! [`sound`]: super::sound
 use super::super::super::index::bad;
 use super::{Layout, Named, Placed, Track};
 use crate::archive::ArchiveError;
 use crate::archive::source::SidecarReference;
+use encoding_rs::Encoding;
 
 /// Frames (sectors) a second.
 const FRAMES: u64 = 75;
@@ -20,6 +27,28 @@ const PREAMBLE: [&str; 6] = [
     "TITLE",
     "PERFORMER",
     "SONGWRITER",
+];
+/// Commands whose text says nothing about the tracks. Programs do not agree
+/// how to write a quotation mark inside it.
+const TEXT: [&str; 4] = ["REM", "TITLE", "PERFORMER", "SONGWRITER"];
+/// The encodings a sheet that is not UTF-8 may have.
+const ENCODINGS: [&Encoding; 16] = [
+    encoding_rs::WINDOWS_1252,
+    encoding_rs::WINDOWS_1250,
+    encoding_rs::WINDOWS_1251,
+    encoding_rs::WINDOWS_1253,
+    encoding_rs::WINDOWS_1254,
+    encoding_rs::WINDOWS_1255,
+    encoding_rs::WINDOWS_1256,
+    encoding_rs::WINDOWS_1257,
+    encoding_rs::WINDOWS_1258,
+    encoding_rs::WINDOWS_874,
+    encoding_rs::SHIFT_JIS,
+    encoding_rs::GBK,
+    encoding_rs::BIG5,
+    encoding_rs::EUC_KR,
+    encoding_rs::IBM866,
+    encoding_rs::KOI8_R,
 ];
 
 /// Whether `prefix` opens a CUE sheet: text whose first commands are ones
@@ -34,22 +63,17 @@ pub(in crate::archive::views) fn recognizes(prefix: &[u8]) -> bool {
         return false;
     };
     for line in text[..end].split(|b| *b == b'\n') {
-        let Ok(line) = std::str::from_utf8(line) else {
-            return false;
-        };
-        let Ok(words) = words(line) else {
-            return false;
-        };
-        let Some(keyword) = words.first() else {
+        let Some((keyword, _)) = command(line) else {
             continue;
         };
-        let keyword = keyword.to_ascii_uppercase();
         if keyword == "FILE" {
-            return words.len() == 3
-                && matches!(
-                    words[2].to_ascii_uppercase().as_str(),
-                    "BINARY" | "MOTOROLA" | "AIFF" | "WAVE" | "MP3"
-                );
+            return words(line).is_ok_and(|words| {
+                words.len() == 3
+                    && matches!(
+                        words[2].to_ascii_uppercase().as_slice(),
+                        b"BINARY" | b"MOTOROLA" | b"AIFF" | b"WAVE" | b"MP3"
+                    )
+            });
         }
         if !PREAMBLE.contains(&keyword.as_str()) {
             return false;
@@ -58,34 +82,62 @@ pub(in crate::archive::views) fn recognizes(prefix: &[u8]) -> bool {
     false
 }
 
+/// The first word of a line in capitals, and the text after it.
+fn command(line: &[u8]) -> Option<(String, &[u8])> {
+    let line = line.trim_ascii();
+    let end = line
+        .iter()
+        .position(u8::is_ascii_whitespace)
+        .unwrap_or(line.len());
+    let (keyword, text) = line.split_at(end);
+    (!keyword.is_empty()).then(|| {
+        (
+            String::from_utf8_lossy(keyword).to_ascii_uppercase(),
+            text.trim_ascii(),
+        )
+    })
+}
+
 /// The words of one line: bare words and double-quoted strings.
-fn words(line: &str) -> Result<Vec<String>, ArchiveError> {
+fn words(line: &[u8]) -> Result<Vec<&[u8]>, ArchiveError> {
     let mut words = Vec::new();
-    let mut rest = line.trim_matches(|c: char| c.is_ascii_whitespace());
+    let mut rest = line.trim_ascii();
     while !rest.is_empty() {
-        if let Some(quoted) = rest.strip_prefix('"') {
+        if let Some(quoted) = rest.strip_prefix(b"\"") {
             let close = quoted
-                .find('"')
+                .iter()
+                .position(|b| *b == b'"')
                 .ok_or_else(|| bad("unterminated quotation in a CUE sheet"))?;
-            words.push(quoted[..close].to_owned());
+            words.push(&quoted[..close]);
             rest = &quoted[close + 1..];
-            if !rest.is_empty() && !rest.starts_with(|c: char| c.is_ascii_whitespace()) {
+            if rest.first().is_some_and(|b| !b.is_ascii_whitespace()) {
                 return Err(bad("text after a quotation in a CUE sheet"));
             }
         } else {
             let end = rest
-                .find(|c: char| c.is_ascii_whitespace())
+                .iter()
+                .position(u8::is_ascii_whitespace)
                 .unwrap_or(rest.len());
-            words.push(rest[..end].to_owned());
+            words.push(&rest[..end]);
             rest = &rest[end..];
         }
-        rest = rest.trim_start_matches(|c: char| c.is_ascii_whitespace());
+        rest = rest.trim_ascii_start();
     }
     Ok(words)
 }
 
-struct File {
-    name: String,
+/// What the FILE command says a file holds.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Kind {
+    Binary,
+    Motorola,
+    /// WAVE or AIFF. Programs write either word, so the file decides.
+    Sound,
+}
+
+struct File<'a> {
+    name: &'a [u8],
+    kind: Kind,
     tracks: Vec<Entry>,
 }
 
@@ -101,7 +153,12 @@ struct Entry {
     last_index: Option<u32>,
 }
 
-fn time(text: &str) -> Result<u64, ArchiveError> {
+fn number(word: &[u8]) -> Option<u32> {
+    std::str::from_utf8(word).ok()?.parse().ok()
+}
+
+fn time(text: &[u8]) -> Result<u64, ArchiveError> {
+    let text = std::str::from_utf8(text).unwrap_or_default();
     let fields: Vec<_> = text.split(':').collect();
     let number = |s: &str, max: u64| {
         s.parse::<u64>()
@@ -115,38 +172,35 @@ fn time(text: &str) -> Result<u64, ArchiveError> {
     Ok((number(m, 1000)? * 60 + number(s, 60)?) * FRAMES + number(f, FRAMES)?)
 }
 
-fn parse(bytes: &[u8]) -> Result<Vec<File>, ArchiveError> {
+fn parse(bytes: &[u8]) -> Result<Vec<File<'_>>, ArchiveError> {
     let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
-    let text = std::str::from_utf8(bytes).map_err(|_| {
-        ArchiveError::Unsupported("ArcForge reads CUE sheets written as UTF-8 or ASCII.".into())
-    })?;
-    let mut files: Vec<File> = Vec::new();
-    let mut motorola = false;
-    for (n, line) in text.lines().enumerate() {
-        let words = words(line)?;
-        let Some(keyword) = words.first() else {
+    let mut files: Vec<File<'_>> = Vec::new();
+    for (n, line) in bytes.split(|b| *b == b'\n').enumerate() {
+        let Some((keyword, text)) = command(line) else {
             continue;
         };
+        if TEXT.contains(&keyword.as_str()) {
+            continue;
+        }
+        let words = words(line)?;
         let wrong = || bad(&format!("CUE sheet line {}", n + 1));
-        let in_track = |files: &[File]| {
+        let in_track = |files: &[File<'_>]| {
             files
                 .last()
                 .and_then(|f| f.tracks.last())
                 .map(drop)
                 .ok_or_else(wrong)
         };
-        match keyword.to_ascii_uppercase().as_str() {
-            "REM" => {}
-            "CATALOG" | "CDTEXTFILE" | "TITLE" | "PERFORMER" | "SONGWRITER" if words.len() >= 2 => {
-            }
+        match keyword.as_str() {
+            "CATALOG" | "CDTEXTFILE" if !text.is_empty() => {}
             "ISRC" | "FLAGS" if words.len() >= 2 => in_track(&files)?,
             "PREGAP" | "POSTGAP" if words.len() == 2 => {
-                let length = time(&words[1])?;
+                let length = time(words[1])?;
                 let t = files
                     .last_mut()
                     .and_then(|f| f.tracks.last_mut())
                     .ok_or_else(wrong)?;
-                if keyword.eq_ignore_ascii_case("PREGAP") {
+                if keyword == "PREGAP" {
                     // Before the track's indexes.
                     if t.last_index.is_some() || t.gap_before != 0 {
                         return Err(wrong());
@@ -161,40 +215,67 @@ fn parse(bytes: &[u8]) -> Result<Vec<File>, ArchiveError> {
                 }
             }
             "FILE" if words.len() == 3 => {
-                let kind = words[2].to_ascii_uppercase();
-                if !matches!(kind.as_str(), "BINARY" | "MOTOROLA") {
-                    return Err(ArchiveError::Unsupported(format!(
-                        "This CUE sheet names a {kind} file, so it describes an audio rip, not a disc image. ArcForge opens CUE sheets whose tracks are in BINARY or MOTOROLA files."
+                let kind = match words[2].to_ascii_uppercase().as_slice() {
+                    b"BINARY" => Kind::Binary,
+                    b"MOTOROLA" => Kind::Motorola,
+                    b"WAVE" | b"AIFF" => Kind::Sound,
+                    other => {
+                        return Err(ArchiveError::Unsupported(format!(
+                            "This CUE sheet names “{}”, a file of the type {}. ArcForge reads tracks from BINARY, MOTOROLA, WAVE and AIFF files.",
+                            String::from_utf8_lossy(words[1]),
+                            String::from_utf8_lossy(other)
+                        )));
+                    }
+                };
+                if files.iter().any(|f| f.name == words[1]) {
+                    return Err(bad(&format!(
+                        "the CUE sheet names {} twice",
+                        String::from_utf8_lossy(words[1])
                     )));
                 }
-                if files.iter().any(|f| f.name == words[1]) {
-                    return Err(bad(&format!("the CUE sheet names {} twice", words[1])));
-                }
-                if files.last().is_some_and(|f| f.tracks.is_empty()) {
-                    return Err(bad("a CUE FILE without tracks"));
+                // A disc saved as one file per track, with each pregap at
+                // the end of the file before it: the track starts there
+                // with index 0, and its index 1 follows in this file.
+                let mut tracks = Vec::new();
+                if let Some(last) = files.last_mut() {
+                    let split = last.tracks.len() > 1
+                        && last.tracks.last().is_some_and(|t| {
+                            t.start.is_none() && t.pregap.is_some() && t.layout.is_audio()
+                        });
+                    if split {
+                        tracks.extend(last.tracks.pop().map(|t| Entry { pregap: None, ..t }));
+                    }
+                    if last.tracks.is_empty() {
+                        return Err(bad("a CUE FILE without tracks"));
+                    }
                 }
                 files.push(File {
-                    name: words[1].clone(),
-                    tracks: Vec::new(),
+                    name: words[1],
+                    kind,
+                    tracks,
                 });
-                motorola = kind == "MOTOROLA";
             }
             "TRACK" if words.len() == 3 => {
-                let number = words[1]
-                    .parse::<u32>()
-                    .ok()
+                let number = number(words[1])
                     .filter(|n| (1..=99).contains(n))
                     .ok_or_else(wrong)?;
+                let kind = files.last().ok_or_else(wrong)?.kind;
                 // The modes libmirage reads; a MOTOROLA file changes only
                 // the byte order of audio.
-                let audio = if motorola {
+                let audio = if kind == Kind::Motorola {
                     Layout::AudioBigEndian
                 } else {
                     Layout::Audio
                 };
-                let mode = words[2].to_ascii_uppercase();
+                let mode = String::from_utf8_lossy(words[2]).to_ascii_uppercase();
                 let layout = match mode.as_str() {
-                    "AUDIO" | "CDG" => audio,
+                    "AUDIO" => audio,
+                    other if kind == Kind::Sound => {
+                        return Err(ArchiveError::Unsupported(format!(
+                            "CUE track mode {other} in a WAVE or AIFF file is not supported."
+                        )));
+                    }
+                    "CDG" => audio,
                     "MODE1/2048" => Layout::Cooked,
                     "MODE1/2352" => Layout::Mode1,
                     "MODE2/2352" | "CDI/2352" => Layout::Mode2,
@@ -221,12 +302,8 @@ fn parse(bytes: &[u8]) -> Result<Vec<File>, ArchiveError> {
                 });
             }
             "INDEX" if words.len() == 3 => {
-                let index = words[1]
-                    .parse::<u32>()
-                    .ok()
-                    .filter(|n| *n <= 99)
-                    .ok_or_else(wrong)?;
-                let at = time(&words[2])?;
+                let index = number(words[1]).filter(|n| *n <= 99).ok_or_else(wrong)?;
+                let at = time(words[2])?;
                 let file = files.last_mut().ok_or_else(wrong)?;
                 let floor = file
                     .tracks
@@ -273,9 +350,22 @@ fn parse(bytes: &[u8]) -> Result<Vec<File>, ArchiveError> {
 pub(super) fn files(bytes: &[u8]) -> Result<Vec<Named>, ArchiveError> {
     Ok(parse(bytes)?
         .into_iter()
-        .map(|f| Named {
-            reference: SidecarReference::Stored(f.name.clone()),
-            display: f.name,
+        .map(|f| {
+            let display = String::from_utf8_lossy(f.name).into_owned();
+            let mut readings = Vec::new();
+            if std::str::from_utf8(f.name).is_err() {
+                for encoding in ENCODINGS {
+                    let name = encoding.decode_without_bom_handling_and_without_replacement(f.name);
+                    let name = name.map(|name| name.into_owned());
+                    readings.extend(name.filter(|name| !readings.contains(name)));
+                }
+            }
+            Named {
+                reference: SidecarReference::Stored(display.clone()),
+                display,
+                readings,
+                sound: f.kind == Kind::Sound,
+            }
         })
         .collect())
 }
@@ -298,7 +388,8 @@ pub(super) fn tracks(
         let mut byte = 0u64;
         for (i, t) in file.tracks.iter().enumerate() {
             let start = t.start.expect("parsed with index 1");
-            let pitch = super::pitch(t.layout, t.cdg);
+            let layout = place.sound.unwrap_or(t.layout);
+            let pitch = super::pitch(layout, t.cdg);
             let first = if i == 0 { 0 } else { t.pregap.unwrap_or(start) };
             let lead = start - first;
             let data_at = byte
@@ -307,6 +398,7 @@ pub(super) fn tracks(
                         .ok_or_else(|| bad("CUE offset overflow"))?,
                 )
                 .ok_or_else(|| bad("CUE offset overflow"))?;
+            let mut tail = 0;
             let end = match file.tracks.get(i + 1) {
                 Some(next) => {
                     let next_first = next.pregap.or(next.start).expect("index 1");
@@ -316,7 +408,10 @@ pub(super) fn tracks(
                     let left = place.len.checked_sub(data_at).ok_or_else(|| {
                         bad(&format!("{} ends before track {}", place.name, t.number))
                     })?;
-                    if !left.is_multiple_of(pitch) {
+                    if place.sound.is_some() {
+                        // A file of sound may end between two CD frames.
+                        tail = left % pitch;
+                    } else if !left.is_multiple_of(pitch) {
                         if t.cdg {
                             return Err(bad("incomplete CD+G frame"));
                         }
@@ -340,11 +435,12 @@ pub(super) fn tracks(
                 .ok_or_else(overflow)?;
             tracks.push(Track {
                 number: t.number,
-                layout: t.layout,
+                layout,
                 subchannel: t.cdg,
                 lba,
                 at: place.at + data_at,
                 sectors: end,
+                tail,
                 pregap: lead,
                 file: Some(place.name.clone()),
             });
@@ -387,6 +483,7 @@ mod tests {
     #[test]
     fn tracks_run_to_the_next_pregap_and_the_end_of_the_file() {
         let placed = [Placed {
+            sound: None,
             at: 1000,
             len: 2352 * (75 + 150 + 30),
             name: "Disc image.bin".into(),
@@ -419,7 +516,7 @@ mod tests {
             assert!(files(sheet).is_err(), "{}", String::from_utf8_lossy(sheet));
         }
         assert!(matches!(
-            files(b"FILE \"a.wav\" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n"),
+            files(b"FILE \"a.mp3\" MP3\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n"),
             Err(ArchiveError::Unsupported(_))
         ));
         assert!(matches!(

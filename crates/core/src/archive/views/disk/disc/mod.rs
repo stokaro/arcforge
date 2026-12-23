@@ -1,4 +1,4 @@
-//! Disc images that keep tracks: a CUE sheet with BINARY or MOTOROLA files, Nero NRG,
+//! Disc images that keep tracks: a CUE sheet with its files, Nero NRG,
 //! Alcohol MDS with its MDF, and UltraISO ISZ. Each track is one file: a
 //! data track as the 2048-byte sectors its file system reads, a Mode 2
 //! Form 2 track (Video CD, CD-i) as its 2324-byte sectors, an audio track
@@ -15,6 +15,7 @@ pub(super) mod isz;
 pub(super) mod mds;
 pub(super) mod nrg;
 mod sector;
+mod sound;
 
 use super::super::super::registry::{OpenedArchive, ProviderSource};
 use super::super::super::source::{
@@ -92,6 +93,9 @@ impl Layout {
             Self::AudioBigEndian => "Audio, 2352-byte big-endian frames",
         }
     }
+    pub fn is_audio(self) -> bool {
+        matches!(self, Self::Audio | Self::AudioBigEndian)
+    }
     /// Whether a sector of this layout is a whole 2352-byte frame, which
     /// subchannel bytes may follow.
     fn framed(self) -> bool {
@@ -111,7 +115,11 @@ pub(super) struct Track {
     pub lba: u64,
     pub at: u64,
     pub sectors: u64,
-    /// Sectors between the pregap start and index 1, which belong to no file.
+    /// The bytes of an audio track after its last whole sector.
+    pub tail: u64,
+    /// Sectors between the pregap start and index 1, stored before `at`.
+    /// They are not in the file of this track. [`join_pregaps`] keeps their
+    /// sound.
     pub pregap: u64,
     /// The file that holds the track, when it is not the selected one.
     pub file: Option<String>,
@@ -122,6 +130,12 @@ impl Track {
     pub fn pitch(&self) -> u64 {
         pitch(self.layout, self.subchannel)
     }
+
+    /// All stored bytes of the track.
+    fn span(&self, whole: Span) -> Result<Span, ArchiveError> {
+        let sectors = whole.table(self.at, self.sectors, self.pitch())?;
+        whole.part(self.at, sectors.len.saturating_add(self.tail))
+    }
 }
 
 /// The stored bytes of one sector of `layout`, with `subchannel` bytes.
@@ -129,24 +143,71 @@ pub(super) fn pitch(layout: Layout, subchannel: bool) -> u64 {
     layout.pitch() + if subchannel { SUBCHANNEL } else { 0 }
 }
 
+/// The two seconds of silence before the first track of every CD.
+const LEAD_IN: u64 = 150;
+
+/// Give the sound of a stored pregap to the audio track before it, as a CD
+/// player does: it changes tracks at index 1. On a recording of a concert
+/// the applause goes on through the pregap. Sound before the first track,
+/// which some discs hide there, becomes track 0.
+fn join_pregaps(tracks: &mut Vec<Track>) {
+    // Where the pregap of a track starts.
+    let gap = |t: &Track| {
+        t.pregap
+            .checked_mul(t.pitch())
+            .and_then(|gap| t.at.checked_sub(gap))
+            .filter(|_| t.layout.is_audio())
+    };
+    for i in 1..tracks.len() {
+        let (before, after) = tracks.split_at_mut(i);
+        let (last, next) = (&mut before[i - 1], &after[0]);
+        let end = last
+            .sectors
+            .checked_mul(last.pitch())
+            .and_then(|len| len.checked_add(last.at));
+        if (last.layout, last.subchannel, last.tail) == (next.layout, next.subchannel, 0)
+            && end.is_some()
+            && gap(next) == end
+        {
+            last.sectors += next.pregap;
+        }
+    }
+    if let Some(first) = tracks.first()
+        && first.pregap > LEAD_IN
+        && let Some(at) = gap(first)
+    {
+        let hidden = Track {
+            number: 0,
+            layout: first.layout,
+            subchannel: first.subchannel,
+            lba: first.lba,
+            at,
+            sectors: first.pregap,
+            tail: 0,
+            pregap: 0,
+            file: first.file.clone(),
+        };
+        tracks.insert(0, hidden);
+    }
+}
+
 /// List `tracks`, which must be in order and must not overlap.
 pub(super) fn publish(
     ix: &mut Index<'_>,
     whole: Span,
-    tracks: Vec<Track>,
+    mut tracks: Vec<Track>,
     format: &str,
 ) -> Result<(), ArchiveError> {
     if tracks.is_empty() {
         return Err(bad("disc image without tracks"));
     }
-    let mut claimed = Ranges::default();
     let mut last = 0;
     for t in &tracks {
         if t.number <= last || t.number > MAX_TRACK {
             return Err(bad("track numbers out of order"));
         }
         last = t.number;
-        if t.sectors == 0 {
+        if t.sectors == 0 && t.tail == 0 {
             return Err(bad(&format!("track {} has no sectors", t.number)));
         }
         if t.subchannel && !t.layout.framed() {
@@ -155,9 +216,16 @@ pub(super) fn publish(
                 t.number
             )));
         }
-        claimed.add(whole.table(t.at, t.sectors, t.pitch())?)?;
     }
     ix.fact("Tracks", tracks.len().to_string());
+    // An MDS descriptor gives lengths of pregaps that no file stores.
+    if format != MDS {
+        join_pregaps(&mut tracks);
+    }
+    let mut claimed = Ranges::default();
+    for t in &tracks {
+        claimed.add(t.span(whole)?)?;
+    }
     for t in tracks {
         let cdg = format == CUE && t.subchannel;
         add(ix, whole, t, cdg)?;
@@ -168,7 +236,7 @@ pub(super) fn publish(
 fn add(ix: &mut Index<'_>, whole: Span, t: Track, cdg: bool) -> Result<(), ArchiveError> {
     ix.check()?;
     let pitch = t.pitch();
-    let span = whole.table(t.at, t.sectors, pitch)?;
+    let span = t.span(whole)?;
     let mode = if cdg {
         format!("CD+G, {}", t.layout.label())
     } else if t.subchannel {
@@ -180,7 +248,14 @@ fn add(ix: &mut Index<'_>, whole: Span, t: Track, cdg: bool) -> Result<(), Archi
         FormatDetail::new("Track", t.number.to_string()),
         FormatDetail::new("Track mode", mode),
         FormatDetail::new("Sectors", t.sectors.to_string()),
-        FormatDetail::new("Start sector", t.lba.to_string()),
+        FormatDetail::new(
+            "Start sector",
+            if t.number == 0 {
+                format!("-{}", t.sectors)
+            } else {
+                t.lba.to_string()
+            },
+        ),
         FormatDetail::new("Stored bytes", span.len.to_string()),
     ];
     if t.pregap != 0 {
@@ -196,6 +271,7 @@ fn add(ix: &mut Index<'_>, whole: Span, t: Track, cdg: bool) -> Result<(), Archi
                 let len = t
                     .sectors
                     .checked_mul(FRAME)
+                    .and_then(|len| len.checked_add(t.tail))
                     .ok_or_else(|| bad("audio track size overflow"))?;
                 let body = if t.subchannel {
                     // Each frame is followed by subchannel bytes that are not
@@ -389,6 +465,59 @@ fn aiff(len: u64) -> Result<Vec<u8>, ArchiveError> {
 pub(super) struct Named {
     pub reference: SidecarReference,
     pub display: String,
+    /// What the name may be when the descriptor's text is not UTF-8.
+    pub readings: Vec<String>,
+    /// Whether the file is sound with a header, not sectors.
+    pub sound: bool,
+}
+
+/// Resolve the file that `name` stands for. A name in an unknown encoding is
+/// the reading that a file has, if only one file fits.
+fn resolve(
+    parts: &Arc<Parts>,
+    access: &SidecarAccess,
+    name: &Named,
+) -> Result<Arc<PartFile>, ArchiveError> {
+    let find = |reference: SidecarReference| {
+        access.budget.check()?;
+        parts.resolve(
+            SidecarKind::Extent,
+            reference,
+            &[access.selected],
+            &access.budget,
+        )
+    };
+    let mut found: Option<Arc<PartFile>> = None;
+    if access
+        .resolver
+        .policy()
+        .chosen_path(&name.reference)
+        .is_none()
+    {
+        for reading in &name.readings {
+            let file = match find(SidecarReference::Stored(reading.clone())) {
+                Ok(file) => file,
+                Err(ArchiveError::MissingSidecar { .. } | ArchiveError::SidecarDenied { .. }) => {
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+            match &found {
+                None => found = Some(file),
+                Some(first) if first.key() == file.key() => parts.forget(&file),
+                Some(_) => {
+                    return Err(ArchiveError::Unsupported(format!(
+                        "The CUE sheet is not UTF-8, and more than one file fits the name “{}”. Save the sheet as UTF-8.",
+                        name.display
+                    )));
+                }
+            }
+        }
+    }
+    match found {
+        Some(file) => Ok(file),
+        None => find(name.reference.clone()),
+    }
 }
 
 /// Open a disc descriptor or the first segment with its neighboring files.
@@ -444,12 +573,7 @@ pub(in crate::archive::views) fn open_set(
     for name in &named {
         cancel.check()?;
         access.budget.check()?;
-        let file = parts.resolve(
-            SidecarKind::Extent,
-            name.reference.clone(),
-            &[access.selected],
-            &access.budget,
-        )?;
+        let file = resolve(&parts, access, name)?;
         if mds.is_some() && !resolved.insert(file.key()) {
             return Err(bad("MDS names the same MDF more than once"));
         }
@@ -466,12 +590,31 @@ pub(in crate::archive::views) fn open_set(
     let mut start = length;
     let mut placed = Vec::with_capacity(files.len());
     for (file, name) in files.iter().zip(&named) {
-        placed.push(Placed {
+        let whole = Span {
             at: start,
             len: file.len(),
-            name: name.display.clone(),
-        });
+        };
         start += file.len();
+        // The name as it is on the disk, when the sheet's is not readable.
+        let label = if name.readings.is_empty() {
+            name.display.clone()
+        } else {
+            file.path().file_name().map_or_else(
+                || name.display.clone(),
+                |n| n.to_string_lossy().into_owned(),
+            )
+        };
+        let sound = name
+            .sound
+            .then(|| sound::locate(&mut ix, whole, &label))
+            .transpose()?;
+        let samples = sound.as_ref().map_or(whole, |sound| sound.samples);
+        placed.push(Placed {
+            at: samples.at,
+            len: samples.len,
+            sound: sound.map(|sound| sound.layout),
+            name: label,
+        });
     }
     let tracks = match mds {
         None => {
@@ -485,10 +628,12 @@ pub(in crate::archive::views) fn open_set(
     ix.finish_from(origin, format)
 }
 
-/// Where one named file starts in the joined source.
+/// Where the sectors of one named file start in the joined source.
 pub(super) struct Placed {
     pub at: u64,
     pub len: u64,
+    /// The byte order of a file of sound, which its header decides.
+    pub sound: Option<Layout>,
     pub name: String,
 }
 

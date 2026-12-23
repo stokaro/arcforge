@@ -219,11 +219,15 @@ fn named(name: String, path: &Path) -> Result<Named, ArchiveError> {
             Named {
                 display: derived.to_string_lossy().into_owned(),
                 reference: SidecarReference::Derived(derived),
+                readings: Vec::new(),
+                sound: false,
             }
         }
         None => Named {
             reference: SidecarReference::Stored(name.clone()),
             display: name,
+            readings: Vec::new(),
+            sound: false,
         },
     };
     Ok(named)
@@ -352,6 +356,7 @@ pub(super) fn tracks(
             lba: t.sector,
             at: mdf.at + t.start,
             sectors,
+            tail: 0,
             pregap,
             file: Some(if files.len() == 1 {
                 mdf.name.clone()

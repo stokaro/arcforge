@@ -140,6 +140,7 @@ pub(in crate::archive::views) fn read(ix: &mut Index<'_>, whole: Span) -> Result
                         })?,
                         at: start,
                         sectors: (end - start) / pitch,
+                        tail: 0,
                         pregap: (start - pregap) / pitch,
                         file: None,
                     });
@@ -167,6 +168,7 @@ pub(in crate::archive::views) fn read(ix: &mut Index<'_>, whole: Span) -> Result
                         lba,
                         at: start,
                         sectors: size / pitch,
+                        tail: 0,
                         pregap: 0,
                         file: None,
                     });
