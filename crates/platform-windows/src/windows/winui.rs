@@ -158,6 +158,8 @@ pub fn message_hook() -> impl FnMut(*const c_void) -> bool + 'static {
 /// Stop WinUI on this thread, after its last surface and before the program
 /// ends.
 pub fn shutdown() {
+    // A surface that is still open cannot close after WinUI has ended.
+    watch::end_all();
     let started = XAML.with(|slot| slot.borrow_mut().replace(Err("ArcForge is closing".into())));
     if let Some(Ok(xaml)) = started {
         if let Ok(manager) = xaml.manager.cast::<IClosable>() {
@@ -255,7 +257,9 @@ impl Island {
 
     /// Put the island at `place`, in client pixels of the owner.
     fn place(&self, place: RECT) -> xaml_core::Result<()> {
-        self.holder.place(place);
+        if !self.holder.place(place) {
+            return Ok(());
+        }
         self.bridge.MoveAndResize(RectInt32 {
             x: 0,
             y: 0,

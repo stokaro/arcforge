@@ -1,6 +1,7 @@
 //! What the ArcForge window must do while a surface is open over it.
 
-use std::rc::Rc;
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
@@ -23,6 +24,18 @@ pub(super) trait Watcher {
 
 const PERIOD: u32 = 50;
 
+thread_local! {
+    static OPEN: RefCell<Vec<Weak<dyn Watcher>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// End every open surface.
+pub(super) fn end_all() {
+    let open = OPEN.with(|open| std::mem::take(&mut *open.borrow_mut()));
+    for watcher in open.iter().filter_map(Weak::upgrade) {
+        watcher.end();
+    }
+}
+
 pub(super) struct Watch {
     owner: HWND,
     /// The address that the subclass holds.
@@ -32,6 +45,11 @@ pub(super) struct Watch {
 impl Watch {
     /// Watch `owner`, a window of this thread. One surface at a time does.
     pub(super) fn start(owner: HWND, watcher: Rc<dyn Watcher>) -> Option<Self> {
+        OPEN.with(|open| {
+            let mut open = open.borrow_mut();
+            open.retain(|watcher| watcher.strong_count() > 0);
+            open.push(Rc::downgrade(&watcher));
+        });
         let watcher = Box::into_raw(Box::new(watcher));
         // SAFETY: `watcher` stays allocated until `drop` has removed the
         // subclass, on this same thread.

@@ -5,12 +5,13 @@
 //! ArcForge window the keyboard could never leave the island again, so the
 //! runtime gets this window as the parent.
 
+use std::cell::Cell;
 use std::sync::OnceLock;
 
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, HWND_TOP, RegisterClassExW, SWP_NOACTIVATE,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassExW, SWP_NOACTIVATE, SWP_NOZORDER,
     SetWindowPos, WNDCLASSEXW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_CONTROLPARENT,
     WS_EX_NOREDIRECTIONBITMAP, WS_VISIBLE,
 };
@@ -19,7 +20,11 @@ use crate::windows::wide;
 
 const CLASS: &str = "ArcForge.WinUI";
 
-pub(super) struct Holder(HWND);
+/// A new one is above the others, so a dialog covers the strip.
+pub(super) struct Holder {
+    window: HWND,
+    place: Cell<[i32; 4]>,
+}
 
 impl Holder {
     pub(super) fn new(owner: HWND) -> Option<Self> {
@@ -60,27 +65,43 @@ impl Holder {
                 std::ptr::null(),
             )
         };
-        (!window.is_null()).then_some(Self(window))
+        (!window.is_null()).then(|| Self {
+            window,
+            place: Cell::new([0; 4]),
+        })
     }
 
     pub(super) fn window(&self) -> HWND {
-        self.0
+        self.window
     }
 
     /// Put the window at `place`, in client pixels of its parent.
-    pub(super) fn place(&self, place: RECT) {
+    /// Returns false when it is there already.
+    pub(super) fn place(&self, place: RECT) -> bool {
+        let RECT {
+            left,
+            top,
+            right,
+            bottom,
+        } = place;
+        let area = [left, top, (right - left).max(1), (bottom - top).max(1)];
+        if self.place.replace(area) == area {
+            return false;
+        }
+        let [x, y, width, height] = area;
         // SAFETY: A window of this thread.
         unsafe {
             SetWindowPos(
-                self.0,
-                HWND_TOP,
-                place.left,
-                place.top,
-                (place.right - place.left).max(1),
-                (place.bottom - place.top).max(1),
-                SWP_NOACTIVATE,
+                self.window,
+                std::ptr::null_mut(),
+                x,
+                y,
+                width,
+                height,
+                SWP_NOACTIVATE | SWP_NOZORDER,
             )
         };
+        true
     }
 }
 
@@ -88,6 +109,6 @@ impl Drop for Holder {
     fn drop(&mut self) {
         // SAFETY: The window belongs to this thread. The call fails when the
         // parent has destroyed it.
-        unsafe { DestroyWindow(self.0) };
+        unsafe { DestroyWindow(self.window) };
     }
 }

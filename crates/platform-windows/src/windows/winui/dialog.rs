@@ -112,9 +112,14 @@ fn show(
             Some(Ok(ContentDialogResult::Secondary)) => Answer::Button(1),
             _ => Answer::Cancel,
         };
-        // The island cannot go away while WinUI calls this handler.
-        let ending = Rc::clone(&shown);
-        if let Err(reason) = xaml.later(move || ending.finish(answer, true)) {
+        // The island cannot go away while WinUI calls this handler. The
+        // queue must not keep the dialog: WinUI may end before its turn.
+        let ending = Rc::downgrade(&shown);
+        if let Err(reason) = xaml.later(move || {
+            if let Some(shown) = ending.upgrade() {
+                shown.finish(answer, true);
+            }
+        }) {
             eprintln!("arcforge: the WinUI dialog did not close: {reason}");
         }
     })?);

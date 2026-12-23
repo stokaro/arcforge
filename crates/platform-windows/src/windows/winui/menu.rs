@@ -93,9 +93,14 @@ fn build(xaml: &Rc<Xaml>, request: &MenuRequest) -> xaml_core::Result<Rc<Menu>> 
             .get()
             .and_then(|(menu, xaml)| Some((menu.upgrade()?, xaml.upgrade()?)))
         {
-            // The click of the chosen item can come after this event.
-            let ending = Rc::clone(&menu);
-            if let Err(reason) = xaml.later(move || ending.finish(true)) {
+            // The click of the chosen item can come after this event. The
+            // queue must not keep the menu: WinUI may end before its turn.
+            let ending = Rc::downgrade(&menu);
+            if let Err(reason) = xaml.later(move || {
+                if let Some(menu) = ending.upgrade() {
+                    menu.finish(true);
+                }
+            }) {
                 eprintln!("arcforge: the WinUI menu did not close: {reason}");
             }
         }

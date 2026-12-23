@@ -41,7 +41,7 @@ Microsoft::UI::Xaml::IUIElement::{Focus, get_XamlRoot, put_AccessKey, put_XamlRo
 Microsoft::UI::Xaml::IFrameworkElement::{add_Loaded, get_ActualHeight, get_ActualWidth, get_RequestedTheme, put_Height, put_HorizontalAlignment, put_Margin, put_RequestedTheme, put_VerticalAlignment, put_Width}
 Microsoft::UI::Xaml::IXamlRoot::{get_RasterizationScale}
 Microsoft::UI::Xaml::Controls::Grid::CreateInstance
-Microsoft::UI::Xaml::Controls::IPanel::get_Children
+Microsoft::UI::Xaml::Controls::IPanel::{get_Children, put_Background}
 Microsoft::UI::Xaml::Controls::IContentControl::put_Content
 Microsoft::UI::Xaml::Controls::IControl::put_IsEnabled
 
@@ -75,6 +75,8 @@ Microsoft::UI::Xaml::Controls::FontIcon::CreateInstance
 Microsoft::UI::Xaml::Controls::IAppBarButton::{put_Icon, put_Label}
 Microsoft::UI::Xaml::Controls::ICommandBar::{get_PrimaryCommands, get_SecondaryCommands, put_DefaultLabelPosition}
 Microsoft::UI::Xaml::Controls::IFontIcon::put_Glyph
+Microsoft::UI::Xaml::Media::SolidColorBrush::CreateInstanceWithColor
+Microsoft::UI::Xaml::Media::ISolidColorBrush::put_Color
 Microsoft::UI::Xaml::Controls::Primitives::IButtonBase::add_Click
 
 // Strings in properties of the type Object.
