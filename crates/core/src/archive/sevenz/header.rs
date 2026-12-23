@@ -15,11 +15,10 @@ use super::aes::Password;
 use super::stream::Decoder;
 use super::{
     BudgetReader, HEADER_BYTES, Header, SevenZipProvider, header_memory, header_memory_error,
-    invalid, layout, u32_field, u64_field, unsupported,
+    header_need, invalid, layout, parser_memory, u32_field, u64_field, unsupported,
 };
 use crate::archive::{
-    ArchiveError, ArchiveLimits, ArchiveProvider, DecoderMemory, OpenPhase, OpenProgress,
-    OpenProgressSink,
+    ArchiveError, ArchiveLimits, ArchiveProvider, OpenPhase, OpenProgress, OpenProgressSink,
 };
 
 /// The IDs of the header's records.
@@ -38,10 +37,15 @@ mod id {
     pub(super) const UNPACK_SIZE: u8 = 0x0c;
     pub(super) const COUNT: u8 = 0x0d;
     pub(super) const ENCODED: u8 = 0x17;
-    /// The properties of files that the parser reads: which are empty, the
-    /// names, the times, the attributes and the start position, which it
-    /// refuses. The last one only fills space.
-    pub(super) const READ: [u8; 10] = [0x0e, 0x0f, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x18, 0x19];
+    pub(super) const EMPTY_STREAM: u8 = 0x0e;
+    pub(super) const EMPTY_FILE: u8 = 0x0f;
+    pub(super) const ANTI: u8 = 0x10;
+    pub(super) const NAMES: u8 = 0x11;
+    pub(super) const TIMES: std::ops::RangeInclusive<u8> = 0x12..=0x14;
+    pub(super) const ATTRIBUTES: u8 = 0x15;
+    pub(super) const COMMENT: u8 = 0x16;
+    /// It only fills space.
+    pub(super) const DUMMY: u8 = 0x19;
 }
 
 /// The records of a header that the parser skipped.
@@ -64,7 +68,7 @@ impl Skipped {
             .iter()
             .map(|id| match id {
                 &id::ARCHIVE_PROPERTIES => "archive properties".to_owned(),
-                0x16 => "entry comments".to_owned(),
+                &id::COMMENT => "entry comments".to_owned(),
                 id => format!("file property {id:#04x}"),
             })
             .collect();
@@ -72,7 +76,7 @@ impl Skipped {
     }
 }
 
-/// A header held in pieces, so each can go once the parser has its copy.
+/// A header held in pieces, so each can go once the parser has read it.
 struct Pieces {
     pieces: VecDeque<Vec<u8>>,
     size: u64,
@@ -105,7 +109,7 @@ impl Pieces {
     }
 
     /// Parse the header as the only thing in an archive.
-    fn parse(self, memory: DecoderMemory) -> Result<Archive, ArchiveError> {
+    fn parse(self, limits: &ArchiveLimits) -> Result<Archive, ArchiveError> {
         let mut start = [0; HEADER_BYTES as usize];
         start[..8].copy_from_slice(b"7z\xbc\xaf\x27\x1c\0\x04");
         start[20..28].copy_from_slice(&self.size.to_le_bytes());
@@ -119,7 +123,9 @@ impl Pieces {
             taken: 0,
             position: 0,
         };
-        let memory_kib = usize::try_from(memory.allowance() / 1024).unwrap_or(usize::MAX);
+        let memory = header_memory(limits);
+        let memory_kib =
+            usize::try_from(parser_memory(self.size, limits) / 1024).unwrap_or(usize::MAX);
         Archive::read_with_memory_limit(&mut input, &sevenz_rust2::Password::empty(), memory_kib)
             .map_err(|error| header_memory_error(error, memory))
     }
@@ -350,6 +356,46 @@ impl<'a> Records<'a> {
         (next == id::END).then_some(())
     }
 
+    /// Bits for `count` things, and how many are set.
+    fn bits(&mut self, count: u64) -> Option<u64> {
+        let mut set = 0;
+        for index in 0..count.div_ceil(8) {
+            let byte = self.byte()?;
+            let used = (count - 8 * index).min(8);
+            set += u64::from((byte & (0xff00 >> used) as u8).count_ones());
+        }
+        Some(set)
+    }
+
+    /// Values of `size` bytes for all of `count` files or some of them.
+    fn values(&mut self, count: u64, size: u64) -> Option<()> {
+        let defined = if self.byte()? != 0 {
+            count
+        } else {
+            self.bits(count)?
+        };
+        // They follow here, not in another stream.
+        self.expect(0)?;
+        self.skip(defined.checked_mul(size)?)
+    }
+
+    /// A file property that the parser reads. It does not look at the
+    /// recorded size, so a wrong one would hide the records after it from
+    /// this walk.
+    fn property(&mut self, id: u8, files: u64, empty: &mut u64) -> Option<()> {
+        match id {
+            id::EMPTY_STREAM => *empty = self.bits(files)?,
+            id::EMPTY_FILE | id::ANTI => {
+                self.bits(*empty)?;
+            }
+            _ if id::TIMES.contains(&id) => self.values(files, 8)?,
+            id::ATTRIBUTES => self.values(files, 4)?,
+            // The parser takes these by their size.
+            _ => return None,
+        }
+        Some(())
+    }
+
     /// The IDs of the records the parser skips.
     fn skipped(mut self) -> Option<Vec<u8>> {
         let mut found = Vec::new();
@@ -368,17 +414,28 @@ impl<'a> Records<'a> {
             next = self.byte()?;
         }
         if next == id::FILES {
-            self.number()?;
+            let files = self.number()?;
+            let mut empty = 0;
             loop {
                 let property = self.byte()?;
                 if property == id::END {
                     break;
                 }
-                if !id::READ.contains(&property) && !found.contains(&property) {
-                    found.push(property);
-                }
                 let size = self.number()?;
-                self.skip(size)?;
+                match property {
+                    id::NAMES | id::DUMMY => self.skip(size)?,
+                    id::EMPTY_STREAM..=id::ATTRIBUTES => {
+                        let end = self.left.checked_sub(size)?;
+                        self.property(property, files, &mut empty)?;
+                        (self.left == end).then_some(())?;
+                    }
+                    _ => {
+                        if !found.contains(&property) {
+                            found.push(property);
+                        }
+                        self.skip(size)?;
+                    }
+                }
             }
             next = self.byte()?;
         }
@@ -448,8 +505,7 @@ pub(super) fn read_once(
         .checked_add(size)
         .filter(|&end| end <= source_len)
         .ok_or_else(|| invalid("next header lies outside the source file"))?;
-    let memory = header_memory(limits);
-    memory.check(size)?;
+    header_memory(limits).check(header_need(size, 0, limits))?;
     let mut input = HeaderReader {
         input: reader,
         digest: Sha256::new(),
@@ -460,6 +516,7 @@ pub(super) fn read_once(
     input.digest.update(source_len.to_le_bytes());
     input.digest.update(signature);
     input.digest.update([u8::from(password.is_some())]);
+    let (mut plain, mut decoder) = (size, 0);
     let (archive, skipped) = if size == 0 {
         // A reference empty 7z has no next header. There is nothing to parse.
         if data_end != HEADER_BYTES || crc != 0 {
@@ -473,12 +530,13 @@ pub(super) fn read_once(
             return Err(invalid("header checksum mismatch"));
         }
         if header.first() == Some(id::ENCODED) {
-            header = decode(header, &mut input, data_end, memory, password)?;
+            (header, decoder) = decode(header, &mut input, data_end, limits, password)?;
+            plain = header.size;
         }
         let skipped = Records::new(&header)
             .skipped()
             .map_or(Skipped::Unclear, Skipped::Known);
-        (header.parse(memory)?, skipped)
+        (header.parse(limits)?, skipped)
     };
     input.input.check()?;
     Ok((
@@ -487,22 +545,24 @@ pub(super) fn read_once(
             revision: input.digest.finalize(),
             data_end,
             size,
+            plain,
+            decoder,
             encrypted: password.is_some(),
         },
         skipped,
     ))
 }
 
-/// Decode a packed or encrypted header. `stored` describes the one stream
-/// it is in.
+/// Decode a packed or encrypted header, and say what its decoder takes.
+/// `stored` describes the one stream it is in.
 fn decode(
     stored: Pieces,
     input: &mut HeaderReader<'_>,
     data_end: u64,
-    memory: DecoderMemory,
+    limits: &ArchiveLimits,
     password: Option<&Password>,
-) -> Result<Pieces, ArchiveError> {
-    let archive = described(stored, memory)?;
+) -> Result<(Pieces, u64), ArchiveError> {
+    let archive = described(stored, limits)?;
     let blocks = layout(&archive, data_end)?;
     let ([block], [file]) = (&blocks[..], &archive.files[..]) else {
         return Err(invalid("a packed header in more than one block"));
@@ -514,8 +574,8 @@ fn decode(
     if spec.encryption.is_some() && password.is_none() {
         return Err(ArchiveError::PasswordRequired { entry_id: None });
     }
-    // The decoded header and its decoder are held together.
-    memory.check(block.size.saturating_add(spec.method.memory(block.size)))?;
+    let memory = spec.method.memory(block.size);
+    header_memory(limits).check(header_need(block.size, memory, limits))?;
     input.total = input.total.saturating_add(block.packed_size);
     input.seek_to(block.start)?;
     let mut decoder = Decoder::new(&spec, block, input, password)?;
@@ -524,13 +584,26 @@ fn decode(
     if crc.is_some_and(|crc| crc != header.crc) {
         return Err(invalid("header checksum mismatch"));
     }
-    Ok(header)
+    // A header without a checksum can decode to anything with a wrong
+    // password, and a damaged one to nothing.
+    if header.first() != Some(id::HEADER) {
+        return Err(invalid("the packed header does not hold a header"));
+    }
+    Ok((header, memory))
 }
 
 /// The description of a packed header, as an archive whose only file is that
 /// header. The streams info of both is the same record.
-fn described(stored: Pieces, memory: DecoderMemory) -> Result<Archive, ArchiveError> {
-    let bytes: Vec<u8> = stored.pieces.into_iter().flatten().collect();
+fn described(stored: Pieces, limits: &ArchiveLimits) -> Result<Archive, ArchiveError> {
+    // 7-Zip reads a header with something after the description, and only
+    // warns about it.
+    let mut records = Records::new(&stored);
+    let rest = records
+        .expect(id::ENCODED)
+        .and_then(|()| records.streams())
+        .map(|()| records.left);
+    let mut bytes: Vec<u8> = stored.pieces.into_iter().flatten().collect();
+    bytes.truncate(bytes.len() - rest.unwrap_or(0) as usize);
     let [id::ENCODED, streams @ .., id::END] = &bytes[..] else {
         return Err(invalid("the packed header's description is cut off"));
     };
@@ -542,7 +615,7 @@ fn described(stored: Pieces, memory: DecoderMemory) -> Result<Archive, ArchiveEr
             &[id::END, id::FILES, 1, id::END, id::END],
         ]
         .concat();
-        Pieces::read(&mut &header[..], header.len() as u64)?.parse(memory)
+        Pieces::read(&mut &header[..], header.len() as u64)?.parse(limits)
     };
     // 7-Zip gives no substreams info for a header, some writers do. The
     // parser needs it for a file, and refuses two of them.
@@ -550,4 +623,79 @@ fn described(stored: Pieces, memory: DecoderMemory) -> Result<Archive, ArchiveEr
         ArchiveError::InvalidArchive(_) => parse(&[]),
         error => Err(error),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use sevenz_rust2::encoder_options::AesEncoderOptions;
+    use sevenz_rust2::{ArchiveEntry, ArchiveWriter, EncoderMethod, Password};
+
+    use super::*;
+
+    /// The parser counts the records it makes. Archives whose files each
+    /// have a block with a filter, a method and AES make the most of them.
+    #[test]
+    fn the_parser_gets_enough_memory_for_every_archive_within_the_entry_limit() {
+        const FILES: u64 = 1000;
+        let mut writer = ArchiveWriter::new(Cursor::new(Vec::new())).unwrap();
+        writer.set_encrypt_header(false);
+        writer.set_content_methods(vec![
+            AesEncoderOptions::new(Password::new("secret")).into(),
+            EncoderMethod::LZMA2.into(),
+            EncoderMethod::BCJ_X86_FILTER.into(),
+        ]);
+        for index in 0..FILES {
+            let entry = ArchiveEntry::new_file(&format!("{index}"));
+            writer.push_archive_entry(entry, Some(&b"x"[..])).unwrap();
+        }
+        let mut bytes = writer.finish().unwrap();
+        let opens = |limits: &ArchiveLimits, bytes: &mut Cursor<Vec<u8>>, size| {
+            let kib = (parser_memory(size, limits) / 1024) as usize;
+            Archive::read_with_memory_limit(bytes, &Password::empty(), kib).is_ok()
+        };
+        let limits = ArchiveLimits {
+            max_entries: FILES,
+            max_metadata_bytes: 0,
+            ..ArchiveLimits::default()
+        };
+        // The plain header has at least 100 bytes for each file. The parser
+        // also holds the packed one, which is smaller.
+        assert!(opens(&limits, &mut bytes, 100 * FILES));
+        let half = ArchiveLimits {
+            max_entries: FILES / 4,
+            ..limits
+        };
+        assert!(!opens(&half, &mut bytes, 0), "the limit has no effect");
+    }
+
+    #[test]
+    fn a_header_that_the_user_opens_counts_the_copy_of_the_parser() {
+        let user = ArchiveLimits::user_started();
+        assert_eq!(header_need(100, 30, &user), 200);
+        assert_eq!(header_need(100, 300, &user), 400);
+        assert_eq!(header_need(100, 30, &ArchiveLimits::default()), 130);
+    }
+
+    #[test]
+    fn what_a_decoder_says_about_the_data_is_damage_and_not_a_failed_read() {
+        use super::super::decoder_error;
+        for kind in [
+            io::ErrorKind::Other,
+            io::ErrorKind::InvalidInput,
+            io::ErrorKind::InvalidData,
+            io::ErrorKind::UnexpectedEof,
+        ] {
+            let error = decoder_error(io::Error::new(kind, "dist overflow"));
+            assert!(
+                matches!(error, ArchiveError::InvalidArchive(_)),
+                "{error:?}"
+            );
+        }
+        let system = decoder_error(io::Error::from_raw_os_error(5));
+        assert!(matches!(system, ArchiveError::Io(_)), "{system:?}");
+        let canceled = decoder_error(io::Error::other(ArchiveError::Cancelled));
+        assert!(matches!(canceled, ArchiveError::Cancelled), "{canceled:?}");
+    }
 }

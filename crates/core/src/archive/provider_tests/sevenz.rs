@@ -291,6 +291,24 @@ fn an_automatic_preview_is_held_back_when_its_prefix_or_header_is_over_budget() 
     assert!(large.preview_within(0, &ArchiveLimits::user_started()));
 }
 
+/// What the parser makes of a header takes several times its size. An
+/// automatic preview must not fail on that after it was promised.
+#[test]
+fn an_automatic_preview_reads_an_archive_of_many_files() {
+    let mut writer = sevenz_rust2::ArchiveWriter::new(std::io::Cursor::new(Vec::new())).unwrap();
+    writer.set_content_methods(vec![sevenz_rust2::EncoderMethod::COPY.into()]);
+    for index in 0..12_000 {
+        let name = format!("Photos/Image {index:05}.txt");
+        let entry = sevenz_rust2::ArchiveEntry::new_file(&name);
+        writer.push_archive_entry(entry, Some(&b"x"[..])).unwrap();
+    }
+    let source = TempArchive::new(&writer.finish().unwrap().into_inner());
+    let defaults = ArchiveLimits::default();
+    let snapshot = open_with_limits(&source.path, &ArchiveLimits::user_started()).unwrap();
+    assert!(snapshot.preview_within(11_999, &defaults));
+    preview_entry_payload(&snapshot, 11_999, &defaults, &CancellationToken::new()).unwrap();
+}
+
 /// A script's read limit is one budget for the open and the work after it,
 /// so a 7z open says how many bytes of the file it read.
 #[test]

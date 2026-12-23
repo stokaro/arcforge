@@ -383,12 +383,6 @@ fn open_source(
         return Err(ArchiveError::SourceChanged);
     }
     let compressed_size = blocks.iter().map(|block| block.packed_size).sum();
-    // The decoded header holds at least every name in UTF-16 with its
-    // terminator, and at least what is stored when it is not encoded.
-    let names = archive.files.iter().fold(0_u64, |total, file| {
-        total.saturating_add(2 * (file.name.encode_utf16().count() as u64 + 1))
-    });
-    let header_bytes = names.max(metadata.size);
     let encrypted_blocks = blocks.iter().any(BlockLayout::encrypted);
     // A password is kept when something needs it: the headers it opened,
     // or encrypted entries it may open.
@@ -413,7 +407,6 @@ fn open_source(
             stamp,
             limits: limits.clone(),
             metadata,
-            header_bytes,
             opened_read: reader.bytes_read(),
             encrypted_blocks,
             password: Mutex::new(kept),
@@ -451,6 +444,9 @@ struct Header {
     data_end: u64,
     /// The size of the next header as stored, encoded or not.
     size: u64,
+    /// The size of the plain header, and what decoding it takes.
+    plain: u64,
+    decoder: u64,
     /// The header is encrypted, so the password opened it.
     encrypted: bool,
 }
@@ -463,24 +459,66 @@ fn read_header(
     read_header_with_progress(reader, limits, password, &OpenProgressSink::default())
 }
 
+fn metadata_budget(limits: &ArchiveLimits) -> Option<u64> {
+    let budget = limits
+        .max_central_directory_bytes
+        .min(limits.max_metadata_bytes);
+    (budget != u64::MAX).then_some(budget)
+}
+
 /// What the header, raw and decoded, and its decoder may take under
 /// `limits`. Limits without a metadata budget, as of an open the user
 /// started, give it the memory it needs, as a payload decoder has. Limits
 /// with one keep it within that budget and at most 2 MiB: background work
 /// at that bound, or a user's own metadata limit.
 pub(super) fn header_memory(limits: &ArchiveLimits) -> DecoderMemory {
-    let allowance = limits
-        .max_central_directory_bytes
-        .min(limits.max_metadata_bytes);
-    if allowance == u64::MAX {
+    let Some(allowance) = metadata_budget(limits) else {
         return limits.decoder_memory;
-    }
+    };
     let bytes = allowance.min(HEADER_MEMORY_KIB as u64 * 1024);
     match limits.decoder_memory {
         DecoderMemory::Background(limit) => DecoderMemory::Background(bytes.min(limit)),
         DecoderMemory::Allowed(limit) => DecoderMemory::Allowed(bytes.min(limit)),
         DecoderMemory::Available | DecoderMemory::Agreed(_) => DecoderMemory::Allowed(bytes),
     }
+}
+
+/// The most the parser takes for the header and what it makes of it, beyond
+/// `header_memory`, under limits with a metadata budget: for each entry its
+/// record, name, block and coders. An ordinary archive needs up to half of
+/// it. A crafted header can declare more blocks than entries.
+const PARSED_ENTRY_BYTES: u64 = 1024;
+
+impl Header {
+    /// Whether the header can be read under `limits`.
+    fn check(&self, limits: &ArchiveLimits) -> Result<(), ArchiveError> {
+        header_memory(limits).check(header_need(self.plain, self.decoder, limits))
+    }
+}
+
+/// What a plain header of `size` bytes takes, with its decoder. The parser
+/// then has a copy of its own. A metadata budget counts that copy with the
+/// parsed records.
+fn header_need(size: u64, decoder: u64, limits: &ArchiveLimits) -> u64 {
+    let need = size.saturating_add(decoder);
+    if metadata_budget(limits).is_some() {
+        need
+    } else {
+        need.max(size.saturating_mul(2))
+    }
+}
+
+/// How much the parser may take for a header of `size` bytes and its
+/// records.
+fn parser_memory(size: u64, limits: &ArchiveLimits) -> u64 {
+    let allowance = header_memory(limits).allowance();
+    if metadata_budget(limits).is_none() {
+        return allowance;
+    }
+    // The names, in UTF-16 and then in UTF-8.
+    let names = size.saturating_mul(3);
+    let records = limits.max_entries.saturating_mul(PARSED_ENTRY_BYTES);
+    allowance.saturating_add(names).saturating_add(records)
 }
 
 /// [`read_header`], reporting the header bytes read to `progress`. The
@@ -564,7 +602,19 @@ fn header_error(error: sevenz_rust2::Error) -> ArchiveError {
 }
 
 fn decoder_error(error: io::Error) -> ArchiveError {
-    if error.kind() == io::ErrorKind::InvalidInput {
+    let damage = match error.kind() {
+        io::ErrorKind::InvalidInput => true,
+        // The LZMA decoder says so about data that breaks its rules. A
+        // refusal of ArcForge or an error of the system stays what it is.
+        io::ErrorKind::Other => {
+            error.raw_os_error().is_none()
+                && !error
+                    .get_ref()
+                    .is_some_and(|inner| inner.is::<ArchiveError>())
+        }
+        _ => false,
+    };
+    if damage {
         invalid(&error.to_string())
     } else {
         error.into()
@@ -828,10 +878,13 @@ impl BlockDecoderSpec {
             }
             None => None,
         };
-        let (_, coder) = chain
-            .next()
-            .ok_or_else(|| invalid("missing packed coder"))?;
-        let method = Method::of(coder)?;
+        let method = match chain.next() {
+            Some((_, coder)) => Method::of(coder)?,
+            // Some writers encrypt a header without packing it, and leave
+            // the Copy coder out.
+            None if encryption.is_some() => Method::Stored,
+            None => return Err(invalid("missing packed coder")),
+        };
         let filter = chain
             .next()
             .map(|(_, coder)| Filter::of(coder))
@@ -940,11 +993,11 @@ fn layout(archive: &Archive, data_end: u64) -> Result<Vec<BlockLayout>, ArchiveE
                 Err(multi_stream(block))
             };
             // Every coder but AES puts out the block's data: the method
-            // and a length-preserving filter.
+            // and a length-preserving filter. AES alone does too.
             let encrypted_index = BlockDecoderSpec::encrypted_index(block);
             if decoder.is_ok()
                 && (0..block.coders.len())
-                    .filter(|&index| Some(index) != encrypted_index)
+                    .filter(|&index| Some(index) != encrypted_index || block.coders.len() == 1)
                     .any(|index| size != block.get_unpack_size_at_index(index))
             {
                 return Err(invalid("entry sizes do not fill their compression block"));
@@ -1090,9 +1143,6 @@ struct Session {
     stamp: SourceStamp,
     limits: ArchiveLimits,
     metadata: Header,
-    /// The least the decoded header can hold, which each preview decodes
-    /// again.
-    header_bytes: u64,
     /// Bytes of the file the open read: the header a preview reads again,
     /// and what a script's read limit is charged for the open.
     opened_read: u64,
@@ -1136,8 +1186,7 @@ impl Session {
     /// entry count and the header allowance of `limits`: what an open under
     /// them would accept.
     fn recheck_within(&self, limits: &ArchiveLimits) -> bool {
-        self.archive.files.len() as u64 <= limits.max_entries
-            && header_memory(limits).limit_for(self.header_bytes).is_none()
+        self.archive.files.len() as u64 <= limits.max_entries && self.metadata.check(limits).is_ok()
     }
 
     fn entry(&self, id: EntryId) -> Result<(usize, &SevenZipEntry), ArchiveError> {

@@ -42,7 +42,8 @@ impl Password {
         bytes.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
         Ok(Self {
             text: bytes,
-            keys: Mutex::default(),
+            // A list that grows would leave keys behind in freed memory.
+            keys: Mutex::new(Vec::with_capacity(KEPT_KEYS)),
         })
     }
 

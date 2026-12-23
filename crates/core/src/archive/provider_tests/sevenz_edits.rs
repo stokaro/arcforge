@@ -659,6 +659,89 @@ fn a_packed_header_that_does_not_match_its_checksum_is_refused() {
     }
 }
 
+/// Two files of 7-Zip 26.06 with `-psecret -mhe=on -mhc=off`: the header is
+/// encrypted and not packed, so AES is the only coder of its block. py7zr
+/// writes every encrypted header this way.
+const UNPACKED_ENCRYPTED_HEADER: &str = "\
+    377abcaf271c0004887b4781b0000000000000003000000000000000966cc0964641be9fc1444c88b6fa494e7707600743f50dc48caebdccdfda3aa2cb42d18a\
+    6138c66e543b3a22bed13753eb5acfba74a1768e9383b1b634d045ccad6f1f8a209034deedfe16ddf38439409a0510517b0484480493142f0e5beb7312b97cfa\
+    0e69547448ed118fd229767325bd6baa31da9b1b904f7431667e09b8189e88f2f586d9eb6a3de24d6fe2f2d14c06b435a3ce6c83a02097629b73b4a7acd7c8df\
+    3d92d895e87cf91007a0016865689c9c170610010980a000070b0100012406f1070112530fa72db621248c697dc1628918768895690c80960a0190f3a6580000\
+";
+
+#[test]
+fn a_header_that_is_only_encrypted_opens_with_its_password() {
+    let archive = TempArchive::new(&bytes_of(UNPACKED_ENCRYPTED_HEADER));
+    let source = reopen(&archive.path, Some("secret")).unwrap();
+    assert_eq!(contents(&source).len(), 2);
+    assert_eq!(names(&source), ["One.txt", "Two.txt"]);
+    assert!(matches!(
+        reopen(&archive.path, None),
+        Err(ArchiveError::PasswordRequired { .. })
+    ));
+    assert!(matches!(
+        reopen(&archive.path, Some("Secret")),
+        Err(ArchiveError::WrongPassword { .. })
+    ));
+    let saved = archive.directory.join("saved.7z");
+    Change::default()
+        .rename(0, "Other.txt")
+        .save_to(&source, &saved)
+        .unwrap();
+    let saved = reopen(&saved, Some("secret")).unwrap();
+    assert_eq!(names(&saved), ["Other.txt", "Two.txt"]);
+}
+
+/// The parser skips a property by what it holds, not by its size. A size
+/// that also covers the next record would hide that record from the check
+/// before a save.
+#[test]
+fn a_property_with_a_wrong_size_turns_editing_off() {
+    let plain = bytes_of(include_str!(
+        "../../../../../tests/fixtures/7zip-26.04-lzma-solid.hex"
+    ));
+    // No file has a creation time. Then follow entry comments of 3 bytes.
+    let none = [0x12, 3, 0, 0, 0];
+    let hiding = [0x12, 8, 0, 0, 0, 0x16, 3, 1, 2, 3];
+    for (property, editable) in [(&none[..], true), (&hiding, false)] {
+        let source = TempArchive::new(&with_file_property(plain.clone(), property)).open();
+        assert_eq!(source.entries.len(), 2);
+        let mut warnings = source.warnings.iter();
+        let off = warnings.any(|warning| warning.contains("Editing is turned off"));
+        assert_eq!(off, !editable, "{:?}", source.warnings);
+    }
+}
+
+#[test]
+fn a_packed_header_holds_a_header() {
+    let plain = bytes_of(include_str!(
+        "../../../../../tests/fixtures/7zip-26.04-lzma-solid.hex"
+    ));
+    let start = super::sevenz::next_header(&plain);
+    let packed = with_packed_header(&plain, false, 0);
+    // 7-Zip opens one with something after its description.
+    let mut longer = [&packed[..], &[0, 7]].concat();
+    let size = (longer.len() - super::sevenz::next_header(&longer)) as u64;
+    longer[20..28].copy_from_slice(&size.to_le_bytes());
+    let longer = super::sevenz::with_start_header_crcs(longer);
+    assert_eq!(TempArchive::new(&longer).open().entries.len(), 2);
+    // Data that is no header must not pass for an archive without entries.
+    for byte in [0x00, 0x17] {
+        let mut other = packed.clone();
+        other[start] = byte;
+        let old = crc32fast::hash(&packed[start..plain.len()]).to_le_bytes();
+        let new = crc32fast::hash(&other[start..plain.len()]).to_le_bytes();
+        let at = (other.windows(4).rposition(|bytes| bytes == old)).unwrap();
+        other[at..at + 4].copy_from_slice(&new);
+        let archive = TempArchive::new(&super::sevenz::with_start_header_crcs(other));
+        let error = open_with_limits(&archive.path, &ArchiveLimits::default()).unwrap_err();
+        assert!(
+            matches!(&error, ArchiveError::InvalidArchive(reason) if reason.contains("header")),
+            "{error:?}"
+        );
+    }
+}
+
 /// ArcForge follows the records of every header that 7-Zip wrote, so none
 /// of these archives loses its editing.
 #[test]
