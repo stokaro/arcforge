@@ -24,7 +24,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::{Arc, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use arcforge_core::archive::CancellationToken;
 use arcforge_core::archive::source::remove_private_copies;
@@ -199,16 +199,24 @@ fn run() -> io::Result<()> {
     Ok(())
 }
 
+/// Leave no private copy behind. A thread can still hold an archive that
+/// waits for its disk, or be in the middle of removing a copy itself.
+fn remove_copies() {
+    // No new copy may appear before the process ends.
+    std::mem::forget(remove_private_copies());
+    let end = Instant::now() + Duration::from_secs(5);
+    while !end_process_session() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 pub(super) fn serve() -> ExitCode {
     // What a killed helper left would make the desktop ask about it.
     let _ = std::thread::Builder::new()
         .name("abandoned-copies".into())
         .spawn(|| process_session().map(|session| session.clear_abandoned_work()));
     let result = run();
-    // A thread can still hold an archive that waits for its disk. No new
-    // copy may appear before the process ends.
-    std::mem::forget(remove_private_copies());
-    end_process_session();
+    remove_copies();
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
