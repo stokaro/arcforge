@@ -2,15 +2,15 @@
 
 ArcForge uses eframe's Metal integration with the native shell on macOS
 11 and later, and Glow on older macOS, Windows, and Linux. The published
-eframe 0.37.0 crate registers AccessKit for the root window.
+eframe 0.38.1 crate registers AccessKit for the root window.
 Settings and detached previews run in their own native viewports, so each
 needs an adapter for its own window and event routing.
 
 The local copy under [vendor/eframe](../../vendor/eframe) comes from the
-[eframe 0.37.0 package](https://crates.io/crates/eframe/0.37.0) at upstream
-revision [`3c6eb826`](https://github.com/emilk/egui/tree/3c6eb8261c3293ad9c7ea1ed58487e038860ebef/crates/eframe).
+[eframe 0.38.1 package](https://crates.io/crates/eframe/0.38.1) at upstream
+revision [`4c9460b6`](https://github.com/emilk/egui/tree/4c9460b644b27168d16fdadf646f4390aab2250f/crates/eframe).
 The original registry package SHA-256 is
-`9c5642501a65ca657d05f00c643a5c14ff2346cb3818032bfe23d58e1f8e5f84`.
+`a824764eaf4d7d9752c4642a54c105f0cbe35068823520b0120604b1b15f03fe`.
 ArcForge retains the package source, data, manifests, provenance, and full
 [upstream MIT terms](../../vendor/eframe/LICENSE-MIT).
 
@@ -53,18 +53,15 @@ window or looking it up by title.
 
 The macOS main window presents with AppKit transactions for the lifetime of
 each Metal surface. This keeps the native sidebar materials and archive
-content in the same transaction. The renderer applies that preference at
-surface creation and again if a lost surface is replaced. Changing the mode
+content in the same transaction. The feature `macos-transactional-present` of
+the local eframe turns it on with egui-wgpu's `set_present_with_transaction`
+right after the surface of the window exists, and keeps it on for each frame.
+egui-wgpu sets it again when it replaces a lost surface. Changing the mode
 on a live surface during the slide could leave the main thread waiting for a
 drawable for about one second on physical Retina. [Physical timing and samples](../../screenshots/macos-transactional-workspace/README.md#physical-retina-pane-toggles)
 
-The local renderer copy uses the published [egui-wgpu 0.37.0 package](https://crates.io/crates/egui-wgpu/0.37.0).
-Its registry metadata records revision `7c0b40402271e8d40cda69f87cf3c2617c2e4382`.
-The original package had SHA-256 `0309cbe1febed48af5b974e4bcc424b35e9664863a4d402697147b57a488c864`.
-The [shared MIT text](../../vendor/egui-wgpu/LICENSE-MIT) comes from the
-pinned 0.37.0 release in the source notice inventory. The sole source change
-is the root surface policy and reapplication on surface creation in
-[`src/winit.rs`](../../vendor/egui-wgpu/src/winit.rs). The auxiliary windows
+Until egui 0.38 ArcForge had its own copy of egui-wgpu for this
+([#959](https://github.com/stokaro/arcforge/issues/959)). The auxiliary windows
 keep the original live-resize lifecycle. The web integration and the Glow
 fallback retain their existing renderers.
 The [native drag and auxiliary-window replay](../../screenshots/macos-transactional-workspace/README.md)

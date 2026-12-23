@@ -199,7 +199,7 @@ def main() -> None:
     for key, text in sorted(notice_texts.items()):
         notices.append(f"## Notice {key}\n\n" + fence(text) + "\n")
 
-    font_package = packages.get("epaint_default_fonts@0.37.0")
+    font_package = packages.get("epaint_default_fonts@0.38.1")
     if font_package is None:
         raise SystemExit("Review embedded font files for the new epaint_default_fonts version")
     font_root = Path(font_package["manifest_path"]).parent / "fonts"
@@ -209,14 +209,14 @@ def main() -> None:
     cantarell = Path(adwaita["manifest_path"]).parent / "src/title/Cantarell-Regular.ttf"
     font_dir = LICENSES / "fonts"
     font_dir.mkdir(exist_ok=True)
-    provenance = {"crate": "epaint_default_fonts", "version": "0.37.0", "files": {}}
+    provenance = {"crate": "epaint_default_fonts", "version": "0.38.1", "files": {}}
     for name in ["Hack-Regular.txt", "UFL.txt", "OFL.txt", "emoji-icon-font-mit-license.txt", "egui-icons.txt"]:
         raw = (font_root / name).read_bytes()
         # Commit LF consistently; record source hash and whether CRLF was normalized.
         normalized = raw.replace(b"\r\n", b"\n")
         (font_dir / name).write_bytes(normalized)
         provenance["files"][name] = {"source_sha256": hashlib.sha256(raw).hexdigest(), "normalized_crlf": raw != normalized}
-    font_docs = ["# Embedded font notices\n\n", "Source: the locked epaint_default_fonts 0.37.0 crate. Full original font licenses are copied beside this file. Copyright and license metadata below are read from each font's original SFNT name table.\n\n", "Hack, Ubuntu Light, and the egui icon subset are unconditional upstream font assets. Noto Emoji and the full emoji-icon font are feature-gated; their notices are included conservatively and do not claim they are active in every binary.\n\n"]
+    font_docs = ["# Embedded font notices\n\n", "Source: the locked epaint_default_fonts 0.38.1 crate. Full original font licenses are copied beside this file. Copyright and license metadata below are read from each font's original SFNT name table.\n\n", "Hack, Ubuntu Light, and the egui icon subset are unconditional upstream font assets. Noto Emoji and the full emoji-icon font are feature-gated; their notices are included conservatively and do not claim they are active in every binary.\n\n"]
     font_docs.append("ArcForge also embeds the unmodified legacy Open Sans Regular and Semibold Version 1.10 files from Debian fonts-open-sans 1.11-2. Their separate [Apache-2.0 license](OpenSans-Apache-2.0.txt), [original copyright records](OpenSans-NOTICE.txt), and [exact source/hash inventory](../../docs/reference/typography.md) apply to those files. System Apple/Microsoft fonts are read on the user's machine and are not redistributed.\n\n")
     font_docs.append("The Linux Wayland client decoration can fall back to the unmodified [Cantarell Regular embedded by sctk-adwaita 0.10.1](https://github.com/PolyMeilex/sctk-adwaita/blob/d5f343c45c04d4a026db57f76760819b7325db00/src/title/Cantarell-Regular.ttf). Its original copyright records appear below and the full [SIL Open Font License 1.1](OFL.txt) applies to that font.\n\n")
     font_files = [font_root / name for name in ["Hack-Regular.ttf", "Ubuntu-Light.ttf", "egui-icons.ttf", "NotoEmoji-Regular.ttf", "emoji-icon-font.ttf"]]
@@ -242,7 +242,6 @@ def main() -> None:
     files += [p for p in vendor.rglob("*LICENSE*") if p.is_file()]
     files += [ROOT / "vendor/accesskit_macos/Cargo.toml", *sorted((ROOT / "vendor/accesskit_macos").glob("LICENSE*"))]
     files += [ROOT / "vendor/eframe/Cargo.toml", ROOT / "vendor/eframe/LICENSE-MIT"]
-    files += [ROOT / "vendor/egui-wgpu/Cargo.toml", ROOT / "vendor/egui-wgpu/LICENSE-MIT"]
     files += [ROOT / "vendor/sevenz-rust2/Cargo.toml", ROOT / "vendor/sevenz-rust2/LICENSE"]
     files += [ROOT / "vendor/lzma-rust2/Cargo.toml", ROOT / "vendor/lzma-rust2/LICENSE"]
     files += [ROOT / "vendor/zip/Cargo.toml", ROOT / "vendor/zip/LICENSE"]

@@ -316,13 +316,12 @@ ArtCraft marks, wordmarks, and the shared raven app icon are excluded from the u
 
 Rust dependencies remain subject to their respective package licenses. `Cargo.lock` records the selected dependency graph; this file is an inventory of direct source reuse, not a claim that every transitive dependency is MIT. Binary distributions must retain the notices required by the dependencies and assets they actually contain.
 
-The desktop currently enables `default_fonts` in **egui/eframe 0.37**. The font assets supplied by `epaint_default_fonts` retain their upstream font licenses. Their complete notices and original font copyright/license metadata are retained in [licenses/fonts/](licenses/fonts/README.md).
+The desktop currently enables `default_fonts` in **egui/eframe 0.38**. The font assets supplied by `epaint_default_fonts` retain their upstream font licenses. Their complete notices and original font copyright/license metadata are retained in [licenses/fonts/](licenses/fonts/README.md).
 
-ArcForge carries local copies of eframe 0.37.0 and egui-wgpu 0.37.0 under the
-[eframe MIT terms](vendor/eframe/LICENSE-MIT) and
-[egui-wgpu MIT terms](vendor/egui-wgpu/LICENSE-MIT). The
+ArcForge carries a local copy of eframe 0.38.1 under the
+[eframe MIT terms](vendor/eframe/LICENSE-MIT). The
 [source inventory](docs/reference/eframe-accesskit.md) records the exact
-release and changes to the Glow accessibility integration.
+release and the changes.
 
 ArcForge also carries a local copy of smithay-clipboard 0.7.3 under the
 [smithay-clipboard MIT terms](vendor/smithay-clipboard/LICENSE). Its data

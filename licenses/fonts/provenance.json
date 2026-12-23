@@ -1,6 +1,6 @@
 {
   "crate": "epaint_default_fonts",
-  "version": "0.37.0",
+  "version": "0.38.1",
   "files": {
     "Hack-Regular.txt": {
       "source_sha256": "47c0cccbeec7e8614548cc485588b28149e7874188df5f41b36efebcee285c87",

@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
-exclude = ["vendor/accesskit_macos", "vendor/eframe", "vendor/egui-wgpu", "vendor/lzma-rust2", "vendor/pdfcraft-renderer/*", "vendor/sevenz-rust2", "vendor/smithay-clipboard", "vendor/zip"]
+exclude = ["vendor/accesskit_macos", "vendor/eframe", "vendor/lzma-rust2", "vendor/pdfcraft-renderer/*", "vendor/sevenz-rust2", "vendor/smithay-clipboard", "vendor/zip"]
 default-members = ["apps/arcforge", "apps/arcforge-cli"]
 
 [workspace.package]
@@ -28,8 +28,8 @@ arcforge-sfx = { path = "crates/sfx-windows", version = "=0.2.0-dev" }
 arcforge-platform-linux = { path = "crates/platform-linux" }
 html5gum = { version = "=0.9.2", default-features = false }
 pulldown-cmark = { version = "=0.13.6", default-features = false }
-egui = { version = "=0.37.0", default-features = false, features = ["default_fonts"] }
-eframe = { version = "=0.37.0", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "system_fonts", "wayland", "x11"] }
+egui = { version = "=0.38.1", default-features = false, features = ["default_fonts"] }
+eframe = { version = "=0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "system_fonts", "wayland", "x11"] }
 image = { version = "=0.25.10", default-features = false, features = ["bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "tga", "tiff", "webp"] }
 rfd = { version = "=0.18.0", default-features = false, features = ["xdg-portal", "wayland", "common-controls-v6"] }
 raw-window-handle = "=0.6.2"
@@ -139,8 +139,6 @@ codegen-units = 1
 accesskit_macos = { path = "vendor/accesskit_macos" }
 # Install an AccessKit adapter for each native Glow viewport.
 eframe = { path = "vendor/eframe" }
-# Keep transactional presentation across the lifetime of the macOS root surface.
-egui-wgpu = { path = "vendor/egui-wgpu" }
 # Preserve native X11 and Windows input, and expose the held Wayland drag press. See THIRD_PARTY_NOTICES.md.
 winit = { git = "https://github.com/stokaro/winit", rev = "5250787f917ac57b1398670d874e0d2fe77ed8be" }
 # Files dropped from other applications under Wayland, on the clipboard's data device (#55).
