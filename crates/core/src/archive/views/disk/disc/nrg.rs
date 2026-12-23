@@ -149,6 +149,7 @@ pub(in crate::archive::views) fn read(ix: &mut Index<'_>, whole: Span) -> Result
                                 at: pregap,
                                 len: start - pregap,
                             },
+                            layout,
                             file: None,
                         })),
                         file: None,

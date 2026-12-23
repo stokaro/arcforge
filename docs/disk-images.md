@@ -550,7 +550,8 @@ the samples must be 16-bit stereo PCM at 44.1 kHz. With one file per track, a
 pregap can be at the end of the file before (Exact Audio Copy does this), at
 the start of the track's own file, or in a file of its own. In each case it
 goes to the end of the earlier track, so the tracks together hold every
-sample. Sound before the first track, where some discs hide a song, is
+sample. Only a pregap in the other byte order stays out, with a warning, when
+a disc mixes AIFF and WAVE files. Sound before the first track, where some discs hide a song, is
 `Track 00`. ArcForge leaves it out only if it is silence of two seconds or
 less, which every CD has there. A file of FLAC, Monkey's Audio, WavPack or MP3
 sound is refused with its name.

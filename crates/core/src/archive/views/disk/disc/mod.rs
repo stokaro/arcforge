@@ -134,6 +134,8 @@ pub(super) struct Track {
 #[derive(Clone)]
 pub(super) struct Part {
     pub span: Span,
+    /// The byte order of the sound.
+    pub layout: Layout,
     pub file: Option<String>,
 }
 
@@ -168,22 +170,26 @@ fn join_gaps(ix: &mut Index<'_>, tracks: &mut Vec<Track>) -> Result<(), ArchiveE
     for i in 1..tracks.len() {
         let (before, after) = tracks.split_at_mut(i);
         let (last, next) = (&mut before[i - 1], &mut after[0]);
-        if !next.layout.is_audio()
-            || (last.layout, last.subchannel) != (next.layout, next.subchannel)
-        {
+        if !next.layout.is_audio() || !last.layout.is_audio() {
             continue;
         }
         let pitch = next.pitch();
         for part in std::mem::take(&mut next.gap) {
+            let alike = (last.layout, last.subchannel) == (part.layout, next.subchannel);
             let end = last
                 .sectors
-                .checked_mul(pitch)
+                .checked_mul(last.pitch())
                 .and_then(|len| len.checked_add(last.at));
             let follows = end == Some(part.span.at) && last.tail == 0 && last.after.is_empty();
-            if follows && part.span.len.is_multiple_of(pitch) {
+            if alike && follows && part.span.len.is_multiple_of(pitch) {
                 last.sectors += part.span.len / pitch;
-            } else if !last.subchannel {
+            } else if alike && !last.subchannel {
                 last.after.push(part);
+            } else {
+                ix.warnings.push(format!(
+                    "Track {} stores its pregap in another form than track {}, so the pregap is in neither file.",
+                    next.number, last.number
+                ));
             }
         }
     }
@@ -191,13 +197,20 @@ fn join_gaps(ix: &mut Index<'_>, tracks: &mut Vec<Track>) -> Result<(), ArchiveE
         return Ok(());
     };
     let gap = std::mem::take(&mut first.gap);
-    let (layout, subchannel, pitch) = (first.layout, first.subchannel, first.pitch());
+    let (subchannel, pitch, count) = (first.subchannel, first.pitch(), gap.len());
     let sectors = gap.iter().map(|part| part.span.len / pitch).sum::<u64>();
     let mut parts = gap.into_iter();
     let Some(start) = parts.next() else {
         return Ok(());
     };
-    let after: Vec<Part> = parts.collect();
+    let mut after: Vec<Part> = parts.collect();
+    after.retain(|part| part.layout == start.layout);
+    if after.len() + 1 != count {
+        ix.warnings.push(
+            "The sound before track 1 is in files of different byte orders, so only the first is in Track 00."
+                .into(),
+        );
+    }
     if subchannel && !(after.is_empty() && start.span.len.is_multiple_of(pitch)) {
         return Ok(());
     }
@@ -218,7 +231,7 @@ fn join_gaps(ix: &mut Index<'_>, tracks: &mut Vec<Track>) -> Result<(), ArchiveE
         0,
         Track {
             number: 0,
-            layout,
+            layout: start.layout,
             subchannel,
             lba,
             at: start.span.at,

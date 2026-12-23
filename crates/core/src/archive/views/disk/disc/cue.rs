@@ -14,8 +14,9 @@
 use super::super::super::index::{Span, bad};
 use super::{Layout, Named, Part, Placed, Track};
 use crate::archive::ArchiveError;
-use crate::archive::source::{PROBE_BYTES, SidecarReference};
+use crate::archive::source::{PROBE_BYTES, SidecarReference, validate_sidecar_name};
 use encoding_rs::Encoding;
+use std::fmt::Write as _;
 
 /// Frames (sectors) a second.
 const FRAMES: u64 = 75;
@@ -80,10 +81,15 @@ pub(in crate::archive::views) fn recognizes(prefix: &[u8]) -> bool {
             return false;
         }
         // REM alone may be a batch file, and TITLE without quotation too.
-        titled |= keyword != "REM" && text.starts_with(b"\"");
+        titled |= keyword != "REM" && text.starts_with(b"\"")
+            || keyword == "CATALOG" && text.len() == 13 && text.iter().all(u8::is_ascii_digit);
     }
-    // Remarks and long titles can push the first file out of the probe.
-    titled && prefix.len() >= PROBE_BYTES
+    // Remarks and long titles can push the first file out of the probe. The
+    // line it cuts must be one of these commands too, if its word is whole.
+    let cut = command(&text[end..]).is_none_or(|(keyword, text)| {
+        text.is_empty() || keyword == "FILE" || PREAMBLE.contains(&keyword.as_str())
+    });
+    titled && cut && prefix.len() >= PROBE_BYTES
 }
 
 /// The first word of a line in capitals, and the text after it.
@@ -353,29 +359,44 @@ fn parse(bytes: &[u8]) -> Result<Vec<File<'_>>, ArchiveError> {
     Ok(files)
 }
 
+/// What a name that is not UTF-8 may be, and a text to show for it. The text
+/// differs for other bytes, because the user may choose a file for it.
+fn readings(raw: &[u8]) -> (String, Vec<String>) {
+    let mut all = Vec::new();
+    for encoding in ENCODINGS {
+        let name = encoding.decode_without_bom_handling_and_without_replacement(raw);
+        let name = name.map(|name| name.into_owned());
+        all.extend(name.filter(|name| !all.contains(name)));
+    }
+    // In a wrong encoding a letter can become a control character or a
+    // backslash. Such a reading says nothing about the file.
+    let valid = |name: &String| validate_sidecar_name(name).is_ok();
+    let some_valid = all.iter().any(valid);
+    if some_valid {
+        all.retain(valid);
+    }
+    let mut display = String::new();
+    for &byte in raw {
+        let byte_text = [byte];
+        let (text, ..) = encoding_rs::WINDOWS_1252.decode_without_bom_handling(&byte_text);
+        if text.chars().any(char::is_control) || some_valid && b"\\/:<>\"|?*".contains(&byte) {
+            let _ = write!(display, "%{byte:02X}");
+        } else {
+            display.push_str(&text);
+        }
+    }
+    (display, all)
+}
+
 /// The files a sheet names, in order.
 pub(super) fn files(bytes: &[u8]) -> Result<Vec<Named>, ArchiveError> {
     Ok(parse(bytes)?
         .into_iter()
         .map(|f| {
-            // Without an encoding, a name that differs for other bytes.
-            let display = std::str::from_utf8(f.name).map_or_else(
-                |_| {
-                    encoding_rs::WINDOWS_1252
-                        .decode_without_bom_handling(f.name)
-                        .0
-                },
-                std::borrow::Cow::Borrowed,
-            );
-            let display = display.into_owned();
-            let mut readings = Vec::new();
-            if std::str::from_utf8(f.name).is_err() {
-                for encoding in ENCODINGS {
-                    let name = encoding.decode_without_bom_handling_and_without_replacement(f.name);
-                    let name = name.map(|name| name.into_owned());
-                    readings.extend(name.filter(|name| !readings.contains(name)));
-                }
-            }
+            let (display, readings) = match std::str::from_utf8(f.name) {
+                Ok(name) => (name.to_owned(), Vec::new()),
+                Err(_) => readings(f.name),
+            };
             Named {
                 reference: SidecarReference::Stored(display.clone()),
                 display,
@@ -401,15 +422,20 @@ pub(super) fn tracks(
     // Files that hold only the pregap of the next track.
     let mut waiting: Vec<Part> = Vec::new();
     for (file, place) in files.iter().zip(placed) {
-        let part = |at, len| Part {
+        let part = |layout, at, len| Part {
             span: Span {
                 at: place.at + at,
                 len,
             },
+            layout: place.sound.unwrap_or(layout),
             file: Some(place.name.clone()),
         };
         if file.tracks.is_empty() {
-            waiting.push(part(0, place.len - place.len % super::SAMPLE));
+            let layout = match file.kind {
+                Kind::Motorola => Layout::AudioBigEndian,
+                Kind::Binary | Kind::Sound => Layout::Audio,
+            };
+            waiting.push(part(layout, 0, place.len - place.len % super::SAMPLE));
             continue;
         }
         // Each track owns the sectors from its pregap, or from the end of
@@ -426,7 +452,7 @@ pub(super) fn tracks(
             let mut gap = std::mem::take(&mut waiting);
             let pregap = lead + gap.iter().map(|part| part.span.len / pitch).sum::<u64>();
             if lead != 0 && data_at <= place.len {
-                gap.push(part(byte, lead_bytes));
+                gap.push(part(layout, byte, lead_bytes));
             }
             let mut tail = 0;
             let end = match file.tracks.get(i + 1) {

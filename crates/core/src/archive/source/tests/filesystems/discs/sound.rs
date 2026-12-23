@@ -229,8 +229,112 @@ fn a_long_header_does_not_hide_a_sheet() {
     f.write("a.wav", &edited(&pcm("long", 2)));
     let doc = open(&f.write("a.cue", sheet.as_bytes()), &budget(), None).unwrap();
     assert_eq!(names(&doc), ["Track 01.wav"]);
-    let batch = format!("REM {title}\r\nTITLE Build\r\nECHO done\r\n");
-    assert!(open(&f.write("a.bat", batch.as_bytes()), &budget(), None).is_err());
+    for text in [
+        format!("REM {title}\r\nTITLE Build\r\nECHO done\r\n"),
+        // One paragraph that the probe cuts, after a title.
+        format!("Title \"Meeting notes\"\nPresent: {title}\n"),
+    ] {
+        assert!(matches!(
+            open(&f.write("a.txt", text.as_bytes()), &budget(), None),
+            Err(ArchiveError::Unsupported(message)) if message.contains("no registered provider")
+        ));
+    }
+}
+
+/// A Nero image, version 2, with the sound of each session's tracks: its
+/// stored pregap and its frames.
+fn nero(samples: &[u8], sessions: &[&[(usize, usize)]]) -> Vec<u8> {
+    let (mut image, mut list, mut number) = (samples.to_vec(), Vec::new(), 1);
+    let (mut at, mut disc) = (0, 0i32);
+    let mut chunk = |id: &[u8; 4], body: &[u8]| {
+        list.extend(id);
+        list.extend((body.len() as u32).to_be_bytes());
+        list.extend(body);
+    };
+    for tracks in sessions {
+        let mut cues = Vec::new();
+        let mut blocks = vec![0; 20];
+        blocks.extend([number, number + tracks.len() as u8 - 1]);
+        for (k, &(pregap, frames)) in tracks.iter().enumerate() {
+            // The first two seconds before track 1 are before sector 0.
+            disc += pregap as i32 - if at == 0 && k == 0 { 150 } else { 0 };
+            cues.extend([1, number, 1, 0]);
+            cues.extend(disc.to_be_bytes());
+            let mut block = [0; 42];
+            block[12..14].copy_from_slice(&(FRAME as u16).to_be_bytes());
+            block[14] = 7;
+            for (i, offset) in [at, at + pregap, at + pregap + frames].iter().enumerate() {
+                let offset = (*offset * FRAME) as u64;
+                block[18 + 8 * i..26 + 8 * i].copy_from_slice(&offset.to_be_bytes());
+            }
+            blocks.extend(block);
+            at += pregap + frames;
+            disc += frames as i32;
+            number += 1;
+        }
+        chunk(b"CUEX", &cues);
+        chunk(b"DAOX", &blocks);
+        chunk(b"SINF", &(tracks.len() as u32).to_be_bytes());
+    }
+    chunk(b"END!", &[]);
+    let start = image.len() as u64;
+    image.extend(list);
+    image.extend(b"NER5");
+    image.extend(start.to_be_bytes());
+    image
+}
+
+#[test]
+fn a_nero_image_keeps_its_pregaps_and_leaves_out_the_lead_in_of_a_session() {
+    // Three hundred frames before track 1, of which 150 follow sector 0.
+    let samples = pcm("nero", 600);
+    let f = Folder::new();
+    let image = nero(&samples, &[&[(300, 100), (20, 30)], &[(100, 50)]]);
+    let doc = open(&f.write("a.nrg", &image), &budget(), None).unwrap();
+    assert_eq!(
+        names(&doc),
+        [
+            "Track 00.wav",
+            "Track 01.wav",
+            "Track 02.wav",
+            "Track 03.wav"
+        ]
+    );
+    let frames = |from: usize, to: usize| &samples[from * FRAME..to * FRAME];
+    assert!(sound_of(&doc, "Track 00.wav") == frames(0, 300));
+    assert!(sound_of(&doc, "Track 01.wav") == frames(300, 420));
+    assert!(sound_of(&doc, "Track 02.wav") == frames(420, 450));
+    assert!(sound_of(&doc, "Track 03.wav") == frames(550, 600));
+    let start = |track| detail(&doc, Some(entry(&doc, track)), "Start sector").unwrap();
+    assert_eq!(start("Track 00.wav"), "-150");
+    assert_eq!(start("Track 01.wav"), "150");
+    assert_eq!(start("Track 02.wav"), "270");
+}
+
+#[test]
+fn a_pregap_in_the_other_byte_order_is_named_and_not_turned_into_noise() {
+    let hidden = pcm("hidden", 4);
+    let (first, second) = (pcm("1", 6), pcm("2", 9));
+    let f = Folder::new();
+    f.write("00.aiff", &aiff(&hidden));
+    f.write("01.wav", &edited(&first));
+    f.write("02.aiff", &aiff(&second));
+    let sheet = b"FILE 00.aiff AIFF\nTRACK 01 AUDIO\nINDEX 00 00:00:00\nFILE 01.wav WAVE\nINDEX 01 00:00:00\nFILE 02.aiff AIFF\nTRACK 02 AUDIO\nINDEX 00 00:00:00\nINDEX 01 00:00:03\n";
+    let doc = open(&f.write("a.cue", sheet), &budget(), None).unwrap();
+    assert_eq!(
+        names(&doc),
+        ["Track 00.aiff", "Track 01.wav", "Track 02.aiff"]
+    );
+    let data = read_entry(&doc, entry(&doc, "Track 00.aiff")).unwrap();
+    assert!(data.ends_with(&hidden));
+    assert!(sound_of(&doc, "Track 01.wav") == first);
+    assert!(
+        doc.warnings
+            .iter()
+            .any(|w| w.contains("Track 2 stores its pregap in another form than track 1")),
+        "{:?}",
+        doc.warnings
+    );
 }
 
 #[test]
@@ -366,6 +470,30 @@ fn a_file_name_in_another_encoding_finds_its_file() {
             assert_eq!(reference, "Êîíöåðò.wav");
         }
         other => panic!("{other:?}"),
+    }
+    // In Shift-JIS a letter may hold a byte that is a control character or a
+    // backslash in other encodings. The name is still one to choose a file
+    // for, and the right reading is found.
+    for (raw, name) in [
+        (&b"\x83R\x83\x93\x83T\x81[\x83g.wav"[..], "コンサート.wav"),
+        (b"\x83\\\x83\x8d.wav", "ソロ.wav"),
+    ] {
+        let sheet = [
+            &b"FILE \""[..],
+            raw,
+            b"\" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n",
+        ]
+        .concat();
+        match error(&sheet, &[]) {
+            ArchiveError::MissingSidecar { reference, .. } => {
+                assert!(reference.contains('%'), "{reference}");
+            }
+            other => panic!("{name}: {other:?}"),
+        }
+        let f = Folder::new();
+        f.write(name, &edited(&samples));
+        let doc = open(&f.write("a.cue", &sheet), &budget(), None).unwrap();
+        assert!(sound_of(&doc, "Track 01.wav") == samples, "{name}");
     }
     // A link that leads elsewhere is refused, not reported as missing.
     #[cfg(unix)]
