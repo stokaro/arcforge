@@ -1424,7 +1424,7 @@ fn open_as_reads_the_archive_inside_another_in_its_other_ways() {
     assert_eq!(labels.len(), 2, "{labels:?}");
     let alert = offer.native_alert(&actions, arcforge_core::settings::Appearance::System);
     let alert = format!("{alert:?}");
-    assert!(alert.contains(&format!("“{}” in “", &disk[0])), "{alert}");
+    assert!(alert.contains(&format!("“{}” in “", disk[0])), "{alert}");
     let choice = actions
         .iter()
         .zip(&labels)
