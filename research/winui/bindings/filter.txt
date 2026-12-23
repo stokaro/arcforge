@@ -36,7 +36,7 @@ Microsoft::UI::Xaml::ElementTheme::{Dark, Default, Light}
 Microsoft::UI::Xaml::FocusState::{Keyboard, Pointer, Programmatic}
 Microsoft::UI::Xaml::HorizontalAlignment::{Left, Stretch}
 Microsoft::UI::Xaml::VerticalAlignment::{Stretch, Top}
-Microsoft::UI::Xaml::IUIElement::{Focus, get_XamlRoot, put_XamlRoot}
+Microsoft::UI::Xaml::IUIElement::{Focus, get_XamlRoot, put_AccessKey, put_XamlRoot}
 Microsoft::UI::Xaml::IFrameworkElement::{add_Loaded, get_ActualHeight, get_ActualWidth, get_RequestedTheme, put_Height, put_HorizontalAlignment, put_Margin, put_RequestedTheme, put_VerticalAlignment, put_Width}
 Microsoft::UI::Xaml::IXamlRoot::{get_RasterizationScale}
 Microsoft::UI::Xaml::Controls::Grid::CreateInstance
@@ -61,6 +61,8 @@ Microsoft::UI::Xaml::Controls::IMenuFlyout::{get_Items, ShowAt}
 Microsoft::UI::Xaml::Controls::IMenuFlyoutItem::{add_Click, put_Text, put_KeyboardAcceleratorTextOverride}
 Microsoft::UI::Xaml::Controls::IMenuFlyoutSubItem::{get_Items, put_Text}
 Microsoft::UI::Xaml::Controls::IToggleMenuFlyoutItem::put_IsChecked
+Microsoft::UI::Xaml::Controls::RadioMenuFlyoutItem::CreateInstance
+Microsoft::UI::Xaml::Controls::IRadioMenuFlyoutItem::put_IsChecked
 Microsoft::UI::Xaml::Controls::Primitives::IFlyoutBase::{add_Closed, add_Opened, Hide, get_IsOpen, put_ShouldConstrainToRootBounds, put_XamlRoot}
 
 // The command strip.
@@ -77,3 +79,6 @@ Microsoft::UI::Xaml::Controls::Primitives::IButtonBase::add_Click
 // Strings in properties of the type Object.
 Windows::Foundation::IPropertyValueStatics::CreateString
 Windows::Foundation::PropertyValue::CreateString
+
+// What holds a window or a thread until it is closed.
+Windows::Foundation::IClosable::Close
