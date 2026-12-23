@@ -457,7 +457,8 @@ fn pick_with_gtk(
     };
     let mut command = Command::new(helper);
     command
-        .args(["--file-chooser", kind, parent.unwrap_or(""), &request.title])
+        .args(["--file-chooser", "--dismiss-on-stdin=eof", kind])
+        .args([parent.unwrap_or(""), &request.title])
         .arg(
             request
                 .directory
@@ -466,13 +467,21 @@ fn pick_with_gtk(
         )
         .arg(name)
         .args(helper_filters(request))
-        .stdin(Stdio::null());
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     if let Some(backend) = parent.and_then(|id| id.split_once(':').map(|(backend, _)| backend)) {
         command.env("GDK_BACKEND", backend);
     }
-    let output = command
-        .output()
+    let mut child = command
+        .spawn()
         .map_err(|error| HelperFailure::of_start(&error))?;
+    // Kept open until the answer: the chooser closes when ArcForge ends.
+    let input = child.stdin.take();
+    let output = child
+        .wait_with_output()
+        .map_err(|error| HelperFailure::of_start(&error))?;
+    drop(input);
     if !output.status.success() {
         return Err(HelperFailure::of_exit(output.status, &output.stderr));
     }
@@ -628,6 +637,44 @@ mod tests {
         let refused = pick_with_gtk(&request, None, &helper);
         std::fs::remove_dir_all(&directory).unwrap();
         assert_eq!(refused, Err(HelperFailure::NotExecutable));
+    }
+
+    #[test]
+    fn the_helper_loses_its_input_only_with_arcforge() {
+        let directory =
+            std::env::temp_dir().join(format!("arcforge-chooser-owner-{}", std::process::id()));
+        std::fs::create_dir(&directory).unwrap();
+        let helper = directory.join("arcforge-alert-gtk");
+        // Answers with a path that says whether standard input had ended.
+        let script = directory.join("script");
+        std::fs::write(
+            &script,
+            "#!/bin/sh
+            [ \"$1 $2\" = '--file-chooser --dismiss-on-stdin=eof' ] || exit 2
+            exec 3<&0
+            (cat <&3; : >\"${0%/*}/ended\") >/dev/null 2>&1 &
+            sleep 0.4
+            if [ -e \"${0%/*}/ended\" ]; then printf '/closed\\0'; else printf '/open\\0'; fi
+            ",
+        )
+        .unwrap();
+        // Written by another process: a test that starts a program while this
+        // one holds the file open for writing would make it busy.
+        let installed = Command::new("install")
+            .args(["-m", "700"])
+            .args([&script, &helper])
+            .status();
+        assert!(installed.unwrap().success());
+        let request = ChooserRequest {
+            title: "Open Archive".into(),
+            directory: None,
+            mode: ChooserMode::Files { multiple: false },
+            filter: None,
+            formats: None,
+        };
+        let answer = pick_with_gtk(&request, None, &helper);
+        std::fs::remove_dir_all(&directory).unwrap();
+        assert_eq!(answer, Ok(chosen(vec!["/open".into()], None)));
     }
 
     #[test]
