@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use arcforge_platform_macos::{
-    Command, Edition, HelpItem, PresetTitles, State, menu_bar_items, move_menu_items,
+    Command, Edition, HelpItem, PresetTitles, State, menu_bar_items, menu_heights, move_menu_items,
     overflow_button_found, overflow_items, preset_menu_items, toolbar_items,
 };
 use objc2::MainThreadMarker;
@@ -13,6 +13,7 @@ use super::Test;
 pub(crate) const TESTS: &[Test] = &[
     ("every_command_is_in_the_menu_bar", every_command),
     ("no_two_items_share_a_shortcut", shortcuts),
+    ("each_menu_fits_a_laptop_screen", heights),
     ("command_line_tool", command_line_tool),
     ("spotlight_importer", spotlight_importer),
     ("commands_document_lists_the_menu_bar", document),
@@ -48,6 +49,23 @@ fn every_command(_: MainThreadMarker) {
         without, IN_THE_MOVE_MENU,
         "tags of commands without an item"
     );
+}
+
+/// A 13-inch MacBook Air shows 900 points in its default size before 2022
+/// and 956 since, and the menu bar takes up to 37 of them (#966).
+fn heights(_: MainThreadMarker) {
+    let heights = menu_heights().unwrap();
+    let titles: Vec<&str> = heights.iter().map(|(title, _)| title.as_str()).collect();
+    assert_eq!(
+        titles,
+        [
+            "ArcForge", "File", "Edit", "View", "Go", "Archive", "Window", "Help"
+        ]
+    );
+    for (title, height) in heights {
+        assert!((20.0..=850.0).contains(&height), "{title}: {height} points");
+        println!("{title}: {height} points");
+    }
 }
 
 fn command_line_tool(_: MainThreadMarker) {
@@ -141,14 +159,14 @@ fn left_out_commands(_: MainThreadMarker) {
         gone,
         [
             ("File › New Archive with Preset", "Edit Presets…"),
-            ("File › Extract with Preset", "Edit Presets…"),
-            ("File › Update from Disk", "Update Files…"),
-            ("File › Update from Disk", "Update Folder…"),
-            ("File › Update from Disk", "Freshen Files…"),
-            ("File › Update from Disk", "Freshen Folder…"),
-            ("File › Update from Disk", "Synchronize Folder…"),
             ("Edit", "Rename…"),
             ("Edit", "Select by Filter…"),
+            ("Archive › Extract with Preset", "Edit Presets…"),
+            ("Archive › Update from Disk", "Update Files…"),
+            ("Archive › Update from Disk", "Update Folder…"),
+            ("Archive › Update from Disk", "Freshen Files…"),
+            ("Archive › Update from Disk", "Freshen Folder…"),
+            ("Archive › Update from Disk", "Synchronize Folder…"),
         ]
     );
     // The archive's own file keeps its commands.
@@ -180,7 +198,7 @@ fn unpacker(_: MainThreadMarker) {
     let (items, _) = menu_bar_items(edition).unwrap();
     let titles: Vec<(&str, &str)> = items
         .iter()
-        .filter(|[menu, ..]| menu != "File" && menu != "Edit" && menu != "View" && menu != "Go")
+        .filter(|[menu, ..]| !["File", "Edit", "View", "Go", "Archive"].contains(&menu.as_str()))
         .map(|[menu, title, _]| (menu.as_str(), title.as_str()))
         .collect();
     for item in [

@@ -17,7 +17,7 @@ applications do not replace each other and do not share settings.
 1. Choose **File > Open…** and select a ZIP or TAR.GZ file.
 2. Select a file in the list. Choose **View > Preview Selected** to see it in
    the Inspector. **File > Quick Look** opens a separate preview.
-3. Choose **File > Extract Selected…** or **File > Extract All…**. Choose a
+3. Choose **Archive > Extract Selected…** or **Archive > Extract All…**. Choose a
    destination folder in the macOS panel and review the extraction options.
    If a file already exists there, check the conflict choices before continuing.
 
@@ -52,6 +52,7 @@ window says that ArcForge Unpacker Free does not open a gzip file alone.
 | Copy and Paste of files between an archive and Finder or another window | Extract Selected writes the selected files and folders into a folder. Paste in an empty window still opens an archive. |
 | Editing a file of the archive in another application and writing it back | Open With opens a copy. What the other application saves stays in that copy. |
 | Presets, filters and the actions after an archive operation | Not in the menus or in Settings. |
+| Open as Folder in Finder | Not in the menus or in Settings. The App Sandbox does not let it attach a volume. |
 | `afc` and the Quick Look extension | Not in the application. |
 
 What it leaves out is not in the application at all, not only hidden. The RAR

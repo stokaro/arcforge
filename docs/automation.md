@@ -157,6 +157,49 @@ message counts omissions. Apps can keep thumbnails, local copies and
 history after you close a folder. A crash can also leave local data until
 the next time you open a folder. See [storage and cleanup](architecture.md#read-only-archive-folders-on-windows).
 
+### Read an archive as a folder on macOS
+
+1. Open a saved archive in ArcForge and choose **File › Open as Folder in
+   Finder**. ArcForge shows it as a read-only volume and opens its window.
+   A large compressed archive takes a while to open, and **Stop** cancels.
+2. Browse, copy or open the files as on any disk. To change one, extract it.
+   A file that comes late in a solid or compressed archive has to be decoded
+   first, and Finder shows nothing meanwhile. ArcForge then says which file a
+   program waits for and how far it is. **Stop** gives that program an error.
+   **Extract…** takes the file out with ArcForge, while the program goes on
+   waiting. macOS itself gives up after about ten minutes, but the next
+   attempt finds the data.
+3. Eject the volume in Finder, or choose **File › Archive Folders**, the
+   archive and **Eject**. **Show in Finder** opens its window again.
+
+If a program still uses the volume, ArcForge names it and asks. **Try Again**
+is for after you have closed the file. **Eject Anyway** takes the volume away
+from the program, which can then lose what it was reading. Quitting ArcForge
+ejects all its volumes. It asks first if a program uses one, or if it cannot
+find that out. Closing a window leaves the volume open as long as ArcForge has
+another window.
+
+To get the volume whenever you open an archive from Finder with ArcForge,
+turn on **Settings › General › Show archives from Finder as folders**. The
+ArcForge window opens too. An archive in which every file needs a password
+opens only in that window. The setting does not change which application
+opens your archives.
+
+If the archive is replaced or changed, reads of the volume fail, so no program
+mixes two versions. The volume goes away as soon as no program uses it, and
+ArcForge offers **Open New Version**. You can rename or move the archive.
+
+**Requirements.** The direct download and the free edition can do this on
+macOS 13 and later. The App Sandbox does not let the App Store edition attach
+a volume, so its command is disabled and says so. ArcForge Unpacker Free does
+not have it.
+
+**Limits.** Encrypted files are left out, because every program on the Mac
+could read them. An archive with hidden names, with changes that are not saved
+or inside another archive cannot open as a folder. ArcForge says how many
+entries are missing. Use **Extract** for them. See [how it
+works](architecture.md#read-only-archive-folders-on-macos).
+
 ### Read an archive as a folder on Linux
 
 Choose **File › Open as Folder** to browse the saved archive in your file
@@ -433,7 +476,7 @@ new archive's creation report. The conversion does not delete or relocate
 the source, and it does not take `--in-place`, `--overwrite`, or `--after`
 options.
 
-In the desktop app, **File > Convert Archive…** offers the same three
+In the desktop app, **Archive > Convert Archive…** offers the same three
 formats when the open archive has no staged changes. Choose a new
 filename in the system save panel, review the effects and resolved entry
 paths, then confirm. Cancel is the default when comments or encryption

@@ -268,7 +268,7 @@ function Close-Reports {
 # Open File > Move archive to.
 function Open-MoveMenu {
     Press 'Alt+F'
-    $null = Wait-For 'the open File menu' { [ArcForgeDesktop]::PopupContains($app.Id, 'Test archive') }
+    $null = Wait-For 'the open File menu' { [ArcForgeDesktop]::PopupContains($app.Id, 'Open archive') }
     Move-MenuTo $app.Id 'Move archive to'
     Press 'Right'
     $null = Wait-For 'the open Move archive to menu' { [ArcForgeDesktop]::PopupContains($app.Id, 'Move to Recycle Bin') }
@@ -523,8 +523,8 @@ try {
     Add-Step 'extract the archive' @('Ctrl+Shift+P', 'type extract all', 'Enter', 'answer the questions') (Get-WorkspaceFocus)
 
     $report.stage = 'the menus'
-    foreach ($menu in @(@('File', 'F', 'Test archive'), @('Edit', 'E', 'Undo'), @('View', 'V', 'Activity'), @('Go', 'G', 'Back'),
-            @('Help', 'H', 'Find a command'))) {
+    foreach ($menu in @(@('File', 'F', 'Open archive'), @('Edit', 'E', 'Undo'), @('View', 'V', 'Activity'), @('Go', 'G', 'Back'),
+            @('Archive', 'A', 'Test archive'), @('Help', 'H', 'Find a command'))) {
         $name, $letter, $item = $menu
         Press "Alt+$letter"
         $null = Wait-For "the open $name menu" { [ArcForgeDesktop]::PopupContains($app.Id, $item) }

@@ -1,4 +1,4 @@
-//! File > Rebuild Volumes and File > Repair Archive, and the same steps in
+//! Archive > Rebuild Volumes and Archive > Repair Archive, and the same steps in
 //! the alert about a RAR that did not open (#83): the work runs on the
 //! worker, every answer is a native alert, a file is never replaced, and
 //! the files read stay as they were.
@@ -52,15 +52,15 @@ fn action_labels(alert: &NativeAlert) -> Vec<String> {
         .collect()
 }
 
-fn file_item(workspace: &ArchiveWorkspace, title: &str) -> (bool, WorkspaceCommand) {
+fn archive_item(workspace: &ArchiveWorkspace, title: &str) -> (bool, WorkspaceCommand) {
     workspace
         .desktop_menus()
         .into_iter()
         .find_map(|menu| match menu {
-            MenuEntry::Submenu { title, entries, .. } if title == "File" => Some(entries),
+            MenuEntry::Submenu { title, entries, .. } if title == "Archive" => Some(entries),
             _ => None,
         })
-        .expect("File menu")
+        .expect("Archive menu")
         .into_iter()
         .find_map(|item| match item {
             MenuEntry::Item {
@@ -71,11 +71,11 @@ fn file_item(workspace: &ArchiveWorkspace, title: &str) -> (bool, WorkspaceComma
             } if label == title => Some((enabled, command)),
             _ => None,
         })
-        .unwrap_or_else(|| panic!("missing File menu item: {title}"))
+        .unwrap_or_else(|| panic!("missing Archive menu item: {title}"))
 }
 
 #[test]
-fn the_file_menu_offers_repair_and_rebuild_only_where_recovery_data_can_help() {
+fn the_archive_menu_offers_repair_and_rebuild_only_where_recovery_data_can_help() {
     let fixture = Fixture::new(b"entry.txt");
     let folder = set_folder(&fixture);
     let context = egui::Context::default();
@@ -86,7 +86,7 @@ fn the_file_menu_offers_repair_and_rebuild_only_where_recovery_data_can_help() {
         "a ZIP has no recovery data"
     );
     assert_eq!(
-        file_item(
+        archive_item(
             &workspace,
             &crate::new_archive::platform_case("Repair Archive…")
         ),
@@ -129,14 +129,14 @@ fn the_file_menu_offers_repair_and_rebuild_only_where_recovery_data_can_help() {
     let state = workspace.toolbar_state();
     assert!(!state.can_repair && state.can_rebuild_volumes);
     assert_eq!(
-        file_item(
+        archive_item(
             &workspace,
             &crate::new_archive::platform_case("Repair Archive…")
         ),
         (false, WorkspaceCommand::RepairArchive)
     );
     assert_eq!(
-        file_item(
+        archive_item(
             &workspace,
             &crate::new_archive::platform_case("Rebuild Volumes…")
         ),
@@ -459,7 +459,7 @@ fn damaged_rar(fixture: &Fixture) -> (PathBuf, Vec<u8>, Vec<u8>) {
     (path, original.to_vec(), damaged)
 }
 
-/// File > Repair Archive asks for the copy's name in the save panel, next
+/// Archive > Repair Archive asks for the copy's name in the save panel, next
 /// to the archive, writes the repaired copy byte for byte as RAR wrote the
 /// archive, says what it did and opens it; the damaged archive stays.
 #[test]

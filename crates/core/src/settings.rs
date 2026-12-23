@@ -41,6 +41,7 @@ const SETTINGS_FILE: &str = "settings.json";
 const APPEARANCE: &str = "appearance";
 const SHOW_HIDDEN_FILES: &str = "show_hidden_files";
 const USE_SYSTEM_VIEWER_FOR_PREVIEWS: &str = "use_system_viewer_for_previews";
+const OPEN_ARCHIVES_AS_FOLDERS: &str = "open_archives_as_folders";
 const FAVORITES_VISIBLE: &str = "favorites_visible";
 const INSPECTOR_VISIBLE: &str = "inspector_visible";
 const LIST_VIEW: &str = "list_view";
@@ -627,6 +628,17 @@ impl Settings {
             .insert(USE_SYSTEM_VIEWER_FOR_PREVIEWS.into(), use_system.into());
     }
 
+    /// Whether an archive that Finder opens in ArcForge is also shown as a
+    /// folder there. Off by default.
+    pub fn opens_archives_as_folders(&self) -> bool {
+        self.flag(OPEN_ARCHIVES_AS_FOLDERS, false)
+    }
+
+    pub fn set_opens_archives_as_folders(&mut self, folders: bool) {
+        self.values
+            .insert(OPEN_ARCHIVES_AS_FOLDERS.into(), folders.into());
+    }
+
     /// Whether the Favorites pane is shown. Shown by default.
     pub fn favorites_visible(&self) -> bool {
         self.flag(FAVORITES_VISIBLE, true)
@@ -974,6 +986,10 @@ impl Settings {
     pub fn reset_owned_in(&mut self, edition: BuildVariant) {
         #[cfg(target_os = "macos")]
         self.values.remove(USE_SYSTEM_VIEWER_FOR_PREVIEWS);
+        #[cfg(target_os = "macos")]
+        if edition.attaches_disk_images() {
+            self.values.remove(OPEN_ARCHIVES_AS_FOLDERS);
+        }
         if edition.has(EditionFeature::Automation) {
             for key in [
                 <crate::archive::FilterRules as saved::SavedValue>::KEY,

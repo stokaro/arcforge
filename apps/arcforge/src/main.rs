@@ -253,7 +253,7 @@ fn main() -> ExitCode {
             )))
         }),
     );
-    #[cfg(windows)]
+    #[cfg(any(target_os = "macos", windows))]
     archive_folders::shutdown();
     match result {
         Ok(()) => ExitCode::SUCCESS,

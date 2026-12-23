@@ -375,11 +375,8 @@ try {
     }
 
     $report.stage = 'extract window'
-    Press 'Alt+F'
-    $null = Wait-For 'the native File menu' { [ArcForgeDesktop]::PopupContains($app.Id, 'Open archive') }
-    Move-MenuTo $app.Id 'Extract'
-    Press 'Right'
-    $null = Wait-For 'the Extract submenu' { [ArcForgeDesktop]::PopupContains($app.Id, 'Extract all') }
+    Press 'Alt+A'
+    $null = Wait-For 'the native Archive menu' { [ArcForgeDesktop]::PopupContains($app.Id, 'Extract all') }
     Move-MenuTo $app.Id 'Extract all'
     Press 'Enter'
     $picker = Wait-For 'the extraction folder picker' {

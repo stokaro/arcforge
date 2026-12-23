@@ -7545,25 +7545,47 @@ fn temporary_open_rejects_unsafe_names_cancelled_work_and_corrupt_payloads() {
     assert_eq!(fs::read(&fixture.path).unwrap(), bytes);
 }
 
+/// The first `expected` in the window.
 pub(super) fn painted_text_rect(
     output: &egui::FullOutput,
     expected: &str,
 ) -> Option<(egui::Rect, egui::Rect)> {
-    fn find(shape: &egui::epaint::Shape, expected: &str) -> Option<egui::Rect> {
+    painted_text_rects(output, expected).into_iter().next()
+}
+
+/// The last `expected` in the window: a row of the list and not a menu
+/// heading with the same name.
+pub(super) fn painted_row_rect(
+    output: &egui::FullOutput,
+    expected: &str,
+) -> Option<(egui::Rect, egui::Rect)> {
+    painted_text_rects(output, expected).pop()
+}
+
+fn painted_text_rects(output: &egui::FullOutput, expected: &str) -> Vec<(egui::Rect, egui::Rect)> {
+    fn find(
+        shape: &egui::epaint::Shape,
+        expected: &str,
+        clip: egui::Rect,
+        found: &mut Vec<(egui::Rect, egui::Rect)>,
+    ) {
         match shape {
             egui::epaint::Shape::Text(text) if text.galley.job.text == expected => {
-                Some(text.galley.rect.translate(text.pos.to_vec2()))
+                found.push((text.galley.rect.translate(text.pos.to_vec2()), clip));
             }
             egui::epaint::Shape::Vec(shapes) => {
-                shapes.iter().find_map(|shape| find(shape, expected))
+                for shape in shapes {
+                    find(shape, expected, clip, found);
+                }
             }
-            _ => None,
+            _ => {}
         }
     }
-    output
-        .shapes
-        .iter()
-        .find_map(|shape| find(&shape.shape, expected).map(|rect| (rect, shape.clip_rect)))
+    let mut found = Vec::new();
+    for shape in &output.shapes {
+        find(&shape.shape, expected, shape.clip_rect, &mut found);
+    }
+    found
 }
 
 #[test]
@@ -8901,7 +8923,7 @@ fn windows_caption_menu_shows_current_commands_after_the_export_picker_closes() 
             output.textures_delta.clear();
         };
         render(&mut workspace, vec![]);
-        render(&mut workspace, vec![press(Key::F, Modifiers::ALT)]);
+        render(&mut workspace, vec![press(Key::A, Modifiers::ALT)]);
         workspace.poll_native_picker(&context);
 
         if !reply_in_same_frame {
@@ -8918,7 +8940,7 @@ fn windows_caption_menu_shows_current_commands_after_the_export_picker_closes() 
             assert!(workspace.take_context_menu().is_none());
             continue;
         }
-        let menu = workspace.take_context_menu().expect("Alt+F opens File");
+        let menu = workspace.take_context_menu().expect("Alt+A opens Archive");
         assert!(menu.entries.iter().any(|entry| matches!(
             entry,
             MenuEntry::Submenu { title, enabled: true, .. } if *title == crate::new_archive::platform_case("Export Listing")
@@ -9302,7 +9324,7 @@ fn desktop_menus_keep_archive_update_modes_and_list_size_reachable() {
     let mut workspace = opened_workspace(&fixture, &context);
     let menus = workspace.desktop_menus();
     let update = submenu(
-        submenu(&menus, "File"),
+        submenu(&menus, "Archive"),
         &crate::new_archive::platform_case("Update from Disk"),
     );
     for mode in [UpdateMode::UpdateNewer, UpdateMode::Freshen] {
@@ -12239,7 +12261,7 @@ fn assert_drag_drop_release(pointer_leaves: bool, release: DragRelease) {
         .expect("file row")
         .0
         .center();
-    let target = painted_text_rect(&output, "Archive")
+    let target = painted_row_rect(&output, "Archive")
         .expect("folder row")
         .0
         .center();
@@ -12838,7 +12860,7 @@ mod activity;
 mod add_inputs;
 mod appearance;
 mod apple_double;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 mod archive_folders;
 mod archive_passwords;
 mod collect;
@@ -13056,7 +13078,7 @@ fn a_native_write_limits_choice_persists_and_cancel_keeps_the_saved_profile() {
     );
 }
 
-/// File > macOS Metadata in Archives… (#494) asks with a native alert that has
+/// Archive > macOS Metadata in Archives… (#494) asks with a native alert that has
 /// a button for each choice this system offers besides Cancel: three on
 /// macOS, two on Windows and Linux, which cannot apply the metadata. The
 /// current choice is stated and is the default button, and a choice is
@@ -13151,12 +13173,12 @@ fn the_mac_metadata_choice_is_asked_natively_and_persists() {
     drop(workspace);
     assert_eq!(Settings::load(&path).unwrap().apple_double(), chosen);
 
-    // The command is in the File menu, cased as the platform writes it.
-    let file = ArchiveWorkspace::default()
+    // The command is in the Archive menu, cased as the platform writes it.
+    let item = ArchiveWorkspace::default()
         .desktop_menus()
         .into_iter()
         .find_map(|menu| match menu {
-            MenuEntry::Submenu { title, entries, .. } if title == "File" => {
+            MenuEntry::Submenu { title, entries, .. } if title == "Archive" => {
                 entries.into_iter().find_map(|entry| match entry {
                     MenuEntry::Item {
                         title,
@@ -13168,9 +13190,9 @@ fn the_mac_metadata_choice_is_asked_natively_and_persists() {
             }
             _ => None,
         })
-        .expect("File menu item");
-    assert_eq!(file, mac_metadata_command());
-    assert_eq!(file, platform_case("macOS Metadata in Archives…"));
+        .expect("Archive menu item");
+    assert_eq!(item, mac_metadata_command());
+    assert_eq!(item, platform_case("macOS Metadata in Archives…"));
 }
 
 #[test]
@@ -16273,12 +16295,16 @@ fn a_keyboard_selected_row_takes_accessibility_focus() {
 }
 
 #[test]
-fn file_menu_offers_archive_conversion_only_with_a_clean_document() {
+fn archive_menu_offers_conversion_only_with_a_clean_document() {
     let offered = |workspace: &ArchiveWorkspace| {
         let menus = workspace.desktop_menus();
-        let MenuEntry::Submenu { entries, .. } = &menus[0] else {
-            panic!("the File menu is a submenu");
-        };
+        let entries = menus
+            .iter()
+            .find_map(|menu| match menu {
+                MenuEntry::Submenu { title, entries, .. } if title == "Archive" => Some(entries),
+                _ => None,
+            })
+            .expect("Archive menu");
         entries.iter().find_map(|entry| match entry {
             MenuEntry::Item { title, enabled, .. }
                 if title.eq_ignore_ascii_case("Convert Archive…") =>

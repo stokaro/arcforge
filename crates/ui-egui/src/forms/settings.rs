@@ -77,6 +77,8 @@ mod key {
     pub const NEWER_SCHEMA: u16 = 6;
     #[cfg(target_os = "macos")]
     pub const SYSTEM_PREVIEW: u16 = 7;
+    #[cfg(target_os = "macos")]
+    pub const FOLDERS_IN_FINDER: u16 = 8;
     pub const TOOLBAR_VISIBLE: u16 = 10;
     pub const TOOLBAR_LABELS: u16 = 11;
     pub const TOOLBAR_ITEMS: u16 = 12;
@@ -397,6 +399,18 @@ impl ArchiveWorkspace {
                 Control::Toggle(self.use_system_viewer_for_previews()),
             )
         });
+        #[cfg(target_os = "macos")]
+        if self.archive_folders.installed() {
+            rows.push(Row {
+                keywords: &["double-click", "mount", "volume", "eject"],
+                ..row(
+                    key::FOLDERS_IN_FINDER,
+                    "Show archives from Finder as folders",
+                    "An archive you open in Finder with ArcForge also opens there as a read-only folder. This does not change which app opens your archives.",
+                    Control::Toggle(self.stored.opens_archives_as_folders()),
+                )
+            });
+        }
         if self.settings_from_newer_version {
             rows.insert(
                 0,
@@ -930,6 +944,10 @@ impl ArchiveWorkspace {
             #[cfg(target_os = "macos")]
             key::SYSTEM_PREVIEW if on != self.use_system_viewer_for_previews() => {
                 self.save_setting(Change::UseSystemViewerForPreviews(on), context);
+            }
+            #[cfg(target_os = "macos")]
+            key::FOLDERS_IN_FINDER => {
+                self.save_setting(Change::OpenArchivesAsFolders(on), context);
             }
             key::EVERY_VOLUME => {
                 self.set_every_volume_listed(on);

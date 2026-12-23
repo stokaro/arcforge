@@ -950,6 +950,18 @@ func openMenu(_ title: String) throws -> (menu: AXUIElement, how: String) {
     return (menu, how)
 }
 
+/// Move the pointer to an item of an open menu, unless it is there already.
+/// A menu taller than the screen scrolls under the pointer and moves the item.
+func point(at item: AXUIElement, from last: CGPoint?) -> CGPoint? {
+    guard let frame = bounds(item) else { return last }
+    let center = CGPoint(x: frame.midX, y: frame.midY)
+    if center != last {
+        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: center, mouseButton: .left)?
+            .post(tap: .cghidEventTap)
+    }
+    return center
+}
+
 /// The titles of a menu with their keys, and "-" for a separator.
 func lines(_ menu: AXUIElement) -> [String] {
     elements(menu).map { item in
@@ -960,7 +972,7 @@ func lines(_ menu: AXUIElement) -> [String] {
 }
 
 func captureMenus(numberedFrom first: Int = 11) throws {
-    for (index, title) in ["File", "Edit", "View", "Go", "Window", "Help"].enumerated() {
+    for (index, title) in ["File", "Edit", "View", "Go", "Archive", "Window", "Help"].enumerated() {
         let (menu, how) = try openMenu(title)
         if title == "Help" {
             try type("extract")
@@ -1379,7 +1391,7 @@ func captureFreeWindow() throws {
     guard let window = archiveWindow() else { throw Failure("The archive is closed") }
     report["\(look)_toolbar"] = toolbarItem { role($0) == "AXToolbar" }.map(outline)
     try shoot("01-archive-window", window: window)
-    for title in ["File", "Edit", "View", "Go", "Window"] {
+    for title in ["File", "Edit", "View", "Go", "Archive", "Window"] {
         let (menu, _) = try openMenu(title)
         let found = descendants(menu).filter { role($0) == "AXMenuItem" }.compactMap { text($0, "AXTitle") }
         record("read \(title) with its submenus", keys: "", ["items": found])
@@ -1414,7 +1426,7 @@ func rowContextMenu(at point: CGPoint) -> AXUIElement? {
     return found.flatMap { role($0) == "AXMenu" && bounds($0) != nil ? $0 : nil }
 }
 
-func captureFreeContextMenu(numberedFrom first: Int = 8,
+func captureFreeContextMenu(numberedFrom first: Int = 9,
                             check: ([String], String) throws -> Void = requireAbsent) throws {
     guard let row = focused() else { throw Failure("No row has the keyboard") }
     let (menu, point) = try openRowContextMenu(row)
@@ -1727,7 +1739,7 @@ func captureUnpackerWindow() throws {
     guard let window = archiveWindow() else { throw Failure("The archive is closed") }
     report["\(look)_toolbar"] = toolbarItem { role($0) == "AXToolbar" }.map(outline)
     try shoot("02-zip-archive", window: window)
-    for title in ["File", "Edit", "View", "Go", "Window"] {
+    for title in ["File", "Edit", "View", "Go", "Archive", "Window"] {
         let (menu, _) = try openMenu(title)
         let items = descendants(menu).filter { role($0) == "AXMenuItem" }
         let autoFill = title == "Edit" ? elements(menu).first { text($0, "AXTitle") == "AutoFill" } : nil
@@ -2115,13 +2127,12 @@ func recentArchiveListing(_ archive: String, entry: String) -> AXUIElement? {
 
 func openRecent(_ name: String, recording menuScene: String? = nil) throws {
     let (fileMenu, _) = try openMenu("File")
-    guard let recent = elements(fileMenu).first(where: { label($0) == "Open Recent" }),
-          let position = bounds(recent)
+    guard let recent = elements(fileMenu).first(where: { label($0) == "Open Recent" })
     else { throw Failure("Open Recent is missing from File") }
-    CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
-            mouseCursorPosition: CGPoint(x: position.midX, y: position.midY), mouseButton: .left)?.post(tap: .cghidEventTap)
+    var pointer: CGPoint?
     let (submenu, item) = try awaitState("Open Recent did not offer \(name)") {
-        elements(recent).first.flatMap { menu in
+        pointer = point(at: recent, from: pointer)
+        return elements(recent).first.flatMap { menu in
             elements(menu).first { label($0) == name && bounds($0) != nil }.map { (menu, $0) }
         }
     }
@@ -3398,14 +3409,13 @@ func captureAppStoreUpdate() throws {
     }
 
     func reviewSynchronization() throws -> AXUIElement {
-        let (fileMenu, _) = try openMenu("File")
-        guard let updating = elements(fileMenu).first(where: { label($0) == "Update from Disk" }),
-              let position = bounds(updating) else { throw Failure("Update from Disk is missing from File") }
-        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
-                mouseCursorPosition: CGPoint(x: position.midX, y: position.midY), mouseButton: .left)?
-            .post(tap: .cghidEventTap)
+        let (archiveMenu, _) = try openMenu("Archive")
+        guard let updating = elements(archiveMenu).first(where: { label($0) == "Update from Disk" })
+        else { throw Failure("Update from Disk is missing from Archive") }
+        var pointer: CGPoint?
         let sync = try awaitState("Synchronize Folder is missing or disabled") {
-            elements(updating).first.flatMap { menu in
+            pointer = point(at: updating, from: pointer)
+            return elements(updating).first.flatMap { menu in
                 elements(menu).first {
                     label($0) == "Synchronize Folder…" && text($0, "AXEnabled") == "1" && bounds($0) != nil
                 }
@@ -4337,12 +4347,12 @@ func captureAppStoreKeychain() throws {
     report["test_password_saved"] = true
     report["saved_password_verified_entries_after_relaunch"] = 7
 
-    let (fileMenu, _) = try openMenu("File")
-    guard let forget = elements(fileMenu).first(where: { label($0) == "Forget Remembered Password" }),
-          text(forget, "AXEnabled") == "1" else { throw Failure("File did not offer to forget the open archive's password") }
+    let (archiveMenu, _) = try openMenu("Archive")
+    guard let forget = elements(archiveMenu).first(where: { label($0) == "Forget Remembered Password" }),
+          text(forget, "AXEnabled") == "1" else { throw Failure("Archive did not offer to forget the open archive's password") }
     AXUIElementSetMessagingTimeout(forget, 1)
     AXUIElementPerformAction(forget, "AXPress" as CFString)
-    record("chose Forget Remembered Password from File", keys: "AXPress")
+    record("chose Forget Remembered Password from Archive", keys: "AXPress")
     let forgotten = "Forgot the password remembered in the keychain for “\(name)”."
     _ = try awaitState("ArcForge did not confirm forgetting the keychain item") {
         descendants(restarted).first { label($0) == forgotten }

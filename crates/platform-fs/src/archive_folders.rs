@@ -21,6 +21,10 @@ pub enum MountOutcome {
 pub enum MountRestriction {
     Flatpak,
     Snap,
+    /// The sandbox of the Mac App Store.
+    AppStore,
+    /// macOS 11 and 12 attach no disk image from a server.
+    OldMacOs,
 }
 
 impl MountRestriction {
@@ -54,6 +58,12 @@ impl MountRestriction {
                 "Open as Folder is unavailable in Flatpak because it has no host helper. To mount archives, use the AppImage, DEB, or RPM. You can still browse, edit, and extract archives in Flatpak."
             }
             Self::Snap => "Open as Folder is unavailable in Snap. You can still extract files.",
+            Self::OldMacOs => {
+                "Opening an archive as a folder in Finder needs macOS 13 or later. You can still browse and extract it here."
+            }
+            Self::AppStore => {
+                "This edition cannot open an archive as a folder in Finder. You can still browse and extract it here."
+            }
         }
     }
 }
@@ -66,9 +76,33 @@ pub struct MountKey {
     pub path: PathBuf,
 }
 
+/// A program has waited long for this file, because its data comes late in
+/// the archive. Finder shows nothing meanwhile.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LongRead {
+    /// The entry's ID in the archive.
+    pub entry: u64,
+    pub name: String,
+    pub decoded: u64,
+    /// Zero until it is known.
+    pub total: u64,
+}
+
+/// The version of an archive that a folder shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FolderOrigin {
+    pub path: PathBuf,
+    /// The metadata revision.
+    pub revision: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MountedArchive {
     pub key: MountKey,
     /// The archive's filename, or the mount point's name for an older helper.
     pub label: String,
+    /// Known for a folder that this program has opened itself.
+    pub origin: Option<FolderOrigin>,
+    /// Only macOS needs it. File Explorer shows its own progress.
+    pub read: Option<LongRead>,
 }

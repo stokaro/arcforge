@@ -51,7 +51,7 @@ Before publishing, the save opens the stage with its own reader: every entry mus
 
 ## Change a 7z password
 
-Choose **File > Set Password…**, then choose whether to encrypt the files,
+Choose **Archive > Set Password…**, then choose whether to encrypt the files,
 encrypt the files and their names, or remove the password. Save or Save As
 applies the staged change. The save review shows whether names will be
 readable and how many files are encrypted or decrypted.

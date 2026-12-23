@@ -346,7 +346,7 @@ impl ArchiveWorkspace {
             .is_some_and(|state| state != JobState::Cancelling)
     }
 
-    /// File > Test Archive: read every entry of the file on disk.
+    /// Archive > Test Archive: read every entry of the file on disk.
     pub(super) fn start_test(&mut self, context: &egui::Context) {
         if !self.toolbar_state().can_test {
             return;

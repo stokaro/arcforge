@@ -1278,7 +1278,7 @@ impl NewArchive {
                 // Three actions at most (#502). A plan the ZIP write limits
                 // refused needs other limits before it is reviewed again;
                 // otherwise the limits are in the ZIP review's Options… and
-                // in the File menu.
+                // in the Archive menu.
                 let add_files = ("Add Files…", 'F', Choice::Pick(false));
                 let add_folders = ("Add Folders…", 'o', Choice::Pick(true));
                 let actions = if self.limits_refused {
@@ -5490,7 +5490,7 @@ mod tests {
         );
 
         // ZIP Write Limits is cased the same way wherever it opens: from
-        // New Archive's options, from the File menu and in the messages
+        // New Archive's options, from the Archive menu and in the messages
         // that name the command.
         for profile in ZipWriteProfile::ALL {
             let (alert, _) = write_limits_alert(profile, Appearance::Light);
@@ -5516,14 +5516,16 @@ mod tests {
             })
         };
         let menus = ArchiveWorkspace::default().desktop_menus();
-        let file = menus
+        let item = menus
             .iter()
             .find_map(|menu| match menu {
-                MenuEntry::Submenu { title, entries, .. } if title == "File" => menu_item(entries),
+                MenuEntry::Submenu { title, entries, .. } if title == "Archive" => {
+                    menu_item(entries)
+                }
                 _ => None,
             })
-            .expect("File menu item");
-        assert_eq!(file, platform_case(ZIP_WRITE_LIMITS));
+            .expect("Archive menu item");
+        assert_eq!(item, platform_case(ZIP_WRITE_LIMITS));
         assert_eq!(
             crate::preferences::zip_write_limits_command(),
             platform_case(ZIP_WRITE_LIMITS)

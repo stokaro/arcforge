@@ -333,7 +333,7 @@ Archive Utility shows no `._` files. `COPYFILE_DISABLE=1` makes macOS tar
 leave them out.
 
 These members follow the [macOS metadata contract](apple-double.md) that
-every format shares: the same recognition, association and choice, **File >
+every format shares: the same recognition, association and choice, **Archive >
 macOS Metadata in Archives…** in the desktop and
 `extract --apple-double apply|keep|skip` in the CLI. Two things are
 particular to TAR:

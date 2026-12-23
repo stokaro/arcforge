@@ -291,13 +291,14 @@ function Open-Menu([string]$Letter, [string]$Item) {
     Move-MenuTo $app.Id $Item
 }
 
-# Choose a preset in a submenu of File, with a picture of the open menus.
+# Choose a preset in a submenu of File or Archive, with a picture of the open menus.
 function Select-Preset([string]$Menu, [string]$Preset, [string]$Picture) {
-    Open-Menu 'F' $Menu
+    $letter = if ($Menu -like 'Extract*') { 'A' } else { 'F' }
+    Open-Menu $letter $Menu
     Press 'Right'
     $null = Wait-For "the open $Menu menu" { [ArcForgeDesktop]::PopupContains($app.Id, $Preset) }
     Move-MenuTo $app.Id $Preset
-    Add-Step "go to $Preset in $Menu" @('Alt+F', 'Down', 'Right', 'Down') $null @([ArcForgeDesktop]::Popups($app.Id))
+    Add-Step "go to $Preset in $Menu" @("Alt+$letter", 'Down', 'Right', 'Down') $null @([ArcForgeDesktop]::Popups($app.Id))
     Save-Frame $workspace $Picture
     Press 'Enter'
 }

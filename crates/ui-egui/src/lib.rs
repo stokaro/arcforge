@@ -8,9 +8,13 @@ mod alert_inventory;
 mod alert_process;
 mod appearance;
 mod apple_double_view;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 mod archive_folders;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(target_os = "macos")]
+pub use archive_folders::{ChangedFolder, FolderUser};
+#[cfg(any(target_os = "macos", windows))]
+pub use archive_folders::{FolderClose, FolderSession};
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 pub use archive_folders::{MountArchive, MountProtectedArchive, ShowFolder};
 mod archive_password;
 mod changes;
@@ -292,12 +296,18 @@ pub enum WorkspaceCommand {
     OpenAs,
     /// Open the open file again as this interpretation, by its ID.
     OpenAsInterpretation(String),
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     OpenAsFolder,
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     OpenMountedFolder(arcforge_platform_fs::archive_folders::MountKey),
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     UnmountArchive(arcforge_platform_fs::archive_folders::MountKey),
+    /// Take the folder away from the programs that use it.
+    #[cfg(target_os = "macos")]
+    EjectArchiveByForce(arcforge_platform_fs::archive_folders::MountKey),
+    /// Give the programs that wait for this entry of a folder an error.
+    #[cfg(target_os = "macos")]
+    StopFolderRead(arcforge_platform_fs::archive_folders::MountKey, u64),
     OpenSettings,
     OpenToolbarSettings,
     OpenPlacesSettings,
@@ -311,7 +321,7 @@ pub enum WorkspaceCommand {
     },
     ResetWorkspaceSettings,
     ZipWriteLimits,
-    /// File > macOS Metadata in Archives…: what extracting an archive does
+    /// Archive > macOS Metadata in Archives…: what extracting an archive does
     /// with its AppleDouble members, in every format (#494, #553).
     MacMetadata,
     CloseArchive,
@@ -339,7 +349,7 @@ pub enum WorkspaceCommand {
     ExtractAll,
     ExtractSelected,
     TestArchive,
-    /// File > Set Password…: stage a new password for every file of the
+    /// Archive > Set Password…: stage a new password for every file of the
     /// open ZIP, or none (#77).
     ArchivePassword,
     /// Remove the open archive's password from the system's credential
@@ -348,10 +358,10 @@ pub enum WorkspaceCommand {
     /// Remove every archive password ArcForge remembered, after a native
     /// confirmation.
     ForgetAllRememberedPasswords,
-    /// File > Repair Archive: write a repaired copy of the open RAR from
+    /// Archive > Repair Archive: write a repaired copy of the open RAR from
     /// its recovery record (#83).
     RepairArchive,
-    /// File > Rebuild Volumes: check the open RAR's volume set against its
+    /// Archive > Rebuild Volumes: check the open RAR's volume set against its
     /// recovery volumes and rebuild the volumes it lacks (#83).
     RebuildVolumes,
     PreviewSelected,
@@ -459,10 +469,15 @@ pub struct ToolbarState {
     /// The open file can be read another way, and the document can be
     /// replaced: it has no staged changes and nothing is running.
     pub can_open_as: bool,
+    #[cfg(target_os = "macos")]
+    pub can_open_as_folder: bool,
+    /// Show and Eject of the archives that are open in Finder.
+    #[cfg(target_os = "macos")]
+    pub can_use_folders: bool,
     pub can_filename_encoding: bool,
     pub can_cleanup: bool,
     pub can_convert_filenames: bool,
-    /// File > Set Password…: the provider changes the password of the open
+    /// Archive > Set Password…: the provider changes the password of the open
     /// archive's files.
     pub can_change_password: bool,
     pub can_export_listing: bool,
@@ -481,7 +496,7 @@ pub struct ToolbarState {
     pub remembers_passwords: bool,
     pub can_forget_password: bool,
     pub can_forget_all_passwords: bool,
-    /// File > Repair Archive and File > Rebuild Volumes: the open archive's
+    /// Archive > Repair Archive and Archive > Rebuild Volumes: the open archive's
     /// format repairs, as RAR does, and nothing else runs.
     pub can_repair: bool,
     pub can_rebuild_volumes: bool,
@@ -842,6 +857,11 @@ pub struct ArchiveWorkspace {
     quit_requested: bool,
     window_open_request: Option<WindowOpenRequest>,
     window_close_canceled: bool,
+    /// Closing this window ends the program.
+    #[cfg(target_os = "macos")]
+    quits_with_window: bool,
+    #[cfg(target_os = "macos")]
+    folder_request: Option<PathBuf>,
     /// Files the operating system asked to open, waiting for Open.
     system_open: Option<system_open::SystemOpen>,
     file_manager_action: Option<system_open::PendingFileAction>,
@@ -891,6 +911,9 @@ pub struct ArchiveWorkspace {
     /// A row Show AppleDouble File or Show “name” selects once the list
     /// shows its folder (#554).
     reveal_after_filter: Option<RowKey>,
+    /// Extract the entry as soon as it is selected.
+    #[cfg(target_os = "macos")]
+    extract_revealed: bool,
     /// What the inspector read of the document's AppleDouble files (#554).
     apple_double: apple_double_view::AppleDoubleViews,
     /// The height of the selected item's macOS metadata section last frame,
@@ -1157,9 +1180,9 @@ pub struct ArchiveWorkspace {
     /// The replay of the alert inventory shows an alert.
     #[cfg(feature = "native-capture")]
     native_capture_alert: bool,
-    /// File > Forget All Remembered Passwords is asking to confirm.
+    /// Archive > Forget All Remembered Passwords is asking to confirm.
     forget_all_dialog: Option<credentials::ForgetAllDialog>,
-    /// File > Set Password… is asking.
+    /// Archive > Set Password… is asking.
     archive_password: Option<archive_password::Dialog>,
     /// The archive opening with a password, to say where it came from.
     password_open: Option<password_prompt::OpenAttempt>,
@@ -1187,7 +1210,7 @@ pub struct ArchiveWorkspace {
     /// The action to repeat on the next frame, now that the session has
     /// the password, with the document it is for.
     resume_after_unlock: Option<(Arc<PreparedDocument>, password_prompt::Resume)>,
-    /// File > Test Archive: the running test and the last result.
+    /// Archive > Test Archive: the running test and the last result.
     testing: testing::TestState,
     recovery: recovery::RecoveryState,
     /// Scene 45 has opened its cut-off fixture.
@@ -1342,7 +1365,7 @@ pub struct ArchiveWorkspace {
     open_with_chooser: Option<open_with::PendingChooser>,
     /// For Open With lookups to ask for a frame when a list arrives.
     open_with_context: Option<egui::Context>,
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     archive_folders: archive_folders::Folders,
     help: help::Help,
     /// The archive file being moved or trashed.
@@ -1444,6 +1467,10 @@ impl ArchiveWorkspace {
             quit_requested: false,
             window_open_request: None,
             window_close_canceled: false,
+            #[cfg(target_os = "macos")]
+            quits_with_window: false,
+            #[cfg(target_os = "macos")]
+            folder_request: None,
             system_open: None,
             file_manager_action: None,
             #[cfg(test)]
@@ -1474,6 +1501,8 @@ impl ArchiveWorkspace {
             rename_in_flight: None,
             select_after_rename: None,
             reveal_after_filter: None,
+            #[cfg(target_os = "macos")]
+            extract_revealed: false,
             apple_double: apple_double_view::AppleDoubleViews::default(),
             apple_double_section_height: 0.0,
             command_after_rename: None,
@@ -1781,7 +1810,7 @@ impl ArchiveWorkspace {
             activity: activity_log::ActivityLog::default(),
             open_with_chooser: None,
             open_with_context: None,
-            #[cfg(any(windows, target_os = "linux"))]
+            #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
             archive_folders: archive_folders::Folders::default(),
             help: help::Help::default(),
             relocating: None,
@@ -1905,9 +1934,9 @@ impl ArchiveWorkspace {
         let can_open_preview_window =
             can_preview && self.archive_selection_count() == 1 && self.selected_folder.is_none();
         let dirty = self.has_unsaved_changes();
-        #[cfg(any(windows, target_os = "linux"))]
+        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
         let mounting = self.archive_folders.can_cancel();
-        #[cfg(not(any(windows, target_os = "linux")))]
+        #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
         let mounting = false;
         ToolbarState {
             title: self.document.as_ref().map_or_else(
@@ -1954,6 +1983,10 @@ impl ArchiveWorkspace {
             // An archive inside another keeps the reading its open chose;
             // the alert offers the others when its content needs a choice
             // (#54).
+            #[cfg(target_os = "macos")]
+            can_open_as_folder: self.can_open_as_folder(),
+            #[cfg(target_os = "macos")]
+            can_use_folders: idle && !self.blocks_selection,
             can_open_as: has_archive
                 && idle
                 && !dirty
@@ -2874,6 +2907,10 @@ impl ArchiveWorkspace {
     }
 
     pub fn take_window_close_canceled(&mut self) -> bool {
+        #[cfg(target_os = "macos")]
+        if self.window_close_canceled {
+            self.archive_folders.forget_quit();
+        }
         std::mem::take(&mut self.window_close_canceled)
     }
 
@@ -2949,10 +2986,16 @@ impl ArchiveWorkspace {
                 self.open_path_dialog.fallback = false;
                 self.show_open_path = true;
             }
-            #[cfg(any(windows, target_os = "linux"))]
+            #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
             action @ (WorkspaceCommand::OpenAsFolder
             | WorkspaceCommand::OpenMountedFolder(_)
             | WorkspaceCommand::UnmountArchive(_)) => self.archive_folder_command(action, context),
+            #[cfg(target_os = "macos")]
+            action @ WorkspaceCommand::EjectArchiveByForce(_) => {
+                self.archive_folder_command(action, context)
+            }
+            #[cfg(target_os = "macos")]
+            WorkspaceCommand::StopFolderRead(key, entry) => self.stop_folder_read(&key, entry),
             WorkspaceCommand::OpenAs => self.offer_open_as(),
             WorkspaceCommand::OpenAsInterpretation(id) => {
                 if let Some(path) = self
@@ -3033,7 +3076,9 @@ impl ArchiveWorkspace {
             WorkspaceCommand::Save => self.save(context),
             WorkspaceCommand::SaveAs => self.request_save_as(),
             WorkspaceCommand::ConvertArchive => self.choose_conversion_destination(context),
-            WorkspaceCommand::ReopenArchive => self.reopen(context),
+            WorkspaceCommand::ReopenArchive => {
+                self.reopen(context);
+            }
             WorkspaceCommand::FilenameEncoding if self.toolbar_state().can_filename_encoding => {
                 self.begin_filename_review(
                     filename_review::ReviewPurpose::Interpretation,
@@ -3288,7 +3333,7 @@ impl ArchiveWorkspace {
             WorkspaceCommand::CancelOperation if self.cleanup_review.is_some() => {
                 self.cancel_cleanup_review()
             }
-            #[cfg(any(windows, target_os = "linux"))]
+            #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
             WorkspaceCommand::CancelOperation if self.archive_folders.cancel() => {}
             #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
             WorkspaceCommand::CancelOperation if self.stop_archive_drag() => {}
@@ -3384,8 +3429,10 @@ impl ArchiveWorkspace {
         self.service_store_jobs();
         self.service_forget_all(parent, context);
         self.service_archive_password(parent, context);
-        #[cfg(any(windows, target_os = "linux"))]
+        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
         self.service_folder_consent(parent, context);
+        #[cfg(target_os = "macos")]
+        self.service_folder_eject(parent, context);
         self.service_preset_password(parent, context);
         self.service_test_alert(parent, context);
         self.service_desktop_setup(parent, context);
@@ -4467,7 +4514,7 @@ impl ArchiveWorkspace {
     }
 
     fn poll(&mut self) {
-        #[cfg(any(windows, target_os = "linux"))]
+        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
         self.poll_archive_folders();
         self.poll_operations();
         if let Some(progress) = self.worker.as_ref().and_then(Worker::take_progress) {
@@ -5490,7 +5537,7 @@ impl ArchiveWorkspace {
     }
 
     fn cancel(&mut self) {
-        #[cfg(any(windows, target_os = "linux"))]
+        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
         if self.archive_folders.cancel() {
             return;
         }
@@ -7043,7 +7090,7 @@ impl ArchiveWorkspace {
     /// Whether the worker runs a file operation. Extractions and tests run
     /// as queued operations beside it (#46).
     fn file_job_active(&self) -> bool {
-        #[cfg(any(windows, target_os = "linux"))]
+        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
         if self.archive_folders.busy() {
             return true;
         }
@@ -7105,7 +7152,7 @@ impl ArchiveWorkspace {
     /// file opened from outside withdraws, it keeps the document and the
     /// window as they are.
     fn native_alert_pending(&self) -> bool {
-        #[cfg(any(windows, target_os = "linux"))]
+        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
         if self.archive_folders.asking() {
             return true;
         }
@@ -7174,7 +7221,7 @@ impl ArchiveWorkspace {
     }
 
     fn reject_during_file_job(&mut self) -> bool {
-        #[cfg(any(windows, target_os = "linux"))]
+        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
         if self.archive_folders.busy() {
             self.error = Some("Wait for the archive folder operation to finish.".into());
             return true;
@@ -9377,13 +9424,15 @@ impl ArchiveWorkspace {
                 self.cancel();
             }
         }
-        #[cfg(any(windows, target_os = "linux"))]
+        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
         if self.archive_folders.can_cancel() {
             ui.spinner();
             if ui.small_button("Stop").clicked() {
                 self.archive_folders.cancel();
             }
         }
+        #[cfg(target_os = "macos")]
+        self.folder_rows(ui);
         self.post_action_row(ui);
         self.operations_row(ui);
         let mut toggle_changes = false;
@@ -9503,6 +9552,10 @@ impl ArchiveWorkspace {
     }
 
     fn status_bar_visible(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if self.has_folder_rows() {
+            return true;
+        }
         self.archive_drag_writing()
             || !cfg!(target_os = "macos")
             || self.newer_settings_notice_visible()
