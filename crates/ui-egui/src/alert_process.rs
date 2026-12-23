@@ -8,11 +8,27 @@ use std::time::Duration;
 
 use zeroize::Zeroizing;
 
+/// Run a helper started with `--dismiss-on-stdin=eof` and return what it
+/// prints. Its input stays open while the dialog is on screen, so the
+/// dialog also closes when ArcForge ends for any reason (#975). `None`
+/// means the alert was withdrawn before the helper started.
 pub(super) fn output(
     command: &mut Command,
-    close_requested: &AtomicBool,
+    close_requested: Option<&AtomicBool>,
 ) -> io::Result<Option<Output>> {
-    output_with_input(command, close_requested, &[])
+    if let Some(close_requested) = close_requested {
+        return output_with_input(command, close_requested, &[]);
+    }
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    // Waiting for the output closes an input the child still holds.
+    let input = child.stdin.take();
+    let output = child.wait_with_output();
+    drop(input);
+    output.map(Some)
 }
 
 pub(super) fn output_with_input(
@@ -91,8 +107,9 @@ pub(super) fn secret_output(
 
 /// [`secret_output`], first writing `fed` to the dialog's standard input,
 /// such as the passphrases the GTK helper's Suggest button offers. The
-/// input stays open afterwards only while closing it withdraws the
-/// prompt. A dialog that ends before reading it all is not an error.
+/// input of an ArcForge helper stays open until it answers, so its dialog
+/// closes when ArcForge ends. A dialog that ends before reading it all is
+/// not an error.
 pub(super) fn secret_output_fed(
     command: &mut Command,
     fed: Option<&[u8]>,
@@ -102,7 +119,7 @@ pub(super) fn secret_output_fed(
     if close_requested.is_some_and(|close| close.load(Ordering::Acquire)) {
         return Ok(None);
     }
-    let keep_open = matches!((close_requested, withdraw), (Some(_), Withdraw::CloseInput));
+    let keep_open = matches!(withdraw, Withdraw::CloseInput);
     let input = if keep_open || fed.is_some() {
         Stdio::piped()
     } else {
@@ -312,6 +329,42 @@ mod secret_tests {
         });
     }
 
+    /// Prints whether standard input ended while the dialog was on screen.
+    const WATCH_INPUT: &str = "exec 3<&0
+        (cat <&3; : >\"$0\") >/dev/null 2>&1 &
+        sleep 0.4
+        if [ -e \"$0\" ]; then echo closed; else echo open; fi";
+
+    #[test]
+    fn a_helper_loses_its_input_only_with_arcforge() {
+        let fixture = tempfile::tempdir().unwrap();
+        let watched = |name: &str| {
+            let mut command = shell(WATCH_INPUT);
+            command.arg(fixture.path().join(name));
+            command
+        };
+        let alert = output(&mut watched("alert"), None).unwrap().unwrap();
+        assert_eq!(alert.stdout, b"open\n");
+        let password = secret_output(&mut watched("password"), None, Withdraw::CloseInput)
+            .unwrap()
+            .unwrap();
+        assert_eq!(password.stdout.as_slice(), b"open\n");
+        let suggestions = secret_output_fed(
+            &mut watched("suggestions"),
+            Some(b"\0"),
+            None,
+            Withdraw::CloseInput,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(suggestions.stdout.as_slice(), b"open\n");
+        // kdialog and zenity do not watch their input.
+        let other = secret_output(&mut watched("other"), None, Withdraw::Kill)
+            .unwrap()
+            .unwrap();
+        assert_eq!(other.stdout.as_slice(), b"closed\n");
+    }
+
     #[test]
     fn only_the_final_line_break_is_removed_and_text_must_be_utf8() {
         assert_eq!(without_line_break(b"a b \n\n"), b"a b \n");
@@ -371,7 +424,9 @@ mod tests {
                         "--nocapture",
                     ])
                     .env(READY_MARKER, ready_path);
-                finished.send(output(&mut command, close_flag)).unwrap();
+                finished
+                    .send(output(&mut command, Some(close_flag)))
+                    .unwrap();
             });
             let deadline = std::time::Instant::now() + Duration::from_secs(5);
             while !ready.exists() {

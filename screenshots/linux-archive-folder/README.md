@@ -89,7 +89,7 @@ They do not exercise a full GNOME, Plasma, Xfce or Cinnamon session.
 1. Put the three built executables together on `PATH`. Use both desktop
    files from [the same build](../../assets/brand/) under
    `$XDG_DATA_HOME/applications` and run `update-desktop-database` there.
-   Install `org.stokaro.arcforge.archive-actions.desktop` under
+   Install `org.stokaro.arcforge.folder-action.desktop` under
    `$XDG_DATA_HOME/kio/servicemenus` with mode 0755 for Dolphin.
 2. Put `Notes.txt` containing `Folder test` and a newline in
    `Archive Samples/Field Notes.zip`. With ArcForge closed, select the ZIP.
@@ -167,6 +167,39 @@ Mount it with `afc mount` and open **Pictures**. Enable thumbnails in
 Files and permit remote previews up to 50 MiB in Dolphin. Wait for
 all eight thumbnail cache keys, then compare the mounted files with
 the originals. See the [measurements](../../research/linux-archive-folder/README.md#thumbnails-in-a-solid-block).
+
+## RAR in Dolphin and a small display
+
+![Dolphin's menu for Project.rar with Compress, Extract and Test with ArcForge](27-dolphin-rar-menu.png)
+
+Dolphin offers **Extract with ArcForge…** and **Test with ArcForge** for RAR
+too. **Open as Folder with ArcForge** is absent, because ArcForge cannot show
+a RAR as a folder yet ([#972](https://github.com/stokaro/arcforge/issues/972)).
+
+![ArcForge fills a 1280 × 800 display, with the result of the test in the status bar](28-small-display.png)
+
+**Test with ArcForge** on a display of 1280 × 800. The new window leaves room
+for its title bar, so the status bar with the result is visible. Before, the
+bar was below the edge of the display ([#974](https://github.com/stokaro/arcforge/issues/974)).
+
+![A desktop with a small monitor on the left, its panel at the bottom, and a larger monitor with the ArcForge window](29-two-monitors.png)
+
+Two monitors, 1368 × 768 and 1920 × 1080, with a panel of 40 pixels at the
+bottom of the smaller one. A new window on the larger monitor keeps its 1280 ×
+800. Moved to the smaller one, it gets 703 points, which end at the panel.
+X11 describes the free space as one rectangle for all monitors, 728 pixels
+high here.
+[two-monitors.sh](../../research/linux-archive-folder/two-monitors.sh) repeats
+this.
+
+Frames 27 and 28 show Dolphin 26.08.1 on Ubuntu 26.10 ARM64 under Openbox and
+Xvfb at 1×, with the light Breeze theme and a new profile. Frame 29 is Ubuntu
+24.04 x86_64 with Openbox, tint2 and Xorg's dummy driver at 1×, cut to the two
+monitors.
+
+Dolphin's own archive folders are compared with ArcForge's in
+[the decision about a KIO worker](../../docs/decisions/dolphin-archive-worker.md),
+with frames 24 to 26.
 
 ## Prototype in Files and Dolphin
 

@@ -56,7 +56,7 @@ pub(crate) use password::ask_password;
 pub(crate) use process::{runs_on_arm, window_station_is_visible};
 pub(crate) use save_dialog::save_file;
 pub use session_end::SessionEnd;
-pub use title_bar::{TitleBar, TitleBarMetrics, system_frame_moving};
+pub use title_bar::{TitleBar, TitleBarMetrics, WindowSpace, system_frame_moving, window_space};
 
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Controls::{

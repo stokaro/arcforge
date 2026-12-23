@@ -16,6 +16,7 @@ mod bplist;
 mod ds_store;
 
 use std::fs;
+use std::io::Write as _;
 use std::path::Path;
 use std::process::Command;
 
@@ -233,15 +234,15 @@ pub(crate) fn create(
     #[cfg(unix)]
     std::os::unix::fs::symlink("/Applications", source.join(APPLICATIONS))?;
     let writable = work.join("writable.dmg");
-    crate::run(
-        Command::new("hdiutil")
-            .args(["create", "-volname", VOLUME_NAME])
-            .args(["-fs", "HFS+", "-format", "UDRW", "-size"])
-            .arg(format!("{megabytes}m"))
-            .arg("-srcfolder")
-            .arg(&source)
-            .arg(&writable),
-    )?;
+    let mut create = Command::new("hdiutil");
+    create
+        .args(["create", "-volname", VOLUME_NAME])
+        .args(["-fs", "HFS+", "-format", "UDRW", "-size"])
+        .arg(format!("{megabytes}m"))
+        .arg("-srcfolder")
+        .arg(&source)
+        .arg(&writable);
+    run_when_free(&mut create, Some(&writable))?;
     {
         let mount = Mount::attach(&writable, false)?;
         let volume = &mount.point;
@@ -281,12 +282,12 @@ pub(crate) fn create(
     }
     fs::create_dir(&partial)?;
     let compressed = partial.join(filename);
-    crate::run(
-        Command::new("hdiutil")
-            .args(["convert", "-quiet", "-format", FORMAT, "-o"])
-            .arg(&compressed)
-            .arg(&writable),
-    )?;
+    let mut convert = Command::new("hdiutil");
+    convert
+        .args(["convert", "-format", FORMAT, "-o"])
+        .arg(&compressed)
+        .arg(&writable);
+    run_when_free(&mut convert, Some(&compressed))?;
     fs::rename(&compressed, image)?;
     fs::remove_dir(&partial)?;
     fs::remove_dir_all(&work)?;
@@ -402,12 +403,12 @@ impl Mount {
         fs::create_dir(&point)?;
         let mut command = Command::new("hdiutil");
         command
-            .args(["attach", "-quiet", "-nobrowse", "-noautoopen", "-noverify"])
+            .args(["attach", "-nobrowse", "-noautoopen", "-noverify"])
             .arg(if read_only { "-readonly" } else { "-readwrite" })
             .arg("-mountpoint")
             .arg(&point)
             .arg(image);
-        crate::run(&mut command)?;
+        run_when_free(&mut command, None)?;
         Ok(Self {
             point,
             home: Some(home),
@@ -433,6 +434,42 @@ impl Drop for Mount {
             std::mem::forget(self.home.take());
         }
     }
+}
+
+/// Run an `hdiutil` command, again while the system still holds the image or
+/// a volume. `hdiutil create` mounts the new image for a moment, and
+/// Spotlight or an antivirus program may look at it then (#973). Remove what
+/// the failed run left at `output` first. Any other failure ends the build.
+fn run_when_free(command: &mut Command, output: Option<&Path>) -> Result<()> {
+    let waits = [1, 2, 4, 8, 8].map(std::time::Duration::from_secs);
+    let mut again = waits.iter();
+    loop {
+        eprintln!("$ {command:?}");
+        let ran = command.output()?;
+        std::io::stdout().write_all(&ran.stdout)?;
+        std::io::stderr().write_all(&ran.stderr)?;
+        if ran.status.success() {
+            return Ok(());
+        }
+        let wait = again.next().filter(|_| is_busy(&ran.stderr));
+        let Some(wait) = wait else {
+            return Err(format!("command failed with {}: {command:?}", ran.status).into());
+        };
+        if let Some(output) = output
+            && fs::symlink_metadata(output).is_ok()
+        {
+            fs::remove_file(output)?;
+        }
+        std::thread::sleep(*wait);
+    }
+}
+
+/// The errors EBUSY and EAGAIN in the words of `hdiutil`.
+fn is_busy(message: &[u8]) -> bool {
+    let message = String::from_utf8_lossy(message);
+    ["Resource busy", "Resource temporarily unavailable"]
+        .iter()
+        .any(|error| message.contains(error))
 }
 
 fn detach(point: &Path) -> Result<()> {
@@ -461,6 +498,50 @@ mod tests {
             file_id: 19,
             file_created: 3_850_000_001,
         }
+    }
+
+    #[test]
+    fn only_a_busy_image_is_tried_again() {
+        assert!(is_busy(b"hdiutil: create failed - Resource busy\n"));
+        assert!(is_busy(
+            b"hdiutil: attach failed - Resource temporarily unavailable\n"
+        ));
+        assert!(!is_busy(
+            b"hdiutil: create failed - No space left on device\n"
+        ));
+        assert!(!is_busy(b""));
+    }
+
+    /// A stand-in for `hdiutil` that leaves a file behind and is busy once.
+    #[cfg(unix)]
+    #[test]
+    fn a_busy_command_runs_again_without_what_it_left() -> Result<()> {
+        let home = crate::release::unpack::Directory::new()?;
+        let image = home.0.join("writable.dmg");
+        let script = |second: &str| {
+            let mut command = Command::new("sh");
+            command
+                .arg("-c")
+                .arg(format!(
+                    "test -e \"$1\" && exit 3; echo run >> \"$1.runs\"; echo part > \"$1\"; \
+                     test $(wc -l < \"$1.runs\") -gt 1 && {second}; \
+                     echo 'hdiutil: create failed - Resource busy' >&2; exit 1"
+                ))
+                .arg("sh")
+                .arg(&image);
+            command
+        };
+        run_when_free(&mut script("exit 0"), Some(&image))?;
+        assert_eq!(fs::read_to_string(&image)?, "part\n");
+        let runs = home.0.join("writable.dmg.runs");
+        assert_eq!(fs::read_to_string(&runs)?.lines().count(), 2);
+
+        // Another error is reported at once.
+        fs::remove_file(&image)?;
+        let failed = run_when_free(&mut script("exit 4"), Some(&image)).unwrap_err();
+        assert!(failed.to_string().contains("4"), "{failed}");
+        assert_eq!(fs::read_to_string(&runs)?.lines().count(), 3);
+        Ok(())
     }
 
     #[test]

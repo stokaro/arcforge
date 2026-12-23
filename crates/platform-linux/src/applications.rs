@@ -658,7 +658,7 @@ pub fn arcforge_setup(environment: &Environment) -> Vec<String> {
             ),
             (
                 "Open as Folder",
-                "org.stokaro.arcforge.archive-actions.desktop",
+                "org.stokaro.arcforge.folder-action.desktop",
                 "openAsFolderWithArcForge",
             ),
         ] {

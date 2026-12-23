@@ -77,7 +77,7 @@ for the commands, prerequisites and lifetime.
 ## Request a folder from the file manager
 
 The [folder entry](../../assets/brand/org.stokaro.arcforge.folder.desktop)
-and the [Dolphin action](../../assets/brand/org.stokaro.arcforge.archive-actions.desktop)
+and the [Dolphin action](../../assets/brand/org.stokaro.arcforge.folder-action.desktop)
 pass `--open-as-folder -- %f`. The desktop entry point accepts exactly
 one local path. `OpenAsFolder` sends the original path and the activation
 token to a running instance over its session bus. The document window

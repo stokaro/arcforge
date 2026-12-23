@@ -26,6 +26,47 @@ pub(crate) fn discard_marked_text(frame: &eframe::Frame) {
     let _ = frame;
 }
 
+/// The room the window has on its display, in points at the window's scale.
+/// Wayland does not tell it.
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn window_space(frame: &eframe::Frame) -> Option<crate::window_size::Space> {
+    #[cfg(any(windows, target_os = "linux"))]
+    {
+        use raw_window_handle::HasWindowHandle;
+
+        let window = frame.winit_window()?;
+        let handle = window.window_handle().ok()?.as_raw();
+        let scale = window.scale_factor();
+        let points = |pixels: i32| (f64::from(pixels) / scale) as f32;
+        #[cfg(windows)]
+        {
+            let raw_window_handle::RawWindowHandle::Win32(handle) = handle else {
+                return None;
+            };
+            let space = arcforge_platform_windows::window_space(handle.hwnd.get())?;
+            Some(crate::window_size::Space {
+                work: space.work.map(points),
+                visible: Some((space.visible.map(points), space.client.map(points))),
+                placed: true,
+            })
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let space = arcforge_platform_linux::x11_space(handle)?;
+            Some(crate::window_size::Space {
+                work: space.work.map(points),
+                visible: None,
+                placed: space.placed,
+            })
+        }
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = frame;
+        None
+    }
+}
+
 /// XIM takes the input method area's origin as the spot where text is
 /// written, so IBus opened its windows over the reading (#687). On X11 the
 /// area starts at the bottom of the text cursor, which puts them below it.

@@ -103,6 +103,7 @@ launcher=/usr/share/applications/org.stokaro.arcforge.desktop
 folder_launcher=/usr/share/applications/org.stokaro.arcforge.folder.desktop
 service=/usr/share/kio/servicemenus/org.stokaro.arcforge.compress.desktop
 archive_actions=/usr/share/kio/servicemenus/org.stokaro.arcforge.archive-actions.desktop
+folder_action=/usr/share/kio/servicemenus/org.stokaro.arcforge.folder-action.desktop
 desktop-file-validate "$launcher" "$folder_launcher"
 grep -Fx 'Exec=arcforge --open-as-folder -- %f' "$folder_launcher"
 grep -Fx 'Exec=arcforge -- %F' "$launcher"
@@ -113,7 +114,8 @@ test -x "$archive_actions"
 test "$(dpkg-query -S "$archive_actions")" = "arcforge: $archive_actions"
 grep -Fx 'Exec=arcforge --extract-archive -- %f' "$archive_actions"
 grep -Fx 'Exec=arcforge --test-archive -- %f' "$archive_actions"
-grep -Fx 'Exec=arcforge --open-as-folder -- %f' "$archive_actions"
+test -x "$folder_action"
+grep -Fx 'Exec=arcforge --open-as-folder -- %f' "$folder_action"
 for icon in scalable/apps/org.stokaro.arcforge.svg symbolic/apps/org.stokaro.arcforge-symbolic.svg; do
     test -s "/usr/share/icons/hicolor/$icon"
 done
@@ -124,6 +126,9 @@ diff -r "$scratch/old/usr/share/arcforge/licenses" /usr/share/arcforge/licenses
 for mime in application/zip application/x-7z-compressed application/x-compressed-tar; do
     as_user gio mime "$mime" | grep -Fx $'\torg.stokaro.arcforge.desktop'
     as_user gio mime "$mime" | grep -Fx $'\torg.stokaro.arcforge.folder.desktop'
+done
+for mime in application/vnd.rar application/gzip application/vnd.ms-cab-compressed application/x-rpm; do
+    as_user gio mime "$mime" | grep -Fx $'\torg.stokaro.arcforge.desktop'
 done
 check_file_association
 sed -n '/^PRETTY_NAME=/p' /etc/os-release
@@ -147,7 +152,7 @@ as_user bash -es <<'ARCHIVE_SMOKE'
 ARCHIVE_SMOKE
 
 dpkg --purge arcforge
-for path in /usr/bin/{arcforge,afc,arcforge-cli,arcforge-alert-gtk} "$launcher" "$folder_launcher" "$service" "$archive_actions" \
+for path in /usr/bin/{arcforge,afc,arcforge-cli,arcforge-alert-gtk} "$launcher" "$folder_launcher" "$service" "$archive_actions" "$folder_action" \
     /usr/share/icons/hicolor/{scalable/apps/org.stokaro.arcforge.svg,symbolic/apps/org.stokaro.arcforge-symbolic.svg} \
     /usr/share/{arcforge,doc/arcforge}; do
     test ! -e "$path"
@@ -155,7 +160,7 @@ done
 test "$original" = "$(user_tree)"
 test "$existing_archive" = "$(sha256sum "$scratch/user/existing.zip")"
 check_file_association
-for mime in application/zip application/x-7z-compressed application/x-compressed-tar; do
+for mime in application/zip application/x-7z-compressed application/x-compressed-tar application/vnd.rar application/x-rpm; do
     if as_user gio mime "$mime" | grep -Fx -e $'\torg.stokaro.arcforge.desktop' -e $'\torg.stokaro.arcforge.folder.desktop' >/dev/null; then
         echo "ArcForge is still registered for $mime after removal" >&2
         exit 1
