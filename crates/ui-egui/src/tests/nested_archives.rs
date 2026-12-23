@@ -1467,6 +1467,40 @@ fn open_as_reads_the_archive_inside_another_in_its_other_ways() {
     assert_eq!(fs::read(&fixture.path).unwrap(), dmg.as_slice());
 }
 
+/// A reading that does not open leaves the window at the archive around it,
+/// with the reason.
+#[test]
+fn an_inner_open_as_that_fails_stays_at_the_archive_around_it() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"unused.txt");
+    let dmg = include_bytes!("../../../../tests/fixtures/disk/apfs-snapshots.dmg");
+    fs::write(&fixture.path, dmg).unwrap();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let disk = names(&workspace);
+    let id = entry_id(&workspace, &disk[0]);
+    workspace.open_entry_as_archive(id, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 1, "{}", workspace.status);
+
+    fs::write(&fixture.path, b"not a disk image any more").unwrap();
+    go(
+        &mut workspace,
+        WorkspaceCommand::OpenAsInterpretation("apfs-snapshots@0".into()),
+        &context,
+    );
+    assert_eq!(workspace.levels.depth(), 0);
+    assert_eq!(names(&workspace), disk);
+    assert!(
+        workspace
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("changed on disk")),
+        "{:?}",
+        workspace.error
+    );
+    assert_eq!(workspace.status, format!("“{}” was not opened.", disk[0]),);
+}
+
 /// An archive in an AES-encrypted entry of a ZIP (#77) asks for the
 /// ZIP's password, which decrypts the copy the child opens from. Cancel
 /// opens nothing.
