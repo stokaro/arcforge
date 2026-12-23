@@ -28,6 +28,7 @@ Microsoft::UI::Xaml::Hosting::IDesktopWindowXamlSource::{Initialize, get_SiteBri
 Microsoft::UI::Xaml::Hosting::IDesktopWindowXamlSource2::put_ShouldConstrainPopupsToWorkArea
 Microsoft::UI::Xaml::Hosting::IDesktopWindowXamlSourceTakeFocusRequestedEventArgs::get_Request
 Microsoft::UI::Xaml::Hosting::XamlSourceFocusNavigationRequest::CreateInstance
+Microsoft::UI::Xaml::Hosting::IXamlSourceFocusNavigationRequestFactory::CreateInstance
 Microsoft::UI::Xaml::Hosting::IXamlSourceFocusNavigationRequest::get_Reason
 Microsoft::UI::Xaml::Hosting::XamlSourceFocusNavigationReason::{First, Last, Programmatic, Restore}
 
