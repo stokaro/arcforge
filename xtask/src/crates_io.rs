@@ -36,12 +36,7 @@ pub const PUBLISHED: [&str; 5] = [
 /// ArcForge's builds of other projects' crates. The workspace builds them
 /// from a Git commit (`arcforge-rars`) or from `vendor/`; a package that
 /// needs one names its crates.io version, published before it.
-const FORKS: [&str; 4] = [
-    "arcforge-rars",
-    "arcforge-lzma-rust2",
-    "arcforge-sevenz-rust2",
-    "arcforge-zip",
-];
+const FORKS: [&str; 3] = ["arcforge-rars", "arcforge-lzma-rust2", "arcforge-zip"];
 /// Files every published crate carries.
 const REQUIRED_FILES: [&str; 3] = ["Cargo.toml", "LICENSE", "README.md"];
 /// crates.io refuses a larger `.crate` file.

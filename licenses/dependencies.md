@@ -665,7 +665,7 @@ Applies to: `moxcms@0.8.1`, `pic-scale@0.7.14`, `pxfm@0.1.30`.
 
 ## 4. Apache License 2.0 (Apache-2.0)
 
-Applies to: `arcforge-lzma-rust2@0.26.0+arcforge`, `arcforge-sevenz-rust2@0.27.0+arcforge`.
+Applies to: `arcforge-lzma-rust2@0.26.0+arcforge`, `lzma-rust2@0.27.0`, `sevenz-rust2@0.30.0`.
 
 ````text
                                  Apache License
@@ -7694,7 +7694,7 @@ THE SOFTWARE.
 
 ## 205. MIT License (MIT)
 
-Applies to: `nix@0.31.4`, `nix@0.32.0`.
+Applies to: `nix@0.32.0`.
 
 ````text
 The MIT License (MIT)

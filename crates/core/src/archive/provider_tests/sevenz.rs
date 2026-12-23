@@ -845,9 +845,13 @@ fn a_7z_header_keeps_the_stricter_of_metadata_and_decoder_limits() {
     );
 }
 
-/// The vendored parser decodes an encoded header with a dictionary cut to
-/// the header's size: a header 7-Zip compressed, declaring a 1536 MiB
-/// dictionary, opens within the 2 MiB of a background open.
+/// What the packed header of the solid fixture takes: its 170 bytes, and an
+/// LZMA decoder's 4 KiB window, 12 KiB of literal tables and 40 KiB of state.
+const SOLID_HEADER_MEMORY: u64 = 170 + (4 + 12 + 40) * 1024;
+
+/// A packed header is decoded with a dictionary cut to the header's size: a
+/// header 7-Zip compressed, declaring a 1536 MiB dictionary, opens within the
+/// 2 MiB of a background open.
 #[test]
 fn a_7z_header_with_a_large_dictionary_opens_within_its_size() {
     let mut bytes = fixture_bytes(include_str!(
@@ -869,9 +873,7 @@ fn a_7z_header_with_a_large_dictionary_opens_within_its_size() {
     let snapshot = open_with_limits(&file.path, &ArchiveLimits::default()).unwrap();
     assert_eq!(snapshot.entries.len(), count);
     // The decoded header and its decoder are held together, so a bound
-    // under their sum names the sum: 1 KiB for the decoded header, which
-    // is smaller, and 26 KiB for the LZMA decoder's 4 KiB window, literal
-    // tables and state, as lzma-rust2 counts them.
+    // under their sum names the sum.
     let limits = ArchiveLimits {
         max_central_directory_bytes: 16 * 1024,
         ..ArchiveLimits::default()
@@ -879,7 +881,7 @@ fn a_7z_header_with_a_large_dictionary_opens_within_its_size() {
     assert_eq!(
         open_with_limits(&file.path, &limits).unwrap_err(),
         ArchiveError::MemoryNeeded {
-            needed: 27 * 1024,
+            needed: SOLID_HEADER_MEMORY,
             limit: MemoryLimit::Background { bytes: 16 * 1024 },
         }
     );
@@ -953,7 +955,9 @@ fn decoded_cache_obeys_a_smaller_decoder_budget_at_start() {
         &limits,
         &CancellationToken::new(),
     );
-    assert!(matches!(result, Err(ArchiveError::MemoryNeeded {needed, ..}) if needed == 27 * 1024));
+    assert!(
+        matches!(result, Err(ArchiveError::MemoryNeeded {needed, ..}) if needed == SOLID_HEADER_MEMORY)
+    );
 }
 
 #[test]
@@ -977,7 +981,7 @@ fn decoded_cache_obeys_a_smaller_header_budget_during_preparation() {
     };
     let result = store.prepare(&[3], &limits, &cancel, &mut |_| {});
     assert!(
-        matches!(result, Err(ArchiveError::MemoryNeeded {needed, ..}) if needed == 27 * 1024),
+        matches!(result, Err(ArchiveError::MemoryNeeded {needed, ..}) if needed == SOLID_HEADER_MEMORY),
         "{result:?}"
     );
     assert_eq!(store.files(), 0);

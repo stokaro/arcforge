@@ -34,7 +34,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `mail-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `encoding_rs 0.8.44`, `jiff 1.0.3` | all six release targets | registered: a mail header block, a mailbox From line, the TNEF signature, or a .eml, .mht or .mbox name |
 | `compound-rs` | 0.2.0-dev | native Rust | bundled | none | all six release targets | registered: the eight-byte compound file signature and a checked sector layout |
 | `rars` | 0.13.3+arcforge | native Rust | bundled | `arcforge-rars 0.13.3+arcforge` (default), `crc32fast 1.5.6`, `blake2s_simd 1.0.5`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `sha2 0.11.3`, `chardetng 1.0.0`, `encoding_rs 0.8.44`, `rayon 1.12.0` | all six release targets | registered: opening a file whose first bytes are a RAR signature, or a program with a RAR archive in its first 8 MiB that no other provider claims |
-| `sevenz-rust2` | 0.27.0 | native Rust | bundled | `arcforge-sevenz-rust2 0.27.0+arcforge` (compress), `arcforge-lzma-rust2 0.26.0+arcforge` (std, optimization), `crc32fast 1.5.6` | all six release targets | registered: opening a file whose first bytes are the 7z signature |
+| `sevenz-rust2` | 0.30.0 | native Rust | bundled | `sevenz-rust2 0.30.0` (compress, aes256), `lzma-rust2 0.27.0` (std, optimization), `arcforge-lzma-rust2 0.26.0+arcforge` (std, encoder, lzip, xz), `crc32fast 1.5.6` | all six release targets | registered: opening a file whose first bytes are the 7z signature |
 | `lha-rs` | 0.2.0-dev | native Rust | bundled | `delharc 0.8.0` (std, no-unsafe-assertions) | all six release targets | registered: LHA and LZH member headers at the start of the supplied file or archive entry |
 
 ## Shipped formats

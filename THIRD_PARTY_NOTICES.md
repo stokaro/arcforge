@@ -84,46 +84,14 @@ the individual crates, modifications, and embedded asset licenses.
 
 ## 7z parser source
 
-[`vendor/sevenz-rust2`](vendor/sevenz-rust2/) contains the published
-[`sevenz-rust2` 0.27.0](https://crates.io/crates/sevenz-rust2/0.27.0) source
-from [upstream commit `f4f532c`](https://github.com/hasenbanck/sevenz-rust2/tree/f4f532cc68d720235f2399a70af17e6ff704a682).
-ArcForge adds a read-only accessor for a coder's input stream count in
-[`src/block.rs`](vendor/sevenz-rust2/src/block.rs) to validate a linear
-decoder chain before dispatch. The optional AES code in
-[`src/encryption/aes.rs`](vendor/sevenz-rust2/src/encryption/aes.rs) borrows
-the salt directly from coder properties, constructs a zero-padded IV from
-the stored bytes, and generates a temporary password in codec tests.
-For memory taken by need (2026-12-06), ArcForge changes `add_decoder` in
-[`src/decoder.rs`](vendor/sevenz-rust2/src/decoder.rs) to give an LZMA or
-LZMA2 decoder a dictionary no larger than its output, and to check that
-cut dictionary against the memory limit, through the added `window_for`;
-and `read_encoded_header` and `init_archive` in
-[`src/reader.rs`](vendor/sevenz-rust2/src/reader.rs) to refuse an encoded
-header whose declared decoded size and decoders together are over the
-memory limit before decoding it, with `Error::MaxMemLimited` naming that
-sum through the added `memory_usage_kb` in `src/decoder.rs`, and to reserve
-the decoded header's buffer once at its declared size.
-ArcForge enables the `compress` and `aes256` features. The reader records
-uninterpreted archive and file properties so a rewrite can reject records
-it cannot preserve. ArcForge uses the vendored AES decoder in its bounded
-streaming chain. The vendored adaptation exposes the decoder, redacts password
-debug output, and clears cached keys and password bytes when their last handle
-is dropped. The writer uses the reference tool's 2^19 work factor and uses
-64-bit lengths for encrypted streams and headers. For a packed header,
-`write_encoded_header` in [`src/writer.rs`](vendor/sevenz-rust2/src/writer.rs)
-writes the header's CRC-32 with its block in the unpack info and no
-substreams info, as 7-Zip writes it, through the added
-`write_with_block_crcs` in
-[`src/writer/unpack_info.rs`](vendor/sevenz-rust2/src/writer/unpack_info.rs)
-(2026-12-19): the reader checks a packed header only against a CRC there,
-and KArchive 6.24 counts a substreams info there among the files' sizes.
-[`encoder_options.rs`](vendor/sevenz-rust2/src/encoder_options.rs) carries
-an optional cancellation flag for parallel LZMA2. The
-[encoder](vendor/sevenz-rust2/src/encoder.rs) passes it to the worker pool
-before writing any input so Stop still works while the final chunks drain.
-The [upstream Apache-2.0 license](vendor/sevenz-rust2/LICENSE) is unchanged and
-the [dependency source notices](licenses/dependency-source-notices.md)
-include its full text for binary distribution.
+ArcForge uses the published
+[`sevenz-rust2` 0.30.0](https://crates.io/crates/sevenz-rust2/0.30.0)
+(Apache-2.0) without changes to parse 7z headers and to write archives, with
+its `compress` and `aes256` features. ArcForge decodes blocks and packed
+headers itself, including their AES-256 layer. sevenz-rust2 brings its own
+`lzma-rust2` 0.27.0, the encoder of new 7z archives. The
+[dependency source notices](licenses/dependency-source-notices.md) include
+the license texts of both.
 
 ## XZ decoder source
 
@@ -342,7 +310,7 @@ groups.
 
 ArcForge also embeds unmodified **Open Sans Regular and Semibold, internal Version 1.10**, from the fixed Debian `fonts-open-sans 1.11-2` source distribution as readable proportional fallbacks. These specific files are **Apache-2.0**, with original Google Corporation copyright records retained in [OpenSans-NOTICE.txt](licenses/fonts/OpenSans-NOTICE.txt) and the complete original [Apache license](licenses/fonts/OpenSans-Apache-2.0.txt). [Typography provenance](docs/reference/typography.md) records exact source URLs, hashes, actual weights, and the system-font selection boundary. Installed Apple/Microsoft fonts are read only at runtime on the corresponding user's system and are not redistributed in ArcForge.
 
-On Windows, `arcforge-sfx.exe`, the program at the start of each self-extracting 7z archive ArcForge creates, is ArcForge's own MIT code built with **sevenz-rust2 0.27.0** and **lzma-rust2 0.26.0** (Apache-2.0, vendored with ArcForge's changes, see [vendor/sevenz-rust2](vendor/sevenz-rust2)), **crc32fast** and **cfg-if** (MIT) and the Rust standard library (MIT). Such an archive leaves the bundle with its user, so the program carries these licenses in full: `arcforge-sfx.exe --licenses` prints [crates/sfx-windows/LICENSES.txt](crates/sfx-windows/LICENSES.txt), and a test checks its versions against `Cargo.lock`.
+On Windows, `arcforge-sfx.exe`, the program at the start of each self-extracting 7z archive ArcForge creates, is ArcForge's own MIT code built with **sevenz-rust2 0.30.0** and **lzma-rust2 0.27.0** (Apache-2.0), **crc32fast** and **cfg-if** (MIT) and the Rust standard library (MIT). Such an archive leaves the bundle with its user, so the program carries these licenses in full: `arcforge-sfx.exe --licenses` prints [crates/sfx-windows/LICENSES.txt](crates/sfx-windows/LICENSES.txt), and a test checks its versions against `Cargo.lock`.
 
 On Linux, the `arcforge-alert-gtk` helper links dynamically against the system's **GTK 4** and **libadwaita** libraries, both **LGPL-2.1-or-later**. The bundles do not contain them: the user's distribution supplies them, and the helper uses only their public interfaces through the MIT-licensed gtk-rs bindings listed in the dependency notices.
 

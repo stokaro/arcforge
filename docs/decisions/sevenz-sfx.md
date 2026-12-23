@@ -23,7 +23,7 @@ with the program's provenance known and an ordinary 7z never presented as one.
 
 - **Program.** `crates/sfx-windows` builds `arcforge-sfx.exe`, an MIT console
   program with no dependency on `arcforge-core` or the platform crates. It
-  decodes with the vendored sevenz-rust2 built without default features:
+  decodes with sevenz-rust2 built without default features:
   storing, LZMA and LZMA2, the BCJ filters and Delta, and no AES and no other
   codec. xtask builds it in a Cargo run of its own, so the features
   `arcforge-core` enables, AES and compression, do not reach it, and its

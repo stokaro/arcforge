@@ -138,15 +138,13 @@ checked before anything is allocated for it:
   maximum is the frame's own window, up to Zstandard's 2^31 bytes for
   `--long=31`. ArcForge names the reserved buffer, the growth where it can
   happen, and 2 MiB.
-- The vendored sevenz-rust2 decodes the 7z header. ArcForge changed its
-  `add_decoder` to give an LZMA or LZMA2 coder a dictionary no larger than
-  its output, `read_encoded_header` to refuse a header whose decoded size
-  and decoders together are over the limit before decoding it, naming
-  that sum, and `init_archive` to reserve the decoded header once at its
-  declared size instead of growing it by doubling and copying; the
-  [notices](../../THIRD_PARTY_NOTICES.md#7z-parser-source) record them.
-  7z payload blocks are decoded by ArcForge's own reader, with the same
-  window, tables and state.
+- ArcForge's own reader decodes 7z payload blocks and, since #958, packed
+  7z headers, with the same window, tables and state. A header whose decoded
+  size and decoder together are over the limit is refused before it is
+  decoded, and the refusal names that sum. The parser of sevenz-rust2 then
+  counts the plain header and the records it makes from it against the same
+  limit. ArcForge gives it the header in pieces of 1 MiB and frees each one
+  when it was read, so the header is not in memory twice.
 - rars (pinned `74f75a1e` on its `arcforge` branch) grows a RAR 5 or 7
   window with the output, up to the declared dictionary. A streamed file's
   ring starts empty and doubles as decoded bytes arrive, up to the

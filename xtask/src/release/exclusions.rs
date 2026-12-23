@@ -17,12 +17,13 @@ use crate::variant::Variant;
 /// providers, the Apple, bzip2, xz, LZMA and Zstandard codecs, the cabinet
 /// codecs, the ciphers and key derivation of encrypted archives, and the
 /// SHA-3 backend used only by RPM.
-pub(crate) const EXCLUDED: [&str; 23] = [
+pub(crate) const EXCLUDED: [&str; 24] = [
     "arcforge-rars",
-    "arcforge-sevenz-rust2",
+    "sevenz-rust2",
     "ferrosys-lzfse",
     "lz4_flex",
     "arcforge-lzma-rust2",
+    "lzma-rust2",
     "bzip2",
     "libbz2-rs-sys",
     "ruzstd",
@@ -62,14 +63,16 @@ const EXCLUDED_MODULES: [(&str, &str); 7] = [
 /// password. The page and the export questionnaire rest on this, so the
 /// package must have their code. Each is a module that only the cipher
 /// feature compiles: the RAR 5 and RAR 3 ciphers of `rars` (its
-/// `encryption` feature), 7zAES of `sevenz-rust2` (`aes256`), and WinZip
+/// `encryption` feature), 7zAES of `sevenz-rust2` (`aes256`), which writes
+/// it, and of ArcForge, which reads it, and WinZip
 /// AES and the legacy cipher of `zip`. A crate name alone would match any
 /// reader code of the crate, and `aes` and `hmac` are linked by other
 /// crates too.
-const STORE_KEEPS: [(&str, &str); 5] = [
+const STORE_KEEPS: [(&str, &str); 6] = [
     ("rars", "crypto::rar50::implementation"),
     ("rars", "crypto::rar30::implementation"),
     ("sevenz-rust2", "encryption::aes"),
+    ("arcforge-core", "archive::sevenz::aes"),
     ("zip", "aes"),
     ("zip", "zipcrypto"),
 ];
@@ -183,7 +186,6 @@ fn library(package: &str) -> &str {
     match package {
         "md-5" => "md5",
         "arcforge-rars" => "rars",
-        "arcforge-sevenz-rust2" => "sevenz-rust2",
         "arcforge-lzma-rust2" => "lzma-rust2",
         "arcforge-zip" => "zip",
         other => other,
@@ -233,17 +235,20 @@ mod tests {
                 .contains(&"ruzstd".to_owned())
         );
         for (bytes, expected) in [
-            (&b"__ZN4rars7archive4open17h0123456789abcdefE"[..], "arcforge-rars"),
-            (b"__RINvCsjo7G0sMO1QK_4rars22read_archive_signature", "arcforge-rars"),
+            (
+                &b"__ZN4rars7archive4open17h0123456789abcdefE"[..],
+                "arcforge-rars",
+            ),
+            (
+                b"__RINvCsjo7G0sMO1QK_4rars22read_archive_signature",
+                "arcforge-rars",
+            ),
             (b"_RNvCs76bv6NuG1Gz_3aes5soft", "aes"),
             (
-                b"/index.crates.io-1949cf8c6b5b557f/arcforge-sevenz-rust2-0.27.0+arcforge/src/lib.rs",
-                "arcforge-sevenz-rust2",
+                b"/index.crates.io-1949cf8c6b5b557f/sevenz-rust2-0.30.0/src/lib.rs",
+                "sevenz-rust2",
             ),
-            (
-                b"_RNvNtCsA_12sevenz_rust25block6decode",
-                "arcforge-sevenz-rust2",
-            ),
+            (b"_RNvNtCsA_12sevenz_rust25block6decode", "sevenz-rust2"),
             (
                 b"_RNvMNtCsA_3zip5writeINtB2_9ZipWriterpE6finish",
                 "zip::write",
@@ -294,6 +299,10 @@ mod tests {
             (
                 "sevenz-rust2::encryption::aes",
                 "_RNvNtNtCsA_12sevenz_rust210encryption3aes3new",
+            ),
+            (
+                "arcforge-core::archive::sevenz::aes",
+                "_RNvNtNtNtCsA_13arcforge_core7archive6sevenz3aes6derive",
             ),
             ("zip::aes", "_RNvNtCsA_3zip3aes6Reader"),
             ("zip::zipcrypto", "_RNvNtCsA_3zip9zipcrypto7decrypt"),

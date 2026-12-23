@@ -15,6 +15,8 @@ pub const SEVENZ_LEVELS: RangeInclusive<u8> = 0..=9;
 pub const SEVENZ_DEFAULT_LEVEL: u8 = 5;
 /// Only powers of two in this range have a selectable dictionary limit.
 pub const SEVENZ_DICTIONARIES: RangeInclusive<u64> = 4096..=16 * 1024 * 1024;
+/// The smallest dictionary written. A smaller choice is taken as this one.
+const LEAST_DICTIONARY: u64 = 64 * 1024;
 /// Maximum compression workers for one stream.
 pub const SEVENZ_THREADS: RangeInclusive<u8> = 1..=4;
 /// The most file data a solid block of a new archive holds. Reading a file
@@ -117,7 +119,10 @@ impl SevenZipWriteOptions {
         let maximum = self
             .dictionary_size
             .unwrap_or_else(|| 1_u64 << (u32::from(self.level) + 15));
-        bytes.clamp(4096, maximum).next_power_of_two() as u32
+        // LZMA2 stores data that does not compress in chunks of 64 KiB, and
+        // the encoder needs a window of that size for them.
+        let maximum = maximum.max(LEAST_DICTIONARY);
+        bytes.clamp(LEAST_DICTIONARY, maximum).next_power_of_two() as u32
     }
 
     /// The parallel writer sets its minimum chunk size from the level
