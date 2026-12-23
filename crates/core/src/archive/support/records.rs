@@ -3624,7 +3624,7 @@ pub const RECORDS: &[FormatRecord] = &[
             "CUE sheet",
             // The BIN files open through their sheet; alone they are data.
             &["cue"],
-            "BINARY and MOTOROLA files with AUDIO, CDG, MODE1/2048, MODE1/2352, MODE2/2336, MODE2/2352, CDI/2336 and CDI/2352 tracks, PREGAP and POSTGAP. The files must be beside the sheet. CDG tracks yield audio and separate raw subchannels. No WAVE, AIFF or MP3 files. See [Disk images](disk-images.md#disc-images-with-tracks-106).",
+            "BINARY and MOTOROLA files with AUDIO, CDG, MODE1/2048, MODE1/2352, MODE2/2336, MODE2/2352, CDI/2336 and CDI/2352 tracks, PREGAP and POSTGAP. The files must be beside the sheet. CDG tracks yield audio and separate raw subchannels. WAVE and AIFF files with 16-bit stereo sound at 44.1 kHz. No MP3, FLAC or other compressed sound. See [Disk images](disk-images.md#disc-images-with-tracks-106).",
         )
     },
     disc(

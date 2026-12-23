@@ -19,6 +19,7 @@ macro_rules! disk {
     };
 }
 
+mod sound;
 mod split_isz;
 mod split_mds;
 mod video_cd;
@@ -472,11 +473,11 @@ fn sheet(old: &'static str, new: &'static str) -> impl Fn(&str, &mut Vec<u8>) {
 }
 
 #[test]
-fn cue_sheets_refuse_audio_rips_unknown_modes_and_tracks_outside_their_files() {
+fn cue_sheets_refuse_unknown_modes_and_tracks_outside_their_files() {
     refused(
         "cue-mode1.cue",
         sheet("BINARY", "WAVE"),
-        "describes an audio rip",
+        "CUE track mode MODE1/2352 in a WAVE or AIFF file",
         true,
     );
     refused(
