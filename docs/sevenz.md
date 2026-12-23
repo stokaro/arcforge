@@ -87,8 +87,8 @@ or `--password-stdin` and optionally `--encrypt-names`. Level 0 stores
 files. Levels 1 through 9 compress with LZMA2. The default is level 5,
 one worker and a separate block for each nonempty file.
 
-Set `--dictionary-size` and `--threads` for LZMA2. The smallest dictionary
-written is 64 KiB, and a smaller choice is taken as 64 KiB. With `--solid`, use
+Set `--dictionary-size` and `--threads` for LZMA2. A file or block that is
+larger than a dictionary under 64 KiB gets one of 64 KiB. With `--solid`, use
 `--solid-block-size` to group whole files up to a target of at most
 256 MiB. A larger file gets its own block. The same choices are available
 in [creation presets](presets.md#use-one-in-the-window). See the
