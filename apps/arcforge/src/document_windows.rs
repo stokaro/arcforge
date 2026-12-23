@@ -283,6 +283,8 @@ impl DocumentDesktop {
         }
         #[cfg(windows)]
         {
+            // A minimized second window gets no pass that could restore it.
+            context.send_viewport_cmd_to(id, ViewportCommand::Minimized(false));
             self.windows_focus = Some(id);
             context.request_repaint_of(id);
         }
@@ -347,6 +349,109 @@ impl DocumentDesktop {
             self.root_hidden = true;
             context.send_viewport_cmd(ViewportCommand::Visible(false));
             self.advance_quit(context);
+        }
+    }
+
+    /// A save can finish in logic with a warning that has to stay visible.
+    /// Clear its canceled close before checking whether the window is idle.
+    fn forget_canceled_close(&mut self, id: ViewportId, context: &egui::Context) {
+        if !self
+            .workspace_mut(id)
+            .is_some_and(|workspace| workspace.take_window_close_canceled())
+        {
+            return;
+        }
+        self.closing.remove(&id);
+        self.quitting = false;
+        context.send_viewport_cmd_to(id, ViewportCommand::CancelClose);
+        context.input_mut(|input| {
+            if let Some(viewport) = input.raw.viewports.get_mut(&id) {
+                viewport
+                    .events
+                    .retain(|event| *event != egui::ViewportEvent::Close);
+            }
+        });
+    }
+
+    /// Close an archive window that has nothing left to ask or to finish.
+    fn remove_child(&mut self, id: ViewportId, context: &egui::Context) {
+        let Some(mut child) = self.children.remove(&id) else {
+            return;
+        };
+        child.window.workspace.save_layout(context);
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        self.wayland_targets.forget(id);
+        self.closing.remove(&id);
+        if self.root_hidden && self.children.is_empty() {
+            context.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Close);
+        } else {
+            self.advance_quit(context);
+        }
+        context.request_repaint_of(ViewportId::ROOT);
+    }
+
+    /// Answer the close requests that `ui` may not see.
+    ///
+    /// eframe runs only `logic` while a window is minimized or covered, or
+    /// while its repaint is late. A request to close the first window then
+    /// ends the program, unless `logic` cancels it, and with the program end
+    /// the unsaved changes of every window. The other windows get no call at
+    /// all; the first one answers for them here.
+    fn answer_close_requests(&mut self, context: &egui::Context) {
+        let root = ViewportId::ROOT;
+        self.forget_canceled_close(root, context);
+        let (requested, unseen) = context.input(|input| {
+            let windows = &input.raw.viewports;
+            let which = |test: fn(&egui::ViewportInfo) -> bool| {
+                windows
+                    .iter()
+                    .filter(|(_, info)| test(info))
+                    .map(|(&id, _)| id)
+                    .collect::<BTreeSet<_>>()
+            };
+            (
+                which(egui::ViewportInfo::close_requested),
+                which(|info| info.visible() == Some(false)),
+            )
+        });
+        for id in self.children.keys().copied().collect::<Vec<_>>() {
+            if !unseen.contains(&id) {
+                continue;
+            }
+            if requested.contains(&id) {
+                self.closing.insert(id);
+            }
+            if !self.closing.contains(&id) {
+                continue;
+            }
+            self.forget_canceled_close(id, context);
+            let held = self
+                .workspace_mut(id)
+                .is_some_and(|workspace| workspace.hold_window_close());
+            if !held {
+                self.remove_child(id, context);
+                // Only `ui` of the first window ends the native one.
+                context.send_viewport_cmd_to(root, ViewportCommand::RequestPaintWhileHidden);
+            } else if requested.contains(&id) {
+                self.activate(id, context);
+            }
+        }
+        if requested.contains(&root) {
+            self.closing.insert(root);
+        }
+        if !self.closing.contains(&root) {
+            return;
+        }
+        let held = self.root.workspace.hold_window_close();
+        if requested.contains(&root) && (held || !self.children.is_empty()) {
+            context.send_viewport_cmd(ViewportCommand::CancelClose);
+        }
+        if !unseen.contains(&root) {
+            // `ui` does the rest, in this pass or in the next one.
+        } else if !held {
+            self.finish_root_close(context);
+        } else if requested.contains(&root) {
+            self.activate(root, context);
         }
     }
 
@@ -720,6 +825,7 @@ impl eframe::App for DocumentDesktop {
         }
         if context.viewport_id() == ViewportId::ROOT {
             self.root.logic(context, frame);
+            self.answer_close_requests(context);
             #[cfg(target_os = "macos")]
             if self
                 .children
@@ -770,27 +876,7 @@ impl eframe::App for DocumentDesktop {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let context = ui.ctx().clone();
         let id = context.viewport_id();
-        // A save can finish in logic with a warning that has to stay visible.
-        // Clear its canceled close before checking whether the window is idle.
-        let canceled = if id == ViewportId::ROOT {
-            self.root.workspace.take_window_close_canceled()
-        } else {
-            self.children
-                .get_mut(&id)
-                .is_some_and(|child| child.window.workspace.take_window_close_canceled())
-        };
-        if canceled {
-            self.closing.remove(&id);
-            self.quitting = false;
-            context.send_viewport_cmd(ViewportCommand::CancelClose);
-            ui.input_mut(|input| {
-                if let Some(viewport) = input.raw.viewports.get_mut(&id) {
-                    viewport
-                        .events
-                        .retain(|event| *event != egui::ViewportEvent::Close);
-                }
-            });
-        }
+        self.forget_canceled_close(id, &context);
         let native_close = ui.input(|input| input.viewport().close_requested());
         if native_close {
             self.closing.insert(id);
@@ -806,17 +892,7 @@ impl eframe::App for DocumentDesktop {
         }
         if let Some(child) = self.children.get_mut(&id) {
             if self.closing.contains(&id) && !child.window.workspace.hold_window_close() {
-                child.window.workspace.save_layout(&context);
-                self.children.remove(&id);
-                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-                self.wayland_targets.forget(id);
-                self.closing.remove(&id);
-                if self.root_hidden && self.children.is_empty() {
-                    context.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Close);
-                } else {
-                    self.advance_quit(&context);
-                }
-                context.request_repaint_of(ViewportId::ROOT);
+                self.remove_child(id, &context);
             } else {
                 child.window.ui(ui, frame);
                 self.observe_window_requests(id, &context);
@@ -862,6 +938,154 @@ mod tests {
         );
         assert!(desktop.closing.is_empty());
         assert!(!desktop.root_hidden);
+    }
+
+    /// An archive window with a staged change, in an application whose
+    /// windows are all minimized.
+    struct Minimized {
+        desktop: DocumentDesktop,
+        context: egui::Context,
+        folder: PathBuf,
+    }
+
+    impl Minimized {
+        /// The change is in the first window, or in a second one.
+        fn new(name: &str, second: bool) -> Self {
+            let folder =
+                std::env::temp_dir().join(format!("arcforge-{name}-{}", std::process::id()));
+            std::fs::create_dir_all(&folder).unwrap();
+            let archive = folder.join("notes.zip");
+            // An empty ZIP archive.
+            std::fs::write(&archive, [b"PK\x05\x06".as_slice(), &[0; 18]].concat()).unwrap();
+            let mut desktop = DocumentDesktop::new(
+                DesktopApp::default(),
+                None,
+                OpenRequestRouter::default(),
+                SystemRequest::default(),
+            );
+            let context = egui::Context::default();
+            let id = if second {
+                desktop.new_child(None, &context)
+            } else {
+                ViewportId::ROOT
+            };
+            let workspace = desktop.workspace_mut(id).unwrap();
+            workspace.open_files_from_system(vec![archive], 0, &context);
+            Self::wait(workspace, &context, |state| state.can_new_folder);
+            workspace.dispatch_command(arcforge_ui_egui::WorkspaceCommand::NewFolder, &context);
+            Self::wait(workspace, &context, |state| state.dirty);
+            Self {
+                desktop,
+                context,
+                folder,
+            }
+        }
+
+        fn wait(
+            workspace: &mut arcforge_ui_egui::ArchiveWorkspace,
+            context: &egui::Context,
+            ready: impl Fn(&arcforge_ui_egui::ToolbarState) -> bool,
+        ) {
+            for _ in 0..500 {
+                workspace.poll_background(context);
+                if ready(&workspace.toolbar_state()) {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            panic!("the archive did not get ready");
+        }
+
+        /// What eframe runs for a window that it cannot paint, and what
+        /// ArcForge asked of its windows then.
+        fn close(&mut self, id: ViewportId) -> Vec<(ViewportId, ViewportCommand)> {
+            let mut input = egui::RawInput::default();
+            for window in
+                std::iter::once(ViewportId::ROOT).chain(self.desktop.children.keys().copied())
+            {
+                let info = input.viewports.entry(window).or_default();
+                info.minimized = Some(true);
+                if window == id {
+                    info.events.push(egui::ViewportEvent::Close);
+                }
+            }
+            let mut frame = eframe::Frame::_new_kittest();
+            let output = self.context.run_logic(&input, |context| {
+                eframe::App::logic(&mut self.desktop, context, &mut frame);
+            });
+            output
+                .viewport_commands
+                .into_iter()
+                .flat_map(|(id, commands)| commands.into_iter().map(move |command| (id, command)))
+                .collect()
+        }
+    }
+
+    impl Drop for Minimized {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.folder);
+        }
+    }
+
+    #[test]
+    fn a_minimized_window_with_changes_asks_before_it_closes() {
+        let mut windows = Minimized::new("minimized-close", false);
+        let commands = windows.close(ViewportId::ROOT);
+        assert!(
+            commands.contains(&(ViewportId::ROOT, ViewportCommand::CancelClose)),
+            "eframe ends the program unless the logic cancels: {commands:?}"
+        );
+        assert!(
+            commands.contains(&(ViewportId::ROOT, ViewportCommand::Minimized(false))),
+            "the question needs its window: {commands:?}"
+        );
+    }
+
+    #[test]
+    fn a_minimized_window_without_changes_closes_at_once() {
+        let mut windows = Minimized::new("minimized-idle", false);
+        windows
+            .desktop
+            .root
+            .workspace
+            .dispatch_command(arcforge_ui_egui::WorkspaceCommand::Undo, &windows.context);
+        Minimized::wait(
+            &mut windows.desktop.root.workspace,
+            &windows.context,
+            |state| !state.dirty,
+        );
+        let commands = windows.close(ViewportId::ROOT);
+        assert!(
+            commands.is_empty(),
+            "nothing keeps the window: {commands:?}"
+        );
+    }
+
+    #[test]
+    fn the_first_window_closes_without_ending_another_one_when_all_are_minimized() {
+        let mut windows = Minimized::new("minimized-first", true);
+        let commands = windows.close(ViewportId::ROOT);
+        let root = |command| (ViewportId::ROOT, command);
+        assert!(commands.contains(&root(ViewportCommand::CancelClose)));
+        assert!(commands.contains(&root(ViewportCommand::Visible(false))));
+        assert_eq!(windows.desktop.children.len(), 1);
+    }
+
+    #[test]
+    fn a_minimized_second_window_asks_or_closes_as_the_first_one_does() {
+        let mut windows = Minimized::new("minimized-second", true);
+        let (&id, child) = windows.desktop.children.iter_mut().next().unwrap();
+        child.viewport_requested = true;
+        let commands = windows.close(id);
+        assert!(
+            commands.contains(&(id, ViewportCommand::Minimized(false))),
+            "the question needs its window: {commands:?}"
+        );
+        assert_eq!(windows.desktop.children.len(), 1);
+
+        let idle = windows.desktop.new_child(None, &windows.context);
+        windows.close(idle);
+        assert!(!windows.desktop.children.contains_key(&idle));
     }
 
     #[test]

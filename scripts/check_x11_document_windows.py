@@ -11,6 +11,8 @@ import sys
 import time
 import zipfile
 
+from Xlib import X, display
+from Xlib.protocol import event
 import pyatspi
 from gi.repository import GLib
 
@@ -50,6 +52,21 @@ def visible_windows(pid):
             # A window can disappear between enumeration and the title query.
             continue
     return result
+
+
+def close_from_the_taskbar(window):
+    """Ask the window manager to close a window, as a taskbar does."""
+    server = display.Display()
+    try:
+        root = server.screen().root
+        root.send_event(event.ClientMessage(
+            window=server.create_resource_object("window", int(window)),
+            client_type=server.intern_atom("_NET_CLOSE_WINDOW"),
+            data=(32, [X.CurrentTime, 2, 0, 0, 0]),
+        ), event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+        server.sync()
+    finally:
+        server.close()
 
 
 def native_control(desktop, helper_pid, text, role=None):
@@ -105,6 +122,12 @@ def run(application, output, source):
     def activate(window):
         xdotool("windowactivate", "--sync", window)
         wait("the intended document to gain focus", lambda: active_window() == window)
+
+    def minimize(window):
+        xdotool("windowminimize", window)
+        wait("the window to be minimized", lambda: window not in visible_windows(process.pid))
+        # ArcForge learns of it from the X server, after the window manager.
+        time.sleep(1)
 
     def click_row(name):
         def visible_row_bounds():
@@ -335,6 +358,37 @@ def run(application, output, source):
             wait("the first document to remain open", lambda: active_window() == first
                  and xdotool("getwindowname", first) == f"*{TITLE}" and row(RENAMED))
             assert row(SOUTH) and not row(INDEX)
+            passed()
+
+            step("Close the minimized dirty window, which comes back to ask")
+            minimize(first)
+            close_from_the_taskbar(first)
+            wait("the close question of the restored window", lambda: active_dialog(first))
+            capture(output, "02b-minimized-window-close-question")
+            keys("Escape")
+            wait("the restored document to keep its staged change", lambda: active_window() == first
+                 and xdotool("getwindowname", first) == f"*{TITLE}" and row(RENAMED))
+            assert visible_windows(process.pid) == {first: f"*{TITLE}", second: TITLE}
+            passed()
+
+            step("Close a minimized window without changes beside a minimized dirty one")
+            extra = output / "Third shelf" / "Third.zip"
+            archive(extra, "Third.txt")
+            subprocess.run([application, "--", extra], env=env,
+                           stdout=log, stderr=log, check=True, timeout=10)
+            third = wait("the third archive window", compression_workspace)
+            wait("the row of the third archive", lambda: row("Third.txt"))
+            minimize(first)
+            minimize(third)
+            close_from_the_taskbar(third)
+            wait("the third window to go", lambda: subprocess.run(
+                ["xwininfo", "-id", third], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5,
+            ).returncode != 0)
+            assert process.poll() is None
+            assert visible_windows(process.pid) == {second: TITLE}
+            activate(first)
+            wait("the first document with its staged change", lambda: row(RENAMED)
+                 and xdotool("getwindowname", first) == f"*{TITLE}")
             passed()
 
             step("Close the first window and keep the second window's search")
