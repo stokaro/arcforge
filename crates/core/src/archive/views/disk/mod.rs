@@ -1,6 +1,7 @@
 //! Read-only disk images. Each reader receives just the selected window.
 //! Partition labels describe the table's claim, not a filesystem verdict.
 mod apfs;
+pub(super) use apfs::{COPY_NOTE, SNAPSHOTS};
 mod apple;
 mod cramfs;
 mod squashfs;
@@ -34,7 +35,7 @@ mod disc;
 pub(super) use disc::{CUE, ISZ, MDS, NRG, is_set as is_disc_set};
 
 use super::super::registry::{
-    ArchivePlacement, ArchiveProvider, OpenedArchive, ProviderSource, RawView, SignatureProbe,
+    ArchivePlacement, ArchiveProvider, OpenedArchive, ProviderSource, SignatureProbe, SourceView,
 };
 use super::super::source::{
     HostFile, ImageOrigin, ReadMeter, ReadSource, SidecarAccess, SourceWindow,
@@ -92,8 +93,19 @@ pub(super) fn is_table(format: &str) -> bool {
     matches!(format, MBR | GPT | APM)
 }
 
+/// What an open of a recognized image lists.
+#[derive(Clone, Copy, PartialEq)]
+enum View {
+    /// The partitions or files of the image.
+    Contents,
+    /// The original bytes, as one item.
+    Raw,
+    /// An image of each snapshot of an APFS container.
+    Snapshots,
+}
+
 pub(in crate::archive) struct DiskProvider {
-    raw: bool,
+    view: View,
 }
 
 pub(super) fn table_label(prefix: &[u8]) -> Option<&'static str> {
@@ -269,11 +281,13 @@ fn variant(id: &str, label: &str) -> FormatCapabilities {
 }
 
 impl DiskProvider {
-    pub(in crate::archive) const TABLE: Self = Self { raw: false };
+    pub(in crate::archive) const TABLE: Self = Self {
+        view: View::Contents,
+    };
 
     /// The format of a selected file whose tracks are in other files.
     fn head(&self, ix: &mut Index<'_>, whole: Span) -> Result<Vec<u8>, ArchiveError> {
-        if self.raw {
+        if self.view != View::Contents {
             return Ok(Vec::new());
         }
         ix.read(whole.part(0, 512.min(whole.len))?)
@@ -320,7 +334,10 @@ impl DiskProvider {
         origin: Arc<ImageOrigin>,
         head: Vec<u8>,
     ) -> Result<OpenedArchive, ArchiveError> {
-        let format = if self.raw {
+        let format = if self.view == View::Snapshots {
+            apfs::read_snapshots(&mut ix, whole)?;
+            apfs::SNAPSHOTS
+        } else if self.view == View::Raw {
             ix.raw(
                 "Disk image.bin".into(),
                 b"",
@@ -415,6 +432,7 @@ impl ArchiveProvider for DiskProvider {
                 variant(hfs::HFSPLUS, "HFS+ volume"),
                 variant(hfs::HFSX, "HFSX volume"),
                 variant(apfs::APFS, "APFS container"),
+                variant(apfs::SNAPSHOTS, "APFS snapshots"),
                 variant(DMG, "DMG (UDIF)"),
                 variant(CRAMFS, "CramFS volume"),
                 variant(SQUASHFS, "SquashFS volume"),
@@ -498,12 +516,35 @@ impl ArchiveProvider for DiskProvider {
         }
         probes
     }
-    fn raw_view(&self) -> Option<RawView> {
-        Some(RawView {
+    fn views(&self, format: &str) -> Vec<SourceView> {
+        let mut views = vec![SourceView {
             format: RAW,
             evidence: "All bytes of the image, including unallocated space.",
-            reader: || Box::new(Self { raw: true }),
-        })
+            reader: || Box::new(Self { view: View::Raw }),
+            check: None,
+        }];
+        if format == apfs::APFS {
+            views.push(SourceView {
+                format: apfs::SNAPSHOTS,
+                evidence: "The snapshots of the volumes, each with its files of that time.",
+                reader: || {
+                    Box::new(Self {
+                        view: View::Snapshots,
+                    })
+                },
+                check: Some(|source, meter, limits, cancel| {
+                    let whole = Span::whole(source.len());
+                    let progress = OpenProgressSink::default();
+                    // Nothing is opened from this index, so it needs no
+                    // path to keep.
+                    let path = std::path::PathBuf::new();
+                    let mut ix =
+                        Index::from_source(source, path, meter.clone(), limits, cancel, &progress);
+                    apfs::has_snapshots(&mut ix, whole)
+                }),
+            });
+        }
+        views
     }
     fn meters_reads(&self) -> bool {
         true

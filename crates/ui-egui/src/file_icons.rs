@@ -6,6 +6,10 @@ use std::sync::mpsc;
 
 const MAX_ICONS: usize = 64;
 const MAX_PENDING: usize = 16;
+/// Lookups of a folder's icon with subfolders before the plain folder icon
+/// stays. macOS gives this icon through Quick Look, whose first answer can
+/// come after the resolver stopped waiting (#985).
+const SUBFOLDER_LOOKUPS: u8 = 4;
 
 /// A system icon for a virtual archive entry or a real filesystem row.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -120,6 +124,8 @@ pub(super) struct FileIcons {
     generic: HashMap<Key, Option<CachedIcon>>,
     replies: mpsc::Receiver<Reply>,
     pending: HashSet<Key>,
+    /// Failed lookups of an icon that is asked for again, by size.
+    failed: HashMap<u16, u8>,
     textures: HashMap<Key, Option<CachedIcon>>,
     recent: VecDeque<Key>,
     visible: HashSet<Key>,
@@ -153,6 +159,7 @@ impl FileIcons {
             generic: HashMap::new(),
             replies,
             pending: HashSet::new(),
+            failed: HashMap::new(),
             textures: HashMap::new(),
             recent: VecDeque::new(),
             visible: HashSet::new(),
@@ -370,6 +377,14 @@ impl FileIcons {
                     .then(|| pixels.into()),
                 })
             });
+            if texture.is_none() && key.source == Source::FolderWithSubfolders {
+                let failed = self.failed.entry(key.pixels).or_default();
+                *failed += 1;
+                if *failed < SUBFOLDER_LOOKUPS {
+                    // The next painted row asks again.
+                    continue;
+                }
+            }
             if self.native_fallbacks && key.source.generic() {
                 self.generic.insert(key, texture);
                 continue;
@@ -410,6 +425,7 @@ mod tests {
             generic: HashMap::new(),
             replies,
             pending: HashSet::new(),
+            failed: HashMap::new(),
             textures: HashMap::new(),
             recent: VecDeque::new(),
             visible: HashSet::new(),
@@ -572,6 +588,53 @@ mod tests {
         icons.poll(&context);
         let new_icon = painted_icon(&mut icons, &context, "Guide.txt", 38.0).unwrap();
         assert_ne!(new_icon, text_icon, "prefer the newly resolved size");
+    }
+
+    #[test]
+    fn a_late_subfolder_icon_is_asked_for_again_before_the_plain_one_stays() {
+        let context = egui::Context::default();
+        let (mut icons, queued, complete) = mock_icons(true);
+        let paint = |icons: &mut FileIcons| {
+            let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+                let rect =
+                    egui::Rect::from_min_size(egui::pos2(32.0, 32.0), egui::Vec2::splat(16.0));
+                icons.paint(ui, rect, None, None, true, egui::Color32::WHITE);
+            });
+            output.textures_delta.clear();
+        };
+        let subfolders = |queued: &mpsc::Receiver<Key>| {
+            queued
+                .try_iter()
+                .filter(|key| key.source == Source::FolderWithSubfolders)
+                .collect::<Vec<_>>()
+        };
+        let artwork = || Some(FileIconArtwork::Color(vec![255; 16 * 16 * 4]));
+        paint(&mut icons);
+        let key = subfolders(&queued).pop().unwrap();
+        assert_eq!(key.pixels, 16);
+        // Quick Look was too slow once. The icon is not settled yet.
+        complete.send((key.clone(), None)).unwrap();
+        icons.poll(&context);
+        assert!(!icons.generic.contains_key(&key));
+        paint(&mut icons);
+        assert_eq!(subfolders(&queued), std::slice::from_ref(&key));
+        complete.send((key.clone(), artwork())).unwrap();
+        icons.poll(&context);
+        assert!(icons.generic[&key].is_some());
+        paint(&mut icons);
+        assert!(subfolders(&queued).is_empty());
+
+        // A system without such an icon settles for the plain folder.
+        let (mut icons, queued, complete) = mock_icons(true);
+        for _ in 0..SUBFOLDER_LOOKUPS {
+            paint(&mut icons);
+            assert_eq!(subfolders(&queued), std::slice::from_ref(&key));
+            complete.send((key.clone(), None)).unwrap();
+            icons.poll(&context);
+        }
+        assert!(icons.generic[&key].is_none());
+        paint(&mut icons);
+        assert!(subfolders(&queued).is_empty());
     }
 
     #[test]

@@ -298,7 +298,9 @@ fn an_unsupported_child_stays_read_only_and_says_why() {
     assert!(state.can_extract_selected && state.can_test && state.can_preview);
     assert!(!state.can_delete && !state.can_rename && !state.can_new_folder);
     assert!(!state.can_add && !state.can_move && !state.can_edit_comment);
-    assert!(!state.can_save && !state.can_save_as && !state.can_open_as);
+    assert!(!state.can_save && !state.can_save_as);
+    // A TAR has no other reading.
+    assert!(!state.can_open_as);
     let document = workspace.document.clone().unwrap();
     let reasons = unavailable_reasons(document.snapshot.capabilities());
     assert!(
@@ -1382,6 +1384,133 @@ fn an_archive_after_other_content_asks_how_to_open_it_and_opens_the_choice() {
     go(&mut workspace, WorkspaceCommand::GoBack, &context);
     go(&mut workspace, WorkspaceCommand::GoForward, &context);
     assert_eq!(names(&workspace), ["a.txt"]);
+}
+
+/// The snapshots of an APFS volume are another reading of it, which in a
+/// DMG is an archive inside another (#979, #980).
+#[test]
+fn open_as_reads_the_archive_inside_another_in_its_other_ways() {
+    use crate::open_failure::{FailureAction, Pending};
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"unused.txt");
+    let dmg = include_bytes!("../../../../tests/fixtures/disk/apfs-snapshots.dmg");
+    fs::write(&fixture.path, dmg).unwrap();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let disk = names(&workspace);
+    let id = entry_id(&workspace, &disk[0]);
+    workspace.open_entry_as_archive(id, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 1, "{}", workspace.status);
+    let now = names(&workspace);
+    assert!(now.contains(&"Last.txt".to_owned()), "{now:?}");
+    workspace.navigate(Some("Docs/".into()), &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.folder.as_deref(), Some("Docs/"));
+
+    // The entry cannot open again from a disk image that has changed, so
+    // the window does not leave it.
+    workspace.source_changed = true;
+    assert!(!workspace.toolbar_state().can_open_as);
+    go(
+        &mut workspace,
+        WorkspaceCommand::OpenAsInterpretation("apfs-snapshots@0".into()),
+        &context,
+    );
+    assert_eq!(names(&workspace), now);
+    workspace.source_changed = false;
+    // The alert names the entry and what it is in.
+    assert!(workspace.toolbar_state().can_open_as);
+    go(&mut workspace, WorkspaceCommand::OpenAs, &context);
+    let Some(Pending::Ask(offer)) = workspace.open_failure.take() else {
+        panic!("Open As asks");
+    };
+    let actions = workspace.failure_actions(&offer);
+    let labels: Vec<_> = actions
+        .iter()
+        .map(|action| match action {
+            FailureAction::OpenAs { label, .. } => label.as_str(),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(labels.len(), 2, "{labels:?}");
+    let alert = offer.native_alert(&actions, arcforge_core::settings::Appearance::System);
+    let alert = format!("{alert:?}");
+    assert!(alert.contains(&format!("“{}” in “", disk[0])), "{alert}");
+    let choice = actions
+        .iter()
+        .zip(&labels)
+        .find(|(_, label)| label.contains("APFS"))
+        .map(|(action, _)| action.clone())
+        .unwrap();
+    workspace.answer_open_failure(&offer, Some(choice), &context);
+    finish_job(&mut workspace);
+
+    // The list takes the place of the files, at the same level.
+    assert_eq!(workspace.levels.depth(), 1, "{}", workspace.status);
+    assert_eq!(workspace.folder, None);
+    let snapshots = names(&workspace);
+    assert_eq!(snapshots.len(), 2, "{snapshots:?}");
+    let first = entry_id(&workspace, &snapshots[0]);
+    workspace.open_entry_as_archive(first, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 2, "{}", workspace.status);
+    assert!(names(&workspace).contains(&"Docs/Guide.txt".to_owned()));
+
+    // Back returns to the list and then to the disk image, and Forward
+    // opens the list again.
+    go(&mut workspace, WorkspaceCommand::GoBack, &context);
+    assert_eq!(names(&workspace), snapshots);
+    go(&mut workspace, WorkspaceCommand::GoBack, &context);
+    assert_eq!(names(&workspace), disk);
+    go(&mut workspace, WorkspaceCommand::GoForward, &context);
+    assert_eq!(names(&workspace), snapshots);
+
+    // The Info card's menu opens a choice at once.
+    let menu = format!("{:?}", workspace.open_as_menu());
+    assert!(menu.contains("apfs@0"), "{menu}");
+    go(
+        &mut workspace,
+        WorkspaceCommand::OpenAsInterpretation("apfs@0".into()),
+        &context,
+    );
+    assert_eq!(workspace.levels.depth(), 1);
+    assert_eq!(names(&workspace), now);
+    assert_eq!(fs::read(&fixture.path).unwrap(), dmg.as_slice());
+}
+
+/// A reading that does not open leaves the window at the archive around it,
+/// with the reason.
+#[test]
+fn an_inner_open_as_that_fails_stays_at_the_archive_around_it() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"unused.txt");
+    let dmg = include_bytes!("../../../../tests/fixtures/disk/apfs-snapshots.dmg");
+    fs::write(&fixture.path, dmg).unwrap();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let disk = names(&workspace);
+    let id = entry_id(&workspace, &disk[0]);
+    workspace.open_entry_as_archive(id, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 1, "{}", workspace.status);
+
+    fs::write(&fixture.path, b"not a disk image any more").unwrap();
+    go(
+        &mut workspace,
+        WorkspaceCommand::OpenAsInterpretation("apfs-snapshots@0".into()),
+        &context,
+    );
+    assert_eq!(workspace.levels.depth(), 0);
+    assert_eq!(names(&workspace), disk);
+    assert!(
+        workspace
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("source changed")),
+        "{:?}",
+        workspace.error
+    );
+    assert!(workspace.source_changed);
+    assert_eq!(workspace.status, format!("“{}” was not opened.", disk[0]),);
 }
 
 /// An archive in an AES-encrypted entry of a ZIP (#77) asks for the

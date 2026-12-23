@@ -1610,6 +1610,54 @@ const APFS_OPERATIONS: &[OperationRecord] = &apple_volume_operations(
     "Check object checksums, B-tree nodes and counts, and link counts. Extent allocation is not checked, and file contents have no checksum.",
 );
 
+const SNAPSHOT_OPERATIONS: &[OperationRecord] = &[
+    offered(
+        O::Detect,
+        S::Partial,
+        DISK_PROVIDER,
+        "Offered in Open As when a volume of the APFS container has snapshots.",
+    ),
+    offered(
+        O::List,
+        S::Partial,
+        DISK_PROVIDER,
+        "One image for each snapshot, in a folder for each volume of several.",
+    ),
+    offered(
+        O::Metadata,
+        S::Partial,
+        DISK_PROVIDER,
+        "Report the volume, the snapshot's name and transaction, and when it was made.",
+    ),
+    offered(
+        O::ReadStream,
+        S::Partial,
+        DISK_PROVIDER,
+        "Read the container's blocks, with superblocks that name this volume and snapshot alone.",
+    ),
+    offered(
+        O::RawExtract,
+        S::Partial,
+        DISK_PROVIDER,
+        "Write an image that macOS mounts with the files of the snapshot.",
+    ),
+    not_offered(
+        O::TransformedExport,
+        S::Unsupported,
+        &[],
+        "Open the snapshot to read its files.",
+    ),
+    offered(
+        O::Test,
+        S::Partial,
+        DISK_PROVIDER,
+        "Check the snapshot records and superblocks. Test an opened snapshot to check its files.",
+    ),
+    not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+    not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+];
+
 const OPTICAL_OPERATIONS: &[OperationRecord] = &[
     offered(
         O::Detect,
@@ -3822,7 +3870,18 @@ pub const RECORDS: &[FormatRecord] = &[
             "APFS container",
             28,
             &["apfs"],
-            "The newest checkpoint of an APFS container: every volume, hard links, sparse files, Apple file compression and Mac metadata as AppleDouble. Encrypted and sealed volumes are named, not read; snapshots are counted and only the current files are shown. No Fusion containers. See [Disk images](disk-images.md).",
+            "The newest checkpoint of an APFS container: every volume, hard links, sparse files, Apple file compression and Mac metadata as AppleDouble. Encrypted and sealed volumes are named, not read; snapshots are a separate view, and a volume marked to go back to one shows its files. No Fusion containers. See [Disk images](disk-images.md).",
+        )
+    },
+    FormatRecord {
+        operations: SNAPSHOT_OPERATIONS,
+        codecs: &[package_codec("stored", "Blocks of the container.")],
+        ..volume(
+            "apfs-snapshots",
+            "APFS snapshots",
+            28,
+            &[],
+            "Choose this view in Open As on an APFS container with snapshots. Each snapshot is an image that opens with its files of that time. See [Disk images](disk-images.md#apfs-snapshots-979).",
         )
     },
     FormatRecord {

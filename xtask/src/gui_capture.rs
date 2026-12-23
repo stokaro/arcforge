@@ -187,6 +187,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("148-squash-file", None),
     ("149-cram-file", None),
     ("150-wim-image", None),
+    ("160-apfs-snapshots", None),
     ("95-split-zip-info", None),
     ("98-appledouble-review", None),
     ("99-appledouble-report", None),
@@ -3260,6 +3261,7 @@ fn validate_scene(
             | "148-squash-file"
             | "149-cram-file"
             | "150-wim-image"
+            | "160-apfs-snapshots"
     ) {
         storage::validate_compound(value, scene)?;
     } else if scene == "95-split-zip-info" {
@@ -8922,7 +8924,8 @@ mod tests {
         info["inspector_tab"] = json!(1);
         info["inspector_visible"] = json!(true);
         info["implementation"] = json!("Native Rust, bundled");
-        info["unavailable_reasons"] = json!(["ZIP (recovered entries) does not support saving."]);
+        info["unavailable_reasons"] =
+            json!(["ArcForge does not support saving for ZIP (recovered entries)."]);
         info["document_dirty"] = json!(false);
         info["workspace_status"] =
             json!("3 entries recovered from local headers · Read-only · “Download.zip”");
@@ -9042,7 +9045,7 @@ mod tests {
             ("implementation", json!(null)),
             (
                 "unavailable_reasons",
-                json!(["RAR does not support saving."]),
+                json!(["ArcForge does not support saving for RAR."]),
             ),
             ("format_details", json!([])),
         ] {
@@ -10354,7 +10357,7 @@ mod tests {
             ("implementation", json!(null)),
             (
                 "unavailable_reasons",
-                json!(["RAR does not support saving."]),
+                json!(["ArcForge does not support saving for RAR."]),
             ),
         ] {
             let mut invalid = info.clone();
@@ -10550,6 +10553,14 @@ mod tests {
                 None,
                 None,
             ),
+            (
+                "160-apfs-snapshots",
+                "Field Kit.dmg",
+                "apfs-snapshots",
+                "com.apple.TimeMachine.2026-12-23-160933.local.img",
+                None,
+                None,
+            ),
         ] {
             assert!(SCENES.contains(&(name, None)), "{name} is missing");
             let mut observed = scene();
@@ -10580,11 +10591,19 @@ mod tests {
                 other["enclosing_entries"][1][1] = json!("Partition 2.img");
                 assert!(validate_scene(&other, name, None, [1280, 800]).is_err());
             }
-            let information = matches!(name, "142-gpt-partition" | "150-wim-image");
+            let snapshots = name == "160-apfs-snapshots";
+            if snapshots {
+                observed["enclosing_entries"] = json!([["dmg", "Logical disk.img"]]);
+            }
+            let information = snapshots || matches!(name, "142-gpt-partition" | "150-wim-image");
             if information {
                 assert!(validate_scene(&observed, name, None, [1280, 800]).is_err());
                 observed["compound"]["inspector_tab"] = json!(1);
-                observed["selected_size"] = json!(if format == "gpt" { 32_768 } else { 1_560 });
+                observed["selected_size"] = json!(match format {
+                    "gpt" => 32_768,
+                    "wim" => 1_560,
+                    _ => 16_777_216,
+                });
                 let mut stale = observed.clone();
                 stale["selected_size"] = json!(4096);
                 assert!(validate_scene(&stale, name, None, [1280, 800]).is_err());

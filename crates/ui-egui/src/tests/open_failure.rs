@@ -127,6 +127,12 @@ fn compound_capture_reads_the_selected_member_and_only_offers_to_locate_media() 
             include_bytes!("../../../../tests/fixtures/disk/big.cramfs").as_slice(),
             Some("Read the field notes.\n"),
         ),
+        (
+            Scene::ApfsSnapshots,
+            "Field Kit.dmg",
+            include_bytes!("../../../../tests/fixtures/disk/apfs-snapshots.dmg").as_slice(),
+            None,
+        ),
     ] {
         if matches!(
             scene,
@@ -157,7 +163,11 @@ fn compound_capture_reads_the_selected_member_and_only_offers_to_locate_media() 
                 };
                 assert_eq!(view.archive_name, name);
                 let nested = matches!(scene, Scene::QcowNested | Scene::DmgNested);
-                assert_eq!(workspace.levels.depth(), if nested { 2 } else { 0 });
+                let snapshots = scene == Scene::ApfsSnapshots;
+                assert_eq!(
+                    workspace.levels.depth(),
+                    if nested { 2 } else { usize::from(snapshots) }
+                );
                 assert_eq!(view.enclosing_entries.len(), workspace.levels.depth());
                 if nested {
                     let outer = if scene == Scene::QcowNested {
@@ -169,6 +179,12 @@ fn compound_capture_reads_the_selected_member_and_only_offers_to_locate_media() 
                     assert_eq!(view.enclosing_entries[1], ["mbr", "Partition 1.img"]);
                     assert_eq!(view.format, "fat");
                     assert_eq!(workspace.levels.outer()[1].child.name, "Partition 1.img");
+                }
+                if snapshots {
+                    assert_eq!(view.enclosing_entries[0], ["dmg", "Logical disk.img"]);
+                    assert_eq!(view.format, "apfs-snapshots");
+                    assert_eq!(view.inspector_tab, 1);
+                    assert_eq!(view.selected_size, Some(16_777_216));
                 }
                 if scene == Scene::GptPartition {
                     assert_eq!(view.inspector_tab, 1);

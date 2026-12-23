@@ -36,6 +36,9 @@ pub(in crate::archive::views) struct Mapping {
     stride: Option<Stride>,
     /// The disc sector of the map's first sector, for a CD data track.
     disc: Option<(u64, Box<str>)>,
+    /// Bytes that differ from the stored ones, in order and apart, each
+    /// with its logical start.
+    patches: Vec<(u64, Box<[u8]>)>,
     pub len: u64,
     pub stored: u64,
 }
@@ -43,7 +46,8 @@ pub(in crate::archive::views) struct Mapping {
 impl Mapping {
     pub fn retained(&self) -> u64 {
         (self.runs.capacity() * size_of::<Run>()
-            + self.disc.as_ref().map_or(0, |(_, name)| name.len())) as u64
+            + self.disc.as_ref().map_or(0, |(_, name)| name.len())
+            + self.patches.iter().map(Self::patch_size).sum::<usize>()) as u64
     }
     pub(super) fn new() -> Self {
         Self {
@@ -51,9 +55,35 @@ impl Mapping {
             sector: None,
             stride: None,
             disc: None,
+            patches: vec![],
             len: 0,
             stored: 0,
         }
+    }
+
+    fn patch_size((_, bytes): &(u64, Box<[u8]>)) -> usize {
+        size_of::<(u64, Box<[u8]>)>() + bytes.len()
+    }
+
+    /// Read `bytes` at `at` in place of the stored ones, after every patch
+    /// so far.
+    pub(super) fn patch(
+        &mut self,
+        ix: &mut Index<'_>,
+        at: u64,
+        bytes: &[u8],
+    ) -> Result<(), ArchiveError> {
+        let after = self
+            .patches
+            .last()
+            .map_or(0, |(start, bytes)| start + bytes.len() as u64);
+        if at < after || bytes.is_empty() || self.len.checked_sub(at) < Some(bytes.len() as u64) {
+            return Err(bad("invalid change to a disk image"));
+        }
+        let patch = (at, Box::from(bytes));
+        ix.retain(Self::patch_size(&patch) as u64)?;
+        self.patches.push(patch);
+        Ok(())
     }
 
     /// A map of whole stored sectors. Every data run must hold whole
@@ -240,7 +270,19 @@ impl Mapping {
         let i = self.runs.partition_point(|run| run.end <= at);
         let run = &self.runs[i];
         let start = if i == 0 { 0 } else { self.runs[i - 1].end };
-        let n = (run.end - at).min(buf.len() as u64) as usize;
+        let mut n = (run.end - at).min(buf.len() as u64) as usize;
+        let next = self
+            .patches
+            .partition_point(|(start, bytes)| start + bytes.len() as u64 <= at);
+        if let Some((start, bytes)) = self.patches.get(next) {
+            if let Some(from) = at.checked_sub(*start) {
+                let bytes = &bytes[from as usize..];
+                let n = bytes.len().min(buf.len());
+                buf[..n].copy_from_slice(&bytes[..n]);
+                return Ok(n);
+            }
+            n = n.min((start - at) as usize);
+        }
         let Some(base) = run.physical else {
             buf[..n].fill(0);
             return Ok(n);

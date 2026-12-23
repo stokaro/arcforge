@@ -928,7 +928,10 @@ fn disabled_commands_explain_themselves_from_the_records() {
     let reason = capabilities
         .unavailable_reason(ArchiveCapability::SaveCopy)
         .unwrap();
-    assert!(reason.contains("does not support saving"), "{reason}");
+    assert!(
+        reason.starts_with("ArcForge does not support saving for ZIP (recovered entries)."),
+        "{reason}"
+    );
     assert!(reason.contains("unconfirmed metadata"), "{reason}");
 
     // The record offers metadata, but this variant does not declare

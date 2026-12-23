@@ -2696,7 +2696,7 @@ impl<'a> StagingZip<'a> {
         drop(identity);
         let retained = self.retained_output_warning();
         if retained.is_none() {
-            let _ = self.directory.remove_file(STAGED_FILE);
+            let _ = folder::remove_staged(&self.directory, Path::new(STAGED_FILE));
             self.unlinked(Path::new(STAGED_FILE));
         }
         if let Some(Ok(stamp)) = source
@@ -3220,9 +3220,9 @@ impl Drop for StagingZip<'_> {
         if let Some(journal) = self.journal_slot().as_mut() {
             let _ = journal.discarding();
         }
-        let _ = self.directory.remove_file(STAGED_FILE);
+        let _ = folder::remove_staged(&self.directory, Path::new(STAGED_FILE));
         for name in named {
-            let _ = self.directory.remove_file(name);
+            let _ = folder::remove_staged(&self.directory, &name);
         }
         self.cleanup.remove_on_drop = self.verify().is_ok();
     }

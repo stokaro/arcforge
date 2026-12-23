@@ -46,6 +46,10 @@ impl Session {
     }
 }
 impl ArchiveSession for Session {
+    fn extraction_note(&self, id: EntryId) -> Option<&'static str> {
+        let copy = matches!(self.item(id).ok()?.parts.as_slice(), [Piece::Disk(_)]);
+        (copy && self.format == super::disk::SNAPSHOTS).then_some(super::disk::COPY_NOTE)
+    }
     fn copy_workspace(&self, id: EntryId) -> Result<u64, ArchiveError> {
         Ok(self.item(id)?.workspace)
     }
@@ -161,6 +165,9 @@ impl ArchiveSession for Session {
             }
             "apfs" => {
                 "Opening checks the checksum, type and level of every metadata object, the B-tree counts and each inode's links. APFS keeps no checksum for file contents; reading a compressed file checks each chunk."
+            }
+            "apfs-snapshots" => {
+                "Opening checks the snapshot records and each snapshot's superblock. Opening a snapshot checks its files."
             }
             format if super::disk::is_volume(format) => {
                 "Volume layout, directory records and file allocation are checked. The filesystem does not verify the contents of ordinary files."

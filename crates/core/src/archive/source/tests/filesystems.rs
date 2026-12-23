@@ -1,4 +1,5 @@
 //! Independent, compressed regular test images. Only the test loader inflates them.
+mod apfs_snapshots;
 mod apple;
 mod compressed;
 mod discs;

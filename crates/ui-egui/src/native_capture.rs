@@ -352,6 +352,7 @@ pub enum Scene {
     SquashFile,
     CramFile,
     WimImage,
+    ApfsSnapshots,
     SplitZipInfo,
     AppleDoubleReview,
     AppleDoubleReport,
@@ -525,6 +526,7 @@ impl Scene {
         Self::SquashFile,
         Self::CramFile,
         Self::WimImage,
+        Self::ApfsSnapshots,
         Self::SplitZipInfo,
         Self::AppleDoubleReview,
         Self::AppleDoubleReport,
@@ -642,6 +644,7 @@ impl Scene {
             Self::SquashFile => "148-squash-file",
             Self::CramFile => "149-cram-file",
             Self::WimImage => "150-wim-image",
+            Self::ApfsSnapshots => "160-apfs-snapshots",
             Self::SplitZipInfo => "95-split-zip-info",
             Self::SplitZipMissing => "96-split-zip-missing",
             Self::MemoryOpenAlert => "107-memory-open-alert",
@@ -2313,7 +2316,8 @@ impl ArchiveWorkspace {
             | Scene::ExtFile
             | Scene::SquashFile
             | Scene::CramFile
-            | Scene::WimImage => {
+            | Scene::WimImage
+            | Scene::ApfsSnapshots => {
                 return self.prepare_compound_capture(scene, context, saved_copy);
             }
             Scene::SplitZipInfo => return self.prepare_split_zip_capture(context, saved_copy),

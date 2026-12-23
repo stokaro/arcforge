@@ -1939,7 +1939,7 @@ Epic #6 row: HFS/HFS+/APFS. Provider: `disk-images-rs`. Case-sensitive HFS+, rea
 
 ### APFS container (`apfs`)
 
-Epic #6 row: HFS/HFS+/APFS. Provider: `disk-images-rs`. The newest checkpoint of an APFS container: every volume, hard links, sparse files, Apple file compression and Mac metadata as AppleDouble. Encrypted and sealed volumes are named, not read; snapshots are counted and only the current files are shown. No Fusion containers. See [Disk images](disk-images.md).
+Epic #6 row: HFS/HFS+/APFS. Provider: `disk-images-rs`. The newest checkpoint of an APFS container: every volume, hard links, sparse files, Apple file compression and Mac metadata as AppleDouble. Encrypted and sealed volumes are named, not read; snapshots are a separate view, and a volume marked to go back to one shows its files. No Fusion containers. See [Disk images](disk-images.md).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -1968,6 +1968,36 @@ Epic #6 row: HFS/HFS+/APFS. Provider: `disk-images-rs`. The newest checkpoint of
 | stored | partial | unsupported |  | File data in extents, and zeros for the holes of an APFS file. |
 | deflate | partial | unsupported |  | Apple file compression with zlib, in the attribute or in resource fork chunks. |
 | lzfse | partial | unsupported |  | Apple file compression with LZVN or LZFSE. |
+
+### APFS snapshots (`apfs-snapshots`)
+
+Epic #6 row: HFS/HFS+/APFS. Provider: `disk-images-rs`. Choose this view in Open As on an APFS container with snapshots. Each snapshot is an image that opens with its files of that time. See [Disk images](disk-images.md#apfs-snapshots-979).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Offered in Open As when a volume of the APFS container has snapshots. |
+| list | partial |  | One image for each snapshot, in a folder for each volume of several. |
+| metadata | partial |  | Report the volume, the snapshot's name and transaction, and when it was made. |
+| read_stream | partial |  | Read the container's blocks, with superblocks that name this volume and snapshot alone. |
+| raw_extract | partial |  | Write an image that macOS mounts with the files of the snapshot. |
+| transformed_export | unsupported |  | Open the snapshot to read its files. |
+| test | partial |  | Check the snapshot records and superblocks. Test an opened snapshot to check its files. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Opaque bytes only. |
+| header_encryption | unsupported |  | No header password. |
+| solid_streams | unsupported |  | Independent file ranges. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Blocks of the container. |
 
 ### CramFS volume (`cramfs`)
 
@@ -2387,7 +2417,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 | IMP, AIN, UC2, RK, LIMIT and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #6 | The known decoders have terms or origins that ArcForge cannot take, or none was found. An old .j archive is not a Java JAR. See [old archives and classic Mac files](research/legacy-archives.md). |
 | User helper formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
-111 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+112 records cover 47 matrix rows; aliases and extensions are not counted as formats.
 
 ## Native preview hosts
 
