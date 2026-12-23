@@ -30,7 +30,7 @@ thread_local! {
     static OPEN: RefCell<Vec<Weak<dyn Watcher>>> = const { RefCell::new(Vec::new()) };
 }
 
-/// End every open surface. Returns how many there were.
+/// End every open surface.
 pub(super) fn end_all() {
     let open = OPEN.with(|open| std::mem::take(&mut *open.borrow_mut()));
     for watcher in open.iter().filter_map(Weak::upgrade) {
