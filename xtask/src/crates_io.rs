@@ -13,7 +13,8 @@
 //! ([`FORKS`]) are published under ArcForge's prefix; a crate that needs one
 //! waits only until crates.io has its version. Packaging and that check read
 //! the crates.io index, so the command needs network access and is not part
-//! of `cargo xtask check`.
+//! of `cargo xtask check`. That one, and `cargo xtask layers`, run
+//! [`check_requirements`], which reads only the manifests.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
@@ -139,6 +140,62 @@ pub fn run(root: &Path) -> Result<()> {
         println!("  {name}: waits for {}", reasons.join(", "));
     }
     Ok(())
+}
+
+/// The published libraries among [`PUBLISHED`]. Another program builds them
+/// next to its own dependencies; `arcforge-cli` is built by itself.
+const LIBRARIES: [&str; 4] = [
+    "arcforge-platform-fs",
+    "arcforge-quantum",
+    "arcforge-sfx",
+    "arcforge-core",
+];
+
+/// Refuses a published library that asks for one exact version of another
+/// project's crate, or sets an upper bound of its own. Cargo builds one version
+/// of a crate for each compatible range, so such a library cannot be added to
+/// a program that already uses a later one (#992).
+pub fn check_requirements(root: &Path) -> Result<()> {
+    let narrow = narrow_requirements(&crate::metadata(root, false)?)?;
+    if narrow.is_empty() {
+        println!("The published libraries accept later compatible versions of other crates.");
+        return Ok(());
+    }
+    Err(format!(
+        "a published library must name the lowest version of another project's crate, as in \"1.2.3\"; Cargo.lock fixes the one ArcForge builds with (docs/development.md#versions-of-other-crates):\n{}",
+        narrow.into_iter().collect::<Vec<_>>().join("\n")
+    )
+    .into())
+}
+
+/// The requirements that are not "this version or a later compatible one".
+/// ArcForge's own crates and its builds of other crates are released
+/// together and name each other exactly; development dependencies do not
+/// reach a crate's users.
+fn narrow_requirements(metadata: &Value) -> Result<BTreeSet<String>> {
+    let mut narrow = BTreeSet::new();
+    for library in LIBRARIES {
+        for dependency in package_named(metadata, library)?["dependencies"]
+            .as_array()
+            .ok_or_else(|| format!("{library} has no dependency list"))?
+        {
+            let name = dependency["name"]
+                .as_str()
+                .ok_or("dependency has no name")?;
+            let requirement = dependency["req"]
+                .as_str()
+                .ok_or_else(|| format!("{name} has no version requirement"))?;
+            if dependency["kind"].as_str() == Some("dev")
+                || PUBLISHED.contains(&name)
+                || FORKS.contains(&name)
+                || (requirement.starts_with('^') && !requirement.contains(','))
+            {
+                continue;
+            }
+            narrow.insert(format!("{library}: {name} {requirement}"));
+        }
+    }
+    Ok(narrow)
 }
 
 fn package_named<'a>(metadata: &'a Value, name: &str) -> Result<&'a Value> {
@@ -377,6 +434,43 @@ mod tests {
     /// crates.io has none of the forks.
     fn absent(_: &str, _: &str) -> Result<bool> {
         Ok(false)
+    }
+
+    /// The published crates, with these dependencies of `arcforge-core`.
+    fn manifests(core: Value) -> Value {
+        json!({"packages": PUBLISHED.map(|name| json!({
+            "name": name,
+            "dependencies": if name == "arcforge-core" { core.clone() } else { json!([]) },
+        }))})
+    }
+
+    #[test]
+    fn a_library_accepts_later_versions_of_other_crates() {
+        let metadata = manifests(json!([
+            {"name": "rustix", "req": "^1.1.6", "kind": null},
+            {"name": "arcforge-platform-fs", "req": "=0.2.0-dev", "kind": null},
+            {"name": "arcforge-zip", "req": "=9.8.3", "kind": null},
+            {"name": "tempfile", "req": "=3.27.0", "kind": "dev"},
+        ]));
+        assert!(narrow_requirements(&metadata).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_library_with_an_exact_or_capped_version_is_named() {
+        let metadata = manifests(json!([
+            {"name": "rustix", "req": "=1.1.6", "kind": null},
+            {"name": "libc", "req": "~0.2.191", "kind": "build"},
+            {"name": "jiff", "req": "^1.0.3, <1.2", "kind": null},
+            {"name": "sha2", "req": "^0.10", "kind": null},
+        ]));
+        assert_eq!(
+            narrow_requirements(&metadata).unwrap(),
+            BTreeSet::from([
+                "arcforge-core: jiff ^1.0.3, <1.2".to_owned(),
+                "arcforge-core: libc ~0.2.191".to_owned(),
+                "arcforge-core: rustix =1.1.6".to_owned(),
+            ])
+        );
     }
 
     fn node(id: &str, deps: &[(&str, Option<&str>)]) -> Value {

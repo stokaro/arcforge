@@ -27,7 +27,7 @@ const HELP: &str = "ArcForge workspace tooling
 Usage: cargo xtask <command> [options]
 
   check    Check formatting, skills, dependency layers, notices, baselines, the C header, Clippy, tests and builds
-  layers   Check workspace layering and headless core/CLI dependencies
+  layers   Check workspace layering, headless core/CLI dependencies and the versions published libraries ask for
   notices  Verify license notice snapshot hashes match the committed inputs
   baselines  Check release/tested-baselines.json and its generated docs page
   baselines-sync  Regenerate docs/verification/tested-baselines.md from release/tested-baselines.json
@@ -159,6 +159,7 @@ fn execute() -> Result<()> {
             run(cargo(&root).args(["fmt", "--all", "--", "--check"]))?;
             skills::check(&root)?;
             layers::run(&root)?;
+            crates_io::check_requirements(&root)?;
             licensing::run(&root)?;
             notices::run(&root)?;
             baselines::check(&root)?;
@@ -181,7 +182,9 @@ fn execute() -> Result<()> {
             cargo_operation(&root, "test", &options)?;
             cargo_operation(&root, "build", &options)
         }
-        Some("layers") => layers::run(&root).and_then(|()| licensing::run(&root)),
+        Some("layers") => layers::run(&root)
+            .and_then(|()| crates_io::check_requirements(&root))
+            .and_then(|()| licensing::run(&root)),
         Some("notices") => notices::run(&root),
         Some("baselines") => baselines::check(&root),
         Some("baselines-sync") => baselines::sync(&root),

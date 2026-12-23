@@ -25,7 +25,7 @@ crc32fast.workspace = true
 [dev-dependencies]
 # Tests write their archives; the program itself writes none.
 sevenz-rust2 = { workspace = true, features = ["compress"] }
-tempfile = "=3.27.0"
+tempfile = "3.27.0"
 
 [lints]
 workspace = true
