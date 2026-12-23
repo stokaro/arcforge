@@ -207,7 +207,7 @@ hinting and placement changes did not address the light comparison.
 
 ## Native macOS titlebar
 
-`apps/arcforge/src/platform.rs` uses the pinned egui/eframe 0.37 viewport API
+`apps/arcforge/src/platform.rs` uses the pinned egui/eframe 0.38 viewport API
 for a titled, decorated window. AppKit owns the titlebar, window buttons, and
 customizable `NSToolbar` (#211). The content view starts below the toolbar.
 Favorites and the inspector slide horizontally inside the content view while
@@ -220,8 +220,8 @@ titlebar, toolbar, and top edge of the panes together.
 References:
 
 - [Apple typography guidance](https://developer.apple.com/design/human-interface-guidelines/typography): system fonts and readable regular/semibold weights.
-- [egui 0.37 ViewportBuilder](https://docs.rs/egui/0.37.0/egui/struct.ViewportBuilder.html): the native titlebar/full-size-content settings.
-- [egui 0.37 FontData](https://docs.rs/egui/0.37.0/egui/struct.FontData.html): collection indices and variable font data.
+- [egui 0.38 ViewportBuilder](https://docs.rs/egui/0.38.1/egui/struct.ViewportBuilder.html): the native titlebar/full-size-content settings.
+- [egui 0.38 FontData](https://docs.rs/egui/0.38.1/egui/struct.FontData.html): collection indices and variable font data.
 - [Design reference](betterzip-6.md): the workspace hierarchy and open design gaps.
 
 ## Embedded Open Sans provenance

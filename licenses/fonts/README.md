@@ -1,6 +1,6 @@
 # Embedded font notices
 
-Source: the locked epaint_default_fonts 0.37.0 crate. Full original font licenses are copied beside this file. Copyright and license metadata below are read from each font's original SFNT name table.
+Source: the locked epaint_default_fonts 0.38.1 crate. Full original font licenses are copied beside this file. Copyright and license metadata below are read from each font's original SFNT name table.
 
 Hack, Ubuntu Light, and the egui icon subset are unconditional upstream font assets. Noto Emoji and the full emoji-icon font are feature-gated; their notices are included conservatively and do not claim they are active in every binary.
 
