@@ -253,7 +253,7 @@ An archive **entry** ID can be zero. Check the flags before using it.
   unsupported links, special files and duplicate directory records.
   The macOS and Linux profiles show the names that extraction writes there,
   such as `What's new?.txt`. A backslash in a ZIP that Unix or macOS did not
-  make is an unsafe path in every profile.
+  make separates folders in every profile.
   Windows can remap a component but cannot turn an absolute or parent
   path into a relative one. A symbolic link requires an unambiguous
   in-tree target in the metadata. Windows omits symbolic links.

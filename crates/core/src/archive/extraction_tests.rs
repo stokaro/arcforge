@@ -375,11 +375,11 @@ fn a_fat_disk_on_linux_holds_device_names_but_no_reserved_characters() {
     }
 }
 
-/// Some programs on Windows write a backslash as the separator, so in a ZIP
-/// that was made there it is not known to be a part of the name.
+/// ZIP requires `/`, but some programs on Windows write a backslash, as .NET
+/// did before 4.6.1.
 #[test]
-fn a_backslash_in_a_zip_from_windows_is_refused_on_every_system() {
-    for name in ["\\\\server\\share", "folder\\file"] {
+fn a_backslash_in_a_zip_from_windows_separates_folders_on_every_system() {
+    let extract = |name| {
         let fixture = Fixture::new(&[Entry::file(name, b"data")]);
         let mut bytes = fs::read(fixture.archive()).unwrap();
         let central = bytes.windows(4).position(|at| at == b"PK\x01\x02").unwrap();
@@ -388,12 +388,20 @@ fn a_backslash_in_a_zip_from_windows_is_refused_on_every_system() {
         bytes[central + 5] = 0;
         fs::write(fixture.archive(), bytes).unwrap();
         let result = fixture.extract(ExtractionSelection::All);
-        assert!(
-            matches!(result, Err(ArchiveError::UnsafeEntryPath { .. })),
-            "{name:?}: {result:?}"
-        );
-        assert!(!fixture.output().exists(), "{name:?}");
-    }
+        (fixture, result)
+    };
+    let (fixture, result) = extract("folder\\file");
+    result.unwrap();
+    assert_eq!(
+        fs::read(fixture.output().join("folder").join("file")).unwrap(),
+        b"data"
+    );
+    let (fixture, result) = extract("\\\\server\\share");
+    assert!(
+        matches!(result, Err(ArchiveError::UnsafeEntryPath { .. })),
+        "{result:?}"
+    );
+    assert!(!fixture.output().exists());
 }
 
 #[test]

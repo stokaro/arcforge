@@ -875,12 +875,6 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         false
     }
 
-    /// Whether a backslash in the name of `entry` may be the separator of a
-    /// program on Windows. The other readers turn such a separator into `/`.
-    fn backslash_may_separate(&self, _entry: EntryId) -> bool {
-        false
-    }
-
     /// Check that new files and folders may go into `folder`, a path without
     /// its last slash, or the top of the archive when it is empty.
     fn check_new_entries(&self, _folder: &str) -> Result<(), ArchiveError> {

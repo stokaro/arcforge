@@ -70,7 +70,9 @@ impl Recovered {
     }
 
     fn directory(&self) -> bool {
-        self.name.last() == Some(&b'/') && self.size == 0
+        let separator =
+            self.name.ends_with(b"\\") && (self.name.is_ascii() || self.flags & (1 << 11) != 0);
+        (self.name.ends_with(b"/") || separator) && self.size == 0
     }
 }
 
@@ -777,17 +779,21 @@ fn entries(
                 warnings.push(format!("It cannot be read: {problem}."));
             }
             let directory = record.directory();
+            let mut name = resolve_names(
+                HeaderNameEvidence {
+                    raw: &record.name,
+                    flags: record.flags,
+                    extra: &record.extra,
+                },
+                None,
+                policy.choice_for(id),
+            );
+            // A local header does not say which system made the entry. Names
+            // with a backslash as a separator are far more common.
+            name.separate_backslashes();
             Ok(ArchiveEntry {
                 id,
-                name: resolve_names(
-                    HeaderNameEvidence {
-                        raw: &record.name,
-                        flags: record.flags,
-                        extra: &record.extra,
-                    },
-                    None,
-                    policy.choice_for(id),
-                ),
+                name,
                 raw_name_hex: hex(&record.name),
                 raw_extra_hex: hex(&record.extra),
                 raw_comment_hex: String::new(),
@@ -998,11 +1004,6 @@ impl RecoveredSession {
 }
 
 impl ArchiveSession for RecoveredSession {
-    /// A local header does not say which system made the entry.
-    fn backslash_may_separate(&self, _entry: EntryId) -> bool {
-        true
-    }
-
     fn bytes_read_opening(&self) -> Option<u64> {
         Some(self.opened_read)
     }

@@ -28,7 +28,6 @@ impl FolderPlatform {
     pub(super) fn path<'a>(
         self,
         entry: &'a ArchiveEntry,
-        backslash_may_separate: bool,
         limits: &ExtractionLimits,
     ) -> Result<(&'a str, Cow<'a, str>), Omission> {
         if entry.name.state != NameState::Resolved {
@@ -41,8 +40,7 @@ impl FolderPlatform {
             name
         };
         let valid = |path: &str| {
-            let strict = self == Self::Windows || (backslash_may_separate && path.contains('\\'));
-            let check = if strict {
+            let check = if self == Self::Windows {
                 validate_portable_path
             } else {
                 validate_unix_path

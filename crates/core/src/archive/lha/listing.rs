@@ -281,10 +281,7 @@ fn entry(
         if cp932 && name.provenance == NameProvenance::UserFallback {
             name.provenance = NameProvenance::DetectedEncoding;
         }
-        // A 0x5c byte can be the second byte of a CP932 character.
-        if name.provenance != NameProvenance::EscapedBytes {
-            name.display = name.display.replace('\\', "/");
-        }
+        name.separate_backslashes();
         name
     };
     let (path, link) = if let Some(sep) = separator {

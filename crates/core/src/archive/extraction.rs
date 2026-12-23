@@ -38,7 +38,6 @@ use super::placement::{
     keep_both_candidate, keep_both_name, probe,
 };
 use super::provider::EXTRACTED_MARK_NOT_KEPT;
-use super::registry::ArchiveSession;
 use super::{
     AppleDoubleAction, AppleDoubleChoice, AppleDoubleContent, AppleDoubleItem, AppleDoubleOf,
     AppleDoubleOutcome, AppleDoubleSkip, ArchiveCapability, ArchiveEntry, ArchiveError,
@@ -1097,9 +1096,6 @@ fn prepare_plan(
             Err(ArchiveError::PasswordRequired { .. }) if layout.defer_password => {}
             result => result?,
         }
-        if snapshot.session.backslash_may_separate(id) && entry.name.display.contains('\\') {
-            validate_portable_path(id, &entry.name.display, limits)?;
-        }
         let mut path = output_path(entry, limits)?;
         if layout.flatten {
             if entry.kind == EntryKind::Directory {
@@ -1712,20 +1708,6 @@ pub fn portable_collision_key(path: &str) -> String {
         return path.to_ascii_lowercase();
     }
     path.nfd().default_case_fold().nfd().collect()
-}
-
-/// Check the path of an entry of an open archive: [`validate_local_path`],
-/// and [`validate_portable_path`] where a backslash may be a separator.
-pub(super) fn validate_entry_path(
-    session: &dyn ArchiveSession,
-    entry_id: EntryId,
-    path: &str,
-    limits: &ExtractionLimits,
-) -> Result<(), ArchiveError> {
-    if path.contains('\\') && session.backslash_may_separate(entry_id) {
-        return validate_portable_path(entry_id, path, limits);
-    }
-    validate_local_path(entry_id, path, limits)
 }
 
 /// Check a path against the names that this system can hold: those of

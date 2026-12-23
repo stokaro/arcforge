@@ -1641,13 +1641,6 @@ impl ArchiveSession for SourceState {
         )?))
     }
 
-    /// Some programs on Windows write one into a ZIP. A ZIP made on Unix (3)
-    /// or Darwin (19) has it as a part of the name.
-    fn backslash_may_separate(&self, id: EntryId) -> bool {
-        self.record(id)
-            .is_ok_and(|record| !matches!(record.raw.header[5], 3 | 19))
-    }
-
     /// A ZIP link stores its target as its data, which a save copies
     /// unchanged under the new name.
     fn edits_links(&self) -> bool {
@@ -2266,7 +2259,12 @@ fn entry_kind(record: &ProviderRecord) -> EntryKind {
     if attributes & 0x0448 != 0 {
         return EntryKind::Special;
     }
-    let directory_hint = record.raw.name.ends_with(b"/") || attributes & 0x10 != 0;
+    let name = &record.raw.name;
+    // The second byte of a character in Shift JIS, GBK or Big5 can be 0x5c.
+    let separator = backslash_separates(record)
+        && name.ends_with(b"\\")
+        && (name.is_ascii() || record.raw.flags() & (1 << 11) != 0);
+    let directory_hint = name.ends_with(b"/") || separator || attributes & 0x10 != 0;
     let file_type = raw_unix_mode(record).unwrap_or(0) & 0o170_000;
     match file_type {
         0o100_000 if directory_hint => EntryKind::Special,
@@ -2481,8 +2479,15 @@ fn verify_local_evidence(
     Ok(())
 }
 
+/// Whether a backslash in the name separates folders. ZIP requires `/`, but
+/// some programs on Windows wrote a backslash, .NET before 4.6.1 among them.
+/// On Unix (3) and Darwin (19) it is a part of the name.
+fn backslash_separates(record: &ProviderRecord) -> bool {
+    !matches!(record.raw.header[5], 3 | 19)
+}
+
 fn resolve_record_name(record: &ProviderRecord, choice: FilenameChoice) -> super::NameResolution {
-    resolve_names(
+    let mut name = resolve_names(
         HeaderNameEvidence {
             raw: &record.raw.name,
             flags: record.raw.flags(),
@@ -2494,7 +2499,11 @@ fn resolve_record_name(record: &ProviderRecord, choice: FilenameChoice) -> super
             extra: &record.local.extra,
         }),
         choice,
-    )
+    );
+    if backslash_separates(record) {
+        name.separate_backslashes();
+    }
+    name
 }
 
 /// The hash of the directory and everything after it, with the archive's

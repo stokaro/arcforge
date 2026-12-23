@@ -7,7 +7,7 @@ use super::super::derived::dos_time;
 use super::super::tar::part;
 use super::super::{
     ArchiveEntry, ArchiveError, CancellationToken, EntryFacts, EntryId, EntryKind, FilenamePolicy,
-    FormatDetail, ModifiedTime, NameProvenance, OpenPhase, OpenProgress, OpenProgressSink,
+    FormatDetail, ModifiedTime, OpenPhase, OpenProgress, OpenProgressSink,
 };
 use super::format::{Method, NAME_IS_UTF8, attribute_names};
 use super::set::{CabinetSet, SetFile};
@@ -63,9 +63,7 @@ fn entry(set: &CabinetSet, file: &SetFile, id: EntryId, policy: &FilenamePolicy)
         policy.choice_for(id),
     );
     // Cabinets separate folders with `\`, as Windows does.
-    if name.provenance != NameProvenance::EscapedBytes {
-        name.display = name.display.replace('\\', "/");
-    }
+    name.separate_backslashes();
     let folder = &set.folders[file.folder];
     let (dos_seconds, modified) = dos_time(record.date, record.time);
     let size = u64::from(record.size);

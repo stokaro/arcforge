@@ -1,10 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 use std::sync::Arc;
 
-use super::extraction::{
-    portable_collision_key, validate_entry_path, validate_local_path, validate_portable_path,
-};
-use super::registry::ArchiveSession;
+use super::extraction::{portable_collision_key, validate_local_path, validate_portable_path};
 use super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveSnapshot, CancellationToken, EntryId,
     EntryKind, ExtractionLimits, FilenameEncoding, NameProvenance, NameResolution, NameState,
@@ -1118,7 +1115,7 @@ pub(super) fn validate_names(
         } else {
             snapshot.session.check_rename(id, name)?;
         }
-        let path = checked_destination(&*snapshot.session, entry, name, &limits)?;
+        let path = checked_destination(entry, name, &limits)?;
         let outside_plan = !reserved.is_empty() && !reserved_folders.planned.contains_key(&id);
         for (prefix, leaf) in prefixes(path) {
             cancel.check()?;
@@ -1491,7 +1488,6 @@ fn require_editable_kind(
 }
 
 fn checked_destination<'a>(
-    session: &dyn ArchiveSession,
     entry: &ArchiveEntry,
     name: &'a str,
     limits: &ExtractionLimits,
@@ -1505,7 +1501,7 @@ fn checked_destination<'a>(
     } else {
         name
     };
-    validate_entry_path(session, entry.id, path, limits)?;
+    validate_local_path(entry.id, path, limits)?;
     Ok(path)
 }
 
