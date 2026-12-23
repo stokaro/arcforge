@@ -1,0 +1,44 @@
+name: Host WinUI in the ArcForge window
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [research/winui-hosting]
+
+permissions:
+  contents: read
+
+jobs:
+  bindings:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt
+      - name: Get the metadata and the runtime
+        run: ./research/winui/fetch.ps1 -Output "$env:RUNNER_TEMP/winui" -Runtime x64
+      - name: List the metadata and the runtime
+        run: |
+          Get-ChildItem "$env:RUNNER_TEMP/winui/metadata" | Select-Object Name, Length
+          Get-ChildItem "$env:RUNNER_TEMP/winui/runtime" -File | Select-Object Name, Length
+          (Get-ChildItem "$env:RUNNER_TEMP/winui/runtime" -Recurse -File | Measure-Object Length -Sum).Sum
+      - name: Write the bindings
+        run: |
+          cargo +1.100.1 run --manifest-path research/winui/bindings/Cargo.toml -- `
+            "$env:RUNNER_TEMP/winui/metadata" research/winui/bindings/filter.txt "$env:RUNNER_TEMP/winui/bindings.rs"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: winui-bindings
+          path: |
+            ${{ runner.temp }}/winui/bindings.rs
+            ${{ runner.temp }}/winui/packages.json
+            ${{ runner.temp }}/winui/runtime/*.xml
+            research/winui/bindings/Cargo.lock
+          retention-days: 7
