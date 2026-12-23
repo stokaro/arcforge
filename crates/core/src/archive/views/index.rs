@@ -117,6 +117,8 @@ pub(super) enum Piece {
     /// Text-encoded bytes of the source, decoded as they are read: a MIME
     /// part in base64 or quoted-printable.
     Transfer(super::mail::Transfer),
+    /// One fork of a BinHex file, decoded from its text as it is read.
+    BinHex(super::mac::BinHexFork),
     /// LZFu message body stored in a TNEF MAPI property.
     RichText(super::mail::RichText),
     /// Logical bytes without backing storage, including unwritten file tails.
@@ -535,6 +537,18 @@ impl<'a> Index<'a> {
                     workspace = workspace.max(super::mail::RichText::WORKSPACE);
                     body.decoded
                 }
+                Piece::BinHex(fork) => {
+                    let span = fork.source();
+                    Span::whole(self.source.len()).part(span.at, span.len)?;
+                    input = input
+                        .checked_add(self.source.stored_bytes(span.at, span.len))
+                        .ok_or_else(|| bad("encoded length overflow"))?;
+                    discarded = discarded
+                        .checked_add(fork.skipped())
+                        .ok_or_else(|| bad("fork size overflow"))?;
+                    workspace = workspace.max(super::mac::BinHexFork::WORKSPACE);
+                    fork.len()
+                }
                 Piece::Transfer(transfer) => {
                     let span = transfer.source;
                     Span::whole(self.source.len()).part(span.at, span.len)?;
@@ -608,6 +622,12 @@ impl<'a> Index<'a> {
             row.container.codec = Some(encoding.into());
             row.container.packed_size = Some(input);
             row.compressed_size = input;
+        } else if parts.iter().any(|piece| matches!(piece, Piece::BinHex(_))) {
+            // The text holds both forks, and only reading it shows where one
+            // ends.
+            row.container.codec = Some(super::mac::BinHexFork::CODEC.into());
+            row.container.packed_size = None;
+            row.compressed_size = 0;
         } else if input != size {
             row.container.codec = None;
             row.container.packed_size = None;

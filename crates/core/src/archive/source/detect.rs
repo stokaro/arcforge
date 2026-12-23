@@ -273,6 +273,7 @@ pub(in crate::archive) fn detect_with_progress(
     let mut interpretations = Vec::new();
     let mut prefer_embedded = false;
     let mut first_chunk = false;
+    let mut envelope = None;
     for provider in registry.providers() {
         let mut extra = None;
         // Read a nearby signature while the first block is still in the
@@ -298,6 +299,9 @@ pub(in crate::archive) fn detect_with_progress(
         first_chunk |= extra.is_some_and(|id| provider.adapter.embeds_first_stream(id));
         if extra.is_some() || provider.adapter.recognizes(&prefix) {
             prefer_embedded |= provider.adapter.prefer_embedded_archive(&prefix);
+            if provider.adapter.encloses(&prefix) {
+                envelope = Some(provider.descriptor.id.clone());
+            }
             interpretations.push(whole(
                 provider,
                 extra.map_or_else(
@@ -313,6 +317,9 @@ pub(in crate::archive) fn detect_with_progress(
                 },
             ));
         }
+    }
+    if let Some(id) = envelope {
+        interpretations.retain(|i| i.provider == id);
     }
     if first_chunk {
         interpretations.retain(|i| i.provider != super::super::stream::STREAM_PROVIDER);

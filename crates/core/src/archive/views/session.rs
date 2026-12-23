@@ -97,7 +97,7 @@ impl ArchiveSession for Session {
         Ok(None)
     }
     fn entry_window(&self, id: EntryId) -> Result<Option<SourceWindow>, ArchiveError> {
-        if super::disk::is_table(&self.format) {
+        if super::disk::is_table(&self.format) || super::mac::stores_forks(&self.format) {
             self.check()?;
             if let [Piece::Source(span)] = self.item(id)?.parts.as_slice() {
                 return Ok(Some(SourceWindow::new(span.at, span.len)?));
@@ -176,6 +176,10 @@ impl ArchiveSession for Session {
             }
             super::mail::EML | super::mail::MHT | super::mail::MBOX => {
                 "Opening finds every part and the size it decodes to; reading checks that each part still decodes to that size. MIME has no checksums, and S/MIME or PGP signatures are not checked."
+            }
+            super::mac::BINHEX => "Opening checks the header's CRC. Reading a fork checks its CRC.",
+            super::mac::MACBINARY | super::mac::APPLESINGLE | super::mac::APPLEDOUBLE => {
+                "Opening checks the header and that each fork is in the file. The forks have no checksum."
             }
             _ => {
                 "The file layout and read lengths are checked. Program signatures and payload authenticity are not verified."
@@ -365,6 +369,9 @@ impl Reader<'_> {
                     }
                     Piece::Packed(block) => {
                         block.copy(session.source.as_ref(), &mut self.totals, &mut output)?
+                    }
+                    Piece::BinHex(fork) => {
+                        fork.copy(session.source.as_ref(), &mut self.totals, &mut output)?
                     }
                     Piece::RichText(body) => body.copy(
                         session.source.as_ref(),

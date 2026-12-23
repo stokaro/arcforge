@@ -150,6 +150,12 @@ pub trait ArchiveProvider: Send + Sync {
         false
     }
 
+    /// Whether a source that starts with `prefix` is an envelope around one
+    /// file. A trailer at its end then belongs to that file.
+    fn encloses(&self, _prefix: &[u8]) -> bool {
+        false
+    }
+
     /// An additional signature check, for example after a long DOS stub.
     fn signature_at(&self, _prefix: &[u8]) -> Option<SignatureProbe> {
         None
@@ -1217,6 +1223,9 @@ impl ProviderRegistry {
             registry
                 .register(super::views::mail::MailProvider)
                 .expect("the mail descriptor is valid");
+            registry
+                .register(super::views::mac::MacFileProvider)
+                .expect("the descriptor of the Mac envelopes is valid");
             registry
                 .register(super::views::disk::DiskProvider::TABLE)
                 .expect("the disk image descriptor is valid");
