@@ -321,7 +321,7 @@ pub enum WorkspaceCommand {
     },
     ResetWorkspaceSettings,
     ZipWriteLimits,
-    /// File > macOS Metadata in Archives…: what extracting an archive does
+    /// Archive > macOS Metadata in Archives…: what extracting an archive does
     /// with its AppleDouble members, in every format (#494, #553).
     MacMetadata,
     CloseArchive,
@@ -349,7 +349,7 @@ pub enum WorkspaceCommand {
     ExtractAll,
     ExtractSelected,
     TestArchive,
-    /// File > Set Password…: stage a new password for every file of the
+    /// Archive > Set Password…: stage a new password for every file of the
     /// open ZIP, or none (#77).
     ArchivePassword,
     /// Remove the open archive's password from the system's credential
@@ -358,10 +358,10 @@ pub enum WorkspaceCommand {
     /// Remove every archive password ArcForge remembered, after a native
     /// confirmation.
     ForgetAllRememberedPasswords,
-    /// File > Repair Archive: write a repaired copy of the open RAR from
+    /// Archive > Repair Archive: write a repaired copy of the open RAR from
     /// its recovery record (#83).
     RepairArchive,
-    /// File > Rebuild Volumes: check the open RAR's volume set against its
+    /// Archive > Rebuild Volumes: check the open RAR's volume set against its
     /// recovery volumes and rebuild the volumes it lacks (#83).
     RebuildVolumes,
     PreviewSelected,
@@ -477,7 +477,7 @@ pub struct ToolbarState {
     pub can_filename_encoding: bool,
     pub can_cleanup: bool,
     pub can_convert_filenames: bool,
-    /// File > Set Password…: the provider changes the password of the open
+    /// Archive > Set Password…: the provider changes the password of the open
     /// archive's files.
     pub can_change_password: bool,
     pub can_export_listing: bool,
@@ -496,7 +496,7 @@ pub struct ToolbarState {
     pub remembers_passwords: bool,
     pub can_forget_password: bool,
     pub can_forget_all_passwords: bool,
-    /// File > Repair Archive and File > Rebuild Volumes: the open archive's
+    /// Archive > Repair Archive and Archive > Rebuild Volumes: the open archive's
     /// format repairs, as RAR does, and nothing else runs.
     pub can_repair: bool,
     pub can_rebuild_volumes: bool,
@@ -1180,9 +1180,9 @@ pub struct ArchiveWorkspace {
     /// The replay of the alert inventory shows an alert.
     #[cfg(feature = "native-capture")]
     native_capture_alert: bool,
-    /// File > Forget All Remembered Passwords is asking to confirm.
+    /// Archive > Forget All Remembered Passwords is asking to confirm.
     forget_all_dialog: Option<credentials::ForgetAllDialog>,
-    /// File > Set Password… is asking.
+    /// Archive > Set Password… is asking.
     archive_password: Option<archive_password::Dialog>,
     /// The archive opening with a password, to say where it came from.
     password_open: Option<password_prompt::OpenAttempt>,
@@ -1210,7 +1210,7 @@ pub struct ArchiveWorkspace {
     /// The action to repeat on the next frame, now that the session has
     /// the password, with the document it is for.
     resume_after_unlock: Option<(Arc<PreparedDocument>, password_prompt::Resume)>,
-    /// File > Test Archive: the running test and the last result.
+    /// Archive > Test Archive: the running test and the last result.
     testing: testing::TestState,
     recovery: recovery::RecoveryState,
     /// Scene 45 has opened its cut-off fixture.

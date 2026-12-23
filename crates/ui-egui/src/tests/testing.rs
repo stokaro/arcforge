@@ -1,4 +1,4 @@
-//! File > Test Archive reads every entry and reports what it found (#45,
+//! Archive > Test Archive reads every entry and reports what it found (#45,
 //! #190, #191).
 
 use super::*;

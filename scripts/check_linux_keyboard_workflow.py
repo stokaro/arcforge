@@ -1215,15 +1215,12 @@ def run(application, output, source):
             wait("the renamed row in the saved copy", lambda: row(RENAMED) and row(GUIDE))
             mark("07-saved-copy")
 
-            # Extract All from the File menu
-            press("alt+f")
-            scene("File menu", ("open archive", "extract"),
-                  lambda: showing(workspace(), "menu item", "Open archive"))
-            activate(workspace, {"extract"}, navigation="Down", confirmation="Right")
-            scene("Extract submenu", ("extract all",),
+            # Extract All from the Archive menu
+            press("alt+a")
+            scene("Archive menu", ("extract all",),
                   lambda: showing(workspace(), "menu item", "Extract all"))
-            mark("08-file-extract-menu")
-            record_tree("File menu with the Extract submenu", workspace())
+            mark("08-archive-menu")
+            record_tree("Archive menu", workspace())
             activate(workspace, {"extract all"}, navigation="Down")
             wait("the native extraction folder chooser", lambda: chooser(folder_title))
             mark("09-extraction-chooser")

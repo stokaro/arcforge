@@ -780,7 +780,7 @@ pub(super) fn write_limits_alert(
     (
         NativeAlert {
             // Windows writes the title and buttons in sentence case, from
-            // New Archive and from the File menu alike (#502).
+            // New Archive and from the Archive menu alike (#502).
             question: platform_case("ZIP Write Limits"),
             detail: format!(
                 "Active · {}\n\n{}\n\n{}\n\nApplies to New Archive, Add and Replace, and Save.",

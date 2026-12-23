@@ -1181,7 +1181,10 @@ fn the_command_list_has_every_command_of_the_menus_and_runs_one() {
     };
     let all = platform_case("Extract All…");
     assert!(found("unzip").contains(&all.as_str()), "a synonym");
-    assert!(found("file extract all").contains(&all.as_str()), "a menu");
+    assert!(
+        found("archive extract all").contains(&all.as_str()),
+        "a menu"
+    );
 
     let activity = commands
         .rows

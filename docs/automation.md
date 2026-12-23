@@ -476,7 +476,7 @@ new archive's creation report. The conversion does not delete or relocate
 the source, and it does not take `--in-place`, `--overwrite`, or `--after`
 options.
 
-In the desktop app, **File > Convert Archive…** offers the same three
+In the desktop app, **Archive > Convert Archive…** offers the same three
 formats when the open archive has no staged changes. Choose a new
 filename in the system save panel, review the effects and resolved entry
 paths, then confirm. Cancel is the default when comments or encryption

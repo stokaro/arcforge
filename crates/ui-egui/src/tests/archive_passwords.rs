@@ -1,4 +1,4 @@
-//! File > Set Password… of a ZIP (#77): a new password for every file, or
+//! Archive > Set Password… of a ZIP (#77): a new password for every file, or
 //! none, staged with Undo and Redo and written by the verified save.
 
 use std::collections::VecDeque;

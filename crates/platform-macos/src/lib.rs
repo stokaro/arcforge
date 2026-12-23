@@ -487,6 +487,20 @@ pub fn menu_bar_items(edition: Edition<'_>) -> Result<(Vec<[String; 3]>, Vec<isi
     }
 }
 
+/// The title and height in points of each menu in the menu bar. For a test,
+/// on the main thread.
+#[doc(hidden)]
+pub fn menu_heights() -> Result<Vec<(String, f64)>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::menu_heights()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err("AppKit menus are only on macOS".into())
+    }
+}
+
 /// The commands that the menu bar and the toolbar send. For a test of the
 /// editions, on any thread.
 #[doc(hidden)]
@@ -567,9 +581,9 @@ pub fn move_menu_items(first: &State, then: &State) -> Result<Vec<(String, bool)
 #[doc(hidden)]
 pub type MenuCommands = Vec<(String, Option<Command>)>;
 
-/// The presets and what follows them in File > New Archive with Preset, File >
-/// Extract with Preset and the toolbar's Extract menu, after each of `states`
-/// in turn. For a test, on the main thread.
+/// The presets and what follows them in File > New Archive with Preset, in
+/// Archive > Extract with Preset and in the toolbar's Extract menu, after each
+/// of `states` in turn. For a test, on the main thread.
 #[doc(hidden)]
 pub fn preset_menu_items(edition: Edition, states: &[State]) -> Result<Vec<MenuCommands>, String> {
     #[cfg(target_os = "macos")]
@@ -925,12 +939,12 @@ pub enum Command {
     OpenAsFolder,
     /// File > Archive Folders: what to do with the folder with this ID.
     ArchiveFolder(u64, FolderItem),
-    /// File > Set Password…: a new password for the open archive's files,
+    /// Archive > Set Password…: a new password for the open archive's files,
     /// or none (#77).
     ArchivePassword,
-    /// File > Forget Remembered Password (#49).
+    /// Archive > Forget Remembered Password (#49).
     ForgetRememberedPassword,
-    /// File > Forget All Remembered Passwords… (#49).
+    /// Archive > Forget All Remembered Passwords… (#49).
     ForgetAllRememberedPasswords,
     OpenPathAnswered {
         draft: String,
@@ -938,7 +952,7 @@ pub enum Command {
     },
     OpenSettings,
     ZipWriteLimits,
-    /// File > macOS Metadata in Archives… (#494).
+    /// Archive > macOS Metadata in Archives… (#494).
     MacMetadata,
     CloseArchive,
     CloseWindow,
@@ -989,9 +1003,9 @@ pub enum Command {
     /// Edit Presets…: Settings at the saved presets.
     EditPresets,
     TestArchive,
-    /// File > Repair Archive: a repaired copy of the open RAR.
+    /// Archive > Repair Archive: a repaired copy of the open RAR.
     RepairArchive,
-    /// File > Rebuild Volumes: rebuild the open RAR set's volumes from its
+    /// Archive > Rebuild Volumes: rebuild the open RAR set's volumes from its
     /// recovery volumes.
     RebuildVolumes,
     PreviewSelected,

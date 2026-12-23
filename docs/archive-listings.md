@@ -1,7 +1,7 @@
 # Archive properties and listing export
 
 ArcForge exposes shared metadata projections through `info --json`, the desktop
-inspector and **File → Export Listing**. Export is an explicit user operation;
+inspector and **Archive → Export Listing**. Export is an explicit user operation;
 opening an archive does not persist its filenames or comments elsewhere.
 
 `list --csv` retains its eight-column stdout schema:
@@ -64,7 +64,7 @@ The output filename must be new and its parent must already exist. Native OS
 paths remain native through both interfaces. Existing filename-policy options
 also apply to these commands; they interpret metadata without rewriting it.
 
-The desktop **File → Export Listing** submenu offers **Full archive**, **Current
+The desktop **Archive → Export Listing** submenu offers **Full archive**, **Current
 view** and **Selection**, each with **CSV…** and **Text…**. Choosing a command
 prepares that scope in the archive worker and opens the operating system's native
 Save dialog directly, with the selected format filter and a suggested filename.

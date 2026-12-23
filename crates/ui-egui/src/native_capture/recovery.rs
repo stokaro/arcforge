@@ -1,6 +1,6 @@
 //! Scenes 89 to 92 (#83): the Recovery Record and Recovery Volumes steps
 //! of New Archive for a RAR 5 set, the check of a set that lacks a volume,
-//! and the alert after File > Repair Archive….
+//! and the alert after Archive > Repair Archive….
 
 use std::path::Path;
 
@@ -125,7 +125,7 @@ impl ArchiveWorkspace {
 
     /// Scene 91 closes the TAR and checks the set from its first volume,
     /// as Rebuild Volumes… in the alert about its missing volume does.
-    /// Scene 92 opens the damaged RAR, chooses File > Repair Archive… and
+    /// Scene 92 opens the damaged RAR, chooses Archive > Repair Archive… and
     /// gives the save panel's suggested name in its folder, without
     /// presenting the panel.
     pub(super) fn prepare_rar_recovery_capture(
@@ -174,7 +174,7 @@ impl ArchiveWorkspace {
                 }
                 if !self.toolbar_state().can_repair {
                     return Err(format!(
-                        "File > Repair Archive… is off for {REPAIR_FIXTURE}"
+                        "Archive > Repair Archive… is off for {REPAIR_FIXTURE}"
                     ));
                 }
                 self.recovery.capture_started.push(scene);

@@ -1026,7 +1026,7 @@ struct TargetIvars {
     extraction_progress: OnceCell<extraction_progress::ProgressSheet>,
     open_path: RefCell<Option<open_path::OpenPathPrompt>>,
     menu_items: RefCell<Vec<(Action, Retained<NSMenuItem>)>>,
-    /// The submenus of the File menu that list the saved presets.
+    /// The submenus of File and Archive that list the saved presets.
     preset_menus: RefCell<Vec<(PresetList, Retained<NSMenu>)>>,
     recent_menu: OnceCell<Retained<NSMenu>>,
     folder_menu: OnceCell<Retained<NSMenu>>,
@@ -2192,10 +2192,10 @@ impl ShellTarget {
         item.into_super()
     }
 
-    /// A submenu of the File menu with the saved presets (#48).
+    /// A submenu of File or Archive with the saved presets (#48).
     fn preset_menu(&self, title: &str, list: PresetList) -> Retained<NSMenu> {
         let menu = new_menu(self.mtm(), title);
-        // Empty, it is taken out of the File menu.
+        // Empty, it is taken out of its menu.
         if self.leaves_out(Action::EditPresets) {
             return menu;
         }
@@ -2648,6 +2648,18 @@ pub(crate) fn menu_bar_items(
     Ok((found, without))
 }
 
+/// The title and height in points of each menu in the menu bar.
+pub(crate) fn menu_heights() -> Result<Vec<(String, f64)>, String> {
+    let mtm = MainThreadMarker::new().ok_or("menus are built on the main thread")?;
+    let target = ShellTarget::new(mtm, Edition::default(), || {});
+    let (main, _, _) = build_menus(&target);
+    Ok(main
+        .itemArray()
+        .iter()
+        .filter_map(|item| Some((item.title().to_string(), item.submenu()?.size().height)))
+        .collect())
+}
+
 /// The items of a toolbar that have a menu. The default toolbar has them in a
 /// group.
 fn menu_items(toolbar: &NSToolbar) -> Vec<Retained<NSMenuToolbarItem>> {
@@ -2862,7 +2874,7 @@ pub(crate) fn move_menu_items(first: &State, then: &State) -> Result<Vec<(String
         .collect())
 }
 
-/// What the two preset menus of the File menu and the toolbar's Extract menu
+/// What the preset menus of File and Archive and the toolbar's Extract menu
 /// have from the first preset on, after each of `states` in turn. A separator
 /// has no title and no command.
 pub(crate) fn preset_menu_items(
@@ -3082,23 +3094,20 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
     }
     // Finder's File menu has it with the same key.
     target.add_menu_item(&file, "Quick Look", "y", Action::QuickLook);
-    target.add_menu_item(&file, "Close Archive", "w", Action::Close);
     file.addItem(&NSMenuItem::separatorItem(mtm));
-    target.add_menu_item(&file, "Extract All…", "r", Action::ExtractAll);
-    let selected = target.add_menu_item(&file, "Extract Selected…", "r", Action::ExtractSelected);
-    selected
-        .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
-    let title = "Extract with Preset";
-    add_submenu(
-        &file,
-        title,
-        &target.preset_menu(title, PresetList::Extract),
-        mtm,
-    );
+    target.add_menu_item(&file, "Close Archive", "w", Action::Close);
     target.add_menu_item(&file, "Save", "s", Action::Save);
     let save_as = target.add_menu_item(&file, "Save As…", "s", Action::SaveAs);
     save_as
         .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
+    // The document Rename… and Move To… of the macOS File menu, for the
+    // archive file; Edit > Rename… renames entries.
+    target.add_menu_item(&file, "Rename…", "", Action::RenameArchive);
+    target.add_menu_item(&file, "Move To…", "", Action::MoveOther);
+    target.add_menu_item(&file, "Revert to Saved", "", Action::Reopen);
+    // Save each edit at once (#102); checked while it is on.
+    target.add_menu_item(&file, "Direct Mode", "", Action::DirectMode);
+    file.addItem(&NSMenuItem::separatorItem(mtm));
     // Gather copied files for a new archive (#103); checked while it is on.
     target.add_menu_item(&file, "Collect Copied Files", "", Action::Collect);
     target.add_menu_item(
@@ -3108,100 +3117,6 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
         Action::CollectionArchive,
     );
     target.add_menu_item(&file, "Clear Collection", "", Action::ClearCollection);
-    // Save each edit at once (#102); checked while it is on.
-    target.add_menu_item(&file, "Direct Mode", "", Action::DirectMode);
-    target.add_menu_item(&file, "Convert Archive…", "", Action::ConvertArchive);
-    target.add_menu_item(&file, "ZIP Write Limits…", "", Action::ZipWriteLimits);
-    // What extracting a TAR from macOS tar does with its `._` members.
-    target.add_menu_item(
-        &file,
-        "macOS Metadata in Archives…",
-        "",
-        Action::MacMetadata,
-    );
-    // The document Rename… and Move To… of the macOS File menu, for the
-    // archive file; Edit > Rename… renames entries.
-    target.add_menu_item(&file, "Rename…", "", Action::RenameArchive);
-    target.add_menu_item(&file, "Move To…", "", Action::MoveOther);
-    target.add_menu_item(&file, "Revert to Saved", "", Action::Reopen);
-    file.addItem(&NSMenuItem::separatorItem(mtm));
-    let new_folder = target.add_menu_item(&file, "New Folder", "n", Action::NewFolder);
-    new_folder
-        .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
-    target.add_menu_item(&file, "Add Files…", "d", Action::AddFiles);
-    target.add_menu_item(&file, "Add Folder…", "", Action::AddFolder);
-    let updating = new_menu(mtm, "Update from Disk");
-    for (label, action) in [
-        ("Update Files…", Action::UpdateFiles),
-        ("Update Folder…", Action::UpdateFolder),
-        ("Freshen Files…", Action::FreshenFiles),
-        ("Freshen Folder…", Action::FreshenFolder),
-    ] {
-        target.add_menu_item(&updating, label, "", action);
-    }
-    updating.addItem(&NSMenuItem::separatorItem(mtm));
-    target.add_menu_item(
-        &updating,
-        "Synchronize Folder…",
-        "",
-        Action::SynchronizeFolder,
-    );
-    add_submenu(&file, "Update from Disk", &updating, mtm);
-    let listing = new_menu(mtm, "Export Listing");
-    for (title, csv, text) in [
-        (
-            "Full Archive",
-            Action::ExportArchiveCsv,
-            Action::ExportArchiveText,
-        ),
-        (
-            "Current View",
-            Action::ExportViewCsv,
-            Action::ExportViewText,
-        ),
-        (
-            "Selection",
-            Action::ExportSelectionCsv,
-            Action::ExportSelectionText,
-        ),
-    ] {
-        let scope = new_menu(mtm, title);
-        target.add_menu_item(&scope, "CSV…", "", csv);
-        target.add_menu_item(&scope, "Text…", "", text);
-        add_submenu(&listing, title, &scope, mtm);
-    }
-    add_submenu(&file, "Export Listing", &listing, mtm);
-    target.add_menu_item(&file, "Test Archive", "t", Action::Test);
-    target.add_menu_item(&file, "Repair Archive…", "", Action::RepairArchive);
-    target.add_menu_item(&file, "Rebuild Volumes…", "", Action::RebuildVolumes);
-    target.add_menu_item(&file, "Portable Cleanup…", "", Action::PortableCleanup);
-    file.addItem(&NSMenuItem::separatorItem(mtm));
-    // The password of the open archive's files (#77).
-    target.add_menu_item(&file, "Set Password…", "", Action::ArchivePassword);
-    // Passwords remembered in the login keychain (#49). Disabled, as
-    // capabilities are, when the shell installed no keychain store.
-    target.add_menu_item(
-        &file,
-        "Forget Remembered Password",
-        "",
-        Action::ForgetPassword,
-    );
-    target.add_menu_item(
-        &file,
-        "Forget All Remembered Passwords…",
-        "",
-        Action::ForgetAllPasswords,
-    );
-    file.addItem(&NSMenuItem::separatorItem(mtm));
-    let encoding = target.add_menu_item(&file, "Filename Encoding…", "e", Action::FilenameEncoding);
-    encoding
-        .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
-    target.add_menu_item(
-        &file,
-        "Convert Filenames to UTF-8…",
-        "",
-        Action::ConvertFilenamesToUtf8,
-    );
     file.addItem(&NSMenuItem::separatorItem(mtm));
     target.add_menu_item(&file, "Cancel Operation", ".", Action::Cancel);
     add_submenu(&main, "File", &file, mtm);
@@ -3344,6 +3259,117 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
         Action::GoToEnclosingFolder,
     );
     add_submenu(&main, "Go", &go, mtm);
+
+    // What works on the open archive. With these in File, that menu was
+    // taller than a laptop's screen (#966).
+    let archive = new_menu(mtm, "Archive");
+    target.add_menu_item(&archive, "Extract All…", "r", Action::ExtractAll);
+    let selected =
+        target.add_menu_item(&archive, "Extract Selected…", "r", Action::ExtractSelected);
+    selected
+        .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
+    let title = "Extract with Preset";
+    add_submenu(
+        &archive,
+        title,
+        &target.preset_menu(title, PresetList::Extract),
+        mtm,
+    );
+    archive.addItem(&NSMenuItem::separatorItem(mtm));
+    let new_folder = target.add_menu_item(&archive, "New Folder", "n", Action::NewFolder);
+    new_folder
+        .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
+    target.add_menu_item(&archive, "Add Files…", "d", Action::AddFiles);
+    target.add_menu_item(&archive, "Add Folder…", "", Action::AddFolder);
+    let updating = new_menu(mtm, "Update from Disk");
+    for (label, action) in [
+        ("Update Files…", Action::UpdateFiles),
+        ("Update Folder…", Action::UpdateFolder),
+        ("Freshen Files…", Action::FreshenFiles),
+        ("Freshen Folder…", Action::FreshenFolder),
+    ] {
+        target.add_menu_item(&updating, label, "", action);
+    }
+    updating.addItem(&NSMenuItem::separatorItem(mtm));
+    target.add_menu_item(
+        &updating,
+        "Synchronize Folder…",
+        "",
+        Action::SynchronizeFolder,
+    );
+    add_submenu(&archive, "Update from Disk", &updating, mtm);
+    archive.addItem(&NSMenuItem::separatorItem(mtm));
+    target.add_menu_item(&archive, "Test Archive", "t", Action::Test);
+    target.add_menu_item(&archive, "Repair Archive…", "", Action::RepairArchive);
+    target.add_menu_item(&archive, "Rebuild Volumes…", "", Action::RebuildVolumes);
+    archive.addItem(&NSMenuItem::separatorItem(mtm));
+    target.add_menu_item(&archive, "Convert Archive…", "", Action::ConvertArchive);
+    target.add_menu_item(&archive, "Portable Cleanup…", "", Action::PortableCleanup);
+    let listing = new_menu(mtm, "Export Listing");
+    for (title, csv, text) in [
+        (
+            "Full Archive",
+            Action::ExportArchiveCsv,
+            Action::ExportArchiveText,
+        ),
+        (
+            "Current View",
+            Action::ExportViewCsv,
+            Action::ExportViewText,
+        ),
+        (
+            "Selection",
+            Action::ExportSelectionCsv,
+            Action::ExportSelectionText,
+        ),
+    ] {
+        let scope = new_menu(mtm, title);
+        target.add_menu_item(&scope, "CSV…", "", csv);
+        target.add_menu_item(&scope, "Text…", "", text);
+        add_submenu(&listing, title, &scope, mtm);
+    }
+    add_submenu(&archive, "Export Listing", &listing, mtm);
+    archive.addItem(&NSMenuItem::separatorItem(mtm));
+    // The password of the open archive's files (#77).
+    target.add_menu_item(&archive, "Set Password…", "", Action::ArchivePassword);
+    // Passwords remembered in the login keychain (#49). Disabled, as
+    // capabilities are, when the shell installed no keychain store.
+    target.add_menu_item(
+        &archive,
+        "Forget Remembered Password",
+        "",
+        Action::ForgetPassword,
+    );
+    target.add_menu_item(
+        &archive,
+        "Forget All Remembered Passwords…",
+        "",
+        Action::ForgetAllPasswords,
+    );
+    archive.addItem(&NSMenuItem::separatorItem(mtm));
+    let encoding = target.add_menu_item(
+        &archive,
+        "Filename Encoding…",
+        "e",
+        Action::FilenameEncoding,
+    );
+    encoding
+        .setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Shift);
+    target.add_menu_item(
+        &archive,
+        "Convert Filenames to UTF-8…",
+        "",
+        Action::ConvertFilenamesToUtf8,
+    );
+    target.add_menu_item(&archive, "ZIP Write Limits…", "", Action::ZipWriteLimits);
+    // What extracting a TAR from macOS tar does with its `._` members.
+    target.add_menu_item(
+        &archive,
+        "macOS Metadata in Archives…",
+        "",
+        Action::MacMetadata,
+    );
+    add_submenu(&main, "Archive", &archive, mtm);
 
     let window = new_menu(mtm, "Window");
     add_standard(&window, "Minimize", "m", sel!(performMiniaturize:), mtm);

@@ -17,7 +17,7 @@ applications do not replace each other and do not share settings.
 1. Choose **File > Open…** and select a ZIP or TAR.GZ file.
 2. Select a file in the list. Choose **View > Preview Selected** to see it in
    the Inspector. **File > Quick Look** opens a separate preview.
-3. Choose **File > Extract Selected…** or **File > Extract All…**. Choose a
+3. Choose **Archive > Extract Selected…** or **Archive > Extract All…**. Choose a
    destination folder in the macOS panel and review the extraction options.
    If a file already exists there, check the conflict choices before continuing.
 

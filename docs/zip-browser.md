@@ -490,7 +490,7 @@ While files are dragged over the window, the tile under the pointer is highlight
 
 - **Test** tests each dropped archive where it is, as Test with ArcForge does, one queued operation in the Activity window for each archive. Nothing is extracted or changed. When the last test ends, one alert lists each archive: intact, with problems (with the problem), or not tested (with the reason, such as a file that is not an archive). A file dropped twice is tested once. The result has one **OK** button. Testing has already finished, so there is nothing left to cancel.
 - **a preset for new archives** starts New Archive with that preset and the dropped files and folders, through the same review as a preset chosen in File > New Archive with Preset.
-- **a preset for extraction** opens the dropped archive and extracts it with that preset, through the same review as File > Extract with Preset. It takes one archive at a time; a drop of more says so and does nothing.
+- **a preset for extraction** opens the dropped archive and extracts it with that preset, through the same review as Archive > Extract with Preset. It takes one archive at a time; a drop of more says so and does nothing.
 
 The window learns where the files are while they are dragged from the system's drop target: macOS, Windows and X11 report the drag position through ArcForge's copy of winit ([winit record](reference/winit.md), item 8), and Wayland through its copy of smithay-clipboard. On Wayland the tile follows the last position even if the list of files arrives after the pointer stops. A drop whose position the system did not report opens the files, as a drop on the window did before.
 
@@ -635,7 +635,7 @@ session without a Secret Service or a Windows service account without a
 logon session, gives the prompt no check box and keeps the password for the
 session. No store is installed on other systems.
 
-**Forget Remembered Password** (File menu) deletes the open archive's item;
+**Forget Remembered Password** (Archive menu) deletes the open archive's item;
 the open document keeps its password until it closes. **Forget All
 Remembered Passwords…** asks first, in a native alert, and deletes every
 password ArcForge remembered, including those of archives that were moved
@@ -798,7 +798,7 @@ Save and Save As keep the encryption of the archive:
 - Added and replaced files are encrypted with AES-256 under the archive's
   password when the archive has encrypted files, and written without
   encryption otherwise.
-- **File > Set Password…** stages a new password for every file, typed twice.
+- **Archive > Set Password…** stages a new password for every file, typed twice.
   On an archive with encrypted files it first asks, in a native alert,
   whether to change the password or remove it. Undo and Redo take the change
   back and forth like any other. The save decrypts each file with the old
@@ -861,7 +861,7 @@ The **CRC32** choice continues to show the checksum recorded in the archive.
 
 ### Test an archive
 
-**Test Archive** (the toolbar's Test button and File > Test Archive on macOS, the Archive menu on Windows and Linux) reads every entry of the file on disk to its end without writing anything. It checks the uncompressed size where recorded and uses the archive's integrity checks. It runs in the background like an extraction: the status bar counts the entries, and Cancel Operation (Command-period or Escape) stops it. Staged edits are not part of the file yet, so the test covers the archive as saved.
+**Test Archive** (Archive > Test Archive, and the toolbar's Test button on macOS) reads every entry of the file on disk to its end without writing anything. It checks the uncompressed size where recorded and uses the archive's integrity checks. It runs in the background like an extraction: the status bar counts the entries, and Cancel Operation (Command-period or Escape) stops it. Staged edits are not part of the file yet, so the test covers the archive as saved.
 
 A test that finds nothing wrong uses a native completion report on macOS, where the idle workspace has no persistent status strip. Windows and Linux say so in the status bar, for example “Tested “report.zip”: all 12 entries are intact.” Damaged entries, entries that could not be checked, or a test that stopped at a limit are reported in the platform's alert:
 
@@ -1552,7 +1552,7 @@ ArcForge writes the header flags RAR writes, so RAR 7.23 repairs ArcForge's
 archives from their records byte for byte and rebuilds their volumes from
 ArcForge's recovery volumes, and ArcForge does the same with RAR's.
 
-**Repair Archive…** in the File menu, **Repair…** in the alert for a damaged
+**Repair Archive…** in the Archive menu, **Repair…** in the alert for a damaged
 RAR archive, or `afc repair RAR --output FILE`, writes a repaired
 copy of a RAR 2.0 to 7 archive or volume into a new file the user chooses,
 and checks it: repaired again, its record must find nothing left to repair.
@@ -1561,12 +1561,12 @@ from the RAR 5 record found in its bytes. Damage the record does not cover,
 such as the main header of a RAR 2.0 to 4 archive, which RAR cannot repair
 either, is refused with the reason, as is an archive without a record. A
 password reads an archive whose headers are encrypted (`--ask-password`,
-`--password-stdin`). The File menu item is available only for an open
+`--password-stdin`). The menu item is available only for an open
 archive whose main header says it has a record, and Rebuild Volumes… only
 for a volume of a set; an archive with neither does not offer Repair as an
 operation, and says why.
 
-**Rebuild Volumes…** in the File menu, in the alert for a set with a missing
+**Rebuild Volumes…** in the Archive menu, in the alert for a set with a missing
 volume when recovery volumes of the set are beside it, and in the alert for
 a recovery volume, first checks the set and shows which volumes are missing
 or damaged and how many recovery volumes can be used. `afc volumes
@@ -2254,7 +2254,7 @@ If an app already received a file and ArcForge cannot record an accepted drop, A
 
 A file dropped into an editor can also be updated in the archive. When ArcForge detects a save, **Update** stages the approved version, and **Save** writes it. If the archive was closed, ArcForge checks that the original still matches before reopening it. It can also offer an eligible edit for recovery at the next launch.
 
-**New Folder** stages an empty folder inside the selected folder, or in the open folder when no single folder is selected. It is on the toolbar, in the File menu with Shift-Command-N on macOS, and in the archive menu with Ctrl+Shift+N on Windows and Linux. The new row is selected with its name editor open. The default name is the platform file manager's: "untitled folder" on macOS, "New folder" on Windows and "Untitled Folder" on Linux, numbered when it is taken. Return or Enter applies a typed name; Escape keeps the default. Creating and naming are separate Undo steps. Files can be moved into a new folder, a new folder follows a move or rename of its parent, and deleting the parent removes it in the same step. The name must be portable and must not match an existing file or folder in any case or Unicode form. The next save writes each new folder as an explicit directory record: Stored, empty, a UTF-8 name, Unix mode 0755, the save time in the system time zone in the MS-DOS date fields (which ZIP readers take as local time; UTC when the zone cannot be determined), and the UTC time in an extended timestamp, left out after January 2038 because many readers treat it as a signed 32-bit count. The save checks each folder path again, so a move or rename cannot stage a path that New Folder would refuse. Extraction before the save does not create staged empty folders. The CLI takes `--name NAME`, an optional `--parent FOLDER` (default: the archive root) and `--output ZIP` or `--in-place`.
+**New Folder** stages an empty folder inside the selected folder, or in the open folder when no single folder is selected. It is on the toolbar and in the Archive menu, with Shift-Command-N on macOS and Ctrl+Shift+N on Windows and Linux. The new row is selected with its name editor open. The default name is the platform file manager's: "untitled folder" on macOS, "New folder" on Windows and "Untitled Folder" on Linux, numbered when it is taken. Return or Enter applies a typed name; Escape keeps the default. Creating and naming are separate Undo steps. Files can be moved into a new folder, a new folder follows a move or rename of its parent, and deleting the parent removes it in the same step. The name must be portable and must not match an existing file or folder in any case or Unicode form. The next save writes each new folder as an explicit directory record: Stored, empty, a UTF-8 name, Unix mode 0755, the save time in the system time zone in the MS-DOS date fields (which ZIP readers take as local time; UTC when the zone cannot be determined), and the UTC time in an extended timestamp, left out after January 2038 because many readers treat it as a signed 32-bit count. The save checks each folder path again, so a move or rename cannot stage a path that New Folder would refuse. Extraction before the save does not create staged empty folders. The CLI takes `--name NAME`, an optional `--parent FOLDER` (default: the archive root) and `--output ZIP` or `--in-place`.
 
 **Adding files from disk** uses the native picker and review dialog on the
 desktop. The review lists the proposed changes and any skips. The archive
@@ -2390,7 +2390,7 @@ The Free edition has no Cut of rows, as it has no moving of entries. ArcForge Un
 
 Opening another archive, Close Archive, closing the window and Quit all go through one decision when edits are staged. A native alert asks **Save**, **Don't Save** or **Cancel**: an AppKit sheet on the window on macOS, where Don't Save is drawn as AppKit's own close alert draws it, while Discard Changes and Revert are drawn in red as destructive actions (#503); on Windows a task dialog owned by the window, with the question as its main instruction, no icon, and Alt+S and Alt+N for Save and Don't Save; on Linux a libadwaita message dialog attached to the window, with the question as its heading and Cancel, Don't Save (in the destructive style) and Save (the suggested action) from left to right. Return chooses Save on Windows and Linux; in an alert that loses data it chooses Cancel. Save runs the ordinary save first and continues the transition once, after it succeeds; a failed or cancelled save, or a cancelled Save panel, keeps the document and drops the transition. While the alert or its save is pending, repeated close events, Quit and a second Open are ignored rather than asked again. If the archive changed on disk, so that it cannot be saved, the alert offers **Discard Changes** or **Cancel** instead. On Linux the dialog comes from the `arcforge-alert-gtk` helper next to the application; under KDE Plasma on X11 it is a kdialog question in the Plasma style, with Save first and as the default. Without GTK 4 and libadwaita it falls back to a zenity question, which only zenity 3 attaches to the window. When the alert cannot be shown at all (on Linux without the helper's libraries and without `zenity`), ArcForge says so and keeps the document; repeating the action without new edits discards them.
 
-**Revert to Saved** (File menu on macOS, Archive menu on Windows and Linux) reloads the archive from disk. With staged edits it asks Revert or Cancel first. The document, its staged edits and its undo history stay until the reload succeeds; a failed reload keeps all of them and reports the error. The status says whether the file on disk had changed after it was opened.
+**Revert to Saved** in the File menu reloads the archive from disk. With staged edits it asks Revert or Cancel first. The document, its staged edits and its undo history stay until the reload succeeds; a failed reload keeps all of them and reports the error. The status says whether the file on disk had changed after it was opened.
 
 Choose **Save** (Command-S on macOS, Ctrl+S on Windows and Linux) to replace the opened archive with the edited one. No panel appears. **Save As…** (Shift-Command-S, Ctrl+Shift+S) asks for a name in the system file panel. The system panel asks before it returns an existing name, so a confirmed name is replaced. ArcForge checks whether the name exists when the save starts, not when the panel closes: a file that another process creates at that name in between is replaced too, and one created after the check is refused. After either save the workspace opens the saved archive with a fresh undo history. A failure or cancellation before the commit keeps the staged edits and leaves the source and the chosen file unchanged.
 
@@ -2560,15 +2560,14 @@ agree with its verdict on the source.
 
 #### ZIP write limits
 
-Open **ZIP Write Limits…** from the macOS File menu or the desktop archive
-menu on Windows and Linux. In **New Archive**, the same option is in the ZIP
+Open **ZIP Write Limits…** from the Archive menu. In **New Archive**, the same option is in the ZIP
 review's Options…, and in the first alert after the limits refused an input.
 The system dialog shows the three profiles, marks
 the active one and offers the other two as its buttons (**Remove Limits**,
 **Use Standard**, **Use Large Archives**). Cancel keeps your choice. ArcForge
 remembers an explicit change for subsequent ZIP writes. Windows writes the
 command, the dialog title and its buttons in sentence case, as the rest of its
-File menu and New Archive's dialogs: **ZIP write limits…**, **Remove limits**,
+menus and New Archive's dialogs: **ZIP write limits…**, **Remove limits**,
 **Use standard** and **Use large archives** (#502).
 
 | Profile | Each entry | Total input | Cumulative reads | Time | Entries |
@@ -2664,7 +2663,7 @@ show dashes in **Packed** and **Ratio** until the save succeeds.
 
 ### Portable cleanup
 
-Choose **Portable Cleanup…** in the macOS File menu or in the archive's
+Choose **Portable Cleanup…** in the Archive menu, or in the archive's
 background menu on Windows and Linux. The system dialog lists the entries
 proposed for removal, the metadata in them, and the reasons for keeping
 unverified candidates. **Stage Removals** is one undoable edit. Undo removes
@@ -2774,7 +2773,7 @@ Before creating output, validate the complete selected set. Require resolved fil
 
 Accept only portable relative archive paths. Reject absolute/drive/UNC syntax, backslashes, empty or dot/dot-dot components, controls, alternate-stream syntax, reserved Windows characters/device names, trailing dots/spaces, and the names of ArcForge's extraction stages (`.arcforge-extract-`, `.arcforge-folder-`, `.arcforge-link-` or `.arcforge-spool-` and 32 lowercase hexadecimal digits, with `.part` for a Windows replacement), because a later run removes such a folder as one a crash left. Limit depth and lengths. Build collision keys using canonical decomposition and Unicode default case folding, then reject duplicates, case/canonical-normalization aliases, differing parent spellings, and file/directory-prefix conflicts. This deliberately conservative policy is the same on all OSes, including case-sensitive filesystems. It never silently renames or discards entries and does not normalize the spelling written to disk.
 
-One product decision (#494, #553) concerns the AppleDouble files that macOS writes into archives: `._name` beside `name`, `__MACOSX/folder/._name` for `folder/name`, and `._.` for the folder it is in. In every format, those that hold only macOS metadata and describe exactly one item follow a setting, **File > macOS Metadata in Archives…** in the desktop and `extract --apple-double apply|keep|skip` in the CLI ([macOS metadata in archives](apple-double.md)). **Apply to Files** (`apply`, macOS only and the default there) sets them as the extended attributes, Finder info and resource fork of the file or folder the extraction writes; **Leave Out** (`skip`, the default on Windows and Linux) neither applies nor writes them. With either, they are not outputs, and the trailing dot of `._.` is therefore not refused; its folder part still passes this policy, and a `__MACOSX` folder that held only such files is not created. **Keep as ._ Files** (`keep`, every system) makes each member an ordinary output written with its exact bytes, under this policy, the conflict choices and the placement like any other file; `._.` is then refused by this policy like any name that ends in a dot, and is reported as not written (`trailing_dot`) instead of stopping the extraction. Each choice keeps the rule above, because the review and the report name every member and what happened to it: applied, kept as a file or left out, with the reason. Any other name this policy refuses is still refused, and nothing is written under a changed name without the user's choice. A member counts as metadata only when it passes the test [portable cleanup](#portable-cleanup) uses, with no data fork, unknown record, overlap or unclaimed bytes; anything else named `._…`, and any member that is ambiguous, has no item or cannot be read, is an ordinary file whatever the setting, so a `._.` that holds more than metadata is refused like any name that ends in a dot.
+One product decision (#494, #553) concerns the AppleDouble files that macOS writes into archives: `._name` beside `name`, `__MACOSX/folder/._name` for `folder/name`, and `._.` for the folder it is in. In every format, those that hold only macOS metadata and describe exactly one item follow a setting, **Archive > macOS Metadata in Archives…** in the desktop and `extract --apple-double apply|keep|skip` in the CLI ([macOS metadata in archives](apple-double.md)). **Apply to Files** (`apply`, macOS only and the default there) sets them as the extended attributes, Finder info and resource fork of the file or folder the extraction writes; **Leave Out** (`skip`, the default on Windows and Linux) neither applies nor writes them. With either, they are not outputs, and the trailing dot of `._.` is therefore not refused; its folder part still passes this policy, and a `__MACOSX` folder that held only such files is not created. **Keep as ._ Files** (`keep`, every system) makes each member an ordinary output written with its exact bytes, under this policy, the conflict choices and the placement like any other file; `._.` is then refused by this policy like any name that ends in a dot, and is reported as not written (`trailing_dot`) instead of stopping the extraction. Each choice keeps the rule above, because the review and the report name every member and what happened to it: applied, kept as a file or left out, with the reason. Any other name this policy refuses is still refused, and nothing is written under a changed name without the user's choice. A member counts as metadata only when it passes the test [portable cleanup](#portable-cleanup) uses, with no data fork, unknown record, overlap or unclaimed bytes; anything else named `._…`, and any member that is ambiguous, has no item or cannot be read, is an ordinary file whatever the setting, so a `._.` that holds more than metadata is refused like any name that ends in a dot.
 
 ### Existing folders and conflicts
 
@@ -2903,7 +2902,7 @@ The CP437 table in `crates/core/src/archive/names.rs` is adapted from [`src/cp43
 
 `info` now exposes the shared current-document/selection property projection,
 including actual provider capabilities and explicit unknown fields. The desktop
-inspector and **File → Export Listing…** use the same model. The CLI
+inspector and **Archive → Export Listing…** use the same model. The CLI
 `export listing ZIP --output FILE --format csv|text [--entry ID]` publishes a
 new listing without reading payloads or changing the source. The [listing
 contract](archive-listings.md) defines scope/order, duplicate IDs, unresolved

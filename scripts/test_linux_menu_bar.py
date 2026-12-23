@@ -10,19 +10,22 @@ class LinuxMenuBarTest(unittest.TestCase):
         for desktops in ("", "GNOME", "KDE-like", "ubuntu:GNOME"):
             with self.subTest(desktops=desktops):
                 self.assertEqual(menu_bar(desktops), [
-                    ("f", "File"), ("e", "Edit"), ("v", "View"), ("g", "Go"), ("h", "Help"),
+                    ("f", "File"), ("e", "Edit"), ("v", "View"), ("g", "Go"),
+                    ("a", "Archive"), ("h", "Help"),
                 ])
                 self.assertEqual(go_round_trip(desktops), [
-                    ("Right", "Help"), ("Right", "File"), ("Left", "Help"), ("Left", "Go"),
+                    ("Right", "Archive"), ("Right", "Help"), ("Right", "File"),
+                    ("Left", "Help"), ("Left", "Archive"), ("Left", "Go"),
                 ])
 
-    def test_plasma_adds_settings_between_go_and_help_in_both_directions(self):
+    def test_plasma_adds_settings_between_archive_and_help_in_both_directions(self):
         for desktops in ("KDE", "ubuntu:kde", "KDE:Other"):
             with self.subTest(desktops=desktops):
                 self.assertEqual(menu_bar(desktops), [
-                    ("f", "File"), ("e", "Edit"), ("v", "View"), ("g", "Go"), ("s", "Settings"), ("h", "Help"),
+                    ("f", "File"), ("e", "Edit"), ("v", "View"), ("g", "Go"),
+                    ("a", "Archive"), ("s", "Settings"), ("h", "Help"),
                 ])
                 self.assertEqual(go_round_trip(desktops), [
-                    ("Right", "Settings"), ("Right", "Help"), ("Right", "File"),
-                    ("Left", "Help"), ("Left", "Settings"), ("Left", "Go"),
+                    ("Right", "Archive"), ("Right", "Settings"), ("Right", "Help"), ("Right", "File"),
+                    ("Left", "Help"), ("Left", "Settings"), ("Left", "Archive"), ("Left", "Go"),
                 ])

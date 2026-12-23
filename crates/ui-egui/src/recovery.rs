@@ -1,6 +1,6 @@
-//! RAR recovery data on the desktop (#83). File > Rebuild Volumes checks a
+//! RAR recovery data on the desktop (#83). Archive > Rebuild Volumes checks a
 //! volume set against its recovery volumes (.rev) and rebuilds the missing
-//! and damaged volumes from them; File > Repair Archive writes a repaired
+//! and damaged volumes from them; Archive > Repair Archive writes a repaired
 //! copy of an archive from its recovery record. The alert about a file
 //! that did not open offers the same two steps where they can help.
 //!
@@ -58,25 +58,25 @@ fn label(title: &'static str, sentence: &'static str) -> &'static str {
     }
 }
 
-/// File > Repair Archive.
+/// Archive > Repair Archive.
 pub(super) fn repair_title() -> &'static str {
     label("Repair Archive…", "Repair archive…")
 }
 
-/// File > Rebuild Volumes.
+/// Archive > Rebuild Volumes.
 pub(super) fn rebuild_title() -> &'static str {
     label("Rebuild Volumes…", "Rebuild volumes…")
 }
 
-/// Where Repair Archive is, for a sentence: "File > Repair Archive", in the
+/// Where Repair Archive is, for a sentence: "Archive > Repair Archive", in the
 /// platform's capitalization and without the ellipsis.
 pub(super) fn repair_menu_path() -> String {
-    format!("File > {}", repair_title().trim_end_matches('…'))
+    format!("Archive > {}", repair_title().trim_end_matches('…'))
 }
 
 /// Where Rebuild Volumes is, for a sentence, as [`repair_menu_path`].
 pub(super) fn rebuild_menu_path() -> String {
-    format!("File > {}", rebuild_title().trim_end_matches('…'))
+    format!("Archive > {}", rebuild_title().trim_end_matches('…'))
 }
 
 /// The work a recovery task does on the worker.
@@ -251,7 +251,7 @@ enum AlertStage {
     },
 }
 
-/// File > Rebuild Volumes and File > Repair Archive.
+/// Archive > Rebuild Volumes and Archive > Repair Archive.
 #[derive(Default)]
 pub(super) struct RecoveryState {
     /// What runs on the worker, and whether Cancel was requested.
@@ -728,7 +728,7 @@ pub(super) fn repaired_name(source: &Path) -> String {
 }
 
 impl ArchiveWorkspace {
-    /// File > Repair Archive and File > Rebuild Volumes: the open archive's
+    /// Archive > Repair Archive and Archive > Rebuild Volumes: the open archive's
     /// provider repairs its format, as RAR does, the archive has the
     /// recovery data the step needs, a recovery record to repair from or a
     /// volume set to rebuild, and no alert of an earlier check or repair is
@@ -762,7 +762,7 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// File > Rebuild Volumes, or Rebuild Volumes… in the alert about a
+    /// Archive > Rebuild Volumes, or Rebuild Volumes… in the alert about a
     /// file that did not open: check the set of `path` on the worker.
     pub(super) fn start_rebuild(&mut self, path: PathBuf, context: &egui::Context) {
         if !self.has(arcforge_core::EditionFeature::Creating) {
@@ -784,7 +784,7 @@ impl ArchiveWorkspace {
         });
     }
 
-    /// File > Repair Archive, or Repair… in the alert about a file that did
+    /// Archive > Repair Archive, or Repair… in the alert about a file that did
     /// not open: choose the repaired copy's name in the save panel.
     pub(super) fn start_repair(&mut self, source: PathBuf) {
         if !self.has(arcforge_core::EditionFeature::Creating) {

@@ -1,4 +1,4 @@
-//! File > Set Password… of an open ZIP or 7z: a new password for every
+//! Archive > Set Password… of an open ZIP or 7z: a new password for every
 //! file, or none, staged like the other changes, so Undo takes it back and
 //! the next save writes it. The new password is typed twice in the
 //! platform's prompt; whether to change or remove one the archive has is a

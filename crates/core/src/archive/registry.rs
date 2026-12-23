@@ -2180,8 +2180,8 @@ impl ArchiveSnapshot {
         self.session.password_status()
     }
 
-    /// What recovery data can do for the archive: File > Repair Archive
-    /// needs its record, File > Rebuild Volumes a volume set.
+    /// What recovery data can do for the archive: Archive > Repair Archive
+    /// needs its record, Archive > Rebuild Volumes a volume set.
     pub fn recovery_data(&self) -> RecoveryData {
         self.session.recovery_data()
     }

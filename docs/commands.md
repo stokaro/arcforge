@@ -49,44 +49,15 @@ and **Eject**, and with **Stop Reading** while a program waits for a file. See
 | File › Archive Folders | No Open Folders |  |
 | File | Quick Look | Command-Y |
 | File | Close Archive | Command-W |
-| File | Extract All… | Command-R |
-| File | Extract Selected… | Shift-Command-R |
-| File › Extract with Preset | Edit Presets… |  |
 | File | Save | Command-S |
 | File | Save As… | Shift-Command-S |
-| File | Collect Copied Files |  |
-| File | New Archive from Collection… |  |
-| File | Clear Collection |  |
-| File | Direct Mode |  |
-| File | Convert Archive… |  |
-| File | ZIP Write Limits… |  |
-| File | macOS Metadata in Archives… |  |
 | File | Rename… |  |
 | File | Move To… |  |
 | File | Revert to Saved |  |
-| File | New Folder | Shift-Command-N |
-| File | Add Files… | Command-D |
-| File | Add Folder… |  |
-| File › Update from Disk | Update Files… |  |
-| File › Update from Disk | Update Folder… |  |
-| File › Update from Disk | Freshen Files… |  |
-| File › Update from Disk | Freshen Folder… |  |
-| File › Update from Disk | Synchronize Folder… |  |
-| File › Export Listing › Full Archive | CSV… |  |
-| File › Export Listing › Full Archive | Text… |  |
-| File › Export Listing › Current View | CSV… |  |
-| File › Export Listing › Current View | Text… |  |
-| File › Export Listing › Selection | CSV… |  |
-| File › Export Listing › Selection | Text… |  |
-| File | Test Archive | Command-T |
-| File | Repair Archive… |  |
-| File | Rebuild Volumes… |  |
-| File | Portable Cleanup… |  |
-| File | Set Password… |  |
-| File | Forget Remembered Password |  |
-| File | Forget All Remembered Passwords… |  |
-| File | Filename Encoding… | Shift-Command-E |
-| File | Convert Filenames to UTF-8… |  |
+| File | Direct Mode |  |
+| File | Collect Copied Files |  |
+| File | New Archive from Collection… |  |
+| File | Clear Collection |  |
 | File | Cancel Operation | Command-Period |
 | Edit | Undo | Command-Z |
 | Edit | Redo | Shift-Command-Z |
@@ -164,6 +135,35 @@ and **Eject**, and with **Stop Reading** while a program waits for a file. See
 | Go | Forward | Command-] |
 | Go | Open | Command-Down Arrow |
 | Go | Enclosing Folder | Command-Up Arrow |
+| Archive | Extract All… | Command-R |
+| Archive | Extract Selected… | Shift-Command-R |
+| Archive › Extract with Preset | Edit Presets… |  |
+| Archive | New Folder | Shift-Command-N |
+| Archive | Add Files… | Command-D |
+| Archive | Add Folder… |  |
+| Archive › Update from Disk | Update Files… |  |
+| Archive › Update from Disk | Update Folder… |  |
+| Archive › Update from Disk | Freshen Files… |  |
+| Archive › Update from Disk | Freshen Folder… |  |
+| Archive › Update from Disk | Synchronize Folder… |  |
+| Archive | Test Archive | Command-T |
+| Archive | Repair Archive… |  |
+| Archive | Rebuild Volumes… |  |
+| Archive | Convert Archive… |  |
+| Archive | Portable Cleanup… |  |
+| Archive › Export Listing › Full Archive | CSV… |  |
+| Archive › Export Listing › Full Archive | Text… |  |
+| Archive › Export Listing › Current View | CSV… |  |
+| Archive › Export Listing › Current View | Text… |  |
+| Archive › Export Listing › Selection | CSV… |  |
+| Archive › Export Listing › Selection | Text… |  |
+| Archive | Set Password… |  |
+| Archive | Forget Remembered Password |  |
+| Archive | Forget All Remembered Passwords… |  |
+| Archive | Filename Encoding… | Shift-Command-E |
+| Archive | Convert Filenames to UTF-8… |  |
+| Archive | ZIP Write Limits… |  |
+| Archive | macOS Metadata in Archives… |  |
 | Window | Minimize | Command-M |
 | Window | Zoom |  |
 | Window | Activity | Option-Command-0 |
@@ -197,44 +197,17 @@ folders](automation.md#read-an-archive-as-a-folder-on-windows).
 | File | Open as… |  |
 | File | Open as folder |  |
 | File | Close archive | Ctrl+W |
+| File | Save | Ctrl+S |
+| File | Save as… | Ctrl+Shift+S |
 | File | Revert to saved |  |
 | File | Rename archive… |  |
 | File › Move archive to | Move to Recycle Bin |  |
 | File › Move archive to | Other folder… |  |
 | File › Move archive to | Edit places… |  |
-| File | Save | Ctrl+S |
-| File | Save as… | Ctrl+Shift+S |
+| File | Direct mode |  |
 | File | Collect copied files |  |
 | File | New archive from collection… |  |
 | File | Clear collection |  |
-| File | Direct mode |  |
-| File | Convert archive… |  |
-| File › Extract | Extract selected… |  |
-| File › Extract | Extract all… |  |
-| File › Extract with preset | Edit presets… |  |
-| File | Test archive | Ctrl+T |
-| File | Repair archive… |  |
-| File | Rebuild volumes… |  |
-| File › Export listing › Full archive | CSV… |  |
-| File › Export listing › Full archive | Text… |  |
-| File › Export listing › Current view | CSV… |  |
-| File › Export listing › Current view | Text… |  |
-| File › Export listing › Selection | CSV… |  |
-| File › Export listing › Selection | Text… |  |
-| File | Add folder… |  |
-| File | Add files… | Ctrl+D |
-| File › Update from disk | Update files… |  |
-| File › Update from disk | Update folder… |  |
-| File › Update from disk | Freshen files… |  |
-| File › Update from disk | Freshen folder… |  |
-| File › Update from disk | Synchronize folder… |  |
-| File | New folder | Ctrl+Shift+N |
-| File | Portable cleanup… |  |
-| File | Filename encoding… |  |
-| File | Convert filenames to UTF-8… |  |
-| File | Set password… |  |
-| File | ZIP write limits… |  |
-| File | macOS metadata in archives… |  |
 | File | Settings… | Ctrl+, |
 | File | Cancel operation |  |
 | File | Exit |  |
@@ -303,6 +276,33 @@ folders](automation.md#read-an-archive-as-a-folder-on-windows).
 | Go | Forward | Alt+Right |
 | Go | Open | Enter |
 | Go | Enclosing folder | Alt+Up |
+| Archive | Extract all… |  |
+| Archive | Extract selected… |  |
+| Archive › Extract with preset | Edit presets… |  |
+| Archive | New folder | Ctrl+Shift+N |
+| Archive | Add files… | Ctrl+D |
+| Archive | Add folder… |  |
+| Archive › Update from disk | Update files… |  |
+| Archive › Update from disk | Update folder… |  |
+| Archive › Update from disk | Freshen files… |  |
+| Archive › Update from disk | Freshen folder… |  |
+| Archive › Update from disk | Synchronize folder… |  |
+| Archive | Test archive | Ctrl+T |
+| Archive | Repair archive… |  |
+| Archive | Rebuild volumes… |  |
+| Archive | Convert archive… |  |
+| Archive | Portable cleanup… |  |
+| Archive › Export listing › Full archive | CSV… |  |
+| Archive › Export listing › Full archive | Text… |  |
+| Archive › Export listing › Current view | CSV… |  |
+| Archive › Export listing › Current view | Text… |  |
+| Archive › Export listing › Selection | CSV… |  |
+| Archive › Export listing › Selection | Text… |  |
+| Archive | Set password… |  |
+| Archive | Filename encoding… |  |
+| Archive | Convert filenames to UTF-8… |  |
+| Archive | ZIP write limits… |  |
+| Archive | macOS metadata in archives… |  |
 | Help | View help | F1 |
 | Help | Release notes |  |
 | Help | License and notices |  |
@@ -336,44 +336,17 @@ for the requirements and limits.
 | File | Open As… |  |
 | File | Open as Folder |  |
 | File | Close Archive | Ctrl+W |
+| File | Save | Ctrl+S |
+| File | Save As… | Ctrl+Shift+S |
 | File | Revert to Saved |  |
 | File | Rename Archive… |  |
 | File › Move Archive To | Move to Trash |  |
 | File › Move Archive To | Other Folder… |  |
 | File › Move Archive To | Edit Places… |  |
-| File | Save | Ctrl+S |
-| File | Save As… | Ctrl+Shift+S |
+| File | Direct Mode |  |
 | File | Collect Copied Files |  |
 | File | New Archive from Collection… |  |
 | File | Clear Collection |  |
-| File | Direct Mode |  |
-| File | Convert Archive… |  |
-| File › Extract | Extract Selected… |  |
-| File › Extract | Extract All… |  |
-| File › Extract with Preset | Edit Presets… |  |
-| File | Test Archive | Ctrl+T |
-| File | Repair Archive… |  |
-| File | Rebuild Volumes… |  |
-| File › Export Listing › Full Archive | CSV… |  |
-| File › Export Listing › Full Archive | Text… |  |
-| File › Export Listing › Current View | CSV… |  |
-| File › Export Listing › Current View | Text… |  |
-| File › Export Listing › Selection | CSV… |  |
-| File › Export Listing › Selection | Text… |  |
-| File | Add Folder… |  |
-| File | Add Files… | Ctrl+D |
-| File › Update from Disk | Update Files… |  |
-| File › Update from Disk | Update Folder… |  |
-| File › Update from Disk | Freshen Files… |  |
-| File › Update from Disk | Freshen Folder… |  |
-| File › Update from Disk | Synchronize Folder… |  |
-| File | New Folder | Ctrl+Shift+N |
-| File | Portable Cleanup… |  |
-| File | Filename Encoding… |  |
-| File | Convert Filenames to UTF-8… |  |
-| File | Set Password… |  |
-| File | ZIP Write Limits… |  |
-| File | macOS Metadata in Archives… |  |
 | File | Cancel Operation |  |
 | File | Quit | Ctrl+Q |
 | Edit | Undo | Ctrl+Z |
@@ -442,6 +415,33 @@ for the requirements and limits.
 | Go | Forward | Alt+Right |
 | Go | Open | Enter |
 | Go | Enclosing Folder | Alt+Up |
+| Archive | Extract All… |  |
+| Archive | Extract Selected… |  |
+| Archive › Extract with Preset | Edit Presets… |  |
+| Archive | New Folder | Ctrl+Shift+N |
+| Archive | Add Files… | Ctrl+D |
+| Archive | Add Folder… |  |
+| Archive › Update from Disk | Update Files… |  |
+| Archive › Update from Disk | Update Folder… |  |
+| Archive › Update from Disk | Freshen Files… |  |
+| Archive › Update from Disk | Freshen Folder… |  |
+| Archive › Update from Disk | Synchronize Folder… |  |
+| Archive | Test Archive | Ctrl+T |
+| Archive | Repair Archive… |  |
+| Archive | Rebuild Volumes… |  |
+| Archive | Convert Archive… |  |
+| Archive | Portable Cleanup… |  |
+| Archive › Export Listing › Full Archive | CSV… |  |
+| Archive › Export Listing › Full Archive | Text… |  |
+| Archive › Export Listing › Current View | CSV… |  |
+| Archive › Export Listing › Current View | Text… |  |
+| Archive › Export Listing › Selection | CSV… |  |
+| Archive › Export Listing › Selection | Text… |  |
+| Archive | Set Password… |  |
+| Archive | Filename Encoding… |  |
+| Archive | Convert Filenames to UTF-8… |  |
+| Archive | ZIP Write Limits… |  |
+| Archive | macOS Metadata in Archives… |  |
 | Settings (Plasma) | Configure ArcForge… | Ctrl+, |
 | Help | Help | F1 |
 | Help | Release Notes |  |

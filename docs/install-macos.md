@@ -208,7 +208,7 @@ nothing it was writing is kept. Two examples:
   Finder) → Create Archive, with a folder → Test Archive. Test Archive takes
   the new archive; with Stop If Damaged on, the shortcut ends if it is
   damaged.
-- **Extract into a chosen folder.** Select File → Extract Archive, with the
+- **Extract into a chosen folder.** Select Archive → Extract Archive, with the
   folder to extract into. The action gives the new folder to the next
   action.
 

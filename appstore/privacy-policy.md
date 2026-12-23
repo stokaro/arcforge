@@ -40,8 +40,8 @@ locations and permission to reopen a file or folder after restarting the app.
 
 In the paid app, remembering archive passwords is optional. When you select
 the password prompt's remember option, ArcForge uses the macOS credential store.
-Choose **File > Forget Remembered Password** to remove a saved password or
-**File > Forget All Remembered Passwords** to remove all of ArcForge's saved
+Choose **Archive > Forget Remembered Password** to remove a saved password or
+**Archive > Forget All Remembered Passwords** to remove all of ArcForge's saved
 passwords. Closing an archive ends the active password session. A password
 you chose to remember remains in the credential store.
 

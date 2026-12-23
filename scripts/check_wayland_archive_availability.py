@@ -153,10 +153,10 @@ def replay(application, output, source):
             current["toolbar"] = verify_items(expected, BUTTON_ROLES)
             assert selected(marker), marker
             capture(f"{case}-01-toolbar")
-            current["file_menu"] = menu("f", {
-                "Add Files…": writable, "Save": False, "Save As…": False,
-                "Test Archive": True,
-            }, f"{case}-02-file-menu")
+            current["file_menu"] = menu("f", {"Save": False, "Save As…": False}, f"{case}-02-file-menu")
+            current["archive_menu"] = menu("a", {
+                "Add Files…": writable, "Test Archive": True,
+            }, f"{case}-02-archive-menu")
             current["edit_menu"] = menu("e", {
                 "Delete": writable, "Rename…": writable, "Select All": True,
             }, f"{case}-03-edit-menu", selection=marker)
