@@ -287,6 +287,7 @@ fn a_refresh_never_retargets_a_menu_item_or_a_command_search_result() {
             path: "/test/archive-AB12cd".into(),
         },
         label: "Notes.zip".into(),
+        origin: None,
         read: None,
     };
     let unmount = |workspace: &ArchiveWorkspace| {
@@ -544,6 +545,7 @@ fn closing_a_folder_checks_the_chosen_windows_view_again() {
                     path: r"C:\Archives\Test.zip".into(),
                 },
                 label: "Test.zip".into(),
+                origin: None,
                 read: None,
             }]
         },
