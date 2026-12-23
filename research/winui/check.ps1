@@ -45,6 +45,7 @@ function Start-ArcForge {
     $start.RedirectStandardError = $true
     $start.WorkingDirectory = [IO.Path]::GetFullPath($Output)
     $start.Environment['ARCFORGE_PORTABLE_HOME'] = $settings
+    $start.Environment['ARCFORGE_WINUI'] = '1'
     $start.Environment['TEMP'] = $temporary
     $start.Environment['TMP'] = $temporary
     $start.ArgumentList.Add('--')

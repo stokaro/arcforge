@@ -352,6 +352,22 @@ struct DesktopApp {
 }
 
 impl DesktopApp {
+    /// Take the results of the background work of a second window that eframe
+    /// does not show, so that notifications and later actions do not wait.
+    /// `_frame` belongs to the first window.
+    fn finish_work_unseen(&mut self, context: &eframe::egui::Context, _frame: &eframe::Frame) {
+        #[cfg(target_os = "linux")]
+        self.native_shell
+            .poll_linux_extraction_progress(&mut self.workspace, context);
+        self.workspace.poll_background(context);
+        // An open progress window knows its owner and does not need the frame.
+        #[cfg(target_os = "linux")]
+        if self.native_shell.linux_extraction_progress_active() {
+            self.native_shell
+                .sync_linux_extraction_progress(&mut self.workspace, context, _frame);
+        }
+    }
+
     /// Show Settings, Activity and the other form windows, and apply what
     /// the user did there.
     #[cfg(any(windows, target_os = "macos"))]

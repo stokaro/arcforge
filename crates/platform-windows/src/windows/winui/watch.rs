@@ -1,6 +1,6 @@
 //! What the ArcForge window must do while a surface is open over it.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
@@ -9,9 +9,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     KillTimer, SC_KEYMENU, SetTimer, WM_DESTROY, WM_SYSCOMMAND, WM_TIMER,
 };
 
-/// The subclass ID and the timer ID. The other subclasses of the window have
-/// their own procedures.
-const ID: usize = 0x7a31;
+/// The first subclass ID and timer ID. Each watch has its own: a dialog can
+/// open before the menu that led to it has ended. The other subclasses of the
+/// window have their own procedures.
+const FIRST_ID: usize = 0x7a31;
 
 /// Handles the messages of the ArcForge window before ArcForge does.
 pub(super) trait Watcher {
@@ -28,6 +29,7 @@ const PERIOD: u32 = 50;
 
 thread_local! {
     static OPEN: RefCell<Vec<Weak<dyn Watcher>>> = const { RefCell::new(Vec::new()) };
+    static NEXT_ID: Cell<usize> = const { Cell::new(FIRST_ID) };
 }
 
 /// End every open surface.
@@ -40,29 +42,31 @@ pub(super) fn end_all() {
 
 pub(super) struct Watch {
     owner: HWND,
+    id: usize,
     /// The address that the subclass holds.
     watcher: *mut Rc<dyn Watcher>,
 }
 
 impl Watch {
-    /// Watch `owner`, a window of this thread. One surface at a time does.
+    /// Watch `owner`, a window of this thread.
     pub(super) fn start(owner: HWND, watcher: Rc<dyn Watcher>) -> Option<Self> {
         OPEN.with(|open| {
             let mut open = open.borrow_mut();
             open.retain(|watcher| watcher.strong_count() > 0);
             open.push(Rc::downgrade(&watcher));
         });
+        let id = NEXT_ID.replace(NEXT_ID.get() + 1);
         let watcher = Box::into_raw(Box::new(watcher));
         // SAFETY: `watcher` stays allocated until `drop` has removed the
         // subclass, on this same thread.
-        if unsafe { SetWindowSubclass(owner, Some(on_message), ID, watcher as usize) } == 0 {
+        if unsafe { SetWindowSubclass(owner, Some(on_message), id, watcher as usize) } == 0 {
             // SAFETY: Windows has not kept the pointer.
             drop(unsafe { Box::from_raw(watcher) });
             return None;
         }
         // SAFETY: A timer of this window, stopped in `drop`.
-        unsafe { SetTimer(owner, ID, PERIOD, None) };
-        Some(Self { owner, watcher })
+        unsafe { SetTimer(owner, id, PERIOD, None) };
+        Some(Self { owner, id, watcher })
     }
 }
 
@@ -71,8 +75,8 @@ impl Drop for Watch {
         // SAFETY: Both calls fail harmlessly for a destroyed window. No call
         // of the subclass is inside `watcher`: it holds its own reference.
         unsafe {
-            KillTimer(self.owner, ID);
-            RemoveWindowSubclass(self.owner, Some(on_message), ID);
+            KillTimer(self.owner, self.id);
+            RemoveWindowSubclass(self.owner, Some(on_message), self.id);
             drop(Box::from_raw(self.watcher));
         }
     }
@@ -83,13 +87,13 @@ unsafe extern "system" fn on_message(
     message: u32,
     wparam: WPARAM,
     lparam: LPARAM,
-    _: usize,
+    id: usize,
     watcher: usize,
 ) -> LRESULT {
     // SAFETY: `Watch` keeps the box while the subclass is installed. The
     // clone keeps the watcher if a handler ends the watch.
     let watcher = unsafe { Rc::clone(&*(watcher as *const Rc<dyn Watcher>)) };
-    if message == WM_TIMER && wparam == ID {
+    if message == WM_TIMER && wparam == id {
         watcher.tick();
         return 0;
     }

@@ -21,3 +21,6 @@ To build the feature for a computer with the Windows App Runtime 2.7 or later:
 ```sh
 cargo build --locked -p arcforge --features winui
 ```
+
+Set `ARCFORGE_WINUI=1` when you start that build. Otherwise it uses the Win32
+controls, as the builds without the feature do.

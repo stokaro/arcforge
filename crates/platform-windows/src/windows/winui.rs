@@ -55,6 +55,17 @@ struct Xaml {
     queue: DispatcherQueueController,
 }
 
+/// The environment variable that turns the trial on. The builds that CI
+/// checks have every feature, and must behave as the ones that users get.
+const SWITCH: &str = "ARCFORGE_WINUI";
+
+/// Whether this run may use WinUI.
+#[must_use]
+pub fn enabled() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os(SWITCH).is_some_and(|value| value == "1"))
+}
+
 thread_local! {
     static XAML: RefCell<Option<Result<Rc<Xaml>>>> = const { RefCell::new(None) };
 }
@@ -71,6 +82,9 @@ impl Xaml {
     /// WinUI on this thread, started by the first call. A failure is final:
     /// a dialog must not wait for the runtime again each time.
     fn of_thread() -> Result<Rc<Self>> {
+        if !enabled() {
+            return Err(format!("{SWITCH} is not set"));
+        }
         if let Some(started) = XAML.with(|slot| slot.borrow().clone()) {
             return started;
         }

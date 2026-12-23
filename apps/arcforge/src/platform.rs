@@ -897,6 +897,29 @@ impl NativeShell {
         self.inner.as_ref()?.waiting_commands()
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) fn forget_commands(&self) {
+        if let Some(shell) = &self.inner {
+            shell.forget_commands();
+        }
+    }
+
+    /// Whether the menu bar sends its commands to this window.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn shows_menus(&self) -> bool {
+        self.inner.as_ref().is_some_and(|shell| shell.shows_menus())
+    }
+
+    /// Let the menu bar send its commands to this window. False before the
+    /// window has been on the screen.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn show_menus(&self) -> bool {
+        self.inner
+            .as_ref()
+            .map(|shell| shell.show_menus())
+            .is_some()
+    }
+
     #[cfg(windows)]
     pub(crate) fn bind_archive_window(
         &mut self,

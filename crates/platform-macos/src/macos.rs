@@ -4313,6 +4313,25 @@ impl NativeShell {
         self.target.ivars().queue.borrow_mut().drain(..).collect()
     }
 
+    /// Drop the commands that wait: the archive window is closing.
+    pub fn forget_commands(&self) {
+        self.target.ivars().queue.borrow_mut().clear();
+    }
+
+    /// Whether the menu bar sends its commands to this shell.
+    #[must_use]
+    pub fn shows_menus(&self) -> bool {
+        let app = NSApplication::sharedApplication(self.target.mtm());
+        app.mainMenu()
+            .is_some_and(|menu| std::ptr::eq(&*menu, &*self.menu_observer.ivars().menu))
+    }
+
+    /// Make the menu bar send its commands to this shell. It does so by
+    /// itself when the archive window becomes the key window.
+    pub fn show_menus(&self) {
+        self.menu_observer.ivars().activate(self.target.mtm());
+    }
+
     /// Whether commands wait for [`Self::drain_commands`], and whether one of
     /// them needs the window on the screen.
     #[must_use]

@@ -19,9 +19,10 @@ They can. A prototype puts three WinUI surfaces into the real ArcForge window:
 - a `CommandBar` with three commands, under the archive.
 
 It is behind the `winui` feature of the desktop program. The feature is off by
-default, and an ordinary build does not contain the bindings, their crates or
-the code. Without the runtime, a build with the feature shows the Win32 dialog
-and menu as before.
+default, and no package has it: they do not contain the bindings, their crates
+or the code. `cargo xtask check` and `cargo xtask build` turn on every feature,
+so a build with this one uses WinUI only when `ARCFORGE_WINUI` is `1`. Without
+the runtime it then shows the Win32 dialog and menu as before.
 
 [Pictures](../../screenshots/winui/README.md) show all three in light and dark
 mode on x64 and ARM64.

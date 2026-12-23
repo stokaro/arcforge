@@ -484,6 +484,11 @@ impl TemporaryWork {
         self.on_screen.is_some()
     }
 
+    /// An alert about a copy is open, or waits for its turn.
+    pub(super) fn asks(&self) -> bool {
+        self.on_screen() || !self.questions.is_empty() || !self.blocked.is_empty()
+    }
+
     fn spawn(&mut self, job: Job) {
         self.start_job(job);
     }

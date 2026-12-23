@@ -8,6 +8,8 @@ one, so ArcForge has to run its commands anyway:
   in the Dock, also when it is the second one.
 - New Window opens a window, and the others stay in the Dock.
 - Open brings the window back, because its panel belongs there.
+- The menu bar still works after the last window that was not in the Dock has
+  closed, whichever window that was.
 - Quit ends ArcForge without showing a window that has nothing to ask. A window
   with unsaved changes comes back and asks (#968).
 
@@ -27,6 +29,7 @@ import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+TOGGLE, SETTING = "Show hidden items in Files", "show_hidden_files"
 WINDOWS = """
 tell application "System Events" to tell (first process whose unix id is %d)
     set found to {}
@@ -39,6 +42,12 @@ tell application "System Events" to tell (first process whose unix id is %d)
     end repeat
     set AppleScript's text item delimiters to linefeed
     return found as text
+end tell
+"""
+CLOSE = """
+tell application "System Events" to tell (first process whose unix id is %d)
+    set one to first window whose name contains "%s"
+    perform action "AXPress" of (first button of one whose subrole is "AXCloseButton")
 end tell
 """
 
@@ -112,8 +121,26 @@ class ArcForge:
         if not (self.window(name) or (0, False))[1]:
             raise Failed(f"{name} left the Dock: {self.windows()}")
 
-    def ends(self):
-        eventually("ArcForge did not quit", lambda: self.pid not in self.running(), 15)
+    def ends(self, unseen=False):
+        """Wait for the end, which must not show a window when `unseen`."""
+        def ended():
+            if unseen and (seen := [name for name, minimized, _ in self.windows() if not minimized]):
+                raise Failed(f"a window came back to close: {seen}")
+            return self.pid not in self.running()
+
+        eventually("ArcForge did not quit", ended, 15)
+
+    def closes_beside_the_dock(self, name, other):
+        """Close one window while the other is in the Dock, and use the menu bar."""
+        subprocess.run(["osascript", "-e", CLOSE % (self.pid, name)], check=True, capture_output=True)
+        eventually(f"{name} did not close", lambda: not self.window(name), 10)
+        self.menu("ArcForge", "Settings…")
+        eventually("Settings did not open", lambda: self.shows(TOGGLE))
+        self.stays_in_the_dock(other)
+        self.menu("File", "Close Archive")
+        eventually("Settings did not close", lambda: not self.shows(TOGGLE))
+        self.menu("ArcForge", "Quit ArcForge")
+        self.ends(unseen=True)
 
     def settings(self):
         path = next(self.home.rglob("settings.json"), None)
@@ -131,16 +158,15 @@ def eventually(problem, test, seconds=30):
 
 def check(arcforge, archives, step):
     one, two = archives
-    toggle, setting = "Show hidden items in Files", "show_hidden_files"
 
     with step("Settings of a window in the Dock"):
         arcforge.open(one)
         arcforge.minimize(one.name)
         arcforge.menu("ArcForge", "Settings…")
-        eventually("Settings did not open", lambda: arcforge.shows(toggle))
+        eventually("Settings did not open", lambda: arcforge.shows(TOGGLE))
         arcforge.stays_in_the_dock(one.name)
         arcforge.menu("File", "Close Archive")
-        eventually("Settings did not close", lambda: not arcforge.shows(toggle))
+        eventually("Settings did not close", lambda: not arcforge.shows(TOGGLE))
 
     with step("New Window beside a window in the Dock"):
         before = len(arcforge.windows())
@@ -152,14 +178,14 @@ def check(arcforge, archives, step):
         arcforge.open(two)
         arcforge.minimize_all()
         arcforge.menu("ArcForge", "Settings…")
-        eventually("Settings did not open", lambda: arcforge.shows(toggle))
+        eventually("Settings did not open", lambda: arcforge.shows(TOGGLE))
         arcforge.stays_in_the_dock(two.name)
-        old = arcforge.settings().get(setting, False)
-        arcforge.press(toggle)
-        eventually("the setting was not kept", lambda: arcforge.settings().get(setting, False) != old, 10)
+        old = arcforge.settings().get(SETTING, False)
+        arcforge.press(TOGGLE)
+        eventually("the setting was not kept", lambda: arcforge.settings().get(SETTING, False) != old, 10)
         arcforge.stays_in_the_dock(two.name)
         arcforge.menu("File", "Close Archive")
-        eventually("Settings did not close", lambda: not arcforge.shows(toggle))
+        eventually("Settings did not close", lambda: not arcforge.shows(TOGGLE))
 
     with step("Open brings the window back"):
         arcforge.minimize_all()
@@ -171,12 +197,25 @@ def check(arcforge, archives, step):
     with step("Quit with nothing to ask"):
         arcforge.minimize_all()
         arcforge.menu("ArcForge", "Quit ArcForge")
-        arcforge.ends()
+        arcforge.ends(unseen=True)
+
+    with step("Close the first window beside one in the Dock"):
+        arcforge.open(one)
+        arcforge.menu("File", "New Window")
+        eventually("no window opened", lambda: arcforge.window("Untitled"))
+        arcforge.minimize("Untitled")
+        arcforge.closes_beside_the_dock(one.name, "Untitled")
+
+    with step("Close the second window beside the first in the Dock"):
+        arcforge.open(one, two)
+        arcforge.open(one)
+        arcforge.minimize(one.name)
+        arcforge.closes_beside_the_dock(two.name, one.name)
 
     with step("Quit with unsaved changes"):
         arcforge.open(one)
         arcforge.menu("Archive", "New Folder")
-        eventually("no folder was added", lambda: arcforge.shows("Untitled Folder") or arcforge.shows("untitled folder"), 10)
+        eventually("no folder was added", lambda: arcforge.shows("untitled folder"), 10)
         arcforge.minimize(one.name)
         arcforge.menu("ArcForge", "Quit ArcForge")
         eventually("the question did not come", lambda: arcforge.shows("Do you want to save"), 15)

@@ -1,5 +1,5 @@
 //! WinUI controls in the ArcForge window (#965), a trial behind the `winui`
-//! feature. Whatever WinUI cannot show stays with the Win32 dialog or menu.
+//! feature and `ARCFORGE_WINUI=1`. Whatever WinUI cannot show stays with the Win32 dialog or menu.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -12,6 +12,9 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 /// Let WinUI see the messages of the event loop first.
 pub(crate) fn hook_messages(options: &mut eframe::NativeOptions) {
     use winit::platform::windows::EventLoopBuilderExtWindows;
+    if !winui::enabled() {
+        return;
+    }
     options.event_loop_builder = Some(Box::new(|builder| {
         builder.with_msg_hook(winui::message_hook());
     }));
@@ -19,6 +22,9 @@ pub(crate) fn hook_messages(options: &mut eframe::NativeOptions) {
 
 /// Open a context menu, in WinUI when it is there.
 pub(crate) fn open_menu(request: MenuRequest) {
+    if !winui::enabled() {
+        return arcforge_platform_windows::open_menu(request);
+    }
     if let Err(refused) = winui::open_menu(request) {
         let (request, reason) = *refused;
         eprintln!("arcforge: opening the Win32 menu: {reason}");
@@ -47,7 +53,7 @@ impl Strip {
         ui: &mut egui::Ui,
         frame: &eframe::Frame,
     ) {
-        if self.strip.is_none() && !self.failed {
+        if self.strip.is_none() && !self.failed && winui::enabled() {
             self.create(ui.ctx(), frame);
         }
         let Some(strip) = &self.strip else {
