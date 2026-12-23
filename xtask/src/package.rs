@@ -29,6 +29,9 @@ pub(crate) const DOLPHIN_SERVICE_MENU: &str =
     "share/kio/servicemenus/org.stokaro.arcforge.compress.desktop";
 pub(crate) const DOLPHIN_ARCHIVE_MENU: &str =
     "share/kio/servicemenus/org.stokaro.arcforge.archive-actions.desktop";
+/// Apart from the other actions, because it takes fewer types.
+pub(crate) const DOLPHIN_FOLDER_MENU: &str =
+    "share/kio/servicemenus/org.stokaro.arcforge.folder-action.desktop";
 
 pub fn run(root: &Path, options: &Options) -> Result<()> {
     crate::notices::run(root)?;
@@ -420,7 +423,6 @@ fn finder_services_plist(variant: Variant, application: &str) -> String {
     }
     let archive_types = quicklook::CONTENT_TYPES
         .into_iter()
-        .filter(|kind| *kind != "com.rarlab.rar-archive")
         .map(|kind| format!("<string>{kind}</string>"))
         .collect::<String>();
     let files_and_folders = "<string>public.data</string><string>public.directory</string>";
@@ -545,7 +547,14 @@ pub(crate) fn files(root: &Path) -> Result<Vec<PathBuf>> {
 
 pub(crate) fn mode(path: &Path) -> u32 {
     // KIO requires execute permission before it will run a service-menu action.
-    if path.ends_with(DOLPHIN_SERVICE_MENU) || path.ends_with(DOLPHIN_ARCHIVE_MENU) {
+    if [
+        DOLPHIN_SERVICE_MENU,
+        DOLPHIN_ARCHIVE_MENU,
+        DOLPHIN_FOLDER_MENU,
+    ]
+    .iter()
+    .any(|menu| path.ends_with(menu))
+    {
         return 0o755;
     }
     if matches!(

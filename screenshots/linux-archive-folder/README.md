@@ -89,7 +89,7 @@ They do not exercise a full GNOME, Plasma, Xfce or Cinnamon session.
 1. Put the three built executables together on `PATH`. Use both desktop
    files from [the same build](../../assets/brand/) under
    `$XDG_DATA_HOME/applications` and run `update-desktop-database` there.
-   Install `org.stokaro.arcforge.archive-actions.desktop` under
+   Install `org.stokaro.arcforge.folder-action.desktop` under
    `$XDG_DATA_HOME/kio/servicemenus` with mode 0755 for Dolphin.
 2. Put `Notes.txt` containing `Folder test` and a newline in
    `Archive Samples/Field Notes.zip`. With ArcForge closed, select the ZIP.

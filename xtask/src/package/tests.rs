@@ -37,7 +37,11 @@ fn bundles_preserve_names_bytes_permissions_and_repeatable_archives() -> Result<
     fs::write(staging.join("folder/žluťoučký.txt"), b"archive payload")?;
     fs::write(staging.join("afc"), b"executable payload")?;
     fs::write(staging.join("empty.txt"), b"")?;
-    let service_menus = [DOLPHIN_SERVICE_MENU, DOLPHIN_ARCHIVE_MENU];
+    let service_menus = [
+        DOLPHIN_SERVICE_MENU,
+        DOLPHIN_ARCHIVE_MENU,
+        DOLPHIN_FOLDER_MENU,
+    ];
     for service in service_menus {
         let destination = staging.join(service);
         fs::create_dir_all(destination.parent().unwrap())?;
@@ -49,7 +53,7 @@ fn bundles_preserve_names_bytes_permissions_and_repeatable_archives() -> Result<
     write_zip(&staging, "bundle", &second)?;
     assert_eq!(hash_file(&first)?, hash_file(&second)?);
     let mut zip = zip::ZipArchive::new(File::open(first)?)?;
-    assert_eq!(zip.len(), 5);
+    assert_eq!(zip.len(), 6);
     for index in 0..zip.len() {
         let entry = zip.by_index(index)?;
         assert_eq!(entry.system(), zip::System::Unix);
@@ -606,7 +610,13 @@ fn every_arcforge_edition_registers_only_arcforge_finder_actions() {
         );
         assert!(services.contains("<string>public.directory</string>"));
         assert!(services.contains("<string>public.zip-archive</string>"));
-        assert!(!services.contains("<string>com.rarlab.rar-archive</string>"));
+        // Extract and Test, for every archive that ArcForge opens.
+        assert_eq!(
+            services
+                .matches("<string>com.rarlab.rar-archive</string>")
+                .count(),
+            2
+        );
         assert!(plist.contains("<key>LSHandlerRank</key><string>Alternate</string>"));
     }
     assert!(
@@ -677,10 +687,29 @@ fn document_icons_follow_the_linux_launcher_and_include_fixed_sizes() {
     assert!(exists(
         "share/applications/org.stokaro.arcforge.folder.desktop"
     ));
+    // Packages and disc images mainly belong to other programs, so they keep
+    // the icon that the desktop has for them.
+    let desktop_icons = [
+        "application/vnd.debian.binary-package",
+        "application/x-rpm",
+        "application/x-source-rpm",
+        "application/vnd.efi.iso",
+        "application/x-cd-image",
+        "application/x-apple-diskimage",
+    ];
     for mime in types.split_terminator(';') {
         let name = mime.replace('/', "-");
-        assert!(exists(&format!("/scalable/mimetypes/{name}.svg")), "{mime}");
-        assert!(exists(&format!("/16x16/mimetypes/{name}.png")), "{mime}");
+        let own = !desktop_icons.contains(&mime);
+        assert_eq!(
+            exists(&format!("/scalable/mimetypes/{name}.svg")),
+            own,
+            "{mime}"
+        );
+        assert_eq!(
+            exists(&format!("/16x16/mimetypes/{name}.png")),
+            own,
+            "{mime}"
+        );
     }
     for size in [16, 24, 32, 48, 64, 128, 256, 512] {
         assert!(
@@ -689,6 +718,57 @@ fn document_icons_follow_the_linux_launcher_and_include_fixed_sizes() {
             )),
             "{size}"
         );
+    }
+}
+
+/// Every type has Extract and Test, and only those that ArcForge can serve as
+/// a folder have Open as Folder (#972).
+#[test]
+fn linux_file_manager_entries_name_the_same_types() {
+    let types = |entry: &str| {
+        let line = entry
+            .lines()
+            .find_map(|line| line.strip_prefix("MimeType="))
+            .expect("a list of types");
+        let list = line
+            .split_terminator(';')
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let unique = list.iter().collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(unique.len(), list.len(), "a type is listed twice");
+        list
+    };
+    let open = types(include_str!(
+        "../../../assets/brand/org.stokaro.arcforge.desktop"
+    ));
+    let actions = types(include_str!(
+        "../../../assets/brand/org.stokaro.arcforge.archive-actions.desktop"
+    ));
+    let folder = types(include_str!(
+        "../../../assets/brand/org.stokaro.arcforge.folder.desktop"
+    ));
+    let folder_action = types(include_str!(
+        "../../../assets/brand/org.stokaro.arcforge.folder-action.desktop"
+    ));
+    assert_eq!(open, actions);
+    assert_eq!(folder, folder_action);
+    assert!(folder.iter().all(|mime| open.contains(mime)));
+    for mime in [
+        "application/vnd.rar",
+        "application/gzip",
+        "application/x-rpm",
+    ] {
+        assert!(open.iter().any(|open| open == mime), "{mime}");
+        assert!(!folder.iter().any(|folder| folder == mime), "{mime}");
+    }
+    // Wine runs installers, mail programs read messages, and virtual machine
+    // programs start disks. A double-click must not end up in ArcForge.
+    for mime in [
+        "application/x-msi",
+        "message/rfc822",
+        "application/x-qemu-disk",
+    ] {
+        assert!(!open.iter().any(|open| open == mime), "{mime}");
     }
 }
 
