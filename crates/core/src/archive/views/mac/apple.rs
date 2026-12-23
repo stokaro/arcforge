@@ -27,10 +27,10 @@ const MAX_ATTRIBUTE_TABLE: u64 = 1 << 20;
 /// Whether `prefix` starts an AppleDouble file, for either of the formats.
 pub(super) fn kind(prefix: &[u8]) -> Option<bool> {
     let known = matches!(prefix.get(4..8)?, [0, 1 | 2, 0, 0]);
-    match prefix.first_chunk::<4>()? {
+    match *prefix.first_chunk::<4>()? {
         _ if !known => None,
-        &SINGLE => Some(false),
-        &DOUBLE => Some(true),
+        SINGLE => Some(false),
+        DOUBLE => Some(true),
         _ => None,
     }
 }

@@ -1244,6 +1244,118 @@
       "test": "unverified"
     },
     {
+      "id": "binhex/macos",
+      "provider": "mac-files-rs",
+      "format": "binhex",
+      "source": "tests/fixtures/mac-files/binhex.hqx",
+      "name": "binhex.hqx",
+      "creator": {"name": "macOS binhex", "version": "27.3", "generator": "scripts/generate_mac_file_fixtures.py"},
+      "input_sha256": "8632c6e28f6d7dff30400a903e37713dcf39a53c754ba94eeb74588f01a8087d",
+      "expected_by": {"name": "the tools of macOS", "version": "27.3"},
+      "entries": [
+        {"id": 0, "path": "Résumé 1.txt", "kind": "file", "size": 406, "sha256": "e1c85d3ae12e3ce1f942c851613c12eb245e7e9fe534b8b284ed794363059ee9"},
+        {"id": 1, "path": "._Résumé 1.txt", "kind": "file", "size": 467, "sha256": "02e68dba7b69a90d6cd392d5d03e86f00440db2d8a3085b5c3f55c69d8c7895d"}
+      ],
+      "test": "verified",
+      "transformed": {"kind": "apple_double_metadata", "members": [{"member": "._Résumé 1.txt", "describes": "Résumé 1.txt"}]}
+    },
+    {
+      "id": "binhex/macos-no-runs",
+      "provider": "mac-files-rs",
+      "format": "binhex",
+      "source": "tests/fixtures/mac-files/binhex-no-rle.hqx",
+      "name": "binhex-no-rle.hqx",
+      "creator": {"name": "macOS binhex", "version": "27.3", "generator": "scripts/generate_mac_file_fixtures.py"},
+      "input_sha256": "38aea1db3be11db9565f1edf7790e10dc93702eded0c137663c80f115ae4e3ef",
+      "expected_by": {"name": "the tools of macOS", "version": "27.3"},
+      "entries": [
+        {"id": 0, "path": "Résumé 1.txt", "kind": "file", "size": 406, "sha256": "e1c85d3ae12e3ce1f942c851613c12eb245e7e9fe534b8b284ed794363059ee9"},
+        {"id": 1, "path": "._Résumé 1.txt", "kind": "file", "size": 467, "sha256": "02e68dba7b69a90d6cd392d5d03e86f00440db2d8a3085b5c3f55c69d8c7895d"}
+      ],
+      "test": "verified",
+      "transformed": {"kind": "apple_double_metadata", "members": [{"member": "._Résumé 1.txt", "describes": "Résumé 1.txt"}]}
+    },
+    {
+      "id": "macbinary/macos-1",
+      "provider": "mac-files-rs",
+      "format": "macbinary",
+      "source": "tests/fixtures/mac-files/macbinary1.bin",
+      "name": "macbinary1.bin",
+      "creator": {"name": "macOS macbinary", "version": "27.3", "generator": "scripts/generate_mac_file_fixtures.py"},
+      "input_sha256": "31bf6003006745e6f1b866df774c04376f393569b11167ba1a35d86ec2d50514",
+      "expected_by": {"name": "the tools of macOS", "version": "27.3"},
+      "entries": [
+        {"id": 0, "path": "Resume 1.txt", "kind": "file", "size": 406, "sha256": "e1c85d3ae12e3ce1f942c851613c12eb245e7e9fe534b8b284ed794363059ee9"},
+        {"id": 1, "path": "._Resume 1.txt", "kind": "file", "size": 467, "sha256": "2a17a4e3931775ed60e08c210595fc97e2ac90d38b47abd1b4a3e936e570ade4"}
+      ],
+      "test": "unverified",
+      "transformed": {"kind": "apple_double_metadata", "members": [{"member": "._Resume 1.txt", "describes": "Resume 1.txt"}]}
+    },
+    {
+      "id": "macbinary/macos-2",
+      "provider": "mac-files-rs",
+      "format": "macbinary",
+      "source": "tests/fixtures/mac-files/macbinary2.bin",
+      "name": "macbinary2.bin",
+      "creator": {"name": "macOS macbinary", "version": "27.3", "generator": "scripts/generate_mac_file_fixtures.py"},
+      "input_sha256": "5d46bfd590d513d0771ac9d2faf6cf5d4b04501058b9a4c7fa4a0c248870d7ef",
+      "expected_by": {"name": "the tools of macOS", "version": "27.3"},
+      "entries": [
+        {"id": 0, "path": "Resume 1.txt", "kind": "file", "size": 406, "sha256": "e1c85d3ae12e3ce1f942c851613c12eb245e7e9fe534b8b284ed794363059ee9"},
+        {"id": 1, "path": "._Resume 1.txt", "kind": "file", "size": 467, "sha256": "2a17a4e3931775ed60e08c210595fc97e2ac90d38b47abd1b4a3e936e570ade4"}
+      ],
+      "test": "unverified",
+      "transformed": {"kind": "apple_double_metadata", "members": [{"member": "._Resume 1.txt", "describes": "Resume 1.txt"}]}
+    },
+    {
+      "id": "macbinary/macos-3",
+      "provider": "mac-files-rs",
+      "format": "macbinary",
+      "source": "tests/fixtures/mac-files/macbinary3-macroman.bin",
+      "name": "macbinary3-macroman.bin",
+      "creator": {"name": "macOS macbinary", "version": "27.3", "generator": "scripts/generate_mac_file_fixtures.py"},
+      "input_sha256": "ce8af0909fc321396877411759eb576d0b7b7fa5938335e84d02a84b56a3984b",
+      "expected_by": {"name": "the tools of macOS", "version": "27.3"},
+      "entries": [
+        {"id": 0, "path": "Résumé 1.txt", "kind": "file", "size": 406, "sha256": "e1c85d3ae12e3ce1f942c851613c12eb245e7e9fe534b8b284ed794363059ee9"},
+        {"id": 1, "path": "._Résumé 1.txt", "kind": "file", "size": 467, "sha256": "2a17a4e3931775ed60e08c210595fc97e2ac90d38b47abd1b4a3e936e570ade4"}
+      ],
+      "test": "unverified",
+      "transformed": {"kind": "apple_double_metadata", "members": [{"member": "._Résumé 1.txt", "describes": "Résumé 1.txt"}]}
+    },
+    {
+      "id": "applesingle/macos",
+      "provider": "mac-files-rs",
+      "format": "applesingle",
+      "source": "tests/fixtures/mac-files/applesingle.as",
+      "name": "applesingle.as",
+      "creator": {"name": "macOS applesingle", "version": "27.3", "generator": "scripts/generate_mac_file_fixtures.py"},
+      "input_sha256": "658d97386fe54e31dd06cd06c924944c68d77be8d78ccc546382daff06d18614",
+      "expected_by": {"name": "the tools of macOS", "version": "27.3"},
+      "entries": [
+        {"id": 0, "path": "Résumé 1.txt", "kind": "file", "size": 406, "sha256": "e1c85d3ae12e3ce1f942c851613c12eb245e7e9fe534b8b284ed794363059ee9"},
+        {"id": 1, "path": "._Résumé 1.txt", "kind": "file", "size": 467, "sha256": "2a17a4e3931775ed60e08c210595fc97e2ac90d38b47abd1b4a3e936e570ade4"}
+      ],
+      "test": "unverified",
+      "transformed": {"kind": "apple_double_metadata", "members": [{"member": "._Résumé 1.txt", "describes": "Résumé 1.txt"}]}
+    },
+    {
+      "id": "appledouble/ditto",
+      "provider": "mac-files-rs",
+      "format": "appledouble",
+      "source": "tests/fixtures/mac-files/appledouble.ad",
+      "name": "appledouble.ad",
+      "creator": {"name": "macOS ditto", "version": "27.3", "generator": "scripts/generate_mac_file_fixtures.py"},
+      "input_sha256": "89964010301bec2c5d817a789d2a5829229a60fa17cec9d7489e94c514c57465",
+      "expected_by": {"name": "the tools of macOS", "version": "27.3"},
+      "entries": [
+        {"id": 0, "path": "appledouble", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 1, "path": "._appledouble", "kind": "file", "size": 510, "sha256": "89964010301bec2c5d817a789d2a5829229a60fa17cec9d7489e94c514c57465"}
+      ],
+      "test": "unverified",
+      "transformed": {"kind": "apple_double_metadata", "members": [{"member": "._appledouble", "describes": "appledouble"}]}
+    },
+    {
       "id": "cab/stored",
       "provider": "cab-rs",
       "format": "cab",
@@ -3315,6 +3427,55 @@
       "note": "The first attribute claims more bytes than the stream has."
     },
     {
+      "id": "binhex/macos/corrupt_header",
+      "category": "corrupt_header",
+      "from": "binhex/macos",
+      "mutation": [{"set": {"offset": 51, "hex": "21"}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "A character of the name is another one, so the header does not match its CRC."
+    },
+    {
+      "id": "applesingle/macos/truncated",
+      "category": "truncated",
+      "from": "applesingle/macos",
+      "mutation": [{"truncate": 60}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The file ends inside its record table."
+    },
+    {
+      "id": "macbinary/macos-3/unsupported_method",
+      "category": "unsupported_method",
+      "from": "macbinary/macos-3",
+      "mutation": [{"set": {"offset": 123, "hex": "83556a"}}],
+      "expect": {"operation": "detect", "error": "unsupported", "diagnosis": "other"},
+      "note": "The header asks for a reader of a version after MacBinary III."
+    },
+    {
+      "id": "applesingle/macos/path_traversal",
+      "category": "path_traversal",
+      "from": "applesingle/macos",
+      "mutation": [{"replace": {"from": "Résumé 1.txt", "to": "../../../a.txt", "count": 1}}],
+      "expect": {"operation": "list", "contained": true, "listed": 2},
+      "note": "A slash in the stored name is a colon, as macOS shows it. It never names a folder."
+    },
+    {
+      "id": "binhex/macos/oversized_entry",
+      "category": "oversized_entry",
+      "from": "binhex/macos",
+      "max_entry_bytes": 16,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "The data fork decodes to more than the output budget."
+    },
+    {
+      "id": "macbinary/macos-1/missing_volume",
+      "category": "missing_volume",
+      "from": "macbinary/macos-1",
+      "name": "Resume.bin.002",
+      "mutation": [{"drop_first": 100}],
+      "expect": {"operation": "detect", "error": "missing_sidecar", "diagnosis": "missing_sidecar"},
+      "note": "Only the second byte split is present."
+    },
+    {
       "id": "eml/python/path_traversal",
       "category": "path_traversal",
       "from": "eml/python",
@@ -3456,6 +3617,8 @@
     },
     {"provider": "disk-images-rs", "category": "wrong_password", "reason": "Partition maps and the whole disk view have no password operation."},
     {"provider": "mail-rs", "category": "wrong_password", "reason": "Mail has no password. S/MIME and PGP parts are listed as they are stored."},
+    {"provider": "mac-files-rs", "category": "wrong_password", "reason": "BinHex, MacBinary, AppleSingle and AppleDouble have no encryption."},
+    {"provider": "mac-files-rs", "category": "duplicate_name", "reason": "Each of these files holds one file."},
     {"provider": "lha-rs", "category": "wrong_password", "reason": "LHA has no encryption."},
     {"provider": "lha-rs", "category": "missing_volume", "reason": "LHA has no volumes. ZIP, TAR and AR exercise shared numbered split detection."}
   ],

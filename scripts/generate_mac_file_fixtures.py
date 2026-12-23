@@ -14,6 +14,11 @@ OUTPUT_DIRECTORY/manifest.txt records what the tools decoded:
 
     file FIXTURE SHA256
     fork data|resource SIZE SHA256
+    entry FIXTURE SIZE SHA256 PATH
+
+An entry is an item a reader should list: the data fork under the stored
+name, and the ._ item with the resource fork and the Finder information as
+ditto writes it, which this script builds.
 """
 
 import hashlib
@@ -51,6 +56,31 @@ def resource_fork() -> bytes:
     header = struct.pack(">IIII", 256, 256 + len(data), len(data), 28 + len(lists))
     map_header = header + bytes(8) + struct.pack(">HH", 28, 28 + len(lists))
     return header + bytes(240) + data + map_header + lists
+
+
+def apple_double(info: bytes, fork: bytes) -> bytes:
+    """What ditto writes for a file without extended attributes: an empty
+    ATTR header follows the Finder information."""
+    header = struct.pack(">II16sH", 0x00051607, 0x00020000, b"Mac OS X        ", 2)
+    header += struct.pack(">IIIIII", 9, 50, 70, 2, 120, len(fork))
+    attributes = b"ATTR" + struct.pack(">IIII", 0, 120, 120, 0) + bytes(16)
+    return header + info + bytes(2) + attributes + fork
+
+
+def entries(fixture: str, stored: bytes, fork: bytes) -> list:
+    """The items to list for a fixture, which is `stored` as a file."""
+    name, data, info = NAME, DATA, FINDER_INFO
+    if fixture.startswith("binhex"):
+        # BinHex keeps the type, the creator and the flags, not the position.
+        info = FINDER_INFO[:10] + bytes(22)
+    elif fixture == "macbinary-unnamed.bin":
+        name = fixture.removesuffix(".bin")
+    elif fixture.startswith("macbinary") and "macroman" not in fixture:
+        name = ASCII_NAME
+    elif fixture == "appledouble.ad":
+        # The data is not in this file, and the rest is the ._ item.
+        return [("appledouble", b""), ("._appledouble", stored)]
+    return [(name, data), ("._" + name, apple_double(info, fork))]
 
 
 def crc16_xmodem(data: bytes) -> int:
@@ -125,17 +155,22 @@ def main() -> None:
             sidecars = [name for name in archive.namelist() if "._" in name]
             assert len(sidecars) == 1, sidecars
             (output / "appledouble.ad").write_bytes(archive.read(sidecars[0]))
+    listed = []
     lines = [
         "# scripts/generate_mac_file_fixtures.py, checked with the tools of"
         f" macOS {platform.mac_ver()[0]}"
     ]
     for file in sorted(output.iterdir()):
         if file.name != "manifest.txt":
-            digest = hashlib.sha256(file.read_bytes()).hexdigest()
-            lines.append(f"file {file.name} {digest}")
+            stored = file.read_bytes()
+            lines.append(f"file {file.name} {hashlib.sha256(stored).hexdigest()}")
+            for path, value in entries(file.name, stored, fork):
+                digest = hashlib.sha256(value).hexdigest()
+                listed.append(f"entry {file.name} {len(value)} {digest} {path}")
     for name, value in (("data", DATA), ("resource", fork)):
         lines.append(f"fork {name} {len(value)} {hashlib.sha256(value).hexdigest()}")
-    (output / "manifest.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    text = "\n".join(lines + listed) + "\n"
+    (output / "manifest.txt").write_text(text, encoding="utf-8")
 
 
 if __name__ == "__main__":

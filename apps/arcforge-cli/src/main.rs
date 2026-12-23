@@ -848,7 +848,8 @@ fn archive_operation(
             )
         }
         ArchiveOperation::List => {
-            // ZIP lists its method number; another provider, its codec.
+            // ZIP lists its method number; another provider, its codec,
+            // or a dash where an entry has none.
             let zip = snapshot.capabilities().provider.starts_with("zip");
             let filter = affected
                 .as_ref()
@@ -871,8 +872,9 @@ fn archive_operation(
                         .recorded_packed_size()
                         .map_or_else(|| "?".into(), |size| size.to_string()),
                     match entry.container.codec.as_deref() {
-                        Some(codec) if !zip => codec.to_owned(),
-                        _ => entry.compression_method.to_string(),
+                        _ if zip => entry.compression_method.to_string(),
+                        Some(codec) => codec.to_owned(),
+                        None => "-".into(),
                     },
                     entry.name.state,
                     entry.name.shown()

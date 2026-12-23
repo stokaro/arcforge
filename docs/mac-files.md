@@ -1,0 +1,89 @@
+# Classic Mac files
+
+A file on a classic Mac has two parts, a data fork and a resource fork, and
+Finder information such as its type and creator. To send one through systems
+that know only plain files, people wrapped it in BinHex, MacBinary or
+AppleSingle. Old software archives and mail are full of them. ArcForge opens
+such a file as the one file inside it
+([#984](https://github.com/stokaro/arcforge/issues/984)). The desktop and the
+CLI use the same read-only `mac-files-rs` provider. It works the same on
+macOS, Windows and Linux.
+
+| Format | ID | Recognized by |
+| --- | --- | --- |
+| BinHex 4.0 | `binhex` | the line `(This file must be converted with BinHex 4.0)` in the first 512 bytes, or a `.hqx` or `.hcx` name when that line is missing or further down |
+| MacBinary I, II and III | `macbinary` | the header checksum of versions II and III. Version I has none, so every rule for its header must hold and both forks must end inside the file |
+| AppleSingle | `applesingle` | the signature `00 05 16 00` and version 1 or 2 |
+| AppleDouble | `appledouble` | the signature `00 05 16 07` and version 1 or 2 |
+
+The name does not matter for the last three. Most MacBinary files are called
+`.bin`, and so are many files that are not MacBinary. In a scan of 967,323
+files on a Mac, no other file was taken for MacBinary.
+
+A message with BinHex text in it opens as [mail](mail.md). An attachment
+opens from there. A disk image inside a MacBinary or AppleSingle file is not
+opened directly either: the envelope opens first and shows the image as its
+file.
+
+## What is listed
+
+- **The file**, under the name stored in the envelope, with its data fork.
+  Names are Mac OS Roman, or UTF-8 when macOS wrote them. A `/` in a name is
+  shown as `:`, as macOS does, so a name never makes a folder.
+- **`._` and the name**, when the file has a resource fork, Finder
+  information or extended attributes. It is an AppleDouble file as `ditto`
+  writes it, the same as for files on [HFS disk images](disk-images.md).
+
+An envelope without a stored name, or with one that cannot be a file name,
+shows the file under the envelope's own name without its extension. macOS's
+`macbinary encode` leaves the name empty when it is not ASCII.
+
+Info shows the type, creator, Finder flags, dates, Finder comment, and the
+locked and protected marks, as far as the format keeps them. MacBinary and
+BinHex have no time zone: a MacBinary date is shown as written, and BinHex
+has no date.
+
+**An AppleDouble file opened on its own** holds everything but the data,
+which is in the file beside it. ArcForge lists an empty file, says so in the
+inspector, and gives the metadata as the `._` file. Inside an archive such
+files are handled as [macOS metadata](apple-double.md).
+
+## Extraction
+
+On macOS the extracted file gets its resource fork, type, creator and Finder
+flags with the usual choice, **Apply to Files**. The other choices keep the
+`._` file or leave it out ([macOS metadata](apple-double.md)). On Windows and
+Linux, which have no resource forks, the `._` file can be kept or left out.
+Dates and Finder comments are shown and not written.
+
+## Damage
+
+- **Test** reads both forks to the end. BinHex has a checksum for its header
+  and each fork, and a wrong one is an error for that fork. MacBinary and
+  AppleSingle have no checksum for the forks, so Test says that nothing
+  checks their data.
+- A MacBinary, AppleSingle or AppleDouble file that is cut short still opens.
+  The fork that is complete can be extracted. The other one keeps its size in
+  the list and says that the file ends before it does.
+- BinHex text with a character that does not belong to it, or that ends
+  early, is an error where it happens. The data fork of a file whose resource
+  fork is damaged can still be extracted.
+- Records of AppleSingle and AppleDouble that overlap or repeat are refused.
+- A MacBinary file that needs a later version than III is refused by name.
+
+## Limits
+
+- The parts of a BinHex file that was posted in several messages are not
+  joined.
+- ArcForge does not create these files.
+- StuffIt archives, which are often inside, do not open yet. Extract the
+  `.sit` file and use another program for it. What reading them takes is in
+  [the research](research/legacy-archives.md).
+
+## Tests
+
+`scripts/generate_mac_file_fixtures.py` makes the fixtures in
+`tests/fixtures/mac-files` on macOS with `binhex`, `macbinary`, `applesingle`
+and `ditto`, and decodes each with the same tools. Its manifest has the
+checksums of what they decoded, and the conformance tests hold ArcForge to
+them.

@@ -66,10 +66,9 @@ pub(super) fn read(
 ) -> Result<MacFile, ArchiveError> {
     let checked = checked(header);
     if checked && header[123] > VERSION_3 {
-        return Err(ArchiveError::Unsupported(format!(
-            "This MacBinary file needs a reader for version {} of the format. ArcForge reads versions I to III.",
-            header[123]
-        )));
+        return Err(ArchiveError::Unsupported(
+            "This file uses a newer version of MacBinary. ArcForge reads versions I to III.".into(),
+        ));
     }
     let third = checked && &header[102..106] == b"mBIN";
     let version = match (checked, third) {

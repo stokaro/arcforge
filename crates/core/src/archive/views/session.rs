@@ -491,7 +491,9 @@ impl Reader<'_> {
         Ok(StreamedEntry {
             entry_id: entry,
             bytes_written: written,
-            crc32_verified: false,
+            // BinHex text has a CRC for its header and for each fork. The
+            // copy above failed if one of them is wrong.
+            crc32_verified: session.format == super::mac::BINHEX,
         })
     }
 }

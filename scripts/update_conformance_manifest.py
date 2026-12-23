@@ -43,6 +43,9 @@ SHA-256.
                   applied to what they parse
   tnef            what Debian's tnef extracted, recorded with the fixture's
                   SHA-256 in tests/fixtures/mail/manifest.txt
+  binhex, macbinary, applesingle, appledouble  what the tools of macOS
+                  decoded, recorded with the fixture's SHA-256 in
+                  tests/fixtures/mac-files/manifest.txt
 
 Everything else in the manifest is written by hand and kept as it is.
 
@@ -983,6 +986,19 @@ def read_mail(fixture, data, scratch):
     return {"name": "tnef", "version": version}, entries
 
 
+def read_mac_file(fixture, data):
+    """What binhex, macbinary, applesingle and ditto of macOS decoded when
+    scripts/generate_mac_file_fixtures.py made the fixture."""
+    lines = (ROOT / "tests/fixtures/mac-files/manifest.txt").read_text(encoding="utf-8").splitlines()
+    assert f"file {fixture['name']} {sha256(data)}" in lines, fixture["id"]
+    entries = []
+    for line in lines:
+        fields = line.split(" ", 4)
+        if fields[:2] == ["entry", fixture["name"]]:
+            entries.append({"path": fields[4], "kind": "file", "size": int(fields[2]), "sha256": fields[3]})
+    return {"name": "the tools of macOS", "version": lines[0].split()[-1]}, entries
+
+
 def read_aar(data):
     """Walk only the uncompressed aa fixture, checking SHA-256 against its actual data."""
     rows, at = [], 0
@@ -1195,6 +1211,8 @@ def expectations(fixture, manifest, scratch):
         reader, entries = read_firmware(fixture, data, scratch)
     elif format_id in ("eml", "mht", "mbox", "tnef"):
         reader, entries = read_mail(fixture, data, scratch)
+    elif format_id in ("binhex", "macbinary", "applesingle", "appledouble"):
+        reader, entries = read_mac_file(fixture, data)
     elif format_id == "aar":
         reader, entries = read_aar(data)
     elif format_id == "inno":

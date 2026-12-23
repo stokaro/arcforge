@@ -2187,6 +2187,9 @@ mod packages;
 #[path = "archive/mail.rs"]
 mod mail;
 
+#[path = "archive/mac_files.rs"]
+mod mac_files;
+
 #[path = "archive/apple_double.rs"]
 mod apple_double;
 
