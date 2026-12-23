@@ -28,6 +28,7 @@ mod filename_profiles;
 mod filter;
 mod folder;
 pub mod folder_index;
+pub mod folder_volume;
 mod free_space;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 pub mod helper;
@@ -168,8 +169,8 @@ pub use password::{
 pub use placement::{BlockReason, ConflictChoice, ExistingKind, SkipReason};
 pub use portable_cleanup::*;
 pub use positioned::{
-    CacheLimits, DecodedCache, FolderReadProgress, FolderReaders, PositionedMember,
-    PositionedReads, ProtectedFolderReads,
+    CacheLimits, DecodedCache, FolderReadProgress, FolderReaders, FolderStream, FolderStreams,
+    PositionedMember, PositionedReads, ProtectedFolderReads, StreamOutput, StreamWindow,
 };
 pub use preview_host::*;
 pub use preview_model::*;

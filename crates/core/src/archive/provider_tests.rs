@@ -44,6 +44,7 @@ mod filtered_inputs;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod firmware;
 mod folder_index;
+mod folder_volume;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod inno;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
