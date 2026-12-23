@@ -41,6 +41,7 @@ pub trait Source: Send + Sync + 'static {
     /// [`resume`](Self::resume). A program that waits for one would keep the
     /// volume busy for as long.
     fn pause(&self);
+    /// Without a pause before it, this changes nothing.
     fn resume(&self);
 }
 

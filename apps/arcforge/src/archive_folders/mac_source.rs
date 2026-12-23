@@ -358,7 +358,12 @@ impl Source for Archive {
     }
 
     fn resume(&self) {
-        *lock(&self.cancel) = CancellationToken::new();
+        // Without a pause the running reads keep their token. The next pause
+        // has to reach them.
+        let mut cancel = lock(&self.cancel);
+        if cancel.is_cancelled() {
+            *cancel = CancellationToken::new();
+        }
     }
 }
 
@@ -540,6 +545,21 @@ mod tests {
         std::fs::rename(work.0.join("Other.zip"), work.0.join("Both.zip")).unwrap();
         assert!(!archive.current());
         assert!(read(&archive, found["One.txt"].0, 3).is_err());
+    }
+
+    #[test]
+    fn a_pause_reaches_reads_that_began_before_a_refused_eject() {
+        let work = Work::new();
+        work.write(&[("Read me.txt", b"hello")]);
+        work.run("tar", &["-czf", "Tape.tar.gz", "Read me.txt"]);
+        let archive = work.load("Tape.tar.gz");
+        let running = lock(&archive.cancel).clone();
+        // A refused eject gives the volume back without a pause.
+        archive.resume();
+        archive.pause();
+        assert!(running.is_cancelled());
+        archive.resume();
+        assert!(!lock(&archive.cancel).is_cancelled());
     }
 
     #[test]
