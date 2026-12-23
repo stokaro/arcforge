@@ -162,6 +162,7 @@ fn files_from_the_tools_of_macos_give_both_forks() {
         ("appledouble.ad", "appledouble", "appledouble"),
         ("applesingle.as", "applesingle", accented),
         ("binhex-no-rle.hqx", "binhex", accented),
+        ("binhex-unnamed.hqx", "binhex", "binhex-unnamed"),
         ("binhex.hqx", "binhex", accented),
         ("macbinary-unnamed.bin", "macbinary", "macbinary-unnamed"),
         ("macbinary1.bin", "macbinary", "Resume 1.txt"),
@@ -181,17 +182,20 @@ fn files_from_the_tools_of_macos_give_both_forks() {
             .iter()
             .map(|path| path.replace("e\u{301}", "\u{e9}"))
             .collect();
-        assert_eq!(composed, [shown.to_owned(), format!("._{shown}")], "{name}");
-        let main = read_entry(&doc, 0).unwrap();
+        let last = composed.len() - 1;
+        assert_eq!(composed[last], format!("._{shown}"), "{name}");
         if format == "appledouble" {
-            assert!(main.is_empty());
-            assert!(doc.entries[0].warnings[0].contains("beside it"));
+            // An empty file of that name could replace the one with data.
+            assert_eq!(last, 0);
+            assert!(doc.warnings[0].contains("beside it"));
         } else {
+            assert_eq!(composed[..last], [shown], "{name}");
+            let main = read_entry(&doc, 0).unwrap();
             assert_eq!(main.len().to_string(), data[1], "{name}");
             assert_eq!(sha256(&main), data[2], "{name}");
         }
-        let sidecar = read_entry(&doc, 1).unwrap();
-        assert_eq!(doc.entries[1].size, sidecar.len() as u64);
+        let sidecar = read_entry(&doc, last as EntryId).unwrap();
+        assert_eq!(doc.entries[last].size, sidecar.len() as u64);
         let metadata = apple_double::parse(&sidecar).unwrap();
         let fork = metadata.resource_fork.unwrap();
         assert_eq!(fork.len().to_string(), resource[1], "{name}");
@@ -414,7 +418,7 @@ fn a_message_with_binhex_text_in_it_stays_a_message() {
         assert_eq!(read_entry(&doc, 0).unwrap(), b"data", "{name}");
     }
     let error = open(&folder.write("empty.hqx", b"nothing"), &budget(), None).unwrap_err();
-    assert!(error.to_string().contains("No BinHex text"), "{error}");
+    assert!(error.to_string().contains("no BinHex text"), "{error}");
 }
 
 #[test]
@@ -488,6 +492,95 @@ fn a_size_that_the_text_cannot_hold_is_refused_on_open() {
     let lie = binhex_text(&[&binhex_header(b"File", 0x7fff_ffff, 0), b"data"]);
     let error = open(&folder.write("lie.hqx", &lie), &budget(), None).unwrap_err();
     assert!(error.to_string().contains("ends before"), "{error}");
+    // The densest text: every marker repeats the byte before it 254 times.
+    let zeros = vec![0; 1 + 254 * 4000];
+    let dense = [&[0_u8][..], &[0x90, 0xff].repeat(4000)].concat();
+    let mut text = b"(This file must be converted with BinHex 4.0)\n\n:".to_vec();
+    let header = binhex_header(b"File", zeros.len() as u32, 0);
+    let mut raw = Vec::new();
+    for byte in header.iter().chain(&crc(&header)) {
+        raw.push(*byte);
+        if *byte == 0x90 {
+            raw.push(0);
+        }
+    }
+    raw.extend_from_slice(&dense);
+    raw.extend_from_slice(&[0; 4]);
+    text.extend(characters(&raw));
+    text.push(b':');
+    let doc = open(&folder.write("dense.hqx", &text), &budget(), None).unwrap();
+    assert_eq!(read_entry(&doc, 0).unwrap(), zeros);
+}
+
+/// Text can go on for a long time without one byte of the file in it.
+#[test]
+fn a_canceled_read_stops_inside_text_without_data() {
+    let folder = Folder::new();
+    let mut text = binhex(b"File", &vec![1; 1000], b"fork");
+    let at = text.len() - 200;
+    text.splice(at..at, vec![b'\n'; 4 << 20]);
+    let doc = open(&folder.write("lines.hqx", &text), &budget(), None).unwrap();
+    for id in [0, 1] {
+        let cancel = CancellationToken::new();
+        let mut stream = begin_stream(&doc, &StreamLimits::default(), &cancel).unwrap();
+        let mut calls = 0;
+        let result = stream.copy_entry(id, &mut std::io::sink(), &mut |_| {
+            calls += 1;
+            if calls == 5 {
+                cancel.cancel();
+            }
+        });
+        assert!(matches!(result, Err(ArchiveError::Cancelled)), "{result:?}");
+        assert!(calls < 8, "{calls}");
+    }
+}
+
+/// An archive that stores a BinHex file near its start is that archive.
+#[test]
+fn an_archive_with_binhex_text_near_its_start_opens_without_a_question() {
+    let folder = Folder::new();
+    let text = binhex(b"File", b"data", b"");
+    let note = [&b"A note.\n"[..], &text].concat();
+    let mut ar = b"!<arch>\n".to_vec();
+    ar.extend(
+        format!(
+            "{:<16}{:<12}{:<6}{:<6}{:<8}{:<10}`\n",
+            "a.hqx/",
+            0,
+            0,
+            0,
+            644,
+            text.len()
+        )
+        .bytes(),
+    );
+    ar.extend_from_slice(&text);
+    for (name, bytes, format) in [
+        ("a.zip", zip(&[("a.hqx", &note)]), "zip"),
+        ("a.a", ar, "ar"),
+    ] {
+        let path = folder.write(name, &bytes);
+        let found = detect_file(&path, &budget()).unwrap();
+        assert_eq!(found.interpretations.len(), 1, "{found:?}");
+        assert_eq!(found.interpretations[0].format, format);
+        open(&path, &budget(), None).unwrap();
+    }
+}
+
+#[test]
+fn an_appledouble_file_that_is_cut_short_says_so() {
+    let folder = Folder::new();
+    let info = *b"TEXTttxt\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
+    let mut whole = apple_double::layout(info, &[], 1000).unwrap();
+    whole.extend_from_slice(&[b'r'; 1000]);
+    let doc = open(&folder.write("._photo.jpg", &whole), &budget(), None).unwrap();
+    assert_eq!(paths(&doc), ["._photo.jpg"]);
+    assert_eq!(read_entry(&doc, 0).unwrap(), whole);
+    assert_eq!(detail(&doc, Some(0), "File type").as_deref(), Some("TEXT"));
+    let doc = open(&folder.write("._photo.jpg", &whole[..600]), &budget(), None).unwrap();
+    assert!(doc.entries[0].warnings[0].contains("resource fork is cut off"));
+    let error = read_entry(&doc, 0).unwrap_err();
+    assert!(matches!(error, ArchiveError::InvalidArchive(_)), "{error}");
 }
 
 #[test]
@@ -583,8 +676,8 @@ fn damaged_record_tables_are_refused() {
     // Version 1 of AppleDouble gets a `._` item that macOS reads.
     let old = records(DOUBLE, 0x0001_0000, &[(3, b"old"), (2, b"fork")]);
     let doc = open(&folder.write("file", &old), &budget(), None).unwrap();
-    assert_eq!(paths(&doc), ["old", "._old"]);
-    let sidecar = read_entry(&doc, 1).unwrap();
+    assert_eq!(paths(&doc), ["._old"]);
+    let sidecar = read_entry(&doc, 0).unwrap();
     let metadata = apple_double::parse(&sidecar).unwrap();
     assert_eq!(metadata.resource_fork.unwrap(), b"fork");
 }

@@ -109,6 +109,9 @@ pub(super) enum Piece {
     NotRead {
         reason: String,
         size: Option<u64>,
+        /// The file is damaged there, rather than of a kind that is not
+        /// supported.
+        damaged: bool,
     },
     Source(Span),
     Disk(Arc<super::disk::Mapping>),
@@ -499,7 +502,7 @@ impl<'a> Index<'a> {
         let mut workspace = 0u64;
         for piece in &parts {
             let n = match piece {
-                Piece::NotRead { reason, size } => {
+                Piece::NotRead { reason, size, .. } => {
                     if parts.len() != 1 {
                         return Err(bad("unreadable entry mixed with file data"));
                     }
@@ -601,7 +604,7 @@ impl<'a> Index<'a> {
             .ok_or_else(|| bad("listing size overflow"))?;
         let raw = name.iter().map(|b| format!("{b:02x}")).collect();
         let mut row = entry(id, path, raw, size, false, at);
-        if let [Piece::NotRead { reason, size }] = parts.as_slice() {
+        if let [Piece::NotRead { reason, size, .. }] = parts.as_slice() {
             row.warnings.push(reason.clone());
             row.container.size = *size;
             row.container.codec = None;

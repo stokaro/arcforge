@@ -46,7 +46,7 @@ fn an_envelope_extracts_its_file_and_keeps_the_metadata_on_request() {
         assert_eq!(info["data"]["format"], format, "{info}");
 
         let items = recorded(name);
-        assert_eq!(items.len(), 2, "{name}");
+        assert_eq!(items.len(), 2 - usize::from(name == "appledouble.ad"));
         let destination = fixture.0.join("kept");
         success(extract(
             &envelope,
@@ -57,7 +57,7 @@ fn an_envelope_extracts_its_file_and_keeps_the_metadata_on_request() {
             let bytes = fs::read(destination.join(path)).unwrap();
             assert_eq!((bytes.len() as u64, &sha256(&bytes)), (*size, digest));
         }
-        assert_eq!(fs::read_dir(&destination).unwrap().count(), 2);
+        assert_eq!(fs::read_dir(&destination).unwrap().count(), items.len());
     }
 }
 

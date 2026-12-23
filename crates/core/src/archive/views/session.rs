@@ -25,14 +25,26 @@ pub(super) struct Session {
     pub items: Vec<Item>,
     pub info: Vec<FormatDetail>,
 }
+fn not_read(reason: &str, damaged: bool) -> ArchiveError {
+    if damaged {
+        ArchiveError::InvalidArchive(reason.into())
+    } else {
+        ArchiveError::Unsupported(reason.into())
+    }
+}
 impl Session {
     fn check(&self) -> Result<(), ArchiveError> {
         self.source.check_unchanged()
     }
     fn item(&self, id: EntryId) -> Result<&Item, ArchiveError> {
         let item = self.record(id)?;
-        if let [Piece::NotRead { reason, .. }] = item.parts.as_slice() {
-            return Err(ArchiveError::Unsupported(reason.clone()));
+        if let [
+            Piece::NotRead {
+                reason, damaged, ..
+            },
+        ] = item.parts.as_slice()
+        {
+            return Err(not_read(reason, *damaged));
         }
         Ok(item)
     }
@@ -179,7 +191,7 @@ impl ArchiveSession for Session {
             }
             super::mac::BINHEX => "Opening checks the header's CRC. Reading a fork checks its CRC.",
             super::mac::MACBINARY | super::mac::APPLESINGLE | super::mac::APPLEDOUBLE => {
-                "Opening checks the header and that each fork is in the file. The forks have no checksum."
+                "Opening checks the header and where each fork is. The forks have no checksum."
             }
             _ => {
                 "The file layout and read lengths are checked. Program signatures and payload authenticity are not verified."
@@ -364,9 +376,9 @@ impl Reader<'_> {
             for piece in &item.parts {
                 output.check()?;
                 match piece {
-                    Piece::NotRead { reason, .. } => {
-                        return Err(ArchiveError::Unsupported(reason.clone()));
-                    }
+                    Piece::NotRead {
+                        reason, damaged, ..
+                    } => return Err(not_read(reason, *damaged)),
                     Piece::Packed(block) => {
                         block.copy(session.source.as_ref(), &mut self.totals, &mut output)?
                     }

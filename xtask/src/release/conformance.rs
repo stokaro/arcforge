@@ -598,6 +598,9 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/mac-files/binhex.hqx" => {
             include_bytes!("../../../tests/fixtures/mac-files/binhex.hqx")
         }
+        "tests/fixtures/mac-files/binhex-unnamed.hqx" => {
+            include_bytes!("../../../tests/fixtures/mac-files/binhex-unnamed.hqx")
+        }
         "tests/fixtures/mac-files/binhex-no-rle.hqx" => {
             include_bytes!("../../../tests/fixtures/mac-files/binhex-no-rle.hqx")
         }

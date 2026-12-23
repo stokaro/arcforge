@@ -11,7 +11,7 @@ macOS, Windows and Linux.
 
 | Format | ID | Recognized by |
 | --- | --- | --- |
-| BinHex 4.0 | `binhex` | the line `(This file must be converted with BinHex 4.0)` in the first 512 bytes, or a `.hqx` or `.hcx` name when that line is missing or further down |
+| BinHex 4.0 | `binhex` | a line that starts with `(This file must be converted with BinHex` in the first 512 bytes, or a `.hqx` or `.hcx` name when that line is missing or further down. The text must start in the first 64 KiB |
 | MacBinary I, II and III | `macbinary` | the header checksum of versions II and III. Version I has none, so every rule for its header must hold and both forks must end inside the file |
 | AppleSingle | `applesingle` | the signature `00 05 16 00` and version 1 or 2 |
 | AppleDouble | `appledouble` | the signature `00 05 16 07` and version 1 or 2 |
@@ -20,10 +20,11 @@ The name does not matter for the last three. Most MacBinary files are called
 `.bin`, and so are many files that are not MacBinary. In a scan of 967,323
 files on a Mac, no other file was taken for MacBinary.
 
-A message with BinHex text in it opens as [mail](mail.md). An attachment
-opens from there. A disk image inside a MacBinary or AppleSingle file is not
-opened directly either: the envelope opens first and shows the image as its
-file.
+Any other signature counts more than BinHex text: a message with BinHex in
+it opens as [mail](mail.md), and an archive that stores a `.hqx` file near
+its start opens as that archive. The `.hqx` file opens from there. A
+MacBinary or AppleSingle file always opens first and shows the disk image or
+archive inside as its file.
 
 ## What is listed
 
@@ -35,8 +36,9 @@ file.
   writes it, the same as for files on [HFS disk images](disk-images.md).
 
 An envelope without a stored name, or with one that cannot be a file name,
-shows the file under the envelope's own name without its extension. macOS's
-`macbinary encode` leaves the name empty when it is not ASCII.
+shows the file under the envelope's own name without its extension. The
+tools of macOS write no name, or a garbled one, for a file whose name has
+characters outside Mac OS Roman.
 
 Info shows the type, creator, Finder flags, dates, Finder comment, and the
 locked and protected marks, as far as the format keeps them. MacBinary and
@@ -44,8 +46,9 @@ BinHex have no time zone: a MacBinary date is shown as written, and BinHex
 has no date.
 
 **An AppleDouble file opened on its own** holds everything but the data,
-which is in the file beside it. ArcForge lists an empty file, says so in the
-inspector, and gives the metadata as the `._` file. Inside an archive such
+which is in the file beside it. ArcForge lists the metadata as the `._` file
+and names the file it belongs to. It does not list an empty file under that
+name, which could replace the real one on extraction. Inside an archive such
 files are handled as [macOS metadata](apple-double.md).
 
 ## Extraction
@@ -62,9 +65,11 @@ Dates and Finder comments are shown and not written.
   and each fork, and a wrong one is an error for that fork. MacBinary and
   AppleSingle have no checksum for the forks, so Test says that nothing
   checks their data.
-- A MacBinary, AppleSingle or AppleDouble file that is cut short still opens.
-  The fork that is complete can be extracted. The other one keeps its size in
-  the list and says that the file ends before it does.
+  An empty resource fork is not listed, and its checksum is not compared.
+- A MacBinary II or III, AppleSingle or AppleDouble file that is cut short
+  still opens. The fork that is complete can be extracted. The other one keeps
+  its size in the list and says that the file ends before it does. MacBinary I
+  needs both forks to be recognized, so a file cut short is not.
 - BinHex text with a character that does not belong to it, or that ends
   early, is an error where it happens. The data fork of a file whose resource
   fork is damaged can still be extracted.

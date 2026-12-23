@@ -1276,6 +1276,22 @@
       "transformed": {"kind": "apple_double_metadata", "members": [{"member": "._Résumé 1.txt", "describes": "Résumé 1.txt"}]}
     },
     {
+      "id": "binhex/macos-unnamed",
+      "provider": "mac-files-rs",
+      "format": "binhex",
+      "source": "tests/fixtures/mac-files/binhex-unnamed.hqx",
+      "name": "binhex-unnamed.hqx",
+      "creator": {"name": "macOS binhex", "version": "27.3", "generator": "scripts/generate_mac_file_fixtures.py"},
+      "input_sha256": "d7570430e9ef11afa8c54af421978394e31588a4f2bc04a00374c86939155819",
+      "expected_by": {"name": "the tools of macOS", "version": "27.3"},
+      "entries": [
+        {"id": 0, "path": "binhex-unnamed", "kind": "file", "size": 406, "sha256": "e1c85d3ae12e3ce1f942c851613c12eb245e7e9fe534b8b284ed794363059ee9"},
+        {"id": 1, "path": "._binhex-unnamed", "kind": "file", "size": 467, "sha256": "02e68dba7b69a90d6cd392d5d03e86f00440db2d8a3085b5c3f55c69d8c7895d"}
+      ],
+      "test": "verified",
+      "transformed": {"kind": "apple_double_metadata", "members": [{"member": "._binhex-unnamed", "describes": "binhex-unnamed"}]}
+    },
+    {
       "id": "macbinary/macos-1",
       "provider": "mac-files-rs",
       "format": "macbinary",
@@ -1348,12 +1364,8 @@
       "creator": {"name": "macOS ditto", "version": "27.3", "generator": "scripts/generate_mac_file_fixtures.py"},
       "input_sha256": "89964010301bec2c5d817a789d2a5829229a60fa17cec9d7489e94c514c57465",
       "expected_by": {"name": "the tools of macOS", "version": "27.3"},
-      "entries": [
-        {"id": 0, "path": "appledouble", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
-        {"id": 1, "path": "._appledouble", "kind": "file", "size": 510, "sha256": "89964010301bec2c5d817a789d2a5829229a60fa17cec9d7489e94c514c57465"}
-      ],
-      "test": "unverified",
-      "transformed": {"kind": "apple_double_metadata", "members": [{"member": "._appledouble", "describes": "appledouble"}]}
+      "entries": [{"id": 0, "path": "._appledouble", "kind": "file", "size": 510, "sha256": "89964010301bec2c5d817a789d2a5829229a60fa17cec9d7489e94c514c57465"}],
+      "test": "unverified"
     },
     {
       "id": "cab/stored",

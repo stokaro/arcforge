@@ -36,6 +36,8 @@ NAME = "R\u00e9sum\u00e9 1.txt"
 # macOS 27's macbinary writes an empty name for a name that is not ASCII. One
 # fixture keeps that. The others have an ASCII name, and one is renamed here.
 ASCII_NAME = "Resume 1.txt"
+# binhex writes an empty name for one with characters outside Mac OS Roman.
+CYRILLIC_NAME = "\u041f\u0440\u0438\u0432\u0435\u0442.txt"
 DATA = b"Data fork of a classic Mac file.\r" * 12 + b"\x90\x90\x90\x90\x90\x00end\r"
 # Type TEXT, creator ttxt, flags 0x2000 (bundle) and 0x0400 (custom icon).
 BUNDLE = 0x2000
@@ -73,13 +75,15 @@ def entries(fixture: str, stored: bytes, fork: bytes) -> list:
     if fixture.startswith("binhex"):
         # BinHex keeps the type, the creator and the flags, not the position.
         info = FINDER_INFO[:10] + bytes(22)
+        if fixture == "binhex-unnamed.hqx":
+            name = fixture.removesuffix(".hqx")
     elif fixture == "macbinary-unnamed.bin":
         name = fixture.removesuffix(".bin")
     elif fixture.startswith("macbinary") and "macroman" not in fixture:
         name = ASCII_NAME
     elif fixture == "appledouble.ad":
-        # The data is not in this file, and the rest is the ._ item.
-        return [("appledouble", b""), ("._appledouble", stored)]
+        # The data is not in this file, which is the ._ item itself.
+        return [("._appledouble", stored)]
     return [(name, data), ("._" + name, apple_double(info, fork))]
 
 
@@ -119,7 +123,7 @@ def main() -> None:
     output.mkdir(parents=True, exist_ok=True)
     fork = resource_fork()
     with tempfile.TemporaryDirectory() as folder:
-        for name in (NAME, ASCII_NAME):
+        for name in (NAME, ASCII_NAME, CYRILLIC_NAME):
             source = pathlib.Path(folder, name)
             source.write_bytes(DATA)
             for key, value in ((RESOURCE_FORK, fork), (FINDER, FINDER_INFO)):
@@ -134,6 +138,7 @@ def main() -> None:
             ("macbinary-unnamed.bin", "macbinary", ["-t", "3"], NAME, False),
             ("binhex.hqx", "binhex", [], NAME, True),
             ("binhex-no-rle.hqx", "binhex", ["-R"], NAME, True),
+            ("binhex-unnamed.hqx", "binhex", [], CYRILLIC_NAME, True),
             ("applesingle.as", "applesingle", [], NAME, True),
         ):
             tool = "/usr/bin/" + tool

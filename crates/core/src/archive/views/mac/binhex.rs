@@ -18,9 +18,9 @@ const MARKER: &[u8] = b"(This file must be converted with BinHex";
 /// note often stands before them.
 const MAX_LEAD: u64 = 1 << 16;
 const RUN: u8 = 0x90;
-/// Three characters of text give at most 255 bytes in two and a quarter
-/// bytes of runs, which is less than 86 bytes for each character.
-const MAX_BYTES_PER_CHARACTER: u64 = 86;
+/// The most that a run marker and its count add is 254 bytes, and the two
+/// take two and two thirds characters: just over 95 bytes for each one.
+const MAX_BYTES_PER_CHARACTER: u64 = 96;
 /// Decoded bytes sent on at a time.
 const CHUNK: usize = 32768;
 
@@ -98,7 +98,7 @@ impl State {
                     OUTSIDE if letter == b':' => return Err(ends_early()),
                     OUTSIDE => {
                         return Err(ArchiveError::InvalidArchive(format!(
-                            "The BinHex text has a character that does not belong to it, 0x{letter:02X}."
+                            "the BinHex text has a character that does not belong to it, 0x{letter:02X}"
                         )));
                     }
                     value => {
@@ -133,7 +133,7 @@ impl State {
 }
 
 fn ends_early() -> ArchiveError {
-    ArchiveError::InvalidArchive("The BinHex text ends before the file does.".into())
+    ArchiveError::InvalidArchive("the BinHex text ends before the file does".into())
 }
 
 /// The text and what its header says.
@@ -203,11 +203,13 @@ impl Fork {
                 let _ = text.second.set(reader.state);
             }
             let intact = reader.fork(text.resource, totals, |bytes, totals| {
+                out.check()?;
                 out.send(bytes, totals.bytes_discarded)
             })?;
             return checked(intact, "resource fork");
         }
         let intact = reader.fork(text.data, totals, |bytes, totals| {
+            out.check()?;
             out.send(bytes, totals.bytes_discarded)
         })?;
         let _ = text.second.set(reader.state);
@@ -220,7 +222,7 @@ fn checked(intact: bool, fork: &str) -> Result<(), ArchiveError> {
         Ok(())
     } else {
         Err(ArchiveError::InvalidArchive(format!(
-            "The {fork} does not match its BinHex checksum. The file is damaged."
+            "the {fork} does not match its BinHex checksum"
         )))
     }
 }
@@ -236,8 +238,15 @@ struct Reader<'a> {
 }
 
 impl Reader<'_> {
-    /// Decode `want` bytes, at most [`CHUNK`], into the output buffer.
-    fn fill(&mut self, want: usize, totals: &mut StreamTotals) -> Result<(), ArchiveError> {
+    /// Decode `want` bytes, at most [`CHUNK`], into the output buffer. Text
+    /// can go on without a byte in it, so `send` gets an empty part after
+    /// each read, to notice a cancel.
+    fn fill(
+        &mut self,
+        want: usize,
+        totals: &mut StreamTotals,
+        send: &mut impl FnMut(&[u8], &mut StreamTotals) -> Result<(), ArchiveError>,
+    ) -> Result<(), ArchiveError> {
         self.output.clear();
         let span = self.text.span;
         loop {
@@ -261,6 +270,7 @@ impl Reader<'_> {
                 return Err(bad("short BinHex read"));
             }
             self.unused = 0..count;
+            send(&[], totals)?;
         }
     }
 
@@ -276,12 +286,12 @@ impl Reader<'_> {
         let mut crc = 0;
         while left > 0 {
             let want = left.min(CHUNK as u64) as usize;
-            self.fill(want, totals)?;
+            self.fill(want, totals, &mut send)?;
             crc = crc16(crc, &self.output);
             send(&self.output, totals)?;
             left -= want as u64;
         }
-        self.fill(2, totals)?;
+        self.fill(2, totals, &mut send)?;
         Ok(self.output[..] == crc.to_be_bytes())
     }
 }
@@ -296,7 +306,7 @@ pub(super) fn read(ix: &mut Index<'_>, whole: Span) -> Result<MacFile, ArchiveEr
             .map_or(lead.len(), |end| at + end)
     });
     let colon = first_colon(&lead, from)
-        .ok_or_else(|| ArchiveError::InvalidArchive("No BinHex text was found.".into()))?
+        .ok_or_else(|| ArchiveError::InvalidArchive("no BinHex text was found".into()))?
         as u64
         + 1;
     let span = whole.part(colon, whole.len - colon)?;
@@ -315,16 +325,17 @@ pub(super) fn read(ix: &mut Index<'_>, whole: Span) -> Result<MacFile, ArchiveEr
     };
     decode(&mut header, 1)?;
     let name = usize::from(header[0]);
-    if !(1..=63).contains(&name) {
+    // macOS writes no name when it has a character that Mac OS Roman lacks.
+    if name > 63 {
         return Err(ArchiveError::InvalidArchive(
-            "The BinHex header is damaged: its name has a wrong length.".into(),
+            "the BinHex header is damaged: its name has a wrong length".into(),
         ));
     }
     let end = name + 20;
     decode(&mut header, end + 2)?;
     if header[end..] != crc16(0, &header[..end]).to_be_bytes() {
         return Err(ArchiveError::InvalidArchive(
-            "The BinHex header does not match its checksum. The file is damaged.".into(),
+            "the BinHex header does not match its checksum".into(),
         ));
     }
     let fields = &header[name + 2..end];

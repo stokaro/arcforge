@@ -56,3 +56,5 @@
 154 mht globe 1952a6 mht mhtml
 155 mbox mailbox 9e3717 mbox mbx
 156 tnef mail 724a97 tnef
+157 binhex mail 5f5a9c hqx hcx
+158 macbinary mail 3f7d58 macbin

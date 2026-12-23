@@ -4429,7 +4429,7 @@ pub const RECORDS: &[FormatRecord] = &[
         matrix_row: MATRIX_ROWS[43],
         further_matrix_rows: &[],
         aliases: &["binhex4"],
-        extensions: &["hqx"],
+        extensions: &["hqx", "hcx"],
         provider: Some(MAC_PROVIDER),
         operations: MAC_OPERATIONS,
         features: MAC_FEATURES,
@@ -4480,7 +4480,7 @@ pub const RECORDS: &[FormatRecord] = &[
         features: MAC_FEATURES,
         codecs: &[package_codec("stored", "The metadata as stored.")],
         pending: &[],
-        boundary: "A `._name` file opened on its own. It holds no data fork, so its file is empty in the list. Inside an archive such an item is [macOS metadata](apple-double.md). See [Classic Mac files](mac-files.md).",
+        boundary: "A `._name` file opened on its own. It holds no data fork, so only the metadata is listed. Inside an archive such an item is [macOS metadata](apple-double.md). See [Classic Mac files](mac-files.md).",
     },
     pending(
         "stuffit",

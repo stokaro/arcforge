@@ -16,7 +16,9 @@ pub(in crate::archive::views) use binhex::Fork as BinHexFork;
 pub(in crate::archive::views) use classic::{EPOCH, code, local_time, mac_roman};
 
 use super::index::{Index, Piece, Span, bad};
-use crate::archive::registry::{ArchiveProvider, OpenedArchive, ProviderSource, SignatureProbe};
+use crate::archive::registry::{
+    ArchiveProvider, OpenedArchive, ProviderSource, SignatureProbe, SignatureRank,
+};
 use crate::archive::source::{HostFile, ReadSource};
 use crate::archive::zip_metadata::policy::EXTRACT_DEFAULT;
 use crate::archive::{
@@ -133,9 +135,13 @@ impl ArchiveProvider for MacFileProvider {
             identify: |_| Some(MACBINARY),
         })
     }
-    fn encloses(&self, prefix: &[u8]) -> bool {
-        matches!(variant(prefix), Some(MACBINARY | APPLESINGLE))
-            || macbinary::first_version_end(prefix).is_some()
+    fn signature_rank(&self, prefix: &[u8]) -> SignatureRank {
+        match variant(prefix) {
+            // An archive can store a BinHex file near its start.
+            Some(BINHEX) => SignatureRank::Weak,
+            Some(APPLEDOUBLE) => SignatureRank::Usual,
+            _ => SignatureRank::Envelope,
+        }
     }
     fn recognizes_name(&self, name: &str, prefix: &[u8]) -> bool {
         has_binhex_name(name) && !prefix.is_empty() && !prefix.contains(&0)
@@ -226,6 +232,7 @@ impl Fork {
             pieces: vec![Piece::NotRead {
                 reason,
                 size: Some(size),
+                damaged: true,
             }],
         }
     }
@@ -252,6 +259,8 @@ struct MacFile {
     resource: Option<Fork>,
     /// Extended attributes, by name, and where their values are.
     attributes: Vec<(String, Span)>,
+    /// An AppleDouble file, which has no data fork.
+    only_metadata: bool,
     /// An AppleDouble file that is already what `._name` should be.
     sidecar: Option<Span>,
     modified: Option<(ModifiedTime, Option<String>)>,
@@ -278,7 +287,9 @@ impl MacFile {
         }
     }
 
-    /// Add the file, and `._name` when there is something for it.
+    /// Add the file, and `._name` when there is something for it. An
+    /// AppleDouble file gives only `._name`: an empty file under the name
+    /// could replace the one that has the data.
     fn publish(mut self, ix: &mut Index<'_>, own_name: &str) -> Result<(), ArchiveError> {
         self.describe_finder_info();
         let name = match self.name.take().filter(|name| usable(name)) {
@@ -293,6 +304,12 @@ impl MacFile {
                 name
             }
         };
+        if self.only_metadata {
+            ix.warnings.push(format!(
+                "This AppleDouble file holds only metadata. The data is in “{name}”, which belongs beside it."
+            ));
+            return self.publish_metadata(ix, &name);
+        }
         let data = self.data.take().unwrap_or(Fork {
             size: 0,
             pieces: Vec::new(),
@@ -304,21 +321,16 @@ impl MacFile {
             data.pieces,
             std::mem::take(&mut self.details),
         )?;
-        let row = ix.row_mut(id);
         if let Some((time, text)) = self.modified.take() {
+            let row = ix.row_mut(id);
             row.modified_time = time;
             row.modified = text;
-        }
-        if self.sidecar.is_some() {
-            row.warnings.push(format!(
-                "An AppleDouble file does not hold this file's data. The data is in “{name}” beside it, so the file is empty here."
-            ));
         }
         self.publish_metadata(ix, &name)
     }
 
-    fn publish_metadata(self, ix: &mut Index<'_>, name: &str) -> Result<(), ArchiveError> {
-        let resource = self.resource.filter(|fork| fork.size > 0);
+    fn publish_metadata(mut self, ix: &mut Index<'_>, name: &str) -> Result<(), ArchiveError> {
+        let resource = self.resource.take().filter(|fork| fork.size > 0);
         let mut holds = Vec::new();
         if self.finder_info != [0; 32] {
             holds.push("Finder info".to_owned());
@@ -329,7 +341,7 @@ impl MacFile {
         if !self.attributes.is_empty() {
             holds.push(format!("{} extended attributes", self.attributes.len()));
         }
-        if holds.is_empty() && self.sidecar.is_none() {
+        if holds.is_empty() && !self.only_metadata {
             return Ok(());
         }
         let size = resource.as_ref().map_or(0, |fork| fork.size);
@@ -345,6 +357,7 @@ impl MacFile {
                 Err(reason) => vec![Piece::NotRead {
                     reason: format!("AppleDouble metadata was not read. {reason}"),
                     size: None,
+                    damaged: false,
                 }],
                 Ok(header) => match resource.map(|fork| fork.pieces) {
                     // An entry is readable as a whole or not at all.
@@ -360,15 +373,20 @@ impl MacFile {
                 },
             }
         };
-        let details = if holds.is_empty() {
-            Vec::new()
-        } else {
-            vec![FormatDetail::new(
+        // The file has the details, when there is one.
+        let mut details = std::mem::take(&mut self.details);
+        if !holds.is_empty() {
+            details.push(FormatDetail::new(
                 "Mac metadata",
                 format!("The {} of {name}, as AppleDouble.", holds.join(", ")),
-            )]
-        };
-        ix.add(format!("._{name}"), &self.raw_name, 0, pieces, details)?;
+            ));
+        }
+        let id = ix.add(format!("._{name}"), &self.raw_name, 0, pieces, details)?;
+        if let Some((time, text)) = self.modified {
+            let row = ix.row_mut(id);
+            row.modified_time = time;
+            row.modified = text;
+        }
         Ok(())
     }
 }

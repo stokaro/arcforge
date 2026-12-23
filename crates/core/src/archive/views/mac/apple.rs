@@ -51,13 +51,14 @@ pub(super) fn read(ix: &mut Index<'_>, whole: Span, double: bool) -> Result<MacF
     let format = if double { "AppleDouble" } else { "AppleSingle" };
     ix.fact("Envelope", format!("{format}, {version}"));
     let mut file = MacFile {
-        // The parser for `._name` items reads version 2 as it is.
-        sidecar: (double && start[5] == 2).then_some(whole),
+        only_metadata: double,
         ..MacFile::default()
     };
     let mut ranges = Ranges::default();
     ranges.add(Span::whole(TABLE + count * RECORD))?;
     let mut seen = Vec::new();
+    // Every record is in the file and can be read.
+    let mut intact = true;
     for record in table.as_chunks::<{ RECORD as usize }>().0 {
         let (id, at, length) = (be32(record, 0), be32(record, 4), be32(record, 8));
         if id == 0 || seen.contains(&id) {
@@ -68,6 +69,7 @@ pub(super) fn read(ix: &mut Index<'_>, whole: Span, double: bool) -> Result<MacF
         if let Ok(span) = span {
             ranges.add(span)?;
         }
+        intact &= span.is_ok();
         let label = record_label(id as u32);
         match (id, span) {
             (1, _) if double => {
@@ -109,9 +111,12 @@ pub(super) fn read(ix: &mut Index<'_>, whole: Span, double: bool) -> Result<MacF
                 file.finder_info.copy_from_slice(&raw);
                 match attributes(ix, whole, span) {
                     Ok(attributes) => file.attributes = attributes,
-                    Err(ArchiveError::InvalidArchive(_)) => ix.warnings.push(
-                        "The extended attributes are damaged. ArcForge leaves them out.".into(),
-                    ),
+                    Err(ArchiveError::InvalidArchive(_)) => {
+                        intact = false;
+                        ix.warnings.push(
+                            "The extended attributes are damaged. ArcForge leaves them out.".into(),
+                        );
+                    }
                     Err(error) => return Err(error),
                 }
             }
@@ -127,9 +132,8 @@ pub(super) fn read(ix: &mut Index<'_>, whole: Span, double: bool) -> Result<MacF
             _ => file.detail("Other record", format!("{label}, {length} bytes")),
         }
     }
-    if double {
-        file.data = None;
-    }
+    // The parser for `._name` items reads version 2 as it is.
+    file.sidecar = (double && start[5] == 2 && intact).then_some(whole);
     Ok(file)
 }
 

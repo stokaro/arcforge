@@ -189,6 +189,7 @@ pub(super) fn metadata(
                 vec![Piece::NotRead {
                     reason: format!("AppleDouble metadata was not read. {reason}"),
                     size: None,
+                    damaged: false,
                 }],
                 Vec::new(),
             )?;
@@ -258,6 +259,7 @@ pub(super) fn decompressed(
             return Ok(vec![Piece::NotRead {
                 reason: format!("ArcForge cannot read Apple file compression type {method}."),
                 size: Some(size),
+                damaged: false,
             }]);
         }
     };

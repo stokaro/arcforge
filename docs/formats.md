@@ -2434,7 +2434,7 @@ Epic #6 row: SIT/SITX/HQX/MacBinary/AppleDouble/resource forks. Provider: `mac-f
 
 ### AppleDouble (`appledouble`)
 
-Epic #6 row: SIT/SITX/HQX/MacBinary/AppleDouble/resource forks. Provider: `mac-files-rs`. A `._name` file opened on its own. It holds no data fork, so its file is empty in the list. Inside an archive such an item is [macOS metadata](apple-double.md). See [Classic Mac files](mac-files.md).
+Epic #6 row: SIT/SITX/HQX/MacBinary/AppleDouble/resource forks. Provider: `mac-files-rs`. A `._name` file opened on its own. It holds no data fork, so only the metadata is listed. Inside an archive such an item is [macOS metadata](apple-double.md). See [Classic Mac files](mac-files.md).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
