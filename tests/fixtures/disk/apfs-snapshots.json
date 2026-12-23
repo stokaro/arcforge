@@ -1,0 +1,182 @@
+{
+  "macos": "27.3",
+  "images": {
+    "apfs-snapshots": {
+      "length": 16777216,
+      "stored": 16777216,
+      "image_sha256": "52083faa29d425c0db5d8057951844a9044ff7b20cc411affdaa1e70acf8dc17",
+      "files": {
+        "Docs": {
+          "links": 3,
+          "kind": "directory"
+        },
+        "Docs/Manual.txt": {
+          "links": 1,
+          "kind": "file",
+          "size": 12,
+          "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"
+        },
+        "Last.txt": {
+          "links": 1,
+          "kind": "file",
+          "size": 5,
+          "sha256": "9d5d95b801f8ca034f49e445f9db0ca231a32104db4fb8f1e7d609b878fa1191"
+        },
+        "Notes.txt": {
+          "links": 1,
+          "kind": "file",
+          "size": 15,
+          "sha256": "f5b98b1165feb7afeb0252f7677c124b4bd5586e9422c1fed7af76d0cf84276a",
+          "attributes": {
+            "com.example.note": "7365636F6E64"
+          }
+        }
+      },
+      "snapshots": {
+        "com.apple.TimeMachine.2026-12-23-160933.local": {
+          "xid": 6,
+          "files": {
+            "Docs": {
+              "links": 4,
+              "kind": "directory"
+            },
+            "Docs/Guide link.txt": {
+              "links": 2,
+              "kind": "file",
+              "size": 12,
+              "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"
+            },
+            "Docs/Guide.txt": {
+              "links": 2,
+              "kind": "file",
+              "size": 12,
+              "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"
+            },
+            "Large.bin": {
+              "links": 1,
+              "kind": "file",
+              "size": 65536,
+              "sha256": "d790e413479d16f4eab89ec0d18e3565e0982bd4788c26736a76d20ea781c901"
+            },
+            "Link to Guide": {
+              "links": 1,
+              "kind": "symlink",
+              "target": "Docs/Guide.txt"
+            },
+            "Notes.txt": {
+              "links": 1,
+              "kind": "file",
+              "size": 15,
+              "sha256": "04565359744430ec0543475676a9df7b66294eea01ffa9bc5d96ed9e84a82519",
+              "attributes": {
+                "com.example.note": "6669727374"
+              }
+            }
+          },
+          "image_sha256": "fefb23f3bb022d9a7066b9785f7e76e05fa7e31f16679f39c432bd39b60caa41",
+          "stored_sha256": "fefb23f3bb022d9a7066b9785f7e76e05fa7e31f16679f39c432bd39b60caa41"
+        },
+        "com.apple.TimeMachine.2026-12-23-160935.local": {
+          "xid": 8,
+          "files": {
+            "Docs": {
+              "links": 3,
+              "kind": "directory"
+            },
+            "Docs/Manual.txt": {
+              "links": 1,
+              "kind": "file",
+              "size": 12,
+              "sha256": "f17684c5d405a1a0abd32a3eb4649b4a7c669a1e0347e64e5bf9c7181b09c84c"
+            },
+            "Large.bin": {
+              "links": 1,
+              "kind": "file",
+              "size": 65536,
+              "sha256": "8dc145ed03c05168f1aa22a268ac907b6fe21839095524528015d24339144576"
+            },
+            "Link to Guide": {
+              "links": 1,
+              "kind": "symlink",
+              "target": "Docs/Guide.txt"
+            },
+            "Notes.txt": {
+              "links": 1,
+              "kind": "file",
+              "size": 33,
+              "sha256": "e63311511351d7b1a09becb0489d3bc939efb625c970900c8719bf8e8ffd6b40",
+              "attributes": {
+                "com.example.note": "7365636F6E64"
+              }
+            },
+            "Only in the middle.txt": {
+              "links": 1,
+              "kind": "file",
+              "size": 15,
+              "sha256": "f28fe05b3aefb8f76ebffc5f06619315caa367481411bebc850865385b0039c3"
+            }
+          },
+          "image_sha256": "f3c63214b4768bce1c224d3fe06dfef723a5805954b97254576d8acf0a178740",
+          "stored_sha256": "f3c63214b4768bce1c224d3fe06dfef723a5805954b97254576d8acf0a178740"
+        }
+      }
+    },
+    "apfs-snapshots-volumes": {
+      "length": 1073741824,
+      "stored": 5242880,
+      "image_sha256": "add218d5c302d04ead5e309a03cb5bb81150e2ccdb914e61c95c6ca89d6151da",
+      "volumes": {
+        "First": {
+          "files": {
+            "Name.txt": {
+              "links": 1,
+              "kind": "file",
+              "size": 17,
+              "sha256": "f48f5fd70ba949e73cb209abb9957d0ba2e098ad30fccd3bc57a59fff4778292"
+            }
+          },
+          "snapshots": {
+            "com.apple.TimeMachine.2026-12-23-160953.local": {
+              "xid": 9,
+              "files": {
+                "Name.txt": {
+                  "links": 1,
+                  "kind": "file",
+                  "size": 17,
+                  "sha256": "fc173598fee816b6bd0d7dd5eed119cd9b3a1967fe9420df86cf25b2dfe43dc4"
+                }
+              },
+              "image_sha256": "f7223fbec8d5008d7e148a6eb8ee9dfc3a7541d42a32c081bc092c453c60e233",
+              "stored_sha256": "0bca0976e0aa952cadda40a6d76dda3dd7617015dddd78a79c2b28446656bf05"
+            }
+          }
+        },
+        "Second": {
+          "files": {
+            "Name.txt": {
+              "links": 1,
+              "kind": "file",
+              "size": 18,
+              "sha256": "9615b764b75dfea690298525f86cac61383915b259a3dbd7c45b4436b1df9358"
+            }
+          },
+          "snapshots": {
+            "com.apple.TimeMachine.2026-12-23-160953.local": {
+              "xid": 9,
+              "files": {
+                "Name.txt": {
+                  "links": 1,
+                  "kind": "file",
+                  "size": 18,
+                  "sha256": "752146a6693ffcaaf54f1179ff8a956b676b04c0333e6b4b6985874da643c19e"
+                }
+              },
+              "image_sha256": "033d12911ebc1b874682b40816dbc279cc061346fd6ee8e49ef04dffc0bc55eb",
+              "stored_sha256": "2eae2c164e2a114747036cfb7822a69547fce988a8e0bcbc8a84795979d0e59e"
+            }
+          }
+        }
+      }
+    }
+  }
+}

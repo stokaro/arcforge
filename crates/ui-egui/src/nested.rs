@@ -426,7 +426,7 @@ impl ArchiveWorkspace {
         let folder = self
             .levels
             .ahead()
-            .filter(|revisit| revisit.entry.same_entry(&entry))
+            .filter(|revisit| revisit.entry.opens_alike(&entry))
             .and_then(|revisit| revisit.history.current().map(str::to_owned));
         let status = format!("Opening “{}”…", bounded_display(entry.file_name()));
         let before = self.request;
@@ -749,6 +749,25 @@ impl ArchiveWorkspace {
         self.navigate(folder, context);
     }
 
+    /// Whether the entry this document is can open again from the level
+    /// behind it: that level must be as it is on disk. True for a file.
+    pub(super) fn can_read_entry_again(&self) -> bool {
+        self.levels.outer().last().is_none_or(|outer| {
+            !self.source_changed
+                && !outer.kept.source_changed
+                && !outer.kept.document.edits.is_dirty()
+        })
+    }
+
+    /// The entry the current document is, when it is inside another archive.
+    pub(super) fn nested_target(&self) -> Option<NestedTarget> {
+        self.levels.outer().last().map(|outer| NestedTarget {
+            parent: Arc::clone(&outer.kept.document),
+            entry: outer.child.clone(),
+            from_copy: false,
+        })
+    }
+
     /// Whether Back or Forward leads anywhere from here.
     pub(super) fn can_step(&self, back: bool) -> bool {
         if back {
@@ -784,8 +803,9 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// Forward into a child that was left: the same entry, from a new copy.
-    fn reopen_child(&mut self, entry: NestedEntry, context: &egui::Context) {
+    /// Forward into a child that was left, or Open As for one: the same
+    /// entry, from a new copy.
+    pub(super) fn reopen_child(&mut self, entry: NestedEntry, context: &egui::Context) {
         let Some(document) = self.document.clone() else {
             return;
         };

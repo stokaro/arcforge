@@ -241,6 +241,12 @@ impl NestedEntry {
             && (self.parent_revision == other.parent_revision || self.named_alike(other))
     }
 
+    /// Whether `other` opens the same entry in the same way. Another
+    /// interpretation of it has folders of its own.
+    pub fn opens_alike(&self, other: &Self) -> bool {
+        self.open_as == other.open_as && self.same_entry(other)
+    }
+
     /// The same name, as the same one of as many entries with it. A ZIP
     /// entry's ID is its record's index, so after a change before them
     /// another entry with the name can have the ID.
@@ -536,12 +542,12 @@ impl<S> Levels<S> {
     /// A child of the current level opened from `entry`. The current level,
     /// with its `history` and what the window `kept` of it, goes behind the
     /// child. Returns the child's history: as it was left, when this is the
-    /// child Forward opens again, and otherwise its root.
+    /// child Forward opens again, read the same way, and otherwise its root.
     pub fn enter(&mut self, history: FolderHistory, kept: S, entry: NestedEntry) -> FolderHistory {
         let revisit = self
             .forward
             .take()
-            .filter(|revisit| revisit.entry.same_entry(&entry));
+            .filter(|revisit| revisit.entry.opens_alike(&entry));
         self.outer.push(Outer {
             history,
             kept,

@@ -1980,9 +1980,6 @@ impl ArchiveWorkspace {
             can_save_as: can_save_copy && dirty && supports(ArchiveCapability::SaveCopy),
             can_convert_archive: self.can_convert_archive(),
             can_reopen: has_archive && idle && (dirty || self.source_changed),
-            // An archive inside another keeps the reading its open chose;
-            // the alert offers the others when its content needs a choice
-            // (#54).
             #[cfg(target_os = "macos")]
             can_open_as_folder: self.can_open_as_folder(),
             #[cfg(target_os = "macos")]
@@ -1990,7 +1987,7 @@ impl ArchiveWorkspace {
             can_open_as: has_archive
                 && idle
                 && !dirty
-                && !self.levels.is_nested()
+                && self.can_read_entry_again()
                 && self.document.as_ref().is_some_and(|document| {
                     document
                         .snapshot

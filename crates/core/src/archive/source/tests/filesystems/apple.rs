@@ -6,7 +6,8 @@ use crate::archive::{EntryKind, apple_double};
 
 const HFSPLUS: &[u8] = include_bytes!("../../../../../../../tests/fixtures/disk/hfsplus.img.gz");
 const HFSX: &[u8] = include_bytes!("../../../../../../../tests/fixtures/disk/hfsx.img.gz");
-const APFS: &[u8] = include_bytes!("../../../../../../../tests/fixtures/disk/apfs.img.gz");
+pub(super) const APFS: &[u8] =
+    include_bytes!("../../../../../../../tests/fixtures/disk/apfs.img.gz");
 /// The first 7 MiB of a 1.5 GiB container; the rest is zeros.
 const VOLUMES: &[u8] =
     include_bytes!("../../../../../../../tests/fixtures/disk/apfs-volumes.img.gz");
@@ -272,12 +273,12 @@ fn hfs_plus_needs_a_clean_volume_and_an_empty_journal() {
     unsupported(&pending, "journal transactions");
 }
 
-fn le32(b: &[u8], at: usize) -> usize {
+pub(super) fn le32(b: &[u8], at: usize) -> usize {
     u32::from_le_bytes(b[at..at + 4].try_into().unwrap()) as usize
 }
 
 /// Store an APFS object's Fletcher-64 checksum after a change.
-fn seal(object: &mut [u8]) {
+pub(super) fn seal(object: &mut [u8]) {
     const M: u64 = 0xffff_ffff;
     let (mut a, mut b) = (0u64, 0u64);
     for word in object[8..].as_chunks::<4>().0 {
@@ -290,7 +291,7 @@ fn seal(object: &mut [u8]) {
 }
 
 /// The offsets of the 4 KiB objects of `kind` and `subtype`.
-fn objects(b: &[u8], kind: usize, subtype: usize) -> Vec<usize> {
+pub(super) fn objects(b: &[u8], kind: usize, subtype: usize) -> Vec<usize> {
     (0..b.len() / 4096)
         .map(|i| i * 4096)
         .filter(|&at| {
@@ -371,7 +372,7 @@ fn an_apfs_container_shows_each_volume_and_names_the_encrypted_one() {
 
 /// A copy of `original` with `change` made to every object of `kind` and
 /// `subtype`, old copies too, resealed when `reseal` is set.
-fn changed(
+pub(super) fn changed(
     original: &[u8],
     kind: usize,
     subtype: usize,

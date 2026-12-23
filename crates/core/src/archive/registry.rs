@@ -122,13 +122,27 @@ pub struct SignatureProbe {
     pub identify: fn(&[u8]) -> Option<&'static str>,
 }
 
-/// A second, original-byte view of a recognized source. Its reader only
-/// becomes available after identification, unlike a headerless stream.
-pub struct RawView {
+/// Another view of a whole recognized source, such as its original bytes.
+/// Its reader only becomes available after identification, unlike a
+/// headerless stream.
+pub struct SourceView {
     pub format: &'static str,
     pub evidence: &'static str,
     pub reader: fn() -> Box<dyn ArchiveProvider>,
+    /// Whether the source has anything for this view to show. A view
+    /// without a check is always offered.
+    pub check: Option<ViewCheck>,
 }
+
+/// Look for what a [`SourceView`] shows, from headers alone and within the
+/// limits. Every byte read is added to the meter. A failed check leaves the
+/// view out: opening the source itself reports the damage.
+pub type ViewCheck = fn(
+    std::sync::Arc<dyn super::source::ReadSource>,
+    &super::source::ReadMeter,
+    &ArchiveLimits,
+    &CancellationToken,
+) -> Result<bool, ArchiveError>;
 
 /// Trusted in-process adapter interface. A future external provider can sit
 /// behind an adapter implementing this contract. Rust trait objects stay here.
@@ -142,9 +156,9 @@ pub trait ArchiveProvider: Send + Sync {
         None
     }
 
-    /// A separate way to inspect the whole source of a recognized format.
-    fn raw_view(&self) -> Option<RawView> {
-        None
+    /// Separate ways to inspect the whole source of a recognized `format`.
+    fn views(&self, _format: &str) -> Vec<SourceView> {
+        Vec::new()
     }
 
     /// Recognition from at most 512 source bytes. Full validation belongs to open.
@@ -606,6 +620,12 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
 
     fn metadata_properties(&self, _entry: Option<EntryId>) -> super::ProviderMetadataProperties {
         super::ProviderMetadataProperties::default()
+    }
+
+    /// What someone who extracts this entry should know about the file they
+    /// get. The review and the report of an extraction give it once.
+    fn extraction_note(&self, _entry: EntryId) -> Option<&'static str> {
+        None
     }
 
     /// Revalidate this exact source's metadata without requiring payload access.

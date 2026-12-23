@@ -1054,7 +1054,11 @@ pub fn unavailable_reason_with(
             _ => format!("{what} is not offered for {label}."),
         },
         Some(item) if item.status == SupportStatus::Unsupported => {
-            format!("{label} does not support {}.", what.to_lowercase())
+            // Some labels are plural, so the label is not the subject.
+            format!(
+                "ArcForge does not support {} for {label}.",
+                what.to_lowercase()
+            )
         }
         _ => format!("{what} for {label} is planned."),
     };

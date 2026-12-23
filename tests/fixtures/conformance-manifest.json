@@ -2168,6 +2168,34 @@
       "transformed": {"kind": "apple_double_metadata", "members": [{"member": "._Docs", "describes": "Docs"}, {"member": "._Notes.txt", "describes": "Notes.txt"}]}
     },
     {
+      "id": "apfs-snapshots/tmutil",
+      "provider": "disk-images-rs",
+      "format": "apfs-snapshots",
+      "source": "tests/fixtures/disk/apfs-snapshots.img.gz#disk",
+      "name": "apfs-snapshots.img",
+      "creator": {"name": "tmutil", "version": "macOS 27.3", "generator": "research/disk-fixtures/apfs_snapshots.py"},
+      "input_sha256": "52083faa29d425c0db5d8057951844a9044ff7b20cc411affdaa1e70acf8dc17",
+      "expected_by": {"name": "macOS", "version": "27.3"},
+      "entries": [
+        {
+          "id": 0,
+          "path": "com.apple.TimeMachine.2026-12-23-160933.local.img",
+          "kind": "file",
+          "size": 16777216,
+          "sha256": "fefb23f3bb022d9a7066b9785f7e76e05fa7e31f16679f39c432bd39b60caa41"
+        },
+        {
+          "id": 1,
+          "path": "com.apple.TimeMachine.2026-12-23-160935.local.img",
+          "kind": "file",
+          "size": 16777216,
+          "sha256": "f3c63214b4768bce1c224d3fe06dfef723a5805954b97254576d8acf0a178740"
+        }
+      ],
+      "test": "unverified",
+      "entry_point": "explicit"
+    },
+    {
       "id": "vdi/dynamic",
       "provider": "disk-images-rs",
       "format": "vdi",

@@ -1152,9 +1152,9 @@ mod tests {
                 "quake-pak" => "Quake PAK and WAD files",
                 "pdf" => "files attached to PDF documents",
                 "mbr" | "gpt" | "apm" | "raw-disk" | "fat" | "exfat" | "ntfs" | "ext2" | "ext3"
-                | "ext4" | "hfs" | "hfsplus" | "hfsx" | "apfs" | "vdi" | "vhd" | "vhdx"
-                | "vmdk" | "qcow" | "qcow2" | "dmg" | "cramfs" | "squashfs" | "iso9660" | "udf"
-                | "cue" | "nrg" | "mds" | "isz" => "disk images",
+                | "ext4" | "hfs" | "hfsplus" | "hfsx" | "apfs" | "apfs-snapshots" | "vdi"
+                | "vhd" | "vhdx" | "vmdk" | "qcow" | "qcow2" | "dmg" | "cramfs" | "squashfs"
+                | "iso9660" | "udf" | "cue" | "nrg" | "mds" | "isz" => "disk images",
                 "eml" | "mht" | "mbox" | "tnef" => "saved mail and mailboxes",
                 "binhex" | "macbinary" | "applesingle" | "appledouble" => "classic Mac files",
                 "lha" => "LHA and LZH archives",

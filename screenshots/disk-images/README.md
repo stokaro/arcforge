@@ -3,6 +3,8 @@
 Open the named image. For scenes 143 and 144, use **Open as Archive** on
 `Logical disk.img`, then on `Partition 1.img`. Select the entry in **Outline**.
 Choose **Info** for the GPT partition and **File** for the seven text previews.
+For scene 160, use **Open as Archive** on `Logical disk.img`, choose **Info**
+and then **APFS snapshots** in the menu of its card.
 The [capture procedure](../../docs/native-captures.md) lists the steps for
 each scene. The [reader guide](../../docs/disk-images.md) describes the
 supported variants and their limits.
@@ -17,6 +19,7 @@ supported variants and their limits.
 | 147 · [Archive.ext4](../../tests/fixtures/disk/ext4-1024.img.gz) | `Cards/Field notes.txt` | The ext4 file reads “Blue notes.” |
 | 148 · [Samples.sqfs](../../tests/fixtures/disk/fragment.sqfs) | `Notes/Blue.txt` | A file sharing a SquashFS fragment reads “Blue notes.” |
 | 149 · [Guides.cramfs](../../tests/fixtures/disk/big.cramfs) | `Guide.txt` | A file in a big-endian CramFS image reads “Read the field notes.” |
+| 160 · [Field Kit.dmg](../../tests/fixtures/disk/apfs-snapshots.dmg) | `com.apple.TimeMachine.2026-12-23-160933.local.img` | Each of the two snapshots is a disk image with its own date. Info says that newer files and other volumes in it are hidden, not erased. |
 
 ## Inputs and recording
 
@@ -36,7 +39,13 @@ in a desktop session. On Windows, prepare the capture driver and run
 `scripts/run_windows_native_desktop.ps1 -Check Capture -Output "$env:OUTPUT"`.
 On Linux, use `bash scripts/run_linux_gui_capture.sh --target "$TARGET" --directory "$OUTPUT"`.
 
-The 24 original PNGs show a light appearance at 1× and 100% UI zoom.
+[Run 51396424811](https://github.com/stokaro/arcforge/actions/runs/51396424811)
+recorded scene 160 at
+`4770cf766a6b21efb37be377a46c93d776fe1fb9`. The sentence “APFS snapshots does not
+support saving” in these three images now reads “ArcForge does not support
+saving for APFS snapshots”.
+
+The 27 original PNGs show a light appearance at 1× and 100% UI zoom.
 The readiness records specify the reader, enclosing entries, selected path
 and size, inspector tab and exact text. At least two more frames render
 before capture. Temporary filenames and scroll positions may vary.
@@ -72,6 +81,8 @@ AppKit window with the native toolbar and title bar. Metal at 1280 × 800.
 
 ![A big-endian CramFS text file on macOS 26](aarch64-apple-darwin/08-cram-file.png)
 
+![The snapshots of an APFS disk image on macOS 26](aarch64-apple-darwin/09-apfs-snapshots.png)
+
 ## Windows Server 2025, x64
 
 Native window at 962 × 641, including the frame around a 960 × 640 client. Glow with the CI software OpenGL driver.
@@ -92,6 +103,8 @@ Native window at 962 × 641, including the frame around a 960 × 640 client. Glo
 
 ![A big-endian CramFS text file on Windows Server 2025](x86_64-pc-windows-msvc/08-cram-file.png)
 
+![The snapshots of an APFS disk image on Windows Server 2025](x86_64-pc-windows-msvc/09-apfs-snapshots.png)
+
 ## Ubuntu 24.04, x64
 
 Glow with Mesa software rendering in an Xvfb session running Openbox. These 1280 × 800 client frames exclude the window manager's title bar and frame.
@@ -111,3 +124,5 @@ Glow with Mesa software rendering in an Xvfb session running Openbox. These 1280
 ![A shared SquashFS fragment on Ubuntu 24.04](x86_64-unknown-linux-gnu/07-squash-file.png)
 
 ![A big-endian CramFS text file on Ubuntu 24.04](x86_64-unknown-linux-gnu/08-cram-file.png)
+
+![The snapshots of an APFS disk image on Ubuntu 24.04](x86_64-unknown-linux-gnu/09-apfs-snapshots.png)

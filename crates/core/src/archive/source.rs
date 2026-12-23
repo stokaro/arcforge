@@ -40,10 +40,12 @@ mod tests;
 
 pub(in crate::archive) use budget::MetadataCharge;
 pub use budget::{BudgetUsage, Reservation, TraversalBudget, TraversalLimits};
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+pub(in crate::archive) use detect::PROBE_BYTES;
+pub(in crate::archive) use detect::Route;
 pub(in crate::archive) use detect::detect_with_progress;
 pub(in crate::archive) use detect::group_digits;
 pub use detect::{Confidence, Detection, Interpretation, detect};
-pub(in crate::archive) use detect::{PROBE_BYTES, Route};
 pub use host_stream::{HostReader, HostStamp, HostStream};
 pub use nested::{
     LayerEntry, NestedOpenFailure, OpenRequest, SPLIT_CHOICE, SPLIT_PREFIX, SourceLayerInfo,

@@ -17,7 +17,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use super::destination::{DestinationParent, directory_identity};
-use super::folder::StageHome;
+use super::folder::{StageHome, remove_staged};
 use super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveSnapshot,
     CancellationToken, EntryAccess, EntryId, EntryKind, NameState, WorkProgress, WorkProgressSink,
@@ -865,7 +865,7 @@ impl ListingStage {
 
 impl Drop for ListingStage {
     fn drop(&mut self) {
-        let _ = self.directory.remove_file("listing");
+        let _ = remove_staged(&self.directory, Path::new("listing"));
         self.cleanup.verified = self.verify().is_ok();
     }
 }
@@ -908,7 +908,7 @@ fn active_listing_stages() -> MutexGuard<'static, Vec<ActiveListingStage>> {
 pub fn remove_active_listing_stages() -> ListingStagesRemoved {
     let mut active = active_listing_stages();
     for stage in active.drain(..) {
-        let _ = stage.directory.remove_file("listing");
+        let _ = remove_staged(&stage.directory, Path::new("listing"));
         if stage
             .home
             .verify(&stage.target, &stage.leaf, &stage.identity)

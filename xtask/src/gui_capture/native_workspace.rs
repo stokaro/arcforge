@@ -43,6 +43,8 @@ pub(super) fn windows_scene(scene: &str) -> bool {
                 | "148-squash-file"
                 | "149-cram-file"
                 | "150-wim-image"
+                | "160-apfs-snapshots"
+                | "161-mac-binhex"
                 | "95-split-zip-info"
                 // The title names the archive inside another and its chain.
                 | "116-nested-archive"

@@ -416,8 +416,12 @@ open, after the platforms' guidelines and ArcForge's existing navigation.
   stays on, and the password is asked first.
 - **Open as Archive, not Open As.** File > Open As… already means another
   reading of the open file, so the row menu's command names what it does.
-  It is off in a child: a child's reading comes from its open, and the
-  Open As alert offers the others when its content needs a choice.
+  In a child, File > Open As… and the menu of the Info card offer the
+  child's own other readings (#980, 2026-12-23): the raw bytes or the APFS
+  snapshots of a partition inside a DMG are one level down at least. The
+  choice leaves the child and opens the same entry again, so the levels
+  around it stay, and a reading that fails leaves the window at the parent.
+  At first it was off in a child, whose reading came from its open alone.
 - **A preferred editor keeps the double-click.** An editor chosen for an
   archive's extension is the user's own choice for that kind; Open Archive
   then moves below Open in Default App, and Windows' bold default item

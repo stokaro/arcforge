@@ -121,12 +121,12 @@ def walk(mount):
                 rsrc = b""
             if rsrc:
                 record["resource_fork"] = hashlib.sha256(rsrc).hexdigest()
-        names = run("xattr", path, capture_output=True, text=True).stdout.split()
+        names = run("xattr", "-s", path, capture_output=True, text=True).stdout.split()
         attributes = {}
         for attr in names:
             if attr == "com.apple.ResourceFork":
                 continue
-            value = run("xattr", "-px", attr, path, capture_output=True, text=True).stdout
+            value = run("xattr", "-spx", attr, path, capture_output=True, text=True).stdout
             attributes[attr] = "".join(value.split())
         if attributes:
             record["attributes"] = attributes

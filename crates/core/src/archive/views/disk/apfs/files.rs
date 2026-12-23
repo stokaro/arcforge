@@ -108,7 +108,7 @@ fn xfields(b: &[u8]) -> Result<Vec<(u8, &[u8])>, ArchiveError> {
 }
 
 /// A NUL-terminated UTF-8 name of `len` bytes with the NUL.
-fn name(b: &[u8], len: usize) -> Result<(&[u8], &str), ArchiveError> {
+pub(super) fn name(b: &[u8], len: usize) -> Result<(&[u8], &str), ArchiveError> {
     let raw = b
         .get(..len)
         .and_then(|raw| raw.strip_suffix(b"\0"))
@@ -121,7 +121,7 @@ fn collect(ix: &mut Index<'_>, c: &Container, volume: &Volume) -> Result<Records
     let hashed = volume.features & (CASE_INSENSITIVE | NORMALIZATION_INSENSITIVE) != 0;
     let mut r = Records::default();
     let omap = &volume.omap;
-    let xid = c.xid;
+    let xid = volume.xid;
     btree::walk(
         ix,
         c,

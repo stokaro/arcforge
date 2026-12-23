@@ -352,9 +352,11 @@ in the current child. Save or revert them before navigating back. If a
 close request starts a child save that stages the replacement, the window
 stays open on the enclosing archive for that archive's own Save decision.
 
-Commands for the enclosing file, including **Open As…**, Move, Rename,
-Trash, Repair, Rebuild Volumes and Forget Password, are unavailable inside
-a child. Open Archive needs a parent with no staged changes because opening
+Commands for the enclosing file, including Move, Rename, Trash, Repair,
+Rebuild Volumes and Forget Password, are unavailable inside a child.
+**Open As…** there offers the other readings of the child: it opens the
+same entry again and keeps the levels around it. It is off while the
+enclosing archive has staged changes or has changed on disk. Open Archive needs a parent with no staged changes because opening
 copies the entry from the saved file. Extraction proposes a folder named
 after the child, beside the file.
 

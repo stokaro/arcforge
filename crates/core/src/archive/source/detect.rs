@@ -38,7 +38,7 @@ use super::super::diagnosis::program_kind;
 use super::super::package::PackageFormat;
 use super::super::registry::{ProgramArchive, ProviderRegistry, SignatureRank};
 use super::super::{ArchiveError, ArchiveLimits, OpenProgressSink};
-use super::{ReadSource, SourceCursor, TraversalBudget};
+use super::{ReadMeter, ReadSource, SourceCursor, TraversalBudget};
 use crate::{BuildVariant, EditionFeature};
 
 /// Bytes read from the start of a source to recognize it.
@@ -420,34 +420,50 @@ pub(in crate::archive) fn detect_with_progress(
     // Add whole-image views only for a provider that actually recognized
     // this input. They cannot affect the default or hide one another.
     for provider in registry.providers() {
-        let Some(view) = provider.adapter.raw_view() else {
-            continue;
-        };
-        if !interpretations
+        let Some(recognized) = interpretations
             .iter()
-            .any(|i| i.provider == provider.descriptor.id && i.confidence == Confidence::Signature)
-        {
-            continue;
-        }
-        let Some(format) = provider
-            .descriptor
-            .variants
-            .iter()
-            .find(|f| f.id == view.format)
+            .find(|i| i.provider == provider.descriptor.id && i.confidence == Confidence::Signature)
+            .map(|i| i.format.clone())
         else {
             continue;
         };
-        interpretations.push(Interpretation {
-            id: format!("{}@0", format.id),
-            format: format.id.clone(),
-            label: format.label.clone(),
-            provider: provider.descriptor.id.clone(),
-            offset: 0,
-            length,
-            confidence: Confidence::Explicit,
-            evidence: view.evidence.into(),
-            route: Route::Window,
-        });
+        for view in provider.adapter.views(&recognized) {
+            let Some(format) = provider
+                .descriptor
+                .variants
+                .iter()
+                .find(|f| f.id == view.format)
+            else {
+                continue;
+            };
+            if let Some(check) = view.check {
+                let granted = budget.provider_limits(limits)?;
+                let meter = ReadMeter::for_listing(budget);
+                let found = check(Arc::clone(source), &meter, &granted, budget.cancellation());
+                budget.charge_read(meter.total())?;
+                budget.check()?;
+                // A limit leaves the answer open. The view then reports it
+                // when it is chosen.
+                if !matches!(
+                    found,
+                    Ok(true)
+                        | Err(ArchiveError::LimitExceeded(_) | ArchiveError::MemoryNeeded { .. })
+                ) {
+                    continue;
+                }
+            }
+            interpretations.push(Interpretation {
+                id: format!("{}@0", format.id),
+                format: format.id.clone(),
+                label: format.label.clone(),
+                provider: provider.descriptor.id.clone(),
+                offset: 0,
+                length,
+                confidence: Confidence::Explicit,
+                evidence: view.evidence.into(),
+                route: Route::Window,
+            });
+        }
     }
     budget.check()?;
     Ok(Detection {

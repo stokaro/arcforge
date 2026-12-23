@@ -364,7 +364,7 @@ every desktop.
 | --- | --- | --- |
 | HFS (Mac OS Standard) | The catalog and the extents overflow file. Names are Mac OS Roman, shown in Unicode as stored. Times are the local time of the Mac that wrote them, as HFS keeps no time zone. Each file shows its type and creator codes and whether it is locked. An HFS volume that wraps an HFS+ volume, as Mac OS 8.1 to 9 wrote them, opens as the HFS+ volume. | A volume that was not unmounted cleanly or is marked inconsistent. Names in other Mac OS scripts, such as Japanese, are read as Mac OS Roman. |
 | HFS+ and HFSX | The catalog, the extents overflow file for fragmented forks, and the attributes file. A hard link shows the file behind it. A folder hard link, as Time Machine makes, stays visible and is not followed. The private folders and the journal files stay hidden, as in Finder. | A volume that was not unmounted cleanly, has journal transactions that were not written, or is marked inconsistent. |
-| APFS | The newest valid checkpoint, the container and volume object maps, and each file-system tree. Every volume of a container is a folder named after it; a single volume is the root. Hard links, sparse files and holes. | Encrypted and sealed volumes are listed as items that were not read, with the reason; a single such volume refuses the image. Snapshots are counted and only the current files are shown. Fusion containers and checkpoints kept in a tree. |
+| APFS | The newest valid checkpoint, the container and volume object maps, and each file-system tree. Every volume of a container is a folder named after it; a single volume is the root. Hard links, sparse files and holes. | Encrypted and sealed volumes are listed as items that were not read, with the reason; a single such volume refuses the image. Fusion containers and checkpoints kept in a tree. The files are the current ones; [snapshots](#apfs-snapshots-979) have a view of their own. |
 
 Apple file compression (decmpfs) is decoded on HFS+ and APFS: zlib,
 LZVN and LZFSE data kept in the attribute or in 64 KiB chunks in the
@@ -422,8 +422,7 @@ or HFS+ partition.
 
 7-Zip 26.02 extracts the same bytes, resource forks and attributes from
 the three volumes, except that it shows an HFS+ hard link as an empty
-file and its data under `[HFS+ Private Data]`. A snapshot sample needs
-root on the Mac that makes it and is not part of this set.
+file and its data under `[HFS+ Private Data]`.
 
 macOS no longer writes or reads HFS volumes, so the
 [HFS generator](../research/disk-fixtures/hfs.py) runs on Debian 12 with
@@ -446,6 +445,64 @@ python3 research/disk-fixtures/hfs.py hfs-check --hfsplus tests/fixtures/disk/hf
 cargo test --locked -p arcforge-core --all-features --lib -- source::tests::filesystems::apple:: source::tests::filesystems::hfs::
 cargo test --locked -p arcforge-core --all-features --lib -- source::tests::udif::dmgs_that_hdiutil_creates
 afc list tests/fixtures/disk/apfs.dmg --inner 0 --inner 0
+```
+
+## APFS snapshots (#979)
+
+macOS keeps snapshots of an APFS volume for Time Machine and before
+updates. Info shows how many a volume has. Choose **Open As → APFS
+snapshots** on the container to list them, also when it is a partition or
+the disk inside a DMG. Each snapshot is an image named after it, in a
+folder per volume when the container has several. Open one to browse,
+preview and extract the files as they were at that time.
+
+An extracted snapshot image is a copy of the whole container in which only
+that volume is listed and is marked to go back to the snapshot. It is as
+large as the container. macOS mounts it, read-only or for writing. The
+first mount for writing goes back for good and removes the later snapshots
+from the copy. ArcForge never changes the source image.
+
+The copy keeps every block of the source. Newer files and the other volumes
+in it are hidden, not erased, and special tools can recover them. Info and
+the extraction report say so. To pass on files from a snapshot, open the
+snapshot and extract the files, not the image.
+
+A snapshot that is damaged or half removed stays in the list as **Not
+read**, with the reason, and the others open. So does one volume of several
+when it is encrypted or sealed, or when its list of snapshots is damaged. The view is offered only
+when a volume that ArcForge reads has snapshots.
+
+On the command line, name the view for the file or for the entry that
+holds the container:
+
+```sh
+afc list disk.img --open-as apfs-snapshots
+afc list tests/fixtures/disk/apfs-snapshots.dmg --inner 0=apfs-snapshots --inner 0
+```
+
+### Reproduce the snapshot checks
+
+Only programs with an Apple entitlement can create a snapshot, so the
+[generator](../research/disk-fixtures/apfs_snapshots.py) lets Time Machine
+do it. That also makes a snapshot of the Mac's own disk: run it in a
+disposable VM.
+
+```sh
+python3 -B scripts/macos_test_vm.py run 27 --put research/disk-fixtures \
+  --get out:. -- 'cd disk-fixtures && python3 -B apfs_snapshots.py ../out'
+```
+
+On macOS 27.3 it mounts every snapshot with `mount_apfs -s` and records the
+files in
+[apfs-snapshots.json](../tests/fixtures/disk/apfs-snapshots.json). It then
+builds the image of each snapshot on its own, runs `fsck_apfs` on it and
+mounts it read-only and for writing. It records the image's SHA-256 only
+when macOS reads the files of the snapshot both times. The tests require
+the same bytes from ArcForge. The set has one container with two snapshots,
+bare and in a DMG, and one with two volumes.
+
+```sh
+cargo test --locked -p arcforge-core --all-features --lib -- source::tests::filesystems::apfs_snapshots::
 ```
 
 ## Optical images (#106)

@@ -123,6 +123,11 @@ impl ArchiveWorkspace {
             Scene::SquashFile => ("Samples.sqfs", "Notes/Blue.txt"),
             Scene::CramFile => ("Guides.cramfs", "Guide.txt"),
             Scene::WimImage => ("Workstations.wim", "Image 2 - Drafts/Draft.txt"),
+            Scene::ApfsSnapshots => (
+                "Field Kit.dmg",
+                "com.apple.TimeMachine.2026-12-23-160933.local.img",
+            ),
+            Scene::MacBinHex => ("Resume.hqx", "R\u{e9}sum\u{e9} 1.txt"),
             _ => return Err(format!("{} is not a compound scene", scene.name())),
         };
         let fixture = saved_copy.with_file_name(STORAGE_FOLDER).join(archive);
@@ -138,6 +143,7 @@ impl ArchiveWorkspace {
         // Do not open a second, pre-extracted copy of the FAT volume.
         let layers: &[&str] = match scene {
             Scene::QcowNested | Scene::DmgNested => &["Logical disk.img", "Partition 1.img"],
+            Scene::ApfsSnapshots => &["Logical disk.img"],
             _ => &[],
         };
         let depth = self.levels.depth();
@@ -162,6 +168,16 @@ impl ArchiveWorkspace {
             }
             return Ok(None);
         }
+        // The menu of the Info card changes the view of the volume.
+        if scene == Scene::ApfsSnapshots && document.snapshot.capabilities().format.id == "apfs" {
+            if self.nested_opening.is_none() {
+                self.dispatch_command(
+                    WorkspaceCommand::OpenAsInterpretation("apfs-snapshots@0".into()),
+                    context,
+                );
+            }
+            return Ok(None);
+        }
         if self.view_mode != ViewMode::Outline || !self.query.is_empty() || self.folder.is_some() {
             return Err(format!("{} requires the unfiltered Outline", scene.name()));
         }
@@ -169,7 +185,10 @@ impl ArchiveWorkspace {
             self.show_inspector = true;
             return Ok(None);
         }
-        let information = matches!(scene, Scene::GptPartition | Scene::WimImage);
+        let information = matches!(
+            scene,
+            Scene::GptPartition | Scene::WimImage | Scene::ApfsSnapshots | Scene::MacBinHex
+        );
         let tab = u8::from(information);
         if self.inspector_tab != tab {
             self.dispatch_command(WorkspaceCommand::SelectInspectorTab(tab), context);

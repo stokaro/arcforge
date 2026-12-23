@@ -25,6 +25,7 @@ SHA-256.
   hfsplus, hfsx, apfs  what macOS reported from the mounted volume, and the
                   AppleDouble files ditto wrote for its metadata; the same
                   for the HFS+ sample inside an HFS wrapper
+  apfs-snapshots  the image of each snapshot that macOS mounted with its files
   hfs             forks and Finder info that hfsutils and machfs both read
   iso9660, udf      generator trees checked by bsdtar, libudfread and the macOS UDF driver
   cue, nrg, mds, isz  generator tracks, each read back by libmirage
@@ -697,6 +698,18 @@ def read_apple(fixture, data):
     return {"name": "macOS", "version": report["macos"]}, entries
 
 
+def read_apfs_snapshots(data):
+    """The generator marks the volume to go back to each snapshot in a copy
+    of the image, and records the copy once macOS mounts it with the files
+    of that snapshot."""
+    report = json.loads((ROOT / "tests/fixtures/disk/apfs-snapshots.json").read_text())
+    image = report["images"]["apfs-snapshots"]
+    assert image["image_sha256"] == sha256(data)
+    entries = [{"path": f"{name}.img", "kind": "file", "size": image["length"], "sha256": found["image_sha256"]}
+               for name, found in image["snapshots"].items()]
+    return {"name": "macOS", "version": report["macos"]}, entries
+
+
 def read_hfs(fixture, data):
     """hfsutils and machfs each read every item of the HFS sample, and the
     generator keeps what both report. Folders come in breadth-first order
@@ -1205,6 +1218,8 @@ def expectations(fixture, manifest, scratch):
         reader, entries = read_partitions(fixture, data)
     elif format_id in ("hfsplus", "hfsx", "apfs"):
         reader, entries = read_apple(fixture, data)
+    elif format_id == "apfs-snapshots":
+        reader, entries = read_apfs_snapshots(data)
     elif format_id == "hfs":
         reader, entries = read_hfs(fixture, data)
     elif format_id in ("ihex", "uefi"):
