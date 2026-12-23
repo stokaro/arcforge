@@ -45,6 +45,13 @@ Input collected while the root is hidden waits for its next UI pass.
 Non-painting logic stays with the root. This is a prerequisite for the
 independent document windows in [#50](https://github.com/stokaro/arcforge/issues/50).
 
+Both renderers also answer the repaint request of a deferred window that is
+minimized or covered. egui passes on no further request for a window before it
+has answered the last one, and eframe skipped such windows. A window in the Dock
+then never got the pass that `ViewportCommand::RequestPaintWhileHidden` asks
+for ([#969](https://github.com/stokaro/arcforge/issues/969)). The
+[macOS check](../../scripts/check_macos_minimized_windows.py) covers it.
+
 On macOS, both renderers also lend the live immediate viewport's window
 handle during its UI callback. The scoped handle is tied to the viewport ID
 and is cleared when that callback ends. ArcForge uses it to install the AppKit

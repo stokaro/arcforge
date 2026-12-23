@@ -351,6 +351,17 @@ struct DesktopApp {
     alert_replay: Option<alert_replay::Session>,
 }
 
+impl DesktopApp {
+    /// Show Settings, Activity and the other form windows, and apply what
+    /// the user did there.
+    #[cfg(any(windows, target_os = "macos"))]
+    fn serve_forms(&mut self, context: &eframe::egui::Context, frame: &eframe::Frame) {
+        let forms = &mut self.form_windows;
+        forms.service(&mut self.workspace, frame, context);
+        forms.present_question(&mut self.workspace, context);
+    }
+}
+
 impl eframe::App for DesktopApp {
     fn clear_color(&self, visuals: &eframe::egui::Visuals) -> [f32; 4] {
         #[cfg(windows)]
@@ -410,11 +421,7 @@ impl eframe::App for DesktopApp {
         self.native_shell
             .sync_linux_extraction_progress(&mut self.workspace, context, frame);
         #[cfg(any(windows, target_os = "macos"))]
-        {
-            let forms = &mut self.form_windows;
-            forms.service(&mut self.workspace, frame, context);
-            forms.present_question(&mut self.workspace, context);
-        }
+        self.serve_forms(context, frame);
         #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
         let _ = frame;
         // The root pass has consumed the input options. Restore them before

@@ -788,18 +788,27 @@ impl GlowWinitRunning<'_> {
             // Nothing will be shown, so we run no egui pass at all.
             // That way all ui state is left untouched, and is still there
             // when this viewport becomes visible again.
-            if viewport_id == ViewportId::ROOT {
+            // A hidden window also has to answer its repaint request. egui
+            // passes on no further one for it before that, so the window would
+            // miss a later `ViewportCommand::RequestPaintWhileHidden`.
+            let is_root = viewport_id == ViewportId::ROOT;
+            {
                 // The app logic keeps ticking, so it can e.g. ask to be shown again:
                 let egui::LogicOutput {
                     platform_output,
                     viewport_commands,
-                } = self
-                    .integration
-                    .update_logic_only(self.app.as_mut(), raw_input);
+                } = if is_root {
+                    self.integration
+                        .update_logic_only(self.app.as_mut(), raw_input)
+                } else {
+                    self.integration.egui_ctx.run_logic(&raw_input, |_| {})
+                };
 
                 let mut glutin = self.glutin.borrow_mut();
                 if let Some(viewport) = glutin.viewports.get_mut(&viewport_id) {
-                    viewport.info.events.clear(); // they should have been processed
+                    if is_root {
+                        viewport.info.events.clear(); // they should have been processed
+                    }
                     if let Some(window) = viewport.window.clone()
                         && let Some(egui_winit) = viewport.egui_winit.as_mut()
                     {
@@ -817,13 +826,16 @@ impl GlowWinitRunning<'_> {
                 }
             }
 
-            sleep_if_invisible_or_minimized(
-                self.glutin
-                    .borrow()
-                    .viewports
-                    .get(&viewport_id)
-                    .and_then(|viewport| viewport.window.as_deref()),
-            );
+            // The pass of another window must not delay the ones that show.
+            if is_root {
+                sleep_if_invisible_or_minimized(
+                    self.glutin
+                        .borrow()
+                        .viewports
+                        .get(&viewport_id)
+                        .and_then(|viewport| viewport.window.as_deref()),
+                );
+            }
 
             return Ok(if self.integration.should_close() {
                 EventResult::CloseRequested

@@ -150,7 +150,7 @@ def check(arcforge, archives, step):
 
     with step("Settings of the second window"):
         arcforge.open(two)
-        arcforge.minimize(two.name)
+        arcforge.minimize_all()
         arcforge.menu("ArcForge", "Settings…")
         eventually("Settings did not open", lambda: arcforge.shows(toggle))
         arcforge.stays_in_the_dock(two.name)
@@ -175,8 +175,8 @@ def check(arcforge, archives, step):
 
     with step("Quit with unsaved changes"):
         arcforge.open(one)
-        arcforge.menu("File", "New Folder")
-        eventually("no folder was added", lambda: arcforge.shows("pending"), 10)
+        arcforge.menu("Archive", "New Folder")
+        eventually("no folder was added", lambda: arcforge.shows("Untitled Folder") or arcforge.shows("untitled folder"), 10)
         arcforge.minimize(one.name)
         arcforge.menu("ArcForge", "Quit ArcForge")
         eventually("the question did not come", lambda: arcforge.shows("Do you want to save"), 15)
@@ -187,7 +187,7 @@ def check(arcforge, archives, step):
         if arcforge.pid not in arcforge.running():
             raise Failed("ArcForge quit after Cancel")
 
-    with step("Close a window in the Dock with unsaved changes"):
+    with step("Quit again without saving"):
         arcforge.minimize(one.name)
         arcforge.menu("ArcForge", "Quit ArcForge")
         eventually("the question did not come again", lambda: arcforge.shows("Do you want to save"), 15)

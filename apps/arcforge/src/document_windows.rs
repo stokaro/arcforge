@@ -1044,6 +1044,11 @@ impl eframe::App for DocumentDesktop {
                 self.remove_child(id, &context);
             } else {
                 child.window.ui(ui, frame);
+                // Nothing brings the next pass of a window that is not seen.
+                #[cfg(target_os = "macos")]
+                if is_unseen(id, &context) {
+                    child.window.serve_forms(&context, frame);
+                }
                 self.observe_window_requests(id, &context);
             }
         }
