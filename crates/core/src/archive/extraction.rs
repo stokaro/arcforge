@@ -1095,6 +1095,14 @@ fn prepare_plan(
             Err(ArchiveError::PasswordRequired { .. }) if layout.defer_password => {}
             result => result?,
         }
+        // Some programs on Windows write a backslash as the separator in a
+        // ZIP. Other readers have already turned it into `/`.
+        if snapshot.capabilities.format.id == "zip"
+            && entry.posix_permissions.is_none()
+            && entry.name.display.contains('\\')
+        {
+            validate_portable_path(entry.id, &entry.name.display, limits)?;
+        }
         let mut path = output_path(entry, limits)?;
         if layout.flatten {
             if entry.kind == EntryKind::Directory {
@@ -1577,7 +1585,7 @@ fn validated_path(entry: &ArchiveEntry, limits: &ExtractionLimits) -> Result<Str
     } else {
         name
     };
-    validate_portable_path(entry.id, path, limits)?;
+    validate_local_path(entry.id, path, limits)?;
     if path.split('/').any(stage::reserved_name) {
         return Err(ArchiveError::UnsafeEntryPath {
             entry_id: entry.id,
@@ -1598,7 +1606,7 @@ fn validated_apple_double_path(
     match path.rsplit_once('/') {
         _ if path == "._." => Ok(()),
         Some((parent, "._.")) => {
-            validate_portable_path(entry.id, parent, limits)?;
+            validate_local_path(entry.id, parent, limits)?;
             if parent.split('/').any(stage::reserved_name) {
                 return Err(ArchiveError::UnsafeEntryPath {
                     entry_id: entry.id,
@@ -1709,6 +1717,39 @@ pub fn portable_collision_key(path: &str) -> String {
     path.nfd().default_case_fold().nfd().collect()
 }
 
+/// Check a path against the names that this system can hold. macOS and Linux
+/// can hold names that Windows cannot, such as `What's new?.txt`, so a file
+/// with such a name can be extracted and added there. On Windows this is
+/// [`validate_portable_path`].
+///
+/// A path that leaves the destination is refused on every system, and so is
+/// one that starts with a drive letter. `._.` is refused too: macOS keeps a
+/// folder's own metadata there.
+pub(super) fn validate_local_path(
+    entry_id: EntryId,
+    path: &str,
+    limits: &ExtractionLimits,
+) -> Result<(), ArchiveError> {
+    let Err(refused) = validate_portable_path(entry_id, path, limits) else {
+        return Ok(());
+    };
+    let held =
+        |component: &str| !matches!(component, "" | "." | ".." | "._.") && component.len() <= 255;
+    let drive = matches!(path.as_bytes(), [b'a'..=b'z' | b'A'..=b'Z', b':', ..]);
+    if cfg!(unix)
+        && !drive
+        && path.len() <= limits.max_path_bytes
+        && !path.contains('\0')
+        && path.split('/').count() <= limits.max_path_depth
+        && path.split('/').all(held)
+    {
+        return Ok(());
+    }
+    Err(refused)
+}
+
+/// Check a path against the names that every supported system can hold.
+/// Names typed in ArcForge follow it.
 pub(super) fn validate_portable_path(
     entry_id: EntryId,
     path: &str,

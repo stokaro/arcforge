@@ -19,7 +19,9 @@ use serde::{Serialize, Serializer};
 use unicode_normalization::UnicodeNormalization;
 
 use super::editing::{effective_name, prefixes, rewrites_encrypted};
-use super::extraction::{LinkRefusal, LinkTarget, portable_collision_key, validate_portable_path};
+use super::extraction::{
+    LinkRefusal, LinkTarget, portable_collision_key, validate_local_path, validate_portable_path,
+};
 use super::placement::{TIME_PRECISION, disk_is_newer, unix_seconds};
 use super::zip_metadata::EntryTime;
 use super::zip_metadata::policy::CREATE_POLICY;
@@ -2409,7 +2411,7 @@ impl<'a> Planner<'a> {
             }
             return Ok(());
         }
-        if let Err(error) = validate_portable_path(0, &path, &self.path_limits) {
+        if let Err(error) = validate_local_path(0, &path, &self.path_limits) {
             let reason = path_reason(error);
             self.skip_with(path, source, &metadata, InputSkip::NotPortable { reason });
             return Ok(());
@@ -2601,7 +2603,7 @@ impl<'a> Planner<'a> {
         location: DiskLocation<'_>,
         metadata: &Metadata,
     ) {
-        if let Err(error) = validate_portable_path(0, &path, &self.path_limits) {
+        if let Err(error) = validate_local_path(0, &path, &self.path_limits) {
             let reason = path_reason(error);
             self.skip_link(path, source, metadata, InputSkip::NotPortable { reason });
             return;
