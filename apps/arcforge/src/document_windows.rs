@@ -319,10 +319,15 @@ impl DocumentDesktop {
             .next()
             .copied()
             .unwrap_or(ViewportId::ROOT);
-        self.activate(id, context);
+        // A window that is not seen comes to the front only when it has a
+        // question to ask: see `answer_close_requests`.
+        if !is_unseen(id, context) {
+            self.activate(id, context);
+        }
         self.closing.insert(id);
         context.send_viewport_cmd_to(id, ViewportCommand::Close);
         context.request_repaint_of(id);
+        context.request_repaint_of(ViewportId::ROOT);
     }
 
     fn finish_root_close(&mut self, context: &egui::Context) {
@@ -452,6 +457,33 @@ impl DocumentDesktop {
             self.finish_root_close(context);
         } else if requested.contains(&root) {
             self.activate(root, context);
+        }
+    }
+
+    /// Let the windows that are in the Dock or covered do what the menu bar
+    /// and their own Settings and Activity windows ask for. eframe runs no
+    /// interface pass for them, and `ui` reads these requests.
+    #[cfg(target_os = "macos")]
+    fn serve_unseen_windows(&mut self, context: &egui::Context) {
+        for id in std::iter::once(ViewportId::ROOT)
+            .chain(self.children.keys().copied())
+            .collect::<Vec<_>>()
+        {
+            let window = match self.children.get(&id) {
+                Some(child) => &child.window,
+                None => &self.root,
+            };
+            let waiting = window.native_shell.waiting_commands();
+            // `logic` serves the forms of the first window.
+            let forms = id != ViewportId::ROOT && !window.form_windows.is_empty();
+            if !is_unseen(id, context) || (waiting.is_none() && !forms) {
+                continue;
+            }
+            if waiting == Some(true) {
+                self.activate(id, context);
+            } else {
+                context.send_viewport_cmd_to(id, ViewportCommand::RequestPaintWhileHidden);
+            }
         }
     }
 
@@ -774,6 +806,17 @@ impl DocumentDesktop {
     }
 }
 
+/// Whether the window is minimized or covered.
+fn is_unseen(id: ViewportId, context: &egui::Context) -> bool {
+    context.input(|input| {
+        input
+            .raw
+            .viewports
+            .get(&id)
+            .is_some_and(|info| info.visible() == Some(false))
+    })
+}
+
 impl eframe::App for DocumentDesktop {
     fn uses_app_callbacks(&self, id: ViewportId) -> bool {
         self.children.contains_key(&id)
@@ -826,6 +869,8 @@ impl eframe::App for DocumentDesktop {
         if context.viewport_id() == ViewportId::ROOT {
             self.root.logic(context, frame);
             self.answer_close_requests(context);
+            #[cfg(target_os = "macos")]
+            self.serve_unseen_windows(context);
             #[cfg(target_os = "macos")]
             if self
                 .children

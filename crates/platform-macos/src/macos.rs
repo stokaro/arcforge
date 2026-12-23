@@ -4197,6 +4197,14 @@ impl NativeShell {
         self.target.ivars().queue.borrow_mut().drain(..).collect()
     }
 
+    /// Whether commands wait for [`Self::drain_commands`], and whether one of
+    /// them needs the window on the screen.
+    #[must_use]
+    pub fn waiting_commands(&self) -> Option<bool> {
+        let queue = self.target.ivars().queue.borrow();
+        (!queue.is_empty()).then(|| queue.iter().any(Command::needs_window))
+    }
+
     /// Positions the Files controls in the reserved, top-origin content row.
     pub fn update_files_controls(&self, row: Option<([f64; 4], &str, bool)>) {
         const BUTTON_WIDTH: f64 = 28.0;

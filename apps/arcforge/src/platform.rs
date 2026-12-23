@@ -890,6 +890,13 @@ fn linux_drop_files(
 }
 
 impl NativeShell {
+    /// Whether menu commands wait for the window's interface pass, and
+    /// whether one of them needs the window on the screen.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn waiting_commands(&self) -> Option<bool> {
+        self.inner.as_ref()?.waiting_commands()
+    }
+
     #[cfg(windows)]
     pub(crate) fn bind_archive_window(
         &mut self,
@@ -1133,7 +1140,11 @@ impl NativeShell {
                         frame,
                         edition,
                         viewport == eframe::egui::ViewportId::ROOT,
-                        move || repaint.request_repaint_of(viewport),
+                        move || {
+                            repaint.request_repaint_of(viewport);
+                            // The first window acts for one that is not seen.
+                            repaint.request_repaint_of(eframe::egui::ViewportId::ROOT);
+                        },
                     )
                 };
                 match attached {
