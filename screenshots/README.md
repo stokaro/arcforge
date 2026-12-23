@@ -69,7 +69,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [File and Archive menus](archive-menu/README.md) | The commands for the open archive in their own menu on macOS, Windows and Linux X11, light and dark |
 | [Archive folders on macOS](macos-archive-folders/README.md) | The folder in Finder, a folder still in use, a program that waits for a late file, a changed archive, quitting and the setting on macOS 26 and 27. |
 | [Archive folders on Windows](windows-archive-folders/README.md) | Explorer, the desktop, a third-party Open panel, Search, Close folder and the installed command. |
-| [Archive folders on Linux](linux-archive-folder/README.md) | Open and unmount read-only archive folders, choose the action in Files, Dolphin, Thunar and Nemo, and compare the earlier FUSE prototype. |
+| [Archive folders on Linux](linux-archive-folder/README.md) | Open and unmount read-only archive folders, choose the action in Files, Dolphin, Thunar and Nemo, and compare it with Dolphin's own archive folders and the earlier FUSE prototype. |
 | [Nested archive folders](nested-archive-folders/README.md) | Enter a ZIP inside another archive in Files and Dolphin, return to its parent, and copy the original ZIP. |
 | [Linux compact File menu](linux-compact-file-menu/README.md) | Scroll track, keyboard navigation, the former Settings location, recent archives, and CSV export at 2.4× app zoom on GNOME and Plasma Wayland |
 | [Linux archive accessibility](gnome-archive-accessibility/README.md) | AT-SPI row selection and disclosure in Outline, retained preview, and Wayland pointer selection on GNOME and KDE Plasma |

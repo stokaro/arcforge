@@ -168,6 +168,26 @@ Files and permit remote previews up to 50 MiB in Dolphin. Wait for
 all eight thumbnail cache keys, then compare the mounted files with
 the originals. See the [measurements](../../research/linux-archive-folder/README.md#thumbnails-in-a-solid-block).
 
+## RAR in Dolphin and a small display
+
+![Dolphin's menu for Project.rar with Compress, Extract and Test with ArcForge](27-dolphin-rar-menu.png)
+
+Dolphin offers **Extract with ArcForge…** and **Test with ArcForge** for RAR
+too. **Open as Folder with ArcForge** is absent, because ArcForge cannot show
+a RAR as a folder yet ([#972](https://github.com/stokaro/arcforge/issues/972)).
+
+![ArcForge fills a 1280 × 800 display, with the result of the test in the status bar](28-small-display.png)
+
+**Test with ArcForge** on a display of 1280 × 800. The new window leaves room
+for its title bar, so the status bar with the result is visible. Before, the
+bar was below the edge of the display ([#974](https://github.com/stokaro/arcforge/issues/974)).
+
+Both frames show Dolphin 26.08.1 on Ubuntu 26.10 ARM64 under Openbox and Xvfb
+at 1×, with the light Breeze theme and a new profile. Dolphin's own archive
+folders are compared with ArcForge's in
+[the decision about a KIO worker](../../docs/decisions/dolphin-archive-worker.md),
+with frames 24 to 26.
+
 ## Prototype in Files and Dolphin
 
 [Study and recommendation](../../research/linux-archive-folder/README.md) ·

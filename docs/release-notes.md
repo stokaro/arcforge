@@ -73,6 +73,7 @@ No version has been released yet. Development bundles contain the following.
 - Native menus, toolbars, context menus, alerts and file panels on macOS; Win32 context menus and task dialogs on Windows; libadwaita message dialogs attached to the window (zenity when GTK 4 is missing) and portal file panels on Linux.
 - On Windows and X11 a new window fits between the taskbar and the panels of its display, with its title bar. On a laptop with 1366 × 768 or 1280 × 720 points the status bar with the progress and the results was hidden (#974).
 - On Linux, file managers offer ArcForge for RAR, CAB, WIM, LHA, CPIO, XAR, single compressed files such as `.gz` and `.zst`, DEB and RPM packages and ISO and DMG images, and not only for ZIP, 7z and TAR. RAR archives have **Extract with ArcForge** and **Test with ArcForge** in Dolphin, File Explorer and Finder's Services menu too. The default programs stay as they are (#972).
+- On Linux, questions, password prompts and the GTK file chooser close when ArcForge ends, also after a crash. They stayed on the screen, and their buttons did nothing (#975).
 - View > Appearance follows the system or stays light or dark, and the choice is kept between launches.
 - ArcForge reopens as it was left: Favorites and the Inspector shown or hidden, Outline or List, and the window's size (and place on macOS).
 - The macOS toolbar can be customized with the standard sheet and shown as icons, icons and text, or text only. View > Hide Toolbar hides it.
