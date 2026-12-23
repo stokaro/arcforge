@@ -8924,7 +8924,8 @@ mod tests {
         info["inspector_tab"] = json!(1);
         info["inspector_visible"] = json!(true);
         info["implementation"] = json!("Native Rust, bundled");
-        info["unavailable_reasons"] = json!(["ZIP (recovered entries) does not support saving."]);
+        info["unavailable_reasons"] =
+            json!(["ArcForge does not support saving for ZIP (recovered entries)."]);
         info["document_dirty"] = json!(false);
         info["workspace_status"] =
             json!("3 entries recovered from local headers · Read-only · “Download.zip”");
@@ -9044,7 +9045,7 @@ mod tests {
             ("implementation", json!(null)),
             (
                 "unavailable_reasons",
-                json!(["RAR does not support saving."]),
+                json!(["ArcForge does not support saving for RAR."]),
             ),
             ("format_details", json!([])),
         ] {
@@ -10356,7 +10357,7 @@ mod tests {
             ("implementation", json!(null)),
             (
                 "unavailable_reasons",
-                json!(["RAR does not support saving."]),
+                json!(["ArcForge does not support saving for RAR."]),
             ),
         ] {
             let mut invalid = info.clone();
