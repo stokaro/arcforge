@@ -68,7 +68,8 @@ impl Strip {
         );
         let dark = context.theme() == egui::Theme::Dark;
         if self.dark.replace(dark) != Some(dark) {
-            strip.refresh_theme();
+            let [red, green, blue, _] = ui.visuals().panel_fill.to_array();
+            strip.refresh_theme([red, green, blue]);
         }
         let state = workspace.toolbar_state();
         for (index, enabled) in [state.can_extract_all, state.can_test, state.can_search]

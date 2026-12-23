@@ -104,9 +104,18 @@ impl CommandStrip {
         }
     }
 
-    /// Follow a change of ArcForge's appearance.
-    pub fn refresh_theme(&self) {
+    /// Follow a change of ArcForge's appearance. The strip gets this color as
+    /// red, green and blue.
+    pub fn refresh_theme(&self, [r, g, b]: [u8; 3]) {
         let _ = self.island.set_theme();
+        let paint = || {
+            let brush = SolidColorBrush::CreateInstanceWithColor(Color { a: 255, r, g, b })?;
+            let root = self.island.root.cast::<IPanel>()?;
+            root.SetBackground(&brush.cast::<Brush>()?)
+        };
+        if let Err(error) = paint() {
+            eprintln!("arcforge: the strip has no color: {}", text(error));
+        }
     }
 
     /// Move the keyboard to the first button, or to the last one.
