@@ -527,8 +527,9 @@ track is one file. A data track, `Track 01.iso`, holds the track's
 track of Mode 2 Form 2 sectors, as on a Video CD, is `Track NN.dat` with
 2324 bytes a sector. An audio track is a WAV file, or AIFF when the image
 stores big-endian samples. It holds the sound up to index 1 of the next
-audio track, with the pregap between them, as a CD player plays it. An ISZ image holds one track, `Image.iso`. The
-[decision record](decisions/disc-tracks.md) explains this choice.
+audio track, with the pregap between them, as a CD player plays it. An ISZ
+image holds one track, `Image.iso`. The [decision
+record](decisions/disc-tracks.md) explains this choice.
 
 | Image | Read | Not read |
 | --- | --- | --- |
@@ -545,16 +546,19 @@ karaoke graphics.
 
 A CUE sheet of an audio disc saved as one or more WAVE or AIFF files gives
 the same tracks. The header of each file decides, not the word in the sheet:
-the samples must be 16-bit stereo PCM at 44.1 kHz. A sheet can put `INDEX 00`
-of a track at the end of the file before it, as Exact Audio Copy does; that
-pregap stays with the earlier track. The tracks together hold every sample.
-Sound of more than two seconds before the first track, which some discs hide
-there, is `Track 00`. A file of FLAC, Monkey's Audio, WavPack or MP3 sound is
-refused with its name.
+the samples must be 16-bit stereo PCM at 44.1 kHz. With one file per track, a
+pregap can be at the end of the file before (Exact Audio Copy does this), at
+the start of the track's own file, or in a file of its own. In each case it
+goes to the end of the earlier track, so the tracks together hold every
+sample. Sound before the first track, where some discs hide a song, is
+`Track 00`. ArcForge leaves it out only if it is silence of two seconds or
+less, which every CD has there. A file of FLAC, Monkey's Audio, WavPack or MP3
+sound is refused with its name.
 
 A sheet does not have to be UTF-8. ArcForge ignores titles, and tries the
 Windows, East Asian and Cyrillic encodings for the name of a file. It uses a
-reading only if exactly one file beside the sheet has that name.
+reading only if exactly one file beside the sheet has that name. Two names
+that lead to the same file are refused.
 
 An MDS descriptor can give each CD track its own MDF or list several
 parts for a track. The offset applies to the first file in that list.

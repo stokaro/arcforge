@@ -11,10 +11,10 @@
 //! the lines stay bytes.
 //!
 //! [`sound`]: super::sound
-use super::super::super::index::bad;
-use super::{Layout, Named, Placed, Track};
+use super::super::super::index::{Span, bad};
+use super::{Layout, Named, Part, Placed, Track};
 use crate::archive::ArchiveError;
-use crate::archive::source::SidecarReference;
+use crate::archive::source::{PROBE_BYTES, SidecarReference};
 use encoding_rs::Encoding;
 
 /// Frames (sectors) a second.
@@ -62,8 +62,9 @@ pub(in crate::archive::views) fn recognizes(prefix: &[u8]) -> bool {
     let Some(end) = text.iter().rposition(|b| *b == b'\n') else {
         return false;
     };
+    let mut titled = false;
     for line in text[..end].split(|b| *b == b'\n') {
-        let Some((keyword, _)) = command(line) else {
+        let Some((keyword, text)) = command(line) else {
             continue;
         };
         if keyword == "FILE" {
@@ -78,8 +79,11 @@ pub(in crate::archive::views) fn recognizes(prefix: &[u8]) -> bool {
         if !PREAMBLE.contains(&keyword.as_str()) {
             return false;
         }
+        // REM alone may be a batch file, and TITLE without quotation too.
+        titled |= keyword != "REM" && text.starts_with(b"\"");
     }
-    false
+    // Remarks and long titles can push the first file out of the probe.
+    titled && prefix.len() >= PROBE_BYTES
 }
 
 /// The first word of a line in capitals, and the text after it.
@@ -233,19 +237,22 @@ fn parse(bytes: &[u8]) -> Result<Vec<File<'_>>, ArchiveError> {
                         String::from_utf8_lossy(words[1])
                     )));
                 }
-                // A disc saved as one file per track, with each pregap at
-                // the end of the file before it: the track starts there
-                // with index 0, and its index 1 follows in this file.
+                // A disc saved as one file per track can have the pregap at
+                // the end of the file before, or in a file of its own: the
+                // track starts there with index 0, and its index 1 follows
+                // in this file.
                 let mut tracks = Vec::new();
                 if let Some(last) = files.last_mut() {
-                    let split = last.tracks.len() > 1
-                        && last.tracks.last().is_some_and(|t| {
-                            t.start.is_none() && t.pregap.is_some() && t.layout.is_audio()
-                        });
-                    if split {
-                        tracks.extend(last.tracks.pop().map(|t| Entry { pregap: None, ..t }));
+                    if last.kind == kind {
+                        tracks.extend(
+                            last.tracks
+                                .pop_if(|t| {
+                                    t.start.is_none() && t.pregap.is_some() && t.layout.is_audio()
+                                })
+                                .map(|t| Entry { pregap: None, ..t }),
+                        );
                     }
-                    if last.tracks.is_empty() {
+                    if last.tracks.is_empty() && tracks.is_empty() {
                         return Err(bad("a CUE FILE without tracks"));
                     }
                 }
@@ -351,7 +358,16 @@ pub(super) fn files(bytes: &[u8]) -> Result<Vec<Named>, ArchiveError> {
     Ok(parse(bytes)?
         .into_iter()
         .map(|f| {
-            let display = String::from_utf8_lossy(f.name).into_owned();
+            // Without an encoding, a name that differs for other bytes.
+            let display = std::str::from_utf8(f.name).map_or_else(
+                |_| {
+                    encoding_rs::WINDOWS_1252
+                        .decode_without_bom_handling(f.name)
+                        .0
+                },
+                std::borrow::Cow::Borrowed,
+            );
+            let display = display.into_owned();
             let mut readings = Vec::new();
             if std::str::from_utf8(f.name).is_err() {
                 for encoding in ENCODINGS {
@@ -382,7 +398,20 @@ pub(super) fn tracks(
     // file's start; track 1's index 1 becomes sector 0 at the end.
     let mut disc = 0u64;
     let overflow = || bad("CUE offset overflow");
+    // Files that hold only the pregap of the next track.
+    let mut waiting: Vec<Part> = Vec::new();
     for (file, place) in files.iter().zip(placed) {
+        let part = |at, len| Part {
+            span: Span {
+                at: place.at + at,
+                len,
+            },
+            file: Some(place.name.clone()),
+        };
+        if file.tracks.is_empty() {
+            waiting.push(part(0, place.len - place.len % super::SAMPLE));
+            continue;
+        }
         // Each track owns the sectors from its pregap, or from the end of
         // the track before it, up to the next track's pregap or index 1.
         let mut byte = 0u64;
@@ -392,12 +421,13 @@ pub(super) fn tracks(
             let pitch = super::pitch(layout, t.cdg);
             let first = if i == 0 { 0 } else { t.pregap.unwrap_or(start) };
             let lead = start - first;
-            let data_at = byte
-                .checked_add(
-                    lead.checked_mul(pitch)
-                        .ok_or_else(|| bad("CUE offset overflow"))?,
-                )
-                .ok_or_else(|| bad("CUE offset overflow"))?;
+            let lead_bytes = lead.checked_mul(pitch).ok_or_else(overflow)?;
+            let data_at = byte.checked_add(lead_bytes).ok_or_else(overflow)?;
+            let mut gap = std::mem::take(&mut waiting);
+            let pregap = lead + gap.iter().map(|part| part.span.len / pitch).sum::<u64>();
+            if lead != 0 && data_at <= place.len {
+                gap.push(part(byte, lead_bytes));
+            }
             let mut tail = 0;
             let end = match file.tracks.get(i + 1) {
                 Some(next) => {
@@ -426,7 +456,7 @@ pub(super) fn tracks(
                 }
             };
             let lba = disc
-                .checked_add(lead)
+                .checked_add(pregap)
                 .and_then(|n| n.checked_add(t.gap_before))
                 .ok_or_else(overflow)?;
             disc = lba
@@ -441,8 +471,10 @@ pub(super) fn tracks(
                 at: place.at + data_at,
                 sectors: end,
                 tail,
-                pregap: lead,
+                pregap,
+                gap,
                 file: Some(place.name.clone()),
+                after: Vec::new(),
             });
             let stored = end
                 .checked_mul(pitch)

@@ -2,13 +2,11 @@
 //! after the header. Only the format of an audio CD is read, 16-bit stereo
 //! PCM at 44.1 kHz, because the times in a sheet count CD frames.
 use super::super::super::index::{Index, Span, bad, le16, le32};
-use super::Layout;
+use super::{Layout, SAMPLE};
 use crate::archive::ArchiveError;
 
 /// Chunks before the samples are few: a format, a date, a title.
 const MAX_CHUNKS: usize = 4096;
-/// One sample for the left and one for the right channel.
-const SAMPLE_FRAME: u64 = 4;
 /// 44100 as an 80-bit extended float.
 const AIFF_RATE: [u8; 10] = [0x40, 0x0e, 0xac, 0x44, 0, 0, 0, 0, 0, 0];
 
@@ -102,7 +100,7 @@ fn whole(ix: &mut Index<'_>, name: &str, body: Span, declared: u64) -> Result<Sp
             "“{name}” ends before its sound does. The last track is shorter."
         ));
     }
-    body.part(0, body.len - body.len % SAMPLE_FRAME)
+    body.part(0, body.len - body.len % SAMPLE)
 }
 
 fn wave(ix: &mut Index<'_>, file: Span, name: &str) -> Result<Sound, ArchiveError> {

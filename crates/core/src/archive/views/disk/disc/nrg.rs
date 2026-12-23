@@ -7,7 +7,7 @@
 //! track count, and END! closes the list. All numbers are big-endian.
 use super::super::super::index::{Index, Span, bad};
 use super::super::{be16, be32, be64};
-use super::{Layout, Track, pitch};
+use super::{Layout, Part, Track, pitch};
 use crate::archive::ArchiveError;
 
 /// What the chunk list may hold before it is refused as damaged.
@@ -131,6 +131,8 @@ pub(in crate::archive::views) fn read(ix: &mut Index<'_>, whole: Span) -> Result
                         return Err(bad("invalid Nero track offsets"));
                     }
                     let number = first + k as u32;
+                    // The pregap of a later session is its lead-in.
+                    let stored = pregap < start && (k > 0 || sessions == 0);
                     tracks.push(Track {
                         number,
                         layout,
@@ -142,7 +144,15 @@ pub(in crate::archive::views) fn read(ix: &mut Index<'_>, whole: Span) -> Result
                         sectors: (end - start) / pitch,
                         tail: 0,
                         pregap: (start - pregap) / pitch,
+                        gap: Vec::from_iter(stored.then_some(Part {
+                            span: Span {
+                                at: pregap,
+                                len: start - pregap,
+                            },
+                            file: None,
+                        })),
                         file: None,
+                        after: Vec::new(),
                     });
                 }
             }
@@ -170,7 +180,9 @@ pub(in crate::archive::views) fn read(ix: &mut Index<'_>, whole: Span) -> Result
                         sectors: size / pitch,
                         tail: 0,
                         pregap: 0,
+                        gap: Vec::new(),
                         file: None,
+                        after: Vec::new(),
                     });
                 }
             }

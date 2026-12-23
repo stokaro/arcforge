@@ -136,6 +136,8 @@ fn one_file_per_track_with_the_pregaps_at_the_end_of_the_file_before() {
 #[test]
 fn sound_before_the_first_track_becomes_track_0() {
     let samples = pcm("hidden", 200);
+    let mut silent = vec![0; 150 * FRAME];
+    silent.extend(pcm("song", 50));
     let open_at = |start: &str, kind: &str, file: &[u8]| {
         let f = Folder::new();
         let sheet =
@@ -144,21 +146,91 @@ fn sound_before_the_first_track_becomes_track_0() {
         let doc = open(&f.write("a.cue", sheet.as_bytes()), &budget(), None).unwrap();
         (f, doc)
     };
-    for (kind, file) in [("WAVE", edited(&samples)), ("BINARY", samples.clone())] {
-        let (_f, doc) = open_at("02:01", kind, &file);
-        assert_eq!(names(&doc), ["Track 00.wav", "Track 01.wav"], "{kind}");
-        let hidden = sound_of(&doc, "Track 00.wav");
-        assert_eq!(hidden.len(), 151 * FRAME);
-        assert!([hidden, sound_of(&doc, "Track 01.wav")].concat() == samples);
-        assert_eq!(
-            detail(&doc, Some(entry(&doc, "Track 00.wav")), "Start sector").as_deref(),
-            Some("-151")
-        );
-        assert_eq!(detail(&doc, None, "Tracks").as_deref(), Some("1"));
+    let image = |kind: &str, samples: &[u8]| match kind {
+        "WAVE" => edited(samples),
+        _ => samples.to_vec(),
+    };
+    for kind in ["WAVE", "BINARY"] {
+        for (start, frames) in [("02:01", 151), ("00:33", 33)] {
+            let (_f, doc) = open_at(start, kind, &image(kind, &samples));
+            assert_eq!(names(&doc), ["Track 00.wav", "Track 01.wav"], "{kind}");
+            let hidden = sound_of(&doc, "Track 00.wav");
+            assert_eq!(hidden.len(), frames * FRAME);
+            assert!([hidden, sound_of(&doc, "Track 01.wav")].concat() == samples);
+            assert_eq!(
+                detail(&doc, Some(entry(&doc, "Track 00.wav")), "Start sector"),
+                Some(format!("-{frames}"))
+            );
+            assert_eq!(detail(&doc, None, "Tracks").as_deref(), Some("1"));
+        }
         // Every CD has two seconds of silence there.
-        let (_f, doc) = open_at("02:00", kind, &file);
+        let (_f, doc) = open_at("02:00", kind, &image(kind, &silent));
         assert_eq!(names(&doc), ["Track 01.wav"], "{kind}");
+        let first = entry(&doc, "Track 01.wav");
+        assert_eq!(
+            detail(&doc, Some(first), "Pregap sectors").as_deref(),
+            Some("150")
+        );
     }
+}
+
+/// The other two ways to cut a disc into files: each pregap at the start of
+/// its track's file, and a hidden song in a file of its own.
+#[test]
+fn pregaps_at_the_start_of_a_file_or_in_their_own_file_are_kept() {
+    let f = Folder::new();
+    let cue = f.write(
+        "Album.cue",
+        b"FILE \"00.wav\" WAVE\n TRACK 01 AUDIO\n INDEX 00 00:00:00\nFILE \"01.wav\" WAVE\n INDEX 01 00:00:00\nFILE \"02.wav\" WAVE\n TRACK 02 AUDIO\n INDEX 00 00:00:00\n INDEX 01 00:00:04\n",
+    );
+    let mut first = pcm("1", 10);
+    // The file ends between two CD frames.
+    first.extend([7; 40]);
+    let second = pcm("2", 9);
+    f.write("00.wav", &edited(&pcm("0", 5)));
+    f.write("01.wav", &edited(&first));
+    f.write("02.wav", &edited(&second));
+    let doc = open(&cue, &budget(), None).unwrap();
+    assert_eq!(
+        names(&doc),
+        ["Track 00.wav", "Track 01.wav", "Track 02.wav"]
+    );
+    assert!(sound_of(&doc, "Track 00.wav") == pcm("0", 5));
+    let joined = [&first, &second[..4 * FRAME]].concat();
+    assert!(sound_of(&doc, "Track 01.wav") == joined);
+    assert!(sound_of(&doc, "Track 02.wav") == second[4 * FRAME..]);
+    let of = |track, label| detail(&doc, Some(entry(&doc, track)), label);
+    assert_eq!(
+        of("Track 01.wav", "Image file").as_deref(),
+        Some("01.wav, 02.wav")
+    );
+    assert_eq!(of("Track 01.wav", "Sectors").as_deref(), Some("14"));
+    assert_eq!(of("Track 02.wav", "Start sector").as_deref(), Some("14"));
+    // The same with images that have no header between the tracks.
+    let f = Folder::new();
+    let cue = f.write(
+        "Album.cue",
+        b"FILE 1 BINARY\nTRACK 01 AUDIO\nINDEX 01 00:00:00\nFILE 2 BINARY\nTRACK 02 AUDIO\nINDEX 00 00:00:00\nINDEX 01 00:00:04\n",
+    );
+    f.write("1", &pcm("1", 10));
+    f.write("2", &second);
+    let doc = open(&cue, &budget(), None).unwrap();
+    let joined = [&pcm("1", 10), &second[..4 * FRAME]].concat();
+    assert!(sound_of(&doc, "Track 01.wav") == joined);
+}
+
+#[test]
+fn a_long_header_does_not_hide_a_sheet() {
+    let title = "A very long title ".repeat(40);
+    let sheet = format!(
+        "REM COMMENT \"ExactAudioCopy v1.6\"\nPERFORMER \"Somebody\"\nTITLE \"{title}\"\nFILE a.wav WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n"
+    );
+    let f = Folder::new();
+    f.write("a.wav", &edited(&pcm("long", 2)));
+    let doc = open(&f.write("a.cue", sheet.as_bytes()), &budget(), None).unwrap();
+    assert_eq!(names(&doc), ["Track 01.wav"]);
+    let batch = format!("REM {title}\r\nTITLE Build\r\nECHO done\r\n");
+    assert!(open(&f.write("a.bat", batch.as_bytes()), &budget(), None).is_err());
 }
 
 #[test]
@@ -288,10 +360,24 @@ fn a_file_name_in_another_encoding_finds_its_file() {
         open(&cue, &budget(), None),
         Err(ArchiveError::Unsupported(e)) if e.contains("more than one file")
     ));
-    assert!(matches!(
-        error(&sheet, &[]),
-        ArchiveError::MissingSidecar { .. }
-    ));
+    // Two missing names stay different in the question for the file.
+    match error(&sheet, &[]) {
+        ArchiveError::MissingSidecar { reference, .. } => {
+            assert_eq!(reference, "Êîíöåðò.wav");
+        }
+        other => panic!("{other:?}"),
+    }
+    // A link that leads elsewhere is refused, not reported as missing.
+    #[cfg(unix)]
+    {
+        let f = Folder::new();
+        let target = f.write("elsewhere", &edited(&samples));
+        std::os::unix::fs::symlink(target, f.0.join("Концерт.wav")).unwrap();
+        assert!(matches!(
+            open(&f.write("a.cue", &sheet), &budget(), None),
+            Err(ArchiveError::SidecarDenied { reference, .. }) if reference == "Концерт.wav"
+        ));
+    }
 }
 
 #[test]

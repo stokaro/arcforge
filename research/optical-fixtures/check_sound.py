@@ -144,6 +144,21 @@ class Sound(unittest.TestCase):
         tracks = [self.samples(t) for t in self.arcforge("Album.cue")]
         self.assertTrue(tracks == sounds)
 
+    def test_one_file_per_track_with_the_gaps_at_their_starts(self):
+        # A hidden song in a file of its own, then a gap before track 2.
+        hidden, first, second = pcm("0", 90), pcm("1", 200, 40), pcm("2", 210)
+        for n, sound in enumerate((hidden, first, second)):
+            self.write(f"0{n}.wav", sound)
+        (self.root / "Album.cue").write_text(
+            'FILE "00.wav" WAVE\n  TRACK 01 AUDIO\n    INDEX 00 00:00:00\n'
+            'FILE "01.wav" WAVE\n    INDEX 01 00:00:00\n'
+            'FILE "02.wav" WAVE\n  TRACK 02 AUDIO\n    INDEX 00 00:00:00\n'
+            "    INDEX 01 00:00:33\n"
+        )
+        tracks = [self.samples(t) for t in self.arcforge("Album.cue")]
+        gap = 33 * FRAME
+        self.assertTrue(tracks == [hidden, first + second[:gap], second[gap:]])
+
 
 if __name__ == "__main__":
     unittest.main()

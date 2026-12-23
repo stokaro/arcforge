@@ -358,6 +358,9 @@ pub(super) fn tracks(
             sectors,
             tail: 0,
             pregap,
+            // Only its length is recorded.
+            gap: Vec::new(),
+            after: Vec::new(),
             file: Some(if files.len() == 1 {
                 mdf.name.clone()
             } else {

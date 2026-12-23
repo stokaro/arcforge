@@ -65,9 +65,12 @@ This record says how ArcForge maps the stored bytes to the files it shows.
    the end of the earlier one. A CD player changes tracks at index 1, and
    cuetools and shntool split a file there. Until #977 ArcForge left the
    pregap out of every file, so a concert lost the applause between two
-   songs. A pregap after a data track stays out, because it is silence. Sound
-   before the first track becomes `Track 00` if it is longer than the two
-   seconds of silence that every CD has there.
+   songs. When each track is a file of its own, the pregap can be in either
+   file, so a track can take its samples from two of them. A pregap after a
+   data track stays out, because a player does not play it, and so does the
+   lead-in of a later session. Sound before the first track becomes
+   `Track 00`. Only two seconds of silence or less is left out there: every CD
+   has it, and Nero images store it.
 7. **A sheet's text stays bytes.** Older programs write a sheet in the
    encoding of the Windows they ran on, and nothing in it says which. Only
    the name of a file has to be right, so ArcForge tries 16 encodings and
