@@ -58,6 +58,12 @@ pub(in crate::windows) fn set(dark: bool) {
     DARK.store(dark, Ordering::Relaxed);
 }
 
+/// The appearance that `set` chose, whatever the system's contrast is.
+#[cfg(feature = "winui")]
+pub(in crate::windows) fn chosen() -> bool {
+    DARK.load(Ordering::Relaxed)
+}
+
 /// A contrast theme has colors of its own.
 pub(super) fn is_on() -> bool {
     DARK.load(Ordering::Relaxed) && system_contrast_colors().is_none()

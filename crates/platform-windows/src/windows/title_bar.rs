@@ -228,6 +228,27 @@ impl Drop for TitleBar {
     }
 }
 
+/// The height of the title row inside the client area, 0 where Windows draws
+/// the standard title bar outside it.
+#[cfg(feature = "winui")]
+pub(super) fn extended_height(window: HWND) -> i32 {
+    let mut state = 0;
+    // SAFETY: Reads the data of this module's subclass on its own thread. It
+    // is the `State` that a live `TitleBar` holds.
+    unsafe {
+        if windows_sys::Win32::UI::Shell::GetWindowSubclass(
+            window,
+            Some(window_message),
+            0,
+            &raw mut state,
+        ) == 0
+        {
+            return 0;
+        }
+        (*(state as *const State)).height.get()
+    }
+}
+
 fn extend_top(window: HWND, top: i32) -> bool {
     let margins = MARGINS {
         cyTopHeight: top,

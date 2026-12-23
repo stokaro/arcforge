@@ -22,7 +22,16 @@ fn main() {
         println!(
             "cargo:rustc-link-arg-bin=arcforge=/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'"
         );
+        // The WinUI trial can bring its runtime beside the program. The
+        // manifest then names the runtime's classes (#965).
+        if let Some(classes) = std::env::var_os("ARCFORGE_WINUI_MANIFEST") {
+            println!(
+                "cargo:rustc-link-arg-bin=arcforge=/MANIFESTINPUT:{}",
+                std::path::Path::new(&classes).display()
+            );
+        }
     }
+    println!("cargo:rerun-if-env-changed=ARCFORGE_WINUI_MANIFEST");
     println!("cargo:rerun-if-changed={application_icon}");
     println!("cargo:rerun-if-changed={notice}");
     println!("cargo:rerun-if-changed=../arcforge-cli/version_resource.rs");

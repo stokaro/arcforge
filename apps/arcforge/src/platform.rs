@@ -680,13 +680,32 @@ mod windows_alerts {
                 AlertKind::Error => AlertIcon::Error,
             },
         };
+        let answer = |answer| match answer {
+            Answer::Button(index) => NativeAlertAnswer::Action(index),
+            Answer::Cancel => NativeAlertAnswer::Cancel,
+            Answer::Unavailable(reason) => NativeAlertAnswer::Unavailable(reason),
+        };
+        // The dialog that Notepad shows, for the alerts that fit into it.
+        #[cfg(feature = "winui")]
+        if let Some(owner) = owner
+            && arcforge_platform_windows::winui::can_ask(&request)
+        {
+            return arcforge_ui_egui::answer_from_callback(move |done| {
+                arcforge_platform_windows::winui::show_dialog(
+                    owner,
+                    &request,
+                    alert.close_requested,
+                    move |chosen| done(answer(chosen)),
+                )
+            });
+        }
         // TaskDialogIndirect runs its own modal loop until the user answers.
         answer_on_thread(move || {
-            match show_alert(&request, owner, alert.close_requested.as_deref()) {
-                Answer::Button(index) => NativeAlertAnswer::Action(index),
-                Answer::Cancel => NativeAlertAnswer::Cancel,
-                Answer::Unavailable(reason) => NativeAlertAnswer::Unavailable(reason),
-            }
+            answer(show_alert(
+                &request,
+                owner,
+                alert.close_requested.as_deref(),
+            ))
         })
     }
 
@@ -1829,7 +1848,11 @@ impl NativeShell {
                         "arcforge native capture: menu requested pass={}",
                         requested.0
                     );
-                    arcforge_platform_windows::open_menu(arcforge_platform_windows::MenuRequest {
+                    #[cfg(feature = "winui")]
+                    use crate::winui_trial::open_menu;
+                    #[cfg(not(feature = "winui"))]
+                    use arcforge_platform_windows::open_menu;
+                    open_menu(arcforge_platform_windows::MenuRequest {
                         owner,
                         items: windows_menu(&menu.entries, menu.show_shortcuts.then_some(context)),
                         point: (

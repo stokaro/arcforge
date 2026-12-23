@@ -41,6 +41,8 @@ mod window_size;
 mod windows_clipboard;
 #[cfg(windows)]
 mod windows_extraction;
+#[cfg(all(windows, feature = "winui"))]
+mod winui_trial;
 
 #[derive(Debug, Eq, PartialEq)]
 enum Startup {
@@ -233,7 +235,10 @@ fn main() -> ExitCode {
         .map(window_size::restored);
     #[cfg(target_os = "macos")]
     let restored = None;
-    let options = platform::native_options(restored);
+    #[cfg_attr(not(all(windows, feature = "winui")), expect(unused_mut))]
+    let mut options = platform::native_options(restored);
+    #[cfg(all(windows, feature = "winui"))]
+    winui_trial::hook_messages(&mut options);
     let result = eframe::run_native(
         "ArcForge",
         options,
@@ -255,6 +260,8 @@ fn main() -> ExitCode {
     );
     #[cfg(windows)]
     archive_folders::shutdown();
+    #[cfg(all(windows, feature = "winui"))]
+    arcforge_platform_windows::winui::shutdown();
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -331,6 +338,8 @@ struct DesktopApp {
     #[cfg(any(windows, target_os = "macos"))]
     form_windows: form_windows::FormWindows,
     window_size: window_size::WindowSizeKeeper,
+    #[cfg(all(windows, feature = "winui"))]
+    winui_strip: winui_trial::Strip,
     open_requests: open_requests::OpenRequestRouter,
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     wayland_drops: wayland_drop::WaylandDrops,
@@ -445,6 +454,8 @@ impl eframe::App for DesktopApp {
         self.workspace.enable_filesystem_favorites(ui.ctx());
         self.native_shell
             .before_frame(&mut self.workspace, ui.ctx(), frame);
+        #[cfg(all(windows, feature = "winui"))]
+        self.winui_strip.show(&mut self.workspace, ui, frame);
         self.workspace.show(ui);
         platform::place_x11_input_method_spot(ui.ctx(), frame);
         if self.workspace.take_inline_rename_ime_discard() {
