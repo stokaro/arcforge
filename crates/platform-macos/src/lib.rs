@@ -9,6 +9,8 @@
 #[allow(unsafe_code)]
 mod macos;
 
+#[cfg(target_os = "macos")]
+pub mod archive_volumes;
 mod file_url;
 
 #[cfg(all(target_os = "macos", feature = "native-capture"))]

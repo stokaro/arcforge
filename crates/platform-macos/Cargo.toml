@@ -32,6 +32,7 @@ objc2-image-io = { version = "=0.3.2", default-features = false, features = ["st
 objc2-user-notifications = { version = "=0.3.2", default-features = false, features = ["std", "bitflags", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationSettings", "UNNotificationTrigger", "UNUserNotificationCenter"] }
 objc2-uniform-type-identifiers = { version = "=0.3.2", default-features = false, features = ["std", "UTType"] }
 raw-window-handle.workspace = true
+rustix.workspace = true
 tempfile = "=3.27.0"
 
 # This is the only native FFI boundary. macos.rs documents and locally permits

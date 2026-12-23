@@ -338,6 +338,27 @@ selection and an unrelated item through the registered command, reads the
 selected file from the new view and checks the archive again. It removes
 its package and test certificate. Keep this replay off personal desktops.
 
+### macOS archive folders
+
+Run [the check](../scripts/check_macos_archive_volumes.py) only in a
+disposable [virtual machine](#macos-test-vms). It mounts volumes, opens a
+Finder window, kills the helper and ejects what is left.
+
+```sh
+cargo build --locked --release -p arcforge -p arcforge-cli
+python3 -B scripts/macos_test_vm.py run 27 \
+    --put target/release/arcforge --put target/release/afc \
+    --put scripts/check_macos_archive_volumes.py --results OUT -- \
+    'python3 -B check_macos_archive_volumes.py'
+```
+
+It compares every file of a stored and a compressed ZIP, a TAR.GZ and a solid
+7z with the original, and it asks for the image as a foreign program. It also covers damaged
+files, 100,000 files in one folder with `fsck_hfs`, a moved and a deleted
+archive, 60 canceled openings and a helper that was killed. `--slow` adds
+a file that takes longer than macOS waits for one answer. That needs 3 GB on the
+disk and several minutes. Run it on macOS 13, 15, 26 and 27.
+
 ### Linux archive folders
 
 The `afc mount` build uses the pure Rust interface of `fuser` without a
