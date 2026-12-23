@@ -208,9 +208,22 @@ pub(super) fn eject(point: &Path) -> io::Result<()> {
     finish(diskutil(&["eject", name])?)
 }
 
+/// Who has something of a volume open.
+#[derive(Debug, Eq, PartialEq)]
+pub(super) enum Use {
+    Nobody,
+    /// Only the system, which reads a file for its thumbnail or its index.
+    /// The user knows nothing about it and loses nothing.
+    Service,
+    Program(String),
+}
+
+/// The names of these processes start like this.
+const SERVICES: [&str; 3] = ["com.apple.quicklook.Thumbnail", "mds", "mdworker"];
+
 /// Another program of this account that has something of the volume open, as
 /// far as it would prevent an eject. An error says that this is not known.
-pub(super) fn user(point: &Path, end: Instant) -> io::Result<Option<String>> {
+pub(super) fn user(point: &Path, end: Instant) -> io::Result<Use> {
     let mut child = Command::new("/usr/sbin/lsof")
         .args(["-n", "-P", "-w", "+c", "0", "-F", "pcfa", "+f", "--"])
         .arg(point)
@@ -235,27 +248,41 @@ pub(super) fn user(point: &Path, end: Instant) -> io::Result<Option<String>> {
 
 /// Finder watches a folder with a descriptor that has no access mode. macOS
 /// ejects the volume all the same.
-fn using(list: &str, own: u32) -> Option<String> {
+fn using(list: &str, own: u32) -> Use {
     let own = own.to_string();
     let mut process = "";
     let mut name = "";
     let mut open = "";
+    let mut found = Use::Nobody;
     for line in list.lines() {
-        match line.split_at_checked(1)? {
-            ("p", id) => process = id,
-            _ if process == own => {}
-            ("c", command) => name = command,
-            ("f", file) => {
-                open = file;
-                if matches!(file, "cwd" | "rtd" | "txt" | "mem") {
-                    return Some(name.to_owned());
-                }
+        let used = match line.split_at_checked(1) {
+            Some(("p", id)) => {
+                process = id;
+                false
             }
-            ("a", "r" | "w" | "u") if !open.is_empty() => return Some(name.to_owned()),
-            _ => {}
+            Some(("c", command)) => {
+                name = command;
+                false
+            }
+            Some(("f", file)) => {
+                open = file;
+                matches!(file, "cwd" | "rtd" | "txt" | "mem")
+            }
+            Some(("a", access)) => matches!(access, "r" | "w" | "u") && !open.is_empty(),
+            _ => false,
+        };
+        if !used || process == own {
+            continue;
+        }
+        if SERVICES.iter().any(|service| name.starts_with(service)) {
+            found = Use::Service;
+        } else if name.starts_with("QuickLookUIService") {
+            return Use::Program("Quick Look".to_owned());
+        } else {
+            return Use::Program(name.to_owned());
         }
     }
-    None
+    found
 }
 
 #[cfg(test)]
@@ -300,17 +327,20 @@ framework name  : DiskImages2
     #[test]
     fn a_program_with_an_open_file_uses_the_volume_and_a_watcher_does_not() {
         let watcher = "p1\ncFinder\nf12\na \nf13\na \n";
-        assert_eq!(using(watcher, 9), None);
-        assert_eq!(using("", 9), None);
+        assert_eq!(using(watcher, 9), Use::Nobody);
+        assert_eq!(using("", 9), Use::Nobody);
+        let service = "p4\nccom.apple.quicklook.ThumbnailsA\nf5\nar\n";
+        assert_eq!(using(&format!("{service}{watcher}"), 9), Use::Service);
         for (row, name) in [
             ("p2\nccp\nf3\nar\n", "cp"),
             ("p2\ncMy App\nfcwd\na \n", "My App"),
             ("p2\ncTool\nftxt\na \n", "Tool"),
+            ("p2\ncQuickLookUIService\nf3\nar\n", "Quick Look"),
         ] {
-            let list = format!("{watcher}{row}");
-            assert_eq!(using(&list, 9).as_deref(), Some(name));
+            let list = format!("{service}{watcher}{row}");
+            assert_eq!(using(&list, 9), Use::Program(name.into()));
             // This program does not wait for itself.
-            assert_eq!(using(&list, 2), None);
+            assert_eq!(using(&list, 2), Use::Service);
         }
     }
 

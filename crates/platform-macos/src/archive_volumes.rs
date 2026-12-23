@@ -221,13 +221,17 @@ fn eject(view: &View, force: bool) -> io::Result<()> {
     }
     // The eject would fail, but only after its reads were lost.
     let busy = |text: String| io::Error::new(io::ErrorKind::ResourceBusy, text);
-    // Without an answer the eject finds out by itself.
-    if let Ok(Some(program)) = image::user(point, Instant::now() + image::LOOK_UP) {
+    let user = image::user(point, Instant::now() + image::LOOK_UP);
+    if let Ok(image::Use::Program(program)) = &user {
         return Err(busy(format!(
             "\u{201c}{program}\u{201d} is using the archive folder."
         )));
     }
     view.source.pause();
+    if matches!(user, Ok(image::Use::Service)) {
+        return view.image.detach();
+    }
+    // Without an answer the eject finds out by itself.
     image::eject(point).or_else(|error| {
         // Finder can be faster.
         if image::is_mounted(point) {
@@ -353,8 +357,12 @@ impl Root {
     pub fn users(&self) -> Vec<(String, Option<String>)> {
         let end = Instant::now() + image::LOOK_UP;
         let user = |view: &View| {
-            let program = image::user(&view.folder.path, end).transpose()?;
-            Some((view.folder.label.clone(), program.ok()))
+            let program = match image::user(&view.folder.path, end) {
+                Ok(image::Use::Program(program)) => Some(program),
+                Ok(_) => return None,
+                Err(_) => None,
+            };
+            Some((view.folder.label.clone(), program))
         };
         self.views.values().filter_map(user).collect()
     }

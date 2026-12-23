@@ -6,6 +6,7 @@
 //   use_macos_app PID press "Try Again"
 //   use_macos_app PID find "is still in use"     (prints the whole text)
 //   use_macos_app PID texts
+//   use_macos_app PID move 40 60                 (the first window)
 
 import ApplicationServices
 import Foundation
@@ -83,6 +84,14 @@ case "find":
     print(text)
 case "texts":
     for text in windows().flatMap(texts) where !text.isEmpty { print(text) }
+case "move":
+    guard arguments.count == 4, let x = Double(arguments[2]), let y = Double(arguments[3]),
+          let window = (attribute(app, "AXWindows") as? [AXUIElement])?.first
+    else { fail("Pass a place for an open window") }
+    var place = CGPoint(x: x, y: y)
+    let value = AXValueCreate(.cgPoint, &place)!
+    let result = AXUIElementSetAttributeValue(window, "AXPosition" as CFString, value)
+    guard result == .success else { fail("Not moved: \(result.rawValue)") }
 default:
     fail("Unknown command")
 }

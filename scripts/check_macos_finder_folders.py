@@ -86,6 +86,8 @@ class Desktop:
         subprocess.run(["open", "-a", APP, path], check=True)
         self.pid = eventually("ArcForge did not start", self.running)[0]
         self.find(path.name, seconds)
+        # Away from the notifications about new extensions.
+        self.use("move", "30", "60")
 
     def use(self, *arguments):
         return subprocess.run(["./use_macos_app", str(self.pid), *arguments], capture_output=True, text=True)
@@ -127,8 +129,11 @@ class Desktop:
         self.menu("File", "Archive Folders", name, "Eject")
 
 
-def screenshot(name):
-    time.sleep(1)
+def screenshot(name, front=None):
+    """The desktop, with the application `front` before the others."""
+    if front:
+        subprocess.run(["osascript", "-e", f'tell application "{front}" to activate'], check=True)
+    time.sleep(1.5)
     subprocess.run(["screencapture", "-x", results / f"{name}.png"], check=True)
 
 
@@ -148,7 +153,7 @@ def check_open_and_eject(desktop):
     view = desktop.folder("Photos.zip")
     assert (view / "One.txt").read_text() == "first"
     eventually("Finder does not show it", lambda: "Photos.zip" in finder_windows())
-    screenshot("opened")
+    screenshot("opened", "Finder")
     # The command shows the folder that is there already.
     desktop.menu("File", COMMAND)
     desktop.menu("File", "Archive Folders", "Photos.zip", "Show in Finder")
@@ -158,12 +163,42 @@ def check_open_and_eject(desktop):
     event("a folder opens in Finder and is ejected")
 
 
+def check_thumbnails(desktop):
+    """The system reads files of a new folder by itself. That is no use of it."""
+    path = Path("Letters.zip").resolve()
+    write_zip(path, **{f"Letter {n}_txt": f"Dear reader {n}\n" * 100_000 for n in range(80)})
+    desktop.open(path)
+    for wait in (0, 0.5, 1, 2):
+        desktop.folder(path.name)
+        time.sleep(wait)
+        desktop.eject(path.name)
+
+        def answered():
+            question = desktop.shows("is using")
+            assert not question, question
+            return path.name not in volumes()
+
+        eventually("Letters.zip is still there", answered)
+    desktop.folder(path.name)
+    desktop.menu("ArcForge", "Quit ArcForge")
+
+    def ended():
+        question = desktop.shows("Quitting ArcForge ejects it")
+        assert not question, question
+        return not desktop.running()
+
+    eventually("ArcForge still runs", ended)
+    gone(path.name)
+    path.unlink()
+    event("the thumbnails of a new folder keep nobody waiting")
+
+
 def check_busy(desktop):
     view = desktop.folder("Photos.zip")
     reader = open(view / "One.txt")
     desktop.eject("Photos.zip")
     event(desktop.find("is using"))
-    screenshot("busy")
+    screenshot("busy", APP)
     desktop.press("Cancel")
     eventually("The question stays", lambda: not desktop.shows("is using"))
     assert "Photos.zip" in volumes()
@@ -193,7 +228,7 @@ def check_changed(desktop):
     view = desktop.folder("Photos.zip")
     write_zip(path, One_txt="other", New_txt="third")
     event(desktop.find("Its folder in Finder showed the old version"))
-    screenshot("changed")
+    screenshot("changed", APP)
     try:
         text = (view / "Two.txt").read_text()
     except OSError:
@@ -228,7 +263,7 @@ def check_long_read(desktop):
     reader = threading.Thread(target=read)
     reader.start()
     event(desktop.find("A program is waiting for “Late.txt”"))
-    screenshot("waiting")
+    screenshot("waiting", APP)
     start = time.monotonic()
     desktop.press("Stop")
     reader.join(60)
@@ -247,7 +282,7 @@ def check_long_read(desktop):
     desktop.find("A program is waiting for “Late.txt”")
     desktop.press("Extract…")
     desktop.find("Cancel", 60)
-    screenshot("extract")
+    screenshot("extract", APP)
     desktop.press("Cancel")
     reader.join(600)
     assert outcome and isinstance(outcome[0], str), outcome
@@ -282,7 +317,7 @@ def check_quit(desktop):
     reader = open(view / "One.txt")
     desktop.menu("ArcForge", "Quit ArcForge")
     event(desktop.find("Quitting ArcForge ejects it"))
-    screenshot("quit")
+    screenshot("quit", APP)
     desktop.press("Cancel")
     time.sleep(3)
     assert desktop.running() and "Photos.zip" in volumes()
@@ -306,17 +341,21 @@ def check_quit(desktop):
 
 def check_setting(desktop):
     path = Path("Photos.zip").resolve()
-    stored = json.loads(SETTINGS.read_text()) if SETTINGS.exists() else {}
-    if not stored:
-        desktop.open(path)
-        desktop.menu("ArcForge", "Settings…")
-        desktop.find("Show archives from Finder as folders")
-        screenshot("setting")
-        desktop.press("Show archives from Finder as folders")
-        stored = eventually("The setting was not saved", lambda: SETTINGS.exists() and json.loads(SETTINGS.read_text()))
-        event(json.dumps(stored))
-        desktop.menu("ArcForge", "Quit ArcForge")
-        eventually("ArcForge still runs", lambda: not desktop.running())
+
+    def stored():
+        return SETTINGS.exists() and json.loads(SETTINGS.read_text()).get("open_archives_as_folders")
+
+    assert not stored()
+    desktop.open(path)
+    time.sleep(3)
+    assert not volumes()
+    desktop.menu("ArcForge", "Settings…")
+    desktop.find("Show archives from Finder as folders")
+    desktop.press("Show archives from Finder as folders")
+    eventually("The setting was not saved", stored)
+    screenshot("setting", APP)
+    desktop.menu("ArcForge", "Quit ArcForge")
+    eventually("ArcForge still runs", lambda: not desktop.running())
     desktop.open(path)
     view = eventually("The setting opened nothing", lambda: volumes().get("Photos.zip"), 60)
     assert (view / "One.txt").read_text() == "other"
@@ -345,7 +384,10 @@ def main():
     results.mkdir(exist_ok=True)
     subprocess.run(["swiftc", "-O", "use_macos_app.swift", "-o", "use_macos_app"], check=True)
     desktop = Desktop()
-    checks = [check_open_and_eject, check_busy, check_changed, check_long_read, check_long_copy, check_quit, check_setting]
+    checks = [
+        check_thumbnails, check_open_and_eject, check_busy, check_changed, check_long_read,
+        check_long_copy, check_quit, check_setting,
+    ]
     for check in checks:
         if len(sys.argv) < 2 or check.__name__ in sys.argv:
             check(desktop)
