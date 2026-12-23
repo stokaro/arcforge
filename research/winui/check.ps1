@@ -141,6 +141,13 @@ function Open-Question {
     [math]::Round($begun.Elapsed.TotalMilliseconds)
 }
 
+# Where the program failed, from the event log.
+function Get-Fault {
+    Start-Sleep -Milliseconds 1500
+    $event = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000 } -MaxEvents 1 -ErrorAction SilentlyContinue
+    if ($event) { ($event.Message -split "`n" | Select-Object -First 5) -join ' ' } else { 'no event' }
+}
+
 function Wait-NoQuestion { $null = Wait-For 'the question to close' { -not (Find-Question) } }
 
 try {
@@ -385,19 +392,23 @@ try {
         if ($app.ExitCode -ne 0) { throw "ArcForge ended with code $($app.ExitCode)." }
     }
 
-    # The window goes away under an open menu.
+    # The window goes away under an open menu, at a different moment each time.
     if ($app.HasExited) { Start-ArcForge }
     Step 'close-with-menu' {
-        Wait-Archive
-        Wait-Front
-        $null = Select-ArchiveRow $app.Id 'Plan.txt'
-        Send-Chord $app.Id 'Shift+F10'
-        Start-Sleep -Milliseconds 900
-        $open = @([ArcForgeDesktop]::Describe($app.Id))
-        [ArcForgeDesktop]::Close($script:window)
-        if (-not $app.WaitForExit(20000)) { throw 'ArcForge did not end.' }
-        if ($app.ExitCode -ne 0) { throw "ArcForge ended with code $($app.ExitCode)." }
-        [ordered]@{ windows = $open }
+        $ends = foreach ($wait in 0, 60, 120, 200, 300, 450, 600, 900, 1200, 2000) {
+            if ($app.HasExited) { Start-ArcForge }
+            Wait-Archive
+            Wait-Front
+            $null = Select-ArchiveRow $app.Id 'Plan.txt'
+            Send-Chord $app.Id 'Shift+F10'
+            Start-Sleep -Milliseconds $wait
+            [ArcForgeDesktop]::Close($script:window)
+            if (-not $app.WaitForExit(20000)) { throw "ArcForge did not end after $wait ms." }
+            "$wait ms: $($app.ExitCode)"
+            if ($app.ExitCode -ne 0) { "  $(Get-Fault)" }
+        }
+        if ($ends -match ': -') { throw "ArcForge failed: $($ends -join '; ')" }
+        @($ends)
     }
 } finally {
     if (-not $app.HasExited) { $app.Kill(); $null = $app.WaitForExit(5000) }

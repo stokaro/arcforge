@@ -158,15 +158,17 @@ pub fn message_hook() -> impl FnMut(*const c_void) -> bool + 'static {
 /// ends.
 pub fn shutdown() {
     // A surface that is still open cannot close after WinUI has ended.
-    watch::end_all();
+    eprintln!("arcforge: {} surfaces are open", watch::end_all());
     let started = XAML.with(|slot| slot.borrow_mut().replace(Err("ArcForge is closing".into())));
     if let Some(Ok(xaml)) = started {
         if let Ok(manager) = xaml.manager.cast::<IClosable>() {
             let _ = manager.Close();
         }
+        eprintln!("arcforge: WinUI has ended");
         if let Ok(queue) = xaml.queue.cast::<IDispatcherQueueController2>() {
             let _ = queue.ShutdownQueue();
         }
+        eprintln!("arcforge: the queue has ended");
     }
 }
 
