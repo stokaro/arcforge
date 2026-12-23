@@ -950,6 +950,18 @@ func openMenu(_ title: String) throws -> (menu: AXUIElement, how: String) {
     return (menu, how)
 }
 
+/// Move the pointer to an item of an open menu, unless it is there already.
+/// A menu taller than the screen scrolls under the pointer and moves the item.
+func point(at item: AXUIElement, from last: CGPoint?) -> CGPoint? {
+    guard let frame = bounds(item) else { return last }
+    let center = CGPoint(x: frame.midX, y: frame.midY)
+    if center != last {
+        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: center, mouseButton: .left)?
+            .post(tap: .cghidEventTap)
+    }
+    return center
+}
+
 /// The titles of a menu with their keys, and "-" for a separator.
 func lines(_ menu: AXUIElement) -> [String] {
     elements(menu).map { item in
@@ -2115,13 +2127,12 @@ func recentArchiveListing(_ archive: String, entry: String) -> AXUIElement? {
 
 func openRecent(_ name: String, recording menuScene: String? = nil) throws {
     let (fileMenu, _) = try openMenu("File")
-    guard let recent = elements(fileMenu).first(where: { label($0) == "Open Recent" }),
-          let position = bounds(recent)
+    guard let recent = elements(fileMenu).first(where: { label($0) == "Open Recent" })
     else { throw Failure("Open Recent is missing from File") }
-    CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
-            mouseCursorPosition: CGPoint(x: position.midX, y: position.midY), mouseButton: .left)?.post(tap: .cghidEventTap)
+    var pointer: CGPoint?
     let (submenu, item) = try awaitState("Open Recent did not offer \(name)") {
-        elements(recent).first.flatMap { menu in
+        pointer = point(at: recent, from: pointer)
+        return elements(recent).first.flatMap { menu in
             elements(menu).first { label($0) == name && bounds($0) != nil }.map { (menu, $0) }
         }
     }
@@ -3399,13 +3410,12 @@ func captureAppStoreUpdate() throws {
 
     func reviewSynchronization() throws -> AXUIElement {
         let (fileMenu, _) = try openMenu("File")
-        guard let updating = elements(fileMenu).first(where: { label($0) == "Update from Disk" }),
-              let position = bounds(updating) else { throw Failure("Update from Disk is missing from File") }
-        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
-                mouseCursorPosition: CGPoint(x: position.midX, y: position.midY), mouseButton: .left)?
-            .post(tap: .cghidEventTap)
+        guard let updating = elements(fileMenu).first(where: { label($0) == "Update from Disk" })
+        else { throw Failure("Update from Disk is missing from File") }
+        var pointer: CGPoint?
         let sync = try awaitState("Synchronize Folder is missing or disabled") {
-            elements(updating).first.flatMap { menu in
+            pointer = point(at: updating, from: pointer)
+            return elements(updating).first.flatMap { menu in
                 elements(menu).first {
                     label($0) == "Synchronize Folder…" && text($0, "AXEnabled") == "1" && bounds($0) != nil
                 }
