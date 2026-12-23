@@ -601,6 +601,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        arcforge_variant = "unpacker-free",
+        ignore = "it opens no protected archive"
+    )]
     fn a_locked_file_is_left_out_and_counted() {
         let work = Work::new();
         work.write(&[("Open.txt", b"open"), ("Locked.txt", b"locked")]);

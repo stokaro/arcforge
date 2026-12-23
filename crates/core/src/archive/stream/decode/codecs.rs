@@ -1,13 +1,15 @@
 //! Stream decoders other than gzip and zlib. A build that leaves these
 //! formats out has `absent.rs` in place of this file.
 
+mod blocks;
+
 use std::io::{self, BufRead as _, Read as _};
 
 use super::super::lzw;
 use super::{
-    CHUNK, DecodeBudget, Input, LZIP_SIGNATURE, LZMA_STATE, Output, StreamFailure, StreamFormat,
-    XZ_MAGIC, ZSTD_MAGIC, ZstdDictionary, ZstdFrame, copy_member, grown_window, lzip_dictionary,
-    lzip_memory, lzma_header, lzma_lc_lp, next_member, xz_check,
+    CHUNK, DecodeBudget, Input, LZIP_SIGNATURE, LZMA_STATE, Output, Place, StreamFailure,
+    StreamFormat, XZ_MAGIC, ZSTD_MAGIC, ZstdDictionary, ZstdFrame, copy_member, grown_window,
+    lzip_dictionary, lzip_memory, lzma_header, lzma_lc_lp, next_member, xz_check,
 };
 
 /// Decode one of these formats, as [`super::decode`] does.
@@ -15,12 +17,12 @@ pub(super) fn decode(
     format: StreamFormat,
     input: &mut Input<'_>,
     output: &mut Output<'_>,
-    dictionary_window: Option<u64>,
-    zstd_dictionary: Option<&ZstdDictionary>,
+    (dictionary_window, zstd_dictionary): (Option<u64>, Option<&ZstdDictionary>),
+    from: Option<&Place>,
 ) -> Result<(u64, bool), StreamFailure> {
     match format {
-        StreamFormat::Bzip2 => bzip2(input, output),
-        StreamFormat::Xz => xz(input, output, dictionary_window),
+        StreamFormat::Bzip2 => bzip2(input, output, from),
+        StreamFormat::Xz => xz(input, output, dictionary_window, from),
         StreamFormat::LzmaAlone => lzma_alone(input, output),
         StreamFormat::Zstd => zstd(input, output, zstd_dictionary),
         StreamFormat::Brotli => brotli(input, output),
@@ -102,17 +104,19 @@ fn end_raw(input: &mut Input<'_>) -> Result<(u64, bool), StreamFailure> {
 
 // bzip2 -----------------------------------------------------------------
 
-fn bzip2_error(error: &io::Error) -> StreamFailure {
-    match error.kind() {
-        io::ErrorKind::UnexpectedEof => StreamFailure::Truncated,
-        // libbzip2 reports a block or stream CRC mismatch and invalid data
-        // with the same code, so the two cannot be told apart.
-        _ => StreamFailure::damaged("the bzip2 data or one of its CRCs is invalid"),
-    }
-}
-
-fn bzip2(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(u64, bool), StreamFailure> {
+fn bzip2(
+    input: &mut Input<'_>,
+    output: &mut Output<'_>,
+    from: Option<&Place>,
+) -> Result<(u64, bool), StreamFailure> {
     let mut members = 0;
+    if let Some(&Place::Bzip2 { bit, level, crc }) = from {
+        blocks::rest(input, output, (level, usize::from(bit), crc))?;
+        members += 1;
+        if !next_member(input, b"BZh")? {
+            return Ok((members, true));
+        }
+    }
     loop {
         let head = input.peek(4)?;
         if StreamFormat::from_signature(head) != Some(StreamFormat::Bzip2) {
@@ -128,10 +132,8 @@ fn bzip2(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(u64, bool), 
                 },
             );
         }
-        let mut decoder = bzip2::bufread::BzDecoder::new(&mut *input);
-        let copied = copy_member(&mut decoder, output, &mut |_| {});
-        drop(decoder);
-        copied.map_err(|error| error.into_failure(input, bzip2_error))?;
+        input.consume(3);
+        blocks::stream(input, output)?;
         members += 1;
         if !next_member(input, b"BZh")? {
             return Ok((members, true));
@@ -188,9 +190,10 @@ fn xz(
     input: &mut Input<'_>,
     output: &mut Output<'_>,
     dictionary_window: Option<u64>,
+    mut from: Option<&Place>,
 ) -> Result<(u64, bool), StreamFailure> {
     let header = input.peek(12)?;
-    if xz_check(header).is_none() {
+    if from.is_none() && xz_check(header).is_none() {
         return Err(
             if header.len() < 12 && header.starts_with(&XZ_MAGIC[..header.len().min(6)]) {
                 StreamFailure::Truncated
@@ -222,7 +225,13 @@ fn xz(
         decoder
             .set_stop_after_stream_header(true)
             .map_err(|error| xz_error(&error))?;
+        decoder.set_stop_between_blocks(true);
         let mut header_seen = false;
+        if let Some(&Place::Xz { check, blocks }) = from.take() {
+            decoder
+                .resume(check, blocks)
+                .map_err(|error| xz_error(&error))?;
+        }
         loop {
             let available = input.available()?;
             let action = if available.is_empty() {
@@ -241,6 +250,10 @@ fn xz(
             }
             if result.status == lzma_rust2::Status::StreamEnd {
                 break;
+            }
+            if let Some((check, blocks)) = decoder.between_blocks() {
+                let check = check as u8;
+                output.point(input.position, || Place::Xz { check, blocks });
             }
             if action == lzma_rust2::Action::Finish
                 && result.bytes_consumed == 0
@@ -372,6 +385,7 @@ fn lzip(
                 });
             }
         };
+        output.point(start, || Place::Member);
         // A member holds no more than the payload, so a dictionary larger
         // than that is cut to it, and the window never grows past it.
         let window = output.budget.bounded_lzip_window(u64::from(dictionary));
@@ -599,6 +613,7 @@ fn zstd(
             }
         }
         first = false;
+        output.point(offset, || Place::Member);
         // The frame header descriptor says whether the frame records its
         // content size; ruzstd reports an absent size as zero.
         let declares_size = input

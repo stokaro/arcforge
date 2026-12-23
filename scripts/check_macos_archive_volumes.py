@@ -8,6 +8,7 @@ macOS waits for an answer. That needs 3 GB on the disk and several minutes.
 import bz2
 import hashlib
 import json
+import lzma
 import os
 import re
 import socket
@@ -18,6 +19,7 @@ import threading
 import time
 import unicodedata
 import zipfile
+import zlib
 from io import BytesIO
 from pathlib import Path
 
@@ -214,30 +216,92 @@ def many(helper):
     event(f"{count} files in one folder: open {opened - start:.2f} s, list {listed - opened:.2f} s, no faults")
 
 
-def slow(helper):
-    """The last file of a TAR.BZ2 comes after everything else is decoded."""
-    chunk = noise("slow", 50_000_000)
-    count = 75
-    front = count * len(chunk)
-    path = Path("Slow.tar.bz2")
-    with open(path, "wb") as out:
-        def rows(*files):
-            tape = BytesIO()
-            with tarfile.open(fileobj=tape, mode="w", format=tarfile.GNU_FORMAT) as archive:
-                for name, data in files:
-                    row = tarfile.TarInfo(name)
-                    row.size = len(data)
-                    archive.addfile(row, BytesIO(data))
-            return tape.getvalue()
-        header = tarfile.TarInfo("Front.bin")
-        header.size = front
-        # An archive ends with two empty blocks, which only the last one keeps.
-        early = rows(("Early.txt", b"early"))[:1024]
-        out.write(bz2.compress(early + header.tobuf(tarfile.GNU_FORMAT)))
-        packed = bz2.compress(chunk, 1)
+def one_block_xz(out, pieces):
+    """An XZ file with a single block, as `xz -T1` writes it, so a decoder
+    cannot start in the middle. Each piece is (data, how many times)."""
+    def number(value):
+        found = bytearray()
+        while value > 127:
+            found.append(value & 127 | 128)
+            value >>= 7
+        return bytes(found) + bytes([value])
+
+    def checked(data):
+        data += bytes(-len(data) % 4)
+        return data + zlib.crc32(data).to_bytes(4, "little")
+
+    flags = b"\0\0"
+    out.write(b"\xfd7zXZ\0" + flags + zlib.crc32(flags).to_bytes(4, "little"))
+    # One filter, LZMA2, with a dictionary of 256 KiB.
+    header = checked(b"\x02\0\x21\x01\x0c")
+    out.write(header)
+    filters = [{"id": lzma.FILTER_LZMA2, "preset": 0}]
+    unpadded, size = len(header), 0
+    for data, count in pieces:
+        # Without the byte that ends the data.
+        packed = lzma.compress(data, lzma.FORMAT_RAW, filters=filters)[:-1]
         for _ in range(count):
             out.write(packed)
-        out.write(bz2.compress(bytes(-front % 512) + rows(("Late.txt", b"late"))))
+        unpadded += count * len(packed)
+        size += count * len(data)
+    unpadded += 1
+    out.write(b"\0" + bytes(-unpadded % 4))
+    index = checked(b"\0\x01" + number(unpadded) + number(size))
+    out.write(index)
+    footer = (len(index) // 4 - 1).to_bytes(4, "little") + flags
+    out.write(zlib.crc32(footer).to_bytes(4, "little") + footer + b"YZ")
+
+
+def tar_pieces(chunk, count):
+    """A TAR with a small file, one of `count` chunks, and a small file."""
+    def rows(*files):
+        tape = BytesIO()
+        with tarfile.open(fileobj=tape, mode="w", format=tarfile.GNU_FORMAT) as archive:
+            for name, data in files:
+                row = tarfile.TarInfo(name)
+                row.size = len(data)
+                archive.addfile(row, BytesIO(data))
+        return tape.getvalue()
+
+    header = tarfile.TarInfo("Front.bin")
+    header.size = count * len(chunk)
+    # An archive ends with two empty blocks, which only the last one keeps.
+    early = rows(("Early.txt", b"early"))[:1024]
+    return [
+        (early + header.tobuf(tarfile.GNU_FORMAT), 1),
+        (chunk, count),
+        (bytes(-header.size % 512) + rows(("Late.txt", b"late")), 1),
+    ]
+
+
+def late(helper):
+    """The last file of a TAR.BZ2 needs only the blocks around it."""
+    path = Path("Late.tar.bz2")
+    with open(path, "wb") as out:
+        for data, count in tar_pieces(noise("late", 50_000_000), 20):
+            packed = bz2.compress(data, 1)
+            for _ in range(count):
+                out.write(packed)
+    start = time.monotonic()
+    identifier, view, _ = helper.open(path)
+    opening = time.monotonic() - start
+    start = time.monotonic()
+    assert (view / "Late.txt").read_bytes() == b"late"
+    took = time.monotonic() - start
+    event(f"Late file of a TAR.BZ2: open {opening:.1f} s, read {took:.2f} s")
+    assert took < 2 and took < opening / 4, (opening, took)
+    helper.request(close=identifier)
+    path.unlink()
+
+
+def slow(helper):
+    """The last file of a TAR.XZ with one block comes after everything else
+    is decoded."""
+    # Sixteen different bytes in random order decode slowly.
+    chunk = noise("slow", 25_000_000).hex().encode()
+    path = Path("Slow.tar.xz")
+    with open(path, "wb") as out:
+        one_block_xz(out, tar_pieces(chunk, 80))
     start = time.monotonic()
     identifier, view, _ = helper.open(path)
     opening = time.monotonic() - start
@@ -482,6 +546,7 @@ def main():
     canceled(helper)
     busy_copy(helper)
     number_reused()
+    late(helper)
     if "--slow" in sys.argv:
         slow(helper)
 

@@ -249,13 +249,13 @@ mod tests {
         let image = decode(&dds, Some("Swatch.dds"))
             .expect("DDS recognized by the preview")
             .expect("DXT1 decoded");
-        assert_eq!(image.size, [4, 4]);
-        assert_eq!(image.pixels, pixels);
+        assert_eq!(image.resolution(), [4, 4]);
+        assert_eq!(image.pixels(), pixels);
         assert!(has_image_name("Swatch.dds"));
         let small = thumbnail(&dds, "Swatch.dds", 2, &CancellationToken::new())
             .expect("DDS thumbnail decoded");
-        assert_eq!(small.size, [2, 2]);
-        assert_eq!(small.pixels, vec![egui::Color32::RED; 4]);
+        assert_eq!(small.resolution(), [2, 2]);
+        assert_eq!(small.pixels(), vec![egui::Color32::RED; 4]);
     }
 
     #[test]
@@ -283,19 +283,19 @@ mod tests {
         let png = decode(&encoded(3, 2, ImageFormat::Png), None)
             .expect("PNG recognized")
             .expect("PNG decoded");
-        assert_eq!(png.size, [3, 2]);
-        assert_eq!(png.pixels, vec![egui::Color32::from_rgb(30, 120, 210); 6]);
+        assert_eq!(png.resolution(), [3, 2]);
+        assert_eq!(png.pixels(), vec![egui::Color32::from_rgb(30, 120, 210); 6]);
         let jpeg = decode(&encoded(3, 2, ImageFormat::Jpeg), None)
             .expect("JPEG recognized")
             .expect("JPEG decoded");
-        assert_eq!(jpeg.size, [3, 2]);
+        assert_eq!(jpeg.resolution(), [3, 2]);
     }
 
     #[test]
     fn previews_a_full_size_jpeg_as_a_bounded_thumbnail() {
         let photo = encoded(4032, 3024, ImageFormat::Jpeg);
         let preview = decode(&photo, Some("photo.jpg")).unwrap().unwrap();
-        assert_eq!(preview.size, [2048, 1536]);
+        assert_eq!(preview.resolution(), [2048, 1536]);
     }
 
     #[test]
@@ -306,7 +306,7 @@ mod tests {
         let preview = decode(&photo, Some("large.jpg"))
             .expect("JPEG recognized")
             .expect("bounded thumbnail from a 48-megapixel JPEG");
-        assert_eq!(preview.size, [2048, 1536]);
+        assert_eq!(preview.resolution(), [2048, 1536]);
     }
 
     #[test]
@@ -336,10 +336,10 @@ mod tests {
         let preview = decode(&encoded, Some("panorama.jpg"))
             .expect("JPEG recognized")
             .expect("reduced JPEG with EXIF orientation");
-        let [width, height] = preview.size;
+        let [width, height] = preview.resolution();
         assert_eq!(height, 2048);
         assert!(width.abs_diff(41) <= 1);
-        let row = &preview.pixels[(height / 2) * width..][..width];
+        let row = &preview.pixels()[(height / 2) * width..][..width];
         assert!(row[2].b() > 200 && row[2].r() < 60);
         assert!(row[width - 3].r() > 200 && row[width - 3].b() < 60);
     }
@@ -358,7 +358,7 @@ mod tests {
             let preview = decode(&encoded(3, 2, format), Some(&name))
                 .expect("format recognized")
                 .unwrap_or_else(|error| panic!("{format:?}: {error}"));
-            assert_eq!(preview.size, [3, 2], "{format:?}");
+            assert_eq!(preview.resolution(), [3, 2], "{format:?}");
         }
     }
 
@@ -382,8 +382,8 @@ mod tests {
         let preview = decode(&png, Some("panorama.png"))
             .expect("PNG recognized")
             .expect("reduced PNG");
-        assert_eq!(preview.size, [157, 2048], "turned as its Exif says");
-        let row = &preview.pixels[1024 * 157..][..157];
+        assert_eq!(preview.resolution(), [157, 2048], "turned as its Exif says");
+        let row = &preview.pixels()[1024 * 157..][..157];
         assert_eq!(row[2], egui::Color32::from_rgb(0, 0, 220));
         assert_eq!(row[154], egui::Color32::from_rgb(220, 0, 0));
 
@@ -396,9 +396,9 @@ mod tests {
         let preview = decode(tiff.get_ref(), Some("scan.tif"))
             .expect("TIFF recognized")
             .expect("reduced TIFF");
-        assert_eq!(preview.size, [2048, 157]);
-        assert_eq!(preview.pixels[0], egui::Color32::from_rgb(220, 0, 0));
-        let last = preview.pixels.last();
+        assert_eq!(preview.resolution(), [2048, 157]);
+        assert_eq!(preview.pixels()[0], egui::Color32::from_rgb(220, 0, 0));
+        let last = preview.pixels().last();
         assert_eq!(last, Some(&egui::Color32::from_rgb(0, 0, 220)));
     }
 
@@ -421,7 +421,7 @@ mod tests {
         let wide = decode(&encoded(20_000, 1, ImageFormat::Png), None)
             .expect("PNG recognized")
             .expect("decoded");
-        assert_eq!(wide.size, [2048, 1]);
+        assert_eq!(wide.resolution(), [2048, 1]);
     }
 
     #[test]

@@ -144,7 +144,7 @@ Each bundle includes the repository documentation and applicable source-reuse no
 
 CI runs commands from the unpacked bundle and writes native evidence for its archive hash and source revision. A final job requires the complete six-target set of archives, checksums, and evidence, and on main and in a signed build the universal macOS bundle with evidence from an Apple silicon and an Intel Mac. Tag builds verify that set, attach only Windows/Linux files to a draft GitHub Release, and compare the downloaded public assets with the prepared files. macOS files remain a signed Actions handoff for the planned website channel; they are not public GitHub Release assets. The unsigned macOS bundles are the free edition, signed ad hoc ([editions](decisions/macos-distribution.md)). See [release verification](release.md) for the commands, separate build/public inventories, and limits of the evidence.
 
-The desktop enables the default fonts in egui/eframe 0.37. The bundle includes the [dependency terms](../licenses/dependencies.md), [original source notices](../licenses/dependency-source-notices.md), and [font licenses/metadata](../licenses/fonts/README.md), alongside the direct-source reuse notices. `cargo xtask notices` checks their hashes against Cargo.lock and the workspace configuration; `check` and `package` run that gate too.
+The desktop enables the default fonts in egui/eframe 0.38. The bundle includes the [dependency terms](../licenses/dependencies.md), [original source notices](../licenses/dependency-source-notices.md), and [font licenses/metadata](../licenses/fonts/README.md), alongside the direct-source reuse notices. `cargo xtask notices` checks their hashes against Cargo.lock and the workspace configuration; `check` and `package` run that gate too.
 
 After dependencies or features change, follow [license bundle regeneration](../licenses/README.md): install the pinned cargo-about 0.9.3 maintainer tool, populate the locked Cargo cache, run `python3 scripts/update_dependency_licenses.py`, review the result, and run `cargo xtask notices`. Normal builds use the committed snapshot and do not require Python or cargo-about.
 
@@ -178,14 +178,14 @@ the package names the registry's crate of the same name, without
 ArcForge's changes. Four dependencies of the published crates carry such
 changes, so the owner decided on 2026-12-18 and 2026-12-19 to publish
 them under ArcForge's prefix, with their license, authors and upstream
-links kept. The desktop-only patches (winit, eframe, egui-wgpu,
+links kept. The desktop-only patches (winit, eframe,
 accesskit_macos, smithay-clipboard, the PDF renderer) are not reached.
 
 | Package | Built from | Upstream | License | What upstream's crate lacks | Needed by |
 | --- | --- | --- | --- | --- | --- |
 | `arcforge-rars` 0.13.3+arcforge | Git, `arcforge` branch of stokaro/rars | rars 0.13.3 | Apache-2.0 | The fork's modifications ([inventory](reference/rars.md)) | core, CLI |
 | `arcforge-zip` 9.8.3+arcforge | `vendor/zip` | zip 9.8.2 | MIT | `deflate-miniz-oxide`, `write::miniz_oxide_level` and bounded `EntryDeflater` workers ([notices](../THIRD_PARTY_NOTICES.md#zip-writer-source)) | core, CLI |
-| `arcforge-lzma-rust2` 0.26.0+arcforge | `vendor/lzma-rust2` | lzma-rust2 0.26.0 | Apache-2.0 | `XzStream::set_dictionary_limit` and inline length decoding on ARM64 ([notices](../THIRD_PARTY_NOTICES.md#xz-decoder-source)) | core, CLI |
+| `arcforge-lzma-rust2` 0.26.0+arcforge | `vendor/lzma-rust2` | lzma-rust2 0.26.0 | Apache-2.0 | `XzStream::set_dictionary_limit`, a start at a later block, and inline length decoding on ARM64 ([notices](../THIRD_PARTY_NOTICES.md#xz-decoder-source)) | core, CLI |
 
 The workspace dependency keeps its key and names the package, so the code
 still says `rars`, `zip` and `lzma_rust2`:
@@ -355,9 +355,10 @@ python3 -B scripts/macos_test_vm.py run 27 \
 It compares every file of a stored and a compressed ZIP, a TAR.GZ and a solid
 7z with the original, and it asks for the image as a foreign program. It also covers damaged
 files, 100,000 files in one folder with `fsck_hfs`, a moved and a deleted
-archive, 60 canceled openings and a helper that was killed. `--slow` adds
-a file that takes longer than macOS waits for one answer. That needs 3 GB on the
-disk and several minutes. Run it on macOS 13, 15, 26 and 27.
+archive, 60 canceled openings, a helper that was killed, and the last file of a
+TAR.BZ2 of 1 GB, which must open at once. `--slow` adds a TAR.XZ with a single
+block, whose last file takes longer than macOS waits for one answer. That needs
+3 GB on the disk and several minutes. Run it on macOS 13, 15, 26 and 27.
 
 ### Linux archive folders
 

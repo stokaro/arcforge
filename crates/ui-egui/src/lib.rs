@@ -15824,7 +15824,7 @@ fn sentences(warnings: &[String]) -> String {
 /// The status line while `preview` is shown.
 fn show_preview_texture(ui: &mut egui::Ui, texture: &egui::TextureHandle, inline: bool) {
     let available = ui.available_size().max(egui::Vec2::splat(1.0));
-    let dimensions = texture.size_vec2();
+    let dimensions = texture.resolution_vec2();
     let scale = (available.x / dimensions.x).min(available.y / dimensions.y);
     let size = dimensions * scale;
     ui.vertical_centered(|ui| {

@@ -1,6 +1,6 @@
 # Rust dependency licenses
 
-Generated with **cargo-about 0.9.3** for 593 packages in the active
+Generated with **cargo-about 0.9.3** for 597 packages in the active
 locked workspace graph, including all targets, activated workspace features,
 and build/development dependencies. Inactive optional entries that exist only
 in Cargo.lock are not a claim of code included in the binaries.
@@ -4209,7 +4209,7 @@ THE SOFTWARE.
 
 ## 82. MIT License (MIT)
 
-Applies to: `fearless_simd@0.4.1`, `kurbo@0.13.1`, `peniko@0.6.1`, `polycool@0.4.0`.
+Applies to: `fearless_simd@0.4.1`, `fearless_simd@1.4.0`, `kurbo@0.13.1`, `peniko@0.6.1`, `polycool@0.4.0`.
 
 ````text
 Copyright (c) 2018 Raph Levien
@@ -4442,7 +4442,7 @@ SOFTWARE.
 
 ## 90. MIT License (MIT)
 
-Applies to: `egui-wgpu@0.37.0`.
+Applies to: `eframe@0.38.1`.
 
 ````text
 Copyright (c) 2018-2021 Emil Ernerfeldt <emil.ernerfeldt@gmail.com>
@@ -4474,39 +4474,6 @@ DEALINGS IN THE SOFTWARE.
 
 ## 91. MIT License (MIT)
 
-Applies to: `eframe@0.37.0`.
-
-````text
-Copyright (c) 2018-2021 Emil Ernerfeldt <emil.ernerfeldt@gmail.com>
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-````
-
-## 92. MIT License (MIT)
-
 Applies to: `keccak@0.1.6`.
 
 ````text
@@ -4537,7 +4504,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 93. MIT License (MIT)
+## 92. MIT License (MIT)
 
 Applies to: `cbc@0.2.1`.
 
@@ -4570,7 +4537,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 94. MIT License (MIT)
+## 93. MIT License (MIT)
 
 Applies to: `aes@0.9.4`.
 
@@ -4603,7 +4570,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 95. MIT License (MIT)
+## 94. MIT License (MIT)
 
 Applies to: `block-buffer@0.12.1`, `block-padding@0.4.2`.
 
@@ -4635,7 +4602,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 96. MIT License (MIT)
+## 95. MIT License (MIT)
 
 Applies to: `zeroize@1.9.2`.
 
@@ -4667,7 +4634,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 97. MIT License (MIT)
+## 96. MIT License (MIT)
 
 Applies to: `getrandom@0.4.3`.
 
@@ -4700,7 +4667,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 98. MIT License (MIT)
+## 97. MIT License (MIT)
 
 Applies to: `slab@0.4.12`.
 
@@ -4732,7 +4699,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 99. MIT License (MIT)
+## 98. MIT License (MIT)
 
 Applies to: `cfg-expr@0.20.11`, `poll-promise@0.3.0`.
 
@@ -4764,9 +4731,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 100. MIT License (MIT)
+## 99. MIT License (MIT)
 
-Applies to: `font-types@0.12.7`, `read-fonts@0.41.0`, `read-fonts@0.44.0`, `skrifa@0.44.0`, `skrifa@0.47.0`.
+Applies to: `font-types@0.12.7`, `read-fonts@0.41.0`, `read-fonts@0.44.0`, `read-fonts@0.46.0`, `skrifa@0.44.0`, `skrifa@0.47.0`, `skrifa@0.49.0`.
 
 ````text
 Copyright (c) 2019 Fontations Developers
@@ -4796,7 +4763,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 101. MIT License (MIT)
+## 100. MIT License (MIT)
 
 Applies to: `wl-clipboard-rs@0.9.5`.
 
@@ -4828,7 +4795,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 102. MIT License (MIT)
+## 101. MIT License (MIT)
 
 Applies to: `bumpalo@3.20.4`.
 
@@ -4860,7 +4827,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 103. MIT License (MIT)
+## 102. MIT License (MIT)
 
 Applies to: `tracing-attributes@0.1.31`, `tracing-core@0.1.36`, `tracing@0.1.44`.
 
@@ -4892,7 +4859,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 104. MIT License (MIT)
+## 103. MIT License (MIT)
 
 Applies to: `zeroize_derive@1.5.0`.
 
@@ -4924,7 +4891,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 105. MIT License (MIT)
+## 104. MIT License (MIT)
 
 Applies to: `iana-time-zone-haiku@0.1.2`, `iana-time-zone@0.1.65`.
 
@@ -4956,7 +4923,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 106. MIT License (MIT)
+## 105. MIT License (MIT)
 
 Applies to: `downcast-rs@1.2.1`.
 
@@ -4988,7 +4955,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 107. MIT License (MIT)
+## 106. MIT License (MIT)
 
 Applies to: `document-features@0.2.12`.
 
@@ -5014,7 +4981,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 108. MIT License (MIT)
+## 107. MIT License (MIT)
 
 Applies to: `litrs@1.1.0`.
 
@@ -5046,7 +5013,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 109. MIT License (MIT)
+## 108. MIT License (MIT)
 
 Applies to: `memmap2@0.9.12`.
 
@@ -5079,7 +5046,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 110. MIT License (MIT)
+## 109. MIT License (MIT)
 
 Applies to: `pollster@1.0.3`.
 
@@ -5111,7 +5078,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 111. MIT License (MIT)
+## 110. MIT License (MIT)
 
 Applies to: `cpufeatures@0.2.17`.
 
@@ -5143,7 +5110,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 112. MIT License (MIT)
+## 111. MIT License (MIT)
 
 Applies to: `const-oid@0.10.3`, `cpufeatures@0.3.1`.
 
@@ -5175,7 +5142,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 113. MIT License (MIT)
+## 112. MIT License (MIT)
 
 Applies to: `html5gum@0.9.2`.
 
@@ -5201,7 +5168,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 114. MIT License (MIT)
+## 113. MIT License (MIT)
 
 Applies to: `crypto-common@0.1.7`.
 
@@ -5233,7 +5200,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 115. MIT License (MIT)
+## 114. MIT License (MIT)
 
 Applies to: `crypto-common@0.2.2`.
 
@@ -5265,7 +5232,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 116. MIT License (MIT)
+## 115. MIT License (MIT)
 
 Applies to: `renderdoc-sys@1.1.0`.
 
@@ -5297,7 +5264,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 117. MIT License (MIT)
+## 116. MIT License (MIT)
 
 Applies to: `qoi@0.4.1`.
 
@@ -5329,7 +5296,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 118. MIT License (MIT)
+## 117. MIT License (MIT)
 
 Applies to: `atspi-common@0.13.0`, `atspi-proxies@0.13.0`, `atspi@0.29.0`.
 
@@ -5355,7 +5322,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-## 119. MIT License (MIT)
+## 118. MIT License (MIT)
 
 Applies to: `strict-num@0.1.1`.
 
@@ -5381,7 +5348,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-## 120. MIT License (MIT)
+## 119. MIT License (MIT)
 
 Applies to: `xkeysym@0.2.1`.
 
@@ -5407,7 +5374,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 121. MIT License (MIT)
+## 120. MIT License (MIT)
 
 Applies to: `inout@0.2.6`.
 
@@ -5440,7 +5407,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 122. MIT License (MIT)
+## 121. MIT License (MIT)
 
 Applies to: `cmov@0.5.4`, `hybrid-array@0.4.15`.
 
@@ -5472,7 +5439,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 123. MIT License (MIT)
+## 122. MIT License (MIT)
 
 Applies to: `calloop-wayland-source@0.3.0`, `calloop-wayland-source@0.4.1`.
 
@@ -5498,7 +5465,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-## 124. MIT License (MIT)
+## 123. MIT License (MIT)
 
 Applies to: `cursor-icon@1.2.0`, `wayland-csd-frame@0.3.0`.
 
@@ -5524,7 +5491,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 125. MIT License (MIT)
+## 124. MIT License (MIT)
 
 Applies to: `bit-set@0.8.0`, `bit-vec@0.8.0`, `bit-vec@0.9.1`.
 
@@ -5556,7 +5523,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 126. MIT License (MIT)
+## 125. MIT License (MIT)
 
 Applies to: `cpubits@0.1.1`.
 
@@ -5588,7 +5555,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 127. MIT License (MIT)
+## 126. MIT License (MIT)
 
 Applies to: `zbus@5.19.0`, `zbus_macros@5.19.0`, `zbus_names@4.3.5`, `zbus_xml@5.2.1`, `zvariant@5.15.1`, `zvariant_derive@5.15.1`.
 
@@ -5620,12 +5587,44 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 128. MIT License (MIT)
+## 127. MIT License (MIT)
 
 Applies to: `ctutils@0.4.8`.
 
 ````text
 Copyright (c) 2025-2026 The RustCrypto Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+````
+
+## 128. MIT License (MIT)
+
+Applies to: `fearless_simd_macros@0.1.0`.
+
+````text
+Copyright (c) 2026 The Fearless SIMD authors
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -6017,7 +6016,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 143. MIT License (MIT)
 
-Applies to: `vello_common@0.0.8`, `vello_common@0.2.0`, `vello_cpu@0.0.8`, `vello_cpu@0.2.0`.
+Applies to: `vello_common@0.0.8`, `vello_common@0.4.0`, `vello_cpu@0.0.8`, `vello_cpu@0.4.0`.
 
 ````text
 Copyright 2020 the Vello Authors
@@ -6110,7 +6109,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 147. MIT License (MIT)
 
-Applies to: `fontique@0.11.1`.
+Applies to: `fontique@0.13.0`.
 
 ````text
 Copyright 2024 the Parley Authors
@@ -6142,7 +6141,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 148. MIT License (MIT)
 
-Applies to: `glifo@0.3.0`.
+Applies to: `glifo@0.5.0`.
 
 ````text
 Copyright 2025 the Vello Authors
@@ -6311,7 +6310,7 @@ SOFTWARE.
 
 ## 154. MIT License (MIT)
 
-Applies to: `epaint_default_fonts@0.37.0`.
+Applies to: `epaint_default_fonts@0.38.1`.
 
 ````text
 MIT License
@@ -6947,7 +6946,7 @@ SOFTWARE.
 
 ## 178. MIT License (MIT)
 
-Applies to: `accesskit@0.25.2`, `accesskit_atspi_common@0.21.1`, `accesskit_consumer@0.39.2`, `accesskit_ios@0.2.2`, `accesskit_unix@0.24.1`, `accesskit_windows@0.35.2`, `blake2s_simd@1.0.5`, `block2@0.5.1`, `block2@0.6.2`, `brotli-decompressor@5.0.3`, `brotli-decompressor@6.4.1`, `chrono@0.4.45`, `dispatch2@0.3.1`, `dispatch@0.2.0`, `dpi@0.1.2`, `ecolor@0.37.0`, `egui-winit@0.37.0`, `egui@0.37.0`, `egui_glow@0.37.0`, `egui_system_font_provider@0.37.0`, `emath@0.37.0`, `epaint@0.37.0`, `jni-macros@0.22.4`, `jni-sys-macros@0.4.1`, `jni@0.22.4`, `libm@0.2.16`, `ndk-context@0.1.1`, `ndk-sys@0.6.0+11769913`, `ndk@0.9.0`, `objc-sys@0.3.5`, `objc2-app-kit@0.2.2`, `objc2-app-kit@0.3.2`, `objc2-core-foundation@0.3.2`, `objc2-core-graphics@0.3.2`, `objc2-core-text@0.3.2`, `objc2-encode@4.1.0`, `objc2-foundation@0.2.2`, `objc2-foundation@0.3.2`, `objc2-image-io@0.3.2`, `objc2-metal@0.3.2`, `objc2-quartz-core@0.3.2`, `objc2-ui-kit@0.2.2`, `objc2-ui-kit@0.3.2`, `objc2-uniform-type-identifiers@0.3.2`, `objc2-user-notifications@0.3.2`, `objc2@0.5.3`, `objc2@0.6.5`, `profiling@1.0.18`, `r-efi@6.0.0`, `type-map@0.5.1`, `winapi-i686-pc-windows-gnu@0.4.0`, `winapi-x86_64-pc-windows-gnu@0.4.0`, `windows-collections@0.3.2`, `windows-core@0.62.2`, `windows-future@0.3.2`, `windows-implement@0.60.2`, `windows-interface@0.59.3`, `windows-link@0.2.1`, `windows-numerics@0.3.1`, `windows-result@0.4.1`, `windows-strings@0.5.1`, `windows-sys@0.52.0`, `windows-sys@0.59.0`, `windows-sys@0.61.2`, `windows-targets@0.52.6`, `windows-threading@0.2.1`, `windows@0.62.2`, `windows_aarch64_gnullvm@0.52.6`, `windows_aarch64_msvc@0.52.6`, `windows_i686_gnu@0.52.6`, `windows_i686_gnullvm@0.52.6`, `windows_i686_msvc@0.52.6`, `windows_x86_64_gnu@0.52.6`, `windows_x86_64_gnullvm@0.52.6`, `windows_x86_64_msvc@0.52.6`, `zune-inflate@0.2.54`.
+Applies to: `accesskit@0.25.2`, `accesskit_atspi_common@0.21.1`, `accesskit_consumer@0.39.2`, `accesskit_ios@0.2.2`, `accesskit_unix@0.24.1`, `accesskit_windows@0.35.2`, `blake2s_simd@1.0.5`, `block2@0.5.1`, `block2@0.6.2`, `brotli-decompressor@5.0.3`, `brotli-decompressor@6.4.1`, `chrono@0.4.45`, `dispatch2@0.3.1`, `dispatch@0.2.0`, `dpi@0.1.2`, `ecolor@0.38.1`, `egui-wgpu@0.38.1`, `egui-winit@0.38.1`, `egui@0.38.1`, `egui_glow@0.38.1`, `egui_system_font_provider@0.38.1`, `emath@0.38.1`, `epaint@0.38.1`, `jni-macros@0.22.4`, `jni-sys-macros@0.4.1`, `jni@0.22.4`, `libm@0.2.16`, `ndk-context@0.1.1`, `ndk-sys@0.6.0+11769913`, `ndk@0.9.0`, `objc-sys@0.3.5`, `objc2-app-kit@0.2.2`, `objc2-app-kit@0.3.2`, `objc2-core-foundation@0.3.2`, `objc2-core-graphics@0.3.2`, `objc2-core-text@0.3.2`, `objc2-encode@4.1.0`, `objc2-foundation@0.2.2`, `objc2-foundation@0.3.2`, `objc2-image-io@0.3.2`, `objc2-metal@0.3.2`, `objc2-quartz-core@0.3.2`, `objc2-ui-kit@0.2.2`, `objc2-ui-kit@0.3.2`, `objc2-uniform-type-identifiers@0.3.2`, `objc2-user-notifications@0.3.2`, `objc2@0.5.3`, `objc2@0.6.5`, `profiling@1.0.18`, `r-efi@6.0.0`, `type-map@0.5.1`, `winapi-i686-pc-windows-gnu@0.4.0`, `winapi-x86_64-pc-windows-gnu@0.4.0`, `windows-collections@0.3.2`, `windows-core@0.62.2`, `windows-future@0.3.2`, `windows-implement@0.60.2`, `windows-interface@0.59.3`, `windows-link@0.2.1`, `windows-numerics@0.3.1`, `windows-result@0.4.1`, `windows-strings@0.5.1`, `windows-sys@0.52.0`, `windows-sys@0.59.0`, `windows-sys@0.61.2`, `windows-targets@0.52.6`, `windows-threading@0.2.1`, `windows@0.62.2`, `windows_aarch64_gnullvm@0.52.6`, `windows_aarch64_msvc@0.52.6`, `windows_i686_gnu@0.52.6`, `windows_i686_gnullvm@0.52.6`, `windows_i686_msvc@0.52.6`, `windows_x86_64_gnu@0.52.6`, `windows_x86_64_gnullvm@0.52.6`, `windows_x86_64_msvc@0.52.6`, `zune-inflate@0.2.54`.
 
 Standard SPDX terms; original source notices are retained in the companion inventory.
 
@@ -8178,7 +8177,7 @@ SOFTWARE.
 
 ## 222. MIT License (MIT)
 
-Applies to: `harfrust@0.12.0`.
+Applies to: `harfrust@0.15.0`.
 
 ````text
 The MIT License (MIT)
@@ -9314,7 +9313,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 
 ## 237. SIL Open Font License 1.1 (OFL-1.1)
 
-Applies to: `epaint_default_fonts@0.37.0`.
+Applies to: `epaint_default_fonts@0.38.1`.
 
 ````text
 This Font Software is licensed under the SIL Open Font License,
@@ -9413,7 +9412,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ## 238. Ubuntu Font Licence v1.0 (Ubuntu-font-1.0)
 
-Applies to: `epaint_default_fonts@0.37.0`.
+Applies to: `epaint_default_fonts@0.38.1`.
 
 ````text
 -------------------------------

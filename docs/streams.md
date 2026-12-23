@@ -135,7 +135,7 @@ afc extract --output out -- notes.txt.xz
 
 ## Composition
 
-`stream::decode(format, reader, writer, budget, progress)` decodes any reader into any writer under the budgets above, and `stream::read_facts` reads the headers. The [TAR provider](tar.md) ([#79](https://github.com/stokaro/arcforge/issues/79)) uses them for compressed TAR rather than duplicating codecs, and writes compressed TAR through the same encoders. A stream whose first 512 decoded bytes are a TAR header opens as that TAR in one step; any other stream keeps opening as one file.
+`stream::decode(format, reader, writer, budget, progress)` decodes any reader into any writer under the budgets above, and `stream::read_facts` reads the headers. The [TAR provider](tar.md) ([#79](https://github.com/stokaro/arcforge/issues/79)) uses them for compressed TAR rather than duplicating codecs, and writes compressed TAR through the same encoders. It also starts a decoder [in the middle of a stream](tar.md#places-to-start), where the format allows that. A stream whose first 512 decoded bytes are a TAR header opens as that TAR in one step; any other stream keeps opening as one file.
 
 ## Evidence
 

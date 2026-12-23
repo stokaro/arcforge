@@ -153,12 +153,12 @@ fn measure_raster_preview() {
         }
         _ => panic!("expected whole, stored or spooled"),
     };
-    let [width, height] = rendered.size;
+    let [width, height] = rendered.resolution();
     assert_eq!([width, height], [2048, 1088]);
     let mut samples = Vec::new();
     for row in [height / 8, 3 * height / 8, 5 * height / 8, 7 * height / 8] {
         for col in [width / 8, 3 * width / 8, 5 * width / 8, 7 * width / 8] {
-            let rgba = rendered.pixels[row * width + col].to_array();
+            let rgba = rendered.pixels()[row * width + col].to_array();
             let (strong, weak) = if col < width / 2 {
                 (rgba[0], rgba[2])
             } else {
@@ -177,7 +177,7 @@ fn measure_raster_preview() {
             "mode": mode, "member_bytes": member_bytes, "integrity": integrity,
             "range_bytes": range_bytes, "largest_range_read": largest,
             "prefix_bytes": prefix_bytes, "materialized_bytes": materialized_bytes,
-            "preview": rendered.size, "samples": samples, "phases": phases,
+            "preview": rendered.resolution(), "samples": samples, "phases": phases,
         })
     );
 }

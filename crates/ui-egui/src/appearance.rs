@@ -260,7 +260,7 @@ fn contrast_visuals(mut visuals: Visuals, colors: SystemContrast) -> Visuals {
     visuals.faint_bg_color = colors.window;
     visuals.extreme_bg_color = colors.window;
     visuals.text_edit_bg_color = Some(colors.window);
-    visuals.code_bg_color = colors.window;
+    visuals.code.bg_color = colors.window;
     visuals.warn_fg_color = colors.window_text;
     visuals.error_fg_color = colors.window_text;
     visuals.window_fill = colors.window;
