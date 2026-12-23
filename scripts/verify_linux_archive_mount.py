@@ -188,6 +188,11 @@ def check_zip(cli, root, path):
                           lambda: files[1].unlink(),
                           lambda: (point / "new").mkdir()]:
             denied(operation, {errno.EACCES, errno.EROFS})
+        # A copy is an ordinary folder.
+        copied = root / "copied"
+        subprocess.run(["cp", "-R", point / "docs", copied], check=True, timeout=60)
+        (copied / "deflated.txt").write_bytes(b"change")
+        subprocess.run(["rm", "-r", copied], check=True, stdin=subprocess.DEVNULL, timeout=60)
         child.send_signal(signal.SIGINT)
         require_exit(child, {-signal.SIGINT, 130})
     require(digest(path) == before, "source changed")

@@ -104,7 +104,7 @@ jobs:
       - name: Exercise archive folder actions and second-process handoff
         if: ${{ !cancelled() }}
         run: |
-          cargo test --locked --target $env:TARGET -p arcforge --bin arcforge windows_folders
+          cargo test --locked --target $env:TARGET -p arcforge --bin arcforge archive_folders
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test --locked --target $env:TARGET -p arcforge-platform-windows --lib -- desktop_open explorer_command archive_folders
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
