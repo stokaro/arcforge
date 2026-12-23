@@ -1,12 +1,18 @@
 //! The desktop starts a copy of itself with private standard streams. The
-//! helper owns the Cloud Files connection and exits when its parent closes
-//! the pipe, including on an unexpected desktop exit.
+//! helper owns the Cloud Files connection on Windows or the disk images on
+//! macOS. It exits when its parent closes the pipe, including on an
+//! unexpected desktop exit.
 
+#[cfg(windows)]
 mod client;
+#[cfg_attr(windows, path = "archive_folders/windows_source.rs")]
+#[cfg_attr(target_os = "macos", path = "archive_folders/mac_source.rs")]
 mod source;
 
+#[cfg(windows)]
 pub(crate) use client::shutdown;
 
+#[cfg(windows)]
 pub(crate) fn install(workspace: &mut arcforge_ui_egui::ArchiveWorkspace) {
     workspace.set_archive_folders(client::open, client::show);
     workspace.set_windows_folder_session(client::snapshot, client::check, client::close);
@@ -14,12 +20,18 @@ pub(crate) fn install(workspace: &mut arcforge_ui_egui::ArchiveWorkspace) {
 
 use std::cell::RefCell;
 use std::io::{self, BufRead, Read, Write};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::{Arc, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use arcforge_core::archive::CancellationToken;
+use arcforge_core::archive::source::remove_private_copies;
+use arcforge_core::archive::temporary::{end_process_session, process_session};
+#[cfg(target_os = "macos")]
+use arcforge_platform_macos::archive_volumes::{Folder, Root};
+#[cfg(windows)]
 use arcforge_platform_windows::archive_folders::{Folder, Root};
 use serde_json::{Value, json};
 
@@ -38,7 +50,7 @@ fn execute(
 ) -> io::Result<Value> {
     if request["list"] == true {
         let folders: Vec<_> = root
-            .iter()
+            .iter_mut()
             .flat_map(|r| r.folders())
             .map(|folder| describe(&folder))
             .collect();
@@ -46,7 +58,7 @@ fn execute(
     }
     if let Some(id) = request["show"].as_u64() {
         let root = root
-            .as_ref()
+            .as_mut()
             .ok_or_else(|| io::Error::other("No open archive folders."))?;
         root.show(id, &|| token.is_cancelled())?;
         return Ok(json!({ "shown": id }));
@@ -55,6 +67,13 @@ fn execute(
         let registered = root
             .as_mut()
             .ok_or_else(|| io::Error::other("No open archive folders."))?;
+        #[cfg(target_os = "macos")]
+        if request["force"] == true {
+            registered.close_by_force(id)?;
+        } else {
+            registered.close(id)?;
+        }
+        #[cfg(windows)]
         registered.close(id)?;
         if registered.count() == 0
             && let Some(last) = root.take()
@@ -72,7 +91,7 @@ fn execute(
         .file_name()
         .and_then(|s| s.to_str())
         .ok_or_else(|| io::Error::other("Invalid archive name."))?;
-    if root.as_ref().is_some_and(|r| r.count() >= MAX_FOLDERS) {
+    if root.as_mut().is_some_and(|r| r.count() >= MAX_FOLDERS) {
         return Err(io::Error::other(
             "Close another archive folder before opening one more.",
         ));
@@ -80,12 +99,16 @@ fn execute(
     let expected = request["revision"]
         .as_str()
         .map(|revision| (revision, request["interpretation"].as_str()));
-    let archive = Arc::new(source::Archive::load(path, expected, token)?);
+    // A defect in one format must not take the other volumes away.
+    let load = AssertUnwindSafe(|| source::Archive::load(path, expected, token));
+    let defect = |_| Err(io::Error::other("ArcForge could not read the archive."));
+    let archive = Arc::new(catch_unwind(load).unwrap_or_else(defect)?);
     let registered = match root {
         Some(registered) => registered,
         None => root.insert(Root::start()?),
     };
     let folder = registered.open(label, archive.clone(), &|| token.is_cancelled(), progress)?;
+    #[cfg(windows)]
     if let Some(root) = folder.path.parent() {
         archive.stored_in(root);
     }
@@ -140,7 +163,11 @@ fn run() -> io::Result<()> {
     let mut watch = false;
     let mut previous = Vec::new();
     loop {
-        if root.as_ref().is_some_and(|r| r.count() == 0)
+        #[cfg(target_os = "macos")]
+        if let Some(root) = &mut root {
+            root.close_lost();
+        }
+        if root.as_mut().is_some_and(|r| r.count() == 0)
             && let Some(last) = root.take()
             && let Err(error) = last.stop()
         {
@@ -158,7 +185,7 @@ fn run() -> io::Result<()> {
             Err(mpsc::RecvTimeoutError::Timeout) => None,
         };
         if watch {
-            let folders = root.as_ref().map(Root::folders).unwrap_or_default();
+            let folders = root.as_mut().map(|root| root.folders()).unwrap_or_default();
             if folders != previous {
                 let snapshot: Vec<_> = folders.iter().map(describe).collect();
                 if send(&json!({ "snapshot": snapshot })).is_err() {
@@ -179,8 +206,25 @@ fn run() -> io::Result<()> {
     Ok(())
 }
 
+/// Leave no private copy behind. A thread can still hold an archive that
+/// waits for its disk, or be in the middle of removing a copy itself.
+fn remove_copies() {
+    // No new copy may appear before the process ends.
+    std::mem::forget(remove_private_copies());
+    let end = Instant::now() + Duration::from_secs(5);
+    while !end_process_session() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 pub(super) fn serve() -> ExitCode {
-    match run() {
+    // What a killed helper left would make the desktop ask about it.
+    let _ = std::thread::Builder::new()
+        .name("abandoned-copies".into())
+        .spawn(|| process_session().map(|session| session.clear_abandoned_work()));
+    let result = run();
+    remove_copies();
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("ArcForge archive folder helper. {error}");

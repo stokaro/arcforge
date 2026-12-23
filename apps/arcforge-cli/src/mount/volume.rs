@@ -95,7 +95,7 @@ impl File {
     }
 }
 
-fn errno(error: ArchiveError) -> Errno {
+pub(super) fn errno(error: ArchiveError) -> Errno {
     match error {
         ArchiveError::Cancelled => Errno::EINTR,
         ArchiveError::SourceChanged => Errno::ESTALE,
@@ -257,8 +257,9 @@ impl View {
     // every inode they project from the index.
     fn indexed_attr(&self, ino: INodeNo) -> Result<FileAttr, Errno> {
         let item = self.item(ino)?;
+        // Copies keep these permissions. The mount is read-only anyway.
         let (kind, perm, size) = match item.kind {
-            EntryKind::Directory => (FileType::Directory, 0o500, 0),
+            EntryKind::Directory => (FileType::Directory, 0o700, 0),
             EntryKind::Symlink => (
                 FileType::Symlink,
                 0o777,
@@ -266,7 +267,7 @@ impl View {
             ),
             EntryKind::File => (
                 FileType::RegularFile,
-                0o400,
+                0o600,
                 item.size.ok_or(Errno::ENOTSUP)?,
             ),
             EntryKind::Special => return Err(Errno::ENOTSUP),

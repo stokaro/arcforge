@@ -10,6 +10,8 @@ use arcforge_ui_egui::ArchiveWorkspace;
 #[cfg(feature = "native-capture")]
 mod alert_replay;
 mod applications;
+#[cfg(any(windows, target_os = "macos"))]
+mod archive_folders;
 #[cfg(feature = "native-capture")]
 mod capture;
 mod document_windows;
@@ -39,8 +41,6 @@ mod window_size;
 mod windows_clipboard;
 #[cfg(windows)]
 mod windows_extraction;
-#[cfg(windows)]
-mod windows_folders;
 
 #[derive(Debug, Eq, PartialEq)]
 enum Startup {
@@ -148,12 +148,12 @@ fn parse_args(args: Vec<OsString>) -> Result<Startup, &'static str> {
 }
 
 fn main() -> ExitCode {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     if std::env::args_os()
         .skip(1)
         .eq([std::ffi::OsStr::new("--archive-folder-helper")])
     {
-        return windows_folders::serve();
+        return archive_folders::serve();
     }
     let startup = match parse_args(std::env::args_os().skip(1).collect()) {
         Ok(startup) => startup,
@@ -254,7 +254,7 @@ fn main() -> ExitCode {
         }),
     );
     #[cfg(windows)]
-    windows_folders::shutdown();
+    archive_folders::shutdown();
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

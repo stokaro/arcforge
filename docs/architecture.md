@@ -807,6 +807,71 @@ See [why folders fill on demand](decisions/windows-folder-listing.md),
 [installer choices](decisions/windows-installer.md#archive-folders)
 and [desktop verification](development.md#windows-archive-folders).
 
+### Read-only archive folders on macOS
+
+A separate `arcforge` process shows an archive as a read-only disk image
+([why an image](decisions/finder-archive-volume.md#which-volume)). The
+direct download and the free build can do this on macOS 13 and later. The
+App Sandbox forbids it. The helper takes the same commands over its private
+pipes as on Windows. No menu command starts it yet
+([#906](https://github.com/stokaro/arcforge/issues/906)).
+
+```mermaid
+flowchart LR
+  P[Program] --> K[macOS, HFS+]
+  K --> I[diskimagesiod]
+  I -->|HTTP on 127.0.0.1| S[Server in the helper]
+  S -->|catalog| V[FolderVolume computes it]
+  S -->|file data| R[FolderReaders, FolderStreams]
+```
+
+- **Volume.** `FolderVolume` in the core lays an HFS+ volume over the folder
+  index. It keeps a row for each item and computes every part of the volume
+  when macOS reads it, so no catalog and no file has to exist. Names that
+  HFS+ cannot hold are left out and counted. Names that differ only in case
+  stay apart, and one that differs only in Unicode form gets a number. A file needs its exact
+  size, so an archive that does not record it has to be measured first.
+  Encrypted files are left out, because every program could read them later.
+  `.metadata_never_index` keeps Spotlight away.
+- **Server.** `crates/platform-macos` answers byte ranges on a random
+  loopback port and a random path. Every program on the Mac can connect, and
+  the path is no secret. So the server looks up who is at the other end with
+  `nettop` and `ps`. It answers the first `diskimagesiod` process after
+  it asked macOS to attach the image, and nobody else. If another account
+  attached the same address first, the image would not open. The mount point lies
+  in a folder with mode 700, and the device files get mode 400.
+- **Reads.** macOS asks for at most 1 MiB at a time, up to 12 MiB away from
+  the last request, and does not say which program reads or when a file is
+  closed. Stored ZIP and TAR members come straight from the archive. Compressed
+  files over 8 MiB come from a decoder with a window of 32 MiB, and from a
+  private copy after a longer jump. The window moves along when the archive is
+  renamed. Three files decode at the same time. A
+  wrong checksum fails the last read of a streamed file and the first read
+  of a smaller one.
+- **Slow reads.** macOS drops a request after 30 seconds, tries once more and
+  then reports an error. The server therefore answers a request that takes
+  long with a redirect to the same address, and the decoder goes on meanwhile.
+  macOS follows 20 of them, so a program waits up to ten minutes. After that it
+  gets an error, but the decoder still finishes and the next attempt finds the
+  data ([measurements](decisions/finder-archive-volume.md#slow-answers)).
+- **Moved archives.** The helper holds the archive file open. When its path no longer
+  leads to it, `F_GETPATH` tells the new one. The helper opens the archive
+  there and compares the listing before it goes on. This also covers the
+  Trash. If somebody changes or deletes the archive, reads fail. After about ten
+  seconds the helper ejects the volume, as soon as no program uses it.
+- **Lifetime.** Closing first asks `lsof` for a program that uses the volume,
+  and names it instead of ejecting. So a copy goes on when an eject is
+  refused. The user can take the volume away by force. Quitting does that too.
+  During an eject all reads fail, because macOS cannot eject a volume while
+  one waits. Before the helper detaches a disk it checks that the number
+  still belongs to its image, because the next disk gets a free number. A
+  canceled attach can leave an image without a volume, so the helper looks
+  for its image after every attempt and detaches it. The next helper finds
+  what a killed one left by the address of the image, and never touches the
+  images of a running one.
+
+See [the check in virtual machines](development.md#macos-archive-folders).
+
 ### Read-only archive folders on Linux
 
 `afc mount` owns one foreground FUSE session. It lives in the CLI so

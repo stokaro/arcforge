@@ -236,7 +236,7 @@ fn mount_reads_have_no_gaps_across_ranges_and_never_switch_to_a_replacement() {
         let node = source.lookup(dir, "a.txt".as_ref()).unwrap();
         let attr = source.attr(node).unwrap();
         assert_eq!(attr.size, 200_000);
-        assert_eq!(attr.perm, 0o400);
+        assert_eq!(attr.perm, 0o600);
         let file = source.open_file(node, &token).unwrap();
         assert_eq!(source.cached_files(), 0);
         let all = source.read(&file, 0, 200_100, &token).unwrap();
