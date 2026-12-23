@@ -617,7 +617,7 @@ mod tests {
         icons.poll(&context);
         assert!(!icons.generic.contains_key(&key));
         paint(&mut icons);
-        assert_eq!(subfolders(&queued), [key.clone()]);
+        assert_eq!(subfolders(&queued), std::slice::from_ref(&key));
         complete.send((key.clone(), artwork())).unwrap();
         icons.poll(&context);
         assert!(icons.generic[&key].is_some());
@@ -628,7 +628,7 @@ mod tests {
         let (mut icons, queued, complete) = mock_icons(true);
         for _ in 0..SUBFOLDER_LOOKUPS {
             paint(&mut icons);
-            assert_eq!(subfolders(&queued), [key.clone()]);
+            assert_eq!(subfolders(&queued), std::slice::from_ref(&key));
             complete.send((key.clone(), None)).unwrap();
             icons.poll(&context);
         }
