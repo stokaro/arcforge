@@ -41,6 +41,8 @@ mod window_size;
 mod windows_clipboard;
 #[cfg(windows)]
 mod windows_extraction;
+#[cfg(all(windows, feature = "winui"))]
+mod winui_trial;
 
 #[derive(Debug, Eq, PartialEq)]
 enum Startup {
@@ -233,7 +235,10 @@ fn main() -> ExitCode {
         .map(window_size::restored);
     #[cfg(target_os = "macos")]
     let restored = None;
-    let options = platform::native_options(restored);
+    #[cfg_attr(not(all(windows, feature = "winui")), expect(unused_mut))]
+    let mut options = platform::native_options(restored);
+    #[cfg(all(windows, feature = "winui"))]
+    winui_trial::hook_messages(&mut options);
     let result = eframe::run_native(
         "ArcForge",
         options,
@@ -255,6 +260,8 @@ fn main() -> ExitCode {
     );
     #[cfg(any(target_os = "macos", windows))]
     archive_folders::shutdown();
+    #[cfg(all(windows, feature = "winui"))]
+    arcforge_platform_windows::winui::shutdown();
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -331,6 +338,8 @@ struct DesktopApp {
     #[cfg(any(windows, target_os = "macos"))]
     form_windows: form_windows::FormWindows,
     window_size: window_size::WindowSizeKeeper,
+    #[cfg(all(windows, feature = "winui"))]
+    winui_strip: winui_trial::Strip,
     open_requests: open_requests::OpenRequestRouter,
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     wayland_drops: wayland_drop::WaylandDrops,
@@ -340,6 +349,33 @@ struct DesktopApp {
     type_capture: Option<type_capture::Session>,
     #[cfg(feature = "native-capture")]
     alert_replay: Option<alert_replay::Session>,
+}
+
+impl DesktopApp {
+    /// Take the results of the background work of a second window that eframe
+    /// does not show, so that notifications and later actions do not wait.
+    /// `_frame` belongs to the first window.
+    fn finish_work_unseen(&mut self, context: &eframe::egui::Context, _frame: &eframe::Frame) {
+        #[cfg(target_os = "linux")]
+        self.native_shell
+            .poll_linux_extraction_progress(&mut self.workspace, context);
+        self.workspace.poll_background(context);
+        // An open progress window knows its owner and does not need the frame.
+        #[cfg(target_os = "linux")]
+        if self.native_shell.linux_extraction_progress_active() {
+            self.native_shell
+                .sync_linux_extraction_progress(&mut self.workspace, context, _frame);
+        }
+    }
+
+    /// Show Settings, Activity and the other form windows, and apply what
+    /// the user did there.
+    #[cfg(any(windows, target_os = "macos"))]
+    fn serve_forms(&mut self, context: &eframe::egui::Context, frame: &eframe::Frame) {
+        let forms = &mut self.form_windows;
+        forms.service(&mut self.workspace, frame, context);
+        forms.present_question(&mut self.workspace, context);
+    }
 }
 
 impl eframe::App for DesktopApp {
@@ -401,11 +437,7 @@ impl eframe::App for DesktopApp {
         self.native_shell
             .sync_linux_extraction_progress(&mut self.workspace, context, frame);
         #[cfg(any(windows, target_os = "macos"))]
-        {
-            let forms = &mut self.form_windows;
-            forms.service(&mut self.workspace, frame, context);
-            forms.present_question(&mut self.workspace, context);
-        }
+        self.serve_forms(context, frame);
         #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
         let _ = frame;
         // The root pass has consumed the input options. Restore them before
@@ -445,6 +477,8 @@ impl eframe::App for DesktopApp {
         self.workspace.enable_filesystem_favorites(ui.ctx());
         self.native_shell
             .before_frame(&mut self.workspace, ui.ctx(), frame);
+        #[cfg(all(windows, feature = "winui"))]
+        self.winui_strip.show(&mut self.workspace, ui, frame);
         self.workspace.show(ui);
         platform::place_x11_input_method_spot(ui.ctx(), frame);
         if self.workspace.take_inline_rename_ime_discard() {

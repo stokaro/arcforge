@@ -14,6 +14,8 @@ publish = false
 default = []
 # Maintainer-only capture of the real native renderer; never enabled by package.
 native-capture = ["arcforge-ui-egui/native-capture", "arcforge-platform-macos/native-capture", "arcforge-platform-windows/native-capture", "dep:image"]
+# A trial of WinUI controls in the ArcForge window on Windows (#965).
+winui = ["arcforge-platform-windows/winui", "dep:winit"]
 
 [dependencies]
 arcforge-core.workspace = true
@@ -43,6 +45,8 @@ winit = { version = "=0.30.13", default-features = false, features = ["wayland-c
 
 [target.'cfg(windows)'.dependencies]
 arcforge-platform-windows.workspace = true
+# The message hook that WinUI needs (#965).
+winit = { version = "=0.30.13", default-features = false, optional = true }
 
 [lints]
 workspace = true

@@ -33,6 +33,8 @@ mod process;
 mod save_dialog;
 mod session_end;
 mod title_bar;
+#[cfg(feature = "winui")]
+pub mod winui;
 
 pub use contrast::system_contrast_colors;
 pub use extraction_conflicts::{

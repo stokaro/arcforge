@@ -1,6 +1,6 @@
 # Run an existing native GUI check on an isolated hosted Win32 desktop.
 param(
-    [Parameter(Mandatory)][ValidateSet('Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer', 'ArchiveSelection', 'FilesAccess', 'ArchiveMove', 'InternalArchiveEdits', 'ArchiveAvailability', 'RasterFormats', 'DocumentWindows', 'ImageBrowser', 'LargePreview', 'KeyboardWorkflow', 'AccessibilityTree', 'NarratorReading', 'DeadKeys', 'InputMethod', 'HeldDivider')][string]$Check,
+    [Parameter(Mandatory)][ValidateSet('Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer', 'ArchiveSelection', 'FilesAccess', 'ArchiveMove', 'InternalArchiveEdits', 'ArchiveAvailability', 'RasterFormats', 'DocumentWindows', 'ImageBrowser', 'LargePreview', 'KeyboardWorkflow', 'AccessibilityTree', 'NarratorReading', 'DeadKeys', 'InputMethod', 'HeldDivider', 'WinUI')][string]$Check,
     [Parameter(Mandatory)][string]$Output,
     [string]$ChildDesktop,
     [string]$RunDirectory
@@ -280,6 +280,12 @@ if ($ChildDesktop) {
                 $reportFile = 'dead-keys.json'
                 $expectedStatus = 'passed'
                 & "$PSScriptRoot/check_windows_dead_keys.ps1" -Application $application -Output $Output *> $commandLog
+            }
+            'WinUI' {
+                $reportFile = 'replay.json'
+                $expectedStatus = 'passed'
+                & "$PSScriptRoot/../research/winui/check.ps1" -Application $env:ARCFORGE_WINUI_APPLICATION -Output $Output `
+                    -ExpectedDesktop $ChildDesktop -Appearance $env:ARCFORGE_WINUI_APPEARANCE -Expected $env:ARCFORGE_WINUI_EXPECTED *> $commandLog
             }
             'InputMethod' {
                 $reportFile = 'ime.json'

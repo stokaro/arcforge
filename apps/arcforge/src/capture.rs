@@ -204,6 +204,8 @@ pub(crate) fn run(options: Options) -> ExitCode {
                 form_windows: Default::default(),
                 // A capture has no settings file, so nothing is saved.
                 window_size: Default::default(),
+                #[cfg(all(windows, feature = "winui"))]
+                winui_strip: Default::default(),
                 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
                 wayland_drops: Default::default(),
                 capture: Some(capture),

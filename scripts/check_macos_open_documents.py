@@ -19,8 +19,8 @@ With --protected-folders, one file is opened from a new folder in
 because the user opened it through Launch Services. Run that only where a
 consent prompt cannot interrupt anyone, such as a CI runner.
 
-Restoring a minimized window is not checked: minimizing another
-application's window needs accessibility permission.
+Minimized windows are not checked here: minimizing another application's
+window needs accessibility permission. check_macos_minimized_windows.py does.
 
 When a step fails, the evidence records where ArcForge stands: its
 NSRunningApplication state, the front application, the on-screen windows

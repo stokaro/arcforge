@@ -1089,6 +1089,39 @@ pub enum Command {
     EditPlaces,
 }
 
+impl Command {
+    /// Whether the command shows its work in the archive window. The menu bar
+    /// can send any command while that window is in the Dock; these bring the
+    /// window back. A window that closes comes back only to ask. The controls
+    /// of the archive window and of its preview window can send theirs just
+    /// before they are covered, and must not take the screen back.
+    #[must_use]
+    pub fn needs_window(&self) -> bool {
+        !matches!(
+            self,
+            Self::QuitApplication
+                | Self::CloseWindow
+                | Self::NewWindow
+                | Self::OpenSettings
+                | Self::EditPresets
+                | Self::EditPlaces
+                | Self::ShowActivity
+                | Self::Appearance(_)
+                | Self::Help(_)
+                | Self::ArchiveFolder(_, FolderItem::Show | FolderItem::StopRead)
+                | Self::SelectAllPreview
+                | Self::CopyPreview
+                | Self::OpenPdfInQuickLook
+                | Self::ContextMenuChoice(_)
+                | Self::SearchQuery(_)
+                | Self::FilesSearchQuery(_)
+                | Self::LeaveSearch
+                | Self::LeaveControl { .. }
+                | Self::SwipeHistory { .. }
+        )
+    }
+}
+
 /// What the edition of the app has. The shell asks once, when it is made, and
 /// has no menu item or toolbar button for a command that is left out.
 #[derive(Clone, Copy)]

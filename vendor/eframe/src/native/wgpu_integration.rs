@@ -778,18 +778,28 @@ impl WgpuWinitRunning<'_> {
             // Nothing will be shown, so we run no egui pass at all.
             // That way all ui state is left untouched, and is still there
             // when this viewport becomes visible again.
-            if viewport_id == ViewportId::ROOT {
+            // A hidden window also has to answer its repaint request. egui
+            // passes on no further one for it before that, so the window would
+            // miss a later `ViewportCommand::RequestPaintWhileHidden`.
+            let is_root = viewport_id == ViewportId::ROOT;
+            {
                 // The app logic keeps ticking, so it can e.g. ask to be shown again:
                 let egui::LogicOutput {
                     platform_output,
                     viewport_commands,
-                } = integration.update_logic_only(app.as_mut(), raw_input);
+                } = if is_root {
+                    integration.update_logic_only(app.as_mut(), raw_input)
+                } else {
+                    integration.egui_ctx.run_logic(&raw_input, |_| {})
+                };
 
                 let mut shared_mut = shared.borrow_mut();
                 let SharedState { viewports, .. } = &mut *shared_mut;
 
                 if let Some(viewport) = viewports.get_mut(&viewport_id) {
-                    viewport.info.events.clear(); // they should have been processed
+                    if is_root {
+                        viewport.info.events.clear(); // they should have been processed
+                    }
                     if let Viewport {
                         window: Some(window),
                         egui_winit: Some(egui_winit),
@@ -811,13 +821,16 @@ impl WgpuWinitRunning<'_> {
                 }
             }
 
-            sleep_if_invisible_or_minimized(
-                shared
-                    .borrow()
-                    .viewports
-                    .get(&viewport_id)
-                    .and_then(|viewport| viewport.window.as_deref()),
-            );
+            // The pass of another window must not delay the ones that show.
+            if is_root {
+                sleep_if_invisible_or_minimized(
+                    shared
+                        .borrow()
+                        .viewports
+                        .get(&viewport_id)
+                        .and_then(|viewport| viewport.window.as_deref()),
+                );
+            }
 
             return Ok(if integration.should_close() {
                 EventResult::CloseRequested

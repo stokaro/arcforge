@@ -137,6 +137,11 @@ impl PostActionRuns {
         self.asking.is_some()
     }
 
+    /// An alert about failed actions has not been shown yet.
+    pub(super) fn has_failed(&self) -> bool {
+        !self.failed.is_empty()
+    }
+
     /// The status of the newest actions, shown or not yet.
     #[cfg(test)]
     pub(super) fn progress_text(&self) -> String {
