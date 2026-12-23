@@ -33,7 +33,7 @@ arcforge-platform-fs.workspace = true
 rustix = { workspace = true, features = ["process"] }
 serde_json.workspace = true
 sha2.workspace = true
-x11rb = "=0.13.2"
+x11rb = { version = "=0.13.2", features = ["randr"] }
 wayland-client = "=0.31.15"
 
 [lints]

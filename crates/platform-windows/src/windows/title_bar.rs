@@ -9,7 +9,9 @@ use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_CAPTION_BUTTON_BOUNDS, DwmDefWindowProc, DwmExtendFrameIntoClientArea,
     DwmGetWindowAttribute, DwmIsCompositionEnabled,
 };
-use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
+use windows_sys::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ScreenToClient,
+};
 use windows_sys::Win32::UI::Controls::MARGINS;
 use windows_sys::Win32::UI::HiDpi::{
     AdjustWindowRectExForDpi, GetDpiForWindow, GetSystemMetricsForDpi,
@@ -60,6 +62,28 @@ pub fn system_frame_moving(owner: OwnerWindow) -> bool {
         let thread = GetWindowThreadProcessId(window, null_mut());
         thread != 0 && GetGUIThreadInfo(thread, &raw mut info) != 0 && moving_frame(&info, window)
     }
+}
+
+/// The part of the window's monitor that the taskbar and other app bars
+/// leave free: left, top, width and height in pixels.
+pub fn work_area(window: OwnerWindow) -> Option<[i32; 4]> {
+    let mut monitor = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: the first call accepts any handle. The second fills a local
+    // structure of the size declared above.
+    let known = unsafe {
+        let screen = MonitorFromWindow(window as HWND, MONITOR_DEFAULTTONEAREST);
+        GetMonitorInfoW(screen, &raw mut monitor) != 0
+    };
+    let RECT {
+        left,
+        top,
+        right,
+        bottom,
+    } = monitor.rcWork;
+    (known && right > left && bottom > top).then_some([left, top, right - left, bottom - top])
 }
 
 fn moving_frame(info: &GUITHREADINFO, window: HWND) -> bool {

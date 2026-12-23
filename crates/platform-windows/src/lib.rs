@@ -39,7 +39,7 @@ pub use windows::{
     ExtractionProgressEvent, ExtractionProgressForm, FormWindow, PreparedDrop, SessionEnd,
     TitleBar, TitleBarMetrics, VirtualContent, VirtualFile, attach_command_line_console,
     file_type_icon, open_path, reduce_motion, show_extraction_conflicts, show_extraction_form,
-    show_extraction_progress, system_contrast_colors, system_frame_moving,
+    show_extraction_progress, system_contrast_colors, system_frame_moving, work_area,
 };
 
 /// Text in the path entry when the native dialog closes.

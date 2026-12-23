@@ -26,6 +26,35 @@ pub(crate) fn discard_marked_text(frame: &eframe::Frame) {
     let _ = frame;
 }
 
+/// The part of the window's display that no taskbar or panel covers, in
+/// points at the window's scale. Wayland does not tell it.
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn work_area(frame: &eframe::Frame) -> Option<crate::window_size::Area> {
+    #[cfg(any(windows, target_os = "linux"))]
+    {
+        use raw_window_handle::HasWindowHandle;
+
+        let window = frame.winit_window()?;
+        let handle = window.window_handle().ok()?.as_raw();
+        #[cfg(windows)]
+        let area = {
+            let raw_window_handle::RawWindowHandle::Win32(handle) = handle else {
+                return None;
+            };
+            arcforge_platform_windows::work_area(handle.hwnd.get())
+        };
+        #[cfg(target_os = "linux")]
+        let area = arcforge_platform_linux::x11_work_area(handle);
+        let scale = window.scale_factor();
+        area.map(|pixels| pixels.map(|side| (f64::from(side) / scale) as f32))
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = frame;
+        None
+    }
+}
+
 /// XIM takes the input method area's origin as the spot where text is
 /// written, so IBus opened its windows over the reading (#687). On X11 the
 /// area starts at the bottom of the text cursor, which puts them below it.

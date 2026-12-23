@@ -24,14 +24,30 @@ const DISPLAY_SETTLE: Duration = Duration::from_millis(300);
 /// How soon to look again while the user moves or resizes the window.
 const MOVE_POLL: Duration = Duration::from_millis(100);
 
+/// The height kept for the title bar of a window whose frame is not known
+/// yet. An X11 window gets its frame when it is first shown.
+const TITLE_BAR: f32 = 40.0;
+
 /// The smallest window ArcForge opens, as in `platform::native_options`.
 pub(crate) const MIN_INNER_SIZE: [f32; 2] = [900.0, 440.0];
+
+/// A rectangle in logical points: left, top, width and height.
+pub(crate) type Area = [f32; 4];
+
+/// A new size for the window's contents, and a new place for its frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Fit {
+    pub inner: Option<[f32; 2]>,
+    pub position: Option<[f32; 2]>,
+}
 
 /// What one frame says about the window, in logical points: egui's
 /// points times its zoom factor, so Ctrl+= does not change the saved size.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Observation {
     pub inner: Option<[f32; 2]>,
+    /// The window with its frame. Wayland does not tell.
+    pub outer: Option<Area>,
     pub maximized: bool,
     /// Minimized or full screen: neither size is one to restore.
     pub transient: bool,
@@ -51,6 +67,10 @@ impl Observation {
                 inner: viewport
                     .inner_rect
                     .map(|rect| [rect.width() * zoom, rect.height() * zoom]),
+                outer: viewport
+                    .outer_rect
+                    .map(|rect| [rect.min.x, rect.min.y, rect.width(), rect.height()])
+                    .map(|area| area.map(|side| side * zoom)),
                 maximized: viewport.maximized.unwrap_or(false),
                 transient: viewport.minimized == Some(true) || viewport.fullscreen == Some(true),
                 monitor: viewport
@@ -93,7 +113,13 @@ impl WindowSizeKeeper {
 
     /// Shrink an oversized window at startup or when the display changes.
     /// Apply at most one resize for a given display until the next change.
-    /// Returns the size, and when to look again if the display is new.
+    /// Returns the change, and when to look again if the display is new.
+    ///
+    /// `work_area` is asked only for a new display. It is the part of the
+    /// display that no taskbar or panel covers, if the system tells it. The
+    /// status bar of a window that is taller would be hidden (#974). A new
+    /// window is also moved into that part. Later its place is the user's,
+    /// unless it has to be made smaller.
     ///
     /// A changed display counts once the user has let go of the window and
     /// it has stayed the same for [`DISPLAY_SETTLE`]. Shrinking a window
@@ -104,12 +130,12 @@ impl WindowSizeKeeper {
         &mut self,
         observation: Observation,
         now: Instant,
-    ) -> (Option<[f32; 2]>, Option<Duration>) {
+        work_area: impl FnOnce() -> Option<Area>,
+    ) -> (Option<Fit>, Option<Duration>) {
         if observation.transient {
             return (None, None);
         }
-        let (Some([width, height]), Some(monitor)) = (observation.inner, observation.monitor)
-        else {
+        let (Some(inner), Some(monitor)) = (observation.inner, observation.monitor) else {
             return (None, None);
         };
         let display = (monitor.map(f32::round), observation.native_scale);
@@ -117,7 +143,8 @@ impl WindowSizeKeeper {
             self.new_display = None;
             return (None, None);
         }
-        if self.fitted_display.is_some() {
+        let new_window = self.fitted_display.is_none();
+        if !new_window {
             if observation.moving {
                 self.new_display = None;
                 return (None, Some(MOVE_POLL));
@@ -137,19 +164,17 @@ impl WindowSizeKeeper {
         }
         self.new_display = None;
         self.fitted_display = Some(display);
-        let [monitor_width, monitor_height] = monitor;
-        if observation.maximized || (width <= monitor_width && height <= monitor_height) {
+        if observation.maximized {
             return (None, None);
         }
-        // Leave room for the frame, a taskbar or a panel.
-        let largest = [monitor_width * 0.9, monitor_height * 0.9];
-        (
-            Some([
-                width.min(largest[0]).max(MIN_INNER_SIZE[0]).round(),
-                height.min(largest[1]).max(MIN_INNER_SIZE[1]).round(),
-            ]),
-            None,
-        )
+        let fit = match work_area() {
+            Some(work) => fit_in(work, inner, observation.outer, new_window),
+            None => Fit {
+                inner: fit_monitor(monitor, inner),
+                position: None,
+            },
+        };
+        ((fit != Fit::default()).then_some(fit), None)
     }
 
     /// Take one frame's observation. Returns a size to save now, and when
@@ -208,6 +233,58 @@ impl WindowSizeKeeper {
     }
 }
 
+/// The largest size up to `inner` whose frame fits in the work area, and the
+/// place for that frame. A window that fits keeps its place, unless it is new.
+fn fit_in(work: Area, inner: [f32; 2], outer: Option<Area>, new_window: bool) -> Fit {
+    let [left, top, work_width, work_height] = work;
+    let frame = outer
+        .map(|[_, _, width, height]| [width - inner[0], height - inner[1]])
+        .filter(|frame| frame.iter().any(|side| *side > 0.5));
+    let [frame_width, frame_height] = frame.unwrap_or([0.0, TITLE_BAR]);
+    let room = [work_width - frame_width, work_height - frame_height];
+    // Rounding at a fractional scale is not worth a resize.
+    let oversized = inner[0] > room[0] + 1.0 || inner[1] > room[1] + 1.0;
+    let size = if oversized {
+        [
+            inner[0].min(room[0]).max(MIN_INNER_SIZE[0]).floor(),
+            inner[1].min(room[1]).max(MIN_INNER_SIZE[1]).floor(),
+        ]
+    } else {
+        inner
+    };
+    // The window manager places an X11 window when it adds the frame.
+    let position = match (outer, frame) {
+        (Some([x, y, ..]), Some(_)) if oversized || new_window => {
+            let inside = [
+                x.min(left + work_width - size[0] - frame_width).max(left),
+                y.min(top + work_height - size[1] - frame_height).max(top),
+            ];
+            let moved = (inside[0] - x).abs() > 1.0 || (inside[1] - y).abs() > 1.0;
+            moved.then_some(inside)
+        }
+        _ => None,
+    };
+    Fit {
+        inner: (size != inner).then_some(size),
+        position,
+    }
+}
+
+/// The size for a window on a monitor whose panels are not known. eframe has
+/// already cut a new window to the size of its monitor, which leaves no room
+/// for the frame and the panels.
+fn fit_monitor(monitor: [f32; 2], inner: [f32; 2]) -> Option<[f32; 2]> {
+    let [width, height] = inner;
+    if width <= monitor[0] && height < monitor[1] {
+        return None;
+    }
+    let size = [
+        width.min(monitor[0] * 0.9).max(MIN_INNER_SIZE[0]).round(),
+        height.min(monitor[1] * 0.9).max(MIN_INNER_SIZE[1]).round(),
+    ];
+    (size != inner).then_some(size)
+}
+
 /// The saved size to open the window with, no smaller than ArcForge's
 /// smallest window.
 pub(crate) fn restored(size: WindowSize) -> WindowSize {
@@ -225,12 +302,20 @@ mod tests {
     fn seen(width: f32, height: f32, maximized: bool) -> Observation {
         Observation {
             inner: Some([width, height]),
+            outer: None,
             maximized,
             transient: false,
             monitor: None,
             native_scale: None,
             moving: false,
         }
+    }
+
+    fn shrunk(inner: [f32; 2]) -> Option<Fit> {
+        Some(Fit {
+            inner: Some(inner),
+            position: None,
+        })
     }
 
     fn size(width: f32, height: f32, maximized: bool) -> WindowSize {
@@ -278,6 +363,7 @@ mod tests {
         assert_eq!(saved, Some(size(1000.0, 700.0, true)));
         let full_screen = Observation {
             inner: Some([3840.0, 2160.0]),
+            outer: None,
             maximized: false,
             transient: true,
             monitor: None,
@@ -322,13 +408,16 @@ mod tests {
             ..seen(3000.0, 1800.0, false)
         };
         // Not known yet: try again on a later frame.
-        assert_eq!(keeper.fit(on(None), start), (None, None));
+        assert_eq!(keeper.fit(on(None), start, || None), (None, None));
         // The first monitor is fitted at once, at startup.
         assert_eq!(
-            keeper.fit(on(Some([1366.0, 768.0])), start),
-            (Some([1229.0, 691.0]), None)
+            keeper.fit(on(Some([1366.0, 768.0])), start, || None),
+            (shrunk([1229.0, 691.0]), None)
         );
-        assert_eq!(keeper.fit(on(Some([1366.0, 768.0])), start), (None, None));
+        assert_eq!(
+            keeper.fit(on(Some([1366.0, 768.0])), start, || None),
+            (None, None)
+        );
         // A window that fits, or a maximized one, is left alone.
         let mut fits = WindowSizeKeeper::new(None);
         assert_eq!(
@@ -337,7 +426,8 @@ mod tests {
                     monitor: Some([3840.0, 2160.0]),
                     ..seen(1280.0, 800.0, false)
                 },
-                start
+                start,
+                || None
             ),
             (None, None)
         );
@@ -348,9 +438,137 @@ mod tests {
                     monitor: Some([1366.0, 768.0]),
                     ..seen(1366.0, 740.0, true)
                 },
-                start
+                start,
+                || None
             ),
             (None, None)
+        );
+    }
+
+    /// A first window on a common laptop, 1920 x 1080 at 150%. eframe has cut
+    /// it to the height of the monitor, and the taskbar takes 48 points.
+    #[test]
+    fn a_new_window_with_its_frame_fits_above_the_taskbar() {
+        let start = Instant::now();
+        let work = [0.0, 0.0, 1280.0, 672.0];
+        let window = |inner: [f32; 2], outer: Area| Observation {
+            outer: Some(outer),
+            monitor: Some([1280.0, 720.0]),
+            ..seen(inner[0], inner[1], false)
+        };
+        let mut keeper = WindowSizeKeeper::new(None);
+        assert_eq!(
+            keeper.fit(
+                window([1280.0, 720.0], [26.0, 26.0, 1294.0, 759.0]),
+                start,
+                || Some(work)
+            ),
+            (
+                Some(Fit {
+                    inner: Some([1266.0, 633.0]),
+                    position: Some([0.0, 0.0]),
+                }),
+                None
+            )
+        );
+        // It is small enough, but the system put its status bar too low.
+        let mut keeper = WindowSizeKeeper::new(None);
+        assert_eq!(
+            keeper.fit(
+                window([1000.0, 600.0], [150.0, 100.0, 1014.0, 639.0]),
+                start,
+                || Some(work)
+            ),
+            (
+                Some(Fit {
+                    inner: None,
+                    position: Some([150.0, 33.0]),
+                }),
+                None
+            )
+        );
+        let mut keeper = WindowSizeKeeper::new(None);
+        assert_eq!(
+            keeper.fit(
+                window([1000.0, 600.0], [100.0, 20.0, 1014.0, 639.0]),
+                start,
+                || Some(work)
+            ),
+            (None, None)
+        );
+    }
+
+    /// X11 adds the frame when the window is first shown, after this check,
+    /// and the window manager then chooses the place.
+    #[test]
+    fn a_window_without_a_frame_yet_leaves_room_for_its_title_bar() {
+        let mut keeper = WindowSizeKeeper::new(None);
+        let window = Observation {
+            outer: Some([0.0, 0.0, 1280.0, 800.0]),
+            monitor: Some([1280.0, 800.0]),
+            ..seen(1280.0, 800.0, false)
+        };
+        assert_eq!(
+            keeper.fit(window, Instant::now(), || Some([0.0, 28.0, 1280.0, 772.0])),
+            (shrunk([1280.0, 732.0]), None)
+        );
+    }
+
+    #[test]
+    fn a_window_moved_to_another_display_keeps_its_place_if_it_fits() {
+        let start = Instant::now();
+        let mut keeper = WindowSizeKeeper::new(None);
+        let window = |outer: Area, monitor: [f32; 2]| Observation {
+            outer: Some(outer),
+            monitor: Some(monitor),
+            ..seen(outer[2], outer[3] - 30.0, false)
+        };
+        let first = window([100.0, 100.0, 1200.0, 800.0], [1920.0, 1080.0]);
+        assert_eq!(
+            keeper.fit(first, start, || Some([0.0, 0.0, 1920.0, 1040.0])),
+            (None, None)
+        );
+        // Partly outside the second display, where the user put it.
+        let second = [1920.0, 0.0, 1600.0, 860.0];
+        let there = window([2800.0, 300.0, 1200.0, 800.0], [1600.0, 900.0]);
+        assert_eq!(
+            keeper.fit(there, start, || unreachable!(
+                "the display has just changed"
+            )),
+            (None, Some(DISPLAY_SETTLE))
+        );
+        assert_eq!(
+            keeper.fit(there, start + DISPLAY_SETTLE, || Some(second)),
+            (None, None)
+        );
+        // A display that is too low for it.
+        let third = [-1366.0, 0.0, 1366.0, 728.0];
+        let small = window([-900.0, 200.0, 1200.0, 800.0], [1366.0, 768.0]);
+        let later = start + Duration::from_secs(5);
+        keeper.fit(small, later, || Some(third));
+        assert_eq!(
+            keeper.fit(small, later + DISPLAY_SETTLE, || Some(third)),
+            (
+                Some(Fit {
+                    inner: Some([1200.0, 698.0]),
+                    position: Some([-1200.0, 0.0]),
+                }),
+                None
+            )
+        );
+    }
+
+    /// Wayland tells neither the work area nor the frame.
+    #[test]
+    fn a_window_as_high_as_its_monitor_leaves_room_for_the_panels() {
+        let mut keeper = WindowSizeKeeper::new(None);
+        let window = Observation {
+            monitor: Some([1280.0, 720.0]),
+            ..seen(1280.0, 720.0, false)
+        };
+        assert_eq!(
+            keeper.fit(window, Instant::now(), || None),
+            (shrunk([1152.0, 648.0]), None)
         );
     }
 
@@ -368,28 +586,33 @@ mod tests {
             ..seen(1280.0, 800.0, false)
         };
         assert_eq!(
-            keeper.fit(window([1920.0, 1080.0], 1.0, false), start),
+            keeper.fit(window([1920.0, 1080.0], 1.0, false), start, || None),
             (None, None)
         );
         // During the drag: look again once it ends.
         assert_eq!(
-            keeper.fit(window([1280.0, 720.0], 1.5, true), start),
+            keeper.fit(window([1280.0, 720.0], 1.5, true), start, || None),
             (None, Some(MOVE_POLL))
         );
         assert_eq!(
-            keeper.fit(window([2560.0, 1440.0], 1.5, true), start + MOVE_POLL),
+            keeper.fit(
+                window([2560.0, 1440.0], 1.5, true),
+                start + MOVE_POLL,
+                || None
+            ),
             (None, Some(MOVE_POLL))
         );
         // Released on the 4K monitor: it fits there.
         let released = start + MOVE_POLL * 2;
         assert_eq!(
-            keeper.fit(window([2560.0, 1440.0], 1.5, false), released),
+            keeper.fit(window([2560.0, 1440.0], 1.5, false), released, || None),
             (None, Some(DISPLAY_SETTLE))
         );
         assert_eq!(
             keeper.fit(
                 window([2560.0, 1440.0], 1.5, false),
-                released + DISPLAY_SETTLE
+                released + DISPLAY_SETTLE,
+                || None
             ),
             (None, None)
         );
@@ -407,39 +630,44 @@ mod tests {
             ..seen(1280.0, 800.0, false)
         };
         assert_eq!(
-            keeper.fit(window([1920.0, 1080.0], 1.0), start),
+            keeper.fit(window([1920.0, 1080.0], 1.0), start, || None),
             (None, None)
         );
         let moved = start + Duration::from_secs(5);
         assert_eq!(
-            keeper.fit(window([1280.0, 720.0], 1.5), moved),
+            keeper.fit(window([1280.0, 720.0], 1.5), moved, || None),
             (None, Some(DISPLAY_SETTLE))
         );
         let next = moved + Duration::from_millis(16);
         assert_eq!(
-            keeper.fit(window([2560.0, 1440.0], 1.5), next),
+            keeper.fit(window([2560.0, 1440.0], 1.5), next, || None),
             (None, Some(DISPLAY_SETTLE))
         );
         assert_eq!(
-            keeper.fit(window([2560.0, 1440.0], 1.5), next + DISPLAY_SETTLE),
+            keeper.fit(window([2560.0, 1440.0], 1.5), next + DISPLAY_SETTLE, || {
+                None
+            }),
             (None, None)
         );
         // A 1920 x 1080 monitor at 150% is too small, once it is really there.
         let small = next + Duration::from_secs(5);
         assert_eq!(
-            keeper.fit(window([1280.0, 720.0], 1.5), small),
+            keeper.fit(window([1280.0, 720.0], 1.5), small, || None),
             (None, Some(DISPLAY_SETTLE))
         );
         assert_eq!(
             keeper.fit(
                 window([1280.0, 720.0], 1.5),
-                small + Duration::from_millis(100)
+                small + Duration::from_millis(100),
+                || None
             ),
             (None, Some(DISPLAY_SETTLE - Duration::from_millis(100)))
         );
         assert_eq!(
-            keeper.fit(window([1280.0, 720.0], 1.5), small + DISPLAY_SETTLE),
-            (Some([1152.0, 648.0]), None)
+            keeper.fit(window([1280.0, 720.0], 1.5), small + DISPLAY_SETTLE, || {
+                None
+            }),
+            (shrunk([1152.0, 648.0]), None)
         );
     }
 
@@ -461,7 +689,7 @@ mod tests {
             ));
             let mut resize = (None, None);
             let mut output = context.run_ui(input, |ui| {
-                resize = keeper.fit(Observation::of(ui.ctx()), start + at);
+                resize = keeper.fit(Observation::of(ui.ctx()), start + at, || None);
             });
             output.textures_delta.clear();
             resize
@@ -478,7 +706,7 @@ mod tests {
         );
         assert_eq!(
             fit(1.5, [1280.0, 720.0], [1550.0, 850.0], second * 3),
-            (Some([1152.0, 648.0]), None)
+            (shrunk([1152.0, 648.0]), None)
         );
         // Applying the size is asynchronous. Do not send it again for the same display.
         assert_eq!(
@@ -499,7 +727,7 @@ mod tests {
         );
         assert_eq!(
             fit(2.0, [960.0, 540.0], [1152.0, 648.0], second * 8),
-            (Some([900.0, 486.0]), None)
+            (shrunk([900.0, 486.0]), None)
         );
         // Two monitors can have the same size in points at different scales.
         assert_eq!(
@@ -508,7 +736,7 @@ mod tests {
         );
         assert_eq!(
             fit(1.0, [960.0, 540.0], [1152.0, 648.0], second * 10),
-            (Some([900.0, 486.0]), None)
+            (shrunk([900.0, 486.0]), None)
         );
     }
 

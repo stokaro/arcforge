@@ -121,6 +121,102 @@ pub fn focus_x11_from_startup_id(window: RawWindowHandle, startup_id: &str) {
     }
 }
 
+/// The part of an X11 window's monitor that the desktop's panels leave free:
+/// left, top, width and height in pixels. None for another kind of window or
+/// a window manager that does not tell.
+#[cfg(target_os = "linux")]
+pub fn x11_work_area(window: RawWindowHandle) -> Option<[i32; 4]> {
+    use x11rb::protocol::randr::ConnectionExt as _;
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, Window};
+
+    let window = match window {
+        RawWindowHandle::Xlib(handle) => u32::try_from(handle.window).ok()?,
+        RawWindowHandle::Xcb(handle) => handle.window.get(),
+        _ => return None,
+    };
+
+    fn read(window: Window) -> Result<Option<[i32; 4]>, Box<dyn std::error::Error>> {
+        let (connection, _) = x11rb::connect(None)?;
+        let size = connection.get_geometry(window)?.reply()?;
+        let place = connection
+            .translate_coordinates(window, size.root, 0, 0)?
+            .reply()?;
+        let cardinals = |name: &[u8]| -> Result<Vec<i32>, Box<dyn std::error::Error>> {
+            let atom = connection.intern_atom(false, name)?.reply()?.atom;
+            let property = connection
+                .get_property(false, size.root, atom, AtomEnum::CARDINAL, 0, 1024)?
+                .reply()?;
+            Ok(property
+                .value32()
+                .into_iter()
+                .flatten()
+                .filter_map(|value| i32::try_from(value).ok())
+                .collect())
+        };
+        let areas = cardinals(b"_NET_WORKAREA")?;
+        let desktop = cardinals(b"_NET_CURRENT_DESKTOP")?;
+        let monitors = connection
+            .randr_get_monitors(size.root, true)?
+            .reply()?
+            .monitors
+            .iter()
+            .map(|monitor| {
+                [
+                    i32::from(monitor.x),
+                    i32::from(monitor.y),
+                    i32::from(monitor.width),
+                    i32::from(monitor.height),
+                ]
+            })
+            .collect::<Vec<_>>();
+        let window = [
+            i32::from(place.dst_x),
+            i32::from(place.dst_y),
+            i32::from(size.width),
+            i32::from(size.height),
+        ];
+        Ok(desktop_area(&areas, desktop.first().copied())
+            .and_then(|area| area_on_monitor(area, &monitors, window)))
+    }
+
+    read(window).ok().flatten()
+}
+
+/// The rectangle of the current desktop in `_NET_WORKAREA`, which has four
+/// numbers for each desktop.
+#[cfg(target_os = "linux")]
+fn desktop_area(areas: &[i32], desktop: Option<i32>) -> Option<[i32; 4]> {
+    let desktop = desktop.and_then(|index| usize::try_from(index).ok());
+    areas
+        .as_chunks::<4>()
+        .0
+        .get(desktop.unwrap_or_default())
+        .copied()
+}
+
+/// `_NET_WORKAREA` is one rectangle for all monitors. Keep its part on the
+/// monitor that holds most of `window`.
+#[cfg(target_os = "linux")]
+fn area_on_monitor(area: [i32; 4], monitors: &[[i32; 4]], window: [i32; 4]) -> Option<[i32; 4]> {
+    let common = |a: [i32; 4], b: [i32; 4]| {
+        let left = a[0].max(b[0]);
+        let top = a[1].max(b[1]);
+        let right = (a[0] + a[2]).min(b[0] + b[2]);
+        let bottom = (a[1] + a[3]).min(b[1] + b[3]);
+        (right > left && bottom > top).then_some([left, top, right - left, bottom - top])
+    };
+    let covered = |monitor: &&[i32; 4]| {
+        common(**monitor, window).map_or(0, |[_, _, width, height]| {
+            i64::from(width) * i64::from(height)
+        })
+    };
+    // The first of equals: `max_by_key` would take the last one.
+    match monitors.iter().rev().max_by_key(covered) {
+        Some(monitor) => common(area, *monitor),
+        None => (area[2] > 0 && area[3] > 0).then_some(area),
+    }
+}
+
 /// Deliver an X event to this application window to wake its pending XIM
 /// requests, without generating pointer or keyboard input.
 #[cfg(target_os = "linux")]
@@ -179,6 +275,27 @@ mod tests {
         ] {
             assert_eq!(x11_startup_time(id), None, "{id}");
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_work_area_is_the_part_of_the_windows_monitor_without_panels() {
+        // Two desktops. The second one is current and has a panel at the top.
+        let areas = [0, 0, 3200, 1080, 0, 32, 3200, 1048];
+        assert_eq!(desktop_area(&areas, Some(1)), Some([0, 32, 3200, 1048]));
+        assert_eq!(desktop_area(&areas, None), Some([0, 0, 3200, 1080]));
+        assert_eq!(desktop_area(&areas, Some(2)), None);
+        assert_eq!(desktop_area(&[], Some(0)), None);
+
+        let area = [0, 32, 3200, 1048];
+        let monitors = [[0, 0, 1920, 1080], [1920, 0, 1280, 720]];
+        let on = |window| area_on_monitor(area, &monitors, window);
+        assert_eq!(on([100, 100, 1280, 800]), Some([0, 32, 1920, 1048]));
+        assert_eq!(on([1800, 100, 1280, 800]), Some([1920, 32, 1280, 688]));
+        // A window that no monitor shows counts for the first one.
+        assert_eq!(on([9000, 0, 1280, 800]), Some([0, 32, 1920, 1048]));
+        assert_eq!(area_on_monitor(area, &[], [0, 0, 1, 1]), Some(area));
+        assert_eq!(area_on_monitor([0; 4], &[], [0, 0, 1, 1]), None);
     }
 
     #[test]
