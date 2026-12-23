@@ -115,27 +115,30 @@ jobs:
           ARCFORGE_WINUI_APPLICATION: ${{ runner.temp }}/beside/arcforge.exe
           ARCFORGE_WINUI_APPEARANCE: dark
         run: ./scripts/run_windows_native_desktop.ps1 -Check WinUI -Output "$env:RUNNER_TEMP/trial/beside-dark"
-      # What ArcForge would have to carry: the libraries that the run above
-      # loaded, and the resources of the controls.
+      # What ArcForge would have to carry: the libraries that the first run
+      # loaded, the resources of the controls, and what else a start needs.
       - name: Only the needed files beside the program
         if: always() && !cancelled()
         env:
           ARCFORGE_WINUI_APPLICATION: ${{ runner.temp }}/small/arcforge.exe
         run: |
-          $beside = "$env:RUNNER_TEMP/beside"
-          $small = (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/small").FullName
-          $runtime = (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/small-runtime").FullName
+          $whole = "$env:RUNNER_TEMP/winui/runtime"
+          $small = "$env:RUNNER_TEMP/small"
           $seen = (Get-Content "$env:RUNNER_TEMP/trial/beside-light/replay.json" -Raw | ConvertFrom-Json).steps.modules.seen
-          $names = @($seen | ForEach-Object { ($_ -split ' ')[0] } | Where-Object { Test-Path "$env:RUNNER_TEMP/winui/runtime/$_" })
-          $names += Get-ChildItem $beside -Filter *.pri | Select-Object -ExpandProperty Name
-          $names | ForEach-Object { Copy-Item "$beside/$_" $runtime }
-          Copy-Item "$beside/arcforge.exe" $small
-          Get-ChildItem "target/$env:TARGET/debug" -Filter *.dll | Copy-Item -Destination $small
-          Copy-Item "$runtime/*" $small
+          $loaded = @($seen | ForEach-Object { ($_ -split ' ')[0] })
+          ./research/winui/needed.ps1 "$env:RUNNER_TEMP/beside" $whole $loaded $small
+          $runtime = (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/small-runtime").FullName
+          Get-ChildItem $small -Recurse -File | ForEach-Object {
+            $name = [IO.Path]::GetRelativePath($small, $_.FullName)
+            if (Test-Path "$whole/$name") {
+              $null = New-Item -ItemType Directory -Force (Split-Path "$runtime/$name")
+              Copy-Item $_.FullName "$runtime/$name"
+            }
+          }
           Compress-Archive "$runtime/*" "$env:RUNNER_TEMP/small-runtime.zip" -CompressionLevel Optimal
           $sizes = [ordered]@{
-            files = @(Get-ChildItem $runtime | ForEach-Object { "$($_.Name) $($_.Length)" })
-            installed = (Get-ChildItem $runtime | Measure-Object Length -Sum).Sum
+            files = @(Get-ChildItem $runtime -Recurse -File | ForEach-Object { "$([IO.Path]::GetRelativePath($runtime, $_.FullName)) $($_.Length)" })
+            installed = (Get-ChildItem $runtime -Recurse -File | Measure-Object Length -Sum).Sum
             zip = (Get-Item "$env:RUNNER_TEMP/small-runtime.zip").Length
             whole_package = (Get-ChildItem "$env:RUNNER_TEMP/winui/runtime" -Recurse -File | Measure-Object Length -Sum).Sum
           }
