@@ -90,6 +90,31 @@ fn a_late_file_needs_only_the_data_near_it() {
     assert!(copy(&snapshot, &all).unwrap().bytes_read <= length);
 }
 
+/// The rule of automatic previews counts from the same place as the read.
+#[test]
+fn a_late_file_gets_an_automatic_preview_within_small_limits() {
+    let bytes = archive(default_level());
+    let folder = Folder::new();
+    let snapshot = open(&folder.write("late.tar.gz", &bytes)).unwrap();
+    let limits = ArchiveLimits {
+        max_preview_bytes: 8 << 20,
+        max_read_bytes: bytes.len() as u64 / 3,
+        ..ArchiveLimits::default()
+    };
+    for index in 0..FILES {
+        let entry = id(&snapshot, index);
+        assert!(snapshot.preview_within(entry, &limits), "{index}");
+        let found = preview_entry(&snapshot, entry, &limits, &CancellationToken::new());
+        assert!(found.unwrap().bytes == data(index), "{index}");
+    }
+    let one = ArchiveLimits {
+        max_preview_bytes: 64 << 10,
+        ..limits
+    };
+    let far = (0..FILES).filter(|&index| !snapshot.preview_within(id(&snapshot, index), &one));
+    assert!(far.count() > FILES / 2);
+}
+
 #[test]
 fn a_folder_reads_a_late_file_without_the_ones_before() {
     let folder = Folder::new();

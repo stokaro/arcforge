@@ -1,14 +1,13 @@
 //! bzip2 on several threads. The blocks of a stream do not depend on each
 //! other, and each starts with the same 48 bits. A block can start at any
 //! bit, and its data can hold these 48 bits by accident. So a found mark is
-//! only a guess until the block before it has decoded up to there with the
-//! right CRC. Where that fails, more data joins the block, and at last the
-//! ordinary decoder names the damage.
+//! only a guess until the block before it ends there. Where that block goes
+//! on, more data joins it. The ordinary decoder names the damage.
 
 use std::collections::VecDeque;
 use std::io::{self, BufRead as _, Read};
 use std::ops::Range;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::thread::{self, Scope};
@@ -26,10 +25,11 @@ const HEAD: usize = MARK + 32;
 
 /// 900,000 symbols of at most 20 bits, with the tables before them.
 const LONGEST_BLOCK: usize = 2300 * 1024 * 8;
-/// Repeated bytes make a block of up to 46 MB. A thread keeps no more than
-/// this, and a larger block decodes once more for the output.
+/// Repeated bytes make a block of up to 46 MB. A thread stops at this size,
+/// and the block decodes from its start for the output.
 const LARGEST_RESULT: usize = 4 << 20;
 
+/// For all decoders together.
 const MAX_THREADS: usize = 16;
 /// The decoder's 3.7 MB and two blocks that wait.
 const THREAD_MEMORY: u64 = 14 << 20;
@@ -38,6 +38,15 @@ const THREAD_MEMORY: u64 = 14 << 20;
 enum Mark {
     Block,
     End,
+}
+
+impl Mark {
+    fn bits(self) -> u64 {
+        match self {
+            Self::Block => BLOCK,
+            Self::End => END,
+        }
+    }
 }
 
 /// The `count` bits at `bit`, at most 48, or None if they are not all there.
@@ -106,6 +115,9 @@ impl Bits {
     }
 
     fn append(&mut self, from: &[u8], range: Range<usize>) {
+        if range.is_empty() {
+            return;
+        }
         let mut at = range.start;
         // Up to a whole byte of the source, then up to one of the output.
         while at < range.end && !self.count.is_multiple_of(8) {
@@ -125,57 +137,127 @@ impl Bits {
         self.push(bits(from, at, range.end - at).unwrap_or(0), range.end - at);
     }
 
+    fn truncate(&mut self, count: usize) {
+        self.bytes.truncate(count.div_ceil(8));
+        if !count.is_multiple_of(8) {
+            let last = self.bytes.last_mut().expect("it holds these bits");
+            *last &= 0xff << (8 - count % 8);
+        }
+        self.count = count;
+    }
+
     /// The CRC that the block records.
     fn crc(&self) -> u32 {
         bits(&self.bytes, MARK, 32).unwrap_or(0) as u32
     }
 }
 
-/// A stream with this block alone. The CRC of a stream with one block is that
-/// of the block.
-fn alone(level: u8, block: &Bits) -> Bits {
+/// A stream up to the end of its first block.
+fn start(level: u8, block: &Bits) -> Bits {
     let mut stream = Bits {
         bytes: Vec::with_capacity(block.bytes.len() + 16),
         count: 32,
     };
     stream.bytes.extend_from_slice(&[b'B', b'Z', b'h', level]);
     stream.append(&block.bytes, 0..block.count);
-    stream.push(END, MARK);
-    stream.push(u64::from(block.crc()), 32);
     stream
+}
+
+/// A stream of a block and the mark behind it.
+fn until(level: u8, block: &Bits, end: Mark) -> Bits {
+    let mut stream = start(level, block);
+    stream.push(end.bits(), MARK);
+    stream
+}
+
+enum Step {
+    /// The block ends at the mark.
+    Ends,
+    /// The mark belongs to the data of the block.
+    GoesOn,
+    Damaged,
+}
+
+/// A decoder on its way through one block. It reads the whole block before
+/// its first byte of output, so that byte shows where the block ends.
+struct Probe {
+    decoder: Decompress,
+    read: usize,
+    first: [u8; 1],
+}
+
+impl Probe {
+    fn new() -> Self {
+        #[cfg(test)]
+        tests::PROBES.with(|count| count.set(count.get() + 1));
+        Self {
+            decoder: Decompress::new(false),
+            read: 0,
+            first: [0],
+        }
+    }
+
+    /// Read on to a mark that starts at the bit `mark` of the stream.
+    fn read(&mut self, stream: &[u8], mark: usize) -> Step {
+        let end = mark.div_ceil(8);
+        // The last byte comes alone: a block that ends without it ends before
+        // the mark. The decoder itself reads some bytes ahead.
+        for part in [end - 1, end] {
+            while self.read < part {
+                let input = &stream[self.read..part];
+                let result = self.decoder.decompress(input, &mut self.first);
+                let read = self.decoder.total_in() as usize;
+                if result != Ok(Status::Ok) || read == self.read {
+                    return Step::Damaged;
+                }
+                self.read = read;
+                if self.decoder.total_out() > 0 {
+                    return if read == end {
+                        Step::Ends
+                    } else {
+                        Step::Damaged
+                    };
+                }
+            }
+        }
+        Step::GoesOn
+    }
 }
 
 enum Done {
     Data(Vec<u8>),
-    /// A sound block of more than [`LARGEST_RESULT`] bytes.
+    /// The block has more than [`LARGEST_RESULT`] bytes. It does end at the
+    /// mark, but its CRC is not checked yet.
     Large,
-    /// The data is damaged or goes on after the mark that seemed to end it.
-    Failed,
+    GoesOn,
+    Damaged,
 }
 
-/// Decode a stream of one block and check its CRC.
+/// Decode a stream of one block and the mark behind it.
 fn decode(stream: &Bits) -> Done {
-    let mut decoder = Decompress::new(false);
+    let mut probe = Probe::new();
+    match probe.read(&stream.bytes, stream.count - MARK) {
+        Step::Ends => {}
+        Step::GoesOn => return Done::GoesOn,
+        Step::Damaged => return Done::Damaged,
+    }
+    let mut decoder = probe.decoder;
     let mut data = Vec::with_capacity(1 << 20);
-    let mut large = false;
+    data.extend(probe.first);
     loop {
         if data.len() == data.capacity() {
-            if data.len() < LARGEST_RESULT {
-                data.reserve(data.len());
-            } else {
-                large = true;
-                data.clear();
+            if data.len() >= LARGEST_RESULT {
+                return Done::Large;
             }
+            data.reserve(data.len());
         }
-        let used = decoder.total_in();
-        let before = decoder.total_out();
-        let rest = &stream.bytes[used as usize..];
+        let before = (decoder.total_in(), decoder.total_out());
+        let rest = &stream.bytes[before.0 as usize..];
         match decoder.decompress_vec(rest, &mut data) {
-            Ok(Status::StreamEnd) if decoder.total_in() as usize == stream.bytes.len() => {
-                return if large { Done::Large } else { Done::Data(data) };
-            }
-            Ok(Status::Ok) if (decoder.total_in(), decoder.total_out()) != (used, before) => {}
-            _ => return Done::Failed,
+            Ok(Status::Ok) if (decoder.total_in(), decoder.total_out()) != before => {}
+            // It got past the CRC and read the mark.
+            Ok(Status::Ok) if rest.is_empty() => return Done::Data(data),
+            _ => return Done::Damaged,
         }
     }
 }
@@ -183,6 +265,26 @@ fn decode(stream: &Bits) -> Done {
 struct Job {
     stream: Bits,
     done: SyncSender<Done>,
+}
+
+static THREADS: AtomicUsize = AtomicUsize::new(0);
+
+/// The place of a thread among [`MAX_THREADS`].
+struct Seat;
+
+impl Seat {
+    /// Every decoder may have one.
+    fn take(first: bool) -> Option<Self> {
+        let others = THREADS.fetch_add(1, Ordering::Relaxed);
+        let seat = Self;
+        (first || others < MAX_THREADS).then_some(seat)
+    }
+}
+
+impl Drop for Seat {
+    fn drop(&mut self) {
+        THREADS.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 /// Threads that start one by one with the first blocks of a stream.
@@ -209,10 +311,13 @@ impl<'scope, 'env> Pool<'scope, 'env> {
     }
 
     fn start(&mut self, stream: Bits) -> Receiver<Done> {
-        if self.running < self.limit {
+        if self.running < self.limit
+            && let Some(seat) = Seat::take(self.running == 0)
+        {
             let (queue, stopped) = (Arc::clone(&self.queue), Arc::clone(&self.stopped));
             let thread = thread::Builder::new().name("bzip2-block".into());
             let started = thread.spawn_scoped(self.scope, move || {
+                let _seat = seat;
                 loop {
                     let job = queue.lock().unwrap_or_else(PoisonError::into_inner).recv();
                     match job {
@@ -341,18 +446,18 @@ fn damaged() -> StreamFailure {
     StreamFailure::damaged("the bzip2 data or one of its CRCs is invalid")
 }
 
-/// Decode from a block on that ends at no mark. The result is the reason.
+/// Decode from a damaged block on. The result is the reason.
 fn fail(
     level: u8,
     block: &Bits,
+    queue: &VecDeque<Pending>,
     source: &mut Source<'_, '_>,
     output: &mut Output<'_>,
 ) -> StreamFailure {
-    let mut bits = Bits {
-        bytes: vec![b'B', b'Z', b'h', level],
-        count: 32,
-    };
-    bits.append(&block.bytes, 0..block.count);
+    let mut bits = start(level, block);
+    for next in queue {
+        bits.append(&next.block.bytes, 0..next.block.count);
+    }
     let end = source.bytes.len() * 8;
     let more = source.take(end.max(source.start));
     bits.append(&more.bytes, 0..more.count);
@@ -384,7 +489,8 @@ fn wait(done: &Receiver<Done>, output: &Output<'_>) -> Result<Done, StreamFailur
         match done.recv_timeout(Duration::from_millis(20)) {
             Ok(result) => return Ok(result),
             Err(RecvTimeoutError::Timeout) => output.check()?,
-            Err(RecvTimeoutError::Disconnected) => return Ok(Done::Failed),
+            // Without an answer the block decodes in this thread.
+            Err(RecvTimeoutError::Disconnected) => return Ok(Done::GoesOn),
         }
     }
 }
@@ -427,7 +533,10 @@ fn blocks(
     let mut end = match source.head(0, MARK)? {
         Some(BLOCK) => Mark::Block,
         Some(END) => Mark::End,
-        _ => return Err(fail(level, &Bits::default(), source, output)),
+        _ => {
+            let nothing = (Bits::default(), VecDeque::new());
+            return Err(fail(level, &nothing.0, &nothing.1, source, output));
+        }
     };
     let mut queue: VecDeque<Pending> = VecDeque::new();
     // Why no more blocks come. The ones before it still count.
@@ -441,7 +550,7 @@ fn blocks(
         {
             match source.block() {
                 Ok(Some((block, end))) => {
-                    let done = pool.start(alone(level, &block));
+                    let done = pool.start(until(level, &block, end));
                     queue.push_back(Pending { block, end, done });
                 }
                 Ok(None) => stopped = Some(None),
@@ -461,28 +570,21 @@ fn blocks(
             }
             return Err(match stopped.flatten() {
                 Some(failure) => failure,
-                None => fail(level, &Bits::default(), source, output),
+                None => fail(level, &Bits::default(), &queue, source, output),
             });
         };
         let mut block = next.block;
         end = next.end;
         let mut done = wait(&next.done, output)?;
-        while matches!(done, Done::Failed) {
-            output.check()?;
-            // The mark behind the block may belong to its data.
-            let more = match queue.pop_front() {
-                Some(next) => Some((next.block, next.end)),
-                None if block.count > LONGEST_BLOCK => None,
-                None => source.block()?,
-            };
-            let Some((more, mark)) = more else {
-                return Err(fail(level, &block, source, output));
-            };
-            block.append(&more.bytes, 0..more.count);
-            end = mark;
-            done = decode(&alone(level, &block));
+        if matches!(done, Done::GoesOn)
+            && join(level, (&mut block, &mut end), &mut queue, source, output)?
+        {
+            done = decode(&until(level, &block, end));
         }
-        // This block is sound, so it does start here.
+        if matches!(done, Done::GoesOn | Done::Damaged) {
+            return Err(fail(level, &block, &queue, source, output));
+        }
+        // The one before it is sound, so this block does start here.
         output.point(at / 8, || Place::Bzip2 {
             bit: (at % 8) as u8,
             level,
@@ -495,15 +597,53 @@ fn blocks(
                     output.write(chunk)?;
                 }
             }
-            _ => large(&alone(level, &block), output)?,
+            _ => large(level, &block, output)?,
         }
         crc = crc.rotate_left(1) ^ block.crc();
-        ahead = (ahead + 2).min(2 * pool.limit.max(1));
+        ahead = (ahead + 2).min(2 * pool.running.max(1));
     }
 }
 
-/// Decode a sound block again, for the output.
-fn large(stream: &Bits, output: &mut Output<'_>) -> Result<(), StreamFailure> {
+/// Join the pieces of a block whose data holds marks, up to its end. One
+/// decoder goes through all of them, so their number does not matter.
+fn join(
+    level: u8,
+    (block, end): (&mut Bits, &mut Mark),
+    queue: &mut VecDeque<Pending>,
+    source: &mut Source<'_, '_>,
+    output: &Output<'_>,
+) -> Result<bool, StreamFailure> {
+    let mut probe = Probe::new();
+    let mut stream = start(level, block);
+    loop {
+        output.check()?;
+        let mark = stream.count;
+        stream.push(end.bits(), MARK);
+        match probe.read(&stream.bytes, mark) {
+            Step::Ends => return Ok(true),
+            Step::Damaged => return Ok(false),
+            Step::GoesOn => {}
+        }
+        stream.truncate(mark);
+        let (more, next) = match queue.pop_front() {
+            Some(next) => (next.block, next.end),
+            None if block.count > LONGEST_BLOCK => return Ok(false),
+            None => match source.block()? {
+                Some(next) => next,
+                None => return Ok(false),
+            },
+        };
+        block.append(&more.bytes, 0..more.count);
+        stream.append(&more.bytes, 0..more.count);
+        *end = next;
+    }
+}
+
+/// Decode a block again, for the output.
+fn large(level: u8, block: &Bits, output: &mut Output<'_>) -> Result<(), StreamFailure> {
+    // The CRC of a stream with one block is that of the block.
+    let mut stream = until(level, block, Mark::End);
+    stream.push(u64::from(block.crc()), 32);
     let mut decoder = bzip2::read::BzDecoder::new(&*stream.bytes);
     match copy_member(&mut decoder, output, &mut |_| {}) {
         Ok(_) => Ok(()),

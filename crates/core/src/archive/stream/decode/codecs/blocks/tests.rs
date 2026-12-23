@@ -7,6 +7,11 @@ use super::super::super::super::super::{CancellationToken, DecoderMemory};
 use super::super::super::{DecodeBudget, Decoded, StreamFormat, decode as decode_stream};
 use super::*;
 
+thread_local! {
+    /// The decoders that this thread started for single blocks.
+    pub(super) static PROBES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn budget(cancel: &CancellationToken) -> DecodeBudget<'_> {
     DecodeBudget {
         max_output: u64::MAX,
@@ -176,8 +181,8 @@ fn alike(found: &[u8], expected: &[u8]) -> bool {
 }
 
 /// Add selectors that no symbol uses to the first block of a stream. Their
-/// bits hold `value`.
-fn with_selectors(packed: &[u8], value: u64) -> Vec<u8> {
+/// bits hold `value` that many times.
+fn with_selectors(packed: &[u8], value: u64, times: usize) -> Vec<u8> {
     let get = |at: usize, count: usize| bits(packed, at, count).unwrap() as usize;
     // The level, the mark, the CRC, one flag and the origin.
     let maps = 32 + HEAD + 1 + 24;
@@ -193,10 +198,12 @@ fn with_selectors(packed: &[u8], value: u64) -> Vec<u8> {
     }
     let mut out = Bits::default();
     out.append(packed, 0..groups + 3);
-    let more = MARK - value.count_ones() as usize + 1;
+    let more = (MARK - value.count_ones() as usize + 1) * times;
     out.push((count + more) as u64, 15);
     out.append(packed, groups + 18..at);
-    out.push(value << 1, MARK + 1);
+    for _ in 0..times {
+        out.push(value << 1, MARK + 1);
+    }
     let marks = std::iter::successors(find(packed, at), |(at, _)| find(packed, at + 1));
     let (end, _) = marks.last().unwrap();
     out.append(packed, at..end + HEAD);
@@ -208,7 +215,7 @@ fn a_mark_inside_the_data_does_not_end_the_block() {
     let data = text(700_000);
     let packed = pack(&data, 2);
     for value in [BLOCK, END] {
-        let odd = with_selectors(&packed, value);
+        let odd = with_selectors(&packed, value, 1);
         let known = std::iter::successors(find(&odd, 0), |(at, _)| find(&odd, at + 1));
         assert_eq!(known.count(), 6);
         assert!(plain(&odd).0 == data);
@@ -221,6 +228,67 @@ fn a_mark_inside_the_data_does_not_end_the_block() {
         let ((found, result), (expected, _)) = (unpack(&broken), plain(&broken));
         assert_eq!(result, Err(damaged()));
         assert!(alike(&found, &expected));
+    }
+}
+
+#[test]
+fn many_marks_inside_a_block_cost_no_more_than_one() {
+    let data = text(700_000);
+    let packed = pack(&data, 2);
+    for value in [BLOCK, END] {
+        let odd = with_selectors(&packed, value, 500);
+        assert!(plain(&odd).0 == data);
+        PROBES.set(0);
+        let (found, result) = unpack(&odd);
+        result.unwrap();
+        assert!(found == data);
+        // One finds the end, and one decodes the block.
+        assert!(PROBES.get() <= 2, "{}", PROBES.get());
+    }
+}
+
+/// Repeated data makes blocks of a few bytes, so a small file has many.
+#[test]
+fn damage_in_a_block_does_not_try_the_blocks_behind_it() {
+    let zeros = pack(&vec![0; 30_000_000], 1);
+    let small = pack(&text(450_000), 1);
+    for packed in [zeros, small] {
+        let blocks = std::iter::successors(find(&packed, 0), |(at, _)| find(&packed, at + 1));
+        let blocks: Vec<_> = blocks.map(|(at, _)| at).collect();
+        assert!(blocks.len() > 5, "{blocks:?}");
+        for block in &blocks[..3] {
+            // Its CRC, and a bit of its data.
+            for bit in [block + MARK + 3, block + HEAD + 60] {
+                let mut data = packed.clone();
+                data[bit / 8] ^= 0x80 >> (bit % 8);
+                PROBES.set(0);
+                let ((found, result), (expected, _)) = (unpack(&data), plain(&data));
+                assert_eq!(result, Err(damaged()), "{bit}");
+                // The last read of the ordinary decoder can lose megabytes.
+                let both = found.len().min(expected.len());
+                assert!(found[..both] == expected[..both], "{bit}");
+                assert!(PROBES.get() <= 2, "{}", PROBES.get());
+            }
+        }
+    }
+}
+
+#[test]
+fn a_place_without_data_behind_it_is_truncated() {
+    for bit in 0..8 {
+        let (mut data, cancel) = (Vec::new(), CancellationToken::new());
+        let budget = budget(&cancel);
+        let mut empty: &[u8] = &[];
+        let mut input = Input::new(&mut empty, budget);
+        let mut output = Output {
+            sink: &mut data,
+            written: 0,
+            budget,
+            progress: &mut |_| {},
+            points: None,
+        };
+        let result = rest(&mut input, &mut output, (b'9', bit, 0));
+        assert_eq!(result, Err(StreamFailure::Truncated), "{bit}");
     }
 }
 

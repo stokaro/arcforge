@@ -186,7 +186,9 @@ file at the end of a large archive then needs only the data near it.
   the middle compares it and fails if the archive changed.
 - Test, and an extraction that has to verify the whole stream, decode it from
   its start.
-- bzip2 blocks decode on several processors, for the listing too.
+- bzip2 blocks decode on several processors, for the listing too. A block of
+  more than 4 MiB, which only repeated data makes, is checked for its end
+  there and decodes in order. All decoders together use at most 16 threads.
 
 A TAR records no checksum of a member's data, so a preview is not reported
 as CRC-checked and extraction reports members unverified. Test reads every

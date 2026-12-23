@@ -593,29 +593,29 @@ impl ArchiveSession for TarSession {
     }
 
     /// A raw TAR seeks to the member and reads only it. A compressed TAR
-    /// decodes everything before the member: like the files before a solid
-    /// RAR file, that must fit the preview output limit, and the compressed
-    /// bytes to the member's end, estimated from the stream's ratio, its
-    /// read limit.
+    /// decodes everything from the last point before the member: like the
+    /// files before a solid RAR file, that must fit the preview output limit,
+    /// and the compressed bytes from there to the member's end, estimated
+    /// from the stream's ratio, its read limit.
     fn preview_within(&self, entry: EntryId, limits: &ArchiveLimits) -> bool {
-        if self.outer.is_none() {
+        let Some(outer) = &self.outer else {
             return true;
-        }
+        };
         let Ok(Some(member)) = self.content_member(entry) else {
             return true;
         };
+        let start = outer.points.start_before(member.header_offset);
         let end = member.data_offset.saturating_add(member.stored_size);
         let decoded = self.listing.end_offset.max(end).max(1);
         let compressed =
-            (u128::from(end) * u128::from(self.stamp.length)).div_ceil(u128::from(decoded));
+            (u128::from(end - start) * u128::from(self.stamp.length)).div_ceil(u128::from(decoded));
         // The outer stream's window, within what the preview's decoder
         // may take.
-        let memory = self
-            .outer
-            .as_ref()
-            .and_then(|outer| outer.facts.decoder_memory)
+        let memory = outer
+            .facts
+            .decoder_memory
             .is_none_or(|needed| limits.decoder_memory.limit_for(needed).is_none());
-        member.data_offset <= limits.max_preview_bytes
+        member.data_offset - start <= limits.max_preview_bytes
             && compressed <= u128::from(limits.max_read_bytes)
             && memory
     }
