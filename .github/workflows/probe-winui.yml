@@ -112,6 +112,7 @@ jobs:
         env:
           ARCFORGE_WINUI_APPLICATION: ${{ runner.temp }}/beside/arcforge.exe
           ARCFORGE_WINUI_APPEARANCE: dark
+          ARCFORGE_WINUI_HOLDER: 1
         run: ./scripts/run_windows_native_desktop.ps1 -Check WinUI -Output "$env:RUNNER_TEMP/trial/beside-dark"
       - name: No runtime
         if: always() && !cancelled()

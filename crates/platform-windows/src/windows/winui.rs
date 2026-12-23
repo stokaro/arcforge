@@ -36,6 +36,7 @@ mod dialog;
 mod menu;
 mod runtime;
 mod strip;
+mod trace;
 mod watch;
 
 use bindings::*;
@@ -206,13 +207,55 @@ struct Island {
     element: IFrameworkElement,
     owner: HWND,
     window: HWND,
+    /// Dropped after `source`, which is in it.
+    holder: Option<Holder>,
+}
+
+/// A plain child window between the ArcForge window and an island.
+struct Holder(HWND);
+
+impl Holder {
+    fn new(owner: HWND) -> Option<Self> {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, WS_CHILD, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_CONTROLPARENT,
+            WS_VISIBLE,
+        };
+        std::env::var_os("ARCFORGE_WINUI_HOLDER")?;
+        let class = super::wide("STATIC");
+        // SAFETY: A system class and a live parent on this thread.
+        let window = unsafe {
+            CreateWindowExW(
+                WS_EX_CONTROLPARENT,
+                class.as_ptr(),
+                std::ptr::null(),
+                WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
+                0,
+                0,
+                1,
+                1,
+                owner,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            )
+        };
+        (!window.is_null()).then_some(Self(window))
+    }
+}
+
+impl Drop for Holder {
+    fn drop(&mut self) {
+        // SAFETY: The window belongs to this thread; a destroyed one fails.
+        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::DestroyWindow(self.0) };
+    }
 }
 
 impl Island {
     fn new(owner: HWND, place: RECT) -> xaml_core::Result<Self> {
         let source = DesktopWindowXamlSource::new()?;
+        let holder = Holder::new(owner);
         source.Initialize(WindowId {
-            value: owner as usize as u64,
+            value: holder.as_ref().map_or(owner, |holder| holder.0) as usize as u64,
         })?;
         let site = source.SiteBridge()?;
         let bridge: IDesktopSiteBridge = site.cast()?;
@@ -225,6 +268,7 @@ impl Island {
             root,
             owner,
             window,
+            holder,
         };
         island.place(place)?;
         site.SetResizePolicy(ContentSizePolicy::ResizeContentToParentWindow)?;
@@ -241,7 +285,26 @@ impl Island {
     }
 
     /// Put the island at `place`, in client pixels of the owner.
-    fn place(&self, place: RECT) -> xaml_core::Result<()> {
+    fn place(&self, mut place: RECT) -> xaml_core::Result<()> {
+        if let Some(holder) = &self.holder {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{
+                HWND_TOP, SWP_NOACTIVATE, SetWindowPos,
+            };
+            // SAFETY: A window of this thread.
+            unsafe {
+                SetWindowPos(
+                    holder.0,
+                    HWND_TOP,
+                    place.left,
+                    place.top,
+                    (place.right - place.left).max(1),
+                    (place.bottom - place.top).max(1),
+                    SWP_NOACTIVATE,
+                )
+            };
+            place.right -= std::mem::take(&mut place.left);
+            place.bottom -= std::mem::take(&mut place.top);
+        }
         self.bridge.MoveAndResize(RectInt32 {
             x: place.left,
             y: place.top,
@@ -263,10 +326,9 @@ impl Island {
     /// Give the keyboard back to the ArcForge window.
     fn return_focus(&self) {
         // SAFETY: The owner belongs to this thread; a closed window fails.
-        let (before, after) = unsafe {
-            let before = SetFocus(self.owner);
-            (before, windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus())
-        };
+        let before = trace::focus_changes(|| unsafe { SetFocus(self.owner) });
+        // SAFETY: Reads the state of this thread.
+        let after = unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus() };
         eprintln!(
             "arcforge: keyboard from {before:?} to {:?}, now {after:?}, island {:?}",
             self.owner, self.window
