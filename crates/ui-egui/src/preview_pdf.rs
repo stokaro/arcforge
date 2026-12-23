@@ -230,7 +230,7 @@ impl PdfPreview {
                     let cached = found.and_then(|position| self.pages.remove(position));
                     match cached.as_ref().map(|(_, result)| result) {
                         Some(Ok(texture)) => {
-                            let extent = texture.size_vec2();
+                            let extent = texture.resolution_vec2();
                             let scale =
                                 (image_rect.width() / extent.x).min(image_rect.height() / extent.y);
                             let rect =
@@ -499,8 +499,8 @@ mod tests {
             let raster = render_with_deadline(&pdf.pages()[index], &cancel)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             phases.push(phase(name, started));
-            assert_eq!(raster.size, [1024, 1024]);
-            assert_eq!(raster.pixels[512 * 1024 + 512], color);
+            assert_eq!(raster.resolution(), [1024, 1024]);
+            assert_eq!(raster.pixels()[512 * 1024 + 512], color);
         }
         if include_scan {
             let started = Instant::now();
@@ -508,11 +508,11 @@ mod tests {
             let mut sample = phase("scan", started);
             match scan {
                 Ok(raster) => {
-                    assert_eq!(raster.size, [1024, 1024]);
+                    assert_eq!(raster.resolution(), [1024, 1024]);
                     let mut matching = 0;
                     for row in (64..1024).step_by(128) {
                         for column in (64..1024).step_by(128) {
-                            let pixel = raster.pixels[row * 1024 + column];
+                            let pixel = raster.pixels()[row * 1024 + column];
                             if pixel.g() > 170 && pixel.r() < 80 && pixel.b() < 80 {
                                 matching += 1;
                             }
@@ -623,9 +623,9 @@ mod tests {
                 .unwrap();
             let pdf = load_pdf(pdf_with_jpeg_scan(width, height, &jpeg)).unwrap();
             let raster = render_with_deadline(&pdf.pages()[0], &AtomicBool::new(false)).unwrap();
-            assert_eq!(raster.size, [200, 200]);
-            assert!(raster.pixels[100 * 200 + 50].r() < 64);
-            assert!(raster.pixels[100 * 200 + 150].r() > 240);
+            assert_eq!(raster.resolution(), [200, 200]);
+            assert!(raster.pixels()[100 * 200 + 50].r() < 64);
+            assert!(raster.pixels()[100 * 200 + 150].r() > 240);
         }
     }
 
@@ -655,8 +655,8 @@ mod tests {
         {
             let raster =
                 render_with_deadline(&pdf.pages()[index], &cancel).expect("page fits the limits");
-            assert_eq!(raster.size, [80, 120]);
-            assert_eq!(raster.pixels[4000], color);
+            assert_eq!(raster.resolution(), [80, 120]);
+            assert_eq!(raster.pixels()[4000], color);
         }
         assert!(load_pdf(Arc::new(b"%PDF-1.4\ninvalid".to_vec())).is_err());
     }

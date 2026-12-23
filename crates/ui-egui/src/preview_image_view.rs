@@ -83,7 +83,7 @@ impl ImageView {
         let (canvas, response) = ui.allocate_exact_size(available, Sense::drag());
         response
             .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "Archive image"));
-        let size = self.image_size(canvas, texture.size_vec2());
+        let size = self.image_size(canvas, texture.resolution_vec2());
         self.pan_canvas(&response, canvas, size);
         ui.painter().with_clip_rect(canvas).image(
             texture.id(),

@@ -241,10 +241,10 @@ fn check_cancel(cancel: &CancellationToken) -> io::Result<()> {
 }
 
 fn encode_image(file: std::fs::File, image: &egui::ColorImage) -> io::Result<()> {
-    let [width, height] = image.size.map(|side| side as u32);
+    let [width, height] = image.resolution().map(|side| side as u32);
     let mut output = BufWriter::new(file);
     let pixels: Vec<_> = image
-        .pixels
+        .pixels()
         .iter()
         .flat_map(egui::Color32::to_srgba_unmultiplied)
         .collect();

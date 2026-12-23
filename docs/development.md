@@ -144,7 +144,7 @@ Each bundle includes the repository documentation and applicable source-reuse no
 
 CI runs commands from the unpacked bundle and writes native evidence for its archive hash and source revision. A final job requires the complete six-target set of archives, checksums, and evidence, and on main and in a signed build the universal macOS bundle with evidence from an Apple silicon and an Intel Mac. Tag builds verify that set, attach only Windows/Linux files to a draft GitHub Release, and compare the downloaded public assets with the prepared files. macOS files remain a signed Actions handoff for the planned website channel; they are not public GitHub Release assets. The unsigned macOS bundles are the free edition, signed ad hoc ([editions](decisions/macos-distribution.md)). See [release verification](release.md) for the commands, separate build/public inventories, and limits of the evidence.
 
-The desktop enables the default fonts in egui/eframe 0.37. The bundle includes the [dependency terms](../licenses/dependencies.md), [original source notices](../licenses/dependency-source-notices.md), and [font licenses/metadata](../licenses/fonts/README.md), alongside the direct-source reuse notices. `cargo xtask notices` checks their hashes against Cargo.lock and the workspace configuration; `check` and `package` run that gate too.
+The desktop enables the default fonts in egui/eframe 0.38. The bundle includes the [dependency terms](../licenses/dependencies.md), [original source notices](../licenses/dependency-source-notices.md), and [font licenses/metadata](../licenses/fonts/README.md), alongside the direct-source reuse notices. `cargo xtask notices` checks their hashes against Cargo.lock and the workspace configuration; `check` and `package` run that gate too.
 
 After dependencies or features change, follow [license bundle regeneration](../licenses/README.md): install the pinned cargo-about 0.9.3 maintainer tool, populate the locked Cargo cache, run `python3 scripts/update_dependency_licenses.py`, review the result, and run `cargo xtask notices`. Normal builds use the committed snapshot and do not require Python or cargo-about.
 
@@ -178,7 +178,7 @@ the package names the registry's crate of the same name, without
 ArcForge's changes. Four dependencies of the published crates carry such
 changes, so the owner decided on 2026-12-18 and 2026-12-19 to publish
 them under ArcForge's prefix, with their license, authors and upstream
-links kept. The desktop-only patches (winit, eframe, egui-wgpu,
+links kept. The desktop-only patches (winit, eframe,
 accesskit_macos, smithay-clipboard, the PDF renderer) are not reached.
 
 | Package | Built from | Upstream | License | What upstream's crate lacks | Needed by |
