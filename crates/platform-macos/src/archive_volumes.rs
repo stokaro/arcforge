@@ -221,7 +221,8 @@ fn eject(view: &View, force: bool) -> io::Result<()> {
     }
     // The eject would fail, but only after its reads were lost.
     let busy = |text: String| io::Error::new(io::ErrorKind::ResourceBusy, text);
-    if let Some(program) = image::user(point) {
+    // Without an answer the eject finds out by itself.
+    if let Ok(Some(program)) = image::user(point, Instant::now() + image::LOOK_UP) {
         return Err(busy(format!(
             "\u{201c}{program}\u{201d} is using the archive folder."
         )));
@@ -347,11 +348,13 @@ impl Root {
         Ok(())
     }
 
-    /// The volumes that a program uses, and its name.
-    pub fn users(&self) -> Vec<(String, String)> {
+    /// The volumes that a program uses, each with the program's name. None
+    /// stands for a volume that may have one.
+    pub fn users(&self) -> Vec<(String, Option<String>)> {
+        let end = Instant::now() + image::LOOK_UP;
         let user = |view: &View| {
-            let program = image::user(&view.folder.path)?;
-            Some((view.folder.label.clone(), program))
+            let program = image::user(&view.folder.path, end).transpose()?;
+            Some((view.folder.label.clone(), program.ok()))
         };
         self.views.values().filter_map(user).collect()
     }

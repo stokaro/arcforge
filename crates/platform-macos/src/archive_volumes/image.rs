@@ -13,6 +13,9 @@ const POLL: Duration = Duration::from_millis(20);
 /// Attaching takes less than a second. Nothing in it waits for a decoder.
 const PATIENCE: Duration = Duration::from_secs(10);
 
+/// The user waits for the names of the programs that use a volume.
+pub(super) const LOOK_UP: Duration = Duration::from_secs(5);
+
 /// macOS 13 spells the options with one hyphen.
 fn dashes() -> &'static str {
     let version = Command::new("/usr/bin/sw_vers")
@@ -205,9 +208,9 @@ pub(super) fn eject(point: &Path) -> io::Result<()> {
     finish(diskutil(&["eject", name])?)
 }
 
-/// A program of this account that has something of the volume open, as far as
-/// it would prevent an eject.
-pub(super) fn user(point: &Path) -> Option<String> {
+/// Another program of this account that has something of the volume open, as
+/// far as it would prevent an eject. An error says that this is not known.
+pub(super) fn user(point: &Path, end: Instant) -> io::Result<Option<String>> {
     let mut child = Command::new("/usr/sbin/lsof")
         .args(["-n", "-P", "-w", "+c", "0", "-F", "pcfa", "+f", "--"])
         .arg(point)
@@ -215,28 +218,32 @@ pub(super) fn user(point: &Path) -> Option<String> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    // Another volume can make it wait. The eject finds out by itself.
-    let end = Instant::now() + PATIENCE;
-    while child.try_wait().ok()?.is_none() {
+        .spawn()?;
+    // Another volume can make it wait.
+    while child.try_wait()?.is_none() {
         if Instant::now() > end {
             let _ = child.kill();
-            break;
+            let _ = child.wait();
+            return Err(io::ErrorKind::TimedOut.into());
         }
         thread::sleep(POLL);
     }
-    let output = child.wait_with_output().ok()?;
-    using(&String::from_utf8_lossy(&output.stdout))
+    let output = child.wait_with_output()?;
+    let list = String::from_utf8_lossy(&output.stdout);
+    Ok(using(&list, std::process::id()))
 }
 
 /// Finder watches a folder with a descriptor that has no access mode. macOS
 /// ejects the volume all the same.
-fn using(list: &str) -> Option<String> {
+fn using(list: &str, own: u32) -> Option<String> {
+    let own = own.to_string();
+    let mut process = "";
     let mut name = "";
     let mut open = "";
     for line in list.lines() {
         match line.split_at_checked(1)? {
+            ("p", id) => process = id,
+            _ if process == own => {}
             ("c", command) => name = command,
             ("f", file) => {
                 open = file;
@@ -293,14 +300,17 @@ framework name  : DiskImages2
     #[test]
     fn a_program_with_an_open_file_uses_the_volume_and_a_watcher_does_not() {
         let watcher = "p1\ncFinder\nf12\na \nf13\na \n";
-        assert_eq!(using(watcher), None);
-        assert_eq!(using(""), None);
+        assert_eq!(using(watcher, 9), None);
+        assert_eq!(using("", 9), None);
         for (row, name) in [
             ("p2\nccp\nf3\nar\n", "cp"),
             ("p2\ncMy App\nfcwd\na \n", "My App"),
             ("p2\ncTool\nftxt\na \n", "Tool"),
         ] {
-            assert_eq!(using(&format!("{watcher}{row}")).as_deref(), Some(name));
+            let list = format!("{watcher}{row}");
+            assert_eq!(using(&list, 9).as_deref(), Some(name));
+            // This program does not wait for itself.
+            assert_eq!(using(&list, 2), None);
         }
     }
 

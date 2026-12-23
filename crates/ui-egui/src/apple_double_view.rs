@@ -22,6 +22,8 @@ use arcforge_core::archive::{
     write_apple_double_value,
 };
 
+#[cfg(target_os = "macos")]
+use super::WorkspaceCommand;
 use super::jobs::{PreparedDocument, PreviewLoad};
 use super::new_archive::platform_case;
 use super::row_menu::{MenuCommand, MenuEntry};
@@ -1315,6 +1317,8 @@ impl ArchiveWorkspace {
         let Some(key) = self.reveal_after_filter.take() else {
             return;
         };
+        #[cfg(target_os = "macos")]
+        let extract = std::mem::take(&mut self.extract_revealed);
         let Some(document) = self.document.clone() else {
             return;
         };
@@ -1325,6 +1329,26 @@ impl ArchiveWorkspace {
         {
             self.select_row_key(&key, egui::Modifiers::NONE, context);
             self.reveal_keyboard_row = Some(index);
+            #[cfg(target_os = "macos")]
+            if extract {
+                self.dispatch_command(WorkspaceCommand::ExtractSelected, context);
+            }
+        } else {
+            #[cfg(target_os = "macos")]
+            if extract {
+                self.error = Some("The list does not show this file. Use Extract All.".into());
+            }
+        }
+    }
+
+    /// Select the entry, also in another folder, and extract it.
+    #[cfg(target_os = "macos")]
+    pub(super) fn extract_entry(&mut self, entry: EntryId, context: &egui::Context) {
+        self.reveal_after_filter = None;
+        self.reveal_entry(entry, context);
+        self.extract_revealed = self.reveal_after_filter.is_some();
+        if !self.extract_revealed && self.selected == Some(entry) {
+            self.dispatch_command(WorkspaceCommand::ExtractSelected, context);
         }
     }
 }

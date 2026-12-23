@@ -75,15 +75,26 @@ pub struct FolderSession {
     /// Give the programs that wait for this entry an error.
     #[cfg(target_os = "macos")]
     pub stop_read: fn(&MountKey, u64),
-    /// The programs that use a folder, each with the archive's name first.
+    /// The folders that quitting would take away from a program. A folder
+    /// that still opens is given up for the answer.
     #[cfg(target_os = "macos")]
-    pub users: fn() -> Vec<(String, String)>,
+    pub users: fn() -> Vec<FolderUser>,
     /// Archives that changed while they were open as a folder.
     #[cfg(target_os = "macos")]
     pub changed: fn() -> Vec<ChangedFolder>,
     /// The user has seen that this archive changed.
     #[cfg(target_os = "macos")]
     pub dismiss: fn(&Path),
+}
+
+/// A folder that a program uses.
+#[cfg(target_os = "macos")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FolderUser {
+    /// The archive's name.
+    pub label: String,
+    /// None if ArcForge could not find out whether there is one.
+    pub program: Option<String>,
 }
 
 /// An archive that is not the file any more that its folder showed.
@@ -476,8 +487,10 @@ impl ArchiveWorkspace {
                                 1 => "Opened a read-only folder. 1 entry omitted.".into(),
                                 n => format!("Opened a read-only folder. {n} entries omitted."),
                             };
-                            if cfg!(any(target_os = "macos", windows)) && omitted > 0 {
+                            if cfg!(windows) && omitted > 0 {
                                 message.push_str(" Use Extract for protected or large files.");
+                            } else if cfg!(target_os = "macos") && omitted > 0 {
+                                message.push_str(" Use Extract for protected files.");
                             }
                             if password.is_some() {
                                 message.push_str(" Unmount to end access to protected files.");

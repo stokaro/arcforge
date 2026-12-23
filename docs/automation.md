@@ -161,26 +161,28 @@ the next time you open a folder. See [storage and cleanup](architecture.md#read-
 
 1. Open a saved archive in ArcForge and choose **File › Open as Folder in
    Finder**. ArcForge shows it as a read-only volume and opens its window.
-   The first listing of a large archive takes a while. ArcForge shows how
-   many entries are ready, and **Stop** cancels.
+   A large compressed archive takes a while to open, and **Stop** cancels.
 2. Browse, copy or open the files as on any disk. To change one, extract it.
    A file that comes late in a solid or compressed archive has to be decoded
    first, and Finder shows nothing meanwhile. ArcForge then says which file a
    program waits for and how far it is. **Stop** gives that program an error.
-   **Extract…** takes the file out with ArcForge instead. macOS itself gives
-   up after about ten minutes, but the next attempt finds the data.
+   **Extract…** takes the file out with ArcForge, while the program goes on
+   waiting. macOS itself gives up after about ten minutes, but the next
+   attempt finds the data.
 3. Eject the volume in Finder, or choose **File › Archive Folders**, the
    archive and **Eject**. **Show in Finder** opens its window again.
 
 If a program still uses the volume, ArcForge names it and asks. **Try Again**
 is for after you have closed the file. **Eject Anyway** takes the volume away
 from the program, which can then lose what it was reading. Quitting ArcForge
-ejects all its volumes, and asks first if a program uses one. Closing a window
-leaves the volume open as long as ArcForge has another window.
+ejects all its volumes. It asks first if a program uses one, or if it cannot
+find that out. Closing a window leaves the volume open as long as ArcForge has
+another window.
 
 To get the volume whenever you open an archive from Finder with ArcForge,
 turn on **Settings › General › Show archives from Finder as folders**. The
-ArcForge window opens too. The setting does not change which application
+ArcForge window opens too. An archive in which every file needs a password
+opens only in that window. The setting does not change which application
 opens your archives.
 
 If the archive is replaced or changed, reads of the volume fail, so no program

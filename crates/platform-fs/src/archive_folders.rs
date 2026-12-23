@@ -88,11 +88,21 @@ pub struct LongRead {
     pub total: u64,
 }
 
+/// The version of an archive that a folder shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FolderOrigin {
+    pub path: PathBuf,
+    /// The metadata revision.
+    pub revision: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MountedArchive {
     pub key: MountKey,
     /// The archive's filename, or the mount point's name for an older helper.
     pub label: String,
+    /// Known for a folder that this program has opened itself.
+    pub origin: Option<FolderOrigin>,
     /// Only macOS needs it. File Explorer shows its own progress.
     pub read: Option<LongRead>,
 }

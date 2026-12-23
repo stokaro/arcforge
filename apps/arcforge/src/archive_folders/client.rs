@@ -4,13 +4,15 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
+#[cfg(target_os = "macos")]
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError, Weak, mpsc};
 use std::time::{Duration, Instant};
 
-use arcforge_platform_fs::archive_folders::{LongRead, MountKey, MountedArchive};
-#[cfg(target_os = "macos")]
-use arcforge_ui_egui::ChangedFolder;
+use arcforge_platform_fs::archive_folders::{FolderOrigin, LongRead, MountKey, MountedArchive};
 use arcforge_ui_egui::FolderClose;
+#[cfg(target_os = "macos")]
+use arcforge_ui_egui::{ChangedFolder, FolderUser};
 use serde_json::{Value, json};
 
 const DISCONNECTED: &str = "The archive folder helper stopped. Open the archive folder again.";
@@ -27,6 +29,10 @@ static LIST: Mutex<Weak<Listing>> = Mutex::new(Weak::new());
 /// A read has to stop while another command waits for its answer.
 #[cfg(target_os = "macos")]
 static INPUT: Mutex<Weak<Input>> = Mutex::new(Weak::new());
+/// Counts the times that ArcForge was about to quit. An open does not go on
+/// then, because the helper answers one command after the other.
+#[cfg(target_os = "macos")]
+static QUITTING: AtomicU64 = AtomicU64::new(0);
 /// Shown until the user has answered, also after the last folder is gone.
 #[cfg(target_os = "macos")]
 static CHANGED: Mutex<Vec<ChangedFolder>> = Mutex::new(Vec::new());
@@ -35,16 +41,31 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// What the helper told last. The two parts come in separate lines.
+/// What the helper told last. The two parts come in separate lines. The
+/// origins are from this side, the last ones first.
 #[derive(Default)]
 struct Listing {
     folders: Mutex<Vec<MountedArchive>>,
     reads: Mutex<Vec<(u64, LongRead)>>,
+    origins: Mutex<Vec<(u64, FolderOrigin)>>,
 }
 
 impl Listing {
+    fn opened(&self, id: u64, origin: FolderOrigin) {
+        let mut origins = lock(&self.origins);
+        origins.retain(|(other, _)| *other != id);
+        origins.insert(0, (id, origin));
+        // More than are ever open. The ID of a closed folder never returns.
+        origins.truncate(2 * super::MAX_FOLDERS);
+    }
+
     fn rows(&self) -> Vec<MountedArchive> {
         let mut rows = lock(&self.folders).clone();
+        for (id, origin) in &*lock(&self.origins) {
+            if let Some(row) = rows.iter_mut().find(|row| row.key.id == *id) {
+                row.origin = Some(origin.clone());
+            }
+        }
         for (id, read) in &*lock(&self.reads) {
             if let Some(row) = rows.iter_mut().find(|row| row.key.id == *id) {
                 row.read = Some(read.clone());
@@ -75,6 +96,7 @@ fn listing(value: &Value) -> Option<Vec<MountedArchive>> {
             Some(MountedArchive {
                 key: key(row)?,
                 label: row["label"].as_str()?.to_owned(),
+                origin: None,
                 read: None,
             })
         })
@@ -319,6 +341,15 @@ pub(super) fn open(
     let path = path
         .to_str()
         .ok_or("ArcForge cannot open an archive with this path as a folder.")?;
+    #[cfg(target_os = "macos")]
+    let quitting = QUITTING.load(Ordering::Relaxed);
+    #[cfg(target_os = "macos")]
+    let check = &|| {
+        if QUITTING.load(Ordering::Relaxed) != quitting {
+            return Err("The folder was not opened, because ArcForge was about to quit.".into());
+        }
+        check()
+    };
     let mut guard = acquire(check)?;
     let client = match guard.as_mut() {
         Some(client) => client,
@@ -331,7 +362,17 @@ pub(super) fn open(
         check,
         report,
     )?;
+    if let Some(error) = result["error"].as_str() {
+        return Err(error.to_owned());
+    }
     let folder = key(&result).ok_or(DISCONNECTED)?;
+    if let Some(list) = lock(&LIST).upgrade() {
+        let origin = FolderOrigin {
+            path: path.into(),
+            revision: revision.to_owned(),
+        };
+        list.opened(folder.id, origin);
+    }
     #[cfg(target_os = "macos")]
     dismiss(Path::new(path));
     if let Err(error) = client.show(&folder, check) {
@@ -377,10 +418,11 @@ pub(super) fn stop_read(key: &MountKey, entry: u64) {
     }
 }
 
-/// The folders that a program uses, with its name. A helper that is gone or
-/// busy names none.
+/// The folders that a program uses or, as far as ArcForge can tell, may use.
+/// The user is about to quit, so a folder that still opens gives way.
 #[cfg(target_os = "macos")]
-pub(super) fn users() -> Vec<(String, String)> {
+pub(super) fn users() -> Vec<FolderUser> {
+    QUITTING.fetch_add(1, Ordering::Relaxed);
     let until = Instant::now() + Duration::from_secs(5);
     let patient = || {
         if Instant::now() < until {
@@ -389,14 +431,29 @@ pub(super) fn users() -> Vec<(String, String)> {
             Err(DISCONNECTED.to_owned())
         }
     };
-    acquire(&patient)
-        .and_then(|mut guard| match guard.as_mut() {
-            Some(client) => client.request(json!({"users": true}), &patient),
-            None => Err(STALE.into()),
-        })
+    // The helper gives up on a slow volume by itself.
+    let reply = acquire(&patient).and_then(|mut guard| match guard.as_mut() {
+        Some(client) => client.request(json!({"users": true}), &|| Ok(())),
+        None => Ok(json!({"users": []})),
+    });
+    reply
         .ok()
-        .and_then(|reply| serde_json::from_value(reply["users"].clone()).ok())
-        .unwrap_or_default()
+        .and_then(|reply| known_users(&reply["users"]))
+        .unwrap_or_else(|| {
+            // A helper that is gone has no folders either.
+            let unknown = |row: MountedArchive| FolderUser {
+                label: row.label,
+                program: None,
+            };
+            snapshot().into_iter().map(unknown).collect()
+        })
+}
+
+#[cfg(target_os = "macos")]
+fn known_users(rows: &Value) -> Option<Vec<FolderUser>> {
+    let row = |(label, program)| FolderUser { label, program };
+    let rows: Vec<(String, Option<String>)> = serde_json::from_value(rows.clone()).ok()?;
+    Some(rows.into_iter().map(row).collect())
 }
 
 pub(crate) fn shutdown() {
@@ -475,6 +532,41 @@ mod tests {
             dismiss(path);
             assert!(!noted(super::changed()));
         }
+    }
+
+    #[test]
+    fn a_folder_keeps_the_origin_that_this_program_opened() {
+        let list = Listing::default();
+        let origin = |n: u64| FolderOrigin {
+            path: format!("/archives/{n}.zip").into(),
+            revision: n.to_string(),
+        };
+        for n in 1..=100 {
+            list.opened(n, origin(n));
+        }
+        list.opened(99, origin(7));
+        assert!(lock(&list.origins).len() <= 2 * super::super::MAX_FOLDERS);
+        let path = std::env::temp_dir();
+        let rows = json!([
+            {"id":99, "path":path.join("A.zip"), "label":"A.zip"},
+            {"id":1, "path":path.join("B.zip"), "label":"B.zip"}
+        ]);
+        *lock(&list.folders) = listing(&rows).unwrap();
+        let rows = list.rows();
+        assert_eq!(rows[0].origin, Some(origin(7)));
+        assert_eq!(rows[1].origin, None);
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_folder_without_an_answer_may_be_in_use() {
+        let rows = json!([["One.zip", "cp"], ["Two.zip", null]]);
+        let users = known_users(&rows).unwrap();
+        assert_eq!(users[0].program.as_deref(), Some("cp"));
+        assert_eq!(users[1].program, None);
+        assert_eq!(users[1].label, "Two.zip");
+        // An error has no list.
+        assert!(known_users(&json!({"error": "Defect"})["users"]).is_none());
     }
 
     #[test]

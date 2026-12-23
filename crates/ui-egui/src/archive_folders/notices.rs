@@ -5,7 +5,7 @@ use arcforge_core::archive::{EntryId, escape_display};
 use arcforge_platform_fs::archive_folders::{LongRead, MountKey, MountedArchive};
 
 use super::{ChangedFolder, FolderSession, Integration};
-use crate::{ArchiveWorkspace, WorkspaceCommand};
+use crate::ArchiveWorkspace;
 
 fn waiting(read: &LongRead) -> String {
     let name = escape_display(&read.name);
@@ -29,7 +29,7 @@ fn changed(folder: &ChangedFolder) -> String {
 }
 
 impl ArchiveWorkspace {
-    fn folder_session(&self) -> Option<FolderSession> {
+    pub(super) fn folder_session(&self) -> Option<FolderSession> {
         match &self.archive_folders.integration {
             Integration::Available(actions) => actions.session,
             _ => None,
@@ -62,12 +62,13 @@ impl ArchiveWorkspace {
 
     /// The entry a program waits for, if this window shows its archive.
     fn awaited_entry(&self, folder: &MountedArchive, read: &LongRead) -> Option<EntryId> {
+        let origin = folder.origin.as_ref()?;
         let document = self.document.as_ref()?;
-        let label = document.source.path().file_name()?.to_str()?;
-        let id = read.entry;
-        let entry = document.entry(id)?;
-        let name = entry.name.display.rsplit('/').next()?;
-        (label == folder.label && name == read.name && !self.source_changed).then_some(id)
+        let source = &document.source;
+        document.entry(read.entry)?;
+        let same = std::path::absolute(source.path()).ok()? == origin.path
+            && source.metadata_revision == origin.revision;
+        (same && !self.source_changed && !self.levels.is_nested()).then_some(read.entry)
     }
 
     /// Whether there is something about a folder to show. The status bar is
@@ -75,12 +76,18 @@ impl ArchiveWorkspace {
     pub(crate) fn has_folder_rows(&self) -> bool {
         let folders = &self.archive_folders;
         folders.pending.is_some()
+            || folders.looks_for_users()
             || folders.notice.as_ref() == Some(&self.status)
             || folders.mounts.iter().any(|folder| folder.read.is_some())
             || (self.folder_session()).is_some_and(|session| !(session.changed)().is_empty())
     }
 
     pub(crate) fn folder_rows(&mut self, ui: &mut egui::Ui) {
+        if self.archive_folders.looks_for_users() {
+            ui.spinner();
+            ui.small("Checking whether programs are using the archive folders…");
+            ui.separator();
+        }
         let folders = &self.archive_folders.mounts;
         let row = folders
             .iter()
@@ -102,10 +109,10 @@ impl ArchiveWorkspace {
                     .on_hover_text("Extract the file with ArcForge, which has no time limit")
                     .clicked()
                 {
-                    self.stop_folder_read(&folder.key, read.entry);
+                    // The program goes on waiting. Only the user knows
+                    // whether it still has to.
                     let context = ui.ctx().clone();
-                    self.reveal_entry(entry, &context);
-                    self.dispatch_command(WorkspaceCommand::ExtractSelected, &context);
+                    self.extract_entry(entry, &context);
                 }
             }
             ui.small(&text).on_hover_text(&text);
@@ -123,7 +130,7 @@ impl ArchiveWorkspace {
                     .on_hover_text("Open the changed archive as a folder in Finder")
                     .clicked()
             {
-                (session.dismiss)(&folder.path);
+                // The notice goes when the new version is there.
                 self.folder_request = Some(folder.path.clone());
             }
             if ui.small_button("Dismiss").clicked() {

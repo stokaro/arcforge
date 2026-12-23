@@ -11,7 +11,7 @@ mod apple_double_view;
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 mod archive_folders;
 #[cfg(target_os = "macos")]
-pub use archive_folders::ChangedFolder;
+pub use archive_folders::{ChangedFolder, FolderUser};
 #[cfg(any(target_os = "macos", windows))]
 pub use archive_folders::{FolderClose, FolderSession};
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
@@ -911,6 +911,9 @@ pub struct ArchiveWorkspace {
     /// A row Show AppleDouble File or Show “name” selects once the list
     /// shows its folder (#554).
     reveal_after_filter: Option<RowKey>,
+    /// Extract the entry as soon as it is selected.
+    #[cfg(target_os = "macos")]
+    extract_revealed: bool,
     /// What the inspector read of the document's AppleDouble files (#554).
     apple_double: apple_double_view::AppleDoubleViews,
     /// The height of the selected item's macOS metadata section last frame,
@@ -1498,6 +1501,8 @@ impl ArchiveWorkspace {
             rename_in_flight: None,
             select_after_rename: None,
             reveal_after_filter: None,
+            #[cfg(target_os = "macos")]
+            extract_revealed: false,
             apple_double: apple_double_view::AppleDoubleViews::default(),
             apple_double_section_height: 0.0,
             command_after_rename: None,
@@ -3071,7 +3076,9 @@ impl ArchiveWorkspace {
             WorkspaceCommand::Save => self.save(context),
             WorkspaceCommand::SaveAs => self.request_save_as(),
             WorkspaceCommand::ConvertArchive => self.choose_conversion_destination(context),
-            WorkspaceCommand::ReopenArchive => self.reopen(context),
+            WorkspaceCommand::ReopenArchive => {
+                self.reopen(context);
+            }
             WorkspaceCommand::FilenameEncoding if self.toolbar_state().can_filename_encoding => {
                 self.begin_filename_review(
                     filename_review::ReviewPurpose::Interpretation,

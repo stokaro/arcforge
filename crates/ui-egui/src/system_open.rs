@@ -419,9 +419,17 @@ impl ArchiveWorkspace {
             .document
             .as_ref()
             .is_some_and(|document| document.source.path() == source);
+        // The user has only opened the file again.
+        #[cfg(target_os = "macos")]
+        let quiet = action == ArchiveFileAction::AlsoAsFolder;
+        #[cfg(not(target_os = "macos"))]
+        let quiet = false;
         if self.file_manager_action.is_some() {
-            self.error =
-                Some("A file manager action is already waiting for this archive to open.".into());
+            if !quiet {
+                self.error = Some(
+                    "A file manager action is already waiting for this archive to open.".into(),
+                );
+            }
         } else if open && !self.levels.is_nested() {
             self.run_file_manager_action(action, context);
         } else if let Some(request) = self.system_open.as_mut().filter(|request| {
@@ -443,7 +451,7 @@ impl ArchiveWorkspace {
         {
             self.file_manager_action =
                 Some(PendingFileAction::Opening(source.to_path_buf(), action));
-        } else {
+        } else if !quiet {
             self.error = Some("Finish the current task or return to the outermost archive, then try the file manager action again.".into());
         }
         context.request_repaint();
@@ -454,15 +462,23 @@ impl ArchiveWorkspace {
         let command = match action {
             #[cfg(target_os = "macos")]
             ArchiveFileAction::AlsoAsFolder => {
-                if !self.can_open_as_folder() {
+                // Its folder would be empty.
+                let locked = self.document.as_ref().is_some_and(|document| {
+                    let totals = &document.properties.archive;
+                    totals.files > 0 && totals.encrypted_entries >= totals.files
+                });
+                if locked || !self.can_open_as_folder() {
                     return;
                 }
                 super::WorkspaceCommand::OpenAsFolder
             }
             #[cfg(target_os = "macos")]
             ArchiveFileAction::NewVersionAsFolder => {
-                self.source_changed = true;
-                self.reopen(context);
+                let known = std::mem::replace(&mut self.source_changed, true);
+                if !self.reopen(context) {
+                    self.source_changed = known;
+                    return;
+                }
                 self.file_manager_action = Some(PendingFileAction::Reloading(
                     ArchiveFileAction::OpenAsFolder,
                 ));

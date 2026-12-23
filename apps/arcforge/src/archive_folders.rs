@@ -92,6 +92,10 @@ impl Origins {
     fn report(&mut self, root: &Root) -> io::Result<()> {
         for id in root.lost() {
             if let Some(origin) = self.0.remove(&id) {
+                // The user has the new version already.
+                if self.shows(&origin.path, |id| root.is_current(id)) {
+                    continue;
+                }
                 let replaced = origin.path.try_exists().unwrap_or(false);
                 send(&json!({ "changed": {
                     "label": origin.label, "path": origin.path, "replaced": replaced,
@@ -99,6 +103,11 @@ impl Origins {
             }
         }
         Ok(())
+    }
+
+    fn shows(&self, path: &Path, current: impl Fn(u64) -> bool) -> bool {
+        let mut open = self.0.iter();
+        open.any(|(id, origin)| origin.path == path && current(*id))
     }
 
     /// The folder that already shows this view of the archive.
@@ -415,5 +424,26 @@ pub(super) fn serve() -> ExitCode {
             eprintln!("ArcForge archive folder helper. {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_version_that_is_open_already_needs_no_notice() {
+        let path = Path::new("/archives/Old.zip");
+        let origin = |path: &Path| Origin {
+            label: "Old.zip".into(),
+            path: path.into(),
+            view: [Value::Null, Value::Null],
+        };
+        let mut origins = Origins::default();
+        origins.0.insert(2, origin(path));
+        assert!(origins.shows(path, |id| id == 2));
+        // The other folder shows an old version too.
+        assert!(!origins.shows(path, |_| false));
+        assert!(!origins.shows(Path::new("/archives/New.zip"), |_| true));
     }
 }

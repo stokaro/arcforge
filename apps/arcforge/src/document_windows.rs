@@ -693,6 +693,9 @@ impl DocumentDesktop {
             // An open in the background shows nothing in front.
             #[cfg(target_os = "macos")]
             if resolved.as_folders && request.activated {
+                if let Some((_, window)) = self.window_holding(&path, resolved) {
+                    window.workspace.note_repeated_system_open();
+                }
                 let action = ArchiveFileAction::AlsoAsFolder;
                 self.also_as_folder(path, action, resolved, context);
                 continue;
@@ -980,5 +983,76 @@ mod tests {
         assert!(!resolved.same_source(&first, &second));
         assert!(resolved.same_source(&first, &link));
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Finder writes the time of the open into the file.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_repeated_open_as_a_folder_does_not_look_like_a_change() {
+        use std::sync::Mutex;
+        use std::time::{Duration, Instant, UNIX_EPOCH};
+        static CHECKED: Mutex<Option<Result<(), String>>> = Mutex::new(None);
+        let work = std::env::temp_dir().join(format!("arcforge-reopen-{}", std::process::id()));
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::write(work.join("One.txt"), b"one").unwrap();
+        let run = |program: &str, args: &[&str]| {
+            let mut command = std::process::Command::new(program);
+            let status = command.args(args).current_dir(&work).status();
+            assert!(status.unwrap().success(), "{program}");
+        };
+        run("/usr/bin/zip", &["-q", "One.zip", "One.txt"]);
+        let path = work.join("One.zip");
+        let mut desktop = DocumentDesktop::new(
+            DesktopApp::default(),
+            None,
+            OpenRequestRouter::default(),
+            SystemRequest::default(),
+        );
+        let context = egui::Context::default();
+        let workspace = &mut desktop.root.workspace;
+        workspace.set_archive_folders(
+            |path, _, check, _| {
+                let now = UNIX_EPOCH.elapsed().unwrap();
+                let mut stamp = Vec::new();
+                stamp.extend((now.as_secs() as i64).to_le_bytes());
+                stamp.extend(i64::from(now.subsec_nanos()).to_le_bytes());
+                let hex: String = stamp.iter().map(|byte| format!("{byte:02x}")).collect();
+                let written = std::process::Command::new("/usr/bin/xattr")
+                    .args(["-wx", "com.apple.lastuseddate#PS", &hex])
+                    .arg(path)
+                    .status();
+                assert!(written.unwrap().success());
+                *CHECKED.lock().unwrap() = Some(check());
+                Ok(0)
+            },
+            |_, _| Ok(()),
+        );
+        workspace.open_files_from_system(vec![path.clone()], 0, &context);
+        let end = Instant::now() + Duration::from_secs(20);
+        while !desktop.root.workspace.toolbar_state().can_open_as_folder {
+            desktop.root.workspace.poll_background(&context);
+            assert!(Instant::now() < end, "the archive does not open");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // Later stamps are changes of the file, unless Finder opens it.
+        std::thread::sleep(Duration::from_millis(1200));
+        let mut resolved = ResolvedRequests::resolve(Vec::new(), vec![path.clone()]);
+        resolved.as_folders = true;
+        let request = SystemRequest {
+            paths: vec![path],
+            activated: true,
+            ..Default::default()
+        };
+        desktop.open_request(request, &resolved, &context);
+        assert!(desktop.children.is_empty());
+        let checked = loop {
+            if let Some(checked) = CHECKED.lock().unwrap().take() {
+                break checked;
+            }
+            assert!(Instant::now() < end, "the folder does not open");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        std::fs::remove_dir_all(&work).unwrap();
+        assert_eq!(checked, Ok(()));
     }
 }

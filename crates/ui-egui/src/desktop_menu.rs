@@ -1233,66 +1233,85 @@ impl ArchiveWorkspace {
         focus
     }
 
+    /// The names of the open folders for a menu, in their order.
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+    pub fn archive_folder_titles(&self) -> Vec<String> {
+        let mounts = &self.archive_folders.mounts;
+        // Filenames are data. Preserve their case on every desktop.
+        // Case variants need not be adjacent in the sorted list.
+        let mut counts = std::collections::BTreeMap::new();
+        let mut paths = std::collections::BTreeMap::new();
+        for mount in mounts {
+            let key = arcforge_core::archive::escape_display(&mount.label).to_lowercase();
+            *counts.entry(key).or_insert(0_usize) += 1;
+            let path = mount.origin.as_ref().map(|origin| &origin.path);
+            *paths.entry(path).or_insert(0_usize) += 1;
+        }
+        let title = |mount: &arcforge_platform_fs::archive_folders::MountedArchive| {
+            let mut label = arcforge_core::archive::escape_display(&mount.label);
+            let duplicate = counts.get(&label.to_lowercase()).is_some_and(|&n| n > 1);
+            // The recent archives look the same.
+            if duplicate
+                && let Some(origin) = &mount.origin
+                && paths.get(&Some(&origin.path)) == Some(&1)
+            {
+                return super::native_path::bounded(&origin.path);
+            }
+            let shortened = label.chars().count() > 44;
+            if shortened {
+                let end: String = label.chars().rev().take(15).collect();
+                label = label
+                    .chars()
+                    .take(28)
+                    .chain(['…'])
+                    .chain(end.chars().rev())
+                    .collect();
+            }
+            if (shortened || duplicate)
+                && let Some(name) = mount.key.path.file_name()
+            {
+                label.push_str(" — ");
+                label.push_str(&arcforge_core::archive::escape_display(
+                    &name.to_string_lossy(),
+                ));
+            }
+            label
+        };
+        mounts.iter().map(title).collect()
+    }
+
     #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     fn mounted_archives_menu(&self) -> MenuEntry {
         let mounts = &self.archive_folders.mounts;
         let enabled = !mounts.is_empty() && self.workspace_idle() && !self.blocks_selection;
-        // Filenames are data. Preserve their case on every desktop.
-        // Case variants need not be adjacent in the sorted list.
-        let mut counts = std::collections::BTreeMap::new();
-        for mount in mounts {
-            let key = arcforge_core::archive::escape_display(&mount.label).to_lowercase();
-            *counts.entry(key).or_insert(0_usize) += 1;
-        }
         let entries = mounts
             .iter()
-            .map(|mount| {
-                let mut label = arcforge_core::archive::escape_display(&mount.label);
-                let duplicate = counts.get(&label.to_lowercase()).is_some_and(|&n| n > 1);
-                let shortened = label.chars().count() > 44;
-                if shortened {
-                    let end: String = label.chars().rev().take(15).collect();
-                    label = label
-                        .chars()
-                        .take(28)
-                        .chain(['…'])
-                        .chain(end.chars().rev())
-                        .collect();
-                }
-                if (shortened || duplicate)
-                    && let Some(name) = mount.key.path.file_name()
-                {
-                    label.push_str(" — ");
-                    label.push_str(&arcforge_core::archive::escape_display(
-                        &name.to_string_lossy(),
-                    ));
-                }
-                MenuEntry::Submenu {
-                    title: label,
-                    enabled,
-                    entries: vec![
-                        action(
-                            if cfg!(target_os = "macos") {
-                                "Show in Finder"
-                            } else {
-                                "Open Folder"
-                            },
-                            enabled,
-                            Command::OpenMountedFolder(mount.key.clone()),
-                        ),
-                        action(
-                            if cfg!(windows) {
-                                "Close Folder"
-                            } else if cfg!(target_os = "macos") {
-                                "Eject"
-                            } else {
-                                "Unmount"
-                            },
-                            enabled,
-                            Command::UnmountArchive(mount.key.clone()),
-                        ),
-                    ],
-                }
+            .zip(self.archive_folder_titles())
+            .map(|(mount, title)| MenuEntry::Submenu {
+                title,
+                enabled,
+                entries: vec![
+                    action(
+                        if cfg!(target_os = "macos") {
+                            "Show in Finder"
+                        } else {
+                            "Open Folder"
+                        },
+                        enabled,
+                        Command::OpenMountedFolder(mount.key.clone()),
+                    ),
+                    action(
+                        if cfg!(windows) {
+                            "Close Folder"
+                        } else if cfg!(target_os = "macos") {
+                            "Eject"
+                        } else {
+                            "Unmount"
+                        },
+                        enabled,
+                        Command::UnmountArchive(mount.key.clone()),
+                    ),
+                ],
             })
             .collect();
         let title = if cfg!(target_os = "linux") {

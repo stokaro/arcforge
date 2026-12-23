@@ -51,6 +51,7 @@ const QUIET: Duration = Duration::from_secs(5);
 struct Wait {
     entry: EntryId,
     readers: usize,
+    /// The last time that a read of this file ended.
     since: Instant,
     decoded: u64,
     total: u64,
@@ -76,6 +77,9 @@ impl Drop for Waiting<'_> {
         let mut waits = lock(self.waits);
         if let Some(wait) = waits.running.get_mut(&self.item) {
             wait.readers -= 1;
+            // The kernel asks for several parts at a time. A copy that goes
+            // on is no wait.
+            wait.since = Instant::now();
             if wait.readers == 0 {
                 waits.running.remove(&self.item);
             }
@@ -93,12 +97,7 @@ impl Waits {
         now: Instant,
     ) -> Result<Waiting<'a>, ArchiveError> {
         let mut all = lock(waits);
-        all.stopped
-            .retain(|_, last| now.duration_since(*last) < QUIET);
-        if let Some(last) = all.stopped.get_mut(&item) {
-            *last = now;
-            return Err(ArchiveError::Cancelled);
-        }
+        all.refuse(item, now)?;
         let wait = all.running.entry(item).or_insert_with(|| Wait {
             entry,
             readers: 0,
@@ -118,6 +117,19 @@ impl Waits {
             item,
             cancel,
         })
+    }
+
+    /// Fail for a file that the user has just stopped.
+    fn refuse(&mut self, item: ItemId, now: Instant) -> Result<(), ArchiveError> {
+        self.stopped
+            .retain(|_, last| now.duration_since(*last) < QUIET);
+        match self.stopped.get_mut(&item) {
+            Some(last) => {
+                *last = now;
+                Err(ArchiveError::Cancelled)
+            }
+            None => Ok(()),
+        }
     }
 
     fn report(&mut self, item: ItemId, at: &FolderReadProgress<'_>) {
@@ -433,7 +445,11 @@ impl Opened {
             let mut mode = lock(&file.mode);
             match &*mode {
                 Some(mode) => mode.clone(),
-                None => mode.insert(self.choose(&file, offset, cancel)?).clone(),
+                None => {
+                    // A decoder starts here.
+                    lock(&self.waits).refuse(item, Instant::now())?;
+                    mode.insert(self.choose(&file, offset, cancel)?).clone()
+                }
             }
         };
         if let Mode::Direct(member) = mode {
@@ -582,6 +598,13 @@ mod tests {
         found
     }
 
+    fn item(archive: &Archive, at: u64) -> ItemId {
+        match archive.opened().decoder.volume.part(at, 1) {
+            Some(VolumePart::File { item, .. }) => item,
+            _ => panic!("no file is there"),
+        }
+    }
+
     /// The disk image server asks like this, with short answers.
     fn read(archive: &Archive, at: u64, length: u64) -> io::Result<Vec<u8>> {
         let mut out = Vec::new();
@@ -708,6 +731,56 @@ mod tests {
         assert!(running.is_cancelled());
         archive.resume();
         assert!(!lock(&archive.cancel).is_cancelled());
+    }
+
+    #[test]
+    fn a_copy_that_goes_on_is_no_wait() {
+        let work = Work::new();
+        work.write(&[("One.txt", b"one")]);
+        work.run("/usr/bin/zip", &["-q", "One.zip", "One.txt"]);
+        let archive = work.load("One.zip");
+        let item = item(&archive, files(&archive)["One.txt"].0);
+        let waits = Mutex::new(Waits::default());
+        let cancel = CancellationToken::new();
+        let begin = || Waits::begin(&waits, item, 0, &cancel, Instant::now()).unwrap();
+        let since = || lock(&waits).running[&item].since;
+        let first = begin();
+        let start = since();
+        std::thread::sleep(Duration::from_millis(5));
+        let second = begin();
+        assert_eq!(since(), start);
+        // The kernel has asked for the next part before it gets this one.
+        drop(first);
+        assert!(since() > start);
+        drop(second);
+        assert!(lock(&waits).running.is_empty());
+    }
+
+    #[test]
+    fn a_stopped_file_starts_no_decoder_until_its_program_gives_up() {
+        let work = Work::new();
+        let large = noise(LARGE);
+        work.write(&[("Large.bin", &large)]);
+        work.run("/usr/bin/zip", &["-q", "-1", "Packed.zip", "Large.bin"]);
+        let archive = work.load("Packed.zip");
+        let (at, _) = files(&archive)["Large.bin"];
+        let item = item(&archive, at);
+        let file = archive.opened().file(item).unwrap();
+        let start = Instant::now();
+        let cancel = CancellationToken::new();
+        let wait = Waits::begin(&archive.waits, item, file.entry, &cancel, start).unwrap();
+        assert!(archive.long_read(start).is_none());
+        let long = archive.long_read(start + LONG).unwrap();
+        assert_eq!((long.entry, long.name.as_str()), (file.entry, "Large.bin"));
+        archive.stop_read(file.entry, start);
+        assert!(wait.cancel.is_cancelled() && !cancel.is_cancelled());
+        drop(wait);
+        assert!(archive.long_read(start + LONG).is_none());
+        // The program asks again at once.
+        assert!(archive.read(at, 1 << 20).is_err());
+        assert!(lock(&file.mode).is_none());
+        lock(&archive.waits).stopped.clear();
+        assert!(archive.read(at, 1 << 20).unwrap() == large[..1 << 20]);
     }
 
     #[test]

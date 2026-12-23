@@ -1057,13 +1057,14 @@ impl ArchiveWorkspace {
     /// Revert to Saved, or Reopen after a source conflict. With staged edits
     /// after a conflict, first try to keep them on a file whose entries and
     /// headers are unchanged. Otherwise Revert asks before discarding edits.
-    pub(super) fn reopen(&mut self, context: &egui::Context) {
+    /// Read the archive again. False if this window cannot do it now.
+    pub(super) fn reopen(&mut self, context: &egui::Context) -> bool {
         if self.edit_pending
             || self.transition.is_some()
             || self.document.is_none()
             || self.reject_during_file_job()
         {
-            return;
+            return false;
         }
         if self.source_changed && self.has_staged_edits() && !self.levels.is_nested() {
             self.edit(EditAction::Revalidate, context);
@@ -1074,6 +1075,7 @@ impl ArchiveWorkspace {
         } else {
             self.request_transition(Transition::Revert, context);
         }
+        self.edit_pending || self.transition.is_some() || self.reloading.is_some()
     }
 
     /// The revalidation reply: keep the edits, or ask before discarding them.
@@ -1091,6 +1093,9 @@ impl ArchiveWorkspace {
     /// Clear a document once the desktop's native close checks succeeded.
     pub fn release_closed_document(&mut self) {
         self.close_document();
+        // This window can be used again.
+        #[cfg(target_os = "macos")]
+        self.archive_folders.forget_quit();
         self.resume_after_closed_window();
     }
 
@@ -1155,6 +1160,11 @@ impl ArchiveWorkspace {
         if self.edit_pending {
             self.cancel();
         }
+        // First, because "Don't Save" would be final and this can cancel.
+        #[cfg(target_os = "macos")]
+        if self.hold_quit_for_folders() {
+            return true;
+        }
         // The user already confirmed Revert, which discards the staged edits.
         if matches!(
             &self.reloading,
@@ -1164,10 +1174,6 @@ impl ArchiveWorkspace {
         }
         if self.has_unsaved_changes() {
             self.ask_transition(Transition::CloseWindow);
-            return true;
-        }
-        #[cfg(target_os = "macos")]
-        if self.hold_quit_for_folders() {
             return true;
         }
         // Copies for other apps are released first; a changed one is

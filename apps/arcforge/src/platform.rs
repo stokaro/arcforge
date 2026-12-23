@@ -3021,9 +3021,10 @@ fn native_state(
         archive_folders: workspace
             .open_archive_folders()
             .iter()
-            .map(|folder| arcforge_platform_macos::OpenFolder {
+            .zip(workspace.archive_folder_titles())
+            .map(|(folder, title)| arcforge_platform_macos::OpenFolder {
                 id: folder.key.id,
-                title: arcforge_core::archive::escape_display(&folder.label),
+                title,
                 waits_for: folder
                     .read
                     .as_ref()

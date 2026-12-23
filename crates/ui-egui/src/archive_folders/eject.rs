@@ -4,11 +4,12 @@
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::task::{Context as TaskContext, Poll, Waker};
+use std::time::{Duration, Instant};
 
-use arcforge_platform_fs::archive_folders::MountKey;
+use arcforge_platform_fs::archive_folders::{MountKey, MountedArchive};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
-use super::Integration;
+use super::FolderUser;
 use crate::lifecycle::{
     AlertAction, AlertKind, Dismiss, NativeAlert, NativeAlertAnswer, NativeAlertFuture,
     present_alert,
@@ -54,27 +55,51 @@ fn question(refused: &Refused, appearance: Appearance) -> NativeAlert {
     }
 }
 
-fn quit_question(users: &[(String, String)], appearance: Appearance) -> NativeAlert {
+fn quit_question(users: &[FolderUser], appearance: Appearance) -> NativeAlert {
     let escape = arcforge_core::archive::escape_display;
+    let row = |user: &FolderUser| {
+        let program = user.program.as_deref().map(escape);
+        let program = program.as_deref().unwrap_or("not known");
+        format!("“{}”: {program}", escape(&user.label))
+    };
+    let known = users.iter().any(|user| user.program.is_some());
     let detail = match users {
-        [(label, program)] => format!(
-            "“{}” is using the folder of “{}”. Quitting ArcForge ejects it. {LOSS}",
-            escape(program),
-            escape(label)
-        ),
+        [one] => {
+            let label = escape(&one.label);
+            let start = match &one.program {
+                Some(program) => {
+                    format!("“{}” is using the folder of “{label}”.", escape(program))
+                }
+                None => format!(
+                    "ArcForge could not check whether a program is using the folder of “{label}”."
+                ),
+            };
+            format!("{start} Quitting ArcForge ejects it. {LOSS}")
+        }
         _ => {
-            let rows: Vec<_> = users
-                .iter()
-                .map(|(label, program)| format!("“{}”: {}", escape(label), escape(program)))
-                .collect();
+            let start = if known {
+                "Programs are using these folders:"
+            } else {
+                "ArcForge could not check whether programs are using these folders:"
+            };
+            let rows: Vec<_> = if known {
+                users.iter().map(row).collect()
+            } else {
+                users.iter().map(|user| escape(&user.label)).collect()
+            };
             format!(
-                "Programs are using these folders:\n{}\n\nQuitting ArcForge ejects them. {LOSS}",
+                "{start}\n{}\n\nQuitting ArcForge ejects them. {LOSS}",
                 rows.join("\n")
             )
         }
     };
+    let question = if known {
+        "Quit ArcForge while a folder is in use?"
+    } else {
+        "Quit ArcForge while a folder may be in use?"
+    };
     NativeAlert {
-        question: "Quit ArcForge while a folder is in use?".into(),
+        question: question.into(),
         detail,
         details: None,
         actions: vec![AlertAction {
@@ -111,15 +136,26 @@ pub(super) enum Quit {
     #[default]
     No,
     /// Which programs use a folder?
-    Looking(Receiver<Vec<(String, String)>>),
+    Looking {
+        users: Receiver<Vec<FolderUser>>,
+        since: Instant,
+    },
     Asking {
-        users: Vec<(String, String)>,
+        users: Vec<FolderUser>,
         answer: Option<NativeAlertFuture>,
     },
     Agreed,
 }
 
+/// The answer takes a moment. The window says so only if it takes longer.
+const MOMENT: Duration = Duration::from_secs(1);
+
 impl super::Folders {
+    /// Whether quitting waits for the names of the programs.
+    pub(super) fn looks_for_users(&self) -> bool {
+        matches!(&self.quit, Quit::Looking { since, .. } if since.elapsed() >= MOMENT)
+    }
+
     /// Closing was canceled for any reason. The next time asks again.
     pub(crate) fn forget_quit(&mut self) {
         self.quit = Quit::No;
@@ -134,12 +170,8 @@ impl ArchiveWorkspace {
 
     /// Whether any archive is open in Finder.
     pub fn has_archive_folders(&self) -> bool {
-        match &self.archive_folders.integration {
-            Integration::Available(actions) => actions
-                .session
-                .is_some_and(|session| !(session.snapshot)().is_empty()),
-            _ => false,
-        }
+        self.folder_session()
+            .is_some_and(|session| !(session.snapshot)().is_empty())
     }
 
     /// The last window closes, and the program with it. True while it has to
@@ -156,15 +188,16 @@ impl ArchiveWorkspace {
             if !self.has_archive_folders() {
                 return false;
             }
-            let Integration::Available(actions) = &self.archive_folders.integration else {
-                return false;
-            };
-            let Some(session) = actions.session else {
+            let Some(session) = self.folder_session() else {
                 return false;
             };
             let (sender, users) = mpsc::channel();
             let context = self.repaint.clone();
-            let spawned = std::thread::Builder::new()
+            if let Some(context) = &self.repaint {
+                context.request_repaint_after(MOMENT);
+            }
+            // Without the thread the receiver finds that nobody answers.
+            let _ = std::thread::Builder::new()
                 .name("archive-folder-users".into())
                 .spawn(move || {
                     let _ = sender.send((session.users)());
@@ -172,16 +205,14 @@ impl ArchiveWorkspace {
                         context.request_repaint();
                     }
                 });
-            if spawned.is_err() {
-                return false;
-            }
-            self.archive_folders.quit = Quit::Looking(users);
+            let since = Instant::now();
+            self.archive_folders.quit = Quit::Looking { users, since };
         }
-        if let Quit::Looking(users) = &self.archive_folders.quit {
+        if let Quit::Looking { users, .. } = &self.archive_folders.quit {
             let users = match users.try_recv() {
                 Ok(users) => users,
                 Err(TryRecvError::Empty) => return true,
-                Err(TryRecvError::Disconnected) => Vec::new(),
+                Err(TryRecvError::Disconnected) => self.unknown_users(),
             };
             if users.is_empty() {
                 self.archive_folders.quit = Quit::Agreed;
@@ -193,6 +224,17 @@ impl ArchiveWorkspace {
             };
         }
         true
+    }
+
+    /// Any folder may be in use.
+    fn unknown_users(&self) -> Vec<FolderUser> {
+        let unknown = |folder: MountedArchive| FolderUser {
+            label: folder.label,
+            program: None,
+        };
+        let session = self.folder_session();
+        let folders = session.map(|session| (session.snapshot)());
+        folders.into_iter().flatten().map(unknown).collect()
     }
 
     /// The desktop says whether closing this window ends the program.
@@ -257,15 +299,29 @@ mod tests {
 
     #[test]
     fn the_quit_question_names_every_program() {
+        let user = |label: &str, program: Option<&str>| FolderUser {
+            label: label.into(),
+            program: program.map(str::to_owned),
+        };
         let users = [
-            ("One.zip".to_owned(), "Preview".to_owned()),
-            ("Two.zip".to_owned(), "cp".to_owned()),
+            user("One.zip", Some("Preview")),
+            user("Two.zip", Some("cp")),
+            user("Three.zip", None),
         ];
         let one = quit_question(&users[..1], Appearance::System).detail;
         assert!(one.contains("“Preview” is using the folder of “One.zip”"));
-        let both = quit_question(&users, Appearance::System);
-        assert!(both.detail.contains("“One.zip”: Preview\n“Two.zip”: cp"));
+        let all = quit_question(&users, Appearance::System);
+        assert!(all.question.ends_with("is in use?"));
+        assert!(
+            all.detail
+                .contains("“One.zip”: Preview\n“Two.zip”: cp\n“Three.zip”: not known")
+        );
         // Return must not take a file away from a program.
-        assert!(both.loses_data);
+        assert!(all.loses_data);
+        // It must not sound as if no program used it.
+        let unknown = quit_question(&users[2..], Appearance::System);
+        assert!(unknown.question.ends_with("may be in use?"));
+        assert!(unknown.detail.contains("could not check"));
+        assert!(unknown.loses_data);
     }
 }
