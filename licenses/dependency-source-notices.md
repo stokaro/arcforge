@@ -534,18 +534,6 @@ SHA-256: `d629548705e34c4f5c6c21bed3226c47c608ac99342098695a7177d96811e17b`.
 
 [Full notice](#notice-d629548705e34c4f5c6c21bed3226c47c608ac99342098695a7177d96811e17b).
 
-## arcforge-sevenz-rust2@0.27.0+arcforge
-
-Declared license: `Apache-2.0`.
-
-Upstream: <https://github.com/hasenbanck/sevenz-rust>.
-
-### Packaged source: LICENSE
-
-SHA-256: `43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1`.
-
-[Full notice](#notice-43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1).
-
 ## arcforge-sfx@0.2.0-dev
 
 Declared license: `MIT`.
@@ -2646,7 +2634,7 @@ SHA-256: `a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499`.
 
 [Full notice](#notice-a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499).
 
-## ecolor@0.37.0
+## ecolor@0.38.1
 
 Declared license: `MIT OR Apache-2.0`.
 
@@ -2656,13 +2644,13 @@ Manifest authors (not a substituted copyright notice): Emil Ernerfeldt <emil.ern
 
 ### Pinned upstream notice
 
-Source: <https://github.com/emilk/egui/blob/3c6eb8261c3293ad9c7ea1ed58487e038860ebef/LICENSE-MIT>.
+Source: <https://github.com/emilk/egui/blob/4c9460b644b27168d16fdadf646f4390aab2250f/LICENSE-MIT>.
 
-Shared egui 0.37 release license, pinned to eframe's published source revision; the other crate metadata revision was not available from upstream.
+Shared egui 0.38 release license, at the source revision that the registry metadata of the crates records.
 
-[Full notice](#notice-aa55803cbe37fb5a418597bddc6505c134338320773418b005faad1a9ab043b8).
+[Full notice](#notice-95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c).
 
-## eframe@0.37.0
+## eframe@0.38.1
 
 Declared license: `MIT OR Apache-2.0`.
 
@@ -2672,19 +2660,19 @@ Manifest authors (not a substituted copyright notice): Emil Ernerfeldt <emil.ern
 
 ### Packaged source: LICENSE-MIT
 
-SHA-256: `aa55803cbe37fb5a418597bddc6505c134338320773418b005faad1a9ab043b8`.
+SHA-256: `95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c`.
 
-[Full notice](#notice-aa55803cbe37fb5a418597bddc6505c134338320773418b005faad1a9ab043b8).
+[Full notice](#notice-95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c).
 
 ### Pinned upstream notice
 
-Source: <https://github.com/emilk/egui/blob/3c6eb8261c3293ad9c7ea1ed58487e038860ebef/LICENSE-MIT>.
+Source: <https://github.com/emilk/egui/blob/4c9460b644b27168d16fdadf646f4390aab2250f/LICENSE-MIT>.
 
-Shared egui 0.37 release license, pinned to eframe's published source revision; the other crate metadata revision was not available from upstream.
+Shared egui 0.38 release license, at the source revision that the registry metadata of the crates records.
 
-[Full notice](#notice-aa55803cbe37fb5a418597bddc6505c134338320773418b005faad1a9ab043b8).
+[Full notice](#notice-95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c).
 
-## egui-wgpu@0.37.0
+## egui-wgpu@0.38.1
 
 Declared license: `MIT OR Apache-2.0`.
 
@@ -2692,21 +2680,15 @@ Upstream: <https://github.com/emilk/egui/tree/main/crates/egui-wgpu>.
 
 Manifest authors (not a substituted copyright notice): Nils Hasenbanck <nils@hasenbanck.de>; embotech <opensource@embotech.com>; Emil Ernerfeldt <emil.ernerfeldt@gmail.com>.
 
-### Packaged source: LICENSE-MIT
-
-SHA-256: `95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c`.
-
-[Full notice](#notice-95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c).
-
 ### Pinned upstream notice
 
-Source: <https://github.com/emilk/egui/blob/841a328ba2dd8f6996beb7189ebb7fc00e668a2a/LICENSE-MIT>.
+Source: <https://github.com/emilk/egui/blob/4c9460b644b27168d16fdadf646f4390aab2250f/LICENSE-MIT>.
 
-The peeled 0.37.0 release tag supplies the shared MIT text. The registry metadata revision was unavailable upstream.
+Shared egui 0.38 release license, at the source revision that the registry metadata of the crates records.
 
 [Full notice](#notice-95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c).
 
-## egui-winit@0.37.0
+## egui-winit@0.38.1
 
 Declared license: `MIT OR Apache-2.0`.
 
@@ -2716,13 +2698,13 @@ Manifest authors (not a substituted copyright notice): Emil Ernerfeldt <emil.ern
 
 ### Pinned upstream notice
 
-Source: <https://github.com/emilk/egui/blob/3c6eb8261c3293ad9c7ea1ed58487e038860ebef/LICENSE-MIT>.
+Source: <https://github.com/emilk/egui/blob/4c9460b644b27168d16fdadf646f4390aab2250f/LICENSE-MIT>.
 
-Shared egui 0.37 release license, pinned to eframe's published source revision; the other crate metadata revision was not available from upstream.
+Shared egui 0.38 release license, at the source revision that the registry metadata of the crates records.
 
-[Full notice](#notice-aa55803cbe37fb5a418597bddc6505c134338320773418b005faad1a9ab043b8).
+[Full notice](#notice-95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c).
 
-## egui@0.37.0
+## egui@0.38.1
 
 Declared license: `MIT OR Apache-2.0`.
 
@@ -2732,13 +2714,13 @@ Manifest authors (not a substituted copyright notice): Emil Ernerfeldt <emil.ern
 
 ### Pinned upstream notice
 
-Source: <https://github.com/emilk/egui/blob/3c6eb8261c3293ad9c7ea1ed58487e038860ebef/LICENSE-MIT>.
+Source: <https://github.com/emilk/egui/blob/4c9460b644b27168d16fdadf646f4390aab2250f/LICENSE-MIT>.
 
-Shared egui 0.37 release license, pinned to eframe's published source revision; the other crate metadata revision was not available from upstream.
+Shared egui 0.38 release license, at the source revision that the registry metadata of the crates records.
 
-[Full notice](#notice-aa55803cbe37fb5a418597bddc6505c134338320773418b005faad1a9ab043b8).
+[Full notice](#notice-95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c).
 
-## egui_glow@0.37.0
+## egui_glow@0.38.1
 
 Declared license: `MIT OR Apache-2.0`.
 
@@ -2748,13 +2730,13 @@ Manifest authors (not a substituted copyright notice): Emil Ernerfeldt <emil.ern
 
 ### Pinned upstream notice
 
-Source: <https://github.com/emilk/egui/blob/3c6eb8261c3293ad9c7ea1ed58487e038860ebef/LICENSE-MIT>.
+Source: <https://github.com/emilk/egui/blob/4c9460b644b27168d16fdadf646f4390aab2250f/LICENSE-MIT>.
 
-Shared egui 0.37 release license, pinned to eframe's published source revision; the other crate metadata revision was not available from upstream.
+Shared egui 0.38 release license, at the source revision that the registry metadata of the crates records.
 
-[Full notice](#notice-aa55803cbe37fb5a418597bddc6505c134338320773418b005faad1a9ab043b8).
+[Full notice](#notice-95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c).
 
-## egui_system_font_provider@0.37.0
+## egui_system_font_provider@0.38.1
 
 Declared license: `MIT OR Apache-2.0`.
 
@@ -2764,11 +2746,11 @@ Manifest authors (not a substituted copyright notice): Emil Ernerfeldt <emil.ern
 
 ### Pinned upstream notice
 
-Source: <https://github.com/emilk/egui/blob/3c6eb8261c3293ad9c7ea1ed58487e038860ebef/LICENSE-MIT>.
+Source: <https://github.com/emilk/egui/blob/4c9460b644b27168d16fdadf646f4390aab2250f/LICENSE-MIT>.
 
-Shared egui 0.37 release license, pinned to eframe's published source revision; the other crate metadata revision was not available from upstream.
+Shared egui 0.38 release license, at the source revision that the registry metadata of the crates records.
 
-[Full notice](#notice-aa55803cbe37fb5a418597bddc6505c134338320773418b005faad1a9ab043b8).
+[Full notice](#notice-95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c).
 
 ## either@1.19.0
 
@@ -2788,7 +2770,7 @@ SHA-256: `7576269ea71f767b99297934c0b2367532690f8c4badc695edf8e04ab6a1e545`.
 
 [Full notice](#notice-7576269ea71f767b99297934c0b2367532690f8c4badc695edf8e04ab6a1e545).
 
-## emath@0.37.0
+## emath@0.38.1
 
 Declared license: `MIT OR Apache-2.0`.
 
@@ -2798,11 +2780,11 @@ Manifest authors (not a substituted copyright notice): Emil Ernerfeldt <emil.ern
 
 ### Pinned upstream notice
 
-Source: <https://github.com/emilk/egui/blob/3c6eb8261c3293ad9c7ea1ed58487e038860ebef/LICENSE-MIT>.
+Source: <https://github.com/emilk/egui/blob/4c9460b644b27168d16fdadf646f4390aab2250f/LICENSE-MIT>.
 
-Shared egui 0.37 release license, pinned to eframe's published source revision; the other crate metadata revision was not available from upstream.
+Shared egui 0.38 release license, at the source revision that the registry metadata of the crates records.
 
-[Full notice](#notice-aa55803cbe37fb5a418597bddc6505c134338320773418b005faad1a9ab043b8).
+[Full notice](#notice-95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c).
 
 ## encoding_rs@0.8.44
 
@@ -2890,7 +2872,7 @@ SHA-256: `d13669f0eaff9b7015bff0d8637297213b53d9f239826636c07a15633acf7052`.
 
 [Full notice](#notice-d13669f0eaff9b7015bff0d8637297213b53d9f239826636c07a15633acf7052).
 
-## epaint@0.37.0
+## epaint@0.38.1
 
 Declared license: `MIT OR Apache-2.0`.
 
@@ -2900,13 +2882,13 @@ Manifest authors (not a substituted copyright notice): Emil Ernerfeldt <emil.ern
 
 ### Pinned upstream notice
 
-Source: <https://github.com/emilk/egui/blob/3c6eb8261c3293ad9c7ea1ed58487e038860ebef/LICENSE-MIT>.
+Source: <https://github.com/emilk/egui/blob/4c9460b644b27168d16fdadf646f4390aab2250f/LICENSE-MIT>.
 
-Shared egui 0.37 release license, pinned to eframe's published source revision; the other crate metadata revision was not available from upstream.
+Shared egui 0.38 release license, at the source revision that the registry metadata of the crates records.
 
-[Full notice](#notice-aa55803cbe37fb5a418597bddc6505c134338320773418b005faad1a9ab043b8).
+[Full notice](#notice-95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c).
 
-## epaint_default_fonts@0.37.0
+## epaint_default_fonts@0.38.1
 
 Declared license: `(MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0`.
 
@@ -3140,6 +3122,46 @@ SHA-256: `23c23145f6eac25c28cdcc03d38506a5712a9a8cffb5bd5301457f6173ea696e`.
 
 [Full notice](#notice-23c23145f6eac25c28cdcc03d38506a5712a9a8cffb5bd5301457f6173ea696e).
 
+## fearless_simd@1.4.0
+
+Declared license: `Apache-2.0 OR MIT`.
+
+Upstream: <https://github.com/linebender/fearless_simd>.
+
+Manifest authors (not a substituted copyright notice): Raph Levien <raph.levien@gmail.com>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9`.
+
+[Full notice](#notice-a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `23c23145f6eac25c28cdcc03d38506a5712a9a8cffb5bd5301457f6173ea696e`.
+
+[Full notice](#notice-23c23145f6eac25c28cdcc03d38506a5712a9a8cffb5bd5301457f6173ea696e).
+
+## fearless_simd_macros@0.1.0
+
+Declared license: `Apache-2.0 OR MIT`.
+
+Upstream: <https://github.com/linebender/fearless_simd>.
+
+Manifest authors (not a substituted copyright notice): Sergey "Shnatsel" Davidoff <shnatsel@gmail.com>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9`.
+
+[Full notice](#notice-a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `ff163f86ca3a41820a81c942df2d4324b404d91d2af8824e6f12ce33e01667fa`.
+
+[Full notice](#notice-ff163f86ca3a41820a81c942df2d4324b404d91d2af8824e6f12ce33e01667fa).
+
 ## ferrosys-lzfse@0.9.0
 
 Declared license: `BSD-3-Clause`.
@@ -3316,7 +3338,7 @@ SHA-256: `7b4c9a3946dfcea7967582760e963e27799e225dcf20565c8ef55324bb017427`.
 
 [Full notice](#notice-7b4c9a3946dfcea7967582760e963e27799e225dcf20565c8ef55324bb017427).
 
-## fontique@0.11.1
+## fontique@0.13.0
 
 Declared license: `Apache-2.0 OR MIT`.
 
@@ -3902,7 +3924,7 @@ SHA-256: `8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb`.
 
 [Full notice](#notice-8cf56d10131ce201cf69ab74b111d3ebac1acca3833d7efb39ae357224b70edb).
 
-## glifo@0.3.0
+## glifo@0.5.0
 
 Declared license: `Apache-2.0 OR MIT`.
 
@@ -4192,7 +4214,7 @@ SHA-256: `508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1`.
 
 [Full notice](#notice-508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1).
 
-## harfrust@0.12.0
+## harfrust@0.15.0
 
 Declared license: `MIT`.
 
@@ -5434,6 +5456,18 @@ SHA-256: `0982c33390159842ecce8e9d6ce2e5e39961fe0e0ffbb2eec39c9ba46db6db10`.
 
 [Full notice](#notice-0982c33390159842ecce8e9d6ce2e5e39961fe0e0ffbb2eec39c9ba46db6db10).
 
+## lzma-rust2@0.27.0
+
+Declared license: `Apache-2.0`.
+
+Upstream: <https://github.com/hasenbanck/lzma-rust2/>.
+
+### Packaged source: LICENSE
+
+SHA-256: `43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1`.
+
+[Full notice](#notice-43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1).
+
 ## lzxd@0.2.7
 
 Declared license: `MIT OR Apache-2.0`.
@@ -5785,18 +5819,6 @@ Manifest authors (not a substituted copyright notice): The Rust Mobile contribut
 Source: <https://github.com/rust-mobile/ndk/blob/49bbbba16c58ff63cb8a0ad0eca5a9fb7ecaec25/LICENSE-MIT>.
 
 [Full notice](#notice-92798b9082a3ffab53ad3495460f53abcf0ac30e1408f2edd88d5119726ff6c4).
-
-## nix@0.31.4
-
-Declared license: `MIT`.
-
-Upstream: <https://github.com/nix-rust/nix>.
-
-### Packaged source: LICENSE
-
-SHA-256: `66e3ee1fa7f909ad3c612d556f2a0cdabcd809ad6e66f3b0605015ac64841b70`.
-
-[Full notice](#notice-66e3ee1fa7f909ad3c612d556f2a0cdabcd809ad6e66f3b0605015ac64841b70).
 
 ## nix@0.32.0
 
@@ -7184,6 +7206,24 @@ SHA-256: `7b4c9a3946dfcea7967582760e963e27799e225dcf20565c8ef55324bb017427`.
 
 [Full notice](#notice-7b4c9a3946dfcea7967582760e963e27799e225dcf20565c8ef55324bb017427).
 
+## read-fonts@0.46.0
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/googlefonts/fontations>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `eba684204073ed715c4abb48129acdfd2bff8ae48339e6a7da3b341d3027b7f0`.
+
+[Full notice](#notice-eba684204073ed715c4abb48129acdfd2bff8ae48339e6a7da3b341d3027b7f0).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `7b4c9a3946dfcea7967582760e963e27799e225dcf20565c8ef55324bb017427`.
+
+[Full notice](#notice-7b4c9a3946dfcea7967582760e963e27799e225dcf20565c8ef55324bb017427).
+
 ## redox_syscall@0.4.1
 
 Declared license: `MIT`.
@@ -7830,6 +7870,18 @@ SHA-256: `6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6`.
 
 [Full notice](#notice-6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6).
 
+## sevenz-rust2@0.30.0
+
+Declared license: `Apache-2.0`.
+
+Upstream: <https://github.com/hasenbanck/sevenz-rust>.
+
+### Packaged source: LICENSE
+
+SHA-256: `43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1`.
+
+[Full notice](#notice-43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1).
+
 ## sha1@0.11.0
 
 Declared license: `MIT OR Apache-2.0`.
@@ -8069,6 +8121,24 @@ SHA-256: `7b4c9a3946dfcea7967582760e963e27799e225dcf20565c8ef55324bb017427`.
 [Full notice](#notice-7b4c9a3946dfcea7967582760e963e27799e225dcf20565c8ef55324bb017427).
 
 ## skrifa@0.47.0
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/googlefonts/fontations>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `eba684204073ed715c4abb48129acdfd2bff8ae48339e6a7da3b341d3027b7f0`.
+
+[Full notice](#notice-eba684204073ed715c4abb48129acdfd2bff8ae48339e6a7da3b341d3027b7f0).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `7b4c9a3946dfcea7967582760e963e27799e225dcf20565c8ef55324bb017427`.
+
+[Full notice](#notice-7b4c9a3946dfcea7967582760e963e27799e225dcf20565c8ef55324bb017427).
+
+## skrifa@0.49.0
 
 Declared license: `MIT OR Apache-2.0`.
 
@@ -9252,7 +9322,7 @@ SHA-256: `adf157330f722fe7cfd5964a2a6974eff851b718228c6735724a11706e6f4dec`.
 
 [Full notice](#notice-adf157330f722fe7cfd5964a2a6974eff851b718228c6735724a11706e6f4dec).
 
-## vello_common@0.2.0
+## vello_common@0.4.0
 
 Declared license: `Apache-2.0 OR MIT`.
 
@@ -9288,7 +9358,7 @@ SHA-256: `adf157330f722fe7cfd5964a2a6974eff851b718228c6735724a11706e6f4dec`.
 
 [Full notice](#notice-adf157330f722fe7cfd5964a2a6974eff851b718228c6735724a11706e6f4dec).
 
-## vello_cpu@0.2.0
+## vello_cpu@0.4.0
 
 Declared license: `Apache-2.0 OR MIT`.
 
@@ -27983,37 +28053,6 @@ That's all there is to it!
   </copyright>
 ````
 
-## Notice aa55803cbe37fb5a418597bddc6505c134338320773418b005faad1a9ab043b8
-
-````text
-Copyright (c) 2018-2021 Emil Ernerfeldt <emil.ernerfeldt@gmail.com>
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-````
-
 ## Notice aa893340d14b9844625be6a50ac644169a01b52f0211cbf81b09e1874c8cd81d
 
 ````text
@@ -38850,6 +38889,36 @@ either expressed or implied, of this project.
 </details>
 
 `````
+
+## Notice ff163f86ca3a41820a81c942df2d4324b404d91d2af8824e6f12ce33e01667fa
+
+````text
+Copyright (c) 2026 The Fearless SIMD authors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+````
 
 ## Notice ff512aac9ef231d504be5afaf4429005024e4b2aaf257be39524f37b8402aaf2
 

@@ -25,6 +25,7 @@ serde.workspace = true
 serde_json.workspace = true
 zip = { workspace = true, features = ["deflate-flate2-zlib-rs", "deflate-miniz-oxide"] }
 flate2.workspace = true
+zlib-rs.workspace = true
 miniz_oxide.workspace = true
 crc32fast.workspace = true
 sha2.workspace = true
@@ -67,6 +68,8 @@ rars.workspace = true
 ruzstd.workspace = true
 zstd-codec.workspace = true
 sevenz-rust2 = { workspace = true, features = ["compress", "aes256"] }
+aes.workspace = true
+cbc.workspace = true
 # The PE and payload checks of the self-extracting 7z program (#120): a
 # new self-extracting archive puts its 7z where that program looks for it.
 arcforge-sfx.workspace = true

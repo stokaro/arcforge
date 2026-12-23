@@ -165,11 +165,17 @@ impl DecodedCache {
         spent: &mut u64,
         progress: ProgressSink<'_>,
     ) -> Result<(), ArchiveError> {
-        let mut end = 0;
+        // The group decodes from where its first file can start. A later one
+        // can have a place of its own, and then it counts from there.
+        let (mut first, mut size, mut end) = (u64::MAX, 0_u64, 0);
         for &id in entries {
-            let size = self.member_size(id)?;
-            end = end.max(self.reads.session.decoded_before(id).saturating_add(size));
+            let before = self.reads.session.decoded_before(id);
+            let member = self.member_size(id)?;
+            first = first.min(before);
+            size = size.saturating_add(member);
+            end = end.max(before.saturating_add(member));
         }
+        let end = end.max(first.saturating_add(size));
         let before = *spent;
         let total = before.saturating_add(end);
         let through = outlet.as_ref().map(|outlet| outlet.entry);

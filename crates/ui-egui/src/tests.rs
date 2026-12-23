@@ -4987,8 +4987,8 @@ fn the_preview_window_renders_a_jpeg_above_the_whole_entry_budget() {
     finish_job(&mut workspace);
     let page = workspace.range_preview.as_ref().unwrap();
     let image = Arc::clone(page.image.as_ref().unwrap().as_ref().expect("JPEG decodes"));
-    assert_eq!(image.size, [2048, 1365]);
-    let sample = image.pixels[image.pixels.len() / 2];
+    assert_eq!(image.resolution(), [2048, 1365]);
+    let sample = image.pixels()[image.pixels().len() / 2];
     assert!(sample.r().abs_diff(30) < 4);
     assert!(sample.g().abs_diff(120) < 4);
     assert!(sample.b().abs_diff(210) < 4);
@@ -5088,7 +5088,7 @@ fn the_preview_window_renders_a_jpeg_from_a_verified_spool() {
         .unwrap()
         .as_ref()
         .expect("spooled JPEG decodes");
-    assert_eq!(image.size, [3, 2]);
+    assert_eq!(image.resolution(), [3, 2]);
     assert_eq!(
         page.source.integrity(),
         arcforge_core::archive::PreviewRangeIntegrity::Verified
@@ -5146,12 +5146,12 @@ fn check_large_ranged_raster(name: &[u8], payload: &[u8]) {
         .as_ref()
         .expect("raster decodes");
     assert_eq!(
-        image.size,
+        image.resolution(),
         [2, 3],
         "EXIF orientation rotates the 3 × 2 raster"
     );
-    assert_eq!(image.pixels[0], egui::Color32::from_rgb(10, 20, 230));
-    assert_eq!(image.pixels[1], egui::Color32::from_rgb(230, 20, 10));
+    assert_eq!(image.pixels()[0], egui::Color32::from_rgb(10, 20, 230));
+    assert_eq!(image.pixels()[1], egui::Color32::from_rgb(230, 20, 10));
     assert_eq!(&page.content.window.bytes, &payload[..page_bytes]);
 }
 
@@ -13637,7 +13637,9 @@ fn quick_look_uses_the_rendered_png_and_respects_an_explicit_hex_selection() {
     properties.header_encrypted = Some(true);
     assert!(!quick_look::eligible(&properties, &entry, &fixture.path));
     assert_eq!(
-        workspace.quick_look_raster(0).map(|raster| raster.size),
+        workspace
+            .quick_look_raster(0)
+            .map(|raster| raster.resolution()),
         Some([8, 8])
     );
     assert!(workspace.quick_look_raster(1).is_none());
@@ -13984,7 +13986,7 @@ fn a_platform_raster_does_not_replace_the_verified_preview_bytes() {
     assert!(preview.preview.crc32_verified);
     assert_eq!(preview.preview.bytes.as_slice(), original);
     assert_eq!(
-        preview.image.as_ref().unwrap().pixels,
+        preview.image.as_ref().unwrap().pixels(),
         [egui::Color32::BLUE]
     );
 
@@ -13993,7 +13995,7 @@ fn a_platform_raster_does_not_replace_the_verified_preview_bytes() {
     finish_job(&mut workspace);
     let preview = workspace.preview.as_ref().unwrap();
     assert_eq!(preview.preview.bytes.as_slice(), original);
-    assert_eq!(preview.image.as_ref().unwrap().size, [2, 2]);
+    assert_eq!(preview.image.as_ref().unwrap().resolution(), [2, 2]);
 }
 
 #[test]

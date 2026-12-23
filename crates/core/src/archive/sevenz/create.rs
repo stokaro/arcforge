@@ -20,8 +20,7 @@ use std::time::Instant;
 use same_file::Handle;
 use sevenz_rust2::encoder_options::{AesEncoderOptions, Lzma2Options};
 use sevenz_rust2::{
-    ArchiveEntry, ArchiveWriter, EncoderConfiguration, EncoderMethod, NtTime, Password,
-    SourceReader,
+    ArchiveEntry, ArchiveWriter, EncoderConfiguration, EncoderMethod, NtTime, SourceReader,
 };
 
 use super::super::creation::CreationGuard;
@@ -38,7 +37,7 @@ use super::options::{SEVENZ_CREATE_POLICY, SevenZipWriteOptions};
 use super::sfx;
 use super::{
     ArchiveError, ArchiveLimits, ArchiveProvider, Binding, CancellationToken, FilenamePolicy,
-    ProviderSource, SevenZipProvider, header_error, header_password, open_source,
+    ProviderSource, SevenZipProvider, header_error, open_source, password_text,
 };
 
 /// The SHA-256 rounds of the key derivation, as a power of two: 7-Zip's.
@@ -73,12 +72,9 @@ impl SevenZipWriteOptions {
 }
 
 /// The AES-256 layer of new 7z blocks: the password as 7z derives keys
-/// from it, and the archive's salt. Each block gets a random IV, so no two
-/// blocks, nor the header, share one under the same key.
-pub(super) struct BlockEncryption {
-    password: Password,
-    salt: [u8; 16],
-}
+/// from it, and the archive's salt. The writer gives each block, and the
+/// header, a random vector, so no two share one under the same key.
+pub(super) struct BlockEncryption(AesEncoderOptions);
 
 impl BlockEncryption {
     pub(super) fn new(password: &ArchivePassword) -> Result<Self, ArchiveError> {
@@ -87,25 +83,13 @@ impl BlockEncryption {
                 "a 7z password cannot be empty".into(),
             ));
         }
-        let mut salt = [0; 16];
-        getrandom::fill(&mut salt).map_err(random_error)?;
-        Ok(Self {
-            password: header_password(password)?,
-            salt,
-        })
+        let mut options = AesEncoderOptions::new(password_text(password)?.into());
+        options.num_cycles_power = AES_CYCLES_POWER;
+        Ok(Self(options))
     }
 
-    /// The AES coder for one more block, with a fresh IV.
-    pub(super) fn coder(&self) -> Result<EncoderConfiguration, ArchiveError> {
-        let mut iv = [0; 16];
-        getrandom::fill(&mut iv).map_err(random_error)?;
-        Ok(AesEncoderOptions {
-            password: self.password.clone(),
-            iv,
-            salt: self.salt,
-            num_cycles_power: AES_CYCLES_POWER,
-        }
-        .into())
+    fn coder(&self) -> EncoderConfiguration {
+        self.0.clone().into()
     }
 
     /// The coders of a block: AES-256 first when `encryption` is given,
@@ -117,7 +101,7 @@ impl BlockEncryption {
     ) -> Result<Vec<EncoderConfiguration>, ArchiveError> {
         let mut methods = Vec::with_capacity(3);
         if let Some(encryption) = encryption {
-            methods.push(encryption.coder()?);
+            methods.push(encryption.coder());
         }
         methods.push(method);
         methods.extend(filter);
@@ -135,7 +119,7 @@ impl BlockEncryption {
         match encryption.filter(|_| names) {
             Some(encryption) => {
                 writer.set_content_methods(vec![
-                    encryption.coder()?,
+                    encryption.coder(),
                     EncoderConfiguration::new(EncoderMethod::LZMA),
                 ]);
                 writer.set_encrypt_header(true);
@@ -144,10 +128,6 @@ impl BlockEncryption {
         }
         Ok(())
     }
-}
-
-fn random_error(error: getrandom::Error) -> ArchiveError {
-    ArchiveError::Io(format!("no random bytes for the 7z key: {error}"))
 }
 
 pub(in crate::archive) fn new_destination(

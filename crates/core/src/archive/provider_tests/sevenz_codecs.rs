@@ -586,6 +586,57 @@ fn compression_controls_retain_raw_chunks_when_a_small_dictionary_slides() {
     }
 }
 
+/// A dictionary under 64 KiB is written only for data that fits in it: the
+/// encoder has no room for the raw chunks of anything longer.
+#[test]
+fn files_of_every_small_size_get_a_dictionary_that_can_store_them() {
+    let place = TempArchive::new(b"");
+    let input = place.directory.join("noise");
+    fs::create_dir(&input).unwrap();
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    for size in [
+        1, 4095, 4096, 4097, 8191, 8193, 32768, 40000, 65535, 65536, 65537, 131_073,
+    ] {
+        let noise: Vec<u8> = (0..size)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                (state >> 32) as u8
+            })
+            .collect();
+        fs::write(input.join(format!("{size}.bin")), noise).unwrap();
+    }
+    let cancel = CancellationToken::new();
+    let inputs = plan_new_archive_inputs(&[input], &InputLimits::default(), &cancel).unwrap();
+    for (solid, dictionary_size) in [(false, None), (false, Some(4096)), (true, Some(4096))] {
+        let options = SevenZipWriteOptions {
+            solid,
+            dictionary_size,
+            ..SevenZipWriteOptions::level(1)
+        };
+        assert_eq!(options.dictionary_bytes(1), 4096);
+        assert_eq!(options.dictionary_bytes(1 << 20), 64 * 1024);
+        let destination = place
+            .directory
+            .join(format!("{solid}-{}.7z", dictionary_size.is_some()));
+        // Creation reads the new archive back and compares every checksum.
+        create_archive_encrypted(
+            &inputs,
+            &destination,
+            &CreateOptions {
+                format: CreateFormat::SevenZip(options),
+                ..CreateOptions::default()
+            },
+            None,
+            &StreamLimits::user_started(),
+            &cancel,
+            &mut |_| {},
+        )
+        .unwrap();
+    }
+}
+
 #[test]
 fn compression_controls_stop_parallel_writing_without_publishing_or_leaving_a_stage() {
     let place = TempArchive::new(b"");

@@ -76,34 +76,23 @@
     },
     {
       "repo": "emilk/egui",
-      "ref": "3c6eb8261c3293ad9c7ea1ed58487e038860ebef",
+      "ref": "4c9460b644b27168d16fdadf646f4390aab2250f",
       "license": "MIT",
       "packages": [
-        "eframe@0.37.0",
-        "ecolor@0.37.0",
-        "egui-winit@0.37.0",
-        "egui@0.37.0",
-        "egui_glow@0.37.0",
-        "egui_system_font_provider@0.37.0",
-        "emath@0.37.0",
-        "epaint@0.37.0"
+        "eframe@0.38.1",
+        "ecolor@0.38.1",
+        "egui-wgpu@0.38.1",
+        "egui-winit@0.38.1",
+        "egui@0.38.1",
+        "egui_glow@0.38.1",
+        "egui_system_font_provider@0.38.1",
+        "emath@0.38.1",
+        "epaint@0.38.1"
       ],
       "path": "LICENSE-MIT",
-      "file": "licenses/upstream/emilk-egui-3c6eb8261c32-LICENSE-MIT",
-      "source_url": "https://github.com/emilk/egui/blob/3c6eb8261c3293ad9c7ea1ed58487e038860ebef/LICENSE-MIT",
-      "note": "Shared egui 0.37 release license, pinned to eframe's published source revision; the other crate metadata revision was not available from upstream."
-    },
-    {
-      "repo": "emilk/egui",
-      "ref": "841a328ba2dd8f6996beb7189ebb7fc00e668a2a",
-      "license": "MIT",
-      "packages": [
-        "egui-wgpu@0.37.0"
-      ],
-      "path": "LICENSE-MIT",
-      "file": "licenses/upstream/emilk-egui-841a328ba2dd-LICENSE-MIT",
-      "source_url": "https://github.com/emilk/egui/blob/841a328ba2dd8f6996beb7189ebb7fc00e668a2a/LICENSE-MIT",
-      "note": "The peeled 0.37.0 release tag supplies the shared MIT text. The registry metadata revision was unavailable upstream."
+      "file": "licenses/upstream/emilk-egui-4c9460b644b2-LICENSE-MIT",
+      "source_url": "https://github.com/emilk/egui/blob/4c9460b644b27168d16fdadf646f4390aab2250f/LICENSE-MIT",
+      "note": "Shared egui 0.38 release license, at the source revision that the registry metadata of the crates records."
     },
     {
       "repo": "jni-rs/jni-rs",

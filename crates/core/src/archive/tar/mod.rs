@@ -25,7 +25,7 @@ use sha2::{Digest, Sha256};
 use super::registry::{ArchiveContents, ArchiveProvider, OpenedArchive, ProviderSource};
 use super::source::ReadMeter;
 use super::stream::{
-    DecodeBudget, StreamFailure, StreamFormat, XzWindows, read_facts_with_xz_windows,
+    DecodeBudget, Points, StreamFailure, StreamFormat, XzWindows, read_facts_with_xz_windows,
 };
 use super::zip_metadata::policy::{EXTRACT_DEFAULT, EXTRACT_SELECTED};
 use super::{
@@ -564,8 +564,10 @@ fn open_presented(
         Some(format) => {
             let (facts, facts_read) =
                 outer_facts(&mut file, format, &meter, limits, cancel, &mut report)?;
-            // Listing a compressed TAR decodes all of it.
-            let mut input = PipeInput::spawn_metered(
+            // Listing a compressed TAR decodes all of it, and remembers
+            // where a later read of one member can start.
+            let points = Arc::<Points>::default();
+            let mut input = PipeInput::spawn_part(
                 file.try_clone()?,
                 format,
                 &ReadBudget {
@@ -578,10 +580,15 @@ fn open_presented(
                     recorded_size: facts.size,
                 },
                 facts.dictionary_window,
+                (None, Some(Arc::clone(&points))),
                 Some(&meter),
             )?;
             let mut listing = parse::list(&mut input, walk, true, &mut report)?;
             let result = input.finish()?;
+            #[cfg(test)]
+            if tests::late::SPOIL.take() {
+                points.spoil();
+            }
             let tar_bytes = input.position();
             let (decoded, trailing) = match result {
                 Ok(decoded) => (Some(decoded), None),
@@ -613,6 +620,7 @@ fn open_presented(
                     facts,
                     decoded,
                     trailing,
+                    points,
                 }),
                 read,
                 facts_read,

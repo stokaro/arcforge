@@ -68,8 +68,8 @@ use super::stream::{BlockFiles, SharedInput};
 use super::{
     ArchiveError, ArchiveLimits, ArchiveProvider, Binding, FilenamePolicy, Filter, MetadataAction,
     MetadataField, MetadataOperation, MetadataPolicy, MetadataRule, MetadataRuleGroup,
-    MetadataScope, Method, ProviderSource, Session, SevenZipProvider, header_error,
-    header_password, kind, open_source,
+    MetadataScope, Method, ProviderSource, Session, SevenZipProvider, aes::Password, header_error,
+    kind, open_source,
 };
 
 const REWRITE_RULES: &[MetadataRule] = &[
@@ -167,18 +167,9 @@ impl Session {
         if self.start != 0 {
             return Some("it follows a program, and ArcForge does not rewrite programs".into());
         }
-        let mut kinds = BTreeSet::new();
-        for &id in &self.archive.skipped_properties {
-            kinds.insert(match id {
-                0x02 => "archive properties".to_owned(),
-                0x16 => "entry comments".to_owned(),
-                id => format!("file property {id:#04x}"),
-            });
-        }
-        (!kinds.is_empty()).then(|| {
+        self.skipped.describe().map(|kinds| {
             format!(
-                "its header holds {} that ArcForge does not read, and a save would lose them",
-                kinds.into_iter().collect::<Vec<_>>().join(", ")
+                "its header holds {kinds} that ArcForge does not read, and a save would lose them"
             )
         })
     }
@@ -1131,7 +1122,7 @@ fn write(
     count: &Count<'_>,
 ) -> Result<Written, ArchiveError> {
     let old_password = session.password();
-    let key = old_password.as_ref().map(header_password).transpose()?;
+    let key = old_password.as_ref().map(Password::new).transpose()?;
     let encryption = plan
         .output_password(old_password.as_ref())
         .map(BlockEncryption::new)

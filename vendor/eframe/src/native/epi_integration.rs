@@ -244,6 +244,7 @@ impl EpiIntegration {
             raw_display_handle: window.display_handle().map(|h| h.as_raw()),
             raw_window_handle: window.window_handle().map(|h| h.as_raw()),
             activation_tokens: Default::default(),
+            embedded_views: crate::EmbeddedViews::new(window.window_handle().map(|h| h.as_raw())),
         };
 
         let icon = native_options
@@ -389,7 +390,7 @@ impl EpiIntegration {
         let parent = self.frame.window.clone();
         self.set_frame_window(Some(window));
 
-        let full_output = self.egui_ctx.run_ui(raw_input, |ui| {
+        let mut full_output = self.egui_ctx.run_ui(raw_input, |ui| {
             if let Some(viewport_ui_cb) = viewport_ui_cb {
                 // Child viewport
                 profiling::scope!("viewport_callback");
@@ -407,6 +408,12 @@ impl EpiIntegration {
         });
 
         self.set_frame_window(parent);
+
+        if is_root_viewport {
+            profiling::scope!("App::output_hook");
+            app.output_hook(&self.egui_ctx, &mut full_output);
+        }
+
         if is_root_viewport && close_requested {
             let canceled = full_output.viewport_output[&ViewportId::ROOT]
                 .commands

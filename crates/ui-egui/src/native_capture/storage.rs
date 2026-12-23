@@ -215,7 +215,7 @@ impl ArchiveWorkspace {
                 if !self.preview_show_image || self.preview_texture.is_none() {
                     return Ok(None);
                 }
-                image_size = Some(image.size);
+                image_size = Some(image.resolution());
                 None
             }
             Some(loaded) if loaded.preview.entry_id == entry.id && missing.is_none() => {

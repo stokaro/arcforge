@@ -366,8 +366,8 @@ fn a_program_name_windows_cannot_give_a_folder_extracts_into_a_plain_name() {
 fn the_licenses_name_every_component_in_the_lockfile_versions() {
     let lock = include_str!("../../../Cargo.lock");
     for (name, version) in [
-        ("arcforge-sevenz-rust2", "0.27.0+arcforge"),
-        ("arcforge-lzma-rust2", "0.26.0+arcforge"),
+        ("sevenz-rust2", "0.30.0"),
+        ("lzma-rust2", "0.27.0"),
         ("crc32fast", "1.5.6"),
         ("cfg-if", "1.0.5"),
     ] {
@@ -400,7 +400,7 @@ fn the_program_explains_its_options_and_refuses_unknown_ones() {
     );
     let licenses = stub().arg("--licenses").output().unwrap();
     assert_eq!(licenses.status.code(), Some(0));
-    assert!(String::from_utf8_lossy(&licenses.stdout).contains("sevenz-rust2 0.27.0"));
+    assert!(String::from_utf8_lossy(&licenses.stdout).contains("sevenz-rust2 0.30.0"));
 }
 
 /// The built program itself, with an archive appended: only a Windows

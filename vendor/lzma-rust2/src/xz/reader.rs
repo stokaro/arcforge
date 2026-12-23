@@ -496,6 +496,10 @@ pub struct XzStream {
     index_size: usize,
     allow_multiple_streams: bool,
     stop_after_stream_header: bool,
+    /// ArcForge addition: return before each block and the index.
+    stop_between_blocks: bool,
+    /// ArcForge addition: blocks that an earlier decoder read.
+    earlier_blocks: usize,
     streams_started: usize,
     /// ArcForge addition: the largest history to retain for any block.
     dictionary_limit: u32,
@@ -535,6 +539,8 @@ impl XzStream {
             index_size: 0,
             allow_multiple_streams,
             stop_after_stream_header: false,
+            stop_between_blocks: false,
+            earlier_blocks: 0,
             streams_started: 0,
             dictionary_limit: u32::MAX,
             mem_limit_kb: u32::MAX,
@@ -659,6 +665,49 @@ impl XzStream {
         Ok(())
     }
 
+    /// ArcForge addition: return from [`process()`] before each block and
+    /// before the index, where [`between_blocks()`] has an answer.
+    ///
+    /// [`process()`]: XzStream::process
+    /// [`between_blocks()`]: XzStream::between_blocks
+    pub fn set_stop_between_blocks(&mut self, stop: bool) {
+        self.stop_between_blocks = stop;
+    }
+
+    /// ArcForge addition: the check type and the number of blocks read, if
+    /// the next byte starts a block or the index. [`resume()`] can go on
+    /// from there.
+    ///
+    /// [`resume()`]: XzStream::resume
+    pub fn between_blocks(&self) -> Option<(CheckType, usize)> {
+        let between = matches!(self.state, XzStreamState::BlockHeaderSize) && self.accum.is_empty();
+        self.check_type
+            .filter(|_| between)
+            .map(|check| (check, self.block_count))
+    }
+
+    /// ArcForge addition: go on behind `blocks` blocks that another decoder
+    /// read. The index must list them, but only the blocks from here on are
+    /// compared with it. Must be called before decoding starts.
+    pub fn resume(&mut self, check_type: u8, blocks: usize) -> Result<()> {
+        if self.total_in != 0 {
+            return Err(error_invalid_input("resumed after decoding started"));
+        }
+        self.check_type = Some(CheckType::from_byte(check_type)?);
+        self.streams_started = 1;
+        self.block_count = blocks;
+        self.earlier_blocks = blocks;
+        self.state = XzStreamState::BlockHeaderSize;
+        self.accum_needed = 1;
+        Ok(())
+    }
+
+    /// ArcForge addition: what this decoder read of a block in the index.
+    fn index_record(&self, block: usize) -> Option<&IndexRecord> {
+        let own = block.checked_sub(self.earlier_blocks)?;
+        self.index_records.get(own)
+    }
+
     /// Process available data from `input` into `output`.
     ///
     /// Returns how many bytes were consumed/produced and the stream status.
@@ -773,7 +822,9 @@ impl XzStream {
                         }
                         return Err(error);
                     }
-                    if self.stop_after_stream_header && self.streams_started != streams_started {
+                    if (self.stop_after_stream_header && self.streams_started != streams_started)
+                        || (self.stop_between_blocks && self.between_blocks().is_some())
+                    {
                         return Ok(StreamResult {
                             bytes_consumed: in_pos,
                             bytes_produced: out_pos,
@@ -1127,6 +1178,7 @@ impl XzStream {
         self.streams_started += 1;
         self.index_records.clear();
         self.block_count = 0;
+        self.earlier_blocks = 0;
         self.state = XzStreamState::BlockHeaderSize;
         self.accum.clear();
         self.accum_needed = 1;
@@ -1306,7 +1358,7 @@ impl XzStream {
         self.index_size += vli_size;
 
         let idx = self.block_count - remaining as usize;
-        if self.index_records[idx].unpadded_size != unpadded {
+        if (self.index_record(idx)).is_some_and(|record| record.unpadded_size != unpadded) {
             return Err(error_invalid_data("index unpadded size mismatch"));
         }
 
@@ -1327,7 +1379,7 @@ impl XzStream {
         self.index_size += vli_size;
 
         let idx = self.block_count - remaining as usize;
-        if self.index_records[idx].uncompressed_size != uncompressed {
+        if (self.index_record(idx)).is_some_and(|record| record.uncompressed_size != uncompressed) {
             return Err(error_invalid_data("index uncompressed size mismatch"));
         }
 

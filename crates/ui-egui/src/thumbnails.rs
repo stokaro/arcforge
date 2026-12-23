@@ -231,7 +231,7 @@ impl Thumbnails {
             return false;
         };
         let scale = ui.ctx().pixels_per_point();
-        let size = picture.size_vec2() / scale;
+        let size = picture.resolution_vec2() / scale;
         let place = egui::Rect::from_center_size(rect.center(), size.min(rect.size()));
         ui.painter().image(
             picture.id(),
@@ -257,7 +257,7 @@ impl Thumbnails {
     pub fn pictures(&self) -> std::collections::BTreeMap<EntryId, Option<[usize; 2]>> {
         self.pictures
             .iter()
-            .map(|(id, picture)| (*id, picture.as_ref().map(egui::TextureHandle::size)))
+            .map(|(id, picture)| (*id, picture.as_ref().map(egui::TextureHandle::resolution)))
             .collect()
     }
 

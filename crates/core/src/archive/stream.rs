@@ -38,7 +38,7 @@ mod tests;
 
 pub use decode::{DecodeBudget, Decoded, StreamFacts, decode, read_facts};
 pub(super) use decode::{
-    GzipFields, StreamHeader, XzWindows, declared_memory, decode_with_dictionary_window,
+    GzipFields, Point, Points, StreamHeader, XzWindows, declared_memory, decode_part,
     read_facts_with_xz_windows,
 };
 #[cfg(not(arcforge_variant = "unpacker-free"))]
