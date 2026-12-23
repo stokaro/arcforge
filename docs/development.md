@@ -358,9 +358,10 @@ python3 -B scripts/macos_test_vm.py run 27 \
 It compares every file of a stored and a compressed ZIP, a TAR.GZ and a solid
 7z with the original, and it asks for the image as a foreign program. It also covers damaged
 files, 100,000 files in one folder with `fsck_hfs`, a moved and a deleted
-archive, 60 canceled openings and a helper that was killed. `--slow` adds
-a file that takes longer than macOS waits for one answer. That needs 3 GB on the
-disk and several minutes. Run it on macOS 13, 15, 26 and 27.
+archive, 60 canceled openings, a helper that was killed, and the last file of a
+TAR.BZ2 of 1 GB, which must open at once. `--slow` adds a TAR.XZ with a single
+block, whose last file takes longer than macOS waits for one answer. That needs
+3 GB on the disk and several minutes. Run it on macOS 13, 15, 26 and 27.
 
 ### Linux archive folders
 
