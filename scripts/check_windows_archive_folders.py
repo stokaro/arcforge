@@ -193,6 +193,14 @@ def check_locked(path, expected):
     ]:
         refused(action)
     assert file.read_bytes() == expected
+    # Explorer's copy keeps the attributes too.
+    copied = Path("Copied")
+    subprocess.run(["xcopy", str(folder), str(copied), "/E", "/I", "/K", "/Q"],
+                   check=True, stdout=subprocess.DEVNULL)
+    (copied / file.name).write_bytes(b"edited")
+    for name in copied.iterdir():
+        name.unlink()
+    copied.rmdir()
     event("Read-only file and directory checks passed")
 
 

@@ -346,6 +346,8 @@ def busy_copy(helper):
     assert copy.wait(60) == 0 and refused, (copy.stderr.read(), refused)
     for name, data in files.items():
         assert Path("Copied", name).read_bytes() == data, name
+    # A copy is an ordinary folder.
+    Path("Copied/0.bin").write_bytes(b"changed")
     if mounts():
         helper.request(close=identifier)
     event(f"A copy survived {len(refused)} refused ejects: {refused[0]}")

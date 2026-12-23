@@ -194,9 +194,9 @@ fn links_rights_and_dates_reach_the_volume() {
     // A disk image keeps the target of a link as its content.
     assert_eq!(read(&listed, link.id), b"../Docs/Guide.txt");
     let mode = |path| find(path).unix_mode.unwrap() & 0o7777;
-    assert_eq!(mode("Tools/run"), 0o555);
-    assert_eq!(mode("Docs/Guide.txt"), 0o444);
-    assert_eq!(mode("Docs"), 0o555);
+    assert_eq!(mode("Tools/run"), 0o755);
+    assert_eq!(mode("Docs/Guide.txt"), 0o644);
+    assert_eq!(mode("Docs"), 0o755);
     let date = |path| find(path).modified_time.utc_seconds;
     assert_eq!(date("Docs/Guide.txt"), Some(1_600_000_000));
     assert_eq!(date("Tools"), Some(LABEL.modified));

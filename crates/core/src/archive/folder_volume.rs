@@ -498,10 +498,11 @@ impl Rows {
         out.extend(99_u32.to_be_bytes());
         out.extend([0; 2]);
         let run = item.and_then(|item| item.mode).unwrap_or(0) & 0o111;
+        // Copies keep these. Nobody can write here anyway.
         let mode: u16 = match (folder, link) {
-            (true, _) => 0o040_555,
+            (true, _) => 0o040_755,
             (_, true) => 0o120_755,
-            _ => 0o100_444 | run as u16,
+            _ => 0o100_644 | run as u16,
         };
         out.extend(mode.to_be_bytes());
         out.extend([0; 4]);

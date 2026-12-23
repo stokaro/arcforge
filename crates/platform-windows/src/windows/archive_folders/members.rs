@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use windows_api::Win32::Storage::CloudFilters::*;
 use windows_api::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_READONLY, FILE_BASIC_INFO,
+    FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_BASIC_INFO,
 };
 use windows_api::core::PCWSTR;
 
@@ -111,7 +111,9 @@ impl Rows {
                         FileAttributes: if directory {
                             FILE_ATTRIBUTE_DIRECTORY
                         } else {
-                            FILE_ATTRIBUTE_READONLY
+                            // Copies keep this. The folder's access list
+                            // allows nobody to write here.
+                            FILE_ATTRIBUTE_NORMAL
                         }
                         .0,
                     },
