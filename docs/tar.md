@@ -136,22 +136,59 @@ copy of its entry.
 Background work keeps short budgets: automatic previews read within the
 preview's read and time limits, and detection reads at most 512 decoded
 bytes. A raw TAR seeks to the member. A preview of a member in a compressed
-TAR decodes everything before it, so, as for a file in a solid RAR, the
-desktop offers Load Preview instead of an automatic preview when the
-decoded bytes before the member are over the preview output limit, or the
-compressed bytes to its end, estimated from the stream's ratio, are over the
-read limit (`preview_within`).
+TAR decodes from the nearest [place to start](#places-to-start) before it.
+So, as for a file in a solid RAR, the desktop offers Load Preview instead of
+an automatic preview when the decoded bytes from there to the member are
+over the preview output limit, or the compressed bytes, estimated from the
+stream's ratio, are over the read limit (`preview_within`).
 
 ## Reading members
 
 Preview, Hash, Test and Extract read members through one session. In a raw
 TAR each member is a seek away. In a compressed TAR the stream is decoded
-from its start to the member; members asked for in archive order are read in
+from its start, or from a [place near the member](#places-to-start); members
+asked for in archive order are read in
 one pass, and extraction stops after the last selected member, before the
 rest of the stream. The decoded bytes passed to reach a member are reported
 in 1 MiB steps, before any byte of the member: as decoded bytes of the
 member's offset in a preview, and as bytes decoded and discarded in an
 extraction, a test or the copy of a member opened as an archive (#564).
+
+### Places to start
+
+While the listing decodes a compressed TAR, it notes places where a decoder
+can start later ([#955](https://github.com/stokaro/arcforge/issues/955)). A
+file at the end of a large archive then needs only the data near it.
+
+| Outer format | Places |
+| --- | --- |
+| gzip | between Deflate blocks, with the 32 KiB before them; each member |
+| bzip2 | each block, at most 900 KB of data |
+| XZ | each block |
+| lzip | each member |
+| Zstandard | each frame |
+
+- Some files have no such place inside: XZ from `xz -T1`, which writes one
+  block (`xz` 5.4 and older do that by default), Zstandard from `zstd`, which
+  writes one frame, and gzip from programs that write one Deflate block, such
+  as zlib-ng at level 1. The other outer formats have none either. These
+  archives are decoded from the start, as before.
+- Places are at least 4 MiB of decoded data apart. When there are too many,
+  every second one goes and the distance doubles, so gzip keeps at most 256
+  windows (8 MiB) for an archive of any size. They stay in memory with the
+  document and are not written to the disk.
+- A read passes over at most 16 MiB before it looks for a place. Members in
+  archive order are still read in one pass.
+- The header of a member is compared with the listing, as after any decode.
+  If it differs behind a place, the read starts again from the first byte.
+- The checksum of the stream covers data from before the place, so the
+  listing also takes a CRC-32 of each member's data. A read that starts in
+  the middle compares it and fails if the archive changed.
+- Test, and an extraction that has to verify the whole stream, decode it from
+  its start.
+- bzip2 blocks decode on several processors, for the listing too. A block of
+  more than 4 MiB, which only repeated data makes, is checked for its end
+  there and decodes in order. All decoders together use at most 16 threads.
 
 A TAR records no checksum of a member's data, so a preview is not reported
 as CRC-checked and extraction reports members unverified. Test reads every

@@ -556,6 +556,223 @@ fn a_header_record_arcforge_does_not_keep_turns_editing_off() {
     assert_eq!(files_in(&archive.directory), ["fixture.zip"]);
 }
 
+/// `bytes`, a 7z with an unpacked header, with `property` added to the
+/// properties of its files.
+fn with_file_property(mut bytes: Vec<u8>, property: &[u8]) -> Vec<u8> {
+    assert_eq!(bytes[bytes.len() - 2..], [0, 0], "the ends of the header");
+    let at = bytes.len() - 2;
+    bytes.splice(at..at, property.iter().copied());
+    let size = u64::from_le_bytes(bytes[20..28].try_into().unwrap()) + property.len() as u64;
+    bytes[20..28].copy_from_slice(&size.to_le_bytes());
+    super::sevenz::with_start_header_crcs(bytes)
+}
+
+/// `bytes`, a 7z with an unpacked header, with that header moved into a
+/// stored block that a new header describes. Its CRC-32, plus `damage`, is
+/// where 7-Zip puts it, or in a substreams record.
+fn with_packed_header(bytes: &[u8], sub_streams: bool, damage: u32) -> Vec<u8> {
+    let start = super::sevenz::next_header(bytes);
+    let header = &bytes[start..];
+    assert_eq!(header[0], 0x01, "an unpacked header");
+    let number = |value: usize| [&[0xc0][..], &(value as u16).to_le_bytes()].concat();
+    let crc = [
+        &[0x0a, 1][..],
+        &(crc32fast::hash(header).wrapping_add(damage)).to_le_bytes(),
+    ]
+    .concat();
+    let (block, sub) = if sub_streams {
+        (vec![], [&[0x08][..], &crc, &[0]].concat())
+    } else {
+        (crc, vec![])
+    };
+    let descriptor = [
+        &[0x17, 0x06][..],
+        &number(start - 32),
+        &[1, 0x09],
+        &number(header.len()),
+        &[0, 0x07, 0x0b, 1, 0, 1, 0x01, 0x00, 0x0c],
+        &number(header.len()),
+        &block,
+        &[0],
+        &sub,
+        &[0],
+    ]
+    .concat();
+    let mut packed = [bytes, &descriptor[..]].concat();
+    packed[12..20].copy_from_slice(&(bytes.len() as u64 - 32).to_le_bytes());
+    packed[20..28].copy_from_slice(&(descriptor.len() as u64).to_le_bytes());
+    super::sevenz::with_start_header_crcs(packed)
+}
+
+#[test]
+fn records_the_parser_skips_are_found_in_a_plain_and_in_a_packed_header() {
+    let plain = bytes_of(include_str!(
+        "../../../../../tests/fixtures/7zip-26.04-lzma-solid.hex"
+    ));
+    let comment = with_file_property(plain.clone(), &[0x16, 3, 1, 2, 3]);
+    let unknown = with_file_property(plain.clone(), &[0x2a, 0]);
+    let filler = with_file_property(plain.clone(), &[0x19, 2, 0, 0]);
+    for (bytes, expected) in [
+        (&plain, None),
+        (&filler, None),
+        (&comment, Some("entry comments")),
+        (&unknown, Some("file property 0x2a")),
+        (
+            &with_archive_properties(comment.clone()),
+            Some("archive properties, entry comments"),
+        ),
+    ] {
+        for bytes in [
+            bytes.clone(),
+            with_packed_header(bytes, false, 0),
+            with_packed_header(bytes, true, 0),
+        ] {
+            let source = TempArchive::new(&bytes).open();
+            assert_eq!(source.entries.len(), 2);
+            let warnings: Vec<_> = (source.warnings.iter())
+                .filter(|warning| warning.contains("Editing is turned off"))
+                .collect();
+            match expected {
+                None => assert!(warnings.is_empty(), "{warnings:?}"),
+                Some(expected) => {
+                    assert_eq!(warnings.len(), 1);
+                    let holds = format!("holds {expected} that");
+                    assert!(warnings[0].contains(&holds), "{warnings:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_packed_header_that_does_not_match_its_checksum_is_refused() {
+    let plain = bytes_of(include_str!(
+        "../../../../../tests/fixtures/7zip-26.04-lzma-solid.hex"
+    ));
+    for sub_streams in [false, true] {
+        let archive = TempArchive::new(&with_packed_header(&plain, sub_streams, 1));
+        let error = open_with_limits(&archive.path, &ArchiveLimits::default()).unwrap_err();
+        assert!(
+            matches!(&error, ArchiveError::InvalidArchive(reason) if reason.contains("checksum")),
+            "{error:?}"
+        );
+    }
+}
+
+/// Two files of 7-Zip 26.06 with `-psecret -mhe=on -mhc=off`: the header is
+/// encrypted and not packed, so AES is the only coder of its block. py7zr
+/// writes every encrypted header this way.
+const UNPACKED_ENCRYPTED_HEADER: &str = "\
+    377abcaf271c0004887b4781b0000000000000003000000000000000966cc0964641be9fc1444c88b6fa494e7707600743f50dc48caebdccdfda3aa2cb42d18a\
+    6138c66e543b3a22bed13753eb5acfba74a1768e9383b1b634d045ccad6f1f8a209034deedfe16ddf38439409a0510517b0484480493142f0e5beb7312b97cfa\
+    0e69547448ed118fd229767325bd6baa31da9b1b904f7431667e09b8189e88f2f586d9eb6a3de24d6fe2f2d14c06b435a3ce6c83a02097629b73b4a7acd7c8df\
+    3d92d895e87cf91007a0016865689c9c170610010980a000070b0100012406f1070112530fa72db621248c697dc1628918768895690c80960a0190f3a6580000\
+";
+
+#[test]
+fn a_header_that_is_only_encrypted_opens_with_its_password() {
+    let archive = TempArchive::new(&bytes_of(UNPACKED_ENCRYPTED_HEADER));
+    let source = reopen(&archive.path, Some("secret")).unwrap();
+    assert_eq!(contents(&source).len(), 2);
+    assert_eq!(names(&source), ["One.txt", "Two.txt"]);
+    assert!(matches!(
+        reopen(&archive.path, None),
+        Err(ArchiveError::PasswordRequired { .. })
+    ));
+    assert!(matches!(
+        reopen(&archive.path, Some("Secret")),
+        Err(ArchiveError::WrongPassword { .. })
+    ));
+    let saved = archive.directory.join("saved.7z");
+    Change::default()
+        .rename(0, "Other.txt")
+        .save_to(&source, &saved)
+        .unwrap();
+    let saved = reopen(&saved, Some("secret")).unwrap();
+    assert_eq!(names(&saved), ["Other.txt", "Two.txt"]);
+}
+
+/// The parser skips a property by what it holds, not by its size. A size
+/// that also covers the next record would hide that record from the check
+/// before a save.
+#[test]
+fn a_property_with_a_wrong_size_turns_editing_off() {
+    let plain = bytes_of(include_str!(
+        "../../../../../tests/fixtures/7zip-26.04-lzma-solid.hex"
+    ));
+    // No file has a creation time. Then follow entry comments of 3 bytes.
+    let none = [0x12, 3, 0, 0, 0];
+    let hiding = [0x12, 8, 0, 0, 0, 0x16, 3, 1, 2, 3];
+    for (property, editable) in [(&none[..], true), (&hiding, false)] {
+        let source = TempArchive::new(&with_file_property(plain.clone(), property)).open();
+        assert_eq!(source.entries.len(), 2);
+        let mut warnings = source.warnings.iter();
+        let off = warnings.any(|warning| warning.contains("Editing is turned off"));
+        assert_eq!(off, !editable, "{:?}", source.warnings);
+    }
+}
+
+#[test]
+fn a_packed_header_holds_a_header() {
+    let plain = bytes_of(include_str!(
+        "../../../../../tests/fixtures/7zip-26.04-lzma-solid.hex"
+    ));
+    let start = super::sevenz::next_header(&plain);
+    let packed = with_packed_header(&plain, false, 0);
+    // 7-Zip opens one with something after its description.
+    let mut longer = [&packed[..], &[0, 7]].concat();
+    let size = (longer.len() - super::sevenz::next_header(&longer)) as u64;
+    longer[20..28].copy_from_slice(&size.to_le_bytes());
+    let longer = super::sevenz::with_start_header_crcs(longer);
+    assert_eq!(TempArchive::new(&longer).open().entries.len(), 2);
+    // Data that is no header must not pass for an archive without entries.
+    for byte in [0x00, 0x17] {
+        let mut other = packed.clone();
+        other[start] = byte;
+        let old = crc32fast::hash(&packed[start..plain.len()]).to_le_bytes();
+        let new = crc32fast::hash(&other[start..plain.len()]).to_le_bytes();
+        let at = (other.windows(4).rposition(|bytes| bytes == old)).unwrap();
+        other[at..at + 4].copy_from_slice(&new);
+        let archive = TempArchive::new(&super::sevenz::with_start_header_crcs(other));
+        let error = open_with_limits(&archive.path, &ArchiveLimits::default()).unwrap_err();
+        assert!(
+            matches!(&error, ArchiveError::InvalidArchive(reason) if reason.contains("header")),
+            "{error:?}"
+        );
+    }
+}
+
+/// ArcForge follows the records of every header that 7-Zip wrote, so none
+/// of these archives loses its editing.
+#[test]
+fn every_7zip_fixture_can_be_followed_to_its_end() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
+    let mut seen = 0;
+    for file in fs::read_dir(fixtures).unwrap() {
+        let path = file.unwrap().path();
+        if path.extension().is_none_or(|extension| extension != "hex") {
+            continue;
+        }
+        let text = fs::read_to_string(&path).unwrap();
+        if !text.starts_with("377abcaf271c") {
+            continue;
+        }
+        let archive = TempArchive::new(&bytes_of(&text));
+        // The names of some are encrypted.
+        let Ok(source) = open_with_limits(&archive.path, &ArchiveLimits::default()) else {
+            continue;
+        };
+        seen += 1;
+        assert!(
+            !(source.warnings.iter()).any(|warning| warning.contains("Editing is turned off")),
+            "{}: {:?}",
+            path.display(),
+            source.warnings
+        );
+    }
+    assert!(seen >= 10, "only {seen} archives");
+}
+
 #[test]
 fn a_canceled_or_failed_save_leaves_the_source_and_no_stage() {
     let fixture = include_str!("../../../../../tests/fixtures/7zip-26.06-solid.hex");

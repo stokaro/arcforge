@@ -335,14 +335,19 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         distribution: Distribution::Bundled,
         dependencies: &[
             Dependency {
-                name: "arcforge-sevenz-rust2",
-                version: "0.27.0+arcforge",
-                features: &["compress"],
+                name: "sevenz-rust2",
+                version: "0.30.0",
+                features: &["compress", "aes256"],
+            },
+            Dependency {
+                name: "lzma-rust2",
+                version: "0.27.0",
+                features: &["std", "optimization"],
             },
             Dependency {
                 name: "arcforge-lzma-rust2",
                 version: "0.26.0+arcforge",
-                features: &["std", "optimization"],
+                features: &["std", "encoder", "lzip", "xz"],
             },
             Dependency {
                 name: "crc32fast",

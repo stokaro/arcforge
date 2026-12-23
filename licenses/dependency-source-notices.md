@@ -534,18 +534,6 @@ SHA-256: `d629548705e34c4f5c6c21bed3226c47c608ac99342098695a7177d96811e17b`.
 
 [Full notice](#notice-d629548705e34c4f5c6c21bed3226c47c608ac99342098695a7177d96811e17b).
 
-## arcforge-sevenz-rust2@0.27.0+arcforge
-
-Declared license: `Apache-2.0`.
-
-Upstream: <https://github.com/hasenbanck/sevenz-rust>.
-
-### Packaged source: LICENSE
-
-SHA-256: `43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1`.
-
-[Full notice](#notice-43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1).
-
 ## arcforge-sfx@0.2.0-dev
 
 Declared license: `MIT`.
@@ -5468,6 +5456,18 @@ SHA-256: `0982c33390159842ecce8e9d6ce2e5e39961fe0e0ffbb2eec39c9ba46db6db10`.
 
 [Full notice](#notice-0982c33390159842ecce8e9d6ce2e5e39961fe0e0ffbb2eec39c9ba46db6db10).
 
+## lzma-rust2@0.27.0
+
+Declared license: `Apache-2.0`.
+
+Upstream: <https://github.com/hasenbanck/lzma-rust2/>.
+
+### Packaged source: LICENSE
+
+SHA-256: `43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1`.
+
+[Full notice](#notice-43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1).
+
 ## lzxd@0.2.7
 
 Declared license: `MIT OR Apache-2.0`.
@@ -7869,6 +7869,18 @@ SHA-256: `249fdb6694467dd615b259f7ddde07be3f8ae5a72cecebb0e24f6629af4215fe`.
 SHA-256: `6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6`.
 
 [Full notice](#notice-6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6).
+
+## sevenz-rust2@0.30.0
+
+Declared license: `Apache-2.0`.
+
+Upstream: <https://github.com/hasenbanck/sevenz-rust>.
+
+### Packaged source: LICENSE
+
+SHA-256: `43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1`.
+
+[Full notice](#notice-43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1).
 
 ## sha1@0.11.0
 

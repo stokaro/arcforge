@@ -185,11 +185,10 @@ accesskit_macos, smithay-clipboard, the PDF renderer) are not reached.
 | --- | --- | --- | --- | --- | --- |
 | `arcforge-rars` 0.13.3+arcforge | Git, `arcforge` branch of stokaro/rars | rars 0.13.3 | Apache-2.0 | The fork's modifications ([inventory](reference/rars.md)) | core, CLI |
 | `arcforge-zip` 9.8.3+arcforge | `vendor/zip` | zip 9.8.2 | MIT | `deflate-miniz-oxide`, `write::miniz_oxide_level` and bounded `EntryDeflater` workers ([notices](../THIRD_PARTY_NOTICES.md#zip-writer-source)) | core, CLI |
-| `arcforge-sevenz-rust2` 0.27.0+arcforge | `vendor/sevenz-rust2` | sevenz-rust2 0.27.0 | Apache-2.0 | Decoder memory bounds, the AES decoder, coder input counts, unread properties ([notices](../THIRD_PARTY_NOTICES.md#7z-parser-source)) | sfx, core, CLI |
-| `arcforge-lzma-rust2` 0.26.0+arcforge | `vendor/lzma-rust2` | lzma-rust2 0.26.0 | Apache-2.0 | `XzStream::set_dictionary_limit` and inline length decoding on ARM64 ([notices](../THIRD_PARTY_NOTICES.md#xz-decoder-source)) | sfx (through sevenz-rust2), core, CLI |
+| `arcforge-lzma-rust2` 0.26.0+arcforge | `vendor/lzma-rust2` | lzma-rust2 0.26.0 | Apache-2.0 | `XzStream::set_dictionary_limit`, a start at a later block, and inline length decoding on ARM64 ([notices](../THIRD_PARTY_NOTICES.md#xz-decoder-source)) | core, CLI |
 
 The workspace dependency keeps its key and names the package, so the code
-still says `rars`, `zip`, `sevenz_rust2` and `lzma_rust2`:
+still says `rars`, `zip` and `lzma_rust2`:
 
 ```toml
 rars = { package = "arcforge-rars", git = "https://github.com/stokaro/rars", rev = "<pinned commit>" }
@@ -201,16 +200,14 @@ names the crates.io version, which must hold the same source. Each
 vendored manifest names the package `arcforge-<name>`, a version with
 `+arcforge`, `docs.rs/arcforge-<name>` as its documentation and
 `/Cargo.toml.orig` among the excluded files (Cargo refuses that file name
-in a package), and keeps its `[lib] name`; `vendor/sevenz-rust2` takes
-`arcforge-lzma-rust2` the same way. The three are outside the workspace
-(its `exclude` list), so each is packaged from its own folder.
+in a package), and keeps its `[lib] name`. The two are outside the
+workspace (its `exclude` list), so each is packaged from its own folder.
 
 `Cargo.lock` lists the new names, so the places that look a crate up there
 by name use them: the provider records in
 `crates/core/src/archive/support/records.rs`, which `verify-release`
-compares with `Cargo.lock`, the license test and `LICENSES.txt` of
-`arcforge-sfx`, `xtask/src/release/exclusions.rs` (which maps each
-package to the library name its symbols carry), and the dependency
+compares with `Cargo.lock`, `xtask/src/release/exclusions.rs` (which maps
+each package to the library name its symbols carry), and the dependency
 notices, where `scripts/update_dependency_licenses.py` keeps each fork's
 own license instead of ArcForge's.
 
@@ -247,8 +244,8 @@ release.
 
 Publish in this order, each after the crates it needs:
 
-1. The forks: `arcforge-rars` from stokaro/rars, then `arcforge-lzma-rust2`,
-   `arcforge-sevenz-rust2` and `arcforge-zip`.
+1. The forks: `arcforge-rars` from stokaro/rars, then `arcforge-lzma-rust2`
+   and `arcforge-zip`.
 2. `arcforge-platform-fs` and `arcforge-quantum`, which need nothing of
    ArcForge's.
 3. `arcforge-sfx`.
@@ -358,9 +355,10 @@ python3 -B scripts/macos_test_vm.py run 27 \
 It compares every file of a stored and a compressed ZIP, a TAR.GZ and a solid
 7z with the original, and it asks for the image as a foreign program. It also covers damaged
 files, 100,000 files in one folder with `fsck_hfs`, a moved and a deleted
-archive, 60 canceled openings and a helper that was killed. `--slow` adds
-a file that takes longer than macOS waits for one answer. That needs 3 GB on the
-disk and several minutes. Run it on macOS 13, 15, 26 and 27.
+archive, 60 canceled openings, a helper that was killed, and the last file of a
+TAR.BZ2 of 1 GB, which must open at once. `--slow` adds a TAR.XZ with a single
+block, whose last file takes longer than macOS waits for one answer. That needs
+3 GB on the disk and several minutes. Run it on macOS 13, 15, 26 and 27.
 
 ### Linux archive folders
 
