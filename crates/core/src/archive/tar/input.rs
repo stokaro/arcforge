@@ -55,8 +55,8 @@ pub(in crate::archive) trait TarInput {
         u64::MAX
     }
 
-    /// Take the CRC-32 of the bytes passed from here on. Only a compressed
-    /// TAR does, where every byte comes by anyway.
+    /// Take the CRC-32 of the bytes passed from here on. Only a file that is
+    /// a compressed TAR does, where every byte comes by anyway.
     fn start_sum(&mut self) -> bool {
         false
     }
@@ -354,15 +354,25 @@ const WAIT_STEP: Duration = Duration::from_millis(20);
 const SKIP_STEP: u64 = 1024 * 1024;
 
 enum Message {
-    Data(Vec<u8>),
+    Data(Chunk),
     /// The decode ended: its result, which covers the outer stream's check.
     End(Result<Decoded, StreamFailure>),
+}
+
+#[derive(Default)]
+struct Chunk {
+    bytes: Vec<u8>,
+    /// Their CRC-32, if the reader can ask for one. The decoder takes it,
+    /// because it has the bytes in its cache, and a listing does not read
+    /// most of them.
+    sum: Option<crc32fast::Hasher>,
 }
 
 /// The decoder's sink: collects decoded bytes into chunks and sends them.
 /// A closed channel means the reader stopped, which ends the decode.
 struct PipeWriter {
     buffer: Vec<u8>,
+    sums: bool,
     sender: SyncSender<Message>,
 }
 
@@ -371,9 +381,14 @@ impl PipeWriter {
         if self.buffer.is_empty() {
             return Ok(());
         }
-        let chunk = std::mem::replace(&mut self.buffer, Vec::with_capacity(PIPE_CHUNK));
+        let bytes = std::mem::replace(&mut self.buffer, Vec::with_capacity(PIPE_CHUNK));
+        let sum = self.sums.then(|| {
+            let mut sum = crc32fast::Hasher::new();
+            sum.update(&bytes);
+            sum
+        });
         self.sender
-            .send(Message::Data(chunk))
+            .send(Message::Data(Chunk { bytes, sum }))
             .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "the archive reader stopped"))
     }
 }
@@ -416,11 +431,13 @@ impl<R: Read> Read for Counted<R> {
 pub(in crate::archive) struct PipeInput {
     receiver: Option<Receiver<Message>>,
     thread: Option<JoinHandle<()>>,
-    chunk: Vec<u8>,
+    chunk: Chunk,
     at: usize,
     position: u64,
     /// Where in the decoded bytes the decode started.
     started: u64,
+    /// Whether the reader can ask for the CRC-32 of a range.
+    sums: bool,
     /// The CRC-32 of the bytes passed since the reader asked for it.
     sum: Option<crc32fast::Hasher>,
     /// The decode's result, once the last decoded byte was read.
@@ -467,7 +484,7 @@ impl PipeInput {
         file.seek(SeekFrom::Start(start))?;
         #[cfg(test)]
         let file = super::tests::progress::observe_file_reads(file);
-        let mut pipe = Self::spawn_decoder(file, budget, meter, move |input, sink, budget| {
+        let mut pipe = Self::spawn_with(file, budget, meter, true, move |input, sink, budget| {
             decode_part(
                 format,
                 input,
@@ -509,6 +526,23 @@ impl PipeInput {
         + Send
         + 'static,
     ) -> Result<Self, ArchiveError> {
+        Self::spawn_with(file, budget, meter, false, decoder)
+    }
+
+    /// With `sums`, the decoder takes the CRC-32 of what it sends.
+    fn spawn_with(
+        file: impl Read + Send + 'static,
+        budget: &ReadBudget,
+        meter: Option<&ReadMeter>,
+        sums: bool,
+        decoder: impl FnOnce(
+            &mut dyn Read,
+            &mut dyn Write,
+            &DecodeBudget<'_>,
+        ) -> Result<Decoded, StreamFailure>
+        + Send
+        + 'static,
+    ) -> Result<Self, ArchiveError> {
         let meter = meter.cloned();
         let (sender, receiver) = mpsc::sync_channel(PIPE_DEPTH);
         let read = Arc::new(AtomicU64::new(0));
@@ -526,6 +560,7 @@ impl PipeInput {
             .spawn(move || {
                 let mut writer = PipeWriter {
                     buffer: Vec::with_capacity(PIPE_CHUNK),
+                    sums,
                     sender: sender.clone(),
                 };
                 let mut input = Counted {
@@ -558,10 +593,11 @@ impl PipeInput {
         Ok(Self {
             receiver: Some(receiver),
             thread: Some(thread),
-            chunk: Vec::new(),
+            chunk: Chunk::default(),
             at: 0,
             position: 0,
             started: 0,
+            sums,
             sum: None,
             ended: None,
             read,
@@ -577,7 +613,10 @@ impl PipeInput {
     /// Pass `count` bytes of the chunk.
     fn pass(&mut self, count: usize) {
         if let Some(sum) = &mut self.sum {
-            sum.update(&self.chunk[self.at..self.at + count]);
+            match &self.chunk.sum {
+                Some(whole) if count == self.chunk.bytes.len() => sum.combine(whole),
+                _ => sum.update(&self.chunk.bytes[self.at..self.at + count]),
+            }
         }
         self.at += count;
         self.position += count as u64;
@@ -595,9 +634,9 @@ impl PipeInput {
         &mut self,
     ) -> Result<Result<Decoded, StreamFailure>, ArchiveError> {
         loop {
-            if self.at < self.chunk.len() {
-                self.position += (self.chunk.len() - self.at) as u64;
-                self.at = self.chunk.len();
+            if self.at < self.chunk.bytes.len() {
+                self.position += (self.chunk.bytes.len() - self.at) as u64;
+                self.at = self.chunk.bytes.len();
             }
             if let Some(result) = &self.ended {
                 return Ok(result.clone());
@@ -655,7 +694,7 @@ impl PipeInput {
 
 impl TarInput for PipeInput {
     fn read(&mut self, buffer: &mut [u8]) -> Result<usize, ArchiveError> {
-        while self.at == self.chunk.len() {
+        while self.at == self.chunk.bytes.len() {
             if self.ended.is_some() {
                 // The decoded bytes are complete only when the outer stream
                 // is: a failure is the failure of whatever was being read.
@@ -666,8 +705,8 @@ impl TarInput for PipeInput {
             }
             self.next_chunk()?;
         }
-        let count = buffer.len().min(self.chunk.len() - self.at);
-        buffer[..count].copy_from_slice(&self.chunk[self.at..self.at + count]);
+        let count = buffer.len().min(self.chunk.bytes.len() - self.at);
+        buffer[..count].copy_from_slice(&self.chunk.bytes[self.at..self.at + count]);
         self.pass(count);
         Ok(count)
     }
@@ -675,7 +714,7 @@ impl TarInput for PipeInput {
     fn skip(&mut self, count: u64) -> Result<u64, ArchiveError> {
         let mut left = count;
         while left > 0 {
-            if self.at == self.chunk.len() {
+            if self.at == self.chunk.bytes.len() {
                 self.budget.check()?;
                 if self.ended.is_some() {
                     return match self.ended_error() {
@@ -686,7 +725,7 @@ impl TarInput for PipeInput {
                 self.next_chunk()?;
                 continue;
             }
-            let step = left.min((self.chunk.len() - self.at) as u64);
+            let step = left.min((self.chunk.bytes.len() - self.at) as u64);
             self.pass(step as usize);
             left -= step;
         }
@@ -710,8 +749,8 @@ impl TarInput for PipeInput {
     }
 
     fn start_sum(&mut self) -> bool {
-        self.sum = Some(crc32fast::Hasher::new());
-        true
+        self.sum = self.sums.then(crc32fast::Hasher::new);
+        self.sums
     }
 
     fn sum(&mut self) -> Option<u32> {

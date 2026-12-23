@@ -864,24 +864,19 @@ fn gzip(
     from: Option<&Place>,
 ) -> Result<(u64, bool), StreamFailure> {
     let mut members = 0;
-    let mut resumed = match from {
-        Some(Place::Deflate(restart)) => Some(inflate::Member::resume(restart, input, output)?),
-        _ => None,
+    let mut member = if let Some(Place::Deflate(restart)) = from {
+        inflate::Member::resume(restart, input, output)?
+    } else {
+        output.point(input.position, || Place::Member);
+        gzip_header(input)?;
+        inflate::Member::new()
     };
     loop {
-        let mut member = match resumed.take() {
-            Some(member) => member,
-            None => {
-                output.point(input.position, || Place::Member);
-                gzip_header(input)?;
-                inflate::Member::new()
-            }
-        };
         member.run(input, output)?;
         let mut trailer = [0; 8];
         input.read_exact_or_truncated(&mut trailer)?;
         if u32::from_le_bytes([trailer[0], trailer[1], trailer[2], trailer[3]])
-            != member.crc.finalize()
+            != member.crc.clone().finalize()
         {
             return Err(StreamFailure::CheckMismatch {
                 check: "gzip CRC-32",
@@ -898,6 +893,9 @@ fn gzip(
         if !next_member(input, GZIP_SIGNATURE)? {
             return Ok((members, true));
         }
+        output.point(input.position, || Place::Member);
+        gzip_header(input)?;
+        member.restart();
     }
 }
 

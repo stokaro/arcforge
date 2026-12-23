@@ -14,6 +14,9 @@ use super::{CHUNK, Input, Output, StreamFailure};
 
 /// The longest distance a Deflate block can refer to.
 const WINDOW: usize = 32 * 1024;
+/// The most data one call of the decoder gives. It copies the end of its
+/// output into its own window each time, so smaller calls take longer.
+const ROOM: usize = 4 * CHUNK;
 /// How much data tells the right start from a wrong one.
 const TRIAL: usize = 64 * 1024;
 /// The compressed bytes that data may take.
@@ -61,9 +64,17 @@ impl Member {
             decoder: Inflate::new(false, 15),
             crc: crc32fast::Hasher::new(),
             size: 0,
-            buffer: vec![0; WINDOW + 3 * CHUNK],
+            buffer: vec![0; WINDOW + ROOM + 2 * CHUNK],
             filled: 0,
         }
+    }
+
+    /// Get ready for the next member.
+    pub(super) fn restart(&mut self) {
+        self.decoder.reset(false);
+        self.crc = crc32fast::Hasher::new();
+        self.size = 0;
+        self.filled = 0;
     }
 
     /// Go on at a point. The input is at the byte before the block.
@@ -160,8 +171,9 @@ impl Member {
     ) -> Result<(), StreamFailure> {
         let mut waiting: Option<Waiting> = None;
         loop {
-            if self.filled == self.buffer.len() {
-                self.buffer.copy_within(self.filled - WINDOW.., 0);
+            if self.buffer.len() - self.filled < ROOM {
+                self.buffer
+                    .copy_within(self.filled - WINDOW..self.filled, 0);
                 self.filled = WINDOW;
             }
             let due = waiting.is_none() && output.due();
@@ -172,8 +184,7 @@ impl Member {
             };
             let source = input.available()?;
             let offered = source.len();
-            let end = self.buffer.len().min(self.filled + CHUNK);
-            let room = &mut self.buffer[self.filled..end];
+            let room = &mut self.buffer[self.filled..][..ROOM];
             let space = room.len();
             let before = (self.decoder.total_in(), self.decoder.total_out());
             let result = self.decoder.decompress(source, room, flush);
