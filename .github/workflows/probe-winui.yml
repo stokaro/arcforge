@@ -144,15 +144,16 @@ jobs:
           }
           $sizes | ConvertTo-Json | Tee-Object "$env:RUNNER_TEMP/trial/sizes.json"
           ./scripts/run_windows_native_desktop.ps1 -Check WinUI -Output "$env:RUNNER_TEMP/trial/small"
+      # The ARM64 image has applications that hold the runtime, so it cannot be
+      # removed there.
       - name: No runtime
-        if: always() && !cancelled()
+        if: always() && !cancelled() && matrix.architecture == 'x64'
         env:
           ARCFORGE_WINUI_APPLICATION: ${{ runner.temp }}/installed/arcforge.exe
           ARCFORGE_WINUI_EXPECTED: win32
         run: |
           # Some runner images bring a runtime.
           Get-AppxPackage *WindowsAppRuntime* | Select-Object -ExpandProperty PackageFullName
-          Get-AppxPackage MSTeams | Remove-AppxPackage
           Get-AppxPackage Microsoft.WindowsAppRuntime.2* | Remove-AppxPackage
           ./scripts/run_windows_native_desktop.ps1 -Check WinUI -Output "$env:RUNNER_TEMP/trial/none"
       - name: Installed runtime
@@ -162,7 +163,9 @@ jobs:
         run: |
           $package = Get-ChildItem "$env:RUNNER_TEMP/winui/packages" -Recurse -Filter Microsoft.WindowsAppRuntime.2.msix |
             Where-Object { $_.Directory.Name -eq 'win10-${{ matrix.architecture }}' }
-          Add-AppxPackage $package.FullName
+          $installed = Get-AppxPackage Microsoft.WindowsAppRuntime.2 |
+            Where-Object { "$($_.Architecture)" -eq '${{ matrix.architecture }}' -and [version]$_.Version -ge [version]'2.7.2.0' }
+          if (-not $installed) { Add-AppxPackage $package.FullName }
           Get-AppxPackage *WindowsAppRuntime* | Select-Object PackageFullName
           ./scripts/run_windows_native_desktop.ps1 -Check WinUI -Output "$env:RUNNER_TEMP/trial/installed"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

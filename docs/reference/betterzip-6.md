@@ -1311,7 +1311,10 @@ an explicit light or dark choice as an argument, and zenity's alert gets the
 appearance through its environment. Windows task dialogs have no dark style
 in any Windows version, so the unsaved-changes alert stays light there; the
 alternatives were a drawn alert, which the native-controls rule excludes, and
-a WinUI dialog, which needs the Windows App SDK. [Native
+a WinUI dialog, which needs the Windows App SDK. A prototype (#965) shows that
+WinUI dialogs, menus and command bars work in the ArcForge window; [the
+report](../research/winui-hosting.md) has the measurements and the choice
+between shipping the runtime and installing it. [Native
 captures](../../screenshots/system-appearance/README.md) show the dark window,
 alert and row menu on macOS 26, Windows and Linux; list text in both
 appearances is [measured against each platform's own

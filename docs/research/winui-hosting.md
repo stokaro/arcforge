@@ -1,0 +1,181 @@
+# Research: WinUI controls in the ArcForge window
+
+Status: research finished 2026-12-23
+([#965](https://github.com/stokaro/arcforge/issues/965)). Nothing here ships.
+Moving the real dialogs and menus is
+[#843](https://github.com/stokaro/arcforge/issues/843).
+
+Windows task dialogs have no dark style, so the question about unsaved changes
+is white in dark mode. WinUI 3 has a dark dialog, and it is the present native
+control set of Windows. This research answers whether WinUI controls can live
+in the window that winit and eframe own.
+
+## Answer
+
+They can. A prototype puts three WinUI surfaces into the real ArcForge window:
+
+- the question about unsaved changes, as a `ContentDialog`;
+- the menu of an archive row, as a `MenuFlyout` at that row;
+- a `CommandBar` with three commands, under the archive.
+
+It is behind the `winui` feature of the desktop program. The feature is off by
+default, and an ordinary build does not contain the bindings, their crates or
+the code. Without the runtime, a build with the feature shows the Win32 dialog
+and menu as before.
+
+[Pictures](../../screenshots/winui/README.md) show all three in light and dark
+mode on x64 and ARM64.
+
+## What the owner decides
+
+WinUI is not a part of Windows. Its runtime, the Windows App SDK, has to come
+from somewhere:
+
+| | Beside the program | Installed once per computer |
+| --- | --- | --- |
+| Download | About 16 MB more. The x64 installer has 42 MB now | 125 MB more, from Microsoft's own installer |
+| On disk | 43 MB more on x64, 50 MB on ARM64. ArcForge has 120 MB now | 126 MB on x64, 135 MB on ARM64, shared by all programs |
+| Portable copy | Works | Shows the Win32 dialogs unless the computer has the runtime |
+| First start on a computer | Like other starts | WinUI needed 1.7 s once, and up to 20 s right after its installation |
+| Security updates | ArcForge has to ship them | Microsoft ships them |
+| Windows 10 | Version 1903 or later | Needs one more library, the bootstrapper |
+
+**Recommendation: beside the program.** It adds no installation step, it works
+in the portable copy, and ArcForge always runs with the version it was tested
+with. The price is a duty: when Microsoft fixes a security problem in the
+runtime, ArcForge has to publish a build with the fix.
+
+Both ways keep the Win32 dialogs as the fallback, also for Windows 10 before
+version 1903.
+
+## How it works
+
+One thread owns the ArcForge window, egui and all WinUI objects. winit keeps
+its message loop. A surface is a `DesktopWindowXamlSource`, a child window of
+the ArcForge window.
+
+```mermaid
+flowchart TD
+  L[winit message loop] -->|every message first| P[ContentPreTranslateMessage]
+  P -->|a key for a WinUI control| X[WinUI surface]
+  P -->|all others| W[ArcForge window and egui]
+  W --> H[Holder window]
+  H --> X
+  X -->|result, on the same thread| A[ArcForge command]
+```
+
+Four things are not in Microsoft's instructions for this case and cost the most
+time:
+
+1. **The keyboard could not leave a surface.** The runtime subclasses the
+   direct parent of a surface and moves the keyboard into the surface whenever
+   that parent gets it. With the ArcForge window as the parent, egui never got
+   the keyboard back. An own child window, the holder, is now between them.
+2. **A right click became a tap.** WinUI turns on `EnableMouseInPointer` for
+   the whole process. winit takes the `WM_POINTER` messages of a mouse for a
+   touch. The ArcForge window now hands them to `DefWindowProc`, which makes
+   the usual mouse messages from them.
+3. **Closing the window with an open menu ended in an access violation.** The
+   surfaces have to end before `WindowsXamlManager.Close`, and that before the
+   dispatcher queue.
+4. **The program started only with files that are never in memory
+   afterwards.** The libraries that ArcForge has loaded are not all that it
+   needs: WinUI also reads `Microsoft.ui.xaml.resources.common.dll`,
+   `Microsoft.ui.xaml.resources.19h1.dll` and
+   `en-us\Microsoft.ui.xaml.dll.mui` while it starts.
+
+While the dialog is open, a subclass of the ArcForge window keeps the keyboard,
+the mouse and the menu bar from it, as Windows does for a Win32 dialog. The
+dialog is centered below the title row, and the window can still be moved,
+resized and minimized.
+
+One thing is lost: the buttons of a Win32 task dialog have access keys, such as
+Alt+N for Don't Save. A `ContentDialog` has none, so #843 has to add them.
+
+## Checked
+
+[`research/winui/check.ps1`](../../research/winui/check.ps1) starts the program
+on a hosted runner, sends real keys and clicks, and reads the UI Automation
+tree. Windows Server 2025 x64 and Windows 11 ARM64 pass every step in light and
+dark mode, with the runtime beside the program. x64 also passes with an
+installed runtime and with none.
+
+| Step | Result |
+| --- | --- |
+| Tab and Shift+Tab | Go from the archive into the strip, through its three commands and out again, in both directions |
+| Row menu | Opens at the row. The arrow keys, a submenu and Escape work, and a click outside closes it. The keyboard returns to the row |
+| Question | Save has the focus. Tab goes through the three buttons only. Escape cancels |
+| Behind the question | Undo, Search, Delete, F10, a click on the menu bar and the close box do nothing in ArcForge |
+| Resizing | The question follows the window |
+| 20 times open and close | The memory does not grow |
+| Closing the window under an open menu | 30 times, at ten moments from 0 to 2 seconds after the key. Every run ends with code 0 |
+| No runtime | The Win32 dialog and menu open, and the strip is absent |
+
+The first version of the last fix failed once in six closings on ARM64. The
+present one has not failed in COUNT closings.
+
+Not checked: Narrator, contrast themes, a change of the display scale, touch,
+right-to-left languages, and Windows 10. Hosted runners do not have Windows 10.
+#843 needs these before ArcForge can use WinUI by default.
+
+## Measured
+
+Debug builds, the same program with and without the runtime. The time of a
+start ends when UI Automation reports the rows of the archive, which adds up to
+100 ms. "Reopened" is the median of 20.
+
+TABLE
+
+## Bindings
+
+`windows-rs` covers Windows itself, not the Windows App SDK. The bindings are
+made with `windows-bindgen` 0.104.0 from the `.winmd` files of the SDK's NuGet
+packages, version 2.7.2. [`filter.txt`](../../research/winui/bindings/filter.txt)
+names the classes and methods in use, and the result has 5,208 lines.
+A job compares the committed file with a new one.
+
+They need `windows-core`, `windows-collections` and `windows-future` 0.101.0.
+The `windows` crate in ArcForge uses 0.62, so both are in the lock file. Only a
+build with the feature compiles the new ones. All of them are under MIT or
+Apache 2.0.
+
+There is no XAML compiler. The controls are built in code, and one class
+implements `IXamlMetadataProvider` and loads `XamlControlsResources`.
+
+The hand-written part has about 1,400 lines in
+`crates/platform-windows/src/windows/winui`, with 27 `unsafe` blocks. They load
+functions by name, handle the holder and the subclasses, and keep values of
+the window thread in handlers that the bindings require to be `Send`. A new
+version of the SDK means: change the number and the checksums in `fetch.ps1`
+and the number in `runtime.rs`, run the job, and commit its file.
+
+## License and support of the runtime
+
+- The [license](https://www.nuget.org/packages/Microsoft.WindowsAppSDK/2.7.2/License)
+  allows a program to carry the files that the NuGet package puts beside it. It
+  asks for three things in return. The program has to add its own function. Its
+  users have to agree to terms that protect Microsoft at least as much. The
+  publisher answers for claims about the program. ArcForge's terms for Windows
+  would need a sentence about this.
+- The files must not come under a license that asks for source code or for the
+  right to change them. MIT and PolyForm Strict do not.
+- The package has its own notices (341 kB). They would go into the
+  installation folder and `THIRD_PARTY_NOTICES.md`.
+- The license says that the software may send data to Microsoft. This has to be
+  looked at before the runtime ships, for the privacy text.
+- Version 2 came out on 2026-04-29 and is
+  [serviced until 2027-04-29](https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/release-channels),
+  so ArcForge would move to a new version at least once a year.
+- The SDK [works on Windows 10 version
+  1809](https://learn.microsoft.com/en-us/windows/apps/windows-app-sdk/support).
+  Classes in the manifest of a program, which the variant beside the program
+  uses, [need version
+  1903](https://learn.microsoft.com/en-us/windows/win32/sbscs/application-manifests).
+  The functions that add an installed runtime [need Windows
+  11](https://learn.microsoft.com/en-us/windows/win32/api/appmodel/nf-appmodel-trycreatepackagedependency).
+
+## Repeat it
+
+The [workflow](../../.github/workflows/probe-winui.yml) runs by hand. It fetches
+the packages from nuget.org, makes the bindings, builds both variants and runs
+the check. The files are in [`research/winui`](../../research/winui).

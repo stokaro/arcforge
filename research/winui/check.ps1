@@ -396,9 +396,11 @@ try {
     if ($app.HasExited) { Start-ArcForge }
     Step 'close-with-menu' {
         $waits = 0, 60, 120, 200, 300, 450, 600, 900, 1200, 2000
+        $starts = [Collections.Generic.List[double]]::new()
         $ends = foreach ($wait in $waits * 3) {
             if ($app.HasExited) { Start-ArcForge }
             Wait-Archive
+            $starts.Add([math]::Round($clock.Elapsed.TotalMilliseconds))
             Wait-Front
             $null = Select-ArchiveRow $app.Id 'Plan.txt'
             Send-Chord $app.Id 'Shift+F10'
@@ -409,7 +411,8 @@ try {
             if ($app.ExitCode -ne 0) { "  $(Get-Fault)" }
         }
         if ($ends -match ': -') { throw "ArcForge failed: $($ends -join '; ')" }
-        @($ends)
+        $sorted = @($starts | Sort-Object)
+        [ordered]@{ ends = @($ends); start_ms = @($sorted[0], $sorted[$sorted.Count / 2], $sorted[-1]) }
     }
 } finally {
     if (-not $app.HasExited) { $app.Kill(); $null = $app.WaitForExit(5000) }
