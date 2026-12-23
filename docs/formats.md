@@ -1239,7 +1239,7 @@ Epic #6 row: ISO-9660/Joliet/Rock Ridge/UDF. Provider: `disk-images-rs`. UDF 1.0
 
 ### CUE sheet (`cue`)
 
-Epic #6 row: NRG/CUE-BIN/MDF-MDS/ISZ. Provider: `disk-images-rs`. BINARY and MOTOROLA files with AUDIO, CDG, MODE1/2048, MODE1/2352, MODE2/2336, MODE2/2352, CDI/2336 and CDI/2352 tracks, PREGAP and POSTGAP. The files must be beside the sheet. CDG tracks yield audio and separate raw subchannels. No WAVE, AIFF or MP3 files. See [Disk images](disk-images.md#disc-images-with-tracks-106).
+Epic #6 row: NRG/CUE-BIN/MDF-MDS/ISZ. Provider: `disk-images-rs`. BINARY and MOTOROLA files with AUDIO, CDG, MODE1/2048, MODE1/2352, MODE2/2336, MODE2/2352, CDI/2336 and CDI/2352 tracks, PREGAP and POSTGAP. The files must be beside the sheet. CDG tracks yield audio and separate raw subchannels. WAVE and AIFF files with 16-bit stereo sound at 44.1 kHz. No MP3, FLAC or other compressed sound. See [Disk images](disk-images.md#disc-images-with-tracks-106).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |

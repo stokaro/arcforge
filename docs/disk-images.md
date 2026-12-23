@@ -526,12 +526,14 @@ track is one file. A data track, `Track 01.iso`, holds the track's
 2048-byte user sectors and opens as its ISO 9660 or UDF file system. A
 track of Mode 2 Form 2 sectors, as on a Video CD, is `Track NN.dat` with
 2324 bytes a sector. An audio track is a WAV file, or AIFF when the image
-stores big-endian samples. An ISZ image holds one track, `Image.iso`. The
-[decision record](decisions/disc-tracks.md) explains this choice.
+stores big-endian samples. It holds the sound up to index 1 of the next
+audio track, with the pregap between them, as a CD player plays it. An ISZ
+image holds one track, `Image.iso`. The [decision
+record](decisions/disc-tracks.md) explains this choice.
 
 | Image | Read | Not read |
 | --- | --- | --- |
-| CUE sheet | `BINARY` and `MOTOROLA` files beside the sheet. Tracks `AUDIO`, `CDG`, `MODE1/2048`, `MODE1/2352`, `MODE2/2336`, `MODE2/2352`, `CDI/2336` and `CDI/2352`, with `INDEX 00`, `PREGAP` and `POSTGAP`. A sheet may name one file per track. | Sheets that name `WAVE`, `AIFF` or `MP3` files describe an audio rip and are refused. |
+| CUE sheet | `BINARY`, `MOTOROLA`, `WAVE` and `AIFF` files beside the sheet. Tracks `AUDIO`, `CDG`, `MODE1/2048`, `MODE1/2352`, `MODE2/2336`, `MODE2/2352`, `CDI/2336` and `CDI/2352`, with `INDEX 00`, `PREGAP` and `POSTGAP`. A sheet may name one file per track. | `MP3` files, and sound files that are compressed or not 16-bit stereo at 44.1 kHz. |
 | NRG | Nero 5.5 and later (`NER5`) and older (`NERO`) images, disc at once (`DAOX`, `DAOI`) and track at once (`ETN2`, `ETNF`), with 2048-, 2336- and 2352-byte sectors and 96 subchannel bytes, and several sessions. | |
 | MDS | Version 1 descriptors with one or more MDFs, several sessions, CD tracks with 2048-, 2324-, 2336- and 2352-byte sectors and 96 interleaved subchannel bytes, and DVD tracks of 2048-byte sectors. | Version 2 descriptors (DAEMON Tools MDX, encrypted). |
 | ISZ | Version 1 with 2048-byte sectors: stored, zero, zlib and bzip2 chunks. Open the first segment of a split image. | Encrypted images. |
@@ -541,6 +543,23 @@ of audio and 96 bytes of raw P–W subchannel data. Extract `Track 01.wav`
 (or `.aiff`) for the sound and `Track 01.sub` for the subchannels. The
 subchannels retain their original bit order. ArcForge does not display
 karaoke graphics.
+
+A CUE sheet of an audio disc saved as one or more WAVE or AIFF files gives
+the same tracks. The header of each file decides, not the word in the sheet:
+the samples must be 16-bit stereo PCM at 44.1 kHz. With one file per track, a
+pregap can be at the end of the file before (Exact Audio Copy does this), at
+the start of the track's own file, or in a file of its own. In each case it
+goes to the end of the earlier track, so the tracks together hold every
+sample. Only a pregap in the other byte order stays out, with a warning, when
+a disc mixes AIFF and WAVE files. Sound before the first track, where some discs hide a song, is
+`Track 00`. ArcForge leaves it out only if it is silence of two seconds or
+less, which every CD has there. A file of FLAC, Monkey's Audio, WavPack or MP3
+sound is refused with its name.
+
+A sheet does not have to be UTF-8. ArcForge ignores titles, and tries the
+Windows, East Asian and Cyrillic encodings for the name of a file. It uses a
+reading only if exactly one file beside the sheet has that name. Two names
+that lead to the same file are refused.
 
 An MDS descriptor can give each CD track its own MDF or list several
 parts for a track. The offset applies to the first file in that list.
@@ -618,4 +637,6 @@ afc list wrap-out/mds-sessions.mds --inner 1 --json
 # Also install ffmpeg and vcdimager to compare complete exported files.
 cargo build --locked -p arcforge-cli --bin afc
 AFC=target/debug/afc python3 -B research/optical-fixtures/check_disc_view.py -v
+# ffmpeg, cuetools and shntool: tracks of WAVE and AIFF files.
+AFC=target/debug/afc python3 -B research/optical-fixtures/check_sound.py -v
 ```

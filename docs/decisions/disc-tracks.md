@@ -21,8 +21,9 @@ This record says how ArcForge maps the stored bytes to the files it shows.
    its 2324-byte sectors, `Track NN.dat`. An audio track is a WAV file, or
    an AIFF file when its samples are big-endian, as a CUE sheet's MOTOROLA
    file stores them; the header is generated, the samples are the stored
-   bytes. Headers, error correction and subchannel bytes are not part of
-   any file. An ISZ image holds one track, `Image.iso`. The alternative,
+   bytes. A sheet's WAVE and AIFF files hold the same samples after a header
+   ([#977](https://github.com/stokaro/arcforge/issues/977)). Headers, error
+   correction and subchannel bytes are not part of any file. An ISZ image holds one track, `Image.iso`. The alternative,
    one image of the whole disc, cannot hold audio and data sectors of
    different sizes in one sector space, and a user who opens a game or
    music disc expects its tracks.
@@ -60,7 +61,21 @@ This record says how ArcForge maps the stored bytes to the files it shows.
    table to locate its neighboring parts. The index checks their headers
    before mapping the payload spans so a decoder sees only chunk data.
    A single ISZ file and an NRG image need no neighbors.
-6. **No ISO writing.** BetterZip's homepage lists ISO among the formats
+6. **No sound is left out.** The pregap between two audio tracks belongs to
+   the end of the earlier one. A CD player changes tracks at index 1, and
+   cuetools and shntool split a file there. Until #977 ArcForge left the
+   pregap out of every file, so a concert lost the applause between two
+   songs. When each track is a file of its own, the pregap can be in either
+   file, so a track can take its samples from two of them. A pregap after a
+   data track stays out, because a player does not play it, and so does the
+   lead-in of a later session. Sound before the first track becomes
+   `Track 00`. Only two seconds of silence or less is left out there: every CD
+   has it, and Nero images store it.
+7. **A sheet's text stays bytes.** Older programs write a sheet in the
+   encoding of the Windows they ran on, and nothing in it says which. Only
+   the name of a file has to be right, so ArcForge tries 16 encodings and
+   takes the reading that one file beside the sheet has.
+8. **No ISO writing.** BetterZip's homepage lists ISO among the formats
    BetterZip creates ("BetterZip creates archives in ZIP, DMG, TAR, TGZ,
    TBZ, TXZ, TZ, Zstandard, Brotli, 7-Zip, XAR, ISO", [macitbetter.com](https://macitbetter.com/)),
    while its [supported formats page](https://macitbetter.com/library/betterzip/docs/supported-formats/)
@@ -78,11 +93,19 @@ Each is refused with a message that names it, and stays pending in #6:
 
 - MDS version 2 descriptors (DAEMON Tools MDX), which are encrypted.
 - Encrypted ISZ images.
-- CUE sheets that name WAVE, AIFF or MP3 files: they describe an audio rip,
-  not a disc image.
+- CUE sheets that name MP3 files, and files of FLAC or other compressed
+  sound. Their tracks cannot be cut out without decoding, and a new file
+  would not hold the stored bytes. Sound files with another sample rate or
+  sample size are refused too, because the times in a sheet count CD frames.
 - Files of a disc that lie outside the opened track (decision 3).
 
 ## Evidence
+
+[check_sound.py](../../research/optical-fixtures/check_sound.py) compares the
+tracks of WAVE and AIFF files with cuetools 1.4.1 and shntool 3.0.10, which
+return the same samples for each track, and with libMirage, which starts every
+track at the same sample and disc sector. Python's wave module and FFmpeg
+write the files.
 
 Run `python3 -B research/optical-fixtures/check_sets.py -v DiscSets` from the
 repository root with the dependencies of `wrappers.py`. On Debian 13,
