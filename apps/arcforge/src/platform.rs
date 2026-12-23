@@ -47,14 +47,16 @@ pub(crate) fn window_space(frame: &eframe::Frame) -> Option<crate::window_size::
             Some(crate::window_size::Space {
                 work: space.work.map(points),
                 visible: Some((space.visible.map(points), space.client.map(points))),
+                placed: true,
             })
         }
         #[cfg(target_os = "linux")]
         {
-            let work = arcforge_platform_linux::x11_work_area(handle)?;
+            let space = arcforge_platform_linux::x11_space(handle)?;
             Some(crate::window_size::Space {
-                work: work.map(points),
+                work: space.work.map(points),
                 visible: None,
+                placed: space.placed,
             })
         }
     }

@@ -21,8 +21,12 @@ const SETTLE: Duration = Duration::from_secs(1);
 /// monitor's size.
 const DISPLAY_SETTLE: Duration = Duration::from_millis(300);
 
-/// How soon to look again while the user moves or resizes the window.
+/// How soon to look again while the user moves or resizes the window, or
+/// before the window has its place.
 const MOVE_POLL: Duration = Duration::from_millis(100);
+
+/// How long a new window waits to be shown on one of several monitors.
+const PLACE_LIMIT: Duration = Duration::from_secs(2);
 
 /// The height kept for the title bar of a window whose frame is not known
 /// yet. An X11 window gets its frame when it is first shown.
@@ -44,6 +48,8 @@ pub(crate) struct Space {
     /// rectangle has borders that nobody sees, and it is from before
     /// ArcForge put its toolbar into the title bar.
     pub visible: Option<(Area, [f32; 2])>,
+    /// False while the window may still appear on another display.
+    pub placed: bool,
 }
 
 /// A new size for the window's contents, and a new place for its frame.
@@ -109,6 +115,8 @@ pub(crate) struct WindowSizeKeeper {
     fitted_display: Option<Display>,
     /// A new monitor size and scale, and when it was first seen.
     new_display: Option<(Display, Instant)>,
+    /// Since when a new window has waited for its place.
+    unplaced: Option<Instant>,
 }
 
 impl WindowSizeKeeper {
@@ -120,6 +128,7 @@ impl WindowSizeKeeper {
             pending: None,
             fitted_display: None,
             new_display: None,
+            unplaced: None,
         }
     }
 
@@ -137,6 +146,10 @@ impl WindowSizeKeeper {
     /// that is being dragged across monitors, or for a monitor size that
     /// belongs to the other monitor, can move most of the window back to the
     /// monitor it came from, which changes the scale again.
+    ///
+    /// With several monitors on X11, a new window waits until its window
+    /// manager has put it on one of them, at most [`PLACE_LIMIT`]. Before
+    /// that it would be cut for the monitor in the corner of the desktop.
     pub(crate) fn fit(
         &mut self,
         observation: Observation,
@@ -173,12 +186,21 @@ impl WindowSizeKeeper {
                 }
             }
         }
+        let space = if observation.maximized { None } else { space() };
+        if new_window && space.is_some_and(|space| !space.placed) {
+            // A window that is shown on another desktop, or not at all, may
+            // never get there.
+            let since = *self.unplaced.get_or_insert(now);
+            if now.saturating_duration_since(since) < PLACE_LIMIT {
+                return (None, Some(MOVE_POLL));
+            }
+        }
         self.new_display = None;
         self.fitted_display = Some(display);
         if observation.maximized {
             return (None, None);
         }
-        let fit = match space() {
+        let fit = match space {
             Some(space) => fit_in(space, inner, observation.outer, new_window),
             None => Fit {
                 inner: fit_monitor(monitor, inner),
@@ -336,6 +358,7 @@ mod tests {
         Space {
             work,
             visible: None,
+            placed: true,
         }
     }
 
@@ -588,6 +611,42 @@ mod tests {
         );
     }
 
+    /// A small monitor at the corner of the desktop and a larger one, where
+    /// the window manager shows the window.
+    #[test]
+    fn a_new_window_waits_for_its_monitor() {
+        let start = Instant::now();
+        let window = |place: [f32; 2], monitor: [f32; 2]| Observation {
+            outer: Some([place[0], place[1], 1280.0, 800.0]),
+            monitor: Some(monitor),
+            ..seen(1280.0, 800.0, false)
+        };
+        let hidden = Space {
+            placed: false,
+            ..room([0.0, 0.0, 1366.0, 728.0])
+        };
+        let corner = window([0.0, 0.0], [1366.0, 768.0]);
+        let mut keeper = WindowSizeKeeper::new(None);
+        assert_eq!(
+            keeper.fit(corner, start, || Some(hidden)),
+            (None, Some(MOVE_POLL))
+        );
+        let shown = window([1500.0, 100.0], [1920.0, 1080.0]);
+        assert_eq!(
+            keeper.fit(shown, start + MOVE_POLL, || {
+                Some(room([1366.0, 0.0, 1920.0, 1080.0]))
+            }),
+            (None, None)
+        );
+        // It is shown much later, for example on another desktop.
+        let mut keeper = WindowSizeKeeper::new(None);
+        keeper.fit(corner, start, || Some(hidden));
+        assert_eq!(
+            keeper.fit(corner, start + PLACE_LIMIT, || Some(hidden)),
+            (shrunk([1280.0, 688.0]), None)
+        );
+    }
+
     /// Windows 11 at 1920 x 1080 and 100%. eframe has measured the standard
     /// frame. Since then ArcForge has put its toolbar into the title bar,
     /// and the window has a line of one pixel around its contents.
@@ -603,6 +662,7 @@ mod tests {
             let space = Space {
                 work,
                 visible: Some(([100.0, top, 1282.0, height + 1.0], [1280.0, height])),
+                placed: true,
             };
             WindowSizeKeeper::new(None)
                 .fit(observation, Instant::now(), || Some(space))
@@ -641,6 +701,7 @@ mod tests {
             let space = Space {
                 work: [0.0, 0.0, monitor[0], monitor[1] - 48.0],
                 visible: Some(([0.0, 0.0, width + 2.0, height + 1.0], [width, height])),
+                placed: true,
             };
             (observation, space)
         };

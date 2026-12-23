@@ -182,9 +182,22 @@ a RAR as a folder yet ([#972](https://github.com/stokaro/arcforge/issues/972)).
 for its title bar, so the status bar with the result is visible. Before, the
 bar was below the edge of the display ([#974](https://github.com/stokaro/arcforge/issues/974)).
 
-Both frames show Dolphin 26.08.1 on Ubuntu 26.10 ARM64 under Openbox and Xvfb
-at 1×, with the light Breeze theme and a new profile. Dolphin's own archive
-folders are compared with ArcForge's in
+![A desktop with a small monitor on the left, its panel at the bottom, and a larger monitor with the ArcForge window](29-two-monitors.png)
+
+Two monitors, 1368 × 768 and 1920 × 1080, with a panel of 40 pixels at the
+bottom of the smaller one. A new window on the larger monitor keeps its 1280 ×
+800. Moved to the smaller one, it gets 703 points, which end at the panel.
+X11 describes the free space as one rectangle for all monitors, 728 pixels
+high here.
+[two-monitors.sh](../../research/linux-archive-folder/two-monitors.sh) repeats
+this.
+
+Frames 27 and 28 show Dolphin 26.08.1 on Ubuntu 26.10 ARM64 under Openbox and
+Xvfb at 1×, with the light Breeze theme and a new profile. Frame 29 is Ubuntu
+24.04 x86_64 with Openbox, tint2 and Xorg's dummy driver at 1×, cut to the two
+monitors.
+
+Dolphin's own archive folders are compared with ArcForge's in
 [the decision about a KIO worker](../../docs/decisions/dolphin-archive-worker.md),
 with frames 24 to 26.
 

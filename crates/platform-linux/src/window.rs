@@ -121,13 +121,23 @@ pub fn focus_x11_from_startup_id(window: RawWindowHandle, startup_id: &str) {
     }
 }
 
-/// The part of an X11 window's monitor that the desktop's panels leave free:
-/// left, top, width and height in pixels. None for another kind of window or
-/// a window manager that does not tell.
+/// The room for an X11 window.
 #[cfg(target_os = "linux")]
-pub fn x11_work_area(window: RawWindowHandle) -> Option<[i32; 4]> {
+#[derive(Clone, Copy, Debug)]
+pub struct X11Space {
+    /// The part of the window's monitor that the desktop's panels leave
+    /// free: left, top, width and height in pixels.
+    pub work: [i32; 4],
+    /// False while the window may still appear on another monitor. Its
+    /// window manager chooses one when it shows the window.
+    pub placed: bool,
+}
+
+/// None for another kind of window or a window manager that does not tell.
+#[cfg(target_os = "linux")]
+pub fn x11_space(window: RawWindowHandle) -> Option<X11Space> {
     use x11rb::protocol::randr::ConnectionExt as _;
-    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, Window};
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, MapState, Window};
 
     let window = match window {
         RawWindowHandle::Xlib(handle) => u32::try_from(handle.window).ok()?,
@@ -135,7 +145,7 @@ pub fn x11_work_area(window: RawWindowHandle) -> Option<[i32; 4]> {
         _ => return None,
     };
 
-    fn read(window: Window) -> Result<Option<[i32; 4]>, Box<dyn std::error::Error>> {
+    fn read(window: Window) -> Result<Option<X11Space>, Box<dyn std::error::Error>> {
         let (connection, _) = x11rb::connect(None)?;
         let size = connection.get_geometry(window)?.reply()?;
         let cardinals = |name: &[u8]| -> Result<Vec<i32>, Box<dyn std::error::Error>> {
@@ -170,18 +180,23 @@ pub fn x11_work_area(window: RawWindowHandle) -> Option<[i32; 4]> {
                 ]
             })
             .collect::<Vec<_>>();
+        let shown = connection.get_window_attributes(window)?.reply()?.map_state;
+        let space = |work| X11Space {
+            work,
+            placed: monitors.len() < 2 || shown == MapState::VIEWABLE,
+        };
         let place = place_of(&connection, window, size.root)?;
         let Some(monitor) = monitor_of(&monitors, place) else {
-            return Ok((area[2] > 0 && area[3] > 0).then_some(area));
+            return Ok((area[2] > 0 && area[3] > 0).then_some(space(area)));
         };
         if monitors.len() == 1 {
-            return Ok(common(area, monitor));
+            return Ok(common(area, monitor).map(space));
         }
         // GNOME and Cinnamon tell the area of each monitor. The top bar of
         // GNOME is not a window with a strut.
         let mutter = format!("_GTK_WORKAREAS_D{}", desktop.unwrap_or_default());
         if let Some(area) = largest_common(&cardinals(mutter.as_bytes())?, monitor) {
-            return Ok(Some(area));
+            return Ok(Some(space(area)));
         }
         let root = connection.get_geometry(size.root)?.reply()?;
         let panels = panels(&connection, size.root)?;
@@ -189,7 +204,8 @@ pub fn x11_work_area(window: RawWindowHandle) -> Option<[i32; 4]> {
             monitor,
             [i32::from(root.width), i32::from(root.height)],
             &panels,
-        ))
+        )
+        .map(space))
     }
 
     read(window).ok().flatten()

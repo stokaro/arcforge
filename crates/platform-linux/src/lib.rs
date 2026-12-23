@@ -44,7 +44,7 @@ pub use trash::{trash, trash_unavailable};
 pub use window::export_window_async;
 pub use window::{WindowExport, export_window};
 #[cfg(target_os = "linux")]
-pub use window::{focus_x11_from_startup_id, wake_x11_ime, x11_work_area};
+pub use window::{X11Space, focus_x11_from_startup_id, wake_x11_ime, x11_space};
 
 pub use applications::{Application, Environment, applications_for, make_default};
 #[cfg(target_os = "linux")]
