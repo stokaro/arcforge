@@ -138,9 +138,6 @@ pub fn x11_work_area(window: RawWindowHandle) -> Option<[i32; 4]> {
     fn read(window: Window) -> Result<Option<[i32; 4]>, Box<dyn std::error::Error>> {
         let (connection, _) = x11rb::connect(None)?;
         let size = connection.get_geometry(window)?.reply()?;
-        let place = connection
-            .translate_coordinates(window, size.root, 0, 0)?
-            .reply()?;
         let cardinals = |name: &[u8]| -> Result<Vec<i32>, Box<dyn std::error::Error>> {
             let atom = connection.intern_atom(false, name)?.reply()?.atom;
             let property = connection
@@ -154,7 +151,11 @@ pub fn x11_work_area(window: RawWindowHandle) -> Option<[i32; 4]> {
                 .collect())
         };
         let areas = cardinals(b"_NET_WORKAREA")?;
-        let desktop = cardinals(b"_NET_CURRENT_DESKTOP")?;
+        let desktop = cardinals(b"_NET_CURRENT_DESKTOP")?.first().copied();
+        // Without it no window manager keeps windows off the panels.
+        let Some(area) = desktop_area(&areas, desktop) else {
+            return Ok(None);
+        };
         let monitors = connection
             .randr_get_monitors(size.root, true)?
             .reply()?
@@ -169,17 +170,114 @@ pub fn x11_work_area(window: RawWindowHandle) -> Option<[i32; 4]> {
                 ]
             })
             .collect::<Vec<_>>();
-        let window = [
-            i32::from(place.dst_x),
-            i32::from(place.dst_y),
-            i32::from(size.width),
-            i32::from(size.height),
-        ];
-        Ok(desktop_area(&areas, desktop.first().copied())
-            .and_then(|area| area_on_monitor(area, &monitors, window)))
+        let place = place_of(&connection, window, size.root)?;
+        let Some(monitor) = monitor_of(&monitors, place) else {
+            return Ok((area[2] > 0 && area[3] > 0).then_some(area));
+        };
+        if monitors.len() == 1 {
+            return Ok(common(area, monitor));
+        }
+        // GNOME and Cinnamon tell the area of each monitor. The top bar of
+        // GNOME is not a window with a strut.
+        let mutter = format!("_GTK_WORKAREAS_D{}", desktop.unwrap_or_default());
+        if let Some(area) = largest_common(&cardinals(mutter.as_bytes())?, monitor) {
+            return Ok(Some(area));
+        }
+        let root = connection.get_geometry(size.root)?.reply()?;
+        let panels = panels(&connection, size.root)?;
+        Ok(without_panels(
+            monitor,
+            [i32::from(root.width), i32::from(root.height)],
+            &panels,
+        ))
     }
 
     read(window).ok().flatten()
+}
+
+/// The rectangle of an X11 window on the desktop, without its frame.
+#[cfg(target_os = "linux")]
+fn place_of(
+    connection: &impl x11rb::protocol::xproto::ConnectionExt,
+    window: u32,
+    root: u32,
+) -> Result<[i32; 4], Box<dyn std::error::Error>> {
+    let size = connection.get_geometry(window)?.reply()?;
+    let place = connection
+        .translate_coordinates(window, root, 0, 0)?
+        .reply()?;
+    Ok([
+        i32::from(place.dst_x),
+        i32::from(place.dst_y),
+        i32::from(size.width),
+        i32::from(size.height),
+    ])
+}
+
+/// A panel's rectangle and what it keeps free on the left, on the right, at
+/// the top and at the bottom, counted from the edges of the whole desktop.
+#[cfg(target_os = "linux")]
+type Panel = ([i32; 4], [i32; 4]);
+
+/// The windows that keep a part of the desktop for themselves.
+#[cfg(target_os = "linux")]
+fn panels(
+    connection: &impl x11rb::protocol::xproto::ConnectionExt,
+    root: u32,
+) -> Result<Vec<Panel>, Box<dyn std::error::Error>> {
+    use x11rb::protocol::xproto::AtomEnum;
+
+    let atom = |name: &[u8]| -> Result<u32, Box<dyn std::error::Error>> {
+        Ok(connection.intern_atom(false, name)?.reply()?.atom)
+    };
+    let windows: Vec<u32> = connection
+        .get_property(
+            false,
+            root,
+            atom(b"_NET_CLIENT_LIST")?,
+            AtomEnum::WINDOW,
+            0,
+            4096,
+        )?
+        .reply()?
+        .value32()
+        .into_iter()
+        .flatten()
+        .collect();
+    // The newer property starts with the same four numbers.
+    let names = [atom(b"_NET_WM_STRUT_PARTIAL")?, atom(b"_NET_WM_STRUT")?];
+    // Every question first, so many windows cost one round trip.
+    let mut questions = Vec::new();
+    for &window in &windows {
+        for name in names {
+            let question =
+                connection.get_property(false, window, name, AtomEnum::CARDINAL, 0, 12)?;
+            questions.push((window, question));
+        }
+    }
+    let mut panels: Vec<(u32, Panel)> = Vec::new();
+    for (window, question) in questions {
+        // A window may close in between.
+        let Ok(reply) = question.reply() else {
+            continue;
+        };
+        let strut: Vec<i32> = reply
+            .value32()
+            .into_iter()
+            .flatten()
+            .filter_map(|value| i32::try_from(value).ok())
+            .collect();
+        let Some(strut) = strut.first_chunk::<4>().copied() else {
+            continue;
+        };
+        if strut == [0; 4] || panels.last().is_some_and(|(last, _)| *last == window) {
+            continue;
+        }
+        if let Ok(place) = place_of(connection, window, root) {
+            panels.push((window, (place, strut)));
+        }
+    }
+    Ok(panels.into_iter().map(|(_, panel)| panel).collect())
 }
 
 /// The rectangle of the current desktop in `_NET_WORKAREA`, which has four
@@ -194,27 +292,70 @@ fn desktop_area(areas: &[i32], desktop: Option<i32>) -> Option<[i32; 4]> {
         .copied()
 }
 
-/// `_NET_WORKAREA` is one rectangle for all monitors. Keep its part on the
-/// monitor that holds most of `window`.
+/// The part that two rectangles share.
 #[cfg(target_os = "linux")]
-fn area_on_monitor(area: [i32; 4], monitors: &[[i32; 4]], window: [i32; 4]) -> Option<[i32; 4]> {
-    let common = |a: [i32; 4], b: [i32; 4]| {
-        let left = a[0].max(b[0]);
-        let top = a[1].max(b[1]);
-        let right = (a[0] + a[2]).min(b[0] + b[2]);
-        let bottom = (a[1] + a[3]).min(b[1] + b[3]);
-        (right > left && bottom > top).then_some([left, top, right - left, bottom - top])
-    };
-    let covered = |monitor: &&[i32; 4]| {
-        common(**monitor, window).map_or(0, |[_, _, width, height]| {
-            i64::from(width) * i64::from(height)
-        })
-    };
+fn common(a: [i32; 4], b: [i32; 4]) -> Option<[i32; 4]> {
+    let left = a[0].max(b[0]);
+    let top = a[1].max(b[1]);
+    let right = (a[0] + a[2]).min(b[0] + b[2]);
+    let bottom = (a[1] + a[3]).min(b[1] + b[3]);
+    (right > left && bottom > top).then_some([left, top, right - left, bottom - top])
+}
+
+#[cfg(target_os = "linux")]
+fn surface([_, _, width, height]: [i32; 4]) -> i64 {
+    i64::from(width) * i64::from(height)
+}
+
+/// The monitor that shows most of `window`, or the first one.
+#[cfg(target_os = "linux")]
+fn monitor_of(monitors: &[[i32; 4]], window: [i32; 4]) -> Option<[i32; 4]> {
     // The first of equals: `max_by_key` would take the last one.
-    match monitors.iter().rev().max_by_key(covered) {
-        Some(monitor) => common(area, *monitor),
-        None => (area[2] > 0 && area[3] > 0).then_some(area),
+    monitors
+        .iter()
+        .rev()
+        .max_by_key(|monitor| common(**monitor, window).map_or(0, surface))
+        .copied()
+}
+
+/// The largest part of `monitor` that one of the rectangles in `areas` covers.
+#[cfg(target_os = "linux")]
+fn largest_common(areas: &[i32], monitor: [i32; 4]) -> Option<[i32; 4]> {
+    areas
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter_map(|area| common(*area, monitor))
+        .max_by_key(|area| surface(*area))
+}
+
+/// `monitor` without its panels. `_NET_WORKAREA` is one rectangle for the
+/// whole desktop, so a panel on one monitor would take room from the others.
+#[cfg(target_os = "linux")]
+fn without_panels(monitor: [i32; 4], desktop: [i32; 2], panels: &[Panel]) -> Option<[i32; 4]> {
+    let [mut left, mut top, width, height] = monitor;
+    let [mut right, mut bottom] = [left + width, top + height];
+    for (place, [from_left, from_right, from_top, from_bottom]) in panels {
+        if common(*place, monitor).is_none() {
+            continue;
+        }
+        // An edge of the panel that is not on this monitor says nothing here.
+        let across = monitor[0] + 1..monitor[0] + width;
+        let down = monitor[1] + 1..monitor[1] + height;
+        if across.contains(from_left) {
+            left = left.max(*from_left);
+        }
+        if across.contains(&(desktop[0] - from_right)) {
+            right = right.min(desktop[0] - from_right);
+        }
+        if down.contains(from_top) {
+            top = top.max(*from_top);
+        }
+        if down.contains(&(desktop[1] - from_bottom)) {
+            bottom = bottom.min(desktop[1] - from_bottom);
+        }
     }
+    (right > left && bottom > top).then_some([left, top, right - left, bottom - top])
 }
 
 /// Deliver an X event to this application window to wake its pending XIM
@@ -287,15 +428,56 @@ mod tests {
         assert_eq!(desktop_area(&areas, Some(2)), None);
         assert_eq!(desktop_area(&[], Some(0)), None);
 
-        let area = [0, 32, 3200, 1048];
-        let monitors = [[0, 0, 1920, 1080], [1920, 0, 1280, 720]];
-        let on = |window| area_on_monitor(area, &monitors, window);
-        assert_eq!(on([100, 100, 1280, 800]), Some([0, 32, 1920, 1048]));
-        assert_eq!(on([1800, 100, 1280, 800]), Some([1920, 32, 1280, 688]));
+        assert_eq!(
+            common([0, 32, 1280, 768], [0, 0, 1280, 720]),
+            Some([0, 32, 1280, 688])
+        );
+        assert_eq!(common([0, 0, 1280, 720], [1280, 0, 800, 600]), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_panel_takes_room_only_from_its_own_monitor() {
+        // A laptop beside a larger display, with their tops in line. The
+        // laptop has a panel at the bottom, the display one on its left.
+        let laptop = [0, 0, 1366, 768];
+        let display = [1366, 0, 2560, 1440];
+        let desktop = [3926, 1440];
+        let monitors = [laptop, display];
+        assert_eq!(monitor_of(&monitors, [100, 100, 1280, 800]), Some(laptop));
+        assert_eq!(monitor_of(&monitors, [1000, 100, 1280, 800]), Some(display));
         // A window that no monitor shows counts for the first one.
-        assert_eq!(on([9000, 0, 1280, 800]), Some([0, 32, 1920, 1048]));
-        assert_eq!(area_on_monitor(area, &[], [0, 0, 1, 1]), Some(area));
-        assert_eq!(area_on_monitor([0; 4], &[], [0, 0, 1, 1]), None);
+        assert_eq!(monitor_of(&monitors, [9000, 0, 1280, 800]), Some(laptop));
+        assert_eq!(monitor_of(&[], [0, 0, 1, 1]), None);
+
+        let panels = [
+            ([0, 738, 1366, 30], [0, 0, 0, 702]),
+            ([1366, 0, 48, 1440], [1414, 0, 0, 0]),
+        ];
+        assert_eq!(
+            without_panels(laptop, desktop, &panels),
+            Some([0, 0, 1366, 738])
+        );
+        assert_eq!(
+            without_panels(display, desktop, &panels),
+            Some([1414, 0, 2512, 1440])
+        );
+        // Panels at the top and on the right of the display.
+        let panels = [
+            ([1366, 0, 2560, 32], [0, 0, 32, 0]),
+            ([3862, 32, 64, 1408], [0, 64, 0, 0]),
+        ];
+        assert_eq!(
+            without_panels(display, desktop, &panels),
+            Some([1366, 32, 2496, 1408])
+        );
+        assert_eq!(without_panels(laptop, desktop, &[]), Some(laptop));
+
+        // GNOME names the free part of each monitor.
+        let areas = [0, 32, 1366, 736, 1366, 0, 2560, 1440];
+        assert_eq!(largest_common(&areas, laptop), Some([0, 32, 1366, 736]));
+        assert_eq!(largest_common(&areas, display), Some(display));
+        assert_eq!(largest_common(&[], display), None);
     }
 
     #[test]

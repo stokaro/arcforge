@@ -50,13 +50,13 @@ shows the files.
 The one advantage of Dolphin's own way is the same window with **Back**. Our
 worker could offer it for almost no archive:
 
-- `afc mount` serves 11 file types. The worker of kio-extras already claims 8
+- `afc mount` serves 12 file types. The worker of kio-extras already claims 8
   of them, among them ZIP, 7z and TAR with gzip, XZ or Zstandard
   ([archive.json](https://invent.kde.org/network/kio-extras/-/blob/v26.08.1/archive/archive.json)).
   When two workers claim a type, [the order of a hash table](../../research/linux-archive-folder/README.md#kio-and-dolphin)
   decides. Users could get either one, and it could change after an update.
-- Three types are free: TAR with bzip2, lzip and compress. They do not justify
-  a package of their own.
+- Four types are free: TAR with bzip2, Brotli, lzip and compress. They do not
+  justify a package of their own.
 - RAR and the disc and package formats cannot be mounted yet.
 - Only users who turned the setting on would see the worker.
 

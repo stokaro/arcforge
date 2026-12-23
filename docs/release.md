@@ -594,8 +594,8 @@ The installed Linux desktop entry offers ArcForge in **Open With** for:
 
 - archives: ZIP, 7z, RAR, TAR and compressed TAR, CAB, WIM, LHA, CPIO, XAR
   and `ar`;
-- single compressed files: gzip, bzip2, XZ, Zstandard, lzip, LZMA, zlib and
-  compress;
+- single compressed files: gzip, bzip2, XZ, Zstandard, Brotli, lzip, LZMA,
+  zlib and compress;
 - DEB and RPM packages, ISO discs and DMG disk images.
 
 The entry leaves out readable types that mainly belong to another kind of

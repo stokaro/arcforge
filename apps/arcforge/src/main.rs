@@ -514,8 +514,8 @@ impl eframe::App for DesktopApp {
             let mut observation = window_size::Observation::of(ui.ctx());
             observation.moving = self.native_shell.window_moving();
             let now = std::time::Instant::now();
-            let work_area = || platform::work_area(frame);
-            let (fit, look_again) = self.window_size.fit(observation, now, work_area);
+            let space = || platform::window_space(frame);
+            let (fit, look_again) = self.window_size.fit(observation, now, space);
             if let Some(fit) = fit {
                 let zoom = ui.ctx().zoom_factor();
                 if let Some([width, height]) = fit.inner {

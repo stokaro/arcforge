@@ -26,27 +26,37 @@ pub(crate) fn discard_marked_text(frame: &eframe::Frame) {
     let _ = frame;
 }
 
-/// The part of the window's display that no taskbar or panel covers, in
-/// points at the window's scale. Wayland does not tell it.
+/// The room the window has on its display, in points at the window's scale.
+/// Wayland does not tell it.
 #[cfg(not(target_os = "macos"))]
-pub(crate) fn work_area(frame: &eframe::Frame) -> Option<crate::window_size::Area> {
+pub(crate) fn window_space(frame: &eframe::Frame) -> Option<crate::window_size::Space> {
     #[cfg(any(windows, target_os = "linux"))]
     {
         use raw_window_handle::HasWindowHandle;
 
         let window = frame.winit_window()?;
         let handle = window.window_handle().ok()?.as_raw();
+        let scale = window.scale_factor();
+        let points = |pixels: i32| (f64::from(pixels) / scale) as f32;
         #[cfg(windows)]
-        let area = {
+        {
             let raw_window_handle::RawWindowHandle::Win32(handle) = handle else {
                 return None;
             };
-            arcforge_platform_windows::work_area(handle.hwnd.get())
-        };
+            let space = arcforge_platform_windows::window_space(handle.hwnd.get())?;
+            Some(crate::window_size::Space {
+                work: space.work.map(points),
+                visible: Some((space.visible.map(points), space.client.map(points))),
+            })
+        }
         #[cfg(target_os = "linux")]
-        let area = arcforge_platform_linux::x11_work_area(handle);
-        let scale = window.scale_factor();
-        area.map(|pixels| pixels.map(|side| (f64::from(side) / scale) as f32))
+        {
+            let work = arcforge_platform_linux::x11_work_area(handle)?;
+            Some(crate::window_size::Space {
+                work: work.map(points),
+                visible: None,
+            })
+        }
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
