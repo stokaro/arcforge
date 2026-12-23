@@ -3440,6 +3440,8 @@ fn the_menu_bar_has_the_commands_of_the_compiled_edition() {
             "RenameSelected",
             "ArchivePassword",
             "ConvertArchive",
+            // This edition shows no archive as a folder (#906).
+            "OpenAsFolder",
             "Save",
             "SaveAs",
             "MoveArchive(Rename)",
