@@ -861,13 +861,14 @@ flowchart LR
   seconds the helper ejects the volume, as soon as no program uses it.
 - **Lifetime.** Closing first asks `lsof` for a program that uses the volume,
   and names it instead of ejecting. So a copy goes on when an eject is
-  refused. Otherwise all reads fail until the volume is gone, because macOS
-  cannot eject it while one waits. When the helper ends, it takes the volume
-  away by force. Before it detaches a disk it checks that the number still
-  belongs to its image, because the next disk gets a free number. A canceled attach can leave an image without a
-  volume, so the helper looks for its image after every attempt and detaches
-  it. The next helper finds what a killed one left by the address of the
-  image, and never touches the images of a running one.
+  refused. The user can take the volume away by force. Quitting does that too.
+  During an eject all reads fail, because macOS cannot eject a volume while
+  one waits. Before the helper detaches a disk it checks that the number
+  still belongs to its image, because the next disk gets a free number. A
+  canceled attach can leave an image without a volume, so the helper looks
+  for its image after every attempt and detaches it. The next helper finds
+  what a killed one left by the address of the image, and never touches the
+  images of a running one.
 
 See [the check in virtual machines](development.md#macos-archive-folders).
 

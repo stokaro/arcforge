@@ -364,13 +364,23 @@ impl Root {
 
     /// Fails while a program has a file of the volume open.
     pub fn close(&mut self, id: u64) -> io::Result<()> {
+        self.close_with(id, false)
+    }
+
+    /// Take the volume away from the programs that use it. Only the user
+    /// can decide that.
+    pub fn close_by_force(&mut self, id: u64) -> io::Result<()> {
+        self.close_with(id, true)
+    }
+
+    fn close_with(&mut self, id: u64, force: bool) -> io::Result<()> {
         let view = self.views.remove(&id).ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::NotFound,
                 "The archive folder is no longer open.",
             )
         })?;
-        self.end(view, false)
+        self.end(view, force)
     }
 
     /// Show the volume in Finder.

@@ -67,6 +67,13 @@ fn execute(
         let registered = root
             .as_mut()
             .ok_or_else(|| io::Error::other("No open archive folders."))?;
+        #[cfg(target_os = "macos")]
+        if request["force"] == true {
+            registered.close_by_force(id)?;
+        } else {
+            registered.close(id)?;
+        }
+        #[cfg(windows)]
         registered.close(id)?;
         if registered.count() == 0
             && let Some(last) = root.take()

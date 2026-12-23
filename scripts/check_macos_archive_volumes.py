@@ -275,7 +275,8 @@ def slow(helper):
     assert total < 1.7 * opening + 10, total
     helper.request(close=identifier)
 
-    # A reader that waits does not hold up the eject.
+    # A reader that waits keeps its volume, but does not hold up a forced
+    # eject.
     identifier, view, _ = helper.open(path)
     results = []
 
@@ -289,7 +290,11 @@ def slow(helper):
     reader.start()
     time.sleep(3)
     start = time.monotonic()
-    helper.request(close=identifier)
+    helper.send(close=identifier)
+    reply = json.loads(helper.process.stdout.readline())
+    assert "error" in reply and time.monotonic() - start < 5 and reader.is_alive(), reply
+    start = time.monotonic()
+    helper.request(close=identifier, force=True)
     took = time.monotonic() - start
     reader.join(10)
     assert not mounts() and took < 15 and not reader.is_alive(), (mounts(), took)
