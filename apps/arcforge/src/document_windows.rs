@@ -1091,152 +1091,160 @@ mod tests {
         assert!(!desktop.root_hidden);
     }
 
-    /// An archive window with a staged change, in an application whose
-    /// windows are all minimized.
-    struct Minimized {
-        desktop: DocumentDesktop,
-        context: egui::Context,
-        folder: PathBuf,
-    }
+    /// ArcForge Unpacker Free cannot change an archive.
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
+    mod minimized {
+        use super::*;
 
-    impl Minimized {
-        /// The change is in the first window, or in a second one.
-        fn new(name: &str, second: bool) -> Self {
-            let folder =
-                std::env::temp_dir().join(format!("arcforge-{name}-{}", std::process::id()));
-            std::fs::create_dir_all(&folder).unwrap();
-            let archive = folder.join("notes.zip");
-            // An empty ZIP archive.
-            std::fs::write(&archive, [b"PK\x05\x06".as_slice(), &[0; 18]].concat()).unwrap();
-            let mut desktop = DocumentDesktop::new(
-                DesktopApp::default(),
-                None,
-                OpenRequestRouter::default(),
-                SystemRequest::default(),
+        /// An archive window with a staged change, in an application whose
+        /// windows are all minimized.
+        struct Minimized {
+            desktop: DocumentDesktop,
+            context: egui::Context,
+            folder: PathBuf,
+        }
+
+        impl Minimized {
+            /// The change is in the first window, or in a second one.
+            fn new(name: &str, second: bool) -> Self {
+                let folder =
+                    std::env::temp_dir().join(format!("arcforge-{name}-{}", std::process::id()));
+                std::fs::create_dir_all(&folder).unwrap();
+                let archive = folder.join("notes.zip");
+                // An empty ZIP archive.
+                std::fs::write(&archive, [b"PK\x05\x06".as_slice(), &[0; 18]].concat()).unwrap();
+                let mut desktop = DocumentDesktop::new(
+                    DesktopApp::default(),
+                    None,
+                    OpenRequestRouter::default(),
+                    SystemRequest::default(),
+                );
+                let context = egui::Context::default();
+                let id = if second {
+                    desktop.new_child(None, &context)
+                } else {
+                    ViewportId::ROOT
+                };
+                let workspace = desktop.workspace_mut(id).unwrap();
+                workspace.open_files_from_system(vec![archive], 0, &context);
+                Self::wait(workspace, &context, |state| state.can_new_folder);
+                workspace.dispatch_command(arcforge_ui_egui::WorkspaceCommand::NewFolder, &context);
+                Self::wait(workspace, &context, |state| state.dirty);
+                Self {
+                    desktop,
+                    context,
+                    folder,
+                }
+            }
+
+            fn wait(
+                workspace: &mut arcforge_ui_egui::ArchiveWorkspace,
+                context: &egui::Context,
+                ready: impl Fn(&arcforge_ui_egui::ToolbarState) -> bool,
+            ) {
+                for _ in 0..500 {
+                    workspace.poll_background(context);
+                    if ready(&workspace.toolbar_state()) {
+                        return;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                panic!("the archive did not get ready");
+            }
+
+            /// What eframe runs for a window that it cannot paint, and what
+            /// ArcForge asked of its windows then.
+            fn close(&mut self, id: ViewportId) -> Vec<(ViewportId, ViewportCommand)> {
+                let mut input = egui::RawInput::default();
+                for window in
+                    std::iter::once(ViewportId::ROOT).chain(self.desktop.children.keys().copied())
+                {
+                    let info = input.viewports.entry(window).or_default();
+                    info.minimized = Some(true);
+                    if window == id {
+                        info.events.push(egui::ViewportEvent::Close);
+                    }
+                }
+                let mut frame = eframe::Frame::_new_kittest();
+                let output = self.context.run_logic(&input, |context| {
+                    eframe::App::logic(&mut self.desktop, context, &mut frame);
+                });
+                output
+                    .viewport_commands
+                    .into_iter()
+                    .flat_map(|(id, commands)| {
+                        commands.into_iter().map(move |command| (id, command))
+                    })
+                    .collect()
+            }
+        }
+
+        impl Drop for Minimized {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.folder);
+            }
+        }
+
+        #[test]
+        fn a_minimized_window_with_changes_asks_before_it_closes() {
+            let mut windows = Minimized::new("minimized-close", false);
+            let commands = windows.close(ViewportId::ROOT);
+            assert!(
+                commands.contains(&(ViewportId::ROOT, ViewportCommand::CancelClose)),
+                "eframe ends the program unless the logic cancels: {commands:?}"
             );
-            let context = egui::Context::default();
-            let id = if second {
-                desktop.new_child(None, &context)
-            } else {
-                ViewportId::ROOT
-            };
-            let workspace = desktop.workspace_mut(id).unwrap();
-            workspace.open_files_from_system(vec![archive], 0, &context);
-            Self::wait(workspace, &context, |state| state.can_new_folder);
-            workspace.dispatch_command(arcforge_ui_egui::WorkspaceCommand::NewFolder, &context);
-            Self::wait(workspace, &context, |state| state.dirty);
-            Self {
-                desktop,
-                context,
-                folder,
-            }
+            assert!(
+                commands.contains(&(ViewportId::ROOT, ViewportCommand::Minimized(false))),
+                "the question needs its window: {commands:?}"
+            );
         }
 
-        fn wait(
-            workspace: &mut arcforge_ui_egui::ArchiveWorkspace,
-            context: &egui::Context,
-            ready: impl Fn(&arcforge_ui_egui::ToolbarState) -> bool,
-        ) {
-            for _ in 0..500 {
-                workspace.poll_background(context);
-                if ready(&workspace.toolbar_state()) {
-                    return;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
-            panic!("the archive did not get ready");
+        #[test]
+        fn a_minimized_window_without_changes_closes_at_once() {
+            let mut windows = Minimized::new("minimized-idle", false);
+            windows
+                .desktop
+                .root
+                .workspace
+                .dispatch_command(arcforge_ui_egui::WorkspaceCommand::Undo, &windows.context);
+            Minimized::wait(
+                &mut windows.desktop.root.workspace,
+                &windows.context,
+                |state| !state.dirty,
+            );
+            let commands = windows.close(ViewportId::ROOT);
+            assert!(
+                commands.is_empty(),
+                "nothing keeps the window: {commands:?}"
+            );
         }
 
-        /// What eframe runs for a window that it cannot paint, and what
-        /// ArcForge asked of its windows then.
-        fn close(&mut self, id: ViewportId) -> Vec<(ViewportId, ViewportCommand)> {
-            let mut input = egui::RawInput::default();
-            for window in
-                std::iter::once(ViewportId::ROOT).chain(self.desktop.children.keys().copied())
-            {
-                let info = input.viewports.entry(window).or_default();
-                info.minimized = Some(true);
-                if window == id {
-                    info.events.push(egui::ViewportEvent::Close);
-                }
-            }
-            let mut frame = eframe::Frame::_new_kittest();
-            let output = self.context.run_logic(&input, |context| {
-                eframe::App::logic(&mut self.desktop, context, &mut frame);
-            });
-            output
-                .viewport_commands
-                .into_iter()
-                .flat_map(|(id, commands)| commands.into_iter().map(move |command| (id, command)))
-                .collect()
+        #[test]
+        fn the_first_window_closes_without_ending_another_one_when_all_are_minimized() {
+            let mut windows = Minimized::new("minimized-first", true);
+            let commands = windows.close(ViewportId::ROOT);
+            let root = |command| (ViewportId::ROOT, command);
+            assert!(commands.contains(&root(ViewportCommand::CancelClose)));
+            assert!(commands.contains(&root(ViewportCommand::Visible(false))));
+            assert_eq!(windows.desktop.children.len(), 1);
         }
-    }
 
-    impl Drop for Minimized {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.folder);
+        #[test]
+        fn a_minimized_second_window_asks_or_closes_as_the_first_one_does() {
+            let mut windows = Minimized::new("minimized-second", true);
+            let (&id, child) = windows.desktop.children.iter_mut().next().unwrap();
+            child.viewport_requested = true;
+            let commands = windows.close(id);
+            assert!(
+                commands.contains(&(id, ViewportCommand::Minimized(false))),
+                "the question needs its window: {commands:?}"
+            );
+            assert_eq!(windows.desktop.children.len(), 1);
+
+            let idle = windows.desktop.new_child(None, &windows.context);
+            windows.close(idle);
+            assert!(!windows.desktop.children.contains_key(&idle));
         }
-    }
-
-    #[test]
-    fn a_minimized_window_with_changes_asks_before_it_closes() {
-        let mut windows = Minimized::new("minimized-close", false);
-        let commands = windows.close(ViewportId::ROOT);
-        assert!(
-            commands.contains(&(ViewportId::ROOT, ViewportCommand::CancelClose)),
-            "eframe ends the program unless the logic cancels: {commands:?}"
-        );
-        assert!(
-            commands.contains(&(ViewportId::ROOT, ViewportCommand::Minimized(false))),
-            "the question needs its window: {commands:?}"
-        );
-    }
-
-    #[test]
-    fn a_minimized_window_without_changes_closes_at_once() {
-        let mut windows = Minimized::new("minimized-idle", false);
-        windows
-            .desktop
-            .root
-            .workspace
-            .dispatch_command(arcforge_ui_egui::WorkspaceCommand::Undo, &windows.context);
-        Minimized::wait(
-            &mut windows.desktop.root.workspace,
-            &windows.context,
-            |state| !state.dirty,
-        );
-        let commands = windows.close(ViewportId::ROOT);
-        assert!(
-            commands.is_empty(),
-            "nothing keeps the window: {commands:?}"
-        );
-    }
-
-    #[test]
-    fn the_first_window_closes_without_ending_another_one_when_all_are_minimized() {
-        let mut windows = Minimized::new("minimized-first", true);
-        let commands = windows.close(ViewportId::ROOT);
-        let root = |command| (ViewportId::ROOT, command);
-        assert!(commands.contains(&root(ViewportCommand::CancelClose)));
-        assert!(commands.contains(&root(ViewportCommand::Visible(false))));
-        assert_eq!(windows.desktop.children.len(), 1);
-    }
-
-    #[test]
-    fn a_minimized_second_window_asks_or_closes_as_the_first_one_does() {
-        let mut windows = Minimized::new("minimized-second", true);
-        let (&id, child) = windows.desktop.children.iter_mut().next().unwrap();
-        child.viewport_requested = true;
-        let commands = windows.close(id);
-        assert!(
-            commands.contains(&(id, ViewportCommand::Minimized(false))),
-            "the question needs its window: {commands:?}"
-        );
-        assert_eq!(windows.desktop.children.len(), 1);
-
-        let idle = windows.desktop.new_child(None, &windows.context);
-        windows.close(idle);
-        assert!(!windows.desktop.children.contains_key(&idle));
     }
 
     #[test]

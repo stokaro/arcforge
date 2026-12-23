@@ -29,10 +29,10 @@ struct Menu {
 
 /// Open `request` as a WinUI menu, or give it back with the reason: open it
 /// with `open_menu` of the Win32 module then.
-pub fn open_menu(request: MenuRequest) -> Result<(), (MenuRequest, String)> {
+pub fn open_menu(request: MenuRequest) -> Result<(), Box<(MenuRequest, String)>> {
     let xaml = match Xaml::of_thread() {
         Ok(xaml) => xaml,
-        Err(reason) => return Err((request, reason)),
+        Err(reason) => return Err(Box::new((request, reason))),
     };
     match build(&xaml, &request) {
         Ok(menu) => {
@@ -40,7 +40,7 @@ pub fn open_menu(request: MenuRequest) -> Result<(), (MenuRequest, String)> {
             menu.done.set(Some(request.done));
             Ok(())
         }
-        Err(error) => Err((request, text(error))),
+        Err(error) => Err(Box::new((request, text(error)))),
     }
 }
 

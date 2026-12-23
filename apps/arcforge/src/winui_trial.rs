@@ -19,7 +19,8 @@ pub(crate) fn hook_messages(options: &mut eframe::NativeOptions) {
 
 /// Open a context menu, in WinUI when it is there.
 pub(crate) fn open_menu(request: MenuRequest) {
-    if let Err((request, reason)) = winui::open_menu(request) {
+    if let Err(refused) = winui::open_menu(request) {
+        let (request, reason) = *refused;
         eprintln!("arcforge: opening the Win32 menu: {reason}");
         arcforge_platform_windows::open_menu(request);
     }

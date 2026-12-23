@@ -102,6 +102,11 @@ class ArcForge:
         self.menu("Window", "Minimize")
         eventually(f"{name} did not go to the Dock", lambda: (self.window(name) or (0, False))[1])
 
+    def minimize_all(self):
+        for _ in range(10):
+            if seen := [name for name, minimized, _ in self.windows() if not minimized]:
+                self.minimize(seen[0])
+
     def stays_in_the_dock(self, name):
         time.sleep(1)
         if not (self.window(name) or (0, False))[1]:
@@ -154,17 +159,17 @@ def check(arcforge, archives, step):
         eventually("the setting was not kept", lambda: arcforge.settings().get(setting, False) != old, 10)
         arcforge.stays_in_the_dock(two.name)
         arcforge.menu("File", "Close Archive")
+        eventually("Settings did not close", lambda: not arcforge.shows(toggle))
 
     with step("Open brings the window back"):
+        arcforge.minimize_all()
         arcforge.menu("File", "Open…")
         eventually("the window stayed in the Dock", lambda: not all(m for _, m, _ in arcforge.windows()), 10)
         eventually("no panel opened", lambda: arcforge.shows("Cancel"), 15)
         arcforge.press("Cancel")
 
     with step("Quit with nothing to ask"):
-        for name, minimized, _ in arcforge.windows():
-            if not minimized:
-                arcforge.minimize(name)
+        arcforge.minimize_all()
         arcforge.menu("ArcForge", "Quit ArcForge")
         arcforge.ends()
 
