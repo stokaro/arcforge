@@ -302,12 +302,12 @@ fn save(
     image: &egui::ColorImage,
     metadata: &mut Value,
 ) -> Result<(), String> {
-    let [width, height] = image.size;
-    if width < 320 || height < 240 || image.pixels.len() != width * height {
+    let [width, height] = image.resolution();
+    if width < 320 || height < 240 || image.pixels().len() != width * height {
         return Err("the screenshot has invalid pixel dimensions".into());
     }
     let bytes: Vec<u8> = image
-        .pixels
+        .pixels()
         .iter()
         .flat_map(egui::Color32::to_srgba_unmultiplied)
         .collect();

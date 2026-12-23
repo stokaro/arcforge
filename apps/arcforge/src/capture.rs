@@ -2526,20 +2526,24 @@ fn write_client_image(
     scene: Scene,
     image: &egui::ColorImage,
 ) -> Result<[usize; 2], String> {
-    let [width, height] = image.size;
+    let [width, height] = image.resolution();
     let count = width
         .checked_mul(height)
         .ok_or("capture dimensions overflow")?;
-    if width < 320 || height < 240 || count > MAX_PIXELS || image.pixels.len() != count {
+    if width < 320 || height < 240 || count > MAX_PIXELS || image.pixels().len() != count {
         return Err("capture has invalid or excessive pixel dimensions".into());
     }
-    if image.pixels.iter().all(|pixel| *pixel == image.pixels[0]) {
+    if image
+        .pixels()
+        .iter()
+        .all(|pixel| *pixel == image.pixels()[0])
+    {
         return Err("renderer returned a uniform image, not the prepared workspace".into());
     }
     // egui stores premultiplied colors; PNG requires straight alpha. This is an
     // encoding conversion, preserving the renderer's colors and transparency.
     let bytes: Vec<_> = image
-        .pixels
+        .pixels()
         .iter()
         .flat_map(egui::Color32::to_srgba_unmultiplied)
         .collect();

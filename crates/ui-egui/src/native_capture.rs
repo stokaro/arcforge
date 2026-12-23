@@ -2583,7 +2583,7 @@ impl ArchiveWorkspace {
                 if !self.preview_show_image || self.preview_texture.is_none() {
                     return Ok(None);
                 }
-                Some(image.size)
+                Some(image.resolution())
             }
             Scene::RenderedMarkdown if preview.formatted.is_none() => {
                 return Err("the Markdown entry has no rendered view".into());
