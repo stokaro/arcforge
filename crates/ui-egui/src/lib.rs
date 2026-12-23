@@ -10986,7 +10986,11 @@ impl ArchiveWorkspace {
                 });
         }
         egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(content_color(ui)).inner_margin(6))
+            .frame(
+                egui::Frame::NONE
+                    .fill(content_color(ui))
+                    .inner_margin(pane_focus::ARCHIVE_MARGIN),
+            )
             .show(ui, |ui| {
                 let Some(document) = document else {
                     self.register_workspace_pane(ui, pane_focus::Pane::Archive);

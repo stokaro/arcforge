@@ -4,6 +4,9 @@ use egui::{Context, Id, Rect, Sense, Ui, WidgetRect};
 
 use super::{ArchiveWorkspace, WorkspaceCommand, accessible_bounds, workspace_selection_color};
 
+/// The free space around the contents of the archive pane.
+pub(super) const ARCHIVE_MARGIN: i8 = 6;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Pane {
     Files,
@@ -405,8 +408,13 @@ impl ArchiveWorkspace {
                 && ui.memory(|memory| memory.has_focus(pane.id()))
                 && let Some(rect) = pane.bounds(ui.ctx())
             {
+                // The frame stays in the margin, clear of the text.
+                let margin = match pane {
+                    Pane::Archive => f32::from(ARCHIVE_MARGIN),
+                    Pane::Files | Pane::Inspector => 0.0,
+                };
                 ui.painter().rect_stroke(
-                    rect.shrink(2.0),
+                    rect.expand(margin - 2.0),
                     4.0,
                     egui::Stroke::new(1.5, workspace_selection_color(ui)),
                     egui::StrokeKind::Inside,

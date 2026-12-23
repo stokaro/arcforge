@@ -395,7 +395,8 @@ try {
     # The window goes away under an open menu, at a different moment each time.
     if ($app.HasExited) { Start-ArcForge }
     Step 'close-with-menu' {
-        $ends = foreach ($wait in 0, 60, 120, 200, 300, 450, 600, 900, 1200, 2000) {
+        $waits = 0, 60, 120, 200, 300, 450, 600, 900, 1200, 2000
+        $ends = foreach ($wait in $waits * 3) {
             if ($app.HasExited) { Start-ArcForge }
             Wait-Archive
             Wait-Front
