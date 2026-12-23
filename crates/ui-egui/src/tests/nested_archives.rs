@@ -1407,6 +1407,17 @@ fn open_as_reads_the_archive_inside_another_in_its_other_ways() {
     finish_job(&mut workspace);
     assert_eq!(workspace.folder.as_deref(), Some("Docs/"));
 
+    // The entry cannot open again from a disk image that has changed, so
+    // the window does not leave it.
+    workspace.source_changed = true;
+    assert!(!workspace.toolbar_state().can_open_as);
+    go(
+        &mut workspace,
+        WorkspaceCommand::OpenAsInterpretation("apfs-snapshots@0".into()),
+        &context,
+    );
+    assert_eq!(names(&workspace), now);
+    workspace.source_changed = false;
     // The alert names the entry and what it is in.
     assert!(workspace.toolbar_state().can_open_as);
     go(&mut workspace, WorkspaceCommand::OpenAs, &context);

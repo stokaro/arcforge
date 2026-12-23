@@ -480,3 +480,139 @@ fn one_snapshot_that_cannot_be_read_does_not_hide_the_others() {
         assert!(row.warnings.iter().any(|w| w.contains("being removed")));
     }
 }
+
+/// A copy of `original` whose checkpoint area holds `copies` more
+/// superblocks of the newest transaction.
+fn repeated(original: &[u8], copies: usize) -> Vec<u8> {
+    let xid = |at: usize| u64::from_le_bytes(original[at + 16..at + 24].try_into().unwrap());
+    let newest = objects(original, CONTAINER, 0)
+        .into_iter()
+        .filter(|at| *at != 0)
+        .max_by_key(|at| xid(*at))
+        .unwrap();
+    let count = le32(original, 104) as usize;
+    let base = u64::from_le_bytes(original[112..120].try_into().unwrap()) as usize;
+    let mut b = original.to_vec();
+    for at in (base..base + count)
+        .map(|block| block * 4096)
+        .filter(|at| *at != newest)
+        .take(copies)
+    {
+        b.copy_within(newest..newest + 4096, at);
+    }
+    b
+}
+
+#[test]
+fn a_repeated_container_superblock_is_bounded() {
+    let dir = Folder::new();
+    let original = image(IMAGE);
+    let path = write(&dir, "two", &repeated(&original, 2), LENGTH);
+    check_list(&open(&path, &budget(), Some(VIEW)).unwrap());
+    let many = repeated(&original, 3);
+    refused(&dir, &many, None, "repeated in its checkpoints");
+}
+
+#[test]
+fn a_read_limit_is_named_instead_of_hiding_the_view() {
+    let dir = Folder::new();
+    let path = write(&dir, "volume", &image(IMAGE), LENGTH);
+    let mut opened = 0;
+    for kib in (4..=2048).step_by(4) {
+        let limits = TraversalLimits {
+            max_read_bytes: kib << 10,
+            ..Default::default()
+        };
+        let budget = TraversalBudget::new(limits, &CancellationToken::new());
+        match open(&path, &budget, Some(VIEW)) {
+            Ok(_) => opened += 1,
+            Err(ArchiveError::LimitExceeded(_)) => assert_eq!(opened, 0),
+            Err(other) => panic!("{kib} KiB: {other}"),
+        }
+    }
+    assert!(opened > 0);
+}
+
+#[test]
+fn damaged_snapshots_of_one_volume_do_not_hide_the_others() {
+    let dir = Folder::new();
+    let original = image(VOLUMES);
+    let (live, kept) = superblocks(&original);
+    let file = |doc: &ArchiveSnapshot, path| read_entry(doc, entry(doc, path)).unwrap();
+    // The newest volume superblock is the one of “Second”.
+    let lost = with(&original, live, REVERT_XID, &7u64.to_le_bytes());
+    let doc = open(&write(&dir, "lost", &lost, 1 << 30), &budget(), None).unwrap();
+    assert_eq!(file(&doc, "First/Name.txt"), b"First, version 2\n");
+    let row = entry(&doc, "Second");
+    let reason = detail(&doc, Some(row), "Not read").unwrap();
+    assert!(reason.contains("does not have"), "{reason}");
+    assert_eq!(
+        paths(&doc)
+            .iter()
+            .filter(|p| p.starts_with("Second"))
+            .count(),
+        1
+    );
+    // The snapshot the mark names is damaged.
+    let block = (kept[1] as u64 / 4096).to_le_bytes();
+    let mut broken = with(&original, live, REVERT_SUPERBLOCK, &block);
+    broken[kept[1] + 300] ^= 1;
+    let doc = open(&write(&dir, "broken", &broken, 1 << 30), &budget(), None).unwrap();
+    let reason = detail(&doc, Some(entry(&doc, "Second")), "Not read").unwrap();
+    assert!(reason.contains("checksum"), "{reason}");
+
+    let count = with(&original, live, COUNT, &[3]);
+    let list = open(
+        &write(&dir, "count", &count, 1 << 30),
+        &budget(),
+        Some(VIEW),
+    )
+    .unwrap();
+    let reason = detail(&list, Some(entry(&list, "Second")), "Not read").unwrap();
+    assert!(reason.contains("disagree"), "{reason}");
+    let images: Vec<_> = paths(&list)
+        .into_iter()
+        .filter(|p| p.ends_with(".img"))
+        .collect();
+    assert_eq!(images.len(), 1);
+    assert!(images[0].starts_with("First/"), "{images:?}");
+}
+
+/// An extracted image holds more than it shows, so the review and the
+/// report say it, once, and the files of a snapshot do not.
+#[test]
+fn an_extracted_snapshot_image_is_said_to_keep_hidden_data() {
+    use crate::archive::{ExtractionLimits, ExtractionOptions, ExtractionSelection};
+    let dir = Folder::new();
+    let path = write(&dir, "Field Kit.img", &image(IMAGE), LENGTH);
+    let list = open(&path, &budget(), Some(VIEW)).unwrap();
+    let hidden = |notes: &[String]| notes.iter().filter(|n| n.contains("not erased")).count();
+    assert_eq!(hidden(&list.warnings), 1);
+    let files = inner(&list, list.entries[0].id, None);
+    assert_eq!(hidden(&files.warnings), 0);
+    let cancel = CancellationToken::new();
+    let (options, limits) = (ExtractionOptions::default(), ExtractionLimits::default());
+    for (doc, name, wanted) in [(&list, "images", 1), (&files, "files", 0)] {
+        let target = dir.0.join(name);
+        let preview = crate::archive::preview_extraction(
+            doc,
+            &ExtractionSelection::All,
+            &target,
+            &options,
+            &limits,
+            &cancel,
+        )
+        .unwrap();
+        assert_eq!(hidden(&preview.warnings), wanted);
+        let report = crate::archive::extract_archive(
+            doc,
+            &ExtractionSelection::All,
+            &target,
+            &limits,
+            &cancel,
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(hidden(&report.warnings), wanted);
+    }
+}

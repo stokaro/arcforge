@@ -46,6 +46,10 @@ impl Session {
     }
 }
 impl ArchiveSession for Session {
+    fn extraction_note(&self, id: EntryId) -> Option<&'static str> {
+        let copy = matches!(self.item(id).ok()?.parts.as_slice(), [Piece::Disk(_)]);
+        (copy && self.format == super::disk::SNAPSHOTS).then_some(super::disk::COPY_NOTE)
+    }
     fn copy_workspace(&self, id: EntryId) -> Result<u64, ArchiveError> {
         Ok(self.item(id)?.workspace)
     }

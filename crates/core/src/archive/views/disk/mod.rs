@@ -1,6 +1,7 @@
 //! Read-only disk images. Each reader receives just the selected window.
 //! Partition labels describe the table's claim, not a filesystem verdict.
 mod apfs;
+pub(super) use apfs::{COPY_NOTE, SNAPSHOTS};
 mod apple;
 mod cramfs;
 mod squashfs;

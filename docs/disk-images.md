@@ -462,9 +462,14 @@ large as the container. macOS mounts it, read-only or for writing. The
 first mount for writing goes back for good and removes the later snapshots
 from the copy. ArcForge never changes the source image.
 
+The copy keeps every block of the source. Newer files and the other volumes
+in it are hidden, not erased, and special tools can recover them. Info and
+the extraction report say so. To pass on files from a snapshot, open the
+snapshot and extract the files, not the image.
+
 A snapshot that is damaged or half removed stays in the list as **Not
-read**, with the reason, and the others open. So does an encrypted or
-sealed volume, whose snapshots are not listed. The view is offered only
+read**, with the reason, and the others open. So does one volume of several
+when it is encrypted or sealed, or when its list of snapshots is damaged. The view is offered only
 when a volume that ArcForge reads has snapshots.
 
 On the command line, name the view for the file or for the entry that

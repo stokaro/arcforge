@@ -380,6 +380,7 @@ namespace ArcForge.Capture
         {
             var found = new List<KeyValuePair<double, AutomationElement>>();
             var seen = new List<string>();
+            var others = new List<AutomationElement>();
             AutomationElement root = AutomationElement.FromHandle(window);
             if (ExtractionReport && root.FindFirst(TreeScope.Descendants, new AndCondition(
                 new PropertyCondition(AutomationElement.NameProperty, ExtractionComplete),
@@ -402,7 +403,11 @@ namespace ArcForge.Capture
                     if (!info.IsEnabled)
                         throw new InvalidOperationException("Disabled Direct Mode action: " + info.Name);
                 }
-                else if (!info.IsEnabled || Array.IndexOf(AlertLabels, info.Name) < 0) continue;
+                else if (!info.IsEnabled || Array.IndexOf(AlertLabels, info.Name) < 0)
+                {
+                    others.Add(button);
+                    continue;
+                }
                 found.Add(new KeyValuePair<double, AutomationElement>(info.BoundingRectangle.X, button));
             }
             found.Sort((left, right) => left.Key.CompareTo(right.Key));
@@ -435,6 +440,14 @@ namespace ArcForge.Capture
             }
             if (Array.IndexOf(ids, 0) >= 0)
             {
+                // The numbers would show an unexpected button. Without them,
+                // only the alert's own details control may be next to these.
+                foreach (AutomationElement button in others)
+                {
+                    string name = button.Current.Name;
+                    if (name != "See details" && name != "Hide details" && !InTitleBar(button, root))
+                        throw new InvalidOperationException("Unexpected alert button without verified IDs: " + name);
+                }
                 if (TurnOnDirectMode && root.FindFirst(TreeScope.Descendants, new AndCondition(
                     new PropertyCondition(AutomationElement.NameProperty, DirectModeQuestion),
                     new PropertyCondition(AutomationElement.ProcessIdProperty, checked((int)appProcessId)),

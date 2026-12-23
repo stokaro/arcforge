@@ -2329,6 +2329,19 @@ pub fn preview_extraction_with_progress(
     )
 }
 
+/// What the provider says about the files of `plan`, each note once.
+fn extraction_notes<'a>(
+    snapshot: &'a ArchiveSnapshot,
+    plan: &'a ExtractionPlan,
+) -> impl Iterator<Item = String> + 'a {
+    let mut seen = HashSet::new();
+    plan.entries
+        .iter()
+        .filter_map(|entry| snapshot.session.extraction_note(entry.entry_id))
+        .filter(move |note| seen.insert(*note))
+        .map(str::to_owned)
+}
+
 /// What extracting `selection`, whose members are read, into `destination`
 /// would do, for its review. `unread_metadata` warns about members that
 /// could not be read.
@@ -2434,6 +2447,7 @@ fn preview_selected(
         None
     };
     let apple_double = apple_double::review(&plan, &walk.items, options.placement);
+    let notes: Vec<_> = extraction_notes(snapshot, &plan).collect();
     Ok(ExtractionPreview {
         snapshot_id: plan.snapshot_id,
         metadata_revision: plan.metadata_revision,
@@ -2447,8 +2461,9 @@ fn preview_selected(
         metadata_policy: options.metadata_policy(snapshot),
         apple_double,
         single_top_level: plan.single_top_level,
-        warnings: unread_metadata
+        warnings: notes
             .into_iter()
+            .chain(unread_metadata)
             .chain(homes.take_warnings())
             .collect(),
     })
@@ -3410,7 +3425,9 @@ fn extract_selected<'s>(
             .preserve_metadata
             .then(ExtractionMetadataReport::default),
         metadata_policy: options.metadata_policy(snapshot),
-        warnings: unread_metadata,
+        warnings: extraction_notes(snapshot, &plan)
+            .chain(unread_metadata)
+            .collect(),
         apple_double: Vec::new(),
     };
     let mut apple = apple_double::AppleDoubles::new(&plan, matches!(root, Root::New(_)));

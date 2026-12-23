@@ -437,7 +437,13 @@ pub(in crate::archive) fn detect_with_progress(
                 let found = check(Arc::clone(source), &meter, &granted, budget.cancellation());
                 budget.charge_read(meter.total())?;
                 budget.check()?;
-                if !matches!(found, Ok(true)) {
+                // A limit leaves the answer open. The view then reports it
+                // when it is chosen.
+                if !matches!(
+                    found,
+                    Ok(true)
+                        | Err(ArchiveError::LimitExceeded(_) | ArchiveError::MemoryNeeded { .. })
+                ) {
                     continue;
                 }
             }

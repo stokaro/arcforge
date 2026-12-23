@@ -18,7 +18,10 @@ use std::collections::BTreeMap;
 pub(super) use snapshots::{has as has_snapshots, read as read_snapshots};
 
 pub(super) const APFS: &str = "apfs";
-pub(super) const SNAPSHOTS: &str = "apfs-snapshots";
+pub(in super::super) const SNAPSHOTS: &str = "apfs-snapshots";
+/// A snapshot image holds every block, so it can give away more than it
+/// shows.
+pub(in super::super) const COPY_NOTE: &str = "A snapshot image is a copy of the whole container. Newer files and other volumes in it are hidden, not erased.";
 
 const ENCRYPTED: u64 = 0x1000_0000;
 const TYPE_MASK: u64 = 0xffff;
@@ -165,6 +168,10 @@ impl Omap {
 /// A container superblock and the block that holds it.
 type Checkpoint = (u64, Vec<u8>);
 
+/// The most superblocks of one transaction. macOS writes one in the
+/// checkpoint area and a copy in block zero.
+const MAX_COPIES: usize = 4;
+
 /// The newest container superblock with a valid checksum among the copy in
 /// block zero and those in the checkpoint area. A container unmounted
 /// cleanly has two of the same transaction, which differ in their counters.
@@ -206,6 +213,9 @@ fn checkpoint(
         }
         match le64(&b, 16).cmp(&le64(&newest[0].1, 16)) {
             Ordering::Greater => newest = vec![(addr, b)],
+            Ordering::Equal if newest.len() == MAX_COPIES => {
+                return Err(bad("APFS container superblock repeated in its checkpoints"));
+            }
             Ordering::Equal => newest.push((addr, b)),
             Ordering::Less => {}
         }
@@ -319,11 +329,13 @@ struct Volume {
 
 impl Volume {
     /// The files of the volume with superblock `live`, or the reason why
-    /// they are not read.
+    /// they are not read. A mark that names a damaged snapshot is such a
+    /// reason next to `other` volumes, which stay readable.
     fn read(
         ix: &mut Index<'_>,
         c: &Container,
         live: &Superblock,
+        other: bool,
     ) -> Result<Result<Self, String>, ArchiveError> {
         if let Some(reason) = &live.refusal {
             return Ok(Err(reason.clone()));
@@ -331,10 +343,16 @@ impl Volume {
         // A snapshot keeps a superblock without an object map: the live
         // map holds the objects of every snapshot.
         let omap = le64(&live.data, 128);
-        let target = snapshots::target(ix, c, live)?;
-        let past = match &target {
-            Some(snapshot) => Some(snapshot.superblock(ix, c, live)?),
-            None => None,
+        let (target, past) = match snapshots::target(ix, c, live) {
+            Ok(found) => found.unzip(),
+            Err(ArchiveError::InvalidArchive(reason) | ArchiveError::Unsupported(reason))
+                if other =>
+            {
+                return Ok(Err(format!(
+                    "The volume is marked to go back to a snapshot that cannot be read: {reason}"
+                )));
+            }
+            Err(error) => return Err(error),
         };
         let shown = past.as_ref().unwrap_or(live);
         if let Some(reason) = &shown.refusal {
@@ -358,8 +376,10 @@ impl Volume {
 pub(super) fn read(ix: &mut Index<'_>, image: Span) -> Result<(), ArchiveError> {
     let (c, newest) = checkpoint(ix, image)?;
     let mut volumes = Vec::new();
-    for live in Superblock::all(ix, &c, &newest[0].1)? {
-        let volume = Volume::read(ix, &c, &live)?;
+    let superblocks = Superblock::all(ix, &c, &newest[0].1)?;
+    let several = superblocks.len() > 1;
+    for live in superblocks {
+        let volume = Volume::read(ix, &c, &live, several)?;
         volumes.push(volume.map_err(|reason| (live.name, reason)));
     }
     ix.fact("File system", "APFS");

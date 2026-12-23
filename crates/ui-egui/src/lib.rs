@@ -1987,6 +1987,7 @@ impl ArchiveWorkspace {
             can_open_as: has_archive
                 && idle
                 && !dirty
+                && self.can_read_entry_again()
                 && self.document.as_ref().is_some_and(|document| {
                     document
                         .snapshot

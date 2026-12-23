@@ -604,6 +604,12 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         super::ProviderMetadataProperties::default()
     }
 
+    /// What someone who extracts this entry should know about the file they
+    /// get. The review and the report of an extraction give it once.
+    fn extraction_note(&self, _entry: EntryId) -> Option<&'static str> {
+        None
+    }
+
     /// Revalidate this exact source's metadata without requiring payload access.
     /// A listing-only provider can implement this without an extraction stream.
     fn verify_metadata(

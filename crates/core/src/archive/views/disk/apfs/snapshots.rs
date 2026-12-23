@@ -11,8 +11,8 @@ use super::super::super::index::{Index, Piece, Span, bad, le16, le32, le64};
 use super::super::filesystem;
 use super::super::image::Mapping;
 use super::{
-    BTREE, Checkpoint, Container, MAX_VOLUMES, PHYSICAL, SNAPSHOT_TREE, Superblock, VOLUMES, btree,
-    checkpoint, checksum, files,
+    BTREE, COPY_NOTE, Checkpoint, Container, MAX_VOLUMES, PHYSICAL, SNAPSHOT_TREE, Superblock,
+    VOLUMES, btree, checkpoint, checksum, files,
 };
 use crate::archive::{ArchiveError, FormatDetail};
 use std::collections::BTreeMap;
@@ -122,19 +122,20 @@ fn list(
     Ok(found)
 }
 
-/// The snapshot the volume is marked to go back to at its next mount.
+/// The snapshot the volume is marked to go back to at its next mount, with
+/// the superblock it had then.
 pub(super) fn target(
     ix: &mut Index<'_>,
     c: &Container,
     live: &Superblock,
-) -> Result<Option<Snapshot>, ArchiveError> {
+) -> Result<Option<(Snapshot, Superblock)>, ArchiveError> {
     let xid = le64(&live.data, REVERT);
     let superblock = le64(&live.data, REVERT + 8);
     if xid == 0 && superblock == 0 {
         return Ok(None);
     }
     // The transaction decides when both are set.
-    list(ix, c, live)?
+    let snapshot = list(ix, c, live)?
         .into_iter()
         .find(|s| {
             if xid != 0 {
@@ -143,8 +144,9 @@ pub(super) fn target(
                 s.superblock == superblock
             }
         })
-        .map(Some)
-        .ok_or_else(|| bad("APFS volume goes back to a snapshot it does not have"))
+        .ok_or_else(|| bad("APFS volume goes back to a snapshot it does not have"))?;
+    let past = snapshot.superblock(ix, c, live)?;
+    Ok(Some((snapshot, past)))
 }
 
 /// Whether a volume that ArcForge reads has snapshots.
@@ -164,39 +166,50 @@ pub(in super::super) fn read(ix: &mut Index<'_>, image: Span) -> Result<(), Arch
     let single = volumes.len() == 1;
     let mut used = Vec::new();
     let mut total = 0;
+    let mut damaged = false;
     for live in &volumes {
         if live.snapshots() == 0 {
             continue;
         }
-        if live.refusal.is_some() && single {
-            return Err(ArchiveError::Unsupported(
-                live.refusal.clone().unwrap_or_default(),
-            ));
-        }
+        // One volume that is not read does not hide the others.
+        let found = match &live.refusal {
+            Some(reason) if single => return Err(ArchiveError::Unsupported(reason.clone())),
+            Some(reason) => Err(reason.clone()),
+            None => match list(ix, &c, live) {
+                Err(ArchiveError::InvalidArchive(reason) | ArchiveError::Unsupported(reason))
+                    if !single =>
+                {
+                    damaged = true;
+                    Err(reason)
+                }
+                found => Ok(found?),
+            },
+        };
         let folder = if single {
             String::new()
         } else {
-            let details = live
-                .refusal
-                .iter()
+            let details = found
+                .as_ref()
+                .err()
                 .map(|reason| FormatDetail::new("Not read", reason.clone()))
+                .into_iter()
                 .collect();
-            files::volume_folder(ix, &live.name, &mut used, details, live.refusal.is_some())?
+            files::volume_folder(ix, &live.name, &mut used, details, found.is_err())?
         };
-        if live.refusal.is_some() {
-            continue;
-        }
-        for snapshot in list(ix, &c, live)? {
+        for snapshot in found.unwrap_or_default() {
             total += 1;
             publish(ix, &c, &newest, live, &snapshot, &folder)?;
         }
     }
-    if total == 0 {
+    if total == 0 && !damaged {
         return Err(ArchiveError::Unsupported(
             "This APFS container has no snapshots that ArcForge reads.".into(),
         ));
     }
     ix.fact("Snapshots", total.to_string());
+    if total > 0 {
+        ix.warnings.push(COPY_NOTE.into());
+    }
     Ok(())
 }
 

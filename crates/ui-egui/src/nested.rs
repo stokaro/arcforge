@@ -749,6 +749,16 @@ impl ArchiveWorkspace {
         self.navigate(folder, context);
     }
 
+    /// Whether the entry this document is can open again from the level
+    /// behind it: that level must be as it is on disk. True for a file.
+    pub(super) fn can_read_entry_again(&self) -> bool {
+        self.levels.outer().last().is_none_or(|outer| {
+            !self.source_changed
+                && !outer.kept.source_changed
+                && !outer.kept.document.edits.is_dirty()
+        })
+    }
+
     /// The entry the current document is, when it is inside another archive.
     pub(super) fn nested_target(&self) -> Option<NestedTarget> {
         self.levels.outer().last().map(|outer| NestedTarget {
