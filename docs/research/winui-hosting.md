@@ -64,7 +64,7 @@ flowchart TD
   X -->|result, on the same thread| A[ArcForge command]
 ```
 
-Four things are not in Microsoft's instructions for this case and cost the most
+Five things are not in Microsoft's instructions for this case and cost the most
 time:
 
 1. **The keyboard could not leave a surface.** The runtime subclasses the
@@ -76,9 +76,16 @@ time:
    touch. The ArcForge window now hands them to `DefWindowProc`, which makes
    the usual mouse messages from them.
 3. **Closing the window with an open menu ended in an access violation.** The
-   surfaces have to end before `WindowsXamlManager.Close`, and that before the
-   dispatcher queue.
-4. **The program started only with files that are never in memory
+   order at the end is: the surfaces, `WindowsXamlManager.Close`, the
+   dispatcher queue. A surface ends with `DesktopWindowXamlSource.Close` alone,
+   which also drops its content. A surface that loses its window closes itself,
+   and to set its content to nothing after that reads freed memory.
+4. **The program did not end until the mouse moved.** Shift+F10 goes down in
+   the ArcForge window and comes up in the menu. The window of the surface
+   takes this for a request for the window menu and sends it to the ArcForge
+   window, where Windows waits for a choice. The subclass of the ArcForge
+   window now drops this request.
+5. **The program started only with files that are never in memory
    afterwards.** The libraries that ArcForge has loaded are not all that it
    needs: WinUI also reads `Microsoft.ui.xaml.resources.common.dll`,
    `Microsoft.ui.xaml.resources.19h1.dll` and
@@ -97,8 +104,8 @@ Alt+N for Don't Save. A `ContentDialog` has none, so #843 has to add them.
 [`research/winui/check.ps1`](../../research/winui/check.ps1) starts the program
 on a hosted runner, sends real keys and clicks, and reads the UI Automation
 tree. Windows Server 2025 x64 and Windows 11 ARM64 pass every step in light and
-dark mode, with the runtime beside the program. x64 also passes with an
-installed runtime and with none.
+dark mode, with the runtime beside the program. Both also pass with an
+installed runtime, and x64 passes with none.
 
 | Step | Result |
 | --- | --- |
@@ -111,8 +118,9 @@ installed runtime and with none.
 | Closing the window under an open menu | 30 times, at ten moments from 0 to 2 seconds after the key. Every run ends with code 0 |
 | No runtime | The Win32 dialog and menu open, and the strip is absent |
 
-The first version of the last fix failed once in six closings on ARM64. The
-present one has not failed in COUNT closings.
+Closing is the step that needed repetition. Before the last fix, 12 of 160
+closings hung or crashed. After it, all 400 ended with code 0, half of them on
+each architecture.
 
 Not checked: Narrator, contrast themes, a change of the display scale, touch,
 right-to-left languages, and Windows 10. Hosted runners do not have Windows 10.
@@ -124,7 +132,19 @@ Debug builds, the same program with and without the runtime. The time of a
 start ends when UI Automation reports the rows of the archive, which adds up to
 100 ms. "Reopened" is the median of 20.
 
-TABLE
+| | x64 without WinUI | x64 with WinUI | ARM64 with WinUI |
+| --- | --- | --- | --- |
+| Start until the rows show, median of 30 | 494 ms | 562 ms | 967 ms |
+| Start of WinUI, a part of it | | 26 ms | 31 ms |
+| Menu after the key | 207 ms | 212 ms | 217 ms |
+| Question, the first time | 235 ms | 157 ms | 388 ms |
+| Question, reopened | 113 ms | 132 ms | 150 ms |
+| Private memory after the start | 64 MB | 75 MB | 80 MB |
+| Private memory after 20 questions | 67 MB | 97 MB | 97 MB |
+
+The very first start with the runtime beside the program took 2.0 s on x64 and
+2.4 s on ARM64. With a freshly installed runtime it was 3.3 s and 4.3 s, of
+which WinUI needed 1.4 s and 1.7 s. One earlier run waited 20 s there.
 
 ## Bindings
 
