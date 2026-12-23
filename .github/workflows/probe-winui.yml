@@ -30,8 +30,25 @@ jobs:
           (Get-ChildItem "$env:RUNNER_TEMP/winui/runtime" -Recurse -File | Measure-Object Length -Sum).Sum
       - name: Write the bindings
         run: |
-          cargo +1.100.1 run --manifest-path research/winui/bindings/Cargo.toml -- `
-            "$env:RUNNER_TEMP/winui/metadata" research/winui/bindings/filter.txt "$env:RUNNER_TEMP/winui/bindings.rs"
+          # Name every unknown entry of the filter in one run.
+          $filter = Get-Content research/winui/bindings/filter.txt -Raw
+          for ($i = 0; $i -lt 60; $i++) {
+            Set-Content "$env:RUNNER_TEMP/winui/filter.txt" $filter
+            $text = (cargo +1.100.1 run -q --manifest-path research/winui/bindings/Cargo.toml -- `
+              "$env:RUNNER_TEMP/winui/metadata" "$env:RUNNER_TEMP/winui/filter.txt" "$env:RUNNER_TEMP/winui/bindings.rs" 2>&1 | Out-String)
+            if ($LASTEXITCODE -eq 0) { break }
+            Write-Host $text
+            if ($text -match 'method `(\w+)` not found on `[\w.]+\.(\w+)`') {
+              $method, $type = $Matches[1], $Matches[2]
+              $filter = ($filter -split "`n" | ForEach-Object {
+                if ($_ -match "::$type::") { $_ -replace "\b$method\b,? ?", '' } else { $_ }
+              }) -join "`n"
+            } elseif ($text -match '`([\w.:]+)`') {
+              $name = $Matches[1] -split '[.:]+' | Select-Object -Last 1
+              $filter = ($filter -split "`n" | Where-Object { $_ -notmatch "\b$name\b" }) -join "`n"
+            } else { exit 1 }
+          }
+          if ($i) { exit 1 }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:

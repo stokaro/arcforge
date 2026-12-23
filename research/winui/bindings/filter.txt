@@ -11,7 +11,7 @@ Microsoft::UI::Xaml::XamlTypeInfo::XamlControlsXamlMetaDataProvider
 // The thread.
 Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread
 Microsoft::UI::Dispatching::DispatcherQueueController::CreateOnCurrentThread
-Microsoft::UI::Dispatching::IDispatcherQueue::{get_HasThreadAccess, TryEnqueueWithPriority}
+Microsoft::UI::Dispatching::IDispatcherQueue::TryEnqueueWithPriority
 Microsoft::UI::Dispatching::IDispatcherQueueController::get_DispatcherQueue
 Microsoft::UI::Dispatching::IDispatcherQueueController2::ShutdownQueue
 Microsoft::UI::Dispatching::DispatcherQueuePriority::{High, Low, Normal}
