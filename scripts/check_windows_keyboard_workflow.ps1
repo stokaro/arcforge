@@ -428,18 +428,15 @@ try {
         entries = $names; crc_checked = $true; source_unchanged = $true })
     Save-Frame $workspace '06-saved-copy'
 
-    $report.stage = 'extract all from the File menu'
-    Press 'Alt+F'
-    $null = Wait-For 'the native File menu' { [ArcForgeDesktop]::PopupContains($app.Id, 'Open archive') }
-    Move-MenuTo $app.Id 'Extract'
-    Press 'Right'
-    $null = Wait-For 'the Extract submenu' { [ArcForgeDesktop]::PopupContains($app.Id, 'Extract all') }
+    $report.stage = 'extract all from the Archive menu'
+    Press 'Alt+A'
+    $null = Wait-For 'the native Archive menu' { [ArcForgeDesktop]::PopupContains($app.Id, 'Extract all') }
     Move-MenuTo $app.Id 'Extract all'
     $menus = [ArcForgeDesktop]::Popups($app.Id)
     Save-Frame $workspace '07-extract-menu'
     Press 'Enter'
     $panel = Complete-FolderDialog 'Choose a folder for extraction' $destination '08-extraction-folder'
-    Add-Step 'extract menu and folder' @('Alt+F', 'Down until Extract', 'Right', 'Down until Extract all', 'Enter',
+    Add-Step 'extract menu and folder' @('Alt+A', 'Down until Extract all', 'Enter',
         'Tab until Folder', 'Ctrl+A', 'type path', 'Enter') ([ordered]@{ popups = $menus; path = $panel.path; route = $panel.route })
 
     $report.stage = 'extraction options by keyboard'
@@ -626,7 +623,7 @@ try {
     $report.stage = 'menu access keys'
     $access = [ordered]@{}
     foreach ($menu in @(@('Alt+F', 'Open archive'), @('Alt+E', 'Select all'), @('Alt+V', 'Sort by'),
-            @('Alt+G', 'Enclosing folder'), @('Alt+H', 'Find a command'))) {
+            @('Alt+G', 'Enclosing folder'), @('Alt+A', 'Test archive'), @('Alt+H', 'Find a command'))) {
         Press $menu[0]
         $seen = try {
             Wait-For "the menu with $($menu[1])" { if ([ArcForgeDesktop]::PopupContains($app.Id, $menu[1])) { [ArcForgeDesktop]::Popups($app.Id) } } 5
@@ -638,7 +635,7 @@ try {
             Start-Sleep -Milliseconds 250
         }
     }
-    Add-Step 'menu access keys' @('Alt+F', 'Alt+E', 'Alt+V', 'Alt+G', 'Alt+H', 'Escape after each') ([ordered]@{ menus = $access })
+    Add-Step 'menu access keys' @('Alt+F', 'Alt+E', 'Alt+V', 'Alt+G', 'Alt+A', 'Alt+H', 'Escape after each') ([ordered]@{ menus = $access })
 
     # The Files pane is one Tab stop, a tree as in File Explorer (#707).
     $report.stage = 'walk the Files tree'

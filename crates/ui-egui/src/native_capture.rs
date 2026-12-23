@@ -311,7 +311,7 @@ pub enum Scene {
     /// The same TAR with nothing selected: its format and compression in
     /// the Info tab.
     TarInfo,
-    /// File > macOS Metadata in Archives… in front of that TAR (#494): the
+    /// Archive > macOS Metadata in Archives… in front of that TAR (#494): the
     /// system's default choice is active and the default button, with one
     /// button for each other choice the system offers. The observer
     /// cancels it, so the choice stays.
@@ -329,7 +329,7 @@ pub enum Scene {
     /// Rebuild into Folder…. The observer cancels; nothing is written.
     RebuildVolumesCheck,
     /// A RAR 3 archive with damaged data and a recovery record, opened and
-    /// repaired with File > Repair Archive… into a copy beside it: the
+    /// repaired with Archive > Repair Archive… into a copy beside it: the
     /// result alert says what was repaired and offers Open Repaired
     /// Archive and the file manager's Show action. The observer chooses OK.
     RepairResult,
@@ -1189,7 +1189,7 @@ pub struct ReadyFilesSidebar {
     pub error: Option<String>,
 }
 
-/// Scene 46: the alert about damaged entries after File > Test Archive.
+/// Scene 46: the alert about damaged entries after Archive > Test Archive.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReadyTestFailure {
     pub file_name: String,
@@ -3003,7 +3003,9 @@ impl ArchiveWorkspace {
             self.dispatch_command(WorkspaceCommand::ConvertArchive, context);
             if self.native_picker_request.take() != Some(super::NativePickerPurpose::ConvertArchive)
             {
-                return Err("File > Convert Archive did not request the destination panel".into());
+                return Err(
+                    "Archive > Convert Archive did not request the destination panel".into(),
+                );
             }
             // This scene observes the review. Supply a fixture destination
             // through the normal picker completion and leave the review

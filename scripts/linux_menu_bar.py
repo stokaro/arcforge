@@ -3,7 +3,7 @@
 
 def menu_bar(desktops):
     """Return each expected access key and heading in menu bar order."""
-    headings = [("f", "File"), ("e", "Edit"), ("v", "View"), ("g", "Go")]
+    headings = [("f", "File"), ("e", "Edit"), ("v", "View"), ("g", "Go"), ("a", "Archive")]
     if "kde" in desktops.lower().split(":"):
         headings.append(("s", "Settings"))
     return [*headings, ("h", "Help")]

@@ -68,7 +68,7 @@ function Save-Frame([IntPtr]$Window, [string]$Name) {
 
 function Invoke-Move([string]$Target) {
     Send-Chord $app.Id 'Alt+F'
-    $null = Wait-For 'the open File menu' { [ArcForgeDesktop]::PopupContains($app.Id, 'Test archive') }
+    $null = Wait-For 'the open File menu' { [ArcForgeDesktop]::PopupContains($app.Id, 'Open archive') }
     Move-MenuTo $app.Id 'Move archive to'
     Send-Chord $app.Id 'Right'
     $null = Wait-For "the open Move archive to menu with $Target" { [ArcForgeDesktop]::PopupContains($app.Id, $Target) }

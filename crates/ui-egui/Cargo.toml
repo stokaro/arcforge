@@ -35,7 +35,7 @@ two-face = { version = "=0.5.2", default-features = false, features = ["syntect-
 unicode-segmentation = "=1.13.3"
 zeroize.workspace = true
 
-[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+[target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 arcforge-platform-fs.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]

@@ -1,8 +1,12 @@
 //! File > Open as Folder and the current session's read-only archives.
-//! On Linux, fetch the mount table when File opens. On Windows, read
-//! the helper's in-memory snapshot for the native menu.
+//! On Linux, fetch the mount table when File opens. On Windows and macOS,
+//! read the helper's in-memory snapshot for the native menu.
 
 mod consent;
+#[cfg(target_os = "macos")]
+mod eject;
+#[cfg(target_os = "macos")]
+mod notices;
 
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -10,13 +14,15 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use arcforge_core::archive::{ArchiveCapability, ArchiveLimits, CancellationToken, FilenamePolicy};
-#[cfg(windows)]
+#[cfg(any(target_os = "macos", windows))]
 use arcforge_platform_fs::archive_folders::MountKey;
 #[cfg(target_os = "linux")]
 use arcforge_platform_fs::archive_folders::mounted_archives;
 use arcforge_platform_fs::archive_folders::{MountRestriction, MountedArchive};
 
 use self::consent::Consent;
+#[cfg(target_os = "macos")]
+use self::eject::{Eject, Quit, Refused};
 use super::{ArchiveWorkspace, WorkspaceCommand};
 use arcforge_platform_fs::archive_folders::MountOutcome;
 use zeroize::Zeroizing;
@@ -44,22 +50,67 @@ pub type MountProtectedArchive = fn(
 #[cfg(target_os = "linux")]
 pub type ShowFolder = fn(&Path, &dyn Fn() -> Result<(), String>) -> Result<(), String>;
 
-/// Windows also rechecks the helper's ID at the instant Explorer opens.
-#[cfg(windows)]
+/// The helper's ID is checked again at the instant the file manager opens.
+#[cfg(any(target_os = "macos", windows))]
 pub type ShowFolder = fn(&MountKey, &dyn Fn() -> Result<(), String>) -> Result<(), String>;
 
-#[cfg(windows)]
+/// How an attempt to close a folder ended.
+#[cfg(any(target_os = "macos", windows))]
+pub enum FolderClose {
+    Closed,
+    /// Programs still use it. This says which one, if that is known.
+    Busy(String),
+}
+
+/// The folders of this process. `check`, `close` and `users` ask the helper
+/// and do not run on the UI thread. A folder is named by both the helper's
+/// ID and the exact path.
+#[cfg(any(target_os = "macos", windows))]
 #[derive(Clone, Copy)]
-struct WindowsSession {
-    snapshot: fn() -> Vec<MountedArchive>,
-    check: ShowFolder,
-    close: fn(&MountKey) -> Result<(), String>,
+pub struct FolderSession {
+    pub snapshot: fn() -> Vec<MountedArchive>,
+    pub check: ShowFolder,
+    /// With `true`, take the folder away from the programs that use it.
+    pub close: fn(&MountKey, bool) -> Result<FolderClose, String>,
+    /// Give the programs that wait for this entry an error.
+    #[cfg(target_os = "macos")]
+    pub stop_read: fn(&MountKey, u64),
+    /// The folders that quitting would take away from a program. A folder
+    /// that still opens is given up for the answer.
+    #[cfg(target_os = "macos")]
+    pub users: fn() -> Vec<FolderUser>,
+    /// Archives that changed while they were open as a folder.
+    #[cfg(target_os = "macos")]
+    pub changed: fn() -> Vec<ChangedFolder>,
+    /// The user has seen that this archive changed.
+    #[cfg(target_os = "macos")]
+    pub dismiss: fn(&Path),
+}
+
+/// A folder that a program uses.
+#[cfg(target_os = "macos")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FolderUser {
+    /// The archive's name.
+    pub label: String,
+    /// None if ArcForge could not find out whether there is one.
+    pub program: Option<String>,
+}
+
+/// An archive that is not the file any more that its folder showed.
+#[cfg(target_os = "macos")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChangedFolder {
+    pub label: String,
+    pub path: std::path::PathBuf,
+    /// Another version is there.
+    pub replaced: bool,
 }
 
 #[derive(Clone, Copy)]
 struct Actions {
-    #[cfg(windows)]
-    session: Option<WindowsSession>,
+    #[cfg(any(target_os = "macos", windows))]
+    session: Option<FolderSession>,
     mount: MountArchive,
     protected: Option<MountProtectedArchive>,
     show: ShowFolder,
@@ -75,7 +126,11 @@ enum Integration {
 
 enum Outcome {
     Message(String),
+    /// What the folder itself does not show.
+    Notice(String),
     RetryPassword,
+    #[cfg(target_os = "macos")]
+    Busy(MountKey, String),
 }
 
 struct Pending {
@@ -101,6 +156,12 @@ pub(super) struct Folders {
     pub(super) mounts: Vec<MountedArchive>,
     pending: Option<Pending>,
     consent: Option<Consent>,
+    #[cfg(target_os = "macos")]
+    notice: Option<String>,
+    #[cfg(target_os = "macos")]
+    eject: Option<Eject>,
+    #[cfg(target_os = "macos")]
+    quit: Quit,
 }
 
 impl Folders {
@@ -116,6 +177,10 @@ impl Folders {
     }
 
     pub(super) fn asking(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if self.eject.is_some() || matches!(self.quit, Quit::Asking { .. }) {
+            return true;
+        }
         self.consent.is_some()
     }
 
@@ -166,33 +231,37 @@ impl Folders {
     }
 }
 
+#[cfg(any(target_os = "macos", windows))]
+fn closed(
+    result: FolderClose,
+    #[cfg(target_os = "macos")] folder: MountKey,
+) -> Result<Outcome, String> {
+    Ok(match result {
+        FolderClose::Closed if cfg!(windows) => Outcome::Message("Archive folder closed.".into()),
+        FolderClose::Closed => Outcome::Message("Archive folder ejected.".into()),
+        #[cfg(target_os = "macos")]
+        FolderClose::Busy(reason) => Outcome::Busy(folder, reason),
+        #[cfg(windows)]
+        FolderClose::Busy(reason) => return Err(reason),
+    })
+}
+
 impl ArchiveWorkspace {
     /// Provide the file manager and its installed archive helper.
     pub fn set_archive_folders(&mut self, mount: MountArchive, show: ShowFolder) {
         self.archive_folders.integration = Integration::Available(Actions {
             mount,
             show,
-            #[cfg(windows)]
+            #[cfg(any(target_os = "macos", windows))]
             session: None,
             protected: None,
         });
     }
 
-    /// Only snapshot runs on the UI thread. Check and close run in
-    /// the background, using both the helper-issued ID and exact path.
-    #[cfg(windows)]
-    pub fn set_windows_folder_session(
-        &mut self,
-        snapshot: fn() -> Vec<MountedArchive>,
-        check: ShowFolder,
-        close: fn(&MountKey) -> Result<(), String>,
-    ) {
+    #[cfg(any(target_os = "macos", windows))]
+    pub fn set_folder_session(&mut self, session: FolderSession) {
         if let Integration::Available(actions) = &mut self.archive_folders.integration {
-            actions.session = Some(WindowsSession {
-                snapshot,
-                check,
-                close,
-            });
+            actions.session = Some(session);
         }
     }
 
@@ -279,6 +348,14 @@ impl ArchiveWorkspace {
                 let snapshot = self.document.as_ref().map(|doc| doc.source.clone());
                 (snapshot, "Opening archive as a folder…")
             }
+            #[cfg(target_os = "macos")]
+            WorkspaceCommand::EjectArchiveByForce(key)
+                if !self.archive_folders.mounts.iter().any(|m| m.key == *key) =>
+            {
+                return;
+            }
+            #[cfg(target_os = "macos")]
+            WorkspaceCommand::EjectArchiveByForce(_) => (None, "Ejecting archive folder…"),
             WorkspaceCommand::OpenMountedFolder(key) | WorkspaceCommand::UnmountArchive(key)
                 if !self
                     .archive_folders
@@ -290,16 +367,18 @@ impl ArchiveWorkspace {
             }
             WorkspaceCommand::OpenMountedFolder(_) => (
                 None,
-                if cfg!(windows) {
-                    "Opening archive folder…"
-                } else {
+                if cfg!(target_os = "linux") {
                     "Opening mounted folder…"
+                } else {
+                    "Opening archive folder…"
                 },
             ),
             WorkspaceCommand::UnmountArchive(_) => (
                 None,
                 if cfg!(windows) {
                     "Closing archive folder…"
+                } else if cfg!(target_os = "macos") {
+                    "Ejecting archive folder…"
                 } else {
                     "Unmounting archive…"
                 },
@@ -307,8 +386,11 @@ impl ArchiveWorkspace {
             _ => return,
         };
         let (sender, reply) = mpsc::channel();
-        let cancel =
-            (!matches!(command, WorkspaceCommand::UnmountArchive(_))).then(CancellationToken::new);
+        let opens = matches!(
+            command,
+            WorkspaceCommand::OpenAsFolder | WorkspaceCommand::OpenMountedFolder(_)
+        );
+        let cancel = opens.then(CancellationToken::new);
         let token = cancel.clone();
         let progress = Arc::new(Mutex::new(None));
         let reported = progress.clone();
@@ -329,13 +411,13 @@ impl ArchiveWorkspace {
                         WorkspaceCommand::OpenMountedFolder(folder) => {
                             #[cfg(target_os = "linux")]
                             folder.check().map_err(|e| e.to_string())?;
-                            #[cfg(windows)]
+                            #[cfg(any(target_os = "macos", windows))]
                             (actions.session.ok_or("No archive folder session.")?.check)(
                                 &folder, &check,
                             )?;
                             #[cfg(target_os = "linux")]
                             (actions.show)(&folder.path, &check)?;
-                            #[cfg(windows)]
+                            #[cfg(any(target_os = "macos", windows))]
                             (actions.show)(&folder, &check)?;
                             Ok(Outcome::Message("Opened the read-only folder.".into()))
                         }
@@ -345,14 +427,22 @@ impl ArchiveWorkspace {
                                 folder.unmount().map_err(|e| e.to_string())?;
                                 Ok(Outcome::Message("Archive unmounted.".into()))
                             }
-                            #[cfg(windows)]
+                            #[cfg(any(target_os = "macos", windows))]
                             {
                                 let session =
                                     actions.session.ok_or("No archive folder session.")?;
                                 (session.check)(&folder, &check)?;
-                                (session.close)(&folder)?;
-                                Ok(Outcome::Message("Archive folder closed.".into()))
+                                closed(
+                                    (session.close)(&folder, false)?,
+                                    #[cfg(target_os = "macos")]
+                                    folder,
+                                )
                             }
+                        }
+                        #[cfg(target_os = "macos")]
+                        WorkspaceCommand::EjectArchiveByForce(folder) => {
+                            let session = actions.session.ok_or("No archive folder session.")?;
+                            closed((session.close)(&folder, true)?, folder)
                         }
                         _ => {
                             let snapshot = opening.ok_or("No archive is open.")?;
@@ -390,17 +480,26 @@ impl ArchiveWorkspace {
                                 (actions.mount)(snapshot.path(), Some(expected), &current, &report)?
                             };
                             let mut message = match omitted {
+                                0 if cfg!(target_os = "macos") => {
+                                    "Opened the archive as a read-only folder in Finder.".into()
+                                }
                                 0 => "Opened the archive as a read-only folder.".into(),
                                 1 => "Opened a read-only folder. 1 entry omitted.".into(),
                                 n => format!("Opened a read-only folder. {n} entries omitted."),
                             };
                             if cfg!(windows) && omitted > 0 {
                                 message.push_str(" Use Extract for protected or large files.");
+                            } else if cfg!(target_os = "macos") && omitted > 0 {
+                                message.push_str(" Use Extract for protected files.");
                             }
                             if password.is_some() {
                                 message.push_str(" Unmount to end access to protected files.");
                             }
-                            Ok(Outcome::Message(message))
+                            Ok(if omitted > 0 {
+                                Outcome::Notice(message)
+                            } else {
+                                Outcome::Message(message)
+                            })
                         }
                     }
                 };
@@ -424,7 +523,7 @@ impl ArchiveWorkspace {
 
     pub(super) fn poll_archive_folders(&mut self) {
         let state = &mut self.archive_folders;
-        #[cfg(windows)]
+        #[cfg(any(target_os = "macos", windows))]
         if let Integration::Available(Actions {
             session: Some(session),
             ..
@@ -479,6 +578,23 @@ impl ArchiveWorkspace {
         state.in_file_menu = false;
         match result {
             Ok(Outcome::Message(message)) => self.status = message,
+            Ok(Outcome::Notice(message)) => {
+                #[cfg(target_os = "macos")]
+                {
+                    self.archive_folders.notice = Some(message.clone());
+                }
+                self.status = message;
+            }
+            #[cfg(target_os = "macos")]
+            Ok(Outcome::Busy(key, reason)) => {
+                let label = self.archive_folders.mounts.iter().find(|m| m.key == key);
+                if let Some(label) = label.map(|mount| mount.label.clone()) {
+                    self.archive_folders.eject = Some(Eject::ask(Refused { key, label, reason }));
+                }
+                if let Some(context) = &self.repaint {
+                    context.request_repaint();
+                }
+            }
             Ok(Outcome::RetryPassword) if !canceled => {
                 self.archive_folders.consent = Some(Consent::password(self.generation, true));
                 if let Some(context) = &self.repaint {

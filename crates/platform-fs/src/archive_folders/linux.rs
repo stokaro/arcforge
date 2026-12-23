@@ -157,6 +157,8 @@ pub fn mounted_archives() -> io::Result<Vec<MountedArchive>> {
         result.push(MountedArchive {
             label: label(&path).unwrap_or(name),
             key: MountKey { id, path },
+            origin: None,
+            read: None,
         });
     }
     result.sort_by(|a, b| a.label.cmp(&b.label));

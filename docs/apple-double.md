@@ -244,7 +244,7 @@ A TAR has no second pass, as its listing read the members.
 ## Extraction choice
 
 What extraction does with associated members is one setting for every
-format, **File > macOS Metadata in Archives…** in the desktop (Windows:
+format, **Archive > macOS Metadata in Archives…** in the desktop (Windows:
 "macOS metadata in archives…") and `extract --apple-double apply|keep|skip`
 in the CLI. It was **macOS Metadata in TAR…** while it covered only TAR;
 the choice saved then carries over unchanged.

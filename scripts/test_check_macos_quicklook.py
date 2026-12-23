@@ -393,9 +393,11 @@ class StallTests(unittest.TestCase):
         self.assertFalse(check.host_stall({"log": [self.BUILDING], "diagnosis": quiet}))
         self.assertFalse(check.host_stall({"log": [], "diagnosis": {**quiet, "crash_reports": ["a.ips"]}}))
         self.assertFalse(check.host_stall({"log": [], "diagnosis": {**quiet, "qlmanage_running": False}}))
-        self.assertFalse(check.host_stall({"log": [], "diagnosis": {
-            **quiet, "windows": {"status": "observed", "windows": 1},
-        }}))
+        # The panel shows a spinner while it waits for the extension.
+        waiting = {**quiet, "windows": {"status": "observed", "windows": 1}}
+        self.assertTrue(check.host_stall({"log": [], "diagnosis": waiting}))
+        self.assertFalse(check.host_stall({"log": [self.BUILDING], "diagnosis": waiting}))
+        self.assertFalse(check.host_stall({"log": [], "diagnosis": {**waiting, "extension_launched": False}}))
         self.assertFalse(check.host_stall({"log": [], "diagnosis": {
             **quiet, "windows": {"status": "unavailable"},
         }}))

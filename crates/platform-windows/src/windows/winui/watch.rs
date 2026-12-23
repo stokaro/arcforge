@@ -31,12 +31,11 @@ thread_local! {
 }
 
 /// End every open surface. Returns how many there were.
-pub(super) fn end_all() -> usize {
+pub(super) fn end_all() {
     let open = OPEN.with(|open| std::mem::take(&mut *open.borrow_mut()));
-    open.iter()
-        .filter_map(Weak::upgrade)
-        .map(|watcher| watcher.end())
-        .count()
+    for watcher in open.iter().filter_map(Weak::upgrade) {
+        watcher.end();
+    }
 }
 
 pub(super) struct Watch {

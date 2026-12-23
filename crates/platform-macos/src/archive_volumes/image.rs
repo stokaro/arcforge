@@ -1,9 +1,10 @@
 //! Attach and eject a disk image with `diskutil`, as an ordinary user.
 
+use std::ffi::OsStr;
 use std::fs::{self, Permissions};
 use std::io;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -12,6 +13,9 @@ const DISKUTIL: &str = "/usr/sbin/diskutil";
 const POLL: Duration = Duration::from_millis(20);
 /// Attaching takes less than a second. Nothing in it waits for a decoder.
 const PATIENCE: Duration = Duration::from_secs(10);
+
+/// The user waits for the names of the programs that use a volume.
+pub(super) const LOOK_UP: Duration = Duration::from_secs(5);
 
 /// macOS 13 spells the options with one hyphen.
 fn dashes() -> &'static str {
@@ -205,9 +209,19 @@ pub(super) fn eject(point: &Path) -> io::Result<()> {
     finish(diskutil(&["eject", name])?)
 }
 
-/// A program of this account that has something of the volume open, as far as
-/// it would prevent an eject.
-pub(super) fn user(point: &Path) -> Option<String> {
+/// Who has something of a volume open.
+#[derive(Debug, Eq, PartialEq)]
+pub(super) enum Use {
+    Nobody,
+    /// Only the system, which reads a file for its thumbnail or its index.
+    /// The user knows nothing about it and loses nothing.
+    Service,
+    Program(String),
+}
+
+/// Another program of this account that has something of the volume open, as
+/// far as it would prevent an eject. An error says that this is not known.
+pub(super) fn user(point: &Path, end: Instant) -> io::Result<Use> {
     let mut child = Command::new("/usr/sbin/lsof")
         .args(["-n", "-P", "-w", "+c", "0", "-F", "pcfa", "+f", "--"])
         .arg(point)
@@ -215,40 +229,105 @@ pub(super) fn user(point: &Path) -> Option<String> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    // Another volume can make it wait. The eject finds out by itself.
-    let end = Instant::now() + PATIENCE;
-    while child.try_wait().ok()?.is_none() {
+        .spawn()?;
+    // Another volume can make it wait.
+    while child.try_wait()?.is_none() {
         if Instant::now() > end {
             let _ = child.kill();
-            break;
+            let _ = child.wait();
+            return Err(io::ErrorKind::TimedOut.into());
         }
         thread::sleep(POLL);
     }
-    let output = child.wait_with_output().ok()?;
-    using(&String::from_utf8_lossy(&output.stdout))
-}
-
-/// Finder watches a folder with a descriptor that has no access mode. macOS
-/// ejects the volume all the same.
-fn using(list: &str) -> Option<String> {
-    let mut name = "";
-    let mut open = "";
-    for line in list.lines() {
-        match line.split_at_checked(1)? {
-            ("c", command) => name = command,
-            ("f", file) => {
-                open = file;
-                if matches!(file, "cwd" | "rtd" | "txt" | "mem") {
-                    return Some(name.to_owned());
-                }
-            }
-            ("a", "r" | "w" | "u") if !open.is_empty() => return Some(name.to_owned()),
-            _ => {}
+    let output = child.wait_with_output()?;
+    let list = String::from_utf8_lossy(&output.stdout);
+    let users = using(&list, std::process::id());
+    if users.is_empty() {
+        return Ok(Use::Nobody);
+    }
+    for (process, name) in users {
+        if !program(process).is_some_and(|path| is_service(&path)) {
+            return Ok(Use::Program(match name {
+                "QuickLookUIService" => "Quick Look".into(),
+                name => name.into(),
+            }));
         }
     }
-    None
+    Ok(Use::Service)
+}
+
+/// The processes in a list of `lsof`, except `own`. Finder watches a folder
+/// with a descriptor that has no access mode. macOS ejects the volume all the
+/// same.
+fn using(list: &str, own: u32) -> Vec<(&str, &str)> {
+    let own = own.to_string();
+    let mut process = "";
+    let mut name = "";
+    let mut open = "";
+    let mut found = Vec::new();
+    for line in list.lines() {
+        let used = match line.split_at_checked(1) {
+            Some(("p", id)) => {
+                process = id;
+                false
+            }
+            Some(("c", command)) => {
+                name = command;
+                false
+            }
+            Some(("f", file)) => {
+                open = file;
+                matches!(file, "cwd" | "rtd" | "txt" | "mem")
+            }
+            Some(("a", access)) => matches!(access, "r" | "w" | "u") && !open.is_empty(),
+            _ => false,
+        };
+        if used && process != own && !found.contains(&(process, name)) {
+            found.push((process, name));
+        }
+    }
+    found
+}
+
+/// The executable of a process of this account.
+fn program(process: &str) -> Option<PathBuf> {
+    let output = Command::new("/bin/ps")
+        .args(["-ww", "-o", "comm=", "-p", process])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let path = String::from_utf8(output.stdout).ok()?;
+    Some(path.trim_end().into())
+}
+
+/// Whether macOS runs this program by itself, for thumbnails or for the index.
+/// Other applications can bring extensions for thumbnails, as ArcForge does.
+fn is_service(program: &Path) -> bool {
+    let index = Path::new("/System/Library/Frameworks/CoreServices.framework");
+    let thumbnails = Path::new("/System/Library/Frameworks/QuickLookThumbnailing.framework");
+    let services = ["mds", "mds_stores", "mdworker", "mdworker_shared"];
+    // Older systems make their thumbnails with these.
+    let old = ["quicklookd", "QuickLookSatellite"];
+    let name = program.file_name().and_then(OsStr::to_str).unwrap_or("");
+    if program.starts_with(thumbnails)
+        || program.starts_with(index) && services.contains(&name)
+        || program.starts_with("/System/Library/Frameworks") && old.contains(&name)
+    {
+        return true;
+    }
+    let extension = program
+        .ancestors()
+        .find(|folder| folder.extension() == Some(OsStr::new("appex")));
+    let kind = b"com.apple.quicklook.thumbnail";
+    extension.is_some_and(|folder| {
+        // Text of this kind is the same in both formats of the file.
+        fs::read(folder.join("Contents/Info.plist"))
+            .is_ok_and(|info| info.windows(kind.len()).any(|part| part == kind))
+    })
 }
 
 #[cfg(test)]
@@ -293,15 +372,62 @@ framework name  : DiskImages2
     #[test]
     fn a_program_with_an_open_file_uses_the_volume_and_a_watcher_does_not() {
         let watcher = "p1\ncFinder\nf12\na \nf13\na \n";
-        assert_eq!(using(watcher), None);
-        assert_eq!(using(""), None);
+        assert_eq!(using(watcher, 9), []);
+        assert_eq!(using("", 9), []);
         for (row, name) in [
             ("p2\nccp\nf3\nar\n", "cp"),
             ("p2\ncMy App\nfcwd\na \n", "My App"),
             ("p2\ncTool\nftxt\na \n", "Tool"),
+            ("p2\ncTwice\nf3\nar\nf4\nar\n", "Twice"),
         ] {
-            assert_eq!(using(&format!("{watcher}{row}")).as_deref(), Some(name));
+            let list = format!("{watcher}{row}p4\ncmds\nf5\nar\n");
+            assert_eq!(using(&list, 9), [("2", name), ("4", "mds")]);
+            // This program does not wait for itself.
+            assert_eq!(using(&list, 2), [("4", "mds")]);
         }
+    }
+
+    #[test]
+    fn only_thumbnails_and_the_index_are_work_of_the_system() {
+        let temporary = tempfile::tempdir().unwrap();
+        let extension = |name: &str, kind: &str| {
+            let contents = temporary.path().join(name).join("Contents");
+            fs::create_dir_all(&contents).unwrap();
+            let info = format!("<key>EXExtensionPointIdentifier</key><string>{kind}</string>");
+            fs::write(contents.join("Info.plist"), info).unwrap();
+            contents.join("MacOS/Extension")
+        };
+        let frameworks = Path::new("/System/Library/Frameworks");
+        for service in [
+            frameworks.join("QuickLookThumbnailing.framework/Support/com.apple.quicklook.ThumbnailsAgent"),
+            frameworks.join("CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared"),
+            frameworks.join("QuickLook.framework/Versions/A/Resources/quicklookd.app/Contents/MacOS/quicklookd"),
+            extension("Text.appex", "com.apple.quicklook.thumbnail.secure"),
+            extension("Other.appex", "com.apple.quicklook.thumbnail"),
+        ] {
+            assert!(is_service(&service), "{service:?}");
+        }
+        for program in [
+            // Finder copies files itself.
+            "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder".into(),
+            frameworks.join("QuickLookUI.framework/Versions/A/XPCServices/QuickLookUIService.xpc/Contents/MacOS/QuickLookUIService"),
+            "/bin/cp".into(),
+            "/Users/one/mdworker".into(),
+            extension("Share.appex", "com.apple.share-services"),
+            temporary.path().join("Missing.appex/Contents/MacOS/Extension"),
+        ] {
+            assert!(!is_service(&program), "{program:?}");
+        }
+    }
+
+    #[test]
+    fn a_process_has_a_path() {
+        let own = program(&std::process::id().to_string()).unwrap();
+        assert_eq!(
+            own.file_name(),
+            std::env::current_exe().unwrap().file_name()
+        );
+        assert_eq!(program("999999999"), None);
     }
 
     #[test]

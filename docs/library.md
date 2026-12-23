@@ -207,7 +207,9 @@ mount, `ArchiveSnapshot::protected_folder_reads` creates a separate
 [checked reader](architecture.md#read-only-archive-folders-on-linux).
 Use a fresh snapshot with the supplied password for this session only.
 On Windows, [Open as folder](automation.md#read-an-archive-as-a-folder-on-windows)
-exposes eligible members through File Explorer.
+exposes eligible members through File Explorer. On macOS, [Open as Folder in
+Finder](automation.md#read-an-archive-as-a-folder-on-macos) does so in a
+read-only volume.
 On Linux, use [Open as Folder or `afc mount`](automation.md#read-an-archive-as-a-folder-on-linux)
 to browse a saved archive in a file manager.
 

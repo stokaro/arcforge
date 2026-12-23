@@ -231,7 +231,7 @@ impl ArchiveWorkspace {
         });
     }
 
-    /// File > Forget Remembered Password: remove the open archive's item.
+    /// Archive > Forget Remembered Password: remove the open archive's item.
     /// The session keeps the password while the archive stays open.
     pub(super) fn forget_remembered_password(&mut self) {
         if !self.has(arcforge_core::EditionFeature::Passwords) {
@@ -257,7 +257,7 @@ impl ArchiveWorkspace {
         });
     }
 
-    /// File > Forget All Remembered Passwords: confirm first.
+    /// Archive > Forget All Remembered Passwords: confirm first.
     pub(super) fn request_forget_all_passwords(&mut self) {
         if !self.has(arcforge_core::EditionFeature::Passwords) {
             return;

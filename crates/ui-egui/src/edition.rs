@@ -17,10 +17,12 @@ impl WorkspaceCommand {
     /// every edition has.
     fn feature(&self) -> Option<EditionFeature> {
         Some(match self {
-            #[cfg(any(windows, target_os = "linux"))]
+            #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
             Self::OpenAsFolder | Self::OpenMountedFolder(_) | Self::UnmountArchive(_) => {
                 return None;
             }
+            #[cfg(target_os = "macos")]
+            Self::EjectArchiveByForce(_) | Self::StopFolderRead(..) => return None,
             Self::NewArchiveWith(_)
             | Self::ExtractWith(_)
             | Self::OpenPresetSettings
@@ -125,8 +127,11 @@ impl WorkspaceCommand {
 }
 
 impl WorkspaceCommand {
-    fn offered_in(&self, edition: BuildVariant) -> bool {
+    pub(crate) fn offered_in(&self, edition: BuildVariant) -> bool {
         match self {
+            // The small edition does not offer what it can never do.
+            #[cfg(target_os = "macos")]
+            Self::OpenAsFolder => edition != BuildVariant::UnpackerFree,
             // The pointer to ArcForge is only in an edition that creates
             // no archive.
             Self::Help(HelpItem::CreatingArchives) => !edition.has(EditionFeature::Creating),

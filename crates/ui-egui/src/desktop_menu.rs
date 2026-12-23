@@ -269,6 +269,7 @@ fn heading_access_key(title: &str) -> egui::Key {
         "Edit" => Key::E,
         "View" => Key::V,
         "Go" => Key::G,
+        "Archive" => Key::A,
         "Settings" => Key::S,
         _ => Key::H,
     }
@@ -771,6 +772,7 @@ impl ArchiveWorkspace {
                     })
                     .collect(),
             ),
+            submenu("Archive", true, archive_menu(&state)),
         ];
         if settings == SettingsMenu::Plasma {
             menus.push(submenu("Settings", true, vec![settings.item(&state)]));
@@ -1233,66 +1235,91 @@ impl ArchiveWorkspace {
         focus
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
-    fn mounted_archives_menu(&self) -> MenuEntry {
+    /// The names of the open folders for a menu, in their order.
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+    pub fn archive_folder_titles(&self) -> Vec<String> {
         let mounts = &self.archive_folders.mounts;
-        let enabled = !mounts.is_empty() && self.workspace_idle() && !self.blocks_selection;
         // Filenames are data. Preserve their case on every desktop.
         // Case variants need not be adjacent in the sorted list.
         let mut counts = std::collections::BTreeMap::new();
+        let mut paths = std::collections::BTreeMap::new();
         for mount in mounts {
             let key = arcforge_core::archive::escape_display(&mount.label).to_lowercase();
             *counts.entry(key).or_insert(0_usize) += 1;
+            let path = mount.origin.as_ref().map(|origin| &origin.path);
+            *paths.entry(path).or_insert(0_usize) += 1;
         }
+        let title = |mount: &arcforge_platform_fs::archive_folders::MountedArchive| {
+            let mut label = arcforge_core::archive::escape_display(&mount.label);
+            let duplicate = counts.get(&label.to_lowercase()).is_some_and(|&n| n > 1);
+            // The recent archives look the same.
+            if duplicate
+                && let Some(origin) = &mount.origin
+                && paths.get(&Some(&origin.path)) == Some(&1)
+            {
+                return super::native_path::bounded(&origin.path);
+            }
+            let shortened = label.chars().count() > 44;
+            if shortened {
+                let end: String = label.chars().rev().take(15).collect();
+                label = label
+                    .chars()
+                    .take(28)
+                    .chain(['…'])
+                    .chain(end.chars().rev())
+                    .collect();
+            }
+            if (shortened || duplicate)
+                && let Some(name) = mount.key.path.file_name()
+            {
+                label.push_str(" — ");
+                label.push_str(&arcforge_core::archive::escape_display(
+                    &name.to_string_lossy(),
+                ));
+            }
+            label
+        };
+        mounts.iter().map(title).collect()
+    }
+
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+    fn mounted_archives_menu(&self) -> MenuEntry {
+        let mounts = &self.archive_folders.mounts;
+        let enabled = !mounts.is_empty() && self.workspace_idle() && !self.blocks_selection;
         let entries = mounts
             .iter()
-            .map(|mount| {
-                let mut label = arcforge_core::archive::escape_display(&mount.label);
-                let duplicate = counts.get(&label.to_lowercase()).is_some_and(|&n| n > 1);
-                let shortened = label.chars().count() > 44;
-                if shortened {
-                    let end: String = label.chars().rev().take(15).collect();
-                    label = label
-                        .chars()
-                        .take(28)
-                        .chain(['…'])
-                        .chain(end.chars().rev())
-                        .collect();
-                }
-                if (shortened || duplicate)
-                    && let Some(name) = mount.key.path.file_name()
-                {
-                    label.push_str(" — ");
-                    label.push_str(&arcforge_core::archive::escape_display(
-                        &name.to_string_lossy(),
-                    ));
-                }
-                MenuEntry::Submenu {
-                    title: label,
-                    enabled,
-                    entries: vec![
-                        action(
-                            "Open Folder",
-                            enabled,
-                            Command::OpenMountedFolder(mount.key.clone()),
-                        ),
-                        action(
-                            if cfg!(windows) {
-                                "Close Folder"
-                            } else {
-                                "Unmount"
-                            },
-                            enabled,
-                            Command::UnmountArchive(mount.key.clone()),
-                        ),
-                    ],
-                }
+            .zip(self.archive_folder_titles())
+            .map(|(mount, title)| MenuEntry::Submenu {
+                title,
+                enabled,
+                entries: vec![
+                    action(
+                        if cfg!(target_os = "macos") {
+                            "Show in Finder"
+                        } else {
+                            "Open Folder"
+                        },
+                        enabled,
+                        Command::OpenMountedFolder(mount.key.clone()),
+                    ),
+                    action(
+                        if cfg!(windows) {
+                            "Close Folder"
+                        } else if cfg!(target_os = "macos") {
+                            "Eject"
+                        } else {
+                            "Unmount"
+                        },
+                        enabled,
+                        Command::UnmountArchive(mount.key.clone()),
+                    ),
+                ],
             })
             .collect();
-        let title = if cfg!(windows) {
-            "Archive Folders"
-        } else {
+        let title = if cfg!(target_os = "linux") {
             "Mounted Archives"
+        } else {
+            "Archive Folders"
         };
         submenu(title, enabled, entries)
     }
@@ -1336,22 +1363,6 @@ impl ArchiveWorkspace {
                 ),
             ]);
         }
-        let export = [
-            ("Full Archive", ListingScope::Archive),
-            ("Current View", ListingScope::CurrentView),
-            ("Selection", ListingScope::Selection),
-        ]
-        .map(|(title, scope)| {
-            submenu(
-                title,
-                scope != ListingScope::Selection || state.can_export_listing_selection,
-                [("CSV…", ListingFormat::Csv), ("Text…", ListingFormat::Text)]
-                    .map(|(label, format)| {
-                        action(label, true, Command::ExportListing { scope, format })
-                    })
-                    .into(),
-            )
-        });
         let mut menu = vec![
             action("New Archive…", state.can_open, Command::NewArchive),
             preset_menu(
@@ -1369,25 +1380,40 @@ impl ArchiveWorkspace {
             action("Open by Path…", state.can_open_by_path, Command::OpenByPath),
             action("Open As…", state.can_open_as, Command::OpenAs),
         ];
-        #[cfg(any(windows, target_os = "linux"))]
-        if self.archive_folders.installed() {
+        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+        if !Command::OpenAsFolder.offered_in(self.edition()) {
+            // Unpacker Free says nothing about folders.
+        } else if self.archive_folders.installed() {
             menu.push(action(
-                "Open as Folder",
+                if cfg!(target_os = "macos") {
+                    "Open as Folder in Finder"
+                } else {
+                    "Open as Folder"
+                },
                 self.can_open_as_folder(),
                 Command::OpenAsFolder,
             ));
             menu.push(self.mounted_archives_menu());
-        } else if self.archive_folders.restriction()
-            == Some(arcforge_platform_fs::archive_folders::MountRestriction::Flatpak)
-        {
-            menu.push(action(
-                "Open as Folder (no mount access in Flatpak)",
-                false,
-                Command::OpenAsFolder,
-            ));
+        } else if let Some(reason) = self.archive_folders.restriction() {
+            use arcforge_platform_fs::archive_folders::MountRestriction;
+            let title = match reason {
+                MountRestriction::Flatpak => "Open as Folder (no mount access in Flatpak)",
+                MountRestriction::OldMacOs => "Open as Folder in Finder (needs macOS 13)",
+                MountRestriction::AppStore => "Open as Folder in Finder (not in this edition)",
+                MountRestriction::Snap => "",
+            };
+            if !title.is_empty() {
+                menu.push(action(title, false, Command::OpenAsFolder));
+            }
+        }
+        if self.managed_windows {
+            menu.insert(1, action("New Window", true, Command::NewWindow));
         }
         menu.extend([
+            MenuEntry::Separator,
             action("Close Archive", state.can_close, Command::CloseArchive),
+            action("Save", state.can_save || state.can_save_as, Command::Save),
+            action("Save As…", state.can_save_as, Command::SaveAs),
             action("Revert to Saved", state.can_reopen, Command::ReopenArchive),
             action(
                 "Rename Archive…",
@@ -1395,14 +1421,14 @@ impl ArchiveWorkspace {
                 Command::MoveArchive(MoveTarget::Rename),
             ),
             submenu("Move Archive To", true, self.move_menu()),
-        ]);
-        if self.managed_windows {
-            menu.insert(1, action("New Window", true, Command::NewWindow));
-        }
-        menu.extend([
+            marked(
+                "Direct Mode",
+                state.can_toggle_direct_mode,
+                state.direct_mode,
+                false,
+                Command::ToggleDirectMode,
+            ),
             MenuEntry::Separator,
-            action("Save", state.can_save || state.can_save_as, Command::Save),
-            action("Save As…", state.can_save_as, Command::SaveAs),
             marked(
                 "Collect Copied Files",
                 state.can_toggle_collect,
@@ -1420,129 +1446,9 @@ impl ArchiveWorkspace {
                 state.can_clear_collection,
                 Command::ClearCollection,
             ),
-            marked(
-                "Direct Mode",
-                state.can_toggle_direct_mode,
-                state.direct_mode,
-                false,
-                Command::ToggleDirectMode,
-            ),
-            action(
-                "Convert Archive…",
-                state.can_convert_archive,
-                Command::ConvertArchive,
-            ),
-            submenu(
-                "Extract",
-                state.can_extract_all || state.can_extract_selected,
-                extract(state),
-            ),
-            preset_menu(
-                "Extract with Preset",
-                &state.extract_presets,
-                state.can_extract_all,
-                Command::ExtractWith,
-            ),
-            action("Test Archive", state.can_test, Command::TestArchive),
-            action("Repair Archive…", state.can_repair, Command::RepairArchive),
-            action(
-                "Rebuild Volumes…",
-                state.can_rebuild_volumes,
-                Command::RebuildVolumes,
-            ),
-            submenu("Export Listing", state.can_export_listing, export.into()),
-            action(
-                "Add Folder…",
-                state.can_add,
-                Command::AddFolder(UpdateMode::AddReplace),
-            ),
-            action(
-                "Add Files…",
-                state.can_add,
-                Command::AddFiles(UpdateMode::AddReplace),
-            ),
-            submenu(
-                "Update from Disk",
-                state.can_add,
-                vec![
-                    action(
-                        "Update Files…",
-                        state.can_add,
-                        Command::AddFiles(UpdateMode::UpdateNewer),
-                    ),
-                    action(
-                        "Update Folder…",
-                        state.can_add,
-                        Command::AddFolder(UpdateMode::UpdateNewer),
-                    ),
-                    action(
-                        "Freshen Files…",
-                        state.can_add,
-                        Command::AddFiles(UpdateMode::Freshen),
-                    ),
-                    action(
-                        "Freshen Folder…",
-                        state.can_add,
-                        Command::AddFolder(UpdateMode::Freshen),
-                    ),
-                    MenuEntry::Separator,
-                    action(
-                        "Synchronize Folder…",
-                        state.can_add,
-                        Command::AddFolder(UpdateMode::Synchronize),
-                    ),
-                ],
-            ),
-            action("New Folder", state.can_new_folder, Command::NewFolder),
-            MenuEntry::Separator,
-            action(
-                "Portable Cleanup…",
-                state.can_cleanup,
-                Command::PortableCleanup,
-            ),
-            action(
-                "Filename Encoding…",
-                state.can_filename_encoding,
-                Command::FilenameEncoding,
-            ),
-            action(
-                "Convert Filenames to UTF-8…",
-                state.can_convert_filenames,
-                Command::ConvertFilenamesToUtf8,
-            ),
-            action(
-                "Set Password…",
-                state.can_change_password,
-                Command::ArchivePassword,
-            ),
-            action(
-                preferences::ZIP_WRITE_LIMITS,
-                state.can_choose_write_limits,
-                Command::ZipWriteLimits,
-            ),
-            action(
-                &preferences::mac_metadata_command(),
-                state.can_choose_mac_metadata,
-                Command::MacMetadata,
-            ),
         ]);
-        // Only where a credential store is installed (#49).
-        if state.remembers_passwords {
-            menu.extend([
-                action(
-                    "Forget Remembered Password",
-                    state.can_forget_password,
-                    Command::ForgetRememberedPassword,
-                ),
-                action(
-                    "Forget All Remembered Passwords…",
-                    state.can_forget_all_passwords,
-                    Command::ForgetAllRememberedPasswords,
-                ),
-            ]);
-        }
         if settings == SettingsMenu::File {
-            menu.push(settings.item(state));
+            menu.extend([MenuEntry::Separator, settings.item(state)]);
         }
         menu.extend([
             MenuEntry::Separator,
@@ -1742,6 +1648,146 @@ fn preset_menu(
     }
     entries.push(action(EDIT_PRESETS, true, Command::OpenPresetSettings));
     submenu(title, true, entries)
+}
+
+/// What works on the open archive. With these in File, that menu was taller
+/// than a laptop's screen (#966).
+fn archive_menu(state: &ToolbarState) -> Vec<MenuEntry> {
+    let export = [
+        ("Full Archive", ListingScope::Archive),
+        ("Current View", ListingScope::CurrentView),
+        ("Selection", ListingScope::Selection),
+    ]
+    .map(|(title, scope)| {
+        submenu(
+            title,
+            scope != ListingScope::Selection || state.can_export_listing_selection,
+            [("CSV…", ListingFormat::Csv), ("Text…", ListingFormat::Text)]
+                .map(|(label, format)| {
+                    action(label, true, Command::ExportListing { scope, format })
+                })
+                .into(),
+        )
+    });
+    let mut menu = extract(state);
+    menu.reverse();
+    menu.extend([
+        preset_menu(
+            "Extract with Preset",
+            &state.extract_presets,
+            state.can_extract_all,
+            Command::ExtractWith,
+        ),
+        MenuEntry::Separator,
+        action("New Folder", state.can_new_folder, Command::NewFolder),
+        action(
+            "Add Files…",
+            state.can_add,
+            Command::AddFiles(UpdateMode::AddReplace),
+        ),
+        action(
+            "Add Folder…",
+            state.can_add,
+            Command::AddFolder(UpdateMode::AddReplace),
+        ),
+        submenu(
+            "Update from Disk",
+            state.can_add,
+            vec![
+                action(
+                    "Update Files…",
+                    state.can_add,
+                    Command::AddFiles(UpdateMode::UpdateNewer),
+                ),
+                action(
+                    "Update Folder…",
+                    state.can_add,
+                    Command::AddFolder(UpdateMode::UpdateNewer),
+                ),
+                action(
+                    "Freshen Files…",
+                    state.can_add,
+                    Command::AddFiles(UpdateMode::Freshen),
+                ),
+                action(
+                    "Freshen Folder…",
+                    state.can_add,
+                    Command::AddFolder(UpdateMode::Freshen),
+                ),
+                MenuEntry::Separator,
+                action(
+                    "Synchronize Folder…",
+                    state.can_add,
+                    Command::AddFolder(UpdateMode::Synchronize),
+                ),
+            ],
+        ),
+        MenuEntry::Separator,
+        action("Test Archive", state.can_test, Command::TestArchive),
+        action("Repair Archive…", state.can_repair, Command::RepairArchive),
+        action(
+            "Rebuild Volumes…",
+            state.can_rebuild_volumes,
+            Command::RebuildVolumes,
+        ),
+        MenuEntry::Separator,
+        action(
+            "Convert Archive…",
+            state.can_convert_archive,
+            Command::ConvertArchive,
+        ),
+        action(
+            "Portable Cleanup…",
+            state.can_cleanup,
+            Command::PortableCleanup,
+        ),
+        submenu("Export Listing", state.can_export_listing, export.into()),
+        MenuEntry::Separator,
+        action(
+            "Set Password…",
+            state.can_change_password,
+            Command::ArchivePassword,
+        ),
+    ]);
+    // Only where a credential store is installed (#49).
+    if state.remembers_passwords {
+        menu.extend([
+            action(
+                "Forget Remembered Password",
+                state.can_forget_password,
+                Command::ForgetRememberedPassword,
+            ),
+            action(
+                "Forget All Remembered Passwords…",
+                state.can_forget_all_passwords,
+                Command::ForgetAllRememberedPasswords,
+            ),
+        ]);
+    }
+    menu.extend([
+        MenuEntry::Separator,
+        action(
+            "Filename Encoding…",
+            state.can_filename_encoding,
+            Command::FilenameEncoding,
+        ),
+        action(
+            "Convert Filenames to UTF-8…",
+            state.can_convert_filenames,
+            Command::ConvertFilenamesToUtf8,
+        ),
+        action(
+            preferences::ZIP_WRITE_LIMITS,
+            state.can_choose_write_limits,
+            Command::ZipWriteLimits,
+        ),
+        action(
+            &preferences::mac_metadata_command(),
+            state.can_choose_mac_metadata,
+            Command::MacMetadata,
+        ),
+    ]);
+    menu
 }
 
 pub(super) fn extract(state: &ToolbarState) -> Vec<MenuEntry> {
@@ -2111,7 +2157,7 @@ mod tests {
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
-                        egui::vec2(900.0, 805.0),
+                        egui::vec2(900.0, 400.0),
                     )),
                     time: Some(seconds),
                     focused: true,
@@ -2127,11 +2173,11 @@ mod tests {
         frame(
             [true, false]
                 .map(|pressed| egui::Event::Key {
-                    key: Key::F10,
+                    key: Key::A,
                     physical_key: None,
                     pressed,
                     repeat: false,
-                    modifiers: Modifiers::NONE,
+                    modifiers: Modifiers::ALT,
                 })
                 .to_vec(),
         );
@@ -2139,7 +2185,7 @@ mod tests {
         // The longest command can be below the fold. Reach it the same
         // way a user does, without assuming how many commands precede it.
         frame(vec![
-            egui::Event::PointerMoved(egui::pos2(100.0, 400.0)),
+            egui::Event::PointerMoved(egui::pos2(260.0, 200.0)),
             egui::Event::MouseWheel {
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, -1_000.0),
@@ -2167,6 +2213,28 @@ mod tests {
         );
         let wrapped: Vec<_> = rows.iter().filter(|(_, lines, _)| *lines > 1).collect();
         assert!(wrapped.is_empty(), "{wrapped:?}");
+    }
+
+    /// #966: a Windows menu row takes 32 pixels at most, a separator less.
+    /// A laptop with 1080 lines at 125% shows 816 above the taskbar.
+    #[test]
+    fn each_menu_fits_a_laptop_screen() {
+        let mut workspace = ArchiveWorkspace::default();
+        workspace.set_managed_windows();
+        workspace.set_credential_store(RememberedPasswords::new(std::sync::Arc::new(
+            MemoryStore::new(StoreKind::SecretService),
+        )));
+        for menu in workspace.desktop_menus() {
+            let MenuEntry::Submenu { title, entries, .. } = menu else {
+                panic!("a menu bar has menus only");
+            };
+            let separators = entries
+                .iter()
+                .filter(|entry| matches!(entry, MenuEntry::Separator))
+                .count();
+            let height = (entries.len() - separators) * 32 + separators * 9;
+            assert!(height <= 816, "{title}: {height} pixels");
+        }
     }
 
     #[test]

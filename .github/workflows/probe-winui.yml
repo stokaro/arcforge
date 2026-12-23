@@ -2,8 +2,6 @@ name: Host WinUI in the ArcForge window
 
 on:
   workflow_dispatch:
-  push:
-    branches: [research/winui-hosting]
 
 permissions:
   contents: read

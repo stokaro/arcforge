@@ -258,7 +258,7 @@ fn main() -> ExitCode {
             )))
         }),
     );
-    #[cfg(windows)]
+    #[cfg(any(target_os = "macos", windows))]
     archive_folders::shutdown();
     #[cfg(all(windows, feature = "winui"))]
     arcforge_platform_windows::winui::shutdown();

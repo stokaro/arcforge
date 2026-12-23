@@ -1,9 +1,9 @@
 # What a mounted archive costs in Finder
 
 **Decision, December 22, 2026.** Measured with prototypes. The volume for the
-first point [exists](../architecture.md#read-only-archive-folders-on-macos).
-The command that opens it is the work of
-[#906](https://github.com/stokaro/arcforge/issues/906).
+first point [exists](../architecture.md#read-only-archive-folders-on-macos),
+and [a command opens it](../automation.md#read-an-archive-as-a-folder-on-macos)
+([#906](https://github.com/stokaro/arcforge/issues/906)).
 
 - The direct download and the free build show an archive as a **read-only disk
   image** on macOS 13 and later. ArcForge computes its blocks on request and

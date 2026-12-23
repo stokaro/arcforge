@@ -47,7 +47,7 @@ impl<'a> Frames<'a> {
     /// The painted text of `name` and its cell.
     fn cell(&mut self, workspace: &mut ArchiveWorkspace, name: &str) -> (egui::Rect, egui::Rect) {
         let output = self.send(workspace, vec![]);
-        painted_text_rect(&output, name).unwrap_or_else(|| panic!("{name} is not drawn"))
+        painted_row_rect(&output, name).unwrap_or_else(|| panic!("{name} is not drawn"))
     }
 
     /// Rest the pointer at `at` for `frames` frames.

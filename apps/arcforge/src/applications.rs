@@ -3,6 +3,8 @@
 //! databases with the OpenURI portal's chooser on Linux. Also the file
 //! manager and the system's name for the Help menu (#148).
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+use arcforge_platform_fs::archive_folders::MountRestriction;
 use arcforge_ui_egui::ArchiveWorkspace;
 
 pub(crate) fn install(workspace: &mut ArchiveWorkspace) {
@@ -288,8 +290,16 @@ impl arcforge_ui_egui::Applications for Platform {
 pub(crate) fn install_desktop(workspace: &mut ArchiveWorkspace) {
     #[cfg(windows)]
     crate::archive_folders::install(workspace);
+    #[cfg(target_os = "macos")]
+    if !workspace.edition().attaches_disk_images() {
+        workspace.set_archive_folder_restriction(MountRestriction::AppStore);
+    } else if !arcforge_platform_macos::archive_volumes::supported() {
+        workspace.set_archive_folder_restriction(MountRestriction::OldMacOs);
+    } else {
+        crate::archive_folders::install(workspace);
+    }
     #[cfg(target_os = "linux")]
-    if let Some(reason) = arcforge_platform_fs::archive_folders::MountRestriction::current() {
+    if let Some(reason) = MountRestriction::current() {
         workspace.set_archive_folder_restriction(reason);
     } else {
         workspace.set_archive_folders(

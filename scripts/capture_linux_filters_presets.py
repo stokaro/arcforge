@@ -251,7 +251,7 @@ def run(application, output, source):
                 time.sleep(1.0)
                 frame("06-filter-selected", WORKSPACE)
 
-            submenu("f", "Extract with Preset", "Unpack and file away")
+            submenu("a", "Extract with Preset", "Unpack and file away")
             frame("07-extract-with-preset")
             keys("Return")
             time.sleep(1.5)

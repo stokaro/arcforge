@@ -128,6 +128,12 @@ impl BuildVariant {
         !self.is_sandboxed()
     }
 
+    /// Whether an archive can be opened as a folder in Finder. The volume is
+    /// a disk image, and the App Sandbox lets nobody attach one.
+    pub const fn attaches_disk_images(self) -> bool {
+        !self.is_sandboxed()
+    }
+
     /// Whether Help offers Install Command-Line Tool. The tool and its
     /// Midnight Commander setup are written outside the container, and the
     /// store editions do not carry `afc`.

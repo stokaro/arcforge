@@ -4119,7 +4119,7 @@ fn validate_write_limits_state(value: &Value) -> Result<()> {
     Ok(())
 }
 
-/// Scene 100: File > macOS Metadata in Archives… in front of scene 88's TAR
+/// Scene 100: Archive > macOS Metadata in Archives… in front of scene 88's TAR
 /// (#494). The system's default choice is active, named first and the
 /// default button; macOS offers all three choices, Windows and Linux,
 /// which cannot apply the metadata, two.
@@ -5760,7 +5760,7 @@ fn validate_new_rar_recovery_state(value: &Value, scene: &str) -> Result<()> {
                         == cased(value, &["No Recovery Record", "3%", "Other Percentages…"])
                     && review["default_button"] == case_of(value, "No Recovery Record")
                     // "Repair archive" in Windows' sentence case.
-                    && detail.to_lowercase().contains("file > repair archive")
+                    && detail.to_lowercase().contains("archive > repair archive")
                     && detail.contains("Each volume of a set gets its own.")
             }
             "90-new-rar-recovery-volumes" => {
@@ -5776,7 +5776,7 @@ fn validate_new_rar_recovery_state(value: &Value, scene: &str) -> Result<()> {
                         )
                     && review["default_button"] == case_of(value, "No Recovery Volumes")
                     && detail.contains("Archive.part01.rev")
-                    && detail.to_lowercase().contains("file > rebuild volumes")
+                    && detail.to_lowercase().contains("archive > rebuild volumes")
             }
             _ => false,
         };
@@ -5791,7 +5791,7 @@ fn validate_new_rar_recovery_state(value: &Value, scene: &str) -> Result<()> {
 /// Rebuild Volumes… in the alert about the missing volume does. The alert
 /// names the missing volume and offers Rebuild, which writes it beside the
 /// set, and Rebuild into Folder…; the observer cancels. Scene 92 opens the
-/// damaged RAR beside it and repairs it with File > Repair Archive… into
+/// damaged RAR beside it and repairs it with Archive > Repair Archive… into
 /// the name the save panel suggests: the report says what was repaired and
 /// offers to open the copy or show it, and the observer chooses OK.
 fn validate_rar_recovery_state(value: &Value, scene: &str) -> Result<()> {
@@ -11347,7 +11347,7 @@ mod tests {
             "workspace_error": null,
             "new_archive_review": {
                 "question": "Recovery Record",
-                "detail": "A recovery record repairs damage of up to about its size with File > Repair Archive, as RAR repairs it. 3%, RAR's default, suits most archives; more protects against more damage and makes the archive that much larger. Each volume of a set gets its own.",
+                "detail": "A recovery record repairs damage of up to about its size with Archive > Repair Archive, as RAR repairs it. 3%, RAR's default, suits most archives; more protects against more damage and makes the archive that much larger. Each volume of a set gets its own.",
                 "details": null,
                 "actions": ["No Recovery Record", "3%", "Other Percentages…"],
                 "default_button": "No Recovery Record",
@@ -11370,7 +11370,7 @@ mod tests {
         let mut volumes = record.clone();
         volumes["new_archive_review"] = json!({
             "question": "Recovery Volumes",
-            "detail": "Recovery volumes are files named Archive.part01.rev and on, written beside the set. Each one rebuilds one missing or damaged volume with File > Rebuild Volumes, as RAR rebuilds them, so 10% of 20 volumes rebuilds any 2.",
+            "detail": "Recovery volumes are files named Archive.part01.rev and on, written beside the set. Each one rebuilds one missing or damaged volume with Archive > Rebuild Volumes, as RAR rebuilds them, so 10% of 20 volumes rebuilds any 2.",
             "details": null,
             "actions": [
                 "No Recovery Volumes",

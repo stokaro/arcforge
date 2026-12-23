@@ -130,9 +130,10 @@ try {
         })
         if (-not (Test-Selected $workspace $marker)) { throw "$marker lost selection." }
         Save-Frame "$case-01-toolbar"
-        $result.file_menu = Assert-Menu F ([ordered]@{
-            'Add files' = $writable; 'Save' = $false; 'Save as' = $false; 'Test archive' = $true
-        }) "$case-02-file-menu"
+        $result.file_menu = Assert-Menu F ([ordered]@{ 'Save' = $false; 'Save as' = $false }) "$case-02-file-menu"
+        $result.archive_menu = Assert-Menu A ([ordered]@{
+            'Add files' = $writable; 'Test archive' = $true
+        }) "$case-02-archive-menu"
         $result.edit_menu = Assert-Menu E ([ordered]@{
             'Delete' = $writable; 'Rename' = $writable; 'Select all' = $true
         }) "$case-03-edit-menu" $marker

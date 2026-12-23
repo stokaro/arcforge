@@ -126,7 +126,7 @@ def eventually(problem, test, seconds=30):
 
 def check(arcforge, archives, step):
     one, two = archives
-    toggle, setting = "Show hidden files", "show_hidden_files"
+    toggle, setting = "Show hidden items in Files", "show_hidden_files"
 
     with step("Settings of a window in the Dock"):
         arcforge.open(one)
@@ -134,7 +134,7 @@ def check(arcforge, archives, step):
         arcforge.menu("ArcForge", "Settings…")
         eventually("Settings did not open", lambda: arcforge.shows(toggle))
         arcforge.stays_in_the_dock(one.name)
-        arcforge.menu("File", "Close")
+        arcforge.menu("File", "Close Archive")
         eventually("Settings did not close", lambda: not arcforge.shows(toggle))
 
     with step("New Window beside a window in the Dock"):
@@ -153,7 +153,7 @@ def check(arcforge, archives, step):
         arcforge.press(toggle)
         eventually("the setting was not kept", lambda: arcforge.settings().get(setting, False) != old, 10)
         arcforge.stays_in_the_dock(two.name)
-        arcforge.menu("File", "Close")
+        arcforge.menu("File", "Close Archive")
 
     with step("Open brings the window back"):
         arcforge.menu("File", "Open…")

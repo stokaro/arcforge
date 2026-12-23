@@ -1249,7 +1249,7 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     assert_eq!(fs::read(&tar).unwrap(), tar_bytes);
     assert_eq!(stages(), 0);
 
-    // Scene 100: File > macOS Metadata in Archives… in front of the same TAR
+    // Scene 100: Archive > macOS Metadata in Archives… in front of the same TAR
     // (#494). The system's default is active, stated and the default
     // button; the observer cancels, so the choice and the TAR stay.
     let asked_before = asked.lock().unwrap().len();

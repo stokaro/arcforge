@@ -67,6 +67,8 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Settings on Linux](linux-settings-menu/README.md) | Configure ArcForge on Plasma in both Breeze themes, and Edit > Preferences on X11 |
 | [Linux archive preview study](linux-archive-preview/README.md) | Sushi's GTK hierarchy inside Files, handler order, limits and stock Dolphin folder navigation on Ubuntu 26.10 |
 | [Protected archive folders](protected-folders/README.md) | Locked ZIP contents, encrypted 7z names, a retry, the unlocked folder and the cached thumbnail after unmounting. |
+| [File and Archive menus](archive-menu/README.md) | The commands for the open archive in their own menu on macOS, Windows and Linux X11, light and dark |
+| [Archive folders on macOS](macos-archive-folders/README.md) | The folder in Finder, a folder still in use, a program that waits for a late file, a changed archive, quitting and the setting on macOS 26 and 27. |
 | [Archive folders on Windows](windows-archive-folders/README.md) | Explorer, the desktop, a third-party Open panel, Search, Close folder and the installed command. |
 | [Archive folders on Linux](linux-archive-folder/README.md) | Open and unmount read-only archive folders, choose the action in Files, Dolphin, Thunar and Nemo, and compare the earlier FUSE prototype. |
 | [Nested archive folders](nested-archive-folders/README.md) | Enter a ZIP inside another archive in Files and Dolphin, return to its parent, and copy the original ZIP. |

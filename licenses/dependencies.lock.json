@@ -28,7 +28,7 @@
     "crates/share-macos/Cargo.toml": "10c3d70240e10f9e20a7b5fa52d4e6a2e3fc4ae448615904146c1318010cda94",
     "crates/shortcuts-macos/Cargo.toml": "bd0c1d05d4d67a7db1a058781b04343cf8b68435716deb118aa77bc04d9c0958",
     "crates/spotlight-macos/Cargo.toml": "5d00cb7dc81bdefe8ed01a14f2b0376668ad04c2fe15cd92a6169e99c22a8a9a",
-    "crates/ui-egui/Cargo.toml": "35077c6dd09754ad4864452df1dc8942ad7855a48ee84f0ca2540b725dad36a2",
+    "crates/ui-egui/Cargo.toml": "eb3ae31c9faf190b9b5806d3bba920570a93876cbebcb9adbd5428e65351f560",
     "crates/ui-egui/assets/fonts/OpenSans-Regular.ttf": "e64e508b2aa2880f907e470c4550980ec4c0694d103a43f36150ac3f93189bee",
     "crates/ui-egui/assets/fonts/OpenSans-Semibold.ttf": "aa3b0ef53db12e3d45094030cac0e69d384e44cc5978643dd4390041cad546e2",
     "licenses/PolyForm-Strict-1.0.0.txt": "7bc054c05234df31aa0b56eb2b4f511acea94874a1eec2a499149db4672e99c2",

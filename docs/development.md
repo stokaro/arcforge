@@ -360,6 +360,24 @@ TAR.BZ2 of 1 GB, which must open at once. `--slow` adds a TAR.XZ with a single
 block, whose last file takes longer than macOS waits for one answer. That needs
 3 GB on the disk and several minutes. Run it on macOS 13, 15, 26 and 27.
 
+[Another check](../scripts/check_macos_finder_folders.py) uses the commands of
+the packaged application as a person would: the menus, the questions about a
+folder in use, a changed archive, a file that comes late, the setting and
+Quit. It needs the accessibility access that the test machines give.
+
+```sh
+cargo xtask package
+ditto -xk dist/arcforge-*-aarch64-apple-darwin.zip UNPACKED
+ditto -ck --keepParent UNPACKED/ArcForge.app ArcForge.zip
+python3 -B scripts/macos_test_vm.py run 27 --put ArcForge.zip \
+    --put scripts/check_macos_finder_folders.py \
+    --put scripts/check_macos_archive_volumes.py \
+    --put scripts/use_macos_app.swift --results OUT --get results -- \
+    'ditto -xk ArcForge.zip . && python3 -B check_macos_finder_folders.py'
+```
+
+Names of its functions after the command select single checks.
+
 ### Linux archive folders
 
 The `afc mount` build uses the pure Rust interface of `fuser` without a

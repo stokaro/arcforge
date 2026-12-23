@@ -515,9 +515,9 @@ func openMenu(_ title: String) throws -> (menu: AXUIElement, how: String) {
     return (menu, how)
 }
 
-/// Open a submenu of File, go to an item of it, take a picture and choose it.
+/// Open a submenu of File or Archive, go to an item of it, take a picture and choose it.
 func chooseFrom(_ title: String, _ item: String, picture: String) throws {
-    let (file, how) = try openMenu("File")
+    let (file, how) = try openMenu(title.hasPrefix("Extract") ? "Archive" : "File")
     try highlight(title, in: file)
     try press(Key.right)
     let menu = try awaitState("\(title) did not open") {

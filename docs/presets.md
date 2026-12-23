@@ -23,7 +23,7 @@ Three rules follow from that:
 
 ## Use one in the window
 
-**File > New Archive with Preset** and **File > Extract with Preset** list the saved presets. On macOS the menu of the toolbar's Extract button lists them too. **Extract with Preset** starts with the whole archive; choose the selected items in its window.
+**File > New Archive with Preset** and **Archive > Extract with Preset** list the saved presets. On macOS the menu of the toolbar's Extract button lists them too. **Extract with Preset** starts with the whole archive; choose the selected items in its window.
 
 A preset fills in what the window would otherwise ask. Everything can still be changed there, and nothing is written before you start the operation:
 
