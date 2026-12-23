@@ -287,6 +287,7 @@ fn a_refresh_never_retargets_a_menu_item_or_a_command_search_result() {
             path: "/test/archive-AB12cd".into(),
         },
         label: "Notes.zip".into(),
+        read: None,
     };
     let unmount = |workspace: &ArchiveWorkspace| {
         crate::forms::find_commands(&workspace.desktop_menus())
