@@ -154,6 +154,11 @@ pub fn message_hook() -> impl FnMut(*const c_void) -> bool + 'static {
     }
 }
 
+/// End the open surfaces while the ArcForge windows still exist.
+pub fn end_surfaces() {
+    watch::end_all();
+}
+
 /// Stop WinUI on this thread, after its last surface and before the program
 /// ends.
 pub fn shutdown() {
@@ -288,7 +293,9 @@ impl Island {
 
 impl Drop for Island {
     fn drop(&mut self) {
-        let _ = self.source.SetContent(None::<&UIElement>);
+        // This drops the content as well. The source closes itself when its
+        // window goes away first; `Close` does nothing then, but setting the
+        // content would read freed memory.
         if let Ok(source) = self.source.cast::<IClosable>() {
             let _ = source.Close();
         }

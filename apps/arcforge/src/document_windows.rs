@@ -901,6 +901,8 @@ impl eframe::App for DocumentDesktop {
     }
 
     fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
+        #[cfg(all(windows, feature = "winui"))]
+        arcforge_platform_windows::winui::end_surfaces();
         for child in self.children.values_mut() {
             child
                 .window

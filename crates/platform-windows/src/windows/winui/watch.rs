@@ -5,7 +5,9 @@ use std::rc::{Rc, Weak};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
-use windows_sys::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer, WM_DESTROY, WM_TIMER};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    KillTimer, SC_KEYMENU, SetTimer, WM_DESTROY, WM_SYSCOMMAND, WM_TIMER,
+};
 
 /// The subclass ID and the timer ID. The other subclasses of the window have
 /// their own procedures.
@@ -90,6 +92,12 @@ unsafe extern "system" fn on_message(
     let watcher = unsafe { Rc::clone(&*(watcher as *const Rc<dyn Watcher>)) };
     if message == WM_TIMER && wparam == ID {
         watcher.tick();
+        return 0;
+    }
+    // The key that opened the surface, such as Shift+F10, goes up in the
+    // surface. Its window passes that on as the command that opens the window
+    // menu, and Windows then waits for a choice there.
+    if message == WM_SYSCOMMAND && wparam as u32 & 0xfff0 == SC_KEYMENU {
         return 0;
     }
     if message == WM_DESTROY {
