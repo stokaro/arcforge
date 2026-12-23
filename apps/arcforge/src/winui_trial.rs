@@ -79,19 +79,13 @@ impl Strip {
         }
 
         // The strip has one place in the Tab order of the ArcForge window.
-        let place = ui.interact(
-            area,
-            egui::Id::unique("winui-strip-stop"),
-            egui::Sense::focusable_noninteractive(),
-        );
-        if place.gained_focus() {
-            let back = ui.input(|input| input.modifiers.shift);
-            strip.focus(!back);
-        }
-        if let Some(forward) = self.left.take() {
+        // Tab in the strip ends there, and egui moves on from it.
+        let stop = egui::Id::unique("winui-strip-stop");
+        let left = self.left.take();
+        if let Some(forward) = left {
             strip.return_focus();
-            place.request_focus();
             context.memory_mut(|memory| {
+                memory.request_focus(stop);
                 memory.move_focus(if forward {
                     egui::FocusDirection::Next
                 } else {
@@ -99,7 +93,14 @@ impl Strip {
                 });
             });
         }
+        let place = ui.interact(area, stop, egui::Sense::focusable_noninteractive());
+        if left.is_none() && place.gained_focus() {
+            let back = ui.input(|input| input.modifiers.shift);
+            eprintln!("arcforge: strip gets the keyboard, back {back}");
+            strip.focus(!back);
+        }
         for index in self.pressed.take() {
+            place.surrender_focus();
             strip.return_focus();
             let command = match index {
                 0 => WorkspaceCommand::ExtractAll,

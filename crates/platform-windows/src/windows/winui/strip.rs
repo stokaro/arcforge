@@ -75,6 +75,7 @@ impl CommandStrip {
                 .as_ref()
                 .and_then(|taken| taken.Request().ok())
                 .and_then(|request| request.Reason().ok());
+            eprintln!("arcforge: Tab leaves the strip, {reason:?}");
             if let Some(left) = left.get() {
                 left(reason != Some(XamlSourceFocusNavigationReason::Last));
             }

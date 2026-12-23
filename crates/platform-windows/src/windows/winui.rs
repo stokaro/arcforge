@@ -263,7 +263,14 @@ impl Island {
     /// Give the keyboard back to the ArcForge window.
     fn return_focus(&self) {
         // SAFETY: The owner belongs to this thread; a closed window fails.
-        unsafe { SetFocus(self.owner) };
+        let (before, after) = unsafe {
+            let before = SetFocus(self.owner);
+            (before, windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus())
+        };
+        eprintln!(
+            "arcforge: keyboard from {before:?} to {:?}, now {after:?}, island {:?}",
+            self.owner, self.window
+        );
     }
 }
 

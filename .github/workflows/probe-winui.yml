@@ -119,7 +119,9 @@ jobs:
           ARCFORGE_WINUI_APPLICATION: ${{ runner.temp }}/installed/arcforge.exe
           ARCFORGE_WINUI_EXPECTED: win32
         run: |
-          Get-AppxPackage *WindowsAppRuntime* | Select-Object PackageFullName
+          # Some runner images bring a runtime.
+          Get-AppxPackage *WindowsAppRuntime* | Select-Object -ExpandProperty PackageFullName
+          Get-AppxPackage Microsoft.WindowsAppRuntime.2* | Remove-AppxPackage
           ./scripts/run_windows_native_desktop.ps1 -Check WinUI -Output "$env:RUNNER_TEMP/trial/none"
       - name: Installed runtime
         if: always() && !cancelled()

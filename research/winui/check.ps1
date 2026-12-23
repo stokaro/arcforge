@@ -15,6 +15,13 @@ param(
 Add-Type -Namespace ArcForgeTrial -Name Native -MemberDefinition @'
 [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
 public static extern bool SetWindowPos(System.IntPtr window, System.IntPtr order, int x, int y, int width, int height, uint flags);
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+public struct GuiThread {
+    public int Size; public int Flags; public System.IntPtr Active; public System.IntPtr Focus; public System.IntPtr Capture;
+    public System.IntPtr MenuOwner; public System.IntPtr MoveSize; public System.IntPtr Caret; public int Left; public int Top; public int Right; public int Bottom;
+}
+[System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+public static extern bool GetGUIThreadInfo(uint thread, ref GuiThread info);
 '@
 $null = New-Item -ItemType Directory -Force -Path $Output
 $settings = (New-Item -ItemType Directory -Path (Join-Path $Output 'settings')).FullName
@@ -66,6 +73,7 @@ function Step([string]$Name, [scriptblock]$Work) {
         $report.status = 'failed'
         if (-not $app.HasExited) {
             $entry.windows = @([ArcForgeDesktop]::Describe($app.Id))
+            $entry.key_window = Key-Window
             try { $entry.focused = Describe-Element (Get-Focused $app.Id) } catch { }
             Picture "failed-$Name"
         }
@@ -80,6 +88,15 @@ function Picture([string]$Name) {
 }
 
 function Focused-Name { $focused = Get-Focused $app.Id; if ($focused) { $focused.Current.Name } }
+
+# The class of the window that gets the keys.
+function Key-Window {
+    $info = [ArcForgeTrial.Native+GuiThread]::new()
+    $info.Size = [Runtime.InteropServices.Marshal]::SizeOf([type][ArcForgeTrial.Native+GuiThread])
+    if (-not [ArcForgeTrial.Native]::GetGUIThreadInfo(0, [ref]$info)) { return 'none' }
+    if ($info.Focus -eq $script:window) { return 'ArcForge' }
+    [ArcForgeDesktop]::ClassOf($info.Focus)
+}
 
 function Memory { $app.Refresh(); [math]::Round($app.PrivateMemorySize64 / 1MB, 1) }
 
@@ -124,13 +141,13 @@ try {
         $names = foreach ($turn in 1..24) {
             Send-Chord $app.Id 'Tab'
             Start-Sleep -Milliseconds 200
-            Focused-Name
+            "$(Focused-Name) [$(Key-Window)]"
             if ($turn -eq 12) { Picture '02-tab-order' }
         }
         $back = foreach ($turn in 1..8) {
             Send-Chord $app.Id 'Shift+Tab'
             Start-Sleep -Milliseconds 200
-            Focused-Name
+            "$(Focused-Name) [$(Key-Window)]"
         }
         [ordered]@{ forward = @($names); back = @($back) }
     }
@@ -223,12 +240,12 @@ try {
         $walk = foreach ($turn in 1..4) {
             Send-Chord $app.Id 'Tab'
             Start-Sleep -Milliseconds 200
-            Focused-Name
+            "$(Focused-Name) [$(Key-Window)]"
         }
         $walk_back = foreach ($turn in 1..4) {
             Send-Chord $app.Id 'Shift+Tab'
             Start-Sleep -Milliseconds 200
-            Focused-Name
+            "$(Focused-Name) [$(Key-Window)]"
         }
         [ordered]@{ shown_ms = $shown; focused = $first; tab = @($walk); shift_tab = @($walk_back); names = $names }
     }
