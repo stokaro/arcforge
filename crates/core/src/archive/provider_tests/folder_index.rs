@@ -195,7 +195,7 @@ fn a_stale_name_or_an_unsafe_prefix_makes_no_visible_parent() {
         "dot/./leaf",
         "/absolute",
         "C:/first",
-        "a\\b",
+        "a\0b",
         "good",
         "stale/entry",
     ]);

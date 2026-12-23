@@ -346,6 +346,35 @@ fn a_name_that_only_windows_refuses_is_written_as_it_is_elsewhere() {
     }
 }
 
+/// The names were tried on both file systems with Linux 7.2.
+#[test]
+fn a_fat_disk_on_linux_holds_device_names_but_no_reserved_characters() {
+    for name in [
+        "plain.txt",
+        "aux.c",
+        "nul.txt",
+        "con .txt",
+        "a\u{7f}b",
+        "資料/é",
+    ] {
+        check_fat_name(7, name).unwrap();
+    }
+    for name in [
+        "What's new?.txt",
+        "10:30",
+        "a\\b",
+        "Icon\r",
+        "end.",
+        "end /file",
+    ] {
+        let error = check_fat_name(7, name).unwrap_err().to_string();
+        assert!(
+            error.contains("a FAT or exFAT disk cannot hold the name"),
+            "{error}"
+        );
+    }
+}
+
 /// Some programs on Windows write a backslash as the separator, so in a ZIP
 /// that was made there it is not known to be a part of the name.
 #[test]

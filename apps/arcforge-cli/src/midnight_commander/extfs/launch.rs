@@ -13,7 +13,7 @@ use sha2::{Digest as _, Sha256};
 use super::super::{MC_VERSION, require_foreground};
 use super::descriptor::{private_directory, verify_mc_path};
 use super::session;
-use super::{Descriptor, Output, escape_display};
+use super::{Descriptor, Output, escape_message};
 use crate::cli::commands::McViewOpen;
 
 const SCHEMA: &str = "arcforge.mc-host-qualification.v1";
@@ -88,7 +88,7 @@ pub(crate) fn open_view(open: &McViewOpen) -> Output {
         },
         Err(error) => Output {
             code: 1,
-            text: format!("error: {}\n", escape_display(&error.to_string())),
+            text: format!("error: {}\n", escape_message(&error.to_string())),
         },
     }
 }

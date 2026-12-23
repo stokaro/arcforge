@@ -24,7 +24,7 @@ use arcforge_core::archive::{
     CreatePhase, CreateProgress, CreateReport, InputFilter, InputLimits, InputPlan,
     NewArchiveEncryption, StreamLimits, WorkPhase, WorkProgress, WorkProgressSink, ZipSizeMode,
     check_create_batch, check_creation, create_archive_batch_encrypted, create_archive_encrypted,
-    escape_display, plan_create_batch_with_names, plan_filtered_archive_inputs,
+    escape_display, escape_message, plan_create_batch_with_names, plan_filtered_archive_inputs,
 };
 
 use super::cli::args::Compression;
@@ -333,7 +333,7 @@ fn combined(request: &Request, output: &Path) -> Output {
             }
             write_metadata_policy(&mut text, policy);
             if let Some(error) = blocked {
-                let _ = writeln!(text, "{}", escape_display(&error.to_string()));
+                let _ = writeln!(text, "{}", escape_message(&error.to_string()));
             }
             Output { code: 0, text }
         };
@@ -629,7 +629,7 @@ fn separate(request: &Request, directory: &Path) -> Output {
         }
         write_metadata_policy(&mut text, Some(plan.metadata_policy));
         if let Some(error) = blocked {
-            let _ = writeln!(text, "{}", escape_display(&error.to_string()));
+            let _ = writeln!(text, "{}", escape_message(&error.to_string()));
         }
         return Output { code: 0, text };
     }

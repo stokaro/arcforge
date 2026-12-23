@@ -2713,6 +2713,26 @@ fn apps_are_offered_files_that_hold_at_most_128_mib_together() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn a_file_whose_name_has_a_backslash_is_dragged_out() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"dev\\x2d.mount", b"first"), (b"What?.txt", b"second")]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    workspace.select_all_visible(&context);
+    workspace.set_native_archive_drag_attached(true);
+    let key = workspace.selected_keys()[0].clone();
+    let payload = workspace.drag_payload(&key, 0).unwrap();
+    egui::DragAndDrop::set_payload(&context, payload);
+    let (requests, _ended, _work) = workspace.prepare_native_archive_drag(&context).unwrap();
+    assert_eq!(requests.len(), 2);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn a_dragged_folder_goes_only_to_finder() {
     let fixture = Fixture::new(b"unused.txt");
     fs::write(

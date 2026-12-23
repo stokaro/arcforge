@@ -15,7 +15,7 @@ use arcforge_core::archive::{
     ArchiveError, ArchiveSnapshot, CancellationToken, ChecksumCheckError, ChecksumChecks,
     ChecksumList, ChecksumListFile, ChecksumResult, EntryId, EntryVerdict, IntegrityMode,
     StreamLimits, TestOutcome, TestProgress, TestReport, WorkPhase, WorkProgress, check_checksums,
-    checksum_list, escape_display, list_line, test_archive,
+    checksum_list, escape_display, escape_message, list_line, test_archive,
 };
 
 use crate::work_progress::WorkLine;
@@ -504,6 +504,6 @@ fn list_error(path: &Path, error: ChecksumCheckError, json: bool) -> Output {
     }
     Output {
         code: 4,
-        text: format!("error: {}\n", escape_display(&error)),
+        text: format!("error: {}\n", escape_message(&error)),
     }
 }

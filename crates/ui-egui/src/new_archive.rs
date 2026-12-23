@@ -27,7 +27,7 @@ use arcforge_core::archive::{
     ArchiveError, BatchOutput, CreateBatchPlan, CreateCompression, CreateFormat, CreateOptions,
     CreatePhase, CreateProgress, CreateReport, CreatedArchiveBatch, InputAction, InputPlan,
     InputSkip, MetadataPolicy, NewArchiveEncryption, NewArchiveInputs, PlanSummary, PlannedInput,
-    ZipSizeMode, escape_display, password_formats,
+    StoredNames, ZipSizeMode, escape_display, password_formats,
 };
 use arcforge_core::settings::{Settings, ZipWriteProfile};
 use arcforge_core::{BuildVariant, EditionFeature};
@@ -313,6 +313,8 @@ pub(super) struct NewArchive {
     planned_unlimited: bool,
     /// The plan stores symbolic links as links, for a ZIP or TAR.
     planned_links: bool,
+    /// The names the format of the plan can store.
+    planned_names: StoredNames,
     /// The password of the new archive, kept until the archive is written,
     /// No Password is chosen or New Archive closes. A type without
     /// passwords in between leaves it here and is not written. It is never
@@ -657,7 +659,10 @@ impl NewArchive {
         self.inputs.as_ref().is_some_and(|plan| {
             self.planned_unlimited != self.unlimited()
                 // A format that stores no links lists them as skipped.
-                || (!plan.separate() && self.planned_links != self.options.format.stores_links())
+                // One that cannot store a name lists it as a problem.
+                || (!plan.separate()
+                    && (self.planned_links != self.options.format.stores_links()
+                        || self.planned_names != self.options.format.stored_names()))
                 || plan.batch_output().is_some_and(|planned| {
                     BatchOutput::of(&self.options.format).ok() != Some(planned)
                 })
@@ -2800,6 +2805,7 @@ impl ArchiveWorkspace {
         creation.limits_refused = false;
         creation.planned_unlimited = creation.unlimited();
         creation.planned_links = creation.options.format.stores_links();
+        creation.planned_names = creation.options.format.stored_names();
         let task = Task::PlanCreation {
             sources: creation.sources.clone(),
             separate: creation
@@ -2807,6 +2813,7 @@ impl ArchiveWorkspace {
                 .or(creation.separate.then_some(BatchOutput::Zip)),
             unlimited: creation.planned_unlimited,
             links: creation.planned_links,
+            names: creation.planned_names,
             filter: creation
                 .preset
                 .as_ref()
@@ -4721,6 +4728,49 @@ mod tests {
             "{rows}"
         );
         assert!(!rows.contains("Link to"), "{rows}");
+    }
+
+    /// Another format may not hold a name that the disk holds.
+    #[cfg(unix)]
+    #[test]
+    fn the_review_names_the_files_that_the_chosen_format_cannot_store() {
+        let folder = tempfile::tempdir().unwrap();
+        let source = folder.path().join("Field Notes");
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(source.join("notes.txt"), b"Field notes.\n").unwrap();
+        std::fs::write(source.join("What's new?.txt"), b"News.\n").unwrap();
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        plan(&mut workspace, &context, vec![source]);
+        let rows = shown(&workspace).details.unwrap();
+        assert!(!rows.contains("cannot be an archive name"), "{rows}");
+
+        let destination = folder.path().join("Field Notes.wim");
+        choose_destination(&mut workspace, &context);
+        save_as_type(
+            &mut workspace,
+            destination.clone(),
+            PanelFormat::Wim,
+            &context,
+        );
+        finish_job(&mut workspace);
+        let review = shown(&workspace);
+        assert_eq!(review.question, platform_case("Review New WIM Image"));
+        let rows = review.details.unwrap();
+        assert!(
+            rows.contains(
+                "Field Notes/What's new?.txt · Skip · cannot be an archive name: the format \
+                 holds only names that Windows allows"
+            ),
+            "{rows}"
+        );
+        assert!(
+            names(&workspace).contains(&platform_case("Create with Eligible Items").to_string())
+                || names(&workspace).contains(&platform_case("Use Eligible Items…").to_string()),
+            "{:?}",
+            names(&workspace)
+        );
+        assert!(!destination.exists());
     }
 
     #[test]

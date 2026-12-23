@@ -406,7 +406,11 @@ impl ArchiveWorkspace {
                 continue;
             }
             let name = path.rsplit('/').next().filter(|name| !name.is_empty())?;
-            if matches!(name, "." | "..") || name.contains(['\\', '\0']) {
+            // A backslash is a part of a name on macOS and Linux.
+            if matches!(name, "." | "..")
+                || name.contains('\0')
+                || (cfg!(windows) && name.contains('\\'))
+            {
                 return None;
             }
             let selection = Selection {

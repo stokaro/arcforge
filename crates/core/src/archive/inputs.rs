@@ -28,8 +28,8 @@ use super::zip_metadata::policy::CREATE_POLICY;
 use super::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveSnapshot, CancellationToken, EntryId,
     EntryKind, ExtractionLimits, InputFilter, MetadataOperation, MetadataPolicy, MissingValue,
-    ModifiedTime, NameState, NewFolders, PasswordChange, StreamLimits, ZipInputMetadata,
-    ZipInputPermissions, ZipReplacementMetadata,
+    ModifiedTime, NameState, NewFolders, PasswordChange, StoredNames, StreamLimits,
+    ZipInputMetadata, ZipInputPermissions, ZipReplacementMetadata,
 };
 
 pub(super) mod record;
@@ -848,6 +848,13 @@ impl PlannedInput {
             }
     }
 
+    /// Why a format with `names` cannot store this item, if it would.
+    fn name_problem(&self, names: StoredNames) -> Option<String> {
+        (self.action == InputAction::Add && (self.staged.is_some() || self.link.is_some()))
+            .then(|| names.problem(&self.path))
+            .flatten()
+    }
+
     /// Do `action` instead, which adds or replaces nothing.
     pub(super) fn leave_out(&mut self, action: InputAction) {
         self.action = action;
@@ -1067,6 +1074,18 @@ impl InputPlan {
         self.items.iter().any(PlannedInput::left_out_without_links)
     }
 
+    /// Leave out each item with a name that the format cannot store. It is
+    /// a problem, so nothing is written unless the user skips problems.
+    fn leave_out_names(&mut self, names: StoredNames) {
+        for item in &mut self.items {
+            if let Some(reason) = item.name_problem(names) {
+                item.leave_out(InputAction::Skip {
+                    reason: InputSkip::NotPortable { reason },
+                });
+            }
+        }
+    }
+
     /// Items that exist but cannot be added as asked.
     pub fn problems(&self) -> impl Iterator<Item = &PlannedInput> {
         self.items.iter().filter(
@@ -1171,24 +1190,38 @@ impl NewArchiveInputs {
     }
 
     /// The plan as `format` writes it. ZIP and TAR store symbolic links as
-    /// links; the other formats leave them out, and the plan says why.
+    /// links; the other formats leave them out. A name that the format
+    /// cannot store is a problem. The plan says why.
     pub fn for_format(&self, format: &super::CreateFormat) -> std::borrow::Cow<'_, Self> {
-        if format.stores_links() || !self.0.has_links_to_leave_out() {
-            std::borrow::Cow::Borrowed(self)
-        } else {
-            std::borrow::Cow::Owned(Self(self.0.without_links()))
-        }
+        self.adapted(format.stores_links(), format.stored_names())
+            .map_or(std::borrow::Cow::Borrowed(self), std::borrow::Cow::Owned)
     }
 
-    /// The plan for a format that does not store links: each link is left
-    /// out, and the plan says why.
+    /// The plan for formats that store links, or not, and only `names`.
     #[must_use]
-    pub fn without_links(self) -> Self {
-        if self.0.has_links_to_leave_out() {
-            Self(self.0.without_links())
-        } else {
-            self
+    pub fn for_formats_with(self, links: bool, names: StoredNames) -> Self {
+        self.adapted(links, names).unwrap_or(self)
+    }
+
+    /// The changed plan, if a format with these rules changes it.
+    fn adapted(&self, links: bool, names: StoredNames) -> Option<Self> {
+        let without_links = !links && self.0.has_links_to_leave_out();
+        if !without_links
+            && !self
+                .0
+                .items
+                .iter()
+                .any(|item| item.name_problem(names).is_some())
+        {
+            return None;
         }
+        let mut plan = if without_links {
+            self.0.without_links()
+        } else {
+            self.0.clone()
+        };
+        plan.leave_out_names(names);
+        Some(Self(plan))
     }
 
     /// The selected file when the plan holds exactly one file and nothing
@@ -1422,6 +1455,7 @@ pub(super) fn plan_inputs_in(
         .format
         .metadata_policy(MetadataOperation::Update);
     let mut plan = planner.finish(destination, policy)?;
+    plan.leave_out_names(StoredNames::of_archive(&snapshot.capabilities().format.id));
     check_entry_count(snapshot, edits, &plan, limits.max_archive_entries)?;
     for item in &mut plan.items {
         cancel.check()?;
@@ -1696,7 +1730,7 @@ fn windows_link_text(text: &str, relative: bool) -> String {
 /// Check a link target as ArcForge's extraction checks it, for a link
 /// `depth` folders below the top of the archive. A target extraction
 /// refuses for where it leads is stored with a warning, as tar stores it;
-/// one that is not portable is not stored.
+/// one with a name this system does not allow is not stored.
 pub(super) fn link_warning(
     text: &str,
     depth: usize,
@@ -2215,12 +2249,13 @@ impl<'a> Planner<'a> {
                 "enter the destination as a folder path inside the archive".into(),
             ));
         }
-        validate_portable_path(0, requested, &self.path_limits).map_err(|error| {
+        let unusable = |error| {
             ArchiveError::Unsupported(format!(
                 "the destination {requested} cannot be used: {}",
                 path_reason(error)
             ))
-        })?;
+        };
+        validate_local_path(0, requested, &self.path_limits).map_err(unusable)?;
         let mut resolved = String::new();
         let mut creating = false;
         for component in requested.split('/') {
@@ -2248,6 +2283,9 @@ impl<'a> Planner<'a> {
                 }
                 Some(existing) => resolved = existing.spelling.clone(),
                 None => {
+                    // The name of a new folder is typed and must fit every
+                    // system.
+                    validate_portable_path(0, component, &self.path_limits).map_err(unusable)?;
                     creating = true;
                     resolved = candidate;
                     if self.mode != UpdateMode::Freshen {

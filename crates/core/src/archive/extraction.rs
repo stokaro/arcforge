@@ -31,12 +31,14 @@ use super::destination::{
 };
 use super::free_space::{self, SpaceGuard};
 use super::inventory::verify_view_revision;
+use super::names::Quoted;
 use super::network_flush::{self, Volume};
 use super::placement::{
     BlockReason, ConflictChoice, Decision, ExistingKind, MAX_KEEP_BOTH, SkipReason, decide,
     keep_both_candidate, keep_both_name, probe,
 };
 use super::provider::EXTRACTED_MARK_NOT_KEPT;
+use super::registry::ArchiveSession;
 use super::{
     AppleDoubleAction, AppleDoubleChoice, AppleDoubleContent, AppleDoubleItem, AppleDoubleOf,
     AppleDoubleOutcome, AppleDoubleSkip, ArchiveCapability, ArchiveEntry, ArchiveError,
@@ -1095,13 +1097,8 @@ fn prepare_plan(
             Err(ArchiveError::PasswordRequired { .. }) if layout.defer_password => {}
             result => result?,
         }
-        // Some programs on Windows write a backslash as the separator in a
-        // ZIP. Other readers have already turned it into `/`.
-        if snapshot.capabilities.format.id == "zip"
-            && entry.posix_permissions.is_none()
-            && entry.name.display.contains('\\')
-        {
-            validate_portable_path(entry.id, &entry.name.display, limits)?;
+        if snapshot.session.backslash_may_separate(id) && entry.name.display.contains('\\') {
+            validate_portable_path(id, &entry.name.display, limits)?;
         }
         let mut path = output_path(entry, limits)?;
         if layout.flatten {
@@ -1717,15 +1714,43 @@ pub fn portable_collision_key(path: &str) -> String {
     path.nfd().default_case_fold().nfd().collect()
 }
 
-/// Check a path against the names that this system can hold. macOS and Linux
-/// can hold names that Windows cannot, such as `What's new?.txt`, so a file
-/// with such a name can be extracted and added there. On Windows this is
-/// [`validate_portable_path`].
-///
-/// A path that leaves the destination is refused on every system, and so is
-/// one that starts with a drive letter. `._.` is refused too: macOS keeps a
-/// folder's own metadata there.
+/// Check the path of an entry of an open archive: [`validate_local_path`],
+/// and [`validate_portable_path`] where a backslash may be a separator.
+pub(super) fn validate_entry_path(
+    session: &dyn ArchiveSession,
+    entry_id: EntryId,
+    path: &str,
+    limits: &ExtractionLimits,
+) -> Result<(), ArchiveError> {
+    if path.contains('\\') && session.backslash_may_separate(entry_id) {
+        return validate_portable_path(entry_id, path, limits);
+    }
+    validate_local_path(entry_id, path, limits)
+}
+
+/// Check a path against the names that this system can hold: those of
+/// [`validate_unix_path`] on macOS and Linux, and of
+/// [`validate_portable_path`] on Windows.
 pub(super) fn validate_local_path(
+    entry_id: EntryId,
+    path: &str,
+    limits: &ExtractionLimits,
+) -> Result<(), ArchiveError> {
+    if cfg!(unix) {
+        validate_unix_path(entry_id, path, limits)
+    } else {
+        validate_portable_path(entry_id, path, limits)
+    }
+}
+
+/// Check a path against the names that macOS and Linux can hold. They can
+/// hold names that Windows cannot, such as `What's new?.txt`, so a file with
+/// such a name can be extracted and added there.
+///
+/// A path that leaves the destination is refused, and so is one that starts
+/// with a drive letter. `._.` is refused too: macOS keeps a folder's own
+/// metadata there.
+pub(super) fn validate_unix_path(
     entry_id: EntryId,
     path: &str,
     limits: &ExtractionLimits,
@@ -1736,8 +1761,7 @@ pub(super) fn validate_local_path(
     let held =
         |component: &str| !matches!(component, "" | "." | ".." | "._.") && component.len() <= 255;
     let drive = matches!(path.as_bytes(), [b'a'..=b'z' | b'A'..=b'Z', b':', ..]);
-    if cfg!(unix)
-        && !drive
+    if !drive
         && path.len() <= limits.max_path_bytes
         && !path.contains('\0')
         && path.split('/').count() <= limits.max_path_depth
@@ -1746,6 +1770,39 @@ pub(super) fn validate_local_path(
         return Ok(());
     }
     Err(refused)
+}
+
+/// Refuse names that the volume of `root` cannot hold, before anything is
+/// written there.
+fn check_volume_names<'a>(
+    root: &Dir,
+    mut paths: impl Iterator<Item = (Option<EntryId>, &'a str)>,
+) -> Result<(), ArchiveError> {
+    if !network_flush::fat_names(root) {
+        return Ok(());
+    }
+    paths.try_for_each(|(id, path)| check_fat_name(id.unwrap_or_default(), path))
+}
+
+/// Check a path against the names that Linux writes on FAT and exFAT. It
+/// fails for `What's new?.txt` and writes `end.` as `end`.
+fn check_fat_name(entry_id: EntryId, path: &str) -> Result<(), ArchiveError> {
+    let held = |component: &str| {
+        !component.ends_with(['.', ' '])
+            && !component.contains(|c: char| {
+                c < ' ' || matches!(c, '\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*')
+            })
+    };
+    if path.split('/').all(held) {
+        return Ok(());
+    }
+    Err(ArchiveError::UnsafeEntryPath {
+        entry_id,
+        reason: format!(
+            "a FAT or exFAT disk cannot hold the name {}; choose a folder on another disk",
+            Quoted(path)
+        ),
+    })
 }
 
 /// Check a path against the names that every supported system can hold.
@@ -2040,7 +2097,7 @@ fn promise_paths(
             ));
         }
         let path = rebased(&entry.path).ok_or_else(outside)?;
-        validate_portable_path(entry.entry_id, &path, limits)?;
+        validate_local_path(entry.entry_id, &path, limits)?;
         charge_plan(&mut plan_bytes, path.len(), limits)?;
         entry.path = path;
     }
@@ -2438,6 +2495,10 @@ fn preview_selected(
             )
         }
     };
+    check_volume_names(
+        &root,
+        plan.outputs.iter().map(|node| (node.entry, &*node.path)),
+    )?;
     let homes = StageHomes::new(&path);
     let walk = preflight(
         &plan,
@@ -3304,6 +3365,16 @@ fn extract_selected<'s>(
         }),
         Placement::NewDirectory => None,
     };
+    if let Some(root) = new_target
+        .as_ref()
+        .map(|target| &target.parent)
+        .or(existing.as_ref().map(|existing| &existing.dir))
+    {
+        check_volume_names(
+            root,
+            plan.outputs.iter().map(|node| (node.entry, &*node.path)),
+        )?;
+    }
     // A changed archive fails before destination creation, even for an empty ZIP.
     // Planning and destination validation already consumed part of this job's
     // deadline. Do not give a single long entry a second full timeout window.

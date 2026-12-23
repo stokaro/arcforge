@@ -54,11 +54,11 @@ use super::{
     ExtractionLimits, ExtractionMetadataReport, ExtractionOptions, ExtractionPhase,
     ExtractionProgress, ExtractionReport, ExtractionStatus, IncompleteExtractionEntry, Marker,
     NameState, PathNode, Placement, Root, SEQUESTERED_FOLDER, SkipReason, SkippedOutput,
-    SpaceGuard, StageHomes, Volume, add_output, check_job, check_options, checking, conflict_error,
-    create_file_with_read, create_output_directory, directory_identity, flush_failed,
-    folder_metadata, network_flush, open_path, open_search_directory, output_kind, output_path,
-    portable_collision_key, private_directory_builder, require_absent_extraction_target,
-    split_path, validated_apple_double_path,
+    SpaceGuard, StageHomes, Volume, add_output, check_fat_name, check_job, check_options, checking,
+    conflict_error, create_file_with_read, create_output_directory, directory_identity,
+    flush_failed, folder_metadata, network_flush, open_path, open_search_directory, output_kind,
+    output_path, portable_collision_key, private_directory_builder,
+    require_absent_extraction_target, split_path, validated_apple_double_path,
 };
 use crate::archive::AppleDoubleResult;
 
@@ -274,6 +274,7 @@ fn stream_tar(
             root_dir: &root_dir,
             display_root: &display_root,
             volume: Volume::of(&root_dir, &display_root),
+            fat_names: network_flush::fat_names(&root_dir),
             homes: &homes,
             marker: &mut marker,
             report: &mut report,
@@ -647,6 +648,8 @@ struct Writer<'w, 'm> {
     root_dir: &'w Dir,
     display_root: &'w Path,
     volume: Volume,
+    /// See [`network_flush::fat_names`].
+    fat_names: bool,
     homes: &'w StageHomes,
     marker: &'w mut Marker<'m>,
     report: &'w mut ExtractionReport,
@@ -980,6 +983,9 @@ impl Writer<'_, '_> {
 
     /// Count an output and check it against the outputs before it.
     fn plan(&mut self, entry: &ArchiveEntry, path: &str) -> Result<(), ArchiveError> {
+        if self.fat_names {
+            check_fat_name(entry.id, path)?;
+        }
         self.total_bytes = self
             .total_bytes
             .checked_add(entry.size)

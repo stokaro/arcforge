@@ -868,13 +868,38 @@ pub(super) fn decode(raw: &[u8], encoding: FilenameEncoding) -> Option<String> {
 
 /// Render names/control bytes safely without changing the interpreted path.
 pub fn escape_display(value: &str) -> String {
+    escaped(value, "\\\\")
+}
+
+/// Escape a whole message, such as the text of an `ArchiveError`, for
+/// display. Its paths are already quoted, so a backslash stays as it is.
+pub fn escape_message(value: &str) -> String {
+    escaped(value, "\\")
+}
+
+/// A path in a message, in quotes and escaped once. On Windows a backslash
+/// separates folders and stays single.
+pub(super) struct Quoted<'a>(pub &'a str);
+
+impl std::fmt::Display for Quoted<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text = if cfg!(windows) {
+            escape_message(self.0)
+        } else {
+            escape_display(self.0)
+        };
+        write!(f, "\"{text}\"")
+    }
+}
+
+fn escaped(value: &str, backslash: &str) -> String {
     let mut result = String::new();
     for character in value.chars() {
         match character {
             '\n' => result.push_str("\\n"),
             '\r' => result.push_str("\\r"),
             '\t' => result.push_str("\\t"),
-            '\\' => result.push_str("\\\\"),
+            '\\' => result.push_str(backslash),
             c if c.is_control()
                 || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}') =>
             {

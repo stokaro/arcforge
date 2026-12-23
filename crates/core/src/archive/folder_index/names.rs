@@ -8,6 +8,7 @@ use crate::archive::{
     ArchiveEntry, EntryKind, ExtractionLimits, NameState,
     extraction::{
         portable_collision_key, reserved_device_name, reserved_stage_name, validate_portable_path,
+        validate_unix_path,
     },
 };
 
@@ -27,6 +28,7 @@ impl FolderPlatform {
     pub(super) fn path<'a>(
         self,
         entry: &'a ArchiveEntry,
+        backslash_may_separate: bool,
         limits: &ExtractionLimits,
     ) -> Result<(&'a str, Cow<'a, str>), Omission> {
         if entry.name.state != NameState::Resolved {
@@ -39,7 +41,13 @@ impl FolderPlatform {
             name
         };
         let valid = |path: &str| {
-            validate_portable_path(entry.id, path, limits).is_ok()
+            let strict = self == Self::Windows || (backslash_may_separate && path.contains('\\'));
+            let check = if strict {
+                validate_portable_path
+            } else {
+                validate_unix_path
+            };
+            check(entry.id, path, limits).is_ok()
                 && !path
                     .split('/')
                     .any(|part| reserved_stage_name(OsStr::new(part)))

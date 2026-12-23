@@ -7,8 +7,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use arcforge_core::archive::{
     ArchiveEdits, ArchiveError, ArchiveSnapshot, CancellationToken, FilenameDecisionLimits,
     FilenameDecisionScope, FilenameEncoding, FilenameProfile, FilenameProfileError, NameState,
-    escape_display, plan_utf8_conversion_with, preview_filename_policy_with_progress,
-    write_filename_profile,
+    escape_display, escape_message, plan_utf8_conversion_with,
+    preview_filename_policy_with_progress, write_filename_profile,
 };
 
 use super::options::ArchiveOptions;
@@ -296,7 +296,7 @@ pub(super) fn profile_error(error: FilenameProfileError, json: bool) -> Output {
     }
     Output {
         code: 4,
-        text: format!("error: {}\n", escape_display(&error.to_string())),
+        text: format!("error: {}\n", escape_message(&error.to_string())),
     }
 }
 

@@ -1,11 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 use std::sync::Arc;
 
-use super::extraction::{portable_collision_key, validate_portable_path};
+use super::extraction::{
+    portable_collision_key, validate_entry_path, validate_local_path, validate_portable_path,
+};
+use super::registry::ArchiveSession;
 use super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveSnapshot, CancellationToken, EntryId,
     EntryKind, ExtractionLimits, FilenameEncoding, NameProvenance, NameResolution, NameState,
-    StagedFiles, StagedInput, Utf8Conversions,
+    StagedFiles, StagedInput, StoredNames, Utf8Conversions,
 };
 
 pub type Renames = BTreeMap<EntryId, Arc<str>>;
@@ -107,14 +110,16 @@ pub fn plan_new_folder(
     } else {
         format!("{parent}/{name}")
     };
-    validate_portable_path(0, &path, &ExtractionLimits::default()).map_err(
-        |error| match error {
+    // The name is typed and must fit every system. The folder is there.
+    let limits = ExtractionLimits::default();
+    validate_portable_path(0, name, &limits)
+        .and_then(|()| validate_local_path(0, &path, &limits))
+        .map_err(|error| match error {
             ArchiveError::UnsafeEntryPath { reason, .. } => {
                 ArchiveError::Unsupported(format!("this folder name cannot be used: {reason}"))
             }
             other => other,
-        },
-    )?;
+        })?;
     if !parent.is_empty() && !edits.folder_exists(snapshot, parent) {
         return Err(ArchiveError::Unsupported(format!(
             "the folder {parent} does not exist"
@@ -245,7 +250,7 @@ pub fn check_new_folders(
             .strip_suffix('/')
             .filter(|path| !path.is_empty())
             .ok_or_else(|| ArchiveError::Unsupported(format!("{folder} is not a folder path")))?;
-        validate_portable_path(0, path, &limits).map_err(|error| match error {
+        validate_local_path(0, path, &limits).map_err(|error| match error {
             ArchiveError::UnsafeEntryPath { reason, .. } => ArchiveError::Unsupported(format!(
                 "the folder path {path} cannot be used: {reason}"
             )),
@@ -406,6 +411,7 @@ pub fn check_staged_files(
         .iter()
         .map(|(path, input)| (path, input.directory))
         .chain(files.copied.keys().map(|path| (path, path.ends_with('/'))));
+    let names = StoredNames::of_archive(&snapshot.capabilities().format.id);
     for (path, directory) in staged {
         cancel.check()?;
         let trimmed = match (directory, path.strip_suffix('/')) {
@@ -418,12 +424,17 @@ pub fn check_staged_files(
                 )));
             }
         };
-        validate_portable_path(0, trimmed, &limits).map_err(|error| match error {
+        validate_local_path(0, trimmed, &limits).map_err(|error| match error {
             ArchiveError::UnsafeEntryPath { reason, .. } => {
                 ArchiveError::Unsupported(format!("the path {trimmed} cannot be used: {reason}"))
             }
             other => other,
         })?;
+        if let Some(reason) = names.problem(trimmed) {
+            return Err(ArchiveError::Unsupported(format!(
+                "the path {trimmed} cannot be used: {reason}"
+            )));
+        }
         let key = portable_collision_key(trimmed);
         let implied = directory
             && !explicit.contains(&key)
@@ -1107,7 +1118,7 @@ pub(super) fn validate_names(
         } else {
             snapshot.session.check_rename(id, name)?;
         }
-        let path = checked_destination(entry, name, &limits)?;
+        let path = checked_destination(&*snapshot.session, entry, name, &limits)?;
         let outside_plan = !reserved.is_empty() && !reserved_folders.planned.contains_key(&id);
         for (prefix, leaf) in prefixes(path) {
             cancel.check()?;
@@ -1346,7 +1357,7 @@ pub fn plan_copy(
             .ok_or_else(|| {
                 ArchiveError::Unsupported(format!("there is no free name for a copy of {path}"))
             })?;
-        validate_portable_path(id.unwrap_or_default(), &new, &limits)?;
+        validate_local_path(id.unwrap_or_default(), &new, &limits)?;
         taken.insert(portable_collision_key(&new));
         if directory {
             let new_prefix = format!("{new}/");
@@ -1480,6 +1491,7 @@ fn require_editable_kind(
 }
 
 fn checked_destination<'a>(
+    session: &dyn ArchiveSession,
     entry: &ArchiveEntry,
     name: &'a str,
     limits: &ExtractionLimits,
@@ -1493,7 +1505,7 @@ fn checked_destination<'a>(
     } else {
         name
     };
-    validate_portable_path(entry.id, path, limits)?;
+    validate_entry_path(session, entry.id, path, limits)?;
     Ok(path)
 }
 

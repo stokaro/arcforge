@@ -52,6 +52,7 @@ mod installer;
 mod integrity;
 mod interrupted_saves;
 mod local_name_evidence;
+mod local_names;
 mod methods;
 mod move_entries;
 mod new_folders;
