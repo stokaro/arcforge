@@ -23,8 +23,9 @@ developer Mac. The script
    them. A preview that does not show leaves the system log of it, what
    windows qlmanage had and whether the extension ran. A qlmanage that
    stalled before Quick Look entered the extension's code (no extension
-   line at all, no crash report, qlmanage running without a window) is
-   started once more, and both attempts are recorded;
+   line at all, no crash report, qlmanage running without a window or with
+   a panel that waits for the extension it launched) is started once more,
+   and both attempts are recorded;
 6. closes a preview and opens another, and with --automation also moves
    to the next file inside one panel, reading the panel's title from its
    capture with text recognition, and presses Space on a file in Finder.
@@ -452,18 +453,20 @@ def host_stall(result: dict) -> bool:
     """Whether a qlmanage preview that did not show stalled before Quick
     Look entered the extension's code: the extension logged nothing, not
     even that it built its view, left no crash report, and qlmanage kept
-    running without a window. On the Intel runners qlmanage then launched
-    the extension and connected to its view service, and both processes
-    idled until qlmanage was stopped. Starting qlmanage again is a fair
-    retry only then; a preview that reached the extension and showed
-    nothing is ArcForge's failure."""
+    running. On the Intel runners qlmanage then launched the extension and
+    connected to its view service, and both processes idled until qlmanage
+    was stopped, without a window or with a panel that showed a spinner.
+    Starting qlmanage again is a fair retry only then; a preview that
+    reached the extension and showed nothing is ArcForge's failure, and a
+    panel without the extension is a preview of another program."""
     diagnosis = result.get("diagnosis")
+    windows = (diagnosis or {}).get("windows", {}).get("windows")
     return (
         diagnosis is not None
         and not result["log"]
         and not diagnosis.get("crash_reports")
         and bool(diagnosis.get("qlmanage_running"))
-        and diagnosis.get("windows", {}).get("windows") == 0
+        and (windows == 0 or windows == 1 and diagnosis.get("extension_launched") is True)
     )
 
 
