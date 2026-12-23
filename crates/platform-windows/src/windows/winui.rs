@@ -38,7 +38,6 @@ mod menu;
 mod pointer;
 mod runtime;
 mod strip;
-mod trace;
 mod watch;
 
 use bindings::*;
@@ -281,13 +280,7 @@ impl Island {
     /// Give the keyboard back to the ArcForge window.
     fn return_focus(&self) {
         // SAFETY: The owner belongs to this thread; a closed window fails.
-        let before = trace::focus_changes(|| unsafe { SetFocus(self.owner) });
-        // SAFETY: Reads the state of this thread.
-        let after = unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus() };
-        eprintln!(
-            "arcforge: keyboard from {before:?} to {:?}, now {after:?}, island {:?}",
-            self.owner, self.window
-        );
+        unsafe { SetFocus(self.owner) };
     }
 }
 

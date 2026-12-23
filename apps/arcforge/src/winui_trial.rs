@@ -96,7 +96,6 @@ impl Strip {
         let place = ui.interact(area, stop, egui::Sense::focusable_noninteractive());
         if left.is_none() && place.gained_focus() {
             let back = ui.input(|input| input.modifiers.shift);
-            eprintln!("arcforge: strip gets the keyboard, back {back}");
             strip.focus(!back);
         }
         for index in self.pressed.take() {
