@@ -490,7 +490,7 @@ fn repeated(original: &[u8], copies: usize) -> Vec<u8> {
         .filter(|at| *at != 0)
         .max_by_key(|at| xid(*at))
         .unwrap();
-    let count = le32(original, 104) as usize;
+    let count = le32(original, 104);
     let base = u64::from_le_bytes(original[112..120].try_into().unwrap()) as usize;
     let mut b = original.to_vec();
     for at in (base..base + count)
