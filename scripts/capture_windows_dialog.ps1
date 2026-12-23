@@ -348,6 +348,7 @@ namespace ArcForge.Capture
         private static bool ExtractionConflicts = false;
         private static bool ExtractionProgress = false;
         private static bool ExtractionReport = false;
+        private static string ActionLabel = null;
         private static bool TurnOnDirectMode = false;
         private const string DirectModeQuestion = "Turn on Direct Mode for \u201cworkspace-direct.zip\u201d?";
         private const string ExtractionComplete = "Extraction complete";
@@ -420,7 +421,7 @@ namespace ArcForge.Capture
                 // ID, as CommandButton_100.
                 const string prefix = "CommandButton_";
                 string automationId = automationIds[index];
-                if ((ExtractionReport || TurnOnDirectMode) && String.IsNullOrEmpty(automationId))
+                if (String.IsNullOrEmpty(automationId))
                     continue;
                 int id;
                 if (!automationId.StartsWith(prefix, StringComparison.Ordinal) ||
@@ -440,13 +441,21 @@ namespace ArcForge.Capture
                     new PropertyCondition(AutomationElement.IsOffscreenProperty, false))) == null)
                     throw new InvalidOperationException("The owned alert does not name the Direct Mode fixture.");
                 // Both label lists and their order have already been checked.
-                string choice = TurnOnDirectMode ? "Turn On" : "Done";
+                string choice = Choice();
                 int target = Array.IndexOf(labels, choice);
                 object pattern;
                 if (target < 0 || !found[target].Value.TryGetCurrentPattern(InvokePattern.Pattern, out pattern))
                     throw new InvalidOperationException("The verified alert has no invokable " + choice + " button.");
                 invokableChoice = (InvokePattern)pattern;
             }
+        }
+
+        /// The button that closes the alert: the requested action, or the last
+        /// one, which is Cancel or Done.
+        private static string Choice()
+        {
+            return TurnOnDirectMode ? "Turn On" :
+                !String.IsNullOrEmpty(ActionLabel) ? ActionLabel : AlertLabels[AlertLabels.Length - 1];
         }
 
         private delegate bool EnumWindowProc(IntPtr window, IntPtr parameter);
@@ -1022,6 +1031,7 @@ namespace ArcForge.Capture
             ExtractionConflicts = extractionConflicts;
             ExtractionProgress = extractionProgress;
             ExtractionReport = extractionReport;
+            ActionLabel = actionLabel;
             TurnOnDirectMode = turnOnDirectMode;
             ContinueInBackground = continueInBackground;
             ExpectedWindow = expectedWindow;
@@ -1159,8 +1169,7 @@ namespace ArcForge.Capture
                             "WM_COMMAND/IDCANCEL (verified native Cancel button)";
                         if (dialog.InvokableChoice != null)
                         {
-                            completion = TurnOnDirectMode ? "UI Automation Invoke (verified Turn On button)" :
-                                "UI Automation Invoke (verified Done button)";
+                            completion = "UI Automation Invoke (verified " + Choice() + " button)";
                             Console.Error.WriteLine("Native capture stage: " + completion);
                             dialog.InvokableChoice.Invoke();
                         }

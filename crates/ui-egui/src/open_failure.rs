@@ -201,10 +201,12 @@ impl OpenFailed {
     }
 
     /// The other ways to read the open document `snapshot`, offered with the
-    /// same buttons as a file that needs a choice.
+    /// same buttons as a file that needs a choice. `nested` names the entry
+    /// it is, when it is inside another archive.
     pub(super) fn other_interpretations(
         snapshot: &arcforge_core::archive::ArchiveSnapshot,
         generation: u64,
+        nested: Option<NestedTarget>,
     ) -> Option<Self> {
         let layer = snapshot.location.as_ref()?.current()?;
         if layer.alternatives.is_empty() {
@@ -225,7 +227,7 @@ impl OpenFailed {
             recovery_volumes_beside: false,
             password: None,
             password_source: None,
-            nested: None,
+            nested,
             refused: None,
             rejected_choice: false,
         })
@@ -969,7 +971,9 @@ impl ArchiveWorkspace {
         context: &egui::Context,
     ) {
         let name = failed.name();
-        if let Some(nested) = &failed.nested {
+        if let Some(nested) = &failed.nested
+            && !failed.reopen
+        {
             self.answer_nested_failure(failed, nested, action, context);
             return;
         }
@@ -1264,7 +1268,9 @@ impl ArchiveWorkspace {
         let Some(document) = &self.document else {
             return;
         };
-        if let Some(offer) = OpenFailed::other_interpretations(&document.snapshot, self.generation)
+        let nested = self.nested_target();
+        if let Some(offer) =
+            OpenFailed::other_interpretations(&document.snapshot, self.generation, nested)
         {
             self.open_failure = Some(Pending::Ask(Box::new(offer)));
         }
@@ -1276,7 +1282,8 @@ impl ArchiveWorkspace {
         let Some(document) = &self.document else {
             return Vec::new();
         };
-        let Some(offer) = OpenFailed::other_interpretations(&document.snapshot, self.generation)
+        let Some(offer) =
+            OpenFailed::other_interpretations(&document.snapshot, self.generation, None)
         else {
             return Vec::new();
         };
@@ -1332,7 +1339,8 @@ impl ArchiveWorkspace {
 
     /// Open the document's file again as interpretation `id`, replacing it.
     /// Only a document without staged changes, still the one the choice was
-    /// made for, is replaced.
+    /// made for, is replaced. An archive inside another is left first, and
+    /// the same entry opens again from the level behind it.
     pub(super) fn reopen_as(
         &mut self,
         path: &Path,
@@ -1340,7 +1348,11 @@ impl ArchiveWorkspace {
         id: String,
         context: &egui::Context,
     ) {
-        let name = archive_label(path);
+        let entry = self.levels.current_entry().cloned();
+        let name = match &entry {
+            Some(entry) => super::bounded_display(entry.file_name()),
+            None => archive_label(path),
+        };
         let current = self
             .document
             .as_ref()
@@ -1355,7 +1367,19 @@ impl ArchiveWorkspace {
             );
             return;
         }
-        self.open_document_with(path.to_owned(), None, Some(id), context);
+        let Some(entry) = entry else {
+            self.open_document_with(path.to_owned(), None, Some(id), context);
+            return;
+        };
+        if self.leave_levels(1, context) {
+            self.reopen_child(
+                arcforge_core::archive::nesting::NestedEntry {
+                    open_as: Some(id),
+                    ..entry
+                },
+                context,
+            );
+        }
     }
 
     /// Run a desktop hand-off off the event loop; its error, if any, comes
