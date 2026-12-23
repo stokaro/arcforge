@@ -377,6 +377,7 @@ dependencies = [
  "sha3",
  "unicode-normalization",
  "zeroize",
+ "zlib-rs",
  "zstd-codec",
 ]
 
