@@ -1181,6 +1181,20 @@ impl ArchiveWorkspace {
         self.hold_exit()
     }
 
+    /// Whether a window that [`Self::hold_window_close`] keeps open has
+    /// something to ask or to say. Otherwise it only ends its work.
+    #[must_use]
+    pub fn close_needs_answer(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if self.finder_drop_review_pending() {
+            return true;
+        }
+        self.modal_archive_alert_pending()
+            || self.native_picker_pending()
+            || self.post_actions.has_failed()
+            || self.temporary.asks()
+    }
+
     pub(super) fn apply_save(
         &mut self,
         report: EditReport,

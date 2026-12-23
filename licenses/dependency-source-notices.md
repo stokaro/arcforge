@@ -10408,6 +10408,24 @@ SHA-256: `ce7bc3499fee93d5022ef430d5e4201e79a6d9154f3974e42f41349f0569e09b`.
 
 [Full notice](#notice-ce7bc3499fee93d5022ef430d5e4201e79a6d9154f3974e42f41349f0569e09b).
 
+## windows-collections@0.101.0
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/microsoft/windows-rs>.
+
+### Packaged source: license-apache-2.0
+
+SHA-256: `c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b`.
+
+[Full notice](#notice-c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b).
+
+### Packaged source: license-mit
+
+SHA-256: `c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383`.
+
+[Full notice](#notice-c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383).
+
 ## windows-collections@0.3.2
 
 Declared license: `MIT OR Apache-2.0`.
@@ -10426,7 +10444,43 @@ SHA-256: `c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383`.
 
 [Full notice](#notice-c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383).
 
+## windows-core@0.101.0
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/microsoft/windows-rs>.
+
+### Packaged source: license-apache-2.0
+
+SHA-256: `c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b`.
+
+[Full notice](#notice-c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b).
+
+### Packaged source: license-mit
+
+SHA-256: `c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383`.
+
+[Full notice](#notice-c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383).
+
 ## windows-core@0.62.2
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/microsoft/windows-rs>.
+
+### Packaged source: license-apache-2.0
+
+SHA-256: `c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b`.
+
+[Full notice](#notice-c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b).
+
+### Packaged source: license-mit
+
+SHA-256: `c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383`.
+
+[Full notice](#notice-c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383).
+
+## windows-future@0.101.0
 
 Declared license: `MIT OR Apache-2.0`.
 
@@ -10498,6 +10552,24 @@ SHA-256: `c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383`.
 
 [Full notice](#notice-c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383).
 
+## windows-link@0.101.0
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/microsoft/windows-rs>.
+
+### Packaged source: license-apache-2.0
+
+SHA-256: `c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b`.
+
+[Full notice](#notice-c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b).
+
+### Packaged source: license-mit
+
+SHA-256: `c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383`.
+
+[Full notice](#notice-c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383).
+
 ## windows-link@0.2.1
 
 Declared license: `MIT OR Apache-2.0`.
@@ -10534,7 +10606,43 @@ SHA-256: `c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383`.
 
 [Full notice](#notice-c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383).
 
+## windows-result@0.101.0
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/microsoft/windows-rs>.
+
+### Packaged source: license-apache-2.0
+
+SHA-256: `c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b`.
+
+[Full notice](#notice-c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b).
+
+### Packaged source: license-mit
+
+SHA-256: `c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383`.
+
+[Full notice](#notice-c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383).
+
 ## windows-result@0.4.1
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/microsoft/windows-rs>.
+
+### Packaged source: license-apache-2.0
+
+SHA-256: `c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b`.
+
+[Full notice](#notice-c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b).
+
+### Packaged source: license-mit
+
+SHA-256: `c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383`.
+
+[Full notice](#notice-c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383).
+
+## windows-strings@0.101.0
 
 Declared license: `MIT OR Apache-2.0`.
 
@@ -10653,6 +10761,24 @@ Declared license: `MIT OR Apache-2.0`.
 Upstream: <https://github.com/microsoft/windows-rs>.
 
 Manifest authors (not a substituted copyright notice): Microsoft.
+
+### Packaged source: license-apache-2.0
+
+SHA-256: `c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b`.
+
+[Full notice](#notice-c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b).
+
+### Packaged source: license-mit
+
+SHA-256: `c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383`.
+
+[Full notice](#notice-c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383).
+
+## windows-threading@0.101.0
+
+Declared license: `MIT OR Apache-2.0`.
+
+Upstream: <https://github.com/microsoft/windows-rs>.
 
 ### Packaged source: license-apache-2.0
 

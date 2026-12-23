@@ -10720,6 +10720,69 @@ fn pane_focus_skips_hidden_files_and_survives_inspector_opening() {
 }
 
 #[test]
+fn the_focus_frame_of_the_archive_pane_leaves_its_texts_clear() {
+    fn texts(shape: &egui::Shape, clip: egui::Rect, found: &mut Vec<(String, egui::Rect)>) {
+        match shape {
+            egui::Shape::Text(text) => found.push((
+                text.galley.job.text.clone(),
+                text.visual_bounding_rect().intersect(clip),
+            )),
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| texts(shape, clip, found)),
+            _ => {}
+        }
+    }
+
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.show_sidebar = false;
+    workspace.show_inspector = false;
+    workspace.pane_focus_requested = Some(pane_focus::Pane::Archive);
+    let size = egui::vec2(1280.0, 800.0);
+    let mut output = None;
+    for frame_index in 1..4 {
+        output = Some(native_workspace_frame(
+            &context,
+            &mut workspace,
+            size,
+            frame_index,
+            vec![],
+        ));
+    }
+    let output = output.unwrap();
+    let frames: Vec<_> = output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::Rect(rect)
+                if (rect.stroke.width - 1.5).abs() < f32::EPSILON
+                    && rect.fill == egui::Color32::TRANSPARENT =>
+            {
+                Some(rect.rect)
+            }
+            _ => None,
+        })
+        .collect();
+    let [frame] = frames[..] else {
+        panic!("one pane has the focus frame, not {frames:?}");
+    };
+    let mut found = Vec::new();
+    for shape in &output.shapes {
+        texts(&shape.shape, shape.clip_rect, &mut found);
+    }
+    assert!(found.iter().any(|(text, _)| text == "guide.txt"));
+    for (text, rect) in found {
+        if !text.trim().is_empty() && rect.is_positive() && frame.intersects(rect) {
+            assert!(
+                frame.shrink(1.5).contains_rect(rect),
+                "the frame {frame:?} crosses {text:?} at {rect:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn repeated_pane_focus_command_does_not_restart_from_the_menu_bar() {
     let context = egui::Context::default();
     configure_style(&context);

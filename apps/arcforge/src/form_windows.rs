@@ -51,6 +51,11 @@ impl Default for FormWindows {
 }
 
 impl FormWindows {
+    #[cfg(target_os = "macos")]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.open.is_empty()
+    }
+
     /// Pass on what the user did, then make the windows match the workspace.
     pub(crate) fn service<W: HasWindowHandle + ?Sized>(
         &mut self,

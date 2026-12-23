@@ -67,6 +67,36 @@ function Save-Frame([IntPtr]$Window, [string]$Name) {
     $null = [ArcForgeDesktop]::Capture($Window, $app.Id, (Join-Path $Output "$Name.png"))
 }
 
+function Stop-Closing([string]$Name) {
+    $cancel = Wait-For 'the visible Cancel button in the document-owned close dialog' {
+        $active = [ArcForgeDesktop]::GetForegroundWindow()
+        if ([ArcForgeDesktop]::ProcessOf($active) -ne $app.Id -or
+            [ArcForgeDesktop]::Owner($active) -ne $first -or [ArcForgeDesktop]::ClassOf($active) -ne '#32770') {
+            return
+        }
+        $controls = (Get-Root $active).FindAll([System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.Condition]::TrueCondition)
+        $item = $controls | Where-Object { $_.Current.Name -ceq 'Cancel' -and (Test-Shown $_) } |
+            Select-Object -First 1
+        if ($item) { @{ window = $active; bounds = $item.Current.BoundingRectangle } }
+    }
+    $report.close_dialog = @(Find-NamesContaining $cancel.window '' | Select-Object -First 24)
+    Save-Frame $cancel.window $Name
+    $bounds = $cancel.bounds
+    [ArcForgeDesktop]::ClickAt($cancel.window, [int]($bounds.Left + $bounds.Width / 2),
+        [int]($bounds.Top + $bounds.Height / 2), $true)
+    $null = Wait-For 'the dirty North document to remain open' {
+        [ArcForgeDesktop]::GetForegroundWindow() -eq $first -and (Find-Row $first 'North revised.txt')
+    }
+}
+
+function Set-Minimized([IntPtr]$Window) {
+    [ArcForgeDesktop]::Minimize($Window)
+    $null = Wait-For 'the minimized window' { [ArcForgeDesktop]::IsIconic($Window) }
+    # ArcForge learns of it with its next messages.
+    Start-Sleep -Milliseconds 500
+}
+
 try {
     $first = Wait-For 'the North archive window and its row' {
         $window = [ArcForgeDesktop]::Find($app.Id, 'North archive.zip', $false)
@@ -129,24 +159,45 @@ try {
     $report.stage = 'Cancel closing a dirty document'
     Activate-Window $first
     [ArcForgeDesktop]::Close($first)
-    $cancel = Wait-For 'the visible Cancel button in the document-owned close dialog' {
-        $active = [ArcForgeDesktop]::GetForegroundWindow()
-        if ([ArcForgeDesktop]::ProcessOf($active) -ne $app.Id -or
-            [ArcForgeDesktop]::Owner($active) -ne $first -or [ArcForgeDesktop]::ClassOf($active) -ne '#32770') {
-            return
-        }
-        $controls = (Get-Root $active).FindAll([System.Windows.Automation.TreeScope]::Descendants,
-            [System.Windows.Automation.Condition]::TrueCondition)
-        $item = $controls | Where-Object { $_.Current.Name -ceq 'Cancel' -and (Test-Shown $_) } |
-            Select-Object -First 1
-        if ($item) { @{ window = $active; bounds = $item.Current.BoundingRectangle } }
+    Stop-Closing '03a-owned-close-question'
+    $report.steps.Add($report.stage)
+
+    $report.stage = 'A minimized dirty document comes back to ask before it closes'
+    Set-Minimized $first
+    [ArcForgeDesktop]::Close($first)
+    Stop-Closing '03b-minimized-close-question'
+    if (-not [ArcForgeDesktop]::Title($first).StartsWith('*')) {
+        throw 'Closing the minimized window lost the staged rename.'
     }
-    $report.close_dialog = @(Find-NamesContaining $cancel.window '' | Select-Object -First 24)
-    Save-Frame $cancel.window '03a-owned-close-question'
-    $bounds = $cancel.bounds
-    [ArcForgeDesktop]::ClickAt($cancel.window, [int]($bounds.Left + $bounds.Width / 2),
-        [int]($bounds.Top + $bounds.Height / 2), $true)
-    $null = Wait-For 'the dirty North document to remain open' {
+    $report.steps.Add($report.stage)
+
+    $report.stage = 'Reopening the archive of a minimized second window restores it'
+    Set-Minimized $second
+    Send-ArchivePaths @((Split-Path -Leaf $south))
+    $null = Wait-For 'the restored South window to gain focus' {
+        -not [ArcForgeDesktop]::IsIconic($second) -and [ArcForgeDesktop]::GetForegroundWindow() -eq $second
+    }
+    $report.steps.Add($report.stage)
+
+    $report.stage = 'Close a minimized clean window beside a minimized dirty one'
+    $west = Join-Path $Output 'West archive.zip'
+    New-FixtureZip $west ([ordered]@{'West.txt' = "West entry.`n"})
+    Send-ArchivePaths @((Split-Path -Leaf $west))
+    $third = Wait-For 'the West archive window and its row' {
+        $window = [ArcForgeDesktop]::Find($app.Id, 'West archive.zip', $false)
+        if ($window -ne [IntPtr]::Zero -and (Find-Row $window 'West.txt')) { $window }
+    } 30
+    Set-Minimized $first
+    Set-Minimized $third
+    [ArcForgeDesktop]::Close($third)
+    $null = Wait-For 'the West window to close' {
+        [ArcForgeDesktop]::Find($app.Id, 'West archive.zip', $false) -eq [IntPtr]::Zero
+    }
+    if ($app.HasExited -or -not [ArcForgeDesktop]::Title($first).StartsWith('*')) {
+        throw 'Closing the West window lost the staged rename of another one.'
+    }
+    Send-ArchivePaths @((Split-Path -Leaf $alias))
+    $null = Wait-For 'the restored North window with its staged rename' {
         [ArcForgeDesktop]::GetForegroundWindow() -eq $first -and (Find-Row $first 'North revised.txt')
     }
     $report.steps.Add($report.stage)

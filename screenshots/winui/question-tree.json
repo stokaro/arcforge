@@ -1,0 +1,1881 @@
+[
+    {
+        "depth":  0,
+        "path":  "",
+        "control_type":  "Window",
+        "localized_control_type":  "region",
+        "name":  "*Project.zip - ArcForge",
+        "automation_id":  null,
+        "class_name":  "Window Class",
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Window"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       8,
+                       8,
+                       976,
+                       648
+                   ],
+        "interactive":  false,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  1,
+        "path":  "Window “*Project.zip - ArcForge”",
+        "control_type":  "Pane",
+        "localized_control_type":  "pane",
+        "name":  "",
+        "automation_id":  null,
+        "class_name":  "ArcForge.WinUI",
+        "framework_id":  "Win32",
+        "patterns":  [
+
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       16,
+                       601,
+                       960,
+                       47
+                   ],
+        "interactive":  false,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane",
+        "control_type":  "Pane",
+        "localized_control_type":  "pane",
+        "name":  "",
+        "automation_id":  null,
+        "class_name":  "Microsoft.UI.Content.DesktopChildSiteBridge",
+        "framework_id":  "Win32",
+        "patterns":  [
+
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       16,
+                       601,
+                       960,
+                       47
+                   ],
+        "interactive":  false,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  3,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane \u003e Pane",
+        "control_type":  "Pane",
+        "localized_control_type":  "pane",
+        "name":  "",
+        "automation_id":  null,
+        "class_name":  "InputSiteWindowClass",
+        "framework_id":  "XAML",
+        "patterns":  [
+
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       16,
+                       601,
+                       960,
+                       47
+                   ],
+        "interactive":  false,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  4,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane \u003e Pane \u003e Pane",
+        "control_type":  "Unknown",
+        "localized_control_type":  "app bar",
+        "name":  "",
+        "automation_id":  null,
+        "class_name":  "ApplicationBar",
+        "framework_id":  "XAML",
+        "patterns":  [
+                         "Toggle",
+                         "ExpandCollapse",
+                         "ScrollItem"
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       16,
+                       601,
+                       960,
+                       47
+                   ],
+        "interactive":  true,
+        "findings":  [
+                         "unnamed",
+                         "not keyboard focusable"
+                     ],
+        "toggle_state":  "Off",
+        "expand_state":  "Collapsed"
+    },
+    {
+        "depth":  5,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane \u003e Pane \u003e Pane \u003e Unknown",
+        "control_type":  "Button",
+        "localized_control_type":  "app bar button",
+        "name":  "Extract All",
+        "automation_id":  null,
+        "class_name":  "AppBarButton",
+        "framework_id":  "XAML",
+        "patterns":  [
+                         "Invoke",
+                         "ScrollItem"
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  false,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       713,
+                       601,
+                       102,
+                       47
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  5,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane \u003e Pane \u003e Pane \u003e Unknown",
+        "control_type":  "Button",
+        "localized_control_type":  "app bar button",
+        "name":  "Test",
+        "automation_id":  null,
+        "class_name":  "AppBarButton",
+        "framework_id":  "XAML",
+        "patterns":  [
+                         "Invoke",
+                         "ScrollItem"
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  false,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       815,
+                       601,
+                       70,
+                       47
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  5,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane \u003e Pane \u003e Pane \u003e Unknown",
+        "control_type":  "Button",
+        "localized_control_type":  "app bar button",
+        "name":  "Search",
+        "automation_id":  null,
+        "class_name":  "AppBarButton",
+        "framework_id":  "XAML",
+        "patterns":  [
+                         "Invoke",
+                         "ScrollItem"
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  false,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       885,
+                       601,
+                       85,
+                       47
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  1,
+        "path":  "Window “*Project.zip - ArcForge”",
+        "control_type":  "Pane",
+        "localized_control_type":  "pane",
+        "name":  "",
+        "automation_id":  null,
+        "class_name":  "ArcForge.WinUI",
+        "framework_id":  "Win32",
+        "patterns":  [
+
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  true,
+        "bounds":  [
+                       16,
+                       40,
+                       960,
+                       608
+                   ],
+        "interactive":  false,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane",
+        "control_type":  "Pane",
+        "localized_control_type":  "pane",
+        "name":  "",
+        "automation_id":  null,
+        "class_name":  "Microsoft.UI.Content.DesktopChildSiteBridge",
+        "framework_id":  "Win32",
+        "patterns":  [
+
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  true,
+        "bounds":  [
+                       16,
+                       40,
+                       960,
+                       608
+                   ],
+        "interactive":  false,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  3,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane \u003e Pane",
+        "control_type":  "Pane",
+        "localized_control_type":  "pane",
+        "name":  "",
+        "automation_id":  null,
+        "class_name":  "InputSiteWindowClass",
+        "framework_id":  "XAML",
+        "patterns":  [
+
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  true,
+        "bounds":  [
+                       16,
+                       40,
+                       960,
+                       608
+                   ],
+        "interactive":  false,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  4,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane \u003e Pane \u003e Pane",
+        "control_type":  "Window",
+        "localized_control_type":  "window",
+        "name":  "Popup",
+        "automation_id":  null,
+        "class_name":  "Popup",
+        "framework_id":  "XAML",
+        "patterns":  [
+                         "ScrollItem"
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       16,
+                       40,
+                       960,
+                       608
+                   ],
+        "interactive":  false,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  4,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane \u003e Pane \u003e Pane",
+        "control_type":  "Window",
+        "localized_control_type":  "window",
+        "name":  "Do you want to save the changes you made to “Project.zip”?",
+        "automation_id":  null,
+        "class_name":  "Popup",
+        "framework_id":  "XAML",
+        "patterns":  [
+                         "ScrollItem",
+                         "Window"
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       16,
+                       40,
+                       960,
+                       608
+                   ],
+        "interactive":  false,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  5,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane \u003e Pane \u003e Pane \u003e Window “Do you want to save the changes you made to “Project.zip”?”",
+        "control_type":  "Pane",
+        "localized_control_type":  "pane",
+        "name":  "",
+        "automation_id":  "ContentScrollViewer",
+        "class_name":  "ScrollViewer",
+        "framework_id":  "XAML",
+        "patterns":  [
+                         "Scroll",
+                         "ScrollItem"
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       262,
+                       237,
+                       468,
+                       134
+                   ],
+        "interactive":  false,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  6,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane \u003e Pane \u003e Pane \u003e Window “Do you want to save the changes you made to “Project.zip”?” \u003e Pane",
+        "control_type":  "Text",
+        "localized_control_type":  "text",
+        "name":  "Do you want to save the changes you made to “Project.zip”?",
+        "automation_id":  null,
+        "class_name":  "TextBlock",
+        "framework_id":  "XAML",
+        "patterns":  [
+                         "Text",
+                         "ScrollItem"
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       286,
+                       261,
+                       420,
+                       54
+                   ],
+        "interactive":  false,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  6,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane \u003e Pane \u003e Pane \u003e Window “Do you want to save the changes you made to “Project.zip”?” \u003e Pane",
+        "control_type":  "Text",
+        "localized_control_type":  "text",
+        "name":  "Your changes will be lost if you don\u0027t save them.",
+        "automation_id":  null,
+        "class_name":  "TextBlock",
+        "framework_id":  "XAML",
+        "patterns":  [
+                         "Text",
+                         "ScrollItem"
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       286,
+                       327,
+                       297,
+                       19
+                   ],
+        "interactive":  false,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  5,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane \u003e Pane \u003e Pane \u003e Window “Do you want to save the changes you made to “Project.zip”?”",
+        "control_type":  "Button",
+        "localized_control_type":  "button",
+        "name":  "Save",
+        "automation_id":  "PrimaryButton",
+        "class_name":  "Button",
+        "framework_id":  "XAML",
+        "patterns":  [
+                         "Invoke",
+                         "ScrollItem"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  true,
+        "bounds":  [
+                       286,
+                       395,
+                       135,
+                       32
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  5,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane \u003e Pane \u003e Pane \u003e Window “Do you want to save the changes you made to “Project.zip”?”",
+        "control_type":  "Button",
+        "localized_control_type":  "button",
+        "name":  "Don\u0027t Save",
+        "automation_id":  "SecondaryButton",
+        "class_name":  "Button",
+        "framework_id":  "XAML",
+        "patterns":  [
+                         "Invoke",
+                         "ScrollItem"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       429,
+                       395,
+                       135,
+                       32
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  5,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane \u003e Pane \u003e Pane \u003e Window “Do you want to save the changes you made to “Project.zip”?”",
+        "control_type":  "Button",
+        "localized_control_type":  "button",
+        "name":  "Cancel",
+        "automation_id":  "CloseButton",
+        "class_name":  "Button",
+        "framework_id":  "XAML",
+        "patterns":  [
+                         "Invoke",
+                         "ScrollItem"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       572,
+                       395,
+                       134,
+                       32
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  1,
+        "path":  "Window “*Project.zip - ArcForge”",
+        "control_type":  "TitleBar",
+        "localized_control_type":  "title bar",
+        "name":  "*Project.zip - ArcForge",
+        "automation_id":  "TitleBar",
+        "class_name":  null,
+        "framework_id":  "Win32",
+        "patterns":  [
+
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       16,
+                       16,
+                       960,
+                       23
+                   ],
+        "interactive":  false,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e TitleBar “*Project.zip - ArcForge”",
+        "control_type":  "MenuBar",
+        "localized_control_type":  "menu bar",
+        "name":  "System Menu Bar",
+        "automation_id":  "SystemMenuBar",
+        "class_name":  null,
+        "framework_id":  "Win32",
+        "patterns":  [
+
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       16,
+                       16,
+                       22,
+                       22
+                   ],
+        "interactive":  false,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  3,
+        "path":  "Window “*Project.zip - ArcForge” \u003e TitleBar “*Project.zip - ArcForge” \u003e MenuBar “System Menu Bar”",
+        "control_type":  "MenuItem",
+        "localized_control_type":  "menu item",
+        "name":  "System",
+        "automation_id":  "Item 1",
+        "class_name":  null,
+        "framework_id":  "Win32",
+        "patterns":  [
+                         "ExpandCollapse"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       16,
+                       16,
+                       22,
+                       22
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ],
+        "access_key":  "Alt + Space",
+        "expand_state":  "Collapsed"
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e TitleBar “*Project.zip - ArcForge”",
+        "control_type":  "Button",
+        "localized_control_type":  "button",
+        "name":  "Minimize",
+        "automation_id":  "Minimize",
+        "class_name":  null,
+        "framework_id":  "Win32",
+        "patterns":  [
+                         "Invoke"
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       837,
+                       9,
+                       47,
+                       30
+                   ],
+        "interactive":  true,
+        "findings":  [
+                         "not keyboard focusable"
+                     ]
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e TitleBar “*Project.zip - ArcForge”",
+        "control_type":  "Button",
+        "localized_control_type":  "button",
+        "name":  "Maximize",
+        "automation_id":  "Maximize",
+        "class_name":  null,
+        "framework_id":  "Win32",
+        "patterns":  [
+                         "Invoke"
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       884,
+                       9,
+                       46,
+                       30
+                   ],
+        "interactive":  true,
+        "findings":  [
+                         "not keyboard focusable"
+                     ]
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e TitleBar “*Project.zip - ArcForge”",
+        "control_type":  "Button",
+        "localized_control_type":  "button",
+        "name":  "Close",
+        "automation_id":  "Close",
+        "class_name":  null,
+        "framework_id":  "Win32",
+        "patterns":  [
+                         "Invoke"
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       930,
+                       9,
+                       47,
+                       30
+                   ],
+        "interactive":  true,
+        "findings":  [
+                         "not keyboard focusable"
+                     ]
+    },
+    {
+        "depth":  1,
+        "path":  "Window “*Project.zip - ArcForge”",
+        "control_type":  "Pane",
+        "localized_control_type":  "region",
+        "name":  "",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  null,
+        "interactive":  false,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  1,
+        "path":  "Window “*Project.zip - ArcForge”",
+        "control_type":  "Custom",
+        "localized_control_type":  "region",
+        "name":  "",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       16,
+                       601,
+                       960,
+                       47
+                   ],
+        "interactive":  false,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  1,
+        "path":  "Window “*Project.zip - ArcForge”",
+        "control_type":  "Pane",
+        "localized_control_type":  "region",
+        "name":  "",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       16,
+                       8,
+                       960,
+                       32
+                   ],
+        "interactive":  false,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane",
+        "control_type":  "Button",
+        "localized_control_type":  "button",
+        "name":  "File",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Invoke"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       22,
+                       12,
+                       38,
+                       24
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane",
+        "control_type":  "Button",
+        "localized_control_type":  "button",
+        "name":  "Edit",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Invoke"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       62,
+                       12,
+                       38,
+                       24
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane",
+        "control_type":  "Button",
+        "localized_control_type":  "button",
+        "name":  "View",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Invoke"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       102,
+                       12,
+                       41,
+                       24
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane",
+        "control_type":  "Button",
+        "localized_control_type":  "button",
+        "name":  "Go",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Invoke"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       145,
+                       12,
+                       38,
+                       24
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane",
+        "control_type":  "Button",
+        "localized_control_type":  "button",
+        "name":  "Help",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Invoke"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       185,
+                       12,
+                       40,
+                       24
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  1,
+        "path":  "Window “*Project.zip - ArcForge”",
+        "control_type":  "Pane",
+        "localized_control_type":  "region",
+        "name":  "",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       16,
+                       40,
+                       960,
+                       81
+                   ],
+        "interactive":  false,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane",
+        "control_type":  "CheckBox",
+        "localized_control_type":  "check box",
+        "name":  "Files",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Toggle"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  false,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       26,
+                       45,
+                       63,
+                       34
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ],
+        "toggle_state":  "Off"
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane",
+        "control_type":  "Button",
+        "localized_control_type":  "button",
+        "name":  "Open",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Invoke"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  false,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       103,
+                       45,
+                       69,
+                       34
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane",
+        "control_type":  "Button",
+        "localized_control_type":  "button",
+        "name":  "Add files",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Invoke"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  false,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       175,
+                       45,
+                       86,
+                       34
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane",
+        "control_type":  "Button",
+        "localized_control_type":  "button",
+        "name":  "Extract",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Invoke"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  false,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       264,
+                       45,
+                       87,
+                       34
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane",
+        "control_type":  "Button",
+        "localized_control_type":  "button",
+        "name":  "Save changes",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Invoke"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  false,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       365,
+                       45,
+                       34,
+                       34
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane",
+        "control_type":  "Button",
+        "localized_control_type":  "button",
+        "name":  "Delete selected",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Invoke"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  false,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       402,
+                       45,
+                       34,
+                       34
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane",
+        "control_type":  "Button",
+        "localized_control_type":  "button",
+        "name":  "View",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Invoke"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  false,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       746,
+                       45,
+                       77,
+                       34
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane",
+        "control_type":  "CheckBox",
+        "localized_control_type":  "check box",
+        "name":  "Search archive",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Toggle"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  false,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       837,
+                       45,
+                       34,
+                       34
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ],
+        "toggle_state":  "On"
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane",
+        "control_type":  "CheckBox",
+        "localized_control_type":  "check box",
+        "name":  "Inspector",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Toggle"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  false,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       874,
+                       45,
+                       89,
+                       34
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ],
+        "toggle_state":  "Off"
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane",
+        "control_type":  "Button",
+        "localized_control_type":  "button",
+        "name":  "Close search",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Invoke"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  false,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       884,
+                       90,
+                       82,
+                       24
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane",
+        "control_type":  "Edit",
+        "localized_control_type":  "edit",
+        "name":  "Search archive",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Value",
+                         "Text"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  false,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       517,
+                       90,
+                       360,
+                       24
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ],
+        "help_text":  "Search archive",
+        "read_only":  false
+    },
+    {
+        "depth":  1,
+        "path":  "Window “*Project.zip - ArcForge”",
+        "control_type":  "StatusBar",
+        "localized_control_type":  "status",
+        "name":  "4 visible rows · 4 archive entries",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  null,
+        "interactive":  false,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  1,
+        "path":  "Window “*Project.zip - ArcForge”",
+        "control_type":  "Pane",
+        "localized_control_type":  "region",
+        "name":  "",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  null,
+        "interactive":  false,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane",
+        "control_type":  "Text",
+        "localized_control_type":  "text",
+        "name":  "ArcForge 0.2.0-dev",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Invoke",
+                         "Text"
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       874,
+                       577,
+                       91,
+                       15
+                   ],
+        "interactive":  false,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane",
+        "control_type":  "Text",
+        "localized_control_type":  "text",
+        "name":  "1 pending rename or move",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Invoke",
+                         "Text"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       26,
+                       575,
+                       132,
+                       20
+                   ],
+        "interactive":  false,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane",
+        "control_type":  "Text",
+        "localized_control_type":  "text",
+        "name":  "1 selected",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Invoke",
+                         "Text"
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       178,
+                       575,
+                       48,
+                       20
+                   ],
+        "interactive":  false,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  1,
+        "path":  "Window “*Project.zip - ArcForge”",
+        "control_type":  "Pane",
+        "localized_control_type":  "region",
+        "name":  "",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  null,
+        "interactive":  false,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane",
+        "control_type":  "Button",
+        "localized_control_type":  "button",
+        "name":  "Project.zip",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Invoke"
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  false,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       22,
+                       544,
+                       50,
+                       20
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane",
+        "control_type":  "Text",
+        "localized_control_type":  "text",
+        "name":  "›",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Invoke",
+                         "Text"
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       79,
+                       546,
+                       3,
+                       16
+                   ],
+        "interactive":  false,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane",
+        "control_type":  "Text",
+        "localized_control_type":  "text",
+        "name":  "Figures.csv",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Invoke",
+                         "Text"
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       89,
+                       546,
+                       52,
+                       15
+                   ],
+        "interactive":  false,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  1,
+        "path":  "Window “*Project.zip - ArcForge”",
+        "control_type":  "Pane",
+        "localized_control_type":  "region",
+        "name":  "",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  null,
+        "interactive":  false,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane",
+        "control_type":  "Button",
+        "localized_control_type":  "button",
+        "name":  "Back",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Invoke"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  false,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       22,
+                       127,
+                       29,
+                       27
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane",
+        "control_type":  "Button",
+        "localized_control_type":  "button",
+        "name":  "Forward",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Invoke"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  false,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       58,
+                       127,
+                       29,
+                       27
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane",
+        "control_type":  "Button",
+        "localized_control_type":  "button",
+        "name":  "Project.zip",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Invoke"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  false,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       107,
+                       130,
+                       54,
+                       20
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane",
+        "control_type":  "Text",
+        "localized_control_type":  "text",
+        "name":  "Outline",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Invoke",
+                         "Text"
+                     ],
+        "keyboard_focusable":  false,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       930,
+                       132,
+                       39,
+                       16
+                   ],
+        "interactive":  false,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  2,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane",
+        "control_type":  "Tree",
+        "localized_control_type":  "tree",
+        "name":  "Archive contents",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Selection"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       22,
+                       165,
+                       948,
+                       371
+                   ],
+        "interactive":  false,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  3,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane \u003e Tree “Archive contents”",
+        "control_type":  "DataItem",
+        "localized_control_type":  "column header",
+        "name":  "Name",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Invoke"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       22,
+                       165,
+                       564,
+                       27
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  3,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane \u003e Tree “Archive contents”",
+        "control_type":  "DataItem",
+        "localized_control_type":  "column header",
+        "name":  "Modified",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Invoke"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       594,
+                       165,
+                       156,
+                       27
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  3,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane \u003e Tree “Archive contents”",
+        "control_type":  "DataItem",
+        "localized_control_type":  "column header",
+        "name":  "Size",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Invoke"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       758,
+                       165,
+                       60,
+                       27
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  3,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane \u003e Tree “Archive contents”",
+        "control_type":  "DataItem",
+        "localized_control_type":  "column header",
+        "name":  "Kind",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Invoke"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       826,
+                       165,
+                       84,
+                       27
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  3,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane \u003e Tree “Archive contents”",
+        "control_type":  "DataItem",
+        "localized_control_type":  "column header",
+        "name":  "Ratio",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "Invoke"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  true,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       918,
+                       165,
+                       48,
+                       27
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ]
+    },
+    {
+        "depth":  3,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane \u003e Tree “Archive contents”",
+        "control_type":  "TreeItem",
+        "localized_control_type":  "tree item",
+        "name":  "Figures.csv, Renamed from Table.csv",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "SelectionItem",
+                         "ExpandCollapse"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  false,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       22,
+                       192,
+                       948,
+                       24
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ],
+        "selected":  true,
+        "expand_state":  "LeafNode"
+    },
+    {
+        "depth":  3,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane \u003e Tree “Archive contents”",
+        "control_type":  "TreeItem",
+        "localized_control_type":  "tree item",
+        "name":  "Notes.txt",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "SelectionItem",
+                         "ExpandCollapse"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  false,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       22,
+                       216,
+                       948,
+                       24
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ],
+        "selected":  false,
+        "expand_state":  "LeafNode"
+    },
+    {
+        "depth":  3,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane \u003e Tree “Archive contents”",
+        "control_type":  "TreeItem",
+        "localized_control_type":  "tree item",
+        "name":  "Plan.txt",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "SelectionItem",
+                         "ExpandCollapse"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  false,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       22,
+                       240,
+                       948,
+                       24
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ],
+        "selected":  false,
+        "expand_state":  "LeafNode"
+    },
+    {
+        "depth":  3,
+        "path":  "Window “*Project.zip - ArcForge” \u003e Pane \u003e Tree “Archive contents”",
+        "control_type":  "TreeItem",
+        "localized_control_type":  "tree item",
+        "name":  "Report.txt",
+        "automation_id":  null,
+        "class_name":  null,
+        "framework_id":  "AccessKit",
+        "patterns":  [
+                         "SelectionItem",
+                         "ExpandCollapse"
+                     ],
+        "keyboard_focusable":  true,
+        "enabled":  false,
+        "offscreen":  false,
+        "has_keyboard_focus":  false,
+        "bounds":  [
+                       22,
+                       264,
+                       948,
+                       24
+                   ],
+        "interactive":  true,
+        "findings":  [
+
+                     ],
+        "selected":  false,
+        "expand_state":  "LeafNode"
+    }
+]

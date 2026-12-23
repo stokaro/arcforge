@@ -709,13 +709,32 @@ mod windows_alerts {
                 AlertKind::Error => AlertIcon::Error,
             },
         };
+        let answer = |answer| match answer {
+            Answer::Button(index) => NativeAlertAnswer::Action(index),
+            Answer::Cancel => NativeAlertAnswer::Cancel,
+            Answer::Unavailable(reason) => NativeAlertAnswer::Unavailable(reason),
+        };
+        // The dialog that Notepad shows, for the alerts that fit into it.
+        #[cfg(feature = "winui")]
+        if let Some(owner) = owner
+            && arcforge_platform_windows::winui::can_ask(&request)
+        {
+            return arcforge_ui_egui::answer_from_callback(move |done| {
+                arcforge_platform_windows::winui::show_dialog(
+                    owner,
+                    &request,
+                    alert.close_requested,
+                    move |chosen| done(answer(chosen)),
+                )
+            });
+        }
         // TaskDialogIndirect runs its own modal loop until the user answers.
         answer_on_thread(move || {
-            match show_alert(&request, owner, alert.close_requested.as_deref()) {
-                Answer::Button(index) => NativeAlertAnswer::Action(index),
-                Answer::Cancel => NativeAlertAnswer::Cancel,
-                Answer::Unavailable(reason) => NativeAlertAnswer::Unavailable(reason),
-            }
+            answer(show_alert(
+                &request,
+                owner,
+                alert.close_requested.as_deref(),
+            ))
         })
     }
 
@@ -900,6 +919,36 @@ fn linux_drop_files(
 }
 
 impl NativeShell {
+    /// Whether menu commands wait for the window's interface pass, and
+    /// whether one of them needs the window on the screen.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn waiting_commands(&self) -> Option<bool> {
+        self.inner.as_ref()?.waiting_commands()
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn forget_commands(&self) {
+        if let Some(shell) = &self.inner {
+            shell.forget_commands();
+        }
+    }
+
+    /// Whether the menu bar sends its commands to this window.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn shows_menus(&self) -> bool {
+        self.inner.as_ref().is_some_and(|shell| shell.shows_menus())
+    }
+
+    /// Let the menu bar send its commands to this window. False before the
+    /// window has been on the screen.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn show_menus(&self) -> bool {
+        self.inner
+            .as_ref()
+            .map(|shell| shell.show_menus())
+            .is_some()
+    }
+
     #[cfg(windows)]
     pub(crate) fn bind_archive_window(
         &mut self,
@@ -1143,7 +1192,11 @@ impl NativeShell {
                         frame,
                         edition,
                         viewport == eframe::egui::ViewportId::ROOT,
-                        move || repaint.request_repaint_of(viewport),
+                        move || {
+                            repaint.request_repaint_of(viewport);
+                            // The first window acts for one that is not seen.
+                            repaint.request_repaint_of(eframe::egui::ViewportId::ROOT);
+                        },
                     )
                 };
                 match attached {
@@ -1879,7 +1932,11 @@ impl NativeShell {
                         "arcforge native capture: menu requested pass={}",
                         requested.0
                     );
-                    arcforge_platform_windows::open_menu(arcforge_platform_windows::MenuRequest {
+                    #[cfg(feature = "winui")]
+                    use crate::winui_trial::open_menu;
+                    #[cfg(not(feature = "winui"))]
+                    use arcforge_platform_windows::open_menu;
+                    open_menu(arcforge_platform_windows::MenuRequest {
                         owner,
                         items: windows_menu(&menu.entries, menu.show_shortcuts.then_some(context)),
                         point: (

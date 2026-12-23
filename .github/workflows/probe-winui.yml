@@ -1,0 +1,178 @@
+name: Host WinUI in the ArcForge window
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bindings:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt
+      - name: Get the metadata and the runtime
+        run: ./research/winui/fetch.ps1 -Output "$env:RUNNER_TEMP/winui" -Runtime x64
+      - name: List the metadata and the runtime
+        run: |
+          Get-ChildItem "$env:RUNNER_TEMP/winui/metadata" | Select-Object Name, Length
+          Get-ChildItem "$env:RUNNER_TEMP/winui/runtime" -File | Select-Object Name, Length
+          (Get-ChildItem "$env:RUNNER_TEMP/winui/runtime" -Recurse -File | Measure-Object Length -Sum).Sum
+      - name: Write the bindings
+        run: |
+          cargo +1.100.1 run --manifest-path research/winui/bindings/Cargo.toml -- `
+            "$env:RUNNER_TEMP/winui/metadata" research/winui/bindings/filter.txt "$env:RUNNER_TEMP/winui/bindings.rs"
+      - name: Compare with the bindings in the repository
+        run: |
+          $ours = [IO.File]::ReadAllText('crates/platform-windows/src/windows/winui/bindings.rs') -replace "`r", ''
+          $new = [IO.File]::ReadAllText("$env:RUNNER_TEMP/winui/bindings.rs") -replace "`r", ''
+          if ($ours -cne $new) { throw 'The bindings in the repository are not those of the filter.' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: winui-bindings
+          path: |
+            ${{ runner.temp }}/winui/bindings.rs
+            ${{ runner.temp }}/winui/packages.json
+            ${{ runner.temp }}/winui/runtime/*.xml
+            ${{ runner.temp }}/winui/packages/**/*icense*
+            ${{ runner.temp }}/winui/packages/**/*NOTICE*
+            research/winui/bindings/Cargo.lock
+          retention-days: 7
+
+  surfaces:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            architecture: x64
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            architecture: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      TARGET: ${{ matrix.target }}
+      ARCFORGE_WINUI_EXPECTED: winui
+      ARCFORGE_WINUI_APPEARANCE: light
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal --target $env:TARGET
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: winui-${{ matrix.target }}
+          save-if: false
+      - name: Get the runtime
+        run: |
+          ./research/winui/fetch.ps1 -Output "$env:RUNNER_TEMP/winui" -Runtime ${{ matrix.architecture }}
+          ./research/winui/manifest.ps1 "$env:RUNNER_TEMP/winui/runtime" "$env:RUNNER_TEMP/winui/classes.manifest"
+      - name: Build for an installed runtime
+        run: |
+          cargo +1.100.1 build --locked -p arcforge --features winui --target $env:TARGET
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/installed" | Out-Null
+          Copy-Item "target/$env:TARGET/debug/arcforge.exe" "$env:RUNNER_TEMP/installed/"
+      - name: Build with the runtime beside the program
+        env:
+          ARCFORGE_WINUI_MANIFEST: ${{ runner.temp }}/winui/classes.manifest
+        run: cargo +1.100.1 build --locked -p arcforge --features winui --target $env:TARGET
+      - name: Prepare the native GUI renderer
+        run: |
+          ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+          $debug = "target/$env:TARGET/debug"
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/beside" | Out-Null
+          Copy-Item "$debug/arcforge.exe" "$env:RUNNER_TEMP/beside/"
+          foreach ($folder in 'beside', 'installed') {
+            Get-ChildItem $debug -Filter *.dll | Copy-Item -Destination "$env:RUNNER_TEMP/$folder/" -Force
+          }
+          Copy-Item "$env:RUNNER_TEMP/winui/runtime/*" "$env:RUNNER_TEMP/beside/" -Recurse -Force -Exclude AppxManifest.xml, AppxBlockMap.xml, AppxSignature.p7x, '*Content_Types*.xml', AppxMetadata, *.winmd
+      - name: Runtime beside the program, light
+        if: always() && !cancelled()
+        env:
+          ARCFORGE_WINUI_APPLICATION: ${{ runner.temp }}/beside/arcforge.exe
+        run: ./scripts/run_windows_native_desktop.ps1 -Check WinUI -Output "$env:RUNNER_TEMP/trial/beside-light"
+      - name: Runtime beside the program, dark
+        if: always() && !cancelled()
+        env:
+          ARCFORGE_WINUI_APPLICATION: ${{ runner.temp }}/beside/arcforge.exe
+          ARCFORGE_WINUI_APPEARANCE: dark
+        run: ./scripts/run_windows_native_desktop.ps1 -Check WinUI -Output "$env:RUNNER_TEMP/trial/beside-dark"
+      # What ArcForge would have to carry: the libraries that the first run
+      # loaded, the resources of the controls, and what else a start needs.
+      - name: Only the needed files beside the program
+        if: always() && !cancelled()
+        env:
+          ARCFORGE_WINUI_APPLICATION: ${{ runner.temp }}/small/arcforge.exe
+        run: |
+          $whole = "$env:RUNNER_TEMP/winui/runtime"
+          $small = "$env:RUNNER_TEMP/small"
+          $seen = (Get-Content "$env:RUNNER_TEMP/trial/beside-light/replay.json" -Raw | ConvertFrom-Json).steps.modules.seen
+          $loaded = @($seen | ForEach-Object { ($_ -split ' ')[0] })
+          ./research/winui/needed.ps1 "$env:RUNNER_TEMP/beside" $whole $loaded $small
+          $runtime = (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/small-runtime").FullName
+          Get-ChildItem $small -Recurse -File | ForEach-Object {
+            $name = [IO.Path]::GetRelativePath($small, $_.FullName)
+            if (Test-Path "$whole/$name") {
+              $null = New-Item -ItemType Directory -Force (Split-Path "$runtime/$name")
+              Copy-Item $_.FullName "$runtime/$name"
+            }
+          }
+          Compress-Archive "$runtime/*" "$env:RUNNER_TEMP/small-runtime.zip" -CompressionLevel Optimal
+          $sizes = [ordered]@{
+            files = @(Get-ChildItem $runtime -Recurse -File | ForEach-Object { "$([IO.Path]::GetRelativePath($runtime, $_.FullName)) $($_.Length)" })
+            installed = (Get-ChildItem $runtime -Recurse -File | Measure-Object Length -Sum).Sum
+            zip = (Get-Item "$env:RUNNER_TEMP/small-runtime.zip").Length
+            whole_package = (Get-ChildItem "$env:RUNNER_TEMP/winui/runtime" -Recurse -File | Measure-Object Length -Sum).Sum
+          }
+          $sizes | ConvertTo-Json | Tee-Object "$env:RUNNER_TEMP/trial/sizes.json"
+          ./scripts/run_windows_native_desktop.ps1 -Check WinUI -Output "$env:RUNNER_TEMP/trial/small"
+      # The ARM64 image has applications that hold the runtime, so it cannot be
+      # removed there.
+      - name: No runtime
+        if: always() && !cancelled() && matrix.architecture == 'x64'
+        env:
+          ARCFORGE_WINUI_APPLICATION: ${{ runner.temp }}/installed/arcforge.exe
+          ARCFORGE_WINUI_EXPECTED: win32
+        run: |
+          # Some runner images bring a runtime.
+          Get-AppxPackage *WindowsAppRuntime* | Select-Object -ExpandProperty PackageFullName
+          Get-AppxPackage Microsoft.WindowsAppRuntime.2* | Remove-AppxPackage
+          ./scripts/run_windows_native_desktop.ps1 -Check WinUI -Output "$env:RUNNER_TEMP/trial/none"
+      - name: Installed runtime
+        if: always() && !cancelled()
+        env:
+          ARCFORGE_WINUI_APPLICATION: ${{ runner.temp }}/installed/arcforge.exe
+        run: |
+          $package = Get-ChildItem "$env:RUNNER_TEMP/winui/packages" -Recurse -Filter Microsoft.WindowsAppRuntime.2.msix |
+            Where-Object { $_.Directory.Name -eq 'win10-${{ matrix.architecture }}' }
+          $installed = Get-AppxPackage Microsoft.WindowsAppRuntime.2 |
+            Where-Object { "$($_.Architecture)" -eq '${{ matrix.architecture }}' -and [version]$_.Version -ge [version]'2.7.2.0' }
+          if (-not $installed) { Add-AppxPackage $package.FullName }
+          Get-AppxPackage *WindowsAppRuntime* | Select-Object PackageFullName
+          ./scripts/run_windows_native_desktop.ps1 -Check WinUI -Output "$env:RUNNER_TEMP/trial/installed"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: winui-trial-${{ matrix.architecture }}
+          path: |
+            ${{ runner.temp }}/trial/**/*.png
+            ${{ runner.temp }}/trial/**/*.json
+            ${{ runner.temp }}/trial/**/*.log
+            ${{ runner.temp }}/ArcForgeCapture-*/*.log
+          retention-days: 7

@@ -1,0 +1,12 @@
+[package]
+name = "winui-bindings"
+description = "Writes the WinUI bindings of arcforge-platform-windows"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+windows-bindgen = "=0.104.0"
+
+[workspace]

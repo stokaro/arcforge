@@ -62,6 +62,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Archive column keyboard menu](column-keyboard-menu/README.md) | Openbox X11 at 2.4× app zoom, keyboard focus, scroll to Method, and retained file selection |
 | [Archive column settings](archive-column-settings/README.md) | Outline sorting, folders first, manual divider drag, and restored width on a real desktop |
 | [Linux compact View popup](linux-compact-menu/README.md) | Scrollbar, arrow-key navigation, and Settings command dispatch at 2.4× app zoom on GNOME Wayland |
+| [WinUI controls in the ArcForge window](winui/README.md) | Research build for Windows: a WinUI dialog, row menu and command bar in light and dark mode on x64 and ARM64, with the UI Automation tree of the dialog |
 | [Compact toolbar overflow](compact-toolbar-overflow/README.md) | Native overflow on macOS and Windows, with keyboard command focus and retained selection on GNOME and Plasma |
 | [Settings on Linux](linux-settings-menu/README.md) | Configure ArcForge on Plasma in both Breeze themes, and Edit > Preferences on X11 |
 | [Linux archive preview study](linux-archive-preview/README.md) | Sushi's GTK hierarchy inside Files, handler order, limits and stock Dolphin folder navigation on Ubuntu 26.10 |

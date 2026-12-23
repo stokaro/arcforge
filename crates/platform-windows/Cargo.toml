@@ -10,6 +10,8 @@ repository.workspace = true
 
 [features]
 native-capture = []
+# A prototype of WinUI controls in the ArcForge window (#965).
+winui = ["dep:xaml-collections", "dep:xaml-core", "dep:xaml-future"]
 
 [target.'cfg(windows)'.dependencies]
 # What a secondary window shows. `windows/form.rs` draws it.
@@ -23,7 +25,11 @@ windows-api = { package = "windows", version = "=0.62.2", features = ["Win32_Fou
 # The `implement` macro of windows-api names this crate in the code it
 # generates, for the Save dialog's event sink.
 windows-core = "=0.62.2"
-windows-sys = { version = "0.61", features = ["Wdk_System_SystemServices", "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Recovery", "Win32_System_Registry", "Win32_System_Shutdown", "Win32_System_StationsAndDesktops", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input_Ime", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Wdk_System_SystemServices", "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Recovery", "Win32_System_Registry", "Win32_System_Shutdown", "Win32_System_StationsAndDesktops", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input_Ime", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_Pointer", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
+# The generated WinUI bindings need newer releases than `windows-api` does.
+xaml-collections = { package = "windows-collections", version = "=0.101.0", optional = true }
+xaml-core = { package = "windows-core", version = "=0.101.0", default-features = false, features = ["std"], optional = true }
+xaml-future = { package = "windows-future", version = "=0.101.0", optional = true }
 
 [dev-dependencies]
 arcforge-form.workspace = true

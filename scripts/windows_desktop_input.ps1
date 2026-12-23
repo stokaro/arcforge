@@ -169,6 +169,11 @@ public static class ArcForgeDesktop
 
     public static void Close(IntPtr hwnd) { PostMessage(hwnd, 0x0010, IntPtr.Zero, IntPtr.Zero); }
 
+    // The Minimize command of the window, as its caption button sends it.
+    public static void Minimize(IntPtr hwnd) { PostMessage(hwnd, 0x0112, new IntPtr(0xF020), IntPtr.Zero); }
+
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
+
     static IntPtr Layout(IntPtr hwnd)
     {
         return GetKeyboardLayout(GetWindowThreadProcessId(hwnd, out _));

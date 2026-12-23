@@ -1,0 +1,87 @@
+// The application object, which gives the controls their styles.
+Microsoft::UI::Xaml::Application::{CreateInstance, Current}
+Microsoft::UI::Xaml::IApplication::get_Resources
+Microsoft::UI::Xaml::IApplicationOverrides::{}
+Microsoft::UI::Xaml::IResourceDictionary::get_MergedDictionaries
+Microsoft::UI::Xaml::Controls::XamlControlsResources::CreateInstance
+Microsoft::UI::Xaml::Markup::IXamlMetadataProvider
+Microsoft::UI::Xaml::Markup::IXamlType::{}
+Microsoft::UI::Xaml::XamlTypeInfo::XamlControlsXamlMetaDataProvider
+
+// The thread.
+Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread
+Microsoft::UI::Dispatching::DispatcherQueueController::CreateOnCurrentThread
+Microsoft::UI::Dispatching::IDispatcherQueue::TryEnqueueWithPriority
+Microsoft::UI::Dispatching::IDispatcherQueueController::get_DispatcherQueue
+Microsoft::UI::Dispatching::IDispatcherQueueController2::ShutdownQueue
+Microsoft::UI::Dispatching::DispatcherQueuePriority::{High, Low, Normal}
+Microsoft::UI::Xaml::Hosting::WindowsXamlManager::InitializeForCurrentThread
+
+// An island in a window of another framework.
+Microsoft::UI::WindowId
+Microsoft::UI::Content::ContentSizePolicy::{None, ResizeContentToParentWindow}
+Microsoft::UI::Content::IContentSiteBridge::{}
+Microsoft::UI::Content::IDesktopSiteBridge::{get_WindowId, Enable, Disable, Show, Hide, MoveAndResize, MoveInZOrderAtTop}
+Microsoft::UI::Content::IDesktopChildSiteBridge::put_ResizePolicy
+Microsoft::UI::Xaml::Hosting::DesktopWindowXamlSource::CreateInstance
+Microsoft::UI::Xaml::Hosting::IDesktopWindowXamlSource::{Initialize, get_SiteBridge, get_Content, put_Content, get_HasFocus, NavigateFocus, add_TakeFocusRequested, add_GotFocus}
+Microsoft::UI::Xaml::Hosting::IDesktopWindowXamlSource2::put_ShouldConstrainPopupsToWorkArea
+Microsoft::UI::Xaml::Hosting::IDesktopWindowXamlSourceTakeFocusRequestedEventArgs::get_Request
+Microsoft::UI::Xaml::Hosting::XamlSourceFocusNavigationRequest::CreateInstance
+Microsoft::UI::Xaml::Hosting::IXamlSourceFocusNavigationRequestFactory::CreateInstance
+Microsoft::UI::Xaml::Hosting::IXamlSourceFocusNavigationRequest::get_Reason
+Microsoft::UI::Xaml::Hosting::XamlSourceFocusNavigationReason::{First, Last, Programmatic, Restore}
+
+// Elements.
+Microsoft::UI::Xaml::ElementTheme::{Dark, Default, Light}
+Microsoft::UI::Xaml::FocusState::{Keyboard, Pointer, Programmatic}
+Microsoft::UI::Xaml::HorizontalAlignment::{Left, Stretch}
+Microsoft::UI::Xaml::VerticalAlignment::{Stretch, Top}
+Microsoft::UI::Xaml::IUIElement::{Focus, get_XamlRoot, put_AccessKey, put_XamlRoot}
+Microsoft::UI::Xaml::IFrameworkElement::{add_Loaded, get_ActualHeight, get_ActualWidth, get_RequestedTheme, put_Height, put_HorizontalAlignment, put_Margin, put_RequestedTheme, put_VerticalAlignment, put_Width}
+Microsoft::UI::Xaml::IXamlRoot::{get_RasterizationScale}
+Microsoft::UI::Xaml::Controls::Grid::CreateInstance
+Microsoft::UI::Xaml::Controls::IPanel::{get_Children, put_Background}
+Microsoft::UI::Xaml::Controls::IContentControl::put_Content
+Microsoft::UI::Xaml::Controls::IControl::put_IsEnabled
+
+// The dialog.
+Microsoft::UI::Xaml::Controls::ContentDialog::CreateInstance
+Microsoft::UI::Xaml::Controls::ContentDialogButton::{Close, None, Primary, Secondary}
+Microsoft::UI::Xaml::Controls::ContentDialogResult::{None, Primary, Secondary}
+Microsoft::UI::Xaml::Controls::IContentDialog::{add_Closed, add_Opened, Hide, put_CloseButtonText, put_DefaultButton, put_PrimaryButtonText, put_SecondaryButtonText, put_Title, ShowAsync}
+Microsoft::UI::Xaml::Controls::IContentDialogClosedEventArgs::get_Result
+
+// The menu.
+Microsoft::UI::Xaml::Controls::MenuFlyout::CreateInstance
+Microsoft::UI::Xaml::Controls::MenuFlyoutItem::CreateInstance
+Microsoft::UI::Xaml::Controls::MenuFlyoutSeparator::CreateInstance
+Microsoft::UI::Xaml::Controls::MenuFlyoutSubItem::CreateInstance
+Microsoft::UI::Xaml::Controls::ToggleMenuFlyoutItem::CreateInstance
+Microsoft::UI::Xaml::Controls::IMenuFlyout::{get_Items, ShowAt}
+Microsoft::UI::Xaml::Controls::IMenuFlyoutItem::{add_Click, put_Text, put_KeyboardAcceleratorTextOverride}
+Microsoft::UI::Xaml::Controls::IMenuFlyoutSubItem::{get_Items, put_Text}
+Microsoft::UI::Xaml::Controls::IToggleMenuFlyoutItem::put_IsChecked
+Microsoft::UI::Xaml::Controls::RadioMenuFlyoutItem::CreateInstance
+Microsoft::UI::Xaml::Controls::IRadioMenuFlyoutItem::put_IsChecked
+Microsoft::UI::Xaml::Controls::Primitives::IFlyoutBase::{add_Closed, add_Opened, Hide, get_IsOpen, put_ShouldConstrainToRootBounds, put_XamlRoot}
+
+// The command strip.
+Microsoft::UI::Xaml::Controls::AppBarButton::CreateInstance
+Microsoft::UI::Xaml::Controls::AppBarSeparator::CreateInstance
+Microsoft::UI::Xaml::Controls::CommandBar::CreateInstance
+Microsoft::UI::Xaml::Controls::CommandBarDefaultLabelPosition::{Bottom, Collapsed, Right}
+Microsoft::UI::Xaml::Controls::FontIcon::CreateInstance
+Microsoft::UI::Xaml::Controls::IAppBarButton::{put_Icon, put_Label}
+Microsoft::UI::Xaml::Controls::ICommandBar::{get_PrimaryCommands, get_SecondaryCommands, put_DefaultLabelPosition}
+Microsoft::UI::Xaml::Controls::IFontIcon::put_Glyph
+Microsoft::UI::Xaml::Media::SolidColorBrush::CreateInstanceWithColor
+Microsoft::UI::Xaml::Media::ISolidColorBrush::put_Color
+Microsoft::UI::Xaml::Controls::Primitives::IButtonBase::add_Click
+
+// Strings in properties of the type Object.
+Windows::Foundation::IPropertyValueStatics::CreateString
+Windows::Foundation::PropertyValue::CreateString
+
+// What holds a window or a thread until it is closed.
+Windows::Foundation::IClosable::Close
