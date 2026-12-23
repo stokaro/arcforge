@@ -53,6 +53,19 @@ pub(in crate::archive) fn not_granted(error: &io::Error) -> bool {
     cfg!(target_os = "macos") && error.raw_os_error() == Some(EPERM) && has_files_only()
 }
 
+/// Remove the staged file `name` from `stage`. Once such a file is linked
+/// under its final name too, the App Sandbox can refuse the removal for a
+/// moment; the next try works (#983).
+pub(in crate::archive) fn remove_staged(stage: &Dir, name: &Path) -> io::Result<()> {
+    let mut tries = 1;
+    loop {
+        match stage.remove_file(name) {
+            Err(error) if not_granted(&error) && tries < 5 => tries += 1,
+            result => return result,
+        }
+    }
+}
+
 /// Open the folder at `path` to use files in it by name. In the App
 /// Sandbox that may be all the result can do: listing it, or using a file
 /// the user did not choose, is refused.

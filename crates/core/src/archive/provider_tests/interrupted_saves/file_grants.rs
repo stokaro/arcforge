@@ -100,7 +100,11 @@ fn helper_with_file_grants() {
     if case != "extract" {
         assert!(!made.is_empty(), "the saves staged elsewhere");
     }
-    let left: Vec<_> = made.iter().filter(|path| path.exists()).collect();
+    let left: Vec<_> = made
+        .iter()
+        .filter(|path| path.exists())
+        .map(|path| (path, fs::read_dir(path).map(Iterator::collect::<Vec<_>>)))
+        .collect();
     assert!(left.is_empty(), "{left:?}");
     println!("CASE DONE");
 }
