@@ -54,7 +54,7 @@ if ($Runtime) {
     $folder = Get-Package $id $parts[$id]
     $target = (New-Item -ItemType Directory -Force (Join-Path $Output 'runtime')).FullName
     $package = Get-ChildItem $folder -Recurse -Filter 'Microsoft.WindowsAppRuntime.2.msix' |
-        Where-Object FullName -Match "win10-$Runtime"
+        Where-Object { $_.Directory.Name -eq "win10-$Runtime" }
     [IO.Compression.ZipFile]::ExtractToDirectory($package.FullName, $target)
 }
 $packages | ConvertTo-Json | Tee-Object (Join-Path $Output 'packages.json')

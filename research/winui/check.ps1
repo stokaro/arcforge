@@ -71,7 +71,7 @@ function Step([string]$Name, [scriptblock]$Work) {
         }
     }
     $report.steps[$Name] = $entry
-    "$Name : $($entry.result) $($entry.error)"
+    "$Name : $($entry.result) $($entry['error'])"
 }
 
 function Picture([string]$Name) {
@@ -110,6 +110,7 @@ try {
             if ($found -ne [IntPtr]::Zero -and (Find-Row $found 'Notes.txt')) { $found }
         } 60
         $elapsed = [math]::Round($clock.Elapsed.TotalMilliseconds)
+        [ArcForgeDesktop]::MoveIntoView($script:window, 8, 8)
         Start-Sleep -Milliseconds 1500
         Picture '01-window'
         [ordered]@{ first_rows_ms = $elapsed; private_mb = Memory }

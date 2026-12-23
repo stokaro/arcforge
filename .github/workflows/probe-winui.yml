@@ -78,6 +78,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: winui-${{ matrix.target }}
+          save-if: false
       - name: Get the runtime
         run: |
           ./research/winui/fetch.ps1 -Output "$env:RUNNER_TEMP/winui" -Runtime ${{ matrix.architecture }}
@@ -126,7 +127,7 @@ jobs:
           ARCFORGE_WINUI_APPLICATION: ${{ runner.temp }}/installed/arcforge.exe
         run: |
           $package = Get-ChildItem "$env:RUNNER_TEMP/winui/packages" -Recurse -Filter Microsoft.WindowsAppRuntime.2.msix |
-            Where-Object FullName -Match 'win10-${{ matrix.architecture }}'
+            Where-Object { $_.Directory.Name -eq 'win10-${{ matrix.architecture }}' }
           Add-AppxPackage $package.FullName
           Get-AppxPackage *WindowsAppRuntime* | Select-Object PackageFullName
           ./scripts/run_windows_native_desktop.ps1 -Check WinUI -Output "$env:RUNNER_TEMP/trial/installed"
