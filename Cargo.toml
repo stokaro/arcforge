@@ -26,8 +26,11 @@ arcforge-save-name = { path = "crates/save-name" }
 arcforge-quantum = { path = "crates/quantum", version = "=0.2.0-dev" }
 arcforge-sfx = { path = "crates/sfx-windows", version = "=0.2.0-dev" }
 arcforge-platform-linux = { path = "crates/platform-linux" }
-html5gum = { version = "=0.9.2", default-features = false }
-pulldown-cmark = { version = "=0.13.6", default-features = false }
+# The published libraries (core and the crates it needs) name the lowest
+# version of another project's crate, never an exact one, so that a program
+# that uses them can take a later one. Cargo.lock fixes what ArcForge builds.
+html5gum = { version = "0.9.2", default-features = false }
+pulldown-cmark = { version = "0.13.6", default-features = false }
 egui = { version = "=0.38.1", default-features = false, features = ["default_fonts"] }
 eframe = { version = "=0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "system_fonts", "wayland", "x11"] }
 image = { version = "=0.25.10", default-features = false, features = ["bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "tga", "tiff", "webp"] }
@@ -44,17 +47,17 @@ clap_complete = { version = "=4.6.12", default-features = false }
 anstyle-query = "=1.1.6"
 terminal_size = "=0.4.4"
 # The XDG Settings portal on Linux, with the features accesskit already uses.
-zbus = { version = "=5.19.0", default-features = false, features = ["async-io"] }
-async-io = "=2.6.0"
+zbus = { version = "5.19.0", default-features = false, features = ["async-io"] }
+async-io = "2.6.0"
 # The exported handle of a Wayland window (xdg-foreign), for a dialog of
 # another process to be transient for it.
 ashpd = { version = "=0.13.13", default-features = false, features = ["async-io", "raw_handle", "wayland"] }
-futures-lite = "=2.6.1"
+futures-lite = "2.6.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Deflate entries at levels 1 and 2 written by miniz_oxide called directly (#875).
 zip = { package = "arcforge-zip", path = "vendor/zip", version = "=9.8.3", default-features = false }
-sevenz-rust2 = { version = "=0.30.0", default-features = false }
+sevenz-rust2 = { version = "0.30.0", default-features = false }
 # The AES-256 layer of 7z blocks, which ArcForge decrypts itself. sevenz-rust2
 # encrypts with the same two crates.
 aes = { version = "0.9", default-features = false }
@@ -65,63 +68,63 @@ cbc = { version = "0.2", default-features = false }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs", "runtime_detection"] }
 # The same decoder, called directly for gzip members: flate2 does not say
 # where a Deflate block ends, and a later read starts at one (#955).
-zlib-rs = { version = "=0.6.9", default-features = false, features = ["std", "rust-allocator"] }
+zlib-rs = { version = "0.6.9", default-features = false, features = ["std", "rust-allocator"] }
 # The low Deflate levels, where zlib-rs writes larger or slower output,
 # called directly because flate2 builds one backend (#875). The version
 # flate2's own miniz_oxide backend uses, so the output is what ArcForge wrote
 # before.
-miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-alloc"] }
+miniz_oxide = { version = "0.9.1", default-features = false, features = ["with-alloc"] }
 crc32fast = "1"
 # LHA members, using the checked tree traversal from the legacy archive study.
-delharc = { version = "=0.8.0", default-features = false, features = ["std", "no-unsafe-assertions"] }
+delharc = { version = "0.8.0", default-features = false, features = ["std", "no-unsafe-assertions"] }
 # Standalone compressed streams (#80): pure-Rust codecs only.
 # bzip2 defaults to libbz2-rs-sys, the Rust port of libbzip2; no C library.
-bzip2 = "=0.6.1"
+bzip2 = "0.6.1"
 # Apple compression frames in standalone archives and installer payloads.
-ferrosys-lzfse = "=0.9.0"
-lz4_flex = { version = "=0.14.2", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }
+ferrosys-lzfse = "0.9.0"
+lz4_flex = { version = "0.14.2", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }
 # Without "optimization", lzma-rust2 forbids unsafe code.
 # Bound XZ dictionaries by the largest block window the indexes and headers describe.
 lzma-rust2 = { package = "arcforge-lzma-rust2", path = "vendor/lzma-rust2", version = "=0.26.0", default-features = false, features = ["std", "encoder", "lzip", "xz"] }
-ruzstd = { version = "=0.9.1", default-features = false, features = ["std", "hash"] }
+ruzstd = { version = "0.9.1", default-features = false, features = ["std", "hash"] }
 # The Zstandard encoder (#380): pure Rust, no unsafe code and no dependencies,
 # with frames that depend only on the input, the level and the settings.
-zstd-codec = { version = "=0.10.2", default-features = false, features = ["std"] }
+zstd-codec = { version = "0.10.2", default-features = false, features = ["std"] }
 # The Deflate64 and PPMd methods of ZIP (#77), both pure Rust. deflate64 forbids
 # unsafe code; ppmd-rust uses it for the memory of its model.
-deflate64 = { version = "=0.1.10", default-features = false }
-ppmd-rust = { version = "=1.5.0", default-features = false }
-brotli = { version = "=9.1.3", default-features = false, features = ["std"] }
+deflate64 = { version = "0.1.10", default-features = false }
+ppmd-rust = { version = "1.5.0", default-features = false }
+brotli = { version = "9.1.3", default-features = false, features = ["std"] }
 sha2 = "0.10"
-sha3 = { version = "=0.10.8", default-features = false }
+sha3 = { version = "0.10.8", default-features = false }
 # LZX folders of Microsoft cabinets (#86); no dependencies of its own.
-lzxd = { version = "=0.2.7", default-features = false }
+lzxd = { version = "0.2.7", default-features = false }
 # The digests and the table of contents of packages (#85).
-sha1 = { version = "=0.11.0", default-features = false }
-md-5 = { version = "=0.11.0", default-features = false }
-quick-xml = { version = "=0.41.0", default-features = false }
+sha1 = { version = "0.11.0", default-features = false }
+md-5 = { version = "0.11.0", default-features = false }
+quick-xml = { version = "0.41.0", default-features = false }
 same-file = "1.0.6"
-encoding_rs = "=0.8.44"
-cap-std = "=4.0.3"
-io-lifetimes = "=3.0.1"
-cap-fs-ext = "=4.0.3"
-rustix = { version = "=1.1.6", default-features = false, features = ["fs", "std"] }
-getrandom = "=0.4.3"
-caseless = "=0.2.2"
-unicode-normalization = "=0.1.26"
+encoding_rs = "0.8.44"
+cap-std = "4.0.3"
+io-lifetimes = "3.0.1"
+cap-fs-ext = "4.0.3"
+rustix = { version = "1.1.6", default-features = false, features = ["fs", "std"] }
+getrandom = "0.4.3"
+caseless = "0.2.2"
+unicode-normalization = "0.1.26"
 # Filter patterns (#47): one automaton for every pattern of a rule set, with a
 # bound on its size and matching time linear in the name.
-regex-automata = { version = "=0.4.19", default-features = false, features = ["std", "syntax", "meta", "nfa-pikevm", "hybrid", "unicode", "perf-inline", "perf-literal"] }
+regex-automata = { version = "0.4.19", default-features = false, features = ["std", "syntax", "meta", "nfa-pikevm", "hybrid", "unicode", "perf-inline", "perf-literal"] }
 skrifa = { version = "=0.44.0", default-features = false, features = ["std"] }
 # The system time zone for MS-DOS times, which are local times.
-jiff = { version = "=1.0.3", default-features = false, features = ["std", "tz-system", "tz-fat", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
+jiff = { version = "1.0.3", default-features = false, features = ["std", "tz-system", "tz-fat", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
 # RAR 1.3 to 7 (#5, #83): the arcforge branch of ArcForge's fork of rars. See
 # docs/reference/rars.md before changing the commit; `cargo xtask rars-pin`
 # checks it against the branch.
 rars = { package = "arcforge-rars", version = "=0.13.3", git = "https://github.com/stokaro/rars", rev = "62dd0719afac1d5cbf7a18bc34e8bb6ccbfcdfe2" }
 # Overwrites archive passwords with zeros when they are dropped (#49). Already
 # in the graph through rars, which uses it for its own keys.
-zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

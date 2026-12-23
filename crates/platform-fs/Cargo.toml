@@ -14,16 +14,16 @@ categories = ["filesystem", "os"]
 windows-sys = { version = "0.61", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Wdk_System_SystemServices", "Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_Memory", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 # The Recycle Bin, whose operation reports to a COM object of the caller.
 # The `implement` macro names windows-core in the code it generates.
-windows-api = { package = "windows", version = "=0.62.2", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
-windows-core = "=0.62.2"
+windows-api = { package = "windows", version = "0.62.2", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
+windows-core = "0.62.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The Trash and the folder for a replacement file, through Foundation and
 # without AppKit.
-objc2 = "=0.6.5"
-objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSDictionary", "NSError", "NSFileManager", "NSObject", "NSPathUtilities", "NSString", "NSURL"] }
+objc2 = "0.6.5"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSDictionary", "NSError", "NSFileManager", "NSObject", "NSPathUtilities", "NSString", "NSURL"] }
 # The login keychain's items, through CoreFoundation types.
-objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "CFArray", "CFBase", "CFData", "CFDictionary", "CFNumber", "CFString"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFArray", "CFBase", "CFData", "CFDictionary", "CFNumber", "CFString"] }
 
 # The Secret Service over the session bus, as the Settings portal is read.
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -33,7 +33,7 @@ rustix = { workspace = true, features = ["process"] }
 zbus.workspace = true
 
 [target.'cfg(target_os = "freebsd")'.dependencies]
-libc = "=0.2.191"
+libc = "0.2.191"
 
 [lints.rust]
 unsafe_code = "deny"
