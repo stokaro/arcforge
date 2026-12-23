@@ -1494,10 +1494,11 @@ fn an_inner_open_as_that_fails_stays_at_the_archive_around_it() {
         workspace
             .error
             .as_deref()
-            .is_some_and(|error| error.contains("changed on disk")),
+            .is_some_and(|error| error.contains("source changed")),
         "{:?}",
         workspace.error
     );
+    assert!(workspace.source_changed);
     assert_eq!(workspace.status, format!("“{}” was not opened.", disk[0]),);
 }
 
