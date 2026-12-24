@@ -255,7 +255,14 @@ fn create(folder: &Path) -> windows::core::Result<()> {
             },
             FileIdentity: identity.as_ptr().cast(),
             FileIdentityLength: 4,
-            Flags: CF_PLACEHOLDER_CREATE_FLAG_MARK_IN_SYNC,
+            // Windows refuses a folder that it would have to fill later: the
+            // policy of this root says that every folder is complete.
+            Flags: if data.is_dir() {
+                CF_PLACEHOLDER_CREATE_FLAG_MARK_IN_SYNC
+                    | CF_PLACEHOLDER_CREATE_FLAG_DISABLE_ON_DEMAND_POPULATION
+            } else {
+                CF_PLACEHOLDER_CREATE_FLAG_MARK_IN_SYNC
+            },
             ..Default::default()
         }];
         let mut count = 0;

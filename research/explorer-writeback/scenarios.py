@@ -115,6 +115,8 @@ def run(name, action, after=None, **options):
     results.append(record)
     print(json.dumps(record, ensure_ascii=True)[:1500], flush=True)
     (OUTPUT / "results.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
+    if len(results) == 1 and "failed" in record:
+        sys.exit("The first and simplest scenario failed.")
 
 
 # Calls that programs use to save.
