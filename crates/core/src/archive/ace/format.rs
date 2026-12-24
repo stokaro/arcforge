@@ -87,24 +87,28 @@ impl<'a> Fields<'a> {
         if flags & FLAG_COMMENT == 0 {
             return Ok(Comment::default());
         }
-        // The files do not depend on a comment that is damaged.
-        Ok(match blocks::comment(self.block()?) {
-            Ok(text) => Comment {
-                text,
-                damaged: false,
-            },
-            Err(_) => Comment {
-                text: Vec::new(),
-                damaged: true,
-            },
+        Ok(Comment {
+            packed: self.block()?.to_vec(),
         })
     }
 }
 
+/// A comment as the archive has it. Each file can have one, and 160 bytes can
+/// unpack to 32 KiB, so it is unpacked only when it is shown.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Comment {
-    pub text: Vec<u8>,
-    pub damaged: bool,
+    pub packed: Vec<u8>,
+}
+
+impl Comment {
+    /// The text, which is empty without a comment. It fails for a damaged
+    /// one, on which no file depends.
+    pub fn text(&self) -> Result<Vec<u8>, ArchiveError> {
+        if self.packed.is_empty() {
+            return Ok(Vec::new());
+        }
+        blocks::comment(&self.packed)
+    }
 }
 
 #[derive(Clone, Debug)]

@@ -70,6 +70,8 @@ pub(in crate::archive) trait MemberFormat:
     /// Whether ArcForge reads files that have a password.
     const PASSWORDS: bool = false;
     /// What a decoder keeps from one file to the next of the same pass.
+    /// `decode` takes out what it goes on from, and puts it back only when
+    /// the next file can use it, also after damage: the pass can go on then.
     type State: Default;
 
     /// `None` when there is no such entry.
@@ -867,8 +869,6 @@ impl<F: MemberFormat> EntryStream for Members<'_, F> {
         if !std::mem::take(&mut self.entry_error) {
             return false;
         }
-        // What the failed decoder kept is of no use to the next file.
-        self.state = F::State::default();
         self.failure = None;
         true
     }

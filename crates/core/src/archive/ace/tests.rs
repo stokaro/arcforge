@@ -15,6 +15,7 @@ use crate::archive::members::test_support::{
     Folder, cancel_inside, change_bytes, copy, detail, entry, extract_refusal, names,
     not_recognized_in_fixtures, open_with, opened, read, refused, test,
 };
+use crate::archive::members::{CHUNK, hex};
 use crate::archive::registry::{open_archive_for_preview, preview_entry};
 use crate::archive::{
     ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken,
@@ -241,6 +242,52 @@ fn ace_a_comment_that_is_damaged_does_not_stop_the_archive() {
     assert_eq!(read(&snapshot, 0).unwrap(), b"text");
 }
 
+/// A comment of 162 bytes with its length, which unpacks to 32,767: three
+/// times one letter, and matches of the greatest length.
+fn long_comment() -> Vec<u8> {
+    let start = [
+        0xa0, 0x00, 0x02, 0x1b, 0xff, 0xff, 0x7b, 0xef, 0xbd, 0x48, 0xbd, 0xf7, 0x9e, 0xfe, 0x98,
+        0xde, 0x7b, 0xef, 0xff, 0xff, 0xff, 0x7f,
+    ];
+    let end = [0x00, 0x00, 0xe0, 0xff];
+    let mut packed = start.to_vec();
+    packed.resize(162 - end.len(), 0xff);
+    packed.extend(end);
+    packed
+}
+
+/// Every file can have a comment that unpacks to 200 times its size.
+#[test]
+fn ace_comments_are_held_as_they_are_packed() {
+    let packed = long_comment();
+    let mut bytes = main_header(0, 0);
+    for name in [b"A.TXT", b"B.TXT"] {
+        let member = Member {
+            flags: 2,
+            ..Member::stored(name, b"text")
+        };
+        let comment = if name == b"A.TXT" {
+            &packed[..]
+        } else {
+            &[3, 0, 0xff, 0xff, 0xff]
+        };
+        bytes.extend(header(&[&member.body(false)[..], comment].concat()));
+        bytes.extend(b"text");
+    }
+    let (_folder, snapshot) = opened(&bytes);
+    assert_eq!(snapshot.entries[0].raw_comment_hex, hex(&packed[2..]));
+    let properties = snapshot.session.metadata_properties(Some(0));
+    assert_eq!(properties.decoded_comment.unwrap(), "a".repeat(32_767));
+    assert_eq!(detail(&snapshot, Some(0), "Comment"), None);
+    let properties = snapshot.session.metadata_properties(Some(1));
+    assert_eq!(properties.decoded_comment, None);
+    assert_eq!(
+        detail(&snapshot, Some(1), "Comment").as_deref(),
+        Some("Damaged, not shown")
+    );
+    assert_eq!(read(&snapshot, 1).unwrap(), b"text");
+}
+
 /// Reads the files of `snapshot` in `order` in one pass.
 fn in_order(snapshot: &ArchiveSnapshot, order: &[u64]) -> Vec<Vec<u8>> {
     let policy = FilenamePolicy::default();
@@ -298,6 +345,45 @@ fn ace_damage_in_a_solid_archive_is_named_and_later_files_are_tried() {
     let report = test(&snapshot);
     assert!(report.damaged >= 2, "{report:?}");
     assert!(report.bytes_verified >= 1500, "{report:?}");
+}
+
+/// The files after a damaged one go on from it. Starting again for each of
+/// them would decode the whole archive as often as it has damaged files.
+#[test]
+fn ace_a_solid_archive_is_decoded_once_after_damage() {
+    let data = vec![b'a'; 5000];
+    let names: Vec<String> = (0..50).map(|number| format!("{number}")).collect();
+    let member = |name| Member {
+        flags: SOLID,
+        ..Member::stored(name, &data)
+    };
+    let mut members: Vec<_> = names.iter().map(|name| member(name.as_bytes())).collect();
+    let good = 49;
+    for member in &mut members[..good] {
+        member.crc ^= 1;
+    }
+    let (_folder, snapshot) = opened(&archive_with(main_header(SOLID, 0), &members));
+    let policy = FilenamePolicy::default();
+    let limits = StreamLimits::user_started();
+    let token = CancellationToken::new();
+    let mut stream = snapshot
+        .session
+        .begin_stream(&policy, &limits, &token)
+        .unwrap();
+    for id in 0..members.len() as u64 {
+        let mut output = Vec::new();
+        let result = stream.copy_entry(id, &mut output, &mut |_| {});
+        if id == good as u64 {
+            result.unwrap();
+            assert_eq!(output, data);
+        } else {
+            assert!(invalid_archive(&result.unwrap_err()));
+            assert!(stream.resume_after_entry_error());
+        }
+    }
+    let totals = stream.finish().unwrap();
+    assert_eq!(totals.bytes_discarded, 0);
+    assert!(totals.bytes_read < 2 * 50 * 5000, "{totals:?}");
 }
 
 #[test]
@@ -577,6 +663,23 @@ fn ace_a_file_must_match_its_size_and_crc() {
     }
 }
 
+/// ACE 2.0 writes an empty file without packed data and with the CRC-32 of no
+/// bytes.
+#[test]
+fn ace_an_empty_file_is_checked_too() {
+    let mut wrong_crc = Member::stored(b"A.TXT", b"");
+    wrong_crc.crc = 0x1234_5678;
+    let mut with_data = Member::stored(b"A.TXT", b"");
+    with_data.packed = b"data";
+    for member in [wrong_crc, with_data] {
+        let (_folder, snapshot) = opened(&archive(&[member, Member::stored(b"B", b"")]));
+        let error = read(&snapshot, 0).unwrap_err();
+        assert!(invalid_archive(&error), "{error:?}");
+        assert_eq!(read(&snapshot, 1).unwrap(), b"");
+        assert_eq!(test(&snapshot).damaged, 1);
+    }
+}
+
 #[test]
 fn ace_unknown_methods_are_refused_by_name() {
     let mut later = Member::stored(b"LATER", b"later");
@@ -663,6 +766,28 @@ fn ace_the_decoder_asks_for_its_memory() {
                 );
             }
         }
+    }
+}
+
+/// A file of ACE 2 can hold a picture, which needs its rows in memory, also
+/// when a later file of the solid archive is read.
+#[test]
+fn ace_memory_for_a_picture_counts_for_the_files_after_it() {
+    let member = |name, method| Member {
+        flags: SOLID,
+        ..Member::packed(name, method, b"data", b"data")
+    };
+    let limits = StreamLimits {
+        decoder_memory: DecoderMemory::Background(8 + 4 * CHUNK as u64),
+        ..StreamLimits::user_started()
+    };
+    for (method, enough) in [(0, true), (1, true), (2, false)] {
+        let members = [member(b"A", method), member(b"B", 0)];
+        let (_folder, snapshot) = opened(&archive_with(main_header(SOLID, 0), &members));
+        let token = CancellationToken::new();
+        let result = copy(&snapshot, 1, &limits, &token, &mut io::sink());
+        let needed = matches!(result, Err(ArchiveError::MemoryNeeded { .. }));
+        assert_eq!(needed, !enough, "{method}: {result:?}");
     }
 }
 

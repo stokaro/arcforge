@@ -26,7 +26,8 @@ register `.ace` with the system.
 - **Dates** have no time zone. They are shown as written and not restored. The
   DOS attributes are shown.
 - **Comments** of the archive and of a file are shown as text when they are
-  ASCII or UTF-8. In another encoding, only their bytes are given.
+  ASCII or UTF-8. In another encoding, only their bytes are given. The bytes
+  of a file's comment are those in the archive, where it is packed.
 - **The note** in an archive of an unregistered ACE, `*UNREGISTERED VERSION*`, is
   shown in Info.
 - **Solid archives.** A file needs the ones before it. ArcForge decodes them and

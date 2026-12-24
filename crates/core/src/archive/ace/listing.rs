@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 
 use super::blocks::{self, BLOCKED, STORED};
 use super::cipher::Decrypt;
-use super::format::{self, Comment, Entry, Headers, Kind, Main, Next};
+use super::format::{self, Entry, Headers, Kind, Main, Next};
 use super::lz77::{DICTIONARY, Dictionary};
 use super::picture::LONGEST_ROW;
 use super::{FORMAT, METHODS, invalid};
@@ -68,12 +68,28 @@ struct File {
     before: u64,
     /// Whether one of them, or the file itself, has a password.
     protected: bool,
+    /// Whether one of them, or the file itself, can have a picture, which
+    /// needs memory for its rows.
+    blocked: bool,
 }
 
 impl File {
     /// Whether it has data that a later file of a solid archive can need.
     fn has_data(&self) -> bool {
         !self.header.is_directory() && self.header.size > 0
+    }
+
+    /// ACE gives an empty file the CRC-32 of no bytes and no packed data.
+    fn check_empty(&self) -> Result<(), ArchiveError> {
+        if self.header.is_directory() {
+            Ok(())
+        } else if self.packed() > 0 {
+            Err(invalid("a file with data has the size 0"))
+        } else if self.crc != format::crc32(b"") {
+            Err(invalid("a file does not match its CRC-32"))
+        } else {
+            Ok(())
+        }
     }
 
     fn method(&self) -> Option<&'static str> {
@@ -329,7 +345,7 @@ impl Opening<'_> {
                 }
                 Kind::Other { .. } => listed.records += 1,
                 Kind::File(header) => {
-                    self.metadata += 240 + (header.name.len() + header.comment.text.len()) as u64;
+                    self.metadata += 240 + (header.name.len() + header.comment.packed.len()) as u64;
                     if self.metadata > self.limits.max_metadata_bytes {
                         return Err(ArchiveError::LimitExceeded("ACE header bytes".into()));
                     }
@@ -355,6 +371,7 @@ impl Opening<'_> {
                         first: 0,
                         before: 0,
                         protected: false,
+                        blocked: false,
                         header,
                     });
                 }
@@ -454,18 +471,19 @@ impl Archive {
         // The file with data before the one that is looked at.
         let mut last: Option<usize> = None;
         for at in 0..files.len() {
-            let (first, before, protected) = match last {
+            let (first, before, protected, blocked) = match last {
                 Some(last) if files[at].has_data() && (solid || files[at].header.is_solid()) => {
                     let last = &files[last];
                     let before = last.before.saturating_add(last.header.size);
-                    (last.first, before, last.protected)
+                    (last.first, before, last.protected, last.blocked)
                 }
-                _ => (at, 0, false),
+                _ => (at, 0, false, false),
             };
             let file = &mut files[at];
             file.first = first;
             file.before = before;
             file.protected = protected || file.header.has_password() && file.has_data();
+            file.blocked = blocked || file.header.method == BLOCKED;
             if file.has_data() {
                 last = Some(at);
             }
@@ -529,7 +547,7 @@ impl Archive {
         let file = self.file(id).ok_or(ArchiveError::EntryNotFound(id))?;
         reader.check()?;
         if !file.has_data() {
-            return Ok(());
+            return file.check_empty();
         }
         let wanted = id as usize;
         // Where the dictionary is for a file after the first one that this
@@ -614,7 +632,7 @@ impl Archive {
                 None => format!("The file has {unlisted}."),
             });
         }
-        if self.main().comment.damaged {
+        if self.main().comment.text().is_err() {
             warnings.push("The comment of the archive is damaged and is not shown.".into());
         }
         warnings
@@ -775,7 +793,7 @@ fn details(file: &File) -> Vec<FormatDetail> {
     if header.has_security {
         detail("Windows access rights", "Recorded, not restored".into());
     }
-    if header.comment.damaged {
+    if header.comment.text().is_err() {
         detail("Comment", "Damaged, not shown".into());
     }
     details
@@ -799,7 +817,7 @@ fn entry(file: &File, id: EntryId, policy: &FilenamePolicy) -> ArchiveEntry {
         raw_local_name_hex: hex(&header.name),
         raw_extra_hex: String::new(),
         raw_local_extra_hex: String::new(),
-        raw_comment_hex: hex(&header.comment.text),
+        raw_comment_hex: hex(&header.comment.packed),
         flags: 0,
         local_flags: 0,
         compressed_size: file.packed(),
@@ -856,8 +874,7 @@ impl MemberFormat for Archive {
                 before: 0,
             });
         }
-        let needed = &self.files[file.first..=id as usize];
-        let rows = if needed.iter().any(|file| file.header.method == BLOCKED) {
+        let rows = if file.blocked {
             2 * u64::from(LONGEST_ROW)
         } else {
             0
@@ -909,8 +926,10 @@ impl MemberFormat for Archive {
 
     fn properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
         let file = entry.and_then(|id| self.file(id));
-        let Comment { text, .. } = file.map_or(&self.main().comment, |file| &file.header.comment);
-        let (decoded_comment, comment_encoding) = comment(text);
+        let packed = file.map_or(&self.main().comment, |file| &file.header.comment);
+        // `details` and `warnings` name a damaged one.
+        let text = packed.text().unwrap_or_default();
+        let (decoded_comment, comment_encoding) = comment(&text);
         let format_details = match file {
             None => self.facts(),
             Some(file) => details(file),
@@ -1041,7 +1060,7 @@ pub(super) fn open(
         entries,
         compressed_size: source.len(),
         uncompressed_size,
-        comment_hex: hex(&archive.main().comment.text),
+        comment_hex: hex(&archive.main().comment.text().unwrap_or_default()),
         warnings: archive.warnings(),
     };
     Ok(OpenedArchive {
