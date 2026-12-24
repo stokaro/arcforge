@@ -308,6 +308,7 @@ Exit codes:
 | --- | --- | --- |
 | Everything was done | 0 | stdout |
 | The archive work succeeded, an action was not done | 19 | stdout |
+| An extraction left out entries that ArcForge cannot read, so the source stays | 11 | stdout |
 | The archive work failed | The command's own code | stderr |
 | A signal stopped the actions | 130, 143 or 129 (the terminal closed) | stdout, with the finished archive |
 

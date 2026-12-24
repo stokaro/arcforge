@@ -26,8 +26,9 @@ pub(super) enum Presentation {
     Fallback,
 }
 
-pub(super) fn heading(status: ExtractionStatus) -> &'static str {
-    match status {
+pub(super) fn heading(report: &ExtractionReport) -> &'static str {
+    match report.status {
+        ExtractionStatus::Completed if report.unread() > 0 => "Some files were not extracted",
         ExtractionStatus::Completed => "Extraction complete",
         ExtractionStatus::Cancelled => "Extraction canceled",
         ExtractionStatus::Failed => "Extraction failed",
@@ -51,9 +52,22 @@ pub(super) fn planned_count(report: &ExtractionReport) -> String {
     )
 }
 
+/// How many files the report has no data of. The warnings say why.
+fn unread_line(report: &ExtractionReport) -> Option<String> {
+    let unread = report.unread();
+    (unread > 0).then(|| {
+        let verb = if unread == 1 { "was" } else { "were" };
+        format!(
+            "{} could not be read and {verb} left out",
+            counted(unread, "file", "files")
+        )
+    })
+}
+
 /// The counts of a report. They name no entry.
 pub(super) fn counts_lines(report: &ExtractionReport) -> Vec<String> {
     let mut lines = vec![result_counts(report), planned_count(report)];
+    lines.extend(unread_line(report));
     lines.extend(extract_into::report_counts(report));
     lines.extend(extract_into::report_apple_double(report));
     if report.download_mark == DownloadMarkOutcome::LeftOut {
@@ -144,8 +158,9 @@ impl ArchiveWorkspace {
         };
         match &self.extraction.state {
             ExtractionState::Finished(Ok(report)) => {
-                alert.question = heading(report.status).into();
+                alert.question = heading(report).into();
                 alert.kind = match report.status {
+                    ExtractionStatus::Completed if report.unread() > 0 => AlertKind::Warning,
                     ExtractionStatus::Completed => AlertKind::Information,
                     ExtractionStatus::Cancelled => AlertKind::Warning,
                     ExtractionStatus::Failed => AlertKind::Error,

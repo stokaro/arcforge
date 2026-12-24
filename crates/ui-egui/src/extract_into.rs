@@ -709,8 +709,10 @@ pub(super) fn report_counts(report: &ExtractionReport) -> Option<String> {
             "new names",
         ));
     }
-    if !report.skipped.is_empty() {
-        parts.push(format!("{} skipped", report.skipped.len()));
+    // Those that cannot be read have a line of their own.
+    let skipped = report.skipped.len() as u64 - report.unread();
+    if skipped > 0 {
+        parts.push(format!("{skipped} skipped"));
     }
     if report.directories_merged > 0 {
         parts.push(format!(

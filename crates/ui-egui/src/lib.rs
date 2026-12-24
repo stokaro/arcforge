@@ -13594,7 +13594,7 @@ impl ArchiveWorkspace {
                     });
                 }
                 ExtractionState::Finished(Ok(report)) => {
-                    ui.heading(extraction_report::heading(report.status));
+                    ui.heading(extraction_report::heading(report));
                     ui.add_space(8.0);
                     ui.label(native_path::display(&target));
                     for line in extraction_report::counts_lines(report) {

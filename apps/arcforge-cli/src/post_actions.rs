@@ -276,7 +276,13 @@ impl Actions {
                 let actions = prepared.without_result("no archive was written");
                 (lines, Box::new(actions), false)
             }
-            State::Ready(lines, actions) => (lines, actions, output.code == 0),
+            // An extraction that left out what it cannot read has a result,
+            // too. The actions see that it is not a full one.
+            State::Ready(lines, actions) => (
+                lines,
+                actions,
+                matches!(output.code, 0 | super::integrity::UNVERIFIED),
+            ),
         };
         if has_result {
             let mut progress = Progress::default();
@@ -293,7 +299,7 @@ impl Actions {
         let mut json = json!({"plan": self.plan, "succeeded": report.succeeded()});
         json["steps"] = json!(report.steps);
         let mut output = self.with(output, &json, &report_text(&lines, report));
-        if failed {
+        if failed && output.code == 0 {
             output.code = EXIT_CODE;
             if !self.json {
                 let _ = io::stderr().lock().write_all(

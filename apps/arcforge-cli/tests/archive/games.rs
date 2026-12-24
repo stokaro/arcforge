@@ -66,13 +66,28 @@ fn a_missing_numbered_file_of_a_vpk_is_named_and_the_rest_is_extracted() {
     assert!(text.contains("“v1_001.vpk”, which is missing"), "{text}");
 
     let destination = fixture.0.join("out");
-    let report = success(extract(&path, &destination, &[]));
+    let extracted = extract(&path, &destination, &[]);
+    assert_eq!(extracted.status.code(), Some(11));
+    let report: Value = serde_json::from_slice(&extracted.stdout).unwrap();
     let report = &report["data"]["report"];
+    assert_eq!(report["status"], "completed");
+    assert_eq!(report["skipped"][0]["reason"], "not_read");
     let text = report["warnings"].to_string();
     assert!(text.contains("cannot be extracted"), "{text}");
     assert!(text.contains("“v1_001.vpk”, which is missing"), "{text}");
     assert!(destination.join("text/readme.txt").is_file());
     assert!(!destination.join("data/big.bin").exists());
+
+    // The text does not claim that all of the archive is there (#1035).
+    let again = fixture.0.join("again");
+    let extracted = cli("extract", &path, &["--output", again.to_str().unwrap()]);
+    assert_eq!(extracted.status.code(), Some(11));
+    let text = String::from_utf8(extracted.stdout).unwrap();
+    assert!(
+        text.contains("Extraction finished without 1 entry that ArcForge cannot read."),
+        "{text}"
+    );
+    assert!(!text.contains("Data verified for all"), "{text}");
 
     // The file is read after it is put there.
     fs::copy(sample("v1_001.vpk"), fixture.0.join("v1_001.vpk")).unwrap();

@@ -315,6 +315,17 @@ pub struct ExtractionReport {
     pub apple_double: Vec<AppleDoubleOutcome>,
 }
 
+impl ExtractionReport {
+    /// How many entries were left out because their data cannot be read.
+    /// The extraction finished, but it is not a full one.
+    pub fn unread(&self) -> u64 {
+        self.skipped
+            .iter()
+            .filter(|output| output.reason == SkipReason::NotRead)
+            .count() as u64
+    }
+}
+
 /// Where extraction writes.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -2700,7 +2711,9 @@ fn unread_notes(snapshot: &ArchiveSnapshot, plan: &ExtractionPlan) -> Vec<String
         .iter()
         .take(REASONS)
         .map(|(reason, path, count)| {
-            let note = format!("“{path}” cannot be extracted: {reason}.");
+            // Some reasons are a clause and others whole sentences.
+            let end = if reason.ends_with('.') { "" } else { "." };
+            let note = format!("“{path}” cannot be extracted: {reason}{end}");
             match count - 1 {
                 0 => note,
                 1 => format!("{note} The same is true of 1 more file."),
