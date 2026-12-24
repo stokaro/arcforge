@@ -2837,12 +2837,12 @@
       "id": "lha/pm2",
       "provider": "lha-rs",
       "format": "lha",
-      "source": "tests/fixtures/lhasa-lha/pm2.pma",
-      "name": "pm2.pma",
+      "source": "tests/fixtures/lhasa-lha/comment.pma",
+      "name": "comment.pma",
       "creator": {"name": "PMarc 2 for MSX-DOS", "version": "2"},
-      "input_sha256": "4428e8d9d4e5f61aa7fd041fc6048cfdb64052eaf2776f8b23b9430f506e7979",
+      "input_sha256": "7e0875fcc3d331c6e483d2a1b5e640f797d021395780eba7aac7b6d9d5a34866",
       "expected_by": {"name": "lhasa", "version": "0.6.0"},
-      "entries": [{"id": 0, "path": "GPL-2.", "kind": "file", "size": 18176, "sha256": "891ff81846fa2544373b4eec884593050069973c9be6771ed279959721aee739"}],
+      "entries": [{"id": 0, "path": "HELLO.TXT", "kind": "file", "size": 128, "sha256": "481cc3b501c83a210c1840b9ec898a90c529de8fe3555c720656b620b56cea72"}],
       "test": "verified"
     },
     {

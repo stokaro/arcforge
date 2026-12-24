@@ -1018,6 +1018,8 @@ mod tests {
         };
         let conflict = |folder| [(folder, true), ("sub/A", false), ("sub/a", false)];
         let sub = rules(&conflict("sub"));
+        // Windows does not remove a folder that is open.
+        drop(folder);
         std::fs::remove_dir_all(&root).unwrap();
         assert_eq!(sub.same, there.same);
         // Nothing to ask where the names fit everywhere, or where the

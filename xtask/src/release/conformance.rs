@@ -678,8 +678,8 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/lhasa-lha/pm1.pma" => {
             include_bytes!("../../../tests/fixtures/lhasa-lha/pm1.pma")
         }
-        "tests/fixtures/lhasa-lha/pm2.pma" => {
-            include_bytes!("../../../tests/fixtures/lhasa-lha/pm2.pma")
+        "tests/fixtures/lhasa-lha/comment.pma" => {
+            include_bytes!("../../../tests/fixtures/lhasa-lha/comment.pma")
         }
         "tests/fixtures/lhasa-lha/maclha-level0.lzh" => {
             include_bytes!("../../../tests/fixtures/lhasa-lha/maclha-level0.lzh")
