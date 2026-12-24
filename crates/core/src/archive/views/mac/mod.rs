@@ -11,9 +11,11 @@ mod apple;
 mod binhex;
 mod classic;
 mod macbinary;
+pub(in crate::archive) mod stuffit;
 
 pub(in crate::archive::views) use binhex::Fork as BinHexFork;
 pub(in crate::archive::views) use classic::{EPOCH, code, local_time, mac_roman};
+pub(in crate::archive::views) use stuffit::Fork as StuffItFork;
 
 use super::index::{Index, Piece, Span, bad};
 use crate::archive::registry::{
@@ -22,8 +24,8 @@ use crate::archive::registry::{
 use crate::archive::source::{HostFile, ReadSource};
 use crate::archive::zip_metadata::policy::EXTRACT_DEFAULT;
 use crate::archive::{
-    ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken,
-    FilenamePolicy, FormatCapabilities, FormatDetail, MetadataOperation, MetadataPolicy,
+    ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken, EntryId,
+    EntryKind, FilenamePolicy, FormatCapabilities, FormatDetail, MetadataOperation, MetadataPolicy,
     ModifiedTime, OpenProgressSink, ProviderDescriptor, apple_double,
 };
 use std::sync::Arc;
@@ -98,6 +100,9 @@ fn variant(prefix: &[u8]) -> Option<&'static str> {
 
 /// What `prefix` holds, for a diagnosis of a file that does not open.
 pub(in crate::archive) fn label(prefix: &[u8]) -> Option<&'static str> {
+    if stuffit::recognizes(prefix) {
+        return Some("StuffIt");
+    }
     variant(prefix).map(|format| match format {
         BINHEX => "BinHex",
         MACBINARY => "MacBinary",
@@ -247,7 +252,8 @@ impl Fork {
     }
 }
 
-/// The one file an envelope carries.
+/// A file as classic Mac OS had it: the one file of an envelope, or one of
+/// the files and folders of a StuffIt archive.
 #[derive(Default)]
 struct MacFile {
     /// The stored name's bytes, and the name they spell.
@@ -259,6 +265,8 @@ struct MacFile {
     resource: Option<Fork>,
     /// Extended attributes, by name, and where their values are.
     attributes: Vec<(String, Span)>,
+    /// A folder, which has Finder information and no forks.
+    directory: bool,
     /// An AppleDouble file, which has no data fork.
     only_metadata: bool,
     /// An AppleDouble file that is already what `._name` should be.
@@ -287,11 +295,9 @@ impl MacFile {
         }
     }
 
-    /// Add the file, and `._name` when there is something for it. An
-    /// AppleDouble file gives only `._name`: an empty file under the name
-    /// could replace the one that has the data.
+    /// Add the file of an envelope. An AppleDouble file gives only `._name`:
+    /// an empty file under the name could replace the one that has the data.
     fn publish(mut self, ix: &mut Index<'_>, own_name: &str) -> Result<(), ArchiveError> {
-        self.describe_finder_info();
         let name = match self.name.take().filter(|name| usable(name)) {
             Some(name) => name,
             None => {
@@ -308,28 +314,51 @@ impl MacFile {
             ix.warnings.push(format!(
                 "This AppleDouble file holds only metadata. The data is in “{name}”, which belongs beside it."
             ));
-            return self.publish_metadata(ix, &name);
+            self.describe_finder_info();
+            return self.publish_metadata(ix, "", &name);
         }
+        self.publish_forks(ix, "", &name).map(|_| ())
+    }
+
+    /// Add the file or folder as `name`, and `._name` beside it when there is
+    /// something for it. `folder` is empty or ends with a slash.
+    fn publish_forks(
+        mut self,
+        ix: &mut Index<'_>,
+        folder: &str,
+        name: &str,
+    ) -> Result<EntryId, ArchiveError> {
+        self.describe_finder_info();
         let data = self.data.take().unwrap_or(Fork {
             size: 0,
             pieces: Vec::new(),
         });
         let id = ix.add(
-            name.clone(),
+            format!("{folder}{name}"),
             &self.raw_name,
             data.at(),
             data.pieces,
             std::mem::take(&mut self.details),
         )?;
+        let row = ix.row_mut(id);
+        if self.directory {
+            row.kind = EntryKind::Directory;
+            row.is_directory = true;
+        }
         if let Some((time, text)) = self.modified.take() {
-            let row = ix.row_mut(id);
             row.modified_time = time;
             row.modified = text;
         }
-        self.publish_metadata(ix, &name)
+        self.publish_metadata(ix, folder, name)?;
+        Ok(id)
     }
 
-    fn publish_metadata(mut self, ix: &mut Index<'_>, name: &str) -> Result<(), ArchiveError> {
+    fn publish_metadata(
+        mut self,
+        ix: &mut Index<'_>,
+        folder: &str,
+        name: &str,
+    ) -> Result<(), ArchiveError> {
         let resource = self.resource.take().filter(|fork| fork.size > 0);
         let mut holds = Vec::new();
         if self.finder_info != [0; 32] {
@@ -381,7 +410,13 @@ impl MacFile {
                 format!("The {} of {name}, as AppleDouble.", holds.join(", ")),
             ));
         }
-        let id = ix.add(format!("._{name}"), &self.raw_name, 0, pieces, details)?;
+        let id = ix.add(
+            format!("{folder}._{name}"),
+            &self.raw_name,
+            0,
+            pieces,
+            details,
+        )?;
         if let Some((time, text)) = self.modified {
             let row = ix.row_mut(id);
             row.modified_time = time;

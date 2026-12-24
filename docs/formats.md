@@ -33,6 +33,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `object-views-rs` | 0.2.0-dev | native Rust | bundled | `arcforge-lzma-rust2 0.26.0+arcforge` (std, xz) | all six release targets | registered: object headers, game resource directories, Intel HEX lines and UEFI file or volume headers, or explicit PDF attachments |
 | `mail-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `encoding_rs 0.8.44`, `jiff 1.0.3` | all six release targets | registered: a mail header block, a mailbox From line, the TNEF signature, or a .eml, .mht or .mbox name |
 | `mac-files-rs` | 0.2.0-dev | native Rust | bundled | `jiff 1.0.3` | all six release targets | registered: the BinHex line, the AppleSingle or AppleDouble signature, a MacBinary header, or a .hqx name |
+| `stuffit-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `crc32fast 1.5.6`, `jiff 1.0.3` | all six release targets | registered: the signatures of StuffIt 1.5 to 4.5 and of StuffIt 5 to 7 at the start of the supplied file or archive entry |
 | `compound-rs` | 0.2.0-dev | native Rust | bundled | none | all six release targets | registered: the eight-byte compound file signature and a checked sector layout |
 | `rars` | 0.13.3+arcforge | native Rust | bundled | `arcforge-rars 0.13.3+arcforge` (default), `crc32fast 1.5.6`, `blake2s_simd 1.0.5`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `sha2 0.11.3`, `chardetng 1.0.0`, `encoding_rs 0.8.44`, `rayon 1.12.0` | all six release targets | registered: opening a file whose first bytes are a RAR signature, or a program with a RAR archive in its first 8 MiB that no other provider claims |
 | `sevenz-rust2` | 0.30.0 | native Rust | bundled | `sevenz-rust2 0.30.0` (compress, aes256), `lzma-rust2 0.27.0` (std, optimization), `arcforge-lzma-rust2 0.26.0+arcforge` (std, encoder, lzip, xz), `crc32fast 1.5.6` | all six release targets | registered: opening a file whose first bytes are the 7z signature |
@@ -2492,6 +2493,42 @@ Epic #6 row: SIT/SITX/HQX/MacBinary/AppleDouble/resource forks. Provider: `mac-f
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | The metadata as stored. |
 
+### StuffIt archive (`stuffit`)
+
+Epic #6 row: SIT/SITX/HQX/MacBinary/AppleDouble/resource forks. Provider: `stuffit-rs`. StuffIt 1.5 to 4.5 and StuffIt 5 to 7, on their own, in an envelope such as BinHex, or in another archive. Methods 5, 6 and 8, passwords, segments and self-extracting programs are not read. See [StuffIt archives](stuffit.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Both signatures of StuffIt 1.5 to 4.5, or the text at the start of StuffIt 5 to 7. Self-extracting programs are not recognized. |
+| list | partial |  | Files and folders, and a ._name item for a resource fork or Finder information. Where a header is damaged, the items before it are listed with a warning. |
+| metadata | partial |  | Type, creator, Finder flags, dates, the method and CRC-16 of the data fork, and the comment of a file in StuffIt 5. |
+| read_stream | partial |  | Read each fork on its own. A fork that is encrypted or in another method is named with the reason, and the others stay readable. |
+| raw_extract | partial |  | Write the data forks. The resource forks and the Finder information follow the choice for macOS metadata. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
+| test | partial |  | Read both forks of every file and check their CRC-16, or the CRC-32 that Arsenic has in its data. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Encrypted forks are listed and named as encrypted. ArcForge does not take a password for them. |
+| header_encryption | unsupported |  | StuffIt does not encrypt its headers. |
+| solid_streams | unsupported |  | Each fork is compressed on its own. |
+| volumes | unsupported |  | The segments of StuffIt are not joined. |
+| comments | unsupported |  | The comment of a file is shown in the inspector. It cannot be edited. Where an archive comment would be is not known. |
+| metadata_preservation | partial |  | On macOS, extraction gives a file its resource fork and Finder information. Elsewhere they can be kept as a ._name file. The dates are shown, not written. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Method 0. |
+| RLE90 | partial | unsupported |  | Method 1. Not checked with a file that StuffIt wrote. |
+| LZW | partial | unsupported |  | Method 2. Not checked with a file that StuffIt wrote. |
+| Huffman | partial | unsupported |  | Method 3. Not checked with a file that StuffIt wrote. |
+| LZ+Huffman | partial | unsupported |  | Method 13. |
+| Deflate | partial | unsupported |  | Method 14. Not checked with a file that StuffIt wrote. |
+| Arsenic | partial | unsupported |  | Method 15, in blocks of up to 16 MiB. |
+
 ## Pending formats
 
 Each row is planned for every operation; the linked issues own the work and the boundary says what a future provider must not assume.
@@ -2529,7 +2566,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | Unity bundles (`unity`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity | unity3d | #6 | UnityFS 6 to 9, UnityRaw, UnityWeb and UnityWebData were read in a prototype, as raw files. Serialized files and converted textures, sounds and meshes are separate work. See [game engine archives](research/game-archives.md). |
 | Zanzarah PAK (`zanzarah`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity |  | #6 | Read in a prototype, on generated files only. See [game engine archives](research/game-archives.md). |
 | Wolf RPG archive (`wolfrpg`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity | wolf | #6 | The key is in the game's engine, and no free sample was found. See [game engine archives](research/game-archives.md). |
-| StuffIt and StuffIt 5 (`stuffit`) | SIT/SITX/HQX/MacBinary/AppleDouble/resource forks | sit | #6 | Methods 0, 13 and 15 were read in a prototype with both forks; methods 1, 2 and 3 have no sample. See [old archives and classic Mac files](research/legacy-archives.md). |
 | StuffIt X (`stuffit-x`) | SIT/SITX/HQX/MacBinary/AppleDouble/resource forks | sitx | #6 | No open program that was tried reads the archives made on a Mac. See [old archives and classic Mac files](research/legacy-archives.md). |
 | ACE (`ace`) | ACE/classic ARC/HA |  | #6 | Read for comparison, with a crate that stays out of the product. Volumes, passwords and self-extracting files are separate work. See [old archives and classic Mac files](research/legacy-archives.md). |
 | Classic ARC (`arc`) | ACE/classic ARC/HA |  | #6 | Not FreeArc, which also uses .arc. Methods 2, 3, 4, 8 and 9 were read for comparison, with a crate that stays out of the product. See [old archives and classic Mac files](research/legacy-archives.md). |
@@ -2546,4 +2582,4 @@ Extensions of the system file browser that show an archive's hierarchy in its pr
 | Host | Status | Source | Targets | Formats | Issues | Boundary |
 | --- | --- | --- | --- | --- | --- | --- |
 | Quick Look extension (`quicklook`) | partial | path | x86_64-apple-darwin, aarch64-apple-darwin | zip, 7z, tar-ustar, gzip, zlib, bzip2, xz, lzma-alone, zstd, brotli, lzip, compress, rar, cpio, xar, deb, rpm, pkg, lha |  | Read only, in the extension's sandbox: the previewed file alone is readable, so the other volumes of a multi-volume archive are not. |
-| Explorer preview handler (`explorer-preview`) | partial | stream | x86_64-pc-windows-msvc, aarch64-pc-windows-msvc | zip, 7z, tar-ustar, gzip, zlib, bzip2, xz, lzma-alone, zstd, brotli, lzip, compress, rar, ar, cpio, aar, xar, deb, rpm, pkg, cab, wim, lha, msi, iso9660, cue, nrg, mds, isz, raw-disk, vdi, vhd, vhdx, vmdk, qcow, qcow2, dmg, fat, ntfs, ext2, ext3, ext4, hfs, hfsplus, hfsx, apfs, cramfs, squashfs, exfat, ihex, uefi, ole-cfb, eml, mht, mbox, tnef, binhex, macbinary |  | Read only, at low integrity: ZIP is read in place; other formats are copied privately up to 256 MiB, and a larger stream shows the limit. |
+| Explorer preview handler (`explorer-preview`) | partial | stream | x86_64-pc-windows-msvc, aarch64-pc-windows-msvc | zip, 7z, tar-ustar, gzip, zlib, bzip2, xz, lzma-alone, zstd, brotli, lzip, compress, rar, ar, cpio, aar, xar, deb, rpm, pkg, cab, wim, lha, msi, iso9660, cue, nrg, mds, isz, raw-disk, vdi, vhd, vhdx, vmdk, qcow, qcow2, dmg, fat, ntfs, ext2, ext3, ext4, hfs, hfsplus, hfsx, apfs, cramfs, squashfs, exfat, ihex, uefi, ole-cfb, eml, mht, mbox, tnef, binhex, macbinary, stuffit |  | Read only, at low integrity: ZIP is read in place; other formats are copied privately up to 256 MiB, and a larger stream shows the limit. |

@@ -18,7 +18,7 @@ use crate::archive::stream::{STREAM_PROVIDER, StreamFormat};
 use crate::archive::tar::{TAR_PROVIDER, TarVariant};
 use crate::archive::views::{
     PROVIDER as OBJECT_PROVIDER, disk::PROVIDER as DISK_PROVIDER, mac::PROVIDER as MAC_PROVIDER,
-    mail::PROVIDER as MAIL_PROVIDER,
+    mac::stuffit::PROVIDER as STUFFIT_PROVIDER, mail::PROVIDER as MAIL_PROVIDER,
 };
 use crate::archive::wim::WIM_PROVIDER;
 
@@ -323,6 +323,31 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         }],
         targets: SIX_TARGETS,
         entry_point: "registered: the BinHex line, the AppleSingle or AppleDouble signature, a MacBinary header, or a .hqx name",
+    },
+    ProviderRecord {
+        id: STUFFIT_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: &[
+            Dependency {
+                name: "flate2",
+                version: "1.1.11",
+                features: &["zlib-rs", "runtime_detection"],
+            },
+            Dependency {
+                name: "crc32fast",
+                version: "1.5.6",
+                features: &[],
+            },
+            Dependency {
+                name: "jiff",
+                version: "1.0.3",
+                features: &[],
+            },
+        ],
+        targets: SIX_TARGETS,
+        entry_point: "registered: the signatures of StuffIt 1.5 to 4.5 and of StuffIt 5 to 7 at the start of the supplied file or archive entry",
     },
     ProviderRecord {
         id: COMPOUND_PROVIDER,
@@ -4541,14 +4566,118 @@ pub const RECORDS: &[FormatRecord] = &[
         pending: &[],
         boundary: "A `._name` file opened on its own. It holds no data fork, so only the metadata is listed. Inside an archive such an item is [macOS metadata](apple-double.md). See [Classic Mac files](mac-files.md).",
     },
-    pending(
-        "stuffit",
-        "StuffIt and StuffIt 5",
-        43,
-        &["sit"],
-        &[6],
-        "Methods 0, 13 and 15 were read in a prototype with both forks; methods 1, 2 and 3 have no sample. See [old archives and classic Mac files](research/legacy-archives.md).",
-    ),
+    FormatRecord {
+        id: "stuffit",
+        label: "StuffIt archive",
+        matrix_row: MATRIX_ROWS[43],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &["sit"],
+        provider: Some(STUFFIT_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                STUFFIT_PROVIDER,
+                "Both signatures of StuffIt 1.5 to 4.5, or the text at the start of StuffIt 5 to 7. Self-extracting programs are not recognized.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                STUFFIT_PROVIDER,
+                "Files and folders, and a ._name item for a resource fork or Finder information. Where a header is damaged, the items before it are listed with a warning.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                STUFFIT_PROVIDER,
+                "Type, creator, Finder flags, dates, the method and CRC-16 of the data fork, and the comment of a file in StuffIt 5.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                STUFFIT_PROVIDER,
+                "Read each fork on its own. A fork that is encrypted or in another method is named with the reason, and the others stay readable.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                STUFFIT_PROVIDER,
+                "Write the data forks. The resource forks and the Finder information follow the choice for macOS metadata.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                STUFFIT_PROVIDER,
+                "Read both forks of every file and check their CRC-16, or the CRC-32 that Arsenic has in its data.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: &[
+            feature(
+                F::ContentEncryption,
+                S::Unsupported,
+                &[],
+                "Encrypted forks are listed and named as encrypted. ArcForge does not take a password for them.",
+            ),
+            feature(
+                F::HeaderEncryption,
+                S::Unsupported,
+                &[],
+                "StuffIt does not encrypt its headers.",
+            ),
+            feature(
+                F::SolidStreams,
+                S::Unsupported,
+                &[],
+                "Each fork is compressed on its own.",
+            ),
+            feature(
+                F::Volumes,
+                S::Unsupported,
+                &[],
+                "The segments of StuffIt are not joined.",
+            ),
+            feature(
+                F::Comments,
+                S::Unsupported,
+                &[],
+                "The comment of a file is shown in the inspector. It cannot be edited. Where an archive comment would be is not known.",
+            ),
+            feature(
+                F::MetadataPreservation,
+                S::Partial,
+                &[],
+                "On macOS, extraction gives a file its resource fork and Finder information. Elsewhere they can be kept as a ._name file. The dates are shown, not written.",
+            ),
+        ],
+        codecs: &[
+            package_codec("stored", "Method 0."),
+            package_codec(
+                "RLE90",
+                "Method 1. Not checked with a file that StuffIt wrote.",
+            ),
+            package_codec(
+                "LZW",
+                "Method 2. Not checked with a file that StuffIt wrote.",
+            ),
+            package_codec(
+                "Huffman",
+                "Method 3. Not checked with a file that StuffIt wrote.",
+            ),
+            package_codec("LZ+Huffman", "Method 13."),
+            package_codec(
+                "Deflate",
+                "Method 14. Not checked with a file that StuffIt wrote.",
+            ),
+            package_codec("Arsenic", "Method 15, in blocks of up to 16 MiB."),
+        ],
+        pending: &[],
+        boundary: "StuffIt 1.5 to 4.5 and StuffIt 5 to 7, on their own, in an envelope such as BinHex, or in another archive. Methods 5, 6 and 8, passwords, segments and self-extracting programs are not read. See [StuffIt archives](stuffit.md).",
+    },
     pending(
         "stuffit-x",
         "StuffIt X",
@@ -4808,6 +4937,7 @@ pub const PREVIEW_HOSTS: &[PreviewHostRecord] = &[
             "tnef",
             "binhex",
             "macbinary",
+            "stuffit",
         ],
         evidence: None,
         pending: &[],

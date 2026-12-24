@@ -73,7 +73,7 @@ fn doctor_reports_supported_archive_operations() {
     assert_eq!(report["data"]["providers"][0]["write"], true);
     assert_eq!(report["data"]["providers"][0]["encrypted_content"], true);
     assert_eq!(report["data"]["ready_for_archive_operations"], true);
-    assert_eq!(report["data"]["archive_provider_count"], 15);
+    assert_eq!(report["data"]["archive_provider_count"], 16);
     assert_eq!(
         report["data"]["providers"][0]["operations"],
         serde_json::json!([
@@ -156,6 +156,7 @@ fn doctor_reports_supported_archive_operations() {
             "macbinary",
             "applesingle",
             "appledouble",
+            "stuffit",
             "mbr",
             "gpt",
             "apm",
@@ -608,7 +609,8 @@ fn formats_doctor_and_commands_share_the_support_records() {
             "binhex",
             "macbinary",
             "applesingle",
-            "appledouble"
+            "appledouble",
+            "stuffit"
         ])
     );
     assert_eq!(

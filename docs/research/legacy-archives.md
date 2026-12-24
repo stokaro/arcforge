@@ -297,7 +297,11 @@ stops a bomb, Cancel inside one large file, and the byte-change test.
    builder that slices 2 and 5 use. Done: [Classic Mac files](../mac-files.md).
 2. **Open StuffIt and StuffIt 5 archives.** Port of unretro (MIT notice) to
    streams, from its specification. Methods 0, 1, 2, 3, 13, 15; others refused
-   by name. Fixtures `stuffit/`, plus old archives for 1, 2 and 3.
+   by name. Fixtures `stuffit/`, plus old archives for 1, 2 and 3. Done, with
+   method 14 as well: [StuffIt archives](../stuffit.md). Open: no archive that
+   StuffIt wrote with method 1, 2, 3 or 14 was found, so those were checked
+   only with streams made for the tests, and where an archive comment is
+   stored is not known. Passwords, segments and `.sea` are slice 7.
 3. **Open ARJ archives.** Port of unretro. Methods 0 to 4, comments, DOS names
    with a choice of encoding. Fixtures `arj/`.
 4. **Open CHM files.** chm-rs as a dependency, pinned, or its parser ported.

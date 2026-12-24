@@ -122,6 +122,8 @@ pub(super) enum Piece {
     Transfer(super::mail::Transfer),
     /// One fork of a BinHex file, decoded from its text as it is read.
     BinHex(super::mac::BinHexFork),
+    /// One fork of a file in a StuffIt archive.
+    StuffIt(super::mac::StuffItFork),
     /// LZFu message body stored in a TNEF MAPI property.
     RichText(super::mail::RichText),
     /// Logical bytes without backing storage, including unwritten file tails.
@@ -552,6 +554,15 @@ impl<'a> Index<'a> {
                     workspace = workspace.max(super::mac::BinHexFork::WORKSPACE);
                     fork.len()
                 }
+                Piece::StuffIt(fork) => {
+                    let span = fork.source();
+                    Span::whole(self.source.len()).part(span.at, span.len)?;
+                    input = input
+                        .checked_add(self.source.stored_bytes(span.at, span.len))
+                        .ok_or_else(|| bad("compressed length overflow"))?;
+                    workspace = workspace.max(fork.workspace());
+                    fork.len()
+                }
                 Piece::Transfer(transfer) => {
                     let span = transfer.source;
                     Span::whole(self.source.len()).part(span.at, span.len)?;
@@ -620,6 +631,7 @@ impl<'a> Index<'a> {
         } else if let Some(encoding) = parts.iter().find_map(|piece| match piece {
             Piece::Transfer(transfer) => Some(transfer.encoding.name()),
             Piece::RichText(_) => Some("LZFu"),
+            Piece::StuffIt(fork) => Some(fork.codec()),
             _ => None,
         }) {
             row.container.codec = Some(encoding.into());
@@ -646,6 +658,10 @@ impl<'a> Index<'a> {
         });
         self.entries.push(row);
         Ok(id)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
     }
 
     /// Only IDs returned by this index can refer to an entry being built.

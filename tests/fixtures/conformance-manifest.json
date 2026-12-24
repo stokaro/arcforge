@@ -1368,6 +1368,95 @@
       "test": "unverified"
     },
     {
+      "id": "stuffit/deluxe-4.5",
+      "provider": "stuffit-rs",
+      "format": "stuffit",
+      "source": "tests/fixtures/stuffit/classic.sit",
+      "name": "classic.sit",
+      "creator": {"name": "StuffIt Deluxe for Mac OS 9", "version": "4.5"},
+      "input_sha256": "a0ef9c2f0a1f34be4cfd60da3b54af7fa16357544c009eb8241554670ec74755",
+      "expected_by": {"name": "unar", "version": "1.10.8"},
+      "entries": [
+        {"id": 0, "path": "Test Image", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 1, "path": "._Test Image", "kind": "file", "size": 9254, "sha256": "f3b4600fa000212add7e174e3dd9a6e2d6e596732b44ffa40629fa73f09bfe8b"},
+        {"id": 2, "path": "Test Text", "kind": "file", "size": 11, "sha256": "9734aef6d3788ba985e78f7b3785dc4817e770be92a4e5e57e64a92cc9c2fc25"},
+        {"id": 3, "path": "._Test Text", "kind": "file", "size": 452, "sha256": "5864b35791dbf8263a229305516b0761b0a9b412a1d5033ee4a785536e4d8a7f"},
+        {"id": 4, "path": "testfile.jpg", "kind": "file", "size": 220, "sha256": "e514232511df1a4f4221a75c27523518c3c62a2fe6470fa56e430364428eecd1"},
+        {"id": 5, "path": "._testfile.jpg", "kind": "file", "size": 120, "sha256": "6caf7653a54336d5aa32c7cdd6c3226b66eeb0eb3ac256edde2b956154b702d8"},
+        {"id": 6, "path": "testfile.PICT", "kind": "file", "size": 2694, "sha256": "318d71cd4d027c6bec6917af3ddc3b7df0ec8b07031045a9cdd9052b94c7782e"},
+        {"id": 7, "path": "._testfile.PICT", "kind": "file", "size": 44669, "sha256": "8daa100ec866ab40c2e03f8f8670ed9c89e73d09a3c1d961df7d9d0b8c73e8ce"},
+        {"id": 8, "path": "testfile.png", "kind": "file", "size": 87, "sha256": "fdda20984cc1591419ec4583e24e72e4dba39d0b96608253f853a2dfb238ad1a"},
+        {"id": 9, "path": "._testfile.png", "kind": "file", "size": 120, "sha256": "5b9b7d8906379b04ce3d9850a1c10dbdf008edd3d61f8e415ff6c50915065335"},
+        {"id": 10, "path": "testfile.txt", "kind": "file", "size": 12, "sha256": "b645efee0ed710034959eae942277a750d08687c30bcf0e9ec6ea7641527462f"},
+        {"id": 11, "path": "._testfile.txt", "kind": "file", "size": 452, "sha256": "b0a4b82ba5eacea63168e62b5513771d3c328deaee5cf6ef7d3199ddd5a6154c"}
+      ],
+      "test": "verified",
+      "transformed": {
+        "kind": "apple_double_metadata",
+        "members": [
+          {"member": "._Test Image", "describes": "Test Image"},
+          {"member": "._Test Text", "describes": "Test Text"},
+          {"member": "._testfile.jpg", "describes": "testfile.jpg"},
+          {"member": "._testfile.PICT", "describes": "testfile.PICT"},
+          {"member": "._testfile.png", "describes": "testfile.png"},
+          {"member": "._testfile.txt", "describes": "testfile.txt"}
+        ]
+      }
+    },
+    {
+      "id": "stuffit/deluxe-6.5.1",
+      "provider": "stuffit-rs",
+      "format": "stuffit",
+      "source": "tests/fixtures/stuffit/stuffit5.sit",
+      "name": "stuffit5.sit",
+      "creator": {"name": "StuffIt Deluxe for Mac OS 9", "version": "6.5.1"},
+      "input_sha256": "238f1e460cd7aa71fa21e31d06e741265df2cafb8151614488baee9af2e4990a",
+      "expected_by": {"name": "unar", "version": "1.10.8"},
+      "entries": [
+        {"id": 0, "path": "Test Image", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 1, "path": "._Test Image", "kind": "file", "size": 9254, "sha256": "f3b4600fa000212add7e174e3dd9a6e2d6e596732b44ffa40629fa73f09bfe8b"},
+        {"id": 2, "path": "Test Text", "kind": "file", "size": 11, "sha256": "9734aef6d3788ba985e78f7b3785dc4817e770be92a4e5e57e64a92cc9c2fc25"},
+        {"id": 3, "path": "._Test Text", "kind": "file", "size": 452, "sha256": "5864b35791dbf8263a229305516b0761b0a9b412a1d5033ee4a785536e4d8a7f"},
+        {"id": 4, "path": "testfile.jpg", "kind": "file", "size": 220, "sha256": "e514232511df1a4f4221a75c27523518c3c62a2fe6470fa56e430364428eecd1"},
+        {"id": 5, "path": "._testfile.jpg", "kind": "file", "size": 120, "sha256": "6caf7653a54336d5aa32c7cdd6c3226b66eeb0eb3ac256edde2b956154b702d8"},
+        {"id": 6, "path": "testfile.PICT", "kind": "file", "size": 2694, "sha256": "318d71cd4d027c6bec6917af3ddc3b7df0ec8b07031045a9cdd9052b94c7782e"},
+        {"id": 7, "path": "._testfile.PICT", "kind": "file", "size": 44669, "sha256": "8daa100ec866ab40c2e03f8f8670ed9c89e73d09a3c1d961df7d9d0b8c73e8ce"},
+        {"id": 8, "path": "testfile.png", "kind": "file", "size": 87, "sha256": "fdda20984cc1591419ec4583e24e72e4dba39d0b96608253f853a2dfb238ad1a"},
+        {"id": 9, "path": "._testfile.png", "kind": "file", "size": 120, "sha256": "5b9b7d8906379b04ce3d9850a1c10dbdf008edd3d61f8e415ff6c50915065335"},
+        {"id": 10, "path": "testfile.txt", "kind": "file", "size": 12, "sha256": "b645efee0ed710034959eae942277a750d08687c30bcf0e9ec6ea7641527462f"},
+        {"id": 11, "path": "._testfile.txt", "kind": "file", "size": 452, "sha256": "b0a4b82ba5eacea63168e62b5513771d3c328deaee5cf6ef7d3199ddd5a6154c"}
+      ],
+      "test": "verified",
+      "transformed": {
+        "kind": "apple_double_metadata",
+        "members": [
+          {"member": "._Test Image", "describes": "Test Image"},
+          {"member": "._Test Text", "describes": "Test Text"},
+          {"member": "._testfile.jpg", "describes": "testfile.jpg"},
+          {"member": "._testfile.PICT", "describes": "testfile.PICT"},
+          {"member": "._testfile.png", "describes": "testfile.png"},
+          {"member": "._testfile.txt", "describes": "testfile.txt"}
+        ]
+      }
+    },
+    {
+      "id": "stuffit/windows-7",
+      "provider": "stuffit-rs",
+      "format": "stuffit",
+      "source": "tests/fixtures/stuffit/stuffit5-windows.sit",
+      "name": "stuffit5-windows.sit",
+      "creator": {"name": "StuffIt for Windows", "version": "7"},
+      "input_sha256": "e58699b487bf3b7ce9b17f48ff59e426b050d64a82f98f23951d5101fa36b659",
+      "expected_by": {"name": "unar", "version": "1.10.8"},
+      "entries": [
+        {"id": 0, "path": "sources", "kind": "directory"},
+        {"id": 1, "path": "sources/testfile.jpg", "kind": "file", "size": 220, "sha256": "e514232511df1a4f4221a75c27523518c3c62a2fe6470fa56e430364428eecd1"},
+        {"id": 2, "path": "sources/testfile.png", "kind": "file", "size": 87, "sha256": "fdda20984cc1591419ec4583e24e72e4dba39d0b96608253f853a2dfb238ad1a"},
+        {"id": 3, "path": "sources/testfile.txt", "kind": "file", "size": 12, "sha256": "b2f51cd17b3cbe77f091f887d91110164a2cb5a5a9ebe828c44d655c83dca8eb"}
+      ],
+      "test": "verified"
+    },
+    {
       "id": "cab/stored",
       "provider": "cab-rs",
       "format": "cab",
@@ -3511,6 +3600,78 @@
       "category": "missing_volume",
       "from": "macbinary/macos-1",
       "name": "Resume.bin.002",
+      "mutation": [{"drop_first": 100}],
+      "expect": {"operation": "detect", "error": "missing_sidecar", "diagnosis": "missing_sidecar"},
+      "note": "Only the second byte split is present."
+    },
+    {
+      "id": "stuffit/deluxe-4.5/truncated",
+      "category": "truncated",
+      "from": "stuffit/deluxe-4.5",
+      "mutation": [{"truncate": 100}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The file ends inside the header of its first item."
+    },
+    {
+      "id": "stuffit/deluxe-4.5/corrupt_header",
+      "category": "corrupt_header",
+      "from": "stuffit/deluxe-4.5",
+      "mutation": [{"flip": {"offset": 60, "xor": 1}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "A byte of the first header changes, so its checksum no longer matches. Where the next item starts is not known."
+    },
+    {
+      "id": "stuffit/deluxe-4.5/wrong_password",
+      "category": "wrong_password",
+      "from": "stuffit/deluxe-4.5",
+      "source": "tests/fixtures/stuffit/classic-password.sit",
+      "source_sha256": "f70a103ee337e6103a30c2b4c0f1f69183d1584ccf9673a7471a0ffe9ea7d0e9",
+      "name": "classic-password.sit",
+      "password": "wrong",
+      "expect": {
+        "operation": "read_stream",
+        "error": "unsupported",
+        "fails": ["Test Text", "testfile.jpg", "testfile.PICT", "testfile.png", "testfile.txt", "._Test Image", "._Test Text", "._testfile.PICT", "._testfile.txt"]
+      },
+      "note": "The same files with a password. ArcForge does not decrypt StuffIt, so no password is right and each encrypted fork is named."
+    },
+    {
+      "id": "stuffit/deluxe-6.5.1/path_traversal",
+      "category": "path_traversal",
+      "from": "stuffit/deluxe-6.5.1",
+      "mutation": [{"replace": {"from": "testfile.jpg", "to": "../../../a.b", "count": 1}}],
+      "expect": {"operation": "list", "contained": true, "listed": 12},
+      "note": "A slash in the stored name is a colon, as macOS shows it. It never names a folder."
+    },
+    {
+      "id": "stuffit/deluxe-6.5.1/oversized_entry",
+      "category": "oversized_entry",
+      "from": "stuffit/deluxe-6.5.1",
+      "max_entry_bytes": 16,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "A fork unpacks to more than the output budget."
+    },
+    {
+      "id": "stuffit/deluxe-6.5.1/unsupported_method",
+      "category": "unsupported_method",
+      "from": "stuffit/deluxe-6.5.1",
+      "mutation": [{"set": {"offset": 696, "hex": "05"}}],
+      "expect": {"operation": "read_stream", "error": "unsupported", "fails": ["testfile.jpg"]},
+      "note": "The data fork of testfile.jpg claims method 5, LZAH, which ArcForge does not decode."
+    },
+    {
+      "id": "stuffit/deluxe-6.5.1/duplicate_name",
+      "category": "duplicate_name",
+      "from": "stuffit/deluxe-6.5.1",
+      "mutation": [{"set": {"offset": 707, "hex": "706e67"}}],
+      "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 12},
+      "note": "testfile.jpg is renamed testfile.png; both are listed."
+    },
+    {
+      "id": "stuffit/deluxe-6.5.1/missing_volume",
+      "category": "missing_volume",
+      "from": "stuffit/deluxe-6.5.1",
+      "name": "stuffit5.sit.002",
       "mutation": [{"drop_first": 100}],
       "expect": {"operation": "detect", "error": "missing_sidecar", "diagnosis": "missing_sidecar"},
       "note": "Only the second byte split is present."
