@@ -2906,6 +2906,7 @@ fn workspace_command(
             scope: ListingScope::Selection,
             format: ListingFormat::Text,
         },
+        Native::ExportMessages => Workspace::ExportMessages,
         Native::ExtractAll => Workspace::ExtractAll,
         Native::ExtractSelected => Workspace::ExtractSelected,
         Native::TestArchive => Workspace::TestArchive,
@@ -3112,6 +3113,7 @@ fn native_state(
         can_convert_filenames: state.can_convert_filenames,
         can_export_listing: state.can_export_listing,
         can_export_listing_selection: state.can_export_listing_selection,
+        can_export_messages: state.can_export_messages,
         can_open: state.can_open,
         can_open_by_path: state.can_open_by_path,
         recent_archives: workspace.recent_archive_items().collect(),
@@ -3542,6 +3544,7 @@ fn the_menu_bar_has_the_commands_of_the_compiled_edition() {
             "ConvertArchive",
             // This edition shows no archive as a folder (#906).
             "OpenAsFolder",
+            "ExportMessages",
             "Save",
             "SaveAs",
             "MoveArchive(Rename)",

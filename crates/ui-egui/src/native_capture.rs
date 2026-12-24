@@ -14,6 +14,7 @@ mod extraction_unread;
 mod filename_workflow;
 mod files_sidebar;
 mod memory;
+mod message_export;
 mod nested;
 mod new_archive;
 mod operations;
@@ -32,6 +33,7 @@ pub(super) use extraction_progress::{DestinationCheck, ProgressCapture};
 pub use extraction_unread::ReadyUnreadReport;
 pub(crate) use memory::MemoryCapture;
 pub use memory::{ReadyMemoryAlert, ReadyMemoryResult};
+pub use message_export::ReadyMessageExport;
 pub use nested::ReadyNested;
 pub use operations::ReadyOperations;
 pub(crate) use operations::{CaptureGate, OperationsCapture};
@@ -362,6 +364,8 @@ pub enum Scene {
     MacBinHex,
     /// The report about files that could not be read.
     ExtractUnreadReport,
+    /// The report about messages that were exported from a damaged file.
+    MessageExportReport,
     SplitZipInfo,
     AppleDoubleReview,
     AppleDoubleReport,
@@ -539,6 +543,7 @@ impl Scene {
         Self::ExtractNewNames,
         Self::MacBinHex,
         Self::ExtractUnreadReport,
+        Self::MessageExportReport,
         Self::SplitZipInfo,
         Self::AppleDoubleReview,
         Self::AppleDoubleReport,
@@ -660,6 +665,7 @@ impl Scene {
             Self::ExtractNewNames => "162-extract-new-names",
             Self::MacBinHex => "161-mac-binhex",
             Self::ExtractUnreadReport => "163-extract-unread-report",
+            Self::MessageExportReport => "165-message-export-report",
             Self::SplitZipInfo => "95-split-zip-info",
             Self::SplitZipMissing => "96-split-zip-missing",
             Self::MemoryOpenAlert => "107-memory-open-alert",
@@ -795,6 +801,7 @@ impl Scene {
                 | Self::MemoryExtractAlert
                 | Self::MemoryExtracted
                 | Self::ExtractUnreadReport
+                | Self::MessageExportReport
                 | Self::AppleDoubleReview
                 | Self::AppleDoubleReport
                 | Self::EditorAddReview
@@ -908,6 +915,8 @@ pub enum ReadyScene {
     NewNames(ReadyNewNames),
     /// Scene 163: an extraction without the files it could not read.
     UnreadReport(ReadyUnreadReport),
+    /// Scene 165: messages without a part that could not be read.
+    MessageExport(ReadyMessageExport),
     UnlockPrompt(ReadyPassword),
     TemporaryAlert(ReadyTemporaryAlert),
     EditorUpdate {
@@ -1625,6 +1634,7 @@ impl ArchiveWorkspace {
             .or_else(|| self.open_failure_alert())
             .or_else(|| self.capture_extraction_metadata_alert())
             .or_else(|| self.capture_extraction_report_alert())
+            .or_else(|| self.capture_message_export_alert())
             .or_else(|| self.test_alert())
             .or_else(|| self.capture_memory_alert())
             .or_else(|| self.capture_add_alert())
@@ -2346,6 +2356,9 @@ impl ArchiveWorkspace {
             }
             Scene::ExtractUnreadReport => {
                 return self.prepare_unread_report_capture(context, saved_copy);
+            }
+            Scene::MessageExportReport => {
+                return self.prepare_message_export_capture(context, saved_copy);
             }
             Scene::SplitZipInfo => return self.prepare_split_zip_capture(context, saved_copy),
             Scene::AppleDoubleReview | Scene::AppleDoubleReport => {

@@ -78,6 +78,58 @@ and tags are those of the original, but not every byte has to be: the RTF does
 not say, for example, which encoding the page had. RTF that was written as RTF
 has only `Message.rtf`, and ArcForge does not convert it.
 
+## Save messages as EML
+
+**Archive > Export as EML…** writes the selected messages as `.eml` files, which
+mail programs open ([#1043](https://github.com/stokaro/arcforge/issues/1043)).
+The command is also in the menu of a row. `afc export message` does the same:
+
+```sh
+afc export message mail.pst --entry 7 -o plan.eml
+afc export message mail.pst --include 'Inbox/**' --directory inbox
+```
+
+One message goes to the file that you name. For several, or for a folder of the
+store, you choose a folder. The folders of the store become folders in it, and
+the names follow the rules of an extraction. Nothing in that folder is replaced:
+a file whose name is taken gets another one. A message goes to a hidden file
+first, so Cancel leaves no unfinished one, and messages that are finished stay.
+
+The store does not have the message as it was received, only its parts. The new
+file is built from them, and it says so in a header field:
+
+```
+X-ArcForge-Note: Rebuilt from an Outlook file.
+ This is not the message as it was received.
+```
+
+- **Header.** The transport headers of the store, but for those about the
+  structure of the original message. Lines that are no header field are left out.
+  If the store has no such headers, ArcForge makes From, To, Cc, Subject, Date
+  and Message-ID from the properties. Bcc is added when only the list of
+  recipients has it. Someone without an Internet address, such as a colleague on
+  the same Exchange server, is there by name.
+- **Text.** The text and the HTML, as alternatives, with the same bytes as
+  `Message.txt` and `Message.html`. RTF is there only if the message has no other
+  text.
+- **Attachments**, with their names, types and bytes. Pictures that the page
+  shows are next to it. An attached message is a message in the file.
+- **S/MIME.** The signed or encrypted content is the body of the file, as the
+  store has it. OpenSSL verified and decrypted exported messages.
+- **Contacts, meetings and tasks** are no mail. Their text and attachments are
+  exported. Their own fields, such as times, are not.
+
+Not in the file: how the original message was divided into parts, and the
+categories, flags and other properties of Outlook. A `DKIM-Signature` does not
+match any more. What else a message lacks is named in the report of `afc` and in
+**Activity**. An attachment that is damaged, or that the store has only as a
+link, is also named in the file itself, in the attachment
+`Not in this file.txt`. If something could not be read because the store is
+damaged, the app shows an alert, and `afc` ends with exit code 11.
+
+The messages of a mailbox or of a base of The Bat! need no export. Each one is
+listed as the file that was received: extract it.
+
 ## Passwords and encodings
 
 An Outlook password does not encrypt the file. Outlook only asks for it. So
@@ -91,7 +143,7 @@ account of the organization that protects it has the key, so ArcForge names the
 reason and does not open it.
 
 S/MIME messages are listed as stored. Nothing is decrypted, and no signature is
-checked.
+checked. A mail program can do both with an [exported message](#save-messages-as-eml).
 
 ## Names in ANSI files
 
@@ -140,13 +192,18 @@ Microsoft does not document the pages of 4 KiB. ArcForge follows what libpff and
 the samples show. An item whose properties do not fit in one block of 64 KiB was
 checked only with the fixture, because no sample has one.
 
+Exported messages were read with the `email` package of Python 3.13: 720 in the
+samples and 13 in `export.pst`, with the attached ones. In 730 of them, the bodies
+and attachments had the same bytes as the extracted files. The other three are
+signed, and their content is in the new file as a whole, as the store has it. The
+tests hold the files to the hashes in `tests/fixtures/outlook/eml.txt`.
+
 The samples are not in this repository. [The mailbox research](research/mailboxes.md)
 names them and has their hashes, and describes the formats. `libpff.py` beside
 it repeats the comparison.
 
 ## Limits
 
-- A message cannot be saved as one `.eml` file yet.
 - An OST with the layout of Outlook 97 to 2002 is refused by name. No file to
   check it with is known.
 - Address books (`.pab`) are named and not read.

@@ -181,13 +181,13 @@ production UI and CLI should name the two results differently.
 | `0001 Subject.eml` | **rebuilt**: a new message made from properties |
 
 A rebuilt EML loses the MIME structure, boundaries and transfer encodings of the
-original, so DKIM and S/MIME signatures over it no longer verify. When the store
-has no transport headers (sent mail, drafts), From, Subject and Date are made from
-properties. It does not carry categories, flags, named properties, reactions or
-links to files. The prototype also leaves out recipients when there are no
-transport headers: it does not read their table, and production must. The command
-prints the list. Label it "Rebuilt message" and do not list it by default beside
-the parts; make it an export action (`--as eml` in the CLI).
+original, so DKIM signatures over it no longer verify. S/MIME content is one
+attachment in the store ([MS-OXOSMIME]), so it can be the body of the new file, and
+its signature verifies. When the store has no transport headers (sent mail, drafts),
+From, Subject and Date are made from properties. It does not carry categories, flags,
+named properties, reactions or links to files. The prototype also leaves out
+recipients when there are no transport headers, because it does not read their
+table. The command prints the list.
 
 ### What was run
 
@@ -340,10 +340,10 @@ reading only. The GUI shows the folder tree and the CLI uses the same entries in
 2. **Browse and extract OST files.** Same view for version 23 and 36, with the
    mailbox's top folder. Depends on 1. Tests: `unicode-none.ost`, `4k-none.ost`, a
    wrong inflated size. Version 37, encoding 16 and ANSI OST give a clear message.
-3. **Export an Outlook message as a rebuilt EML.** An export action in the GUI and
-   the CLI, labeled as rebuilt, with the list of what was lost and the recipients
-   from the recipient table. Streams. Depends on 1. Tests: round trip with Python's
-   `email`.
+3. **Export an Outlook message as a rebuilt EML.** Done, see
+   [Outlook files](../outlook.md#save-messages-as-eml): an export action in the app
+   and in `afc`, with the list of what is not in the file and the recipients from
+   the recipient table.
 4. **Decompress the RTF body in PST and OST.** Done with the streaming LZFu
    decoder that [Mail](../mail.md) uses for winmail.dat. HTML and plain text are
    taken out of RTF that was made from them.

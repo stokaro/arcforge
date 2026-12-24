@@ -57,6 +57,7 @@ mod lifecycle;
 mod listing;
 mod marquee;
 mod memory_prompt;
+mod message_export;
 mod moving;
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 pub use moving::outbound::{AppCopies, ArchiveDragWork, PlannedAppCopies};
@@ -346,6 +347,8 @@ pub enum WorkspaceCommand {
         scope: ListingScope,
         format: ListingFormat,
     },
+    /// Export as EML…: the selected messages of an Outlook file (#1043).
+    ExportMessages,
     ExtractAll,
     ExtractSelected,
     TestArchive,
@@ -482,6 +485,7 @@ pub struct ToolbarState {
     pub can_change_password: bool,
     pub can_export_listing: bool,
     pub can_export_listing_selection: bool,
+    pub can_export_messages: bool,
     pub can_open: bool,
     pub can_open_settings: bool,
     pub can_open_by_path: bool,
@@ -599,6 +603,9 @@ enum NativePickerPurpose {
     SaveAs,
     ConvertArchive,
     ExportListing,
+    /// Export as EML…: a new file for one message, or a folder for several
+    /// (#1043); what it writes waits in `message_export::State`.
+    ExportMessages,
     ExtractionParent {
         scope: ExtractionScope,
         keep_name: bool,
@@ -1305,6 +1312,7 @@ pub struct ArchiveWorkspace {
     save_review: Option<save_review::Review>,
     exporting_listing: Option<bool>,
     listing: listing::ListingExportState,
+    message_export: message_export::State,
     filename_review: filename_review::FilenameReview,
     filename_preferences_path: Option<PathBuf>,
     /// The View > Appearance choice and where it is saved.
@@ -1780,6 +1788,7 @@ impl ArchiveWorkspace {
             save_review: None,
             exporting_listing: None,
             listing: listing::ListingExportState::default(),
+            message_export: message_export::State::default(),
             filename_review: filename_review::FilenameReview::default(),
             filename_preferences_path: None,
             appearance: Appearance::System,
@@ -2007,6 +2016,7 @@ impl ArchiveWorkspace {
             can_export_listing_selection: ready
                 && supports(ArchiveCapability::Info)
                 && self.archive_selection_count() > 0,
+            can_export_messages: can_extract && self.selection_exports_messages(),
             can_open: self.can_open_archive(),
             can_open_settings: self.can_open_settings(),
             can_open_by_path: self.can_open_by_path(),
@@ -3100,6 +3110,7 @@ impl ArchiveWorkspace {
             WorkspaceCommand::ExportListing { scope, format } => {
                 self.open_listing(scope, format, context)
             }
+            WorkspaceCommand::ExportMessages => self.open_message_export(context),
             WorkspaceCommand::ExtractAll => self.open_extraction(ExtractionScope::All),
             WorkspaceCommand::ExtractSelected => self.open_extraction(ExtractionScope::Selected),
             WorkspaceCommand::TestArchive => self.start_test(context),
@@ -3435,6 +3446,7 @@ impl ArchiveWorkspace {
         self.service_desktop_setup(parent, context);
         self.service_post_action_alert(parent, context);
         self.service_recovery_alert(parent, context);
+        self.service_message_export(parent, context);
         self.service_add_alert(parent, context);
         self.service_cleanup_review(parent, context);
         self.service_creation_alert(parent, context);
@@ -3481,6 +3493,9 @@ impl ArchiveWorkspace {
                 if purpose == NativePickerPurpose::ExportListing {
                     self.listing = listing::ListingExportState::default();
                 }
+                if purpose == NativePickerPurpose::ExportMessages {
+                    self.message_export.forget();
+                }
                 if matches!(
                     purpose,
                     NativePickerPurpose::CreateSources { .. }
@@ -3497,6 +3512,9 @@ impl ArchiveWorkspace {
             {
                 if purpose == NativePickerPurpose::ExportListing {
                     self.listing = listing::ListingExportState::default();
+                }
+                if purpose == NativePickerPurpose::ExportMessages {
+                    self.message_export.forget();
                 }
                 if matches!(
                     purpose,
@@ -3563,6 +3581,12 @@ impl ArchiveWorkspace {
                     new_archive::platform_case("Save Converted Archive")
                 }
                 NativePickerPurpose::ExportListing => self.listing_picker_title(),
+                NativePickerPurpose::ExportMessages => {
+                    new_archive::platform_case(match self.message_export.requested() {
+                        Some((1, _)) => "Export Message",
+                        _ => "Choose Folder for Messages",
+                    })
+                }
                 NativePickerPurpose::ExtractionParent { .. } => {
                     "Choose a folder for extraction".to_owned()
                 }
@@ -3628,6 +3652,16 @@ impl ArchiveWorkspace {
                 | NativePickerPurpose::CreateDestination { separate: true } => {
                     Folders { multiple: false }
                 }
+                NativePickerPurpose::ExportMessages => match self.message_export.requested() {
+                    None => return,
+                    Some((1, name)) => {
+                        filter = Some(("Mail message".into(), "eml".into()));
+                        Save {
+                            name: name.unwrap_or_else(|| "Message.eml".into()),
+                        }
+                    }
+                    Some(_) => Folders { multiple: false },
+                },
                 NativePickerPurpose::RepairDestination => {
                     let Some(source) = &self.recovery.repair_source else {
                         return;
@@ -3811,6 +3845,9 @@ impl ArchiveWorkspace {
                         if purpose == NativePickerPurpose::ExportListing {
                             self.listing = listing::ListingExportState::default();
                         }
+                        if purpose == NativePickerPurpose::ExportMessages {
+                            self.message_export.forget();
+                        }
                         if matches!(
                             purpose,
                             NativePickerPurpose::CreateSources { .. }
@@ -3848,6 +3885,9 @@ impl ArchiveWorkspace {
                     }
                     (NativePickerPurpose::ExportListing, Some(path)) => {
                         self.start_listing_export(path, context)
+                    }
+                    (NativePickerPurpose::ExportMessages, path) => {
+                        self.message_destination_picked(path, context);
                     }
                     (NativePickerPurpose::ExportListing, None) => {
                         self.listing = listing::ListingExportState::default();
@@ -4532,6 +4572,11 @@ impl ArchiveWorkspace {
                 if self.exporting_listing.take().is_some() {
                     self.status = "Listing worker stopped; check the requested destination.".into();
                 }
+                if self.message_export.running.take().is_some() {
+                    self.status =
+                        "The worker stopped before the export finished. Check the chosen place."
+                            .into();
+                }
                 if self.opening_file.take().is_some() {
                     self.status = "The worker stopped before reporting the file open.".into();
                 }
@@ -4558,6 +4603,7 @@ impl ArchiveWorkspace {
                 self.filename_review.preparing = false;
                 self.filename_review.applying = false;
                 self.listing = listing::ListingExportState::default();
+                self.message_export.forget();
                 if let Some(ticket) = self.current.take() {
                     self.finish_recovery_update(ticket, false);
                 }
@@ -4619,6 +4665,8 @@ impl ArchiveWorkspace {
         let recovering = self.recovery.running();
         let hash_entry = self.testing.hash_entry.take();
         let preparing_listing = std::mem::take(&mut self.listing.preparing);
+        let exporting_messages = self.message_export.running.take().is_some();
+        let preparing_messages = std::mem::take(&mut self.message_export.preparing);
         let preparing_filenames = std::mem::take(&mut self.filename_review.preparing);
         let applying_filenames = std::mem::take(&mut self.filename_review.applying);
         let revalidating = self.revalidating.take() == Some(reply.ticket);
@@ -4729,6 +4777,8 @@ impl ArchiveWorkspace {
                 self.listing.prepared = Some(prepared);
                 self.native_picker_request = Some(NativePickerPurpose::ExportListing);
             }
+            Ok(Completed::MessagesPrepared(files)) => self.messages_prepared(files),
+            Ok(Completed::MessagesExported(report)) => self.messages_exported(*report),
             Ok(Completed::ListingExported(report)) => {
                 self.status = format!(
                     "Exported {} records · {} · Source archive unchanged",
@@ -5032,6 +5082,16 @@ impl ArchiveWorkspace {
                 self.status =
                     "Listing was not published; source and existing destination are unchanged."
                         .into();
+                self.error =
+                    (error != ArchiveError::Cancelled).then(|| native_path::archive_error(&error));
+            }
+            Err(error) if preparing_messages || exporting_messages => {
+                self.source_changed |= error == ArchiveError::SourceChanged;
+                self.status = if error == ArchiveError::Cancelled {
+                    "Export canceled. No message was written.".into()
+                } else {
+                    "No message was exported.".into()
+                };
                 self.error =
                     (error != ArchiveError::Cancelled).then(|| native_path::archive_error(&error));
             }
@@ -5395,6 +5455,7 @@ impl ArchiveWorkspace {
             self.extraction = ExtractionDialog::default();
         }
         self.listing = listing::ListingExportState::default();
+        self.message_export.forget();
         self.filename_review = filename_review::FilenameReview::default();
         self.add_review = None;
         self.cleanup_review = None;
@@ -5461,6 +5522,7 @@ impl ArchiveWorkspace {
         self.forget_extraction_preset();
         self.extraction = ExtractionDialog::default();
         self.listing = listing::ListingExportState::default();
+        self.message_export.forget();
         self.filename_review = filename_review::FilenameReview::default();
         self.add_review = None;
         self.cleanup_review = None;
@@ -5509,6 +5571,12 @@ impl ArchiveWorkspace {
         if self.listing.preparing || self.listing.prepared.is_some() {
             self.listing = listing::ListingExportState::default();
             if self.native_picker_request == Some(NativePickerPurpose::ExportListing) {
+                self.native_picker_request = None;
+            }
+        }
+        if self.message_export.preparing || self.message_export.requested().is_some() {
+            self.message_export.forget();
+            if self.native_picker_request == Some(NativePickerPurpose::ExportMessages) {
                 self.native_picker_request = None;
             }
         }
@@ -5566,6 +5634,14 @@ impl ArchiveWorkspace {
             }
             *requested = true;
             self.status = "Cancellation requested; waiting for the listing result…".into();
+            return;
+        }
+        if let Some(requested) = &mut self.message_export.running {
+            if let Some(worker) = &mut self.worker {
+                worker.cancel();
+            }
+            *requested = true;
+            self.status = "Cancellation requested; waiting for the export to stop…".into();
             return;
         }
         if let Some(requested) = &mut self.opening_file {
@@ -7101,6 +7177,7 @@ impl ArchiveWorkspace {
                 .is_some_and(new_archive::NewArchive::writing)
             || self.opening_file.is_some()
             || self.exporting_listing.is_some()
+            || self.message_export.running.is_some()
             || self.filename_review.applying
             || self.relocating.is_some()
             || self.trash_request.is_some()
@@ -7189,6 +7266,7 @@ impl ArchiveWorkspace {
             || self.post_actions.alert_on_screen()
             || self.extraction_native_report_pending()
             || self.recovery_alert_on_screen()
+            || self.message_export.alert_on_screen()
             || self.native_open_path_draft().is_some()
             || self.forms.modal_open()
             || self.temporary.on_screen()
@@ -7254,6 +7332,9 @@ impl ArchiveWorkspace {
             true
         } else if self.exporting_listing.is_some() {
             self.error = Some("Wait for the listing result, or request cancellation.".into());
+            true
+        } else if self.message_export.running.is_some() {
+            self.error = Some("Wait for the exported messages, or request cancellation.".into());
             true
         } else if self.opening_file.is_some() {
             self.error = Some("Wait for the file open result, or request cancellation.".into());

@@ -36,6 +36,14 @@ const UNREAD_FILES: [(&str, &[u8]); 2] = [
     ),
 ];
 const UNREAD_OUTPUT: &str = "Field kit_dir-extracted";
+/// An Outlook file with a damaged picture in the message `0003 Page`, and
+/// the folder for its messages.
+const MAIL: &str = "Field mail.pst";
+const MAIL_OUTPUT: &str = "Exported mail";
+/// How the bytes of the picture start in the file.
+const PICTURE: [u8; 12] = [
+    0x5a, 0x4b, 0x3f, 0x9b, 0x98, 0xd1, 0x8d, 0xcf, 0x45, 0x33, 0x3b, 0x7e,
+];
 /// The AppleDouble file the harness adds to the ditto ZIP: a copy of
 /// `__MACOSX/Notes/._a.txt` for an item the archive does not hold.
 const ORPHAN: &str = "__MACOSX/Notes/._lonely.txt";
@@ -202,6 +210,9 @@ impl Fixtures {
             fs::write(&path, bytes)?;
             inputs.insert(relative, file_sha256(&path)?);
         }
+        fs::write(directory.join(MAIL), damaged_mail()?)?;
+        inputs.insert(MAIL.into(), file_sha256(&directory.join(MAIL))?);
+        fs::create_dir(directory.join(MAIL_OUTPUT))?;
         Ok(Self { inputs })
     }
 
@@ -342,6 +353,90 @@ pub(super) fn validate_unread_report(value: &Value) -> Result<()> {
         Ok(())
     } else {
         Err(format!("the report does not say which files are missing: {value}").into())
+    }
+}
+
+/// The synthetic Outlook file with one byte of an attachment inverted.
+fn damaged_mail() -> Result<Vec<u8>> {
+    let mut bytes = include_bytes!("../../../tests/fixtures/outlook/export.pst").to_vec();
+    let mut places = (0..bytes.len()).filter(|&at| bytes[at..].starts_with(&PICTURE));
+    let (Some(place), None) = (places.next(), places.next()) else {
+        return Err("the Outlook fixture does not have the picture once".into());
+    };
+    bytes[place] = !bytes[place];
+    Ok(bytes)
+}
+
+/// What scene 165 wrote: every message, and only the damaged one says that
+/// it lacks something.
+pub(super) fn verify_messages(directory: &Path) -> Result<Value> {
+    let inbox = directory.join(MAIL_OUTPUT).join("Inbox");
+    require_names(&directory.join(MAIL_OUTPUT), &["Inbox"])?;
+    let mut files = Vec::new();
+    for folder in [inbox.clone(), inbox.join("Secured")] {
+        for entry in fs::read_dir(&folder)? {
+            let entry = entry?;
+            if entry.file_type()?.is_file() {
+                files.push(entry.path());
+            }
+        }
+    }
+    files.sort();
+    let mut written = BTreeMap::new();
+    let mut lacking = 0;
+    for file in files {
+        let text = fs::read(&file)?;
+        let has = |part: &str| {
+            text.windows(part.len())
+                .any(|bytes| bytes == part.as_bytes())
+        };
+        if !has("X-ArcForge-Note: Rebuilt from an Outlook file.") {
+            return Err(format!("{} does not say that it was rebuilt", file.display()).into());
+        }
+        let missing = has("Not in this file.txt");
+        if missing != file.ends_with("0003 Page.eml") {
+            return Err(format!("{} names the wrong damage", file.display()).into());
+        }
+        lacking += usize::from(missing);
+        let name = file
+            .strip_prefix(&inbox)?
+            .to_string_lossy()
+            .replace('\\', "/");
+        written.insert(name, file_sha256(&file)?);
+    }
+    if written.len() != 10 || lacking != 1 {
+        return Err(format!("not all messages were exported: {written:?}").into());
+    }
+    Ok(json!(written))
+}
+
+/// Scene 165: the alert warns, and names the message and the picture.
+pub(super) fn validate_message_export(value: &Value) -> Result<()> {
+    let report = &value["message_export"];
+    if value["archive_open"] == true
+        && value["archive_name"] == MAIL
+        && value["snapshot_id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+        && report["question"]
+            == "10 of 10 messages were exported, without what ArcForge could not read."
+        && report["kind"] == "warning"
+        && report["actions"] == json!([])
+        && report["default_button"] == "OK"
+        && report["files_written"] == 10
+        && report["detail"].as_str().is_some_and(|detail| {
+            detail.contains("The Outlook file is damaged.")
+                && detail.contains("Inbox/0003 Page.eml: image2.png: ")
+                && detail.contains("wrong checksum")
+        })
+        && value["workspace_status"].as_str().is_some_and(|status| {
+            status.starts_with("Exported 10 messages")
+                && status.ends_with("Activity lists what could not be read")
+        })
+    {
+        Ok(())
+    } else {
+        Err(format!("the alert does not say what the messages lack: {value}").into())
     }
 }
 
@@ -1172,6 +1267,63 @@ mod tests {
         ready["open_failure"]["actions"] = json!(["Open file location"]);
         assert!(validate_split_zip_failure(&ready, "97-split-zip-damaged").is_ok());
     }
+    /// The alert must warn and name the message and the picture, and the
+    /// file must say it too.
+    #[test]
+    fn the_message_report_must_name_the_damaged_picture() {
+        let good = json!({
+            "os": "windows",
+            "archive_open": true,
+            "archive_name": "Field mail.pst",
+            "snapshot_id": "pst",
+            "workspace_status": "Exported 10 messages · 30 KB · Rebuilt from the Outlook file, not as received · Activity lists what could not be read",
+            "message_export": {
+                "question": "10 of 10 messages were exported, without what ArcForge could not read.",
+                "kind": "warning",
+                "actions": [],
+                "default_button": "OK",
+                "files_written": 10,
+                "detail": "The Outlook file is damaged. Not in the new files:\nInbox/0003 Page.eml: image2.png: This part of the store is damaged: the block 0x88 has a wrong checksum.",
+            },
+        });
+        validate_message_export(&good).unwrap();
+        for (key, value) in [
+            ("question", json!("The message was exported.")),
+            ("kind", json!("information")),
+            ("files_written", json!(9)),
+            ("detail", json!("The Outlook file is damaged.")),
+        ] {
+            let mut wrong = good.clone();
+            wrong["message_export"][key] = value;
+            assert!(validate_message_export(&wrong).is_err(), "{key}");
+        }
+
+        let whole = include_bytes!("../../../tests/fixtures/outlook/export.pst");
+        let damaged = damaged_mail().unwrap();
+        let changed = whole.iter().zip(&damaged).filter(|(old, new)| old != new);
+        assert_eq!(changed.count(), 1);
+
+        let directory =
+            std::env::temp_dir().join(format!("arcforge-message-report-{}", std::process::id()));
+        let inbox = directory.join(MAIL_OUTPUT).join("Inbox");
+        fs::create_dir_all(inbox.join("Secured")).unwrap();
+        let note = "X-ArcForge-Note: Rebuilt from an Outlook file.\r\n";
+        for name in ["1", "2", "0003 Page", "4", "5", "6"] {
+            fs::write(inbox.join(format!("{name}.eml")), note).unwrap();
+        }
+        for name in ["1", "2", "3", "4"] {
+            fs::write(inbox.join("Secured").join(format!("{name}.eml")), note).unwrap();
+        }
+        assert!(verify_messages(&directory).is_err());
+        let page = inbox.join("0003 Page.eml");
+        fs::write(&page, format!("{note} filename=\"Not in this file.txt\"")).unwrap();
+        let written = verify_messages(&directory).unwrap();
+        assert_eq!(written.as_object().unwrap().len(), 10);
+        fs::remove_file(inbox.join("6.eml")).unwrap();
+        assert!(verify_messages(&directory).is_err());
+        fs::remove_dir_all(directory).unwrap();
+    }
+
     /// The report must warn and name the file that is not there, and what
     /// it leaves out must not be on disk.
     #[test]

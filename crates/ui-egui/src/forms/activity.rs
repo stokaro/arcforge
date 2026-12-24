@@ -73,7 +73,10 @@ impl Filter {
             Self::Extract => entry.kind == ActivityKind::Extract,
             Self::Write => matches!(
                 entry.kind,
-                ActivityKind::Create | ActivityKind::Save | ActivityKind::ExportListing
+                ActivityKind::Create
+                    | ActivityKind::Save
+                    | ActivityKind::ExportListing
+                    | ActivityKind::ExportMessages
             ),
             Self::Test => matches!(
                 entry.kind,
