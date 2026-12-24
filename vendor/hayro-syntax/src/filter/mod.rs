@@ -12,8 +12,7 @@ mod lzw_flate;
 mod png;
 mod predictor;
 mod run_length;
-#[cfg(feature = "images")]
-mod scan;
+pub(crate) mod scan;
 
 use crate::limits;
 use crate::object::Dict;

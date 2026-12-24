@@ -27,7 +27,7 @@ pub(crate) fn decode(
     };
     let output_len = (columns as usize).checked_mul(rows as usize)?;
     let is_large = !size_fits(columns, rows.max(1), 1);
-    if is_large && (rows == 0 || image_params.is_indexed) {
+    if is_large && rows == 0 {
         return None;
     }
 
@@ -68,7 +68,7 @@ pub(crate) fn decode(
         impl Decoder for ReducingDecoder {
             fn push_row(&mut self, changes: &[u32]) {
                 for (start, end) in black_spans(changes, self.columns) {
-                    self.scan.black(start, end);
+                    self.scan.ones(start, end);
                 }
                 self.scan.end_row();
                 self.has_rows = true;
@@ -76,7 +76,7 @@ pub(crate) fn decode(
         }
 
         let mut decoder = ReducingDecoder {
-            scan: ReducedScan::new(columns, rows, white)?,
+            scan: ReducedScan::new(columns, rows, white, image_params)?,
             columns,
             has_rows: false,
         };
