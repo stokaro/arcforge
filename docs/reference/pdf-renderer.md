@@ -109,6 +109,33 @@ its size. This works for a sequential grayscale or three-component JPEG with one
 interleaved scan, at most 2²⁶ pixels, 16 MiB of compressed data and 16,384 pixels
 per side. The result has at most 4 Mi pixels.
 
+## Fonts that are not in the PDF
+
+hayro contains the Foxit fonts for the 14 standard fonts of PDF, and uses them for
+all fonts that a PDF names and does not contain. It finds a character by its name
+or its Unicode value. Some PDFs have neither and give only glyph numbers of the
+missing font. hayro would take these numbers for those of the Foxit font, which has
+another order, and show other characters.
+
+[`fonts.rs`](../../crates/ui-egui/src/preview_pdf/fonts.rs) gives hayro copies of
+the Foxit fonts with two sets of glyphs. The glyphs for names have numbers that no
+PDF uses. The low numbers have the glyphs that the missing font has there:
+
+- Arial, Times New Roman, Courier New, Verdana, Georgia and Tahoma have the same
+  characters from glyph 3 to 257.
+- Arial Black, Arial Narrow, Comic Sans, Impact and Trebuchet have them up to 171.
+- For other fonts and numbers the characters are not known. They are left out, and
+  their space stays empty.
+
+The table comes from the character maps in the fonts themselves, as macOS has them.
+hayro asks for some of the fonts without the name of the missing one. The meter
+sees that name in the glyphs of its first pass. If a page uses several missing
+fonts that get the same Foxit font, only the numbers that are the same in all of
+them are shown.
+
+The Foxit fonts have about 230 Latin characters. Others, such as Greek and
+Cyrillic, are left out as well.
+
 ## Known differences
 
 Compared with the earlier renderer on the same files:
@@ -116,6 +143,5 @@ Compared with the earlier renderer on the same files:
 - Pages with many transparent objects, soft masks or pattern cells that it
   refused are drawn.
 - Knockout groups are drawn as ordinary groups, as macOS does.
-- Text in a font that is not embedded and that names its characters only by the
-  glyph numbers of Arial or Times New Roman can show wrong characters. The earlier
-  renderer had tables for these two fonts.
+- Text in a missing font that has only glyph numbers is right for more fonts, and
+  is left out where the earlier renderer showed other characters.

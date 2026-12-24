@@ -1,3 +1,4 @@
+mod fonts;
 mod meter;
 mod raster;
 
@@ -586,6 +587,102 @@ mod tests {
             "/XObject << /I 5 0 R >>",
             &[image],
         )
+    }
+
+    /// A page that shows `texts`, one below the other, with these fonts.
+    fn page_with_text(texts: &[(&str, String)]) -> egui::ColorImage {
+        let (mut operators, mut fonts) = (String::new(), String::new());
+        for (index, (text, font)) in texts.iter().enumerate() {
+            let y = 340 - 60 * index;
+            operators += &format!("BT /F{index} 40 Tf 10 {y} Td {text} Tj ET ");
+            fonts += &format!("/F{index} {font} ");
+        }
+        let resources = format!("/Font << {fonts} >>");
+        let unicode = b"1 begincodespacerange <0000> <FFFF> endcodespacerange \
+                        2 beginbfchar <0010> <00AD> <0101> <0041> endbfchar";
+        render(page_with_operators(
+            &operators,
+            &resources,
+            &[stream("", unicode)],
+        ))
+        .unwrap()
+    }
+
+    /// A font that the PDF does not contain, with a glyph number for each two bytes of the text.
+    fn numbered_font(name: &str, entries: &str) -> String {
+        format!(
+            "<< /Type /Font /Subtype /Type0 /BaseFont /{name} /Encoding /Identity-H {entries} \
+             /DescendantFonts [<< /Type /Font /Subtype /CIDFontType2 /BaseFont /{name} /DW 900 \
+             /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> >>] >>"
+        )
+    }
+
+    /// A standard font, with the same distance between the characters.
+    fn named_font(name: &str) -> String {
+        let widths = "900 ".repeat(256);
+        format!(
+            "<< /Type /Font /Subtype /Type1 /BaseFont /{name} /Encoding /WinAnsiEncoding \
+             /FirstChar 0 /LastChar 255 /Widths [{widths}] >>"
+        )
+    }
+
+    #[test]
+    fn a_missing_font_shows_the_right_characters_for_its_numbers() {
+        // A z “ ” Á ó € -
+        let numbers = "<0024005D00B300B400C8007900BC0010>";
+        let names = r"(Az\223\224\301\363\200-)";
+        for (missing, standard) in [
+            ("ArialMT", "Helvetica"),
+            ("Arial,Bold", "Helvetica-Bold"),
+            ("ABCDEF+Arial-BoldItalicMT", "Helvetica-BoldOblique"),
+            ("TimesNewRomanPSMT", "Times-Roman"),
+            ("Times#20New#20Roman,Italic", "Times-Italic"),
+            ("CourierNewPS-BoldMT", "Courier-Bold"),
+            ("Verdana", "Helvetica"),
+        ] {
+            let shown = page_with_text(&[(numbers, numbered_font(missing, ""))]);
+            assert!(shown != page_with_text(&[]), "{missing}");
+            assert!(
+                shown == page_with_text(&[(names, named_font(standard))]),
+                "{missing}"
+            );
+        }
+
+        // The PDF says that glyph 16 is a soft hyphen, which the standard fonts do not have.
+        let arial = numbered_font("ArialMT", "/ToUnicode 5 0 R");
+        assert!(
+            page_with_text(&[("<0010>", arial)])
+                == page_with_text(&[("(-)", named_font("Helvetica"))])
+        );
+    }
+
+    #[test]
+    fn a_missing_font_shows_nothing_for_numbers_without_a_known_character() {
+        let blank = page_with_text(&[]);
+        for (font, numbers) in [
+            ("Calibri", "<002400450100>"),
+            ("NotoSans-Regular", "<002400450100>"),
+            ("Helvetica", "<002400450100>"),
+            // The numbers of Arial Black are those of Arial only at the start.
+            ("Arial-Black", "<00B300B40100>"),
+            ("ArialMT", "<0001010203FFD7FFFF24FFFF>"),
+        ] {
+            assert!(
+                page_with_text(&[(numbers, numbered_font(font, ""))]) == blank,
+                "{font}"
+            );
+        }
+
+        // All of these take the place of Helvetica. The text with names stays.
+        let with_name = ("<0101>", numbered_font("NotoSans", "/ToUnicode 5 0 R"));
+        let arial = ("<0024>", numbered_font("ArialMT", ""));
+        let unknown = ("<0024>", numbered_font("NotoSans", ""));
+        let letter = ("(A)", named_font("Helvetica"));
+        assert!(
+            page_with_text(&[with_name.clone(), arial.clone()])
+                == page_with_text(&[letter.clone(), letter.clone()])
+        );
+        assert!(page_with_text(&[with_name, arial, unknown]) == page_with_text(&[letter]));
     }
 
     #[test]

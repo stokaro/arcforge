@@ -5,6 +5,7 @@
 //! the meter interprets the page first, adds up the estimates, and ends the work at a limit.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::time::Instant;
 
 use hayro::hayro_interpret::encode::{EncodedShadingPattern, EncodedShadingType};
@@ -21,6 +22,8 @@ use hayro::hayro_syntax::object::dict::keys::{COLORSPACE, FUNCTION_TYPE, MASK, S
 use hayro::hayro_syntax::object::{Array, Name, Object, Stream};
 use hayro::hayro_syntax::page::Page;
 use hayro::kurbo::{Affine, BezPath, PathEl, Point, Rect, Vec2};
+
+use super::fonts::{Numbers, Probe};
 
 /// The renderer keeps about 30 bytes for each block of 4 x 4 pixels that an edge crosses.
 const MAX_BLOCKS: f64 = 16e6;
@@ -68,17 +71,26 @@ struct Cost {
 }
 
 /// Ends the watched work when `page` needs more than the limits.
+///
+/// Tells which numbers the glyphs of missing fonts have, for the resolver that draws the page.
 pub(super) fn measure(
     page: &Page<'_>,
     width: u16,
     height: u16,
     transform: Affine,
     settings: &InterpreterSettings,
-) {
+) -> Numbers {
     let bounds = Rect::new(0.0, 0.0, f64::from(width), f64::from(height));
     let cache = InterpreterCache::new();
-    let mut context = Context::new(transform, bounds, &cache, page.xref(), settings.clone());
-    interpret_page(page, &mut context, &mut Meter::new(bounds));
+    let fonts = Arc::new(Probe::default());
+    let settings = InterpreterSettings {
+        font_resolver: fonts.resolver(),
+        ..settings.clone()
+    };
+    let mut context = Context::new(transform, bounds, &cache, page.xref(), settings);
+    let mut meter = Meter::new(bounds, fonts);
+    interpret_page(page, &mut context, &mut meter);
+    meter.numbers
 }
 
 struct Meter {
@@ -92,6 +104,8 @@ struct Meter {
     outlines: HashMap<u128, Outline>,
     glyphs: HashSet<(u128, [u64; 5])>,
     stencils: u32,
+    fonts: Arc<Probe>,
+    numbers: Numbers,
 }
 
 #[derive(Clone, Copy)]
@@ -125,7 +139,7 @@ struct Area {
 }
 
 impl Meter {
-    fn new(page: Rect) -> Self {
+    fn new(page: Rect, fonts: Arc<Probe>) -> Self {
         Self {
             page,
             cost: Cost::default(),
@@ -136,6 +150,8 @@ impl Meter {
             outlines: HashMap::new(),
             glyphs: HashSet::new(),
             stencils: 0,
+            fonts,
+            numbers: Numbers::new(),
         }
     }
 
@@ -364,6 +380,7 @@ impl Meter {
         let Glyph::Outline(glyph) = glyph else {
             return None;
         };
+        self.fonts.see(glyph, &mut self.numbers);
         let key = glyph.identifier().glyph_key();
         let outline = *self.outlines.entry(key).or_insert_with(|| {
             let path = glyph.outline();
