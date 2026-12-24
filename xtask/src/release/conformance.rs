@@ -610,6 +610,23 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/chm/pages.chm" => {
             include_bytes!("../../../tests/fixtures/chm/pages.chm")
         }
+        "tests/fixtures/mail/unicode.eml" => {
+            include_bytes!("../../../tests/fixtures/mail/unicode.eml")
+        }
+        "tests/fixtures/mail/page.mht" => {
+            include_bytes!("../../../tests/fixtures/mail/page.mht")
+        }
+        "tests/fixtures/mail/mailbox.mbox" => {
+            include_bytes!("../../../tests/fixtures/mail/mailbox.mbox")
+        }
+        "tests/fixtures/mail/winmail.dat" => {
+            include_bytes!("../../../tests/fixtures/mail/winmail.dat")
+        }
+        "tests/fixtures/libarchive-lha/test_read_format_lha_header0.lzh" => {
+            include_bytes!(
+                "../../../tests/fixtures/libarchive-lha/test_read_format_lha_header0.lzh"
+            )
+        }
         "tests/fixtures/mac-files/binhex.hqx" => {
             include_bytes!("../../../tests/fixtures/mac-files/binhex.hqx")
         }
@@ -894,6 +911,10 @@ fn manifest_reference(fixture: &Value, source: &str, bytes: Vec<u8>) -> Result<R
         "compound-rs" => "compound-rs",
         "object-views-rs" => "object-views-rs",
         "disk-images-rs" => "disk-images-rs",
+        "mail-rs" => "mail-rs",
+        "mac-files-rs" => "mac-files-rs",
+        "stuffit-rs" => "stuffit-rs",
+        "lha-rs" => "lha-rs",
         "arj-rs" => "arj-rs",
         "chm-rs" => "chm-rs",
         provider => return Err(format!("{source}: unexpected provider {provider}").into()),
@@ -1050,6 +1071,10 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
                     | "compound-rs"
                     | "object-views-rs"
                     | "disk-images-rs"
+                    | "mail-rs"
+                    | "mac-files-rs"
+                    | "stuffit-rs"
+                    | "lha-rs"
                     | "arj-rs"
                     | "chm-rs"
             )
@@ -1331,7 +1356,10 @@ pub(crate) fn run(bundle: &Path, cli: &str) -> Result<Run> {
                 _ => check_extraction(
                     &value,
                     &work.join(&destination),
-                    &with_parent_directories(&reference.tree),
+                    &with_parent_directories(&without_link_folders(
+                        &reference.tree,
+                        &reference.unextracted,
+                    )),
                 ),
             }
             .map_err(|error| format!("{}: {error}", context(operation)))?;
@@ -1482,6 +1510,22 @@ fn selected_without_links(
             None => false,
         })
         .map(|(id, _)| id.to_string())
+        .collect()
+}
+
+/// `tree` without the folders that hold only entries the extraction leaves
+/// out: [`selected_without_links`] does not select them.
+fn without_link_folders(tree: &Tree, unextracted: &BTreeMap<String, &'static str>) -> Tree {
+    tree.iter()
+        .filter(|(name, member)| {
+            let inside = format!("{name}/");
+            !matches!(member, Member::Directory)
+                || !unextracted.keys().any(|other| other.starts_with(&inside))
+                || tree.iter().any(|(other, member)| {
+                    other.starts_with(&inside) && !matches!(member, Member::Directory)
+                })
+        })
+        .map(|(name, member)| (name.clone(), member.clone()))
         .collect()
 }
 
@@ -2377,5 +2421,9 @@ mod selection_tests {
             selected_without_links(&listed, &tree, &unextracted),
             ["1", "2", "5"]
         );
+        // The folder of the link is not selected, so it is not expected.
+        let mut expected = tree.clone();
+        expected.remove("Links");
+        assert_eq!(without_link_folders(&tree, &unextracted), expected);
     }
 }

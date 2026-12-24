@@ -541,8 +541,6 @@ fn diagnose(
     OpenDiagnosis { failure, technical }
 }
 
-/// The issues that own a recognized but unopened format, from the support
-/// records.
 /// The support record for a format `recognize` names.
 fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> {
     let id = match format {
