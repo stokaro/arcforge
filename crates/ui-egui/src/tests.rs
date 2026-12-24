@@ -1621,22 +1621,22 @@ fn a_source_changed_by_another_application_is_kept_and_edits_stay_staged() {
     assert_eq!(staged, [std::ffi::OsString::from("fixture.zip")]);
 }
 
-fn touch(path: &std::path::Path) {
+/// Write the same bytes again, as a program that saves an unchanged document
+/// does. A new date alone is no change where the volume counts writes.
+fn rewrite_unchanged(path: &std::path::Path) {
+    let bytes = fs::read(path).unwrap();
+    let mut file = fs::File::options().write(true).open(path).unwrap();
+    std::io::Write::write_all(&mut file, &bytes).unwrap();
     let later = std::time::SystemTime::now() + std::time::Duration::from_secs(120);
-    fs::File::options()
-        .write(true)
-        .open(path)
-        .unwrap()
-        .set_modified(later)
-        .unwrap();
+    file.set_modified(later).unwrap();
 }
 
 #[test]
-fn save_after_only_the_date_changed_still_replaces_the_archive() {
+fn save_after_the_same_bytes_were_written_still_replaces_the_archive() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
     let mut workspace = workspace_with_staged_deletion(&fixture, &context);
-    touch(&fixture.path);
+    rewrite_unchanged(&fixture.path);
     workspace.dispatch_command(WorkspaceCommand::Save, &context);
     finish_job(&mut workspace);
     assert!(workspace.error.is_none(), "{:?}", workspace.error);
@@ -1647,12 +1647,12 @@ fn save_after_only_the_date_changed_still_replaces_the_archive() {
 }
 
 #[test]
-fn reopen_keeps_staged_edits_when_only_the_date_changed() {
+fn reopen_keeps_staged_edits_when_the_same_bytes_were_written() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
     let mut workspace = workspace_with_staged_deletion(&fixture, &context);
     let before = workspace.document.as_ref().unwrap().source.id.clone();
-    touch(&fixture.path);
+    rewrite_unchanged(&fixture.path);
     // A read that noticed the new date marks the document as changed.
     workspace.source_changed = true;
     assert!(!workspace.toolbar_state().can_save);
@@ -1679,7 +1679,7 @@ fn a_cancelled_revalidation_cannot_clear_the_conflict_later() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
     let mut workspace = workspace_with_staged_deletion(&fixture, &context);
-    touch(&fixture.path);
+    rewrite_unchanged(&fixture.path);
     workspace.source_changed = true;
     workspace.dispatch_command(WorkspaceCommand::ReopenArchive, &context);
     assert!(workspace.revalidating.is_some());
