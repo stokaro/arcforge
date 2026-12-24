@@ -5,9 +5,11 @@
 //! document with one file entry. The entry's name comes from the file's own
 //! name without the format's suffix, as `gzip -d` names its output; a name
 //! stored inside the stream is shown as metadata and never chooses an output
-//! path. The entry's size is recorded only where the format records it for
-//! the whole payload and the decoder checks it (an XZ index, lzip trailers,
-//! an LZMA header). Otherwise it is unknown, never zero.
+//! path. The files that the games of Egosoft pack (`.pck`, `.pbd` and `.pbb`)
+//! get the name that the games look for (#1032). The entry's size is recorded
+//! only where the format records it for the whole payload and the decoder
+//! checks it (an XZ index, lzip trailers, an LZMA header). Otherwise it is
+//! unknown, never zero.
 //! Raw Deflate and raw LZMA2 require an explicit choice and decode exactly
 //! one payload. Neither format supplies a check value.
 //!
@@ -22,8 +24,10 @@
 //! defines, is accepted. Each failure is a [`StreamFailure`] variant, so a
 //! damaged input has one deterministic result.
 
+use std::io::Read;
 use std::path::Path;
 
+use flate2::read::GzDecoder;
 use serde::Serialize;
 
 use super::ArchiveError;
@@ -286,6 +290,34 @@ impl StreamFormat {
         };
         bounded_name(name)
     }
+}
+
+/// The name of the file in the gzip stream `packed`, when `name` is one that
+/// the games of Egosoft give such a file. They look for a `.bod` in a `.pbd`
+/// and for a `.bob` in a `.pbb`. A `.pck` can be one of three kinds, which its
+/// first bytes tell.
+pub(super) fn packed_game_name(name: &str, packed: impl Read) -> Option<String> {
+    let (stem, suffix) = name.rsplit_once('.').filter(|(stem, _)| !stem.is_empty())?;
+    let extension = match suffix.to_ascii_lowercase().as_str() {
+        "pbd" => "bod",
+        "pbb" => "bob",
+        "pck" => {
+            let mut start = Vec::new();
+            // The input is only the start of the stream, so it ends early.
+            let _ends = GzDecoder::new(packed).take(64).read_to_end(&mut start);
+            let text = start.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&start);
+            let control = |byte: &u8| *byte < 0x20 && !b"\t\r\n".contains(byte);
+            match text.trim_ascii_start() {
+                [] => return None,
+                [b'<', ..] => "xml",
+                [b'D', b'D', b'S', b' ', ..] => "dds",
+                _ if text.iter().any(control) => return None,
+                _ => "txt",
+            }
+        }
+        _ => return None,
+    };
+    Some(bounded_name(format!("{stem}.{extension}")))
 }
 
 /// Make the payload name one extraction accepts on every system: at most

@@ -14,7 +14,11 @@ SHA-256.
   rar             UnRAR 7 (ARCFORGE_UNRAR, or unrar on PATH)
   ole-cfb         7-Zip for the storage directory and streams
   pe, object-files  7-Zip and the original LLVM bitmap and section inputs
-  quake-pak          synthetic inputs independently read back by vgio
+  bsp             the lumps that struct and lzma of Python read by the table
+  quake-pak, vpk, freespace-vp, homeworld-big, relic-sga, zanzarah,
+  egosoft-cat, egosoft-pck
+                  synthetic inputs, independently read back by the programs
+                  that GAME_READERS names
   pdf                stored attachments checked with Poppler pdfdetach
   ihex, uefi        7-Zip payloads and physical records from the data-only examples
   mbr, gpt, apm, raw-disk  fixed sector ranges reported by sfdisk and mmls
@@ -59,6 +63,12 @@ SHA-256.
   install4j, wise, createinstall  the files that the generator packed, recorded
                   with the fixture's SHA-256 in
                   tests/fixtures/installers/manifest.txt
+  godot-pck       what GodotPckTool extracted, recorded with the fixture's
+                  SHA-256 in tests/fixtures/game-engines/manifest.txt
+  renpy           what Ren'Py read, recorded in the same file
+  rpg-maker       what rpgmad-lib decoded, recorded in the same file
+  mpq             what StormLib read, recorded in the same file
+  unity           what UnityPy unpacked, recorded in the same file
   binhex, macbinary, applesingle, appledouble  what the tools of macOS
                   decoded, recorded with the fixture's SHA-256 in
                   tests/fixtures/mac-files/manifest.txt
@@ -834,16 +844,69 @@ def read_optical(fixture):
 
 
 def read_game(fixture):
-    """The known inputs to make_fixtures.py, in directory order, also
-    read back with vgio 1.3.0. WAD2 stores only a stem and a lump type."""
+    """The known inputs to make_fixtures.py, in directory order, also read
+    back with the program that GAME_READERS names. WAD2 stores only a stem and
+    a lump type. A VP has a row for each folder, below one that it names
+    `data`. A packed file of Egosoft is one of them."""
     root = ROOT / "research" / "game-archives" / "fixtures" / "inputs"
-    wad = {"quake-pak/pack": False, "quake-pak/wad2": True}[fixture["id"]]
-    files = []
-    for path in ("text/readme.txt", "art/pixels.tga", "sound/tone.wav", "data/big.bin"):
+    if fixture["format"] == "egosoft-pck":
+        name, version = GAME_READERS[fixture["format"]]
+        text = (root / "text" / "readme.txt").read_bytes()
+        return {"name": name, "version": version}, [entry("masked.txt", "file", text)]
+    wad = fixture["id"] == "quake-pak/wad2"
+    top = "data/" if fixture["format"] == "freespace-vp" else ""
+    files = [entry(top.rstrip("/"), "directory")] if top else []
+    paths = ("text/readme.txt", "art/pixels.tga", "sound/tone.wav", "data/big.bin")
+    for path in paths:
         source = root / path
-        name = f"{source.stem}.40.lmp" if wad else path
+        name = f"{source.stem}.40.lmp" if wad else top + path
+        if fixture["format"] in GAME_FOLDERS:
+            files.append(entry(name.rsplit("/", 1)[0], "directory"))
         files.append(entry(name, "file", source.read_bytes()))
-    return {"name": "vgio", "version": "1.3.0"}, files
+    reader = GAME_READERS.get(fixture["id"]) or GAME_READERS[fixture["format"]]
+    return {"name": reader[0], "version": reader[1]}, files
+
+
+def read_map(fixture):
+    """The lumps that have data, read by the table of a GoldSrc or a Source
+    map. The names follow docs/game-archives.md."""
+    data = source_bytes(fixture["source"])
+    source = data.startswith(b"VBSP")
+    names = {0: "00-entities.txt", 40: "40-pakfile.zip"}
+    files = []
+    for number in range(64 if source else 15):
+        if source:
+            at, size, _, real = struct.unpack_from("<4I", data, 8 + 16 * number)
+        else:
+            at, size, real = *struct.unpack_from("<2I", data, 4 + 8 * number), 0
+        lump = data[at:at + size]
+        if real:
+            mark, _, packed, properties, window = struct.unpack_from("<4sIIBI", lump)
+            assert mark == b"LZMA" and properties == 0x5D
+            settings = {"id": lzma.FILTER_LZMA1, "dict_size": window, "lc": 3, "lp": 0, "pb": 2}
+            decoder = lzma.LZMADecompressor(lzma.FORMAT_RAW, filters=[settings])
+            lump = decoder.decompress(lump[17:17 + packed], real)
+            assert len(lump) == real
+        if lump:
+            files.append(entry(names[number], "file", lump))
+    return {"name": "CPython", "version": sys.version.split()[0]}, files
+
+
+# The programs that read the generated game archives as the inputs, in
+# research/game-archives/independent.py.
+GAME_READERS = {
+    "quake-pak": ("vgio", "1.3.0"),
+    "vpk": ("vpk (Python)", "1.4.0"),
+    "freespace-vp": ("vp (daftmugi)", "8712319"),
+    "homeworld-big": ("python-naabal", "1ff7b7f"),
+    "relic-sga": ("relic-tool-sga-v2", "2.1.0"),
+    "zanzarah": ("zanzapack", "c1862c4"),
+    "egosoft-cat": ("x3kc", "1fdadcc"),
+    "egosoft-cat/x4": ("x4cat", "62148b0"),
+    "egosoft-pck": ("x3kc", "1fdadcc"),
+}
+# Those that list folders as well.
+GAME_FOLDERS = {"freespace-vp", "relic-sga"}
 
 
 def read_disc(fixture):
@@ -1274,7 +1337,9 @@ def expectations(fixture, manifest, scratch):
             entry("part.bin", "file", b"\x00\xff\x10\x0a\x01"),
             entry("readme.txt", "file", b"Keep\nendstream\nendobj\nthese lines.\n"),
         ]
-    elif format_id == "quake-pak":
+    elif format_id == "bsp":
+        reader, entries = read_map(fixture)
+    elif format_id in GAME_READERS:
         reader, entries = read_game(fixture)
     elif format_id == "dmg":
         reader, entries = read_dmg(fixture)
@@ -1320,6 +1385,21 @@ def expectations(fixture, manifest, scratch):
     elif format_id in ("install4j", "wise", "createinstall"):
         reader, entries = read_recorded(
             fixture, data, "installers", {"name": "CPython", "version": "3"})
+    elif format_id == "renpy":
+        reader, entries = read_recorded(
+            fixture, data, "game-engines", {"name": "Ren'Py", "version": "8.3.4"})
+    elif format_id == "rpg-maker":
+        reader, entries = read_recorded(
+            fixture, data, "game-engines", {"name": "rpgmad-lib", "version": "8.1.0"})
+    elif format_id == "mpq":
+        reader, entries = read_recorded(
+            fixture, data, "game-engines", {"name": "StormLib", "version": "d60b7e6"})
+    elif format_id == "unity":
+        reader, entries = read_recorded(
+            fixture, data, "game-engines", {"name": "UnityPy", "version": "1.25.4"})
+    elif format_id == "godot-pck":
+        reader, entries = read_recorded(
+            fixture, data, "game-engines", {"name": "GodotPckTool", "version": "2.3"})
     elif format_id == "aar":
         reader, entries = read_aar(data)
     elif format_id == "inno":

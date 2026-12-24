@@ -59,7 +59,7 @@ pub enum Confidence {
     /// The format's signature at the start of the source.
     Signature,
     /// No signature matched; the provider recognized the name, as for a
-    /// Brotli stream.
+    /// Brotli stream, or the whole index, as for a Zanzarah PAK.
     Name,
     /// An archive inside the source whose structure was checked.
     Structure,
@@ -321,6 +321,36 @@ pub(in crate::archive) fn detect_with_progress(
     interpretations.retain(|_| rank.next() == Some(highest));
     if first_chunk {
         interpretations.retain(|i| i.provider != super::super::stream::STREAM_PROVIDER);
+    }
+    if interpretations.is_empty() {
+        let granted = budget.provider_limits(limits)?;
+        let meter = ReadMeter::for_listing(budget);
+        for provider in registry.providers() {
+            let found = provider.adapter.recognizes_index(
+                name,
+                &prefix,
+                source,
+                &meter,
+                &granted,
+                budget.cancellation(),
+            );
+            let id = match found {
+                Ok(Some(id)) => id,
+                // An index past a limit is not one that ArcForge could open.
+                Ok(None)
+                | Err(ArchiveError::LimitExceeded(_) | ArchiveError::InvalidArchive(_)) => continue,
+                Err(error) => return Err(error),
+            };
+            interpretations.push(whole(
+                provider,
+                provider.named(id.into()),
+                length,
+                Confidence::Name,
+                "its whole index, as the format has no signature",
+            ));
+        }
+        budget.charge_read(meter.total())?;
+        budget.check()?;
     }
     if interpretations.is_empty() {
         for provider in registry.providers() {

@@ -3,8 +3,11 @@
 Research for [#112](https://github.com/stokaro/arcforge/issues/112),
 2026-12-18. Programs and fixtures: [research/game-archives](../../research/game-archives/README.md).
 The original results below describe the prototypes. ArcForge now reads
-stored Quake PAK files and uncompressed WAD2 and WAD3 lumps. See
-[format support](../formats.md) for the current limits.
+stored Quake PAK files, uncompressed WAD2 and WAD3 lumps, Valve VPK, the maps
+of Quake, GoldSrc and Source, FreeSpace VP 2, Homeworld BIG, Relic SGA 2,
+Zanzarah PAK, and the catalogs and packed files of Egosoft. See
+[format support](../formats.md) and [Game archives](../game-archives.md) for
+the current limits.
 
 ## Stored resources in ArcForge
 
@@ -69,16 +72,16 @@ generator's input; the fixture column says which. `candidate not run`,
 
 | Family and variant | Identified by | Candidate (version, license) | Fixture and result | Status | Next step |
 | --- | --- | --- | --- | --- | --- |
-| Egosoft X2/X3 CAT + DAT | No signature. Name `.cat`, and the unmasked first line names a `.dat`, and every line parses | Own reader. Reference: x3wcx `2a0fb96`, MIT | `x3.cat` equals the input. No independent reader ran | prototype works | Slice 11 |
-| Egosoft X Rebirth/X4 CAT + DAT | No signature. Name `.cat` and every line is `path size time md5` | Own reader. References: x4pack `4d1c5a1` and x4cat `62148b0`, MIT | `x4.cat` equals the input; x4cat parses the same index | prototype works | Slice 11 |
-| Egosoft PCK, PBD, PBB | gzip magic, plain or under a one-byte mask that is the first byte XOR C8 | Own reader with flate2. Reference: x3wcx | `masked.pck` equals the input. No independent reader ran | prototype works | Slice 11 |
+| Egosoft X2/X3 CAT + DAT | No signature. Name `.cat`, and the unmasked first line names a `.dat`, and every line parses | Own reader. Reference: x3wcx `2a0fb96`, MIT | `x3.cat` and three real catalogs equal x3kc `1fdadcc` | prototype works | Slice 11 |
+| Egosoft X Rebirth/X4 CAT + DAT | No signature. Name `.cat` and every line is `path size time md5` | Own reader. References: x4pack `4d1c5a1` and x4cat `62148b0`, MIT | `x4.cat` and four real catalogs equal x4cat `62148b0` | prototype works | Slice 11 |
+| Egosoft PCK, PBD, PBB | gzip magic, plain or under a one-byte mask that is the first byte XOR C8 | Own reader with flate2. Reference: x3wcx | `masked.pck` and 46 real `.pck` files, one of them masked, equal x3kc `1fdadcc` | prototype works | Slice 11 |
 | Egosoft files before X2 | not researched | none | none | no fixture | Slice 11 describes or excludes them |
 | FreeSpace VP 2 | `VPVP` at 0, version 2 at 4 | Own reader. Reference: vp `8712319`, MIT | `sample.vp` equals the input and vp | prototype works | Slice 4 |
 | FreeSpace Open compressed VP | not researched | none permissive found (QtVP is GPL-3.0) | none | no fixture | Slice 4: find a description, refuse until then |
-| Relic BIG `RBF1.23` (Homeworld), stored | `RBF1.23` at 0 | Own reader. Reference: python-naabal `1ff7b7f`, MIT | `homeworld.big` equals the input. No independent reader ran | prototype works | Slice 12 |
+| Relic BIG `RBF1.23` (Homeworld), stored and LZSS | `RBF1.23` at 0 | Own reader. Reference: python-naabal `1ff7b7f`, MIT | `homeworld.big` and `homeworld-lzss.big` equal the input and python-naabal `1ff7b7f` | prototype works for stored data; ArcForge reads both | Slice 12 |
 | Same, LZSS data | flag in the entry | none run; format known from the same sources | none | no fixture | Slice 12 adds a generator and the decoder |
 | Homeworld Remastered encrypted `.big` | not researched | a GPL-2.0 tool exists (mon/bigDecrypter) | none | no fixture | Slice 15 |
-| Relic SGA 2 (Homeworld 2) | `_ARCHIVE` at 0, 2 at 8 | Own reader. sga 0.2.0 and HLLib both refuse version 2 | `homeworld2.big` equals the input and relic-tool-sga-v2 2.1.0 | prototype works | Slice 12 |
+| Relic SGA 2 (Homeworld 2) | `_ARCHIVE` at 0, 2 at 8 | Own reader. sga 0.2.0 and HLLib both refuse version 2 | `homeworld2.big` and four real archives equal relic-tool-sga-v2 2.1.0 | prototype works | Slice 12 |
 | Relic SGA 3 to 11 | `_ARCHIVE`, version at 8 | sga 0.2.0, MIT; HLLib for 4 and 5 | none. The crate reads the versions 10 and 11 it wrote itself, which is not independent | no fixture | Slice 15 |
 | Valve VPK 1 | 34 12 AA 55 at 0, 1 at 4 | Own reader. `vpk` 0.3.1, MIT, works. `valve_pak` 0.1.0, MIT, gives wrong bytes | `v1_dir.vpk` equals the input, HLLib, vpk 1.4.0 and srctools | prototype works | Slice 1 |
 | Valve VPK 2 | same, 2 at 4 | same | `v2_dir.vpk`, `single.vpk` same; 6 of 7 ValvePak test files equal vpk 1.4.0 | prototype works | Slice 1 |
@@ -90,15 +93,16 @@ generator's input; the fixture column says which. `candidate not run`,
 | WAD entries with a compression type | byte in the entry | none | none; no sample found | no fixture | Slice 2 refuses them by name |
 | BSP 29, 30 (Quake, GoldSrc) | version at 0, then 15 lumps that fit | Own reader | `goldsrc.bsp`; LibreQuake `b_rock1.bsp` lists 14 lumps, not compared | prototype works | Slice 3 |
 | VBSP (Source) | `VBSP` at 0 | Own reader; vbsp 0.9.2, MIT, parses map content | `source.bsp`: lump 40 is a ZIP and equals the input and HLLib | prototype works | Slice 3 |
-| VBSP with LZMA lumps, and L4D2's lump order | lump header | vbsp 0.9.2 has the rules | none | candidate not run | Slice 3 |
+| VBSP with LZMA lumps | `LZMA` at the start of the lump, and its size in the table | Own reader in the core | `source-lzma.bsp`, and two real maps equal CPython's `lzma` and srctools 2.7.0 | in the core | Slice 3 |
+| VBSP with L4D2's lump order | version before the offset in each row | vbsp 0.9.2 has the rule | none | candidate not run | Slice 3 |
 | MPQ 1 | `MPQ` 1A at a multiple of 512 | Own reader. mpq 0.8.1 (MIT/Apache-2.0), wow-mpq 0.8.0 (MIT OR Apache-2.0), ceres-mpq 0.1.9 (MIT), StormLib 9.22 (MIT) | `v1-*.mpq` equal StormLib; `devilutionx.mpq` (143 files) equals StormLib | prototype works | Slice 5 |
 | MPQ 2 | same, 1 at 12 | same; ceres-mpq refuses it | `v2-*.mpq` and a 2010 StarCraft II replay equal StormLib | prototype works | Slice 5 |
 | MPQ 3, 4 with classic tables | same, 2 or 3 at 12 | same; wow-mpq does not find the files | `v3-sparse`, `v4-zlib` and a 2016 replay equal StormLib | prototype works | Slice 5 |
-| MPQ 3, 4 with HET/BET tables only | hash table size 0 | StormLib, MIT, as the source for a port | none | no fixture | Slice 6 |
+| MPQ 3, 4 with HET/BET tables only | hash table size 0 | StormLib, MIT, as the source for a port | `v4-later.mpq`, and `v4-packed.mpq` with a compressed BET: StormLib `d60b7e6` reads them | fixtures only | Slice 6 |
 | MPQ without `(listfile)` | hash table without that name | any | `v1-nolist.mpq`: bytes right, names unknown | prototype works | Slice 5: numbered entries |
 | MPQ encrypted, name unknown | flag 10000 (hex) in the block | StormLib finds the key from known file headers | `v1-crypt-nolist.mpq`: StormLib reads it, the prototype says why it does not | prototype works (refusal) | Slice 16: key or name from the user |
 | MPQ PKWARE sectors | codec byte 08 | `implode` 0.1.1 (in mpq) and `pklib` 0.1.0 (in wow-mpq), MIT | `v1-pkware.mpq`: both crates equal the input; our reader refuses it by name | prototype works, in the crates | Slice 5 |
-| MPQ Huffman, ADPCM, LZMA sectors | codec bytes 01, 40 and 80, 12 | StormLib, MIT, as the source for a port | `v1-huffman.mpq`: StormLib reads it, wow-mpq gives wrong bytes, the rest refuse. None for ADPCM and LZMA | no fixture (ADPCM, LZMA) | Slice 6 |
+| MPQ Huffman, ADPCM, LZMA sectors | codec bytes 01, 40 and 80, 12 | StormLib, MIT, as the source for a port | `v1-huffman.mpq`: StormLib reads it, wow-mpq gives wrong bytes, the rest refuse. `v1-sound.mpq` and `v4-lzma.mpq`: StormLib `d60b7e6` reads them | fixtures by StormLib | Slice 6 |
 | MPQ patch files (World of Warcraft) | flag 100000 (hex) | wow-mpq `PatchChain` | none | no fixture | Slice 6 refuses by name |
 | StarCraft II `.SC2Replay` | `MPQ` 1B user data, then MPQ | as MPQ | 2 replays equal StormLib, 10 and 17 files | prototype works | Slice 5 |
 | StarCraft II `.SC2Map`, `.s2ma`, Warcraft III `.w3x` | MPQ after 0 or 512 bytes | as MPQ | none with a clear license | no fixture | Slice 5: generated prefix; ask a map author |
@@ -108,7 +112,7 @@ generator's input; the fixture column says which. `candidate not run`,
 | RPA-3.2, RPA-4.0, ALT-1.0, ZiX | `RPA-3.2`, `RPA-4.0`, others | unrpa 2.3.0, GPL-3.0, lists them. Ren'Py itself has none of them | none | no fixture | Slice 8 refuses by name |
 | RPG Maker XP `.rgssad`, VX `.rgss2a` | `RGSSAD` 00 01 at 0 | Own reader. rpgmad-lib 8.1.0, WTFPL, works | `xp.rgssad` equals the input and rpgmad-lib | prototype works | Slice 9 |
 | RPG Maker VX Ace `.rgss3a` | `RGSSAD` 00 03 at 0 | same | `ace.rgss3a` same | prototype works | Slice 9 |
-| Zanzarah PAK | u32 0, then a count, and a table that fits | Own reader. zzio `16a1aa9` and unpackrat `d5cf614`, MIT | `zanzarah.pak` equals the input. zanzapack cuts 4 bytes from each file | prototype works | Slice 13 |
+| Zanzarah PAK | u32 0, then a count, and a table that fits | Own reader. zzio `16a1aa9` and unpackrat `d5cf614`, MIT | `zanzarah.pak` equals the input. zanzapack cuts 4 bytes from each file. The two test archives of zzio hold the texts that its tests expect | prototype works | Slice 13 |
 | Godot PCK 1 (Godot 3) | `GDPC` at 0, 1 at 4 | Own reader | `godot3.6.pck`, written by Godot, equals the input | prototype works | Slice 7 |
 | Godot PCK 2 (4.0 to 4.4), 3 (4.5, 4.6), 4 (4.7, 4.8) | same, 2, 3 or 4 at 4 | Own reader | PCKs written by Godot 4.0, 4.4.1, 4.6, 4.8 equal the input | prototype works | Slice 7 |
 | Godot PCK in a program | `GDPC` in the last 4 bytes, length before it | Own reader | Built in a test from `godot4.6.pck` | prototype works | Slice 7 |
@@ -118,6 +122,7 @@ generator's input; the fixture column says which. `candidate not run`,
 | UnityFS 6, 7, 8: stored, LZ4, LZMA | `UnityFS` 00 at 0 | Own reader. UnityPy 1.25.4, MIT, as reference | 3 generated bundles equal the input and UnityPy; 9 real ones (Unity 2017.4 to 6000.7) equal UnityPy | prototype works | Slice 10 |
 | UnityFS 9 (Unity 7000 beta) | same, 9 at 8 | Own reader. UnityPy 1.25.4 fails on LZ4 and lists nothing for LZMA | `unityfs-v9.bundle` equals the input. A real build as LZ4 and as LZMA gives the same 4 files | prototype works | Slice 10; check again when Unity 7000 is final |
 | UnityFS with LZHAM | codec 4 | none | none | no fixture | Slice 10 refuses it |
+| UnityFS with Zstandard | codec 5 | `ruzstd` 0.9.1, MIT, already in ArcForge | `contentdirectory-zstd/content0.archive` of UnityDataTools | not in the prototype | Read since #1036 |
 | UnityFS, Unity China encryption | block flag 100 (hex) and a header | UnityPy reads it with a key | none | no fixture | Slice 16 |
 | UnityRaw, UnityWeb 1 to 3 | `UnityRaw`, `UnityWeb` at 0 | Own reader | `old.unityraw`, `old.unity3d` (version 3) equal the input and UnityPy | prototype works | Slice 10 |
 | `UnityWebData1.0` (`.data` of web builds) | that text at 0, often inside gzip or Brotli | Own reader | Real `HelloWorld.data`: 6 files; the bundle in it equals UnityPy | prototype works | Slice 10 |
@@ -176,15 +181,20 @@ empty file for a PAK entry past the end. It crashed (exit 139) on a false WAD3 t
   name[32], Unix time. Size 0 opens a folder and `..` closes it, so a depth limit
   is needed, and an empty file cannot be stored.
 - **BSP 29/30:** 15 lumps of offset and size. **VBSP:** 64 lumps of offset,
-  size, version, and an ident that is the unpacked size of an LZMA lump. Lump 40
-  is a normal ZIP, for the nested open ArcForge has.
+  size, version, and an ident that is the unpacked size of an LZMA lump. Such a
+  lump is `LZMA`, the size, the packed size, the five bytes of properties, and
+  raw LZMA data without an end mark. Lump 40 is a normal ZIP, for the nested open
+  ArcForge has. A compressed map has LZMA files in it. Programs for Quake maps
+  add lumps behind the 15: `BSPX`, a count, and rows of name[24], offset and size.
 - **Zanzarah:** u32 0, count, then path (length first), offset from the end of
   the table, size. Each block starts with the u32 0x101 and, in two of the three
   archives that unpackrat's notes describe, ends with 0x202. Its rule: cut both only
   when every block has both. Real paths start with `..\` (zzio): remove exactly one.
 - **SGA 2:** MD5 values, name, then a table of sections, folders, files and
-  names. Storage type 0 is stored, 0x10 is zlib. The prototype also accepts 0x20
-  as zlib; no fixture has it.
+  names. Storage type 0 is stored, 0x10 and 0x20 are zlib; two real archives have
+  a file of type 0x20. A record lies before the data of each file. It starts with
+  the name and ends with the time and the CRC-32. It has 264 bytes from Relic's
+  Mod Packager and 268 in the archives that the samples call manual.
 
 ### VPK
 
@@ -221,8 +231,11 @@ Crate results over nine StormLib files (`candidates/`): mpq 0.8.1 read 7 and
 refused Huffman and sparse by name. ceres-mpq read version 1 with zlib only, as
 it documents. wow-mpq read 6, did not find files in versions 3 and 4, and
 returned wrong bytes for Huffman with no error (right sizes, 0 of 4 right).
-StormLib 9.22 cannot read back the LZMA sectors it writes (error 1004), so there
-is no LZMA fixture. Every sector-checksum and `(attributes)` check is untested.
+StormLib 9.22 cannot read back the LZMA sectors it writes (error 1004), but
+`d60b7e6` can, and `v4-lzma.mpq` is from there. The other fixtures of that
+revision, in `tests/fixtures/game-engines`, have ADPCM, checksums of sectors and
+`(attributes)`. It writes no compressed tables, and it takes a compressed hash
+table for one that was cut and drops some of its rows.
 
 ### Egosoft and Homeworld
 
@@ -233,10 +246,13 @@ is no LZMA fixture. Every sector-checksum and `(attributes)` check is untested.
   `subst_NN.cat` are separate archives. Later ones override earlier ones in the
   game; ArcForge shows each file as it is.
 - **PCK/PBD/PBB:** one gzip file. With a mask, byte 0 is k and the rest is XOR
-  `k ^ 0xC8`. `.pbd` holds a `.bod`, `.pbb` a `.bob`.
+  `k ^ 0xC8`. `.pbd` holds a `.bod`, `.pbb` a `.bob`. Mods also have files with
+  these extensions that are not packed.
 - **Homeworld:** 32-byte rows with CRC-32 of each half of the name; the name is
   before the data, each byte XOR the previous plain one from 0xD5. Packed data is
-  LZSS with a 12-bit position and 4-bit length.
+  LZSS, with the highest bit of each byte first: a 1 and a byte, or a 0, 12 bits
+  with a place in a ring of 4 KiB, and 4 bits with the length less 2. The data
+  starts at place 1, and place 0 ends it.
 
 ### Ren'Py and RPG Maker
 
@@ -247,9 +263,12 @@ is no LZMA fixture. Every sector-checksum and `(attributes)` check is untested.
   writes `bytes` in protocol 2 as a call of `bytes` or `_codecs.encode`. Those
   two forms are read as data. Any other name ends the parse:
   `bad-rpa-reduce.rpa` gives `the index names __builtin__.print`, and nothing runs.
-- The third value (start bytes) is empty in all files seen. Ren'Py 6.14 to 7.3
-  count it in the length, its current source does not, and 8.3.4 fails. Refuse
-  an entry that has some.
+- The third value holds the first bytes of the file, which are then not in the
+  data. It is empty in what the current archiver writes. The archive of a game
+  of 2011 has 16 bytes there for each of its 597 files, and the length counts
+  them, as in the loader of Ren'Py 6.10. 589 of these files are PNG, JPEG and
+  Ogg files that end exactly where that length says. Ren'Py 8.3.4 fails on such
+  a file, and its current source has no code for it.
 - **RGSSAD 1** has no table: one key runs through all headers, so listing walks
   the file and skips the data. **RGSSAD 3** has a table. Data is XOR with a key
   that steps every 4 bytes, so it is a stream. Old names may be Shift JIS, where
@@ -272,7 +291,11 @@ with flag 2; in 1 and older 2 from the start of the whole file. Godot 4.0 writes
 - Version 9 adds a 64-bit offset to each row of the block list, from the start of
   the data, and leaves padding between blocks. Earlier versions have none.
 - From version 7 the header is aligned to 16 bytes. UnityPy also does this for
-  version 6 from Unity 2019.4.15 on; no sample has it.
+  version 6 from Unity 2019.4.15 on; no real sample has it.
+- Unity's own test files have a bundle of version 8 with block method 5, which is
+  Zstandard. It has 27,177 bytes in one block, and the frame has the size but no
+  checksum. UnityPy 1.25.4 has no decoder for it, but it reads the file with
+  one from outside. How Unity divides more data into blocks is not known.
 - The entries are serialized files and their `.resS` and `.resource` data. That
   is the raw export. Textures, sounds and meshes need the serialized-file reader
   and a codec each, with their own fixtures and checks.
@@ -334,6 +357,24 @@ The other reader's list gave the same value, except where the row says otherwise
 | ValvePak `test_dir`, `test_single` | 3 | `c5dd355f99ff597029f2bfc3b7cc1c6d8fc2dfd855f5639a4ece6acde0364d41` | vpk 1.4.0 |
 | ValvePak `broken_dir` | 6 | `20b3187ce4f74bb8a97183d29a0310b4dbc0228d48d9a5146cc00b965cce7df5` | Same bytes; vpk 1.4.0 shows `test. ` for `test` |
 
+The readers of ArcForge were checked in the same way when they were written. `afc extract`
+gave the same files, byte for byte, as the other reader:
+
+| Sample | SHA-256 of the file | Entries | Compared with |
+| --- | --- | --- | --- |
+| Godot 4.7.1 export `2d_dodge_the_creeps`, `index.pck` of [godot-demo-projects](https://github.com/godotengine/godot-demo-projects) `gh-pages` at `b1fe8088` | `989666e8c4619bc4022903cfb58fd29d88b881a136452952a3df06b8cf99ad70` | 48 | GodotPckTool 2.3 |
+| The same for `2d_pong` | `e10e410d98a4214e588821c836d49f99dd882087e06484410cce643020c3aee9` | 22 | GodotPckTool 2.3 |
+| The same for `gui_regex` | `ed8da6d6895c7281ffc682f0f9cc89dc6bcca30f3236b941d03aaaebc8b77821` | 10 | GodotPckTool 2.3 |
+| `game/data.rpa` of the free first act of Katawa Shoujo, [version 5 for Linux](https://cdn.fhs.sh/ks/bin/a1v5/) (2011) | `da702142ccdc9d3f704d854fcffb81d1980c5327adb56a8ca65bc96bdc344800` | 597 | the index as CPython's `pickle` reads it without any callable names |
+| `Game.rgss2a`, exported by RPG Maker VX, in [rgssad-rs](https://github.com/nathaniel-daniel/rgssad-rs) `test_data` at `2c0163f4` | `ef1449a96aaea94d1082486aadfd68c3e2692a4a0b4dd8578c3940483263b7cc` | 16 | the files of the project that was exported |
+| `Game.rgss3a`, exported by RPG Maker VX Ace, from the same place | `5aa6375ea59262ad4667d6c3267ec815e24d1d1394ab8339c80b46429c02561d` | 16 | the files of the project that was exported |
+| `devilutionx.mpq` release 5 of [devilutionx-assets](https://github.com/diasurgical/devilutionx-assets/releases) | `190701ca282fef8fa8b3f165322760813d6b199462bb4e2587a20068c08accd3` | 143 | StormLib `d60b7e6` |
+| `1.0.0.16117/1.SC2Replay`, 2010, in [sc2reader](https://github.com/ggtracker/sc2reader) `test_replays` at `382b1935` | `da41516d285acb2ddb9d07b039e64499c50ffdb5312babd35fb17de802b8b4c4` | 10 | StormLib `d60b7e6` |
+| `3.16/AbyssalReef.SC2Replay`, 2016, from the same place | `9eacb378e6d976429f58120be845aa64e671fe51c4ad81be4d1180caaba66558` | 17 | StormLib `d60b7e6` |
+| The bundles of [UnityDataTools](https://github.com/Unity-Technologies/UnityDataTools) `1eb37f9a` that the [README](../../research/game-archives/README.md) lists, except version 9: ten files | in the README | 31 | UnityPy 1.25.4 |
+| `LeadingEdgeBuilds/AssetBundlesLz4/scenes` and `LeadingEdgeBuilds/AssetBundles/scenes`, version 9, from the same place | in the README | 4 each | each other |
+| `WebBundles/HelloWorld.data` from the same place | in the README | 6 | UnityPy 1.25.4 |
+
 **Not run:** any of this on Windows or on arm64 Linux; the Windows DLLs;
 HLLib's GCF and XZP readers (no sample); archives over 4 GiB; a commercial game's
 archives; every row above that says so.
@@ -352,15 +393,15 @@ case. "Check" is the independent reader and the real sample to run once and reco
 | 2. Quake PAK, WAD2, WAD3 | Raw files and lumps, with the lump type in the name | `quake.pak`, `quake.wad`, `goldsrc.wad`, `bad-pak-size.pak` | vgio; LibreQuake |
 | 3. BSP and VBSP | A map's lumps, and its embedded ZIP opened in place. BSP 29 and 30, VBSP, then LZMA lumps and L4D2's lump order | `goldsrc.bsp`, `source.bsp`; new ones for LZMA and L4D2 | HLLib, vbsp; a LibreQuake map |
 | 4. FreeSpace VP | Version 2. Compressed VP is refused by name | `sample.vp`, `bad-vp-offset.vp` | vp `8712319`; a free FreeSpace Open mod |
-| 5. MPQ, classic tables | Versions 1 to 4, StarCraft II replays, 512-byte prefixes, unnamed entries, languages; zlib, bzip2, sparse, and PKWARE by `pklib`, `implode` or our own decoder | all `*.mpq` here; a generated 512-byte prefix | StormLib; `devilutionx.mpq`, two replays |
-| 6. MPQ, the rest | Huffman, ADPCM and LZMA ported from StormLib with its notice; HET/BET-only tables, sector checksums; patch files refused by name | `v1-huffman.mpq`; first task: a fixture for each other part | StormLib |
-| 7. Godot PCK | Versions 1 to 4, alone and in a program. Encrypted, sparse and patch entries say what they are | all `godot*.pck`; a generated embedded one | Godot itself; one official demo export |
-| 8. Ren'Py RPA | 1.0, 2.0 and 3.0 with the fixed pickle subset; other versions refused by name | `v1.rpi`, `v2.rpa`, `v3.rpa`, `official.rpa`, `rpatool.rpa`, `bad-rpa-*` | Ren'Py 8.3.4; a free visual novel |
-| 9. RPG Maker | RGSSAD 1 and 3, Shift JIS names from the filename profile | `xp.rgssad`, `ace.rgss3a`; one with Japanese names | rpgmad-lib; a free game |
-| 10. Unity bundles | UnityFS 6 to 9, UnityRaw and UnityWeb 1 to 3, `UnityWebData1.0`. Raw files only | all `unityfs-*`, `old.*`, `bad-unityfs-lz4` | UnityPy; UnityDataTools' files |
+| 5. MPQ, classic tables | Versions 1 to 4, StarCraft II replays, 512-byte prefixes, unnamed entries, languages; zlib, bzip2, sparse, and PKWARE by `pklib`, `implode` or our own decoder. Done: [Game engine archives](../game-engines.md#mpq) | all `*.mpq` here; a generated 512-byte prefix | StormLib; `devilutionx.mpq`, two replays |
+| 6. MPQ, the rest | Huffman, ADPCM and LZMA ported from StormLib with its notice; HET/BET-only tables, sector checksums; patch files refused by name. Done: [Game engine archives](../game-engines.md#mpq) | `v1-huffman.mpq`, `v1-sound.mpq`, `v4-lzma.mpq`, `v4-later.mpq`, `v1-checksums.mpq`, `v2-checksums.mpq` | StormLib |
+| 7. Godot PCK | Versions 1 to 4, alone and in a program. Encrypted, sparse and patch entries say what they are. Done: [Game engine archives](../game-engines.md#godot-pck) | all `godot*.pck`; a generated embedded one | Godot itself; one official demo export |
+| 8. Ren'Py RPA | 1.0, 2.0 and 3.0 with the fixed pickle subset; other versions refused by name. Done: [Game engine archives](../game-engines.md#renpy) | `v1.rpi`, `v2.rpa`, `v3.rpa`, `official.rpa`, `rpatool.rpa`, `bad-rpa-*` | Ren'Py 8.3.4; a free visual novel |
+| 9. RPG Maker | RGSSAD 1 and 3, Shift JIS names from the filename profile. Done: [Game engine archives](../game-engines.md#rpg-maker) | `xp.rgssad`, `ace.rgss3a`; one with Japanese names | rpgmad-lib; a free game |
+| 10. Unity bundles | UnityFS 6 to 9, UnityRaw and UnityWeb 1 to 3, `UnityWebData1.0`. Raw files only. Done: [Game engine archives](../game-engines.md#unity) | all `unityfs-*`, `old.*`, `bad-unityfs-lz4` | UnityPy; UnityDataTools' files |
 | 11. Egosoft | X2/X3 and X4 catalogs, masked PCK, PBD, PBB | `x3.cat`, `x4.cat`, `masked.pck` | x3wcx's tests, x4pack; a free mod |
-| 12. Relic, old | Homeworld `RBF1.23` with LZSS, and SGA 2 | `homeworld.big`, `homeworld2.big`; a new one with LZSS | python-naabal, relic-tool-sga-v2; a free mod |
-| 13. Zanzarah PAK | The one known layout, with unpackrat's trimming rule | `zanzarah.pak` | zzio. No free sample is known |
+| 12. Relic, old | Homeworld `RBF1.23` with LZSS, and SGA 2 | `homeworld.big`, `homeworld-lzss.big`, `homeworld2.big` | python-naabal, relic-tool-sga-v2; a free mod |
+| 13. Zanzarah PAK | The one known layout, with unpackrat's trimming rule | `zanzarah.pak` | zzio and its test archives. No free sample of the game is known |
 | 14. Evidence: GCF, NCF, XZP | Nothing yet: `unsupported`. Find a permissive description or a legal sample | none | HLLib as a black box only, it is LGPL |
 | 15. Evidence: SGA 3 to 11, Homeworld Remastered | Nothing yet. Then native, or sga 0.2.0 as the source for a port. Not as a dependency: it returns encrypted data as if it were plain, and it pulls in a texture encoder with prebuilt objects, which is a risk for six targets | files that Relic's own tools wrote for a free mod | sga 0.2.0, HLLib for 4 and 5 |
 | 16. Decision: keys outside the file | Does ArcForge take a key from the user for Godot, Unity China and WolfRPG? May it recover keys of unnamed MPQ files? WolfRPG has no reader slice before this | `godot4.6-encrypted.pck`, `v1-crypt-nolist.mpq` | Godot, StormLib |

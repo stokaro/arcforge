@@ -8,9 +8,12 @@ use std::sync::Arc;
 use lzma_rust2::LzmaReader;
 
 use super::{
-    Checked, Fields, Kind, LZMA, Member, Opening, STORED, Setup, Work, Written, invalid, zipped,
+    Checked, Fields, Kind, LZMA, Member, Opening, STORED, Setup, Work, Written, invalid, subject,
+    zipped,
 };
 use crate::archive::members::CHUNK;
+use crate::archive::members::fields::Masked;
+use crate::archive::members::forward::Forward;
 use crate::archive::program::Span;
 use crate::archive::provider::{BudgetReader, embedded};
 use crate::archive::registry::OpenedArchive;
@@ -178,58 +181,23 @@ pub(super) struct Install4j {
     intact: Option<bool>,
 }
 
-/// The bytes of a data file, read forward.
-struct Part {
-    source: Arc<dyn ReadSource>,
-    at: u64,
-    end: u64,
-    read: u64,
-}
-
-impl Read for Part {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        let left = usize::try_from(self.end - self.at).unwrap_or(usize::MAX);
-        let count = buffer.len().min(left);
-        let count = self
-            .source
-            .read_at(self.at, &mut buffer[..count])
-            .map_err(io::Error::other)?;
-        self.at += count as u64;
-        self.read += count as u64;
-        Ok(count)
-    }
-}
-
 /// An LZMA stream that is read forward, and how far it was decoded.
 struct Unpacked {
-    decoder: LzmaReader<BufReader<Part>>,
+    decoder: LzmaReader<BufReader<Forward>>,
     at: u64,
-    /// The bytes of the installer that were already counted.
-    counted: u64,
 }
 
 impl Unpacked {
     fn new(source: Arc<dyn ReadSource>, at: u64, length: u64) -> Result<Self, ArchiveError> {
-        let part = Part {
-            source,
-            at,
-            end: at + length,
-            read: 0,
-        };
-        let input = BufReader::with_capacity(CHUNK, part);
+        let input = BufReader::with_capacity(CHUNK, Forward::new(source, at, at + length));
         let mut decoder = LzmaReader::new_mem_limit(input, u32::MAX, None).map_err(lzma)?;
         decoder.set_relaxed_end_condition(false);
-        Ok(Self {
-            decoder,
-            at: 0,
-            counted: 0,
-        })
+        Ok(Self { decoder, at: 0 })
     }
 
     /// The bytes of the installer read since the last call.
     fn taken(&mut self) -> u64 {
-        let read = self.decoder.inner().get_ref().read;
-        read - std::mem::replace(&mut self.counted, read)
+        self.decoder.inner_mut().get_mut().taken()
     }
 }
 
@@ -304,12 +272,18 @@ impl Kind for Install4j {
                     ));
                 }
                 reader.seek(SeekFrom::Start(member.at))?;
-                let mut input = Masked {
-                    input: reader.take(member.packed),
-                    mask,
-                };
-                output.copy(&mut input)?;
-                if crc32.is_some_and(|crc32| crc32 != output.crc.clone().finalize()) {
+                let mut input = Masked::new(reader.take(member.packed), mask);
+                let mut sum = crc32fast::Hasher::new();
+                let mut chunk = vec![0; CHUNK];
+                loop {
+                    let count = input.read(&mut chunk).map_err(|e| output.damaged(e))?;
+                    if count == 0 {
+                        break;
+                    }
+                    sum.update(&chunk[..count]);
+                    output.take(&chunk[..count])?;
+                }
+                if crc32.is_some_and(|crc32| crc32 != sum.finalize()) {
                     return Err(ArchiveError::SourceChanged);
                 }
                 return Ok(());
@@ -416,22 +390,6 @@ impl Kind for Install4j {
             "the launcher and its settings are not listed"
         }
         .into()
-    }
-}
-
-/// Bytes that a launcher changed with one value.
-struct Masked<R> {
-    input: R,
-    mask: u8,
-}
-
-impl<R: Read> Read for Masked<R> {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        let count = self.input.read(buffer)?;
-        for byte in &mut buffer[..count] {
-            *byte ^= self.mask;
-        }
-        Ok(count)
     }
 }
 
@@ -542,7 +500,7 @@ fn launcher_files(fields: &mut Fields<'_>) -> Result<Vec<Member<Body>>, ArchiveE
             mask: MASK,
             crc32: None,
         };
-        members.push(own(name, fields.at, size, body));
+        members.push(own(name, fields.at(), size, body));
         fields.skip(size)?;
     }
     Ok(members)
@@ -579,7 +537,7 @@ fn data_files(fields: &mut Fields<'_>) -> Result<Vec<DataFile>, ArchiveError> {
         });
     }
     for file in &mut files {
-        file.at = fields.at;
+        file.at = fields.at();
         fields.skip(file.length)?;
     }
     Ok(files)
@@ -709,9 +667,9 @@ pub(super) fn open(
     let mut members;
     match medium {
         Medium::Windows { start, end } => {
-            let mut fields = Fields::new(&mut reader, start + 8, end, NAME)?;
+            let mut fields = Fields::new(&mut reader, start + 8, end, subject(NAME))?;
             let (crc32, length) = (fields.u32()?, fields.u64()?);
-            let data = fields.at;
+            let data = fields.at();
             let after = data
                 .checked_add(length)
                 .filter(|&after| after <= end)
@@ -723,10 +681,10 @@ pub(super) fn open(
                         ),
                     )
                 })?;
-            fields.end = after;
+            fields.end_at(after);
             members = launcher_files(&mut fields)?;
             kind.files = data_files(&mut fields)?;
-            if fields.at != after {
+            if fields.at() != after {
                 return Err(invalid(NAME, "its data files do not fill its data"));
             }
             drop(fields);
@@ -739,9 +697,9 @@ pub(super) fn open(
             }
         }
         Medium::Unix(script) => {
-            let mut fields = Fields::new(&mut reader, script.start, script.runtime, NAME)?;
+            let mut fields = Fields::new(&mut reader, script.start, script.runtime, subject(NAME))?;
             kind.files = data_files(&mut fields)?;
-            if fields.at != script.runtime {
+            if fields.at() != script.runtime {
                 return Err(invalid(
                     NAME,
                     "its data files do not end where the runtime archive starts",

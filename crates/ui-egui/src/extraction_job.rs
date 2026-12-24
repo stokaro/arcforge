@@ -30,6 +30,12 @@ use super::{
 /// The status line about an extraction's report.
 pub(super) fn report_status(report: &ExtractionReport) -> String {
     match &report.status {
+        ExtractionStatus::Completed if report.unread() > 0 => format!(
+            "Extracted {} · {} · {} could not be read",
+            counted(report.files_written, "file", "files"),
+            format_bytes(report.bytes_written),
+            counted(report.unread(), "file", "files")
+        ),
         ExtractionStatus::Completed
             if matches!(
                 report.download_mark,

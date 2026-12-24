@@ -1229,7 +1229,7 @@ JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|mo
 | 8 | A ZIP whose end record is missing (incomplete) |
 | 9 | A ZIP whose directory cannot be used (damaged), or an archive in another format this build reads whose headers cannot be (`broken_archive`) |
 | 10 | `test`, `hash` or `volumes check` found an entry or volume damaged, or a digest that differs; the report is on stdout |
-| 11 | `test` or `hash` found nothing damaged but could not check every entry, or `hash` left a path out of its list; the report is on stdout |
+| 11 | `test` or `hash` found nothing damaged but could not check every entry, or `hash` left a path out of its list, or `extract` left out entries that ArcForge cannot read; the report is on stdout |
 | 12 | A limit stopped `test` or `hash` first; the report is on stdout |
 | 13 | A provider is unavailable on this computer. The message identifies the missing component and how to enable it. |
 | 14 | The password is wrong: the archive's check value refused it, or the data it decrypted failed its checksum, which damage would also cause (`data.open_failure.evidence` is `check_value` or `checksum`). |

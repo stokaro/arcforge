@@ -10,6 +10,7 @@ mod alerts;
 mod extraction_form;
 mod extraction_names;
 mod extraction_progress;
+mod extraction_unread;
 mod filename_workflow;
 mod files_sidebar;
 mod memory;
@@ -28,6 +29,7 @@ mod workflows;
 pub(super) use extraction_form::EarlierForms;
 pub use extraction_names::ReadyNewNames;
 pub(super) use extraction_progress::{DestinationCheck, ProgressCapture};
+pub use extraction_unread::ReadyUnreadReport;
 pub(crate) use memory::MemoryCapture;
 pub use memory::{ReadyMemoryAlert, ReadyMemoryResult};
 pub use nested::ReadyNested;
@@ -358,6 +360,8 @@ pub enum Scene {
     /// The list of names that the destination cannot use.
     ExtractNewNames,
     MacBinHex,
+    /// The report about files that could not be read.
+    ExtractUnreadReport,
     SplitZipInfo,
     AppleDoubleReview,
     AppleDoubleReport,
@@ -534,6 +538,7 @@ impl Scene {
         Self::ApfsSnapshots,
         Self::ExtractNewNames,
         Self::MacBinHex,
+        Self::ExtractUnreadReport,
         Self::SplitZipInfo,
         Self::AppleDoubleReview,
         Self::AppleDoubleReport,
@@ -654,6 +659,7 @@ impl Scene {
             Self::ApfsSnapshots => "160-apfs-snapshots",
             Self::ExtractNewNames => "162-extract-new-names",
             Self::MacBinHex => "161-mac-binhex",
+            Self::ExtractUnreadReport => "163-extract-unread-report",
             Self::SplitZipInfo => "95-split-zip-info",
             Self::SplitZipMissing => "96-split-zip-missing",
             Self::MemoryOpenAlert => "107-memory-open-alert",
@@ -788,6 +794,7 @@ impl Scene {
                 | Self::MemoryExtractCancel
                 | Self::MemoryExtractAlert
                 | Self::MemoryExtracted
+                | Self::ExtractUnreadReport
                 | Self::AppleDoubleReview
                 | Self::AppleDoubleReport
                 | Self::EditorAddReview
@@ -899,6 +906,8 @@ pub enum ReadyScene {
     MetadataView(ReadyMetadataView),
     /// Scene 162: new names for an extraction.
     NewNames(ReadyNewNames),
+    /// Scene 163: an extraction without the files it could not read.
+    UnreadReport(ReadyUnreadReport),
     UnlockPrompt(ReadyPassword),
     TemporaryAlert(ReadyTemporaryAlert),
     EditorUpdate {
@@ -2334,6 +2343,9 @@ impl ArchiveWorkspace {
             }
             Scene::ExtractNewNames => {
                 return self.prepare_new_names_capture(context, saved_copy);
+            }
+            Scene::ExtractUnreadReport => {
+                return self.prepare_unread_report_capture(context, saved_copy);
             }
             Scene::SplitZipInfo => return self.prepare_split_zip_capture(context, saved_copy),
             Scene::AppleDoubleReview | Scene::AppleDoubleReport => {

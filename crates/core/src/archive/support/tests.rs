@@ -1116,6 +1116,15 @@ fn files_with_the_extension_of_a_listed_format_open() {
     ] {
         assert!(opens_extension(extension), "{extension}");
     }
+    // Game archives are shown, and only the system is not told of them.
+    for (id, extensions) in SHARED_EXTENSIONS {
+        let record = format_record(id).unwrap();
+        assert!(record.extensions.is_empty(), "{id}");
+        for extension in *extensions {
+            assert!(opens_extension(extension), "{extension}");
+        }
+    }
+    assert!(opens_extension("W3X"));
     // Planned formats, other names of a format, and file types that are
     // ZIP inside but are not offered as archives stay out.
     for extension in ["hdr", "bin", "mdf", "docx", "jar", "rar5", "txt", ""] {

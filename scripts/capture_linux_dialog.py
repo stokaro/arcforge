@@ -33,6 +33,10 @@ import sys
 import time
 
 
+EXTRACTION_REPORTS = {
+    "complete": "Extraction complete",
+    "unread": "Some files were not extracted",
+}
 MEMORY_ACTIONS = {
     "OpenAnyway": (
         "“Long Window.zst” needs 514 MiB of memory to open.",
@@ -571,7 +575,7 @@ def capture(arguments):
                 default="action-0")
         elif arguments.extraction_report:
             cancellation = session.activate_alert_action(
-                window, observed, "Extraction complete", "dismiss:default:_Done",
+                window, observed, EXTRACTION_REPORTS[arguments.extraction_report], "dismiss:default:_Done",
                 "d", "GTK Done", default="dismiss")
         elif arguments.extraction_progress == "background":
             session.press(window, observed, "key", "--clearmodifiers", "alt+c")
@@ -629,7 +633,7 @@ def main():
     completion.add_argument("--stage-changes", action="store_true")
     completion.add_argument("--update-archive", action="store_true")
     completion.add_argument("--extract-with-metadata", action="store_true")
-    completion.add_argument("--extraction-report", action="store_true")
+    completion.add_argument("--extraction-report", choices=EXTRACTION_REPORTS)
     completion.add_argument("--creation-action", choices=CREATION_ACTIONS)
     completion.add_argument("--memory-action", choices=MEMORY_ACTIONS)
     completion.add_argument("--turn-on-direct-mode", action="store_true")

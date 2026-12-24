@@ -73,7 +73,7 @@ fn doctor_reports_supported_archive_operations() {
     assert_eq!(report["data"]["providers"][0]["write"], true);
     assert_eq!(report["data"]["providers"][0]["encrypted_content"], true);
     assert_eq!(report["data"]["ready_for_archive_operations"], true);
-    assert_eq!(report["data"]["archive_provider_count"], 20);
+    assert_eq!(report["data"]["archive_provider_count"], 22);
     assert_eq!(
         report["data"]["providers"][0]["operations"],
         serde_json::json!([
@@ -195,7 +195,20 @@ fn doctor_reports_supported_archive_operations() {
             "installshield-setup",
             "install4j",
             "wise",
-            "createinstall"
+            "createinstall",
+            "vpk",
+            "bsp",
+            "freespace-vp",
+            "homeworld-big",
+            "relic-sga",
+            "zanzarah",
+            "egosoft-cat",
+            "egosoft-pck",
+            "godot-pck",
+            "renpy",
+            "rpg-maker",
+            "mpq",
+            "unity"
         ])
     );
 }
@@ -621,7 +634,20 @@ fn formats_doctor_and_commands_share_the_support_records() {
             "mbox",
             "tnef",
             "pdf",
+            "egosoft-cat",
+            "egosoft-pck",
+            "freespace-vp",
+            "homeworld-big",
+            "relic-sga",
+            "vpk",
             "quake-pak",
+            "bsp",
+            "mpq",
+            "renpy",
+            "rpg-maker",
+            "godot-pck",
+            "unity",
+            "zanzarah",
             "binhex",
             "macbinary",
             "applesingle",

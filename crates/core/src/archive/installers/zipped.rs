@@ -4,7 +4,7 @@ use std::io::{BufReader, Read};
 
 use flate2::bufread::DeflateDecoder;
 
-use super::{Checked, Member, Written, codec_name, invalid};
+use super::{Checked, Member, Written, codec_name};
 use crate::archive::ArchiveError;
 use crate::archive::members::CHUNK;
 use crate::archive::provider::embedded::EmbeddedFile;
@@ -61,6 +61,6 @@ pub(super) fn decode(
             let input = BufReader::with_capacity(CHUNK, input);
             output.copy(&mut DeflateDecoder::new(input))
         }
-        _ => Err(invalid(output.name, "a file has an unknown method")),
+        _ => Err(output.invalid("a file has an unknown method")),
     }
 }

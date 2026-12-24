@@ -12,6 +12,8 @@ use crate::archive::arj::PROVIDER as ARJ_PROVIDER;
 use crate::archive::cab::CAB_PROVIDER;
 use crate::archive::chm::PROVIDER as CHM_PROVIDER;
 use crate::archive::compound::PROVIDER as COMPOUND_PROVIDER;
+use crate::archive::engines::PROVIDER as ENGINE_PROVIDER;
+use crate::archive::games::PROVIDER as GAME_PROVIDER;
 use crate::archive::installers::PROVIDER as INSTALLER_PROVIDER;
 use crate::archive::installshield::PROVIDER as INSTALLSHIELD_PROVIDER;
 use crate::archive::lha::PROVIDER as LHA_PROVIDER;
@@ -466,6 +468,24 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         targets: SIX_TARGETS,
         entry_point: "registered: the header of an install4j, Wise or CreateInstall installer after a Windows program, or the lengths that an install4j shell script states",
     },
+    ProviderRecord {
+        id: GAME_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: GAME_DEPENDENCIES,
+        targets: SIX_TARGETS,
+        entry_point: "registered: the signature of a Valve VPK, a Source map, a FreeSpace VP, a Homeworld BIG, a Relic SGA or a packed file of an X game at the start of the supplied file or archive entry, or the whole index of a Quake map, a Zanzarah PAK or a catalog of an X game",
+    },
+    ProviderRecord {
+        id: ENGINE_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: ENGINE_DEPENDENCIES,
+        targets: SIX_TARGETS,
+        entry_point: "registered: the signature of a game archive at the start of the supplied file or archive entry, or of a Godot PCK at the end of a program",
+    },
 ];
 
 /// The parsers are ArcForge's own (docs/packages.md). These read the XML of
@@ -618,6 +638,76 @@ const INSTALLER_DEPENDENCIES: &[Dependency] = &[
         name: "crc32fast",
         version: "1.5.6",
         features: &[],
+    },
+];
+
+/// The readers are in ArcForge (docs/game-archives.md). These compare the
+/// checksums and unpack files, as `Cargo.lock` pins them.
+const GAME_DEPENDENCIES: &[Dependency] = &[
+    Dependency {
+        name: "flate2",
+        version: "1.1.11",
+        features: &["zlib-rs", "runtime_detection"],
+    },
+    Dependency {
+        name: "zlib-rs",
+        version: "0.6.9",
+        features: &[],
+    },
+    Dependency {
+        name: "lzma-rust2",
+        version: "0.27.0",
+        features: &["std", "optimization"],
+    },
+    Dependency {
+        name: "md-5",
+        version: "0.11.0",
+        features: &[],
+    },
+    Dependency {
+        name: "crc32fast",
+        version: "1.5.6",
+        features: &[],
+    },
+];
+
+/// The parsers are in ArcForge (docs/game-engines.md). These compare the
+/// files and unpack the data, as `Cargo.lock` pins them.
+const ENGINE_DEPENDENCIES: &[Dependency] = &[
+    Dependency {
+        name: "crc32fast",
+        version: "1.5.6",
+        features: &[],
+    },
+    Dependency {
+        name: "md-5",
+        version: "0.11.0",
+        features: &[],
+    },
+    Dependency {
+        name: "flate2",
+        version: "1.1.11",
+        features: &["zlib-rs", "runtime_detection"],
+    },
+    Dependency {
+        name: "bzip2",
+        version: "0.6.1",
+        features: &["default"],
+    },
+    Dependency {
+        name: "lz4_flex",
+        version: "0.14.2",
+        features: &["std", "safe-encode", "safe-decode", "checked-decode"],
+    },
+    Dependency {
+        name: "arcforge-lzma-rust2",
+        version: "0.27.0+arcforge",
+        features: &["std", "xz"],
+    },
+    Dependency {
+        name: "ruzstd",
+        version: "0.9.1",
+        features: &["std", "hash"],
     },
 ];
 
@@ -2517,6 +2607,193 @@ const WISE_FEATURES: &[FeatureRecord] = &[
         &[],
         "Times have no time zone, so they are shown and not restored.",
     ),
+];
+
+/// The operations of a format that `engines` reads. A macro for the same
+/// reason as `stream!`.
+macro_rules! engine_operations {
+    ($detect:literal, $list:literal, $metadata:literal, $read:literal, $test:literal $(,)?) => {
+        &[
+            offered(O::Detect, S::Partial, ENGINE_PROVIDER, $detect),
+            offered(O::List, S::Partial, ENGINE_PROVIDER, $list),
+            offered(O::Metadata, S::Partial, ENGINE_PROVIDER, $metadata),
+            offered(O::ReadStream, S::Partial, ENGINE_PROVIDER, $read),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                ENGINE_PROVIDER,
+                "Copy the files as they are stored through the shared placement and collision policy.",
+            ),
+            not_offered(
+                O::TransformedExport,
+                S::Unsupported,
+                &[],
+                "Textures, sounds and models keep the form that the engine uses.",
+            ),
+            offered(O::Test, S::Partial, ENGINE_PROVIDER, $test),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ]
+    };
+}
+
+const WITHOUT_COMMENTS: FeatureRecord = feature(
+    F::Comments,
+    S::Unsupported,
+    &[],
+    "The format has no comments.",
+);
+const WITHOUT_FILE_METADATA: FeatureRecord = feature(
+    F::MetadataPreservation,
+    S::Partial,
+    &[],
+    "Extraction keeps the paths and the data, which is all that the format has.",
+);
+
+const GODOT_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "An encrypted file is listed and not read. Its key is in the game and not in the PCK, and ArcForge does not look for it.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "A PCK with an encrypted list of files is refused by name.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each file is stored on its own.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "A sparse PCK lists files that are beside it. They are named and not read. No sample of one was found.",
+    ),
+    WITHOUT_COMMENTS,
+    WITHOUT_FILE_METADATA,
+];
+
+const RENPY_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "The format has no encryption. The key in the header of version 3.0 only hides the index.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "The key in the header of version 3.0 is used. It is no password.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each file is stored on its own.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "The format has no volumes. An archive of version 1.0 has its index in an .rpi file and its data in an .rpa file beside it. Open the .rpi file.",
+    ),
+    WITHOUT_COMMENTS,
+    WITHOUT_FILE_METADATA,
+];
+
+const RPG_MAKER_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "The format has no password. Its files are masked with a key that is in the file, and they are read.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "Names and sizes are masked with a constant or a key in the header, and they are read.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each file is stored on its own.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "The format has no volumes.",
+    ),
+    WITHOUT_COMMENTS,
+    WITHOUT_FILE_METADATA,
+];
+
+const MPQ_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "The format has no password. The key of an encrypted file is made from its name, and the file is read if the archive has the name.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "The tables are encrypted with a constant of the format, and they are read.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each file is compressed on its own.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "The format has no volumes.",
+    ),
+    WITHOUT_COMMENTS,
+    WITHOUT_FILE_METADATA,
+];
+
+const UNITY_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "A bundle with the encryption of Unity China is refused by name. The key is not in the bundle.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "The list of the files is not encrypted.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Partial,
+        &[],
+        "The files share blocks. For one file ArcForge unpacks the LZ4 blocks that have it, or an LZMA block from its start. Extract All unpacks an LZMA block once.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "The format has no volumes.",
+    ),
+    WITHOUT_COMMENTS,
+    WITHOUT_FILE_METADATA,
 ];
 
 const CREATEINSTALL_FEATURES: &[FeatureRecord] = &[
@@ -5198,38 +5475,555 @@ pub const RECORDS: &[FormatRecord] = &[
         &[6],
         "Listing tags, saving a track and decoding it are separate. Encrypted tags have no sample. See [PDF, PDB, SWF and FLV](research/documents-debug-media.md).",
     ),
-    pending(
-        "egosoft",
-        "Egosoft catalogs",
-        39,
-        &["cat", "pbd", "pbb"],
-        &[6],
-        "A .cat file is read with the .dat file beside it. X2, X3 and X4 were read in a prototype. See [game engine archives](research/game-archives.md).",
-    ),
-    pending(
-        "freespace-vp",
-        "FreeSpace VP",
-        39,
-        &["vp"],
-        &[6],
-        "Version 2 was read in a prototype. The compressed variant has no description that can be used. See [game engine archives](research/game-archives.md).",
-    ),
-    pending(
-        "relic",
-        "Relic BIG and SGA",
-        39,
-        &["big", "sga"],
-        &[6],
-        "Homeworld BIG without compression and SGA 2 were read in a prototype. SGA 3 to 11 have no independent sample. See [game engine archives](research/game-archives.md).",
-    ),
-    pending(
-        "vpk",
-        "Valve VPK",
-        40,
-        &[],
-        &[6],
-        "Versions 1 and 2 with their numbered files were read in a prototype. See [game engine archives](research/game-archives.md).",
-    ),
+    FormatRecord {
+        id: "egosoft-cat",
+        label: "Egosoft X catalog",
+        matrix_row: MATRIX_ROWS[39],
+        further_matrix_rows: &[],
+        aliases: &["cat"],
+        extensions: &[],
+        provider: Some(GAME_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                GAME_PROVIDER,
+                "The format has no signature. A file that ends in .cat is one when every line of it fits, for X2 and X3 after its mask is removed.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                GAME_PROVIDER,
+                "The files with their paths. A file whose data is not all in the data file is marked. Names have no recorded encoding, so the user can choose one.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                GAME_PROVIDER,
+                "Sizes and places. X Rebirth and X4 have dates in UTC and MD5, too.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                GAME_PROVIDER,
+                "Files as they are, one at a time. A packed file or an archive among them opens in place.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                GAME_PROVIDER,
+                "Copy the files through the shared placement and collision policy.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                GAME_PROVIDER,
+                "Compare each selected file of X Rebirth and X4 with its MD5. The catalogs of X2 and X3 have no checksum, and the result says so.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: &[
+            feature(
+                F::ContentEncryption,
+                S::Unsupported,
+                &[],
+                "The data of X2 and X3 is masked with a constant, which is no encryption.",
+            ),
+            feature(
+                F::HeaderEncryption,
+                S::Unsupported,
+                &[],
+                "The list of X2 and X3 is masked with a constant, which is no encryption.",
+            ),
+            feature(
+                F::SolidStreams,
+                S::Unsupported,
+                &[],
+                "Each file is stored on its own.",
+            ),
+            feature(
+                F::Volumes,
+                S::Partial,
+                &[],
+                "The files are in a .dat file with the name of the catalog. It is found beside the catalog, and the user can give it when it is elsewhere.",
+            ),
+            feature(
+                F::Comments,
+                S::Unsupported,
+                &[],
+                "The format has no comments.",
+            ),
+            feature(
+                F::MetadataPreservation,
+                S::Partial,
+                &[],
+                "Dates are shown and not restored.",
+            ),
+        ],
+        codecs: &[package_codec(
+            "stored",
+            "Files as they are, for X2 and X3 after the mask is removed.",
+        )],
+        pending: &[],
+        boundary: "The catalogs of X2, X3, X Rebirth and X4, each on its own: ArcForge does not lay several over each other as the games do. See [Game archives](game-archives.md#egosoft-x-catalogs).",
+    },
+    FormatRecord {
+        id: "egosoft-pck",
+        label: "Egosoft packed file",
+        matrix_row: MATRIX_ROWS[39],
+        further_matrix_rows: &[],
+        aliases: &["pbd", "pbb"],
+        extensions: &[],
+        provider: Some(GAME_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                GAME_PROVIDER,
+                "The start of a gzip stream after the mask of the first byte is removed. The name does not matter.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                GAME_PROVIDER,
+                "The one file, with the name that the games look for: .xml, .txt or .dds for a .pck by its contents, .bod for a .pbd and .bob for a .pbb.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                GAME_PROVIDER,
+                "The size, the date in UTC, CRC-32 and the mask.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                GAME_PROVIDER,
+                "The unpacked file.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                GAME_PROVIDER,
+                "Unpack the file through the shared placement and collision policy.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                GAME_PROVIDER,
+                "Compare the file with its size and CRC-32.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: &[
+            feature(
+                F::ContentEncryption,
+                S::Unsupported,
+                &[],
+                "The file is masked with a byte that it starts with, which is no encryption.",
+            ),
+            feature(
+                F::HeaderEncryption,
+                S::Unsupported,
+                &[],
+                "The format has no encrypted header.",
+            ),
+            feature(
+                F::SolidStreams,
+                S::Unsupported,
+                &[],
+                "A packed file holds one file.",
+            ),
+            feature(
+                F::Volumes,
+                S::Unsupported,
+                &[],
+                "A packed file is one file.",
+            ),
+            feature(
+                F::Comments,
+                S::Unsupported,
+                &[],
+                "The format has no comments.",
+            ),
+            feature(
+                F::MetadataPreservation,
+                S::Partial,
+                &[],
+                "The date is shown and not restored.",
+            ),
+        ],
+        codecs: &[package_codec(
+            "deflate",
+            "The gzip stream after the mask is removed.",
+        )],
+        pending: &[],
+        boundary: "Masked files of X2 and X3. Without a mask they are gzip files and open as such. See [Game archives](game-archives.md#egosoft-packed-files).",
+    },
+    FormatRecord {
+        id: "freespace-vp",
+        label: "FreeSpace VP",
+        matrix_row: MATRIX_ROWS[39],
+        further_matrix_rows: &[],
+        aliases: &["vp"],
+        extensions: &[],
+        provider: Some(GAME_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                GAME_PROVIDER,
+                "The name VPVP and a version at the start of the file.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                GAME_PROVIDER,
+                "The files and folders with their dates. When a row of the list is damaged, the files before it are shown. Names have no recorded encoding, so the user can choose one.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                GAME_PROVIDER,
+                "Sizes, places and dates in UTC.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                GAME_PROVIDER,
+                "Files as they are, one at a time. An archive among them opens in place.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                GAME_PROVIDER,
+                "Copy the files through the shared placement and collision policy. A file that FreeSpace Open compressed is left out, and the report says why.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                GAME_PROVIDER,
+                "Read each selected file and compare its size. The format has no checksum, and the result says so.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: &[
+            feature(
+                F::ContentEncryption,
+                S::Unsupported,
+                &[],
+                "No encryption is known in this format.",
+            ),
+            feature(
+                F::HeaderEncryption,
+                S::Unsupported,
+                &[],
+                "The list is not encrypted.",
+            ),
+            feature(
+                F::SolidStreams,
+                S::Unsupported,
+                &[],
+                "Each file is stored on its own.",
+            ),
+            feature(F::Volumes, S::Unsupported, &[], "An archive is one file."),
+            feature(
+                F::Comments,
+                S::Unsupported,
+                &[],
+                "The format has no comments.",
+            ),
+            feature(
+                F::MetadataPreservation,
+                S::Partial,
+                &[],
+                "Dates are shown and not restored.",
+            ),
+        ],
+        codecs: &[package_codec("stored", "Files as they are.")],
+        pending: &[],
+        boundary: "Version 2. Other versions are refused by name. Files that FreeSpace Open compressed are named and not read, because no free description of that form was found. See [Game archives](game-archives.md#freespace-vp).",
+    },
+    FormatRecord {
+        id: "homeworld-big",
+        label: "Homeworld BIG",
+        matrix_row: MATRIX_ROWS[39],
+        further_matrix_rows: &[],
+        aliases: &["big"],
+        extensions: &[],
+        provider: Some(GAME_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                GAME_PROVIDER,
+                "The name RBF1.23 at the start of the file.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                GAME_PROVIDER,
+                "The files with their paths and dates. A file whose row does not fit the archive gets a number as its name. Names have no recorded encoding, so the user can choose one.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                GAME_PROVIDER,
+                "Sizes, places, dates in UTC and the method.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                GAME_PROVIDER,
+                "Stored files as they are, and packed files unpacked, one at a time. An archive among them opens in place.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                GAME_PROVIDER,
+                "Copy or unpack the files through the shared placement and collision policy.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                GAME_PROVIDER,
+                "Read each selected file and compare its size. The format has checksums of the names and none of the data, and the result says so.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: &[
+            feature(
+                F::ContentEncryption,
+                S::Unsupported,
+                &[],
+                "Names are masked with a constant, and the data is not.",
+            ),
+            feature(
+                F::HeaderEncryption,
+                S::Unsupported,
+                &[],
+                "The list is not encrypted.",
+            ),
+            feature(
+                F::SolidStreams,
+                S::Unsupported,
+                &[],
+                "Each file is packed on its own.",
+            ),
+            feature(F::Volumes, S::Unsupported, &[], "An archive is one file."),
+            feature(
+                F::Comments,
+                S::Unsupported,
+                &[],
+                "The format has no comments.",
+            ),
+            feature(
+                F::MetadataPreservation,
+                S::Partial,
+                &[],
+                "Dates are shown and not restored.",
+            ),
+        ],
+        codecs: &[
+            package_codec("stored", "Files as they are."),
+            package_codec("lzss", "The packing of the game, with a window of 4 KiB."),
+        ],
+        pending: &[],
+        boundary: "The archives of Homeworld and Cataclysm. The archives of Homeworld Classic have the same signature and another list, and they are refused by name. See [Game archives](game-archives.md#homeworld-big).",
+    },
+    FormatRecord {
+        id: "relic-sga",
+        label: "Relic SGA",
+        matrix_row: MATRIX_ROWS[39],
+        further_matrix_rows: &[],
+        aliases: &["sga"],
+        extensions: &[],
+        provider: Some(GAME_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                GAME_PROVIDER,
+                "The name _ARCHIVE at the start of the file.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                GAME_PROVIDER,
+                "The files and folders. The drives of an archive are folders when it has more than one. When a part of the table is damaged, the files before it are shown.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                GAME_PROVIDER,
+                "The title, sizes, places, dates in UTC, CRC-32 and the method.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                GAME_PROVIDER,
+                "Stored files as they are, and zlib files unpacked, one at a time. An archive among them opens in place.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                GAME_PROVIDER,
+                "Copy or unpack the files through the shared placement and collision policy.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                GAME_PROVIDER,
+                "Compare each selected file with its CRC-32. A test of the whole archive compares the MD5 of the table and the data, too. A file without a CRC-32 is named as not verified.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: &[
+            feature(
+                F::ContentEncryption,
+                S::Unsupported,
+                &[],
+                "No encryption is known in version 2.",
+            ),
+            feature(
+                F::HeaderEncryption,
+                S::Unsupported,
+                &[],
+                "The table is not encrypted.",
+            ),
+            feature(
+                F::SolidStreams,
+                S::Unsupported,
+                &[],
+                "Each file is packed on its own.",
+            ),
+            feature(F::Volumes, S::Unsupported, &[], "An archive is one file."),
+            feature(
+                F::Comments,
+                S::Unsupported,
+                &[],
+                "The format has no comments.",
+            ),
+            feature(
+                F::MetadataPreservation,
+                S::Partial,
+                &[],
+                "Dates are shown and not restored.",
+            ),
+        ],
+        codecs: &[
+            package_codec("stored", "Files as they are."),
+            package_codec("zlib", "Files packed with zlib."),
+        ],
+        pending: &[],
+        boundary: "Version 2 of Homeworld 2 and Dawn of War. Later versions are refused by name. See [Game archives](game-archives.md#relic-sga).",
+    },
+    FormatRecord {
+        id: "vpk",
+        label: "Valve VPK",
+        matrix_row: MATRIX_ROWS[40],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &[],
+        provider: Some(GAME_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                GAME_PROVIDER,
+                "The VPK signature at the start of the file with the list.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                GAME_PROVIDER,
+                "The files in their folders, also when a numbered file is missing. A list that is damaged is shown up to the damage. Names have no recorded encoding, so the user can choose one.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                GAME_PROVIDER,
+                "Sizes, the CRC-32 and the place of each file. The version, and which checksums of version 2 are compared.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                GAME_PROVIDER,
+                "Files from the list, from the data after it and from the numbered files, one at a time. An archive among them opens in place.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                GAME_PROVIDER,
+                "Copy the files through the shared placement and collision policy. A file whose numbered file is missing is left out, and the report names what is missing.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                GAME_PROVIDER,
+                "Read each selected file and compare its CRC-32. A test of the whole archive compares the MD5 of the blocks of data and of the file with the list, too.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: &[
+            feature(
+                F::ContentEncryption,
+                S::Unsupported,
+                &[],
+                "No encryption is known in this format.",
+            ),
+            feature(
+                F::HeaderEncryption,
+                S::Unsupported,
+                &[],
+                "The list is not encrypted.",
+            ),
+            feature(
+                F::SolidStreams,
+                S::Unsupported,
+                &[],
+                "Each file is stored on its own.",
+            ),
+            feature(
+                F::Volumes,
+                S::Partial,
+                &[],
+                "The numbered files are found by the name of the file with the list, in a folder or inside another archive.",
+            ),
+            feature(
+                F::Comments,
+                S::Unsupported,
+                &[],
+                "The format has no comments.",
+            ),
+            feature(
+                F::MetadataPreservation,
+                S::Partial,
+                &[],
+                "The format records no times or attributes, so files get the defaults of the file system.",
+            ),
+        ],
+        codecs: &[package_codec("stored", "Files as they are.")],
+        pending: &[],
+        boundary: "Versions 1 and 2. Other versions are refused by name. The signature of version 2 and hashes that are not MD5 are named and not compared. See [Game archives](game-archives.md#valve-vpk).",
+    },
     FormatRecord {
         id: "quake-pak",
         label: "Quake PAK and WAD",
@@ -5285,14 +6079,96 @@ pub const RECORDS: &[FormatRecord] = &[
         pending: &[],
         boundary: "Read-only Quake PAK, WAD2 and GoldSrc WAD3. No compressed lumps or texture conversion. See [game engine archives](research/game-archives.md).",
     },
-    pending(
-        "source-map",
-        "Quake and Source maps",
-        40,
-        &["bsp", "vbsp"],
-        &[6],
-        "Lumps and the ZIP inside a Source map were read in a prototype. Compressed lumps have no sample. See [game engine archives](research/game-archives.md).",
-    ),
+    FormatRecord {
+        id: "bsp",
+        label: "Quake and Source maps",
+        matrix_row: MATRIX_ROWS[40],
+        further_matrix_rows: &[],
+        aliases: &["vbsp"],
+        extensions: &[],
+        provider: Some(GAME_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                GAME_PROVIDER,
+                "The name VBSP of a Source map. A Quake or GoldSrc map has only a small number there, so its whole table of lumps must fit, too.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                GAME_PROVIDER,
+                "The lumps that have data, under their numbers and what they hold. A number that means different things in different engines has no name. Lumps that newer map compilers add behind a Quake map are listed under their own names.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                GAME_PROVIDER,
+                "Sizes and places. The version of the map and of its lumps, and the revision of a Source map.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                GAME_PROVIDER,
+                "Lumps as they are, or unpacked when the map compiler packed them with LZMA. The ZIP inside a Source map opens in place.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                GAME_PROVIDER,
+                "Copy the lumps through the shared placement and collision policy. A lump with an unknown mark is left out, and the report says why.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                GAME_PROVIDER,
+                "Read each selected lump and compare its size. The format has no checksum, and the result says so.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: &[
+            feature(
+                F::ContentEncryption,
+                S::Unsupported,
+                &[],
+                "No encryption is known in this format.",
+            ),
+            feature(
+                F::HeaderEncryption,
+                S::Unsupported,
+                &[],
+                "The table is not encrypted.",
+            ),
+            feature(
+                F::SolidStreams,
+                S::Unsupported,
+                &[],
+                "Each lump is stored or packed on its own.",
+            ),
+            feature(F::Volumes, S::Unsupported, &[], "A map is one file."),
+            feature(
+                F::Comments,
+                S::Unsupported,
+                &[],
+                "The format has no comments.",
+            ),
+            feature(
+                F::MetadataPreservation,
+                S::Partial,
+                &[],
+                "The format records no times or attributes, so files get the defaults of the file system.",
+            ),
+        ],
+        codecs: &[
+            package_codec("stored", "Lumps as they are."),
+            package_codec("lzma", "Lumps of a compressed Source map."),
+        ],
+        pending: &[],
+        boundary: "Versions 29 and 30 of Quake and GoldSrc, and the maps of the Source engine. The table of Left 4 Dead 2 is refused by name, and so is a lump with an unknown mark. Geometry and textures are not converted. See [Game archives](game-archives.md#maps-of-quake-goldsrc-and-source).",
+    },
     pending(
         "steam-cache",
         "Steam GCF, NCF and Xbox XZP",
@@ -5301,54 +6177,217 @@ pub const RECORDS: &[FormatRecord] = &[
         &[6],
         "No permissive description and no legal sample was found. See [game engine archives](research/game-archives.md).",
     ),
-    pending(
-        "mpq",
-        "MPQ (MoPaQ)",
-        41,
-        &["mopaq", "sc2replay", "sc2map", "s2ma", "w3x", "w3m"],
-        &[6],
-        "Versions 1 to 4 with the classic tables and StarCraft II replays were read in a prototype; maps have no sample. Names come only from the list file. CASC is another format and is not covered. See [game engine archives](research/game-archives.md).",
-    ),
-    pending(
-        "renpy",
-        "Ren'Py RPA",
-        42,
-        &["rpa", "rpi"],
-        &[6],
-        "Versions 1.0 to 3.0 were read in a prototype. The index is a Python pickle; only plain data in it is read, and nothing in it runs. See [game engine archives](research/game-archives.md).",
-    ),
-    pending(
-        "rpg-maker",
-        "RPG Maker archive",
-        42,
-        &["rgssad", "rgss2a", "rgss3a"],
-        &[6],
-        "Versions 1 and 3 were read in a prototype. See [game engine archives](research/game-archives.md).",
-    ),
-    pending(
-        "godot-pck",
-        "Godot PCK",
-        42,
-        &["pck"],
-        &[6],
-        "Versions 1 to 4, alone and at the end of a program, were read in a prototype. Encrypted packages keep their key in the game. Egosoft's .pck is another format. See [game engine archives](research/game-archives.md).",
-    ),
-    pending(
-        "unity",
-        "Unity bundles",
-        42,
-        &["unity3d"],
-        &[6],
-        "UnityFS 6 to 9, UnityRaw, UnityWeb and UnityWebData were read in a prototype, as raw files. Serialized files and converted textures, sounds and meshes are separate work. See [game engine archives](research/game-archives.md).",
-    ),
-    pending(
-        "zanzarah",
-        "Zanzarah PAK",
-        42,
-        &[],
-        &[6],
-        "Read in a prototype, on generated files only. See [game engine archives](research/game-archives.md).",
-    ),
+    FormatRecord {
+        id: "mpq",
+        label: "MPQ archive",
+        matrix_row: MATRIX_ROWS[41],
+        further_matrix_rows: &[],
+        aliases: &["mopaq", "sc2replay", "sc2map", "s2ma", "w3x", "w3m"],
+        extensions: &[],
+        provider: Some(ENGINE_PROVIDER),
+        operations: engine_operations!(
+            "The signature at the start of the file, or after the 512 bytes of a Warcraft III map.",
+            "The files in their folders, with the names from the list in the archive. A file without a name gets a number.",
+            "Sizes, the language of a file, and the version and the sector size of the archive.",
+            "Decoded files. An archive among them opens from a decoded copy.",
+            "Decode each file and compare the CRC-32 and MD5 of (attributes), the checksums of the sectors and the MD5 of the stored data, as far as the archive has them. A file with none is reported as not checked.",
+        ),
+        features: MPQ_FEATURES,
+        codecs: &[
+            package_codec("stored", "Files that are not compressed."),
+            package_codec(
+                "mpq",
+                "zlib, bzip2, PKWARE, sparse, Huffman and ADPCM, alone or together, and LZMA, chosen for each sector.",
+            ),
+            package_codec(
+                "pkware",
+                "Files of old archives that have only this method.",
+            ),
+        ],
+        pending: &[],
+        boundary: "Versions 1 to 4 with the hash table and the block table or with only HET and BET, StarCraft II replays and maps, and Warcraft III maps. An encrypted file is read when its name is in the list of the archive, because the key is made from the name. Patches of World of Warcraft are refused by name. CASC is another format. ArcForge registers no file type. See [Game engine archives](game-engines.md#mpq).",
+    },
+    FormatRecord {
+        id: "renpy",
+        label: "Ren'Py archive",
+        matrix_row: MATRIX_ROWS[42],
+        further_matrix_rows: &[],
+        aliases: &["rpa", "rpi"],
+        extensions: &[],
+        provider: Some(ENGINE_PROVIDER),
+        operations: engine_operations!(
+            "The signature at the start of the file. The index of version 1.0 has none, so it needs the extension .rpi and an index that fits its data.",
+            "The files in their folders, from the index.",
+            "Sizes, and the version of the archive. For version 1.0, the name of the file with the data.",
+            "Files as they are stored. An archive among them opens in place.",
+            "Read each file and compare its length. The format has no checksum, so a file is reported as not checked.",
+        ),
+        features: RENPY_FEATURES,
+        codecs: &[package_codec("stored", "Files as they are.")],
+        pending: &[],
+        boundary: "Versions 1.0, 2.0 and 3.0. The index is a Python pickle: ArcForge reads the plain data in it, refuses anything else and runs nothing. Versions that other programs made up, such as 3.2 and 4.0, are refused by name. ArcForge registers no file type. See [Game engine archives](game-engines.md#renpy).",
+    },
+    FormatRecord {
+        id: "rpg-maker",
+        label: "RPG Maker archive",
+        matrix_row: MATRIX_ROWS[42],
+        further_matrix_rows: &[],
+        aliases: &["rgssad", "rgss2a", "rgss3a"],
+        extensions: &[],
+        provider: Some(ENGINE_PROVIDER),
+        operations: engine_operations!(
+            "The signature at the start of the file.",
+            "The files in their folders. Version 1 has no list, so ArcForge goes from file to file.",
+            "Sizes, and the version of the archive.",
+            "Files with the mask of the format taken off. An archive among them opens from a decoded copy.",
+            "Read each file and compare its length. The format has no checksum, so a file is reported as not checked.",
+        ),
+        features: RPG_MAKER_FEATURES,
+        codecs: &[package_codec(
+            "stored",
+            "Files under the mask of the format.",
+        )],
+        pending: &[],
+        boundary: "Version 1 of RPG Maker XP and VX, and version 3 of VX Ace. The keys are a constant of the format or in the file. Older names can be in Shift JIS: choose the filename encoding. ArcForge registers no file type. See [Game engine archives](game-engines.md#rpg-maker).",
+    },
+    FormatRecord {
+        id: "godot-pck",
+        label: "Godot PCK",
+        matrix_row: MATRIX_ROWS[42],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &[],
+        provider: Some(ENGINE_PROVIDER),
+        operations: engine_operations!(
+            "The signature at the start of the file. In a Windows or Linux program, the length and the signature at its end, or the section of a signed one.",
+            "The files in their folders, from the list in the PCK.",
+            "Sizes, the MD5 of each file, and the versions of the PCK and of Godot.",
+            "Files as they are stored. An archive among them opens in place.",
+            "Read each file and compare its MD5. A file without one is reported as not checked.",
+        ),
+        features: GODOT_FEATURES,
+        codecs: &[package_codec("stored", "Files as they are.")],
+        pending: &[],
+        boundary: "Versions 1 to 4, alone or at the end of a program. Imported pictures and sounds keep the form that Godot uses. Encrypted files, sparse packages and the entries of a patch are named and not read. Egosoft's .pck is another format, and ArcForge registers no file type. See [Game engine archives](game-engines.md#godot-pck).",
+    },
+    FormatRecord {
+        id: "unity",
+        label: "Unity bundle",
+        matrix_row: MATRIX_ROWS[42],
+        further_matrix_rows: &[],
+        aliases: &["unity3d", "assetbundle", "unityraw", "unityweb"],
+        extensions: &[],
+        provider: Some(ENGINE_PROVIDER),
+        operations: engine_operations!(
+            "The signature at the start of the file.",
+            "The files that Unity put into the bundle, in the order of their data.",
+            "Sizes, the versions of the bundle and of Unity, and the compression.",
+            "Unpacked files. An archive among them opens in place if the bundle is not compressed, and from an unpacked copy otherwise.",
+            "Unpack each file and compare its length. The format has no checksum, so a file is reported as not checked.",
+        ),
+        features: UNITY_FEATURES,
+        codecs: &[
+            package_codec("stored", "Blocks as they are."),
+            package_codec(
+                "lz4",
+                "Blocks of LZ4 and LZ4HC, 128 KiB each in the files of Unity.",
+            ),
+            package_codec("lzma", "One block for all files in the bundles of Unity."),
+            package_codec(
+                "zstd",
+                "Blocks of Zstandard, in test files of the newest Unity.",
+            ),
+        ],
+        pending: &[],
+        boundary: "UnityFS 6 to 9, UnityRaw and UnityWeb 1 to 3, and UnityWebData 1.0. The files are Unity's own: ArcForge does not list the objects in them and does not convert pictures, sounds and models. LZHAM blocks and the encryption of Unity China are refused by name. ArcForge registers no file type. See [Game engine archives](game-engines.md#unity).",
+    },
+    FormatRecord {
+        id: "zanzarah",
+        label: "Zanzarah PAK",
+        matrix_row: MATRIX_ROWS[42],
+        further_matrix_rows: &[],
+        aliases: &["pak"],
+        extensions: &[],
+        provider: Some(GAME_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                GAME_PROVIDER,
+                "The format has no signature. A file is one when its whole list fits it and the first file starts as the files of this format do.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                GAME_PROVIDER,
+                "The files with their paths, without the step to the folder above that each path starts with. Names have no recorded encoding, so the user can choose one.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                GAME_PROVIDER,
+                "Sizes and places. The format has no dates or attributes.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                GAME_PROVIDER,
+                "Files as they are, one at a time. An archive among them opens in place.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                GAME_PROVIDER,
+                "Copy the files through the shared placement and collision policy.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                GAME_PROVIDER,
+                "Read each selected file and compare its size. The format has no checksum, and the result says so.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: &[
+            feature(
+                F::ContentEncryption,
+                S::Unsupported,
+                &[],
+                "No encryption is known in this format.",
+            ),
+            feature(
+                F::HeaderEncryption,
+                S::Unsupported,
+                &[],
+                "The list is not encrypted.",
+            ),
+            feature(
+                F::SolidStreams,
+                S::Unsupported,
+                &[],
+                "Each file is stored on its own.",
+            ),
+            feature(F::Volumes, S::Unsupported, &[], "An archive is one file."),
+            feature(
+                F::Comments,
+                S::Unsupported,
+                &[],
+                "The format has no comments.",
+            ),
+            feature(
+                F::MetadataPreservation,
+                S::Partial,
+                &[],
+                "The format has no dates or attributes.",
+            ),
+        ],
+        codecs: &[package_codec("stored", "Files as they are.")],
+        pending: &[],
+        boundary: "The archives of Zanzarah: The Hidden Portal. See [Game archives](game-archives.md#zanzarah-pak).",
+    },
     pending(
         "wolfrpg",
         "Wolf RPG archive",
@@ -5685,6 +6724,23 @@ const READ_ONLY_COMPRESS: OperationRecord = not_offered(
 const fn writes(note: &'static str) -> OperationRecord {
     offered(O::Create, S::Partial, STREAM_PROVIDER, note)
 }
+
+/// Extensions of game archives by format. Other programs use most of them
+/// too, so ArcForge does not register them with the system: Finder, File
+/// Explorer and Linux file managers do not offer it for them. Its own Files
+/// list shows such files, and what they hold decides whether they open.
+pub(super) const SHARED_EXTENSIONS: &[(&str, &[&str])] = &[
+    ("vpk", &["vpk"]),
+    ("bsp", &["bsp"]),
+    ("freespace-vp", &["vp"]),
+    ("relic-sga", &["sga"]),
+    ("quake-pak", &["wad"]),
+    ("mpq", &["mpq", "w3x", "w3m", "sc2map", "sc2replay"]),
+    ("renpy", &["rpa"]),
+    ("rpg-maker", &["rgssad", "rgss2a", "rgss3a"]),
+    ("godot-pck", &["pck"]),
+    ("unity", &["unity3d", "assetbundle"]),
+];
 
 /// The native preview host adapters of epic #13. What has been checked of
 /// them, and on which systems, is in docs/verification/native-previews.md.

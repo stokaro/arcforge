@@ -18,7 +18,7 @@ const TAIL: u64 = 22 + u16::MAX as u64;
 /// What ArcForge opens, for a file it does not: a family for every format
 /// record that offers to list.
 const OPENED: &str = if EVERY_FORMAT {
-    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA and LZH archives, StuffIt archives, ARJ archives, CHM help files, InstallShield cabinets, InstallShield 3 archives, OLE compound files, MSI and MSM databases, NSIS, Inno Setup, InstallShield, install4j, Wise and CreateInstall installers, PE resources, object files, Intel HEX records, UEFI firmware files, Quake PAK and WAD files, files attached to PDF documents, disk images, Windows images (WIM and ESD), saved mail and mailboxes, classic Mac files (BinHex, MacBinary and AppleSingle), DEB, RPM and macOS installer packages, and single compressed files."
+    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA and LZH archives, StuffIt archives, ARJ archives, CHM help files, InstallShield cabinets, InstallShield 3 archives, OLE compound files, MSI and MSM databases, NSIS, Inno Setup, InstallShield, install4j, Wise and CreateInstall installers, PE resources, object files, Intel HEX records, UEFI firmware files, Quake PAK and WAD files, Valve VPK, FreeSpace VP, Homeworld BIG, Relic SGA and Zanzarah PAK archives, Egosoft X catalogs and packed files, maps of Quake and Source games, MPQ archives, Unity bundles, Godot PCK files, Ren'Py archives, RPG Maker archives, files attached to PDF documents, disk images, Windows images (WIM and ESD), saved mail and mailboxes, classic Mac files (BinHex, MacBinary and AppleSingle), DEB, RPM and macOS installer packages, and single compressed files."
 } else {
     "ArcForge Unpacker Free opens ZIP archives and TAR archives compressed with gzip (.tar.gz and .tgz)."
 };
@@ -564,6 +564,16 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "Intel HEX" => "ihex",
         "UEFI firmware" => "uefi",
         "Quake PAK" | "Quake WAD2" | "GoldSrc WAD3" => "quake-pak",
+        "Valve VPK" => "vpk",
+        "Source map" => "bsp",
+        "FreeSpace VP" => "freespace-vp",
+        "Homeworld BIG" => "homeworld-big",
+        "Relic SGA" => "relic-sga",
+        "Godot PCK" => "godot-pck",
+        "MPQ" => "mpq",
+        "Unity" => "unity",
+        "Ren'Py RPA" => "renpy",
+        "RPG Maker" => "rpg-maker",
         "MBR partition table" => "mbr",
         "GUID partition table" => "gpt",
         "Apple partition map" => "apm",
@@ -838,6 +848,16 @@ fn recognize(head: &[u8]) -> Content {
         // no Microsoft cabinets.
         (b"ISc(", "InstallShield Cabinet"),
         (b"\x13\x5d\x65\x8c\x3a\x01\x02\x00", "InstallShield 3"),
+        (b"GDPC", "Godot PCK"),
+        (b"RPA-2.0 ", "Ren'Py RPA"),
+        (b"RPA-3.0 ", "Ren'Py RPA"),
+        (b"RGSSAD\0", "RPG Maker"),
+        (b"MPQ\x1a", "MPQ"),
+        (b"MPQ\x1b", "MPQ"),
+        (b"UnityFS\0", "Unity"),
+        (b"UnityRaw\0", "Unity"),
+        (b"UnityWeb\0", "Unity"),
+        (b"UnityWebData1.0\0", "Unity"),
         (b"xar!", "XAR"),
         (b"!<arch>\n", "ar"),
         (b"!<thin>\n", "ar"),
@@ -854,6 +874,11 @@ fn recognize(head: &[u8]) -> Content {
         (b"ITSF", "CHM"),
         (b"LZIP", "lzip"),
         (b"\xed\xab\xee\xdb", "RPM"),
+        (b"\x34\x12\xaa\x55", "Valve VPK"),
+        (b"VBSP", "Source map"),
+        (b"VPVP", "FreeSpace VP"),
+        (b"RBF1.23", "Homeworld BIG"),
+        (b"_ARCHIVE", "Relic SGA"),
     ];
     if let Some((_, format)) = archive.iter().find(|(signature, _)| starts(signature)) {
         return Content::Archive(format);
@@ -1000,6 +1025,11 @@ mod tests {
             (&b"PACK\x0c\0\0\0\x40\0\0\0"[..], "Quake PAK"),
             (b"WAD2\x01\0\0\0\x0c\0\0\0", "Quake WAD2"),
             (b"WAD3\x01\0\0\0\x0c\0\0\0", "GoldSrc WAD3"),
+            (b"\x34\x12\xaa\x55\x02\0\0\0\x40\0\0\0", "Valve VPK"),
+            (b"VBSP\x14\0\0\0\x0c\x04\0\0", "Source map"),
+            (b"VPVP\x02\0\0\0\x10\0\0\0", "FreeSpace VP"),
+            (b"RBF1.23\x01\0\0\0\x01\0\0\0", "Homeworld BIG"),
+            (b"_ARCHIVE\x02\0\0\0", "Relic SGA"),
         ] {
             let problem = "the directory is cut short".to_owned();
             assert_eq!(
@@ -1214,6 +1244,19 @@ mod tests {
                 "ihex" => "Intel HEX records",
                 "uefi" => "UEFI firmware files",
                 "quake-pak" => "Quake PAK and WAD files",
+                "vpk" => "Valve VPK",
+                "freespace-vp" => "FreeSpace VP",
+                "homeworld-big" => "Homeworld BIG",
+                "relic-sga" => "Relic SGA",
+                "zanzarah" => "Zanzarah PAK archives",
+                "egosoft-cat" => "Egosoft X catalogs",
+                "egosoft-pck" => "packed files",
+                "bsp" => "maps of Quake and Source games",
+                "godot-pck" => "Godot PCK files",
+                "mpq" => "MPQ archives",
+                "unity" => "Unity bundles",
+                "renpy" => "Ren'Py archives",
+                "rpg-maker" => "RPG Maker archives",
                 "pdf" => "files attached to PDF documents",
                 "mbr" | "gpt" | "apm" | "raw-disk" | "fat" | "exfat" | "ntfs" | "ext2" | "ext3"
                 | "ext4" | "hfs" | "hfsplus" | "hfsx" | "apfs" | "apfs-snapshots" | "vdi"

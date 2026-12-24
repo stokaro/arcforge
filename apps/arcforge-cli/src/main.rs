@@ -272,10 +272,26 @@ fn dispatch(command: Command, stdout: &mut dyn Write) -> Output {
         return refused;
     }
     let output = archive_operation(operation, options, stdout);
-    match after {
+    let output = match after {
         Some(after) => after.finish(output),
         None => output,
+    };
+    // An extraction that left out what it cannot read has a result, which
+    // belongs on stdout as that of any other extraction.
+    if operation == ArchiveOperation::Extract && output.code == integrity::UNVERIFIED {
+        let text = if style::quiet() && !envelope::json_requested() {
+            Output {
+                code: post_actions::EXIT_CODE,
+                ..output
+            }
+            .quiet()
+            .text
+        } else {
+            output.text
+        };
+        return integrity::emit(stdout, &text, integrity::UNVERIFIED, String::new());
     }
+    output
 }
 
 fn version(json: bool) -> Output {
@@ -1969,6 +1985,16 @@ fn extraction_report_output(
     plan: Option<&preset::Plan>,
 ) -> Output {
     if report.status == ExtractionStatus::Completed {
+        let unread = report.unread();
+        let code = if unread > 0 { integrity::UNVERIFIED } else { 0 };
+        let ending = match unread {
+            0 if report.crc32_verified && report.files_written > 0 => {
+                "Extraction completed. Data verified for all extracted files.".to_owned()
+            }
+            0 => "Extraction completed.".to_owned(),
+            1 => "Extraction finished without 1 entry that ArcForge cannot read.".to_owned(),
+            _ => format!("Extraction finished without {unread} entries that ArcForge cannot read."),
+        };
         return if json {
             let mut document = serde_json::json!({"kind":"extract","data":{
                 "snapshot_id":snapshot_id,
@@ -1976,10 +2002,13 @@ fn extraction_report_output(
                 "report":report,
             }});
             preset::Plan::add_to(plan, &mut document);
-            json_output(document)
+            Output {
+                code,
+                ..json_output(document)
+            }
         } else {
             Output {
-                code: 0,
+                code,
                 text: format!(
                     "Snapshot: {}\nMetadata revision: {}\nDestination: {}\nCompleted entries: {}\nFiles written: {}\n{}Directories created: {}\nBytes written: {}\n{}{}\n{}",
                     snapshot_id,
@@ -1991,11 +2020,7 @@ fn extraction_report_output(
                     report.directories_created,
                     report.bytes_written,
                     placement_lines(&report),
-                    if report.crc32_verified {
-                        "Extraction completed. Data verified for all extracted files."
-                    } else {
-                        "Extraction completed."
-                    },
+                    ending,
                     warning_lines(&report.warnings),
                 ),
             }

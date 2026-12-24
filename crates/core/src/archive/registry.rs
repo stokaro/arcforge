@@ -205,6 +205,23 @@ pub trait ArchiveProvider: Send + Sync {
         false
     }
 
+    /// The format of a file without a signature whose whole index fits it.
+    /// Consulted only when no provider recognizes the content, and before
+    /// [`Self::recognizes_name`]. It runs for every file without a
+    /// signature, so `prefix` has to rule out nearly all of them before
+    /// more of `source` is read.
+    fn recognizes_index(
+        &self,
+        _name: &str,
+        _prefix: &[u8],
+        _source: &Arc<dyn super::source::ReadSource>,
+        _meter: &super::source::ReadMeter,
+        _limits: &ArchiveLimits,
+        _cancel: &CancellationToken,
+    ) -> Result<Option<&'static str>, ArchiveError> {
+        Ok(None)
+    }
+
     /// Whether the archive may follow a program that starts with `prefix`,
     /// as in a self-extracting archive. Together with a program view,
     /// the archive remains available as an alternative through
@@ -926,6 +943,20 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         None
     }
 
+    /// Compare the checksums that the archive has besides those of its
+    /// entries, as the MD5 rows of a VPK are (#1023). A test of the whole
+    /// archive calls this after the entries, with what is left of its
+    /// limits. Gives what does not match, and how many bytes were read;
+    /// `read` is told that number on the way.
+    fn verify_rest(
+        &self,
+        _limits: &StreamLimits,
+        _cancel: &CancellationToken,
+        _read: &mut dyn FnMut(u64),
+    ) -> Result<(Option<String>, u64), ArchiveError> {
+        Ok((None, 0))
+    }
+
     /// The warning of an extraction of every listed entry when the listing
     /// ended at damage after them: where the archive is damaged and why.
     fn extraction_damage(&self) -> Option<String> {
@@ -942,6 +973,13 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
     /// Why extraction leaves out `entry`, which has nothing to create, when
     /// the provider knows more than the entry's kind says.
     fn extraction_skip(&self, _entry: EntryId) -> Option<SkipReason> {
+        None
+    }
+
+    /// Why `entry` cannot be read, as a clause, such as the numbered file
+    /// that a VPK lacks. The report of an extraction gives it with the
+    /// first of the entries that it left out for this.
+    fn unread_reason(&self, _entry: EntryId) -> Option<&str> {
         None
     }
 
@@ -1301,6 +1339,12 @@ impl ProviderRegistry {
             registry
                 .register(super::installers::InstallerProvider)
                 .expect("the installer descriptor is valid");
+            registry
+                .register(super::games::GameProvider)
+                .expect("the game archive descriptor is valid");
+            registry
+                .register(super::engines::EngineProvider)
+                .expect("the game engine descriptor is valid");
         }
         registry
     }
