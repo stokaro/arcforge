@@ -152,6 +152,7 @@ impl ArchiveWorkspace {
                     copies.withdraw();
                     return;
                 };
+                let new_names = copies.progress.lock().map_or(0, |before| before.new_names);
                 copies.progress = Arc::clone(&state);
                 let repaint = copies.repaint.clone();
                 let delivery = copies.hand_off_published();
@@ -161,7 +162,9 @@ impl ArchiveWorkspace {
                     progress.results.push(PromiseOutcome {
                         delivery,
                         warning: (!warnings.is_empty()).then(|| warnings.join("\n")),
+                        new_names: 0,
                     });
+                    progress.new_names += new_names;
                 }
                 repaint.request_repaint();
             })
