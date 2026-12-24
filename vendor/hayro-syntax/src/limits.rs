@@ -119,10 +119,9 @@ pub(crate) fn image_fits(params: &ImageDecodeParams) -> bool {
         && bits.div_ceil(8).saturating_mul(u64::from(params.height)) <= MAX_STREAM as u64
 }
 
-/// Whether an image that a decoder for scans reads can have the size in its dictionary.
+/// Whether an image with one bit for each pixel can have the size in its dictionary.
 pub(crate) fn scan_fits(params: &ImageDecodeParams) -> bool {
-    !params.is_indexed
-        && params.num_components.is_none_or(|count| count == 1)
+    params.num_components.is_none_or(|count| count == 1)
         && u64::from(params.width) * u64::from(params.height) <= MAX_SCAN_PIXELS
 }
 

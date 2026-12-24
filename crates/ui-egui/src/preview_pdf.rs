@@ -800,41 +800,179 @@ mod tests {
         page
     }
 
+    fn jbig2(width: u32, height: u32, fax: &[u8]) -> Vec<u8> {
+        let mut jbig2 = jbig2_page(width, height);
+        jbig2.extend([0, 0, 0, 1, 38, 0, 1]);
+        jbig2.extend((fax.len() as u32 + 18).to_be_bytes());
+        for field in [width, height, 0, 0] {
+            jbig2.extend(field.to_be_bytes());
+        }
+        jbig2.extend([0, 1]);
+        jbig2.extend(fax);
+        jbig2
+    }
+
+    fn lzw(data: &[u8]) -> Vec<u8> {
+        let (mut codes, mut size) = (vec![(256_u16, 9)], 9);
+        let mut table = std::collections::HashMap::new();
+        let mut prefix = None;
+        for &byte in data {
+            let Some(code) = prefix else {
+                prefix = Some(u16::from(byte));
+                continue;
+            };
+            if let Some(&longer) = table.get(&(code, byte)) {
+                prefix = Some(longer);
+                continue;
+            }
+            codes.push((code, size));
+            let next = 258 + table.len() as u16;
+            table.insert((code, byte), next);
+            size = 16 - (next + 1).leading_zeros();
+            if next == 4093 {
+                codes.push((256, size));
+                table.clear();
+                size = 9;
+            }
+            prefix = Some(u16::from(byte));
+        }
+        codes.push((prefix.unwrap(), size));
+
+        let (mut bytes, mut bits, mut count) = (Vec::new(), 0_u32, 0);
+        for (code, size) in codes {
+            bits = bits << size | u32::from(code);
+            count += size;
+            while count >= 8 {
+                count -= 8;
+                bytes.push((bits >> count) as u8);
+            }
+        }
+        bytes.push((bits << (8 - count)) as u8);
+        bytes
+    }
+
+    /// The rows of a scan where the first 2432 pixels of each row are zeros and the others are
+    /// ones, as they are and for the predictors of TIFF and PNG.
+    fn rows(width: u32, height: u32) -> [(String, Vec<u8>); 3] {
+        let row: Vec<u8> = (0..width.div_ceil(8))
+            .map(|byte| if byte < 2432 / 8 { 0 } else { 255 })
+            .collect();
+        let mut change = vec![0; row.len()];
+        change[2432 / 8] = 0x80;
+        // The first row as it is, and the others like the row before.
+        let png = [&[0][..], &row].concat();
+        let up = [&[2][..], &vec![0; row.len()]].concat();
+        let up = up.repeat(height as usize - 1);
+
+        let parameters = |predictor| {
+            format!(
+                "/DecodeParms << /Predictor {predictor} /Columns {width} /BitsPerComponent 1 >>"
+            )
+        };
+        [
+            (String::new(), row.repeat(height as usize)),
+            (parameters(2), change.repeat(height as usize)),
+            (parameters(15), [png, up].concat()),
+        ]
+    }
+
+    /// The same scan in the three formats that programs use for a page.
+    fn scans(width: u32, height: u32) -> [(String, Vec<u8>); 3] {
+        let fax = fax(height);
+        let [(_, rows), ..] = rows(width, height);
+        [
+            ("/Filter /JBIG2Decode".into(), jbig2(width, height, &fax)),
+            (
+                format!("/Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns {width} >>"),
+                fax,
+            ),
+            ("/Filter /FlateDecode".into(), deflated(&rows)),
+        ]
+    }
+
+    /// Draws a scan and checks the color of its zeros on the left and its ones on the right.
+    fn check_scan(size: (u32, u32), entries: &str, data: &[u8], left: u8, right: u8) {
+        let (width, height) = size;
+        let entries = format!("/Width {width} /Height {height} /BitsPerComponent 1 {entries}");
+        let raster = render(page_with_image(&entries, data, 1)).unwrap();
+        let edge = (2432 * 800 / width) as usize;
+        for row in [0, 400, 799] {
+            let row = &raster.pixels()[row * 800..][..800];
+            assert!(
+                row[..edge - 1].iter().all(|pixel| pixel.r() == left)
+                    && row[edge + 2..].iter().all(|pixel| pixel.r() == right),
+                "{entries}"
+            );
+        }
+    }
+
+    /// A little more than an image may have.
+    const LARGE: (u32, u32) = (4160, 4096);
+
     #[test]
     fn a_scan_with_600_dots_per_inch_is_drawn() {
         for (width, height) in [(4960, 7016), (5100, 6600), (7016, 9921)] {
-            let fax = fax(height);
-            // The same data, as a region of the page.
-            let mut jbig2 = jbig2_page(width, height);
-            jbig2.extend([0, 0, 0, 1, 38, 0, 1]);
-            jbig2.extend((fax.len() as u32 + 18).to_be_bytes());
-            for field in [width, height, 0, 0] {
-                jbig2.extend(field.to_be_bytes());
-            }
-            jbig2.extend([0, 1]);
-            jbig2.extend(&fax);
-
-            let ccitt = format!("/CCITTFaxDecode /DecodeParms << /K -1 /Columns {width} >>");
-            for (filter, data) in [(ccitt.as_str(), &fax), ("/JBIG2Decode", &jbig2)] {
-                for (kind, left, right) in [
-                    ("/ColorSpace /DeviceGray", 0, 255),
-                    ("/ColorSpace /DeviceGray /Decode [1 0]", 255, 0),
-                    ("/ImageMask true", 0, 255),
-                ] {
-                    let entries = format!(
-                        "/Width {width} /Height {height} /BitsPerComponent 1 {kind} /Filter {filter}"
-                    );
-                    let raster = render(page_with_image(&entries, data, 1)).unwrap();
-                    let row = &raster.pixels()[400 * 800..][..800];
-                    let edge = (2432 * 800 / width) as usize;
-                    assert!(
-                        row[..edge - 1].iter().all(|pixel| pixel.r() == left)
-                            && row[edge + 2..].iter().all(|pixel| pixel.r() == right),
-                        "{entries}"
-                    );
-                }
+            for (filter, data) in scans(width, height) {
+                let entries = format!("/ColorSpace /DeviceGray {filter}");
+                check_scan((width, height), &entries, &data, 0, 255);
             }
         }
+    }
+
+    #[test]
+    fn a_large_scan_keeps_its_colors() {
+        for (filter, data) in scans(LARGE.0, LARGE.1) {
+            for (color, zero, one) in [
+                ("/ColorSpace /DeviceGray /Decode [1 0]", 255, 0),
+                ("/ImageMask true", 0, 255),
+                ("/ImageMask true /Decode [1 0]", 255, 0),
+                ("/ColorSpace [/Indexed /DeviceGray 1 <40FF>]", 0x40, 255),
+                (
+                    "/ColorSpace [/Indexed /DeviceGray 1 <40FF>] /Decode [1 0]",
+                    255,
+                    0x40,
+                ),
+            ] {
+                check_scan(LARGE, &format!("{color} {filter}"), &data, zero, one);
+            }
+        }
+    }
+
+    #[test]
+    fn a_large_scan_can_have_any_filter() {
+        for (parameters, rows) in rows(LARGE.0, LARGE.1) {
+            let color = format!("/ColorSpace /DeviceGray {parameters}");
+            let flate = format!("{color} /Filter /FlateDecode");
+            check_scan(LARGE, &flate, &deflated(&rows), 0, 255);
+            check_scan(
+                LARGE,
+                &format!("{color} /Filter /LZWDecode"),
+                &lzw(&rows),
+                0,
+                255,
+            );
+            if parameters.is_empty() {
+                check_scan(LARGE, &color, &rows, 0, 255);
+            }
+        }
+    }
+
+    #[test]
+    fn a_color_key_hides_the_same_pixels_of_a_large_scan() {
+        let [.., (filter, data)] = scans(LARGE.0, LARGE.1);
+        let entries = format!(
+            "/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /Width {} /Height {} \
+             /BitsPerComponent 1 /Mask [1 1] {filter}",
+            LARGE.0, LARGE.1
+        );
+        let raster = render(page_with_operators(
+            "0.5 g 0 0 400 400 re f 400 0 0 400 0 0 cm /I Do",
+            "/XObject << /I 5 0 R >>",
+            &[stream(&entries, &data)],
+        ))
+        .unwrap();
+        let row = &raster.pixels()[400 * 800..][..800];
+        assert_eq!((row[100].r(), row[700].r()), (0, 128));
     }
 
     #[test]
@@ -853,8 +991,16 @@ mod tests {
         jpeg_2000.extend([0xFF, 0x90, 0, 10, 0, 0, 0, 0, 0, 0, 0, 1, 0xFF, 0x93]);
         for (entries, data) in [
             (
-                "/Width 5000 /Height 5000 /BitsPerComponent 1 /Filter /FlateDecode",
+                "/Width 5000 /Height 5000 /BitsPerComponent 2 /Filter /FlateDecode",
                 &zeros,
+            ),
+            (
+                "/Width 16384 /Height 8193 /BitsPerComponent 1 /Filter /FlateDecode",
+                &zeros,
+            ),
+            (
+                "/Width 16384 /Height 8192 /BitsPerComponent 1 /Filter /FlateDecode",
+                &vec![],
             ),
             (
                 "/Width 4000000000 /Height 4000000000 /BitsPerComponent 8 /Filter /FlateDecode",

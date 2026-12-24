@@ -1,11 +1,13 @@
 //! Streams.
 
 use crate::crypto::DecryptionTarget;
-use crate::filter::Filter;
+use crate::filter::{Filter, scan};
 use crate::limits;
 use crate::object::Dict;
 use crate::object::Name;
-use crate::object::dict::keys::{DECODE_PARMS, DP, F, FILTER, IDENTITY, LENGTH, NAME, TYPE, XREF};
+use crate::object::dict::keys::{
+    DECODE_PARMS, DP, F, FILTER, IDENTITY, IM, IMAGE_MASK, LENGTH, MASK, NAME, TYPE, XREF,
+};
 use crate::object::{Array, ObjectIdentifier};
 use crate::object::{Object, ObjectLike, ObjectRefLike};
 use crate::reader::Reader;
@@ -192,19 +194,26 @@ impl<'a> Stream<'a> {
         let data = self.raw_data();
         let filters_and_params = self.filters_and_params();
         let count = filters_and_params.filters.len();
-        if is_image
-            && !limits::image_fits(image_params)
-            && !match filters_and_params.filters.last() {
-                Some(Filter::DctDecode) => {
-                    image_params.num_components.is_none_or(|count| count <= 3)
-                }
-                Some(Filter::CcittFaxDecode | Filter::Jbig2Decode) => {
-                    limits::scan_fits(image_params)
-                }
-                _ => false,
+        let mut image_params = image_params.clone();
+        let mut is_large_scan = false;
+        if is_image && !limits::image_fits(&image_params) {
+            let last = filters_and_params.filters.last();
+            is_large_scan = limits::scan_fits(&image_params)
+                && match last {
+                    Some(Filter::CcittFaxDecode | Filter::Jbig2Decode) => true,
+                    Some(Filter::DctDecode | Filter::JpxDecode) => false,
+                    _ => image_params
+                        .bpc
+                        .map_or_else(|| self.is_stencil(), |bpc| bpc == 1),
+                };
+            if is_large_scan {
+                // A color key also needs the numbers in the image, and nothing between them.
+                image_params.is_indexed |= self.dict.get::<Array<'_>>(MASK).is_some();
+            } else if last != Some(&Filter::DctDecode)
+                || image_params.num_components.is_some_and(|count| count > 3)
+            {
+                return Err(DecodeFailure::ImageDecode);
             }
-        {
-            return Err(DecodeFailure::ImageDecode);
         }
 
         let mut current: Option<FilterResult<'a>> = None;
@@ -222,7 +231,7 @@ impl<'a> Stream<'a> {
             let new = filter.apply(
                 current.as_ref().map(|c| c.data.as_ref()).unwrap_or(&data),
                 params,
-                image_params,
+                &image_params,
             );
             // A decoder that was stopped fails like one with bad data.
             limits::check();
@@ -234,13 +243,16 @@ impl<'a> Stream<'a> {
             current = Some(new);
         }
 
-        let result = current.unwrap_or(FilterResult {
+        let mut result = current.unwrap_or(FilterResult {
             data,
             image_data: None,
         });
+        if is_large_scan && result.image_data.is_none() {
+            result = scan::reduce(&result.data, &image_params).ok_or(DecodeFailure::ImageDecode)?;
+        }
         if is_image
             && let Some(data) = &result.image_data
-            && !limits::is_expected_size(image_params, data)
+            && !limits::is_expected_size(&image_params, data)
         {
             return Err(DecodeFailure::ImageDecode);
         }
@@ -253,6 +265,11 @@ impl<'a> Stream<'a> {
         }
 
         Ok(result)
+    }
+
+    fn is_stencil(&self) -> bool {
+        let is_stencil = self.dict.get::<bool>(IM);
+        is_stencil.or_else(|| self.dict.get::<bool>(IMAGE_MASK)) == Some(true)
     }
 
     fn crypt_filter(&self) -> Option<Name<'a>> {
