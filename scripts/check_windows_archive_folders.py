@@ -546,6 +546,28 @@ def check_handover(source):
     event("A new helper finished an interrupted removal")
 
 
+def check_changed(helper, source):
+    """The owner can open the folder for writing. An edit then outlives it."""
+    identifier, view = helper.open(source)
+    changed = view / "Notes" / "Welcome.txt"
+    assert (view / "Read me.txt").read_bytes()
+    subprocess.run(["icacls", str(changed), "/grant", f"{os.environ['USERNAME']}:M"],
+                   check=True, stdout=subprocess.DEVNULL)
+    changed.write_bytes(b"edited")
+    try:
+        helper.request(close=identifier)
+    except AssertionError as error:
+        assert changed.name in str(error) and str(changed.parent) in str(error), error
+    else:
+        raise AssertionError("Closing did not mention the changed file")
+    left = sorted(path.relative_to(view) for path in view.rglob("*"))
+    assert left == [Path("Notes"), Path("Notes/Welcome.txt")], left
+    assert changed.read_bytes() == b"edited"
+    changed.unlink()
+    eventually("The folder of a removed edit stayed", lambda: not view.exists(), 30)
+    event("A changed file was kept, and nothing else")
+
+
 def main():
     if sys.platform != "win32" or ctypes.windll.shell32.IsUserAnAdmin():
         raise AssertionError("This test must run as a standard Windows user")
@@ -570,6 +592,7 @@ def main():
         helper.request(close=identifier)
         assert not view.exists()
         event("Hard links and close passed")
+        check_changed(helper, source)
         check_busy(helper, source)
         check_corrupt(helper)
         check_requests(helper)

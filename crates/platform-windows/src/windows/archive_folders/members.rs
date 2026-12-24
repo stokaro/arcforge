@@ -294,44 +294,90 @@ pub(super) fn abandoned(root: &Path) -> io::Result<Vec<(u64, PathBuf)>> {
 }
 
 /// False if time ran out first. The next call continues.
+///
+/// Everything that is still as ArcForge made it goes. A file that somebody
+/// changed stays, with the folders above it, and the error names it.
 pub(super) fn remove(path: &Path, view: u64, until: Instant) -> io::Result<bool> {
-    let permission = access::Permissions::new(true)?;
-    if !path.try_exists()? {
+    let mut removal = Removal {
+        view,
+        permission: access::Permissions::new(true)?,
+        until,
+        removed: 0,
+        kept: None,
+        failed: None,
+    };
+    if !path.try_exists()? || removal.entry(path, 0) {
         return Ok(true);
     }
-    remove_entry(path, view, &permission, 0, until)
+    // Entries that cannot go must not make this run again without a pause.
+    if Instant::now() >= until && removal.removed > 0 {
+        return Ok(false);
+    }
+    match (removal.kept, removal.failed) {
+        (Some(kept), _) => Err(io::Error::other(format!(
+            "“{}” was changed. ArcForge kept it in {}.",
+            kept.file_name().unwrap_or_default().to_string_lossy(),
+            kept.parent().unwrap_or(path).display(),
+        ))),
+        (None, Some(error)) => Err(error),
+        (None, None) => Ok(false),
+    }
 }
 
-fn remove_entry(
-    path: &Path,
+struct Removal {
     view: u64,
-    permission: &access::Permissions,
-    depth: usize,
+    permission: access::Permissions,
     until: Instant,
-) -> io::Result<bool> {
-    let file = access::inspect(path)
-        .map_err(|e| io::Error::other(format!("Inspect archive item. {e}")))?;
-    let (owner, item) =
-        key(&file).map_err(|e| io::Error::other(format!("Check archive item identity. {e}")))?;
-    if owner != view || (item == FIRST) != (depth == 0) || depth > MAX_DEPTH + 1 {
-        return Err(io::Error::other(
-            "A file does not belong to this archive folder.",
-        ));
+    removed: usize,
+    /// The first entry that is no longer ArcForge's.
+    kept: Option<PathBuf>,
+    /// The first entry that Windows did not let go.
+    failed: Option<io::Error>,
+}
+
+impl Removal {
+    /// True if the entry is gone.
+    fn entry(&mut self, path: &Path, depth: usize) -> bool {
+        let result = self.try_entry(path, depth);
+        result.unwrap_or_else(|error| {
+            self.failed.get_or_insert(error);
+            false
+        })
     }
-    if file.metadata()?.is_dir() {
-        for entry in fs::read_dir(path)? {
-            let gone = remove_entry(&entry?.path(), view, permission, depth + 1, until)?;
-            if !gone || Instant::now() >= until {
+
+    fn try_entry(&mut self, path: &Path, depth: usize) -> io::Result<bool> {
+        let file = access::inspect(path).map_err(|e| describe("Inspect archive item.", e))?;
+        let ours = key(&file).is_ok_and(|(owner, item)| {
+            owner == self.view && (item == FIRST) == (depth == 0) && depth <= MAX_DEPTH + 1
+        });
+        if !ours {
+            self.kept.get_or_insert_with(|| path.to_owned());
+            return Ok(false);
+        }
+        if file.metadata()?.is_dir() {
+            let mut empty = true;
+            for entry in fs::read_dir(path)? {
+                empty &= self.entry(&entry?.path(), depth + 1);
+                if Instant::now() >= self.until {
+                    return Ok(false);
+                }
+            }
+            if !empty {
                 return Ok(false);
             }
         }
+        access::delete(path, file, &self.permission)
+            .map_err(|e| describe("Remove archive item.", e))?;
+        self.removed += 1;
+        Ok(true)
     }
-    access::delete(path, file, permission).map_err(|e| {
-        if e.raw_os_error() == Some(32) {
-            e
-        } else {
-            io::Error::other(format!("Remove archive item. {e}"))
-        }
-    })?;
-    Ok(true)
+}
+
+/// Keep the code of a file that a program still reads, because that is no failure.
+fn describe(step: &str, error: io::Error) -> io::Error {
+    if error.raw_os_error() == Some(super::ERROR_SHARING_VIOLATION) {
+        error
+    } else {
+        io::Error::other(format!("{step} {error}"))
+    }
 }
