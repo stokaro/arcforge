@@ -927,6 +927,12 @@ The search field finds a setting by its name, its explanation or a synonym, such
 
 The page has a row per format with its extensions, what this build can do with it on this computer, and the application the system opens it with. The column says "Extract" for a format that can be browsed, extracted and tested, and names these only when one is missing. Select a row to read which provider does the work and its version, every operation with its limits, and the reason when a part is unavailable here. The [format page](formats.md) has the same records. Filters narrow the list to formats ArcForge can create, can edit, or opens by default.
 
+Click a column title to sort the list by that column. A second click turns the order around, and the title shows the direction. The order ignores case, compares the numbers in a name by their value, and puts formats without a value in that column last both ways. For example, a format without an extension is last under Extensions, and one without an application is last under Opens With. Until you click a title, common formats come first.
+
+**Search Formats**, the field over the list, finds text in every column, in all the extensions of a format, also those that the column has no room for, and in its other names. `.xz` and `xz` find the same formats. Several words must all match. The search works together with the filters. The arrow keys move through the found formats while you type, and Escape clears the search. A selected format stays selected when the order changes. When a search or a filter hides it, its details go away, and they come back with it. The order and the search stay while you look at another page, until you close Settings.
+
+The column titles and the search field work with the keyboard. On Windows and Linux, Tab goes from the search field and the filters to the titles, the Left and Right arrow keys choose a title on Windows, and Space or Return sorts by it. On macOS, VoiceOver and Full Keyboard Access press the titles.
+
 - On macOS **Always Open with ArcForge** makes ArcForge the default application for the types of the selected format. macOS may ask you to confirm each one, and ArcForge must be in an application bundle. It needs macOS 12 or later.
 - On Linux the same button sets the default with `gio mime`, or with `xdg-mime` when `gio` is missing. It needs the installed desktop entry.
 - Windows does not let an application change this. The button opens ArcForge's page in the Default apps settings of Windows, where you choose.

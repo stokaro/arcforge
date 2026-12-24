@@ -240,7 +240,9 @@ impl Session<'_> {
         let focus = Control(unsafe { GetFocus() });
         let rows = self.rows();
         let field = rows.find(focus);
-        field.is_some_and(|(row, _)| matches!(row.kind, Kind::Text(_))) && focus.composes()
+        let is_text =
+            |(row, part): (&RowControls, Part)| row.typed(part).is_some_and(|_| focus.composes());
+        field.is_some_and(is_text)
     }
 
     /// Make the controls of `page`, without values but for the text that the
@@ -263,14 +265,13 @@ impl Session<'_> {
                 .collect(),
         };
         let answered = self.is_answered();
-        let typed = before.find(focus).and_then(|(row, _)| match &row.kind {
-            Kind::Text(known) => Some(Typed {
+        let typed = before.find(focus).and_then(|(row, part)| {
+            Some(Typed {
                 row: row.key,
                 text: focus.text(),
-                known: known.borrow().clone(),
+                known: row.typed(part)?.borrow().clone(),
                 selection: focus.selection(),
-            }),
-            _ => None,
+            })
         });
 
         self.rows.replace(Rc::default());
@@ -313,20 +314,24 @@ impl Session<'_> {
                     label.order_after(self.search.get());
                     table.filter.order_after(label);
                 }
-                Kind::Text(known) => {
-                    if let Some(typed) = typed.as_ref().filter(|one| one.row == row.key) {
-                        // The form does not know this text yet.
-                        if !answered || typed.text != typed.known {
-                            known.replace(typed.known.clone());
-                            built.control.set_text(&typed.text);
-                        }
-                        self.focus(built.control);
-                        if built.control.text() == typed.text {
-                            built.control.select(typed.selection);
-                        }
-                    }
-                }
                 _ => {}
+            }
+            let field = match &built.kind {
+                Kind::Table(table) => (table.search, built.typed(Part::Search)),
+                _ => (built.control, built.typed(Part::Main)),
+            };
+            if let (field, Some(known)) = field
+                && let Some(typed) = typed.as_ref().filter(|one| one.row == row.key)
+            {
+                // The form does not know this text yet.
+                if !answered || typed.text != typed.known {
+                    known.replace(typed.known.clone());
+                    field.set_text(&typed.text);
+                }
+                self.focus(field);
+                if field.text() == typed.text {
+                    field.select(typed.selection);
+                }
             }
             controls.push(built);
         }

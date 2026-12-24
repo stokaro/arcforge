@@ -13,10 +13,11 @@ use arcforge_core::archive::support::{
     support_report, support_report_known,
 };
 use arcforge_core::{BuildVariant, EditionFeature};
-use arcforge_form::{Control, Row, Table, TableRow};
+use arcforge_form::{Column, Control, Order, Row, Search, Table, TableRow};
 
 use super::settings::{column, table_button};
 use crate::ArchiveWorkspace;
+use crate::new_archive::platform_case;
 use crate::open_with::{Applications, BASE_ICON_PIXELS, DefaultChange, Listing};
 
 pub(super) const MAKE_DEFAULT: u16 = 1;
@@ -45,8 +46,13 @@ impl Filter {
 
 #[derive(Default)]
 pub(in crate::forms) struct State {
+    /// The format the user selected. It stays selected while a filter or
+    /// the search hides it, and shows again after that.
     selected: Option<u32>,
     filter: usize,
+    order: Option<Order>,
+    /// What the search field over the list says.
+    search: String,
     report: Option<Arc<SupportReport>>,
     /// Gives the full report, whose optional providers were checked on
     /// another thread; until then `report` has what is known without
@@ -65,6 +71,14 @@ impl State {
 
     pub(super) fn filter(&mut self, filter: usize) {
         self.filter = filter;
+    }
+
+    pub(super) fn sort(&mut self, order: Order) {
+        self.order = Some(order);
+    }
+
+    pub(super) fn search(&mut self, text: String) {
+        self.search = text;
     }
 }
 
@@ -95,6 +109,10 @@ fn can(edition: BuildVariant, format: &FormatReport, operation: SupportOperation
             .iter()
             .any(|missing| missing.operation == operation)
 }
+
+/// What the list says in place of an application: the system has not
+/// answered yet, it did not say, and it knows none.
+const NO_APPLICATION: [&str; 3] = ["…", "Unknown", "None"];
 
 /// What opens the files of one extension.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -270,16 +288,17 @@ impl ArchiveWorkspace {
         let (Some(extension), Some(open_with)) = (extension, &mut self.open_with) else {
             return (String::new(), Opener::Nobody);
         };
+        let [looking, unknown, none] = NO_APPLICATION;
         let listing =
             open_with.listing_at(&format!("archive.{extension}"), BASE_ICON_PIXELS, context);
         match listing {
-            Listing::Looking => ("…".into(), Opener::Another),
-            Listing::Unavailable(_) => ("Unknown".into(), Opener::Another),
+            Listing::Looking => (looking.into(), Opener::Another),
+            Listing::Unavailable(_) => (unknown.into(), Opener::Another),
             Listing::Found(applications) => applications
                 .iter()
                 .find(|application| application.default)
                 .map_or_else(
-                    || ("None".into(), Opener::Nobody),
+                    || (none.into(), Opener::Nobody),
                     |application| {
                         (
                             escape_display(&application.name),
@@ -392,15 +411,40 @@ impl ArchiveWorkspace {
                 enabled: true,
             });
         }
-        let selected = state
-            .selected
-            .and_then(|selected| rows.iter().position(|row| row.key == selected));
-        let extensions = state
-            .selected
-            .and_then(|selected| report.formats.get(selected as usize))
+        let mut table = Table {
+            columns: vec![
+                column("Format", 30),
+                column("Extensions", 20),
+                column("ArcForge Can", 30),
+                Column {
+                    blanks: &NO_APPLICATION,
+                    ..column("Opens With", 20)
+                },
+            ],
+            rows,
+            sortable: true,
+            order: state.order,
+            search: Some(Search {
+                hint: platform_case("Search Formats"),
+                text: state.search.clone(),
+            }),
+            filters: filters.iter().map(|filter| filter.title().into()).collect(),
+            filter,
+            empty: "No format matches.".into(),
+            shows_detail: true,
+            ..Table::default()
+        };
+        // Only a format on screen has details and a button that changes it.
+        table.selected = table.matching(&state.search).into_iter().find(|&index| {
+            let key = table.rows[index].key;
+            state.selected == Some(key)
+        });
+        let extensions = table
+            .selection()
+            .and_then(|row| report.formats.get(row.key as usize))
             .map_or(&[][..], |format| format.record.extensions);
         let can_change = state.change.is_none() && !extensions.is_empty();
-        let buttons = match change {
+        table.buttons = match change {
             DefaultChange::Unavailable => Vec::new(),
             DefaultChange::Direct => {
                 // Nothing to do when every extension opens with ArcForge.
@@ -440,23 +484,7 @@ impl ArchiveWorkspace {
             icon_choices: None,
             keywords: &["type", "extension", "default application", "association", "helper"],
             enabled: true,
-            control: Control::Table(Table {
-                columns: vec![
-                    column("Format", 30),
-                    column("Extensions", 20),
-                    column("ArcForge Can", 30),
-                    column("Opens With", 20),
-                ],
-                rows,
-                selected,
-                filters: filters.iter().map(|filter| filter.title().into()).collect(),
-                filter,
-                checkable: false,
-                buttons,
-                empty: "No format matches.".into(),
-                shows_detail: true,
-                short: false,
-            }),
+            control: Control::Table(table),
         }
     }
 

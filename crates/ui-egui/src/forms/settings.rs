@@ -192,6 +192,7 @@ pub(super) fn column(title: &str, width: u8) -> Column {
     Column {
         title: platform_case(title),
         width,
+        ..Column::default()
     }
 }
 
@@ -466,10 +467,7 @@ impl ArchiveWorkspace {
                     "Buttons",
                     "Choose which commands the toolbar has, and their order.",
                     Control::Table(Table {
-                        columns: vec![Column {
-                            title: String::new(),
-                            width: 100,
-                        }],
+                        columns: vec![column("", 100)],
                         rows: layout
                             .items()
                             .iter()
@@ -521,10 +519,7 @@ impl ArchiveWorkspace {
                     "Columns of the archive list",
                     "The order is from left to right. Name is always the first.",
                     Control::Table(Table {
-                        columns: vec![Column {
-                            title: String::new(),
-                            width: 100,
-                        }],
+                        columns: vec![column("", 100)],
                         rows: columns
                             .iter()
                             .map(|column| TableRow {
@@ -918,6 +913,22 @@ impl ArchiveWorkspace {
             } => {
                 if let Some(state) = &mut self.forms.settings {
                     state.formats.filter(filter);
+                }
+            }
+            FormEvent::Sort {
+                row: key::FORMATS,
+                order,
+            } => {
+                if let Some(state) = &mut self.forms.settings {
+                    state.formats.sort(order);
+                }
+            }
+            FormEvent::Search {
+                row: key::FORMATS,
+                text,
+            } => {
+                if let Some(state) = &mut self.forms.settings {
+                    state.formats.search(text);
                 }
             }
             FormEvent::Filter {

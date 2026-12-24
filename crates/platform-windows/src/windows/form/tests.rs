@@ -10,21 +10,23 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use arcforge_form::{
-    Accept, Column, Control as Value, Form, FormEvent, Page, Row, Table, TableButton, TableRow,
+    Accept, Column, Control as Value, Form, FormEvent, Order, Page, Row, Search, Table,
+    TableButton, TableRow,
 };
 use raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle};
 use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::MapWindowPoints;
 use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows_sys::Win32::UI::Controls::{
-    BST_CHECKED, EM_GETRECT, EM_GETSEL, EM_LINEINDEX, EM_POSFROMCHAR, EM_SETSEL, LVIF_TEXT,
-    LVIR_BOUNDS, LVIS_STATEIMAGEMASK, LVITEMW, LVM_GETBKCOLOR, LVM_GETCOUNTPERPAGE,
+    BST_CHECKED, EM_GETRECT, EM_GETSEL, EM_LINEINDEX, EM_POSFROMCHAR, EM_SETSEL, HDF_SORTDOWN,
+    HDF_SORTUP, HDI_FORMAT, HDITEMW, HDM_GETITEMCOUNT, HDM_GETITEMW, LVIF_TEXT, LVIR_BOUNDS,
+    LVIS_STATEIMAGEMASK, LVITEMW, LVM_GETBKCOLOR, LVM_GETCOUNTPERPAGE, LVM_GETHEADER,
     LVM_GETITEMCOUNT, LVM_GETITEMRECT, LVM_GETITEMSTATE, LVM_GETITEMTEXTW, LVM_GETNEXTITEM,
     LVM_GETTOPINDEX, LVM_SCROLL, LVM_SETITEMTEXTW, LVNI_SELECTED,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyboardState, IsWindowEnabled, SetKeyboardState, VIRTUAL_KEY, VK_CONTROL, VK_DOWN,
-    VK_ESCAPE, VK_F, VK_RETURN, VK_SPACE, VK_TAB, VK_UP,
+    VK_ESCAPE, VK_F, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BM_GETCHECK, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, BS_TYPEMASK, CB_GETCURSEL, CB_SHOWDROPDOWN,
@@ -181,7 +183,7 @@ impl Shown {
         let window = owner
             .run(move || {
                 FormWindow::open_with_font(handle, form, modal, points, move |event| {
-                    if matches!(event, FormEvent::Edit { .. }) {
+                    if event.is_text() {
                         reported.fetch_add(1, Ordering::SeqCst);
                     }
                     let _ = sender.send(event);
@@ -296,6 +298,16 @@ impl Shown {
         } else {
             controls[at]
         }
+    }
+
+    /// The control after the hidden label with `text`.
+    fn named_field(&self, text: &str) -> OwnerWindow {
+        let controls = children(self.pane());
+        let label = controls
+            .iter()
+            .position(|&child| !visible(child) && plain(child) == text)
+            .unwrap_or_else(|| panic!("no hidden label says {text}"));
+        controls[label + 1]
     }
 
     fn of_class(&self, name: &str) -> Vec<OwnerWindow> {
@@ -591,10 +603,12 @@ fn formats() -> Table {
             Column {
                 title: "Format".into(),
                 width: 70,
+                ..Column::default()
             },
             Column {
                 title: "Opens".into(),
                 width: 30,
+                ..Column::default()
             },
         ],
         rows: names
@@ -627,8 +641,28 @@ fn formats() -> Table {
         ],
         empty: "No format is enabled.".into(),
         shows_detail: true,
-        short: false,
+        ..Table::default()
     }
+}
+
+/// The page with the formats as Settings has it: with a search field, and
+/// titles that sort the list.
+fn sortable() -> Form {
+    let mut form = settings();
+    form.page = 1;
+    let table = table(&mut form);
+    table.checkable = false;
+    table.sortable = true;
+    table.search = Some(Search {
+        hint: "Search formats".into(),
+        text: String::new(),
+    });
+    let extensions = [".zip, .jar", ".7z", ".rar, .r00"];
+    for (row, extensions) in table.rows.iter_mut().zip(extensions) {
+        row.cells[1] = extensions.into();
+    }
+    table.columns[1].title = "Extensions".into();
+    form
 }
 
 fn settings() -> Form {
@@ -724,6 +758,7 @@ fn rules_window() -> Form {
             .map(|(title, width)| Column {
                 title: (*title).into(),
                 width: *width,
+                ..Column::default()
             })
             .collect()
     };
@@ -1474,6 +1509,189 @@ fn form_table_selects_checks_filters_and_presses_buttons() {
     assert!(covered.top > 0 && covered.bottom <= list.bottom && covered.right <= list.right);
 }
 
+/// The columns whose titles show an order, with its direction.
+fn marks(list: OwnerWindow) -> Vec<(usize, bool)> {
+    let titles = send(list, LVM_GETHEADER, 0, 0) as OwnerWindow;
+    let count = send(titles, HDM_GETITEMCOUNT, 0, 0) as usize;
+    (0..count)
+        .filter_map(|column| {
+            let mut title = HDITEMW {
+                mask: HDI_FORMAT,
+                ..HDITEMW::default()
+            };
+            // SAFETY: Both threads are in this process.
+            unsafe {
+                SendMessageW(
+                    titles as HWND,
+                    HDM_GETITEMW,
+                    column,
+                    (&raw mut title) as isize,
+                )
+            };
+            match title.fmt & (HDF_SORTUP | HDF_SORTDOWN) {
+                0 => None,
+                HDF_SORTDOWN => Some((column, true)),
+                _ => Some((column, false)),
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn form_a_column_title_sorts_the_rows() {
+    let mut form = sortable();
+    table(&mut form).selected = Some(2);
+    let shown = Shown::new(form.clone());
+    let list = shown.list();
+    let names = || [0, 1, 2].map(|row| shown.cell(row, 0));
+    assert_eq!(names(), ["ZIP", "7z", "RAR"], "the form's order");
+    assert_eq!(marks(list), []);
+    let sort = |column, descending| FormEvent::Sort {
+        row: FORMATS,
+        order: Order { column, descending },
+    };
+
+    let titles = send(list, LVM_GETHEADER, 0, 0) as OwnerWindow;
+    let place = client(titles);
+    let [x, y] = [place.right - 40, place.bottom / 2];
+    for (descending, sorted) in [(false, ["7z", "RAR", "ZIP"]), (true, ["ZIP", "RAR", "7z"])] {
+        click(titles, x, y, CLICK);
+        assert_eq!(shown.only(), sort(1, descending));
+        table(&mut form).order = Some(Order {
+            column: 1,
+            descending,
+        });
+        shown.update(&form);
+        assert_eq!(names(), sorted);
+        assert_eq!(marks(list), [(1, descending)]);
+        assert_eq!(shown.selected(), Some(1), "RAR stays selected");
+        shown.nothing();
+    }
+    let name = children(shown.pane())
+        .into_iter()
+        .take_while(|&child| child != list)
+        .last()
+        .map(text);
+    assert_eq!(
+        name.as_deref(),
+        Some("Formats, sorted by Extensions, descending"),
+        "the label that names the list for a screen reader"
+    );
+
+    // Two clicks before the first answer turn the order around twice.
+    click(titles, x, y, CLICK);
+    assert_eq!(shown.only(), sort(1, false));
+    click(titles, x, y, CLICK);
+    assert_eq!(shown.only(), sort(1, true));
+    shown.update(&form);
+
+    // Back to the first order.
+    table(&mut form).order = None;
+    shown.update(&form);
+    assert_eq!(names(), ["ZIP", "7z", "RAR"]);
+    assert_eq!(marks(list), []);
+    shown.nothing();
+}
+
+#[test]
+fn form_the_keyboard_reaches_the_column_titles() {
+    let form = sortable();
+    let shown = Shown::new(form);
+    let list = shown.list();
+    let titles = send(list, LVM_GETHEADER, 0, 0) as OwnerWindow;
+    let filter = *shown.of_class("ComboBox").last().unwrap();
+    let search = shown.named_field("Search formats");
+    shown.focus(search);
+    for (next, what) in [(filter, "filter"), (titles, "titles"), (list, "list")] {
+        shown.key(VK_TAB);
+        assert_eq!(shown.focused(), next, "Tab goes to the {what}");
+    }
+    with_key(shown.dialog, VK_SHIFT, || {
+        for (next, what) in [(titles, "titles"), (filter, "filter"), (search, "search")] {
+            shown.key(VK_TAB);
+            assert_eq!(shown.focused(), next, "Shift+Tab goes to the {what}");
+        }
+    });
+    shown.nothing();
+
+    let sort = |column, descending| FormEvent::Sort {
+        row: FORMATS,
+        order: Order { column, descending },
+    };
+    shown.focus(titles);
+    shown.key(VK_SPACE);
+    assert_eq!(shown.only(), sort(0, false));
+    shown.key(VK_RIGHT);
+    shown.key(VK_RETURN);
+    assert_eq!(shown.only(), sort(1, false));
+    shown.key(VK_RETURN);
+    assert_eq!(shown.only(), sort(1, true));
+    shown.key(VK_LEFT);
+    shown.key(VK_SPACE);
+    assert_eq!(shown.only(), sort(0, false));
+    shown.key(VK_DOWN);
+    assert_eq!(shown.focused(), list);
+}
+
+#[test]
+fn form_a_table_on_a_page_has_its_own_search() {
+    let mut form = sortable();
+    table(&mut form).selected = Some(2);
+    let shown = Shown::new(form.clone());
+    let field = shown.named_field("Search formats");
+    assert_eq!(class(field), "Edit");
+    let found = |text: &str| FormEvent::Search {
+        row: FORMATS,
+        text: text.into(),
+    };
+    shown.type_in(field, ".r00");
+    assert_eq!(shown.only(), found(".r00"));
+    assert_eq!((shown.rows(), shown.cell(0, 0)), (1, "RAR".into()));
+    assert_eq!(shown.selected(), Some(0));
+    shown.type_in(field, "7");
+    assert_eq!(shown.only(), found("7"));
+    assert_eq!((shown.rows(), shown.cell(0, 0)), (1, "7z".into()));
+    assert_eq!(shown.selected(), None, "the selected row is hidden");
+    let detail = *shown.of_class("Edit").last().unwrap();
+    assert_eq!(text(detail), "", "and so is its text");
+
+    // An answer from before the last text does not take it back, also when
+    // it needs new controls.
+    table(&mut form).search.as_mut().unwrap().text = ".r00".into();
+    shown.answer(&form, 1);
+    assert_eq!(text(field), "7");
+    table(&mut form).buttons.pop();
+    shown.answer(&form, 1);
+    let field = shown.named_field("Search formats");
+    assert_eq!((text(field).as_str(), shown.focused()), ("7", field));
+    assert_eq!(shown.rows(), 1);
+    table(&mut form).search.as_mut().unwrap().text = "7".into();
+    table(&mut form).selected = None;
+    shown.answer(&form, 2);
+    assert_eq!((text(field).as_str(), shown.rows()), ("7", 1));
+    shown.nothing();
+
+    // The arrow keys move through the found rows while the field keeps the
+    // keyboard. Return goes to the list.
+    shown.key(VK_DOWN);
+    let select = FormEvent::Select {
+        row: FORMATS,
+        item: Some(11),
+    };
+    assert_eq!(shown.only(), select);
+    assert_eq!(shown.focused(), field);
+    shown.key(VK_RETURN);
+    assert_eq!(shown.focused(), shown.list());
+
+    // Escape ends the search first, and then closes the window.
+    shown.key(VK_ESCAPE);
+    assert_eq!(shown.only(), found(""));
+    assert_eq!((text(field).as_str(), shown.rows()), ("", 3));
+    shown.key(VK_ESCAPE);
+    assert_eq!(shown.next(), FormEvent::Closed);
+    shown.ends();
+}
+
 #[test]
 fn form_that_chooses_a_row_selects_a_match_and_accepts_it() {
     let commands = [
@@ -2011,7 +2229,11 @@ fn form_layout_holds_at_every_scale_and_size() {
             );
             height = taller;
         }
-        for (name, mut form) in [("short", settings()), ("long", long_settings())] {
+        for (name, mut form) in [
+            ("short", settings()),
+            ("long", long_settings()),
+            ("sorted", sortable()),
+        ] {
             for page in 0..2 {
                 form.page = page;
                 let shown = Shown::with(form.clone(), false, points);
@@ -2234,6 +2456,14 @@ fn form_pictures() {
     let mut second = settings();
     second.page = 1;
     table(&mut second).selected = Some(1);
+    let mut sorted = sortable();
+    let formats = table(&mut sorted);
+    formats.selected = Some(2);
+    formats.search.as_mut().unwrap().text = "ar".into();
+    formats.order = Some(Order {
+        column: 1,
+        descending: true,
+    });
     let mut finder = table_window(log(0..40));
     finder.title = "Find a Command".into();
     finder.accept = Some(Accept {
@@ -2249,6 +2479,7 @@ fn form_pictures() {
         for (name, form) in [
             ("general", settings()),
             ("extracting", second.clone()),
+            ("sorted", sorted.clone()),
             ("long", long_settings()),
             ("activity", activity.clone()),
             ("finder", finder.clone()),

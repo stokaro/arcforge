@@ -203,14 +203,7 @@ impl Shown {
     /// Put the values of `page` in the views. `answered` is false for a form
     /// that is older than a text the user typed. True when one of the views
     /// now needs another size.
-    pub(super) fn apply(
-        &self,
-        host: &FormHost,
-        page: &Page,
-        form: &Form,
-        query: &str,
-        answered: bool,
-    ) -> bool {
+    pub(super) fn apply(&self, page: &Page, form: &Form, query: &str, answered: bool) -> bool {
         let mut moved = false;
         let mut above = page.title.as_str();
         for (views, row) in self.rows.iter().zip(&page.rows) {
@@ -220,7 +213,7 @@ impl Shown {
                 RowViews::Table(pane) => {
                     // A heading or a title that already names the table.
                     let named = form.is_table() || row.label == above;
-                    pane.apply(host, row, !named, query)
+                    pane.apply(row, !named, query, answered)
                 }
             };
             above = match row.control {
@@ -368,16 +361,20 @@ impl Shown {
 
     /// Whether an input method has unfinished text in a field of the page.
     pub(super) fn composes(&self) -> bool {
-        self.settings()
+        let texts = self
+            .settings()
             .filter_map(|setting| match &setting.control {
                 ControlView::Text { field, .. } => field.currentEditor(),
                 _ => None,
-            })
-            .any(|editor| {
-                editor
-                    .downcast_ref::<NSTextView>()
-                    .is_some_and(|editor| editor.hasMarkedText())
-            })
+            });
+        let searches = self
+            .panes()
+            .filter_map(|pane| pane.own_field()?.currentEditor());
+        texts.chain(searches).any(|editor| {
+            editor
+                .downcast_ref::<NSTextView>()
+                .is_some_and(|editor| editor.hasMarkedText())
+        })
     }
 
     /// The events of the text fields whose edit has not ended. The edits
@@ -444,6 +441,19 @@ impl Shown {
             }),
             _ => None,
         });
+        let edit = edit.or_else(|| {
+            let field = self
+                .panes()
+                .filter_map(TablePane::own_field)
+                .find(|field| is_same(field, &stop))?;
+            // Every change of a search is reported at once.
+            let typed = field.stringValue().to_string();
+            Some(Edit {
+                settled: typed.clone(),
+                typed,
+                selection: field.currentEditor().map(|editor| editor.selectedRange()),
+            })
+        });
         Some(Focus { identifier, edit })
     }
 
@@ -468,13 +478,30 @@ impl Shown {
                     settled.replace(edit.settled.clone());
                     field.setStringValue(&text(&edit.typed));
                 }
-                if let Some(editor) = field.currentEditor()
-                    && let Some(selection) = edit.selection
-                    && field.stringValue().to_string() == edit.typed
-                {
-                    editor.setSelectedRange(selection);
-                }
+                edit.select(field);
             }
+        }
+        for pane in self.panes() {
+            if let Some(field) = pane.own_field()
+                && is_same(field, &stop)
+            {
+                if !answered {
+                    pane.restore_query(&edit.settled, &edit.typed);
+                }
+                edit.select(field);
+            }
+        }
+    }
+}
+
+impl Edit {
+    /// Select in `field` what was selected in the field before it.
+    fn select(&self, field: &NSTextField) {
+        if let Some(editor) = field.currentEditor()
+            && let Some(selection) = self.selection
+            && field.stringValue().to_string() == self.typed
+        {
+            editor.setSelectedRange(selection);
         }
     }
 }

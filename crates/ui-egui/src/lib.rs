@@ -15296,21 +15296,28 @@ fn property(ui: &mut egui::Ui, name: &str, value: &str) {
     ui.end_row();
 }
 
+/// Mark the direction of the order at the end of a heading. Returns the
+/// room that is left for its title.
+fn paint_sort_mark(ui: &egui::Ui, mut rect: egui::Rect, descending: bool) -> egui::Rect {
+    let center = rect.right_center() - egui::vec2(4.0, 0.0);
+    let y = if descending { -2.0 } else { 2.0 };
+    ui.painter().line(
+        vec![
+            center + egui::vec2(-3.0, y),
+            center - egui::vec2(0.0, y),
+            center + egui::vec2(3.0, y),
+        ],
+        egui::Stroke::new(1.0, appearance::strong_color(ui)),
+    );
+    rect.max.x -= 13.0;
+    rect
+}
+
 fn paint_header_cell(ui: &egui::Ui, rect: egui::Rect, column: Column, sort: Option<columns::Sort>) {
     let mut rect = rect.shrink2(egui::vec2(CELL_HORIZONTAL_INSET, 0.0));
     let right = column.right_aligned();
     if let Some(sort) = sort {
-        let center = rect.right_center() - egui::vec2(4.0, 0.0);
-        let y = if sort.descending { -2.0 } else { 2.0 };
-        ui.painter().line(
-            vec![
-                center + egui::vec2(-3.0, y),
-                center - egui::vec2(0.0, y),
-                center + egui::vec2(3.0, y),
-            ],
-            egui::Stroke::new(1.0, appearance::strong_color(ui)),
-        );
-        rect.max.x -= 13.0;
+        rect = paint_sort_mark(ui, rect, sort.descending);
     }
     let font = if column == Column::Name || sort.is_some() {
         typography::semibold(METRICS.header)

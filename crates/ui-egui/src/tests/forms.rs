@@ -1003,6 +1003,150 @@ fn formats_come_from_the_support_records_and_the_default_application_from_the_sy
     }
 }
 
+/// The names of the formats on screen, in their order.
+fn names(row: &Row) -> Vec<String> {
+    let table = table(row);
+    let text = &table.search.as_ref().expect("its search field").text;
+    let shown = table.matching(text).into_iter();
+    shown.map(|at| table.rows[at].cells[0].clone()).collect()
+}
+
+#[test]
+fn formats_are_sorted_and_searched_and_the_selected_one_stays() {
+    let context = egui::Context::default();
+    let mut workspace = hosted(FormHost::Modeless);
+    workspace.set_applications(Arc::new(FakeApplications {
+        changed: Arc::default(),
+        refused: &[],
+    }));
+    workspace.open_settings(Some(crate::SettingsPage::Formats));
+    let formats = settled_formats(&mut workspace, &context);
+    let key = formats.key;
+    let first = names(&formats);
+    assert_eq!(
+        first,
+        table(&formats)
+            .rows
+            .iter()
+            .map(|row| row.cells[0].clone())
+            .collect::<Vec<_>>(),
+        "the first order is the one of the support records"
+    );
+    let zip = table(&formats)
+        .rows
+        .iter()
+        .find(|row| row.cells[0] == "ZIP")
+        .unwrap()
+        .key;
+    let mut send = |event| {
+        workspace.apply_form_event(SETTINGS, event, &context);
+        settled_formats(&mut workspace, &context)
+    };
+    send(FormEvent::Select {
+        row: key,
+        item: Some(zip),
+    });
+
+    // A click on a title sorts, and the selected format moves with its row.
+    let order = table(&formats).order_after_click(1);
+    let formats = send(FormEvent::Sort { row: key, order });
+    let sorted = names(&formats);
+    assert_ne!(sorted, first);
+    let shown = table(&formats);
+    assert_eq!(shown.order, Some(order));
+    let selected = shown.selection().expect("ZIP is still selected");
+    assert_eq!(selected.key, zip);
+    assert!(selected.detail.starts_with("ZIP"), "{}", selected.detail);
+    let last = shown.matching("").pop().unwrap();
+    assert_eq!(
+        shown.rows[last].cells[1], "",
+        "a format without an extension is last"
+    );
+    let formats = send(FormEvent::Sort {
+        row: key,
+        order: shown.order_after_click(1),
+    });
+    let shown = table(&formats);
+    let last = shown.matching("").pop().unwrap();
+    assert_eq!(shown.rows[last].cells[1], "", "in both directions");
+    assert_ne!(names(&formats), sorted);
+
+    // The search reads every extension, with and without its dot, and the
+    // other names, and works together with the buttons over the list.
+    let mut search = |text: &str| {
+        send(FormEvent::Search {
+            row: key,
+            text: text.into(),
+        })
+    };
+    let found = search("xz");
+    let xz: String = "XZ stream".into();
+    assert!(names(&found).contains(&xz), "{:?}", names(&found));
+    assert_eq!(names(&found), names(&search(".xz")));
+    assert_eq!(table(&found).selected, None, "ZIP is hidden");
+    assert!(
+        !table(&found).buttons[0].enabled,
+        "nothing is selected to change"
+    );
+    let applications = names(&search("other unpacker"));
+    assert!(applications.contains(&"ZIP".into()), "{applications:?}");
+
+    // Without the search the selected format and its text are back.
+    let formats = search("");
+    assert_eq!(table(&formats).selection().unwrap().key, zip);
+    assert!(table(&formats).buttons[0].enabled);
+
+    // Another page and back keep both.
+    search("xz");
+    let general = FormEvent::Page(0);
+    workspace.apply_form_event(SETTINGS, general, &context);
+    let formats = settled_formats(&mut workspace, &context);
+    assert_eq!(table(&formats).search.as_ref().unwrap().text, "xz");
+    assert!(table(&formats).order.unwrap().descending);
+}
+
+#[test]
+fn a_filter_that_hides_the_selected_format_clears_its_details() {
+    let context = egui::Context::default();
+    let mut workspace = hosted(FormHost::Modeless);
+    workspace.set_applications(Arc::new(FakeApplications {
+        changed: Arc::default(),
+        refused: &[],
+    }));
+    workspace.open_settings(Some(crate::SettingsPage::Formats));
+    let formats = settled_formats(&mut workspace, &context);
+    let key = formats.key;
+    let zip = table(&formats)
+        .rows
+        .iter()
+        .find(|row| row.cells[0] == "ZIP")
+        .unwrap()
+        .key;
+    for event in [
+        FormEvent::Select {
+            row: key,
+            item: Some(zip),
+        },
+        // Opened by ArcForge, which ZIP is not here.
+        FormEvent::Filter {
+            row: key,
+            filter: 3,
+        },
+    ] {
+        workspace.apply_form_event(SETTINGS, event, &context);
+    }
+    let formats = settled_formats(&mut workspace, &context);
+    assert_eq!(table(&formats).selected, None);
+    assert!(!table(&formats).buttons[0].enabled);
+    let all = FormEvent::Filter {
+        row: key,
+        filter: 0,
+    };
+    workspace.apply_form_event(SETTINGS, all, &context);
+    let formats = settled_formats(&mut workspace, &context);
+    assert_eq!(table(&formats).selection().unwrap().key, zip);
+}
+
 #[test]
 fn a_refused_default_application_leaves_the_list_and_says_why() {
     let context = egui::Context::default();

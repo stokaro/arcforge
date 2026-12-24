@@ -29,6 +29,8 @@ pub(super) struct Shape {
 #[derive(Debug, Eq, PartialEq)]
 struct TableShape {
     columns: Vec<Column>,
+    sortable: bool,
+    has_search: bool,
     has_filter: bool,
     checkable: bool,
     buttons: Vec<u16>,
@@ -46,6 +48,8 @@ pub(super) fn shape(page: &Page, accept: Option<u16>) -> Vec<Shape> {
             table: match &row.control {
                 Value::Table(table) => Some(TableShape {
                     columns: table.columns.clone(),
+                    sortable: table.sortable,
+                    has_search: table.search.is_some(),
                     has_filter: !table.filters.is_empty(),
                     checkable: table.checkable,
                     buttons: shown_buttons(table, accept)
@@ -319,6 +323,7 @@ impl RowControls {
                 self.control.send_text(EM_SETCUEBANNER, 1, hint);
             }
             (Kind::Table(controls), Value::Table(table)) => {
+                controls.sync_search(table, row.enabled, answered);
                 moves |= controls.sync(table, texts, query, row.enabled, accept, ruler);
             }
             _ => {}
@@ -329,11 +334,25 @@ impl RowControls {
         moves
     }
 
+    /// What the workspace knows of the text in `part`, when the user can type
+    /// there.
+    pub(super) fn typed(&self, part: Part) -> Option<&RefCell<String>> {
+        match &self.kind {
+            Kind::Text(known) => Some(known),
+            Kind::Table(table) if part == Part::Search && table.search.exists() => {
+                Some(&table.searched)
+            }
+            _ => None,
+        }
+    }
+
     /// The controls that can have the keyboard focus, in Tab order.
     pub(super) fn parts(&self) -> Vec<(Part, Control)> {
         let mut parts = Vec::new();
         if let Kind::Table(table) = &self.kind {
+            parts.push((Part::Search, table.search));
             parts.push((Part::Filter, table.filter));
+            parts.push((Part::Titles, table.titles()));
             parts.push((Part::Main, table.list));
             parts.push((Part::Detail, table.detail));
             let buttons = table.buttons.iter();
@@ -350,7 +369,11 @@ impl RowControls {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Part {
     Main,
+    /// The table's own search field.
+    Search,
     Filter,
+    /// The column titles of a list that they sort.
+    Titles,
     Detail,
     /// A button of a table, by its key.
     Button(u16),

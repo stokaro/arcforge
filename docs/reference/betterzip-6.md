@@ -353,6 +353,16 @@ orders them by task (#142, #144, #146, #147).
 - **One Formats page.** A row answers what ArcForge can do with a format,
   what does it, and which application opens the file. The abilities come from
   the support records and a check of this computer, not from a text.
+- **The list of formats is sorted and searched as Finder and Explorer do it
+  (#1055).** A click on a column title sorts, a second click turns the order
+  around, and the system draws the mark: `NSTableView` sort descriptors on
+  macOS, the header of the list view on Windows. The search field over the
+  list is an `NSSearchField` or an edit field with a cue banner. The field of
+  the window finds settings on every page, so the list has one of its own.
+  `arcforge_form::Table::matching` holds the order and the search for all three
+  systems. Other lists can turn on the same titles, but the toolbar, the
+  columns and the places cannot: there the order is the setting. A new
+  Settings window starts with the first order, common formats first.
 - **A change works at once.** macOS settings windows have no OK button, and
   GNOME's do not either. Windows 11 Settings works the same way, though older
   Win32 property sheets have OK and Apply.

@@ -317,7 +317,6 @@ impl ArchiveWorkspace {
                         selected,
                         filters: Filter::ALL.map(|(_, title)| title.into()).into(),
                         filter: state.filter,
-                        checkable: false,
                         buttons,
                         empty: if any || !running.is_empty() {
                             "No operation matches.".into()
@@ -325,7 +324,7 @@ impl ArchiveWorkspace {
                             "Nothing has run yet.".into()
                         },
                         shows_detail: true,
-                        short: false,
+                        ..Table::default()
                     }),
                 }],
             }],

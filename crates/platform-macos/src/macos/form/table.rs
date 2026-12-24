@@ -1,19 +1,25 @@
 //! A table of a form: its list, the filter and the search field over it,
 //! and the selected row's text and the buttons under it.
+//!
+//! A click on a column title sorts the rows. AppKit keeps the order as sort
+//! descriptors, draws its mark and tells VoiceOver. `arcforge_form` compares
+//! the rows.
 
 use std::cell::{Cell, RefCell};
 
-use arcforge_form::{Accept, Column, Control, FormEvent, Row, Table, TableRow};
+use arcforge_form::{Accept, Column, Control, FormEvent, Order, Row, Table, TableRow};
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
-use objc2::{MainThreadOnly, sel};
+use objc2::{MainThreadOnly, Message, sel};
 use objc2_app_kit::{
     NSAccessibility, NSButton, NSColor, NSControlStateValueOff, NSControlStateValueOn,
     NSScrollView, NSSearchField, NSTableCellView, NSTableColumn,
     NSTableViewColumnAutoresizingStyle, NSTableViewStyle, NSTextAlignment, NSTextField, NSTextView,
     NSView,
 };
-use objc2_foundation::{NSIndexSet, NSMutableIndexSet, NSPoint, NSRange, NSRect};
+use objc2_foundation::{
+    NSArray, NSIndexSet, NSMutableIndexSet, NSPoint, NSRange, NSRect, NSSortDescriptor,
+};
 
 use super::host::FormHost;
 use super::page::{INSET, Labels, place, text_size};
@@ -24,8 +30,10 @@ use super::parts::{
 use super::{rect, select_row, tag_of, text};
 
 const GAP: f64 = 10.0;
-/// The widest search field beside the filters.
+/// The widest search field beside the filters, and the least one. A narrower
+/// page gives it a line of its own.
 const SEARCH_WIDTH: f64 = 220.0;
+const SEARCH_LEAST: f64 = 120.0;
 /// The column of the check boxes.
 const CHECK: &str = "check";
 const CHECK_WIDTH: f64 = 20.0;
@@ -39,11 +47,17 @@ pub(super) struct TablePane {
     pub(super) key: u16,
     caption: Labels,
     filter: Option<Filter>,
+    /// The window's search field, in a window that is this table.
     search: Option<Retained<NSSearchField>>,
+    /// The table's own search field, on a page.
+    own_search: Option<OwnSearch>,
     scroll: Retained<NSScrollView>,
     pub(super) table: Retained<FormTable>,
     columns: Vec<Column>,
     checkable: bool,
+    sortable: bool,
+    /// The order of the rows on screen.
+    order: Cell<Option<Order>>,
     /// Whether the list has few rows.
     pub(super) short: bool,
     empty: Retained<NSTextField>,
@@ -61,10 +75,20 @@ pub(super) struct TablePane {
     fitted: Cell<f64>,
 }
 
-/// How the caption and the filters of a table on a page are laid out.
+/// The search field of a table on a page.
+struct OwnSearch {
+    field: Retained<NSSearchField>,
+    /// The text that the workspace knows, or has been told.
+    told: RefCell<String>,
+}
+
+/// How the caption, the filters and the table's own search field are laid
+/// out on a page.
 struct Over {
     /// The filters are under the caption, not beside it.
     stacked: bool,
+    /// The search field is over the filters, not beside them.
+    apart: bool,
     /// The width of the caption.
     width: f64,
     /// The height of the caption.
@@ -137,6 +161,12 @@ impl TablePane {
             );
             shown.setTitle(&text(&column.title));
             shown.setMinWidth(40.0);
+            if table.sortable {
+                shown.setSortDescriptorPrototype(Some(&descriptor(Order {
+                    column: index,
+                    descending: false,
+                })));
+            }
             list.addTableColumn(&shown);
         }
         if table.columns.iter().all(|column| column.title.is_empty()) {
@@ -178,6 +208,16 @@ impl TablePane {
                 view.setAction(Some(sel!(formFilter:)));
             }
             filter
+        });
+
+        let own_search = table.search.as_ref().map(|search| {
+            let field = host.search_field(&format!("{name}.search"));
+            field.setTag(tag);
+            field.setStringValue(&text(&search.text));
+            OwnSearch {
+                field,
+                told: RefCell::new(search.text.clone()),
+            }
         });
 
         let accept = accept.filter(|accept| {
@@ -226,11 +266,14 @@ impl TablePane {
             key: row.key,
             caption,
             filter,
-            search: search.map(objc2::Message::retain),
+            search: search.map(Message::retain),
+            own_search,
             scroll,
             table: list,
             columns: table.columns.clone(),
             checkable: table.checkable,
+            sortable: table.sortable,
+            order: Cell::new(None),
             short: table.short,
             empty,
             detail,
@@ -253,6 +296,8 @@ impl TablePane {
         self.key == row.key
             && self.columns == table.columns
             && self.checkable == table.checkable
+            && self.sortable == table.sortable
+            && self.own_search.is_some() == table.search.is_some()
             && self.short == table.short
             && self.detail.is_some() == table.shows_detail
             && self.filter_count() == table.filters.len()
@@ -271,9 +316,11 @@ impl TablePane {
         usize::try_from(count).unwrap_or(0)
     }
 
-    /// Put the values of `row` in the views. True when one of them now
-    /// needs another size.
-    pub(super) fn apply(&self, _host: &FormHost, row: &Row, named: bool, query: &str) -> bool {
+    /// Put the values of `row` in the views. `query` is the text in the
+    /// window's search field, and `answered` is false for a form that is
+    /// older than a text the user typed. True when a view now needs another
+    /// size.
+    pub(super) fn apply(&self, row: &Row, named: bool, query: &str, answered: bool) -> bool {
         let Some(table) = of(row) else {
             return false;
         };
@@ -296,9 +343,104 @@ impl TablePane {
                 view.setEnabled(row.enabled && button.enabled);
             }
         }
+        self.show_search(row, table, answered);
+        self.show_order(table);
+        let own = self.own_query();
+        let query = own.as_deref().unwrap_or(query);
         self.show_rows(table, query, table.selection().map(|row| row.key));
         self.update_accept(row);
         moved
+    }
+
+    /// The hint and the text of the table's own search field. A text that
+    /// the form does not know yet stays.
+    fn show_search(&self, row: &Row, table: &Table, answered: bool) {
+        let (Some(own), Some(search)) = (&self.own_search, &table.search) else {
+            return;
+        };
+        let field = &own.field;
+        if field
+            .placeholderString()
+            .is_none_or(|hint| hint.to_string() != search.hint)
+        {
+            let hint = text(&search.hint);
+            field.setPlaceholderString(Some(&hint));
+            field.setAccessibilityLabel(Some(&hint));
+        }
+        field.setEnabled(row.enabled);
+        if answered && *own.told.borrow() != search.text {
+            field.setStringValue(&text(&search.text));
+            own.told.replace(search.text.clone());
+        }
+    }
+
+    /// The table's own search field.
+    pub(super) fn own_field(&self) -> Option<&NSSearchField> {
+        self.own_search.as_ref().map(|own| &*own.field)
+    }
+
+    /// The text in it.
+    pub(super) fn own_query(&self) -> Option<String> {
+        let field = self.own_field()?;
+        Some(field.stringValue().to_string())
+    }
+
+    /// Give a new search field the text that the user had in the one before
+    /// it. `told` is what the workspace has heard of.
+    pub(super) fn restore_query(&self, told: &str, typed: &str) {
+        if let Some(own) = &self.own_search {
+            own.told.replace(told.to_owned());
+            own.field.setStringValue(&text(typed));
+        }
+    }
+
+    /// The user changed the text of the table's own search field: show the
+    /// rows that it finds, and tell the workspace.
+    pub(super) fn typed(&self, row: &Row) -> Option<FormEvent> {
+        let table = of(row)?;
+        let query = self.own_query()?;
+        // The field reports a change twice, as its delegate and its action.
+        if self.own_search.as_ref()?.told.replace(query.clone()) == query {
+            return None;
+        }
+        // A row that the search hid is selected again when it comes back.
+        let selected = self
+            .selected
+            .get()
+            .or_else(|| table.selection().map(|row| row.key));
+        self.show_rows(table, &query, selected);
+        Some(FormEvent::Search {
+            row: self.key,
+            text: query,
+        })
+    }
+
+    /// Show the order of the form in the column titles.
+    fn show_order(&self, table: &Table) {
+        if self.sortable && self.asked_order() != table.order {
+            let wanted: Vec<_> = table.order.map(descriptor).into_iter().collect();
+            self.table
+                .setSortDescriptors(&NSArray::from_retained_slice(&wanted));
+        }
+    }
+
+    /// The order that the column titles show.
+    fn asked_order(&self) -> Option<Order> {
+        // AppKit keeps the columns before this one as well.
+        let first = self.table.sortDescriptors().firstObject()?;
+        Some(Order {
+            column: first.key()?.to_string().parse().ok()?,
+            descending: !first.ascending(),
+        })
+    }
+
+    /// The user clicked a column title: its event.
+    pub(super) fn sorted(&self) -> Option<FormEvent> {
+        let order = self.asked_order()?;
+        Some(FormEvent::Sort {
+            row: self.key,
+            order,
+        })
     }
 
     fn update_accept(&self, row: &Row) {
@@ -314,18 +456,15 @@ impl TablePane {
         }
     }
 
-    /// Show the rows that match `query`, changing only what is different,
-    /// and select the one with the key `selected`.
+    /// Show the rows that match `query` in the order of the form, changing
+    /// only what is different, and select the one with the key `selected`.
     fn show_rows(&self, table: &Table, query: &str, selected: Option<u32>) {
-        let rows: Vec<&TableRow> = if query.trim().is_empty() {
-            table.rows.iter().collect()
-        } else {
-            table
-                .matching(query)
-                .into_iter()
-                .map(|index| &table.rows[index])
-                .collect()
-        };
+        let rows: Vec<&TableRow> = table
+            .matching(query)
+            .into_iter()
+            .map(|index| &table.rows[index])
+            .collect();
+        let sorted = self.order.replace(table.order) != table.order;
         // The positions whose cells changed, or None when the rows are
         // others or stand in another order.
         let changed: Option<Vec<usize>> = {
@@ -357,7 +496,8 @@ impl TablePane {
                 );
             }
             None => {
-                let reading = self.reading();
+                // A new order starts at its top, or at the selected row.
+                let reading = if sorted { None } else { self.reading() };
                 let all = rows.into_iter().cloned().collect();
                 self.rows.replace(all);
                 self.table.reloadData();
@@ -373,9 +513,11 @@ impl TablePane {
             select_row(&self.table, position);
         }
         let selected = position.and(selected);
-        if self.selected.replace(selected) != selected
-            && let Some(position) = position
-        {
+        let moved = self.selected.replace(selected) != selected;
+        if sorted {
+            self.table
+                .scrollRowToVisible(position.unwrap_or(0) as isize);
+        } else if moved && let Some(position) = position {
             self.table.scrollRowToVisible(position as isize);
         }
         self.show_detail(true);
@@ -652,6 +794,7 @@ impl TablePane {
         let mut views = self.caption.views().to_vec();
         views.extend(self.filter.iter().map(|filter| super::view(filter.view())));
         views.extend(self.search.iter().map(|search| super::view(search)));
+        views.extend(self.own_field().map(|field| super::view(field)));
         views.push(super::view(&self.scroll));
         views.push(super::view(&self.empty));
         views.extend(self.detail.iter().map(|(scroll, _)| super::view(scroll)));
@@ -664,6 +807,7 @@ impl TablePane {
         let mut stops: Vec<Retained<NSView>> = Vec::new();
         stops.extend(self.filter.iter().map(|filter| super::view(filter.view())));
         stops.extend(self.search.iter().map(|search| super::view(search)));
+        stops.extend(self.own_field().map(|field| super::view(field)));
         stops.push(super::view(&self.table));
         stops.extend(self.detail.iter().map(|(_, view)| super::view(view)));
         stops.extend(self.all_buttons().map(|button| super::view(button)));
@@ -711,10 +855,33 @@ impl TablePane {
     }
 
     /// The place over the list on a page: the caption with the filters at
-    /// its right, or under it when they would make it wrap.
+    /// its right, or under it when they would make it wrap. A search field
+    /// takes a bar of its own under the caption, with the filters.
     fn over(&self, width: f64) -> Over {
         let bar = self.bar_height();
         let alone = width - 2.0 * INSET;
+        if let Some(field) = self.own_field() {
+            let caption = self.caption.height(alone);
+            let search = field.intrinsicContentSize().height;
+            let filter = self
+                .filter
+                .as_ref()
+                .map(|filter| filter.view().intrinsicContentSize().width.ceil() + GAP);
+            let apart = filter.is_some_and(|filter| width - filter < SEARCH_LEAST);
+            let under = if caption > 0.0 { caption + GAP } else { 0.0 };
+            return Over {
+                stacked: true,
+                apart,
+                width: alone,
+                caption,
+                height: under
+                    + if apart {
+                        search + GAP + bar
+                    } else {
+                        search.max(bar)
+                    },
+            };
+        }
         let filter = self
             .filter
             .as_ref()
@@ -724,6 +891,7 @@ impl TablePane {
         let stacked = filter.is_some() && self.caption.height(beside) > caption;
         Over {
             stacked,
+            apart: false,
             width: if stacked { alone } else { beside },
             caption,
             height: if stacked {
@@ -780,9 +948,36 @@ impl TablePane {
                 top + (over.height - caption).round()
             };
             self.caption.lay_out(left + INSET, text_top, over.width);
+            // With a search field the filters and the field share the bar.
+            let mut line = bar;
+            if let Some(field) = self.own_field() {
+                let height = field.intrinsicContentSize().height;
+                line = line.max(height);
+                let bottom = top + over.height;
+                let (wide, center) = if over.apart {
+                    (width, bottom - bar - GAP - height / 2.0)
+                } else if filter.is_some() {
+                    (
+                        (width - filter_width).min(SEARCH_WIDTH),
+                        bottom - line / 2.0,
+                    )
+                } else {
+                    (width, bottom - line / 2.0)
+                };
+                let y = (center - height / 2.0).round();
+                place(field, rect(right - wide, y, wide, height));
+                if over.apart {
+                    line = bar;
+                }
+            }
             if let Some((view, width, height)) = filter {
                 let x = if over.stacked { left } else { right - width };
-                place(view, rect(x, top + over.height - height, width, height));
+                let y = if self.own_search.is_some() {
+                    (top + over.height - (line + height) / 2.0).round()
+                } else {
+                    top + over.height - height
+                };
+                place(view, rect(x, y, width, height));
             }
             over.height
         };
@@ -868,6 +1063,12 @@ impl TablePane {
             rect(frame.origin.x + MARGIN_EMPTY, middle.round(), width, height),
         );
     }
+}
+
+/// The sort descriptor of `order`. Its key is the position of the column.
+fn descriptor(order: Order) -> Retained<NSSortDescriptor> {
+    let key = text(&order.column.to_string());
+    NSSortDescriptor::sortDescriptorWithKey_ascending(Some(&key), !order.descending)
 }
 
 const MARGIN_EMPTY: f64 = 24.0;
