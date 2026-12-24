@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
-exclude = ["vendor/accesskit_macos", "vendor/eframe", "vendor/lzma-rust2", "vendor/pdfcraft-renderer/*", "vendor/smithay-clipboard", "vendor/zip"]
+exclude = ["vendor/accesskit_macos", "vendor/eframe", "vendor/hayro-syntax", "vendor/lzma-rust2", "vendor/smithay-clipboard", "vendor/zip"]
 default-members = ["apps/arcforge", "apps/arcforge-cli"]
 
 [workspace.package]
@@ -153,12 +153,5 @@ eframe = { path = "vendor/eframe" }
 winit = { git = "https://github.com/stokaro/winit", rev = "5250787f917ac57b1398670d874e0d2fe77ed8be" }
 # Files dropped from other applications under Wayland, on the clipboard's data device (#55).
 smithay-clipboard = { path = "vendor/smithay-clipboard" }
-# PdfCraft's bounded renderer, without its editor, user interface, or JavaScript.
-hayro = { path = "vendor/pdfcraft-renderer/hayro" }
-hayro-interpret = { path = "vendor/pdfcraft-renderer/hayro-interpret" }
-hayro-syntax = { path = "vendor/pdfcraft-renderer/hayro-syntax" }
-hayro-cmap = { path = "vendor/pdfcraft-renderer/hayro-cmap" }
-hayro-postscript = { path = "vendor/pdfcraft-renderer/hayro-postscript" }
-hayro-jbig2 = { path = "vendor/pdfcraft-renderer/hayro-jbig2" }
-vello_common = { path = "vendor/pdfcraft-renderer/vello_common" }
-vello_cpu = { path = "vendor/pdfcraft-renderer/vello_cpu" }
+# Limits, cancellation and a build without ciphers for PDF previews. See docs/reference/pdf-renderer.md.
+hayro-syntax = { path = "vendor/hayro-syntax" }

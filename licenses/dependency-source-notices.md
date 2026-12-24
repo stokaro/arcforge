@@ -3102,26 +3102,6 @@ SHA-256: `c77a4cf9da729987d0fe7ccd811e3bd27393914ddf3d23467c18cc22954513b3`.
 
 [Full notice](#notice-c77a4cf9da729987d0fe7ccd811e3bd27393914ddf3d23467c18cc22954513b3).
 
-## fearless_simd@0.4.1
-
-Declared license: `Apache-2.0 OR MIT`.
-
-Upstream: <https://github.com/linebender/fearless_simd>.
-
-Manifest authors (not a substituted copyright notice): Raph Levien <raph.levien@gmail.com>.
-
-### Packaged source: LICENSE-APACHE
-
-SHA-256: `a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9`.
-
-[Full notice](#notice-a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9).
-
-### Packaged source: LICENSE-MIT
-
-SHA-256: `23c23145f6eac25c28cdcc03d38506a5712a9a8cffb5bd5301457f6173ea696e`.
-
-[Full notice](#notice-23c23145f6eac25c28cdcc03d38506a5712a9a8cffb5bd5301457f6173ea696e).
-
 ## fearless_simd@1.4.0
 
 Declared license: `Apache-2.0 OR MIT`.
@@ -4264,7 +4244,7 @@ SHA-256: `ff8f68cb076caf8cefe7a6430d4ac086ce6af2ca8ce2c4e5a2004d4552ef52a2`.
 
 [Full notice](#notice-ff8f68cb076caf8cefe7a6430d4ac086ce6af2ca8ce2c4e5a2004d4552ef52a2).
 
-## hayro-ccitt@0.3.0
+## hayro-ccitt@0.6.0
 
 Declared license: `Apache-2.0 OR MIT`.
 
@@ -4284,7 +4264,7 @@ SHA-256: `51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac`.
 
 [Full notice](#notice-51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac).
 
-## hayro-cmap@0.1.0
+## hayro-cmap@0.1.2
 
 Declared license: `Apache-2.0 OR MIT`.
 
@@ -4310,7 +4290,33 @@ SHA-256: `742665db9c8e1bc72603c6d319ca3e90b83bd6d95202f0cd4ef11068a07a9c29`.
 
 [Full notice](#notice-742665db9c8e1bc72603c6d319ca3e90b83bd6d95202f0cd4ef11068a07a9c29).
 
-## hayro-interpret@0.7.0
+## hayro-font@0.6.0
+
+Declared license: `Apache-2.0 OR MIT`.
+
+Upstream: <https://github.com/LaurenzV/hayro>.
+
+Manifest authors (not a substituted copyright notice): Laurenz Stampfl <laurenz.stampfl@gmail.com>.
+
+### Packaged source: LICENSE-APACHE
+
+SHA-256: `0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9`.
+
+[Full notice](#notice-0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9).
+
+### Packaged source: LICENSE-MIT
+
+SHA-256: `51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac`.
+
+[Full notice](#notice-51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac).
+
+### Packaged source: assets/LICENSE_FOXIT
+
+SHA-256: `b578cdd2345840ada550bd12519533812320d5f1d21cf4c1c7e1b1b0a31c98b7`.
+
+[Full notice](#notice-b578cdd2345840ada550bd12519533812320d5f1d21cf4c1c7e1b1b0a31c98b7).
+
+## hayro-interpret@0.10.0
 
 Declared license: `Apache-2.0 OR MIT`.
 
@@ -4336,13 +4342,7 @@ SHA-256: `469d87b5fa48f8aaf69e25f4fcac3a309c97dbb7d561b917638abdb640e004d9`.
 
 [Full notice](#notice-469d87b5fa48f8aaf69e25f4fcac3a309c97dbb7d561b917638abdb640e004d9).
 
-### Packaged source: assets/LICENSE_FOXIT
-
-SHA-256: `b578cdd2345840ada550bd12519533812320d5f1d21cf4c1c7e1b1b0a31c98b7`.
-
-[Full notice](#notice-b578cdd2345840ada550bd12519533812320d5f1d21cf4c1c7e1b1b0a31c98b7).
-
-## hayro-jbig2@0.3.0
+## hayro-jbig2@0.5.0
 
 Declared license: `Apache-2.0 OR MIT`.
 
@@ -4362,7 +4362,7 @@ SHA-256: `51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac`.
 
 [Full notice](#notice-51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac).
 
-## hayro-jpeg2000@0.3.5
+## hayro-jpeg2000@0.6.0
 
 Declared license: `Apache-2.0 OR MIT`.
 
@@ -4388,7 +4388,7 @@ SHA-256: `469d87b5fa48f8aaf69e25f4fcac3a309c97dbb7d561b917638abdb640e004d9`.
 
 [Full notice](#notice-469d87b5fa48f8aaf69e25f4fcac3a309c97dbb7d561b917638abdb640e004d9).
 
-## hayro-postscript@0.1.0
+## hayro-postscript@0.2.0
 
 Declared license: `Apache-2.0 OR MIT`.
 
@@ -4408,7 +4408,7 @@ SHA-256: `51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac`.
 
 [Full notice](#notice-51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac).
 
-## hayro-syntax@0.7.2
+## hayro-syntax@0.10.0
 
 Declared license: `Apache-2.0 OR MIT`.
 
@@ -4428,7 +4428,7 @@ SHA-256: `51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac`.
 
 [Full notice](#notice-51b50e6120c344dcc146bbd6375ca1c78e079d97c8bea76e67a53d6ff0efebac).
 
-## hayro@0.7.1
+## hayro@0.10.0
 
 Declared license: `Apache-2.0 OR MIT`.
 
@@ -7188,7 +7188,7 @@ SHA-256: `7b4c9a3946dfcea7967582760e963e27799e225dcf20565c8ef55324bb017427`.
 
 [Full notice](#notice-7b4c9a3946dfcea7967582760e963e27799e225dcf20565c8ef55324bb017427).
 
-## read-fonts@0.44.0
+## read-fonts@0.46.0
 
 Declared license: `MIT OR Apache-2.0`.
 
@@ -7206,7 +7206,7 @@ SHA-256: `7b4c9a3946dfcea7967582760e963e27799e225dcf20565c8ef55324bb017427`.
 
 [Full notice](#notice-7b4c9a3946dfcea7967582760e963e27799e225dcf20565c8ef55324bb017427).
 
-## read-fonts@0.46.0
+## read-fonts@0.47.0
 
 Declared license: `MIT OR Apache-2.0`.
 
@@ -8120,7 +8120,7 @@ SHA-256: `7b4c9a3946dfcea7967582760e963e27799e225dcf20565c8ef55324bb017427`.
 
 [Full notice](#notice-7b4c9a3946dfcea7967582760e963e27799e225dcf20565c8ef55324bb017427).
 
-## skrifa@0.47.0
+## skrifa@0.49.0
 
 Declared license: `MIT OR Apache-2.0`.
 
@@ -8138,7 +8138,7 @@ SHA-256: `7b4c9a3946dfcea7967582760e963e27799e225dcf20565c8ef55324bb017427`.
 
 [Full notice](#notice-7b4c9a3946dfcea7967582760e963e27799e225dcf20565c8ef55324bb017427).
 
-## skrifa@0.49.0
+## skrifa@0.50.0
 
 Declared license: `MIT OR Apache-2.0`.
 
@@ -8319,26 +8319,6 @@ Manifest authors (not a substituted copyright notice): Yevhenii Reizner <razrfal
 SHA-256: `3085885678bb161f6c472bbd331f66a2550b555eb76128f7f8247779128199c0`.
 
 [Full notice](#notice-3085885678bb161f6c472bbd331f66a2550b555eb76128f7f8247779128199c0).
-
-## stringprep@0.1.5
-
-Declared license: `MIT OR Apache-2.0`.
-
-Upstream: <https://github.com/sfackler/rust-stringprep>.
-
-Manifest authors (not a substituted copyright notice): Steven Fackler <sfackler@gmail.com>.
-
-### Packaged source: LICENSE-APACHE
-
-SHA-256: `c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08`.
-
-[Full notice](#notice-c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08).
-
-### Packaged source: LICENSE-MIT
-
-SHA-256: `a07450fd4496cb8b58466e6d529f1f502444eee4a235659337e9194d694739d6`.
-
-[Full notice](#notice-a07450fd4496cb8b58466e6d529f1f502444eee4a235659337e9194d694739d6).
 
 ## strsim@0.11.1
 
@@ -9084,32 +9064,6 @@ SHA-256: `4f6bd11a0f17fe5b085ace1daaedb7b002a08316850dd9577c246c6a68a68e8c`.
 
 [Full notice](#notice-4f6bd11a0f17fe5b085ace1daaedb7b002a08316850dd9577c246c6a68a68e8c).
 
-## unicode-bidi@0.3.18
-
-Declared license: `MIT OR Apache-2.0`.
-
-Upstream: <https://github.com/servo/unicode-bidi>.
-
-Manifest authors (not a substituted copyright notice): The Servo Project Developers.
-
-### Packaged source: COPYRIGHT
-
-SHA-256: `edb20b474f6cbd4f4db066b54a9e0f687d0009d309412a63431189b59b8e2a07`.
-
-[Full notice](#notice-edb20b474f6cbd4f4db066b54a9e0f687d0009d309412a63431189b59b8e2a07).
-
-### Packaged source: LICENSE-APACHE
-
-SHA-256: `a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2`.
-
-[Full notice](#notice-a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2).
-
-### Packaged source: LICENSE-MIT
-
-SHA-256: `7b63ecd5f1902af1b63729947373683c32745c16a10e8e6292e2e2dcd7e90ae0`.
-
-[Full notice](#notice-7b63ecd5f1902af1b63729947373683c32745c16a10e8e6292e2e2dcd7e90ae0).
-
 ## unicode-general-category@1.1.0
 
 Declared license: `Apache-2.0`.
@@ -9304,43 +9258,7 @@ SHA-256: `436bc5a105d8e57dcd8778730f3754f7bf39c14d2f530e4cde4bd2d17a83ec3d`.
 
 [Full notice](#notice-436bc5a105d8e57dcd8778730f3754f7bf39c14d2f530e4cde4bd2d17a83ec3d).
 
-## vello_common@0.0.8
-
-Declared license: `Apache-2.0 OR MIT`.
-
-Upstream: <https://github.com/linebender/vello>.
-
-### Packaged source: LICENSE-APACHE
-
-SHA-256: `a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9`.
-
-[Full notice](#notice-a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9).
-
-### Packaged source: LICENSE-MIT
-
-SHA-256: `adf157330f722fe7cfd5964a2a6974eff851b718228c6735724a11706e6f4dec`.
-
-[Full notice](#notice-adf157330f722fe7cfd5964a2a6974eff851b718228c6735724a11706e6f4dec).
-
 ## vello_common@0.4.0
-
-Declared license: `Apache-2.0 OR MIT`.
-
-Upstream: <https://github.com/linebender/vello>.
-
-### Packaged source: LICENSE-APACHE
-
-SHA-256: `a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9`.
-
-[Full notice](#notice-a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9).
-
-### Packaged source: LICENSE-MIT
-
-SHA-256: `adf157330f722fe7cfd5964a2a6974eff851b718228c6735724a11706e6f4dec`.
-
-[Full notice](#notice-adf157330f722fe7cfd5964a2a6974eff851b718228c6735724a11706e6f4dec).
-
-## vello_cpu@0.0.8
 
 Declared license: `Apache-2.0 OR MIT`.
 
@@ -11516,31 +11434,7 @@ SHA-256: `d241592fdbc211ef922c8f2a56cce2fe8a919f15e90b61395aaf8dc0afab7d6e`.
 
 [Full notice](#notice-d241592fdbc211ef922c8f2a56cce2fe8a919f15e90b61395aaf8dc0afab7d6e).
 
-## zune-core@0.5.3
-
-Declared license: `MIT OR Apache-2.0 OR Zlib`.
-
-Upstream: <https://github.com/etemesi254/zune-image>.
-
-### Packaged source: LICENSE-APACHE
-
-SHA-256: `c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4`.
-
-[Full notice](#notice-c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4).
-
-### Packaged source: LICENSE-MIT
-
-SHA-256: `d30047bca3b516639339a3c279bb84c3483124fb5a9dafe3c75056a85090e745`.
-
-[Full notice](#notice-d30047bca3b516639339a3c279bb84c3483124fb5a9dafe3c75056a85090e745).
-
-### Packaged source: LICENSE-ZLIB
-
-SHA-256: `d201d14804d3bcd3b944147173175e4abfbd838b7c8069b6bd3452496bf13e6c`.
-
-[Full notice](#notice-d201d14804d3bcd3b944147173175e4abfbd838b7c8069b6bd3452496bf13e6c).
-
-## zune-core@0.5.4
+## zune-core@0.5.6
 
 Declared license: `MIT OR Apache-2.0 OR Zlib`.
 
@@ -11576,33 +11470,7 @@ The published zune-inflate package omits the repository's license text. The pinn
 
 [Full notice](#notice-7fa429541e55b1509909e058f2d21a37467e4958ec713b357f6e0cf9dc4ee352).
 
-## zune-jpeg@0.5.15
-
-Declared license: `MIT OR Apache-2.0 OR Zlib`.
-
-Upstream: <https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg>.
-
-Manifest authors (not a substituted copyright notice): caleb <etemesicaleb@gmail.com>.
-
-### Packaged source: LICENSE-APACHE
-
-SHA-256: `c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4`.
-
-[Full notice](#notice-c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4).
-
-### Packaged source: LICENSE-MIT
-
-SHA-256: `d30047bca3b516639339a3c279bb84c3483124fb5a9dafe3c75056a85090e745`.
-
-[Full notice](#notice-d30047bca3b516639339a3c279bb84c3483124fb5a9dafe3c75056a85090e745).
-
-### Packaged source: LICENSE-ZLIB
-
-SHA-256: `d201d14804d3bcd3b944147173175e4abfbd838b7c8069b6bd3452496bf13e6c`.
-
-[Full notice](#notice-d201d14804d3bcd3b944147173175e4abfbd838b7c8069b6bd3452496bf13e6c).
-
-## zune-jpeg@0.5.16-rc4
+## zune-jpeg@0.5.19
 
 Declared license: `MIT OR Apache-2.0 OR Zlib`.
 
@@ -26209,30 +26077,6 @@ have been licensed under extremely permissive terms.
 ------------------------------------------------------------------------------
 ````
 
-## Notice a07450fd4496cb8b58466e6d529f1f502444eee4a235659337e9194d694739d6
-
-````text
-Copyright (c) 2017 The rust-stringprep Developers
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-````
-
 ## Notice a07fcacc3c60de4dc0fab10ac9d6aaba7379974e28451c99da7f7df09c25b28c
 
 ````text
@@ -33522,19 +33366,6 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
-````
-
-## Notice edb20b474f6cbd4f4db066b54a9e0f687d0009d309412a63431189b59b8e2a07
-
-````text
-This project is copyright 2015, The Servo Project Developers (given in the
-file AUTHORS).
-
-Licensed under the Apache License, Version 2.0 <LICENSE-APACHE or
-http://www.apache.org/licenses/LICENSE-2.0> or the MIT license <LICENSE-MIT or
-http://opensource.org/licenses/MIT>, at your option. All files in the project
-carrying such notice may not be copied, modified, or distributed except
-according to those terms.
 ````
 
 ## Notice ee337b2d408bff7e45ee91bed0bcf5ede957c67399d736a0d22c7fd22a73716d

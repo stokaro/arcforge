@@ -72,15 +72,18 @@ The selection policy and how the file is checked are in [docs/reference/passphra
 
 OpenZip is the secondary interface/implementation reference for details unresolved by BetterZip 6 evidence. The reviewed source is [burakgon/openzip-mac](https://github.com/burakgon/openzip-mac/tree/83f27d3fd2d753779797b60311c2986f8f034e04), commit `83f27d3fd2d753779797b60311c2986f8f034e04`, MIT, **Copyright (c) 2026 Burak Goncu**. The complete [MIT notice](licenses/openzip-MIT.txt) is retained. [Source paths and adaptation boundaries](docs/reference/openzip-reuse.md) distinguish source-informed UX from copied implementation. No OpenZip application code, icon assets, system symbols, helpers, or Swift dependencies are copied by this slice. BetterZip remains a visual/behavior reference, with original ArcForge code and artwork.
 
-## PdfCraft renderer source
+## PDF renderer source
 
-The desktop PDF preview uses eight Hayro and Vello crates from [PdfCraft's
-vendor directory](https://github.com/storytold/pdfcraft/tree/059dbd6e00507cdfedd755bf6b712f883507fce0/vendor).
-They retain their upstream **MIT OR Apache-2.0** licenses. Full code and
-asset notices are present in [the vendored source](vendor/pdfcraft-renderer/)
-and the [bundled dependency notices](licenses/dependency-source-notices.md).
-The [PDF renderer inventory](docs/reference/pdfcraft-renderer.md) records
-the individual crates, modifications, and embedded asset licenses.
+The desktop PDF preview uses [hayro](https://github.com/LaurenzV/hayro) 0.10.0
+(**MIT OR Apache-2.0**, Copyright (c) The Hayro Authors) from crates.io. One
+of its crates, [`vendor/hayro-syntax`](vendor/hayro-syntax/), is a copy of
+version 0.10.0 that ArcForge changed: it has limits, can be stopped, decodes
+large JPEG images at a reduced size, and can be built without its ciphers. Its
+license texts are kept beside it. The
+[bundled dependency notices](licenses/dependency-source-notices.md) have the
+licenses of all crates and of the embedded fonts, color profile and character
+maps. The [PDF renderer inventory](docs/reference/pdf-renderer.md) records the
+crates and the changes.
 
 ## 7z parser source
 
