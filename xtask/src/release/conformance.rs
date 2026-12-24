@@ -696,6 +696,21 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/mac-files/binhex-unnamed.hqx" => {
             include_bytes!("../../../tests/fixtures/mac-files/binhex-unnamed.hqx")
         }
+        "tests/fixtures/game-engines/godot3.6.pck" => {
+            include_bytes!("../../../tests/fixtures/game-engines/godot3.6.pck")
+        }
+        "tests/fixtures/game-engines/godot4.0.pck" => {
+            include_bytes!("../../../tests/fixtures/game-engines/godot4.0.pck")
+        }
+        "tests/fixtures/game-engines/godot4.4.1.pck" => {
+            include_bytes!("../../../tests/fixtures/game-engines/godot4.4.1.pck")
+        }
+        "tests/fixtures/game-engines/godot4.6.pck" => {
+            include_bytes!("../../../tests/fixtures/game-engines/godot4.6.pck")
+        }
+        "tests/fixtures/game-engines/godot4.8.pck" => {
+            include_bytes!("../../../tests/fixtures/game-engines/godot4.8.pck")
+        }
         "tests/fixtures/mac-files/binhex-no-rle.hqx" => {
             include_bytes!("../../../tests/fixtures/mac-files/binhex-no-rle.hqx")
         }
@@ -1024,6 +1039,7 @@ fn manifest_reference(fixture: &Value, source: &str, bytes: Vec<u8>) -> Result<R
         "chm-rs" => "chm-rs",
         "installshield-rs" => "installshield-rs",
         "installers-rs" => "installers-rs",
+        "engines-rs" => "engines-rs",
         provider => return Err(format!("{source}: unexpected provider {provider}").into()),
     };
     let check = match field("test")? {
@@ -1186,6 +1202,7 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
                     | "chm-rs"
                     | "installshield-rs"
                     | "installers-rs"
+                    | "engines-rs"
             )
         ) || matches!(row["format"].as_str(), Some("nsis" | "inno" | "aar"))
     }) {

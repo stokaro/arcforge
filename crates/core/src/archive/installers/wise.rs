@@ -108,7 +108,7 @@ fn or_none<T>(result: Result<T, ArchiveError>) -> Result<Option<T>, ArchiveError
 /// The header at `start`. The length of the file, which is its last size,
 /// tells it from other data.
 fn parse(reader: &mut BudgetReader, start: u64, end: u64) -> Result<Option<Header>, ArchiveError> {
-    let mut fields = Fields::new(reader, start, end, NAME)?;
+    let mut fields = Fields::new(reader, start, end, "Wise installer")?;
     // The length of the name of a DLL, which no known installer has, and
     // values that are not known.
     let Some(script_size) = or_none((|| {

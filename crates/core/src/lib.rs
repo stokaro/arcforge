@@ -559,7 +559,7 @@ mod tests {
     fn discovery_advertises_what_each_provider_does() {
         let report = diagnostics();
         assert!(report.ready_for_archive_operations);
-        assert_eq!(report.archive_provider_count, 20);
+        assert_eq!(report.archive_provider_count, 21);
         assert_eq!(
             report.supported_archive_formats,
             [
@@ -647,7 +647,8 @@ mod tests {
                 "installshield-setup",
                 "install4j",
                 "wise",
-                "createinstall"
+                "createinstall",
+                "godot-pck"
             ]
         );
         assert_eq!(
@@ -788,6 +789,7 @@ mod tests {
                 "tnef",
                 "pdf",
                 "quake-pak",
+                "godot-pck",
                 "binhex",
                 "macbinary",
                 "applesingle",

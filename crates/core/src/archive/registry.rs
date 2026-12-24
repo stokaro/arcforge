@@ -1301,6 +1301,9 @@ impl ProviderRegistry {
             registry
                 .register(super::installers::InstallerProvider)
                 .expect("the installer descriptor is valid");
+            registry
+                .register(super::engines::EngineProvider)
+                .expect("the game engine descriptor is valid");
         }
         registry
     }

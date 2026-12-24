@@ -1,0 +1,28 @@
+# Packages of game engines with four synthetic files; the inputs and the programs that made them are in research/game-archives/.
+# godot*.pck: written by the PCKPacker of Godot 3.6, 4.0, 4.4.1, 4.6 and 4.8 with research/game-archives/pack.gd.
+file godot3.6.pck 11dd0642edbaa256aec5f588abc2085a04ee45b5fb72362f0e1c26d04f523dab
+file godot4.0.pck 64e7d53f09eb53d5a7cd6e0b7d64428fe11080b1b8622977039d1a8945741e7d
+file godot4.4.1.pck 1fa50cbf5c4fad6b8993951e0a13a6d410b8c1a104886dacd5cabdfc09b465ff
+file godot4.6.pck 76604d5485d81ad4950105e7225a4f222e036040b295c2b03cf8195c6efa261e
+file godot4.8.pck e422eb15e44152bfaad247f9abb3841be98d4a3215d5ba0f1bc6085d3477ae18
+file godot4.6-encrypted.pck 8c99dc5596afda45b5d3b9297b723adb7e7d212bd31d9a0b4746f1c2133938f2
+entry godot3.6.pck 210 b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276 art/pixels.tga
+entry godot3.6.pck 5000 d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0 data/big.bin
+entry godot3.6.pck 444 6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766 sound/tone.wav
+entry godot3.6.pck 444 632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780 text/readme.txt
+entry godot4.0.pck 210 b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276 art/pixels.tga
+entry godot4.0.pck 5000 d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0 data/big.bin
+entry godot4.0.pck 444 6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766 sound/tone.wav
+entry godot4.0.pck 444 632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780 text/readme.txt
+entry godot4.4.1.pck 210 b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276 art/pixels.tga
+entry godot4.4.1.pck 5000 d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0 data/big.bin
+entry godot4.4.1.pck 444 6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766 sound/tone.wav
+entry godot4.4.1.pck 444 632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780 text/readme.txt
+entry godot4.6.pck 210 b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276 art/pixels.tga
+entry godot4.6.pck 5000 d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0 data/big.bin
+entry godot4.6.pck 444 6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766 sound/tone.wav
+entry godot4.6.pck 444 632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780 text/readme.txt
+entry godot4.8.pck 210 b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276 art/pixels.tga
+entry godot4.8.pck 5000 d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0 data/big.bin
+entry godot4.8.pck 444 6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766 sound/tone.wav
+entry godot4.8.pck 444 632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780 text/readme.txt

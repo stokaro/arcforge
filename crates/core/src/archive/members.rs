@@ -3,6 +3,7 @@
 //! files are and decodes one; the limits, the cancellation, the previews,
 //! extraction and Test are here once.
 
+pub(in crate::archive) mod fields;
 #[cfg(test)]
 pub(in crate::archive) mod test_support;
 pub(in crate::archive) mod window;

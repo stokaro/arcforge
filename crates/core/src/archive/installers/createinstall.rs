@@ -664,7 +664,7 @@ pub(super) fn open(
             ),
         ));
     }
-    let mut fields = Fields::new(&mut reader, archive, end, NAME)?;
+    let mut fields = Fields::new(&mut reader, archive, end, "CreateInstall installer")?;
     let other = || invalid(NAME, "the header of its archive does not fit the file");
     if fields.array()? != *MAGIC || fields.u16()? != 0 {
         return Err(other());

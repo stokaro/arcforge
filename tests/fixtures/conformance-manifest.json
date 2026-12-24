@@ -3243,6 +3243,91 @@
         {"id": 2, "path": "setup/data/small.txt", "kind": "file", "size": 12, "sha256": "10f0f99e01705ad0219241172f6629baa8aa68887403747fa9cc1a3611d53ebf"}
       ],
       "test": "verified"
+    },
+    {
+      "id": "godot-pck/godot3.6",
+      "provider": "engines-rs",
+      "format": "godot-pck",
+      "source": "tests/fixtures/game-engines/godot3.6.pck",
+      "name": "godot3.6.pck",
+      "creator": {"name": "Godot", "version": "3.6", "generator": "research/game-archives/pack.gd"},
+      "input_sha256": "11dd0642edbaa256aec5f588abc2085a04ee45b5fb72362f0e1c26d04f523dab",
+      "expected_by": {"name": "GodotPckTool", "version": "2.3"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "godot-pck/godot4.0",
+      "provider": "engines-rs",
+      "format": "godot-pck",
+      "source": "tests/fixtures/game-engines/godot4.0.pck",
+      "name": "godot4.0.pck",
+      "creator": {"name": "Godot", "version": "4.0", "generator": "research/game-archives/pack.gd"},
+      "input_sha256": "64e7d53f09eb53d5a7cd6e0b7d64428fe11080b1b8622977039d1a8945741e7d",
+      "expected_by": {"name": "GodotPckTool", "version": "2.3"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "godot-pck/godot4.4.1",
+      "provider": "engines-rs",
+      "format": "godot-pck",
+      "source": "tests/fixtures/game-engines/godot4.4.1.pck",
+      "name": "godot4.4.1.pck",
+      "creator": {"name": "Godot", "version": "4.4.1", "generator": "research/game-archives/pack.gd"},
+      "input_sha256": "1fa50cbf5c4fad6b8993951e0a13a6d410b8c1a104886dacd5cabdfc09b465ff",
+      "expected_by": {"name": "GodotPckTool", "version": "2.3"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "godot-pck/godot4.6",
+      "provider": "engines-rs",
+      "format": "godot-pck",
+      "source": "tests/fixtures/game-engines/godot4.6.pck",
+      "name": "godot4.6.pck",
+      "creator": {"name": "Godot", "version": "4.6", "generator": "research/game-archives/pack.gd"},
+      "input_sha256": "76604d5485d81ad4950105e7225a4f222e036040b295c2b03cf8195c6efa261e",
+      "expected_by": {"name": "GodotPckTool", "version": "2.3"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "godot-pck/godot4.8",
+      "provider": "engines-rs",
+      "format": "godot-pck",
+      "source": "tests/fixtures/game-engines/godot4.8.pck",
+      "name": "godot4.8.pck",
+      "creator": {"name": "Godot", "version": "4.8", "generator": "research/game-archives/pack.gd"},
+      "input_sha256": "e422eb15e44152bfaad247f9abb3841be98d4a3215d5ba0f1bc6085d3477ae18",
+      "expected_by": {"name": "GodotPckTool", "version": "2.3"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"}
+      ],
+      "test": "verified"
     }
   ],
   "negative": [
@@ -4739,6 +4824,71 @@
       "mutation": [{"set": {"offset": 1068, "hex": "0200"}}],
       "expect": {"operation": "detect", "error": "unsupported", "diagnosis": "other"},
       "note": "The header says that the archive has two volumes. It is refused by name."
+    },
+    {
+      "id": "godot-pck/godot4.6/truncated",
+      "category": "truncated",
+      "from": "godot-pck/godot4.6",
+      "mutation": [{"truncate": 6372}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "Cut inside the list of files, which is at the end."
+    },
+    {
+      "id": "godot-pck/godot4.6/corrupt_header",
+      "category": "corrupt_header",
+      "from": "godot-pck/godot4.6",
+      "mutation": [{"set": {"offset": 6272, "hex": "ffffffff"}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The list says that it has more files than fit in it."
+    },
+    {
+      "id": "godot-pck/godot4.6/wrong_password",
+      "category": "wrong_password",
+      "from": "godot-pck/godot4.6",
+      "mutation": [{"set": {"offset": 6328, "hex": "01000000"}}],
+      "password": "wrong",
+      "expect": {"operation": "read_stream", "error": "unsupported", "listed": 4, "fails": ["art/pixels.tga"]},
+      "note": "The first file is marked as encrypted. Its key is not a password, so it is refused by name."
+    },
+    {
+      "id": "godot-pck/godot4.6/path_traversal",
+      "category": "path_traversal",
+      "from": "godot-pck/godot4.6",
+      "mutation": [{"replace": {"from": "art/pixels.tga", "to": "../pixelss.tga", "count": 1}}],
+      "expect": {"operation": "raw_extract", "error": "unsafe_entry_path"},
+      "note": "art/pixels.tga is renamed ../pixelss.tga."
+    },
+    {
+      "id": "godot-pck/godot4.6/oversized_entry",
+      "category": "oversized_entry",
+      "from": "godot-pck/godot4.6",
+      "max_entry_bytes": 10,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 10 bytes per entry."
+    },
+    {
+      "id": "godot-pck/godot4.6/unsupported_method",
+      "category": "unsupported_method",
+      "from": "godot-pck/godot4.6",
+      "mutation": [{"set": {"offset": 6328, "hex": "04000000"}}],
+      "expect": {"operation": "read_stream", "error": "unsupported", "listed": 4, "fails": ["art/pixels.tga"]},
+      "note": "The first file is marked as the changes of a patch. The other files are read."
+    },
+    {
+      "id": "godot-pck/godot4.6/duplicate_name",
+      "category": "duplicate_name",
+      "from": "godot-pck/godot4.6",
+      "mutation": [{"replace": {"from": "sound/tone.wav", "to": "art/pixels.tga", "count": 1}}],
+      "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 4},
+      "note": "Two files are named art/pixels.tga; both are listed."
+    },
+    {
+      "id": "godot-pck/godot4.6/missing_volume",
+      "category": "missing_volume",
+      "from": "godot-pck/godot4.6",
+      "mutation": [{"set": {"offset": 20, "hex": "06000000"}}],
+      "expect": {"operation": "read_stream", "error": "unsupported", "listed": 4, "fails": ["art/pixels.tga", "data/big.bin", "sound/tone.wav", "text/readme.txt"]},
+      "note": "The header says that the files are beside the PCK. They are listed and refused by name."
     }
   ],
   "not_applicable": [

@@ -68,14 +68,45 @@ fn find(reader: &mut BudgetReader, segments: bool) -> Result<Option<Span>, Archi
     Ok(span.filter(|span| span.start < span.end))
 }
 
+/// Where the section `name` of a Windows program is in the file, and its
+/// length there.
+pub(super) fn section(
+    reader: &mut BudgetReader,
+    name: &[u8; 8],
+) -> Result<Option<(u64, u64)>, ArchiveError> {
+    let Some(offset) = read(reader, 0, 64)?.as_deref().and_then(pe_offset) else {
+        return Ok(None);
+    };
+    let Some(header) = read(reader, offset, 64)?.filter(|header| pe_header(header)) else {
+        return Ok(None);
+    };
+    let sections = sections(reader, offset, &header)?.map(|(_, sections)| sections);
+    Ok(sections.and_then(|sections| {
+        sections
+            .chunks(40)
+            .find(|section| section.starts_with(name))
+            .map(|section| (field(section, 20), field(section, 16)))
+    }))
+}
+
+/// Where the table of the sections is, and its bytes.
+fn sections(
+    reader: &mut BudgetReader,
+    offset: u64,
+    header: &[u8],
+) -> Result<Option<(u64, Vec<u8>)>, ArchiveError> {
+    let table = offset + 24 + u64::from(word(header, 20));
+    let sections = read(reader, table, 40 * usize::from(word(header, 6)))?;
+    Ok(sections.map(|sections| (table, sections)))
+}
+
 fn end_of_sections(
     reader: &mut BudgetReader,
     offset: u64,
     header: &[u8],
 ) -> Result<Option<Span>, ArchiveError> {
     let optional = offset + 24;
-    let table = optional + u64::from(word(header, 20));
-    let Some(sections) = read(reader, table, 40 * usize::from(word(header, 6)))? else {
+    let Some((table, sections)) = sections(reader, offset, header)? else {
         return Ok(None);
     };
     let start = sections

@@ -709,7 +709,7 @@ pub(super) fn open(
     let mut members;
     match medium {
         Medium::Windows { start, end } => {
-            let mut fields = Fields::new(&mut reader, start + 8, end, NAME)?;
+            let mut fields = Fields::new(&mut reader, start + 8, end, "install4j installer")?;
             let (crc32, length) = (fields.u32()?, fields.u64()?);
             let data = fields.at;
             let after = data
@@ -739,7 +739,12 @@ pub(super) fn open(
             }
         }
         Medium::Unix(script) => {
-            let mut fields = Fields::new(&mut reader, script.start, script.runtime, NAME)?;
+            let mut fields = Fields::new(
+                &mut reader,
+                script.start,
+                script.runtime,
+                "install4j installer",
+            )?;
             kind.files = data_files(&mut fields)?;
             if fields.at != script.runtime {
                 return Err(invalid(

@@ -42,6 +42,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `chm-rs` | 0.2.0-dev | native Rust | bundled | `lzxd 0.2.7` | all six release targets | registered: the ITSF signature and a version number at the start of the supplied file or archive entry |
 | `installshield-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `md-5 0.11.0` | all six release targets | registered: the signature of an InstallShield cabinet or of an InstallShield 3 archive at the start of the supplied file or archive entry |
 | `installers-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz), `crc32fast 1.5.6` | all six release targets | registered: the header of an install4j, Wise or CreateInstall installer after a Windows program, or the lengths that an install4j shell script states |
+| `engines-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `md-5 0.11.0` | all six release targets | registered: the signature of a game archive at the start of the supplied file or archive entry, or of a Godot PCK at the end of a program |
 
 ## Shipped formats
 
@@ -2639,6 +2640,36 @@ Epic #6 row: Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP. Provider: `object-views-rs`. Al
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Stored files and lumps. |
 
+### Godot PCK (`godot-pck`)
+
+Epic #6 row: Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity. Provider: `engines-rs`. Versions 1 to 4, alone or at the end of a program. Imported pictures and sounds keep the form that Godot uses. Encrypted files, sparse packages and the entries of a patch are named and not read. Egosoft's .pck is another format, and ArcForge registers no file type. See [Game engine archives](game-engines.md#godot-pck).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The signature at the start of the file. In a Windows or Linux program, the length and the signature at its end, or the section of a signed one. |
+| list | partial |  | The files in their folders, from the list in the PCK. |
+| metadata | partial |  | Sizes, the MD5 of each file, and the versions of the PCK and of Godot. |
+| read_stream | partial |  | Files as they are stored. An archive among them opens in place. |
+| raw_extract | partial |  | Copy the files as they are stored through the shared placement and collision policy. |
+| transformed_export | unsupported |  | Textures, sounds and models keep the form that the engine uses. |
+| test | partial |  | Read each file and compare its MD5. A file without one is reported as not checked. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | An encrypted file is listed and not read. Its key is in the game and not in the PCK, and ArcForge does not look for it. |
+| header_encryption | unsupported |  | A PCK with an encrypted list of files is refused by name. |
+| solid_streams | unsupported |  | Each file is stored on its own. |
+| volumes | unsupported |  | A sparse PCK lists files that are beside it. They are named and not read. No sample of one was found. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data, which is all that the format has. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Files as they are. |
+
 ### BinHex (`binhex`)
 
 Epic #6 row: SIT/SITX/HQX/MacBinary/AppleDouble/resource forks. Provider: `mac-files-rs`. Also: binhex4. BinHex 4.0 in one file, with or without a message before the text. The parts of a file that was posted in several messages are not joined. See [Classic Mac files](mac-files.md).
@@ -2822,7 +2853,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | MPQ (MoPaQ) (`mpq`) | MPQ/MoPaQ/relevant SC2 variants | mopaq, sc2replay, sc2map, s2ma, w3x, w3m | #6 | Versions 1 to 4 with the classic tables and StarCraft II replays were read in a prototype; maps have no sample. Names come only from the list file. CASC is another format and is not covered. See [game engine archives](research/game-archives.md). |
 | Ren'Py RPA (`renpy`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity | rpa, rpi | #6 | Versions 1.0 to 3.0 were read in a prototype. The index is a Python pickle; only plain data in it is read, and nothing in it runs. See [game engine archives](research/game-archives.md). |
 | RPG Maker archive (`rpg-maker`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity | rgssad, rgss2a, rgss3a | #6 | Versions 1 and 3 were read in a prototype. See [game engine archives](research/game-archives.md). |
-| Godot PCK (`godot-pck`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity | pck | #6 | Versions 1 to 4, alone and at the end of a program, were read in a prototype. Encrypted packages keep their key in the game. Egosoft's .pck is another format. See [game engine archives](research/game-archives.md). |
 | Unity bundles (`unity`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity | unity3d | #6 | UnityFS 6 to 9, UnityRaw, UnityWeb and UnityWebData were read in a prototype, as raw files. Serialized files and converted textures, sounds and meshes are separate work. See [game engine archives](research/game-archives.md). |
 | Zanzarah PAK (`zanzarah`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity |  | #6 | Read in a prototype, on generated files only. See [game engine archives](research/game-archives.md). |
 | Wolf RPG archive (`wolfrpg`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity | wolf | #6 | The key is in the game's engine, and no free sample was found. See [game engine archives](research/game-archives.md). |

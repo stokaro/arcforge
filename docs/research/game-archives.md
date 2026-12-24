@@ -334,6 +334,15 @@ The other reader's list gave the same value, except where the row says otherwise
 | ValvePak `test_dir`, `test_single` | 3 | `c5dd355f99ff597029f2bfc3b7cc1c6d8fc2dfd855f5639a4ece6acde0364d41` | vpk 1.4.0 |
 | ValvePak `broken_dir` | 6 | `20b3187ce4f74bb8a97183d29a0310b4dbc0228d48d9a5146cc00b965cce7df5` | Same bytes; vpk 1.4.0 shows `test. ` for `test` |
 
+The readers of ArcForge were checked in the same way when they were written. `afc extract`
+gave the same files, byte for byte, as the other reader:
+
+| Sample | SHA-256 of the file | Entries | Compared with |
+| --- | --- | --- | --- |
+| Godot 4.7.1 export `2d_dodge_the_creeps`, `index.pck` of [godot-demo-projects](https://github.com/godotengine/godot-demo-projects) `gh-pages` at `b1fe8088` | `989666e8c4619bc4022903cfb58fd29d88b881a136452952a3df06b8cf99ad70` | 48 | GodotPckTool 2.3 |
+| The same for `2d_pong` | `e10e410d98a4214e588821c836d49f99dd882087e06484410cce643020c3aee9` | 22 | GodotPckTool 2.3 |
+| The same for `gui_regex` | `ed8da6d6895c7281ffc682f0f9cc89dc6bcca30f3236b941d03aaaebc8b77821` | 10 | GodotPckTool 2.3 |
+
 **Not run:** any of this on Windows or on arm64 Linux; the Windows DLLs;
 HLLib's GCF and XZP readers (no sample); archives over 4 GiB; a commercial game's
 archives; every row above that says so.
@@ -354,7 +363,7 @@ case. "Check" is the independent reader and the real sample to run once and reco
 | 4. FreeSpace VP | Version 2. Compressed VP is refused by name | `sample.vp`, `bad-vp-offset.vp` | vp `8712319`; a free FreeSpace Open mod |
 | 5. MPQ, classic tables | Versions 1 to 4, StarCraft II replays, 512-byte prefixes, unnamed entries, languages; zlib, bzip2, sparse, and PKWARE by `pklib`, `implode` or our own decoder | all `*.mpq` here; a generated 512-byte prefix | StormLib; `devilutionx.mpq`, two replays |
 | 6. MPQ, the rest | Huffman, ADPCM and LZMA ported from StormLib with its notice; HET/BET-only tables, sector checksums; patch files refused by name | `v1-huffman.mpq`; first task: a fixture for each other part | StormLib |
-| 7. Godot PCK | Versions 1 to 4, alone and in a program. Encrypted, sparse and patch entries say what they are | all `godot*.pck`; a generated embedded one | Godot itself; one official demo export |
+| 7. Godot PCK | Versions 1 to 4, alone and in a program. Encrypted, sparse and patch entries say what they are. Done: [Game engine archives](../game-engines.md#godot-pck) | all `godot*.pck`; a generated embedded one | Godot itself; one official demo export |
 | 8. Ren'Py RPA | 1.0, 2.0 and 3.0 with the fixed pickle subset; other versions refused by name | `v1.rpi`, `v2.rpa`, `v3.rpa`, `official.rpa`, `rpatool.rpa`, `bad-rpa-*` | Ren'Py 8.3.4; a free visual novel |
 | 9. RPG Maker | RGSSAD 1 and 3, Shift JIS names from the filename profile | `xp.rgssad`, `ace.rgss3a`; one with Japanese names | rpgmad-lib; a free game |
 | 10. Unity bundles | UnityFS 6 to 9, UnityRaw and UnityWeb 1 to 3, `UnityWebData1.0`. Raw files only | all `unityfs-*`, `old.*`, `bad-unityfs-lz4` | UnityPy; UnityDataTools' files |

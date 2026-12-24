@@ -12,6 +12,7 @@ use crate::archive::arj::PROVIDER as ARJ_PROVIDER;
 use crate::archive::cab::CAB_PROVIDER;
 use crate::archive::chm::PROVIDER as CHM_PROVIDER;
 use crate::archive::compound::PROVIDER as COMPOUND_PROVIDER;
+use crate::archive::engines::PROVIDER as ENGINE_PROVIDER;
 use crate::archive::installers::PROVIDER as INSTALLER_PROVIDER;
 use crate::archive::installshield::PROVIDER as INSTALLSHIELD_PROVIDER;
 use crate::archive::lha::PROVIDER as LHA_PROVIDER;
@@ -466,6 +467,15 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         targets: SIX_TARGETS,
         entry_point: "registered: the header of an install4j, Wise or CreateInstall installer after a Windows program, or the lengths that an install4j shell script states",
     },
+    ProviderRecord {
+        id: ENGINE_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: ENGINE_DEPENDENCIES,
+        targets: SIX_TARGETS,
+        entry_point: "registered: the signature of a game archive at the start of the supplied file or archive entry, or of a Godot PCK at the end of a program",
+    },
 ];
 
 /// The parsers are ArcForge's own (docs/packages.md). These read the XML of
@@ -617,6 +627,21 @@ const INSTALLER_DEPENDENCIES: &[Dependency] = &[
     Dependency {
         name: "crc32fast",
         version: "1.5.6",
+        features: &[],
+    },
+];
+
+/// The parsers are in ArcForge (docs/game-engines.md). These compare the
+/// files, as `Cargo.lock` pins them.
+const ENGINE_DEPENDENCIES: &[Dependency] = &[
+    Dependency {
+        name: "crc32fast",
+        version: "1.5.6",
+        features: &[],
+    },
+    Dependency {
+        name: "md-5",
+        version: "0.11.0",
         features: &[],
     },
 ];
@@ -2517,6 +2542,77 @@ const WISE_FEATURES: &[FeatureRecord] = &[
         &[],
         "Times have no time zone, so they are shown and not restored.",
     ),
+];
+
+/// The operations of a format that `engines` reads. A macro for the same
+/// reason as `stream!`.
+macro_rules! engine_operations {
+    ($detect:literal, $list:literal, $metadata:literal, $read:literal, $test:literal $(,)?) => {
+        &[
+            offered(O::Detect, S::Partial, ENGINE_PROVIDER, $detect),
+            offered(O::List, S::Partial, ENGINE_PROVIDER, $list),
+            offered(O::Metadata, S::Partial, ENGINE_PROVIDER, $metadata),
+            offered(O::ReadStream, S::Partial, ENGINE_PROVIDER, $read),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                ENGINE_PROVIDER,
+                "Copy the files as they are stored through the shared placement and collision policy.",
+            ),
+            not_offered(
+                O::TransformedExport,
+                S::Unsupported,
+                &[],
+                "Textures, sounds and models keep the form that the engine uses.",
+            ),
+            offered(O::Test, S::Partial, ENGINE_PROVIDER, $test),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ]
+    };
+}
+
+const WITHOUT_COMMENTS: FeatureRecord = feature(
+    F::Comments,
+    S::Unsupported,
+    &[],
+    "The format has no comments.",
+);
+const WITHOUT_FILE_METADATA: FeatureRecord = feature(
+    F::MetadataPreservation,
+    S::Partial,
+    &[],
+    "Extraction keeps the paths and the data, which is all that the format has.",
+);
+
+const GODOT_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "An encrypted file is listed and not read. Its key is in the game and not in the PCK, and ArcForge does not look for it.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "A PCK with an encrypted list of files is refused by name.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each file is stored on its own.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "A sparse PCK lists files that are beside it. They are named and not read. No sample of one was found.",
+    ),
+    WITHOUT_COMMENTS,
+    WITHOUT_FILE_METADATA,
 ];
 
 const CREATEINSTALL_FEATURES: &[FeatureRecord] = &[
@@ -5325,14 +5421,26 @@ pub const RECORDS: &[FormatRecord] = &[
         &[6],
         "Versions 1 and 3 were read in a prototype. See [game engine archives](research/game-archives.md).",
     ),
-    pending(
-        "godot-pck",
-        "Godot PCK",
-        42,
-        &["pck"],
-        &[6],
-        "Versions 1 to 4, alone and at the end of a program, were read in a prototype. Encrypted packages keep their key in the game. Egosoft's .pck is another format. See [game engine archives](research/game-archives.md).",
-    ),
+    FormatRecord {
+        id: "godot-pck",
+        label: "Godot PCK",
+        matrix_row: MATRIX_ROWS[42],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &[],
+        provider: Some(ENGINE_PROVIDER),
+        operations: engine_operations!(
+            "The signature at the start of the file. In a Windows or Linux program, the length and the signature at its end, or the section of a signed one.",
+            "The files in their folders, from the list in the PCK.",
+            "Sizes, the MD5 of each file, and the versions of the PCK and of Godot.",
+            "Files as they are stored. An archive among them opens in place.",
+            "Read each file and compare its MD5. A file without one is reported as not checked.",
+        ),
+        features: GODOT_FEATURES,
+        codecs: &[package_codec("stored", "Files as they are.")],
+        pending: &[],
+        boundary: "Versions 1 to 4, alone or at the end of a program. Imported pictures and sounds keep the form that Godot uses. Encrypted files, sparse packages and the entries of a patch are named and not read. Egosoft's .pck is another format, and ArcForge registers no file type. See [Game engine archives](game-engines.md#godot-pck).",
+    },
     pending(
         "unity",
         "Unity bundles",

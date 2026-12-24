@@ -59,6 +59,8 @@ SHA-256.
   install4j, wise, createinstall  the files that the generator packed, recorded
                   with the fixture's SHA-256 in
                   tests/fixtures/installers/manifest.txt
+  godot-pck       what GodotPckTool extracted, recorded with the fixture's
+                  SHA-256 in tests/fixtures/game-engines/manifest.txt
   binhex, macbinary, applesingle, appledouble  what the tools of macOS
                   decoded, recorded with the fixture's SHA-256 in
                   tests/fixtures/mac-files/manifest.txt
@@ -1320,6 +1322,9 @@ def expectations(fixture, manifest, scratch):
     elif format_id in ("install4j", "wise", "createinstall"):
         reader, entries = read_recorded(
             fixture, data, "installers", {"name": "CPython", "version": "3"})
+    elif format_id == "godot-pck":
+        reader, entries = read_recorded(
+            fixture, data, "game-engines", {"name": "GodotPckTool", "version": "2.3"})
     elif format_id == "aar":
         reader, entries = read_aar(data)
     elif format_id == "inno":

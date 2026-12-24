@@ -2196,6 +2196,8 @@ mod stuffit;
 #[path = "archive/arj_chm.rs"]
 mod arj_chm;
 
+#[path = "archive/engines.rs"]
+mod engines;
 #[path = "archive/installers.rs"]
 mod installers;
 #[path = "archive/installshield.rs"]
