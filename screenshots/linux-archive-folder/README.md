@@ -145,6 +145,33 @@ Launch the installed app on Field Notes.zip and press Alt+F.
 The [package check](../../research/linux-archive-folder/flatpak.md#confined-test-installation)
 also compares extracted bytes and checks the original archive.
 
+## Host service for the Flatpak
+
+These frames belong to a [prototype that ArcForge does not ship](../../docs/decisions/flatpak-host-service.md).
+
+| GNOME Shell 51.0, Files 51.0.1 | Plasma 6.7.5, Dolphin 26.08.1 |
+| --- | --- |
+| ![The File menu of the Flatpak with the reason](30-flatpak-menu-gnome.png) | ![The same menu on Plasma](31-flatpak-menu-plasma.png) |
+| ![GNOME asks whether to open Field Notes.zip as a folder](32-host-service-question-gnome.png) | ![Plasma asks the same question](33-host-service-question-plasma.png) |
+| ![Files shows the folder in front of the Flatpak](34-host-service-folder-gnome.png) | ![Dolphin shows the folder in front of the Flatpak](35-host-service-folder-plasma.png) |
+| ![GNOME asks which program opens the archive](36-portal-handoff-gnome.png) | ![Plasma asks which program opens the archive](37-portal-handoff-plasma.png) |
+
+1. The Flatpak without the service. The disabled command names the reason.
+2. The service asks before it mounts. The desktop draws the dialog.
+3. The folder after **Open Folder**.
+4. The way without a service. The dialog lists the installed ArcForge package.
+   The Flatpak is in the list too, without the ArcForge icon, because the test
+   package does not contain it.
+
+The application is ArcForge 0.2.0-dev for ARM64 from
+[CI run 51480076457](https://github.com/stokaro/arcforge/actions/runs/51480076457)
+(`58c6cba71`) in Flatpak 1.18.4 on Ubuntu 26.10. A test client in the same
+package sent the requests of rows 2 to 4. The frames are full screens of
+1280 × 800 at 1× with the light appearance. GNOME Shell ran headless, and
+KWin in an Xvfb window, both as Wayland sessions with software rendering.
+[flows.py](../../research/linux-archive-folder/flatpak-host/flows.py) repeats
+them in the [lab](../../research/linux-archive-folder/flatpak.md#reproduce).
+
 ## Thumbnails in a mounted solid archive
 
 | GNOME Files 46.4 | Dolphin 23.08.5 |
