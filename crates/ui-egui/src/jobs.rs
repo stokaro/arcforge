@@ -1325,6 +1325,9 @@ pub(super) enum Task {
         /// its open stopped and named it. The copy takes what the user
         /// agreed to for the parent.
         child_memory: Option<u64>,
+        /// A copy of the entry that was made for another program. The child
+        /// is read from it, and the entry is not decoded again (#1057).
+        copied: Option<super::open_choice::HeldCopy>,
     },
     /// Give the document's session a password. Checking it derives a key,
     /// which takes a noticeable moment, so it runs here.
@@ -1381,6 +1384,11 @@ pub(super) enum Task {
         handoff: super::open_file::Handoff,
         session: Arc<arcforge_core::archive::temporary::Session>,
         origin: arcforge_core::archive::temporary::CopyOrigin,
+    },
+    /// Give a copy that was looked at to the program the user chose (#1057).
+    HandOver {
+        copy: super::open_choice::HeldCopy,
+        handoff: super::open_file::Handoff,
     },
     Edit {
         document: Arc<PreparedDocument>,
@@ -1530,6 +1538,7 @@ impl Task {
             | Self::PreviewPage { .. }
             | Self::PreviewImage { .. }
             | Self::OpenFile { .. }
+            | Self::HandOver { .. }
             | Self::Edit { .. }
             | Self::PrepareTransfer { .. }
             | Self::Integrity { .. } => {}
@@ -1640,6 +1649,11 @@ pub(super) enum Completed {
     OpenedFile(
         arcforge_core::archive::temporary::TemporaryCopy,
         super::open_file::OpenedIn,
+    ),
+    /// The copy of a file that no program gets without a choice (#1057).
+    LookedAt(
+        arcforge_core::archive::temporary::TemporaryCopy,
+        super::open_choice::Found,
     ),
     Extraction(ExtractionReport),
     ExtractionPreview(Box<ExtractionPreview>),
@@ -2338,6 +2352,7 @@ impl Worker {
                 | Task::ReviewConversion(_)
                 | Task::ConvertArchive(_)
                 | Task::OpenFile { .. }
+                | Task::HandOver { .. }
                 | Task::Integrity { .. }
                 | Task::TestFile { .. }
                 | Task::Recovery(_)
@@ -2488,6 +2503,7 @@ struct NestedOpen<'a> {
     folder: Option<&'a str>,
     password: Option<&'a ArchivePassword>,
     child_memory: Option<u64>,
+    copied: Option<arcforge_core::archive::temporary::TemporaryCopy>,
 }
 
 /// Open an entry of the parent as an archive (#54). The user started it
@@ -2527,6 +2543,7 @@ fn open_nested(
     request.open_as = open.entry.open_as.as_deref();
     request.password = open.password.or(inherited.as_ref());
     request.copy_memory = Some(open.parent.decoder_memory());
+    request.copied = open.copied.as_ref();
     request.progress = sink.clone();
     let opened = arcforge_core::archive::builtin_registry().open_nested_diagnosed(
         &open.parent.source,
@@ -2946,6 +2963,7 @@ pub(super) fn execute(
             folder,
             password,
             child_memory,
+            copied,
         } => open_nested(
             &NestedOpen {
                 edition: request.edition(),
@@ -2956,6 +2974,7 @@ pub(super) fn execute(
                 folder: folder.as_deref(),
                 password: password.as_ref(),
                 child_memory: *child_memory,
+                copied: copied.as_ref().and_then(super::open_choice::HeldCopy::take),
             },
             &request.cancel,
             progress,
@@ -3165,6 +3184,19 @@ pub(super) fn execute(
                 &request.cancel,
             )?;
             check_cancel(&request.cancel)?;
+            if let super::open_file::Handoff::Look(look) = handoff {
+                match look.at(copy.path(), &request.cancel)? {
+                    super::open_choice::Found::Program => {}
+                    found => return Ok(Completed::LookedAt(copy, found)),
+                }
+                check_cancel(&request.cancel)?;
+            }
+            let application = handoff.run(copy.path(), &request.cancel)?;
+            copy.mark_handed_off();
+            return Ok(Completed::OpenedFile(copy, application));
+        }
+        Task::HandOver { copy, handoff } => {
+            let mut copy = copy.take().ok_or(ArchiveError::Cancelled)?;
             let application = handoff.run(copy.path(), &request.cancel)?;
             copy.mark_handed_off();
             return Ok(Completed::OpenedFile(copy, application));

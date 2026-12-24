@@ -4,6 +4,7 @@
 use std::sync::Weak;
 
 use super::*;
+use crate::open_choice::DoubleClick;
 use crate::row_menu::{MenuCommand, MenuEntry};
 
 /// A fixture whose archive holds `entries`.
@@ -342,7 +343,7 @@ fn go_open_and_the_row_menu_open_an_archive_and_other_files_keep_their_app() {
         }) if *id == inner_id
     ));
     assert!(menu_item(&menu, "Open as Archive").is_none());
-    assert!(workspace.opens_in_window(inner_id));
+    assert_eq!(workspace.double_click(inner_id), DoubleClick::Window);
     assert!(workspace.toolbar_state().can_open_selected_folder);
     workspace.run_menu_command(MenuCommand::OpenArchive(inner_id), &context);
     finish_job(&mut workspace);
@@ -365,8 +366,8 @@ fn go_open_and_the_row_menu_open_an_archive_and_other_files_keep_their_app() {
         Some((MenuCommand::OpenArchive(notes), true))
     );
     assert!(menu_item(&menu, "Open Archive").is_none());
-    assert!(!workspace.opens_in_window(notes));
-    assert!(!workspace.toolbar_state().can_open_selected_folder);
+    assert_eq!(workspace.double_click(notes), DoubleClick::Look);
+    assert!(workspace.toolbar_state().can_open_selected_folder);
 }
 
 #[test]
@@ -1059,7 +1060,7 @@ fn an_entry_that_is_not_an_archive_says_why_and_keeps_the_parent() {
     assert!(workspace.current.is_none());
     assert_eq!(workspace.status, "“empty.zip” was not opened.");
     assert!(workspace.error.as_deref().unwrap().contains("empty"));
-    assert!(!workspace.opens_in_window(empty));
+    assert_eq!(workspace.double_click(empty), DoubleClick::Program);
 }
 
 #[test]

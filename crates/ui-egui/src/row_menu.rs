@@ -5,9 +5,7 @@
 
 use std::path::PathBuf;
 
-use arcforge_core::archive::{
-    EntryAccess, EntryId, EntryKind, FilenameChoice, FilenameEncoding, UpdateMode,
-};
+use arcforge_core::archive::{EntryId, EntryKind, FilenameChoice, FilenameEncoding, UpdateMode};
 
 #[cfg(any(windows, test))]
 use super::desktop_menu::DesktopMenuTarget;
@@ -1449,14 +1447,12 @@ impl ArchiveWorkspace {
                 // as a double-click does.
                 let can_open = state.can_extract_selected
                     && entry.kind == EntryKind::File
-                    && document
-                        .snapshot
-                        .check_entry(EntryAccess::Extract, entry.id)
-                        .is_ok();
+                    && super::password_prompt::check_file(document, entry.id).is_ok();
                 let preferred = self.preferred_editor(&entry.name.display);
-                // An archive by its name opens in the window first, as a
-                // double-click does; a staged change in this archive turns
-                // the command off rather than hiding it (#54).
+                // An archive by its name offers the window first; a staged
+                // change in this archive turns the command off rather than
+                // hiding it (#54). No command here asks how to open a file,
+                // as a double-click may (#1057): each says what it does.
                 let offer = self.offer_by_name(&document.snapshot, entry.id);
                 let can_open_archive = self.workspace_idle()
                     && !self.blocks_selection

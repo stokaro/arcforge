@@ -256,22 +256,53 @@ reason when one of its strips or tiles takes more than 96 MiB, and, above
 the limit, when it keeps its colors in separate planes or has samples of
 other sizes than 8 or 16 bits (1 bit for black and white).
 
-A single click selects a row and loads the built-in preview. Double-click a file in the archive to open it in the app associated with its file type. A file named as an archive ArcForge reads opens in the same window instead (see [Archives inside the archive](#archives-inside-the-archive)), unless a preferred editor is chosen for its extension. Choose **Preferred Editor** in a file's row menu to use a listed app for that filename extension in ArcForge. **System Default** clears the choice. **Open in Default App** can still open a file once with the system association. Double-click an Outline folder to enter it.
+A single click selects a row and loads the built-in preview. Double-click a file in the archive to open it in the app associated with its file type. A plain archive, such as a `.zip` or `.7z` file, opens in the same window instead, and ArcForge asks about a file of another app that is an archive as well (see [Archives inside the archive](#archives-inside-the-archive)), unless a preferred editor is chosen for its extension. An encrypted file asks for the archive's password first. Choose **Preferred Editor** in a file's row menu to use a listed app for that filename extension in ArcForge. **System Default** clears the choice. **Open in Default App** can still open a file once with the system association. Double-click an Outline folder to enter it.
 
 ### Archives inside the archive
 
 An archive stored in the open archive opens in the same window, as one
 more level of its navigation (#54; the
 [decision record](decisions/nested-archives.md) gives the evidence).
-Double-click a file named as an archive ArcForge reads, such as
-`inner.zip` or `data.tar.gz`, choose **Go > Open** (Command-Down on macOS,
-Enter on Windows and Linux), or choose **Open Archive** (**Open archive**
-on Windows) at the top of its row menu. Any other file keeps its
-double-click: it goes to the default app or the preferred editor, and its
-row menu offers **Open as Archive** after Open With, for an archive under
+Double-click a plain archive, such as `inner.zip` or `data.tar.gz`, choose
+**Go > Open** (Command-Down on macOS, Enter on Windows and Linux), or choose
+**Open Archive** (**Open archive** on Windows) at the top of its row menu.
+Any other file goes to the default app or the preferred editor, and its row
+menu offers **Open as Archive** after Open With, for an archive under
 another name or inside other content. A preferred editor chosen for an
 archive's extension keeps the double-click too, and Open Archive moves
-below Open in Default App.
+below Open in Default App. Go > Open does what a double-click does.
+
+**Files that are an archive as well (#1057).** An Android app, a comic or a
+disk image belongs to another app, and its contents are an archive that
+ArcForge reads. A double-click on such a file asks "How do you want to open
+“game.xapk”?" in the system's alert:
+
+- **Open as Archive** shows its files in this window. Return chooses it.
+- **Open in** the app, by its name, gives that app a temporary copy. When
+  the system does not tell the name, the button is **Open in Default App**.
+- **Cancel**, or Escape, opens nothing and removes the copy.
+
+ArcForge asks each time and remembers nothing. No app starts before the
+answer. The contents decide, not the name: ArcForge looks at the temporary
+copy that the app would get anyway, and a file that is no archive opens in
+its app without a question. There is no question for
+
+- plain archives: ZIP, 7z, RAR, TAR and its compressed forms, single
+  compressed files such as `.gz` and `.xz`, LHA, ARJ, StuffIt, cabinets, WIM,
+  `cpio`, `ar`, XAR and Apple Archive files. They open in the window
+- types listed under **Not archives** in Settings, and types with a
+  preferred editor. They open in their app
+- old Office documents and other compound files, programs and libraries, and
+  a single compressed file under another name, such as `.svgz`. ArcForge can
+  list their parts, but they are not archives. They open in their app
+- a file that no other app opens, or whose app is ArcForge. It opens in the
+  window
+- a file in an archive with staged changes. An archive inside opens from the
+  saved file only, so the file goes to its app
+
+Files that run code when they are opened, such as `.exe`, are not given to
+another app, as before. The commands of the row menu say what they do and do
+not ask.
 
 The entry's content decides how it opens. For a [disk partition](disk-images.md),
 ArcForge can inspect the selected range directly, including a supported

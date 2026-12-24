@@ -353,6 +353,13 @@ orders them by task (#142, #144, #146, #147).
 - **One Formats page.** A row answers what ArcForge can do with a format,
   what does it, and which application opens the file. The abilities come from
   the support records and a check of this computer, not from a text.
+- **A file of another app that is an archive as well is asked about
+  (#1057).** BetterZip has a rule per file type, and 7-Zip tries every file
+  as an archive first, with another shortcut for the app. ArcForge asks when
+  the contents are an archive and another app opens the file: Open as
+  Archive, the app by its name, or Cancel, in the system's alert. The
+  question comes each time and has no check box, by the owner's decision.
+  [Decision](../decisions/nested-archives.md#files-of-another-app-1057)
 - **The list of formats is sorted and searched as Finder and Explorer do it
   (#1055).** A click on a column title sorts, a second click turns the order
   around, and the system draws the mark: `NSTableView` sort descriptors on

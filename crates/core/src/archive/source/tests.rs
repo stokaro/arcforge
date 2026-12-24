@@ -4194,6 +4194,134 @@ fn an_entry_is_offered_as_an_archive_by_name_and_tried_by_content_otherwise() {
     assert!(!nested_offer(&parent, 99).available());
 }
 
+/// What a double-click asks about is decided by the bytes (#1057): an
+/// archive under any name, a file with parts that nobody calls an archive,
+/// or anything else.
+#[test]
+fn the_contents_of_a_file_say_whether_it_is_an_archive() {
+    use crate::archive::nesting::FileContents;
+
+    fn gzip(data: &[u8]) -> Vec<u8> {
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        encoder.write_all(data).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    let folder = Folder::new();
+    let inner = zip(&[("manifest.json", b"{}")]);
+    let mut picture = b"\xff\xd8\xff\xe0 a picture".to_vec();
+    picture.extend_from_slice(&inner);
+    let tar = tar_of("notes.txt", b"notes");
+    for (name, bytes, expected) in [
+        ("game.xapk", inner.clone(), FileContents::Archive),
+        ("game", inner.clone(), FileContents::Archive),
+        ("notes.txt", inner, FileContents::Archive),
+        ("backup.dat", tar.clone(), FileContents::Archive),
+        ("backup.bin", gzip(&tar), FileContents::Archive),
+        // One compressed file is a file, not an archive of files.
+        ("drawing.svgz", gzip(b"<svg/>"), FileContents::Parts),
+        (
+            "letter.doc",
+            include_bytes!("../../../../../tests/fixtures/compound/storage-v3.cfb").to_vec(),
+            FileContents::Parts,
+        ),
+        (
+            "library.dll",
+            include_bytes!("../../../../../tests/fixtures/object-views/library32.bin").to_vec(),
+            FileContents::Parts,
+        ),
+        (
+            "tool",
+            include_bytes!("../../../../../tests/fixtures/object-views/linux.bin").to_vec(),
+            FileContents::Parts,
+        ),
+        (
+            "._photo.jpg",
+            include_bytes!("../../../../../tests/fixtures/mac-files/appledouble.ad").to_vec(),
+            FileContents::Parts,
+        ),
+        // The name does not make it one.
+        ("game.apk", b"not an archive".to_vec(), FileContents::Other),
+        ("inner.zip", b"PK, he wrote".to_vec(), FileContents::Other),
+        ("photo.jpg", picture, FileContents::Other),
+        ("empty.apk", Vec::new(), FileContents::Other),
+    ] {
+        let path = folder.write(name, &bytes);
+        let detection = detect_file(&path, &budget()).unwrap();
+        assert_eq!(FileContents::of(&detection), expected, "{name}");
+    }
+}
+
+/// An entry that was already copied for another program opens as an archive
+/// from that copy, not by decoding it again (#1057). A copy that is not the
+/// entry's bytes any more is refused.
+#[test]
+fn a_nested_open_reads_the_copy_that_was_already_made() {
+    use crate::archive::temporary::{CopyOrigin, process_session};
+
+    let folder = Folder::new();
+    let inner = zip(&[("deep.txt", b"deep"), ("deeper.txt", &[7; 4096])]);
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let deflated = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    for name in ["game.xapk", "other.xapk"] {
+        writer.start_file(name, deflated).unwrap();
+        writer.write_all(&inner).unwrap();
+    }
+    let path = folder.write("outer.zip", &writer.finish().unwrap().into_inner());
+    let parent = open(&path, &budget(), None).unwrap();
+    let id = entry(&parent, "game.xapk");
+    let session = process_session().unwrap();
+    let copy = |id| {
+        session
+            .copy_entry(
+                &parent,
+                id,
+                CopyOrigin::default(),
+                &CancellationToken::new(),
+                |_| Ok(()),
+            )
+            .unwrap()
+            .0
+    };
+    let open_from = |copied: &crate::archive::temporary::TemporaryCopy| {
+        let policy = FilenamePolicy::default();
+        let limits = ArchiveLimits::default();
+        let budget = budget();
+        let mut request = OpenRequest::new(&policy, &limits, &budget);
+        request.copied = Some(copied);
+        builtin_registry().open_nested(&parent, id, &request)
+    };
+
+    let made = copy(id);
+    let child = open_from(&made).unwrap();
+    assert_eq!(
+        read_entry(&child, entry(&child, "deep.txt")).unwrap(),
+        b"deep"
+    );
+    // The archive has a copy of its own, so this one can go.
+    made.remove().unwrap();
+    assert_eq!(
+        read_entry(&child, entry(&child, "deep.txt")).unwrap(),
+        b"deep"
+    );
+
+    // The copy is what is read: other bytes of the same length are found.
+    let changed = copy(id);
+    let mut bytes = fs::read(changed.path()).unwrap();
+    bytes[40] ^= 0xff;
+    fs::write(changed.path(), &bytes).unwrap();
+    let error = open_from(&changed).unwrap_err();
+    assert!(error.to_string().contains("changed"), "{error}");
+    changed.remove().unwrap();
+
+    // The copy of another entry is not used.
+    let other = copy(entry(&parent, "other.xapk"));
+    fs::write(other.path(), b"something else").unwrap();
+    assert_eq!(open_from(&other).unwrap().entries.len(), 2);
+    other.remove().unwrap();
+}
+
 /// One raw block of `data` in a Zstandard frame with a 512 MiB window and
 /// no content size: its decoder needs the whole window.
 fn zstd_with_large_window(data: &[u8]) -> Vec<u8> {

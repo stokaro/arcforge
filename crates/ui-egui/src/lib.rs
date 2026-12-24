@@ -73,6 +73,7 @@ mod native_stops;
 mod nested;
 mod new_archive;
 mod new_folder;
+mod open_choice;
 mod open_failure;
 mod open_file;
 mod open_path;
@@ -1147,6 +1148,8 @@ pub struct ArchiveWorkspace {
     /// The shell's own alert dialog, used instead of rfd's when set.
     native_alerts: Option<lifecycle::NativeAlertPresenter>,
     drop_choice: Option<disk_drop::DropChoice>,
+    /// How to open a file that is an archive of another program (#1057).
+    open_choice: Option<open_choice::OpenChoice>,
     document_choice: Option<system_open::DocumentChoice>,
     /// The platform shell could not attach (#664).
     native_shell_failure: Option<shell_failure::ShellFailure>,
@@ -1680,6 +1683,7 @@ impl ArchiveWorkspace {
             inspector_tab: 0,
             native_alerts: None,
             drop_choice: None,
+            open_choice: None,
             document_choice: None,
             native_shell_failure: None,
             memory_prompt: None,
@@ -3223,10 +3227,9 @@ impl ArchiveWorkspace {
                     self.clear_selection();
                     self.navigate(Some(folder), context);
                 } else if self.can_browse_folders()
-                    && let Some(entry) = self.selected_archive_to_open()
+                    && let Some(entry) = self.selected_file_to_open()
                 {
-                    // Go > Open on an archive opens it in the window (#54).
-                    self.open_entry_as_archive(entry, context);
+                    self.open_file(entry, context);
                 }
             }
             WorkspaceCommand::GoToEnclosingFolder => {
@@ -3414,6 +3417,7 @@ impl ArchiveWorkspace {
         self.service_transition_alert(parent, context);
         self.service_shell_failure(parent, context);
         self.service_drop_choice(parent, context);
+        self.service_open_choice(parent, context);
         self.service_drop_test_report(parent, context);
         #[cfg(target_os = "macos")]
         self.service_finder_drop_conflict(parent, context);
@@ -4612,6 +4616,7 @@ impl ArchiveWorkspace {
         if saving {
             self.finish_save_review();
         }
+        let stopped_file = self.opening_file == Some(true);
         let opening_file = self.opening_file.take().is_some();
         let opening_nested = self.end_nested_open(reply.ticket);
         let exporting_listing = self.exporting_listing.take().is_some();
@@ -4967,6 +4972,12 @@ impl ArchiveWorkspace {
                     self.preview_show_image = true;
                 }
             }
+            // Stop was chosen while the worker looked at the file.
+            Ok(Completed::LookedAt(..)) if stopped_file => {
+                self.status = "File open canceled.".into();
+                self.error = None;
+            }
+            Ok(Completed::LookedAt(copy, found)) => self.copy_looked_at(copy, found),
             Ok(Completed::OpenedFile(copy, application)) => {
                 let label = archive_label(copy.path());
                 self.error = None;
@@ -6925,15 +6936,16 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// A double-click on a file: an archive by its name opens in this
-    /// window (#54), unless an editor was chosen for its kind; any other
-    /// file goes to its preferred editor or the default app.
+    /// A double-click on a file: a plain archive opens in this window (#54),
+    /// unless an editor was chosen for its kind. Any other file goes to its
+    /// preferred editor or the default app, after a question when it is an
+    /// archive as well (#1057).
     fn open_file(&mut self, entry: EntryId, context: &egui::Context) {
-        if self.opens_in_window(entry) {
+        if self.double_click(entry) == open_choice::DoubleClick::Window {
             self.open_entry_as_archive(entry, context);
             return;
         }
-        self.open_file_in(entry, open_file::OpenTarget::PreferredEditor, context);
+        self.open_file_in(entry, open_file::OpenTarget::DoubleClick, context);
     }
 
     /// Open `entry` from a temporary copy in the default app, a chosen
@@ -6966,7 +6978,7 @@ impl ArchiveWorkspace {
             self.pump_filename_review(context);
             return;
         }
-        if let Err(error) = document.snapshot.check_entry(EntryAccess::Extract, entry) {
+        if let Err(error) = password_prompt::check_file(&document, entry) {
             if self.choose_entry_source(entry) {
                 return;
             }
@@ -6978,7 +6990,10 @@ impl ArchiveWorkspace {
                 open_file::Handoff::DefaultApp,
                 "Preparing a temporary copy for the default app…".to_owned(),
             ),
-            open_file::OpenTarget::PreferredEditor => {
+            open_file::OpenTarget::DoubleClick if let Some(look) = self.look_first(entry) => {
+                (look, "Preparing a temporary copy…".to_owned())
+            }
+            open_file::OpenTarget::PreferredEditor | open_file::OpenTarget::DoubleClick => {
                 let preferred = document
                     .entry(entry)
                     .and_then(|entry| self.preferred_editor(&entry.name.display));
@@ -7181,6 +7196,7 @@ impl ArchiveWorkspace {
                 .as_ref()
                 .is_some_and(new_archive::NewArchive::alert_open)
             || self.drop_choice.is_some()
+            || self.open_choice.is_some()
             || self.document_choice.is_some()
             || self.memory_prompt_on_screen()
             || self.open_failure_on_screen()
@@ -8266,11 +8282,10 @@ impl ArchiveWorkspace {
         self.filter(context);
     }
 
-    /// Go > Open has a folder to show or an archive to open.
+    /// Go > Open has a folder to show or a file to open.
     fn can_open_selected(&self) -> bool {
         self.can_browse_folders()
-            && (self.selected_folder_to_open().is_some()
-                || self.selected_archive_to_open().is_some())
+            && (self.selected_folder_to_open().is_some() || self.selected_file_to_open().is_some())
     }
 
     /// Enclosing Folder leads to a parent folder, or from the root of an

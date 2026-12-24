@@ -648,7 +648,10 @@ fn a_preferred_editor_for_an_archive_kind_keeps_the_double_click() {
     workspace.load_settings(settings, &context);
     let document = workspace.document.clone().unwrap();
     let inner_id = document.snapshot.entries[0].id;
-    assert!(!workspace.opens_in_window(inner_id));
+    assert_eq!(
+        workspace.double_click(inner_id),
+        crate::open_choice::DoubleClick::Program
+    );
     workspace.select_row_key(&RowKey::Entry(inner_id), egui::Modifiers::NONE, &context);
     finish_job(&mut workspace);
     let menu = workspace.row_menu(&document, &RowKey::Entry(inner_id));

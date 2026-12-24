@@ -20,6 +20,7 @@ use super::super::registry::{
     ArchiveContents, ArchivePlacement, OpenedArchive, ProviderRegistry, ProviderSource,
     RegisteredProvider, refuse_encrypted, snapshot_id, unrecognized, validate_entry_ids,
 };
+use super::super::temporary::TemporaryCopy;
 use super::super::{
     ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot,
     DecoderMemory, EntryId, EntryKind, FilenamePolicy, OpenPhase, OpenProgress, OpenProgressSink,
@@ -28,8 +29,8 @@ use super::super::{
 use super::detect::{Confidence, Route};
 use super::{
     Detection, FileKey, HostFile, Interpretation, ReadMeter, ReadSource, SidecarAccess,
-    SidecarPolicy, SidecarResolver, SourceCursor, SourceLayer, SourceSlice, SpoolWriter,
-    TraversalBudget, TraversalLimits, detect,
+    SidecarPolicy, SidecarResolver, SourceCursor, SourceIdentity, SourceLayer, SourceSlice,
+    SpoolWriter, TraversalBudget, TraversalLimits, detect,
 };
 
 /// What to open and under which budget.
@@ -55,6 +56,11 @@ pub struct OpenRequest<'a> {
     /// to for the parent and opens the child with the child's own. The
     /// same as `limits` when `None`.
     pub copy_memory: Option<DecoderMemory>,
+    /// A copy of the entry that [`open_nested`] opens, made before for
+    /// another program: the private copy is written from it, and the entry
+    /// is not decoded again. A copy of another entry or another revision is
+    /// not used.
+    pub copied: Option<&'a TemporaryCopy>,
     /// Where the provider reports how far the open of the chosen
     /// interpretation has come.
     pub progress: OpenProgressSink,
@@ -89,6 +95,7 @@ impl<'a> OpenRequest<'a> {
             password: None,
             spool_limit: None,
             copy_memory: None,
+            copied: None,
             progress: OpenProgressSink::default(),
             sidecars: None,
             default_limits: false,
@@ -1784,6 +1791,18 @@ fn entry_source(
         // stream's output limit includes the space reserved for this copy.
         let limit = request.spool_limit();
         let expected = record.container.size;
+        // A parent that keeps its source can tell that it did not change
+        // since the copy was made.
+        let copied = request
+            .copied
+            .filter(|copy| parent.origin.is_some() && copy.is_copy_of(parent, entry));
+        if let Some(copy) = copied {
+            let mut writer = SpoolWriter::create(budget, &name, Some(copy.size()), limit)?
+                .with_progress(&request.progress);
+            let warning = keep_download_mark(copy.download_mark().cloned(), &writer);
+            budget.charge_read(copy.copy_to(&mut writer)?)?;
+            return finish_copy(writer, &name, identity, backing).map(|spool| (spool, warning));
+        }
         let _workspace = budget.reserve_memory(parent.session.copy_workspace(entry)?)?;
         let mut writer = SpoolWriter::create(budget, &name, expected, limit)?;
         // The parent's decoders copy the entry, with the memory the request
@@ -1818,17 +1837,29 @@ fn entry_source(
         budget.charge_read(read)?;
         budget.charge_decoded(used.bytes_discarded)?;
         finished?;
-        backing.check_unchanged()?;
-        let spool = writer.finish(identity, Some(backing))?;
-        // Cycle protection: an entry whose bytes are an archive it is inside
-        // would open inside itself forever.
-        if base.repeats_copy(spool.len(), spool.crc32()) {
-            return Err(ArchiveError::InvalidArchive(format!(
-                "“{name}” holds the same bytes as an archive it is inside, so opening it would repeat that archive without end"
-            )));
-        }
-        Ok((Arc::new(spool), warning))
+        finish_copy(writer, &name, identity, backing).map(|spool| (spool, warning))
     }
+}
+
+/// The private copy of the entry `name`, once its bytes are written and the
+/// file `backing` it came from is still the same.
+fn finish_copy(
+    writer: SpoolWriter,
+    name: &str,
+    identity: SourceIdentity,
+    backing: Arc<dyn ReadSource>,
+) -> Result<Arc<dyn ReadSource>, ArchiveError> {
+    backing.check_unchanged()?;
+    let enclosing = backing.identity().clone();
+    let spool = writer.finish(identity, Some(backing))?;
+    // Cycle protection: an entry whose bytes are an archive it is inside
+    // would open inside itself forever.
+    if enclosing.repeats_copy(spool.len(), spool.crc32()) {
+        return Err(ArchiveError::InvalidArchive(format!(
+            "“{name}” holds the same bytes as an archive it is inside, so opening it would repeat that archive without end"
+        )));
+    }
+    Ok(Arc::new(spool))
 }
 
 /// The files beside an archive that is inside another one: the other files
