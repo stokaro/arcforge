@@ -319,6 +319,13 @@ const fn keeps_case(kind: u32) -> bool {
 fn folds_case(folder: &Dir) -> bool {
     // linux/fs.h.
     const FS_CASEFOLD_FL: u32 = 0x4000_0000;
+    use rustix::fs::{Mode, OFlags};
+    // The handle of `Dir` names the folder only (`O_PATH`), and the system
+    // answers no question about flags through such a handle.
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+    let Ok(folder) = rustix::fs::openat(folder, ".", flags, Mode::empty()) else {
+        return true;
+    };
     match rustix::fs::ioctl_getflags(folder) {
         Ok(flags) => flags.bits() & FS_CASEFOLD_FL != 0,
         Err(error) => !matches!(
