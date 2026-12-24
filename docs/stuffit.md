@@ -81,7 +81,11 @@ kept or left out. Dates and comments are shown and not written.
 ## Limits
 
 - **Passwords.** Encrypted forks are listed. Opening one says that it is
-  encrypted. ArcForge does not ask for the password.
+  encrypted, and ArcForge does not ask for the password. No description of the
+  encryption was found that ArcForge can use: a post in a forum says how
+  StuffIt 5 turns the password into a key, and not what the key is used for.
+  `unar` reads some of these archives, but its license (LGPL) does not allow
+  its code here.
 - Archives in several segments and self-extracting `.sea` programs do not open.
 - StuffIt X (`.sitx`) is another format. ArcForge names it and does not open
   it. The [research](research/legacy-archives.md) says why.

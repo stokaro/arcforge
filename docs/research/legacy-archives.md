@@ -303,8 +303,8 @@ stops a bomb, Cancel inside one large file, and the byte-change test.
    stored is not known. Passwords, segments and `.sea` are slice 7.
 3. **Open ARJ archives.** Port of unretro. Methods 0 to 4, comments, DOS names
    with a choice of encoding. Fixtures `arj/`. Done: [ARJ archives](../arj.md).
-   Passwords, volumes and self-extracting files stay open in slice 7, and
-   chapters are listed without being separated.
+   Volumes and self-extracting files stay open in slice 7, and chapters are
+   listed without being separated.
 4. **Open CHM files.** chm-rs as a dependency, pinned, or its parser ported.
    Fixture `chm/`. Done with a port: [CHM help files](../chm.md). HXS stays
    open in slice 8. A file written by HTML Help Workshop and one of version 2
@@ -323,7 +323,9 @@ stops a bomb, Cancel inside one large file, and the byte-change test.
    1, 5, 6 or 7 was found, so those were made here and read by arc.
 7. **Passwords, volumes and self-extracting files** for ARJ, ARC, StuffIt and
    LHA. Native. Passwords are never passed on a command line. Fixtures
-   `garbled.*`, `volume.*`, `classic-password.sit`.
+   `garbled.*`, `volume.*`, `classic-password.sit`. Done: passwords of ARJ and
+   ARC. Not done: ARJ files encrypted with GOST, for which there is no fixture,
+   and passwords of StuffIt, for which no usable description was found.
 8. **Open HXS help files.** Own `ITOLITLS` parser with `lzxd`. First step: one
    sample with a clear license; compare with 7-Zip.
 9. **Decide on StuffIt X.** Experiment: describe the catalog of

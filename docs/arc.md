@@ -39,6 +39,13 @@ right.
 - **Comments** that PKPAK and PAK add to an archive or a file are shown as
   text when they are ASCII or UTF-8. In another encoding, only their bytes are
   given. The folders that PAK records for its files are read too.
+- **Files with a password.** ARC does not mark them. A file that does not
+  match its CRC-16 is reported as damaged or with a password, and the preview
+  offers to enter one. The next Extract or Test asks too. `afc` takes the
+  password with `--ask-password` or `--password-stdin`. ArcForge then tries
+  each file with the password and without it, so an archive can have both
+  kinds. As the old programs do, it uses the password in capitals. A CRC-16
+  that matches by chance lets one wrong password in 65,536 pass.
 - **Folders** of ARC 6 are read. The other records that ARC 6 and later add
   are counted, and Info says how many there are.
 
@@ -48,8 +55,8 @@ right.
   uses 10 for Trimmed. Such a file is named with its method, and the
   other files are read. The only description that was found comes from
   taking the PAK program apart, so ArcForge does not use it.
-- **Files with a password.** The format does not say which files have one, so
-  such a file fails its CRC-16 like a damaged one.
+- **Passwords with letters outside ASCII** can fail. ArcForge uses them as
+  UTF-8, and old programs used the code page of their system.
 - **Spark and ArcMac**, the variants of Acorn computers and the Mac.
 
 ArcForge does not create or change ARC archives.
@@ -86,6 +93,7 @@ the archives and of the files in them.
 | `crunched.arc`, with methods 2, 3, 4 and 8 | arc 5.21q | nomarch 1.4. This arc crashes on the file that it squeezed |
 | `method1.arc`, `method5.arc`, `method6.arc` | `make_old_arc.py` | arc 5.21q and nomarch 1.4 |
 | `method7.arc` | `make_old_arc.py` | arc 5.21q |
+| `garbled.arc`, where one of two files has a password | arc 5.21q | arc 5.21q |
 
 No archive that an old program wrote with method 1, 5, 6 or 7 was found with a
 license for the tests. The comments of PKPAK and PAK, the folders of ARC 6,

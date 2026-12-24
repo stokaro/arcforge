@@ -199,6 +199,10 @@ pub enum PasswordEvidence {
 pub enum PasswordStatus {
     /// The archive has nothing encrypted.
     NotNeeded,
+    /// The format does not say which files are encrypted, and no password
+    /// was given. A file that does not match its checksum can be damaged or
+    /// encrypted.
+    Unmarked,
     /// Something is encrypted and no password was given.
     Missing,
     /// A password was given for this session, and the format's check
@@ -213,12 +217,17 @@ pub enum PasswordStatus {
 }
 
 impl PasswordStatus {
-    /// The Info line for the session's password, or `None` when nothing is
-    /// encrypted. `headers_encrypted` says whether the password opened the
-    /// list of entries.
+    /// Whether no password was given and the archive has a use for one.
+    pub fn takes_password(self) -> bool {
+        matches!(self, Self::Missing | Self::Unmarked)
+    }
+
+    /// The Info line for the session's password, or `None` when nothing
+    /// says that a file is encrypted. `headers_encrypted` says whether the
+    /// password opened the list of entries.
     pub fn summary(self, headers_encrypted: bool) -> Option<&'static str> {
         Some(match self {
-            Self::NotNeeded => return None,
+            Self::NotNeeded | Self::Unmarked => return None,
             Self::Missing => "Not given",
             Self::Checked => "Given for this session; the archive's check values accept it",
             Self::Unchecked if headers_encrypted => {

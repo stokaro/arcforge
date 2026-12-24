@@ -200,7 +200,7 @@ impl Thumbnails {
         self.visible += 1;
         let Some(picture) = self.pictures.get(&id) else {
             // After the password is entered the picture can be read.
-            if super::password_prompt::needed_for(document, id) {
+            if super::password_prompt::locked(document, id) {
                 return false;
             }
             if small_enough(entry)

@@ -681,6 +681,9 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/arc/garbled.arc" => {
             include_bytes!("../../../tests/fixtures/arc/garbled.arc")
         }
+        "tests/fixtures/arj/garbled.arj" => {
+            include_bytes!("../../../tests/fixtures/arj/garbled.arj")
+        }
         "tests/fixtures/arj/method1.arj" => {
             include_bytes!("../../../tests/fixtures/arj/method1.arj")
         }

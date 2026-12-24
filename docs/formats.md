@@ -1038,7 +1038,7 @@ Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `lha-rs`. Archives of LHA, LArc, PMa
 
 ### ARJ (`arj`)
 
-Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `arj-rs`. Archives in one file. Encrypted files, volumes, chapters and self-extracting programs are listed as open work in the [research](research/legacy-archives.md). See [ARJ archives](arj.md).
+Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `arj-rs`. Archives in one file. Files encrypted with GOST, volumes, chapters and self-extracting programs are listed as open work in the [research](research/legacy-archives.md). See [ARJ archives](arj.md).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -1055,7 +1055,7 @@ Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `arj-rs`. Archives in one file. Encr
 
 | Feature | Status | Issue | Note |
 | --- | --- | --- | --- |
-| content_encryption | unsupported |  | A garbled (encrypted) file is listed and refused by name. The other files of the archive are read. |
+| content_encryption | partial |  | A garbled (encrypted) file is read with the password given once for the session. ARJ has no value to check a password with, so a wrong one shows as a file that does not match its CRC-32. A file encrypted with GOST is named and not read. |
 | header_encryption | unsupported |  | ARJ headers are never encrypted. |
 | solid_streams | unsupported |  | Each file is compressed on its own. |
 | volumes | unsupported |  | An archive in volumes (.arj, .a01) is refused by name, from any of its files. |
@@ -3215,7 +3215,7 @@ Epic #6 row: ACE/classic ARC/HA. Provider: `arc-rs`. Archives of ARC, PKARC, PKP
 
 | Feature | Status | Issue | Note |
 | --- | --- | --- | --- |
-| content_encryption | unsupported |  | The archive does not say which files have a password. Such a file fails its CRC-16, and the message says that it is damaged or has a password. |
+| content_encryption | partial |  | The archive does not say which files have a password. A file that does not match its CRC-16 is reported as damaged or with a password, and the password can be given then or when the archive opens. |
 | header_encryption | unsupported |  | ARC headers are never encrypted. |
 | solid_streams | unsupported |  | Each file is compressed on its own. |
 | volumes | unsupported |  | An ARC archive is one file. |

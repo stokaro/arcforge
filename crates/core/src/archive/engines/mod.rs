@@ -489,11 +489,7 @@ impl Opening<'_> {
                 warnings: archive.warnings.clone(),
             },
             disabled: Vec::new(),
-            session: Arc::new(MemberSession {
-                source: self.source,
-                format: archive,
-                opened_read,
-            }),
+            session: Arc::new(MemberSession::new(self.source, archive, opened_read)),
         })
     }
 }

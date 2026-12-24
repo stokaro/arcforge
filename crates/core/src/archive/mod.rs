@@ -1062,6 +1062,13 @@ pub enum ArchiveError {
     PasswordRequired {
         entry_id: Option<EntryId>,
     },
+    /// The entry does not decode to its checksum, and its format does not
+    /// say which files are encrypted. It is damaged, or it has a password
+    /// that was not given. `problem` is what went wrong without one.
+    DamagedOrEncrypted {
+        entry_id: EntryId,
+        problem: String,
+    },
     HashMismatch {
         entry_id: EntryId,
         expected_sha256: String,
@@ -1259,6 +1266,10 @@ impl fmt::Display for ArchiveError {
             Self::PasswordRequired { entry_id: Some(id) } => {
                 write!(f, "entry {id} is encrypted and needs a password")
             }
+            Self::DamagedOrEncrypted { entry_id, problem } => write!(
+                f,
+                "entry {entry_id} is damaged or has a password, which this format does not mark: {problem}"
+            ),
             Self::PasswordRequired { entry_id: None } => {
                 f.write_str("the archive's headers are encrypted and need a password")
             }

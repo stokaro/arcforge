@@ -1647,7 +1647,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["providers"][16]["operations"]
                     != json!(["list", "info", "preview", "reinterpret_names", "extract", "test", "hash"])
                 || value["data"]["providers"][16]["write"] != false
-                || value["data"]["providers"][16]["encrypted_content"] != false
+                || value["data"]["providers"][16]["encrypted_content"] != true
                 || value["data"]["providers"][17]["name"] != "chm-rs"
                 || value["data"]["providers"][17]["operations"]
                     != json!(["list", "info", "preview", "extract", "test", "hash"])
@@ -1677,7 +1677,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["providers"][22]["operations"]
                     != json!(["list", "info", "preview", "reinterpret_names", "extract", "test", "hash"])
                 || value["data"]["providers"][22]["write"] != false
-                || value["data"]["providers"][22]["encrypted_content"] != false)
+                || value["data"]["providers"][22]["encrypted_content"] != true)
         {
             return Err("unpacked CLI violated the archive capability contract".into());
         } else if matches!(index, 4 | 10) {

@@ -1,4 +1,5 @@
 # research/legacy-archives/make_archives.sh, with arj 3.10.22-28 of Debian trixie
+# The password of garbled.arj is "secret". arj read it; 7-Zip has no password for ARJ.
 file garbled.arj aefe9e1f28d78aa95e77cd405681e1bb27f09257cc8846b9e8f15fe07d41bb7c
 file method1.arj fa5114ba58dd683e3afea1713cf52ec55911ff296df05680f51654cbffbd5130
 file method2.arj 10ecc699b58323f670b111d0c5a5124b1153bb4892201b24c9946d6683249b8f
@@ -6,6 +7,7 @@ file method3.arj 0abc2033df904a0232d3f23c23d1734c2662bf3321613913d18448703fe7725
 file method4.arj 1a34f6e37ec2f367c0ccbbf08aadf3c2719816983b9cfb1f54a41812c7c457a2
 file volume.a01 7e4506cce559d5794e3acc4e10ce0e8f3cbe9c7a7d54bf8168c4032c1d0a0f7d
 file volume.arj bd6f998ef50f9fba646579a9d2d123a2893ca9822826197e413ccf566f0cb168
+entry garbled.arj 5631 05cd6342d22c3a57bcc2977728065fbba2baf0478c138e885210c408eaca22d3 text.txt
 entry method1.arj 5631 05cd6342d22c3a57bcc2977728065fbba2baf0478c138e885210c408eaca22d3 text.txt
 entry method1.arj 2056 42853129740793ed5bd2a5476607bd649e99e3d409a253604d65adf9df7c0f65 noise.bin
 entry method1.arj 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 empty.dat

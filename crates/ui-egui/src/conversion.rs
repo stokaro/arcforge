@@ -488,6 +488,10 @@ impl ArchiveWorkspace {
                     self.ask_conversion_password(request, entry_id, None);
                     return false;
                 }
+                ArchiveError::DamagedOrEncrypted { entry_id, .. } => {
+                    self.ask_conversion_password(request, Some(entry_id), None);
+                    return false;
+                }
                 ArchiveError::WrongPassword { entry_id, evidence } => {
                     self.ask_conversion_password(request, entry_id, Some(Retry::Wrong(evidence)));
                     return false;

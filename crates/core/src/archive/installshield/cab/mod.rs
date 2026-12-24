@@ -796,10 +796,6 @@ pub(super) fn open(
             warnings,
         },
         disabled: Vec::new(),
-        session: Arc::new(MemberSession {
-            source,
-            opened_read: meter.total() - before,
-            format: set,
-        }),
+        session: Arc::new(MemberSession::new(source, set, meter.total() - before)),
     })
 }

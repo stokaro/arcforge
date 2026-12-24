@@ -2972,6 +2972,19 @@
       "test": "verified"
     },
     {
+      "id": "arj/garbled",
+      "provider": "arj-rs",
+      "format": "arj",
+      "source": "tests/fixtures/arj/garbled.arj",
+      "name": "garbled.arj",
+      "password": "secret",
+      "creator": {"name": "arj", "version": "3.10.22", "generator": "research/legacy-archives/make_archives.sh"},
+      "input_sha256": "aefe9e1f28d78aa95e77cd405681e1bb27f09257cc8846b9e8f15fe07d41bb7c",
+      "expected_by": {"name": "arj", "version": "3.10.22"},
+      "entries": [{"id": 0, "path": "text.txt", "kind": "file", "size": 5631, "sha256": "05cd6342d22c3a57bcc2977728065fbba2baf0478c138e885210c408eaca22d3"}],
+      "test": "verified"
+    },
+    {
       "id": "arc/stored",
       "provider": "arc-rs",
       "format": "arc",
@@ -3081,6 +3094,22 @@
         {"id": 0, "path": "text.txt", "kind": "file", "size": 5631, "sha256": "05cd6342d22c3a57bcc2977728065fbba2baf0478c138e885210c408eaca22d3"},
         {"id": 1, "path": "noise.bin", "kind": "file", "size": 2056, "sha256": "3f8a4d5005428209fa3d03975b9cc89798af8e6961f560bde5ca72472d2d8ae0"},
         {"id": 2, "path": "mixed.txt", "kind": "file", "size": 61912, "sha256": "d32c38223e006c1977f554d66282e5883390cf18eb8b8e2c8cfd7e0a0a29187d"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "arc/garbled",
+      "provider": "arc-rs",
+      "format": "arc",
+      "source": "tests/fixtures/arc/garbled.arc",
+      "name": "garbled.arc",
+      "password": "secret",
+      "creator": {"name": "arc", "version": "5.21q", "generator": "research/legacy-archives/make_arc.sh"},
+      "input_sha256": "2d82c0bdb632dc9bf1cf1b08084a12d366e37062bf7233c0be7b1059e48d877a",
+      "expected_by": {"name": "arc", "version": "5.21q"},
+      "entries": [
+        {"id": 0, "path": "mixed.txt", "kind": "file", "size": 61912, "sha256": "d32c38223e006c1977f554d66282e5883390cf18eb8b8e2c8cfd7e0a0a29187d"},
+        {"id": 1, "path": "text.txt", "kind": "file", "size": 5631, "sha256": "05cd6342d22c3a57bcc2977728065fbba2baf0478c138e885210c408eaca22d3"}
       ],
       "test": "verified"
     },
@@ -5412,8 +5441,8 @@
       "source": "tests/fixtures/arj/garbled.arj",
       "source_sha256": "aefe9e1f28d78aa95e77cd405681e1bb27f09257cc8846b9e8f15fe07d41bb7c",
       "password": "wrong",
-      "expect": {"operation": "read_stream", "error": "unsupported", "listed": 1, "fails": ["text.txt"]},
-      "note": "A garbled file is refused by name, with a password as without one."
+      "expect": {"operation": "read_stream", "error": "wrong_password", "listed": 1, "fails": ["text.txt"]},
+      "note": "The header says that text.txt is garbled. ARJ has no value to check the password with, so the file fails its CRC-32."
     },
     {
       "id": "arj/method1/path_traversal",
@@ -5513,8 +5542,8 @@
       "source_sha256": "2d82c0bdb632dc9bf1cf1b08084a12d366e37062bf7233c0be7b1059e48d877a",
       "name": "garbled.arc",
       "password": "wrong",
-      "expect": {"operation": "read_stream", "error": "invalid_archive", "listed": 2, "fails": ["mixed.txt"]},
-      "note": "The format does not say that mixed.txt has a password, so it fails its CRC-16."
+      "expect": {"operation": "read_stream", "error": "wrong_password", "listed": 2, "fails": ["mixed.txt"]},
+      "note": "The format does not say that mixed.txt has a password. It matches its CRC-16 neither with the password nor without one. text.txt has none and is read."
     },
     {
       "id": "chm/pages/truncated",

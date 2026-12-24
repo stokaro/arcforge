@@ -731,6 +731,17 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         RecoveryData::default()
     }
 
+    /// Whether an entry without a mark of encryption did not decode without
+    /// a password, so that the user can be asked for one before it is read
+    /// again.
+    fn may_need_password(&self, _entry: EntryId) -> bool {
+        false
+    }
+
+    /// The user was asked for such a password. The next read of the entry
+    /// goes on without one if none was given.
+    fn password_was_asked(&self) {}
+
     /// Drop a password that reading an entry has shown to be wrong, so the
     /// next read asks again. A password that opened encrypted headers is
     /// right and stays.
@@ -2309,6 +2320,19 @@ impl ArchiveSnapshot {
     /// needs its record, Archive > Rebuild Volumes a volume set.
     pub fn recovery_data(&self) -> RecoveryData {
         self.session.recovery_data()
+    }
+
+    /// Whether `entry` failed to decode in a format that does not mark
+    /// encrypted entries, so that a password may be missing.
+    pub fn may_need_password(&self, entry: EntryId) -> bool {
+        self.session.may_need_password(entry)
+    }
+
+    /// The user was asked for the password that [`Self::may_need_password`]
+    /// suggests. Without one the entry is read as it is, until it fails
+    /// again.
+    pub fn password_was_asked(&self) {
+        self.session.password_was_asked();
     }
 
     /// Forget a password that an entry read has shown to be wrong; see

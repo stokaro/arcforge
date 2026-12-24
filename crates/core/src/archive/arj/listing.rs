@@ -2,10 +2,11 @@
 //! decoded one at a time later.
 
 use std::collections::BTreeSet;
-use std::io::{Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom};
 use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
+use zeroize::Zeroizing;
 
 use super::format::{
     Body, FLAG_GARBLED, FLAG_PATHSYM, FLAG_VOLUME, HOST_MSDOS, HOST_OS2, Header, Headers, Next,
@@ -13,6 +14,7 @@ use super::format::{
 };
 use super::{FORMAT, METHODS, decode, invalid};
 use crate::archive::derived::dos_time;
+use crate::archive::members::keys::{Protection, Xor};
 use crate::archive::members::window::WINDOW;
 use crate::archive::members::{
     CHUNK, Costs, Decoded, MemberFormat, MemberSession, comment, entries, hex,
@@ -22,15 +24,18 @@ use crate::archive::registry::{ArchiveContents, OpenedArchive};
 use crate::archive::source::{ReadMeter, ReadSource};
 use crate::archive::tar::part;
 use crate::archive::{
-    ArchiveEntry, ArchiveError, ArchiveLimits, CancellationToken, EntryChecksum, EntryFacts,
-    EntryId, EntryKind, FilenamePolicy, FormatDetail, ModifiedTime, OpenPhase, OpenProgress,
-    OpenProgressSink, ProviderMetadataProperties, UnsupportedLayout,
+    ArchiveEntry, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken, EntryChecksum,
+    EntryFacts, EntryId, EntryKind, FilenamePolicy, FormatDetail, ModifiedTime, OpenPhase,
+    OpenProgress, OpenProgressSink, ProviderMetadataProperties, UnsupportedLayout,
 };
 
 /// The newest version of ARJ a file may need. ARJ 3.10, whose files the
 /// reader was compared with, calls itself version 11 and needs version 1
 /// for everything it writes with methods 0 to 4.
 const NEWEST_VERSION: u8 = 11;
+/// The newest encryption version that is ARJ's own garbling. Later ones are
+/// GOST 28147-89.
+const GARBLED_VERSION: u8 = 1;
 
 #[derive(Debug)]
 pub(super) struct File {
@@ -58,8 +63,9 @@ impl File {
     }
 }
 
-/// Why ArcForge does not read the file of `body`.
-fn refusal(body: &Body) -> Option<String> {
+/// Why ArcForge does not read the file of `body`. `encryption` is the version
+/// that the main header has.
+fn refusal(body: &Body, encryption: u8) -> Option<String> {
     let has_data = body.packed() != 0 || body.size() != 0;
     match body.file_type() {
         TYPE_BINARY | TYPE_TEXT => {}
@@ -67,8 +73,10 @@ fn refusal(body: &Body) -> Option<String> {
         TYPE_DIRECTORY => return Some("ARJ folders with data of their own are not read".into()),
         other => return Some(format!("ARJ files of type {other} are not read")),
     }
-    if body.flags() & FLAG_GARBLED != 0 && body.packed() > 0 {
-        return Some("the file is encrypted (garbled), and ArcForge does not decrypt ARJ".into());
+    if body.flags() & FLAG_GARBLED != 0 && body.packed() > 0 && encryption > GARBLED_VERSION {
+        return Some(format!(
+            "the file is encrypted with GOST (ARJ encryption version {encryption}), which ArcForge does not read"
+        ));
     }
     if body.needs_version() > NEWEST_VERSION {
         return Some(format!(
@@ -133,6 +141,7 @@ impl Archive {
                 main.body.needs_version()
             )));
         }
+        let encryption = main.body.encryption_version();
         let mut archive = Self {
             main: main.body,
             files: Vec::new(),
@@ -194,7 +203,7 @@ impl Archive {
                 _ => archive.files.push(File {
                     at: header_at,
                     data_at: end,
-                    refusal: refusal(&body),
+                    refusal: refusal(&body, encryption),
                     body,
                     extended,
                 }),
@@ -211,6 +220,29 @@ impl Archive {
 
     fn file(&self, id: EntryId) -> Option<&File> {
         usize::try_from(id).ok().and_then(|id| self.files.get(id))
+    }
+
+    /// Decode a file from `packed`, which gives its data without encryption.
+    fn unpack(
+        file: &File,
+        packed: &mut dyn Read,
+        output: &mut dyn Decoded,
+    ) -> Result<(), ArchiveError> {
+        let mut crc = crc32fast::Hasher::new();
+        decode::unpack(
+            file.body.method(),
+            packed,
+            u64::from(file.body.packed()),
+            u64::from(file.body.size()),
+            &mut |bytes| {
+                crc.update(bytes);
+                output.take(bytes)
+            },
+        )?;
+        if crc.finalize() != file.body.crc() {
+            return Err(invalid("a file does not match its CRC-32"));
+        }
+        Ok(())
     }
 
     /// The security envelope that follows the end mark, when what is there
@@ -416,6 +448,7 @@ fn entry(file: &File, id: EntryId, policy: &FilenamePolicy) -> ArchiveEntry {
 impl MemberFormat for Archive {
     const NAME: &'static str = "ARJ";
     const CHECKSUMS: bool = true;
+    const PASSWORDS: bool = true;
     type State = ();
 
     fn costs(&self, id: EntryId) -> Option<Costs> {
@@ -450,21 +483,36 @@ impl MemberFormat for Archive {
             return Ok(());
         }
         reader.seek(SeekFrom::Start(file.data_at))?;
-        let mut crc = crc32fast::Hasher::new();
-        decode::unpack(
-            file.body.method(),
-            reader,
-            u64::from(file.body.packed()),
-            u64::from(file.body.size()),
-            &mut |bytes| {
-                crc.update(bytes);
-                output.take(bytes)
-            },
-        )?;
-        if crc.finalize() != file.body.crc() {
-            return Err(invalid("a file does not match its CRC-32"));
+        Self::unpack(file, reader, output)
+    }
+
+    fn protection(&self, id: EntryId) -> Protection {
+        match self.file(id) {
+            Some(file) if file.is_encrypted() && file.refusal.is_none() => Protection::Encrypted,
+            _ => Protection::None,
         }
-        Ok(())
+    }
+
+    /// ARJ garbles the packed data: each byte of the password, plus one byte
+    /// that the header has, is combined with it by XOR.
+    fn decrypt(
+        &self,
+        id: EntryId,
+        password: &ArchivePassword,
+        (): &mut (),
+        reader: &mut BudgetReader,
+        output: &mut dyn Decoded,
+    ) -> Result<(), ArchiveError> {
+        let file = self.file(id).ok_or(ArchiveError::EntryNotFound(id))?;
+        reader.check()?;
+        reader.seek(SeekFrom::Start(file.data_at))?;
+        let modifier = file.body.password_modifier();
+        let key = password
+            .expose()
+            .iter()
+            .map(|byte| byte.wrapping_add(modifier))
+            .collect::<Vec<_>>();
+        Self::unpack(file, &mut Xor::new(reader, Zeroizing::new(key)), output)
     }
 
     fn properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
@@ -551,6 +599,7 @@ pub(super) fn open(
     policy: &FilenamePolicy,
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
+    password: Option<&ArchivePassword>,
     progress: &OpenProgressSink,
 ) -> Result<OpenedArchive, ArchiveError> {
     cancel.check()?;
@@ -575,10 +624,8 @@ pub(super) fn open(
         metadata_revision,
         contents,
         disabled: Vec::new(),
-        session: Arc::new(MemberSession {
-            source,
-            opened_read: reader.bytes_read(),
-            format: archive,
-        }),
+        session: Arc::new(
+            MemberSession::new(source, archive, reader.bytes_read()).with_password(password),
+        ),
     })
 }

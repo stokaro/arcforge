@@ -96,6 +96,10 @@ impl Body {
     pub fn file_type(&self) -> u8 {
         self.fixed[6]
     }
+    /// What is added to each byte of the password of a garbled file.
+    pub fn password_modifier(&self) -> u8 {
+        self.fixed[7]
+    }
     /// The time of the file, or when the archive was made: the raw field,
     /// see [`Self::unix_times`].
     pub fn time(&self) -> u32 {

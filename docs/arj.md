@@ -33,15 +33,25 @@ more, and the header is checked when the archive opens.
   are ASCII or UTF-8. In another encoding, only their bytes are given.
 - A **text file**, which ARJ marks as such, keeps the line ends it was stored
   with. The `arj` program would change them to those of its system.
+- **Files with a password**, which ARJ calls garbled. They are listed as
+  encrypted. ArcForge asks for the password when it reads the first one and
+  keeps it until the archive closes; `afc` takes it with `--ask-password` or
+  `--password-stdin`. ARJ has no value to check a password with. A wrong one
+  shows as a file that does not match its CRC-32, so the message says that the
+  password is wrong or the file is damaged. The encryption is weak: it repeats
+  the password over the data.
 - Info also shows the host system, the method, and the version of ARJ that
   wrote the archive and that a file needs. Extended headers are counted and
   skipped.
 
 ## What is not read
 
-- **Encrypted files**, which ARJ calls garbled. They are listed as encrypted,
-  and reading one gives an error that says so. An extraction leaves them out
-  and reports them; the other files are extracted.
+- **Files encrypted with GOST**, which later versions of ARJ offer beside
+  garbling. Such a file is named and left out, and the others are read. ARJ
+  3.10 crashed when it was asked to write one, and no other archive was found
+  to test a reader with.
+- **Passwords with letters outside ASCII** can fail. ArcForge uses them as
+  UTF-8, and old programs used the code page of their system.
 - **Archives in volumes** (`name.arj`, `name.a01`, `name.a02` and so on). A
   volume does not open, and the message says what it is. One volume listed
   alone would look like a complete archive while files are missing or cut.
@@ -53,7 +63,7 @@ more, and the header is checked when the archive opens.
 - The **security envelope** at the end of an archive is named and not
   checked. Recovery data (ARJ-PROTECT) is not used.
 
-The first two and self-extracting programs are open work in the
+Volumes and self-extracting programs are open work in the
 [research](research/legacy-archives.md#follow-up-work). ArcForge does not
 create or change ARJ archives.
 
@@ -81,8 +91,9 @@ it has ends with an error where the data ends.
 `tests/fixtures/arj` holds archives that ARJ 3.10.22 of Debian wrote from
 data that `research/legacy-archives/make_archives.sh` makes. Its manifest has
 the checksums of the archives and of the files in them. They equal what `arj`
-and 7-Zip 25.01 extract. The conformance tests hold ArcForge to the same
-list. Archives with hostile names, wrong lengths and other methods are built
+and 7-Zip 25.01 extract; `garbled.arj` was compared with `arj` alone, because
+7-Zip takes no password for ARJ. The conformance tests hold ArcForge to the
+same list. Archives with hostile names, wrong lengths and other methods are built
 in `crates/core/src/archive/arj/tests.rs`, and one test changes single bytes
 of each fixture.
 

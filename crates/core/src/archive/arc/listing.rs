@@ -2,16 +2,18 @@
 //! decoded one at a time later.
 
 use std::collections::BTreeSet;
-use std::io::{Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom};
 use std::sync::Arc;
 
 use delharc::crc::Crc16;
 use sha2::{Digest, Sha256};
+use zeroize::Zeroizing;
 
 use super::format::{ARCHIVE_INFO, FOLDER, Header, Headers, Next};
 use super::{FORMAT, decode, invalid, method_name};
 use crate::archive::container::ChecksumAlgorithm;
 use crate::archive::derived::dos_time;
+use crate::archive::members::keys::{Protection, Xor};
 use crate::archive::members::{
     CHUNK, Costs, Decoded, MemberFormat, MemberSession, comment, entries, hex,
 };
@@ -20,9 +22,9 @@ use crate::archive::registry::{ArchiveContents, OpenedArchive};
 use crate::archive::source::{ReadMeter, ReadSource};
 use crate::archive::tar::part;
 use crate::archive::{
-    ArchiveEntry, ArchiveError, ArchiveLimits, CancellationToken, EntryChecksum, EntryFacts,
-    EntryId, EntryKind, FilenamePolicy, FormatDetail, ModifiedTime, OpenPhase, OpenProgress,
-    OpenProgressSink, ProviderMetadataProperties,
+    ArchiveEntry, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken, EntryChecksum,
+    EntryFacts, EntryId, EntryKind, FilenamePolicy, FormatDetail, ModifiedTime, OpenPhase,
+    OpenProgress, OpenProgressSink, ProviderMetadataProperties,
 };
 
 /// Folders of ARC 6 inside one another.
@@ -47,6 +49,21 @@ impl File {
 
     fn method(&self) -> Option<&'static str> {
         method_name(self.header.method)
+    }
+
+    /// Whether a password can be why the file does not match its checksum.
+    /// No password changes the sizes of a stored file.
+    fn can_have_password(&self) -> bool {
+        let Header {
+            method,
+            packed,
+            size,
+            ..
+        } = self.header;
+        self.refusal.is_none()
+            && !self.is_directory()
+            && packed > 0
+            && !(matches!(method, 1 | 2) && packed != size)
     }
 }
 
@@ -251,6 +268,29 @@ impl Archive {
         usize::try_from(id).ok().and_then(|id| self.files.get(id))
     }
 
+    /// Decode a file from `packed`, which gives its data without a password.
+    fn unpack(
+        file: &File,
+        packed: &mut dyn Read,
+        output: &mut dyn Decoded,
+    ) -> Result<(), ArchiveError> {
+        let mut crc = Crc16::default();
+        decode::unpack(
+            file.header.method,
+            packed,
+            u64::from(file.header.packed),
+            u64::from(file.header.size),
+            &mut |bytes| {
+                crc.digest(bytes);
+                output.take(bytes)
+            },
+        )?;
+        if crc.sum16() != file.header.crc {
+            return Err(invalid("a file does not match its CRC-16"));
+        }
+        Ok(())
+    }
+
     fn warnings(&self) -> Vec<String> {
         let damage = self
             .damage
@@ -353,6 +393,7 @@ fn entry(file: &File, id: EntryId, policy: &FilenamePolicy) -> ArchiveEntry {
 impl MemberFormat for Archive {
     const NAME: &'static str = "ARC";
     const CHECKSUMS: bool = true;
+    const PASSWORDS: bool = true;
     type State = ();
 
     fn costs(&self, id: EntryId) -> Option<Costs> {
@@ -397,21 +438,31 @@ impl MemberFormat for Archive {
             return Ok(());
         }
         reader.seek(SeekFrom::Start(file.data_at))?;
-        let mut crc = Crc16::default();
-        decode::unpack(
-            file.header.method,
-            reader,
-            u64::from(file.header.packed),
-            u64::from(file.header.size),
-            &mut |bytes| {
-                crc.digest(bytes);
-                output.take(bytes)
-            },
-        )?;
-        if crc.sum16() != file.header.crc {
-            return Err(invalid("a file does not match its CRC-16"));
+        Self::unpack(file, reader, output)
+    }
+
+    /// ARC writes no mark for a file with a password.
+    fn protection(&self, id: EntryId) -> Protection {
+        match self.file(id) {
+            Some(file) if file.can_have_password() => Protection::Unmarked,
+            _ => Protection::None,
         }
-        Ok(())
+    }
+
+    /// The packed data is combined by XOR with the password in capitals.
+    fn decrypt(
+        &self,
+        id: EntryId,
+        password: &ArchivePassword,
+        (): &mut (),
+        reader: &mut BudgetReader,
+        output: &mut dyn Decoded,
+    ) -> Result<(), ArchiveError> {
+        let file = self.file(id).ok_or(ArchiveError::EntryNotFound(id))?;
+        reader.check()?;
+        reader.seek(SeekFrom::Start(file.data_at))?;
+        let key = Zeroizing::new(password.expose().to_ascii_uppercase());
+        Self::unpack(file, &mut Xor::new(reader, key), output)
     }
 
     fn properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
@@ -462,6 +513,7 @@ pub(super) fn open(
     policy: &FilenamePolicy,
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
+    password: Option<&ArchivePassword>,
     progress: &OpenProgressSink,
 ) -> Result<OpenedArchive, ArchiveError> {
     cancel.check()?;
@@ -486,10 +538,8 @@ pub(super) fn open(
         metadata_revision,
         contents,
         disabled: Vec::new(),
-        session: Arc::new(MemberSession {
-            source,
-            opened_read: reader.bytes_read(),
-            format: archive,
-        }),
+        session: Arc::new(
+            MemberSession::new(source, archive, reader.bytes_read()).with_password(password),
+        ),
     })
 }

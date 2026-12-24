@@ -133,7 +133,9 @@ impl From<ArchiveError> for Error {
             | ArchiveError::FolderNotGranted { .. }
             | ArchiveError::InputUnavailable { .. }
             | ArchiveError::SaveNotPublished { .. } => ErrorCode::Io,
-            ArchiveError::InvalidArchive(_) => ErrorCode::InvalidArchive,
+            ArchiveError::InvalidArchive(_) | ArchiveError::DamagedOrEncrypted { .. } => {
+                ErrorCode::InvalidArchive
+            }
             ArchiveError::Unsupported(_)
             | ArchiveError::UnsupportedLayout(_)
             | ArchiveError::InterpretationRequired { .. } => ErrorCode::Unsupported,

@@ -70,23 +70,83 @@ fn arj_archives_list_test_and_extract_what_was_packed() {
     }
 }
 
+/// A garbled ARJ file and an ARC file with a password take it from standard
+/// input, as every other format does.
 #[test]
-fn arj_encrypted_files_and_volumes_say_what_they_are() {
-    let fixture = Fixture::new();
-    let garbled = old_fixture("arj", "garbled.arj");
-    let listed = success(cli("list", &garbled, &["--json"]));
-    let warning = listed["data"]["entries"][0]["warnings"][0]
-        .as_str()
-        .unwrap();
-    assert!(warning.contains("encrypted (garbled)"), "{warning}");
-    let extracted = extract(&garbled, &fixture.0.join("out"), &[]);
-    assert_eq!(extracted.status.code(), Some(11));
-    let report: Value = serde_json::from_slice(&extracted.stdout).unwrap();
-    let skipped = &report["data"]["report"]["skipped"][0];
-    assert_eq!(skipped["path"], "text.txt", "{report}");
-    assert_eq!(skipped["reason"], "not_read", "{report}");
-    assert!(!fixture.0.join("out/text.txt").exists());
+fn arj_and_arc_files_with_a_password_need_the_right_one() {
+    for (folder, name, encrypted, missing, hint) in [
+        (
+            "arj",
+            "garbled.arj",
+            "text.txt",
+            15,
+            "is encrypted and needs a password",
+        ),
+        (
+            "arc",
+            "garbled.arc",
+            "mixed.txt",
+            4,
+            "is damaged or has a password",
+        ),
+    ] {
+        let fixture = Fixture::new();
+        let path = old_fixture(folder, name);
+        let read = |flags: &[&str], input: &str| {
+            let flags = [&["--entry", "0"], flags].concat();
+            super::passwords::archive_command("preview", &path, &flags, input)
+        };
+        let listed = success(cli("list", &path, &["--json"]));
+        let first = &listed["data"]["entries"][0]["name"]["display"];
+        assert_eq!(first, encrypted, "{listed}");
 
+        let none = read(&[], "");
+        let message = String::from_utf8(none.stderr).unwrap();
+        assert_eq!(none.status.code(), Some(missing), "{message}");
+        assert!(message.contains(hint), "{message}");
+        assert!(message.contains("--password-stdin"), "{message}");
+        let wrong = read(&["--password-stdin"], "wrong\n");
+        assert_eq!(wrong.status.code(), Some(14));
+        assert!(wrong.stdout.is_empty(), "a wrong password gives no data");
+
+        let out = fixture.0.join("wrong");
+        let refused = super::passwords::archive_command(
+            "extract",
+            &path,
+            &["--password-stdin", "--output", out.to_str().unwrap()],
+            "wrong\n",
+        );
+        // As for 7z, the data shows that the password is wrong.
+        assert_eq!(refused.status.code(), Some(4), "{refused:?}");
+        let message = String::from_utf8(refused.stderr).unwrap();
+        assert!(message.contains("the password is wrong"), "{message}");
+        assert_eq!(fs::metadata(out.join(encrypted)).unwrap().len(), 0);
+
+        let tested = super::passwords::archive_command(
+            "test",
+            &path,
+            &["--json", "--password-stdin"],
+            "secret\n",
+        );
+        let tested = success(tested);
+        assert_eq!(tested["data"]["report"]["damaged"], 0, "{tested}");
+        let out = fixture.0.join("out");
+        let done = super::passwords::archive_command(
+            "extract",
+            &path,
+            &["--password-stdin", "--output", out.to_str().unwrap()],
+            "secret\n",
+        );
+        assert!(done.status.success(), "{done:?}");
+        for (size, digest, file) in recorded(folder, name) {
+            let bytes = fs::read(out.join(&file)).unwrap();
+            assert_eq!((bytes.len() as u64, sha256(&bytes)), (size, digest));
+        }
+    }
+}
+
+#[test]
+fn arj_volumes_say_what_they_are() {
     for name in ["volume.arj", "volume.a01"] {
         let failed = cli("list", &old_fixture("arj", name), &[]);
         assert!(!failed.status.success());

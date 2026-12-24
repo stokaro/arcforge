@@ -75,7 +75,9 @@ impl PreviewFailure {
             ArchiveError::LimitExceeded(_) | ArchiveError::MemoryNeeded { .. } => {
                 Self::Limit(PreviewLimit::Source)
             }
-            ArchiveError::InvalidArchive(_) => Self::Corrupt,
+            ArchiveError::InvalidArchive(_) | ArchiveError::DamagedOrEncrypted { .. } => {
+                Self::Corrupt
+            }
             // A preview never supplies a password, so a wrong one means the
             // provider tried an empty or remembered one: either way the
             // archive needs a password the preview does not ask for.

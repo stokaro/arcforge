@@ -465,18 +465,31 @@ pub(super) struct OpenAttempt {
     pub source: Source,
 }
 
-/// Whether reading `entries` of `document` needs a password first.
+/// Whether to ask for a password before reading `entries` of `document`: one
+/// is encrypted, or one did not decode in a format that does not mark
+/// encrypted files.
 pub(super) fn needed<'a>(
     document: &PreparedDocument,
     mut entries: impl Iterator<Item = &'a arcforge_core::archive::ArchiveEntry>,
 ) -> bool {
-    document.snapshot.password_status() == PasswordStatus::Missing
-        && entries.any(|entry| entry.encrypted && !entry.is_directory)
+    let missing = document.snapshot.password_status() == PasswordStatus::Missing;
+    entries.any(|entry| {
+        !entry.is_directory
+            && (missing && entry.encrypted || document.snapshot.may_need_password(entry.id))
+    })
 }
 
-/// Whether reading the entry `id` needs a password first.
+/// Whether to ask for a password before reading the entry `id`.
 pub(super) fn needed_for(document: &PreparedDocument, id: EntryId) -> bool {
     needed(document, document.entry(id).into_iter())
+}
+
+/// Whether the entry `id` is encrypted and cannot be read yet.
+pub(super) fn locked(document: &PreparedDocument, id: EntryId) -> bool {
+    document.snapshot.password_status() == PasswordStatus::Missing
+        && document
+            .entry(id)
+            .is_some_and(|entry| entry.encrypted && !entry.is_directory)
 }
 
 impl Purpose {
@@ -497,6 +510,14 @@ impl Purpose {
                 self.name(),
                 "Its list of files is encrypted. ArcForge keeps the password only while the archive is open in this window.",
             ),
+            Self::Unlock { document, .. }
+                if document.snapshot.password_status() == PasswordStatus::Unmarked =>
+            {
+                (
+                    self.name(),
+                    "A file in it does not match its checksum. It is damaged, or it has a password: the archive does not say which. ArcForge keeps the password until you close the archive.",
+                )
+            }
             // Only the comment is encrypted: a save writes it again.
             Self::Unlock { document, .. }
                 if !document
@@ -609,6 +630,9 @@ impl ArchiveWorkspace {
             return;
         }
         let name = purpose.name();
+        if let Purpose::Unlock { document, .. } = &purpose {
+            document.snapshot.password_was_asked();
+        }
         if self.native_passwords.is_none() {
             self.status = format!("“{name}” needs its password.");
             self.error = Some(

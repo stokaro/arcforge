@@ -413,11 +413,7 @@ impl Opening<'_> {
                 warnings: setup.warnings.clone(),
             },
             disabled: Vec::new(),
-            session: Arc::new(MemberSession {
-                source: self.source,
-                format: setup,
-                opened_read,
-            }),
+            session: Arc::new(MemberSession::new(self.source, setup, opened_read)),
         })
     }
 }

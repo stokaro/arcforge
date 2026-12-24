@@ -869,6 +869,7 @@ fn recognize(head: &[u8]) -> Content {
         (b"070702", "CPIO"),
         (b"070707", "CPIO"),
         (b"\x60\xea", "ARJ"),
+        (b"ArC\x01", "FreeArc"),
         (b"StuffIt!", "StuffIt X"),
         (b"StuffIt?", "StuffIt X"),
         (b"ITSF", "CHM"),
@@ -1094,6 +1095,11 @@ mod tests {
             OpenFailure::UnsupportedFormat {
                 format: "StuffIt X"
             }
+        );
+        // It has the extension of ARC, which ArcForge opens.
+        assert_eq!(
+            failure(b"ArC\x01rest", unrecognized()),
+            OpenFailure::UnsupportedFormat { format: "FreeArc" }
         );
         let planned = OpenFailure::UnsupportedFormat {
             format: "StuffIt X",

@@ -1726,7 +1726,7 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
             "name":"arj-rs",
             "operations":["list","info","preview","reinterpret_names","extract","test","hash"],
             "write":false,
-            "encrypted_content":false,
+            "encrypted_content":true,
         }, {
             "name":"chm-rs",
             "operations":["list","info","preview","extract","test","hash"],
@@ -1756,7 +1756,7 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
             "name":"arc-rs",
             "operations":["list","info","preview","reinterpret_names","extract","test","hash"],
             "write":false,
-            "encrypted_content":false,
+            "encrypted_content":true,
         }],
     }});
     validate_smoke_output(2, &serde_json::to_vec(&doctor)?)?;

@@ -105,7 +105,7 @@ impl Record {
         if self.encrypted {
             return refused(
                 format!(
-                    "The {name} is encrypted. ArcForge does not read encrypted StuffIt archives."
+                    "The {name} is encrypted. No usable description of the encryption of StuffIt was found, so ArcForge cannot read it."
                 ),
                 false,
             );

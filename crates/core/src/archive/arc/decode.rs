@@ -8,7 +8,6 @@ use super::invalid;
 use crate::archive::ArchiveError;
 use crate::archive::members::CHUNK;
 use crate::archive::members::window::Sink;
-use crate::archive::provider::BudgetReader;
 use crate::archive::stream::{StreamFailure, lzw};
 
 /// More than a decoder holds: the largest tables of `compress`, its longest
@@ -28,7 +27,7 @@ fn bad(problem: &'static str) -> io::Error {
 
 /// The packed bytes of one file.
 struct Packed<'a> {
-    reader: &'a mut BudgetReader,
+    reader: &'a mut dyn Read,
     left: u64,
 }
 
@@ -341,7 +340,7 @@ fn compressed(input: &mut Input<'_>, max_bits: u32, output: &mut Output<'_>) -> 
 /// `reader`.
 pub(super) fn unpack(
     method: u8,
-    reader: &mut BudgetReader,
+    reader: &mut dyn Read,
     packed: u64,
     size: u64,
     sink: Sink<'_>,

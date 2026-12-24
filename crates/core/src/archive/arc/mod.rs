@@ -1,7 +1,8 @@
 //! Classic ARC archives (#1048): the files of methods 1 to 9, each decoded
 //! on its own. Names have no recorded encoding, so the user can choose one.
-//! The methods of PAK are named and not read. `docs/arc.md` records the
-//! choices and the limits.
+//! The methods of PAK are named and not read. Nothing in ARC marks a file
+//! with a password, so one that does not match its checksum can have one.
+//! `docs/arc.md` records the choices and the limits.
 
 use std::sync::Arc;
 
@@ -74,7 +75,7 @@ impl ArchiveProvider for ArcProvider {
                 extraction_compression: METHODS.map(String::from).to_vec(),
                 write_compression: Vec::new(),
                 write_encryption: Vec::new(),
-                encrypted_content: false,
+                encrypted_content: true,
                 encrypted_headers: false,
                 multi_disk: false,
                 solid_streams: false,
@@ -209,9 +210,9 @@ impl ArchiveProvider for ArcProvider {
         policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
-        _password: Option<&ArchivePassword>,
+        password: Option<&ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
-        listing::open(source, meter, policy, limits, cancel, progress)
+        listing::open(source, meter, policy, limits, cancel, password, progress)
     }
 }

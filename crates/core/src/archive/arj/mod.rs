@@ -1,7 +1,8 @@
 //! ARJ archives (#994): the files of methods 0 to 4, each decoded on its
 //! own. Names have no recorded encoding, so the user can choose one. A
-//! garbled file is refused by name, and so is an archive in volumes.
-//! `docs/arj.md` records the choices and the limits.
+//! garbled file is read with its password; one that GOST encrypts is refused
+//! by name, and so is an archive in volumes. `docs/arj.md` records the
+//! choices and the limits.
 
 use std::sync::Arc;
 
@@ -59,7 +60,7 @@ impl ArchiveProvider for ArjProvider {
                 extraction_compression: METHODS.map(String::from).to_vec(),
                 write_compression: Vec::new(),
                 write_encryption: Vec::new(),
-                encrypted_content: false,
+                encrypted_content: true,
                 encrypted_headers: false,
                 multi_disk: false,
                 solid_streams: false,
@@ -170,10 +171,9 @@ impl ArchiveProvider for ArjProvider {
         policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
-        // A garbled file is refused with a password as without one.
-        _password: Option<&ArchivePassword>,
+        password: Option<&ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
-        listing::open(source, meter, policy, limits, cancel, progress)
+        listing::open(source, meter, policy, limits, cancel, password, progress)
     }
 }

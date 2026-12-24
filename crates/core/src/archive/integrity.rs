@@ -597,6 +597,9 @@ fn verdict(error: ArchiveError) -> Result<EntryVerdict, Stop> {
         ArchiveError::WrongPassword { evidence, .. } => EntryVerdict::WrongPassword { evidence },
         ArchiveError::Unsupported(reason) => EntryVerdict::Unsupported { reason },
         ArchiveError::InvalidArchive(reason) => EntryVerdict::Damaged { reason },
+        ArchiveError::DamagedOrEncrypted { problem, .. } => EntryVerdict::Damaged {
+            reason: format!("it is damaged, or it has a password that was not given: {problem}"),
+        },
         ArchiveError::Io(reason) => EntryVerdict::Unreadable { reason },
         other => EntryVerdict::Unreadable {
             reason: other.to_string(),

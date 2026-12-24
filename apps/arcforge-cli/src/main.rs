@@ -36,14 +36,14 @@ use arcforge_core::archive::{
     ExtractionStatus, FilenamePolicy, InputAction, InputFilter, InputLimits, InputPlan,
     InputRequest, IntegrityMode, InventoryError, ListingLimits, ListingRequest, ListingScope,
     MemoryLimit, MetadataAction, MetadataPolicy, MetadataScope, NameProblem, NameState, NewFolders,
-    OpenRequest, OutputAction, PasswordChange, PasswordStatus, PlanSummary, Publication,
-    RenameTarget, RewriteMetadataPreview, SaveTarget, SidecarPolicy, SidecarReference, StagedFiles,
-    StreamLimits, StreamedExtraction, TraversalBudget, archive_properties, builtin_registry,
-    check_apple_double, container_listing, diagnose_open, entry_properties, escape_display,
-    escape_message, export_entry, export_listing_with_progress, extract_archive_streaming,
-    extract_archive_with, plan_copy, plan_inputs, plan_move, plan_new_folder, plan_rename,
-    preview_archive_rewrite, preview_entry, preview_extraction_with_progress,
-    scan_entries_with_progress, supports_zip_removal, write_archive_inventory,
+    OpenRequest, OutputAction, PasswordChange, PlanSummary, Publication, RenameTarget,
+    RewriteMetadataPreview, SaveTarget, SidecarPolicy, SidecarReference, StagedFiles, StreamLimits,
+    StreamedExtraction, TraversalBudget, archive_properties, builtin_registry, check_apple_double,
+    container_listing, diagnose_open, entry_properties, escape_display, escape_message,
+    export_entry, export_listing_with_progress, extract_archive_streaming, extract_archive_with,
+    plan_copy, plan_inputs, plan_move, plan_new_folder, plan_rename, preview_archive_rewrite,
+    preview_entry, preview_extraction_with_progress, scan_entries_with_progress,
+    supports_zip_removal, write_archive_inventory,
 };
 use arcforge_core::{
     ArchiveOperation, Command as CoreCommand, CommandResult, diagnostics, execute,
@@ -2586,7 +2586,7 @@ fn open_with_password(
         || !options.inner.is_empty();
     if uses_password
         && let Some(id) = stored
-        && snapshot.password_status() == PasswordStatus::Missing
+        && snapshot.password_status().takes_password()
         && let Some(password) = preset::system_password(id)
     {
         match snapshot.unlock(&password, None, cancel) {
@@ -2599,7 +2599,7 @@ fn open_with_password(
             Err(error) => return Err(archive_error(error, options.json)),
         }
     }
-    if terminal && uses_password && snapshot.password_status() == PasswordStatus::Missing {
+    if terminal && uses_password && snapshot.password_status().takes_password() {
         let mut wrong = None;
         while attempts < password::TERMINAL_ATTEMPTS {
             attempts += 1;
@@ -2711,7 +2711,7 @@ fn open_inner(
         let reads_data = index + 1 < options.inner.len()
             || reads_entry_data(operation)
             || conversion::opens_encrypted_payload(operation, options);
-        if terminal && reads_data && child.password_status() == PasswordStatus::Missing {
+        if terminal && reads_data && child.password_status().takes_password() {
             let mut wrong = None;
             let mut tries = 0;
             loop {
@@ -3048,6 +3048,10 @@ fn error_hint(error: &ArchiveError) -> Option<String> {
     match error {
         ArchiveError::PasswordRequired { .. } => Some(
             "Give the password with --ask-password, or with --password-stdin in a script.\n"
+                .into(),
+        ),
+        ArchiveError::DamagedOrEncrypted { .. } => Some(
+            "If the file has a password, give it with --ask-password, or with --password-stdin in a script.\n"
                 .into(),
         ),
         ArchiveError::OutputConflicts { .. } => Some(

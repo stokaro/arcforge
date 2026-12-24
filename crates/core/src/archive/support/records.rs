@@ -2394,9 +2394,9 @@ const CHM_FEATURES: &[FeatureRecord] = &[
 const ARJ_FEATURES: &[FeatureRecord] = &[
     feature(
         F::ContentEncryption,
-        S::Unsupported,
+        S::Partial,
         &[],
-        "A garbled (encrypted) file is listed and refused by name. The other files of the archive are read.",
+        "A garbled (encrypted) file is read with the password given once for the session. ARJ has no value to check a password with, so a wrong one shows as a file that does not match its CRC-32. A file encrypted with GOST is named and not read.",
     ),
     feature(
         F::HeaderEncryption,
@@ -2433,9 +2433,9 @@ const ARJ_FEATURES: &[FeatureRecord] = &[
 const ARC_FEATURES: &[FeatureRecord] = &[
     feature(
         F::ContentEncryption,
-        S::Unsupported,
+        S::Partial,
         &[],
-        "The archive does not say which files have a password. Such a file fails its CRC-16, and the message says that it is damaged or has a password.",
+        "The archive does not say which files have a password. A file that does not match its CRC-16 is reported as damaged or with a password, and the password can be given then or when the archive opens.",
     ),
     feature(
         F::HeaderEncryption,
@@ -4067,7 +4067,7 @@ pub const RECORDS: &[FormatRecord] = &[
             package_codec("arj4", "Method 4, without Huffman codes."),
         ],
         pending: &[],
-        boundary: "Archives in one file. Encrypted files, volumes, chapters and self-extracting programs are listed as open work in the [research](research/legacy-archives.md). See [ARJ archives](arj.md).",
+        boundary: "Archives in one file. Files encrypted with GOST, volumes, chapters and self-extracting programs are listed as open work in the [research](research/legacy-archives.md). See [ARJ archives](arj.md).",
     },
     FormatRecord {
         id: "chm",

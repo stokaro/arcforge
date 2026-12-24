@@ -19,9 +19,10 @@ use crate::archive::registry::{
     ArchiveProvider, SignatureRank, open_archive_for_preview, preview_entry,
 };
 use crate::archive::{
-    ArchiveCapability, ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken,
-    DecoderMemory, EntryKind, FilenameChoice, FilenameEncoding, FilenamePolicy, OpenProgressSink,
-    StreamLimits, TestOutcome, UnsupportedLayout,
+    ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot,
+    CancellationToken, DecoderMemory, EntryKind, FilenameChoice, FilenameEncoding, FilenamePolicy,
+    OpenProgressSink, PasswordEvidence, PasswordStatus, StreamLimits, TestOutcome,
+    UnsupportedLayout,
 };
 
 fn fixture(name: &str) -> PathBuf {
@@ -64,6 +65,7 @@ struct Member<'a> {
     flags: u8,
     method: u8,
     kind: u8,
+    modifier: u8,
     time: u32,
     size: u32,
     crc: u32,
@@ -86,6 +88,7 @@ impl<'a> Member<'a> {
             flags: 0,
             method,
             kind: 0,
+            modifier: 0,
             time: 0,
             size: u32::try_from(plain.len()).unwrap(),
             crc: crc32fast::hash(plain),
@@ -113,6 +116,7 @@ impl<'a> Member<'a> {
             self.method,
             self.kind,
         ]);
+        fixed[7] = self.modifier;
         fixed[8..12].copy_from_slice(&self.time.to_le_bytes());
         let packed = u32::try_from(self.packed.len()).unwrap();
         fixed[12..16].copy_from_slice(&packed.to_le_bytes());
@@ -349,34 +353,178 @@ fn arj_is_recognized_by_a_checked_main_header() {
     refused(&broken);
 }
 
+/// `data` as ARJ garbles it: `modifier` is a byte of the file's header.
+fn garble(data: &[u8], password: &[u8], modifier: u8) -> Vec<u8> {
+    data.iter()
+        .zip(password.iter().cycle())
+        .map(|(byte, key)| byte ^ key.wrapping_add(modifier))
+        .collect()
+}
+
 #[test]
-fn arj_encrypted_files_are_refused_by_name_and_others_are_read() {
+fn arj_garbled_files_are_read_with_their_password_only() {
     let garbled = direct("garbled.arj");
     assert_eq!(names(&garbled), ["text.txt"]);
     assert!(garbled.entries[0].encrypted);
-    let error = read(&garbled, 0).unwrap_err();
-    assert!(
-        matches!(&error, ArchiveError::Unsupported(text) if text.contains("encrypted (garbled)")),
-        "{error:?}"
-    );
-    let report = test(&garbled);
-    assert!(
-        !matches!(report.outcome, TestOutcome::Verified),
-        "{report:?}"
-    );
-    assert_eq!(report.damaged, 0, "{report:?}");
+    assert!(garbled.session.extraction_skip(0).is_none());
+    assert_eq!(garbled.password_status(), PasswordStatus::Missing);
+    let password = |snapshot: &ArchiveSnapshot| detail(snapshot, None, "Password");
+    assert_eq!(password(&garbled).as_deref(), Some("Not given"));
 
-    let (_folder, mixed) = opened(&archive(&[
-        Member {
-            flags: GARBLED,
-            ..Member::stored(b"SECRET", b"12345")
-        },
-        Member::stored(b"OPEN", b"open"),
-    ]));
-    assert!(read(&mixed, 0).is_err());
-    assert_eq!(read(&mixed, 1).unwrap(), b"open");
-    assert!(mixed.session.extraction_skip(0).is_some());
-    assert!(mixed.session.extraction_skip(1).is_none());
+    // Without a password.
+    let missing = |error: ArchiveError| {
+        assert!(
+            matches!(error, ArchiveError::PasswordRequired { entry_id: Some(0) }),
+            "{error:?}"
+        );
+    };
+    missing(read(&garbled, 0).unwrap_err());
+    let limits = StreamLimits::user_started();
+    let token = CancellationToken::new();
+    let mut output = Vec::new();
+    missing(copy(&garbled, 0, &limits, &token, &mut output).unwrap_err());
+    assert!(output.is_empty());
+    let report = test(&garbled);
+    assert_eq!((report.damaged, report.bytes_verified), (0, 0));
+
+    // With a wrong one. ARJ has nothing to check it with but the CRC-32.
+    let wrong = |error: ArchiveError| {
+        assert!(
+            matches!(
+                error,
+                ArchiveError::WrongPassword {
+                    entry_id: Some(0),
+                    evidence: PasswordEvidence::Checksum,
+                }
+            ),
+            "{error:?}"
+        );
+    };
+    let given = |text: &str| ArchivePassword::new(text.into()).unwrap();
+    garbled.unlock(&given("Secret"), Some(0), &token).unwrap();
+    assert_eq!(garbled.password_status(), PasswordStatus::Unchecked);
+    wrong(read(&garbled, 0).unwrap_err());
+    wrong(copy(&garbled, 0, &limits, &token, &mut io::sink()).unwrap_err());
+    wrong(
+        garbled
+            .unlock_for_extraction(&given("wrong"), None, &limits, &token)
+            .unwrap_err(),
+    );
+
+    // With the right one.
+    garbled
+        .unlock_for_extraction(&given("secret"), None, &limits, &token)
+        .unwrap();
+    assert_eq!(
+        format!("{:x}", Sha256::digest(read(&garbled, 0).unwrap())),
+        "05cd6342d22c3a57bcc2977728065fbba2baf0478c138e885210c408eaca22d3"
+    );
+    assert_eq!(garbled.password_status(), PasswordStatus::Checked);
+    assert_eq!(test(&garbled).outcome, TestOutcome::Verified);
+    garbled.forget_password();
+    missing(read(&garbled, 0).unwrap_err());
+}
+
+#[test]
+fn arj_garbles_each_method_with_a_key_from_its_header() {
+    let password = "a longer Пароль";
+    let packed = std::fs::read(fixture("method4.arj")).unwrap();
+    let source = direct("method4.arj");
+    let text = &source.entries[0];
+    let packed_size = usize::try_from(text.compressed_size).unwrap();
+    let plain = read(&source, 0).unwrap();
+    // The data of the first file follows its header.
+    let at = packed
+        .windows(9)
+        .position(|bytes| bytes == b"text.txt\0")
+        .unwrap()
+        + 9
+        + 1
+        + 4
+        + 2;
+    let members = [0_u8, 0x35, 0xff].map(|modifier| {
+        (
+            modifier,
+            garble(&packed[at..at + packed_size], password.as_bytes(), modifier),
+            garble(b"stored", password.as_bytes(), modifier),
+        )
+    });
+    let list: Vec<Member> = members
+        .iter()
+        .flat_map(|(modifier, text, stored)| {
+            [
+                Member {
+                    flags: GARBLED,
+                    modifier: *modifier,
+                    ..Member::packed(b"TEXT", 4, text, &plain)
+                },
+                Member {
+                    flags: GARBLED,
+                    modifier: *modifier,
+                    ..Member::packed(b"STORED", 0, stored, b"stored")
+                },
+            ]
+        })
+        .chain([
+            Member::stored(b"OPEN", b"open"),
+            // A file without data needs no password.
+            Member {
+                flags: GARBLED,
+                ..Member::stored(b"EMPTY", b"")
+            },
+        ])
+        .collect();
+    let (_folder, snapshot) = opened(&archive(&list));
+    assert_eq!(read(&snapshot, 6).unwrap(), b"open");
+    assert_eq!(read(&snapshot, 7).unwrap(), b"");
+    let password = ArchivePassword::new(password.into()).unwrap();
+    let limits = StreamLimits::user_started();
+    let token = CancellationToken::new();
+    snapshot
+        .unlock_for_extraction(&password, None, &limits, &token)
+        .unwrap();
+    for id in 0..6 {
+        let expected = if id % 2 == 0 { &plain[..] } else { b"stored" };
+        assert!(read(&snapshot, id).unwrap() == expected, "{id}");
+    }
+    let report = test(&snapshot);
+    assert_eq!(report.outcome, TestOutcome::Verified, "{report:?}");
+}
+
+#[test]
+fn arj_files_encrypted_with_gost_are_named_and_others_are_read() {
+    let mut main = [0_u8; 34];
+    main[..7].copy_from_slice(&[34, 11, 1, 0, 0, 0, 2]);
+    for version in [2, 3, 4] {
+        main[28] = version;
+        let (_folder, mixed) = opened(&archive_with(
+            header(&main, b"TEST.ARJ", b"", &[]),
+            &[
+                Member {
+                    flags: GARBLED,
+                    ..Member::stored(b"SECRET", b"12345")
+                },
+                Member::stored(b"OPEN", b"open"),
+            ],
+        ));
+        assert!(mixed.entries[0].encrypted);
+        let password = ArchivePassword::new("secret".into()).unwrap();
+        // No password helps, so none is asked for.
+        assert_eq!(mixed.password_status(), PasswordStatus::NotNeeded);
+        assert!(
+            mixed
+                .unlock(&password, None, &CancellationToken::new())
+                .is_err()
+        );
+        let error = read(&mixed, 0).unwrap_err();
+        assert!(
+            matches!(&error, ArchiveError::Unsupported(text) if text.contains("GOST")),
+            "{error:?}"
+        );
+        assert_eq!(read(&mixed, 1).unwrap(), b"open");
+        assert!(mixed.session.extraction_skip(0).is_some());
+        assert!(mixed.session.extraction_skip(1).is_none());
+    }
 }
 
 #[test]

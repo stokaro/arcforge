@@ -16,9 +16,9 @@ use crate::archive::members::test_support::{
 };
 use crate::archive::registry::{open_archive_for_preview, preview_entry};
 use crate::archive::{
-    ArchiveCapability, ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken,
-    DecoderMemory, EntryKind, FilenameChoice, FilenameEncoding, FilenamePolicy, OpenProgressSink,
-    StreamLimits, TestOutcome,
+    ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot,
+    CancellationToken, DecoderMemory, EntryKind, FilenameChoice, FilenameEncoding, FilenamePolicy,
+    OpenProgressSink, PasswordEvidence, PasswordStatus, StreamLimits, TestOutcome,
 };
 
 fn fixture(name: &str) -> PathBuf {
@@ -96,6 +96,11 @@ fn archive(members: &[Member]) -> Vec<u8> {
 
 fn invalid_archive(error: &ArchiveError) -> bool {
     matches!(error, ArchiveError::InvalidArchive(_))
+}
+
+/// What a file that does not decode gives while no password is known.
+fn damaged_or_encrypted(error: &ArchiveError) -> bool {
+    matches!(error, ArchiveError::DamagedOrEncrypted { .. })
 }
 
 #[test]
@@ -512,7 +517,11 @@ fn arc_a_file_must_match_its_size_and_crc() {
         },
         good,
     ]));
-    for id in 0..3 {
+    // A password can be why the first one is wrong. The others are stored
+    // with two sizes, which no password changes.
+    let error = read(&snapshot, 0).unwrap_err();
+    assert!(damaged_or_encrypted(&error), "{error:?}");
+    for id in 1..3 {
         let error = read(&snapshot, id).unwrap_err();
         assert!(invalid_archive(&error), "{id}: {error:?}");
     }
@@ -520,6 +529,94 @@ fn arc_a_file_must_match_its_size_and_crc() {
     let report = test(&snapshot);
     assert_eq!(report.damaged, 3, "{report:?}");
     assert_eq!(report.bytes_verified, 4, "{report:?}");
+}
+
+#[test]
+fn arc_a_file_with_a_password_is_read_once_it_is_given() {
+    let digest = |bytes: &[u8]| format!("{:x}", Sha256::digest(bytes));
+    let mixed = "d32c38223e006c1977f554d66282e5883390cf18eb8b8e2c8cfd7e0a0a29187d";
+    let text = "05cd6342d22c3a57bcc2977728065fbba2baf0478c138e885210c408eaca22d3";
+    let snapshot = direct("garbled.arc");
+    assert_eq!(names(&snapshot), ["mixed.txt", "text.txt"]);
+    // The archive does not say which file has one.
+    assert!(!snapshot.entries.iter().any(|entry| entry.encrypted));
+    assert_eq!(snapshot.password_status(), PasswordStatus::Unmarked);
+    assert_eq!(detail(&snapshot, None, "Password"), None);
+    assert_eq!(digest(&read(&snapshot, 1).unwrap()), text);
+    assert!(!snapshot.may_need_password(0) && !snapshot.may_need_password(1));
+    let error = read(&snapshot, 0).unwrap_err();
+    assert!(damaged_or_encrypted(&error), "{error:?}");
+    let message = error.to_string();
+    assert!(message.contains("damaged") && message.contains("password"));
+    assert!(snapshot.may_need_password(0) && !snapshot.may_need_password(1));
+    snapshot.password_was_asked();
+    assert!(!snapshot.may_need_password(0));
+    let report = test(&snapshot);
+    assert_eq!(report.damaged, 1, "{report:?}");
+
+    let limits = StreamLimits::user_started();
+    let token = CancellationToken::new();
+    let given = |text: &str| ArchivePassword::new(text.into()).unwrap();
+    snapshot.unlock(&given("wrong"), Some(0), &token).unwrap();
+    assert_eq!(snapshot.password_status(), PasswordStatus::Unchecked);
+    for error in [
+        read(&snapshot, 0).unwrap_err(),
+        copy(&snapshot, 0, &limits, &token, &mut io::sink()).unwrap_err(),
+    ] {
+        assert!(
+            matches!(
+                error,
+                ArchiveError::WrongPassword {
+                    entry_id: Some(0),
+                    evidence: PasswordEvidence::Checksum,
+                }
+            ),
+            "{error:?}"
+        );
+    }
+    // A file without a password is read as before.
+    assert_eq!(digest(&read(&snapshot, 1).unwrap()), text);
+    assert_eq!(snapshot.password_status(), PasswordStatus::Unchecked);
+
+    // The programs of the time wrote the password in capitals.
+    for password in ["secret", "SECRET", "Secret"] {
+        snapshot.unlock(&given(password), None, &token).unwrap();
+        assert_eq!(digest(&read(&snapshot, 0).unwrap()), mixed, "{password}");
+        assert_eq!(digest(&read(&snapshot, 1).unwrap()), text, "{password}");
+        assert_eq!(snapshot.password_status(), PasswordStatus::Checked);
+    }
+    let report = test(&snapshot);
+    assert_eq!(report.outcome, TestOutcome::Verified, "{report:?}");
+    snapshot.forget_password();
+    assert!(read(&snapshot, 0).is_err());
+}
+
+#[test]
+fn arc_cancel_stops_while_a_password_is_tried() {
+    let plain = vec![b'A'; 8 << 20];
+    let garbled: Vec<u8> = plain
+        .iter()
+        .zip(b"SECRET".iter().cycle())
+        .map(|(byte, key)| byte ^ key)
+        .collect();
+    let (_folder, snapshot) = opened(&archive(&[Member::packed(b"STORED", 2, &garbled, &plain)]));
+    let token = CancellationToken::new();
+    let password = ArchivePassword::new("secret".into()).unwrap();
+    snapshot.unlock(&password, None, &token).unwrap();
+    // Once while the password is compared, and once while the file is written.
+    cancel_inside(&snapshot, 0, 1 << 20);
+    let limits = StreamLimits::user_started();
+    let policy = FilenamePolicy::default();
+    let mut stream = snapshot
+        .session
+        .begin_stream(&policy, &limits, &token)
+        .unwrap();
+    let mut output = Vec::new();
+    let error = stream
+        .copy_entry(0, &mut output, &mut |_| token.cancel())
+        .unwrap_err();
+    assert!(matches!(error, ArchiveError::Cancelled), "{error:?}");
+    assert!(output.is_empty());
 }
 
 /// The packed bytes of text.txt with each method.
@@ -555,7 +652,7 @@ fn arc_a_declared_size_larger_than_the_data_ends_as_damage() {
             &mut io::sink(),
         )
         .unwrap_err();
-        assert!(invalid_archive(&error), "method {method}: {error:?}");
+        assert!(damaged_or_encrypted(&error), "method {method}: {error:?}");
         assert!(began.elapsed() < Duration::from_secs(20), "method {method}");
     }
 }
@@ -584,7 +681,10 @@ fn arc_bad_codes_and_trees_are_damage() {
         };
         let (_folder, snapshot) = opened(&archive(&[member]));
         let error = read(&snapshot, 0).unwrap_err();
-        assert!(invalid_archive(&error), "{method} {packed:02x?}: {error:?}");
+        assert!(
+            damaged_or_encrypted(&error) || packed.is_empty() && invalid_archive(&error),
+            "{method} {packed:02x?}: {error:?}"
+        );
     }
 }
 
