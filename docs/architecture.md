@@ -382,7 +382,8 @@ does on its ASAR archive. The text is a `ChangeWarning` in the core, so the
 desktop and the CLI say the same. The desktop asks before the first save over
 the opened file, before the worker starts, and remembers the answer for the
 open document. Save As shows the text in the review above. The CLI prints it
-with the result and in a dry run.
+on standard error before it saves, and in a dry run. Reports of a finished save
+have another text, because the advice to keep a copy would come too late.
 
 CLI rewrite previews can include a local review identifier. It binds the
 prepared observation of the source and destination, the destination

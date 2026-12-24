@@ -137,8 +137,8 @@ What a save does:
 Before a save that adds or replaces a file of 2 GiB or more, ArcForge says that
 an Electron app will probably not find it: Electron reads the size of a file as
 a signed number of 32 bits. The app asks in its review of the save, `afc` prints
-a warning, and neither refuses the file. This is how these files were on
-24 December 2026, and older versions were not checked:
+a warning before it writes, and neither refuses the file. This is how these
+files were on 24 December 2026, and older versions were not checked:
 
 - Electron, commit `54b8578b4db6`: `shell/common/asar/archive.cc`
   (`FillFileInfoWithNode` takes the size with `FindInt`).
@@ -205,12 +205,23 @@ asks:
 Save As does not ask, because the original stays. The review before the first
 copy has the same note.
 
-`afc` prints a warning and saves:
+`afc` does not ask. Before it writes anything, it prints a warning on standard
+error, and then it saves. With `--in-place` the warning is:
 
-    Warning: “app.asar” belongs to an app. The app or the system can compare it with a stored checksum or signature. If the app no longer opens, put the original file back.
+    Warning: “app.asar” belongs to an app. The app or the system can compare it with a stored checksum or signature, and ArcForge cannot update those. Keep a copy of the original file, so that you can put it back.
 
-With `--json` it is in `post_commit_warnings`. `--dry-run` shows it before
-anything is written.
+With `--output` the original stays, and the warning is about the new file:
+
+    Warning: “app.asar” belongs to an app. The app or the system can compare it with a stored checksum or signature, so the changed copy may not work in place of the original.
+
+`--dry-run` shows the warning and writes nothing, so use it when you want to
+decide first. With `--json` the warning is a
+[`note` on standard error](automation.md#output), and `post_commit_warnings` in
+the report has it too. After a save with `--in-place`, the report says that the
+app might not open in place of the advice to keep a copy.
+
+A program that uses [the library](library.md) gets the warnings with the result
+of the save. Make a copy before you replace the archive of an app with it.
 
 An update of the app replaces the archive, and your changes with it.
 

@@ -87,61 +87,95 @@ fn an_asar_archive_without_the_folder_beside_it_extracts_the_rest() {
     assert!(text.contains(expected), "{text}");
 }
 
-const NOTICE: &str = "“app.asar” belongs to an app. The app or the system can compare it with a stored checksum or signature. If the app no longer opens, put the original file back.";
+/// What the app's alert says too.
+const BEFORE: &str = "“app.asar” belongs to an app. The app or the system can compare it with a stored checksum or signature, and ArcForge cannot update those. Keep a copy of the original file, so that you can put it back.";
+const AFTER: &str = "“app.asar” belongs to an app. The app or the system can compare it with a stored checksum or signature, and ArcForge cannot update those. The app might not open after this change.";
+const COPIED: &str = "“app.asar” belongs to an app. The app or the system can compare it with a stored checksum or signature, so the changed copy may not work in place of the original.";
 
-/// Every command that saves the archive says that the app may not open, as a
-/// line of the text and in the JSON report, and goes on.
+/// What a command said on standard error while it went on. The rest of
+/// `output` is that of a command that said nothing there.
+fn notes(output: &mut Output) -> Vec<Value> {
+    let text = String::from_utf8(std::mem::take(&mut output.stderr)).unwrap();
+    text.lines()
+        .map(|line| {
+            let note: Value = serde_json::from_str(line).unwrap();
+            assert_eq!(note["kind"], "note", "{line}");
+            note["data"]["message"].clone()
+        })
+        .collect()
+}
+
+/// Every command that saves the archive says that the app may not open, and
+/// goes on.
 #[test]
 fn a_change_of_an_asar_archive_warns_and_is_saved() {
     let fixture = Fixture::new();
     let path = fixture.0.join("app.asar");
     fs::copy(sample("app.asar"), &path).unwrap();
     let before = fs::read(&path).unwrap();
+    let copy = fixture.0.join("copy.asar");
+    let to_copy = ["--output", copy.to_str().unwrap()];
 
     // A review writes nothing and has the same warning.
     let id = entry_id(&path, "main.js");
-    let rename = ["--entry", &id, "--name", "start.js"];
-    let review = cli(
-        "rename",
-        &path,
-        &[&rename[..], &["--in-place", "--dry-run"]].concat(),
-    );
-    let text = String::from_utf8(review.stdout).unwrap();
-    assert!(review.status.success(), "{text}");
-    assert!(text.contains(&format!("Warning: {NOTICE}\n")), "{text}");
-    let review = success(cli(
-        "rename",
-        &path,
-        &[&rename[..], &["--in-place", "--dry-run", "--json"]].concat(),
-    ));
-    assert_eq!(review["data"]["change_warning"]["notice"], NOTICE);
+    let rename = |more: &[&str]| {
+        let entry = ["--entry", &id, "--name", "start.js"];
+        cli("rename", &path, &[&entry[..], more].concat())
+    };
+    for (target, expected) in [(&["--in-place"][..], BEFORE), (&to_copy, COPIED)] {
+        let review = rename(&[target, &["--dry-run"]].concat());
+        let text = String::from_utf8(review.stdout).unwrap();
+        assert!(review.status.success(), "{text}");
+        assert!(text.contains(&format!("Warning: {expected}\n")), "{text}");
+        assert!(review.stderr.is_empty());
+    }
+    let review = success(rename(&["--in-place", "--dry-run", "--json"]));
     assert_eq!(
-        review["data"]["change_warning"]["question"],
-        "The app might not open after this change"
+        review["data"]["change_warning"],
+        json!({
+            "question": "The app might not open after this change",
+            "detail": BEFORE,
+            "replaced": AFTER,
+            "copied": COPIED,
+        })
     );
     assert_eq!(fs::read(&path).unwrap(), before);
 
     // To a new file: the original stays.
-    let copy = fixture.0.join("copy.asar");
-    let mut arguments = [&rename[..], &["--json", "--output"]].concat();
-    arguments.push(copy.to_str().unwrap());
-    let report = success(cli("rename", &path, &arguments));
-    assert_eq!(
-        report["data"]["post_commit_warnings"],
-        json!([NOTICE]),
-        "{report}"
-    );
+    let mut output = rename(&[&to_copy[..], &["--json"]].concat());
+    assert_eq!(notes(&mut output), [COPIED]);
+    let report = success(output);
+    assert_eq!(report["data"]["post_commit_warnings"], json!([COPIED]));
     assert_eq!(fs::read(&path).unwrap(), before);
     entry_id(&copy, "start.js");
+    let output = rename(&[&to_copy[..], &["--overwrite"]].concat());
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        format!("Warning: {COPIED}\n")
+    );
 
-    // Over the original.
-    let output = cli("rename", &path, &[&rename[..], &["--in-place"]].concat());
-    let text = String::from_utf8(output.stdout).unwrap();
-    assert!(output.status.success(), "{text}");
-    assert!(output.stderr.is_empty());
-    assert!(text.contains("Retained data verified."), "{text}");
-    assert!(text.ends_with(&format!("\nWarning: {NOTICE}\n")), "{text}");
-    assert_eq!(fs::read(&path).unwrap(), fs::read(&copy).unwrap());
+    // Over the original. `--output` can name it too.
+    let itself = ["--output", path.to_str().unwrap(), "--overwrite"];
+    for target in [&["--in-place"][..], &itself] {
+        fs::write(&path, &before).unwrap();
+        let output = rename(target);
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(output.status.success(), "{text}");
+        assert!(text.contains("Retained data verified."), "{text}");
+        assert!(!text.contains("Warning"), "{text}");
+        assert_eq!(
+            String::from_utf8(output.stderr).unwrap(),
+            format!("Warning: {BEFORE}\n")
+        );
+        assert_eq!(fs::read(&path).unwrap(), fs::read(&copy).unwrap());
+
+        fs::write(&path, &before).unwrap();
+        let mut output = rename(&[target, &["--json"]].concat());
+        assert_eq!(notes(&mut output), [BEFORE]);
+        let report = success(output);
+        assert_eq!(report["data"]["post_commit_warnings"], json!([AFTER]));
+    }
 
     // Also when only warnings are wanted.
     let output = cli(
@@ -149,9 +183,10 @@ fn a_change_of_an_asar_archive_warns_and_is_saved() {
         &path,
         &["--quiet", "--include", "lib/", "--in-place"],
     );
+    assert!(output.status.success() && output.stdout.is_empty());
     assert_eq!(
-        String::from_utf8(output.stdout).unwrap(),
-        format!("Warning: {NOTICE}\n")
+        String::from_utf8(output.stderr).unwrap(),
+        format!("Warning: {BEFORE}\n")
     );
     let added = fixture.0.join("added.txt");
     fs::write(&added, "added").unwrap();
@@ -160,9 +195,11 @@ fn a_change_of_an_asar_archive_warns_and_is_saved() {
         .args([&path, &added])
         .output()
         .unwrap();
-    let text = String::from_utf8(output.stdout).unwrap();
-    assert!(output.status.success(), "{text}");
-    assert!(text.ends_with(&format!("\nWarning: {NOTICE}\n")), "{text}");
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        format!("Warning: {BEFORE}\n")
+    );
     let tested = success(cli("test", &path, &["--json"]));
     assert_eq!(tested["data"]["report"]["outcome"], "verified");
     let out = fixture.0.join("out");
@@ -172,6 +209,45 @@ fn a_change_of_an_asar_archive_warns_and_is_saved() {
         "added"
     );
     assert!(!out.join("lib").exists());
+}
+
+/// The advice to keep a copy comes while the archive is as it was: here the
+/// save meets a limit after it. A change that is refused needs no advice.
+#[test]
+fn the_warning_about_an_asar_archive_comes_before_the_save() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("app.asar");
+    fs::copy(sample("app.asar"), &path).unwrap();
+    let before = fs::read(&path).unwrap();
+    let id = entry_id(&path, "main.js");
+    let delete = |more: &[&str]| {
+        let entry = ["--entry", &id, "--in-place"];
+        cli("delete", &path, &[&entry[..], more].concat())
+    };
+    let output = delete(&["--max-entry-bytes", "1"]);
+    assert!(!output.status.success());
+    let text = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        text.starts_with(&format!("Warning: {BEFORE}\nerror: ")),
+        "{text}"
+    );
+    let output = delete(&["--max-entry-bytes", "1", "--json"]);
+    assert!(output.stdout.is_empty());
+    let text = String::from_utf8(output.stderr).unwrap();
+    let kinds: Vec<_> = text
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap()["kind"].clone())
+        .collect();
+    assert_eq!(kinds, ["note", "error"]);
+    assert_eq!(fs::read(&path).unwrap(), before);
+
+    let output = cli(
+        "rename",
+        &path,
+        &["--entry", &id, "--name", "__proto__", "--in-place"],
+    );
+    let text = String::from_utf8(output.stderr).unwrap();
+    assert!(text.starts_with("error: "), "{text}");
 }
 
 /// Archives of old versions have no SHA-256, and the report says that nothing

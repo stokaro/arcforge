@@ -16,9 +16,9 @@ use crate::archive::members::test_support::{
 use crate::archive::provider::{fail_next_replace, pause_after_next_publication_stamp};
 use crate::archive::{
     ArchiveCapability, ArchiveError, ArchiveSnapshot, CancellationToken, FREE_SPACE_RESERVE,
-    RenameTarget, SaveTarget, SavedArchive, StreamLimits, TestOutcome, WorkProgressSink,
-    free_space, plan_move, plan_new_folder, plan_rename_with_edits, preview_archive_rewrite,
-    save_archive_with_progress,
+    Publication, RenameTarget, SaveTarget, SavedArchive, StreamLimits, TestOutcome,
+    WorkProgressSink, free_space, plan_move, plan_new_folder, plan_rename_with_edits,
+    preview_archive_rewrite, save_archive_with_progress,
 };
 
 const BLOCK: usize = 4 * 1024 * 1024;
@@ -750,9 +750,29 @@ fn the_warning_names_the_archive() {
         "“app.asar” belongs to an app. The app or the system can compare it with a stored checksum or signature, and ArcForge cannot update those. Keep a copy of the original file, so that you can put it back."
     );
     assert_eq!(
-        warning.notice,
-        "“app.asar” belongs to an app. The app or the system can compare it with a stored checksum or signature. If the app no longer opens, put the original file back."
+        warning.replaced,
+        "“app.asar” belongs to an app. The app or the system can compare it with a stored checksum or signature, and ArcForge cannot update those. The app might not open after this change."
     );
+    assert_eq!(
+        warning.copied,
+        "“app.asar” belongs to an app. The app or the system can compare it with a stored checksum or signature, so the changed copy may not work in place of the original."
+    );
+    for (publication, before, after) in [
+        (Publication::NewFile, &warning.copied, &warning.copied),
+        (
+            Publication::ReplaceExisting,
+            &warning.copied,
+            &warning.copied,
+        ),
+        (
+            Publication::ReplaceSource,
+            &warning.detail,
+            &warning.replaced,
+        ),
+    ] {
+        assert_eq!(warning.before(publication), before);
+        assert_eq!(warning.after(publication), after);
+    }
 }
 
 /// An entry that got a new name and was deleted after that is only deleted.

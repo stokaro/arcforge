@@ -721,7 +721,10 @@ fn change_warning(name: &str) -> ChangeWarning {
         detail: format!(
             "{belongs}, and ArcForge cannot update those. Keep a copy of the original file, so that you can put it back."
         ),
-        notice: format!("{belongs}. If the app no longer opens, put the original file back."),
+        replaced: format!(
+            "{belongs}, and ArcForge cannot update those. The app might not open after this change."
+        ),
+        copied: format!("{belongs}, so the changed copy may not work in place of the original."),
     }
 }
 

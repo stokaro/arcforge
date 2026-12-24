@@ -541,7 +541,7 @@ impl Archive {
         let mut warnings: Vec<_> = self
             .snapshot
             .change_warning()
-            .map(|change| change.notice)
+            .map(|change| change.after(report.publication).to_owned())
             .into_iter()
             .chain(self.snapshot.input_warnings(edits))
             .collect();

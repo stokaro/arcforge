@@ -305,11 +305,21 @@ fn a_save_of_an_asar_archive_has_the_warning() {
         .unwrap()
         .id;
     let copy = directory.path().join("copy.asar");
-    for to in [SaveTo::NewFile(&copy), SaveTo::ReplaceSource] {
+    for (to, end) in [
+        (
+            SaveTo::NewFile(&copy),
+            "so the changed copy may not work in place of the original.",
+        ),
+        (
+            SaveTo::ReplaceSource,
+            "The app might not open after this change.",
+        ),
+    ] {
         let saved = archive.rename(main, "start.js", to, &job).unwrap();
         assert_eq!(saved.warnings.len(), 1, "{:?}", saved.warnings);
         assert!(
-            saved.warnings[0].starts_with("“app.asar” belongs to an app."),
+            saved.warnings[0].starts_with("“app.asar” belongs to an app.")
+                && saved.warnings[0].ends_with(end),
             "{:?}",
             saved.warnings
         );
