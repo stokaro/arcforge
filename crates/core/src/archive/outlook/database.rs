@@ -397,7 +397,7 @@ fn internal(id: u64) -> bool {
 }
 
 /// The ID of a block without the bit that is reserved.
-fn key_of(id: u64) -> u64 {
+pub(super) fn key_of(id: u64) -> u64 {
     id & !1
 }
 
@@ -738,18 +738,28 @@ impl Database<'_> {
     /// The data blocks under `id` in order, for data that is addressed by
     /// the number of a block. There are at most `most`.
     pub fn data_blocks(&mut self, id: u64, most: usize) -> Result<Vec<u64>> {
+        // 2.2.2.8: every block has a place of its own in the file.
+        let (align, _) = self.header.layout.slot();
+        let places = self.reader.len() / align as u64;
+        let most = most.min(usize::try_from(places).unwrap_or(usize::MAX));
         if id == 0 {
             return Ok(Vec::new());
         }
         if !internal(id) {
             return Ok(vec![id]);
         }
+        let too_many = || damaged(format_args!("the block {id:#x} lists too many blocks"));
         let (children, level, _) = self.children(id)?;
         if level == 1 {
-            return Ok(children);
+            return if children.len() > most {
+                too_many()
+            } else {
+                Ok(children)
+            };
         }
         let mut all = Vec::new();
         for child in children {
+            self.reader.check()?;
             let (blocks, level, _) = self.children(child)?;
             if level != 1 {
                 return damaged(format_args!(
@@ -757,7 +767,7 @@ impl Database<'_> {
                 ));
             }
             if all.len() + blocks.len() > most {
-                return damaged(format_args!("the block {id:#x} lists too many blocks"));
+                return too_many();
             }
             all.extend(blocks);
         }

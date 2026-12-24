@@ -38,6 +38,8 @@ ABOUT = """\
 # The zero byte that it adds to unpacked RTF is not counted.
 # items.pst has contacts, a meeting and attachments without contents. The generator is the only record of it.
 # export.pst has what is hard to write as a mail file: see eml.txt.
+# gaps.pst has messages without a part that they should have, pages.pst 8-bit text without a code page, and hostile.pst
+# heaps and names that no program writes. The generator is the only record of them too.
 """
 
 

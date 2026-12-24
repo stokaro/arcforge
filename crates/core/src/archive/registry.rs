@@ -661,6 +661,16 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         super::ProviderMetadataProperties::default()
     }
 
+    /// [`metadata_properties`](Self::metadata_properties) with the text that
+    /// has the encoding of the names read by `policy`.
+    fn metadata_properties_by(
+        &self,
+        entry: Option<EntryId>,
+        _policy: &FilenamePolicy,
+    ) -> super::ProviderMetadataProperties {
+        self.metadata_properties(entry)
+    }
+
     /// What someone who extracts this entry should know about the file they
     /// get. The review and the report of an extraction give it once.
     fn extraction_note(&self, _entry: EntryId) -> Option<&'static str> {

@@ -21,6 +21,7 @@ use crate::archive::{
 
 mod damage;
 mod export;
+mod pages;
 mod rtf;
 
 pub(in crate::archive) fn fixture(name: &str) -> PathBuf {

@@ -3,9 +3,9 @@
 //! it writes the files of any archive, with its rules for names, free space,
 //! progress and Cancel.
 
-use std::collections::HashSet;
 use std::sync::Arc;
 
+use super::charset::Reader;
 use super::database::{Database, WORKSPACE};
 use super::eml::Rebuild;
 use super::rtf;
@@ -15,7 +15,7 @@ use crate::archive::members::{CHUNK, Costs, Decoded, MemberFormat, MemberSession
 use crate::archive::message_export::{MessageList, RebuildLog, RebuiltMessage};
 use crate::archive::provider::BudgetReader;
 use crate::archive::source::ReadSource;
-use crate::archive::views::mail::{title_name, unique};
+use crate::archive::views::mail::{Names, title_name};
 use crate::archive::{
     ArchiveEntry, ArchiveError, CancellationToken, EntryFacts, EntryId, ExtractionSelection,
     FilenamePolicy, FormatDetail, OpenProgressSink, ProviderMetadataProperties, derived,
@@ -32,6 +32,8 @@ struct File {
 pub(super) struct Messages {
     store: Arc<Store>,
     files: Vec<File>,
+    /// How the user reads text without a recorded encoding.
+    policy: FilenamePolicy,
     log: Arc<RebuildLog>,
 }
 
@@ -109,15 +111,20 @@ pub(super) fn list(
                 .into()
         })
         .collect();
-    let mut taken: HashSet<String> = paths
-        .iter()
-        .flat_map(|path| {
-            path.match_indices('/')
-                .map(|(end, _)| path[..end].to_lowercase())
-        })
-        .collect();
+    let mut names = Names::default();
+    let mut last = "";
+    for path in &paths {
+        let folder = path.rsplit_once('/').map_or("", |(folder, _)| folder);
+        // The messages of a folder follow each other.
+        if folder != last {
+            for (end, _) in path.match_indices('/') {
+                names.reserve(&path[..end]);
+            }
+            last = folder;
+        }
+    }
     let name = match found[..] {
-        [one] => proposed(&store.items[one]),
+        [one] => proposed(store, one, policy),
         _ => None,
     };
     let files: Vec<File> = found
@@ -132,9 +139,7 @@ pub(super) fn list(
                 Content::Message(_) => format!("{name}.eml"),
                 _ => name.to_owned(),
             };
-            let (name, _) = unique(&name, |name| {
-                taken.insert(format!("{folder}{name}").to_lowercase())
-            });
+            let (name, _) = names.take(&folder, &name);
             File {
                 item,
                 path: folder + &name,
@@ -145,6 +150,7 @@ pub(super) fn list(
     let format = Messages {
         store: Arc::clone(store),
         files,
+        policy: policy.clone(),
         log: Arc::clone(&log),
     };
     Ok(MessageList {
@@ -179,10 +185,13 @@ fn folders(store: &Store, item: &Item) -> Vec<u32> {
 
 /// The name for a file that has one message: its subject, without the number
 /// that it has in the list.
-fn proposed(item: &Item) -> Option<String> {
+fn proposed(store: &Store, entry: usize, policy: &FilenamePolicy) -> Option<String> {
+    let item = &store.items[entry];
+    let reading = store.reading(policy.choice_for(entry as EntryId));
     match &item.content {
         Content::Message(message) => {
-            let name = title_name(&message.subject).unwrap_or_else(|| item.name.text.clone());
+            let name = title_name(&message.subject.read(reading).0)
+                .unwrap_or_else(|| item.name.read(reading).0.into_owned());
             Some(format!("{name}.eml"))
         }
         _ => None,
@@ -249,7 +258,10 @@ impl MemberFormat for Messages {
             }
             Ok(())
         };
-        let notes = Rebuild::new(&self.store, db, &mut state.named, &mut write).run(file.item)?;
+        // The files of a message are read as the message is.
+        let choice = self.policy.choice_for(file.item as EntryId);
+        state.texts.reader = Reader::new(self.store.reading(choice));
+        let notes = Rebuild::new(&self.store, db, &mut state.texts, &mut write).run(file.item)?;
         self.log.add(
             id,
             RebuiltMessage {
@@ -259,6 +271,7 @@ impl MemberFormat for Messages {
                 kind: notes.kind,
                 made_headers: notes.made_headers,
                 missing: notes.missing,
+                guessed: notes.guessed,
                 damaged: notes.damaged,
             },
         );

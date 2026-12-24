@@ -123,7 +123,7 @@ pub(in crate::archive) fn detail(
 ) -> Option<String> {
     snapshot
         .session
-        .metadata_properties(entry)
+        .metadata_properties_by(entry, &snapshot.policy)
         .format_details
         .into_iter()
         .find(|detail| detail.label == label)

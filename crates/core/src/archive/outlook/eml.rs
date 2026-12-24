@@ -9,15 +9,17 @@
 
 use std::collections::HashSet;
 
+use super::charset::Text;
 use super::database::{Database, Each, Fault, Node, Result, damaged};
 use super::eml_header::{self as header, Filter, Seen, mailbox, words};
 use super::properties::Properties;
 use super::rtf::Origin;
+use super::session::{WITHOUT_FILES, guess_note};
 use super::store::{
-    self, ATTACHMENTS, Attached, Body, Content, Item, Message, Store, attachment_name, known,
-    origin_of, tag,
+    self, ATTACHMENTS, Attached, Body, Content, Item, Message, Store, attachment_name, detail_name,
+    known, origin_of, tag,
 };
-use super::text::{Named, recipients};
+use super::text::{ORIGINATOR, Texts, recipients};
 use crate::archive::ArchiveError;
 use crate::archive::code_page;
 use crate::archive::message_export::other_item;
@@ -36,6 +38,8 @@ pub(super) struct Notes {
     pub missing: Vec<String>,
     /// What could not be read because of damage.
     pub damaged: Vec<String>,
+    /// Text whose encoding is a guess.
+    pub guessed: Vec<String>,
 }
 
 /// The parts of a message, as RFC 2046 nests them. The numbers are entries of
@@ -94,7 +98,7 @@ enum Secured {
 pub(super) struct Rebuild<'a, 'b> {
     pub store: &'a Store,
     pub db: Database<'b>,
-    pub named: &'a mut Named,
+    pub texts: &'a mut Texts,
     pub out: Each<'a>,
     pub notes: Notes,
     boundaries: u32,
@@ -103,11 +107,11 @@ pub(super) struct Rebuild<'a, 'b> {
 }
 
 impl<'a, 'b> Rebuild<'a, 'b> {
-    pub fn new(store: &'a Store, db: Database<'b>, named: &'a mut Named, out: Each<'a>) -> Self {
+    pub fn new(store: &'a Store, db: Database<'b>, texts: &'a mut Texts, out: Each<'a>) -> Self {
         Self {
             store,
             db,
-            named,
+            texts,
             out,
             notes: Notes::default(),
             boundaries: 0,
@@ -174,6 +178,39 @@ impl<'a, 'b> Rebuild<'a, 'b> {
         (self.out)(text.as_bytes())
     }
 
+    /// The name of an entry in its message.
+    fn name(&self, entry: usize) -> String {
+        let reading = self.texts.reader.reading;
+        self.item(entry).name.read(reading).0.into_owned()
+    }
+
+    /// A text that is written.
+    fn read(&mut self, text: &Text) -> String {
+        self.texts.reader.read(text).into_owned()
+    }
+
+    /// A text that is only looked at.
+    fn see(&self, text: &Text) -> String {
+        text.read(self.texts.reader.reading).0.into_owned()
+    }
+
+    /// Say in the notes that `what` was read by a guess, if it was.
+    fn note_guess(&mut self, what: &str) {
+        if let Some((charset, basis)) = self.texts.reader.take_guess() {
+            self.notes.guessed.push(format!(
+                "{}: the store does not record the encoding. {}",
+                self.full_name(what),
+                guess_note(charset, basis)
+            ));
+        }
+    }
+
+    /// Say in the notes that a detail of an entry is damaged.
+    fn lose_detail(&mut self, id: u16, problem: &str) {
+        let name = self.full_name(detail_name(id));
+        self.notes.damaged.push(format!("{name}: {problem}."));
+    }
+
     /// The name of a part in the notes.
     fn full_name(&self, name: &str) -> String {
         self.inside
@@ -188,7 +225,8 @@ impl<'a, 'b> Rebuild<'a, 'b> {
         let Content::Message(facts) = &self.item(entry).content else {
             return damaged("the entry is no message");
         };
-        if let Some(kind) = kind(&facts.class) {
+        let class = self.see(&facts.class);
+        if let Some(kind) = kind(&class) {
             if self.inside.is_empty() {
                 self.notes.kind = Some(kind);
             } else {
@@ -200,23 +238,48 @@ impl<'a, 'b> Rebuild<'a, 'b> {
         }
         let mut lost = Vec::new();
         let seen = self.stored_headers(entry, &mut lost)?;
-        self.made_headers(message, facts, seen)?;
+        self.made_headers(entry, message, facts, seen)?;
         self.say(header::NOTE)?;
         let secured = self.secured(entry, facts)?;
         if !matches!(secured, Some(Secured::Signed { version: true, .. })) {
             self.say("MIME-Version: 1.0\r\n")?;
         }
         if let Some(secured) = secured {
+            self.other_bodies(entry);
             return self.secured_body(secured);
         }
-        if is_secured(facts) {
+        if is_secured(&class) {
             let name = self.full_name("Signed or encrypted content");
             self.notes.missing.push(format!(
                 "{name}: ArcForge does not recognize its form in the store. The parts that the store has are attached."
             ));
         }
+        if facts.without_files {
+            let name = self.full_name("Attachments");
+            self.notes.missing.push(format!("{name}: {WITHOUT_FILES}"));
+            lost.push(format!("Attachments: {WITHOUT_FILES}"));
+        }
         let part = self.parts(entry, lost)?;
         self.part(message, &part)
+    }
+
+    /// A signed or encrypted content is the whole body of the file. Name the
+    /// texts that the store has besides it.
+    fn other_bodies(&mut self, entry: usize) {
+        let bodies = [tag::BODY, tag::HTML, tag::RTF].map(u32::from);
+        for part in self.store.parts(entry) {
+            let item = self.item(part);
+            let is_file = matches!(
+                item.content,
+                Content::File(_, None) | Content::Unread { .. }
+            );
+            if is_file && bodies.contains(&item.id) {
+                let name = self.full_name(&self.name(part));
+                self.notes.missing.push(format!(
+                    "{name}: the file has only the signed or encrypted content, and the store has this text next to it. Extract it if you need it."
+                ));
+            }
+        }
     }
 
     /// The transport headers that the store has, without those about the
@@ -225,15 +288,28 @@ impl<'a, 'b> Rebuild<'a, 'b> {
         let mut filter = Filter::default();
         if let Some(body) = self.headers_of(entry, lost)? {
             let out = &mut *self.out;
-            body.write(&mut self.db, self.named, &mut |bytes| {
+            body.write(&mut self.db, self.texts, &mut |bytes| {
                 filter.feed(bytes, out)
             })?;
             filter.finish(&mut *self.out)?;
-            if filter.left_out > 0 {
-                let name = self.full_name("Headers.txt");
+            self.note_guess("Headers.txt");
+            let name = self.full_name("Headers.txt");
+            match filter.left_out {
+                0 => {}
+                1 => self.notes.missing.push(format!(
+                    "{name}: 1 line is no header field of this message."
+                )),
+                lines => self.notes.missing.push(format!(
+                    "{name}: {lines} lines are no header fields of this message."
+                )),
+            }
+            if filter.after_end > 0 {
                 self.notes.missing.push(format!(
-                    "{name}: {} lines are no header fields of this message.",
-                    filter.left_out
+                    "{name}: the header ends at a blank line, and {} after it.",
+                    match filter.after_end {
+                        1 => "1 line is".into(),
+                        lines => format!("{lines} lines are"),
+                    }
                 ));
             }
         }
@@ -262,32 +338,48 @@ impl<'a, 'b> Rebuild<'a, 'b> {
     }
 
     /// The fields that the store has as properties and not as headers.
-    fn made_headers(&mut self, message: &Properties, facts: &Message, seen: Seen) -> Result<()> {
-        let encoding = message.encoding();
+    fn made_headers(
+        &mut self,
+        entry: usize,
+        message: &Properties,
+        facts: &Message,
+        seen: Seen,
+    ) -> Result<()> {
+        let page = message.page();
+        let mut damage = Vec::new();
         let db = &mut self.db;
-        let mut text = |id| -> Result<String> {
-            let text = known(message.text(db, id, encoding))?.ok().flatten();
-            Ok(text.unwrap_or_default())
+        let reader = &mut self.texts.reader;
+        // `name` is what the property is in the notes.
+        let mut text = |id, name: &str| -> Result<String> {
+            Ok(match known(message.text(db, id, page))? {
+                Ok(text) => reader.read(&text.unwrap_or_default()).into_owned(),
+                Err(problem) => {
+                    damage.push(format!("{name}: {problem}."));
+                    String::new()
+                }
+            })
         };
         let mut strangers = 0_u64;
+        let mut nobody = false;
         if !seen.from {
             // Who the message is from, and who sent it for them.
-            let mut person = |name, address, mail| -> Result<(String, String)> {
-                let mail = text(mail)?;
+            let mut person = |field, name, address, mail| -> Result<(String, String)> {
+                let mail = text(mail, field)?;
                 let address = if mail.is_empty() {
-                    text(address)?
+                    text(address, field)?
                 } else {
                     mail
                 };
-                Ok((text(name)?, address))
+                Ok((text(name, field)?, address))
             };
-            let from = person(0x0042, 0x0065, 0x5d02)?;
-            let sender = person(tag::SENDER_NAME, tag::SENDER_ADDRESS, 0x5d01)?;
+            let from = person("From", 0x0042, 0x0065, 0x5d02)?;
+            let sender = person("Sender", tag::SENDER_NAME, tag::SENDER_ADDRESS, 0x5d01)?;
             let mut people: Vec<_> = [from, sender]
                 .into_iter()
                 .filter(|(name, address)| !name.is_empty() || !address.is_empty())
                 .collect();
             people.dedup();
+            nobody = people.is_empty();
             for (field, (name, address)) in ["From", "Sender"].into_iter().zip(people) {
                 let (person, known) = mailbox(&name, &address);
                 strangers += u64::from(!known);
@@ -300,18 +392,40 @@ impl<'a, 'b> Rebuild<'a, 'b> {
                 (0x1042, "In-Reply-To"),
                 (0x1039, "References"),
             ] {
-                if let Some(ids) = header::message_ids(&text(id)?) {
+                if let Some(ids) = header::message_ids(&text(id, field)?) {
                     (self.out)(format!("{field}: {ids}\r\n").as_bytes())?;
                 }
             }
         }
-        if !seen.subject && !facts.subject.is_empty() {
-            self.say(&format!("Subject: {}\r\n", words(&facts.subject)))?;
+        for problem in damage {
+            let problem = self.full_name(&problem);
+            self.notes.damaged.push(problem);
         }
+        if nobody {
+            strangers += self.people(message, ORIGINATOR, "From")?;
+        }
+        if !seen.subject && !facts.subject.is_empty() {
+            let subject = self.read(&facts.subject);
+            self.say(&format!("Subject: {}\r\n", words(&subject)))?;
+        }
+        let time = facts.sent.or(facts.received);
         if !seen.date
-            && let Some(date) = facts.sent.or(facts.received).and_then(header::date)
+            && let Some(date) = time.and_then(header::date)
         {
             self.say(&format!("Date: {date}\r\n"))?;
+        }
+        for (id, problem) in &self.item(entry).problems {
+            let is_lost = match *id {
+                tag::CLASS => true,
+                tag::SUBJECT => !seen.subject,
+                tag::SENT => !seen.date,
+                tag::RECEIVED => !seen.date && facts.sent.is_none(),
+                // The other fields are made of other properties.
+                _ => false,
+            };
+            if is_lost {
+                self.lose_detail(*id, problem);
+            }
         }
         for (field, here) in [
             ("To", seen.to || seen.cc),
@@ -319,25 +433,37 @@ impl<'a, 'b> Rebuild<'a, 'b> {
             ("Bcc", seen.bcc),
         ] {
             if !here {
-                strangers += self.people(message, field)?;
+                strangers += self.people(message, field, field)?;
             }
         }
+        self.note_guess("Names and subject");
         if strangers > 0 {
             let name = self.full_name("Recipients and senders");
-            self.notes.missing.push(format!(
-                "{name}: {strangers} have no Internet address in the store. The file has only their names."
-            ));
+            self.notes.missing.push(match strangers {
+                1 => format!(
+                    "{name}: 1 person has no Internet address in the store. The file has only their name."
+                ),
+                many => format!(
+                    "{name}: {many} have no Internet address in the store. The file has only their names."
+                ),
+            });
         }
         Ok(())
     }
 
-    /// One field with everyone whom the message is for in this way. Gives how
-    /// many of them have no address.
-    fn people(&mut self, message: &Properties, field: &'static str) -> Result<u64> {
+    /// One field with everyone whom the store lists with this label. Gives
+    /// how many of them have no address.
+    fn people(
+        &mut self,
+        message: &Properties,
+        label: &'static str,
+        field: &'static str,
+    ) -> Result<u64> {
         let (mut some, mut strangers) = (false, 0);
         let out = &mut *self.out;
-        let done = recipients(&mut self.db, message, &mut |_, person| {
-            if person.label() != field {
+        let reader = &mut self.texts.reader;
+        let done = recipients(&mut self.db, message, reader, &mut |person| {
+            if person.label() != label {
                 return Ok(());
             }
             let (text, known) = mailbox(&person.name, &person.address);
@@ -367,18 +493,20 @@ impl<'a, 'b> Rebuild<'a, 'b> {
             return Ok(false);
         };
         let mut size = 0;
-        let read = body.write(&mut self.db, self.named, &mut |bytes| {
+        let read = body.write(&mut self.db, self.texts, &mut |bytes| {
             size += bytes.len() as u64;
             each(bytes)
         });
+        // It counts when the part is written.
+        self.texts.reader.take_guess();
         let problem = match known(read)? {
             Ok(()) if self.item(entry).size.is_none_or(|known| known == size) => return Ok(true),
             Ok(()) => "it has another size than the store records".into(),
             Err(problem) => problem,
         };
-        let name = &self.item(entry).name.text;
+        let name = self.name(entry);
         lost.push(format!("{name}: it is damaged: {problem}."));
-        let name = self.full_name(name);
+        let name = self.full_name(&name);
         self.notes.damaged.push(format!("{name}: {problem}."));
         Ok(false)
     }
@@ -388,9 +516,9 @@ impl<'a, 'b> Rebuild<'a, 'b> {
         let Content::Unread { reason, damaged } = &self.item(entry).content else {
             return;
         };
-        let name = &self.item(entry).name.text;
+        let name = self.name(entry);
         lost.push(format!("{name}: {reason}"));
-        let note = format!("{}: {reason}", self.full_name(name));
+        let note = format!("{}: {reason}", self.full_name(&name));
         if *damaged {
             self.notes.damaged.push(note);
         } else {
@@ -490,7 +618,7 @@ impl<'a, 'b> Rebuild<'a, 'b> {
 
     fn content_id(&self, entry: usize) -> Option<String> {
         match &self.item(entry).content {
-            Content::File(_, Some(about)) => header::content_id(&about.content_id),
+            Content::File(_, Some(about)) => header::content_id(&self.see(&about.content_id)),
             _ => None,
         }
     }
@@ -501,7 +629,7 @@ impl<'a, 'b> Rebuild<'a, 'b> {
         let mut found = false;
         if let Some(body) = self.quiet_headers(entry) {
             let mut filter = Filter::default();
-            let read = body.write(&mut self.db, self.named, &mut |bytes| {
+            let read = body.write(&mut self.db, self.texts, &mut |bytes| {
                 filter.feed(bytes, &mut |line| {
                     found |= !line.is_ascii();
                     Ok(())
@@ -542,7 +670,7 @@ impl<'a, 'b> Rebuild<'a, 'b> {
     /// The content of a signed or encrypted message, when it can be the body
     /// of the file as it is.
     fn secured(&mut self, entry: usize, facts: &Message) -> Result<Option<Secured>> {
-        if !is_secured(facts) {
+        if !is_secured(&self.see(&facts.class)) {
             return Ok(None);
         }
         let parts: Vec<usize> = self
@@ -660,7 +788,7 @@ impl<'a, 'b> Rebuild<'a, 'b> {
             }
             Part::File { entry, related } => self.file(message, *entry, *related),
             Part::Message { entry, eight_bit } => {
-                let name = self.item(*entry).name.text.clone();
+                let name = self.name(*entry);
                 let bits = if *eight_bit { "8bit" } else { "7bit" };
                 let disposition = header::disposition("attachment", &format!("{name}.eml"));
                 self.say(&format!(
@@ -698,18 +826,25 @@ impl<'a, 'b> Rebuild<'a, 'b> {
         // The list has a name that is safe and unique. This is the one that
         // the store has.
         let file = self.attachment(message, item.id)?;
-        let stored = known(attachment_name(&mut self.db, &file, message.encoding()))?;
-        let name = stored
-            .ok()
-            .flatten()
-            .and_then(|name| header::attachment_name(&name))
-            .unwrap_or_else(|| item.name.text.clone());
-        let id = header::content_id(&about.content_id)
+        let stored = known(attachment_name(&mut self.db, &file, message.page()))?;
+        let stored = self.read(&stored.ok().flatten().unwrap_or_default());
+        let name = header::attachment_name(&stored).unwrap_or_else(|| self.name(entry));
+        self.note_guess(&name);
+        let label = self.full_name(&name);
+        for (id, problem) in &item.problems {
+            let detail = detail_name(*id);
+            self.notes
+                .damaged
+                .push(format!("{label}: {detail}: {problem}."));
+        }
+        let kind = self.see(&about.media_type);
+        let id = self
+            .content_id(entry)
             .map(|id| format!("Content-ID: <{id}>\r\n"))
             .unwrap_or_default();
         self.say(&format!(
             "Content-Type: {}\r\n{}{id}",
-            header::media_type(&about.media_type),
+            header::media_type(&kind),
             header::disposition(if related { "inline" } else { "attachment" }, &name),
         ))?;
         self.base64_part(entry)
@@ -725,15 +860,18 @@ impl<'a, 'b> Rebuild<'a, 'b> {
             return damaged("the entry has no contents");
         };
         let mut lines = Lines::new(&mut *self.out);
-        whole(body.write(&mut self.db, self.named, &mut |bytes| lines.feed(bytes)))?;
-        lines.finish()
+        whole(body.write(&mut self.db, self.texts, &mut |bytes| lines.feed(bytes)))?;
+        lines.finish()?;
+        let name = self.name(entry);
+        self.note_guess(&name);
+        Ok(())
     }
 
     fn copy(&mut self, entry: usize) -> Result<()> {
         let Content::File(body, _) = self.item(entry).content else {
             return damaged("the entry has no contents");
         };
-        whole(body.write(&mut self.db, self.named, &mut *self.out))
+        whole(body.write(&mut self.db, self.texts, &mut *self.out))
     }
 }
 
@@ -781,8 +919,8 @@ fn kind(class: &str) -> Option<String> {
 
 /// [MS-OXOSMIME] 2.1.3: whether the class says that the message is signed or
 /// encrypted.
-fn is_secured(facts: &Message) -> bool {
-    let mut words = facts.class.split('.');
+fn is_secured(class: &str) -> bool {
+    let mut words = class.split('.');
     words.any(|word| word.eq_ignore_ascii_case("SMIME"))
 }
 

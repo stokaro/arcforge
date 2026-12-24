@@ -4,18 +4,20 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
-use super::damage::Patch;
+use super::damage::{Patch, lose};
 use super::*;
 use crate::archive::{
     ChosenFile, ExtractionLimits, ExtractionSelection, ExtractionStatus, MessageExportReport,
     MessageFiles, message_files,
 };
 
-const STORES: [&str; 8] = [
+const STORES: [&str; 10] = [
     "ansi-permute.pst",
     "export.pst",
+    "gaps.pst",
     "items.pst",
     "large-pages.ost",
+    "pages.pst",
     "rich.pst",
     "unicode-cyclic.pst",
     "unicode-permute.ost",
@@ -93,6 +95,8 @@ fn stored(snapshot: &ArchiveSnapshot, message: &str) -> Vec<Vec<u8>> {
                     "Headers.txt" | "Properties.txt" | "linked.doc" | "nothing.txt"
                 )
                 && (last != "Message.rtf" || rtf_only)
+                // It is next to an encrypted content, and the report says so.
+                && !name.contains("0007 Encrypted/Message.")
         })
         .map(|(entry, _)| read(snapshot, entry.id).unwrap())
         .collect()
@@ -144,6 +148,7 @@ fn another_reader_finds_every_part_with_the_bytes_of_the_store() {
             let expected = match name {
                 _ if signed || attached => 2,
                 "items.pst" if path.contains("Sent") => 1,
+                "gaps.pst" if path.contains("Header only") => 1,
                 _ => 0,
             };
             assert_eq!(made, expected, "{path} of {name}");
@@ -248,6 +253,40 @@ fn a_damaged_part_is_left_out_and_named() {
         let pictures = page.matches("Content-Type: image/png").count();
         assert_eq!(pictures, 2, "{page}");
         assert!(page.contains("filename=\"Not in this file.txt\""), "{page}");
+    }
+}
+
+/// The store has no headers for the message, so its fields are made of these.
+#[test]
+fn a_damaged_field_of_a_message_is_named_and_makes_the_export_incomplete() {
+    for (tag, kind, label, field) in [
+        (tag::SUBJECT, 0x1f, "Subject", "Subject:"),
+        (tag::SENDER_NAME, 0x1f, "Sender", "\"Sender Example\""),
+        (tag::SENDER_ADDRESS, 0x1f, "Sender", "<sender@example.com>"),
+        (tag::SENT, 0x40, "Time sent", ""),
+    ] {
+        let mut patch = Patch::of("gaps.pst");
+        let node = patch.message_at("Inbox", 7);
+        lose(&mut patch, node, tag, kind);
+        let (_folder, snapshot) = patch.open();
+        let (report, found) = exported(&snapshot, &ExtractionSelection::All);
+        assert_eq!(report.status, ExtractionStatus::Completed);
+        assert!(report.incomplete());
+        let damaged: Vec<_> = report
+            .files
+            .iter()
+            .filter(|file| !file.damaged.is_empty())
+            .collect();
+        assert_eq!(damaged.len(), 1, "{label}");
+        let reasons = &damaged[0].damaged[..];
+        assert!(
+            matches!(reasons, [one] if one.starts_with(&format!("{label}: ")) && one.contains("no item")),
+            "{reasons:?}"
+        );
+        let text = String::from_utf8_lossy(&found[&damaged[0].path]);
+        let (header, _) = text.split_once("\r\n\r\n").unwrap();
+        assert!(field.is_empty() || !header.contains(field), "{header}");
+        assert!(header.contains("reader@example.com"), "{header}");
     }
 }
 

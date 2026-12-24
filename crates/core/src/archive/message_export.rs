@@ -47,6 +47,9 @@ pub struct RebuiltMessage {
     pub made_headers: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub missing: Vec<String>,
+    /// Text whose encoding the store does not record, and how it was read.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub guessed: Vec<String>,
     /// What could not be read, because the store is damaged.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub damaged: Vec<String>,
@@ -60,13 +63,13 @@ pub(in crate::archive) fn other_item(kind: &str) -> String {
 }
 
 impl RebuiltMessage {
-    /// What to know about the file, except for damage: what the item is, and
-    /// what the store does not have for it.
+    /// What to know about the file, except for damage: what the item is, what
+    /// the store does not have for it, and what is a guess.
     pub fn notes(&self) -> Vec<String> {
         let kind = self.kind.as_deref().map(other_item);
         let headers = self.made_headers.then(|| MADE_HEADERS.to_owned());
-        let missing = self.missing.iter().cloned();
-        kind.into_iter().chain(headers).chain(missing).collect()
+        let others = self.missing.iter().chain(&self.guessed).cloned();
+        kind.into_iter().chain(headers).chain(others).collect()
     }
 }
 
