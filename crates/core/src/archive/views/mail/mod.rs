@@ -235,27 +235,39 @@ impl Layout<'_, '_> {
     /// A path in `folder` for `name` that no other entry has, numbered
     /// `name (2).ext` and on as the Finder and mail apps number copies.
     pub fn unique(&mut self, folder: &str, name: &str) -> String {
-        let (stem, ext) = match name.rsplit_once('.') {
-            Some((stem, ext)) if !stem.is_empty() => (stem, format!(".{ext}")),
-            _ => (name, String::new()),
-        };
-        let mut copy = 1;
-        loop {
-            let candidate = if copy == 1 {
+        let path = |name: &str| {
+            if folder.is_empty() {
                 name.to_owned()
             } else {
-                format!("{stem} ({copy}){ext}")
-            };
-            let path = if folder.is_empty() {
-                candidate
-            } else {
-                format!("{folder}/{candidate}")
-            };
-            if self.used.insert(path.to_lowercase()) {
-                return path;
+                format!("{folder}/{name}")
             }
-            copy += 1;
+        };
+        let (name, _) = unique(name, |name| self.used.insert(path(name).to_lowercase()));
+        path(&name)
+    }
+}
+
+/// `name`, or the first `name (2).ext` and on that `free` takes, and its
+/// number.
+pub(in crate::archive) fn unique(name: &str, mut free: impl FnMut(&str) -> bool) -> (String, u32) {
+    let mut copy = 1;
+    loop {
+        let candidate = numbered(name, copy);
+        if free(&candidate) {
+            return (candidate, copy);
         }
+        copy += 1;
+    }
+}
+
+/// The name of the copy `copy` of `name`, counted from 1.
+pub(in crate::archive) fn numbered(name: &str, copy: u32) -> String {
+    if copy == 1 {
+        return name.to_owned();
+    }
+    match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() => format!("{stem} ({copy}).{ext}"),
+        _ => format!("{name} ({copy})"),
     }
 }
 
@@ -276,7 +288,7 @@ pub(super) fn unique_details<const N: usize>(
 /// control characters as `_`, no trailing dot or space, no device name, at
 /// most [`MAX_NAME`] bytes with the extension kept. `None` when nothing is
 /// left.
-pub(super) fn file_name(raw: &str) -> Option<String> {
+pub(in crate::archive) fn file_name(raw: &str) -> Option<String> {
     let base = raw.rsplit(['/', '\\']).next().unwrap_or(raw);
     let clean: String = base
         .chars()

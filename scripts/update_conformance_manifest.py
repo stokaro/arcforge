@@ -69,6 +69,8 @@ SHA-256.
   rpg-maker       what rpgmad-lib decoded, recorded in the same file
   mpq             what StormLib read, recorded in the same file
   unity           what UnityPy unpacked, recorded in the same file
+  pst, pst-ansi   what pffexport of libpff extracted, recorded with the
+                  fixture's SHA-256 in tests/fixtures/outlook/manifest.txt
   binhex, macbinary, applesingle, appledouble  what the tools of macOS
                   decoded, recorded with the fixture's SHA-256 in
                   tests/fixtures/mac-files/manifest.txt
@@ -1397,6 +1399,9 @@ def expectations(fixture, manifest, scratch):
     elif format_id == "unity":
         reader, entries = read_recorded(
             fixture, data, "game-engines", {"name": "UnityPy", "version": "1.25.4"})
+    elif format_id in ("pst", "pst-ansi"):
+        reader, entries = read_recorded(
+            fixture, data, "outlook", {"name": "libpff", "version": "20180714"})
     elif format_id == "godot-pck":
         reader, entries = read_recorded(
             fixture, data, "game-engines", {"name": "GodotPckTool", "version": "2.3"})

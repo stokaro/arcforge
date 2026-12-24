@@ -6,6 +6,9 @@
     python3 generate.py large OUT.pst MESSAGES SIZE  one store with many
                                                      messages and one
                                                      attachment of SIZE bytes
+    python3 generate.py tests OUT                    the fixtures of ArcForge
+                                                     itself, tests/fixtures/
+                                                     outlook
 
 PST structures follow [MS-PST]; section numbers are in the comments. The
 4 KiB-page OST layout is not in [MS-PST]; it follows the facts listed in
@@ -14,6 +17,7 @@ the density list and the search structures are not written, and the header
 says so (fAMapValid = 0).
 """
 
+import base64
 import hashlib
 import json
 import pathlib
@@ -456,6 +460,15 @@ class Store:
     def __init__(self, writer, password=None):
         self.w, self.password = writer, password
         self.counts = {2: 0x400, 4: 0x10000, 5: 0x400}
+        # 2.4.7: the named properties as (set, number). PidLidBusyStatus is in
+        # every store, because libpff does not open one without any name.
+        self.names = [(0x00062002, 0x8205)]
+
+    def named(self, name):
+        """The property ID that the store gives to a named property."""
+        if name not in self.names:
+            self.names.append(name)
+        return 0x8000 + self.names.index(name)
 
     def nid(self, kind):
         self.counts[kind] += 1
@@ -465,7 +478,8 @@ class Store:
         """The nodes of a message: (data bid, subnode bid)."""
         w, node = self.w, Node(self.w, 0xBC)
         node.subs[0x692] = table(
-            w, RECIPIENTS, [(i, {0x0C15: 1, 0x3001: n, 0x3002: "SMTP", 0x3003: a}) for i, (n, a) in enumerate(m.get("to", []))]
+            w, RECIPIENTS, [(i, {0x0C15: (*kind, 1)[0], 0x3001: n, 0x3002: "SMTP", 0x3003: a})
+                            for i, (n, a, *kind) in enumerate(m.get("to", []))]
         )
         rows = []
         for a in m.get("attachments", []):
@@ -477,12 +491,18 @@ class Store:
                 inner = self.nid(4)
                 sub.subs[inner] = self.message(a["message"], True)
                 props[0x3705], props[0x3701] = (INT, 5), (OBJ, (inner, 1))
+            elif "ole" in a:
+                inner = self.nid(4)
+                sub.subs[inner] = (w.tree([a["ole"]]), 0)
+                props[0x3705], props[0x3701] = (INT, 6), (OBJ, (inner, len(a["ole"])))
             elif "chunks" in a:
                 props[0x3701] = ("node", a["chunks"](w.l.max_data))
             elif "data" in a:
                 props[0x3701] = (BIN, a["data"])
-            else:
+            elif "path" in a:
                 props[0x370D] = (STR, a["path"])
+            for pid, value in a.get("props", {}).items():
+                props[pid] = value
             node.subs[nid] = properties(sub, props)
             rows.append((nid, {0x0E20: size, 0x3704: a["name"], 0x3705: props[0x3705][1], 0x370B: -1}))
         if rows:
@@ -498,7 +518,9 @@ class Store:
         for key, pid, kind in (("headers", 0x7D, STR), ("text", 0x1000, STR), ("rtf", 0x1009, BIN), ("html", 0x1013, BIN)):
             if key in m:
                 props[pid] = (kind, lzfu(m[key]) if key == "rtf" else m[key])
-        return properties(node, props)
+        for pid, value in m.get("props", {}).items():
+            props[self.named(pid) if isinstance(pid, tuple) else pid] = value
+        return properties(node, {pid: value for pid, value in props.items() if value})
 
     def folder(self, f, nid, parent):
         w = self.w
@@ -531,12 +553,18 @@ class Store:
         if self.password:
             props[0x67FF] = (INT, struct.unpack("<i", struct.pack("<I", crc(self.password)))[0])
         w.node(0x21, *properties(Node(w, 0xBC), props))
-        # 2.4.7: a name-to-id map with one numeric name, PidLidBusyStatus of
-        # PSETID_Appointment. libpff does not open a store without any name.
-        guid = bytes.fromhex("0220060000000000c000000000000046")
-        name = struct.pack("<IHH", 0x8205, 3 << 1, 0)
-        bucket = 0x1000 + (0x8205 ^ 3 << 1) % 251
-        names = {1: (INT, 251), 2: (BIN, guid), 3: (BIN, name), 4: (BIN, b""), bucket: (BIN, name)}
+        # 2.4.7: the name-to-id map. Sets are numbered from 3.
+        sets = list(dict.fromkeys(name[0] for name in self.names))
+        guids = b"".join(struct.pack("<I", one) + bytes.fromhex("00000000c000000000000046") for one in sets)
+        entries, buckets = b"", {}
+        for index, (one, number) in enumerate(self.names):
+            guid = sets.index(one) + 3 << 1
+            entry = struct.pack("<IHH", number, guid, index)
+            entries += entry
+            bucket = 0x1000 + (number ^ guid) % 251
+            buckets[bucket] = buckets.get(bucket, b"") + entry
+        names = {1: (INT, 251), 2: (BIN, guids), 3: (BIN, entries), 4: (BIN, b"")}
+        names |= {bucket: (BIN, data) for bucket, data in buckets.items()}
         w.node(0x61, *properties(Node(w, 0xBC), names))
         w.finish()
 
@@ -584,11 +612,74 @@ def content():
     return top
 
 
-def roots(top):
+def headers(subject):
+    """The headers of a received message."""
+    word = subject if subject.isascii() else f"=?utf-8?B?{base64.b64encode(subject.encode()).decode()}?="
+    return HEADERS.replace("Subject: Plan", f"Subject: {word}")
+
+
+def received():
+    """Mail that was received, for a comparison with other readers."""
+    files = [dict(a, props={0x370E: (STR, "image/png")} if a["name"].lower().endswith("png") else {})
+             for a in content()[0]["messages"][1]["attachments"]]
+    files[1]["props"][0x3712] = (STR, "image-1@example.com")
+    inner = {"subject": "Plan", "headers": HEADERS, "text": "Attached message.\r\n", "to": PEOPLE,
+             "attachments": [{"name": "inner.txt", "data": b"inner attachment\r\n"}]}
+    inbox = content()[0]["messages"][:1] + [
+        {"subject": "\x01\x05RE: Plan 1/2", "to": PEOPLE, "headers": headers("RE: Plan 1/2"), "text": "See the files.\r\n",
+         "html": "<html><body><p>See the files, Привет.</p></body></html>\r\n".encode(), "attachments": files},
+        {"subject": "Отчёт", "to": PEOPLE, "headers": headers("Отчёт"), "text": "Long line. " * 1000,
+         "attachments": [{"name": "данные.txt", "data": "Данные\r\n".encode()}, {"name": "Plan", "message": inner}]},
+    ]  # fmt: skip
+    folders = [
+        {"name": "Входящие", "messages": inbox},
+        {"name": "Q1/Q2", "folders": [{"name": "Empty"}]},
+        {"name": "Notes", "messages": [{"subject": "", "headers": headers(""), "text": "No subject.\r\n"}]},
+        {"name": "notes"},
+    ]
+    return folders, [{"subject": "Old", "headers": headers("Old"), "text": "Deleted.\r\n"}]
+
+
+def items():
+    """What a store has besides received mail."""
+    contacts, calendar = 0x00062004, 0x00062002
+    nobody = {pid: None for pid in (0x0C1A, 0x0C1E, 0x0C1F, 0x0039, 0x0E06)}
+    contact = {
+        "subject": "Reader Example",
+        "props": nobody | {
+            0x001A: (STR, "IPM.Contact"), 0x3001: (STR, "Reader Example"), 0x3A06: (STR, "Reader"),
+            0x3A11: (STR, "Example"), 0x3A16: (STR, "Example, Inc."), 0x3A08: (STR, "+1 555 0100"),
+            0x3A15: (STR, "1 Main Street\r\nExampleville"), (contacts, 0x8083): (STR, "reader@example.com"),
+        },
+    }  # fmt: skip
+    meeting = {
+        "subject": "Review", "text": "Agenda.\r\n", "to": PEOPLE,
+        "props": {
+            0x001A: (STR, "IPM.Appointment"), (calendar, 0x820D): (TIME_T, TIME), (calendar, 0x820E): (TIME_T, TIME + 36_000_000_000),
+            (calendar, 0x8208): (STR, "Room 1"), (calendar, 0x8215): (BOOL, 0),
+        },
+    }  # fmt: skip
+    people = PEOPLE + [("Second Reader", "second@example.com", 2), ("Third Reader", "third@example.com", 3)]
+    sent = {
+        "subject": "Sent", "text": "With other files.\r\n", "to": people,
+        "attachments": [
+            {"name": "linked.doc", "method": 4, "path": r"\\server\share\linked.doc"},
+            {"name": "drawing", "ole": bytes.fromhex("d0cf11e0a1b11ae1") + noise("ole", 504)},
+            {"name": "nothing.txt", "method": 0},
+        ],
+    }  # fmt: skip
+    return [
+        {"name": "Sent Items", "messages": [sent]},
+        {"name": "Contacts", "messages": [contact]},
+        {"name": "Calendar", "messages": [meeting]},
+    ], []
+
+
+def roots(top, deleted=()):
     """The folders under the root folder, in node order: see Store.write."""
     return [
         {"name": "Top of Outlook data file", "role": "top", "folders": top},
-        {"name": "Deleted Items", "role": "deleted"},
+        {"name": "Deleted Items", "role": "deleted", "messages": list(deleted)},
         {"name": "Search Root", "role": "finder"},
     ]
 
@@ -637,10 +728,22 @@ def tbb():
 # --------------------------------------------------------------------- main
 
 
-def build(path, layout, crypt, password=None, top=None):
+def build(path, layout, crypt, password=None, top=None, deleted=()):
     with open(path, "wb") as f:
         writer = Writer(f, LAYOUTS[layout], CRYPT[crypt])
-        Store(writer, password).write(roots(top or content()))
+        Store(writer, password).write(roots(top or content(), deleted))
+
+
+def tests(out):
+    """The fixtures of ArcForge's own tests."""
+    out.mkdir(parents=True, exist_ok=True)
+    for name, layout, crypt in (
+        ("unicode-permute.pst", "pst-unicode", "permute"),
+        ("unicode-cyclic.pst", "pst-unicode", "cyclic"),
+        ("ansi-permute.pst", "pst-ansi", "permute"),
+    ):
+        build(out / name, layout, crypt, None, *received())
+    build(out / "items.pst", "pst-unicode", "none", b"password", *items())
 
 
 def manifest(path, rows):
@@ -670,6 +773,8 @@ def large(path, messages, size):
 def main(args):
     if args[0] == "large":
         return large(args[1], int(args[2]), int(args[3]))
+    if args[0] == "tests":
+        return tests(pathlib.Path(args[1]))
     everything = args[0] == "all"
     out = pathlib.Path(args[1] if len(args) > 1 else HERE / "fixtures")
     out.mkdir(parents=True, exist_ok=True)

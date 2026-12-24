@@ -2206,6 +2206,8 @@ mod installers;
 mod installshield;
 #[path = "archive/lha.rs"]
 mod lha;
+#[path = "archive/outlook.rs"]
+mod outlook;
 
 #[path = "archive/apple_double.rs"]
 mod apple_double;

@@ -758,6 +758,15 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/mac-files/binhex-unnamed.hqx" => {
             include_bytes!("../../../tests/fixtures/mac-files/binhex-unnamed.hqx")
         }
+        "tests/fixtures/outlook/ansi-permute.pst" => {
+            include_bytes!("../../../tests/fixtures/outlook/ansi-permute.pst")
+        }
+        "tests/fixtures/outlook/unicode-cyclic.pst" => {
+            include_bytes!("../../../tests/fixtures/outlook/unicode-cyclic.pst")
+        }
+        "tests/fixtures/outlook/unicode-permute.pst" => {
+            include_bytes!("../../../tests/fixtures/outlook/unicode-permute.pst")
+        }
         "tests/fixtures/game-engines/godot3.6.pck" => {
             include_bytes!("../../../tests/fixtures/game-engines/godot3.6.pck")
         }

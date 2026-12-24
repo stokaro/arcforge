@@ -14,6 +14,8 @@ mod checksums;
 mod chm;
 mod clock;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
+mod code_page;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 mod compound;
 #[cfg(test)]
 mod conformance;
@@ -67,6 +69,8 @@ mod network_flush;
 mod open_progress;
 #[cfg(test)]
 mod open_progress_measure;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod outlook;
 #[cfg_attr(arcforge_variant = "unpacker-free", path = "package/absent.rs")]
 pub mod package;
 pub mod passphrase;

@@ -1,0 +1,101 @@
+# Synthetic Outlook stores, written by research/mailboxes/generate.py with `tests`.
+# pffexport 20180714 (libpff) read the ones that have entries here; research/mailboxes/record.py wrote this file from
+# what it extracted, with the names that docs/outlook.md describes. pypff of the same library gave the order.
+# items.pst has contacts, a meeting and attachments without contents. The generator is the only record of it.
+file ansi-permute.pst 42a794f3281cb49c9ab65516dff00330cbcdba7b818646e058c22ac033fdd404
+file items.pst b43d89557ce227061b6c58bedc5e446c00e18b1d4b0a4e2dbc5a4770cb4ec721
+file unicode-cyclic.pst e7d55401052b108dbf58e616260eee58f0be23eacd494bfad64225fa1ee4fcba
+file unicode-permute.pst d38f5378a2209e15ff466c55e91236a4dc63f3de35464856e8308dd69979cae1
+folder unicode-permute.pst Входящие
+folder unicode-permute.pst Входящие/0001 Plan
+entry unicode-permute.pst 329 69101acaadfd46522c2f5e31defed387d2874da209e098b868dbd1f15eee74fd Входящие/0001 Plan/Headers.txt
+entry unicode-permute.pst 41 4cc0491c684b6cf4504927ef6c190103b29ca67f281c1c187f2c254906a58733 Входящие/0001 Plan/Message.txt
+folder unicode-permute.pst Входящие/0002 RE_ Plan 1_2
+entry unicode-permute.pst 337 a6ee0a456aae505fffa84d8f161925a9f474b733df841021321ab5e1750ebe9c Входящие/0002 RE_ Plan 1_2/Headers.txt
+entry unicode-permute.pst 16 8deb585978f555be35ca2f28ae283bb94405603bf48b35f081331ab98ccb7ba2 Входящие/0002 RE_ Plan 1_2/Message.txt
+entry unicode-permute.pst 63 fdd64d976672fa9c46869059fcd8219ecaaa1b1aece16f155d45b0264f5989e1 Входящие/0002 RE_ Plan 1_2/Message.html
+entry unicode-permute.pst 20000 01f10a2b15aad28aacecbcb84077e4cb382cdf1b468761e4fb2819ba1dd388e1 Входящие/0002 RE_ Plan 1_2/data.bin
+entry unicode-permute.pst 200 183b7271c3d61d4a886be834cc8bbce2de5f38a1958f77c2d40d28bd8e9e33f8 Входящие/0002 RE_ Plan 1_2/image.png
+entry unicode-permute.pst 300 cb040a55c485faf9b4fecf5dd1a0036bb480a31de823325c1de5f32912dd03b6 Входящие/0002 RE_ Plan 1_2/IMAGE (2).PNG
+folder unicode-permute.pst Входящие/0003 Отчёт
+entry unicode-permute.pst 353 b4d0f8a0f1676e00640135bab591c98d60ad9330550ec3cbebfc44e63b0ea639 Входящие/0003 Отчёт/Headers.txt
+entry unicode-permute.pst 11000 3046582fe740d5b9cb808ce37690ba58bccb9e374a9d15ce8cb1173300460f15 Входящие/0003 Отчёт/Message.txt
+entry unicode-permute.pst 14 a14e65acd84da1fce16108dc7032c0bc8410784b338e63a5a46ef6982784af8d Входящие/0003 Отчёт/данные.txt
+folder unicode-permute.pst Входящие/0003 Отчёт/Plan
+entry unicode-permute.pst 329 69101acaadfd46522c2f5e31defed387d2874da209e098b868dbd1f15eee74fd Входящие/0003 Отчёт/Plan/Headers.txt
+entry unicode-permute.pst 19 32bc7bbca6dcd15226e05e915b7af6b1d07cf049b50179f13bc3a0c83a40d9ba Входящие/0003 Отчёт/Plan/Message.txt
+entry unicode-permute.pst 18 f60f103f8458532962133607bb27a059cdb0d2c8190805d201cc7e8fdc582fbe Входящие/0003 Отчёт/Plan/inner.txt
+folder unicode-permute.pst Q1_Q2
+folder unicode-permute.pst Q1_Q2/Empty
+folder unicode-permute.pst Notes
+folder unicode-permute.pst Notes/0001
+entry unicode-permute.pst 325 56a58d90cc5e849786aad1b1edb0153b89a7b2e31ebf5b58171181806f23f99d Notes/0001/Headers.txt
+entry unicode-permute.pst 13 bdbbe71c0238b31b6019dcee86e5d5b495d90b08076da35176b44ad85de8078f Notes/0001/Message.txt
+folder unicode-permute.pst notes (2)
+folder unicode-permute.pst Other folders
+folder unicode-permute.pst Other folders/Deleted Items
+folder unicode-permute.pst Other folders/Deleted Items/0001 Old
+entry unicode-permute.pst 328 73488b556877b93ee62f2270a6f45db8f055b8aae81744785f5d3e699281f04f Other folders/Deleted Items/0001 Old/Headers.txt
+entry unicode-permute.pst 10 9e34efaed3deeebf050317b4684f50ecedcfdb061d23967338791104e5806d4e Other folders/Deleted Items/0001 Old/Message.txt
+folder unicode-cyclic.pst Входящие
+folder unicode-cyclic.pst Входящие/0001 Plan
+entry unicode-cyclic.pst 329 69101acaadfd46522c2f5e31defed387d2874da209e098b868dbd1f15eee74fd Входящие/0001 Plan/Headers.txt
+entry unicode-cyclic.pst 41 4cc0491c684b6cf4504927ef6c190103b29ca67f281c1c187f2c254906a58733 Входящие/0001 Plan/Message.txt
+folder unicode-cyclic.pst Входящие/0002 RE_ Plan 1_2
+entry unicode-cyclic.pst 337 a6ee0a456aae505fffa84d8f161925a9f474b733df841021321ab5e1750ebe9c Входящие/0002 RE_ Plan 1_2/Headers.txt
+entry unicode-cyclic.pst 16 8deb585978f555be35ca2f28ae283bb94405603bf48b35f081331ab98ccb7ba2 Входящие/0002 RE_ Plan 1_2/Message.txt
+entry unicode-cyclic.pst 63 fdd64d976672fa9c46869059fcd8219ecaaa1b1aece16f155d45b0264f5989e1 Входящие/0002 RE_ Plan 1_2/Message.html
+entry unicode-cyclic.pst 20000 01f10a2b15aad28aacecbcb84077e4cb382cdf1b468761e4fb2819ba1dd388e1 Входящие/0002 RE_ Plan 1_2/data.bin
+entry unicode-cyclic.pst 200 183b7271c3d61d4a886be834cc8bbce2de5f38a1958f77c2d40d28bd8e9e33f8 Входящие/0002 RE_ Plan 1_2/image.png
+entry unicode-cyclic.pst 300 cb040a55c485faf9b4fecf5dd1a0036bb480a31de823325c1de5f32912dd03b6 Входящие/0002 RE_ Plan 1_2/IMAGE (2).PNG
+folder unicode-cyclic.pst Входящие/0003 Отчёт
+entry unicode-cyclic.pst 353 b4d0f8a0f1676e00640135bab591c98d60ad9330550ec3cbebfc44e63b0ea639 Входящие/0003 Отчёт/Headers.txt
+entry unicode-cyclic.pst 11000 3046582fe740d5b9cb808ce37690ba58bccb9e374a9d15ce8cb1173300460f15 Входящие/0003 Отчёт/Message.txt
+entry unicode-cyclic.pst 14 a14e65acd84da1fce16108dc7032c0bc8410784b338e63a5a46ef6982784af8d Входящие/0003 Отчёт/данные.txt
+folder unicode-cyclic.pst Входящие/0003 Отчёт/Plan
+entry unicode-cyclic.pst 329 69101acaadfd46522c2f5e31defed387d2874da209e098b868dbd1f15eee74fd Входящие/0003 Отчёт/Plan/Headers.txt
+entry unicode-cyclic.pst 19 32bc7bbca6dcd15226e05e915b7af6b1d07cf049b50179f13bc3a0c83a40d9ba Входящие/0003 Отчёт/Plan/Message.txt
+entry unicode-cyclic.pst 18 f60f103f8458532962133607bb27a059cdb0d2c8190805d201cc7e8fdc582fbe Входящие/0003 Отчёт/Plan/inner.txt
+folder unicode-cyclic.pst Q1_Q2
+folder unicode-cyclic.pst Q1_Q2/Empty
+folder unicode-cyclic.pst Notes
+folder unicode-cyclic.pst Notes/0001
+entry unicode-cyclic.pst 325 56a58d90cc5e849786aad1b1edb0153b89a7b2e31ebf5b58171181806f23f99d Notes/0001/Headers.txt
+entry unicode-cyclic.pst 13 bdbbe71c0238b31b6019dcee86e5d5b495d90b08076da35176b44ad85de8078f Notes/0001/Message.txt
+folder unicode-cyclic.pst notes (2)
+folder unicode-cyclic.pst Other folders
+folder unicode-cyclic.pst Other folders/Deleted Items
+folder unicode-cyclic.pst Other folders/Deleted Items/0001 Old
+entry unicode-cyclic.pst 328 73488b556877b93ee62f2270a6f45db8f055b8aae81744785f5d3e699281f04f Other folders/Deleted Items/0001 Old/Headers.txt
+entry unicode-cyclic.pst 10 9e34efaed3deeebf050317b4684f50ecedcfdb061d23967338791104e5806d4e Other folders/Deleted Items/0001 Old/Message.txt
+folder ansi-permute.pst Входящие
+folder ansi-permute.pst Входящие/0001 Plan
+entry ansi-permute.pst 329 69101acaadfd46522c2f5e31defed387d2874da209e098b868dbd1f15eee74fd Входящие/0001 Plan/Headers.txt
+entry ansi-permute.pst 41 4cc0491c684b6cf4504927ef6c190103b29ca67f281c1c187f2c254906a58733 Входящие/0001 Plan/Message.txt
+folder ansi-permute.pst Входящие/0002 RE_ Plan 1_2
+entry ansi-permute.pst 337 a6ee0a456aae505fffa84d8f161925a9f474b733df841021321ab5e1750ebe9c Входящие/0002 RE_ Plan 1_2/Headers.txt
+entry ansi-permute.pst 16 8deb585978f555be35ca2f28ae283bb94405603bf48b35f081331ab98ccb7ba2 Входящие/0002 RE_ Plan 1_2/Message.txt
+entry ansi-permute.pst 63 fdd64d976672fa9c46869059fcd8219ecaaa1b1aece16f155d45b0264f5989e1 Входящие/0002 RE_ Plan 1_2/Message.html
+entry ansi-permute.pst 20000 01f10a2b15aad28aacecbcb84077e4cb382cdf1b468761e4fb2819ba1dd388e1 Входящие/0002 RE_ Plan 1_2/data.bin
+entry ansi-permute.pst 200 183b7271c3d61d4a886be834cc8bbce2de5f38a1958f77c2d40d28bd8e9e33f8 Входящие/0002 RE_ Plan 1_2/image.png
+entry ansi-permute.pst 300 cb040a55c485faf9b4fecf5dd1a0036bb480a31de823325c1de5f32912dd03b6 Входящие/0002 RE_ Plan 1_2/IMAGE (2).PNG
+folder ansi-permute.pst Входящие/0003 Отчёт
+entry ansi-permute.pst 353 b4d0f8a0f1676e00640135bab591c98d60ad9330550ec3cbebfc44e63b0ea639 Входящие/0003 Отчёт/Headers.txt
+entry ansi-permute.pst 11000 3046582fe740d5b9cb808ce37690ba58bccb9e374a9d15ce8cb1173300460f15 Входящие/0003 Отчёт/Message.txt
+entry ansi-permute.pst 14 a14e65acd84da1fce16108dc7032c0bc8410784b338e63a5a46ef6982784af8d Входящие/0003 Отчёт/данные.txt
+folder ansi-permute.pst Входящие/0003 Отчёт/Plan
+entry ansi-permute.pst 329 69101acaadfd46522c2f5e31defed387d2874da209e098b868dbd1f15eee74fd Входящие/0003 Отчёт/Plan/Headers.txt
+entry ansi-permute.pst 19 32bc7bbca6dcd15226e05e915b7af6b1d07cf049b50179f13bc3a0c83a40d9ba Входящие/0003 Отчёт/Plan/Message.txt
+entry ansi-permute.pst 18 f60f103f8458532962133607bb27a059cdb0d2c8190805d201cc7e8fdc582fbe Входящие/0003 Отчёт/Plan/inner.txt
+folder ansi-permute.pst Q1_Q2
+folder ansi-permute.pst Q1_Q2/Empty
+folder ansi-permute.pst Notes
+folder ansi-permute.pst Notes/0001
+entry ansi-permute.pst 325 56a58d90cc5e849786aad1b1edb0153b89a7b2e31ebf5b58171181806f23f99d Notes/0001/Headers.txt
+entry ansi-permute.pst 13 bdbbe71c0238b31b6019dcee86e5d5b495d90b08076da35176b44ad85de8078f Notes/0001/Message.txt
+folder ansi-permute.pst notes (2)
+folder ansi-permute.pst Other folders
+folder ansi-permute.pst Other folders/Deleted Items
+folder ansi-permute.pst Other folders/Deleted Items/0001 Old
+entry ansi-permute.pst 328 73488b556877b93ee62f2270a6f45db8f055b8aae81744785f5d3e699281f04f Other folders/Deleted Items/0001 Old/Headers.txt
+entry ansi-permute.pst 10 9e34efaed3deeebf050317b4684f50ecedcfdb061d23967338791104e5806d4e Other folders/Deleted Items/0001 Old/Message.txt

@@ -1345,6 +1345,9 @@ impl ProviderRegistry {
             registry
                 .register(super::engines::EngineProvider)
                 .expect("the game engine descriptor is valid");
+            registry
+                .register(super::outlook::OutlookProvider)
+                .expect("the Outlook descriptor is valid");
         }
         registry
     }

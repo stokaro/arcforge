@@ -1,8 +1,8 @@
 # Outlook PST and OST, The Bat! TBB
 
 Research for [#110](https://github.com/stokaro/arcforge/issues/110), done on
-2026-12-18. Nothing here is a support claim: ArcForge does not open these files
-yet. The prototype and fixtures are in
+2026-12-18. Nothing here is a support claim. What ArcForge opens now is in
+[Outlook files](../outlook.md). The prototype and fixtures are in
 [research/mailboxes](../../research/mailboxes/README.md).
 
 ## Decision

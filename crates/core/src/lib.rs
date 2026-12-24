@@ -559,7 +559,7 @@ mod tests {
     fn discovery_advertises_what_each_provider_does() {
         let report = diagnostics();
         assert!(report.ready_for_archive_operations);
-        assert_eq!(report.archive_provider_count, 22);
+        assert_eq!(report.archive_provider_count, 23);
         assert_eq!(
             report.supported_archive_formats,
             [
@@ -660,7 +660,9 @@ mod tests {
                 "renpy",
                 "rpg-maker",
                 "mpq",
-                "unity"
+                "unity",
+                "pst",
+                "pst-ansi"
             ]
         );
         assert_eq!(
@@ -798,6 +800,8 @@ mod tests {
                 "eml",
                 "mht",
                 "mbox",
+                "pst",
+                "pst-ansi",
                 "tnef",
                 "pdf",
                 "egosoft-cat",

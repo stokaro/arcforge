@@ -71,6 +71,11 @@ pub(in crate::archive) trait MemberFormat:
     /// Why ArcForge does not read this entry, by name. Damage is not one of
     /// the reasons: `decode` reports it.
     fn refusal(&self, id: EntryId) -> Option<&str>;
+    /// Whether the refusal of this entry is damage after all, which a format
+    /// can find while it lists the entries.
+    fn damaged(&self, _id: EntryId) -> bool {
+        false
+    }
     /// Give all of the entry's bytes to `output`, or fail. The size, and the
     /// checksum of a format that has one, are compared here.
     fn decode(
@@ -183,6 +188,16 @@ impl<F: MemberFormat> MemberSession<F> {
         self.format.costs(id).ok_or(ArchiveError::EntryNotFound(id))
     }
 
+    fn allowed(&self, id: EntryId) -> Result<(), ArchiveError> {
+        match self.format.refusal(id) {
+            None => Ok(()),
+            Some(reason) if self.format.damaged(id) => {
+                Err(ArchiveError::InvalidArchive(reason.to_owned()))
+            }
+            Some(reason) => Err(ArchiveError::Unsupported(reason.to_owned())),
+        }
+    }
+
     fn stream_reader(&self, limits: &StreamLimits, cancel: &CancellationToken) -> BudgetReader {
         let reads = ArchiveLimits {
             max_read_bytes: limits.max_read_bytes,
@@ -256,9 +271,7 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
 
     fn check_entry(&self, access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
         self.costs(id)?;
-        if let Some(reason) = self.format.refusal(id) {
-            return Err(ArchiveError::Unsupported(reason.to_owned()));
-        }
+        self.allowed(id)?;
         if access == EntryAccess::Preview && self.format.is_directory(id) {
             return Err(ArchiveError::Unsupported(format!(
                 "Select a regular {} file to preview.",
@@ -518,9 +531,7 @@ impl<F: MemberFormat> Members<'_, F> {
         let costs = self.session.costs(id)?;
         let base = self.totals.bytes_written;
         self.allow(costs, self.totals.entries, base)?;
-        if let Some(reason) = self.session.format.refusal(id) {
-            return Err(ArchiveError::Unsupported(reason.to_owned()));
-        }
+        self.session.allowed(id)?;
         let total = self.limits.max_total_bytes.saturating_sub(base);
         let most = if total < self.limits.max_entry_bytes {
             (total, TOTAL_BYTES)

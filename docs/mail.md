@@ -5,9 +5,9 @@ Open a saved message, a web page saved as MHTML, a mailbox or a
 extracted, tested and hashed ([#109](https://github.com/stokaro/arcforge/issues/109)).
 The desktop and the CLI use the same read-only `mail-rs` provider. It never
 fetches a URL, renders HTML, runs a script, decrypts a part or checks a
-signature, and needs no mail application or account. Outlook PST
-and OST files and The Bat! TBB bases do not open yet; what reading them takes is in
-[the mailbox research](research/mailboxes.md).
+signature, and needs no mail application or account. PST files have a
+[page of their own](outlook.md). Outlook OST files and The Bat! TBB bases do not
+open yet; what reading them takes is in [the mailbox research](research/mailboxes.md).
 
 | Format | ID | Recognized by |
 | --- | --- | --- |
