@@ -23,6 +23,7 @@ use super::ArchiveError;
 
 /// How many times data was written to one file, as its volume counts it.
 /// Only counts of the same file can be compared.
+#[cfg(target_os = "macos")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::archive) struct WriteCount {
     volume: u64,
@@ -30,29 +31,25 @@ pub(in crate::archive) struct WriteCount {
     count: std::num::NonZeroU32,
 }
 
+/// This system keeps no count, so there is never one.
+#[cfg(not(target_os = "macos"))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::archive) enum WriteCount {}
+
+#[cfg(target_os = "macos")]
 impl WriteCount {
-    /// The count of the open `file`, or `None` where the system or the
-    /// volume keeps none.
+    /// The count of the open `file`, or `None` where the volume keeps none.
     pub(in crate::archive) fn of(file: &File) -> Option<Self> {
-        #[cfg(target_os = "macos")]
-        {
-            use std::os::unix::fs::MetadataExt;
-            let count = arcforge_platform_fs::data_write_count(file).ok()??;
-            let metadata = file.metadata().ok()?;
-            Some(Self {
-                volume: metadata.dev(),
-                file: metadata.ino(),
-                count,
-            })
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = file;
-            None
-        }
+        use std::os::unix::fs::MetadataExt;
+        let count = arcforge_platform_fs::data_write_count(file).ok()??;
+        let metadata = file.metadata().ok()?;
+        Some(Self {
+            volume: metadata.dev(),
+            file: metadata.ino(),
+            count,
+        })
     }
 
-    #[cfg(target_os = "macos")]
     pub(in crate::archive) fn count(self) -> std::num::NonZeroU32 {
         self.count
     }
@@ -63,6 +60,17 @@ impl WriteCount {
         let (before, after) = (before?, after?);
         (before.volume == after.volume && before.file == after.file)
             .then_some(before.count == after.count)
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+impl WriteCount {
+    pub(in crate::archive) fn of(_: &File) -> Option<Self> {
+        None
+    }
+
+    pub(in crate::archive) fn unwritten(_: Option<Self>, _: Option<Self>) -> Option<bool> {
+        None
     }
 }
 
