@@ -4,6 +4,7 @@ mod create;
 mod envelope;
 mod filter;
 mod interrupt;
+mod message_export;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod midnight_commander;
 #[cfg(target_os = "linux")]
@@ -256,6 +257,9 @@ fn dispatch(command: Command, stdout: &mut dyn Write) -> Output {
         Command::Export(Export::Entry(export)) => {
             (Operation::ExportEntry, options::export_entry(*export))
         }
+        Command::Export(Export::Message(export)) => {
+            (Operation::ExportMessage, options::export_message(*export))
+        }
     };
     let options = match options {
         Ok(options) => options,
@@ -276,9 +280,13 @@ fn dispatch(command: Command, stdout: &mut dyn Write) -> Output {
         Some(after) => after.finish(output),
         None => output,
     };
-    // An extraction that left out what it cannot read has a result, which
-    // belongs on stdout as that of any other extraction.
-    if operation == ArchiveOperation::Extract && output.code == integrity::UNVERIFIED {
+    // An extraction or an export that left out what it cannot read has a
+    // result, which belongs on stdout as that of any other.
+    let writes = matches!(
+        operation,
+        ArchiveOperation::Extract | ArchiveOperation::ExportMessage
+    );
+    if writes && output.code == integrity::UNVERIFIED {
         let text = if style::quiet() && !envelope::json_requested() {
             Output {
                 code: post_actions::EXIT_CODE,
@@ -839,6 +847,10 @@ fn archive_operation(
                 Err(error) => archive_error_with_warnings(error, options.json, &warnings),
             }
         }
+        ArchiveOperation::ExportMessage => {
+            let selection = selection(&mut options, affected.is_some());
+            message_export::run(&snapshot, &selection, &options, &cancel)
+        }
         ArchiveOperation::List if options.csv => {
             listing_csv::output(listing_csv::write_listing(&snapshot, stdout))
         }
@@ -1138,14 +1150,7 @@ fn archive_operation(
             stdout,
         ),
         ArchiveOperation::Extract => {
-            let selection = if options.entries.is_empty() {
-                ExtractionSelection::All
-            } else if affected.is_some() {
-                // A folder the filter takes came with what it contains.
-                ExtractionSelection::ExactEntries(options.entries)
-            } else {
-                ExtractionSelection::Entries(options.entries)
-            };
+            let selection = selection(&mut options, affected.is_some());
             let destination = options
                 .output
                 .as_deref()
@@ -1691,6 +1696,19 @@ fn streamed_names_required(
             report.completed_entries.len(),
             report.files_written,
         ),
+    }
+}
+
+/// The entries to extract: what a filter took, those given by ID, or all.
+fn selection(options: &mut ArchiveOptions, filtered: bool) -> ExtractionSelection {
+    let entries = std::mem::take(&mut options.entries);
+    if entries.is_empty() {
+        ExtractionSelection::All
+    } else if filtered {
+        // A folder the filter takes came with what it contains.
+        ExtractionSelection::ExactEntries(entries)
+    } else {
+        ExtractionSelection::Entries(entries)
     }
 }
 
@@ -2469,6 +2487,7 @@ const fn reads_entry_data(operation: ArchiveOperation) -> bool {
         ArchiveOperation::Preview
             | ArchiveOperation::Extract
             | ArchiveOperation::ExportEntry
+            | ArchiveOperation::ExportMessage
             | ArchiveOperation::Test
             | ArchiveOperation::Hash
     )

@@ -69,7 +69,17 @@ docker run --rm -v "$PWD:/w:ro" debian:trixie bash -c '
   find /tmp/out.export -type f -exec sha256sum {} +'
 ```
 
-`parse_eml.py` reads the output of `eml` with Python's `email` package.
+`parse_eml.py` reads the output of `eml` with Python's `email` package. With
+`--record` it lists what that package finds in the files of `afc export
+message`, for `tests/fixtures/outlook/eml.txt`. ArcForge's tests compare the
+hashes of the files with that list. The signed messages in `export.pst` have a
+real signature:
+
+```sh
+python3 -I parse_eml.py --record afc ../../tests/fixtures/outlook/*.?st > ../../tests/fixtures/outlook/eml.txt
+afc export message ../../tests/fixtures/outlook/export.pst --directory OUT
+openssl cms -verify -noverify -in "OUT/Inbox/Secured/0001 Signed.eml"
+```
 
 Two scripts hold ArcForge's own reader to libpff. They need the same container:
 

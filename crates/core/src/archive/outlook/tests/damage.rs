@@ -11,19 +11,19 @@ use crate::archive::outlook::store::{
 };
 
 /// Look at a store without encoding, and change it.
-struct Patch {
-    bytes: Vec<u8>,
+pub(super) struct Patch {
+    pub(super) bytes: Vec<u8>,
 }
 
 /// The top folder of the fixtures.
 const TOP: u32 = 0x8022;
 
 impl Patch {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self::of("items.pst")
     }
 
-    fn of(name: &str) -> Self {
+    pub(super) fn of(name: &str) -> Self {
         Self { bytes: bytes(name) }
     }
 
@@ -67,7 +67,7 @@ impl Patch {
     }
 
     /// The node of the first message in a folder.
-    fn message(&self, folder: &str) -> Node {
+    pub(super) fn message(&self, folder: &str) -> Node {
         self.node(self.messages(folder)[0])
     }
 
@@ -81,7 +81,7 @@ impl Patch {
     }
 
     /// The bytes of a block in the file.
-    fn block(&self, id: u64) -> Range<usize> {
+    pub(super) fn block(&self, id: u64) -> Range<usize> {
         let (at, size) = self.look(|db| db.place_of(id).unwrap());
         at as usize..at as usize + size
     }
@@ -111,7 +111,7 @@ impl Patch {
         self.bytes[524..528].copy_from_slice(&sum.to_le_bytes());
     }
 
-    fn open(&self) -> (Folder, ArchiveSnapshot) {
+    pub(super) fn open(&self) -> (Folder, ArchiveSnapshot) {
         opened(&self.bytes)
     }
 }

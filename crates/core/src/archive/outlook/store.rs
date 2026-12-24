@@ -238,11 +238,23 @@ fn rich_text(
     // first words of it.
     let head = place.head(db, lzfu::HEADER + 2 * rtf::START)?;
     let stream = Stream::parse(&head, place.extent(db)?.size)?;
+    let origin = rtf::origin(&start_of(&head, stream));
+    Ok(Some((RichText { place, stream }, origin)))
+}
+
+/// What the RTF of a message was made from.
+pub(super) fn origin_of(db: &mut Database<'_>, rtf: RichText) -> Result<Option<Origin>> {
+    let head = rtf.place.head(db, lzfu::HEADER + 2 * rtf::START)?;
+    Ok(rtf::origin(&start_of(&head, rtf.stream)))
+}
+
+/// The first bytes of an RTF, from the first bytes of its stream.
+fn start_of(head: &[u8], stream: Stream) -> Vec<u8> {
     let mut start = Vec::with_capacity(rtf::START);
     let mut decoder = Decoder::new(stream);
     // In small steps, because a step with damage gives nothing. Reading the
     // file shows whether the rest is damaged.
-    for step in head[lzfu::HEADER..].chunks(32) {
+    for step in head.get(lzfu::HEADER..).unwrap_or_default().chunks(32) {
         let done = decoder.feed(step, |bytes| {
             start.extend_from_slice(bytes);
             Ok::<_, Fault>(())
@@ -252,8 +264,7 @@ fn rich_text(
         }
     }
     start.truncate(rtf::START);
-    let rtf = RichText { place, stream };
-    Ok(Some((rtf, rtf::origin(&start))))
+    start
 }
 
 /// 2.7.3: the attachments of a message, as subnodes of it.

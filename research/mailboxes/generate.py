@@ -738,6 +738,105 @@ def rich():
     ], []  # fmt: skip
 
 
+# Made with OpenSSL 3.5 and a key that was thrown away. The signature is for the
+# text in `signed`, so `openssl cms -verify -noverify` can check an exported file.
+SIGNATURE = (
+    "MIIC6gYJKoZIhvcNAQcCoIIC2zCCAtcCAQExDTALBglghkgBZQMEAgEwCwYJKoZIhvcNAQcBoIIBqTCCAaUwggFMoAMCAQICFFFEqlZuCjdPCW0R"
+    "0q413hxZVAdTMAoGCCqGSM49BAMCMBkxFzAVBgNVBAMMDlNlbmRlciBFeGFtcGxlMB4XDTI2MTIyNDE3MTQyMloXDTM2MTIyMTE3MTQyMlowGTEX"
+    "MBUGA1UEAwwOU2VuZGVyIEV4YW1wbGUwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQEZZCA00Iiy6M4OAzk/IulHU0TtnosCGrWJq/QcjPTl2B3"
+    "SB8Ljlt/hB3Y/7l4n5SbqBbqspMle034kLiEye+Do3IwcDAdBgNVHQ4EFgQUElNKx+SKKrcRzLN1bBkEJDnrkx0wHwYDVR0jBBgwFoAUElNKx+SK"
+    "KrcRzLN1bBkEJDnrkx0wDwYDVR0TAQH/BAUwAwEB/zAdBgNVHREEFjAUgRJzZW5kZXJAZXhhbXBsZS5jb20wCgYIKoZIzj0EAwIDRwAwRAIge48L"
+    "nxqrvfuGoXKegpypgVRcAFobnBD6Qm9zfaSQf+4CIH7Ih5TbpUeKL4jR+gmTuD+M0QPS+B495Fltf/5Em09wMYIBBzCCAQMCAQEwMTAZMRcwFQYD"
+    "VQQDDA5TZW5kZXIgRXhhbXBsZQIUUUSqVm4KN08JbRHSrjXeHFlUB1MwCwYJYIZIAWUDBAIBoGkwGAYJKoZIhvcNAQkDMQsGCSqGSIb3DQEHATAc"
+    "BgkqhkiG9w0BCQUxDxcNMjYxMjI0MTcxNDIyWjAvBgkqhkiG9w0BCQQxIgQgN5C2aw5lpLkbVjCWEhvlnjME3x0WdXkBHnLlSnqZ82IwCgYIKoZI"
+    "zj0EAwIERzBFAiEAth7ygf7FGillN8/+Mv4pt7PZh4xQZ3jB1ie1MpQtEq8CIARTIyei0B42o2OdB9bLmY1BNzJml7ETiknlmlBgQ7JQ"
+)
+ENCRYPTED = (
+    "MIIBWwYJKoZIhvcNAQcDoIIBTDCCAUgCAQIxgdShgdECAQOgUaFPMAkGByqGSM49AgEDQgAECQ01qa3/geHRClL55HsMaGUuCFjqk/eUjgIfYF8g"
+    "k6aAXNHK16Q3tQiFxvU3Z/TNY2VxJfceMz2cpyU6osZI5TAYBgkrgQUQhkg/AAIwCwYJYIZIAWUDBAEtMF8wXTAxMBkxFzAVBgNVBAMMDlNlbmRl"
+    "ciBFeGFtcGxlAhRRRKpWbgo3TwltEdKuNd4cWVQHUwQoHXU/rfgN2aI7DZYsXn/sT4Ark1OoXEsvwehqcmWe4PbNDJfvW+kvoDBsBgkqhkiG9w0B"
+    "BwEwHQYJYIZIAWUDBAEqBBDB3UYwVU49Xe42Dm/nGu0agEA/VdCHJnLIBp5pIsPOGRgX1hWjfy28SXoWVSskG9ZcCl6kQ6PMLn/0JU5uNB03+i8T"
+    "eXR6mXD3J2mmhfyLwJGo"
+)
+
+
+def signed():
+    """[MS-OXOSMIME] 2.1.3.1: a signed message is one attachment with all of this."""
+    mark = "----661D19ADE08EDF37092C4B65C4D2EBA1"
+    lines = [SIGNATURE[n : n + 64] for n in range(0, len(SIGNATURE), 64)]
+    return "\r\n".join([
+        f'Content-Type: multipart/signed; protocol="application/pkcs7-signature"; micalg="sha-256"; boundary="{mark}"', "",
+        "This is an S/MIME signed message", "", f"--{mark}",
+        "Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: 8bit", "", "Signed text, Привет.", "", f"--{mark}",
+        'Content-Type: application/pkcs7-signature; name="smime.p7s"', "Content-Transfer-Encoding: base64",
+        'Content-Disposition: attachment; filename="smime.p7s"', "", *lines, "", f"--{mark}--", "", "",
+    ]).encode()  # fmt: skip
+
+
+# Headers that end early, or add a part, when a program writes them as they are.
+HOSTILE = (
+    "Microsoft Mail Internet Headers Version 2.0\r\n"
+    "Received: from mx.example.net by mail.example.com;\r\n\tWed, 17 Jan 2024 08:00:00 +0000\r\n"
+    "From: Отправитель <sender@example.com>\r\nX-Long: " + "word " * 600 + "\r\n"
+    "--=_ArcForge_1_\r\nX-ArcForge-Note: As it was received\r\n"
+    "Subject: Headers\r\n\r\nTo: Reader Example <reader@example.com>\r\n"
+    'Content-Type: multipart/mixed;\r\n\tboundary="original"\r\nContent-Transfer-Encoding: base64\r\n'
+    "MIME-Version: 1.0\r\nno field\r\nX-Last: yes\r\n"
+    "\r\n--original\r\nContent-Type: text/html\r\nX-Of-A-Part: yes\r\n\r\n"
+)
+
+
+def exported():
+    """What is hard to write as a mail file."""
+    page = (
+        '<html><body><p>Page, Привет.</p><img src="cid:image-1@example.com"><img src=cid:image%2D2@example.com>'
+        "</body></html>\r\n"
+    ).encode()
+    pictures = [
+        {"name": f"image{n}.png", "data": noise(f"image {n}", 5000 if n == 2 else 200),
+         "props": {0x370E: (STR, "image/png"), 0x3712: (STR, f"image-{n}@example.com")}}
+        for n in (1, 2, 3)
+    ]  # fmt: skip
+    trap = {"name": 'say "hi"\r\nX-Injected: yes', "data": b"trap\r\n",
+            "props": {0x370E: (STR, "text/plain\r\nX-Injected: yes")}}  # fmt: skip
+    mail = {"name": "letter.eml", "data": b"Subject: Letter\r\n\r\nIts text.\r\n",
+            "props": {0x370E: (STR, "message/rfc822")}}  # fmt: skip
+    secured = lambda subject, kind, *files: {
+        "subject": subject, "to": PEOPLE, "headers": headers(subject), "attachments": list(files),
+        "props": {0x001A: (STR, "IPM.Note.SMIME" + kind)},
+    }  # fmt: skip
+    smime = lambda data, kind: {"name": "smime.p7m", "data": data, "props": {0x370E: (STR, kind)}}
+    entity = smime(signed(), "multipart/signed")
+    cms = smime(base64.b64decode(ENCRYPTED), "application/pkcs7-mime")
+    inner = secured("Signed inside", ".MultipartSigned", entity)
+    # An address of Exchange is no Internet address.
+    inside = {0x0C1E: (STR, "EX"), 0x0C1F: (STR, "/o=Example/cn=Recipients/cn=sender")}
+    inbox = [
+        {"subject": "Bcc", "headers": headers("Bcc"), "text": "To someone else too.\r\n",
+         "to": PEOPLE + [("Third Reader", "third@example.com", 3), ("Четвёртый", "fourth@example.com", 3)]},
+        {"subject": "Headers", "headers": HOSTILE, "text": "Text.\r\n", "to": PEOPLE},
+        {"subject": "Page", "headers": headers("Page"), "text": "Page.\r\n", "html": page, "to": PEOPLE,
+         "attachments": [*pictures, trap, mail]},
+        {"subject": "Exchange", "text": "No headers.\r\n", "props": inside, "to": [("Reader Example", "/o=Example/cn=reader")]},
+        {"subject": "Отчёт за год " * 12, "text": ".\r\n.\r\nFrom here on.\r\n", "to": PEOPLE * 60},
+        {"subject": "Attached", "headers": headers("Attached"), "text": "See the messages.\r\n", "to": PEOPLE,
+         "attachments": [
+             {"name": "Headers", "message": {"subject": "Headers", "headers": HOSTILE, "text": "Text.\r\n",
+                                             "attachments": [{"name": "Old", "message": received()[1][0]}]}},
+             {"name": "Signed inside", "message": inner},
+         ]},
+    ]  # fmt: skip
+    versioned = smime(b"MIME-Version: 1.0\r\n" + signed(), "multipart/signed")
+    return [
+        {"name": "Inbox", "messages": inbox, "folders": [{"name": "Secured", "messages": [
+            secured("Signed", ".MultipartSigned", entity),
+            secured("Encrypted", "", cms),
+            secured("With a version", ".MultipartSigned", versioned),
+            secured("Two files", "", cms, trap),
+        ]}]},
+    ], []  # fmt: skip
+
+
 def roots(top, deleted=()):
     """The folders under the root folder, in node order: see Store.write."""
     return [
@@ -842,6 +941,7 @@ def tests(out):
         build(out / name, layout, crypt, None, *received())
     build(out / "items.pst", "pst-unicode", "none", b"password", *items())
     build(out / "rich.pst", "pst-unicode", "none", None, *rich())
+    build(out / "export.pst", "pst-unicode", "none", None, *exported())
     write(out / "unicode-permute.ost", "ost-unicode", "permute", None, mailbox(False))
     write(out / "large-pages.ost", "ost-4k", "none", None, mailbox(True))
 

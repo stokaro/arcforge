@@ -18,7 +18,10 @@ use database::{Cache, Database, HEADER, Header, Layout};
 use store::Walk;
 
 mod database;
+mod eml;
+mod eml_header;
 mod encoding;
+mod messages;
 mod properties;
 mod rtf;
 mod session;
@@ -236,6 +239,7 @@ impl ArchiveProvider for OutlookProvider {
         if store.password {
             warnings.insert(0, session::PASSWORD.into());
         }
+        let store = Arc::new(store);
         let entries = entries(&store, policy, cancel, progress)?;
         source.check_unchanged()?;
         let uncompressed_size = entries

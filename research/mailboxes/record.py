@@ -37,6 +37,7 @@ ABOUT = """\
 # A line with `part` is one of the files that it wrote of a store that it does not read to the end.
 # The zero byte that it adds to unpacked RTF is not counted.
 # items.pst has contacts, a meeting and attachments without contents. The generator is the only record of it.
+# export.pst has what is hard to write as a mail file: see eml.txt.
 """
 
 

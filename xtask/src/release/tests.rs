@@ -1359,6 +1359,7 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
     for path in [
         "inventory",
         "export entry",
+        "export message",
         "names preview",
         "names export-profile",
         "names convert",

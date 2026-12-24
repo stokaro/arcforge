@@ -62,6 +62,7 @@ mod mc_tree;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod members;
 pub mod memory;
+mod message_export;
 mod metadata_policy;
 mod names;
 pub mod nesting;
@@ -184,6 +185,9 @@ pub use listing::*;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub use mc_tree::McArchiveTree;
 pub use memory::{DecoderMemory, MemoryLimit};
+pub use message_export::{
+    MessageExportReport, MessageFiles, REBUILT, RebuiltMessage, UnreadMessage, message_files,
+};
 pub use metadata_policy::*;
 use names::Quoted;
 pub use names::*;

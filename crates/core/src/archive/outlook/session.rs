@@ -1,5 +1,7 @@
 //! The entries of a store that was read, and the bytes of its files.
 
+use std::sync::Arc;
+
 use sha2::{Digest as _, Sha256};
 
 use super::database::{Cache, Database, Layout, WORKSPACE};
@@ -8,13 +10,16 @@ use super::store::{Attachment, Body, Content, Item, Message, Name, Store};
 use super::text::Named;
 use super::{LZFU, NAME, STORED, ZLIB};
 use crate::archive::members::{CHUNK, Costs, Decoded, MemberFormat, hex};
+use crate::archive::message_export::MessageList;
 use crate::archive::names::{FilenameEncoding, decode};
 use crate::archive::provider::BudgetReader;
+use crate::archive::source::ReadSource;
 use crate::archive::tar::part;
 use crate::archive::views::mail::{numbered, title_name};
 use crate::archive::{
-    ArchiveEntry, ArchiveError, EntryFacts, EntryId, FilenameChoice, FilenamePolicy, FormatDetail,
-    NameProvenance, NameResolution, NameState, ProviderMetadataProperties, derived,
+    ArchiveEntry, ArchiveError, CancellationToken, EntryFacts, EntryId, ExtractionSelection,
+    FilenameChoice, FilenamePolicy, FormatDetail, NameProvenance, NameResolution, NameState,
+    ProviderMetadataProperties, derived,
 };
 
 /// What the owner decided to say of a password: nobody is asked for it.
@@ -28,13 +33,21 @@ pub(super) struct Pass {
     pub named: Named,
 }
 
+fn checks() -> Vec<String> {
+    vec![
+        "The CRC-32 of the header, and of every page and block when it is read.".into(),
+        "The recorded size of every value that has more than one block.".into(),
+        "The format has no checksum of a whole message or attachment.".into(),
+    ]
+}
+
 impl Store {
-    fn item(&self, id: EntryId) -> Option<&Item> {
+    pub fn item(&self, id: EntryId) -> Option<&Item> {
         self.items.get(usize::try_from(id).ok()?)
     }
 
     /// The entry and the folders and messages that it is in, from the top.
-    fn chain<'a>(&'a self, item: &'a Item) -> Vec<&'a Item> {
+    pub fn chain<'a>(&'a self, item: &'a Item) -> Vec<&'a Item> {
         let mut chain = vec![item];
         let mut at = item;
         while let Some(parent) = at.parent.and_then(|parent| self.item(parent.into())) {
@@ -43,6 +56,19 @@ impl Store {
         }
         chain.reverse();
         chain
+    }
+
+    /// What is directly in the message `entry`.
+    pub fn parts(&self, entry: usize) -> impl Iterator<Item = usize> + '_ {
+        let parent = u32::try_from(entry).ok();
+        // Everything in a message follows it.
+        self.items
+            .iter()
+            .enumerate()
+            .skip(entry + 1)
+            .take_while(move |(_, item)| item.parent >= parent)
+            .filter(move |(_, item)| item.parent == parent)
+            .map(|(index, _)| index)
     }
 
     /// The nodes that lead to an entry, for Info.
@@ -61,7 +87,7 @@ impl Store {
             .join("/")
     }
 
-    fn resolve(&self, item: &Item, choice: FilenameChoice) -> NameResolution {
+    pub fn resolve(&self, item: &Item, choice: FilenameChoice) -> NameResolution {
         let mut resolution = NameResolution {
             display: String::new(),
             encoding: None,
@@ -177,7 +203,7 @@ impl Store {
                 ),
             ));
         }
-        details.push(FormatDetail::new("Checks", self.checks().join(" ")));
+        details.push(FormatDetail::new("Checks", checks().join(" ")));
         details
     }
 }
@@ -252,9 +278,10 @@ fn file_details(details: &mut Vec<FormatDetail>, body: Body, about: Option<&Atta
     }
 }
 
-impl MemberFormat for Store {
+impl MemberFormat for Arc<Store> {
     const NAME: &'static str = NAME;
     const CHECKSUMS: bool = true;
+    const MESSAGES: bool = true;
     type State = Pass;
 
     fn costs(&self, id: EntryId) -> Option<Costs> {
@@ -347,11 +374,7 @@ impl MemberFormat for Store {
     }
 
     fn checks(&self) -> Vec<String> {
-        vec![
-            "The CRC-32 of the header, and of every page and block when it is read.".into(),
-            "The recorded size of every value that has more than one block.".into(),
-            "The format has no checksum of a whole message or attachment.".into(),
-        ]
+        checks()
     }
 
     fn count(&self) -> usize {
@@ -388,6 +411,32 @@ impl MemberFormat for Store {
             entry.warnings.push(reason.clone());
         }
         Some(entry)
+    }
+
+    fn message_files(
+        &self,
+        source: &Arc<dyn ReadSource>,
+        selection: &ExtractionSelection,
+        policy: &FilenamePolicy,
+        cancel: &CancellationToken,
+    ) -> Result<MessageList, ArchiveError> {
+        super::messages::list(self, source, selection, policy, cancel)
+    }
+
+    fn has_messages(&self, id: EntryId) -> bool {
+        let Some(item) = self.item(id) else {
+            return false;
+        };
+        // What is in a folder follows it.
+        let folder = u32::try_from(id).ok();
+        matches!(item.content, Content::Message(_))
+            || matches!(item.content, Content::Folder { .. })
+                && self
+                    .items
+                    .iter()
+                    .skip(id as usize + 1)
+                    .take_while(|item| item.parent >= folder)
+                    .any(|item| matches!(item.content, Content::Message(_)))
     }
 
     fn unlisted(&self) -> Option<String> {

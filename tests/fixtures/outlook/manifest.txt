@@ -4,7 +4,9 @@
 # A line with `part` is one of the files that it wrote of a store that it does not read to the end.
 # The zero byte that it adds to unpacked RTF is not counted.
 # items.pst has contacts, a meeting and attachments without contents. The generator is the only record of it.
+# export.pst has what is hard to write as a mail file: see eml.txt.
 file ansi-permute.pst 42a794f3281cb49c9ab65516dff00330cbcdba7b818646e058c22ac033fdd404
+file export.pst 9413e412a7c25eea9da9cd63f6883d3f0a4c0057605a38767a6ca1adb9e5f4c6
 file items.pst b43d89557ce227061b6c58bedc5e446c00e18b1d4b0a4e2dbc5a4770cb4ec721
 file large-pages.ost 97a1f21a994dee6766ec6cf56d49899db05d48c5222ede41769bd1f86a13683e
 file rich.pst b7429f8ed410aba6dbb8213c08ede300d1e73e700c0bb300b18016785ca29f94

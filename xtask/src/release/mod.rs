@@ -1359,6 +1359,7 @@ fn smoke_implemented_commands() -> Vec<&'static str> {
         "cleanup",
         "export listing",
         "export entry",
+        "export message",
         "inventory",
         "volumes check",
         "volumes rebuild",

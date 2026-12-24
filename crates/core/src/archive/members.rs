@@ -17,14 +17,15 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use super::derived::Output;
+use super::message_export::{MessageList, NO_STORE};
 use super::provider::BudgetReader;
 use super::registry::{ArchiveSession, EntryAccess};
 use super::source::{Parts, ReadSource, SourceWindow};
 use super::{
     ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken, DownloadMark,
-    EntryId, EntryStream, FilenamePolicy, OpenPhase, OpenProgress, OpenProgressSink,
-    ProviderMetadataProperties, SkipReason, StreamLimits, StreamProgress, StreamTotals,
-    StreamedEntry,
+    EntryId, EntryStream, ExtractionSelection, FilenamePolicy, OpenPhase, OpenProgress,
+    OpenProgressSink, ProviderMetadataProperties, SkipReason, StreamLimits, StreamProgress,
+    StreamTotals, StreamedEntry,
 };
 
 /// The most a decoder gives its [`Decoded`] at once, so that a cancel is
@@ -62,6 +63,8 @@ pub(in crate::archive) trait MemberFormat:
     const NAME: &'static str;
     /// Whether each file has a checksum, which `decode` compares.
     const CHECKSUMS: bool;
+    /// See [`ArchiveSession::exports_messages`].
+    const MESSAGES: bool = false;
     /// What a decoder keeps from one file to the next of the same pass.
     type State: Default;
 
@@ -129,6 +132,20 @@ pub(in crate::archive) trait MemberFormat:
     /// What the source holds that the list does not have.
     fn unlisted(&self) -> Option<String> {
         None
+    }
+    /// See [`ArchiveSession::message_files`].
+    fn message_files(
+        &self,
+        _source: &Arc<dyn ReadSource>,
+        _selection: &ExtractionSelection,
+        _policy: &FilenamePolicy,
+        _cancel: &CancellationToken,
+    ) -> Result<MessageList, ArchiveError> {
+        Err(ArchiveError::Unsupported(NO_STORE.into()))
+    }
+    /// See [`ArchiveSession::has_messages`].
+    fn has_messages(&self, _entry: EntryId) -> bool {
+        false
     }
 }
 
@@ -373,6 +390,24 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
 
     fn unlisted_part(&self) -> Option<String> {
         self.format.damage().or_else(|| self.format.unlisted())
+    }
+
+    fn message_files(
+        &self,
+        selection: &ExtractionSelection,
+        policy: &FilenamePolicy,
+        cancel: &CancellationToken,
+    ) -> Result<MessageList, ArchiveError> {
+        self.format
+            .message_files(&self.source, selection, policy, cancel)
+    }
+
+    fn exports_messages(&self) -> bool {
+        F::MESSAGES
+    }
+
+    fn has_messages(&self, entry: EntryId) -> bool {
+        self.format.has_messages(entry)
     }
 
     fn reinterpret(
