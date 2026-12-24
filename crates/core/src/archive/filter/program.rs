@@ -4,6 +4,7 @@ use jiff::Timestamp;
 use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
 
+use super::super::clock::local_zone;
 use super::pattern::{Expression, Glob, Matcher, Patterns, SetError, glob_regex, literal_regex};
 use super::rules::{
     DateRule, DateTest, FILTER_VERSION, FilterError, FilterKind, FilterRule, FilterRules,
@@ -21,7 +22,7 @@ pub struct FilterClock {
 impl FilterClock {
     /// This moment, on this computer's clock.
     pub fn system() -> Self {
-        Self::new(Timestamp::now(), TimeZone::system())
+        Self::new(Timestamp::now(), local_zone())
     }
 
     pub fn new(now: Timestamp, zone: TimeZone) -> Self {

@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use sha2::{Digest, Sha256};
 
+use super::super::clock::local_zone;
 use super::super::memory::test_memory;
 use super::super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken,
@@ -1645,8 +1646,8 @@ fn a_new_rar_archive_holds_the_selected_files_in_every_mode() {
             RarVersion::Rar5 => (csv.modified_time.utc_seconds, disk_seconds),
             // RAR 4 keeps local wall-clock time in 2-second steps.
             RarVersion::Rar4 => {
-                let local = jiff::tz::TimeZone::system()
-                    .to_datetime(jiff::Timestamp::from_second(disk_seconds).unwrap());
+                let local =
+                    local_zone().to_datetime(jiff::Timestamp::from_second(disk_seconds).unwrap());
                 let seconds = super::super::provider::civil_seconds(
                     local.year() as u16,
                     local.month() as u8,

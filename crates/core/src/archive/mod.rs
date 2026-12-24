@@ -12,6 +12,7 @@ mod capabilities;
 mod checksums;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod chm;
+mod clock;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod compound;
 #[cfg(test)]
@@ -130,6 +131,7 @@ pub use checksums::{
     ChecksumListFile, ChecksumReport, ChecksumResult, ChecksumRun, ChecksumSummary, ListedChecksum,
     check_checksums, checksum_list, list_line, parse_checksum_list, verify_checksums,
 };
+pub use clock::local_zone;
 pub use container::*;
 pub use conversion::*;
 pub use creation::*;

@@ -36,6 +36,7 @@ use super::super::{InputLimits, PlannedInput};
 
 use super::super::inputs::tape::Tape;
 
+use super::super::clock::local_zone;
 use super::super::creation::CreationGuard;
 use super::super::destination::DestinationParent;
 pub(super) use super::super::free_space::SpaceChecked;
@@ -818,7 +819,7 @@ impl Items<'_> {
                 }
             }
             Self::Report(rows, notes) => {
-                let zone = jiff::tz::TimeZone::system();
+                let zone = local_zone();
                 for record in rows.rows()? {
                     let (name, input) = record?.into_input(&zone)?;
                     notes.written(&name, cancel)?;

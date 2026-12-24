@@ -29,6 +29,17 @@ mod windows_console;
 #[cfg(windows)]
 pub use windows_console::{ConsoleModeRestore, ConsoleRequest, RawConsole, on_console_interrupt};
 
+#[cfg(any(windows, test))]
+mod time_zone_rule;
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+#[path = "windows/time_zone.rs"]
+mod windows_time_zone;
+
+#[cfg(windows)]
+pub use windows_time_zone::{SystemTimeZone, system_time_zone};
+
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 #[path = "macos/filesystem.rs"]

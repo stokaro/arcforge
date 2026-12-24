@@ -2,7 +2,9 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use arcforge_core::archive::{ArchiveLimits, EntryPreviewPayload, open_archive, reinterpret};
+use arcforge_core::archive::{
+    ArchiveLimits, EntryPreviewPayload, local_zone, open_archive, reinterpret,
+};
 
 use super::jobs::{FolderTotals, SaveDestination};
 use super::lifecycle::{Decision, PendingTransition, Prompt, Transition};
@@ -10400,7 +10402,7 @@ fn the_modified_column_fits_an_exact_utc_time_in_a_real_archive_row() {
         utc_seconds: Some(1_000),
         dos_seconds: None,
     };
-    let label = &time.in_zone(&jiff::tz::TimeZone::system()).unwrap();
+    let label = &time.in_zone(&local_zone()).unwrap();
     let (text, clip) = painted_text_rect(&second, label)
         .or_else(|| painted_text_rect(&first, label))
         .expect("the local time is painted in the archive row");

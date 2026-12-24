@@ -18,6 +18,7 @@ use jiff::tz::TimeZone;
 use serde::{Serialize, Serializer};
 use unicode_normalization::UnicodeNormalization;
 
+use super::clock::local_zone;
 use super::editing::{effective_name, prefixes, rewrites_encrypted};
 use super::extraction::{
     LinkRefusal, LinkTarget, portable_collision_key, validate_local_path, validate_portable_path,
@@ -1277,7 +1278,7 @@ pub fn plan_filtered_archive_inputs(
     super::capabilities::require_creating()?;
     cancel.check()?;
     let children = creation_roots(sources, limits.max_items)?;
-    let zone = TimeZone::system();
+    let zone = local_zone();
     let mut planner = Planner::new(
         Index::default(),
         UpdateMode::AddReplace,
@@ -1307,7 +1308,7 @@ pub(super) fn scan_new_disk(
     super::capabilities::require_creating()?;
     cancel.check()?;
     let children = creation_roots(sources, limits.max_items)?;
-    let zone = TimeZone::system();
+    let zone = local_zone();
     let mut planner = Planner::new(
         Index::default(),
         UpdateMode::AddReplace,
@@ -1336,7 +1337,7 @@ pub(super) fn plan_archive_roots(
     super::capabilities::require_creating()?;
     cancel.check()?;
     let sources = creation_roots(sources, limits.max_items)?;
-    let zone = TimeZone::system();
+    let zone = local_zone();
     let mut remaining = limits.clone();
     let mut plans = Vec::with_capacity(sources.len());
     for (name, source) in sources {
@@ -1391,14 +1392,7 @@ pub fn plan_inputs(
     limits: &InputLimits,
     cancel: &CancellationToken,
 ) -> Result<InputPlan, ArchiveError> {
-    plan_inputs_in(
-        snapshot,
-        edits,
-        request,
-        limits,
-        &TimeZone::system(),
-        cancel,
-    )
+    plan_inputs_in(snapshot, edits, request, limits, &local_zone(), cancel)
 }
 
 pub(super) fn plan_inputs_in(
