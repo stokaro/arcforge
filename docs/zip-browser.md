@@ -562,17 +562,18 @@ choice (`--open-as 7z@OFFSET`), read-only, and Info shows **Self-extracting**
 and **Archive starts at** ([7z archives](sevenz.md#self-extracting-archives-for-windows)).
 
 <a id="archives-after-a-program"></a>
-A program can carry an [ARJ](arj.md), [LHA](lha.md) or [ARC](arc.md) archive.
-It opens as the archive, and the view of a Windows program stays under **Open
-As**. One search serves the three formats, and it runs nothing:
+A program can carry an [ARJ](arj.md), [LHA](lha.md), [ARC](arc.md) or
+[ACE](ace.md) archive. It opens as the archive, and the view of a Windows
+program stays under **Open As**. One search serves the four formats, and it
+runs nothing:
 
-- The headers of a DOS, Windows or Linux program say where it ends. The
+- The headers of a DOS, Windows, OS/2 or Linux program say where it ends. The
   archive has to start there or in the 4 KiB after it.
 - Programs of CP/M, the Amiga, the Atari ST and the X68000, and DOS programs
   without a header, do not say it. Their first 64 KiB are searched, and only
   if nothing else in the file is recognized. A DOS or CP/M program without a
   header also needs a name that ends in `.com` or `.exe`.
-- ARJ counts when the CRC-32 of its main header is right. LHA and ARC count
+- ARJ and ACE count when the CRC of the main header is right. LHA and ARC count
   when one header leads to the next. Where the program does not end right
   before the archive, the headers must lead to the end of the archive.
 - When a ZIP, 7z, RAR or CAB archive starts first, the search ends. An old

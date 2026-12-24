@@ -1,8 +1,8 @@
 //! Archives of old formats after the program that unpacks them (#1051).
 //!
-//! The headers of a DOS, Windows or Linux program say where it ends, and the
-//! archive starts there or a few bytes later. Old programs without such
-//! headers are short, so their first 64 KiB are searched. Nothing is run.
+//! The headers of a DOS, Windows, OS/2 or Linux program say where it ends,
+//! and the archive starts there or a few bytes later. Old programs without
+//! such headers are short, so their first 64 KiB are searched. Nothing is run.
 //!
 //! One search serves every format, so that an archive inside the first one
 //! is never taken for it.
@@ -14,7 +14,9 @@ use super::provider::BudgetReader;
 use super::registry::{ProgramArchive, ProgramSearch};
 use super::source::{ReadMeter, ReadSource, SourceSlice, SourceWindow, group_digits};
 use super::views::pe_offset;
-use super::{ArchiveError, ArchiveLimits, CancellationToken, FormatDetail, arc, arj, lha, program};
+use super::{
+    ArchiveError, ArchiveLimits, CancellationToken, FormatDetail, ace, arc, arj, lha, program,
+};
 
 /// How far after a program its archive can start. ARJ puts 2 or 8 bytes of
 /// its own between them, and Explzh up to 996.
@@ -32,6 +34,7 @@ mod tests;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Format {
+    Ace,
     Arj,
     Lha,
     Arc,
@@ -69,17 +72,26 @@ pub(super) fn old_program(name: &str, prefix: &[u8]) -> Option<&'static str> {
         .or_else(com)
 }
 
-/// Whether the program that starts with `prefix` is one of DOS, without a part
-/// for Windows or OS/2. In an old one, code is where the place of that part
-/// would be.
-pub(super) fn is_dos(prefix: &[u8], source: &dyn ReadSource) -> Result<bool, ArchiveError> {
+/// What the program that starts with `prefix` runs on, when that is DOS or
+/// OS/2. One for a DOS extender has a part of its own. In an old DOS program,
+/// code is where the place of a second part would be.
+pub(super) fn dos_or_os2(
+    prefix: &[u8],
+    source: &dyn ReadSource,
+) -> Result<Option<&'static str>, ArchiveError> {
+    if !prefix.starts_with(b"MZ") {
+        return Ok(None);
+    }
     let mut header = [0; 2];
     let read = match pe_offset(prefix) {
         Some(offset) if offset < source.len() => source.read_at(offset, &mut header)?,
         _ => 0,
     };
-    let other = [b"PE", b"NE", b"LE", b"LX"].contains(&&header);
-    Ok(prefix.starts_with(b"MZ") && !(read == 2 && other))
+    Ok(match &header {
+        b"PE" | b"NE" if read == 2 => None,
+        b"LX" if read == 2 => Some("an OS/2 program"),
+        _ => Some("a DOS program"),
+    })
 }
 
 /// Whether [`find`] looks into a file that starts with `prefix`.
@@ -100,6 +112,9 @@ fn format(
 ) -> Result<Option<(Format, u64)>, ArchiveError> {
     if arj::starts(bytes) {
         return Ok(Some((Format::Arj, reader.len())));
+    }
+    if ace::starts(reader, at, bytes)? {
+        return Ok(Some((Format::Ace, reader.len())));
     }
     if let Some(end) = lha::archive_end(reader, at, bytes, sure)? {
         return Ok(Some((Format::Lha, end)));
@@ -160,6 +175,55 @@ fn elf_end(header: &[u8]) -> Option<u64> {
     table.checked_add(bytes(size, 2)? * bytes(size + 2, 2)?)
 }
 
+/// The end of a 32-bit program for DOS extenders (`LE`) or OS/2 (`LX`), whose
+/// header is at `offset`. Its pages are the last thing in the file.
+fn linear_end(reader: &mut BudgetReader, offset: u64) -> Result<Option<u64>, ArchiveError> {
+    const HEADER: usize = 0x84;
+    const PAGE: usize = 8;
+    if reader.len().saturating_sub(offset) < HEADER as u64 {
+        return Ok(None);
+    }
+    let mut header = [0; HEADER];
+    reader.read_at(offset, &mut header)?;
+    let field = |at: usize| {
+        u64::from(u32::from_le_bytes([
+            header[at],
+            header[at + 1],
+            header[at + 2],
+            header[at + 3],
+        ]))
+    };
+    let (pages, data) = (field(0x14), field(0x80));
+    if pages == 0 {
+        return Ok(None);
+    }
+    match &header[..2] {
+        // Each page is whole but the last.
+        b"LE" => Ok((pages - 1)
+            .checked_mul(field(0x28))
+            .and_then(|whole| whole.checked_add(data + field(0x2c)))),
+        // A table has the place and the size of each page.
+        b"LX" => {
+            let (table, shift) = (offset + field(0x48), field(0x2c));
+            let size = pages * PAGE as u64;
+            if size > SEARCHED || shift > 31 || reader.len().saturating_sub(table) < size {
+                return Ok(None);
+            }
+            let mut entries = vec![0; size as usize];
+            reader.read_at(table, &mut entries)?;
+            let end = entries.as_chunks::<PAGE>().0.iter().map(|page| {
+                let place = u64::from(u32::from_le_bytes([page[0], page[1], page[2], page[3]]));
+                match u16::from_le_bytes([page[4], page[5]]) {
+                    0 => 0,
+                    size => data + (place << shift) + u64::from(size),
+                }
+            });
+            Ok(end.max())
+        }
+        _ => Ok(None),
+    }
+}
+
 /// Where an archive can start: from the first place to the second, and the
 /// end of the program when it is known.
 type Place = (u64, u64, Option<u64>);
@@ -178,6 +242,9 @@ fn places(reader: &mut BudgetReader) -> Result<Vec<Place>, ArchiveError> {
             // The end of a 16-bit program is rounded up.
             let (start, end, sure) = after(span.start);
             places.push((start.saturating_sub(span.unit - 1), end, sure));
+        }
+        if let Some(offset) = pe_offset(header) {
+            places.extend(linear_end(reader, offset)?.map(after));
         }
         // A program with a Windows part has its DOS part in front, and some
         // count both in the header of the first.
@@ -264,6 +331,7 @@ pub(super) fn locate(
         bytes_read: reader.bytes_read(),
         archive: found.map_or(ProgramArchive::None, |(format, start)| {
             let format = match format {
+                Format::Ace => ace::FORMAT,
                 Format::Arj => arj::FORMAT,
                 Format::Lha => lha::FORMAT,
                 Format::Arc => arc::FORMAT,

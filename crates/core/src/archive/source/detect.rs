@@ -717,8 +717,7 @@ fn programs(
     }
     if self_extracting::can_follow(prefix) {
         let archive = search(&|file, limits| self_extracting::locate(file, limits, cancel))?;
-        let dos = self_extracting::is_dos(prefix, source.as_ref())?;
-        let kind = if dos { "a DOS program" } else { kind };
+        let kind = self_extracting::dos_or_os2(prefix, source.as_ref())?.unwrap_or(kind);
         if let ProgramArchive::Contents { format, .. } = archive
             && let Some(provider) = registry
                 .providers()

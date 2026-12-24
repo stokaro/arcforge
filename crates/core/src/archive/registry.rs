@@ -1360,6 +1360,9 @@ impl ProviderRegistry {
             registry
                 .register(super::arc::ArcProvider)
                 .expect("the ARC descriptor is valid");
+            registry
+                .register(super::ace::AceProvider)
+                .expect("the ACE descriptor is valid");
         }
         registry
     }

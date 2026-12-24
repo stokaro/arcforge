@@ -9,6 +9,7 @@ pub(in crate::archive) mod held;
 pub(in crate::archive) mod keys;
 #[cfg(test)]
 pub(in crate::archive) mod test_support;
+pub(in crate::archive) mod volumes;
 pub(in crate::archive) mod window;
 
 use std::collections::HashMap;

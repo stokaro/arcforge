@@ -54,6 +54,9 @@ SHA-256.
   arc             the files that arc or make_old_arc.py packed, and what arc
                   and nomarch extracted, recorded with the fixture's SHA-256 in
                   tests/fixtures/arc/manifest.txt
+  ace             the files that ACE 2.0 and acefile unpacked from archives of
+                  make_ace.py, recorded with the fixture's SHA-256 in
+                  tests/fixtures/ace/manifest.txt
   chm             the files that chmcmd packed, and what 7-Zip extracted,
                   recorded with the fixture's SHA-256 in
                   tests/fixtures/chm/manifest.txt
@@ -1381,6 +1384,8 @@ def expectations(fixture, manifest, scratch):
         reader, entries = read_recorded(
             fixture, data, "arc", {"name": "nomarch", "version": "1.4"}
             if fixture["name"] == "crunched.arc" else {"name": "arc", "version": "5.21q"})
+    elif format_id == "ace":
+        reader, entries = read_recorded(fixture, data, "ace", {"name": "ACE", "version": "2.0"})
     elif format_id == "chm":
         reader, entries = read_recorded(
             fixture, data, "chm", {"name": "7-Zip", "version": "26.06"})

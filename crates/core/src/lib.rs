@@ -559,7 +559,7 @@ mod tests {
     fn discovery_advertises_what_each_provider_does() {
         let report = diagnostics();
         assert!(report.ready_for_archive_operations);
-        assert_eq!(report.archive_provider_count, 23);
+        assert_eq!(report.archive_provider_count, 24);
         assert_eq!(
             report.supported_archive_formats,
             [
@@ -661,7 +661,8 @@ mod tests {
                 "rpg-maker",
                 "mpq",
                 "unity",
-                "arc"
+                "arc",
+                "ace"
             ]
         );
         assert_eq!(
@@ -820,6 +821,7 @@ mod tests {
                 "applesingle",
                 "appledouble",
                 "stuffit",
+                "ace",
                 "arc",
             ]
         );

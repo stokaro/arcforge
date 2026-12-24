@@ -1,5 +1,7 @@
 //! Archive snapshots and operations shared by the GUI and standalone CLI.
 
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod ace;
 mod apple_double;
 mod apple_double_index;
 mod apple_double_inspect;
@@ -103,6 +105,7 @@ mod recovery;
 mod registry;
 mod relocation;
 mod rewrite_metadata;
+#[cfg_attr(arcforge_variant = "unpacker-free", path = "self_extracting/absent.rs")]
 mod self_extracting;
 #[cfg_attr(arcforge_variant = "unpacker-free", path = "sevenz/absent.rs")]
 pub mod sevenz;

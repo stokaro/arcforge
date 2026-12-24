@@ -12,7 +12,7 @@ pub(super) fn old_fixture(folder: &str, name: &str) -> PathBuf {
 
 /// The size, SHA-256 and path of each file that the manifest of `folder`
 /// records for `fixture`.
-fn recorded(folder: &str, fixture: &str) -> Vec<(u64, String, String)> {
+pub(super) fn recorded(folder: &str, fixture: &str) -> Vec<(u64, String, String)> {
     fs::read_to_string(old_fixture(folder, "manifest.txt"))
         .unwrap()
         .lines()
@@ -25,7 +25,7 @@ fn recorded(folder: &str, fixture: &str) -> Vec<(u64, String, String)> {
         .collect()
 }
 
-fn sha256(bytes: &[u8]) -> String {
+pub(super) fn sha256(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -158,6 +158,7 @@ fn an_old_archive_after_a_program_opens_without_running_it() {
         ("arj/method1.arj", "ARJ"),
         ("arc/crunched.arc", "ARC"),
         ("lhasa-lha/lh1.lzh", "LHA"),
+        ("ace/solid.ace", "ACE"),
     ] {
         let (kind, name) = fixture.split_once('/').unwrap();
         let archive = old_fixture(kind, name);
@@ -177,6 +178,10 @@ fn an_old_archive_after_a_program_opens_without_running_it() {
         success(extract(&archive, &alone, &[]));
         for item in fs::read_dir(&alone).unwrap() {
             let item = item.unwrap();
+            if item.file_type().unwrap().is_dir() {
+                assert!(whole.join(item.file_name()).is_dir(), "{fixture}");
+                continue;
+            }
             assert_eq!(
                 fs::read(whole.join(item.file_name())).unwrap(),
                 fs::read(item.path()).unwrap(),

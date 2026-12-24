@@ -47,6 +47,10 @@ tests/fixtures/stuffit/** -text -whitespace
 tests/fixtures/arj/*.arj binary
 tests/fixtures/arj/*.a0? binary
 
+# Keep the ACE fixtures as the script wrote them.
+tests/fixtures/ace/*.ace binary
+tests/fixtures/ace/*.c0? binary
+
 # Keep the ARC fixtures as arc and the script wrote them.
 tests/fixtures/arc/*.arc binary
 # Keep the CHM fixture as chmcmd wrote it.

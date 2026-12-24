@@ -18,7 +18,7 @@ const TAIL: u64 = 22 + u16::MAX as u64;
 /// What ArcForge opens, for a file it does not: a family for every format
 /// record that offers to list.
 const OPENED: &str = if EVERY_FORMAT {
-    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA and LZH archives, StuffIt archives, ARJ and ARC archives, CHM help files, InstallShield cabinets, InstallShield 3 archives, OLE compound files, MSI and MSM databases, NSIS, Inno Setup, InstallShield, install4j, Wise and CreateInstall installers, PE resources, object files, Intel HEX records, UEFI firmware files, Quake PAK and WAD files, Valve VPK, FreeSpace VP, Homeworld BIG, Relic SGA and Zanzarah PAK archives, Egosoft X catalogs and packed files, maps of Quake and Source games, MPQ archives, Unity bundles, Godot PCK files, Ren'Py archives, RPG Maker archives, files attached to PDF documents, disk images, Windows images (WIM and ESD), saved mail and mailboxes, classic Mac files (BinHex, MacBinary and AppleSingle), DEB, RPM and macOS installer packages, and single compressed files."
+    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA and LZH archives, StuffIt archives, ARJ, ARC and ACE archives, CHM help files, InstallShield cabinets, InstallShield 3 archives, OLE compound files, MSI and MSM databases, NSIS, Inno Setup, InstallShield, install4j, Wise and CreateInstall installers, PE resources, object files, Intel HEX records, UEFI firmware files, Quake PAK and WAD files, Valve VPK, FreeSpace VP, Homeworld BIG, Relic SGA and Zanzarah PAK archives, Egosoft X catalogs and packed files, maps of Quake and Source games, MPQ archives, Unity bundles, Godot PCK files, Ren'Py archives, RPG Maker archives, files attached to PDF documents, disk images, Windows images (WIM and ESD), saved mail and mailboxes, classic Mac files (BinHex, MacBinary and AppleSingle), DEB, RPM and macOS installer packages, and single compressed files."
 } else {
     "ArcForge Unpacker Free opens ZIP archives and TAR archives compressed with gzip (.tar.gz and .tgz)."
 };
@@ -398,6 +398,7 @@ impl OpenFailure {
                 "Microsoft Cabinet" => Some("archive.cab"),
                 "Windows Imaging" => Some("archive.wim"),
                 "ARJ" => Some("archive.arj"),
+                "ACE" => Some("archive.ace"),
                 "lzip" => Some("archive.lz"),
                 "tar" => Some("archive.tar"),
                 "LHA" => Some("archive.lzh"),
@@ -597,6 +598,7 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "Apple Archive" => "aar",
         "CPIO" => "cpio",
         "ARJ" => "arj",
+        "ACE" => "ace",
         "CHM" => "chm",
         "LHA" => "lha",
         "lzip" => "lzip",
@@ -884,6 +886,9 @@ fn recognize(head: &[u8]) -> Content {
     if at(0x8001, b"CD001") {
         return Content::Archive("ISO disk image");
     }
+    if at(7, b"**ACE**") {
+        return Content::Archive("ACE");
+    }
     if lha_member(head) {
         return Content::Archive("LHA");
     }
@@ -1074,6 +1079,13 @@ mod tests {
             OpenFailure::BrokenArchive {
                 format: "ARJ",
                 problem: "its ARJ header is not valid".into()
+            }
+        );
+        assert_eq!(
+            failure(b"\x26\x8f\x1b\0\0\0\x81**ACE**rest", unrecognized()),
+            OpenFailure::BrokenArchive {
+                format: "ACE",
+                problem: "its ACE header is not valid".into()
             }
         );
         // An InstallShield cabinet is named, and is no Microsoft cabinet.
@@ -1267,7 +1279,8 @@ mod tests {
                 "lha" => "LHA and LZH archives",
                 "stuffit" => "StuffIt archives",
                 "arj" => "ARJ",
-                "arc" => "ARC archives",
+                "arc" => "ARC",
+                "ace" => "ACE archives",
                 "chm" => "CHM help files",
                 "installshield-cab" => "InstallShield cabinets",
                 "installshield-z" => "InstallShield 3 archives",

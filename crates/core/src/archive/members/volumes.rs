@@ -1,24 +1,49 @@
 //! Archives in volumes (#1050): how the files of a set are named, which of
 //! them belong together, and how the parts of a file are joined. Each volume
-//! is an ARJ archive of its own, which says that another one follows and not
-//! which: only a file that goes on from one volume to the next shows that
-//! two belong together.
+//! of ARJ and ACE is an archive of its own, which says that another one
+//! follows and not which: only a file that goes on from one volume to the
+//! next shows that two belong together.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use super::listing::{File, Listed, Opening, plain};
-use crate::archive::ArchiveError;
 use crate::archive::source::{Beside, ReadSource, SidecarKind};
+use crate::archive::{ArchiveError, CancellationToken};
 
-/// The names have no more than three digits.
-const MAX_VOLUMES: u32 = 1000;
+/// How a format names the files of a set: the first by its extension, then
+/// with a letter and two digits, and then with three digits. A set that
+/// starts with a program has `name.exe` as its first file.
+#[derive(Debug, Eq, PartialEq)]
+pub(in crate::archive) struct Scheme {
+    /// The extension of the first file.
+    pub archive: &'static str,
+    pub letter: char,
+    /// The letter of a set that starts with a program.
+    pub program_letter: char,
+    /// The digits of the second file.
+    pub second: u32,
+}
 
-/// How the files of a set are named: `name.arj`, `name.a01` to `name.a99`,
-/// then `name.100`. A set that starts with a program has `name.exe` and
-/// `name.e01`.
+impl Scheme {
+    /// What the digits of volume `number` are.
+    fn digits(&self, number: u32) -> u32 {
+        number + self.second - 1
+    }
+
+    fn number(&self, digits: u32) -> u32 {
+        digits + 1 - self.second
+    }
+
+    /// The names have no more than three digits.
+    fn volumes(&self) -> u32 {
+        self.number(1000)
+    }
+}
+
+/// The names of one set.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) struct SetName {
+pub(in crate::archive) struct SetName {
+    scheme: &'static Scheme,
     stem: String,
     upper: bool,
     program: bool,
@@ -27,30 +52,31 @@ pub(super) struct SetName {
 impl SetName {
     /// The names of the set that the file `name` is in, and the number of
     /// this file, which counts from 0.
-    pub fn parse(name: &str) -> Option<(Self, u32)> {
+    pub fn parse(scheme: &'static Scheme, name: &str) -> Option<(Self, u32)> {
         let (stem, extension) = name.rsplit_once('.')?;
         let lower = extension.to_ascii_lowercase();
-        let number = |digits: &str, length: usize| {
+        let digits = |digits: &str, length: usize| {
             (digits.len() == length && digits.bytes().all(|byte| byte.is_ascii_digit()))
                 .then(|| digits.parse::<u32>().ok())
                 .flatten()
         };
-        let (program, number) = match lower.as_str() {
-            "arj" => (false, 0),
-            "exe" => (true, 0),
-            _ => {
-                if let Some(number) = number(&lower, 3).filter(|&number| number > 99) {
-                    // Nothing in the name is left to say what the first
-                    // file is.
-                    (false, number)
-                } else {
-                    let letter = lower.chars().next().filter(|c| matches!(c, 'a' | 'e'))?;
-                    let number = number(&lower[1..], 2).filter(|&number| number > 0)?;
-                    (letter == 'e', number)
-                }
+        let (program, number) = if lower == scheme.archive {
+            (false, 0)
+        } else if lower == "exe" {
+            (true, 0)
+        } else if let Some(digits) = digits(&lower, 3).filter(|&digits| digits > 99) {
+            // Nothing in the name is left to say what the first file is.
+            (false, scheme.number(digits))
+        } else {
+            let letter = lower.chars().next()?;
+            if letter != scheme.letter && letter != scheme.program_letter {
+                return None;
             }
+            let digits = digits(&lower[1..], 2).filter(|&digits| digits >= scheme.second)?;
+            (letter != scheme.letter, scheme.number(digits))
         };
         let name = Self {
+            scheme,
             stem: stem.to_owned(),
             upper: extension.starts_with(|c: char| c.is_ascii_uppercase()),
             program,
@@ -58,13 +84,25 @@ impl SetName {
         Some((name, number))
     }
 
+    /// The set of a file that has another name.
+    pub fn of_other(scheme: &'static Scheme, name: &str) -> Self {
+        Self {
+            scheme,
+            stem: name.to_owned(),
+            upper: false,
+            program: false,
+        }
+    }
+
     pub fn volume(&self, number: u32) -> String {
         let extension = match (number, self.program) {
-            (0, false) => "arj".into(),
+            (0, false) => self.scheme.archive.into(),
             (0, true) => "exe".into(),
-            (1..=99, false) => format!("a{number:02}"),
-            (1..=99, true) => format!("e{number:02}"),
-            _ => number.to_string(),
+            _ => match (self.scheme.digits(number), self.program) {
+                (digits @ 0..100, false) => format!("{}{digits:02}", self.scheme.letter),
+                (digits @ 0..100, true) => format!("{}{digits:02}", self.scheme.program_letter),
+                (digits, _) => digits.to_string(),
+            },
         };
         let extension = if self.upper {
             extension.to_ascii_uppercase()
@@ -74,8 +112,8 @@ impl SetName {
         format!("{}.{extension}", self.stem)
     }
 
-    /// The numbers of the volumes that are there. The files beside a volume
-    /// that is named by its number alone say how the set starts.
+    /// The numbers of the volumes that are there. The name of one volume may
+    /// not say how the set starts, and then the files beside it do.
     fn found(
         &mut self,
         number: u32,
@@ -84,49 +122,80 @@ impl SetName {
         let files: Vec<(bool, u32)> = beside
             .names_here()?
             .into_iter()
-            .filter_map(Self::parse)
+            .filter_map(|name| Self::parse(self.scheme, name))
             .filter(|(name, _)| name.stem.eq_ignore_ascii_case(&self.stem))
             .map(|(name, number)| (name.program, number))
             .collect();
-        if number > 99 {
+        let has_letter = |number: u32| number > 0 && self.scheme.digits(number) < 100;
+        let one_letter = self.scheme.letter == self.scheme.program_letter;
+        if one_letter {
+            if number > 0 {
+                self.program = files.contains(&(true, 0)) && !files.contains(&(false, 0));
+            }
+        } else if number > 0 && !has_letter(number) {
             let programs = |program| {
-                let numbered = files.iter().filter(|(_, number)| (1..=99).contains(number));
+                let numbered = files.iter().filter(|(_, number)| has_letter(*number));
                 numbered.filter(|(of, _)| *of == program).count()
             };
             self.program = programs(true) > programs(false);
         }
         Ok(files
             .into_iter()
-            .filter(|&(program, number)| number > 99 || program == self.program)
+            .filter(|&(program, number)| {
+                program == self.program || number > 0 && (one_letter || !has_letter(number))
+            })
             .map(|(_, number)| number)
             .collect())
     }
 }
 
-/// The set that the file `name` is a volume of, and its number. `None` for
-/// an archive in one file.
-pub(super) fn place(name: &str, listed: &Listed) -> Option<(SetName, u32)> {
-    let written = plain(&listed.main.name);
-    let written = SetName::parse(written.rsplit(['/', '\\']).next().unwrap_or_default());
-    let named = SetName::parse(name);
-    if listed.more()
-        || listed
-            .files
-            .iter()
-            .any(|file| file.goes_on() || file.continues())
-    {
-        return Some(named.or(written).unwrap_or_else(|| {
-            let name = SetName {
-                stem: name.to_owned(),
-                upper: false,
-                program: false,
-            };
-            (name, 0)
-        }));
+/// A file of an archive, or the part of it that one volume has.
+pub(in crate::archive) trait SplitFile {
+    /// Its name for a message.
+    fn shown(&self) -> String;
+    /// Whether the volume before has the start of the file.
+    fn continues(&self) -> bool;
+    /// Whether the next volume has more of the file.
+    fn goes_on(&self) -> bool;
+    /// Whether `next`, the first file of the next volume, is the rest of
+    /// this one.
+    fn goes_on_in(&self, next: &Self) -> bool;
+    fn append(&mut self, next: Self);
+    /// The volume `name` starts at `start` in the source of the set.
+    fn move_to(&mut self, start: u64, name: &str);
+    /// Why the start, or the end, of the file cannot be read.
+    fn lacks_start(&mut self, reason: String);
+    fn lacks_end(&mut self, reason: String);
+}
+
+/// What one volume says.
+pub(in crate::archive) trait Volume {
+    type File: SplitFile;
+
+    fn files(&mut self) -> &mut Vec<Self::File>;
+    /// Whether the list of files ends early.
+    fn is_damaged(&self) -> bool;
+    /// Whether another volume follows, when this one says so.
+    fn more(&self) -> Option<bool>;
+    /// Why this is not volume `number` of a set.
+    fn is_not(&self, _number: u32) -> Option<String> {
+        None
     }
-    // The last volume says so only when it starts with the rest of a file.
-    // Then its names tell: that of the file, and the one ARJ wrote in it.
-    named.filter(|(_, number)| *number > 0 && written.is_some_and(|(_, number)| number > 0))
+}
+
+/// Reads the volumes of one set.
+pub(in crate::archive) trait VolumeReader {
+    type Volume: Volume;
+
+    fn list(&mut self, source: &Arc<dyn ReadSource>) -> Result<Self::Volume, ArchiveError>;
+    /// The archive in the first file of a set, which is a program.
+    fn after_program(
+        &self,
+        source: Arc<dyn ReadSource>,
+    ) -> Result<Arc<dyn ReadSource>, ArchiveError>;
+    /// How many volumes there are, for the progress.
+    fn expect(&mut self, volumes: u64);
+    fn cancel(&self) -> &CancellationToken;
 }
 
 /// Why a volume is not read.
@@ -211,26 +280,31 @@ impl Names {
     }
 }
 
-type Volume = (Listed, Arc<dyn ReadSource>);
+/// A volume that was read, and where its bytes are.
+type Read<V> = (V, Arc<dyn ReadSource>);
+/// The same, or what is wrong with it.
+type Loaded<V> = Result<Read<V>, Problem>;
 
 /// The volumes of a set that were read, by their numbers.
-pub(super) struct Set {
+pub(in crate::archive) struct Set<V> {
     names: Names,
-    volumes: BTreeMap<u32, Volume>,
+    volumes: BTreeMap<u32, Read<V>>,
     /// The error that asks for the first volume that is missing.
     missing: Option<ArchiveError>,
 }
 
 /// Whether `next` can be the volume after `before`, or why not.
-fn follows(before: &Listed, next: &Listed) -> Result<(), String> {
-    let ends = before.files.last().filter(|file| file.goes_on());
-    let starts = next.files.first().filter(|file| file.continues());
+fn follows<V: Volume>(before: &mut V, next: &mut V) -> Result<(), String> {
+    let (before_damaged, next_damaged) = (before.is_damaged(), next.is_damaged());
+    let next_empty = next.files().is_empty();
+    let ends = before.files().last().filter(|file| file.goes_on());
+    let starts = next.files().first().filter(|file| file.continues());
     match (ends, starts) {
         (None, None) => Ok(()),
         (Some(ends), Some(starts)) if ends.goes_on_in(starts) => Ok(()),
         // The rest of a damaged list is not known.
-        (None, Some(_)) if before.damage.is_some() => Ok(()),
-        (Some(_), None) if next.damage.is_some() && next.files.is_empty() => Ok(()),
+        (None, Some(_)) if before_damaged => Ok(()),
+        (Some(_), None) if next_damaged && next_empty => Ok(()),
         (Some(ends), _) => Err(format!("“{}” does not go on in it", ends.shown())),
         (None, Some(starts)) => Err(format!(
             "“{}” does not start in the volume before it",
@@ -239,17 +313,18 @@ fn follows(before: &Listed, next: &Listed) -> Result<(), String> {
     }
 }
 
-impl Set {
+impl<V: Volume> Set<V> {
     /// Read the volumes before and after the file that was opened.
     pub fn read(
         (mut set, number): (SetName, u32),
         file: &str,
-        listed: Listed,
+        listed: V,
         source: Arc<dyn ReadSource>,
         beside: &mut Beside<'_>,
-        opening: &mut Opening<'_>,
+        reader: &mut impl VolumeReader<Volume = V>,
     ) -> Result<Self, ArchiveError> {
         let found = set.found(number, beside)?;
+        let volumes = set.scheme.volumes();
         let mut set = Self {
             names: Names {
                 set,
@@ -263,26 +338,27 @@ impl Set {
         set.volumes.insert(number, (listed, source));
         if matches!(beside, Beside::Alone) {
             let before = number.checked_sub(1);
-            let after = more.then_some(number + 1);
+            let after = (more != Some(false)).then_some(number + 1);
             for other in before.into_iter().chain(after) {
                 set.names.problems.insert(other, Problem::Alone);
             }
             return Ok(set);
         }
-        opening.volumes = Some(found.len() as u64);
+        reader.expect(found.len() as u64);
         for before in (0..number).rev() {
-            set.load(before, &found, beside, opening)?;
+            set.load(before, &found, beside, reader)?;
         }
         let mut last = number;
         // A volume that was not read does not say whether it is the last.
-        while last + 1 < MAX_VOLUMES
-            && match set.volumes.get(&last) {
-                Some((listed, _)) => listed.more(),
-                None => found.range(last + 1..).next().is_some(),
-            }
+        while last + 1 < volumes
+            && set
+                .volumes
+                .get(&last)
+                .and_then(|(listed, _)| listed.more())
+                .unwrap_or_else(|| found.range(last + 1..).next().is_some())
         {
             last += 1;
-            set.load(last, &found, beside, opening)?;
+            set.load(last, &found, beside, reader)?;
         }
         Ok(set)
     }
@@ -293,10 +369,10 @@ impl Set {
         number: u32,
         found: &BTreeSet<u32>,
         beside: &mut Beside<'_>,
-        opening: &mut Opening<'_>,
+        reader: &mut impl VolumeReader<Volume = V>,
     ) -> Result<(), ArchiveError> {
-        opening.cancel.check()?;
-        let problem = match self.try_load(number, found, beside, opening)? {
+        reader.cancel().check()?;
+        let problem = match self.try_load(number, found, beside, reader)? {
             Ok(volume) => {
                 self.volumes.insert(number, volume);
                 return Ok(());
@@ -312,8 +388,8 @@ impl Set {
         number: u32,
         found: &BTreeSet<u32>,
         beside: &mut Beside<'_>,
-        opening: &mut Opening<'_>,
-    ) -> Result<Result<Volume, Problem>, ArchiveError> {
+        reader: &mut impl VolumeReader<Volume = V>,
+    ) -> Result<Loaded<V>, ArchiveError> {
         // Only the first missing volume is looked for by its name, to say
         // where it was not found.
         if !found.contains(&number) && self.missing.is_some() {
@@ -334,23 +410,32 @@ impl Set {
             Err(error) => return Err(error),
         };
         let source = if number == 0 && self.names.set.program {
-            opening.first(source)?
+            reader.after_program(source)?
         } else {
             source
         };
-        let listed = match opening.list(&source) {
+        let mut listed = match reader.list(&source) {
             Ok(listed) => listed,
             Err(ArchiveError::InvalidArchive(problem) | ArchiveError::Unsupported(problem)) => {
                 return Ok(Err(Problem::Wrong(problem)));
             }
             Err(error) => return Err(error),
         };
-        let neighbor = |number: Option<u32>| Some(&self.volumes.get(&number?)?.0);
-        let fits = match (neighbor(number.checked_sub(1)), neighbor(Some(number + 1))) {
-            (_, Some(_)) if !listed.more() => Err("it says that it is the last volume".into()),
-            (_, Some(next)) => follows(&listed, next),
-            (Some(before), None) => follows(before, &listed),
-            (None, None) => Ok(()),
+        if let Some(problem) = listed.is_not(number) {
+            return Ok(Err(Problem::Wrong(problem)));
+        }
+        let fits = if let Some((next, _)) = self.volumes.get_mut(&(number + 1)) {
+            if listed.more() == Some(false) {
+                Err("it says that it is the last volume".into())
+            } else {
+                follows(&mut listed, next)
+            }
+        } else {
+            let before = number.checked_sub(1);
+            match before.and_then(|before| self.volumes.get_mut(&before)) {
+                Some((before, _)) => follows(before, &mut listed),
+                None => Ok(()),
+            }
         };
         Ok(match fits {
             Ok(()) => Ok((listed, source)),
@@ -359,13 +444,13 @@ impl Set {
     }
 
     /// Join the parts of split files, in the order of the volumes.
-    pub fn join(self) -> Result<Joined, ArchiveError> {
+    pub fn join(self) -> Result<Joined<V>, ArchiveError> {
         let Self {
             names,
             volumes,
             missing,
         } = self;
-        let mut joined = Joined {
+        let mut joined: Joined<V> = Joined {
             files: Vec::new(),
             volumes: Vec::with_capacity(volumes.len()),
             sources: Vec::with_capacity(volumes.len()),
@@ -377,7 +462,7 @@ impl Set {
         let mut open: Option<(u32, usize)> = None;
         for (number, (mut listed, source)) in volumes {
             let name = names.file(number);
-            for (at, mut file) in std::mem::take(&mut listed.files).into_iter().enumerate() {
+            for (at, mut file) in std::mem::take(listed.files()).into_iter().enumerate() {
                 file.move_to(start, &name);
                 let goes_on = file.goes_on();
                 let whole = open
@@ -397,8 +482,7 @@ impl Set {
                                 || "an earlier volume".into(),
                                 |before| names.describe(before),
                             );
-                            file.start_missing =
-                                Some(format!("the start of the file is in {before}"));
+                            file.lacks_start(format!("the start of the file is in {before}"));
                         }
                         joined.files.push(file);
                         joined.files.len() - 1
@@ -407,7 +491,7 @@ impl Set {
                 // The next part takes this back.
                 if goes_on {
                     let next = names.describe(number + 1);
-                    joined.files[at].end_missing = Some(format!("the file goes on in {next}"));
+                    joined.files[at].lacks_end(format!("the file goes on in {next}"));
                     open = Some((number, at));
                 }
             }
@@ -422,10 +506,10 @@ impl Set {
 }
 
 /// The files of a set, and what its volumes say.
-pub(super) struct Joined {
-    pub files: Vec<File>,
+pub(in crate::archive) struct Joined<V: Volume> {
+    pub files: Vec<V::File>,
     /// The name of each volume, and what it says without its files.
-    pub volumes: Vec<(String, Listed)>,
+    pub volumes: Vec<(String, V)>,
     /// The volumes one after another, as the files count on.
     pub sources: Vec<Arc<dyn ReadSource>>,
     pub warnings: Vec<String>,
@@ -436,17 +520,36 @@ pub(super) struct Joined {
 mod tests {
     use super::*;
 
+    const ARJ: Scheme = Scheme {
+        archive: "arj",
+        letter: 'a',
+        program_letter: 'e',
+        second: 1,
+    };
+    const ACE: Scheme = Scheme {
+        archive: "ace",
+        letter: 'c',
+        program_letter: 'c',
+        second: 0,
+    };
+
     #[test]
-    fn the_names_of_a_set_count_as_arj_does() {
-        for (name, number, first, second) in [
-            ("set.arj", 0, "set.arj", "set.a01"),
-            ("set.a01", 1, "set.arj", "set.a01"),
-            ("My set.v2.A99", 99, "My set.v2.ARJ", "My set.v2.A01"),
-            ("set.100", 100, "set.arj", "set.a01"),
-            ("set.exe", 0, "set.exe", "set.e01"),
-            ("set.e02", 2, "set.exe", "set.e01"),
+    fn the_names_of_a_set_count_as_the_programs_do() {
+        for (scheme, name, number, first, second) in [
+            (&ARJ, "set.arj", 0, "set.arj", "set.a01"),
+            (&ARJ, "set.a01", 1, "set.arj", "set.a01"),
+            (&ARJ, "My set.v2.A99", 99, "My set.v2.ARJ", "My set.v2.A01"),
+            (&ARJ, "set.100", 100, "set.arj", "set.a01"),
+            (&ARJ, "set.exe", 0, "set.exe", "set.e01"),
+            (&ARJ, "set.e02", 2, "set.exe", "set.e01"),
+            (&ACE, "set.ace", 0, "set.ace", "set.c00"),
+            (&ACE, "SET.C00", 1, "SET.ACE", "SET.C00"),
+            (&ACE, "set.c99", 100, "set.ace", "set.c00"),
+            (&ACE, "set.100", 101, "set.ace", "set.c00"),
+            (&ACE, "set.999", 1000, "set.ace", "set.c00"),
+            (&ACE, "set.exe", 0, "set.exe", "set.c00"),
         ] {
-            let (set, found) = SetName::parse(name).unwrap();
+            let (set, found) = SetName::parse(scheme, name).unwrap();
             assert_eq!(found, number, "{name}");
             assert_eq!(set.volume(0), first);
             assert_eq!(set.volume(1), second);
@@ -456,10 +559,12 @@ mod tests {
             "set", "set.a00", "set.a1", "set.a001", "set.099", "set.zip", "set.b01", "set.aé1",
             "set.1000", "set.",
         ] {
-            assert_eq!(SetName::parse(name), None, "{name}");
+            assert_eq!(SetName::parse(&ARJ, name), None, "{name}");
         }
-        let (set, _) = SetName::parse("a.arj").unwrap();
+        assert_eq!(SetName::parse(&ACE, "set.a01"), None);
+        let (set, _) = SetName::parse(&ARJ, "a.arj").unwrap();
         assert_eq!(set.volume(99), "a.a99");
         assert_eq!(set.volume(100), "a.100");
+        assert_eq!((ARJ.volumes(), ACE.volumes()), (1000, 1001));
     }
 }

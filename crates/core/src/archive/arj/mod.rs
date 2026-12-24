@@ -24,7 +24,6 @@ use super::{
 mod decode;
 mod format;
 mod listing;
-mod set;
 #[cfg(test)]
 pub(in crate::archive) mod tests;
 

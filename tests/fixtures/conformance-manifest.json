@@ -3156,6 +3156,111 @@
       "test": "verified"
     },
     {
+      "id": "ace/blocks",
+      "provider": "ace-rs",
+      "format": "ace",
+      "source": "tests/fixtures/ace/blocks.ace",
+      "name": "blocks.ace",
+      "creator": {"name": "make_ace.py", "version": "1", "generator": "research/legacy-archives/make_ace.py"},
+      "input_sha256": "e030a7eb42f1a980132ffa2388c1e57081913d438d0fbcd62acc6edeb01535b0",
+      "expected_by": {"name": "ACE", "version": "2.0"},
+      "entries": [
+        {"id": 0, "path": "TEXT", "kind": "directory"},
+        {"id": 1, "path": "CODE", "kind": "directory"},
+        {"id": 2, "path": "SOUND", "kind": "directory"},
+        {"id": 3, "path": "TEXT/ACE1.TXT", "kind": "file", "size": 6000, "sha256": "d594ece7325cf16287ce3ca80bcc6695f66f97f13f870e5d8f6538c9e821ec33"},
+        {"id": 4, "path": "TEXT/ACE2.TXT", "kind": "file", "size": 5000, "sha256": "c2c06f7a88749d3dcfe0c24c7bc7e5673bfe2eeeecd0c59940be5022629dc777"},
+        {"id": 5, "path": "CODE/WIDE.BIN", "kind": "file", "size": 4000, "sha256": "4dde20c726961e5d7cdc7ba0fb138e42fcee467e4d5672b452f9a507f7764c4f"},
+        {"id": 6, "path": "CODE/NARROW.BIN", "kind": "file", "size": 4300, "sha256": "26de26b5da7ff4682c5f997dbd1c049228a22a00c0279ab1ad7d4abddc7222ac"},
+        {"id": 7, "path": "TABLE.BIN", "kind": "file", "size": 4120, "sha256": "24d247512b50b29f685f72e4c7d70b294484a151567e7bb415006ca6561d64ef"},
+        {"id": 8, "path": "SOUND/MONO8.RAW", "kind": "file", "size": 4500, "sha256": "e5dbc59a6400918d5598d109c248bff3268583a5066e01db117222cb1264e2db"},
+        {"id": 9, "path": "SOUND/STEREO8.RAW", "kind": "file", "size": 3000, "sha256": "a8d4bb5738fee53ae38f628536f9434ff87af06b9975881a32f7c84c8ff6040d"},
+        {"id": 10, "path": "SOUND/LOW.RAW", "kind": "file", "size": 3200, "sha256": "c71e7e89aade24c9d6aa41ae88c90f5f091d794646723464e7c330c0a0a926cc"},
+        {"id": 11, "path": "SOUND/HIGH.RAW", "kind": "file", "size": 3201, "sha256": "e1591654ecd517774b6c14c1c84cdb25ae2548b9f32fb14218a434436343484d"},
+        {"id": 12, "path": "GRAY.RAW", "kind": "file", "size": 3572, "sha256": "b79fcb9e3bb7a29d82b86eb72c59cd5cdf8bb7bec260eb2bfd396fa9f09fe793"},
+        {"id": 13, "path": "COLOR.RAW", "kind": "file", "size": 3960, "sha256": "71951ab2c7184eedb516b68269ecdc5cc02bb077a223694c82bc711f4c648417"},
+        {"id": 14, "path": "STORED.BIN", "kind": "file", "size": 1000, "sha256": "6463c0c54cc48fb821060de0c8131e5191f75082a985f9c6f815e094d07f6a00"},
+        {"id": 15, "path": "EMPTY.TXT", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "ace/solid",
+      "provider": "ace-rs",
+      "format": "ace",
+      "source": "tests/fixtures/ace/solid.ace",
+      "name": "solid.ace",
+      "creator": {"name": "make_ace.py", "version": "1", "generator": "research/legacy-archives/make_ace.py"},
+      "input_sha256": "3ed2b4751892a437c211467105d9da9566e37d0ffbe5318c723d6c35c44b3ecc",
+      "expected_by": {"name": "ACE", "version": "2.0"},
+      "entries": [
+        {"id": 0, "path": "FIRST.TXT", "kind": "file", "size": 6000, "sha256": "d594ece7325cf16287ce3ca80bcc6695f66f97f13f870e5d8f6538c9e821ec33"},
+        {"id": 1, "path": "SECOND.RAW", "kind": "file", "size": 1500, "sha256": "74add686ae4871a66f44e7ba700eba84381fc2a199d64eab8b440694ac842a5b"},
+        {"id": 2, "path": "FOLDER", "kind": "directory"},
+        {"id": 3, "path": "THIRD.TXT", "kind": "file", "size": 4800, "sha256": "fbcf838453ad7493122a051b88c9f68e46ad5308501ee1c3b7ddbcfbd233e2ff"},
+        {"id": 4, "path": "FOURTH.RAW", "kind": "file", "size": 3000, "sha256": "4d941eef8b0bd689f2f3c192e3bb219c050b0cf884fd85d4a376d169af0b2402"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "ace/locked",
+      "provider": "ace-rs",
+      "format": "ace",
+      "source": "tests/fixtures/ace/locked.ace",
+      "name": "locked.ace",
+      "password": "secret",
+      "creator": {"name": "make_ace.py", "version": "1", "generator": "research/legacy-archives/make_ace.py"},
+      "input_sha256": "e152d429ab47c71bf5b9e427c5d535e7099b65ae45308be15c19b0a01e42e215",
+      "expected_by": {"name": "ACE", "version": "2.0"},
+      "entries": [
+        {"id": 0, "path": "LOCKED.TXT", "kind": "file", "size": 3000, "sha256": "17b2c332be1dc15d1acd33c1267bf669ea3876841112d26f29119b57f8766566"},
+        {"id": 1, "path": "STORED.TXT", "kind": "file", "size": 1001, "sha256": "baafcfe2b5d50690d947a27f32aa028b9eb458b458b3f3ac2639754fe8ef423e"},
+        {"id": 2, "path": "OPEN.TXT", "kind": "file", "size": 700, "sha256": "c5cad4bd7eb096b0dfb21df232e184974ff8c41ec39e5a33068ed5be32124bb8"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "ace/volumes",
+      "provider": "ace-rs",
+      "format": "ace",
+      "source": "tests/fixtures/ace/parts.ace",
+      "name": "parts.ace",
+      "sidecars": [
+        {"source": "tests/fixtures/ace/parts.c00", "name": "parts.c00", "sha256": "730b58649b09423a8aedf73aefcf29de2563b9295b93f5b520bbe76139cc1210"},
+        {"source": "tests/fixtures/ace/parts.c01", "name": "parts.c01", "sha256": "98b273cb306dea5c8bd97e981b17c4e1f131ad6e8bf38857b71c51a6211265e3"}
+      ],
+      "creator": {"name": "make_ace.py", "version": "1", "generator": "research/legacy-archives/make_ace.py"},
+      "input_sha256": "15b2ddb1ec6880d17d72b27b2c2c3a7e1d2aed3dd6987e7b1199a3efaa720c22",
+      "expected_by": {"name": "ACE", "version": "2.0"},
+      "entries": [
+        {"id": 0, "path": "SMALL.TXT", "kind": "file", "size": 400, "sha256": "51d3c13e39cc62572d783fe15d244881b5cd7821ea5563a41de1b48cafe6815e"},
+        {"id": 1, "path": "LARGE.TXT", "kind": "file", "size": 9000, "sha256": "8fc50a9f0fb3e35010461c051608b341c6bba6026eca11b2a7f0ac8966ded4bc"},
+        {"id": 2, "path": "LAST.TXT", "kind": "file", "size": 300, "sha256": "4b7529aa3b588f05fce918ff38fabb1e2bcb4595cbfc882c108fc1af2010084f"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "ace/locked-volumes",
+      "provider": "ace-rs",
+      "format": "ace",
+      "source": "tests/fixtures/ace/safe.ace",
+      "name": "safe.ace",
+      "password": "secret",
+      "sidecars": [
+        {"source": "tests/fixtures/ace/safe.c00", "name": "safe.c00", "sha256": "1aa02d16f101b8918514f9bc81bc481372d2be1331485fb7d8fc515d6551c310"},
+        {"source": "tests/fixtures/ace/safe.c01", "name": "safe.c01", "sha256": "78b4dcfc39020eae78b96b351846e093cd5ab923f930615edfb5429a77e75b91"}
+      ],
+      "creator": {"name": "make_ace.py", "version": "1", "generator": "research/legacy-archives/make_ace.py"},
+      "input_sha256": "647b65deebf8033028a5dc12bbf2b344133727bc810488bf8974622350a9ca9f",
+      "expected_by": {"name": "ACE", "version": "2.0"},
+      "entries": [
+        {"id": 0, "path": "SMALL.TXT", "kind": "file", "size": 400, "sha256": "51d3c13e39cc62572d783fe15d244881b5cd7821ea5563a41de1b48cafe6815e"},
+        {"id": 1, "path": "LARGE.TXT", "kind": "file", "size": 9000, "sha256": "8fc50a9f0fb3e35010461c051608b341c6bba6026eca11b2a7f0ac8966ded4bc"},
+        {"id": 2, "path": "LAST.TXT", "kind": "file", "size": 300, "sha256": "4b7529aa3b588f05fce918ff38fabb1e2bcb4595cbfc882c108fc1af2010084f"}
+      ],
+      "test": "verified"
+    },
+    {
       "id": "chm/pages",
       "provider": "chm-rs",
       "format": "chm",
@@ -5586,6 +5691,76 @@
       "password": "wrong",
       "expect": {"operation": "read_stream", "error": "wrong_password", "listed": 2, "fails": ["mixed.txt"]},
       "note": "The format does not say that mixed.txt has a password. It matches its CRC-16 neither with the password nor without one. text.txt has none and is read."
+    },
+    {
+      "id": "ace/solid/truncated",
+      "category": "truncated",
+      "from": "ace/solid",
+      "mutation": [{"truncate": 3469}],
+      "expect": {"operation": "test", "test": "damaged", "listed": 4},
+      "note": "Cut inside the data of the last file, so the list ends before it."
+    },
+    {
+      "id": "ace/solid/corrupt_header",
+      "category": "corrupt_header",
+      "from": "ace/solid",
+      "mutation": [{"set": {"offset": 20, "hex": "ff"}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The main header does not match its CRC. The signature is still there."
+    },
+    {
+      "id": "ace/solid/path_traversal",
+      "category": "path_traversal",
+      "from": "ace/solid",
+      "mutation": [{"set": {"offset": 31, "hex": "99732800010180dc08000070170000a320432a2000000023f4277d01030c00544509002e2e5c41422e545854"}}],
+      "expect": {"operation": "raw_extract", "error": "unsafe_entry_path"},
+      "note": "FIRST.TXT is renamed ..\\AB.TXT, and its header has a right CRC."
+    },
+    {
+      "id": "ace/solid/oversized_entry",
+      "category": "oversized_entry",
+      "from": "ace/solid",
+      "max_entry_bytes": 10,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 10 bytes per entry."
+    },
+    {
+      "id": "ace/blocks/unsupported_method",
+      "category": "unsupported_method",
+      "from": "ace/blocks",
+      "mutation": [
+        {
+          "set": {"offset": 7961, "hex": "df8542000103008c04000018100000a320432a20000000272ff5e803030c00544509005441424c452e42494e1800231b1300cfa6176dedddec78ef797b03bdf7de7be9e817fc"}
+        }
+      ],
+      "expect": {"operation": "read_stream", "error": "unsupported", "listed": 16, "fails": ["TABLE.BIN"]},
+      "note": "TABLE.BIN declares method 3, which no version of ACE has. The other files are read."
+    },
+    {
+      "id": "ace/solid/duplicate_name",
+      "category": "duplicate_name",
+      "from": "ace/solid",
+      "mutation": [{"set": {"offset": 2881, "hex": "dbfa2800010180e4010000c0120000a320432a200000003894d4d402030c005445090046495253542e545854"}}],
+      "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 5},
+      "note": "THIRD.TXT is renamed FIRST.TXT; both are listed."
+    },
+    {
+      "id": "ace/locked/wrong_password",
+      "category": "wrong_password",
+      "from": "ace/locked",
+      "password": "wrong",
+      "expect": {"operation": "read_stream", "error": "wrong_password", "listed": 3, "fails": ["LOCKED.TXT", "STORED.TXT"]},
+      "note": "ACE has no value to check a password with, so the files fail their CRC-32. The file without a password is read."
+    },
+    {
+      "id": "ace/volumes/missing_volume",
+      "category": "missing_volume",
+      "from": "ace/volumes",
+      "source": "tests/fixtures/ace/parts.c00",
+      "source_sha256": "730b58649b09423a8aedf73aefcf29de2563b9295b93f5b520bbe76139cc1210",
+      "name": "parts.c00",
+      "expect": {"operation": "detect", "error": "missing_sidecar", "diagnosis": "missing_sidecar"},
+      "note": "The second volume alone has only a part of one file."
     },
     {
       "id": "chm/pages/truncated",

@@ -25,7 +25,8 @@ fn fixture(name: &str) -> Vec<u8> {
 
 /// The archives that are put after a program: the fixture, its format, and
 /// its provider.
-const ARCHIVES: [(&str, &str, &str); 7] = [
+const ARCHIVES: [(&str, &str, &str); 8] = [
+    ("ace/solid.ace", "ace", "ace-rs"),
     ("arj/method1.arj", "arj", "arj-rs"),
     ("arc/method5.arc", "arc", "arc-rs"),
     ("arc/squashed.arc", "arc", "arc-rs"),
@@ -52,6 +53,41 @@ fn dos(length: usize) -> Vec<u8> {
     bytes[4..6].copy_from_slice(&field(length.div_ceil(512)));
     // The relocations start before the place of a Windows header.
     bytes[24..26].copy_from_slice(&field(28));
+    bytes
+}
+
+/// A program for a DOS extender (`LE`) or OS/2 (`LX`): a DOS program of 128
+/// bytes, a header of 132, a table of its two pages, and the pages.
+fn linear(signature: &[u8; 2]) -> Vec<u8> {
+    const PAGE: usize = 512;
+    const LAST: usize = 77;
+    let mut bytes = vec![0; 0x200 + PAGE + LAST];
+    let mut put = |at: usize, value: &[u8]| bytes[at..at + value.len()].copy_from_slice(value);
+    let field = |value: usize| u32::try_from(value).unwrap().to_le_bytes();
+    put(0, b"MZ\x80\0\x01\0");
+    put(0x18, &[0x40]);
+    put(0x3c, &field(0x80));
+    put(0x80, signature);
+    put(0x80 + 0x14, &field(2));
+    put(0x80 + 0x28, &field(PAGE));
+    // The size of the last page, or how far the places of the pages shift.
+    put(
+        0x80 + 0x2c,
+        &field(if signature == b"LE" { LAST } else { 0 }),
+    );
+    put(0x80 + 0x48, &field(0x84));
+    put(0x80 + 0x80, &field(0x200));
+    if signature == b"LX" {
+        for (page, (place, size)) in [(0, PAGE), (PAGE, LAST)].into_iter().enumerate() {
+            put(0x104 + page * 8, &field(place));
+            put(
+                0x108 + page * 8,
+                &u16::try_from(size).unwrap().to_le_bytes(),
+            );
+        }
+    }
+    // The program has the signature of ACE as a string, as that of ACE has.
+    put(0x240, b"xxxxxxx**ACE**");
     bytes
 }
 
@@ -86,6 +122,8 @@ fn programs() -> Vec<(&'static str, Vec<u8>, &'static str)> {
         ("PAGES.EXE", dos(1024), "a DOS program"),
         ("WIN16.EXE", sixteen_bit_program(), "a Windows program"),
         ("win32.exe", program(b""), "a Windows program"),
+        ("EXTENDER.EXE", linear(b"LE"), "a DOS program"),
+        ("OS2.EXE", linear(b"LX"), "an OS/2 program"),
         ("linux32", linux(1), "a Linux program"),
         ("linux64", linux(2), "a Linux program"),
         ("SFX.COM", bare(&[0xeb, 0x1c]), "a DOS program"),
@@ -188,6 +226,7 @@ fn a_program_with_similar_bytes_is_no_archive() {
     let lzh = fixture("lhasa-lha/lh1.lzh");
     let arj = fixture("arj/method1.arj");
     let arc = fixture("arc/method5.arc");
+    let ace = fixture("ace/solid.ace");
     let changed = |bytes: &[u8], at: usize| {
         let mut bytes = bytes.to_vec();
         bytes[at] ^= 1;
@@ -198,6 +237,8 @@ fn a_program_with_similar_bytes_is_no_archive() {
         b"\x60\xea\x22\0\x22\x0b\x01\0\0\0\x02\0".to_vec(),
         // A header that does not match its checksum.
         changed(&arj, 20),
+        changed(&ace, 20),
+        b"\0\0\x31\0\0\0\x90**ACE**\x14\x14\x02".to_vec(),
         // A header that is right, and nothing where the next one must be.
         lzh[..lzh.len() / 2].to_vec(),
         [&arc[..40], &[0x90; 4000]].concat(),
@@ -211,7 +252,7 @@ fn a_program_with_similar_bytes_is_no_archive() {
             let path = folder.write(name, &[&stub[..], bytes, &[0x90; 90]].concat());
             let found = choices(&path);
             assert!(
-                !found.iter().any(|(id, _)| ["arj@", "lha@", "arc@"]
+                !found.iter().any(|(id, _)| ["ace@", "arj@", "lha@", "arc@"]
                     .iter()
                     .any(|own| id.starts_with(own))),
                 "{name} {number}: {found:?}"
@@ -256,7 +297,7 @@ fn an_archive_inside_the_archive_after_a_program_is_not_taken() {
             let path = folder.write(name, &[&stub[..], &zip].concat());
             let found = choices(&path);
             assert!(found.iter().any(|(id, _)| id.starts_with("zip@")), "{name}");
-            let own = ["arj@", "lha@", "arc@"];
+            let own = ["ace@", "arj@", "lha@", "arc@"];
             assert!(
                 !found
                     .iter()
@@ -307,11 +348,61 @@ fn a_set_can_start_with_a_program() {
     }
 }
 
+/// ACE names the volumes after a self-extracting one as those of any set.
+#[test]
+fn an_ace_set_can_start_with_a_program() {
+    let folder = Folder::new();
+    let first = [dos(1234), fixture("ace/parts.ace")].concat();
+    let program = folder.write("parts.exe", &first);
+    let second = folder.write("parts.c00", &fixture("ace/parts.c00"));
+    folder.write("parts.c01", &fixture("ace/parts.c01"));
+    let whole = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/ace/parts.ace");
+    let expected = contents(&open(&whole).unwrap());
+    for path in [&program, &second] {
+        let snapshot = open(path).unwrap();
+        assert_eq!(contents(&snapshot), expected, "{}", path.display());
+        assert_eq!(
+            detail(&snapshot, None, "Volumes").as_deref(),
+            Some("parts.exe, parts.c00, parts.c01")
+        );
+    }
+}
+
+/// Headers that point past the end, or have more pages than fit.
+#[test]
+fn a_damaged_header_of_a_linear_program_gives_no_end() {
+    let folder = Folder::new();
+    let archive = fixture("ace/solid.ace");
+    for signature in [b"LE", b"LX"] {
+        for (at, value) in [
+            (0x14, 0),
+            (0x14, u32::MAX),
+            (0x80, u32::MAX),
+            (0x48, u32::MAX),
+        ] {
+            let mut stub = linear(signature);
+            stub[0x80 + at..][..4].copy_from_slice(&value.to_le_bytes());
+            let path = folder.write("BROKEN.EXE", &[&stub[..], &archive].concat());
+            for (id, _) in choices(&path) {
+                assert!(
+                    !id.starts_with("ace@") || id == format!("ace@{}", stub.len()),
+                    "{at:#x} {value:#x}: {id}"
+                );
+            }
+        }
+        // The header itself is cut off.
+        let path = folder.write("SHORT.EXE", &linear(signature)[..0x90]);
+        assert!(!choices(&path).iter().any(|(id, _)| id.starts_with("ace@")));
+    }
+}
+
 /// A checked header is needed wherever a program without a known end is
 /// searched, so no other file has one in it by chance.
 #[test]
 fn no_fixture_holds_one_of_these_archives_by_chance() {
-    let own = ["arj", "arc", "lzh", "lzs", "pma", "a01", "a02"];
+    let own = [
+        "ace", "c00", "c01", "arj", "a01", "a02", "arc", "lzh", "lzs", "pma",
+    ];
     let (limits, cancel) = (ArchiveLimits::default(), CancellationToken::new());
     let mut others = 0;
     let mut found = Vec::new();

@@ -657,6 +657,33 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "research/documents-debug-media/fixtures/stored-files.pdf" => {
             include_bytes!("../../../research/documents-debug-media/fixtures/stored-files.pdf")
         }
+        "tests/fixtures/ace/blocks.ace" => {
+            include_bytes!("../../../tests/fixtures/ace/blocks.ace")
+        }
+        "tests/fixtures/ace/solid.ace" => {
+            include_bytes!("../../../tests/fixtures/ace/solid.ace")
+        }
+        "tests/fixtures/ace/locked.ace" => {
+            include_bytes!("../../../tests/fixtures/ace/locked.ace")
+        }
+        "tests/fixtures/ace/parts.ace" => {
+            include_bytes!("../../../tests/fixtures/ace/parts.ace")
+        }
+        "tests/fixtures/ace/parts.c00" => {
+            include_bytes!("../../../tests/fixtures/ace/parts.c00")
+        }
+        "tests/fixtures/ace/parts.c01" => {
+            include_bytes!("../../../tests/fixtures/ace/parts.c01")
+        }
+        "tests/fixtures/ace/safe.ace" => {
+            include_bytes!("../../../tests/fixtures/ace/safe.ace")
+        }
+        "tests/fixtures/ace/safe.c00" => {
+            include_bytes!("../../../tests/fixtures/ace/safe.c00")
+        }
+        "tests/fixtures/ace/safe.c01" => {
+            include_bytes!("../../../tests/fixtures/ace/safe.c01")
+        }
         "tests/fixtures/arc/crunched.arc" => {
             include_bytes!("../../../tests/fixtures/arc/crunched.arc")
         }
@@ -1260,6 +1287,7 @@ fn manifest_reference(fixture: &Value, source: &str, bytes: Vec<u8>) -> Result<R
         "game-archives-rs" => "game-archives-rs",
         "engines-rs" => "engines-rs",
         "arc-rs" => "arc-rs",
+        "ace-rs" => "ace-rs",
         provider => return Err(format!("{source}: unexpected provider {provider}").into()),
     };
     let check = match field("test")? {
@@ -1425,6 +1453,7 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
                     | "game-archives-rs"
                     | "engines-rs"
                     | "arc-rs"
+                    | "ace-rs"
             )
         ) || matches!(row["format"].as_str(), Some("nsis" | "inno" | "aar"))
     }) {

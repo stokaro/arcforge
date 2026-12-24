@@ -12,10 +12,10 @@ use super::format::{
     Body, FLAG_GARBLED, FLAG_PATHSYM, FLAG_VOLUME, HOST_MSDOS, HOST_OS2, Header, Headers, Next,
     TYPE_BINARY, TYPE_CHAPTER_LABEL, TYPE_DIRECTORY, TYPE_MAIN, TYPE_TEXT, TYPE_VOLUME_LABEL,
 };
-use super::set::{self, Set};
 use super::{FORMAT, METHODS, decode, invalid};
 use crate::archive::derived::dos_time;
 use crate::archive::members::keys::{Protection, Xor};
+use crate::archive::members::volumes::{Scheme, Set, SetName, SplitFile, Volume, VolumeReader};
 use crate::archive::members::window::WINDOW;
 use crate::archive::members::{
     CHUNK, Costs, Decoded, MemberFormat, MemberSession, comment, entries, hex,
@@ -38,6 +38,13 @@ const NEWEST_VERSION: u8 = 11;
 /// The newest encryption version that is ARJ's own garbling. Later ones are
 /// GOST 28147-89.
 const GARBLED_VERSION: u8 = 1;
+
+const NAMES: Scheme = Scheme {
+    archive: "arj",
+    letter: 'a',
+    program_letter: 'e',
+    second: 1,
+};
 
 /// What one volume has of a file, or all of it. Each part is packed on its
 /// own and has its own CRC-32.
@@ -67,8 +74,8 @@ pub(super) struct File {
     /// Why ArcForge does not read it.
     refusal: Option<String>,
     /// Which part of a split file was not found.
-    pub start_missing: Option<String>,
-    pub end_missing: Option<String>,
+    start_missing: Option<String>,
+    end_missing: Option<String>,
 }
 
 impl File {
@@ -116,24 +123,22 @@ impl File {
         }
         whole.finalize()
     }
+}
 
-    pub fn shown(&self) -> String {
+impl SplitFile for File {
+    fn shown(&self) -> String {
         plain(&self.body.name)
     }
 
-    /// Whether the volume before has the start of the file.
-    pub fn continues(&self) -> bool {
+    fn continues(&self) -> bool {
         self.body.start_position() != 0
     }
 
-    /// Whether the next volume has more of the file.
-    pub fn goes_on(&self) -> bool {
+    fn goes_on(&self) -> bool {
         self.goes_on
     }
 
-    /// Whether `next`, the first file of the next volume, is the rest of
-    /// this one.
-    pub fn goes_on_in(&self, next: &Self) -> bool {
+    fn goes_on_in(&self, next: &Self) -> bool {
         let end = u64::from(self.body.start_position()) + self.size();
         self.goes_on
             && self.body.name == next.body.name
@@ -142,7 +147,7 @@ impl File {
             && end == u64::from(next.body.start_position())
     }
 
-    pub fn append(&mut self, next: Self) {
+    fn append(&mut self, next: Self) {
         self.parts.extend(next.parts);
         self.goes_on = next.goes_on;
         self.end_missing = None;
@@ -151,13 +156,20 @@ impl File {
         }
     }
 
-    /// The volume `name` starts at `start` in the source of the set.
-    pub fn move_to(&mut self, start: u64, name: &str) {
+    fn move_to(&mut self, start: u64, name: &str) {
         self.at += start;
         for part in &mut self.parts {
             part.at += start;
             part.volume = Some(name.to_owned());
         }
+    }
+
+    fn lacks_start(&mut self, reason: String) {
+        self.start_missing = Some(reason);
+    }
+
+    fn lacks_end(&mut self, reason: String) {
+        self.end_missing = Some(reason);
     }
 }
 
@@ -193,15 +205,15 @@ fn refusal(body: &Body, encryption: u8) -> Option<String> {
 
 /// What one file of an archive says: all of it, or one volume.
 #[derive(Debug)]
-pub(super) struct Listed {
-    pub main: Body,
-    pub files: Vec<File>,
+struct Listed {
+    main: Body,
+    files: Vec<File>,
     /// The labels of volumes and chapters, which are no files.
     volume_labels: Vec<Vec<u8>>,
     chapter_labels: Vec<Vec<u8>>,
     /// Where the end mark ends, and how many bytes come after it.
     after: Option<(u64, u64)>,
-    pub damage: Option<String>,
+    damage: Option<String>,
     revision: [u8; 32],
 }
 
@@ -217,27 +229,31 @@ pub(super) struct Archive {
 }
 
 /// A name for a message or a fact, which no filename policy reaches.
-pub(super) fn plain(raw: &[u8]) -> String {
+fn plain(raw: &[u8]) -> String {
     part::resolve(raw, false, Default::default()).display
 }
 
 /// What the volumes of one open share: the limits count for all of them.
-pub(super) struct Opening<'a> {
+struct Opening<'a> {
     meter: &'a ReadMeter,
     limits: &'a ArchiveLimits,
-    pub cancel: &'a CancellationToken,
+    cancel: &'a CancellationToken,
     progress: &'a OpenProgressSink,
     records: u64,
     metadata: u64,
     bytes_read: u64,
     /// The volume that is read, from 1, and how many were found.
     volume: u64,
-    pub volumes: Option<u64>,
+    volumes: Option<u64>,
 }
 
-impl Opening<'_> {
-    /// The archive in the first volume of a set, which can be a program.
-    pub fn first(&self, source: Arc<dyn ReadSource>) -> Result<Arc<dyn ReadSource>, ArchiveError> {
+impl VolumeReader for Opening<'_> {
+    type Volume = Listed;
+
+    fn after_program(
+        &self,
+        source: Arc<dyn ReadSource>,
+    ) -> Result<Arc<dyn ReadSource>, ArchiveError> {
         let found = self_extracting::archive(
             Arc::clone(&source),
             Format::Arj,
@@ -250,7 +266,7 @@ impl Opening<'_> {
     }
 
     /// Read the headers of an archive or of one volume.
-    pub fn list(&mut self, source: &Arc<dyn ReadSource>) -> Result<Listed, ArchiveError> {
+    fn list(&mut self, source: &Arc<dyn ReadSource>) -> Result<Listed, ArchiveError> {
         source.check_unchanged()?;
         let mut reader = BudgetReader::over_source(
             Arc::clone(source),
@@ -264,6 +280,16 @@ impl Opening<'_> {
         listed
     }
 
+    fn expect(&mut self, volumes: u64) {
+        self.volumes = Some(volumes);
+    }
+
+    fn cancel(&self) -> &CancellationToken {
+        self.cancel
+    }
+}
+
+impl Opening<'_> {
     fn read(&mut self, reader: &mut BudgetReader) -> Result<Listed, ArchiveError> {
         let length = reader.len();
         let mut hash = Sha256::new();
@@ -369,10 +395,39 @@ impl Opening<'_> {
     }
 }
 
+impl Volume for Listed {
+    type File = File;
+
+    fn files(&mut self) -> &mut Vec<File> {
+        &mut self.files
+    }
+
+    fn is_damaged(&self) -> bool {
+        self.damage.is_some()
+    }
+
+    fn more(&self) -> Option<bool> {
+        Some(self.main.flags() & FLAG_VOLUME != 0)
+    }
+}
+
 impl Listed {
-    /// Whether another volume follows this one.
-    pub fn more(&self) -> bool {
-        self.main.flags() & FLAG_VOLUME != 0
+    /// The set that the file `name` is a volume of, and its number. `None`
+    /// for an archive in one file.
+    fn place(&self, name: &str) -> Option<(SetName, u32)> {
+        let written = plain(&self.main.name);
+        let written = written.rsplit(['/', '\\']).next().unwrap_or_default();
+        let written = SetName::parse(&NAMES, written);
+        let named = SetName::parse(&NAMES, name);
+        let split = |file: &File| file.goes_on() || file.continues();
+        if self.more() == Some(true) || self.files.iter().any(split) {
+            let named = named.or(written);
+            return Some(named.unwrap_or_else(|| (SetName::of_other(&NAMES, name), 0)));
+        }
+        // The last volume says so only when it starts with the rest of a
+        // file. Then its names tell: that of the file, and the one ARJ wrote
+        // in it.
+        named.filter(|(_, number)| *number > 0 && written.is_some_and(|(_, number)| number > 0))
     }
 
     /// The security envelope that follows the end mark, when what is there
@@ -859,7 +914,7 @@ pub(super) fn open(
         volumes: None,
     };
     let listed = opening.list(&source)?;
-    let (source, archive) = match set::place(name, &listed) {
+    let (source, archive) = match listed.place(name) {
         None => (source, Archive::one(listed)),
         Some(place) => {
             let selected = Arc::clone(&source);

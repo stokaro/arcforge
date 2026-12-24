@@ -20,7 +20,8 @@ This report describes the prototypes on that date. Check
 5. LHA through delharc 0.8.0 in place of the bsdtar helper.
 6. Classic ARC, with a reader of our own.
 
-**Later:** passwords and volumes of these formats, ACE, HA, HXS and StuffIt X.
+**Later:** passwords and volumes of these formats, HA, HXS and StuffIt X. ACE
+is done.
 
 **Not now, and not impossible:** UC2, old JAR `.j`, IMP, AIN, RK and LIMIT.
 The existing decoders have terms or origins ArcForge cannot take, or no
@@ -64,8 +65,8 @@ Offsets are decimal from the start of the file.
 | AppleSingle | `00 05 16 00` | ours | `applesingle.as` equals the input and unar | prototype works | Slice 1 |
 | AppleDouble, standalone | `00 05 16 07` | ours; the product's parser for `._name` members | `appledouble.ad` equals the input and unar | prototype works | Slice 1 |
 | Resource fork as a file of its own | none | resource-fork 0.3.10 (MIT OR Apache-2.0) lists the resources | none | candidate not run | Keep as bytes; browsing resources is separate work |
-| ACE 1 and 2 | `**ACE**` at 7, header CRC | port of acefile (BSD-2-Clause) or of unarc-rs's ACE module, derived from it | unarc-rs's `license1.ace`, `license2.ace` (its tests) equal the known text and unace 2.5 | prototype works | Follow-up 10 |
-| ACE volumes, passwords, self-extracting | flags; search the program | same | unace 2.5 read one 3-volume set | candidate not run | Follow-up 10 |
+| ACE 1 and 2 | `**ACE**` at 7, header CRC | port of acefile (BSD-2-Clause) or of unarc-rs's ACE module, derived from it | unarc-rs's `license1.ace`, `license2.ace` (its tests) equal the known text and unace 2.5 | prototype works | Follow-up 10, done |
+| ACE volumes, passwords, self-extracting | flags; search the program | same | unace 2.5 read one 3-volume set | candidate not run | Follow-up 10, done |
 | Classic ARC, methods 1 to 9 | `1A` and a method at 0. Short and common, so the first header must check out | own reader; deark's `arc` module (MIT-style) as source | `stored.arc`, `crunched.arc`, `squashed.arc` equal the input, arc 5.21q and nomarch, through unarc-rs. Its own `cpm.arc` (methods 3 and 4) gives the files stored beside it. Methods 1, 5, 6 and 7 have no fixture | prototype works | Slice 6 |
 | PAK, ARC methods 10 and 11 | same | none: unarc-rs took its tables from PAK.EXE by disassembly | unarc-rs's fixtures equal the known text | infeasible from that source | Refuse by name; clean description first |
 | ARC password | none: a wrong password only fails the CRC | own reader; XOR with the password in upper case | `garbled.arc` with `SECRET` equals the input | prototype works | Passwords and volumes |
@@ -196,7 +197,8 @@ is an assumption until a sample is found.
 ARC: a header of 25 bytes for method 1 and 29 for the others, CRC-16 of the
 unpacked data, end mark `1A 00`. ACE: the format is described in TECHNOTE.DOC
 of the ACE 1.2b package; the dictionary size comes from the header and must be
-limited before allocation. HA: ASC is
+limited before allocation. That size is not needed: matches refer back at most
+4 MiB. HA: ASC is
 arithmetic coding over LZ, HSC a finite-context model. A format description
 ships with the GPL source, so one person should write the specification and
 another the code.
@@ -332,8 +334,10 @@ stops a bomb, Cancel inside one large file, and the byte-change test.
    `mac.sitx` (record types 63 and 23 stop both open readers) from the files
    alone. Until then the app names the format and says that it cannot read it.
 10. **Open ACE archives.** Port of acefile (BSD-2-Clause) with a dictionary
-    limit. Fixtures: newly made archives need the old ACE program, so ask
-    unarc-rs's author or use its MIT-licensed test files with notice.
+    limit. Done: [ACE archives](../ace.md), with passwords, volumes and
+    self-extracting programs. `make_ace.py` writes the fixtures, and ACE 2.0 in
+    an emulator read them. unarc-rs's files were only compared, as their origin
+    is not stated.
 11. **Open HA archives.** Clean-room specification, then a native reader.
 12. **Open UC2, old JAR, IMP, AIN, RK and LIMIT**, one at a time.
     Owner decisions of 2026-12-19:

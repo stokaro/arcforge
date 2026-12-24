@@ -55,6 +55,14 @@ in `src/archive/arc/decode.rs` follow
 `316a2c52a3c54ec7fc81a211f2ffd376329026c0`. Copyright (C) 2016-2026 Jason
 Summers. MIT-style license: [licenses/deark-MIT.txt](licenses/deark-MIT.txt).
 
+## ACE decoder
+
+The headers, the decoders and the cipher in `src/archive/ace` are ported from
+[acefile](https://github.com/droe/acefile), revision
+`11ed076ae19e8228148731cfbc05f019a395b3b9`, with changes. Copyright (c)
+2017-2026 Daniel Roethlisberger and contributors. BSD-2-Clause:
+[licenses/acefile-BSD-2-Clause.txt](licenses/acefile-BSD-2-Clause.txt).
+
 ## CHM parser
 
 The headers and the directory in `src/archive/chm/format.rs` and the

@@ -45,6 +45,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `game-archives-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `lzma-rust2 0.27.0` (std, optimization), `md-5 0.11.0`, `crc32fast 1.5.6` | all six release targets | registered: the signature of a Valve VPK, a Source map, a FreeSpace VP, a Homeworld BIG, a Relic SGA or a packed file of an X game at the start of the supplied file or archive entry, or the whole index of a Quake map, a Zanzarah PAK or a catalog of an X game |
 | `engines-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `md-5 0.11.0`, `flate2 1.1.11` (zlib-rs, runtime_detection), `bzip2 0.6.1` (default), `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz), `ruzstd 0.9.1` (std, hash) | all six release targets | registered: the signature of a game archive at the start of the supplied file or archive entry, or of a Godot PCK at the end of a program |
 | `arc-rs` | 0.2.0-dev | native Rust | bundled | `delharc 0.8.0` (std, no-unsafe-assertions, lh1, lhx, lz, pm, extend) | all six release targets | registered: an ARC header at the start of the supplied file or archive entry, and the start of another one where its file ends; or the first header alone in a file named .arc, .ark or .pak |
+| `ace-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6` | all six release targets | registered: an ACE main header at the start of the supplied file or archive entry, or after the program of a self-extracting archive |
 
 ## Shipped formats
 
@@ -3196,6 +3197,38 @@ Epic #6 row: SIT/SITX/HQX/MacBinary/AppleDouble/resource forks. Provider: `stuff
 | Deflate | partial | unsupported |  | Method 14. Not checked with a file that StuffIt wrote. |
 | Arsenic | partial | unsupported |  | Method 15, in blocks of up to 16 MiB. |
 
+### ACE (`ace`)
+
+Epic #6 row: ACE/classic ARC/HA. Provider: `ace-rs`. Archives of ACE 1 and 2 in one file, in volumes or after a program. ArcForge does not register .ace with the system, as a train simulator uses it for pictures. See [ACE archives](ace.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | A main header with its signature and a CRC that is right, at the start of the file or after the program of a self-extracting archive. |
+| list | partial |  | Files and folders from their headers, each compared with its CRC. Names have no recorded encoding, so the user can choose one. A list that ends at damage says so. |
+| metadata | partial |  | Sizes, methods, CRC-32, times, DOS attributes, the host system, the version of ACE, the volumes and the comments. Windows access rights and recovery records are named and not used. |
+| read_stream | partial |  | Files of ACE 1 and 2, each compared with its size and CRC-32. The dictionary is at most 4 MiB. A file of a solid archive decodes the ones before it. |
+| raw_extract | partial |  | Files and folders through the shared placement and collision policy. A name with a drive, a leading separator or `..` is refused. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
+| test | partial |  | Read each selected file and compare its size and CRC-32. An archive cut off or damaged after its last listed file is reported as damaged. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Recovery records are named and not used. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | partial |  | A file with a password is read with the one given once for the session. ACE has no value to check a password with, so a wrong one shows as a file that does not match its CRC-32. |
+| header_encryption | unsupported |  | ACE headers are never encrypted. |
+| solid_streams | partial |  | Read. When a file in front is damaged, the later ones are still tried, and the CRC-32 of each says whether it is right. |
+| volumes | partial |  | Sets named .ace, .c00 to .c99, then .100, opened from any volume. A volume that is missing or of another set is named, and the files that do not need it are read. Volumes are not written. |
+| comments | unsupported |  | The comments of the archive and of its files are shown, as text when they are ASCII or UTF-8 and as bytes otherwise. They cannot be edited. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data. Times have no time zone and are shown. DOS attributes are shown. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Method 0. |
+| ace1 | partial | unsupported |  | Method 1, matches with Huffman codes. |
+| ace2 | partial | unsupported |  | Method 2, which adds blocks for differences, programs, sound and pictures. |
+
 ### ARC (`arc`)
 
 Epic #6 row: ACE/classic ARC/HA. Provider: `arc-rs`. Archives of ARC, PKARC, PKPAK and PAK. Not FreeArc, and not the variants Spark and ArcMac. Methods 10 and 11 are named and not read. ArcForge does not register .arc with the system, as other programs use it too. See [ARC archives](arc.md).
@@ -3251,7 +3284,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | Steam GCF, NCF and Xbox XZP (`steam-cache`) | Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP | gcf, ncf, xzp | #6 | No permissive description and no legal sample was found. See [game engine archives](research/game-archives.md). |
 | Wolf RPG archive (`wolfrpg`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity | wolf | #6 | The key is in the game's engine, and no free sample was found. See [game engine archives](research/game-archives.md). |
 | StuffIt X (`stuffit-x`) | SIT/SITX/HQX/MacBinary/AppleDouble/resource forks | sitx | #6 | No open program that was tried reads the archives made on a Mac. See [old archives and classic Mac files](research/legacy-archives.md). |
-| ACE (`ace`) | ACE/classic ARC/HA |  | #6 | Read for comparison, with a crate that stays out of the product. Volumes, passwords and self-extracting files are separate work. See [old archives and classic Mac files](research/legacy-archives.md). |
 | HA (`ha`) | ACE/classic ARC/HA |  | #6 | Needs a reader written from a description, because the original is GPL. See [old archives and classic Mac files](research/legacy-archives.md). |
 | IMP, AIN, UC2, RK, LIMIT and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #6 | The known decoders have terms or origins that ArcForge cannot take, or none was found. An old .j archive is not a Java JAR. See [old archives and classic Mac files](research/legacy-archives.md). |
 | User helper formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
@@ -3270,6 +3302,7 @@ Files with these extensions often hold one of the formats above. ArcForge's own 
 | `7z` | cb7 | no |
 | `tar-ustar` | cbt | no |
 | `arc` | arc, ark | no |
+| `ace` | ace | no |
 | `stuffit` | sea | no |
 | `vpk` | vpk | no |
 | `bsp` | bsp | no |

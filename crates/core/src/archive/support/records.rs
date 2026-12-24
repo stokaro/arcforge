@@ -8,6 +8,7 @@ use super::{
     PreviewHostRecord, PreviewHostSource, ProviderRecord, ProviderRoute, SupportFeature as F,
     SupportOperation as O, SupportStatus as S, ZIP_PACKAGES,
 };
+use crate::archive::ace::PROVIDER as ACE_PROVIDER;
 use crate::archive::arc::PROVIDER as ARC_PROVIDER;
 use crate::archive::arj::PROVIDER as ARJ_PROVIDER;
 use crate::archive::cab::CAB_PROVIDER;
@@ -491,6 +492,19 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         }],
         targets: SIX_TARGETS,
         entry_point: "registered: an ARC header at the start of the supplied file or archive entry, and the start of another one where its file ends; or the first header alone in a file named .arc, .ark or .pak",
+    },
+    ProviderRecord {
+        id: ACE_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: &[Dependency {
+            name: "crc32fast",
+            version: "1.5.6",
+            features: &[],
+        }],
+        targets: SIX_TARGETS,
+        entry_point: "registered: an ACE main header at the start of the supplied file or archive entry, or after the program of a self-extracting archive",
     },
 ];
 
@@ -2427,6 +2441,45 @@ const ARJ_FEATURES: &[FeatureRecord] = &[
         S::Partial,
         &[],
         "Modification times and safe permissions from Unix programs can be restored, as for TAR. DOS times have no time zone and are shown. DOS attributes are shown.",
+    ),
+];
+
+const ACE_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Partial,
+        &[],
+        "A file with a password is read with the one given once for the session. ACE has no value to check a password with, so a wrong one shows as a file that does not match its CRC-32.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "ACE headers are never encrypted.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Partial,
+        &[],
+        "Read. When a file in front is damaged, the later ones are still tried, and the CRC-32 of each says whether it is right.",
+    ),
+    feature(
+        F::Volumes,
+        S::Partial,
+        &[],
+        "Sets named .ace, .c00 to .c99, then .100, opened from any volume. A volume that is missing or of another set is named, and the files that do not need it are read. Volumes are not written.",
+    ),
+    feature(
+        F::Comments,
+        S::Unsupported,
+        &[],
+        "The comments of the archive and of its files are shown, as text when they are ASCII or UTF-8 and as bytes otherwise. They cannot be edited.",
+    ),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Extraction keeps the paths and the data. Times have no time zone and are shown. DOS attributes are shown.",
     ),
 ];
 
@@ -6632,14 +6685,73 @@ pub const RECORDS: &[FormatRecord] = &[
         &[6],
         "No open program that was tried reads the archives made on a Mac. See [old archives and classic Mac files](research/legacy-archives.md).",
     ),
-    pending(
-        "ace",
-        "ACE",
-        44,
-        &[],
-        &[6],
-        "Read for comparison, with a crate that stays out of the product. Volumes, passwords and self-extracting files are separate work. See [old archives and classic Mac files](research/legacy-archives.md).",
-    ),
+    FormatRecord {
+        id: "ace",
+        label: "ACE",
+        matrix_row: MATRIX_ROWS[44],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &[],
+        provider: Some(ACE_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                ACE_PROVIDER,
+                "A main header with its signature and a CRC that is right, at the start of the file or after the program of a self-extracting archive.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                ACE_PROVIDER,
+                "Files and folders from their headers, each compared with its CRC. Names have no recorded encoding, so the user can choose one. A list that ends at damage says so.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                ACE_PROVIDER,
+                "Sizes, methods, CRC-32, times, DOS attributes, the host system, the version of ACE, the volumes and the comments. Windows access rights and recovery records are named and not used.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                ACE_PROVIDER,
+                "Files of ACE 1 and 2, each compared with its size and CRC-32. The dictionary is at most 4 MiB. A file of a solid archive decodes the ones before it.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                ACE_PROVIDER,
+                "Files and folders through the shared placement and collision policy. A name with a drive, a leading separator or `..` is refused.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                ACE_PROVIDER,
+                "Read each selected file and compare its size and CRC-32. An archive cut off or damaged after its last listed file is reported as damaged.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(
+                O::Repair,
+                S::Unsupported,
+                &[],
+                "Recovery records are named and not used.",
+            ),
+        ],
+        features: ACE_FEATURES,
+        codecs: &[
+            package_codec("stored", "Method 0."),
+            package_codec("ace1", "Method 1, matches with Huffman codes."),
+            package_codec(
+                "ace2",
+                "Method 2, which adds blocks for differences, programs, sound and pictures.",
+            ),
+        ],
+        pending: &[],
+        boundary: "Archives of ACE 1 and 2 in one file, in volumes or after a program. ArcForge does not register .ace with the system, as a train simulator uses it for pictures. See [ACE archives](ace.md).",
+    },
     FormatRecord {
         id: "arc",
         label: "ARC",
@@ -6838,7 +6950,7 @@ const fn writes(note: &'static str) -> OperationRecord {
     offered(O::Create, S::Partial, STREAM_PROVIDER, note)
 }
 
-/// Extensions of packages, comics, game archives and ARC by format. Other
+/// Extensions of packages, comics, game archives, ARC and ACE by format. Other
 /// programs use most of them too, so ArcForge does not register them with the
 /// system: Finder, File Explorer and Linux file managers do not offer it for
 /// them. Its own Files list shows such files, and what they hold decides
@@ -6850,6 +6962,7 @@ pub(super) const SHARED_EXTENSIONS: &[(&str, &[&str])] = &[
     ("7z", &["cb7"]),
     ("tar-ustar", &["cbt"]),
     ("arc", &["arc", "ark"]),
+    ("ace", &["ace"]),
     ("stuffit", &["sea"]),
     ("vpk", &["vpk"]),
     ("bsp", &["bsp"]),
