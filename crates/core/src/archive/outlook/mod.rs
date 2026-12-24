@@ -1,4 +1,4 @@
-//! The files that Outlook keeps mail in (#1040). They are only read: nothing
+//! The files that Outlook keeps mail in (#1040, #1041). They are only read: nothing
 //! in them is run, and no link in them is opened. `docs/outlook.md` records
 //! the choices and the limits.
 
@@ -29,6 +29,8 @@ mod text;
 pub(crate) const PROVIDER: &str = "outlook-rs";
 pub(crate) const PST: &str = "pst";
 pub(crate) const PST_ANSI: &str = "pst-ansi";
+pub(crate) const OST: &str = "ost";
+pub(crate) const OST_2013: &str = "ost-2013";
 
 const NAME: &str = "Outlook store";
 const STORED: &str = "stored";
@@ -54,10 +56,11 @@ fn seconds(ticks: u64) -> Option<i64> {
 }
 
 fn format_of_header(header: &Header) -> &'static str {
-    if header.layout == Layout::Ansi {
-        PST_ANSI
-    } else {
-        PST
+    match (header.layout, header.offline) {
+        (Layout::Large, _) => OST_2013,
+        (_, true) => OST,
+        (Layout::Ansi, false) => PST_ANSI,
+        (Layout::Unicode, false) => PST,
     }
 }
 
@@ -66,8 +69,10 @@ fn format_of_header(header: &Header) -> &'static str {
 fn format_of(prefix: &[u8]) -> Option<&'static str> {
     let known = prefix.starts_with(database::SIGNATURE)
         && matches!(prefix.get(8..10), Some(b"SM" | b"SO" | b"AB"));
-    known.then(|| match prefix.get(10..12) {
-        Some(&[14 | 15, 0]) => PST_ANSI,
+    known.then(|| match (prefix.get(8..10), prefix.get(10..12)) {
+        (_, Some(&[36, 0])) => OST_2013,
+        (Some(b"SO"), _) => OST,
+        (_, Some(&[14 | 15, 0])) => PST_ANSI,
         _ => PST,
     })
 }
@@ -116,6 +121,8 @@ impl ArchiveProvider for OutlookProvider {
             variants: vec![
                 variant(PST, "Outlook PST", "pst", &[STORED]),
                 variant(PST_ANSI, "Outlook PST (ANSI)", "pst", &[STORED]),
+                variant(OST, "Outlook OST", "ost", &[STORED]),
+                variant(OST_2013, "Outlook OST (2013)", "ost", &[STORED, ZLIB]),
             ],
         }
     }

@@ -6,10 +6,12 @@ fn bytes(name: &str) -> Vec<u8> {
     fs::read(fixture(name)).unwrap()
 }
 
-const FILES: [(&str, &str); 3] = [
+const FILES: [(&str, &str); 5] = [
     ("unicode-permute.pst", "pst"),
     ("unicode-cyclic.pst", "pst"),
     ("ansi-permute.pst", "pst-ansi"),
+    ("unicode-permute.ost", "ost"),
+    ("large-pages.ost", "ost-2013"),
 ];
 
 #[test]

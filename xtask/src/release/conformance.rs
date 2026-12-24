@@ -761,8 +761,14 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/outlook/ansi-permute.pst" => {
             include_bytes!("../../../tests/fixtures/outlook/ansi-permute.pst")
         }
+        "tests/fixtures/outlook/large-pages.ost" => {
+            include_bytes!("../../../tests/fixtures/outlook/large-pages.ost")
+        }
         "tests/fixtures/outlook/unicode-cyclic.pst" => {
             include_bytes!("../../../tests/fixtures/outlook/unicode-cyclic.pst")
+        }
+        "tests/fixtures/outlook/unicode-permute.ost" => {
+            include_bytes!("../../../tests/fixtures/outlook/unicode-permute.ost")
         }
         "tests/fixtures/outlook/unicode-permute.pst" => {
             include_bytes!("../../../tests/fixtures/outlook/unicode-permute.pst")

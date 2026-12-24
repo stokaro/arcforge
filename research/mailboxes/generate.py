@@ -245,12 +245,15 @@ class Heap:
             return 0
         need = len(data) + 2
         page = self.pages[-1]
-        if self.used + need + 8 > self.w.l.max_data or len(page) == 2047:
+        # 2.3.1.1: 11 bits for the item and 16 for the page. The 4 KiB layout
+        # is not in [MS-PST]; libpff documents 14 and 13 bits for it.
+        bits = 14 if self.w.l.big else 11
+        if self.used + need + 8 > self.w.l.max_data or len(page) == (1 << bits) - 1:
             self.pages.append([])
             page, self.used = self.pages[-1], 66
         page.append(data)
         self.used += need
-        return len(page) << 5 | (len(self.pages) - 1) << 16
+        return len(page) << 5 | (len(self.pages) - 1) << 5 + bits
 
     def blocks(self, root):
         for n, page in enumerate(self.pages):
@@ -459,7 +462,7 @@ def lzfu(text):
 class Store:
     def __init__(self, writer, password=None):
         self.w, self.password = writer, password
-        self.counts = {2: 0x400, 4: 0x10000, 5: 0x400}
+        self.counts, self.roles = {2: 0x400, 4: 0x10000, 5: 0x400}, {}
         # 2.4.7: the named properties as (set, number). PidLidBusyStatus is in
         # every store, because libpff does not open one without any name.
         self.names = [(0x00062002, 0x8205)]
@@ -524,6 +527,7 @@ class Store:
 
     def folder(self, f, nid, parent):
         w = self.w
+        self.roles[f.get("role")] = nid
         ids = [self.nid(2) for _ in f.get("folders", [])]
         rows = [self.folder(sub, n, nid) for n, sub in zip(ids, f.get("folders", []))]
         messages = []
@@ -544,12 +548,14 @@ class Store:
     def write(self, tree):
         w = self.w
         self.folder({"name": "", "folders": tree}, 0x122, 0x122)
-        ids = {f["role"]: 0x400 + 1 + n for n, f in enumerate(tree)}
         props = {
             0x0FF9: (BIN, RECORD_KEY), 0x3001: (STR, "Synthetic store"),
-            0x35DF: (INT, 0x89), 0x35E0: (BIN, entry_id(ids["top"] << 5 | 2)),
-            0x35E3: (BIN, entry_id(ids["deleted"] << 5 | 2)), 0x35E7: (BIN, entry_id(ids["finder"] << 5 | 2)),
         }  # fmt: skip
+        if "top" in self.roles:
+            props |= {
+                0x35DF: (INT, 0x89), 0x35E0: (BIN, entry_id(self.roles["top"])),
+                0x35E3: (BIN, entry_id(self.roles["deleted"])), 0x35E7: (BIN, entry_id(self.roles["finder"])),
+            }  # fmt: skip
         if self.password:
             props[0x67FF] = (INT, struct.unpack("<i", struct.pack("<I", crc(self.password)))[0])
         w.node(0x21, *properties(Node(w, 0xBC), props))
@@ -684,6 +690,27 @@ def roots(top, deleted=()):
     ]
 
 
+def mailbox(large_pages):
+    """The folders of an offline copy, as Outlook has them. No property names
+    the top one, and it is below the mailbox."""
+    folders, deleted = received()
+    if large_pages:
+        # More items than 11 bits count, and more bytes than one block has room
+        # for: the text is a late item, and the tree with the properties is in
+        # the next block. The attachment has two blocks.
+        many = {0x0100 + n: (BIN, struct.pack("<H", n)) for n in range(2100)}
+        many |= {0x4000 + n: (BIN, bytes(3500)) for n in range(20)}
+        folders[2]["messages"].append(
+            {"subject": "Many", "headers": headers("Many"), "text": "Many properties.\r\n", "props": many,
+             "attachments": [{"name": "long.bin", "data": bytes(range(256)) * 300}]}
+        )  # fmt: skip
+    folders.append({"name": "Deleted Items", "messages": deleted})
+    return [
+        {"name": "Root - Public", "folders": [{"name": "IPM_SUBTREE"}]},
+        {"name": "Root - Mailbox", "folders": [{"name": "Common Views"}, {"name": "IPM_SUBTREE", "folders": folders}]},
+    ]
+
+
 def expected():
     """What a reader has to find in every PST and OST fixture: (path, bytes)."""
     html = "<html><body><p>See the files, Привет.</p></body></html>\r\n".encode()
@@ -729,9 +756,12 @@ def tbb():
 
 
 def build(path, layout, crypt, password=None, top=None, deleted=()):
+    write(path, layout, crypt, password, roots(top or content(), deleted))
+
+
+def write(path, layout, crypt, password, tree):
     with open(path, "wb") as f:
-        writer = Writer(f, LAYOUTS[layout], CRYPT[crypt])
-        Store(writer, password).write(roots(top or content(), deleted))
+        Store(Writer(f, LAYOUTS[layout], CRYPT[crypt]), password).write(tree)
 
 
 def tests(out):
@@ -744,6 +774,8 @@ def tests(out):
     ):
         build(out / name, layout, crypt, None, *received())
     build(out / "items.pst", "pst-unicode", "none", b"password", *items())
+    write(out / "unicode-permute.ost", "ost-unicode", "permute", None, mailbox(False))
+    write(out / "large-pages.ost", "ost-4k", "none", None, mailbox(True))
 
 
 def manifest(path, rows):

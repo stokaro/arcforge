@@ -124,7 +124,7 @@ fixture's `input_sha256`, `expected_by` and `entries`, and the
 | rpg-maker | what rpgmad-lib 8.1.0 decoded, recorded with the fixture's SHA-256 in `tests/fixtures/game-engines/manifest.txt` |
 | mpq | what StormLib `d60b7e6` read, recorded with the fixture's SHA-256 in `tests/fixtures/game-engines/manifest.txt` |
 | unity | what UnityPy 1.25.4 unpacked, recorded with the fixture's SHA-256 in `tests/fixtures/game-engines/manifest.txt` |
-| pst, pst-ansi | what `pffexport` of libpff 20180714 extracted, recorded with the fixture's SHA-256 in `tests/fixtures/outlook/manifest.txt` |
+| pst, pst-ansi, ost, ost-2013 | what `pffexport` of libpff 20180714 extracted, recorded with the fixture's SHA-256 in `tests/fixtures/outlook/manifest.txt` |
 | installshield-z | what unshieldv3 extracted, recorded with the fixture's SHA-256 in `tests/fixtures/installshield/manifest.txt` |
 | binhex, macbinary, applesingle, appledouble | what macOS's `binhex`, `macbinary`, `applesingle` and `ditto` decoded, recorded with the fixture's SHA-256 in `tests/fixtures/mac-files/manifest.txt` |
 | lha | the contents that libarchive's own test asserts, and what lhasa 0.6.0 extracts, recorded with the fixture's SHA-256 in `tests/fixtures/lhasa-lha/manifest.txt` |

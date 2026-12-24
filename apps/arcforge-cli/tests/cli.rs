@@ -210,7 +210,9 @@ fn doctor_reports_supported_archive_operations() {
             "mpq",
             "unity",
             "pst",
-            "pst-ansi"
+            "pst-ansi",
+            "ost",
+            "ost-2013"
         ])
     );
 }
@@ -636,6 +638,8 @@ fn formats_doctor_and_commands_share_the_support_records() {
             "mbox",
             "pst",
             "pst-ansi",
+            "ost",
+            "ost-2013",
             "tnef",
             "pdf",
             "egosoft-cat",

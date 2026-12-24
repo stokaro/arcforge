@@ -6,7 +6,8 @@ fn sample(name: &str) -> PathBuf {
     old_fixture("outlook", name)
 }
 
-/// Both encodings, and the layout of Outlook 97 to 2002 (#1040).
+/// Both encodings, the layout of Outlook 97 to 2002 (#1040), and offline
+/// copies of a mailbox (#1041).
 #[test]
 fn stores_list_test_and_extract() {
     for (name, format, layout) in [
@@ -16,6 +17,12 @@ fn stores_list_test_and_extract() {
             "ansi-permute.pst",
             "pst-ansi",
             "ANSI, of Outlook 97 to 2002",
+        ),
+        ("unicode-permute.ost", "ost", "Unicode, since Outlook 2003"),
+        (
+            "large-pages.ost",
+            "ost-2013",
+            "Unicode with 4 KiB pages, since Outlook 2013",
         ),
     ] {
         let path = sample(name);

@@ -71,6 +71,7 @@ tests/fixtures/game-engines/*.data binary
 
 # Keep the generated Outlook files byte for byte.
 tests/fixtures/outlook/*.pst binary
+tests/fixtures/outlook/*.ost binary
 
 # Keep the libarchive LHA fixtures byte-identical to their uudecoded originals.
 tests/fixtures/libarchive-lha/*.lzh binary

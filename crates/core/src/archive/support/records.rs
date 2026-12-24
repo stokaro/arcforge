@@ -2321,10 +2321,11 @@ const OUTLOOK_FEATURES: &[FeatureRecord] = &[
     ),
 ];
 
-const OUTLOOK_CODECS: &[CodecRecord] = &[package_codec(
+const OUTLOOK_STORED: CodecRecord = package_codec(
     "stored",
     "Blocks without encoding, and with the two encodings of the format.",
-)];
+);
+const OUTLOOK_CODECS: &[CodecRecord] = &[OUTLOOK_STORED];
 
 const MAC_OPERATIONS: &[OperationRecord] = &[
     offered(
@@ -5480,14 +5481,44 @@ pub const RECORDS: &[FormatRecord] = &[
         pending: &[],
         boundary: "Files of Outlook 97 to 2002. No file that Outlook wrote was found, so this layout was checked only with files that a script of this project wrote and libpff read. See [Outlook files](outlook.md).",
     },
-    pending(
-        "ost",
-        "Outlook OST mailbox",
-        34,
-        &[],
-        &[6],
-        "The Unicode layout and the 4 KiB-page layout of Outlook 2013 and later were read in a prototype. The ANSI layout has no sample, and a store encrypted by Windows Information Protection can only be named. See [mailboxes](research/mailboxes.md).",
-    ),
+    FormatRecord {
+        id: "ost",
+        label: "Outlook OST",
+        matrix_row: MATRIX_ROWS[34],
+        further_matrix_rows: &[],
+        aliases: &["offline outlook"],
+        extensions: &[],
+        provider: Some(OUTLOOK_PROVIDER),
+        operations: outlook_operations!(
+            "As in a PST file, from the top folder of the mailbox. The file holds what Outlook had copied from the server, so a message can be there without its attachments."
+        ),
+        features: OUTLOOK_FEATURES,
+        codecs: OUTLOOK_CODECS,
+        pending: &[],
+        boundary: "Files of Outlook 2003 to 2010. Compared with libpff on one file that Outlook wrote. RTF text is not read yet. A file with the layout of Outlook 97 to 2002 is refused by name, because no sample is known. ArcForge registers no file type. See [Outlook files](outlook.md).",
+    },
+    FormatRecord {
+        id: "ost-2013",
+        label: "Outlook OST (2013)",
+        matrix_row: MATRIX_ROWS[34],
+        further_matrix_rows: &[],
+        aliases: &["ost 4k"],
+        extensions: &[],
+        provider: Some(OUTLOOK_PROVIDER),
+        operations: outlook_operations!(
+            "As in a PST file, from the top folder of the mailbox. The file holds what Outlook had copied from the server, so a message can be there without its attachments."
+        ),
+        features: OUTLOOK_FEATURES,
+        codecs: &[
+            OUTLOOK_STORED,
+            package_codec(
+                "zlib",
+                "Packed blocks. One that does not unpack to its recorded size is refused.",
+            ),
+        ],
+        pending: &[],
+        boundary: "Files of Outlook 2013 and later, with pages of 4 KiB. Microsoft does not document this layout. Compared with libpff on three files that Outlook wrote. RTF text is not read yet. A file that Windows Information Protection encrypts is refused by name. See [Outlook files](outlook.md).",
+    },
     pending(
         "tbb",
         "The Bat! TBB message base",
@@ -6881,6 +6912,7 @@ pub(super) const SHARED_EXTENSIONS: &[(&str, &[&str])] = &[
     ("godot-pck", &["pck"]),
     ("unity", &["unity3d", "assetbundle"]),
     ("pst", &["pst"]),
+    ("ost", &["ost"]),
 ];
 
 /// The native preview host adapters of epic #13. What has been checked of

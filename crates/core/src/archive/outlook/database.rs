@@ -218,12 +218,13 @@ impl Header {
             Some(b"SO") => true,
             Some(b"AB") => {
                 return unsupported(
-                    "This file is an Outlook address book (PAB). ArcForge reads PST files.".into(),
+                    "This file is an Outlook address book (PAB). ArcForge reads PST and OST files."
+                        .into(),
                 );
             }
             Some(other) => {
                 return unsupported(format!(
-                    "This Outlook file is of the unknown kind {:02x} {:02x}. ArcForge reads PST files.",
+                    "This Outlook file is of the unknown kind {:02x} {:02x}. ArcForge reads PST and OST files.",
                     other[0], other[1]
                 ));
             }
@@ -240,16 +241,10 @@ impl Header {
             36 => Layout::Large,
             _ => {
                 return unsupported(format!(
-                    "This Outlook file has version {version}. ArcForge reads versions 14, 15 and 23."
+                    "This Outlook file has version {version}. ArcForge reads versions 14, 15, 23 and 36."
                 ));
             }
         };
-        if offline || layout == Layout::Large {
-            return unsupported(
-                "This file is an Outlook OST, the offline copy of a mailbox. ArcForge reads PST files."
-                    .into(),
-            );
-        }
         let length = if layout == Layout::Ansi {
             SHORT_HEADER
         } else {

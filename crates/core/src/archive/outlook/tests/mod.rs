@@ -91,6 +91,8 @@ fn stores_hold_what_another_reader_finds() {
         ("unicode-permute.pst", "pst", "Compressible"),
         ("unicode-cyclic.pst", "pst", "High"),
         ("ansi-permute.pst", "pst-ansi", "Compressible"),
+        ("unicode-permute.ost", "ost", "Compressible"),
+        ("large-pages.ost", "ost-2013", "None"),
     ] {
         holds_what_is_recorded(name);
         let snapshot = direct(name);
@@ -98,6 +100,8 @@ fn stores_hold_what_another_reader_finds() {
         let shown = detail(&snapshot, None, "Encoding").unwrap();
         assert!(shown.starts_with(encoding), "{shown}");
         assert_eq!(detail(&snapshot, None, "Password"), None);
+        let contents = detail(&snapshot, None, "Contents").unwrap();
+        assert_eq!(contents.ends_with("(OST)"), name.ends_with(".ost"));
         assert!(snapshot.warnings.is_empty(), "{:?}", snapshot.warnings);
     }
 }

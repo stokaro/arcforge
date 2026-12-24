@@ -662,7 +662,9 @@ mod tests {
                 "mpq",
                 "unity",
                 "pst",
-                "pst-ansi"
+                "pst-ansi",
+                "ost",
+                "ost-2013"
             ]
         );
         assert_eq!(
@@ -802,6 +804,8 @@ mod tests {
                 "mbox",
                 "pst",
                 "pst-ansi",
+                "ost",
+                "ost-2013",
                 "tnef",
                 "pdf",
                 "egosoft-cat",

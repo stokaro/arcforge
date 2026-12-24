@@ -2611,6 +2611,67 @@ Epic #6 row: PST/OST. Provider: `outlook-rs`. Also: outlook 97. Files of Outlook
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Blocks without encoding, and with the two encodings of the format. |
 
+### Outlook OST (`ost`)
+
+Epic #6 row: PST/OST. Provider: `outlook-rs`. Also: offline outlook. Files of Outlook 2003 to 2010. Compared with libpff on one file that Outlook wrote. RTF text is not read yet. A file with the layout of Outlook 97 to 2002 is refused by name, because no sample is known. ArcForge registers no file type. See [Outlook files](outlook.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The signature, the kind and the version in the header. The extension does not matter. |
+| list | partial |  | As in a PST file, from the top folder of the mailbox. The file holds what Outlook had copied from the server, so a message can be there without its attachments. |
+| metadata | partial |  | Sender, recipients, subject, times and class of an item, type and Content-ID of an attachment, and the layout, encoding and password of the file. |
+| read_stream | partial |  | Decode the blocks of a text or an attachment while reading. Nothing is rendered or fetched, and links are text. |
+| raw_extract | partial |  | Write HTML and attachments as stored, text as UTF-8, and the properties of contacts, meetings and drafts as a text file. |
+| transformed_export | unsupported |  | A message is a folder of its parts. Saving it as one EML file is not offered yet. |
+| test | partial |  | Read every part to its end. The CRC-32 of each page and block and the recorded sizes are compared. The format has no checksum of a whole message. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | An Outlook password does not encrypt the file, so ArcForge does not ask for it and says that the file has one. The two encodings of the format need no key and are read. S/MIME messages are listed as stored. A file that Windows Information Protection encrypts is refused by name. |
+| header_encryption | unsupported |  | The lists have no encryption of their own. |
+| solid_streams | unsupported |  | Each part is read on its own. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Extraction keeps the names of folders and parts and the data. The date of a message shows in the listing but is not written to the files. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Blocks without encoding, and with the two encodings of the format. |
+
+### Outlook OST (2013) (`ost-2013`)
+
+Epic #6 row: PST/OST. Provider: `outlook-rs`. Also: ost 4k. Files of Outlook 2013 and later, with pages of 4 KiB. Microsoft does not document this layout. Compared with libpff on three files that Outlook wrote. RTF text is not read yet. A file that Windows Information Protection encrypts is refused by name. See [Outlook files](outlook.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The signature, the kind and the version in the header. The extension does not matter. |
+| list | partial |  | As in a PST file, from the top folder of the mailbox. The file holds what Outlook had copied from the server, so a message can be there without its attachments. |
+| metadata | partial |  | Sender, recipients, subject, times and class of an item, type and Content-ID of an attachment, and the layout, encoding and password of the file. |
+| read_stream | partial |  | Decode the blocks of a text or an attachment while reading. Nothing is rendered or fetched, and links are text. |
+| raw_extract | partial |  | Write HTML and attachments as stored, text as UTF-8, and the properties of contacts, meetings and drafts as a text file. |
+| transformed_export | unsupported |  | A message is a folder of its parts. Saving it as one EML file is not offered yet. |
+| test | partial |  | Read every part to its end. The CRC-32 of each page and block and the recorded sizes are compared. The format has no checksum of a whole message. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | An Outlook password does not encrypt the file, so ArcForge does not ask for it and says that the file has one. The two encodings of the format need no key and are read. S/MIME messages are listed as stored. A file that Windows Information Protection encrypts is refused by name. |
+| header_encryption | unsupported |  | The lists have no encryption of their own. |
+| solid_streams | unsupported |  | Each part is read on its own. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Extraction keeps the names of folders and parts and the data. The date of a message shows in the listing but is not written to the files. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Blocks without encoding, and with the two encodings of the format. |
+| zlib | partial | unsupported |  | Packed blocks. One that does not unpack to its recorded size is refused. |
+
 ### TNEF winmail.dat (`tnef`)
 
 Epic #6 row: TBB/TNEF-winmail.dat. Provider: `mail-rs`. Also: winmail.dat, ms-tnef. Message and attachment attributes with their checksums. Read the plain text and RTF bodies separately and use attachment properties for names, types and IDs. See [Mail](mail.md).
@@ -3266,7 +3327,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | Setup Factory installer (`setup-factory`) | Wise/Setup Factory/CreateInstall/Gentee/VISE |  | #6 | Versions 8 to 10 share a layout that was read from one installer, which is not enough evidence. Versions 3.1 to 7 have no sample. See [installers](research/installers.md). |
 | Installer VISE (`vise`) | Wise/Setup Factory/CreateInstall/Gentee/VISE |  | #6 | Two open programs agree on two Mac installers; ArcForge has no reader yet. Installers for Windows have no sample. See [installers](research/installers.md). |
 | Xen virtual appliance (`xva`) | Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA | xva | #6 | The TAR members are readable separately. Combining chunk sequences into verified virtual disks remains pending. |
-| Outlook OST mailbox (`ost`) | PST/OST |  | #6 | The Unicode layout and the 4 KiB-page layout of Outlook 2013 and later were read in a prototype. The ANSI layout has no sample, and a store encrypted by Windows Information Protection can only be named. See [mailboxes](research/mailboxes.md). |
 | The Bat! TBB message base (`tbb`) | TBB/TNEF-winmail.dat |  | #6 | Holds the messages as they were received; not an MBox. Read in a prototype without its index. Encrypted bases have no sample. See [mailboxes](research/mailboxes.md). |
 | Program database (`pdb`) | PDB/MSF/MSFZ | msf | #6 | MSF 7.00 and 2.00 were read in a prototype; the 2.00 evidence is a converted file. A source path and its checksum are not the source file. See [PDF, PDB, SWF and FLV](research/documents-debug-media.md). |
 | Portable program database (`portable-pdb`) | PDB/MSF/MSFZ |  | #6 | .NET metadata, not MSF. Read in a prototype, alone and out of a program. See [PDF, PDB, SWF and FLV](research/documents-debug-media.md). |
@@ -3282,7 +3342,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 | IMP, AIN, UC2, RK, LIMIT and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #6 | The known decoders have terms or origins that ArcForge cannot take, or none was found. An old .j archive is not a Java JAR. See [old archives and classic Mac files](research/legacy-archives.md). |
 | User helper formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
-120 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+121 records cover 47 matrix rows; aliases and extensions are not counted as formats.
 
 ## Native preview hosts
 

@@ -18,11 +18,14 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import pypff  # noqa: E402
 from libpff import clean, read_export  # noqa: E402
 
-TOP = "Top of Outlook data file"
+PST, OST = "Top of Outlook data file", "Root - Mailbox/IPM_SUBTREE"
+# The top folder, and the code page of an ANSI file.
 FILES = {
-    "unicode-permute.pst": None,
-    "unicode-cyclic.pst": None,
-    "ansi-permute.pst": 1251,
+    "unicode-permute.pst": (PST, None),
+    "unicode-cyclic.pst": (PST, None),
+    "ansi-permute.pst": (PST, 1251),
+    "unicode-permute.ost": (OST, None),
+    "large-pages.ost": (OST, None),
 }
 ABOUT = """\
 # Synthetic Outlook stores, written by research/mailboxes/generate.py with `tests`.
@@ -56,7 +59,7 @@ def main(folder):
     for path in sorted(folder.iterdir()):
         if path.suffix in (".pst", ".ost"):
             lines.append(f"file {path.name} {hashlib.sha256(path.read_bytes()).hexdigest()}\n")
-    for name, code_page in FILES.items():
+    for name, (top, code_page) in FILES.items():
         options = ["-c", f"windows-{code_page}"] if code_page else []
         order = folders_of(folder / name, code_page)
         with tempfile.TemporaryDirectory() as scratch:
@@ -69,7 +72,7 @@ def main(folder):
                 path = tuple(clean(part) for part in path.relative_to(export).parts)
                 return order.index(path) if path in order else -1
 
-            for entry, data in read_export(export, TOP, rank):
+            for entry, data in read_export(export, top, rank):
                 if data is None:
                     lines.append(f"folder {name} {entry}\n")
                 else:

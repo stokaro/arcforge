@@ -174,6 +174,69 @@ fn a_header_that_is_damaged_or_of_another_kind_is_refused() {
     let mut patch = Patch::new();
     patch.change_header(|header| header[8..10].copy_from_slice(b"AB"));
     assert!(refused(&patch.bytes).to_string().contains("address book"));
+    // An offline copy of Outlook 97 to 2002, and one from a later version.
+    for (version, reason) in [(15, "Outlook 97 to 2002"), (40, "version 40")] {
+        let mut patch = Patch::new();
+        patch.change_header(|header| header[8..12].copy_from_slice(&[b'S', b'O', version, 0]));
+        let error = refused(&patch.bytes);
+        assert!(
+            matches!(&error, ArchiveError::Unsupported(text) if text.contains(reason)),
+            "{error:?}"
+        );
+    }
+}
+
+/// A store with 4 KiB pages records two sizes of a block, and zlib data in it
+/// can hold any number of bytes.
+#[test]
+fn a_packed_block_that_does_not_have_its_size_is_refused() {
+    /// The place of the entry with a full packed block, which only one
+    /// attachment has, and the page of that entry.
+    fn full_block(bytes: &[u8]) -> (usize, usize) {
+        for page in (0..bytes.len()).step_by(4096) {
+            if bytes.len() < page + 4096 || bytes[page + 4072..][..2] != [0x80; 2] {
+                continue;
+            }
+            let count = usize::from(u16_at(&bytes[page..], 4056).unwrap());
+            for entry in (page..).step_by(24).take(count) {
+                let stored = u16_at(&bytes[entry..], 16).unwrap();
+                if u16_at(&bytes[entry..], 18).unwrap() == 65_512 && stored < 4096 {
+                    return (page, entry);
+                }
+            }
+        }
+        panic!("no block is packed");
+    }
+    let whole = bytes("large-pages.ost");
+    let (page, entry) = full_block(&whole);
+    let with_size = |size: u16| {
+        let mut bytes = whole.clone();
+        bytes[entry + 18..entry + 20].copy_from_slice(&size.to_le_bytes());
+        let sum = checksum(&bytes[page..page + 4072]);
+        bytes[page + 4076..page + 4080].copy_from_slice(&sum.to_le_bytes());
+        bytes
+    };
+    let at = u64::from_le_bytes(whole[entry + 8..entry + 16].try_into().unwrap()) as usize;
+    let stored = usize::from(u16_at(&whole[entry..], 16).unwrap());
+    let mut changed = whole.clone();
+    changed[at] ^= 0xff;
+    let end = (at + stored + 24).next_multiple_of(512);
+    let sum = checksum(&changed[at..at + stored]);
+    changed[end - 20..end - 16].copy_from_slice(&sum.to_le_bytes());
+    for (bytes, reason) in [
+        (with_size(65_511), "does not unpack to its size"),
+        (with_size(20_000), "does not unpack to its size"),
+        (with_size(65_513), "impossible size"),
+        (changed, "the packed data"),
+    ] {
+        let (_folder, snapshot) = opened(&bytes);
+        let found = damage(&snapshot, "Notes/0002 Many/long.bin");
+        assert!(found.contains(reason), "{found}");
+        assert_eq!(
+            text(&snapshot, "Notes/0002 Many/Message.txt"),
+            "Many properties.\r\n"
+        );
+    }
 }
 
 #[test]

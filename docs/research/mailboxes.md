@@ -99,8 +99,12 @@ section numbers in brackets. The specification covers ANSI and Unicode PST. The
 In the 4 KiB layout a block entry has two sizes, stored and inflated. When they
 differ the block is one zlib stream. The three files have 62 of 310, 586 of 1,009
 and 888 of 1,469 blocks compressed. The encoding byte is 0 in all three. Heap
-pages held up to 1,629 items. Whether a page with more than 2,047 items changes
-the heap ID is unknown: pending.
+pages held up to 1,629 items, and every heap had one page.
+
+A heap ID in this layout has 14 bits for the item and 13 for the page, not 11 and
+16. libpff documents that and XstReader reads it so. No sample has a heap of
+several pages, so the evidence is a generated store with 2,100 properties in two
+pages, which `pffexport` reads.
 
 The top folder of a PST is in store property 0x35E0. An OST has no such property.
 Its root has `Root - Public` and `Root - Mailbox`, and the mail is under

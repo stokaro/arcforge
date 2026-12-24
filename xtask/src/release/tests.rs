@@ -1730,6 +1730,8 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
         "unity",
         "pst",
         "pst-ansi",
+        "ost",
+        "ost-2013",
     ];
     let doctor = json!({"schema_version":2,"kind":"doctor", "data": {
         "application":{"name":"ArcForge","version":VERSION,"stage":SMOKE_STAGE},
