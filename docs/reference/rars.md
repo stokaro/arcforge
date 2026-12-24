@@ -113,6 +113,100 @@ What the new base changes for ArcForge:
 
 No fixture ArcForge copies changed.
 
+`afc` was built with either pin in ArcForge's release profile and measured
+on a laptop with an Intel Core i7-1060NG7 (four cores, eight threads,
+Ubuntu 26.04). The old build, a byte copy of it as the control and the new
+build took turns in rotating order: five rounds at levels 1 and 2, three at
+levels 3 to 5 and for RAR 4, one for Smallest. The tree is 71 MB of text,
+small files, x86 code and random data, the code is 34 MB of ArcForge's
+sources, and the binaries are 98 MB of Linux programs and libraries. The
+table gives the new pin's medians against the old pin's in percent. `afc
+create` reads the archive back, so its time includes a test.
+
+| | 1 thread: wall / CPU / cycles / memory | 8 threads: wall / CPU / cycles / memory | Size, bytes |
+| --- | --- | --- | --- |
+| Level 1, tree | -11 / -11 / -10 / +4 | -14 / -6 / -8 / -3 | -90 |
+| Level 1, tree, solid | -5 / -5 / -12 / -6 | -1 / -4 / -7 / -7 | same |
+| Level 1, code | -3 / -3 / -5 / -2 | +13 / +39 / -3 / -9 | -46,577 (-0.498%) |
+| Level 1, code, solid | +5 / +5 / -7 / -7 | -2 / -3 / -5 / -10 | same |
+| Level 1, bins | -15 / -15 / -18 / +3 | -3 / -3 / -20 / +9 | same |
+| Level 1, bins, solid | -15 / -15 / -19 / -1 | -24 / -22 / -17 / -18 | same |
+| Level 2, tree | -10 / -11 / -4 / -1 | -12 / -4 / -8 / +3 | -27 |
+| Level 2, tree, solid | -3 / -3 / -3 / +1 | -13 / -12 / -7 / +5 | -27 |
+| Level 2, code | -21 / -22 / -14 / -5 | -16 / +2 / -10 / -2 | +17 |
+| Level 2, code, solid | -7 / -7 / -3 / +3 | -11 / -1 / -2 / +16 | +280 (+0.004%) |
+| Level 2, bins | -6 / -7 / -4 / -2 | -9 / -5 / -6 / +27 | -12,350 (-0.037%) |
+| Level 2, bins, solid | -4 / -3 / -3 / -1 | -5 / -4 / -4 / -14 | -12,297 (-0.037%) |
+| Level 3, tree | -3 / -2 / -1 / -11 | -8 / -10 / -12 / -38 | same |
+| Level 3, tree, solid | -10 / -10 / -2 / +33 | -27 / -7 / 0 / -20 | same |
+| Level 3, code | +1 / +1 / -1 / -10 | +6 / +4 / +2 / +16 | same |
+| Level 3, code, solid | -12 / -11 / -6 / -20 | -14 / -10 / -6 / -34 | same |
+| Level 3, bins | -4 / -4 / -2 / -22 | -9 / -17 / -15 / -50 | +318 (+0.001%) |
+| Level 3, bins, solid | 0 / 0 / -2 / -4 | -8 / -8 / -13 / -50 | +315 (+0.001%) |
+| Level 4, tree | -3 / -3 / +1 / -28 | -10 / -12 / -10 / -29 | same |
+| Level 4, tree, solid | +8 / +8 / +1 / +3 | -29 / -12 / -17 / -48 | same |
+| Level 4, code | -4 / -3 / -2 / +4 | +3 / +1 / +1 / +6 | same |
+| Level 4, code, solid | +4 / +3 / -2 / +2 | -26 / -33 / -31 / -72 | same |
+| Level 4, bins | -1 / -1 / -2 / -23 | -11 / -9 / -9 / -21 | +1,094 (+0.003%) |
+| Level 4, bins, solid | -5 / -5 / -1 / -7 | -18 / -19 / -15 / -47 | +1,071 (+0.003%) |
+| Level 5, tree | +11 / +11 / +10 / -15 | -2 / -6 / -7 / -26 | +11,620 (+0.032%) |
+| Level 5, tree, solid | +15 / +16 / +12 / +3 | -41 / -29 / -29 / -56 | +11,568 (+0.032%) |
+| Level 5, code | +17 / +17 / +5 / +17 | +1 / +5 / +8 / -11 | -2,643 (-0.031%) |
+| Level 5, code, solid | +16 / +16 / +10 / +6 | -29 / -8 / -11 / -51 | +2,187 (+0.035%) |
+| Level 5, bins | +4 / +5 / +7 / -9 | -11 / -15 / -13 / -54 | -9,597 (-0.030%) |
+| Level 5, bins, solid | +3 / +3 / +6 / +6 | -16 / -17 / -15 / -63 | -12,654 (-0.040%) |
+| RAR 4 level 3, tree | +1 / +1 / +1 / -1 | +2 / +2 / 0 / +1 | same |
+| RAR 4 level 3, tree, solid | -1 / -1 / +2 / +2 | +1 / 0 / +1 / +2 | same |
+| Smallest, tree | -4 / -4 / -1 / +1 | -21 / -20 / -27 / -55 | +5,370 (+0.015%) |
+| Smallest, tree, solid | -2 / -2 / -2 / +2 | -14 / +7 / -10 / -37 | +9,677 (+0.028%) |
+| Smallest, code | +3 / +3 / +2 / +8 | +27 / +32 / +13 / -2 | -45,628 (-0.540%) |
+| Smallest, code, solid | -11 / -11 / -1 / +3 | -27 / +27 / +10 / -31 | -10,313 (-0.183%) |
+| Smallest, bins | +6 / +6 / +3 / +12 | -15 / -5 / -10 / -44 | -916,385 (-3.005%) |
+| Smallest, bins, solid | +2 / +2 / +3 / 0 | -24 / -4 / -3 / -55 | -883,183 (-2.913%) |
+
+The control stayed within 3 percent of the old build in cycles, but moved
+by up to 22 percent in wall time, 24 in CPU time and 11 in peak memory,
+because the processor changes its clock with the load. Only cycles and
+sizes show differences of a few percent. Most cells that came out worse at
+levels 1 to 4 and in Smallest ran again, three to nine rounds each. After
+that, the new pin costs this:
+
+- Size. Upstream's filter choices make binaries 0.001 percent larger at
+  level 3 and 0.003 percent at level 4. Level 2 adds 17 and 280 bytes to
+  the code. Level 5 adds 0.03 percent to the tree and to the solid code,
+  and Smallest 0.02 and 0.03 percent to the tree. Smallest packs the
+  binaries 3 percent smaller and the code 0.2 to 0.5 percent.
+- Level 5 on one thread takes 5 to 12 percent more cycles, and up to 17
+  percent more wall time. On eight threads it takes 7 to 29 percent fewer
+  cycles and up to 63 percent less memory. The code without solid is the
+  exception, with 8 percent more cycles in the same time.
+- Smallest on eight threads takes 9 to 13 percent more cycles on the code.
+  Without solid that is 9 percent more wall time; solid, it is 27 percent
+  less.
+- Peak memory. On eight threads level 2 takes 7 to 30 MiB more on three of
+  six cells, level 1 takes 9 MiB more on the binaries and level 4 takes
+  6 MiB more on the code. On one thread level 3 takes 28 MiB more on the
+  solid tree, level 5 takes 6 MiB more on the code, and Smallest 20 MiB
+  more on the binaries.
+- Level 1 on the code takes 21 to 39 percent more CPU time on eight
+  threads, in both runs, with 1 to 3 percent fewer cycles: its threads run
+  at a lower clock. In the second run the wall time was 3 percent lower.
+
+Testing and extracting the tree at every level, solid and not, on one
+thread and eight, nine rounds each, took 3 percent fewer to 4 percent more
+cycles than the old build, as the control did. The median of the 48 cells
+is within half a percent of the old build in wall time, CPU time, cycles
+and memory.
+
+Level 5 could also look for matches of two and three bytes
+(`short_matches: true`). It would pack the binaries 3.4 percent and the
+code 0.5 percent smaller, and take 10 to 21 percent more cycles than it
+does now.
+
+UnRAR 7.23 tested and extracted what the new build wrote from the three
+corpora at every level, solid and not, as RAR 5, and at levels 1, 3 and 5
+as RAR 4. The extracted files are the same as the originals.
+
 For #629 the branch was rebuilt on the same base without ArcForge's level
 values. "Keep rars's own ladder" (`1f4906a7`), the settings of "Bring the
 rar-like levels 3 to 5 close to rar's time" (`b6cde733`) and "Search a
