@@ -32,12 +32,9 @@ pub(crate) fn decode(
         .ok()?;
     let page = hayro_jbig2::Page::new_embedded(data, globals.as_ref(), &settings).ok()?;
     if !size_fits(page.width(), page.height(), 1) {
-        if image_params.is_indexed {
-            return None;
-        }
-        let mut scan = ReducedScan::new(page.width(), page.height(), 0xFF)?;
+        let mut scan = ReducedScan::new(page.width(), page.height(), 0xFF, image_params)?;
         for row in page.decode().ok()?.rows() {
-            scan.bits(row);
+            scan.bits(row.iter().copied());
         }
         return Some(scan.finish());
     }

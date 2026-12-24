@@ -55,8 +55,9 @@ with these changes:
   shows them small. This is upstream's
   [#2047](https://github.com/LaurenzV/hayro/pull/2047) from after 0.10.0. An image
   over the pixel limit has rules of its own, see below.
-- `src/filter/scan.rs` is new. It reduces one-bit scans over the pixel limit while
-  `src/filter/ccitt.rs` and `src/filter/jbig2.rs` read their rows.
+- `src/filter/scan.rs` is new. It reduces one-bit scans over the pixel limit.
+  `src/filter/ccitt.rs` and `src/filter/jbig2.rs` give it their rows, and
+  `src/object/stream.rs` the data of all other filters.
 - `src/object/stream.rs`, `src/data.rs`, `src/xref.rs`, `src/page.rs` and
   `src/content/mod.rs` apply the limits and look at the stop flag.
 - `src/sync.rs`: a lock stays usable after `watch` has ended work that held it.
@@ -82,8 +83,8 @@ workspace and run `cargo test` there, with and without `--features unsafe`.
 | One decoded stream, and the content of a page | 64 MiB | hayro-syntax `limits` |
 | Object streams kept with the document | 512 MiB | hayro-syntax `limits` |
 | Fonts, functions and meshes that one page decodes | 512 MiB | hayro-syntax `limits` |
-| An image or mask, in the document and in its own data | 2²⁴ pixels | hayro-syntax `limits` |
-| A CCITT or JBIG2 scan with one bit for each pixel | 2²⁷ pixels, reduced to at most 2²⁴ | hayro-syntax `limits` |
+| An image or mask with one bit for each pixel | 2²⁷ pixels, reduced to at most 2²⁴ | hayro-syntax `limits` |
+| Any other image or mask, in the document and in its own data | 2²⁴ pixels | hayro-syntax `limits` |
 | Outlines of a page | 16 million blocks of 4 × 4 pixels, about 500 MB | [`meter.rs`](../../crates/ui-egui/src/preview_pdf/meter.rs) |
 | Pictures, soft masks and pattern cells of a page | 512 MB | `meter.rs` |
 | Estimated time that nothing can interrupt | 5 s | `meter.rs` |
@@ -122,21 +123,36 @@ A page with 600 dots per inch has 35 million pixels as A4 (4960 × 7016), 34 mil
 as Letter (5100 × 6600) and 70 million as A3 (7016 × 9921). hayro uses one byte for
 each pixel of a decoded image, so these are over the limit of 2²⁴ pixels.
 
-A CCITT or JBIG2 scan over that limit is therefore reduced while its rows are read.
-Squares of 2 × 2 or 3 × 3 pixels become one gray pixel, whichever is the smallest
-that stays within 2²⁴ pixels. A4 and Letter keep 300 dots per inch, and A3 keeps 200.
-The raster of a page has at most 1600 pixels per side, which is less than any of them.
+A scan over that limit is therefore reduced while it still has one bit for each pixel.
+Squares of 2 × 2 or 3 × 3 pixels become one gray pixel, whichever is the smallest that
+stays within 2²⁴ pixels. A4 and Letter keep 300 dots per inch, and A3 keeps 200. The
+raster of a page has at most 1600 pixels per side, which is less than any of them.
+
+This works for images with one component and one bit, and for stencils and soft masks,
+with any compression that PDF has for them: CCITT, JBIG2, Flate and LZW with or without
+a predictor, run lengths, and none.
 
 The memory for one scan is bounded by two numbers:
 
-- The bits: at most 2²⁷ pixels, which are 16 MiB. A JBIG2 page is kept as bits until
-  it is complete. With its symbols it stays within the 128 MiB that the JBIG2 decoder
-  may use for any image. CCITT needs only the current row.
+- The bits: at most 2²⁷ pixels, which are 16 MiB. CCITT needs only the current row. A
+  JBIG2 page is kept as bits until it is complete. With its symbols it stays within the
+  128 MiB that the JBIG2 decoder may use for any image. The data of the other filters is
+  decoded first and then reduced. Its limit is that of any stream, 64 MiB, so data that
+  is longer than the image needs can use more than 16 MiB.
 - The gray pixels: at most 2²⁴ bytes, the same 16 MiB as for every other image.
 
 The limit of 2²⁷ pixels is about twice the size of an A3 page with 600 dots per inch.
-A scan with more pixels, with an indexed color space, or without a height is refused.
-So is a one-bit image of that size with another compression, such as Flate.
+A scan with more pixels is refused, and so is any JPEG 2000 image over 2²⁴ pixels.
+
+An image with an indexed color space has numbers of colors, and there is no number for a
+color between two others. Its squares therefore become one of the two colors. What a
+square has too much or too little goes to the next one, so that patterns of dots keep
+their mean color. Images with a color key are reduced in the same way, because the key is
+such a number.
+
+hayro leaves out every image without a width or a height in its dictionary, also a small
+one. PDF requires both, and Poppler refuses such an image as well. A CCITT image needs no
+`Rows` in its parameters.
 
 ## Fonts that are not in the PDF
 

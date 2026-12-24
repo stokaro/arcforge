@@ -219,8 +219,9 @@ Dolphin, not as the base.
 
 Keep the mount read-only at first. Edits belong in ArcForge's window, where
 staged saving, checks and Undo already exist. Flatpak and Snap builds cannot
-mount without a host helper; mark the feature unsupported there until the
-owner decides on the Flatpak permission it needs.
+mount without a host helper, so the feature is unavailable there. A host
+service for Flatpak was
+[tried and decided against](../../docs/decisions/flatpak-host-service.md).
 
 The [prototype](#prototype) mounts a ZIP with 100,000 entries in about 1.1 s,
 lists a folder of 100 entries in 8 ms and a folder of 100,000 entries in
@@ -398,7 +399,8 @@ program for one desktop.
   ([Pika Backup wrapper](https://github.com/flathub/org.gnome.World.PikaBackup/blob/812e31333cb4/fusermount-wrapper.sh),
   [Flathub linter](https://docs.flathub.org/docs/for-app-authors/linter)).
   There is no portal for mounts
-  ([xdg-desktop-portal #102](https://github.com/flatpak/xdg-desktop-portal/issues/102)).
+  ([xdg-desktop-portal #102](https://github.com/flatpak/xdg-desktop-portal/issues/102),
+  [#695](https://github.com/flatpak/xdg-desktop-portal/issues/695)).
 - **Snap**: `fuse-support` is not auto-connected, mounts only under
   `~/snap/<name>/` and `/var/snap/<name>/`, and its policy says
   "Unprivileged fuse mounts are not supported at this time"
@@ -824,9 +826,8 @@ is preserved below. Track desktop integration in
 [#895](https://github.com/stokaro/arcforge/issues/895), packages in
 [#896](https://github.com/stokaro/arcforge/issues/896) and stress tests in
 [#897](https://github.com/stokaro/arcforge/issues/897).
-The [remaining work](https://github.com/stokaro/arcforge/issues/1)
-includes a separate task for the optional host service
-([#902](https://github.com/stokaro/arcforge/issues/902)).
+The optional host service for Flatpak was studied in
+[#902](https://github.com/stokaro/arcforge/issues/902).
 
 1. **Mount helper in the Linux platform crate.** A small program, or an `afc
    mount` command, that owns the FUSE sessions, mounts under
@@ -871,8 +872,9 @@ includes a separate task for the optional host service
     unavailable.
 13. **Flatpak decision.** Keep the sandbox intact. Without a supported
     mount channel, disable **Open as Folder** with a reason. Keep browsing,
-    editing and extraction available. The [optional host service study](flatpak.md)
-    is a separate task for a future release.
+    editing and extraction available. A host service was
+    [prototyped](flatpak.md#prototype-of-a-host-service) and
+    [decided against](../../docs/decisions/flatpak-host-service.md).
 14. **Nested archives in a mounted folder.** [Implemented](../../docs/automation.md#read-an-archive-as-a-folder-on-linux).
     Use the location bar to enter `Atlas.zip!`. The regular file stays
     available as `Atlas.zip`. [Files and Dolphin](../../screenshots/nested-archive-folders/README.md)

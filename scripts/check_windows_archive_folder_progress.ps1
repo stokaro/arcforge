@@ -44,7 +44,7 @@ class Repeated:
 # One XZ block has to be decoded from its start for the last file.
 with tarfile.open(folder / "Expedition.tar.xz", "w:xz", preset=0) as archive:
     for name, size, data in [("Contents.txt", 9, io.BytesIO(b"One page\n")),
-                             ("Recording.wav", 512 << 20, Repeated()),
+                             ("Recording.wav", 192 << 20, Repeated()),
                              ("Field notes.txt", len(late), io.BytesIO(late))]:
         item = tarfile.TarInfo(name)
         item.size = size
