@@ -3,6 +3,7 @@
 //! files are and decodes one; the limits, the cancellation, the previews,
 //! extraction and Test are here once.
 
+pub(in crate::archive) mod fields;
 #[cfg(test)]
 pub(in crate::archive) mod test_support;
 pub(in crate::archive) mod window;
@@ -95,6 +96,22 @@ pub(in crate::archive) trait MemberFormat:
     fn window(&self, _id: EntryId) -> Option<SourceWindow> {
         None
     }
+    /// Fail when a file that the entry was read from is no longer the one
+    /// that was opened. An archive of hundreds of files checks only those
+    /// after an entry, and all of them when the pass ends.
+    fn check_source(&self, _id: EntryId, source: &dyn ReadSource) -> Result<(), ArchiveError> {
+        source.check_unchanged()
+    }
+    /// Compare the checksums of the archive besides those of its files, and
+    /// say what does not match. `read` is told how many bytes were read for
+    /// this so far.
+    fn verify_rest(
+        &self,
+        _reader: &mut BudgetReader,
+        _read: &mut dyn FnMut(u64),
+    ) -> Result<Option<String>, ArchiveError> {
+        Ok(None)
+    }
     /// Files beside the archive that it reads and that are not part of it.
     fn shared_inputs(&self) -> Option<&Parts> {
         None
@@ -163,6 +180,15 @@ pub(in crate::archive) struct MemberSession<F> {
 impl<F: MemberFormat> MemberSession<F> {
     fn costs(&self, id: EntryId) -> Result<Costs, ArchiveError> {
         self.format.costs(id).ok_or(ArchiveError::EntryNotFound(id))
+    }
+
+    fn stream_reader(&self, limits: &StreamLimits, cancel: &CancellationToken) -> BudgetReader {
+        let reads = ArchiveLimits {
+            max_read_bytes: limits.max_read_bytes,
+            operation_timeout: limits.operation_timeout,
+            ..ArchiveLimits::default()
+        };
+        BudgetReader::over_source(Arc::clone(&self.source), None, &reads, cancel)
     }
 }
 
@@ -245,6 +271,10 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
         self.format.refusal(id).map(|_| SkipReason::NotRead)
     }
 
+    fn unread_reason(&self, id: EntryId) -> Option<&str> {
+        self.format.refusal(id)
+    }
+
     fn copy_workspace(&self, id: EntryId) -> Result<u64, ArchiveError> {
         Ok(self.costs(id)?.memory + CHUNK as u64)
     }
@@ -310,6 +340,17 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
 
     fn damage(&self) -> Option<String> {
         self.format.damage()
+    }
+
+    fn verify_rest(
+        &self,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+        read: &mut dyn FnMut(u64),
+    ) -> Result<(Option<String>, u64), ArchiveError> {
+        let mut reader = self.stream_reader(limits, cancel);
+        let damage = self.format.verify_rest(&mut reader, read)?;
+        Ok((damage, reader.bytes_read()))
     }
 
     fn extraction_damage(&self) -> Option<String> {
@@ -386,14 +427,9 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
         cancel.check()?;
         self.source.check_unchanged()?;
         let started = Instant::now();
-        let reads = ArchiveLimits {
-            max_read_bytes: limits.max_read_bytes,
-            operation_timeout: limits.operation_timeout,
-            ..ArchiveLimits::default()
-        };
         Ok(Box::new(Members {
             session: self,
-            reader: BudgetReader::over_source(Arc::clone(&self.source), None, &reads, cancel),
+            reader: self.stream_reader(limits, cancel),
             state: F::State::default(),
             limits: limits.clone(),
             cancel: cancel.clone(),
@@ -514,7 +550,9 @@ impl<F: MemberFormat> Members<'_, F> {
         result?;
         // A format without checksums has nothing else to show that the
         // source was replaced while it was read.
-        self.session.source.check_unchanged()?;
+        self.session
+            .format
+            .check_source(id, &*self.session.source)?;
         self.totals.entries += 1;
         Ok(StreamedEntry {
             entry_id: id,

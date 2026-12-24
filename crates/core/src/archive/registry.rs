@@ -926,6 +926,20 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         None
     }
 
+    /// Compare the checksums that the archive has besides those of its
+    /// entries, as the MD5 rows of a VPK are (#1023). A test of the whole
+    /// archive calls this after the entries, with what is left of its
+    /// limits. Gives what does not match, and how many bytes were read;
+    /// `read` is told that number on the way.
+    fn verify_rest(
+        &self,
+        _limits: &StreamLimits,
+        _cancel: &CancellationToken,
+        _read: &mut dyn FnMut(u64),
+    ) -> Result<(Option<String>, u64), ArchiveError> {
+        Ok((None, 0))
+    }
+
     /// The warning of an extraction of every listed entry when the listing
     /// ended at damage after them: where the archive is damaged and why.
     fn extraction_damage(&self) -> Option<String> {
@@ -942,6 +956,13 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
     /// Why extraction leaves out `entry`, which has nothing to create, when
     /// the provider knows more than the entry's kind says.
     fn extraction_skip(&self, _entry: EntryId) -> Option<SkipReason> {
+        None
+    }
+
+    /// Why `entry` cannot be read, as a clause, such as the numbered file
+    /// that a VPK lacks. The report of an extraction gives it with the
+    /// first of the entries that it left out for this.
+    fn unread_reason(&self, _entry: EntryId) -> Option<&str> {
         None
     }
 
@@ -1301,6 +1322,9 @@ impl ProviderRegistry {
             registry
                 .register(super::installers::InstallerProvider)
                 .expect("the installer descriptor is valid");
+            registry
+                .register(super::games::GameProvider)
+                .expect("the game archive descriptor is valid");
         }
         registry
     }

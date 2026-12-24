@@ -8,7 +8,7 @@ use std::io::{self, Read, Seek, SeekFrom};
 
 use super::{
     CREATEINSTALL_NAME as NAME, Checked, Fields, Kind, LZGE, Member, Opening, STORED, Setup, Work,
-    Written, invalid, lzge, unsupported,
+    Written, invalid, lzge, subject, unsupported,
 };
 use crate::archive::members::CHUNK;
 use crate::archive::program::Span;
@@ -664,7 +664,7 @@ pub(super) fn open(
             ),
         ));
     }
-    let mut fields = Fields::new(&mut reader, archive, end, NAME)?;
+    let mut fields = Fields::new(&mut reader, archive, end, subject(NAME))?;
     let other = || invalid(NAME, "the header of its archive does not fit the file");
     if fields.array()? != *MAGIC || fields.u16()? != 0 {
         return Err(other());
@@ -708,7 +708,7 @@ pub(super) fn open(
         let count = u64::from(fields.u16()?);
         fields.skip(4 * count)?;
     }
-    let (at, body) = (fields.at, archive + header);
+    let (at, body) = (fields.at(), archive + header);
     drop(fields);
     if at > body || whole != end || body.checked_add(packed) != Some(end) || moved > packed {
         return Err(other());

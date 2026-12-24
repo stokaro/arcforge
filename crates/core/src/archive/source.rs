@@ -24,6 +24,8 @@
 //! itself, read where they are ([`InPlaceSet`]). A virtual disk supplies
 //! checked random reads to compatible providers. Others can require a spool.
 
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod beside;
 mod budget;
 mod detect;
 mod host_stream;
@@ -38,6 +40,8 @@ pub(in crate::archive) mod split_zip;
 #[cfg(test)]
 mod tests;
 
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+pub(in crate::archive) use beside::{Beside, SetSource, name_of};
 pub(in crate::archive) use budget::MetadataCharge;
 pub use budget::{BudgetUsage, Reservation, TraversalBudget, TraversalLimits};
 #[cfg(not(arcforge_variant = "unpacker-free"))]

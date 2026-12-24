@@ -1,17 +1,11 @@
 //! The files of a set: how they are named, where they are found, and what a
 //! volume says about its first and last file.
 
-use std::collections::{BTreeSet, HashMap};
-use std::ffi::OsString;
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::collections::BTreeSet;
 
 use super::header::{Common, u32_at, u64_at};
 use crate::archive::ArchiveError;
-use crate::archive::source::{
-    ImageOrigin, PartSource, Parts, ReadSource, Siblings, SidecarAccess, SidecarKind,
-    SidecarReference, SourceIdentity,
-};
+use crate::archive::source::Beside;
 
 /// How a file of a set is named: `data` and 1 in `data1.cab`.
 #[derive(Clone, Debug)]
@@ -45,9 +39,11 @@ impl SetName {
         format!("{}{number}.{extension}", self.stem)
     }
 
-    /// The numbers of the volumes among `names`.
-    fn volumes<'a>(&self, names: impl Iterator<Item = &'a str>) -> BTreeSet<u32> {
-        names
+    /// The numbers of the volumes that are there.
+    pub(super) fn volumes(&self, beside: &mut Beside<'_>) -> Result<BTreeSet<u32>, ArchiveError> {
+        Ok(beside
+            .names_here()?
+            .into_iter()
             .filter_map(|name| {
                 let number = name
                     .get(..self.stem.len())
@@ -58,101 +54,7 @@ impl SetName {
                 let plain = !number.starts_with('0') && number.bytes().all(|b| b.is_ascii_digit());
                 number.parse().ok().filter(|_| plain)
             })
-            .collect()
-    }
-}
-
-/// Where the other files of a set are.
-pub(in crate::archive::installshield) enum Beside<'a> {
-    /// In the folder of the file the user opened.
-    Folder {
-        access: &'a SidecarAccess,
-        parts: Arc<Parts>,
-        /// The names in each folder that was looked in.
-        names: HashMap<Vec<String>, Vec<String>>,
-    },
-    /// In the archive around this one.
-    Archive(&'a Siblings<'a>),
-    /// Nowhere: the file is read alone.
-    Alone,
-}
-
-impl Beside<'_> {
-    /// Whether the user can be asked for a file that is missing.
-    pub(super) fn asks(&self) -> bool {
-        matches!(self, Self::Folder { .. })
-    }
-
-    pub(super) fn parts(&self) -> Option<Arc<Parts>> {
-        match self {
-            Self::Folder { parts, .. } => Some(Arc::clone(parts)),
-            _ => None,
-        }
-    }
-
-    /// The numbers of the volumes that are there.
-    pub(super) fn volumes(&mut self, set: &SetName) -> Result<BTreeSet<u32>, ArchiveError> {
-        Ok(match self {
-            Self::Folder { .. } => set.volumes(self.names(&[])?.iter().map(String::as_str)),
-            Self::Archive(siblings) => set.volumes(siblings.paths()),
-            Self::Alone => BTreeSet::new(),
-        })
-    }
-
-    fn names(&mut self, folder: &[String]) -> Result<&[String], ArchiveError> {
-        let Self::Folder { access, names, .. } = self else {
-            return Ok(&[]);
-        };
-        if !names.contains_key(folder) {
-            let found = if folder.is_empty() {
-                access.resolver.names(&access.budget)?
-            } else {
-                access.resolver.names_below(folder, &access.budget)?
-            };
-            let found = found
-                .into_iter()
-                .filter_map(|name| name.into_string().ok())
-                .collect();
-            names.insert(folder.to_vec(), found);
-        }
-        Ok(&names[folder])
-    }
-
-    /// The file at `path`, whatever its case, as Windows finds it.
-    pub(super) fn open(
-        &mut self,
-        kind: SidecarKind,
-        path: &[String],
-    ) -> Result<Arc<dyn ReadSource>, ArchiveError> {
-        if let Self::Archive(siblings) = self
-            && let Some(source) = siblings.open(&path.join("/"))?
-        {
-            return Ok(source);
-        }
-        let mut actual: Vec<String> = Vec::with_capacity(path.len());
-        for part in path {
-            let names = self.names(&actual)?;
-            let found = (!names.contains(part))
-                .then(|| names.iter().find(|name| name.eq_ignore_ascii_case(part)))
-                .flatten()
-                .unwrap_or(part)
-                .clone();
-            actual.push(found);
-        }
-        let Self::Folder { access, parts, .. } = self else {
-            return Err(ArchiveError::MissingSidecar {
-                kind: kind.label(),
-                reference: path.join("/"),
-                searched: Vec::new(),
-                native: Box::new(OsString::from(path.join("/"))),
-            });
-        };
-        let reference = match actual.as_slice() {
-            [name] => SidecarReference::Derived(name.into()),
-            _ => SidecarReference::Below(actual),
-        };
-        let file = parts.resolve(kind, reference, &[access.selected], &access.budget)?;
-        Ok(Arc::new(PartSource::new(Arc::clone(parts), file)))
+            .collect())
     }
 }
 
@@ -200,110 +102,5 @@ impl Volume {
 
     pub(super) fn has(&self, index: u32) -> bool {
         (self.first..=self.last).contains(&index)
-    }
-}
-
-/// The files of a set one after another.
-#[derive(Debug)]
-pub(super) struct SetSource {
-    files: Vec<Arc<dyn ReadSource>>,
-    /// Where each file starts.
-    starts: Vec<u64>,
-    length: u64,
-    /// Those of the file the set was opened from.
-    identity: SourceIdentity,
-    origin: Option<Arc<ImageOrigin>>,
-}
-
-impl SetSource {
-    /// `selected` is the file the set was opened from. Its download mark is
-    /// the mark of the set.
-    pub(super) fn new(selected: &Arc<dyn ReadSource>) -> Result<Self, ArchiveError> {
-        let origin = match selected.image_origin() {
-            Some(origin) => Some(Arc::clone(origin)),
-            None => selected.host_window().transpose()?.map(|host| {
-                Arc::new(ImageOrigin {
-                    path: host.path,
-                    file: host.file,
-                })
-            }),
-        };
-        Ok(Self {
-            files: Vec::new(),
-            starts: Vec::new(),
-            length: 0,
-            identity: selected.identity().clone(),
-            origin,
-        })
-    }
-
-    /// Add a file and return where it starts.
-    pub(super) fn push(&mut self, file: Arc<dyn ReadSource>) -> Result<u64, ArchiveError> {
-        let at = self.length;
-        self.length = at
-            .checked_add(file.len())
-            .ok_or_else(|| ArchiveError::LimitExceeded("a set of more than 2^64 bytes".into()))?;
-        self.starts.push(at);
-        self.files.push(file);
-        Ok(at)
-    }
-
-    pub(super) fn count(&self) -> usize {
-        self.files.len()
-    }
-}
-
-impl ReadSource for SetSource {
-    fn len(&self) -> u64 {
-        self.length
-    }
-
-    fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<usize, ArchiveError> {
-        self.read_counted(offset, buffer, &mut 0)
-    }
-
-    fn read_counted(
-        &self,
-        offset: u64,
-        buffer: &mut [u8],
-        charged: &mut u64,
-    ) -> Result<usize, ArchiveError> {
-        if offset >= self.length || buffer.is_empty() {
-            return Ok(0);
-        }
-        let index = self.starts.partition_point(|&start| start <= offset) - 1;
-        let within = offset - self.starts[index];
-        let left = usize::try_from(self.files[index].len() - within).unwrap_or(usize::MAX);
-        let count = buffer.len().min(left);
-        match self.files[index].read_counted(within, &mut buffer[..count], charged)? {
-            // The file is shorter than when it was opened.
-            0 => Err(ArchiveError::SourceChanged),
-            read => Ok(read),
-        }
-    }
-
-    fn identity(&self) -> &SourceIdentity {
-        &self.identity
-    }
-
-    fn check_unchanged(&self) -> Result<(), ArchiveError> {
-        self.files
-            .iter()
-            .try_for_each(|file| file.check_unchanged())
-    }
-
-    fn image_origin(&self) -> Option<&Arc<ImageOrigin>> {
-        self.origin.as_ref()
-    }
-
-    fn joined_parts(&self) -> usize {
-        self.files.len()
-    }
-
-    fn set_files(&self) -> Vec<PathBuf> {
-        self.files
-            .iter()
-            .flat_map(|file| file.set_files())
-            .collect()
     }
 }

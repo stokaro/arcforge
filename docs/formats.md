@@ -42,6 +42,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `chm-rs` | 0.2.0-dev | native Rust | bundled | `lzxd 0.2.7` | all six release targets | registered: the ITSF signature and a version number at the start of the supplied file or archive entry |
 | `installshield-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `md-5 0.11.0` | all six release targets | registered: the signature of an InstallShield cabinet or of an InstallShield 3 archive at the start of the supplied file or archive entry |
 | `installers-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz), `crc32fast 1.5.6` | all six release targets | registered: the header of an install4j, Wise or CreateInstall installer after a Windows program, or the lengths that an install4j shell script states |
+| `game-archives-rs` | 0.2.0-dev | native Rust | bundled | `md-5 0.11.0`, `crc32fast 1.5.6` | all six release targets | registered: the signature of a Valve VPK at the start of the supplied file or archive entry |
 
 ## Shipped formats
 
@@ -2609,6 +2610,36 @@ Epic #6 row: PDF attachments/annotations/scripts/metadata/images/media. Provider
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Stored PDF attachments. |
 
+### Valve VPK (`vpk`)
+
+Epic #6 row: Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP. Provider: `game-archives-rs`. Versions 1 and 2. Other versions are refused by name. The signature of version 2 and hashes that are not MD5 are named and not compared. See [Game archives](game-archives.md#valve-vpk).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The VPK signature at the start of the file with the list. |
+| list | partial |  | The files in their folders, also when a numbered file is missing. A list that is damaged is shown up to the damage. Names have no recorded encoding, so the user can choose one. |
+| metadata | partial |  | Sizes, the CRC-32 and the place of each file. The version, and which checksums of version 2 are compared. |
+| read_stream | partial |  | Files from the list, from the data after it and from the numbered files, one at a time. An archive among them opens in place. |
+| raw_extract | partial |  | Copy the files through the shared placement and collision policy. A file whose numbered file is missing is left out, and the report names what is missing. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
+| test | partial |  | Read each selected file and compare its CRC-32. A test of the whole archive compares the MD5 of the blocks of data and of the file with the list, too. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | No encryption is known in this format. |
+| header_encryption | unsupported |  | The list is not encrypted. |
+| solid_streams | unsupported |  | Each file is stored on its own. |
+| volumes | partial |  | The numbered files are found by the name of the file with the list, in a folder or inside another archive. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | The format records no times or attributes, so files get the defaults of the file system. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Files as they are. |
+
 ### Quake PAK and WAD (`quake-pak`)
 
 Epic #6 row: Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP. Provider: `object-views-rs`. Also: wad, wad2, wad3. Read-only Quake PAK, WAD2 and GoldSrc WAD3. No compressed lumps or texture conversion. See [game engine archives](research/game-archives.md).
@@ -2816,7 +2847,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | Egosoft catalogs (`egosoft`) | Egosoft CAT/PCK/PBD/PBB; FreeSpace VP; Relic BIG/SGA | cat, pbd, pbb | #6 | A .cat file is read with the .dat file beside it. X2, X3 and X4 were read in a prototype. See [game engine archives](research/game-archives.md). |
 | FreeSpace VP (`freespace-vp`) | Egosoft CAT/PCK/PBD/PBB; FreeSpace VP; Relic BIG/SGA | vp | #6 | Version 2 was read in a prototype. The compressed variant has no description that can be used. See [game engine archives](research/game-archives.md). |
 | Relic BIG and SGA (`relic`) | Egosoft CAT/PCK/PBD/PBB; FreeSpace VP; Relic BIG/SGA | big, sga | #6 | Homeworld BIG without compression and SGA 2 were read in a prototype. SGA 3 to 11 have no independent sample. See [game engine archives](research/game-archives.md). |
-| Valve VPK (`vpk`) | Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP |  | #6 | Versions 1 and 2 with their numbered files were read in a prototype. See [game engine archives](research/game-archives.md). |
 | Quake and Source maps (`source-map`) | Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP | bsp, vbsp | #6 | Lumps and the ZIP inside a Source map were read in a prototype. Compressed lumps have no sample. See [game engine archives](research/game-archives.md). |
 | Steam GCF, NCF and Xbox XZP (`steam-cache`) | Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP | gcf, ncf, xzp | #6 | No permissive description and no legal sample was found. See [game engine archives](research/game-archives.md). |
 | MPQ (MoPaQ) (`mpq`) | MPQ/MoPaQ/relevant SC2 variants | mopaq, sc2replay, sc2map, s2ma, w3x, w3m | #6 | Versions 1 to 4 with the classic tables and StarCraft II replays were read in a prototype; maps have no sample. Names come only from the list file. CASC is another format and is not covered. See [game engine archives](research/game-archives.md). |
@@ -2842,4 +2872,4 @@ Extensions of the system file browser that show an archive's hierarchy in its pr
 | Host | Status | Source | Targets | Formats | Issues | Boundary |
 | --- | --- | --- | --- | --- | --- | --- |
 | Quick Look extension (`quicklook`) | partial | path | x86_64-apple-darwin, aarch64-apple-darwin | zip, 7z, tar-ustar, gzip, zlib, bzip2, xz, lzma-alone, zstd, brotli, lzip, compress, rar, cpio, xar, deb, rpm, pkg, cab, wim, lha, arj, chm, binhex, stuffit |  | Read only, in the extension's sandbox: the previewed file alone is readable, so the other volumes of a multi-volume archive are not. |
-| Explorer preview handler (`explorer-preview`) | partial | stream | x86_64-pc-windows-msvc, aarch64-pc-windows-msvc | zip, 7z, tar-ustar, gzip, zlib, bzip2, xz, lzma-alone, zstd, brotli, lzip, compress, rar, ar, cpio, aar, xar, deb, rpm, pkg, cab, wim, lha, arj, chm, msi, iso9660, cue, nrg, mds, isz, raw-disk, vdi, vhd, vhdx, vmdk, qcow, qcow2, dmg, fat, ntfs, ext2, ext3, ext4, hfs, hfsplus, hfsx, apfs, cramfs, squashfs, exfat, ihex, uefi, ole-cfb, eml, mht, mbox, tnef, binhex, macbinary, stuffit |  | Read only, at low integrity: ZIP is read in place; other formats are copied privately up to 256 MiB, and a larger stream shows the limit. |
+| Explorer preview handler (`explorer-preview`) | partial | stream | x86_64-pc-windows-msvc, aarch64-pc-windows-msvc | zip, 7z, tar-ustar, gzip, zlib, bzip2, xz, lzma-alone, zstd, brotli, lzip, compress, rar, ar, cpio, aar, xar, deb, rpm, pkg, cab, wim, lha, arj, chm, msi, iso9660, cue, nrg, mds, isz, raw-disk, vdi, vhd, vhdx, vmdk, qcow, qcow2, dmg, fat, ntfs, ext2, ext3, ext4, hfs, hfsplus, hfsx, apfs, cramfs, squashfs, exfat, ihex, uefi, ole-cfb, eml, mht, mbox, tnef, vpk, binhex, macbinary, stuffit |  | Read only, at low integrity: ZIP is read in place; other formats are copied privately up to 256 MiB, and a larger stream shows the limit. |

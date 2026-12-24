@@ -592,6 +592,27 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "research/game-archives/fixtures/quake.wad" => {
             include_bytes!("../../../research/game-archives/fixtures/quake.wad")
         }
+        "research/game-archives/fixtures/v1_dir.vpk" => {
+            include_bytes!("../../../research/game-archives/fixtures/v1_dir.vpk")
+        }
+        "research/game-archives/fixtures/v1_000.vpk" => {
+            include_bytes!("../../../research/game-archives/fixtures/v1_000.vpk")
+        }
+        "research/game-archives/fixtures/v1_001.vpk" => {
+            include_bytes!("../../../research/game-archives/fixtures/v1_001.vpk")
+        }
+        "research/game-archives/fixtures/v2_dir.vpk" => {
+            include_bytes!("../../../research/game-archives/fixtures/v2_dir.vpk")
+        }
+        "research/game-archives/fixtures/v2_000.vpk" => {
+            include_bytes!("../../../research/game-archives/fixtures/v2_000.vpk")
+        }
+        "research/game-archives/fixtures/v2_001.vpk" => {
+            include_bytes!("../../../research/game-archives/fixtures/v2_001.vpk")
+        }
+        "research/game-archives/fixtures/single.vpk" => {
+            include_bytes!("../../../research/game-archives/fixtures/single.vpk")
+        }
         "research/documents-debug-media/fixtures/stored-files.pdf" => {
             include_bytes!("../../../research/documents-debug-media/fixtures/stored-files.pdf")
         }
@@ -1024,6 +1045,7 @@ fn manifest_reference(fixture: &Value, source: &str, bytes: Vec<u8>) -> Result<R
         "chm-rs" => "chm-rs",
         "installshield-rs" => "installshield-rs",
         "installers-rs" => "installers-rs",
+        "game-archives-rs" => "game-archives-rs",
         provider => return Err(format!("{source}: unexpected provider {provider}").into()),
     };
     let check = match field("test")? {
@@ -1186,6 +1208,7 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
                     | "chm-rs"
                     | "installshield-rs"
                     | "installers-rs"
+                    | "game-archives-rs"
             )
         ) || matches!(row["format"].as_str(), Some("nsis" | "inno" | "aar"))
     }) {

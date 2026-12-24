@@ -12,6 +12,7 @@ use crate::archive::arj::PROVIDER as ARJ_PROVIDER;
 use crate::archive::cab::CAB_PROVIDER;
 use crate::archive::chm::PROVIDER as CHM_PROVIDER;
 use crate::archive::compound::PROVIDER as COMPOUND_PROVIDER;
+use crate::archive::games::PROVIDER as GAME_PROVIDER;
 use crate::archive::installers::PROVIDER as INSTALLER_PROVIDER;
 use crate::archive::installshield::PROVIDER as INSTALLSHIELD_PROVIDER;
 use crate::archive::lha::PROVIDER as LHA_PROVIDER;
@@ -466,6 +467,15 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         targets: SIX_TARGETS,
         entry_point: "registered: the header of an install4j, Wise or CreateInstall installer after a Windows program, or the lengths that an install4j shell script states",
     },
+    ProviderRecord {
+        id: GAME_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: GAME_DEPENDENCIES,
+        targets: SIX_TARGETS,
+        entry_point: "registered: the signature of a Valve VPK at the start of the supplied file or archive entry",
+    },
 ];
 
 /// The parsers are ArcForge's own (docs/packages.md). These read the XML of
@@ -613,6 +623,21 @@ const INSTALLER_DEPENDENCIES: &[Dependency] = &[
         name: "arcforge-lzma-rust2",
         version: "0.27.0+arcforge",
         features: &["std", "xz"],
+    },
+    Dependency {
+        name: "crc32fast",
+        version: "1.5.6",
+        features: &[],
+    },
+];
+
+/// The readers are in ArcForge (docs/game-archives.md). These compare the
+/// checksums, as `Cargo.lock` pins them.
+const GAME_DEPENDENCIES: &[Dependency] = &[
+    Dependency {
+        name: "md-5",
+        version: "0.11.0",
+        features: &[],
     },
     Dependency {
         name: "crc32fast",
@@ -5222,14 +5247,98 @@ pub const RECORDS: &[FormatRecord] = &[
         &[6],
         "Homeworld BIG without compression and SGA 2 were read in a prototype. SGA 3 to 11 have no independent sample. See [game engine archives](research/game-archives.md).",
     ),
-    pending(
-        "vpk",
-        "Valve VPK",
-        40,
-        &[],
-        &[6],
-        "Versions 1 and 2 with their numbered files were read in a prototype. See [game engine archives](research/game-archives.md).",
-    ),
+    FormatRecord {
+        id: "vpk",
+        label: "Valve VPK",
+        matrix_row: MATRIX_ROWS[40],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &["vpk"],
+        provider: Some(GAME_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                GAME_PROVIDER,
+                "The VPK signature at the start of the file with the list.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                GAME_PROVIDER,
+                "The files in their folders, also when a numbered file is missing. A list that is damaged is shown up to the damage. Names have no recorded encoding, so the user can choose one.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                GAME_PROVIDER,
+                "Sizes, the CRC-32 and the place of each file. The version, and which checksums of version 2 are compared.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                GAME_PROVIDER,
+                "Files from the list, from the data after it and from the numbered files, one at a time. An archive among them opens in place.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                GAME_PROVIDER,
+                "Copy the files through the shared placement and collision policy. A file whose numbered file is missing is left out, and the report names what is missing.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                GAME_PROVIDER,
+                "Read each selected file and compare its CRC-32. A test of the whole archive compares the MD5 of the blocks of data and of the file with the list, too.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: &[
+            feature(
+                F::ContentEncryption,
+                S::Unsupported,
+                &[],
+                "No encryption is known in this format.",
+            ),
+            feature(
+                F::HeaderEncryption,
+                S::Unsupported,
+                &[],
+                "The list is not encrypted.",
+            ),
+            feature(
+                F::SolidStreams,
+                S::Unsupported,
+                &[],
+                "Each file is stored on its own.",
+            ),
+            feature(
+                F::Volumes,
+                S::Partial,
+                &[],
+                "The numbered files are found by the name of the file with the list, in a folder or inside another archive.",
+            ),
+            feature(
+                F::Comments,
+                S::Unsupported,
+                &[],
+                "The format has no comments.",
+            ),
+            feature(
+                F::MetadataPreservation,
+                S::Partial,
+                &[],
+                "The format records no times or attributes, so files get the defaults of the file system.",
+            ),
+        ],
+        codecs: &[package_codec("stored", "Files as they are.")],
+        pending: &[],
+        boundary: "Versions 1 and 2. Other versions are refused by name. The signature of version 2 and hashes that are not MD5 are named and not compared. See [Game archives](game-archives.md#valve-vpk).",
+    },
     FormatRecord {
         id: "quake-pak",
         label: "Quake PAK and WAD",
@@ -5793,6 +5902,7 @@ pub const PREVIEW_HOSTS: &[PreviewHostRecord] = &[
             "mht",
             "mbox",
             "tnef",
+            "vpk",
             "binhex",
             "macbinary",
             "stuffit",

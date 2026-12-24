@@ -3243,6 +3243,65 @@
         {"id": 2, "path": "setup/data/small.txt", "kind": "file", "size": 12, "sha256": "10f0f99e01705ad0219241172f6629baa8aa68887403747fa9cc1a3611d53ebf"}
       ],
       "test": "verified"
+    },
+    {
+      "id": "vpk/v1",
+      "provider": "game-archives-rs",
+      "format": "vpk",
+      "source": "research/game-archives/fixtures/v1_dir.vpk",
+      "name": "v1_dir.vpk",
+      "sidecars": [
+        {"source": "research/game-archives/fixtures/v1_000.vpk", "name": "v1_000.vpk", "sha256": "1f8553fc0b7d0e6041f5fc6a1f4a8e78ecda35b1a2c2a60e56ac52fc1db539b0"},
+        {"source": "research/game-archives/fixtures/v1_001.vpk", "name": "v1_001.vpk", "sha256": "9620633c33f9a88dd8531e78083b9521617f166e402429ff636f00e58f85ef0f"}
+      ],
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/game-archives/make_fixtures.py"},
+      "input_sha256": "b8869d24344228fd123b28d16fbad4e74a9d98bd2d60e7d6cd76518d5c7419f2",
+      "expected_by": {"name": "vpk (Python)", "version": "1.4.0"},
+      "entries": [
+        {"id": 0, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 1, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "vpk/v2",
+      "provider": "game-archives-rs",
+      "format": "vpk",
+      "source": "research/game-archives/fixtures/v2_dir.vpk",
+      "name": "v2_dir.vpk",
+      "sidecars": [
+        {"source": "research/game-archives/fixtures/v2_000.vpk", "name": "v2_000.vpk", "sha256": "1f8553fc0b7d0e6041f5fc6a1f4a8e78ecda35b1a2c2a60e56ac52fc1db539b0"},
+        {"source": "research/game-archives/fixtures/v2_001.vpk", "name": "v2_001.vpk", "sha256": "9620633c33f9a88dd8531e78083b9521617f166e402429ff636f00e58f85ef0f"}
+      ],
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/game-archives/make_fixtures.py"},
+      "input_sha256": "d12bcb03acd491cdab376bb9df4ffec318fc804a08db5d8ee4a30714955b889c",
+      "expected_by": {"name": "vpk (Python)", "version": "1.4.0"},
+      "entries": [
+        {"id": 0, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 1, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "vpk/single",
+      "provider": "game-archives-rs",
+      "format": "vpk",
+      "source": "research/game-archives/fixtures/single.vpk",
+      "name": "single.vpk",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/game-archives/make_fixtures.py"},
+      "input_sha256": "eab999c038bf2c98cacc918cae673938d648a9916bf8e519cf5b1a39cccdbc60",
+      "expected_by": {"name": "vpk (Python)", "version": "1.4.0"},
+      "entries": [
+        {"id": 0, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 1, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "verified"
     }
   ],
   "negative": [
@@ -4739,6 +4798,70 @@
       "mutation": [{"set": {"offset": 1068, "hex": "0200"}}],
       "expect": {"operation": "detect", "error": "unsupported", "diagnosis": "other"},
       "note": "The header says that the archive has two volumes. It is refused by name."
+    },
+    {
+      "id": "vpk/v1/truncated",
+      "category": "truncated",
+      "from": "vpk/v1",
+      "mutation": [{"truncate": 100}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The list of files is cut. Its length in the header is longer than the file."
+    },
+    {
+      "id": "vpk/v1/corrupt_header",
+      "category": "corrupt_header",
+      "from": "vpk/v1",
+      "mutation": [{"set": {"offset": 44, "hex": "0000"}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The first record has no end mark."
+    },
+    {
+      "id": "vpk/v1/path_traversal",
+      "category": "path_traversal",
+      "from": "vpk/v1",
+      "mutation": [{"replace": {"from": "text", "to": "../x", "count": 1}}],
+      "expect": {"operation": "raw_extract", "error": "unsafe_entry_path"},
+      "note": "The folder text is renamed ../x."
+    },
+    {
+      "id": "vpk/v1/oversized_entry",
+      "category": "oversized_entry",
+      "from": "vpk/v1",
+      "max_entry_bytes": 10,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 10 bytes per entry."
+    },
+    {
+      "id": "vpk/v1/unsupported_method",
+      "category": "unsupported_method",
+      "from": "vpk/v1",
+      "mutation": [{"set": {"offset": 4, "hex": "03000000"}}],
+      "expect": {"operation": "detect", "error": "unsupported", "diagnosis": "other"},
+      "note": "The header says version 3, which nobody described. The format has no compression methods."
+    },
+    {
+      "id": "vpk/v1/duplicate_name",
+      "category": "duplicate_name",
+      "from": "vpk/v1",
+      "mutation": [
+        {"replace": {"from": "art", "to": "aaa", "count": 1}},
+        {"replace": {"from": "pixels", "to": "b/cccc", "count": 1}},
+        {"replace": {"from": "tga", "to": "wav", "count": 1}},
+        {"replace": {"from": "sound", "to": "aaa/b", "count": 1}},
+        {"replace": {"from": "tone", "to": "cccc", "count": 1}}
+      ],
+      "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 4},
+      "note": "Two files are named aaa/b/cccc.wav; both are listed."
+    },
+    {
+      "id": "vpk/v1/missing_volume",
+      "category": "missing_volume",
+      "from": "vpk/v1",
+      "source": "research/game-archives/fixtures/lonely_dir.vpk",
+      "source_sha256": "60993f2eea60470f229331cf409f2c8a719aeb9a877d35adbae6c229002bada2",
+      "name": "lonely_dir.vpk",
+      "expect": {"operation": "read_stream", "error": "unsupported", "listed": 4, "fails": ["text/readme.txt", "art/pixels.tga", "sound/tone.wav", "data/big.bin"]},
+      "note": "The numbered files are not there. The list opens, and each file names the one that it needs."
     }
   ],
   "not_applicable": [
@@ -4775,7 +4898,8 @@
     {"provider": "lha-rs", "category": "missing_volume", "reason": "LHA has no volumes. ZIP, TAR and AR exercise shared numbered split detection."},
     {"provider": "chm-rs", "category": "wrong_password", "reason": "CHM has no encryption."},
     {"provider": "chm-rs", "category": "missing_volume", "reason": "CHM has no volumes. ZIP, TAR and AR exercise shared numbered split detection."},
-    {"provider": "installshield-rs", "category": "wrong_password", "reason": "No password is known in the InstallShield files that ArcForge reads."}
+    {"provider": "installshield-rs", "category": "wrong_password", "reason": "No password is known in the InstallShield files that ArcForge reads."},
+    {"provider": "game-archives-rs", "category": "wrong_password", "reason": "No password is known in the game archives that ArcForge reads."}
   ],
   "writes": [
     {"id": "zip/manifest-inputs/create", "provider": "zip-rs", "format": "zip", "operation": "create", "create": {"writer": "zip"}, "readers": ["python:zipfile"]},

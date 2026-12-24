@@ -26,6 +26,8 @@ struct Folder(PathBuf);
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod arj_chm;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
+mod games;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 mod installers;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod installshield;

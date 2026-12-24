@@ -36,6 +36,8 @@ pub mod folder_index;
 pub mod folder_volume;
 mod free_space;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
+mod games;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 pub mod helper;
 mod inputs;
 #[cfg(not(arcforge_variant = "unpacker-free"))]

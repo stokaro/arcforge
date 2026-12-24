@@ -1,0 +1,293 @@
+//! Archives that games keep their files in: Valve VPK (#1023).
+//! `docs/game-archives.md` records the choices and the limits. Quake PAK and
+//! WAD files are views, in `views/game.rs`.
+
+use std::fmt;
+use std::sync::Arc;
+
+use super::registry::{ArchivePlacement, ArchiveProvider, OpenedArchive, ProviderSource};
+use super::source::{
+    Beside, HostFile, ReadMeter, ReadSource, Siblings, SidecarAccess, SourceSlice, SourceWindow,
+    name_of,
+};
+use super::zip_metadata::policy::EXTRACT_DEFAULT;
+use super::{
+    ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken,
+    FilenamePolicy, FormatCapabilities, MetadataOperation, MetadataPolicy, OpenPhase, OpenProgress,
+    OpenProgressSink, ProviderDescriptor,
+};
+
+mod table;
+#[cfg(test)]
+pub(in crate::archive) mod tests;
+mod vpk;
+
+use table::Opening;
+
+pub(crate) const PROVIDER: &str = "game-archives-rs";
+pub(crate) const VPK: &str = "vpk";
+
+/// The support record IDs of the compression methods.
+const STORED: &str = "stored";
+
+const POLICY: MetadataPolicy = MetadataPolicy::new(
+    MetadataOperation::Extract,
+    "Extract files with filesystem defaults. The archive records no times or attributes for them.",
+    &[EXTRACT_DEFAULT],
+);
+
+fn unsupported(reason: impl fmt::Display) -> ArchiveError {
+    ArchiveError::Unsupported(reason.to_string())
+}
+
+/// The format of a file that starts with `prefix`.
+fn format_of(prefix: &[u8]) -> Option<&'static str> {
+    vpk::recognizes(prefix).then_some(VPK)
+}
+
+/// The most that [`format_of`] looks at.
+const PREFIX: usize = 512;
+
+fn prefix_of(source: &dyn ReadSource) -> Result<Vec<u8>, ArchiveError> {
+    let mut prefix = vec![0; PREFIX];
+    let mut read = 0;
+    while read < PREFIX {
+        match source.read_at(read as u64, &mut prefix[read..])? {
+            0 => break,
+            count => read += count,
+        }
+    }
+    prefix.truncate(read);
+    Ok(prefix)
+}
+
+fn open(opening: Opening<'_>) -> Result<OpenedArchive, ArchiveError> {
+    opening.cancel.check()?;
+    opening.selected.check_unchanged()?;
+    opening
+        .progress
+        .report(OpenProgress::bytes(OpenPhase::Reading, 0, None));
+    let prefix = prefix_of(&*opening.selected)?;
+    opening.meter.add(prefix.len() as u64);
+    match format_of(&prefix) {
+        Some(_) => vpk::open(opening),
+        None => Err(unsupported("This is not a game archive.")),
+    }
+}
+
+fn variant(id: &str, label: &str, extension: &str, codecs: &[&str]) -> FormatCapabilities {
+    let codecs: Vec<String> = codecs.iter().map(|&codec| codec.into()).collect();
+    FormatCapabilities {
+        id: id.into(),
+        label: label.into(),
+        extension: extension.into(),
+        operations: vec![
+            ArchiveCapability::List,
+            ArchiveCapability::Info,
+            ArchiveCapability::Preview,
+            ArchiveCapability::Extract,
+            ArchiveCapability::Test,
+            ArchiveCapability::Hash,
+            ArchiveCapability::ReinterpretNames,
+        ],
+        preview_compression: codecs.clone(),
+        extraction_compression: codecs,
+        write_compression: Vec::new(),
+        write_encryption: Vec::new(),
+        encrypted_content: false,
+        encrypted_headers: false,
+        multi_disk: false,
+        solid_streams: false,
+        metadata_policies: vec![POLICY],
+        write: false,
+    }
+}
+
+pub(crate) struct GameProvider;
+
+impl ArchiveProvider for GameProvider {
+    fn descriptor(&self) -> ProviderDescriptor {
+        ProviderDescriptor {
+            id: PROVIDER.into(),
+            version: env!("CARGO_PKG_VERSION").into(),
+            variants: vec![FormatCapabilities {
+                multi_disk: true,
+                ..variant(VPK, "Valve VPK", "vpk", &[STORED])
+            }],
+        }
+    }
+
+    fn recognizes(&self, prefix: &[u8]) -> bool {
+        format_of(prefix).is_some()
+    }
+
+    fn recognized_format(&self, _name: &str, prefix: &[u8]) -> Option<String> {
+        format_of(prefix).map(Into::into)
+    }
+
+    fn needs_sidecars(&self, format: &str) -> bool {
+        format == VPK
+    }
+    fn reads_siblings(&self) -> bool {
+        true
+    }
+    fn reads_windows(&self) -> bool {
+        true
+    }
+    fn meters_reads(&self) -> bool {
+        true
+    }
+    fn reads_lent(&self) -> bool {
+        true
+    }
+
+    fn open(
+        &self,
+        source: ProviderSource,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        self.open_with_progress(
+            source,
+            policy,
+            limits,
+            cancel,
+            password,
+            &OpenProgressSink::default(),
+        )
+    }
+
+    fn open_with_progress(
+        &self,
+        source: ProviderSource,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        cancel.check()?;
+        let meter = source.meter.clone();
+        let host = HostFile::from_open(source.path, source.file, None, true)?;
+        self.open_lent(
+            Arc::new(host),
+            &meter,
+            policy,
+            limits,
+            cancel,
+            password,
+            progress,
+        )
+    }
+
+    fn open_window(
+        &self,
+        source: ProviderSource,
+        window: SourceWindow,
+        meter: &ReadMeter,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        cancel.check()?;
+        let host = HostFile::from_open(source.path, source.file, None, true)?;
+        let slice = SourceSlice::new(Arc::new(host), window.start(), window.len())?;
+        self.open_lent(
+            Arc::new(slice),
+            meter,
+            policy,
+            limits,
+            cancel,
+            password,
+            progress,
+        )
+    }
+
+    fn open_lent(
+        &self,
+        source: Arc<dyn ReadSource>,
+        meter: &ReadMeter,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        _password: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        let name = name_of(&*source);
+        open(Opening {
+            selected: source,
+            name: &name,
+            beside: Beside::Alone,
+            meter,
+            before: meter.total(),
+            policy,
+            limits,
+            cancel,
+            progress,
+        })
+    }
+
+    fn open_with_siblings(
+        &self,
+        source: Arc<dyn ReadSource>,
+        siblings: &Siblings<'_>,
+        meter: &ReadMeter,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        open(Opening {
+            selected: source,
+            name: siblings.name(),
+            beside: Beside::Archive(siblings),
+            meter,
+            before: meter.total(),
+            policy,
+            limits,
+            cancel,
+            progress,
+        })
+    }
+
+    fn open_with_sidecars(
+        &self,
+        source: ProviderSource,
+        _placement: ArchivePlacement,
+        sidecars: Option<&SidecarAccess>,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<Option<OpenedArchive>, ArchiveError> {
+        cancel.check()?;
+        let Some(access) = sidecars else {
+            return self
+                .open_with_progress(source, policy, limits, cancel, password, progress)
+                .map(Some);
+        };
+        let ProviderSource { path, file, meter } = source;
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let (selected, beside) = Beside::selected(&path, file, access)?;
+        open(Opening {
+            selected,
+            name: &name,
+            beside,
+            meter: &meter,
+            before: meter.total(),
+            policy,
+            limits,
+            cancel,
+            progress,
+        })
+        .map(Some)
+    }
+}

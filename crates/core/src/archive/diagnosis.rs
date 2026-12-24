@@ -18,7 +18,7 @@ const TAIL: u64 = 22 + u16::MAX as u64;
 /// What ArcForge opens, for a file it does not: a family for every format
 /// record that offers to list.
 const OPENED: &str = if EVERY_FORMAT {
-    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA and LZH archives, StuffIt archives, ARJ archives, CHM help files, InstallShield cabinets, InstallShield 3 archives, OLE compound files, MSI and MSM databases, NSIS, Inno Setup, InstallShield, install4j, Wise and CreateInstall installers, PE resources, object files, Intel HEX records, UEFI firmware files, Quake PAK and WAD files, files attached to PDF documents, disk images, Windows images (WIM and ESD), saved mail and mailboxes, classic Mac files (BinHex, MacBinary and AppleSingle), DEB, RPM and macOS installer packages, and single compressed files."
+    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA and LZH archives, StuffIt archives, ARJ archives, CHM help files, InstallShield cabinets, InstallShield 3 archives, OLE compound files, MSI and MSM databases, NSIS, Inno Setup, InstallShield, install4j, Wise and CreateInstall installers, PE resources, object files, Intel HEX records, UEFI firmware files, Quake PAK and WAD files, Valve VPK archives, files attached to PDF documents, disk images, Windows images (WIM and ESD), saved mail and mailboxes, classic Mac files (BinHex, MacBinary and AppleSingle), DEB, RPM and macOS installer packages, and single compressed files."
 } else {
     "ArcForge Unpacker Free opens ZIP archives and TAR archives compressed with gzip (.tar.gz and .tgz)."
 };
@@ -564,6 +564,7 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "Intel HEX" => "ihex",
         "UEFI firmware" => "uefi",
         "Quake PAK" | "Quake WAD2" | "GoldSrc WAD3" => "quake-pak",
+        "Valve VPK" => "vpk",
         "MBR partition table" => "mbr",
         "GUID partition table" => "gpt",
         "Apple partition map" => "apm",
@@ -854,6 +855,7 @@ fn recognize(head: &[u8]) -> Content {
         (b"ITSF", "CHM"),
         (b"LZIP", "lzip"),
         (b"\xed\xab\xee\xdb", "RPM"),
+        (b"\x34\x12\xaa\x55", "Valve VPK"),
     ];
     if let Some((_, format)) = archive.iter().find(|(signature, _)| starts(signature)) {
         return Content::Archive(format);
@@ -1000,6 +1002,7 @@ mod tests {
             (&b"PACK\x0c\0\0\0\x40\0\0\0"[..], "Quake PAK"),
             (b"WAD2\x01\0\0\0\x0c\0\0\0", "Quake WAD2"),
             (b"WAD3\x01\0\0\0\x0c\0\0\0", "GoldSrc WAD3"),
+            (b"\x34\x12\xaa\x55\x02\0\0\0\x40\0\0\0", "Valve VPK"),
         ] {
             let problem = "the directory is cut short".to_owned();
             assert_eq!(
@@ -1214,6 +1217,7 @@ mod tests {
                 "ihex" => "Intel HEX records",
                 "uefi" => "UEFI firmware files",
                 "quake-pak" => "Quake PAK and WAD files",
+                "vpk" => "Valve VPK archives",
                 "pdf" => "files attached to PDF documents",
                 "mbr" | "gpt" | "apm" | "raw-disk" | "fat" | "exfat" | "ntfs" | "ext2" | "ext3"
                 | "ext4" | "hfs" | "hfsplus" | "hfsx" | "apfs" | "apfs-snapshots" | "vdi"
