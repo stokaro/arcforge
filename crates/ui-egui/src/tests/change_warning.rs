@@ -7,6 +7,13 @@ use super::super::change_warning;
 use super::super::lifecycle::NativeAlert;
 use super::*;
 
+/// Windows writes commands in sentence case.
+const SAVE_AS: &str = if cfg!(windows) {
+    "Save as…"
+} else {
+    "Save As…"
+};
+
 const NOTE: &str = "“app.asar” belongs to an app. The app or the system can compare it with a stored checksum or signature, and ArcForge cannot update those. Keep a copy of the original file, so that you can put it back.";
 
 /// An archive that `@electron/asar` wrote, opened from a folder of its own.
@@ -101,7 +108,7 @@ fn the_first_save_over_the_archive_of_an_app_asks_and_later_ones_do_not() {
     assert_eq!(alert.question, "The app might not open after this change");
     assert_eq!(alert.detail, NOTE);
     let labels: Vec<_> = alert.actions.iter().map(|action| &*action.label).collect();
-    assert_eq!(labels, ["Save", "Save As…"]);
+    assert_eq!(labels, ["Save", SAVE_AS]);
     assert_eq!(alert.default_label(), "Cancel");
     assert_eq!(alert.kind, crate::AlertKind::Warning);
     assert!(workspace.saving.is_none() && workspace.current.is_none());
@@ -439,7 +446,7 @@ fn the_capture_scene_asks_and_cancel_leaves_the_archive() {
     };
     assert_eq!(ready.archive_name, "app.asar");
     assert_eq!(ready.alert.detail, NOTE);
-    assert_eq!(ready.alert.actions, ["Save", "Save As…"]);
+    assert_eq!(ready.alert.actions, ["Save", SAVE_AS]);
     assert_eq!(ready.alert.default_button, "Cancel");
     assert!(workspace.capture_pending_alert().is_some());
 

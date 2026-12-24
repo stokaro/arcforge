@@ -373,6 +373,7 @@ pub(super) fn verify_app_archive(directory: &Path) -> Result<String> {
 /// Scene 164: the alert has the text of #1039, and Return chooses Cancel.
 pub(super) fn validate_change_alert(value: &Value) -> Result<()> {
     let alert = &value["change_alert"];
+    let save_as = super::os_case(value["os"].as_str().unwrap_or_default(), "Save As…");
     if value["archive_open"] == true
         && value["archive_name"] == APP_ARCHIVE.1
         && value["snapshot_id"]
@@ -383,7 +384,7 @@ pub(super) fn validate_change_alert(value: &Value) -> Result<()> {
         && alert["detail"]
             == "“app.asar” belongs to an app. The app or the system can compare it with a stored checksum or signature, and ArcForge cannot update those. Keep a copy of the original file, so that you can put it back."
         && alert["kind"] == "warning"
-        && alert["actions"] == json!(["Save", "Save As…"])
+        && alert["actions"] == json!(["Save", save_as])
         && alert["default_button"] == "Cancel"
     {
         Ok(())
@@ -1234,7 +1235,7 @@ mod tests {
                 "question": "The app might not open after this change",
                 "detail": "“app.asar” belongs to an app. The app or the system can compare it with a stored checksum or signature, and ArcForge cannot update those. Keep a copy of the original file, so that you can put it back.",
                 "kind": "warning",
-                "actions": ["Save", "Save As…"],
+                "actions": ["Save", "Save as…"],
                 "default_button": "Cancel",
             },
         });

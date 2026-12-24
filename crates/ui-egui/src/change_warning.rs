@@ -41,7 +41,7 @@ impl PendingSave {
                     access_key: 'S',
                 },
                 AlertAction {
-                    label: "Save As…".into(),
+                    label: super::new_archive::platform_case("Save As…").into(),
                     access_key: 'A',
                 },
             ],
