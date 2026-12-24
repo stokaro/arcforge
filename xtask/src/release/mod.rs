@@ -1145,12 +1145,22 @@ pub(crate) fn run_bounded(
     name: &str,
     command: &mut Command,
 ) -> Result<(ExitStatus, Vec<u8>, Vec<u8>)> {
+    run_bounded_with(directory, name, command, Stdio::null())
+}
+
+/// [`run_bounded`] with something to read.
+pub(crate) fn run_bounded_with(
+    directory: &Path,
+    name: &str,
+    command: &mut Command,
+    input: Stdio,
+) -> Result<(ExitStatus, Vec<u8>, Vec<u8>)> {
     let stdout_path = directory.join(format!("{name}.stdout"));
     let stderr_path = directory.join(format!("{name}.stderr"));
     let description = format!("{:?} {:?}", command.get_program(), command.get_args());
     let mut child = command
         .current_dir(directory)
-        .stdin(Stdio::null())
+        .stdin(input)
         .stdout(File::create(&stdout_path)?)
         .stderr(File::create(&stderr_path)?)
         .spawn()?;

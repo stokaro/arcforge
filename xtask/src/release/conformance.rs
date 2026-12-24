@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::Instant;
 
 use serde_json::{Value, json};
@@ -85,6 +85,8 @@ pub(crate) struct Reference {
     pub source: String,
     pub bytes: Vec<u8>,
     sidecars: Vec<(String, Vec<u8>)>,
+    /// What `test` and `extract` read from standard input.
+    password: Option<String>,
     pub provider: &'static str,
     pub format: String,
     /// The program that wrote it, with its version.
@@ -379,6 +381,7 @@ fn tar_references() -> Result<Vec<Reference>> {
                 source: format!("{TAR_CORPUS_PATH}#{name}"),
                 bytes: decode_hex(hex)?,
                 sidecars: Vec::new(),
+                password: None,
                 provider: "tar-rs",
                 format: (*format).to_owned(),
                 creator: String::new(),
@@ -450,6 +453,7 @@ fn stream_references() -> Result<Vec<Reference>> {
                 source: format!("{STREAM_CORPUS_PATH}#{row}"),
                 bytes: decode_hex(hex)?,
                 sidecars: Vec::new(),
+                password: None,
                 provider: "stream-rs",
                 format: format.to_owned(),
                 label: row.rsplit('/').next().unwrap_or(row).to_owned(),
@@ -525,6 +529,7 @@ fn rar_references() -> Result<Vec<Reference>> {
             source: RAR5_PATH.into(),
             bytes: decode_hex(RAR5_HEX)?,
             sidecars: Vec::new(),
+            password: None,
             provider: "rars",
             format: "rar".into(),
             creator: String::new(),
@@ -540,6 +545,7 @@ fn rar_references() -> Result<Vec<Reference>> {
             source: RAR7_PATH.into(),
             bytes: decode_hex(RAR7_HEX)?,
             sidecars: Vec::new(),
+            password: None,
             provider: "rars",
             format: "rar".into(),
             creator: String::new(),
@@ -1335,6 +1341,7 @@ fn manifest_reference(fixture: &Value, source: &str, bytes: Vec<u8>) -> Result<R
         source: source.to_owned(),
         bytes,
         sidecars: Vec::new(),
+        password: None,
         provider,
         format: format.to_owned(),
         creator: String::new(),
@@ -1407,6 +1414,7 @@ fn cabinet_set_references() -> Result<Vec<Reference>> {
             label: label.to_owned(),
             bytes,
             sidecars: parts,
+            password: None,
             provider: "cab-rs",
             format: "cab".to_owned(),
             creator: format!("Windows MakeCab {version}"),
@@ -1463,6 +1471,7 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
         let input = file_backed(source)?;
         let mut reference = manifest_reference(fixture, source, input)?;
         reference.sidecars = sidecars(fixture, source)?;
+        reference.password = fixture["password"].as_str().map(Into::into);
         references.push(reference);
     }
     // Each packaged read uses the same bytes and creator as the manifest.
@@ -1626,15 +1635,31 @@ impl Cli<'_> {
     /// Run the packaged CLI with an empty `PATH`, so no helper program can
     /// stand in for a bundled backend.
     fn run(&mut self, arguments: &[&str], expected: i32) -> Result<Output> {
+        self.run_with(arguments, None, expected)
+    }
+
+    /// `password` goes to the standard input.
+    fn run_with(
+        &mut self,
+        arguments: &[&str],
+        password: Option<&str>,
+        expected: i32,
+    ) -> Result<Output> {
         self.sequence += 1;
+        let name = format!("case-{:03}", self.sequence);
+        let input = match password {
+            Some(password) => {
+                let path = self.work.join(format!("{name}.stdin"));
+                fs::write(&path, format!("{password}\n"))?;
+                Stdio::from(fs::File::open(path)?)
+            }
+            None => Stdio::null(),
+        };
         let mut command = Command::new(&self.program);
         command.env("PATH", "").args(arguments);
         let started = Instant::now();
-        let (status, stdout, stderr) = super::run_bounded(
-            self.work,
-            &format!("case-{:03}", self.sequence),
-            &mut command,
-        )?;
+        let (status, stdout, stderr) =
+            super::run_bounded_with(self.work, &name, &mut command, input)?;
         let milliseconds = started.elapsed().as_millis();
         let code = status.code().unwrap_or(-1);
         if code != expected || !stderr.is_empty() {
@@ -1707,8 +1732,16 @@ pub(crate) fn run(bundle: &Path, cli: &str) -> Result<Run> {
                     arguments.extend(["--entry", id.as_str()]);
                 }
             }
+            // Every list of files is readable without the password.
+            let password = reference
+                .password
+                .as_deref()
+                .filter(|_| operation != "list");
+            if password.is_some() {
+                arguments.push("--password-stdin");
+            }
             let output = runner
-                .run(&arguments, case.exit_code)
+                .run_with(&arguments, password, case.exit_code)
                 .map_err(|error| format!("{}: {error}", context(operation)))?;
             let record = case_record(case, &arguments, &output, &reference.creator);
             let value: Value = serde_json::from_slice(&output.stdout)?;

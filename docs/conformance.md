@@ -35,6 +35,8 @@ The `explicit` entry point passes the fixture's format through Open As.
 These cases exercise listing and reading without claiming automatic detection.
 `unwritten` lists members an
 extraction never writes under their own name, with the documented rule.
+`password` is the password of a fixture that has one. The packaged checks
+give it to `afc` on standard input.
 `sidecars` lists the files a fixture names and needs beside it, such as the
 BIN file of a CUE sheet: each has a source, the name it is written under
 and its SHA-256, and a sidecar whose bytes differ fails the fixture. A
