@@ -13,7 +13,7 @@ description = "Research harness for evaluating rars as ArcForge's RAR provider (
 
 [dependencies]
 # The commit the product pins; `cargo xtask rars-pin` keeps them equal.
-rars = { package = "arcforge-rars", version = "=0.13.3", git = "https://github.com/stokaro/rars", rev = "62dd0719afac1d5cbf7a18bc34e8bb6ccbfcdfe2" }
+rars = { package = "arcforge-rars", version = "=0.13.6", git = "https://github.com/stokaro/rars", rev = "8aa7c93bfa3731edbe99ed78d66e839bda46710b" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"

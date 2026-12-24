@@ -104,14 +104,14 @@ fn each_level_packs_what_it_packed() {
         (
             1,
             false,
-            87535,
-            "68e10878ec92555124c2cafdeb30a31a5d050033c16ad3faf97303485f8a2d33",
+            87480,
+            "f4c0f7ec7bd18459d8e71069d0ec237dd4643f6c0f26ea740b7ee5ff81981e5e",
         ),
         (
             1,
             true,
-            87548,
-            "220e140767251593db0e4c167cb483e71bc7170dbd00bf4970be158e40e292f4",
+            87493,
+            "25d3d8fd01e29a0b6df79d7143fc5c9fedceaffc90f891a20d08c0ce74e42d07",
         ),
         (
             2,
@@ -152,26 +152,26 @@ fn each_level_packs_what_it_packed() {
         (
             5,
             false,
-            66744,
-            "1c8ff810dca04e12b2ea92c80abe20893cdf45413443098362ba6f57aa6feabb",
+            66728,
+            "64f9e83d5c5946d8ae27df58c2f6e59e593479978fbe02e01341955e4e8d7492",
         ),
         (
             5,
             true,
             66851,
-            "910c106812979a9f83eea9de3175bd1cff7e7d477159b7c4ad5be78499837f6d",
+            "aca7f2520fbfac5a32be15987676da5916b2a053deea8d7e7d6a2e53743b73d1",
         ),
         (
             6,
             false,
-            64508,
-            "7b5dab72bf920ce11e29508643ead2a3c526543964cfe93b2937b3a7e26fdd26",
+            64557,
+            "94f478273b4a4028ac4630f7a480a9a86c3e8c250951213071873a8bbecf8621",
         ),
         (
             6,
             true,
-            64601,
-            "a00b251f4bedc3085fb8346938bab352f7794ed359329c12d1563fb8f8920071",
+            64621,
+            "4588fbd0ebfedfdf13eb71d0da9bb93ab147992bbc3a7a20ec5906bbe8a709da",
         ),
     ];
     let found: Vec<_> = LEVELS
@@ -224,13 +224,12 @@ fn the_table_sets_every_knob_rars_has() {
             "optimal_parse",
             "nice_match_length",
             "parse_passes",
-            "seeded_pricing",
             "greedy",
+            "sparse_rows",
+            "short_matches",
             "tree_impatience",
             "long_chains",
             "whole_member_shortest_path",
-            "side_by_side",
-            "side_by_side_runs",
             "screening",
         ]
     );

@@ -48,49 +48,55 @@ struct Rar5Level {
     filter_search: bool,
     candidates: usize,
     greedy: bool,
+    /// Whether greedy matching over a window of 1 MiB or more searches rows
+    /// it fills sparsely.
+    sparse_rows: bool,
+    /// Whether matching looks for matches of two and three bytes. Long
+    /// chains and a shortest path priced once take none either way.
+    short_matches: bool,
     lazy: bool,
     lookahead: usize,
     shortest_path: bool,
     nice: usize,
     passes: usize,
-    seeded_pricing: bool,
     tree_impatience: u8,
     long_chains: bool,
     /// With long chains: the nice length and screening lookahead of the
     /// shortest path a whole member takes where its samples favor it.
     whole_member: Option<(usize, usize)>,
-    side_by_side: bool,
-    side_by_side_runs: bool,
 }
 
 const MIB: u64 = 1 << 20;
 
-/// Greedy matching over short chains, without filters.
+/// Greedy matching over short chains, or sparse rows, without filters.
+/// Looking for matches of two and three bytes would take a fifth to a third
+/// more time here; it packs binaries 2 percent smaller, and text no smaller.
 const FASTEST: Rar5Level = Rar5Level {
     method: 1,
     dictionary: MIB,
     filter_search: false,
     candidates: 4,
     greedy: true,
+    sparse_rows: true,
+    short_matches: false,
     lazy: false,
     lookahead: 2,
     shortest_path: false,
     nice: 512,
     passes: 3,
-    seeded_pricing: false,
     tree_impatience: 0,
     long_chains: false,
     whole_member: None,
-    side_by_side: false,
-    side_by_side_runs: false,
 };
 
-/// Lazy matching two bytes ahead; rars walks these chains as rows.
+/// Lazy matching two bytes ahead; rars walks these chains as rows. Matches
+/// of two and three bytes would make text and x86 code larger here too.
 const FAST: Rar5Level = Rar5Level {
     method: 2,
     filter_search: true,
     candidates: 8,
     greedy: false,
+    sparse_rows: false,
     lazy: true,
     ..FASTEST
 };
@@ -100,6 +106,7 @@ const FAST: Rar5Level = Rar5Level {
 const NORMAL: Rar5Level = Rar5Level {
     method: 3,
     dictionary: 4 * MIB,
+    short_matches: true,
     lookahead: 1,
     nice: 128,
     passes: 1,
@@ -109,12 +116,12 @@ const NORMAL: Rar5Level = Rar5Level {
     ..FAST
 };
 
-/// The shortest path priced once, with members searched side by side.
+/// The shortest path priced once.
 const GOOD: Rar5Level = Rar5Level {
     method: 4,
     dictionary: 4 * MIB,
     candidates: 12,
-    lazy: true,
+    short_matches: true,
     lookahead: 2,
     shortest_path: true,
     nice: 64,
@@ -122,17 +129,18 @@ const GOOD: Rar5Level = Rar5Level {
     tree_impatience: 1,
     long_chains: false,
     whole_member: None,
-    side_by_side_runs: true,
     ..FAST
 };
 
-/// More candidates and a pass priced against a quick parse.
+/// More candidates, and one pass priced from a quick walk. Looking for
+/// matches of two and three bytes would take a sixth more time here.
 const BEST: Rar5Level = Rar5Level {
     method: 5,
     dictionary: 8 * MIB,
     candidates: 14,
+    short_matches: false,
     nice: 128,
-    seeded_pricing: true,
+    passes: 2,
     ..GOOD
 };
 
@@ -143,9 +151,7 @@ const SMALLEST: Rar5Level = Rar5Level {
     candidates: 128,
     nice: 512,
     passes: 5,
-    seeded_pricing: false,
     tree_impatience: 0,
-    side_by_side_runs: false,
     ..GOOD
 };
 
@@ -159,17 +165,16 @@ impl Rar5Level {
             .with_filter_search(self.filter_search)
             .with_match_candidates(self.candidates)
             .with_greedy(self.greedy)
+            .with_sparse_rows(self.sparse_rows)
+            .with_short_matches(self.short_matches)
             .with_lazy_matching(self.lazy)
             .with_lazy_lookahead(self.lookahead)
             .with_shortest_path(self.shortest_path)
             .with_nice_match_length(self.nice)
             .with_parse_passes(self.passes)
-            .with_seeded_pricing(self.seeded_pricing)
             .with_tree_impatience(self.tree_impatience)
             .with_long_chains(self.long_chains)
             .with_whole_member_shortest_path(self.whole_member)
-            .with_side_by_side(self.side_by_side)
-            .with_side_by_side_runs(self.side_by_side_runs)
             .with_screening(Some(SCREENING)))
     }
 }
