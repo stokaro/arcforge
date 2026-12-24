@@ -3,13 +3,22 @@
     python3 make_unity.py FIXTURES OUT
 
 FIXTURES is the folder with the bundles of make_fixtures.py. UnityPy 1.25.4
-writes the UnityFS bundles here. The rest it only reads.
+writes the UnityFS bundles here. The rest it only reads. It has no Zstandard, so
+it gets that from zstandard 0.26.0, which is the library of Zstandard itself.
 """
 import struct
 import sys
 from pathlib import Path
 
 import UnityPy
+import zstandard
+from UnityPy.helpers import CompressionHelper
+
+ZSTD = 5
+CompressionHelper.COMPRESSION_MAP[ZSTD] = zstandard.ZstdCompressor(level=19).compress
+# Small blocks, so that the files are in more than one.
+CompressionHelper.COMPRESSION_CHUNK_SIZE_MAP[ZSTD] = 2048
+UnityPy.config.FALLBACK_UNITY_VERSION = "6000.0.0f1"
 
 fixtures, out = map(Path, sys.argv[1:])
 
@@ -28,6 +37,10 @@ bundle("unityfs-v8.bundle", 8, "2022.3.10f1", (0x2C3, 3), True)
 bundle("unityfs-v7.bundle", 7, "2020.3.48f1", (0x43, 1), True)
 # Some games have version 6 with the alignment of version 7.
 bundle("unityfs-v6-aligned.bundle", 6, "2019.4.20f1", (0x43, 2), True)
+
+# Version 8 without the version of Unity, as in the archive that Unity packed
+# with Zstandard. Here the list has this method too.
+bundle("unityfs-zstd.bundle", 8, "0.0.0", (0x245, ZSTD), True)
 
 # Two levels: a game could start after 100 bytes. The header gets 8 bytes more.
 old = (fixtures / "old.unity3d").read_bytes()

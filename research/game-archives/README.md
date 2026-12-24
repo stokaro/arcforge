@@ -69,7 +69,7 @@ them at the paths it names.
 | vgio | 1.3.0 | MIT | PAK, WAD2, BSP 29 |
 | vpk (Python) | 1.4.0 | MIT | VPK |
 | srctools | 2.7.0 | MIT (package metadata) | VPK, VBSP |
-| UnityPy | 1.25.4 | MIT | UnityFS, UnityRaw, UnityWeb |
+| UnityPy | 1.25.4 | MIT | UnityFS, UnityRaw, UnityWeb. For Zstandard with zstandard 0.26.0, BSD-3-Clause |
 | Ren'Py | 8.3.4 | MIT | RPA |
 | unrpa | 2.3.0 | GPL-3.0 | RPA |
 | x4cat | `62148b0` | MIT | X4 catalogs |
@@ -105,7 +105,7 @@ Unity's own test files, from [UnityDataTools](https://github.com/Unity-Technolog
 | `LeadingEdgeBuilds/AssetBundlesLz4/scenes` | `633f0c9712e177203011aa0bb4f657abb2a4c2f577fb087d104b28e0c8e94c0e` |
 | `LeadingEdgeBuilds/AssetBundles/scenes` | `386049e6e550df15efbd17fc7ea16c68cb4caa1cd4967fc764faeb11428cbac3` |
 | `WebBundles/HelloWorld.data` | `2b2abb879ab0983f2469f45a5b0827bfa8f354c9b08738795065aa7f601d3201` |
-| `contentdirectory-zstd/content0.archive`, which is only used to see that ArcForge refuses it | `08ad8f69e38fcc721cb4e03822f65bb77e6ab2173e189fa066d30acb3f80a802` |
+| `contentdirectory-zstd/content0.archive`, with a block of Zstandard | `08ad8f69e38fcc721cb4e03822f65bb77e6ab2173e189fa066d30acb3f80a802` |
 
 [ValvePak](https://github.com/ValveResourceFormat/ValvePak) `c3add494`, folder
 `ValvePak/ValvePak.Test/Files`. The repository is MIT, but some files hold

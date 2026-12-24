@@ -122,7 +122,7 @@ generator's input; the fixture column says which. `candidate not run`,
 | UnityFS 6, 7, 8: stored, LZ4, LZMA | `UnityFS` 00 at 0 | Own reader. UnityPy 1.25.4, MIT, as reference | 3 generated bundles equal the input and UnityPy; 9 real ones (Unity 2017.4 to 6000.7) equal UnityPy | prototype works | Slice 10 |
 | UnityFS 9 (Unity 7000 beta) | same, 9 at 8 | Own reader. UnityPy 1.25.4 fails on LZ4 and lists nothing for LZMA | `unityfs-v9.bundle` equals the input. A real build as LZ4 and as LZMA gives the same 4 files | prototype works | Slice 10; check again when Unity 7000 is final |
 | UnityFS with LZHAM | codec 4 | none | none | no fixture | Slice 10 refuses it |
-| UnityFS with Zstandard | codec 5 | none | `contentdirectory-zstd/content0.archive` of UnityDataTools | not read | Slice 10 refuses it |
+| UnityFS with Zstandard | codec 5 | `ruzstd` 0.9.1, MIT, already in ArcForge | `contentdirectory-zstd/content0.archive` of UnityDataTools | not in the prototype | Read since #1036 |
 | UnityFS, Unity China encryption | block flag 100 (hex) and a header | UnityPy reads it with a key | none | no fixture | Slice 16 |
 | UnityRaw, UnityWeb 1 to 3 | `UnityRaw`, `UnityWeb` at 0 | Own reader | `old.unityraw`, `old.unity3d` (version 3) equal the input and UnityPy | prototype works | Slice 10 |
 | `UnityWebData1.0` (`.data` of web builds) | that text at 0, often inside gzip or Brotli | Own reader | Real `HelloWorld.data`: 6 files; the bundle in it equals UnityPy | prototype works | Slice 10 |
@@ -293,7 +293,9 @@ with flag 2; in 1 and older 2 from the start of the whole file. Godot 4.0 writes
 - From version 7 the header is aligned to 16 bytes. UnityPy also does this for
   version 6 from Unity 2019.4.15 on; no real sample has it.
 - Unity's own test files have a bundle of version 8 with block method 5, which is
-  Zstandard. UnityPy 1.25.4 does not read it.
+  Zstandard. It has 27,177 bytes in one block, and the frame has the size but no
+  checksum. UnityPy 1.25.4 has no decoder for it, but it reads the file with
+  one from outside. How Unity divides more data into blocks is not known.
 - The entries are serialized files and their `.resS` and `.resource` data. That
   is the raw export. Textures, sounds and meshes need the serialized-file reader
   and a codec each, with their own fixtures and checks.

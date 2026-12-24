@@ -704,6 +704,11 @@ const ENGINE_DEPENDENCIES: &[Dependency] = &[
         version: "0.27.0+arcforge",
         features: &["std", "xz"],
     },
+    Dependency {
+        name: "ruzstd",
+        version: "0.9.1",
+        features: &["std", "hash"],
+    },
 ];
 
 /// The parser and the codecs are in ArcForge (docs/wim.md). These compare the
@@ -6288,9 +6293,13 @@ pub const RECORDS: &[FormatRecord] = &[
                 "Blocks of LZ4 and LZ4HC, 128 KiB each in the files of Unity.",
             ),
             package_codec("lzma", "One block for all files in the bundles of Unity."),
+            package_codec(
+                "zstd",
+                "Blocks of Zstandard, in test files of the newest Unity.",
+            ),
         ],
         pending: &[],
-        boundary: "UnityFS 6 to 9, UnityRaw and UnityWeb 1 to 3, and UnityWebData 1.0. The files are Unity's own: ArcForge does not list the objects in them and does not convert pictures, sounds and models. LZHAM and Zstandard blocks and the encryption of Unity China are refused by name. ArcForge registers no file type. See [Game engine archives](game-engines.md#unity).",
+        boundary: "UnityFS 6 to 9, UnityRaw and UnityWeb 1 to 3, and UnityWebData 1.0. The files are Unity's own: ArcForge does not list the objects in them and does not convert pictures, sounds and models. LZHAM blocks and the encryption of Unity China are refused by name. ArcForge registers no file type. See [Game engine archives](game-engines.md#unity).",
     },
     FormatRecord {
         id: "zanzarah",

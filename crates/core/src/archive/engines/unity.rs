@@ -5,11 +5,12 @@
 //! (MIT), read as a description, and Unity's own test files.
 
 use std::collections::BTreeSet;
-use std::io::{BufReader, Read};
+use std::io::{self, BufReader, Chain, Cursor, Read};
 use std::ops::Range;
 use std::sync::Arc;
 
 use lzma_rust2::LzmaReader;
+use ruzstd::decoding::{BlockDecodingStrategy, FrameDecoder};
 
 use super::{
     Archive, BudgetReader, CHUNK, Checked, Fields, Kind, List, MAX_NAME, Member, Opening, STORED,
@@ -20,8 +21,10 @@ use crate::archive::members::fields::Subject;
 use crate::archive::members::forward::Forward;
 use crate::archive::registry::OpenedArchive;
 use crate::archive::source::SourceWindow;
-use crate::archive::stream::{lzma_lc_lp, lzma_memory};
-use crate::archive::{ArchiveError, FormatDetail, NameResolution};
+use crate::archive::stream::{DecodeBudget, StreamFormat, lzma_lc_lp, lzma_memory, read_facts};
+use crate::archive::{
+    ArchiveError, CancellationToken, DecoderMemory, FormatDetail, NameResolution,
+};
 
 const NAME: &str = "Unity bundle";
 const SUBJECT: Subject = Subject {
@@ -30,6 +33,7 @@ const SUBJECT: Subject = Subject {
 };
 pub(super) const LZ4: &str = "lz4";
 pub(super) const LZMA: &str = "lzma";
+pub(super) const ZSTD: &str = "zstd";
 
 const FS: &[u8] = b"UnityFS\0";
 const RAW: &[u8] = b"UnityRaw\0";
@@ -53,8 +57,15 @@ const BLOCK_ENCRYPTED: u16 = 0x100;
 const LZMA_HEAD: u64 = 5;
 /// The older bundles have the size of the data after them.
 const OLD_LZMA_HEAD: u64 = 13;
+/// The signature of a Zstandard frame, its flags and its window.
+const ZSTD_HEAD: usize = 6;
+const ZSTD_WINDOW: usize = 5;
+/// In these flags: the frame has the size of its data instead of a window.
+const ZSTD_ONE_SEGMENT: u8 = 0x20;
 /// LZ4 cannot make its data shorter than this part of it.
 const MOST_LZ4: u64 = 255;
+/// Zstandard takes at least 4 bytes for each 128 KiB.
+const MOST_ZSTD: u64 = 32 * 1024;
 
 pub(super) fn recognizes(prefix: &[u8]) -> bool {
     [FS, RAW, WEB, WEB_DATA]
@@ -73,6 +84,10 @@ enum Codec {
         properties: u8,
         window: u32,
     },
+    /// The window is in the form that the header of a frame has.
+    Zstd {
+        window: u8,
+    },
     /// Not read: the number of its method.
     Other(u16),
     Encrypted,
@@ -83,13 +98,14 @@ impl Codec {
         match flags & CODEC as u16 {
             _ if flags & BLOCK_ENCRYPTED != 0 => Self::Encrypted,
             0 => Self::Stored,
-            // The properties are in the data, and `lzma` reads them.
+            // The properties are in the data, and `properties` reads them.
             1 => Self::Lzma {
                 head: LZMA_HEAD,
                 properties: 0,
                 window: 0,
             },
             2 | 3 => Self::Lz4,
+            5 => Self::Zstd { window: 0 },
             other => Self::Other(other),
         }
     }
@@ -99,8 +115,8 @@ impl Codec {
             Self::Stored => STORED,
             Self::Lz4 => LZ4,
             Self::Lzma { .. } => LZMA,
+            Self::Zstd { .. } => ZSTD,
             Self::Other(4) => "lzham",
-            Self::Other(5) => "zstd",
             Self::Other(_) => "unknown",
             Self::Encrypted => "encrypted",
         }
@@ -108,18 +124,68 @@ impl Codec {
 
     fn refusal(self) -> Option<String> {
         let method = match self {
-            Self::Stored | Self::Lz4 | Self::Lzma { .. } => return None,
+            Self::Stored | Self::Lz4 | Self::Lzma { .. } | Self::Zstd { .. } => return None,
             Self::Encrypted => {
                 return Some("The file has the encryption of Unity China. The key is not in the bundle, and ArcForge cannot take the key of a game yet.".into());
             }
             Self::Other(4) => "LZHAM compression".into(),
-            Self::Other(5) => "Zstandard compression".into(),
             Self::Other(method) => format!("the unknown compression method {method}"),
         };
         Some(format!(
             "The file has {method}. ArcForge does not read this in Unity bundles."
         ))
     }
+}
+
+/// The smallest window of Zstandard that holds `size` bytes: a power of two
+/// from 1 KiB, whose exponent is in the upper five bits.
+fn zstd_window(size: u64) -> u8 {
+    let exponent = size.max(1024).next_power_of_two().ilog2() - 10;
+    (exponent << 3) as u8
+}
+
+/// The start of a frame with this window and nothing else in its header.
+fn zstd_head(window: u8) -> [u8; ZSTD_HEAD] {
+    [0x28, 0xb5, 0x2f, 0xfd, 0, window]
+}
+
+/// The memory for a frame, as it is counted for the files of Zstandard.
+fn zstd_memory(window: u8) -> u64 {
+    let budget = DecodeBudget {
+        max_output: u64::MAX,
+        output_limit: "",
+        max_input: u64::MAX,
+        input_limit: "",
+        deadline: None,
+        time_limit: "",
+        cancel: &CancellationToken::new(),
+        // Only the need is asked for here, and it is compared later.
+        memory: DecoderMemory::Available,
+        recorded_size: None,
+    };
+    let mut head = Cursor::new(zstd_head(window));
+    read_facts(StreamFormat::Zstd, &mut head, &budget, &mut |_| {})
+        .ok()
+        .and_then(|facts| facts.decoder_memory)
+        .unwrap_or(u64::MAX)
+}
+
+/// The decoder has the errors of the source inside its own.
+fn zstd_error(error: &(dyn std::error::Error + 'static)) -> ArchiveError {
+    let mut cause = Some(error);
+    while let Some(error) = cause {
+        if let Some(error) = error.downcast_ref::<io::Error>() {
+            let source = error.get_ref();
+            if let Some(source) = source.and_then(|error| error.downcast_ref::<ArchiveError>()) {
+                return source.clone();
+            }
+            if error.kind() == io::ErrorKind::UnexpectedEof {
+                return invalid(NAME, "a block with Zstandard is cut short");
+            }
+        }
+        cause = error.source();
+    }
+    invalid(NAME, "a block with Zstandard is damaged")
 }
 
 /// A part of the data that is packed on its own.
@@ -146,45 +212,63 @@ impl Block {
         }
     }
 
-    /// Whether LZ4 can have packed the data to this size.
-    fn is_possible_lz4(&self) -> bool {
-        self.size <= self.stored.saturating_mul(MOST_LZ4)
+    /// Whether the method can have packed the data to this size.
+    fn is_possible(&self) -> bool {
+        let most = match self.codec {
+            Codec::Lz4 => MOST_LZ4,
+            Codec::Zstd { .. } => MOST_ZSTD,
+            _ => return true,
+        };
+        self.size <= self.stored.saturating_mul(most)
     }
 
     /// The memory to unpack it. A block that is refused first takes none, so
     /// that it does not stop the files in the others.
     fn memory(&self) -> u64 {
         match self.codec {
-            Codec::Lz4 if !self.is_possible_lz4() => 0,
+            _ if !self.is_possible() => 0,
             Codec::Lz4 => self.stored.saturating_add(self.size),
             Codec::Lzma {
                 properties, window, ..
             } => lzma_memory(window.into(), lzma_lc_lp(properties)) + CHUNK as u64,
+            Codec::Zstd { window } => zstd_memory(window).saturating_add(CHUNK as u64),
             Codec::Stored | Codec::Other(_) | Codec::Encrypted => 0,
         }
     }
 
-    /// Read the properties of LZMA, which say how much memory it takes.
-    fn lzma(&mut self, reader: &mut BudgetReader) -> Result<(), ArchiveError> {
-        let Codec::Lzma {
-            head,
-            properties,
-            window,
-        } = &mut self.codec
-        else {
-            return Ok(());
+    /// Read from the start of the data how much memory it takes to unpack it.
+    /// A distance cannot pass the start of the data, so a window that is larger
+    /// than the block is not needed.
+    fn properties(&mut self, reader: &mut BudgetReader) -> Result<(), ArchiveError> {
+        let length = match self.codec {
+            Codec::Lzma { head, .. } => head,
+            Codec::Zstd { .. } => ZSTD_HEAD as u64,
+            _ => return Ok(()),
         };
-        if self.stored < *head || self.at.saturating_add(*head) > reader.len() {
+        if self.stored < length || self.at.saturating_add(length) > reader.len() {
             // Reported when a file in the block is read.
             return Ok(());
         }
-        let mut bytes = [0; LZMA_HEAD as usize];
-        reader.read_at(self.at, &mut bytes)?;
-        let [first, dictionary @ ..] = bytes;
-        *properties = first;
-        // A distance cannot pass the start of the data.
-        let most = u32::try_from(self.size).unwrap_or(u32::MAX);
-        *window = u32::from_le_bytes(dictionary).min(most).max(4096);
+        let mut bytes = [0; ZSTD_HEAD];
+        let count = bytes.len().min(length as usize);
+        reader.read_at(self.at, &mut bytes[..count])?;
+        match &mut self.codec {
+            Codec::Lzma {
+                properties, window, ..
+            } => {
+                let [first, dictionary @ .., _] = bytes;
+                *properties = first;
+                let most = u32::try_from(self.size).unwrap_or(u32::MAX);
+                *window = u32::from_le_bytes(dictionary).min(most).max(4096);
+            }
+            Codec::Zstd { window } => {
+                *window = zstd_window(self.size);
+                if bytes[ZSTD_WINDOW - 1] & ZSTD_ONE_SEGMENT == 0 {
+                    *window = bytes[ZSTD_WINDOW].min(*window);
+                }
+            }
+            _ => {}
+        }
         Ok(())
     }
 
@@ -192,7 +276,7 @@ impl Block {
     fn lz4(&self, reader: &mut BudgetReader, data: &mut Vec<u8>) -> Result<(), ArchiveError> {
         self.check(reader)?;
         let damaged = || invalid(NAME, "a block with LZ4 is damaged");
-        if !self.is_possible_lz4() {
+        if !self.is_possible() {
             return Err(damaged());
         }
         let memory = |_| ArchiveError::LimitExceeded("decoder memory".into());
@@ -227,11 +311,11 @@ impl Block {
             self.lz4(reader, &mut data)?;
         } else {
             let mut stream = Stream::new(0, self, reader)?;
-            (&mut stream)
+            Counted(&mut stream, reader)
                 .take(self.size)
                 .read_to_end(&mut data)
                 .map_err(|error| damaged(NAME, error))?;
-            reader.account_archive_reads(stream.input.taken())?;
+            stream.finish(reader)?;
         }
         Ok(data)
     }
@@ -241,6 +325,7 @@ impl Block {
 enum Input {
     Stored(BufReader<Forward>),
     Lzma(Box<LzmaReader<BufReader<Forward>>>),
+    Zstd(Box<Zstd>),
 }
 
 impl Input {
@@ -249,6 +334,7 @@ impl Input {
         match self {
             Self::Stored(input) => input.get_mut().taken(),
             Self::Lzma(decoder) => decoder.inner_mut().get_mut().taken(),
+            Self::Zstd(zstd) => zstd.input.get_mut().1.get_mut().taken(),
         }
     }
 }
@@ -286,6 +372,12 @@ impl Stream {
                         .map_err(|error| damaged(NAME, error))?;
                 Input::Lzma(Box::new(decoder))
             }
+            Codec::Zstd { window } => {
+                if !block.is_possible() {
+                    return Err(invalid(NAME, "a block with Zstandard is damaged"));
+                }
+                Input::Zstd(Box::new(Zstd::new(input(0), block.size, window)?))
+            }
             _ => Input::Stored(input(0)),
         };
         Ok(Self {
@@ -294,16 +386,102 @@ impl Stream {
             input,
         })
     }
-}
 
-impl Read for Stream {
-    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+    /// Unpack the next bytes. There are none at the end.
+    fn next(
+        &mut self,
+        buffer: &mut [u8],
+        reader: &mut BudgetReader,
+    ) -> Result<usize, ArchiveError> {
+        reader.check()?;
         let count = match &mut self.input {
             Input::Stored(input) => input.read(buffer),
             Input::Lzma(decoder) => decoder.read(buffer),
-        }?;
+            Input::Zstd(zstd) => {
+                zstd.fill(reader)?;
+                zstd.decoder.read(buffer)
+            }
+        }
+        .map_err(|error| damaged(NAME, error))?;
+        reader.account_archive_reads(self.input.taken())?;
         self.at += count as u64;
         Ok(count)
+    }
+
+    /// All of the block was read. Zstandard has an end of its own, and it can
+    /// have a checksum there.
+    fn finish(&mut self, reader: &mut BudgetReader) -> Result<(), ArchiveError> {
+        if self.next(&mut [0], reader)? > 0 {
+            return Err(invalid(NAME, "a block is longer than its recorded size"));
+        }
+        if let Input::Zstd(zstd) = &self.input
+            && let Some(recorded) = zstd.decoder.get_checksum_from_data()
+            && zstd.decoder.get_calculated_checksum() != Some(recorded)
+        {
+            return Err(invalid(NAME, "the checksum of a block does not match"));
+        }
+        Ok(())
+    }
+}
+
+/// A block that is read for the list of the files.
+struct Counted<'a>(&'a mut Stream, &'a mut BudgetReader);
+
+impl Read for Counted<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.0.next(buffer, self.1).map_err(io::Error::other)
+    }
+}
+
+/// A block with Zstandard that is being unpacked.
+struct Zstd {
+    decoder: FrameDecoder,
+    /// The start of the frame is read before, to change its window.
+    input: Chain<Cursor<Vec<u8>>, BufReader<Forward>>,
+}
+
+impl Zstd {
+    fn new(mut input: BufReader<Forward>, size: u64, window: u8) -> Result<Self, ArchiveError> {
+        let mut head = Vec::new();
+        (&mut input)
+            .take(ZSTD_HEAD as u64)
+            .read_to_end(&mut head)
+            .map_err(|error| damaged(NAME, error))?;
+        if let [_, _, _, _, flags, first] = head.as_mut_slice()
+            && *flags & ZSTD_ONE_SEGMENT == 0
+        {
+            *first = window;
+        }
+        let mut input = Cursor::new(head).chain(input);
+        let mut decoder = FrameDecoder::new();
+        decoder.set_max_window_size(size.max(1024).next_power_of_two());
+        // The first start takes the memory for the window at once. Without it
+        // the memory would grow in steps, and take more while it does.
+        decoder
+            .init(&zstd_head(window)[..])
+            .and_then(|()| decoder.init(&mut input))
+            .map_err(|error| zstd_error(&error))?;
+        // Zero stands for a frame that does not have the size.
+        if ![0, size].contains(&decoder.content_size()) {
+            return Err(invalid(
+                NAME,
+                "a block does not unpack to its recorded size",
+            ));
+        }
+        Ok(Self { decoder, input })
+    }
+
+    /// Unpack until there are bytes to give out or the frame ends. The decoder
+    /// keeps a whole window before it gives out the first ones, so Cancel is
+    /// looked at for each part of at most 128 KiB.
+    fn fill(&mut self, reader: &BudgetReader) -> Result<(), ArchiveError> {
+        while self.decoder.can_collect() == 0 && !self.decoder.is_finished() {
+            reader.check()?;
+            self.decoder
+                .decode_blocks(&mut self.input, BlockDecodingStrategy::UptoBlocks(1))
+                .map_err(|error| zstd_error(&error))?;
+        }
+        Ok(())
     }
 }
 
@@ -313,7 +491,7 @@ impl Read for Stream {
 pub(super) struct State {
     /// The last block with LZ4.
     unpacked: Option<(usize, Vec<u8>)>,
-    /// The block with LZMA that is being unpacked.
+    /// The block with LZMA or Zstandard that is being unpacked.
     stream: Option<Stream>,
 }
 
@@ -386,7 +564,7 @@ impl Unity {
             .map_or(Codec::Stored, |block| block.codec)
     }
 
-    /// Give the bytes `from..to` of a block with LZMA to `output`.
+    /// Give the bytes `from..to` of a block with LZMA or Zstandard to `output`.
     fn forward(
         &self,
         index: usize,
@@ -402,12 +580,10 @@ impl Unity {
         };
         let mut chunk = vec![0; CHUNK];
         while stream.at < to {
-            reader.check()?;
             let pass = stream.at < from;
             let left = if pass { from } else { to } - stream.at;
             let part = &mut chunk[..left.min(CHUNK as u64) as usize];
-            let count = stream.read(part).map_err(|error| damaged(NAME, error))?;
-            reader.account_archive_reads(stream.input.taken())?;
+            let count = stream.next(part, reader)?;
             if count == 0 {
                 return Err(invalid(NAME, "a block is shorter than its recorded size"));
             }
@@ -416,6 +592,9 @@ impl Unity {
             } else {
                 output.take(&part[..count])?;
             }
+        }
+        if to == self.blocks[index].size {
+            stream.finish(reader)?;
         }
         state.stream = Some(stream);
         Ok(())
@@ -436,9 +615,13 @@ impl Kind for Unity {
 
     fn work(&self, member: &Member<Self::Body>) -> Work {
         let range = self.blocks_of(member.body, member.size);
-        // LZMA has to be unpacked from the start of the block.
+        // These have to be unpacked from the start of the block.
         let before = match (self.blocks.get(range.start), member.body) {
-            (Some(block), Some(at)) if matches!(block.codec, Codec::Lzma { .. }) => at - block.from,
+            (Some(block), Some(at))
+                if matches!(block.codec, Codec::Lzma { .. } | Codec::Zstd { .. }) =>
+            {
+                at - block.from
+            }
             _ => 0,
         };
         Work {
@@ -487,7 +670,7 @@ impl Kind for Unity {
                     output.take(&data[from as usize..to as usize])?;
                     state.unpacked = Some((index, data));
                 }
-                Codec::Lzma { .. } => {
+                Codec::Lzma { .. } | Codec::Zstd { .. } => {
                     state.unpacked = None;
                     self.forward(index, (from, to), state, reader, output)?;
                 }
@@ -559,7 +742,7 @@ impl<R: Read> Big<R> {
         self.input
             .read_exact(&mut bytes)
             .map_err(|error| match error.kind() {
-                std::io::ErrorKind::UnexpectedEof => {
+                io::ErrorKind::UnexpectedEof => {
                     invalid(NAME, "its header or the list of the files is cut short")
                 }
                 _ => damaged(NAME, error),
@@ -701,7 +884,7 @@ fn file_system(
     if flags & ALIGNED_DATA != 0 {
         at = at.next_multiple_of(16);
     }
-    list.lzma(&mut reader)?;
+    list.properties(&mut reader)?;
     opening.limits.decoder_memory.check(list.memory())?;
     let list = list.whole(&mut reader)?;
     let mut fields = Big::new(list.as_slice());
@@ -733,7 +916,7 @@ fn file_system(
         if codec == Codec::Stored && stored != size {
             return Err(invalid(NAME, "a block that is not packed has two sizes"));
         }
-        block.lzma(&mut reader)?;
+        block.properties(&mut reader)?;
         unity.push(block);
         next += u64::from(stored);
         from += u64::from(size);
@@ -796,13 +979,16 @@ fn older(
             Codec::Stored
         },
     };
-    block.lzma(&mut reader)?;
+    block.properties(&mut reader)?;
     opening.limits.decoder_memory.check(block.memory())?;
     unity.push(block);
     let warnings = unity.compare(block.at + block.stored, 0, reader.len());
     let mut stream = Stream::new(0, &block, &reader)?;
     let mut files = Files::new(&opening, &unity, size.into());
-    let mut fields = Big::new(BufReader::with_capacity(4096, &mut stream));
+    let mut fields = Big::new(BufReader::with_capacity(
+        4096,
+        Counted(&mut stream, &mut reader),
+    ));
     for index in 0..fields.u32()? {
         if index.is_multiple_of(1024) {
             opening.cancel.check()?;
@@ -813,7 +999,6 @@ fn older(
     }
     let members = files.finish();
     drop(fields);
-    reader.account_archive_reads(stream.input.taken())?;
     finish(opening, reader, unity, members, warnings)
 }
 

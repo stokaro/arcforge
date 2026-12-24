@@ -596,7 +596,7 @@ impl ArchiveProvider for EngineProvider {
                     UNITY,
                     "Unity bundle",
                     "unity3d",
-                    &[STORED, unity::LZ4, unity::LZMA],
+                    &[STORED, unity::LZ4, unity::LZMA, unity::ZSTD],
                 ),
             ],
         }
