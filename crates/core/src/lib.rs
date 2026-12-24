@@ -559,7 +559,7 @@ mod tests {
     fn discovery_advertises_what_each_provider_does() {
         let report = diagnostics();
         assert!(report.ready_for_archive_operations);
-        assert_eq!(report.archive_provider_count, 19);
+        assert_eq!(report.archive_provider_count, 20);
         assert_eq!(
             report.supported_archive_formats,
             [
@@ -644,7 +644,8 @@ mod tests {
                 "chm",
                 "installshield-cab",
                 "installshield-z",
-                "installshield-setup"
+                "installshield-setup",
+                "install4j"
             ]
         );
         assert_eq!(
@@ -743,6 +744,7 @@ mod tests {
                 "installshield-cab",
                 "installshield-z",
                 "installshield-setup",
+                "install4j",
                 "iso9660",
                 "udf",
                 "cue",

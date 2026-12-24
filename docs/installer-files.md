@@ -19,7 +19,8 @@ All views are read-only. Files with the same name keep separate IDs.
 Extraction applies the [usual placement and collision rules](zip-browser.md).
 Extract All leaves the source in place because a file listing omits the
 program itself. For MSI or MSM databases, see [Windows Installer](compound-storage.md#windows-installer).
-For setups made with InstallShield, see [InstallShield files](installshield.md#setup-programs).
+For setups made with InstallShield, see [InstallShield files](installshield.md#setup-programs),
+and for the ones of install4j, see [their page](setup-programs.md).
 
 ## NSIS
 

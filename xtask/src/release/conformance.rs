@@ -652,6 +652,12 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/installshield/setup/PackageForTheWeb.exe" => {
             include_bytes!("../../../tests/fixtures/installshield/setup/PackageForTheWeb.exe")
         }
+        "tests/fixtures/installers/install4j.exe" => {
+            include_bytes!("../../../tests/fixtures/installers/install4j.exe")
+        }
+        "tests/fixtures/installers/install4j.sh" => {
+            include_bytes!("../../../tests/fixtures/installers/install4j.sh")
+        }
         "tests/fixtures/installshield/demo.z" => {
             include_bytes!("../../../tests/fixtures/installshield/demo.z")
         }
@@ -1011,6 +1017,7 @@ fn manifest_reference(fixture: &Value, source: &str, bytes: Vec<u8>) -> Result<R
         "arj-rs" => "arj-rs",
         "chm-rs" => "chm-rs",
         "installshield-rs" => "installshield-rs",
+        "installers-rs" => "installers-rs",
         provider => return Err(format!("{source}: unexpected provider {provider}").into()),
     };
     let check = match field("test")? {
@@ -1172,6 +1179,7 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
                     | "arj-rs"
                     | "chm-rs"
                     | "installshield-rs"
+                    | "installers-rs"
             )
         ) || matches!(row["format"].as_str(), Some("nsis" | "inno" | "aar"))
     }) {

@@ -1298,6 +1298,9 @@ impl ProviderRegistry {
             registry
                 .register(super::installshield::InstallShieldProvider)
                 .expect("the InstallShield descriptor is valid");
+            registry
+                .register(super::installers::InstallerProvider)
+                .expect("the installer descriptor is valid");
         }
         registry
     }

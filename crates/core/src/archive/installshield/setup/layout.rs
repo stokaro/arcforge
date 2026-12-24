@@ -4,8 +4,8 @@
 
 use std::io::{self, BufReader, Read};
 
+use crate::archive::program::{Span, after_sections};
 use crate::archive::provider::BudgetReader;
-use crate::archive::views::{pe_header, pe_offset};
 use crate::archive::{ArchiveError, ArchiveLimits};
 
 const STREAM: &[u8; 14] = b"ISSetupStream\0";
@@ -114,15 +114,6 @@ impl From<io::Error> for Stop {
     fn from(error: io::Error) -> Self {
         Self::Failed(error.into())
     }
-}
-
-/// Where the bytes after the program are.
-#[derive(Clone, Copy, Debug)]
-struct Span {
-    start: u64,
-    end: u64,
-    /// A signature follows, which starts at a multiple of 8.
-    signed: bool,
 }
 
 /// Reads records one after another and skips what is between them.
@@ -413,7 +404,7 @@ pub(super) fn start(
     reader: &mut BudgetReader,
     limits: &ArchiveLimits,
 ) -> Result<Option<u64>, ArchiveError> {
-    let Some(span) = after_sections(reader, limits)? else {
+    let Some(span) = after_sections(reader)? else {
         return Ok(None);
     };
     if signature(&mut Records::new(reader, span, limits)?)?.is_some() {
@@ -427,7 +418,7 @@ pub(super) fn find(
     reader: &mut BudgetReader,
     limits: &ArchiveLimits,
 ) -> Result<Option<Payload>, ArchiveError> {
-    let Some(span) = after_sections(reader, limits)? else {
+    let Some(span) = after_sections(reader)? else {
         return Ok(None);
     };
     let mut records = Records::new(reader, span, limits)?;
@@ -504,70 +495,4 @@ fn without_signature(
         }
     }
     Ok(None)
-}
-
-/// The bytes between the last section of a program and its signature or the
-/// end of the file. `None` when there are none, or it is no PE program.
-fn after_sections(
-    reader: &mut BudgetReader,
-    limits: &ArchiveLimits,
-) -> Result<Option<Span>, ArchiveError> {
-    let length = reader.len();
-    let whole = |start| Span {
-        start,
-        end: length,
-        signed: false,
-    };
-    let mut read = |at: u64, count: usize| -> Result<Option<Vec<u8>>, ArchiveError> {
-        if at.checked_add(count as u64).is_none_or(|end| end > length) {
-            return Ok(None);
-        }
-        match Records::new(reader, whole(at), limits)?.bytes(count) {
-            Ok(bytes) => Ok(Some(bytes)),
-            Err(Stop::Failed(error)) => Err(error),
-            Err(_) => Ok(None),
-        }
-    };
-    let Some(offset) = read(0, 64)?.as_deref().and_then(pe_offset) else {
-        return Ok(None);
-    };
-    let Some(header) = read(offset, 26)?.filter(|header| pe_header(header)) else {
-        return Ok(None);
-    };
-    let word = |at: usize| u16::from_le_bytes([header[at], header[at + 1]]);
-    let optional = offset + 24;
-    let table = optional + u64::from(word(20));
-    let field = |bytes: &[u8], at: usize| {
-        u64::from(u32::from_le_bytes(
-            bytes[at..at + 4].try_into().expect("four bytes"),
-        ))
-    };
-    let Some(sections) = read(table, 40 * usize::from(word(6)))? else {
-        return Ok(None);
-    };
-    let start = sections
-        .chunks(40)
-        .map(|section| (field(section, 20), field(section, 16)))
-        .filter(|&(_, size)| size > 0)
-        .map(|(at, size)| at + size)
-        .max()
-        .unwrap_or(table + sections.len() as u64);
-    if start >= length {
-        return Ok(None);
-    }
-    // The certificate table is the fifth data directory, after how many
-    // there are. It is at the end of a signed file.
-    let directories = if word(24) == 0x20b { 112 } else { 96 };
-    let mut span = whole(start);
-    if word(20) >= directories + 5 * 8
-        && let Some(fields) = read(optional + u64::from(directories) - 4, 4 + 5 * 8)?
-        && field(&fields, 0) >= 5
-    {
-        let (at, size) = (field(&fields, 36), field(&fields, 40));
-        if size > 0 && at >= start && at + size == length {
-            span.end = at;
-            span.signed = true;
-        }
-    }
-    Ok((span.end > span.start).then_some(span))
 }

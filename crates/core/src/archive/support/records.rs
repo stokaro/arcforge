@@ -12,6 +12,7 @@ use crate::archive::arj::PROVIDER as ARJ_PROVIDER;
 use crate::archive::cab::CAB_PROVIDER;
 use crate::archive::chm::PROVIDER as CHM_PROVIDER;
 use crate::archive::compound::PROVIDER as COMPOUND_PROVIDER;
+use crate::archive::installers::PROVIDER as INSTALLER_PROVIDER;
 use crate::archive::installshield::PROVIDER as INSTALLSHIELD_PROVIDER;
 use crate::archive::lha::PROVIDER as LHA_PROVIDER;
 use crate::archive::package::{CONTAINER_PROVIDER, PACKAGE_PROVIDER, PackageFormat};
@@ -456,6 +457,15 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         targets: SIX_TARGETS,
         entry_point: "registered: the signature of an InstallShield cabinet or of an InstallShield 3 archive at the start of the supplied file or archive entry",
     },
+    ProviderRecord {
+        id: INSTALLER_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: INSTALLER_DEPENDENCIES,
+        targets: SIX_TARGETS,
+        entry_point: "registered: the header of an install4j installer after a Windows program, or the lengths that its shell script states",
+    },
 ];
 
 /// The parsers are ArcForge's own (docs/packages.md). These read the XML of
@@ -571,6 +581,26 @@ const CAB_DEPENDENCIES: &[Dependency] = &[
     Dependency {
         name: "lzxd",
         version: "0.2.7",
+        features: &[],
+    },
+];
+
+/// The parser is in ArcForge (docs/setup-programs.md). These decode the files
+/// of a ZIP and compare them, as `Cargo.lock` pins them.
+const INSTALLER_DEPENDENCIES: &[Dependency] = &[
+    Dependency {
+        name: "flate2",
+        version: "1.1.11",
+        features: &["zlib-rs", "runtime_detection"],
+    },
+    Dependency {
+        name: "arcforge-lzma-rust2",
+        version: "0.27.0+arcforge",
+        features: &["std", "xz"],
+    },
+    Dependency {
+        name: "crc32fast",
+        version: "1.5.6",
         features: &[],
     },
 ];
@@ -2392,6 +2422,45 @@ const INSTALLSHIELD_SETUP_FEATURES: &[FeatureRecord] = &[
         S::Partial,
         &[],
         "The setup records no dates or attributes, so there are none to restore.",
+    ),
+];
+
+const INSTALL4J_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "A data file that is not a ZIP is listed and not read, because a password can protect it. No sample of one was found.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "The names in a protected data file are not listed.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Partial,
+        &[],
+        "Files in an LZMA data file are reached through the ones before them.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "All files are in the installer.",
+    ),
+    feature(
+        F::Comments,
+        S::Unsupported,
+        &[],
+        "The format has no comments.",
+    ),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Times have no time zone, so they are shown and not restored. The Unix modes that the ZIP can have are not restored.",
     ),
 ];
 
@@ -4233,14 +4302,65 @@ pub const RECORDS: &[FormatRecord] = &[
         &[6],
         "Two open programs agree on two Mac installers; ArcForge has no reader yet. Installers for Windows have no sample. See [installers](research/installers.md).",
     ),
-    pending(
-        "install4j",
-        "Install4j installer",
-        21,
-        &[],
-        &[6],
-        "Installers for Windows, Unix and macOS were read in a prototype by their tables and stated lengths, not by a search. The scripts in them never run. See [installers](research/installers.md).",
-    ),
+    FormatRecord {
+        id: "install4j",
+        label: "install4j installer",
+        matrix_row: MATRIX_ROWS[21],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &[],
+        provider: Some(INSTALLER_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "The table of the launcher after a PE program, or a shell script that states the length of its data. Open As keeps the program itself available.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "The installed files and folders under the paths that they get, and the files of the launcher under Installer data. The license key in the table is not shown.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "The system, the data file that each file is in, sizes and times without a time zone.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "Files of ZIP data, also when the ZIP is compressed again with LZMA. An archive among them opens in place.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "Copy the files through the shared placement and collision policy, without running the installer.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "Decode each selected file and compare its CRC-32. The data after a Windows launcher has a CRC-32 of its own, which is compared when the installer is opened. The runtime archive after a shell script has none, and the report says so.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: INSTALL4J_FEATURES,
+        codecs: &[
+            package_codec("stored", "Files as they are."),
+            package_codec("deflate", "Files of the ZIP."),
+            package_codec("lzma", "A ZIP that is compressed as a whole."),
+        ],
+        pending: &[],
+        boundary: "Installers of versions 7, 10 and 13 for Windows and Unix were tested. A macOS installer is a disk image, and its .dat files open as the ZIP files they are. A password and pack200 are refused by name; no sample of either was found. See [Setup programs](setup-programs.md#install4j).",
+    },
     FormatRecord {
         aliases: &["joliet", "rock ridge"],
         operations: OPTICAL_OPERATIONS,

@@ -1631,10 +1631,10 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
     let doctor = json!({"schema_version":2,"kind":"doctor", "data": {
         "application":{"name":"ArcForge","version":VERSION,"stage":SMOKE_STAGE},
         "ready_for_archive_operations":true,
-        "archive_provider_count":18,
+        "archive_provider_count":20,
         "supported_archive_formats":["zip","zip64","gzip","zlib","bzip2","xz","lzma-alone","zstd",
             "brotli","lzip","compress","deflate-raw","lzma2-raw","rar","7z","tar-ustar","tar-pax","tar-gnu","ar","cpio","aar","xar",
-            "deb","rpm","pkg","nsis","inno","cab","wim","ole-cfb","msi","pe","object-files","ihex","uefi","quake-pak","pdf","eml","mht","mbox","tnef","binhex","macbinary","applesingle","appledouble","stuffit","mbr","gpt","apm","raw-disk","fat","exfat","ntfs","ext2","ext3","ext4","hfs","hfsplus","hfsx","apfs","apfs-snapshots","dmg","cramfs","squashfs","iso9660","udf","cue","nrg","mds","isz","vdi","vhd","vhdx","vmdk","qcow","qcow2","lha","arj","chm","installshield-cab","installshield-z","installshield-setup"],
+            "deb","rpm","pkg","nsis","inno","cab","wim","ole-cfb","msi","pe","object-files","ihex","uefi","quake-pak","pdf","eml","mht","mbox","tnef","binhex","macbinary","applesingle","appledouble","stuffit","mbr","gpt","apm","raw-disk","fat","exfat","ntfs","ext2","ext3","ext4","hfs","hfsplus","hfsx","apfs","apfs-snapshots","dmg","cramfs","squashfs","iso9660","udf","cue","nrg","mds","isz","vdi","vhd","vhdx","vmdk","qcow","qcow2","lha","arj","chm","installshield-cab","installshield-z","installshield-setup","install4j"],
         "providers":[{
             "operations":["list","info","preview","reinterpret_names","convert_filenames","create",
                 "extract","delete","rename","copy_entries","new_folder","edit_comment","change_password",
@@ -1734,6 +1734,11 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
             "encrypted_content":false,
         }, {
             "name":"installshield-rs",
+            "operations":["list","info","preview","reinterpret_names","extract","test","hash"],
+            "write":false,
+            "encrypted_content":false,
+        }, {
+            "name":"installers-rs",
             "operations":["list","info","preview","reinterpret_names","extract","test","hash"],
             "write":false,
             "encrypted_content":false,

@@ -1,0 +1,69 @@
+# Install4j installers
+
+install4j packs the files of an application behind a setup program for Windows
+or Unix. ArcForge opens such an installer without another program and without
+running anything from it
+([#1019](https://github.com/stokaro/arcforge/issues/1019)).
+
+The desktop and the CLI use the same read-only `installers-rs` provider. It
+works the same on macOS, Windows and Linux. ArcForge does not register file
+types for these installers, because `.exe` is a program and `.sh` is a script.
+Open the file with **File > Open**, by dropping it on the window, or in the CLI.
+
+The headers of the program say where it ends, and the installer starts there.
+ArcForge does not search a file for one. **File > Open As…** switches to the
+[program resources](object-files.md). For the other installers, see
+[Files in Windows installers](installer-files.md) and
+[InstallShield files](installshield.md).
+
+Files that the installer keeps for itself are listed in the folder
+`Installer data`, as for NSIS. An archive inside an installer, such as a `.jar`,
+opens in place.
+
+## install4j
+
+install4j makes installers for Java applications. The one for Windows is a
+program, and the one for Unix is a shell script with the data behind it.
+ArcForge reads two lengths from the script as text and never runs it.
+
+- **Files** are listed under the paths that they get when they are installed,
+  with sizes and dates. Dates have no time zone: they are shown and not
+  restored. A folder that several data files have is listed once.
+- **Data that is packed twice.** Newer installers compress the ZIP with the
+  files again, with LZMA. ArcForge opens it in place. To list the files it
+  decodes all of the data once, with progress, and Cancel stops it. Nothing is
+  written to disk for this. A file near the end is reached through the ones
+  before it, so Extract All decodes the data once and a single file can take a
+  moment.
+- **The launcher's own files**, such as `i4jparams.conf`, and the runtime
+  archive of a Unix installer are in `Installer data`. The table of a Windows
+  launcher can have a license key. ArcForge does not show it.
+- **A macOS installer** is a disk image. Its `.dat` files are ZIP files and open
+  as those.
+- **Checks.** Each installed file has a CRC-32, which is compared when the file
+  is read. All data after a Windows launcher has one more, which is compared
+  when the installer is opened. If it does not match, a warning says so. The
+  launcher's own files have no other checksum, so they are then not read. The
+  runtime archive of a Unix installer has no checksum, and Test says so.
+- **Not read:** a data file that is not a ZIP, because a password can protect
+  it, and files that are packed with pack200 (`.jar.pack`). They are listed and
+  named, and the other files can be read.
+
+| Version | Checked with |
+| --- | --- |
+| 7 | One Windows and one Unix installer |
+| 10 | One Windows and one Unix installer, and the `.dat` files of a macOS one |
+| 13 | One Windows and one Unix installer, both with LZMA |
+| 5, 6, 8, 9, 11, 12 | Nothing. They are read when their tables fit. |
+| A password, pack200 | Test files only. No real sample was found. |
+
+## Limits
+
+The number of entries, the size of the tables and the bytes read are bounded
+as for the other formats, and so is what a preview decodes. Files are decoded
+in pieces, and Cancel works between them. The dictionary of LZMA data counts
+against the memory that a decoder may use. A file that decodes to more or less
+than its size ends with an error for that file.
+
+The facts about the formats and the list of the real installers are in the
+[research](research/installers.md).

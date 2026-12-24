@@ -350,6 +350,8 @@ dangerous name, an output limit, and Cancel inside one large file.
 3. **Open Install4j installers for Windows, Unix and macOS.** Own reader over the
    existing ZIP and LZMA code; a private copy for LZMA-wrapped data. Fixtures
    `install4j/`. Replaces Observer's Install4j module.
+   Done: [Setup programs](../setup-programs.md#install4j). The LZMA data is
+   decoded again for each read and needs no private copy.
 4. **Open Wise installers with a ZIP payload, with installed paths.** Own reader
    and an NE size function. No code from REWise or SabreTools. Fixture `wise/`
    and a generated NE file. Replaces Observer's Wise module for this form.

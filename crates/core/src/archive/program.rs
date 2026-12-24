@@ -1,0 +1,254 @@
+//! Where the program in a file ends and what was put after it starts. The
+//! headers say it: nothing is searched for, and nothing is run.
+
+use super::ArchiveError;
+use super::provider::BudgetReader;
+use super::views::{pe_header, pe_offset};
+
+/// The bytes after a program.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct Span {
+    pub start: u64,
+    pub end: u64,
+    /// A signature follows, which starts at a multiple of 8.
+    pub signed: bool,
+    /// The parts of a 16-bit program are counted in units of 16 bytes or
+    /// more, so `start` can be past the first byte after it.
+    pub unit: u64,
+}
+
+fn word(bytes: &[u8], at: usize) -> u16 {
+    u16::from_le_bytes([bytes[at], bytes[at + 1]])
+}
+
+fn field(bytes: &[u8], at: usize) -> u64 {
+    u64::from(u32::from_le_bytes([
+        bytes[at],
+        bytes[at + 1],
+        bytes[at + 2],
+        bytes[at + 3],
+    ]))
+}
+
+/// `count` bytes at `at`, or `None` when the file does not have them.
+fn read(reader: &mut BudgetReader, at: u64, count: usize) -> Result<Option<Vec<u8>>, ArchiveError> {
+    if at
+        .checked_add(count as u64)
+        .is_none_or(|end| end > reader.len())
+    {
+        return Ok(None);
+    }
+    let mut bytes = vec![0; count];
+    reader.read_at(at, &mut bytes)?;
+    Ok(Some(bytes))
+}
+
+/// The bytes between a Windows program and its signature or the end of the
+/// file. `None` when there are none, or the file is no Windows program.
+pub(super) fn after(reader: &mut BudgetReader) -> Result<Option<Span>, ArchiveError> {
+    find(reader, true)
+}
+
+/// The same for the programs that have sections. `None` for a 16-bit one.
+pub(super) fn after_sections(reader: &mut BudgetReader) -> Result<Option<Span>, ArchiveError> {
+    find(reader, false)
+}
+
+fn find(reader: &mut BudgetReader, segments: bool) -> Result<Option<Span>, ArchiveError> {
+    let Some(offset) = read(reader, 0, 64)?.as_deref().and_then(pe_offset) else {
+        return Ok(None);
+    };
+    let span = match read(reader, offset, 64)? {
+        Some(header) if header.starts_with(b"NE") && segments => {
+            end_of_segments(reader, offset, &header)?
+        }
+        Some(header) if pe_header(&header) => end_of_sections(reader, offset, &header)?,
+        _ => None,
+    };
+    Ok(span.filter(|span| span.start < span.end))
+}
+
+fn end_of_sections(
+    reader: &mut BudgetReader,
+    offset: u64,
+    header: &[u8],
+) -> Result<Option<Span>, ArchiveError> {
+    let optional = offset + 24;
+    let table = optional + u64::from(word(header, 20));
+    let Some(sections) = read(reader, table, 40 * usize::from(word(header, 6)))? else {
+        return Ok(None);
+    };
+    let start = sections
+        .chunks(40)
+        .map(|section| (field(section, 20), field(section, 16)))
+        .filter(|&(_, size)| size > 0)
+        .map(|(at, size)| at + size)
+        .max()
+        .unwrap_or(table + sections.len() as u64);
+    let mut span = Span {
+        start,
+        end: reader.len(),
+        signed: false,
+        unit: 1,
+    };
+    // The certificate table is the fifth data directory, after how many
+    // there are. It is at the end of a signed file.
+    let directories: u16 = if word(header, 24) == 0x20b { 112 } else { 96 };
+    if word(header, 20) >= directories + 5 * 8
+        && let Some(fields) = read(reader, optional + u64::from(directories) - 4, 4 + 5 * 8)?
+        && field(&fields, 0) >= 5
+    {
+        let (at, size) = (field(&fields, 36), field(&fields, 40));
+        if size > 0 && at >= start && at + size == span.end {
+            span.end = at;
+            span.signed = true;
+        }
+    }
+    Ok(Some(span))
+}
+
+/// The segments and the resources of a 16-bit program, each in units of an
+/// alignment that its header gives.
+fn end_of_segments(
+    reader: &mut BudgetReader,
+    offset: u64,
+    header: &[u8],
+) -> Result<Option<Span>, ArchiveError> {
+    let shift = |bits: u16| u32::from(bits.min(16));
+    let units = shift(word(header, 0x32));
+    let table = offset + u64::from(word(header, 0x22));
+    let Some(segments) = read(reader, table, 8 * usize::from(word(header, 0x1c)))? else {
+        return Ok(None);
+    };
+    let (mut start, mut unit) = (0, 1);
+    for segment in segments.chunks(8) {
+        let at = u64::from(word(segment, 0)) << units;
+        if at == 0 {
+            continue;
+        }
+        let mut end = at
+            + match word(segment, 2) {
+                0 => 0x1_0000,
+                length => u64::from(length),
+            };
+        if word(segment, 4) & 0x100 != 0 {
+            let Some(count) = read(reader, end, 2)? else {
+                return Ok(None);
+            };
+            end += 2 + 8 * u64::from(word(&count, 0));
+        }
+        start = start.max(end);
+    }
+    let (resources, names) = (word(header, 0x24), word(header, 0x26));
+    if resources < names {
+        let table = offset + u64::from(resources);
+        let Some(table) = read(reader, table, usize::from(names - resources))? else {
+            return Ok(None);
+        };
+        let mut words = table
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&pair| u16::from_le_bytes(pair));
+        let units = shift(words.next().unwrap_or(0));
+        // A type, how many it has, two words, and twelve bytes for each.
+        while words.next().is_some_and(|kind| kind != 0) {
+            let count = words.next().unwrap_or(0);
+            words.nth(1);
+            for _ in 0..count {
+                let (Some(at), Some(length)) = (words.next(), words.next()) else {
+                    return Ok(None);
+                };
+                words.nth(3);
+                start = start.max((u64::from(at) << units) + (u64::from(length) << units));
+                unit = 1 << units;
+            }
+        }
+    }
+    Ok(Some(Span {
+        start,
+        end: reader.len(),
+        signed: false,
+        unit,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::archive::installers::tests::{program, sixteen_bit_program};
+    use crate::archive::members::test_support::Folder;
+    use crate::archive::source::SourceWindow;
+    use crate::archive::{ArchiveLimits, CancellationToken};
+
+    fn read_with(
+        bytes: &[u8],
+        find: fn(&mut BudgetReader) -> Result<Option<Span>, ArchiveError>,
+    ) -> Option<Span> {
+        let folder = Folder::new();
+        let file = std::fs::File::open(folder.write("test", bytes)).unwrap();
+        let mut reader = BudgetReader::windowed(
+            file,
+            SourceWindow::whole(bytes.len() as u64),
+            None,
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        );
+        find(&mut reader).unwrap()
+    }
+
+    #[test]
+    fn data_starts_after_the_last_section_and_ends_at_the_signature() {
+        let mut bytes = program(b"");
+        assert_eq!(read_with(&bytes, after), None);
+        bytes.extend([7; 24]);
+        let mut span = Span {
+            start: 0x400,
+            end: 0x418,
+            signed: false,
+            unit: 1,
+        };
+        assert_eq!(read_with(&bytes, after), Some(span));
+        assert_eq!(read_with(&bytes, after_sections), Some(span));
+        // The certificates are the last 8 bytes.
+        let entry = 0x58 + 96 + 4 * 8;
+        bytes[entry..entry + 4].copy_from_slice(&0x410_u32.to_le_bytes());
+        bytes[entry + 4] = 8;
+        span.end = 0x410;
+        span.signed = true;
+        assert_eq!(read_with(&bytes, after), Some(span));
+        // A table that is not at the end is no signature.
+        bytes[entry + 4] = 7;
+        span.end = 0x418;
+        span.signed = false;
+        assert_eq!(read_with(&bytes, after), Some(span));
+    }
+
+    #[test]
+    fn a_sixteen_bit_program_ends_with_its_last_segment_or_resource() {
+        let mut bytes = sixteen_bit_program();
+        bytes.resize(0x200, 7);
+        let span = read_with(&bytes, after).unwrap();
+        assert_eq!((span.start, span.end, span.unit), (0x150, 0x200, 16));
+        assert_eq!(read_with(&bytes, after_sections), None);
+    }
+
+    #[test]
+    fn changed_and_cut_headers_are_no_program_or_have_an_end() {
+        for (original, end) in [(program(b""), 0x400), (sixteen_bit_program(), 0x150)] {
+            let whole = [original, vec![7; 90]].concat();
+            for at in 0..0x180 {
+                for mask in [1, 0x80, 0xff] {
+                    let mut bytes = whole.clone();
+                    bytes[at] ^= mask;
+                    if let Some(span) = read_with(&bytes, after) {
+                        assert!(span.start < span.end && span.end <= bytes.len() as u64);
+                    }
+                }
+            }
+            for length in 0..end.min(0x180) {
+                assert_eq!(read_with(&whole[..length], after), None, "{length}");
+            }
+        }
+    }
+}

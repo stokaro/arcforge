@@ -1,0 +1,13 @@
+# Installers that research/installers/make_fixtures.py writes for tests, from the layouts in docs/research/installers.md. Their programs are a header without code. No program of install4j made them; docs/setup-programs.md names the real installers that were read.
+# install4j.exe, install4j.sh: install4j/media.exe and media.sh there.
+file install4j.exe 3f5f20d72c100187e0fb35b3b613c70cbfda08386190b8ef576c5f05861565d6
+file install4j.sh 495bed245652f9b190411be6f3b00f2ccc7012095a28bdfc9c095c96bb9c5d1a
+folder install4j.exe bin
+entry install4j.exe 5050 31ad5883dcfa05c0610101f99c8190814bb7d6db333883eb4158bcfeab18e508 bin/lines.txt
+entry install4j.exe 3072 1cb8d7b64c0fcaded562dbaed30d6f2b78f77ef65f45722cfe5f227c17d82c3c noise.bin
+entry install4j.exe 10 a462d952c3eb557d68e340cfed22d33a7709aa699cfee0256753ada8e8810e09 Installer data/i4jparams.conf
+entry install4j.exe 7 e0b4162aab0ca0f7a30613dc4a7ee9be05d514268935b51952085dc6eef9c554 Installer data/stats.properties
+folder install4j.sh bin
+entry install4j.sh 5050 31ad5883dcfa05c0610101f99c8190814bb7d6db333883eb4158bcfeab18e508 bin/lines.txt
+entry install4j.sh 3072 1cb8d7b64c0fcaded562dbaed30d6f2b78f77ef65f45722cfe5f227c17d82c3c noise.bin
+entry install4j.sh 202 e36d2ce02d2e17cb6c878f5da686bcb405f9984b5876adf912271a57746133df Installer data/sfx_archive.tar.gz

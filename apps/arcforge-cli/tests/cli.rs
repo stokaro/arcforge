@@ -73,7 +73,7 @@ fn doctor_reports_supported_archive_operations() {
     assert_eq!(report["data"]["providers"][0]["write"], true);
     assert_eq!(report["data"]["providers"][0]["encrypted_content"], true);
     assert_eq!(report["data"]["ready_for_archive_operations"], true);
-    assert_eq!(report["data"]["archive_provider_count"], 19);
+    assert_eq!(report["data"]["archive_provider_count"], 20);
     assert_eq!(
         report["data"]["providers"][0]["operations"],
         serde_json::json!([
@@ -192,7 +192,8 @@ fn doctor_reports_supported_archive_operations() {
             "chm",
             "installshield-cab",
             "installshield-z",
-            "installshield-setup"
+            "installshield-setup",
+            "install4j"
         ])
     );
 }
@@ -577,6 +578,7 @@ fn formats_doctor_and_commands_share_the_support_records() {
             "installshield-cab",
             "installshield-z",
             "installshield-setup",
+            "install4j",
             "iso9660",
             "udf",
             "cue",

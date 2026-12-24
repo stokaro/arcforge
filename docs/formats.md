@@ -41,6 +41,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `arj-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6` | all six release targets | registered: an ARJ main header with the right size and CRC-32 at the start of the supplied file or archive entry |
 | `chm-rs` | 0.2.0-dev | native Rust | bundled | `lzxd 0.2.7` | all six release targets | registered: the ITSF signature and a version number at the start of the supplied file or archive entry |
 | `installshield-rs` | 0.2.0-dev | native Rust | bundled | none | all six release targets | registered: the signature of an InstallShield cabinet or of an InstallShield 3 archive at the start of the supplied file or archive entry |
+| `installers-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz), `crc32fast 1.5.6` | all six release targets | registered: the header of an install4j installer after a Windows program, or the lengths that its shell script states |
 
 ## Shipped formats
 
@@ -1348,6 +1349,38 @@ Epic #6 row: InstallShield CAB/HDR/old .Z/EXE wrappers. Provider: `installshield
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Files as they are, and files coded with their name. |
 | deflate | partial | unsupported |  | Zlib streams. |
+
+### install4j installer (`install4j`)
+
+Epic #6 row: Install4j. Provider: `installers-rs`. Installers of versions 7, 10 and 13 for Windows and Unix were tested. A macOS installer is a disk image, and its .dat files open as the ZIP files they are. A password and pack200 are refused by name; no sample of either was found. See [Setup programs](setup-programs.md#install4j).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The table of the launcher after a PE program, or a shell script that states the length of its data. Open As keeps the program itself available. |
+| list | partial |  | The installed files and folders under the paths that they get, and the files of the launcher under Installer data. The license key in the table is not shown. |
+| metadata | partial |  | The system, the data file that each file is in, sizes and times without a time zone. |
+| read_stream | partial |  | Files of ZIP data, also when the ZIP is compressed again with LZMA. An archive among them opens in place. |
+| raw_extract | partial |  | Copy the files through the shared placement and collision policy, without running the installer. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
+| test | partial |  | Decode each selected file and compare its CRC-32. The data after a Windows launcher has a CRC-32 of its own, which is compared when the installer is opened. The runtime archive after a shell script has none, and the report says so. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | A data file that is not a ZIP is listed and not read, because a password can protect it. No sample of one was found. |
+| header_encryption | unsupported |  | The names in a protected data file are not listed. |
+| solid_streams | partial |  | Files in an LZMA data file are reached through the ones before them. |
+| volumes | unsupported |  | All files are in the installer. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Times have no time zone, so they are shown and not restored. The Unix modes that the ZIP can have are not restored. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Files as they are. |
+| deflate | partial | unsupported |  | Files of the ZIP. |
+| lzma | partial | unsupported |  | A ZIP that is compressed as a whole. |
 
 ### ISO 9660 image (`iso9660`)
 
@@ -2711,7 +2744,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | Setup Factory installer (`setup-factory`) | Wise/Setup Factory/CreateInstall/Gentee/VISE |  | #6 | Versions 8 to 10 share a layout that was read from one installer, which is not enough evidence. Versions 3.1 to 7 have no sample. See [installers](research/installers.md). |
 | CreateInstall and Gentee installer (`createinstall`) | Wise/Setup Factory/CreateInstall/Gentee/VISE | gentee | #6 | CreateInstall 8 with a GEA 2 archive was read in a prototype. Older archives, PPMd and passwords are not. See [installers](research/installers.md). |
 | Installer VISE (`vise`) | Wise/Setup Factory/CreateInstall/Gentee/VISE |  | #6 | Two open programs agree on two Mac installers; ArcForge has no reader yet. Installers for Windows have no sample. See [installers](research/installers.md). |
-| Install4j installer (`install4j`) | Install4j |  | #6 | Installers for Windows, Unix and macOS were read in a prototype by their tables and stated lengths, not by a search. The scripts in them never run. See [installers](research/installers.md). |
 | Xen virtual appliance (`xva`) | Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA | xva | #6 | The TAR members are readable separately. Combining chunk sequences into verified virtual disks remains pending. |
 | Outlook PST mailbox (`pst`) | PST/OST |  | #6 | The Unicode and the ANSI layout were read in a prototype; the ANSI evidence is generated files only. A message exported as EML is rebuilt from properties, not the message that was received. See [mailboxes](research/mailboxes.md). |
 | Outlook OST mailbox (`ost`) | PST/OST |  | #6 | The Unicode layout and the 4 KiB-page layout of Outlook 2013 and later were read in a prototype. The ANSI layout has no sample, and a store encrypted by Windows Information Protection can only be named. See [mailboxes](research/mailboxes.md). |

@@ -56,6 +56,8 @@ tests/fixtures/installshield/*.Z binary
 tests/fixtures/installshield/**/*.hdr binary
 tests/fixtures/installshield/**/*.cab binary
 tests/fixtures/installshield/setup/*.exe binary
+tests/fixtures/installers/*.exe binary
+tests/fixtures/installers/*.sh binary
 
 # Keep the libarchive LHA fixtures byte-identical to their uudecoded originals.
 tests/fixtures/libarchive-lha/*.lzh binary
