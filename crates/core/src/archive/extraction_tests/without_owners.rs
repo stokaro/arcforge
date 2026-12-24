@@ -2,12 +2,14 @@
 //! network volumes and a macOS volume with Ignore Ownership (#1058). No
 //! private folder can be made there, so an unfinished file waits under a
 //! hidden name beside the one it is for. The tests take the volume of the
-//! temporary folder for such a one.
+//! temporary folder for such a one; `volume_without_owners_takes_every_save`
+//! runs on a real one.
 
 use std::cell::Cell;
 #[cfg(unix)]
 use std::cell::RefCell;
 
+use super::placement::completed;
 use super::*;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use crate::archive::provider::INTRUDE_BEFORE_RENAME;
@@ -321,4 +323,300 @@ fn the_hidden_file_carries_the_download_mark() {
     written.unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(marks::get(&copy).as_deref(), Some(marks::VALUE));
+}
+
+/// Extract everything of `fixture` into its folder, with Replace for what
+/// is there; `before` runs before each complete file takes its name.
+fn replace_all(fixture: &Fixture, before: impl Fn() -> io::Result<()>) -> ExtractionReport {
+    extract_impl(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.folder(),
+        &replacing(false),
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+        Some(&|stage| match stage {
+            TestStage::BeforeReplace(_) => before(),
+            _ => Ok(()),
+        }),
+    )
+    .unwrap()
+}
+
+fn replacing(preserve_metadata: bool) -> ExtractionOptions {
+    ExtractionOptions {
+        placement: Placement::ExistingDirectory,
+        files: ConflictChoice::Replace,
+        folders: ConflictChoice::Merge,
+        preserve_metadata,
+        ..ExtractionOptions::default()
+    }
+}
+
+fn review(fixture: &Fixture, options: &ExtractionOptions) -> ExtractionPreview {
+    preview_extraction(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.folder(),
+        options,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn extraction_replaces_a_file_with_the_complete_new_one() {
+    let data = noise(300_000);
+    let fixture = Fixture::new(&[Entry::file("target", &data), Entry::file("fresh", b"new")]);
+    let folder = fixture.folder();
+    let target = folder.join("target");
+    fs::write(&target, OLD).unwrap();
+    let _volume = WithoutOwners::everywhere();
+
+    let preview = review(&fixture, &replacing(false));
+    assert_eq!(preview.blocked, 0);
+    assert!(preview.warnings.is_empty(), "{:?}", preview.warnings);
+    let item = preview.items.iter().find(|item| item.path == "target");
+    assert_eq!(item.unwrap().action, OutputAction::Replace);
+
+    // Stopped just before the rename, the old file is still there and the
+    // new one is gone.
+    let stopped = replace_all(&fixture, || {
+        #[cfg(unix)]
+        assert_eq!(fs::read(hidden(&folder)).unwrap(), data);
+        Err(io::Error::other("stopped by the test"))
+    });
+    assert_eq!(stopped.status, ExtractionStatus::Failed, "{stopped:?}");
+    assert_eq!(listed(&folder), ["target"]);
+    assert_eq!(fs::read(&target).unwrap(), OLD);
+
+    let report = completed(replace_all(&fixture, || {
+        assert_eq!(fs::read(&target).unwrap(), OLD);
+        Ok(())
+    }));
+    assert_eq!(report.replaced.len(), 1);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    assert_eq!(fs::read(&target).unwrap(), data);
+    assert_eq!(fs::read(folder.join("fresh")).unwrap(), b"new");
+    assert_eq!(listed(&folder), ["fresh", "target"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn extraction_replaces_files_and_links_with_links() {
+    use std::os::unix::fs::symlink;
+    let link = |name| Entry {
+        mode: 0o120777,
+        ..Entry::file(name, b"file")
+    };
+    let fixture = Fixture::new(&[
+        Entry::file("file", b"bytes"),
+        link("was a file"),
+        link("was a link"),
+    ]);
+    let folder = fixture.folder();
+    fs::write(folder.join("was a file"), OLD).unwrap();
+    let outside = fixture.0.join("outside");
+    fs::write(&outside, OLD).unwrap();
+    symlink(&outside, folder.join("was a link")).unwrap();
+    let _volume = WithoutOwners::everywhere();
+
+    assert_eq!(review(&fixture, &replacing(false)).blocked, 0);
+    let report = completed(replace_all(&fixture, || Ok(())));
+    assert_eq!(report.links_created, 2, "{report:?}");
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    for name in ["was a file", "was a link"] {
+        assert_eq!(
+            fs::read_link(folder.join(name)).unwrap(),
+            Path::new("file"),
+            "{name}"
+        );
+    }
+    assert_eq!(fs::read(&outside).unwrap(), OLD);
+    assert_eq!(listed(&folder), ["file", "was a file", "was a link"]);
+}
+
+/// A folder's time and permissions still need a private folder there, and
+/// the warning says so without a word about files that can be replaced.
+#[cfg(unix)]
+#[test]
+fn only_the_metadata_of_folders_is_left_out() {
+    let fixture = Fixture::new(&[
+        Entry::file("target", b"replacement"),
+        Entry {
+            extra: super::placement::extended_time(1_600_000_000),
+            ..Entry::directory("folder/")
+        },
+    ]);
+    let folder = fixture.folder();
+    fs::write(folder.join("target"), OLD).unwrap();
+    let _volume = WithoutOwners::everywhere();
+    let options = replacing(true);
+    let told = |warnings: &[String]| {
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(
+            warnings[0].contains("Folders created there"),
+            "{warnings:?}"
+        );
+        assert!(!warnings[0].contains("replaced"), "{warnings:?}");
+    };
+    let preview = review(&fixture, &options);
+    assert_eq!(preview.blocked, 0);
+    told(&preview.warnings);
+    let report = completed(
+        extract_archive_with(
+            &fixture.snapshot(),
+            &ExtractionSelection::All,
+            &folder,
+            &options,
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap(),
+    );
+    told(&report.warnings);
+    assert_eq!(fs::read(folder.join("target")).unwrap(), b"replacement");
+    assert_eq!(listed(&folder), ["folder", "target"]);
+}
+
+/// Save one file in every way on a real volume that keeps no owners: set
+/// `ARCFORGE_FAT_TEST_DIR` to an empty folder on it and run the ignored
+/// tests. Besides FAT and exFAT, a network volume, an NTFS or FUSE mount
+/// on Linux, or on macOS an APFS image attached with `-owners off` will do.
+#[test]
+#[ignore = "needs ARCFORGE_FAT_TEST_DIR, a folder on a volume that keeps no owners"]
+fn volume_without_owners_takes_every_save() {
+    let root = PathBuf::from(
+        std::env::var_os("ARCFORGE_FAT_TEST_DIR").expect("ARCFORGE_FAT_TEST_DIR is set"),
+    );
+    let folder = root.join(format!("arcforge-saves-{}", std::process::id()));
+    fs::create_dir(&folder).unwrap();
+    #[cfg(unix)]
+    assert!(
+        !private_stage_volume(&Dir::open_ambient_dir(&folder, ambient_authority()).unwrap())
+            .unwrap(),
+        "the volume keeps owners"
+    );
+    let data = noise(300_000);
+    let fixture = Fixture::new(&[
+        Entry::file("target", &data),
+        Entry::file("empty", b""),
+        Entry::file("folder/inner", b"inner"),
+    ]);
+    let marked = marks::set(&fixture.archive());
+    let copy = folder.join("copy");
+
+    // New, then with the name taken, then the user's own file replaced.
+    let (written, warnings) = export_once(&fixture, ChosenFile::new(copy.clone()), || {
+        hidden(&folder);
+    });
+    written.unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(fs::read(&copy).unwrap(), data);
+    if marked {
+        assert_eq!(marks::get(&copy).as_deref(), Some(marks::VALUE));
+    }
+    fs::remove_file(&copy).unwrap();
+    let (written, warnings) = export_once(&fixture, ChosenFile::new(copy.clone()), || {
+        fs::write(&copy, OLD).unwrap();
+    });
+    assert!(matches!(
+        written.unwrap_err(),
+        ArchiveError::DestinationExists(_)
+    ));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(fs::read(&copy).unwrap(), OLD);
+    let cancel = CancellationToken::new();
+    let chosen = ChosenFile::after_panel(copy.clone()).unwrap();
+    let (written, warnings) = export(&fixture, chosen, &cancel, &mut || cancel.cancel());
+    assert_eq!(written.unwrap_err(), ArchiveError::Cancelled);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(fs::read(&copy).unwrap(), OLD);
+    let chosen = ChosenFile::after_panel(copy.clone()).unwrap();
+    let (written, warnings) = export_once(&fixture, chosen, || {});
+    written.unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(fs::read(&copy).unwrap(), data);
+    assert_eq!(listed(&folder), ["copy"]);
+
+    // An empty file, which FAT gives another number once it has data.
+    let snapshot = fixture.snapshot();
+    let mut warnings = Vec::new();
+    export_entry(
+        &snapshot,
+        1,
+        &inventory_view_revision(&snapshot),
+        &folder.join("empty"),
+        &StreamLimits::default(),
+        &CancellationToken::new(),
+        &mut warnings,
+    )
+    .unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(fs::read(folder.join("empty")).unwrap(), b"");
+
+    // A list of the entries and a value of a file's attributes.
+    let list = folder.join("list.csv");
+    let listing = || {
+        crate::archive::export_listing(
+            &snapshot,
+            &crate::archive::ListingRequest::all(&snapshot),
+            crate::archive::ListingFormat::Csv,
+            &list,
+            &crate::archive::ListingLimits::default(),
+            &CancellationToken::new(),
+        )
+    };
+    listing().unwrap();
+    let first = fs::read(&list).unwrap();
+    assert!(!first.is_empty());
+    assert!(matches!(
+        listing().unwrap_err(),
+        ArchiveError::DestinationExists(_)
+    ));
+    let value = folder.join("value");
+    for bytes in [OLD, b"another value"] {
+        crate::archive::write_apple_double_value(&snapshot, &value, bytes).unwrap();
+        assert_eq!(fs::read(&value).unwrap(), bytes);
+    }
+
+    // Keep… from the temporary folder's volume, new and over a file.
+    let kept = folder.join("kept");
+    for bytes in [OLD, &data[..]] {
+        let source = fixture.0.join("kept source");
+        fs::write(&source, bytes).unwrap();
+        crate::archive::temporary::copy_into_place(&source, &kept).unwrap();
+        assert_eq!(fs::read(&kept).unwrap(), bytes);
+    }
+    assert_eq!(
+        listed(&folder),
+        ["copy", "empty", "kept", "list.csv", "value"]
+    );
+
+    // Everything again into a folder that has it.
+    let into = folder.join("into");
+    fs::create_dir(&into).unwrap();
+    fs::write(into.join("target"), OLD).unwrap();
+    fs::write(into.join("empty"), OLD).unwrap();
+    let report = completed(
+        extract_archive_with(
+            &snapshot,
+            &ExtractionSelection::All,
+            &into,
+            &replacing(false),
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap(),
+    );
+    assert_eq!(report.replaced.len(), 2, "{report:?}");
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    assert_eq!(fs::read(into.join("target")).unwrap(), data);
+    assert_eq!(fs::read(into.join("empty")).unwrap(), b"");
+    assert_eq!(listed(&into), ["empty", "folder", "target"]);
+    fs::remove_dir_all(&folder).unwrap();
 }

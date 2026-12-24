@@ -3355,7 +3355,7 @@ fn check_new_directory_staging(
     if !pinned.is_empty() {
         let path = homes.absolute("");
         if let Err(message) = homes.probe_below(parent, &path)? {
-            homes.note_unavailable(&path, &message);
+            homes.note_unavailable(parent, &path, &message);
             return Ok(pinned);
         }
     }
@@ -3476,7 +3476,7 @@ fn preflight(
                     let directory = preview_parent(root, _volume_at, &mut opened)?;
                     let at = homes.absolute(_volume_at);
                     if let Err(message) = homes.probe_below(directory, &at)? {
-                        homes.note_unavailable(&homes.absolute(parent), &message);
+                        homes.note_unavailable(directory, &homes.absolute(parent), &message);
                         walk.unstaged.extend(node.entry);
                     }
                 }
@@ -3510,7 +3510,9 @@ fn preflight(
                             }
                             Decision::Replace => {
                                 #[cfg(unix)]
-                                let action = if probe_stage(homes, directory, parent)? {
+                                let action = if !private_stage_volume(directory)?
+                                    || probe_stage(homes, directory, parent)?
+                                {
                                     OutputAction::Replace
                                 } else {
                                     walk.blocked += 1;
@@ -3572,7 +3574,7 @@ fn probe_stage(homes: &StageHomes, directory: &Dir, path: &str) -> io::Result<bo
     let folder = homes.absolute(path);
     let result = homes.probe(directory, &folder)?;
     if let Err(message) = &result {
-        homes.note_unavailable(&folder, message);
+        homes.note_unavailable(directory, &folder, message);
     }
     Ok(result.is_ok())
 }
@@ -5778,7 +5780,7 @@ fn create_pinned_directory(
             // Without a stage the folder is made in place. Its contents are
             // extracted, but its time and permissions are not restored,
             // because another account could swap it before they are set.
-            homes.note_unavailable(&folder, &message);
+            homes.note_unavailable(parent, &folder, &message);
             parent.create_dir_with(name, &private_directory_builder())?;
             return Ok(CreatedDirectory::Direct);
         }
