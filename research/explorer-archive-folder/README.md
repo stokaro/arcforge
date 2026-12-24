@@ -783,6 +783,8 @@ Each is a candidate issue for epic #1; none has been filed.
     and native screenshots for the design review.
 12. **Writing back (research).** Decide whether edits in the folder should
     go through ArcForge's safe save, after the read-only version ships.
+    [Decided](../../docs/decisions/windows-folder-edits.md): the folder
+    stays read-only.
 
 ## Sources
 

@@ -790,7 +790,9 @@ command DLL and Explorer process do no work for the reader.
   second at a time, so a large one does not hold up the others. Closing
   waits for it for two seconds at most. A reader
   without delete sharing can delay removal. A busy view stays in the cleanup
-  queue with growing pauses between attempts. Previously delivered bytes, copies held by another
+  queue with growing pauses between attempts. A program with the backup
+  privilege can change a file despite the permissions. That file stays with
+  the folders above it, everything else goes, and the error names both. Previously delivered bytes, copies held by another
   process and external indexes cannot be recalled.
 - **Recovery.** The helper closes on pipe EOF and first finishes the
   removal. If another helper waits for the root, it stops there and leaves
@@ -804,6 +806,7 @@ command DLL and Explorer process do no work for the reader.
   The MSI never walks user profiles to remove these folders.
 
 See [why folders fill on demand](decisions/windows-folder-listing.md),
+[why they are read-only](decisions/windows-folder-edits.md),
 [installer choices](decisions/windows-installer.md#archive-folders)
 and [desktop verification](development.md#windows-archive-folders).
 

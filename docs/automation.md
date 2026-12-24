@@ -130,7 +130,9 @@ the status: the command finishes its work, and the status is that work's.
    dialog. Opening a file can use local disk space and take time while
    ArcForge verifies it. A file late in a solid archive takes longest.
    Explorer shows the progress of the whole decode, and you can keep using
-   other files or cancel. To change a file, extract it to a writable folder.
+   other files or cancel. The folder is read-only. To change a file, extract
+   it, edit it and choose **Archive › Update from disk › Update files…**, or
+   use **Open in default app** in ArcForge.
 3. Switch back to ArcForge. Under **File › Archive folders**, select the
    archive and choose **Open folder** to return to it or **Close folder**
    to release it. Closing an Explorer window leaves the folder available.
