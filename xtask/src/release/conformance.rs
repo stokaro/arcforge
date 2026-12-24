@@ -711,6 +711,21 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/game-engines/godot4.8.pck" => {
             include_bytes!("../../../tests/fixtures/game-engines/godot4.8.pck")
         }
+        "tests/fixtures/game-engines/renpy1.rpi" => {
+            include_bytes!("../../../tests/fixtures/game-engines/renpy1.rpi")
+        }
+        "tests/fixtures/game-engines/renpy1.rpa" => {
+            include_bytes!("../../../tests/fixtures/game-engines/renpy1.rpa")
+        }
+        "tests/fixtures/game-engines/renpy2.rpa" => {
+            include_bytes!("../../../tests/fixtures/game-engines/renpy2.rpa")
+        }
+        "tests/fixtures/game-engines/renpy3.rpa" => {
+            include_bytes!("../../../tests/fixtures/game-engines/renpy3.rpa")
+        }
+        "tests/fixtures/game-engines/rpatool3.rpa" => {
+            include_bytes!("../../../tests/fixtures/game-engines/rpatool3.rpa")
+        }
         "tests/fixtures/mac-files/binhex-no-rle.hqx" => {
             include_bytes!("../../../tests/fixtures/mac-files/binhex-no-rle.hqx")
         }

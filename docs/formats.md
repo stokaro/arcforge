@@ -42,7 +42,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `chm-rs` | 0.2.0-dev | native Rust | bundled | `lzxd 0.2.7` | all six release targets | registered: the ITSF signature and a version number at the start of the supplied file or archive entry |
 | `installshield-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `md-5 0.11.0` | all six release targets | registered: the signature of an InstallShield cabinet or of an InstallShield 3 archive at the start of the supplied file or archive entry |
 | `installers-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz), `crc32fast 1.5.6` | all six release targets | registered: the header of an install4j, Wise or CreateInstall installer after a Windows program, or the lengths that an install4j shell script states |
-| `engines-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `md-5 0.11.0` | all six release targets | registered: the signature of a game archive at the start of the supplied file or archive entry, or of a Godot PCK at the end of a program |
+| `engines-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `md-5 0.11.0`, `flate2 1.1.11` (zlib-rs, runtime_detection) | all six release targets | registered: the signature of a game archive at the start of the supplied file or archive entry, or of a Godot PCK at the end of a program |
 
 ## Shipped formats
 
@@ -2640,6 +2640,36 @@ Epic #6 row: Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP. Provider: `object-views-rs`. Al
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Stored files and lumps. |
 
+### Ren'Py archive (`renpy`)
+
+Epic #6 row: Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity. Provider: `engines-rs`. Also: rpa, rpi. Versions 1.0, 2.0 and 3.0. The index is a Python pickle: ArcForge reads the plain data in it, refuses anything else and runs nothing. Versions that other programs made up, such as 3.2 and 4.0, are refused by name. ArcForge registers no file type. See [Game engine archives](game-engines.md#renpy).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The signature at the start of the file. The index of version 1.0 has none, so it needs the extension .rpi and an index that fits its data. |
+| list | partial |  | The files in their folders, from the index. |
+| metadata | partial |  | Sizes, and the version of the archive. For version 1.0, the name of the file with the data. |
+| read_stream | partial |  | Files as they are stored. An archive among them opens in place. |
+| raw_extract | partial |  | Copy the files as they are stored through the shared placement and collision policy. |
+| transformed_export | unsupported |  | Textures, sounds and models keep the form that the engine uses. |
+| test | partial |  | Read each file and compare its length. The format has no checksum, so a file is reported as not checked. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. The key in the header of version 3.0 only hides the index. |
+| header_encryption | unsupported |  | The key in the header of version 3.0 is used. It is no password. |
+| solid_streams | unsupported |  | Each file is stored on its own. |
+| volumes | unsupported |  | The format has no volumes. An archive of version 1.0 has its index in an .rpi file and its data in an .rpa file beside it. Open the .rpi file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data, which is all that the format has. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Files as they are. |
+
 ### Godot PCK (`godot-pck`)
 
 Epic #6 row: Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity. Provider: `engines-rs`. Versions 1 to 4, alone or at the end of a program. Imported pictures and sounds keep the form that Godot uses. Encrypted files, sparse packages and the entries of a patch are named and not read. Egosoft's .pck is another format, and ArcForge registers no file type. See [Game engine archives](game-engines.md#godot-pck).
@@ -2851,7 +2881,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | Quake and Source maps (`source-map`) | Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP | bsp, vbsp | #6 | Lumps and the ZIP inside a Source map were read in a prototype. Compressed lumps have no sample. See [game engine archives](research/game-archives.md). |
 | Steam GCF, NCF and Xbox XZP (`steam-cache`) | Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP | gcf, ncf, xzp | #6 | No permissive description and no legal sample was found. See [game engine archives](research/game-archives.md). |
 | MPQ (MoPaQ) (`mpq`) | MPQ/MoPaQ/relevant SC2 variants | mopaq, sc2replay, sc2map, s2ma, w3x, w3m | #6 | Versions 1 to 4 with the classic tables and StarCraft II replays were read in a prototype; maps have no sample. Names come only from the list file. CASC is another format and is not covered. See [game engine archives](research/game-archives.md). |
-| Ren'Py RPA (`renpy`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity | rpa, rpi | #6 | Versions 1.0 to 3.0 were read in a prototype. The index is a Python pickle; only plain data in it is read, and nothing in it runs. See [game engine archives](research/game-archives.md). |
 | RPG Maker archive (`rpg-maker`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity | rgssad, rgss2a, rgss3a | #6 | Versions 1 and 3 were read in a prototype. See [game engine archives](research/game-archives.md). |
 | Unity bundles (`unity`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity | unity3d | #6 | UnityFS 6 to 9, UnityRaw, UnityWeb and UnityWebData were read in a prototype, as raw files. Serialized files and converted textures, sounds and meshes are separate work. See [game engine archives](research/game-archives.md). |
 | Zanzarah PAK (`zanzarah`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity |  | #6 | Read in a prototype, on generated files only. See [game engine archives](research/game-archives.md). |

@@ -7,7 +7,12 @@ fn bytes(name: &str) -> Vec<u8> {
     fs::read(fixture(name)).unwrap()
 }
 
-const FILES: [(&str, &str); 2] = [("godot3.6.pck", "godot-pck"), ("godot4.8.pck", "godot-pck")];
+const FILES: [(&str, &str); 4] = [
+    ("godot3.6.pck", "godot-pck"),
+    ("godot4.8.pck", "godot-pck"),
+    ("renpy2.rpa", "renpy"),
+    ("renpy3.rpa", "renpy"),
+];
 
 /// The name of the file says nothing: other programs use these extensions.
 #[test]
@@ -48,4 +53,31 @@ fn a_game_archive_opens_inside_a_zip() {
             5000
         );
     }
+}
+
+/// The index and the data of an RPA-1.0 are two files, and inside an archive
+/// the data is found beside the index too.
+#[test]
+fn an_index_of_renpy_finds_its_data_in_the_archive_around_it() {
+    let (index, data) = (bytes("renpy1.rpi"), bytes("renpy1.rpa"));
+    let folder = Folder::new();
+    let path = folder.write(
+        "outer.zip",
+        &zip(&[("game/Script.rpi", &index), ("game/script.RPA", &data)]),
+    );
+    let traversal = budget();
+    let parent = open(&path, &traversal, None).unwrap();
+    let doc = nested(&parent, entry(&parent, "game/Script.rpi"), &traversal, None).unwrap();
+    assert_eq!(doc.capabilities.format.id, "renpy");
+    let big = read_entry(&doc, entry(&doc, "data/big.bin")).unwrap();
+    assert_eq!(big.len(), 5000);
+
+    let path = folder.write("alone.zip", &zip(&[("script.rpi", &index)]));
+    let traversal = budget();
+    let parent = open(&path, &traversal, None).unwrap();
+    let error = nested(&parent, entry(&parent, "script.rpi"), &traversal, None).unwrap_err();
+    assert!(
+        matches!(&error, ArchiveError::MissingSidecar { reference, .. } if reference == "script.rpa"),
+        "{error:?}"
+    );
 }

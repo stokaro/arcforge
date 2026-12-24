@@ -196,7 +196,8 @@ fn doctor_reports_supported_archive_operations() {
             "install4j",
             "wise",
             "createinstall",
-            "godot-pck"
+            "godot-pck",
+            "renpy"
         ])
     );
 }
@@ -623,6 +624,7 @@ fn formats_doctor_and_commands_share_the_support_records() {
             "tnef",
             "pdf",
             "quake-pak",
+            "renpy",
             "godot-pck",
             "binhex",
             "macbinary",

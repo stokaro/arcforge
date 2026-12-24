@@ -1,5 +1,5 @@
 //! The packages of game engines whose files ArcForge can read without a key:
-//! Godot PCK (#1028). They are only read, and nothing in them is run.
+//! Godot PCK (#1028) and Ren'Py RPA (#1029). They are only read, and nothing in them is run.
 //! `docs/game-engines.md` records the choices and the limits.
 
 use std::fmt;
@@ -12,6 +12,7 @@ use md5::{Digest as _, Md5};
 use sha2::{Digest as _, Sha256};
 
 use super::derived;
+use super::installshield::{Beside, name_of};
 use super::members::fields::Fields;
 use super::members::{CHUNK, Costs, Decoded, MemberFormat, MemberSession, entries, hex};
 use super::provider::BudgetReader;
@@ -20,7 +21,8 @@ use super::registry::{
     ProgramSearch, ProviderSource,
 };
 use super::source::{
-    HostFile, PROBE_BYTES, ReadMeter, ReadSource, SidecarAccess, SourceSlice, SourceWindow,
+    HostFile, PROBE_BYTES, ReadMeter, ReadSource, Siblings, SidecarAccess, SourceSlice,
+    SourceWindow,
 };
 use super::tar::part;
 use super::zip_metadata::policy::EXTRACT_DEFAULT;
@@ -32,11 +34,13 @@ use super::{
 };
 
 mod godot;
+mod renpy;
 #[cfg(test)]
 pub(in crate::archive) mod tests;
 
 pub(crate) const PROVIDER: &str = "engines-rs";
 pub(crate) const GODOT: &str = "godot-pck";
+pub(crate) const RENPY: &str = "renpy";
 
 const STORED: &str = "stored";
 
@@ -95,12 +99,12 @@ trait Kind: fmt::Debug + Send + Sync + Sized + 'static {
     const FORMAT: &'static str;
     /// Whether files of the format can have a checksum.
     const CHECKSUMS: bool;
-    /// Whether names are UTF-8 by the format.
-    const UTF8: bool;
     /// What `decode` needs to find a file.
     type Body: fmt::Debug + Send + Sync;
     type State: Default;
 
+    /// Whether the format says that the name of a file is UTF-8.
+    fn utf8(&self, member: &Member<Self::Body>) -> bool;
     fn work(&self, _member: &Member<Self::Body>) -> Work {
         Work::default()
     }
@@ -356,7 +360,7 @@ impl<K: Kind> MemberFormat for Archive<K> {
             false,
             member.at,
         );
-        entry.name = part::resolve(&member.name, K::UTF8, policy.choice_for(id));
+        entry.name = part::resolve(&member.name, self.kind.utf8(member), policy.choice_for(id));
         self.kind.path(member, &mut entry.name);
         entry.compressed_size = member.packed;
         entry.container.packed_size = Some(member.packed);
@@ -493,7 +497,39 @@ fn variant(id: &str, label: &str, extension: &str, codecs: &[&str]) -> FormatCap
 
 /// The format of a file that starts with `prefix`.
 fn format_of(prefix: &[u8]) -> Option<&'static str> {
-    godot::recognizes(prefix).then_some(GODOT)
+    if godot::recognizes(prefix) {
+        Some(GODOT)
+    } else if renpy::recognizes(prefix) {
+        Some(RENPY)
+    } else {
+        None
+    }
+}
+
+/// The format of a file named `name`, which can have no signature.
+fn named_format(name: &str, prefix: &[u8]) -> Option<&'static str> {
+    format_of(prefix).or_else(|| renpy::is_index(name, prefix).then_some(RENPY))
+}
+
+fn open(
+    opening: Opening<'_>,
+    name: &str,
+    beside: Beside<'_>,
+) -> Result<OpenedArchive, ArchiveError> {
+    let end = opening.source.len();
+    opening
+        .progress
+        .report(OpenProgress::bytes(OpenPhase::Reading, 0, None));
+    let mut reader = opening.reader();
+    let mut prefix = vec![0; end.min(PROBE_BYTES as u64) as usize];
+    reader.read_at(0, &mut prefix)?;
+    match named_format(name, &prefix) {
+        Some(GODOT) => godot::open(opening, reader, 0, end),
+        Some(RENPY) => renpy::open(opening, reader, name, beside),
+        _ => Err(ArchiveError::Unsupported(
+            "The file is no archive of a game engine that ArcForge reads.".into(),
+        )),
+    }
 }
 
 pub(crate) struct EngineProvider;
@@ -503,7 +539,10 @@ impl ArchiveProvider for EngineProvider {
         ProviderDescriptor {
             id: PROVIDER.into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            variants: vec![variant(GODOT, "Godot PCK", "pck", &[STORED])],
+            variants: vec![
+                variant(GODOT, "Godot PCK", "pck", &[STORED]),
+                variant(RENPY, "Ren'Py archive", "rpa", &[STORED]),
+            ],
         }
     }
 
@@ -511,8 +550,20 @@ impl ArchiveProvider for EngineProvider {
         format_of(prefix).is_some()
     }
 
-    fn recognized_format(&self, _name: &str, prefix: &[u8]) -> Option<String> {
-        format_of(prefix).map(Into::into)
+    fn recognizes_name(&self, name: &str, prefix: &[u8]) -> bool {
+        renpy::is_index(name, prefix)
+    }
+
+    fn recognized_format(&self, name: &str, prefix: &[u8]) -> Option<String> {
+        named_format(name, prefix).map(Into::into)
+    }
+
+    fn needs_sidecars(&self, format: &str) -> bool {
+        format == RENPY
+    }
+
+    fn reads_siblings(&self) -> bool {
+        true
     }
 
     fn recognizes_after_program(&self, prefix: &[u8]) -> bool {
@@ -659,8 +710,7 @@ impl ArchiveProvider for EngineProvider {
         _password: Option<&ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
-        progress.report(OpenProgress::bytes(OpenPhase::Reading, 0, None));
-        let end = source.len();
+        let name = name_of(&*source);
         let opening = Opening {
             source,
             meter,
@@ -669,34 +719,64 @@ impl ArchiveProvider for EngineProvider {
             cancel,
             progress,
         };
-        let mut reader = opening.reader();
-        let mut prefix = vec![0; end.min(PROBE_BYTES as u64) as usize];
-        reader.read_at(0, &mut prefix)?;
-        match format_of(&prefix) {
-            Some(GODOT) => godot::open(opening, reader, 0, end),
-            _ => Err(ArchiveError::Unsupported(
-                "The file is no archive of a game engine that ArcForge reads.".into(),
-            )),
-        }
+        open(opening, &name, Beside::Alone)
+    }
+
+    fn open_with_siblings(
+        &self,
+        source: Arc<dyn ReadSource>,
+        siblings: &Siblings<'_>,
+        meter: &ReadMeter,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        let opening = Opening {
+            source,
+            meter,
+            policy,
+            limits,
+            cancel,
+            progress,
+        };
+        open(opening, siblings.name(), Beside::Archive(siblings))
     }
 
     fn open_with_sidecars(
         &self,
         source: ProviderSource,
         placement: ArchivePlacement,
-        _sidecars: Option<&SidecarAccess>,
+        sidecars: Option<&SidecarAccess>,
         policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
         password: Option<&ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<Option<OpenedArchive>, ArchiveError> {
-        let ArchivePlacement::AfterProgram { start } = placement else {
-            return self
-                .open_with_progress(source, policy, limits, cancel, password, progress)
-                .map(Some);
-        };
         cancel.check()?;
+        let ArchivePlacement::AfterProgram { start } = placement else {
+            let Some(access) = sidecars else {
+                return self
+                    .open_with_progress(source, policy, limits, cancel, password, progress)
+                    .map(Some);
+            };
+            let ProviderSource { path, file, meter } = source;
+            let (beside, source) = Beside::folder(access, &path, file)?;
+            let name = path
+                .file_name()
+                .map(|name| name.to_string_lossy())
+                .unwrap_or_default();
+            let opening = Opening {
+                source,
+                meter: &meter,
+                policy,
+                limits,
+                cancel,
+                progress,
+            };
+            return open(opening, &name, beside).map(Some);
+        };
         let ProviderSource { path, file, meter } = source;
         let opening = Opening {
             source: Arc::new(HostFile::from_open(path, file, None, true)?),

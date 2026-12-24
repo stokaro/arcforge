@@ -3328,6 +3328,75 @@
         {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"}
       ],
       "test": "verified"
+    },
+    {
+      "id": "renpy/rpa1",
+      "provider": "engines-rs",
+      "format": "renpy",
+      "source": "tests/fixtures/game-engines/renpy1.rpi",
+      "name": "renpy1.rpi",
+      "sidecars": [{"source": "tests/fixtures/game-engines/renpy1.rpa", "name": "renpy1.rpa", "sha256": "8d92612dd9cb1070ef18608612a2df10096475d05b8ba462e59db8c76832e2f2"}],
+      "creator": {"name": "Python", "version": "3", "generator": "research/game-archives/make_fixtures.py"},
+      "input_sha256": "8a9c8faa5e31ef93296e15cbd88dd691106a5f5279bb188505282b35a6ddfb3c",
+      "expected_by": {"name": "Ren'Py", "version": "8.3.4"},
+      "entries": [
+        {"id": 0, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 1, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "renpy/rpa2",
+      "provider": "engines-rs",
+      "format": "renpy",
+      "source": "tests/fixtures/game-engines/renpy2.rpa",
+      "name": "renpy2.rpa",
+      "creator": {"name": "Python", "version": "3", "generator": "research/game-archives/make_fixtures.py"},
+      "input_sha256": "c6b1392c80d5d13ea1218368d0a8a5e4ff5a69909cf80549e63b43c4b101e74f",
+      "expected_by": {"name": "Ren'Py", "version": "8.3.4"},
+      "entries": [
+        {"id": 0, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 1, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "renpy/rpa3",
+      "provider": "engines-rs",
+      "format": "renpy",
+      "source": "tests/fixtures/game-engines/renpy3.rpa",
+      "name": "renpy3.rpa",
+      "creator": {"name": "Ren'Py", "version": "8.3.4", "generator": "research/game-archives/make_rpa.py"},
+      "input_sha256": "ee88104556b1da484a00fedc478f08147533c3ad89cb011718a8e5dbd37b3e4a",
+      "expected_by": {"name": "Ren'Py", "version": "8.3.4"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "renpy/rpatool",
+      "provider": "engines-rs",
+      "format": "renpy",
+      "source": "tests/fixtures/game-engines/rpatool3.rpa",
+      "name": "rpatool3.rpa",
+      "creator": {"name": "rpatool", "version": "74f26d5d"},
+      "input_sha256": "c8a86557bd503f8a4c4d3d62127d7a2fb788076710afd7826737071bb7f51bdc",
+      "expected_by": {"name": "Ren'Py", "version": "8.3.4"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"}
+      ],
+      "test": "unverified"
     }
   ],
   "negative": [

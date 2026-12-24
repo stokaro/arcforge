@@ -9,11 +9,14 @@ use crate::archive::members::test_support::{
     Folder, cancel_inside, change_bytes, detail, entry, extract_refusal, names, open_with, opened,
     read, refused, test,
 };
+use crate::archive::registry::builtin_registry;
 use crate::archive::{
-    ArchiveError, ArchiveLimits, ArchiveSnapshot, EntryVerdict, TestOutcome, TestReport,
+    ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryVerdict, FilenameChoice,
+    FilenameEncoding, FilenamePolicy, TestOutcome, TestReport,
 };
 
 mod godot;
+mod renpy;
 
 pub(in crate::archive) fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -24,6 +27,25 @@ pub(in crate::archive) fn fixture(name: &str) -> PathBuf {
 fn direct(name: &str) -> ArchiveSnapshot {
     open_with(&fixture(name), &ArchiveLimits::default())
         .unwrap_or_else(|error| panic!("{name}: {error}"))
+}
+
+/// Open the archive with the encoding that a user can choose for its names.
+fn open_as_japanese(path: &Path) -> ArchiveSnapshot {
+    let policy = FilenamePolicy {
+        archive: FilenameChoice {
+            encoding: Some(FilenameEncoding::ShiftJis),
+            ..FilenameChoice::default()
+        },
+        ..FilenamePolicy::default()
+    };
+    builtin_registry()
+        .open(
+            path,
+            &policy,
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap()
 }
 
 /// The files of `snapshot` are those that the manifest records for `name`,

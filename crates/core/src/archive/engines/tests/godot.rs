@@ -331,7 +331,7 @@ fn copy_error(snapshot: &ArchiveSnapshot) -> ArchiveError {
         snapshot,
         0,
         &crate::archive::StreamLimits::user_started(),
-        &crate::archive::CancellationToken::new(),
+        &CancellationToken::new(),
         &mut std::io::sink(),
     )
     .unwrap_err()

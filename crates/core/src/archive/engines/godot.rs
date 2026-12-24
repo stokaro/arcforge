@@ -88,10 +88,13 @@ impl Kind for Pck {
     const NAME: &'static str = NAME;
     const FORMAT: &'static str = GODOT;
     const CHECKSUMS: bool = true;
-    const UTF8: bool = true;
     /// Where the data is, if it lies in the PCK.
     type Body = Option<SourceWindow>;
     type State = ();
+
+    fn utf8(&self, _member: &Member<Self::Body>) -> bool {
+        true
+    }
 
     fn decode(
         &self,

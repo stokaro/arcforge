@@ -5,7 +5,9 @@ defines. ArcForge opens these without another program and without running
 anything from them:
 
 - [Godot PCK](#godot-pck)
-  ([#1028](https://github.com/stokaro/arcforge/issues/1028)).
+  ([#1028](https://github.com/stokaro/arcforge/issues/1028)),
+- [Ren'Py](#renpy) archives
+  ([#1029](https://github.com/stokaro/arcforge/issues/1029)).
 
 The desktop and the CLI use the same read-only `engines-rs` provider. It works
 the same on macOS, Windows and Linux. ArcForge does not register file types for
@@ -55,6 +57,35 @@ end of it. ArcForge reads versions 1 to 4, which Godot 3 and 4 write.
 | In a signed program | A test file only |
 | An encrypted list of files | A file that Godot 4.6 wrote, which is refused |
 | Encrypted files, sparse packages, patches | Test files only |
+
+## Ren'Py
+
+Visual novels made with Ren'Py have their pictures, music and scripts in `.rpa`
+files in the folder `game`. ArcForge reads versions 1.0, 2.0 and 3.0.
+
+- **The index** is a Python pickle, which is a small program that can call any
+  function. ArcForge does not run it. It reads the names and numbers in it as
+  data, and an index with anything else is refused with the name of what it
+  calls.
+- **Version 1.0** has its index in an `.rpi` file and the data in an `.rpa` file
+  with the same name. Open the `.rpi` file. Neither file has a signature, so the
+  `.rpi` file must have this extension, and its whole index must fit the data. If
+  the `.rpa` file is not beside it, ArcForge asks for it. Inside another archive
+  it is found there.
+- **Old archives** of version 3.0 can have the first bytes of each file in the index.
+  ArcForge puts them back.
+- **Names** are UTF-8 or the bytes that the system of the author had. For those,
+  choose the filename encoding.
+- **Checks.** The format has no checksum. Only the length of each file is
+  compared, and Test says that nothing else was.
+- **Not read:** archives that other programs made up, such as `RPA-3.2`,
+  `RPA-4.0` and `ALT-1.0`. The message names them.
+
+| Version | Checked with |
+| --- | --- |
+| 1.0 | A test file only, which Ren'Py 8.3.4 reads |
+| 2.0 | A test file only, which Ren'Py 8.3.4 reads |
+| 3.0 | Files that Ren'Py 8.3.4 and rpatool wrote, and the archive of a free game of 2011 |
 
 ## Limits
 

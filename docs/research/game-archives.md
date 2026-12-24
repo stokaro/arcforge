@@ -247,9 +247,12 @@ is no LZMA fixture. Every sector-checksum and `(attributes)` check is untested.
   writes `bytes` in protocol 2 as a call of `bytes` or `_codecs.encode`. Those
   two forms are read as data. Any other name ends the parse:
   `bad-rpa-reduce.rpa` gives `the index names __builtin__.print`, and nothing runs.
-- The third value (start bytes) is empty in all files seen. Ren'Py 6.14 to 7.3
-  count it in the length, its current source does not, and 8.3.4 fails. Refuse
-  an entry that has some.
+- The third value holds the first bytes of the file, which are then not in the
+  data. It is empty in what the current archiver writes. The archive of a game
+  of 2011 has 16 bytes there for each of its 597 files, and the length counts
+  them, as in the loader of Ren'Py 6.10. 589 of these files are PNG, JPEG and
+  Ogg files that end exactly where that length says. Ren'Py 8.3.4 fails on such
+  a file, and its current source has no code for it.
 - **RGSSAD 1** has no table: one key runs through all headers, so listing walks
   the file and skips the data. **RGSSAD 3** has a table. Data is XOR with a key
   that steps every 4 bytes, so it is a stream. Old names may be Shift JIS, where
@@ -342,6 +345,7 @@ gave the same files, byte for byte, as the other reader:
 | Godot 4.7.1 export `2d_dodge_the_creeps`, `index.pck` of [godot-demo-projects](https://github.com/godotengine/godot-demo-projects) `gh-pages` at `b1fe8088` | `989666e8c4619bc4022903cfb58fd29d88b881a136452952a3df06b8cf99ad70` | 48 | GodotPckTool 2.3 |
 | The same for `2d_pong` | `e10e410d98a4214e588821c836d49f99dd882087e06484410cce643020c3aee9` | 22 | GodotPckTool 2.3 |
 | The same for `gui_regex` | `ed8da6d6895c7281ffc682f0f9cc89dc6bcca30f3236b941d03aaaebc8b77821` | 10 | GodotPckTool 2.3 |
+| `game/data.rpa` of the free first act of Katawa Shoujo, [version 5 for Linux](https://cdn.fhs.sh/ks/bin/a1v5/) (2011) | `da702142ccdc9d3f704d854fcffb81d1980c5327adb56a8ca65bc96bdc344800` | 597 | the index as CPython's `pickle` reads it without any callable names |
 
 **Not run:** any of this on Windows or on arm64 Linux; the Windows DLLs;
 HLLib's GCF and XZP readers (no sample); archives over 4 GiB; a commercial game's
@@ -364,7 +368,7 @@ case. "Check" is the independent reader and the real sample to run once and reco
 | 5. MPQ, classic tables | Versions 1 to 4, StarCraft II replays, 512-byte prefixes, unnamed entries, languages; zlib, bzip2, sparse, and PKWARE by `pklib`, `implode` or our own decoder | all `*.mpq` here; a generated 512-byte prefix | StormLib; `devilutionx.mpq`, two replays |
 | 6. MPQ, the rest | Huffman, ADPCM and LZMA ported from StormLib with its notice; HET/BET-only tables, sector checksums; patch files refused by name | `v1-huffman.mpq`; first task: a fixture for each other part | StormLib |
 | 7. Godot PCK | Versions 1 to 4, alone and in a program. Encrypted, sparse and patch entries say what they are. Done: [Game engine archives](../game-engines.md#godot-pck) | all `godot*.pck`; a generated embedded one | Godot itself; one official demo export |
-| 8. Ren'Py RPA | 1.0, 2.0 and 3.0 with the fixed pickle subset; other versions refused by name | `v1.rpi`, `v2.rpa`, `v3.rpa`, `official.rpa`, `rpatool.rpa`, `bad-rpa-*` | Ren'Py 8.3.4; a free visual novel |
+| 8. Ren'Py RPA | 1.0, 2.0 and 3.0 with the fixed pickle subset; other versions refused by name. Done: [Game engine archives](../game-engines.md#renpy) | `v1.rpi`, `v2.rpa`, `v3.rpa`, `official.rpa`, `rpatool.rpa`, `bad-rpa-*` | Ren'Py 8.3.4; a free visual novel |
 | 9. RPG Maker | RGSSAD 1 and 3, Shift JIS names from the filename profile | `xp.rgssad`, `ace.rgss3a`; one with Japanese names | rpgmad-lib; a free game |
 | 10. Unity bundles | UnityFS 6 to 9, UnityRaw and UnityWeb 1 to 3, `UnityWebData1.0`. Raw files only | all `unityfs-*`, `old.*`, `bad-unityfs-lz4` | UnityPy; UnityDataTools' files |
 | 11. Egosoft | X2/X3 and X4 catalogs, masked PCK, PBD, PBB | `x3.cat`, `x4.cat`, `masked.pck` | x3wcx's tests, x4pack; a free mod |

@@ -41,3 +41,25 @@ fn an_encrypted_godot_package_is_refused_with_its_reason() {
     let text = String::from_utf8_lossy(&refused.stderr).into_owned();
     assert!(text.contains("its list of files is encrypted"), "{text}");
 }
+
+/// Archives of Ren'Py, whose first version is two files (#1029).
+#[test]
+fn renpy_archives_list_test_and_extract() {
+    for (name, version) in [
+        ("renpy1.rpi", "RPA version: 1.0"),
+        ("renpy2.rpa", "RPA version: 2.0"),
+        ("renpy3.rpa", "RPA version: 3.0"),
+        ("rpatool3.rpa", "RPA version: 3.0"),
+    ] {
+        let path = sample(name);
+        let info = success(cli("info", &path, &["--json"]));
+        assert_eq!(info["data"]["format"], "renpy", "{info}");
+        let text = output("info", &path);
+        assert!(text.contains(version), "{text}");
+        assert!(output("list", &path).contains("art/pixels.tga"));
+        // The format has no checksum, so a test has nothing to compare.
+        let report = cli("test", &path, &[]);
+        assert_eq!(report.status.code(), Some(11), "{name}");
+        extracts_as_recorded("game-engines", name);
+    }
+}

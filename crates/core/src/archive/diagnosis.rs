@@ -18,7 +18,7 @@ const TAIL: u64 = 22 + u16::MAX as u64;
 /// What ArcForge opens, for a file it does not: a family for every format
 /// record that offers to list.
 const OPENED: &str = if EVERY_FORMAT {
-    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA and LZH archives, StuffIt archives, ARJ archives, CHM help files, InstallShield cabinets, InstallShield 3 archives, OLE compound files, MSI and MSM databases, NSIS, Inno Setup, InstallShield, install4j, Wise and CreateInstall installers, PE resources, object files, Intel HEX records, UEFI firmware files, Quake PAK and WAD files, Godot PCK files, files attached to PDF documents, disk images, Windows images (WIM and ESD), saved mail and mailboxes, classic Mac files (BinHex, MacBinary and AppleSingle), DEB, RPM and macOS installer packages, and single compressed files."
+    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA and LZH archives, StuffIt archives, ARJ archives, CHM help files, InstallShield cabinets, InstallShield 3 archives, OLE compound files, MSI and MSM databases, NSIS, Inno Setup, InstallShield, install4j, Wise and CreateInstall installers, PE resources, object files, Intel HEX records, UEFI firmware files, Quake PAK and WAD files, Godot PCK files, Ren'Py archives, files attached to PDF documents, disk images, Windows images (WIM and ESD), saved mail and mailboxes, classic Mac files (BinHex, MacBinary and AppleSingle), DEB, RPM and macOS installer packages, and single compressed files."
 } else {
     "ArcForge Unpacker Free opens ZIP archives and TAR archives compressed with gzip (.tar.gz and .tgz)."
 };
@@ -565,6 +565,7 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "UEFI firmware" => "uefi",
         "Quake PAK" | "Quake WAD2" | "GoldSrc WAD3" => "quake-pak",
         "Godot PCK" => "godot-pck",
+        "Ren'Py RPA" => "renpy",
         "MBR partition table" => "mbr",
         "GUID partition table" => "gpt",
         "Apple partition map" => "apm",
@@ -840,6 +841,8 @@ fn recognize(head: &[u8]) -> Content {
         (b"ISc(", "InstallShield Cabinet"),
         (b"\x13\x5d\x65\x8c\x3a\x01\x02\x00", "InstallShield 3"),
         (b"GDPC", "Godot PCK"),
+        (b"RPA-2.0 ", "Ren'Py RPA"),
+        (b"RPA-3.0 ", "Ren'Py RPA"),
         (b"xar!", "XAR"),
         (b"!<arch>\n", "ar"),
         (b"!<thin>\n", "ar"),
@@ -1217,6 +1220,7 @@ mod tests {
                 "uefi" => "UEFI firmware files",
                 "quake-pak" => "Quake PAK and WAD files",
                 "godot-pck" => "Godot PCK files",
+                "renpy" => "Ren'Py archives",
                 "pdf" => "files attached to PDF documents",
                 "mbr" | "gpt" | "apm" | "raw-disk" | "fat" | "exfat" | "ntfs" | "ext2" | "ext3"
                 | "ext4" | "hfs" | "hfsplus" | "hfsx" | "apfs" | "apfs-snapshots" | "vdi"

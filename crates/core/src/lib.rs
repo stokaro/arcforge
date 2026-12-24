@@ -648,7 +648,8 @@ mod tests {
                 "install4j",
                 "wise",
                 "createinstall",
-                "godot-pck"
+                "godot-pck",
+                "renpy"
             ]
         );
         assert_eq!(
@@ -789,6 +790,7 @@ mod tests {
                 "tnef",
                 "pdf",
                 "quake-pak",
+                "renpy",
                 "godot-pck",
                 "binhex",
                 "macbinary",

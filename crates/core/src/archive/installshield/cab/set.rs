@@ -3,7 +3,8 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::fs::File;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::header::{Common, u32_at, u64_at};
@@ -63,7 +64,7 @@ impl SetName {
 }
 
 /// Where the other files of a set are.
-pub(in crate::archive::installshield) enum Beside<'a> {
+pub(in crate::archive) enum Beside<'a> {
     /// In the folder of the file the user opened.
     Folder {
         access: &'a SidecarAccess,
@@ -77,7 +78,26 @@ pub(in crate::archive::installshield) enum Beside<'a> {
     Alone,
 }
 
-impl Beside<'_> {
+impl<'a> Beside<'a> {
+    /// The folder of `file`, which the user opened from `path`. Also returns
+    /// the file as a source that counts for the files of the set.
+    pub(in crate::archive) fn folder(
+        access: &'a SidecarAccess,
+        path: &Path,
+        file: File,
+    ) -> Result<(Self, Arc<dyn ReadSource>), ArchiveError> {
+        // The reader meters what it reads, so the parts count for themselves.
+        let parts = Parts::new(Arc::clone(&access.resolver), Arc::default(), &access.budget);
+        let selected = parts.push_selected(path, file)?;
+        let source = Arc::new(PartSource::new(Arc::clone(&parts), selected));
+        let beside = Self::Folder {
+            access,
+            parts,
+            names: HashMap::new(),
+        };
+        Ok((beside, source))
+    }
+
     /// Whether the user can be asked for a file that is missing.
     pub(super) fn asks(&self) -> bool {
         matches!(self, Self::Folder { .. })
@@ -119,7 +139,7 @@ impl Beside<'_> {
     }
 
     /// The file at `path`, whatever its case, as Windows finds it.
-    pub(super) fn open(
+    pub(in crate::archive) fn open(
         &mut self,
         kind: SidecarKind,
         path: &[String],
@@ -205,7 +225,7 @@ impl Volume {
 
 /// The files of a set one after another.
 #[derive(Debug)]
-pub(super) struct SetSource {
+pub(in crate::archive) struct SetSource {
     files: Vec<Arc<dyn ReadSource>>,
     /// Where each file starts.
     starts: Vec<u64>,
@@ -218,7 +238,7 @@ pub(super) struct SetSource {
 impl SetSource {
     /// `selected` is the file the set was opened from. Its download mark is
     /// the mark of the set.
-    pub(super) fn new(selected: &Arc<dyn ReadSource>) -> Result<Self, ArchiveError> {
+    pub(in crate::archive) fn new(selected: &Arc<dyn ReadSource>) -> Result<Self, ArchiveError> {
         let origin = match selected.image_origin() {
             Some(origin) => Some(Arc::clone(origin)),
             None => selected.host_window().transpose()?.map(|host| {
@@ -238,7 +258,10 @@ impl SetSource {
     }
 
     /// Add a file and return where it starts.
-    pub(super) fn push(&mut self, file: Arc<dyn ReadSource>) -> Result<u64, ArchiveError> {
+    pub(in crate::archive) fn push(
+        &mut self,
+        file: Arc<dyn ReadSource>,
+    ) -> Result<u64, ArchiveError> {
         let at = self.length;
         self.length = at
             .checked_add(file.len())

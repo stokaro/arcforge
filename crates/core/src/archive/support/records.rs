@@ -632,7 +632,7 @@ const INSTALLER_DEPENDENCIES: &[Dependency] = &[
 ];
 
 /// The parsers are in ArcForge (docs/game-engines.md). These compare the
-/// files, as `Cargo.lock` pins them.
+/// files and unpack the data, as `Cargo.lock` pins them.
 const ENGINE_DEPENDENCIES: &[Dependency] = &[
     Dependency {
         name: "crc32fast",
@@ -643,6 +643,11 @@ const ENGINE_DEPENDENCIES: &[Dependency] = &[
         name: "md-5",
         version: "0.11.0",
         features: &[],
+    },
+    Dependency {
+        name: "flate2",
+        version: "1.1.11",
+        features: &["zlib-rs", "runtime_detection"],
     },
 ];
 
@@ -2610,6 +2615,35 @@ const GODOT_FEATURES: &[FeatureRecord] = &[
         S::Unsupported,
         &[],
         "A sparse PCK lists files that are beside it. They are named and not read. No sample of one was found.",
+    ),
+    WITHOUT_COMMENTS,
+    WITHOUT_FILE_METADATA,
+];
+
+const RENPY_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "The format has no encryption. The key in the header of version 3.0 only hides the index.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "The key in the header of version 3.0 is used. It is no password.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each file is stored on its own.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "The format has no volumes. An archive of version 1.0 has its index in an .rpi file and its data in an .rpa file beside it. Open the .rpi file.",
     ),
     WITHOUT_COMMENTS,
     WITHOUT_FILE_METADATA,
@@ -5405,14 +5439,26 @@ pub const RECORDS: &[FormatRecord] = &[
         &[6],
         "Versions 1 to 4 with the classic tables and StarCraft II replays were read in a prototype; maps have no sample. Names come only from the list file. CASC is another format and is not covered. See [game engine archives](research/game-archives.md).",
     ),
-    pending(
-        "renpy",
-        "Ren'Py RPA",
-        42,
-        &["rpa", "rpi"],
-        &[6],
-        "Versions 1.0 to 3.0 were read in a prototype. The index is a Python pickle; only plain data in it is read, and nothing in it runs. See [game engine archives](research/game-archives.md).",
-    ),
+    FormatRecord {
+        id: "renpy",
+        label: "Ren'Py archive",
+        matrix_row: MATRIX_ROWS[42],
+        further_matrix_rows: &[],
+        aliases: &["rpa", "rpi"],
+        extensions: &[],
+        provider: Some(ENGINE_PROVIDER),
+        operations: engine_operations!(
+            "The signature at the start of the file. The index of version 1.0 has none, so it needs the extension .rpi and an index that fits its data.",
+            "The files in their folders, from the index.",
+            "Sizes, and the version of the archive. For version 1.0, the name of the file with the data.",
+            "Files as they are stored. An archive among them opens in place.",
+            "Read each file and compare its length. The format has no checksum, so a file is reported as not checked.",
+        ),
+        features: RENPY_FEATURES,
+        codecs: &[package_codec("stored", "Files as they are.")],
+        pending: &[],
+        boundary: "Versions 1.0, 2.0 and 3.0. The index is a Python pickle: ArcForge reads the plain data in it, refuses anything else and runs nothing. Versions that other programs made up, such as 3.2 and 4.0, are refused by name. ArcForge registers no file type. See [Game engine archives](game-engines.md#renpy).",
+    },
     pending(
         "rpg-maker",
         "RPG Maker archive",

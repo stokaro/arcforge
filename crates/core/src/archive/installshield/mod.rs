@@ -2,7 +2,6 @@
 //! programs (#1017) and the `.Z` archive of InstallShield 3 (#1018).
 //! `docs/installshield.md` records the choices and the limits.
 
-use std::collections::HashMap;
 use std::fs::File;
 use std::sync::Arc;
 
@@ -12,8 +11,8 @@ use super::registry::{
     ArchivePlacement, ArchiveProvider, OpenedArchive, ProgramArchive, ProgramSearch, ProviderSource,
 };
 use super::source::{
-    HostFile, PartSource, Parts, ReadMeter, ReadSource, Siblings, SidecarAccess, SourceLayer,
-    SourceSlice, SourceWindow, read_file_at,
+    HostFile, ReadMeter, ReadSource, Siblings, SidecarAccess, SourceLayer, SourceSlice,
+    SourceWindow, read_file_at,
 };
 use super::zip_metadata::policy::EXTRACT_DEFAULT;
 use super::{
@@ -93,7 +92,7 @@ fn starts_as_cabinet(source: &dyn ReadSource) -> Result<bool, ArchiveError> {
 }
 
 /// The name of the innermost file that a source is.
-fn name_of(source: &dyn ReadSource) -> String {
+pub(super) fn name_of(source: &dyn ReadSource) -> String {
     let path = source
         .identity()
         .layers
@@ -151,7 +150,7 @@ fn variant(id: &str, label: &str, extension: &str, codecs: &[&str]) -> FormatCap
     }
 }
 
-use cab::set::Beside;
+pub(super) use cab::set::{Beside, SetSource};
 
 pub(crate) struct InstallShieldProvider;
 
@@ -403,22 +402,9 @@ impl ArchiveProvider for InstallShieldProvider {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        // The reader meters what it reads, so the parts count for themselves.
-        let parts = Parts::new(Arc::clone(&access.resolver), Arc::default(), &access.budget);
-        let selected = parts.push_selected(&path, file)?;
+        let (beside, source) = Beside::folder(access, &path, file)?;
         cab::open(
-            Arc::new(PartSource::new(Arc::clone(&parts), selected)),
-            &name,
-            Beside::Folder {
-                access,
-                parts,
-                names: HashMap::new(),
-            },
-            &meter,
-            policy,
-            limits,
-            cancel,
-            progress,
+            source, &name, beside, &meter, policy, limits, cancel, progress,
         )
         .map(Some)
     }
