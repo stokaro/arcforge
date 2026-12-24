@@ -700,6 +700,18 @@ return "no Done, Cancel or OK button"''', timeout=30).stdout.strip()
             process.kill()
         return {"started": bool(started), "commands": commands}
 
+    def open_until_registered(self, scene: str) -> list:
+        """Open the app until macOS lists its extension, at most three times.
+        This prepares a scene and proves nothing: macOS can miss a copy that
+        was put in place of a deleted one, and takes it at a later opening
+        (#997). The scenes that follow a user's steps open the app once."""
+        opens = []
+        while len(opens) < 3:
+            opens.append(self.open_app(scene))
+            if self.wait(self.arcforge_entries, 20):
+                break
+        return opens
+
     def approve(self) -> dict:
         """What Open Anyway leaves: the copy without its quarantine.
         scripts/check_macos_dmg_install.py goes through Open Anyway; this
@@ -1329,7 +1341,7 @@ end tell''', timeout=60)
         run("ditto", older, INSTALLED)
         older_plist = plistlib.loads((INSTALLED / APPEX / "Contents/Info.plist").read_bytes())
         result["older_version"] = older_plist["CFBundleShortVersionString"]
-        result["older_open"] = self.open_app(scene)
+        result["older_opens"] = self.open_until_registered(scene)
         state = result["older_state"] = self.state()
         self.installed_requirements(scene, state, version=result["older_version"])
         result["older_tar"] = self.preview("tar", "arcforge")
