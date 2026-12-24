@@ -22,7 +22,7 @@ const FORK_HOST: &str = "git+https://github.com/stokaro/";
 const PREFIX: &str = "arcforge-";
 /// Copies that are known to be behind, by the start of their place, and the
 /// issue that brings them up to date. They do not fail the command.
-const PLANNED: [(&str, u32); 2] = [("vendor/pdfcraft-renderer/", 1003), ("stokaro/rars", 1004)];
+const PLANNED: [(&str, u32); 1] = [("stokaro/rars", 1004)];
 
 /// A changed copy, by the name and version of the release it is based on.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -226,7 +226,6 @@ mod tests {
 
     #[test]
     fn a_planned_update_covers_its_place_only() {
-        assert_eq!(planned_in("vendor/pdfcraft-renderer/hayro"), Some(1003));
         assert_eq!(planned_in("stokaro/rars"), Some(1004));
         assert_eq!(planned_in("vendor/zip"), None);
     }

@@ -13,7 +13,7 @@ description = "Extraction prototypes for PDF, PDB/MSF, SWF and FLV (#111)"
 
 [dependencies]
 # The parser the desktop's PDF preview already builds, without image decoders.
-hayro-syntax = { path = "../../vendor/pdfcraft-renderer/hayro-syntax", default-features = false, features = ["std"] }
+hayro-syntax = { path = "../../vendor/hayro-syntax", default-features = false, features = ["std"] }
 # Decoders the archive core already uses.
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 lzma-rust2 = { package = "arcforge-lzma-rust2", path = "../../vendor/lzma-rust2", default-features = false, features = ["std"] }

@@ -319,7 +319,7 @@ pub fn unpack(stream: &Stream<'_>, budget: &mut Budget<'_>) -> Result<Vec<u8>> {
         [] => budget.copy(&raw),
         [Filter::FlateDecode] if !predictor => budget.read(flate2::read::ZlibDecoder::new(&*raw)),
         _ => {
-            let limit = usize::try_from(budget.bytes)?.min(hayro_syntax::MAX_DECODED_STREAM);
+            let limit = usize::try_from(budget.bytes)?.min(hayro_syntax::limits::MAX_STREAM);
             let data = stream.decoded_within(limit).map_err(|e| anyhow!("{e:?}"))?;
             if data.len() >= limit {
                 bail!("output limit reached");
