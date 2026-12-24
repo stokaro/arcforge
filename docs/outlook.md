@@ -32,6 +32,7 @@ Open**, by dropping it on the window, or in the CLI.
   - `Headers.txt`: the transport headers, if the file has them. A message that
     was sent from this mailbox usually has none.
   - `Message.txt` and `Message.html`: the text and the HTML.
+  - `Message.rtf`: the RTF, unpacked.
   - `Properties.txt`: the sender, the recipients and the other properties, for
     an item without transport headers. Contacts, meetings, tasks and drafts are
     such items. ArcForge writes this file; the others are in the store.
@@ -53,8 +54,26 @@ Info shows the class of an item, the sender, the recipients, the subject and the
 times, and the type and `Content-ID` of an attachment. **Node** is the number of
 the item in the store.
 
-HTML and attachments are the stored bytes. Text is written as UTF-8. Text that
-the store has in an old code page starts with a byte order mark.
+HTML and attachments are the stored bytes. Text is written as UTF-8. HTML that
+the store has as Unicode text, or only inside the RTF, is written as UTF-8 too. It
+starts with a byte order mark, because the page can name another encoding.
+
+## Text and HTML from RTF
+
+Outlook often keeps a message as RTF and nothing else
+([#1042](https://github.com/stokaro/arcforge/issues/1042)). Most messages in
+three of the four sample OST files are like that. When Outlook made the RTF from
+HTML or from plain text, it marks the RTF and leaves the original recoverable.
+If the store has no HTML or no text of its own for the message, ArcForge takes
+it out of the RTF:
+
+- `Message.html` comes from RTF that was made from HTML.
+- `Message.txt` comes from RTF that was made from plain text.
+
+**Info > Contents** says so for such a file. It is written as UTF-8. The words
+and tags are those of the original, but not every byte has to be: the RTF does
+not say, for example, which encoding the page had. RTF that was written as RTF
+has only `Message.rtf`, and ArcForge does not convert it.
 
 ## Passwords and encodings
 
@@ -83,7 +102,9 @@ message names one, it reads the names as Windows-1252 and marks them as a guess.
 
 The header, every page and every block have a CRC-32, and a long value has its
 size. ArcForge compares them whenever it reads. A packed block of an OST has to
-unpack to the size that the file records for it. The format has no checksum of a
+unpack to the size that the file records for it. Packed RTF has its size and a
+CRC-32 of its own, and both are compared. RTF that is only stored has a size and
+no checksum. The format has no checksum of a
 whole message, so a test cannot say that nothing is missing.
 
 - A file whose header or index is damaged does not open, and the message says
@@ -122,7 +143,6 @@ it repeats the comparison.
 
 ## Limits
 
-- Text that a message has only as RTF is not read yet.
 - A message cannot be saved as one `.eml` file yet.
 - An OST with the layout of Outlook 97 to 2002 is refused by name. No file to
   check it with is known.

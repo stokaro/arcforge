@@ -3,9 +3,10 @@
 use sha2::{Digest as _, Sha256};
 
 use super::database::{Cache, Database, Layout, WORKSPACE};
+use super::rtf::{self, Origin};
 use super::store::{Attachment, Body, Content, Item, Message, Name, Store, component};
 use super::text::Named;
-use super::{NAME, STORED, ZLIB};
+use super::{LZFU, NAME, STORED, ZLIB};
 use crate::archive::members::{CHUNK, Costs, Decoded, MemberFormat, hex};
 use crate::archive::names::{FilenameEncoding, decode};
 use crate::archive::provider::BudgetReader;
@@ -226,7 +227,19 @@ fn file_details(details: &mut Vec<FormatDetail>, body: Body, about: Option<&Atta
         add(details, "Content-ID", &about.content_id);
     }
     match body {
-        Body::Stored(_) => {}
+        Body::Stored(_) | Body::Rtf(_) => {}
+        Body::Original(_, origin) => {
+            let contents = match origin {
+                Origin::Html => {
+                    "The HTML that Outlook made the RTF of this message from. The store has it only inside the RTF."
+                }
+                Origin::Text => {
+                    "The text that Outlook made the RTF of this message from. The store has it only inside the RTF."
+                }
+            };
+            add(details, "Contents", contents);
+            add(details, "Written as", "UTF-8");
+        }
         Body::Text { encoding, .. } => {
             add(details, "Stored text", encoding.name());
             add(details, "Written as", "UTF-8");
@@ -249,7 +262,7 @@ impl MemberFormat for Store {
         Some(Costs {
             size: item.size,
             packed: item.stored.or(item.size).unwrap_or(0),
-            memory: WORKSPACE,
+            memory: WORKSPACE + rtf::WORKSPACE,
             before: 0,
         })
     }
@@ -391,6 +404,8 @@ fn codec(item: &Item) -> Option<&'static str> {
             _ => None,
         },
         Content::File(Body::Text { .. }, _) => Some(STORED),
+        Content::File(Body::Rtf(rtf), _) if rtf.stream.packed => Some(LZFU),
+        Content::File(Body::Rtf(_), _) => Some(STORED),
         _ => None,
     }
 }

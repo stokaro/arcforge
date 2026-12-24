@@ -10,8 +10,10 @@ use super::database::{Database, Each, Node, Result, u16_at, u32_at};
 use super::properties::{
     ANSI, BOOLEAN, INTEGER64, LONG, Place, Properties, SHORT, SHORT_TEXT, TEXT, TIME, Table, decode,
 };
+use super::rtf::{Origin, Original};
 use super::seconds;
-use super::store::{Body, sender, subject, tag};
+use super::store::{Body, RichText, sender, subject, tag};
+use crate::archive::lzfu::{self, Decoder};
 use crate::archive::tar::part;
 
 const BYTE_ORDER_MARK: &[u8] = "\u{feff}".as_bytes();
@@ -31,8 +33,31 @@ impl Body {
                 }
                 convert(db, place, encoding, each)
             }
+            Self::Rtf(rtf) => rtf.unpack(db, each),
+            Self::Original(rtf, origin) => {
+                if origin == Origin::Html {
+                    each(BYTE_ORDER_MARK)?;
+                }
+                let mut original = Original::new(origin);
+                rtf.unpack(db, &mut |bytes| original.feed(bytes, each))?;
+                original.finish(each)
+            }
             Self::Properties(node) => list(db, node, named, each),
         }
+    }
+}
+
+impl RichText {
+    /// Give the RTF to `each`, and compare its size and checksum.
+    fn unpack(self, db: &mut Database<'_>, each: Each<'_>) -> Result<()> {
+        let mut decoder = Decoder::new(self.stream);
+        let mut header = lzfu::HEADER;
+        self.place.stream(db, &mut |bytes| {
+            let before = header.min(bytes.len());
+            header -= before;
+            decoder.feed(&bytes[before..], &mut *each)
+        })?;
+        Ok(decoder.finish()?)
     }
 }
 

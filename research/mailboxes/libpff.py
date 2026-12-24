@@ -12,7 +12,9 @@ docs/outlook.md, so that a mistake in ArcForge's shows as a difference.
 
 Files that ArcForge makes itself (Properties.txt) are left out of a comparison,
 and so are the ones that only pffexport makes: OutlookHeaders.txt,
-Recipients.txt, ConversationIndex.txt and the like.
+Recipients.txt, ConversationIndex.txt and the like. HTML and text that ArcForge
+took out of the RTF have no counterpart and are shown as "only ArcForge". This
+version of libpff adds one zero byte to unpacked RTF, which is not compared.
 """
 
 import hashlib
@@ -60,7 +62,10 @@ def read_item(item, path, rows):
     used = set()
     for theirs, ours in PARTS:
         if (item / theirs).exists():
-            rows.append((f"{path}/{unique(ours, used)}", (item / theirs).read_bytes()))
+            data = (item / theirs).read_bytes()
+            if ours.endswith(".rtf"):
+                data = data.removesuffix(b"\0")
+            rows.append((f"{path}/{unique(ours, used)}", data))
     folder = item / "Attachments"
     if not folder.exists():
         return

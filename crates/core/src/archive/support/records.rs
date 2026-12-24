@@ -2271,7 +2271,7 @@ macro_rules! outlook_operations {
                 O::RawExtract,
                 S::Partial,
                 OUTLOOK_PROVIDER,
-                "Write HTML and attachments as stored, text as UTF-8, and the properties of contacts, meetings and drafts as a text file.",
+                "Write HTML and attachments as stored, RTF unpacked, text as UTF-8, and the properties of contacts, meetings and drafts as a text file. HTML or text that the store has only inside the RTF is taken out of it.",
             ),
             not_offered(
                 O::TransformedExport,
@@ -2325,7 +2325,11 @@ const OUTLOOK_STORED: CodecRecord = package_codec(
     "stored",
     "Blocks without encoding, and with the two encodings of the format.",
 );
-const OUTLOOK_CODECS: &[CodecRecord] = &[OUTLOOK_STORED];
+const OUTLOOK_RTF: CodecRecord = package_codec(
+    "LZFu",
+    "The RTF of a message, with its recorded size and CRC-32.",
+);
+const OUTLOOK_CODECS: &[CodecRecord] = &[OUTLOOK_STORED, OUTLOOK_RTF];
 
 const MAC_OPERATIONS: &[OperationRecord] = &[
     offered(
@@ -5458,12 +5462,12 @@ pub const RECORDS: &[FormatRecord] = &[
         extensions: &[],
         provider: Some(OUTLOOK_PROVIDER),
         operations: outlook_operations!(
-            "The folders from the one that Outlook shows as the top, and in each message its headers, text, HTML and attachments. An attached message is a folder. Folders that Outlook hides are under Other folders if they hold messages."
+            "The folders from the one that Outlook shows as the top, and in each message its headers, text, HTML, RTF and attachments. An attached message is a folder. Folders that Outlook hides are under Other folders if they hold messages."
         ),
         features: OUTLOOK_FEATURES,
         codecs: OUTLOOK_CODECS,
         pending: &[],
-        boundary: "Files of Outlook 2003 and later. Compared with libpff on files that Outlook and other programs wrote. RTF text is not read yet, and what a damaged part lost is named. ArcForge registers no file type. See [Outlook files](outlook.md).",
+        boundary: "Files of Outlook 2003 and later. Compared with libpff on files that Outlook and other programs wrote. What a damaged part lost is named. ArcForge registers no file type. See [Outlook files](outlook.md).",
     },
     FormatRecord {
         id: "pst-ansi",
@@ -5495,7 +5499,7 @@ pub const RECORDS: &[FormatRecord] = &[
         features: OUTLOOK_FEATURES,
         codecs: OUTLOOK_CODECS,
         pending: &[],
-        boundary: "Files of Outlook 2003 to 2010. Compared with libpff on one file that Outlook wrote. RTF text is not read yet. A file with the layout of Outlook 97 to 2002 is refused by name, because no sample is known. ArcForge registers no file type. See [Outlook files](outlook.md).",
+        boundary: "Files of Outlook 2003 to 2010. Compared with libpff on one file that Outlook wrote. A file with the layout of Outlook 97 to 2002 is refused by name, because no sample is known. ArcForge registers no file type. See [Outlook files](outlook.md).",
     },
     FormatRecord {
         id: "ost-2013",
@@ -5515,9 +5519,10 @@ pub const RECORDS: &[FormatRecord] = &[
                 "zlib",
                 "Packed blocks. One that does not unpack to its recorded size is refused.",
             ),
+            OUTLOOK_RTF,
         ],
         pending: &[],
-        boundary: "Files of Outlook 2013 and later, with pages of 4 KiB. Microsoft does not document this layout. Compared with libpff on three files that Outlook wrote. RTF text is not read yet. A file that Windows Information Protection encrypts is refused by name. See [Outlook files](outlook.md).",
+        boundary: "Files of Outlook 2013 and later, with pages of 4 KiB. Microsoft does not document this layout. Compared with libpff on three files that Outlook wrote. A file that Windows Information Protection encrypts is refused by name. See [Outlook files](outlook.md).",
     },
     pending(
         "tbb",

@@ -20,9 +20,11 @@ const TOP: u32 = 0x8022;
 
 impl Patch {
     fn new() -> Self {
-        Self {
-            bytes: bytes("items.pst"),
-        }
+        Self::of("items.pst")
+    }
+
+    fn of(name: &str) -> Self {
+        Self { bytes: bytes(name) }
     }
 
     fn look<T>(&self, look: impl FnOnce(&mut Database<'_>) -> T) -> T {
@@ -58,13 +60,15 @@ impl Patch {
         self.node(folder & !0x1f | kind)
     }
 
+    /// The IDs of the messages in a folder.
+    fn messages(&self, folder: &str) -> Vec<u32> {
+        let folder = self.folder(folder);
+        self.look(|db| table_of(db, folder, MESSAGES_OF).unwrap().unwrap())
+    }
+
     /// The node of the first message in a folder.
     fn message(&self, folder: &str) -> Node {
-        let folder = self.folder(folder);
-        self.look(|db| {
-            let id = table_of(db, folder, MESSAGES_OF).unwrap().unwrap()[0];
-            db.node(id).unwrap().unwrap()
-        })
+        self.node(self.messages(folder)[0])
     }
 
     fn node(&self, id: u32) -> Node {
@@ -333,6 +337,70 @@ fn a_damaged_message_is_named_and_the_others_are_read() {
     let reason = damage(&snapshot, "Sent Items/0001");
     assert!(reason.contains("wrong checksum"), "{reason}");
     contacts_can_be_read(&snapshot);
+}
+
+/// The header of packed RTF has the size of the stream, the size of the RTF,
+/// the kind and the checksum.
+#[test]
+fn damaged_rtf_is_refused_with_the_reason_and_the_text_is_read() {
+    const FOLDER: &str = "Rich/0002 HTML inside";
+    for (at, change, reason, opens) in [
+        (0, 1, "RTF compressed size mismatch", false),
+        (8, 0x20, "unknown RTF compression type", false),
+        (4, 1, "RTF data exceeds its declared size", true),
+        (4, 8, "decoded RTF size mismatch", true),
+        (12, 1, "RTF CRC mismatch", true),
+        // The last byte is a part of the mark of the end.
+        (607, 0x10, "RTF", true),
+    ] {
+        let mut patch = Patch::of("rich.pst");
+        let node = patch.node(patch.messages("Rich")[1]);
+        patch.change(node.data, |heap| {
+            let kind = heap.windows(4).position(|kind| kind == b"LZFu").unwrap();
+            heap[kind - 8 + at] ^= change;
+        });
+        let (_folder, snapshot) = patch.open();
+        let found = damage(&snapshot, &format!("{FOLDER}/Message.rtf"));
+        assert!(found.contains(reason), "{found}");
+        // The page is read through the same checks.
+        let page = format!("{FOLDER}/Message.html");
+        assert_eq!(names(&snapshot).contains(&page), opens, "{reason}");
+        if opens {
+            let found = damage(&snapshot, &page);
+            assert!(found.contains(reason), "{found}");
+        }
+        assert_eq!(
+            text(&snapshot, &format!("{FOLDER}/Message.txt")),
+            "Its text.\r\n"
+        );
+        assert_eq!(
+            text(&snapshot, "Rich/0003 Text inside/Message.txt"),
+            "Первая {ё}\r\na \\ b\r\n"
+        );
+    }
+}
+
+/// Some programs write the size of the whole stream as the size of the RTF.
+#[test]
+fn stored_rtf_with_the_size_of_its_stream_is_read() {
+    for (size, reads) in [(89_u32, true), (101, true), (90, false), (100, false)] {
+        let mut patch = Patch::of("rich.pst");
+        let node = patch.node(patch.messages("Rich")[4]);
+        patch.change(node.data, |heap| {
+            let kind = heap.windows(4).position(|kind| kind == b"MELA").unwrap();
+            heap[kind - 4..kind].copy_from_slice(&size.to_le_bytes());
+        });
+        let (_folder, snapshot) = patch.open();
+        let name = "Rich/0005 Stored/Message.rtf";
+        if reads {
+            let rtf = entry(&snapshot, name);
+            assert_eq!(rtf.container.size, Some(89));
+            assert_eq!(read(&snapshot, rtf.id).unwrap().len(), 89);
+        } else {
+            let found = damage(&snapshot, name);
+            assert!(found.contains("stored RTF size mismatch"), "{found}");
+        }
+    }
 }
 
 #[test]

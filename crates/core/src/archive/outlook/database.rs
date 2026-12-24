@@ -13,8 +13,8 @@ use std::sync::Arc;
 
 use super::NAME;
 use super::encoding;
-use crate::archive::ArchiveError;
 use crate::archive::provider::BudgetReader;
+use crate::archive::{ArchiveError, lzfu};
 
 pub(super) const SIGNATURE: &[u8; 4] = b"!BDN";
 /// The longest header, which a store with 8-byte IDs has.
@@ -48,6 +48,12 @@ impl From<ArchiveError> for Fault {
             ArchiveError::InvalidArchive(problem) => Self::Damaged(problem),
             error => Self::Stop(error),
         }
+    }
+}
+
+impl From<lzfu::Damage> for Fault {
+    fn from(damage: lzfu::Damage) -> Self {
+        Self::Damaged(damage.0.into())
     }
 }
 

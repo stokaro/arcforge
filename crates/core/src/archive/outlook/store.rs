@@ -8,8 +8,10 @@ use encoding_rs::{Encoding, UTF_16LE, WINDOWS_1252};
 
 use super::database::{Database, Fault, Header, Node, Result, damaged, u32_at};
 use super::properties::{ANSI, Place, Properties, TEXT, Table, decode};
+use super::rtf::{self, Origin};
 use super::text::Named;
 use super::{NAME, invalid_limit, seconds};
+use crate::archive::lzfu::{self, Decoder, Stream};
 use crate::archive::views::mail::{file_name, unique};
 use crate::archive::{ArchiveError, ArchiveLimits, OpenPhase, OpenProgress, OpenProgressSink};
 
@@ -45,6 +47,7 @@ pub(super) mod tag {
     pub const TO: u16 = 0x0e04;
     pub const RECEIVED: u16 = 0x0e06;
     pub const BODY: u16 = 0x1000;
+    pub const RTF: u16 = 0x1009;
     pub const HTML: u16 = 0x1013;
     pub const NAME: u16 = 0x3001;
     pub const CREATED: u16 = 0x3007;
@@ -94,8 +97,20 @@ pub(super) enum Body {
         encoding: &'static Encoding,
         page: bool,
     },
+    /// The RTF of a message.
+    Rtf(RichText),
+    /// The HTML or the text that Outlook made the RTF from, when the store
+    /// has it nowhere else.
+    Original(RichText, Origin),
     /// A list of the properties of the item with this node.
     Properties(Node),
+}
+
+/// The compressed RTF of a message.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct RichText {
+    pub place: Place,
+    pub stream: Stream,
 }
 
 /// What Info shows of a message.
@@ -222,6 +237,36 @@ pub(super) fn table_of(db: &mut Database<'_>, folder: u32, kind: u32) -> Result<
     };
     let index = Table::open(db, node)?.index(db)?;
     Ok(Some(index.into_iter().map(|(id, _)| id).collect()))
+}
+
+/// The RTF of a message, and what it was made from.
+fn rich_text(
+    db: &mut Database<'_>,
+    message: &Properties,
+) -> Result<Option<(RichText, Option<Origin>)>> {
+    let Some((_, place)) = message.place(db, tag::RTF)? else {
+        return Ok(None);
+    };
+    // Packed RTF is never much longer than what it holds, so this has the
+    // first words of it.
+    let head = place.head(db, lzfu::HEADER + 2 * rtf::START)?;
+    let stream = Stream::parse(&head, place.extent(db)?.size)?;
+    let mut start = Vec::with_capacity(rtf::START);
+    let mut decoder = Decoder::new(stream);
+    // In small steps, because a step with damage gives nothing. Reading the
+    // file shows whether the rest is damaged.
+    for step in head[lzfu::HEADER..].chunks(32) {
+        let done = decoder.feed(step, |bytes| {
+            start.extend_from_slice(bytes);
+            Ok::<_, Fault>(())
+        });
+        if done.is_err() || start.len() >= rtf::START {
+            break;
+        }
+    }
+    start.truncate(rtf::START);
+    let rtf = RichText { place, stream };
+    Ok(Some((rtf, rtf::origin(&start))))
 }
 
 /// 2.7.3: the attachments of a message, as subnodes of it.
@@ -774,6 +819,8 @@ impl<'a, 'b> Walk<'a, 'b> {
         message: &Properties,
         encoding: &'static Encoding,
     ) -> Result<(), ArchiveError> {
+        let rtf = known(rich_text(&mut self.db, message))?;
+        let made = rtf.as_ref().ok().copied().flatten();
         let mut headers = false;
         for (id, name) in [
             (tag::HEADERS, "Headers.txt"),
@@ -783,7 +830,14 @@ impl<'a, 'b> Walk<'a, 'b> {
             let found = message.place(&mut self.db, id);
             let (kind, place) = match known(found)? {
                 Ok(Some(found)) => found,
-                Ok(None) => continue,
+                Ok(None) => {
+                    if let Some((rtf, Some(origin))) = made
+                        && id == origin.tag()
+                    {
+                        self.file(parts, id.into(), name, Body::Original(rtf, origin), None)?;
+                    }
+                    continue;
+                }
                 Err(problem) => {
                     let name = parts.names.take(name);
                     self.unread(
@@ -814,6 +868,15 @@ impl<'a, 'b> Walk<'a, 'b> {
                 _ => Body::Stored(place),
             };
             self.file(parts, id.into(), name, body, None)?;
+        }
+        let (id, name) = (tag::RTF.into(), "Message.rtf");
+        match rtf {
+            Ok(Some((rtf, _))) => self.file(parts, id, name, Body::Rtf(rtf), None)?,
+            Ok(None) => {}
+            Err(problem) => {
+                let name = parts.names.take(name);
+                self.unread(Some(parts.entry), id, name, parts.time, problem, true)?;
+            }
         }
         if !headers {
             self.file(parts, 0, "Properties.txt", Body::Properties(node), None)?;
@@ -969,7 +1032,8 @@ fn sizes(db: &mut Database<'_>, body: Body) -> Result<(Option<u64>, Option<u64>)
             };
             Ok((size, stored))
         }
-        Body::Properties(_) => Ok((None, None)),
+        Body::Rtf(rtf) => Ok((Some(rtf.stream.size), rtf.place.extent(db)?.stored)),
+        Body::Original(..) | Body::Properties(_) => Ok((None, None)),
     }
 }
 

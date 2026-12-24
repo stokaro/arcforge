@@ -154,6 +154,20 @@ The prototype lists the folders under the top folder only. The whole tree has mo
 prototype 16 and 3. Production should show the rest in a folder of its own
 (`Other folders`) so that nothing is hidden.
 
+### RTF
+
+In the sample stores the recorded size and CRC-32 of every packed RTF stream are
+right. Eight stored (`MELA`) streams of `passwordprotectedPST.pst` have the size of
+the whole stream where [MS-OXRTFCP] wants the size of the RTF. Their RTF is
+complete, so ArcForge reads it; libpff 20180714 does not. The same version of libpff
+writes one zero byte after unpacked RTF.
+
+RTF that was made from HTML or from plain text holds the original ([MS-OXRTFEX]). 5
+messages of the samples have their HTML only there, and 377 messages in three of the
+OST files have their text only there. What ArcForge takes out was compared with
+RTFDE 0.1.2.2, a Python library: all 382 are the same, after line ends are written
+alike.
+
 ### Raw and rebuilt
 
 A PST or OST does not keep the message that was received. It keeps properties. A
@@ -330,8 +344,9 @@ reading only. The GUI shows the folder tree and the CLI uses the same entries in
    the CLI, labeled as rebuilt, with the list of what was lost and the recipients
    from the recipient table. Streams. Depends on 1. Tests: round trip with Python's
    `email`.
-4. **Decompress the RTF body in PST and OST.** Reuse the streaming LZFu
-   decoder that [Mail](../mail.md) uses for winmail.dat.
+4. **Decompress the RTF body in PST and OST.** Done with the streaming LZFu
+   decoder that [Mail](../mail.md) uses for winmail.dat. HTML and plain text are
+   taken out of RTF that was made from them.
 5. **Browse and extract The Bat! message bases.** `0001 Subject.eml` raw plus its
    parts, deleted flag and received time in Info. Uses the mbox listing. Tests:
    `messages.tbb`, the two damage cases, a generated base above 4 GB.

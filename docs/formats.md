@@ -2553,15 +2553,15 @@ Epic #6 row: MIME/EML/MHT/MBox. Provider: `mail-rs`. Also: mailbox. mboxo and mb
 
 ### Outlook PST (`pst`)
 
-Epic #6 row: PST/OST. Provider: `outlook-rs`. Also: outlook, personal folders. Files of Outlook 2003 and later. Compared with libpff on files that Outlook and other programs wrote. RTF text is not read yet, and what a damaged part lost is named. ArcForge registers no file type. See [Outlook files](outlook.md).
+Epic #6 row: PST/OST. Provider: `outlook-rs`. Also: outlook, personal folders. Files of Outlook 2003 and later. Compared with libpff on files that Outlook and other programs wrote. What a damaged part lost is named. ArcForge registers no file type. See [Outlook files](outlook.md).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
 | detect | partial |  | The signature, the kind and the version in the header. The extension does not matter. |
-| list | partial |  | The folders from the one that Outlook shows as the top, and in each message its headers, text, HTML and attachments. An attached message is a folder. Folders that Outlook hides are under Other folders if they hold messages. |
+| list | partial |  | The folders from the one that Outlook shows as the top, and in each message its headers, text, HTML, RTF and attachments. An attached message is a folder. Folders that Outlook hides are under Other folders if they hold messages. |
 | metadata | partial |  | Sender, recipients, subject, times and class of an item, type and Content-ID of an attachment, and the layout, encoding and password of the file. |
 | read_stream | partial |  | Decode the blocks of a text or an attachment while reading. Nothing is rendered or fetched, and links are text. |
-| raw_extract | partial |  | Write HTML and attachments as stored, text as UTF-8, and the properties of contacts, meetings and drafts as a text file. |
+| raw_extract | partial |  | Write HTML and attachments as stored, RTF unpacked, text as UTF-8, and the properties of contacts, meetings and drafts as a text file. HTML or text that the store has only inside the RTF is taken out of it. |
 | transformed_export | unsupported |  | A message is a folder of its parts. Saving it as one EML file is not offered yet. |
 | test | partial |  | Read every part to its end. The CRC-32 of each page and block and the recorded sizes are compared. The format has no checksum of a whole message. |
 | create | unsupported |  | Read only. |
@@ -2580,6 +2580,7 @@ Epic #6 row: PST/OST. Provider: `outlook-rs`. Also: outlook, personal folders. F
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Blocks without encoding, and with the two encodings of the format. |
+| LZFu | partial | unsupported |  | The RTF of a message, with its recorded size and CRC-32. |
 
 ### Outlook PST (ANSI) (`pst-ansi`)
 
@@ -2591,7 +2592,7 @@ Epic #6 row: PST/OST. Provider: `outlook-rs`. Also: outlook 97. Files of Outlook
 | list | partial |  | As in the Unicode layout. The names of folders have no recorded encoding: ArcForge takes the one that most messages name, and the user can choose another. |
 | metadata | partial |  | Sender, recipients, subject, times and class of an item, type and Content-ID of an attachment, and the layout, encoding and password of the file. |
 | read_stream | partial |  | Decode the blocks of a text or an attachment while reading. Nothing is rendered or fetched, and links are text. |
-| raw_extract | partial |  | Write HTML and attachments as stored, text as UTF-8, and the properties of contacts, meetings and drafts as a text file. |
+| raw_extract | partial |  | Write HTML and attachments as stored, RTF unpacked, text as UTF-8, and the properties of contacts, meetings and drafts as a text file. HTML or text that the store has only inside the RTF is taken out of it. |
 | transformed_export | unsupported |  | A message is a folder of its parts. Saving it as one EML file is not offered yet. |
 | test | partial |  | Read every part to its end. The CRC-32 of each page and block and the recorded sizes are compared. The format has no checksum of a whole message. |
 | create | unsupported |  | Read only. |
@@ -2610,10 +2611,11 @@ Epic #6 row: PST/OST. Provider: `outlook-rs`. Also: outlook 97. Files of Outlook
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Blocks without encoding, and with the two encodings of the format. |
+| LZFu | partial | unsupported |  | The RTF of a message, with its recorded size and CRC-32. |
 
 ### Outlook OST (`ost`)
 
-Epic #6 row: PST/OST. Provider: `outlook-rs`. Also: offline outlook. Files of Outlook 2003 to 2010. Compared with libpff on one file that Outlook wrote. RTF text is not read yet. A file with the layout of Outlook 97 to 2002 is refused by name, because no sample is known. ArcForge registers no file type. See [Outlook files](outlook.md).
+Epic #6 row: PST/OST. Provider: `outlook-rs`. Also: offline outlook. Files of Outlook 2003 to 2010. Compared with libpff on one file that Outlook wrote. A file with the layout of Outlook 97 to 2002 is refused by name, because no sample is known. ArcForge registers no file type. See [Outlook files](outlook.md).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -2621,7 +2623,7 @@ Epic #6 row: PST/OST. Provider: `outlook-rs`. Also: offline outlook. Files of Ou
 | list | partial |  | As in a PST file, from the top folder of the mailbox. The file holds what Outlook had copied from the server, so a message can be there without its attachments. |
 | metadata | partial |  | Sender, recipients, subject, times and class of an item, type and Content-ID of an attachment, and the layout, encoding and password of the file. |
 | read_stream | partial |  | Decode the blocks of a text or an attachment while reading. Nothing is rendered or fetched, and links are text. |
-| raw_extract | partial |  | Write HTML and attachments as stored, text as UTF-8, and the properties of contacts, meetings and drafts as a text file. |
+| raw_extract | partial |  | Write HTML and attachments as stored, RTF unpacked, text as UTF-8, and the properties of contacts, meetings and drafts as a text file. HTML or text that the store has only inside the RTF is taken out of it. |
 | transformed_export | unsupported |  | A message is a folder of its parts. Saving it as one EML file is not offered yet. |
 | test | partial |  | Read every part to its end. The CRC-32 of each page and block and the recorded sizes are compared. The format has no checksum of a whole message. |
 | create | unsupported |  | Read only. |
@@ -2640,10 +2642,11 @@ Epic #6 row: PST/OST. Provider: `outlook-rs`. Also: offline outlook. Files of Ou
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Blocks without encoding, and with the two encodings of the format. |
+| LZFu | partial | unsupported |  | The RTF of a message, with its recorded size and CRC-32. |
 
 ### Outlook OST (2013) (`ost-2013`)
 
-Epic #6 row: PST/OST. Provider: `outlook-rs`. Also: ost 4k. Files of Outlook 2013 and later, with pages of 4 KiB. Microsoft does not document this layout. Compared with libpff on three files that Outlook wrote. RTF text is not read yet. A file that Windows Information Protection encrypts is refused by name. See [Outlook files](outlook.md).
+Epic #6 row: PST/OST. Provider: `outlook-rs`. Also: ost 4k. Files of Outlook 2013 and later, with pages of 4 KiB. Microsoft does not document this layout. Compared with libpff on three files that Outlook wrote. A file that Windows Information Protection encrypts is refused by name. See [Outlook files](outlook.md).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -2651,7 +2654,7 @@ Epic #6 row: PST/OST. Provider: `outlook-rs`. Also: ost 4k. Files of Outlook 201
 | list | partial |  | As in a PST file, from the top folder of the mailbox. The file holds what Outlook had copied from the server, so a message can be there without its attachments. |
 | metadata | partial |  | Sender, recipients, subject, times and class of an item, type and Content-ID of an attachment, and the layout, encoding and password of the file. |
 | read_stream | partial |  | Decode the blocks of a text or an attachment while reading. Nothing is rendered or fetched, and links are text. |
-| raw_extract | partial |  | Write HTML and attachments as stored, text as UTF-8, and the properties of contacts, meetings and drafts as a text file. |
+| raw_extract | partial |  | Write HTML and attachments as stored, RTF unpacked, text as UTF-8, and the properties of contacts, meetings and drafts as a text file. HTML or text that the store has only inside the RTF is taken out of it. |
 | transformed_export | unsupported |  | A message is a folder of its parts. Saving it as one EML file is not offered yet. |
 | test | partial |  | Read every part to its end. The CRC-32 of each page and block and the recorded sizes are compared. The format has no checksum of a whole message. |
 | create | unsupported |  | Read only. |
@@ -2671,6 +2674,7 @@ Epic #6 row: PST/OST. Provider: `outlook-rs`. Also: ost 4k. Files of Outlook 201
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Blocks without encoding, and with the two encodings of the format. |
 | zlib | partial | unsupported |  | Packed blocks. One that does not unpack to its recorded size is refused. |
+| LZFu | partial | unsupported |  | The RTF of a message, with its recorded size and CRC-32. |
 
 ### TNEF winmail.dat (`tnef`)
 

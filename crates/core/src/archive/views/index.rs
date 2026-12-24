@@ -540,7 +540,7 @@ impl<'a> Index<'a> {
                         .checked_add(self.source.stored_bytes(span.at, span.len))
                         .ok_or_else(|| bad("RTF input length overflow"))?;
                     workspace = workspace.max(super::mail::RichText::WORKSPACE);
-                    body.decoded
+                    body.decoded()
                 }
                 Piece::BinHex(fork) => {
                     let span = fork.source();

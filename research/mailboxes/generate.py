@@ -440,23 +440,28 @@ def lzfu(text):
     tokens, i = [], 0
     while i < len(text):
         for size in range(min(17, len(text) - i), 1, -1):
-            at = ring.find(text[i : i + size])
+            # A reference to the next place in the dictionary is the end.
+            at = ring.find(text[i : i + size], max(0, len(ring) - 4095))
             if at >= 0:
-                tokens.append((True, struct.pack(">H", at << 4 | size - 2)))
+                tokens.append((True, struct.pack(">H", at % 4096 << 4 | size - 2)))
                 break
         else:
             size = 1
             tokens.append((False, text[i : i + 1]))
         ring += text[i : i + size]
         i += size
-    assert len(ring) < 4096, "this writer does not wrap the dictionary"
-    tokens.append((True, struct.pack(">H", len(ring) << 4)))
+    tokens.append((True, struct.pack(">H", len(ring) % 4096 << 4)))
     body = b""
     for i in range(0, len(tokens), 8):
         run = tokens[i : i + 8]
         body += bytes([sum(1 << n for n, (ref, _) in enumerate(run) if ref)])
         body += b"".join(data for _, data in run)
     return struct.pack("<II4sI", len(body) + 12, len(text), b"LZFu", crc(body)) + body
+
+
+def stored_rtf(text):
+    """[MS-OXRTFCP] 2.1.3.1: RTF that is only stored."""
+    return struct.pack("<II4sI", len(text) + 12, len(text), b"MELA", 0) + text
 
 
 class Store:
@@ -520,7 +525,7 @@ class Store:
         }  # fmt: skip
         for key, pid, kind in (("headers", 0x7D, STR), ("text", 0x1000, STR), ("rtf", 0x1009, BIN), ("html", 0x1013, BIN)):
             if key in m:
-                props[pid] = (kind, lzfu(m[key]) if key == "rtf" else m[key])
+                props[pid] = (kind, m.get("pack", lzfu)(m[key]) if key == "rtf" else m[key])
         for pid, value in m.get("props", {}).items():
             props[self.named(pid) if isinstance(pid, tuple) else pid] = value
         return properties(node, {pid: value for pid, value in props.items() if value})
@@ -681,6 +686,56 @@ def items():
     ], []
 
 
+# What [MS-OXRTFEX] describes: parts of the HTML in groups, text in the code page
+# of its font, and in \\htmlrtf what only the RTF has.
+HTML_IN_RTF = rb"""{\rtf1\ansi\ansicpg1251\fromhtml1 \fbidi \deff0{\fonttbl
+{\f0\fswiss\fcharset0 Arial;}
+{\f1\fswiss\fcharset204 Arial;}
+{\f2\fnil\fcharset128 MS Gothic;}}
+{\colortbl\red0\green0\blue0;\red0\green0\blue255;}
+{\*\generator Synthetic;}
+\uc1\pard\plain\deftab360 \f0\fs24
+{\*\htmltag19 <html>}
+{\*\htmltag34 <head>}
+{\*\htmltag241 <style>p \{margin:0\}\par
+/* \'cf\'eb\'e0\'ed */</style>}
+{\*\htmltag41 </head>}
+{\*\htmltag50 <body>}
+{\*\htmltag64 <p>}\htmlrtf {\htmlrtf0 \f1 \'cf\'f0\'e8\'e2\'e5\'f2{\*\htmltag84 &nbsp;}\htmlrtf \'a0\htmlrtf0
+{\*\mhtmltag84 <a href="cid:rewritten">}{\*\htmltag84 <a href="https://example.com/?a=1&amp;b=\\">}\htmlrtf {\field{\*\fldinst{HYPERLINK "https://example.com/"}}{\fldrslt\cf1\ul \htmlrtf0 link\htmlrtf }}\htmlrtf0 {\*\htmltag92 </a>}
+\f2 \'93\'fa\'96\'7b\f0  caf\'e9 \u8364 ?\u-10179 ?\u-8704 ?{\uc2\u8212 --}\ldblquote x\rdblquote\tab
+\htmlrtf\par}\htmlrtf0
+{\*\htmltag72 </p>}\par
+{\*\htmltag58 </body>}
+{\*\htmltag27 </html>}}"""
+HTML = (
+    "<html><head><style>p {margin:0}\r\n/* План */</style></head><body><p>Привет&nbsp;"
+    '<a href="https://example.com/?a=1&amp;b=\\">link</a>日本 café €\U0001f600—“x”\t</p>\r\n</body></html>'
+)
+TEXT_IN_RTF = rb"""{\rtf1\ansi\ansicpg1251\fromtext \fbidi \deff0{\fonttbl
+{\f0\fswiss\fcharset0 Arial;}{\f1\fswiss\fcharset204 Arial;}}
+{\colortbl\red0\green0\blue0;}
+\uc1\pard\plain\deftab360 \f1\fs20 \'cf\'e5\'f0\'e2\'e0\'ff \{\u1105 ?\}\par
+\f0 a \\ b\line
+}"""
+TEXT = "Первая {ё}\r\na \\ b\r\n"
+
+
+def rich():
+    """Messages whose text is in their RTF."""
+    page = "<p>Own page</p>\r\n".encode()
+    return [
+        {"name": "Rich", "messages": [
+            {"subject": "Only RTF", "headers": headers("Only RTF"), "rtf": RTF},
+            {"subject": "HTML inside", "headers": headers("HTML inside"), "rtf": HTML_IN_RTF, "text": "Its text.\r\n"},
+            {"subject": "Text inside", "headers": headers("Text inside"), "rtf": TEXT_IN_RTF},
+            {"subject": "Both", "headers": headers("Both"), "rtf": HTML_IN_RTF, "html": page},
+            {"subject": "Stored", "headers": headers("Stored"), "rtf": RTF, "pack": stored_rtf},
+            {"subject": "Long", "headers": headers("Long"), "rtf": RTF[:-1] + rb"Again and again.\par " * 3000 + b"}"},
+        ]},
+    ], []  # fmt: skip
+
+
 def roots(top, deleted=()):
     """The folders under the root folder, in node order: see Store.write."""
     return [
@@ -774,6 +829,7 @@ def tests(out):
     ):
         build(out / name, layout, crypt, None, *received())
     build(out / "items.pst", "pst-unicode", "none", b"password", *items())
+    build(out / "rich.pst", "pst-unicode", "none", None, *rich())
     write(out / "unicode-permute.ost", "ost-unicode", "permute", None, mailbox(False))
     write(out / "large-pages.ost", "ost-4k", "none", None, mailbox(True))
 

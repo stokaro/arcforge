@@ -20,6 +20,7 @@ use crate::archive::{
 };
 
 mod damage;
+mod rtf;
 
 pub(in crate::archive) fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))

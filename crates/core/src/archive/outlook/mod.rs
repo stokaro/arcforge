@@ -20,6 +20,7 @@ use store::Walk;
 mod database;
 mod encoding;
 mod properties;
+mod rtf;
 mod session;
 mod store;
 #[cfg(test)]
@@ -35,6 +36,7 @@ pub(crate) const OST_2013: &str = "ost-2013";
 const NAME: &str = "Outlook store";
 const STORED: &str = "stored";
 const ZLIB: &str = "zlib";
+const LZFU: &str = "LZFu";
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
@@ -119,10 +121,10 @@ impl ArchiveProvider for OutlookProvider {
             id: PROVIDER.into(),
             version: env!("CARGO_PKG_VERSION").into(),
             variants: vec![
-                variant(PST, "Outlook PST", "pst", &[STORED]),
-                variant(PST_ANSI, "Outlook PST (ANSI)", "pst", &[STORED]),
-                variant(OST, "Outlook OST", "ost", &[STORED]),
-                variant(OST_2013, "Outlook OST (2013)", "ost", &[STORED, ZLIB]),
+                variant(PST, "Outlook PST", "pst", &[STORED, LZFU]),
+                variant(PST_ANSI, "Outlook PST (ANSI)", "pst", &[STORED, LZFU]),
+                variant(OST, "Outlook OST", "ost", &[STORED, LZFU]),
+                variant(OST_2013, "Outlook OST (2013)", "ost", &[STORED, ZLIB, LZFU]),
             ],
         }
     }

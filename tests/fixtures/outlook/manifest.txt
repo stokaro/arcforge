@@ -1,10 +1,13 @@
 # Synthetic Outlook stores, written by research/mailboxes/generate.py with `tests`.
 # pffexport 20180714 (libpff) read the ones that have entries here; research/mailboxes/record.py wrote this file from
 # what it extracted, with the names that docs/outlook.md describes. pypff of the same library gave the order.
+# A line with `part` is one of the files that it wrote of a store that it does not read to the end.
+# The zero byte that it adds to unpacked RTF is not counted.
 # items.pst has contacts, a meeting and attachments without contents. The generator is the only record of it.
 file ansi-permute.pst 42a794f3281cb49c9ab65516dff00330cbcdba7b818646e058c22ac033fdd404
 file items.pst b43d89557ce227061b6c58bedc5e446c00e18b1d4b0a4e2dbc5a4770cb4ec721
 file large-pages.ost 97a1f21a994dee6766ec6cf56d49899db05d48c5222ede41769bd1f86a13683e
+file rich.pst b7429f8ed410aba6dbb8213c08ede300d1e73e700c0bb300b18016785ca29f94
 file unicode-cyclic.pst e7d55401052b108dbf58e616260eee58f0be23eacd494bfad64225fa1ee4fcba
 file unicode-permute.ost 772b0327420a226b981ef416940f56aa3a7925694381c225c7cf9ecfa6d90e69
 file unicode-permute.pst d38f5378a2209e15ff466c55e91236a4dc63f3de35464856e8308dd69979cae1
@@ -165,3 +168,16 @@ folder large-pages.ost Deleted Items
 folder large-pages.ost Deleted Items/0001 Old
 entry large-pages.ost 328 73488b556877b93ee62f2270a6f45db8f055b8aae81744785f5d3e699281f04f Deleted Items/0001 Old/Headers.txt
 entry large-pages.ost 10 9e34efaed3deeebf050317b4684f50ecedcfdb061d23967338791104e5806d4e Deleted Items/0001 Old/Message.txt
+part rich.pst 333 a36eccca0fa0a7ebf89d22f81aee1542d9ed8145e5848769ff68312b9f208f21 Rich/0001 Only RTF/Headers.txt
+part rich.pst 89 882d5f92f66bcc076bff375dcdb236a5d20c8e643be185639211e3ba7b07c3f6 Rich/0001 Only RTF/Message.rtf
+part rich.pst 336 5d6c6937eba88caab0a8e485ce8073b5e29c43458fa6fd577054e16d6fcd2ef8 Rich/0002 HTML inside/Headers.txt
+part rich.pst 11 7455169a187adfd4b89d44a667901043b581ac2289ff1452fd7e69189ded043a Rich/0002 HTML inside/Message.txt
+part rich.pst 967 d9265f28f5ebf32200af1a4539f2cb1aaf2a90c30ce39a930849cc8297d2cc5c Rich/0002 HTML inside/Message.rtf
+part rich.pst 336 443e4d67a9ebf80a2e6dd054472a685ae81c5d289490a7d67469a73365334bad Rich/0003 Text inside/Headers.txt
+part rich.pst 243 62fe5378c7a6f2a3d3afde08fe09d5f900f0afaed6dfe06445b232a2410ae1bc Rich/0003 Text inside/Message.rtf
+part rich.pst 329 747046c4071e5da15df6e47f68814c55b6b55fc54470f3b9b97fe973aa7ff8ca Rich/0004 Both/Headers.txt
+part rich.pst 17 c92924e2d5dc998b7113fe2195ee3a9978fba88bb2f77eaf486f2734cd2df499 Rich/0004 Both/Message.html
+part rich.pst 967 d9265f28f5ebf32200af1a4539f2cb1aaf2a90c30ce39a930849cc8297d2cc5c Rich/0004 Both/Message.rtf
+part rich.pst 331 e40814eee6a89690de4b91a5ef609ad40ed2dca1aa7ce1f7e6b5555147a28fe9 Rich/0005 Stored/Headers.txt
+part rich.pst 329 55a4755089f6bc8677782a3f889f2af4d9e80a5aa740a2d28558722afeb6e6ec Rich/0006 Long/Headers.txt
+part rich.pst 63089 99f85f8a1962969a2b5257a4a7d7cf3d5ebbeeb2dfc3f2ea34ac39073e833815 Rich/0006 Long/Message.rtf
