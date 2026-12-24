@@ -625,6 +625,18 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "research/game-archives/fixtures/sample.vp" => {
             include_bytes!("../../../research/game-archives/fixtures/sample.vp")
         }
+        "research/game-archives/fixtures/homeworld.big" => {
+            include_bytes!("../../../research/game-archives/fixtures/homeworld.big")
+        }
+        "research/game-archives/fixtures/homeworld-lzss.big" => {
+            include_bytes!("../../../research/game-archives/fixtures/homeworld-lzss.big")
+        }
+        "research/game-archives/fixtures/homeworld2.big" => {
+            include_bytes!("../../../research/game-archives/fixtures/homeworld2.big")
+        }
+        "research/game-archives/fixtures/zanzarah.pak" => {
+            include_bytes!("../../../research/game-archives/fixtures/zanzarah.pak")
+        }
         "research/documents-debug-media/fixtures/stored-files.pdf" => {
             include_bytes!("../../../research/documents-debug-media/fixtures/stored-files.pdf")
         }

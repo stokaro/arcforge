@@ -130,3 +130,28 @@ fn a_vp_opens_inside_a_zip_and_a_zip_inside_a_vp() {
     assert_eq!(traversal.remaining_decoded(), decoded);
     assert_eq!(read_entry(&doc, entry(&doc, "a.txt")).unwrap(), b"inside");
 }
+
+/// A format without a signature is found inside another archive as well, and a
+/// file that only starts like it is none.
+#[test]
+fn a_zanzarah_pak_opens_inside_a_zip_by_its_list() {
+    let folder = Folder::new();
+    let pak = fixture("zanzarah.pak");
+    let path = folder.write(
+        "outer.zip",
+        &zip(&[
+            ("data", &pak),
+            ("cut", &pak[..pak.len() - 1]),
+            ("big", &fixture("homeworld-lzss.big")),
+        ]),
+    );
+    let traversal = budget();
+    let parent = open(&path, &traversal, None).unwrap();
+    for (inside, format) in [("data", "zanzarah"), ("big", "homeworld-big")] {
+        let doc = nested(&parent, entry(&parent, inside), &traversal, None).unwrap();
+        assert_eq!(doc.capabilities.format.id, format);
+        let name = "data/big.bin";
+        assert_eq!(read_entry(&doc, entry(&doc, name)).unwrap(), input(name));
+    }
+    assert!(nested(&parent, entry(&parent, "cut"), &traversal, None).is_err());
+}

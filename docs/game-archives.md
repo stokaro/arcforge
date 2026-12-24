@@ -8,7 +8,10 @@ without another program:
 - [maps of Quake, GoldSrc and Source](#maps-of-quake-goldsrc-and-source)
   ([#1024](https://github.com/stokaro/arcforge/issues/1024));
 - [VP archives of FreeSpace](#freespace-vp)
-  ([#1025](https://github.com/stokaro/arcforge/issues/1025)).
+  ([#1025](https://github.com/stokaro/arcforge/issues/1025));
+- [Homeworld BIG](#homeworld-big), [Relic SGA](#relic-sga) and
+  [Zanzarah PAK](#zanzarah-pak)
+  ([#1033](https://github.com/stokaro/arcforge/issues/1033)).
 
 The desktop and the CLI use the same read-only `game-archives-rs` provider. It
 works the same on macOS, Windows and Linux. The contents of a file decide its
@@ -130,6 +133,83 @@ The real archives are packages of the MediaVPs and of FreeSpace Port from
 compared with what Python's `struct` reads by the list. Four of the archives were
 also compared with [vp](https://github.com/daftmugi/vp) at `8712319`. The
 [research files](../research/game-archives/README.md) list their hashes.
+
+## Homeworld BIG
+
+Homeworld and Homeworld: Cataclysm keep their files in `.big` archives that start
+with `RBF1.23`.
+
+- **Files** are listed with their paths and their dates in UTC, in the order of
+  their data. The names are masked in the archive, and ArcForge unmasks them. They
+  have no recorded encoding.
+- **Packed files** are unpacked. The games use a packing of their own (LZSS).
+- **Damage.** A file whose name or data is not all in the archive gets a number as
+  its name, and the others can be read.
+- **Checks.** Opening compares the checksums of the names. The format has none of
+  the data, so reading a file compares only its size, and Test says so.
+- **Not read:** archives of Homeworld Classic, the edition of 2015. They have the
+  same signature and another list, and they are refused by name. The encrypted
+  archives of Homeworld Remastered are not read either.
+
+| Version | Checked with |
+| --- | --- |
+| `RBF1.23`, stored and packed files | Test files only, which another reader reads as well |
+| Homeworld Classic | A test file only, which is refused |
+
+No archive of the games is free, so none was checked. The packing follows
+[python-naabal](https://github.com/aheadley/python-naabal) at `1ff7b7f`, which
+describes the format under the MIT license. That program reads the test archives
+as ArcForge does, and ArcForge read files that its packer made.
+
+## Relic SGA
+
+Homeworld 2 (`.big`) and Dawn of War (`.sga`) use SGA archives, which start with
+`_ARCHIVE`.
+
+- **Files** are listed in their folders with their dates in UTC. An archive can
+  have several drives, such as `data` and `attrib`. They are folders then, and one
+  drive alone is left out. Info shows the title of the archive.
+- **Packed files** are unpacked with zlib.
+- **Checks.** Each file is compared with the CRC-32 in the record before its data.
+  Opening compares the MD5 of the table, and a test of the whole archive compares
+  the MD5 of the table and the data, too. When a file has no such record, Test
+  says so.
+- **Not read:** versions other than 2. Later games of Relic use them, and they are
+  refused by name.
+
+| Version | Checked with |
+| --- | --- |
+| 2 | Four real archives, two of them made with Relic's Mod Packager, and test files |
+| Others | Test files only, which are refused |
+
+The real archives are the samples of
+[relic-tool-sga-v2](https://github.com/MAK-Relic-Tool/SGA-V2) at `4e58125`. Their
+files equal what that program unpacks in version 2.1.0.
+
+## Zanzarah PAK
+
+Zanzarah: The Hidden Portal keeps its files in `.pak` archives. Nothing in them
+names the format. ArcForge takes a file as one, whatever its name, only when its
+whole list fits: every path is a text, all data lies in the file, and the first
+file starts with the number that starts each file in this format.
+
+- **Files** are listed with their paths. Each path starts with one step to the
+  folder above, which is left out. A second one stays, and such a file is not
+  extracted. The format has no dates or attributes, and names have no recorded
+  encoding.
+- **Numbers around the data.** Each file starts with a number that is not part of
+  it, and in most archives it ends with one. ArcForge leaves them out, the last one
+  only when every file has it.
+- **Checks.** The format has no checksum. Reading a file compares only its size,
+  and Test says so.
+
+| Version | Checked with |
+| --- | --- |
+| The one that is known | Two small archives of another project, and test files |
+
+The two archives are the test files of [zzio](https://github.com/Helco/zzio) at
+`16a1aa9`, and they hold the texts that its tests expect. No archive of the game
+is free, so none was checked.
 
 ## Limits
 

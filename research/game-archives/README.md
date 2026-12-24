@@ -41,7 +41,7 @@ depend on packages with open advisories (`bzip2` 0.3.3, `rsa` 0.9.10).
 
 All input files are synthetic: a text, a TGA image, a WAV tone and 5,000 bytes
 of mixed data. No game content is here. The fixtures are under this project's
-MIT license; 295,686 bytes in all.
+MIT license; 299,906 bytes in all.
 
 `fixtures/*` comes from `make_fixtures.py`. `fixtures/tool/*` was written by:
 
@@ -72,6 +72,7 @@ them at the paths it names.
 | unrpa | 2.3.0 | GPL-3.0 | RPA |
 | x4cat | `62148b0` | MIT | X4 index lines |
 | relic-tool-sga-v2 | 2.1.0 | GPL-3.0 | SGA 2 |
+| python-naabal | `1ff7b7f` (aheadley/python-naabal) | MIT | Homeworld BIG, stored and packed. Unchanged, with Python 2.7 |
 | zanzapack | `c1862c4` (kabbi/zanzarah-tools) | MIT | Zanzarah |
 
 ## Real samples, not committed
@@ -154,3 +155,21 @@ MediaVPs 5.0.3 (`mv_animglows`, `mv_effects_3`, `mv_root`) and 3.6.10
 | `MV_Core.vp` | `3c274f72275034740672624f59046b48ebfbbf7adb450909d44cb062e544fe28` |
 | `3610_Patch.vp` | `67ce918d5575e80affb6e602e0d21659859759178e9388aa95e840c68e1c3993` |
 | `a-utf-8.vp` | `88b267838a1d47eee9eedc5068b33a13880b893098c859b18d695387d81a683a` |
+
+SGA archives, the test files of [relic-tool-sga-v2](https://github.com/MAK-Relic-Tool/SGA-V2)
+`4e581253` (GPL-3.0), folder `tests/data/dataset`:
+
+| File | SHA-256 |
+| --- | --- |
+| `sample-10-26-2023/manual.sga` | `a3cea72fdbc3c7ea77c65686145afb5d2ddacecf7c8629285183997620269210` |
+| `sample-10-26-2023/modpackager.sga` | `ab2618eb9551ff5ad353a99d99a4c3021bdbe38459999c5db0415b2cfe6e53a6` |
+| `sample-10-28-2023/manual.sga` | `e51f66208e7440369bef37c5163f278ec942cd82baa9d35812991109d0b5fed1` |
+| `sample-10-28-2023/modpackager.sga` | `8fad7f8eb8b3178a8fabde52969630f7b1fb82281fe23430f39f924a7578f9dd` |
+
+Zanzarah PAK, the test files of [zzio](https://github.com/Helco/zzio) `16a1aa90`
+(MIT), folder `zzio.tests/resources`:
+
+| File | SHA-256 |
+| --- | --- |
+| `archive_sample.pak` | `f02a4f03845e630bad91acfe57a3bdd6057445871663b26363fab7f79242468a` |
+| `archive_sample2.pak` | `4b246a47921aa2451c0a2925cf46bafcb27bd618d4085f4c67dd78c7af82cad2` |

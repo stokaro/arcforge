@@ -42,7 +42,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `chm-rs` | 0.2.0-dev | native Rust | bundled | `lzxd 0.2.7` | all six release targets | registered: the ITSF signature and a version number at the start of the supplied file or archive entry |
 | `installshield-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `md-5 0.11.0` | all six release targets | registered: the signature of an InstallShield cabinet or of an InstallShield 3 archive at the start of the supplied file or archive entry |
 | `installers-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz), `crc32fast 1.5.6` | all six release targets | registered: the header of an install4j, Wise or CreateInstall installer after a Windows program, or the lengths that an install4j shell script states |
-| `game-archives-rs` | 0.2.0-dev | native Rust | bundled | `lzma-rust2 0.27.0` (std, optimization), `md-5 0.11.0`, `crc32fast 1.5.6` | all six release targets | registered: the signature of a Valve VPK, a Source map or a FreeSpace VP, or the whole table of a Quake map, at the start of the supplied file or archive entry |
+| `game-archives-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `lzma-rust2 0.27.0` (std, optimization), `md-5 0.11.0`, `crc32fast 1.5.6` | all six release targets | registered: the signature of a Valve VPK, a Source map, a FreeSpace VP, a Homeworld BIG or a Relic SGA at the start of the supplied file or archive entry, or the whole index of a Quake map or a Zanzarah PAK |
 
 ## Shipped formats
 
@@ -2640,6 +2640,68 @@ Epic #6 row: Egosoft CAT/PCK/PBD/PBB; FreeSpace VP; Relic BIG/SGA. Provider: `ga
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Files as they are. |
 
+### Homeworld BIG (`homeworld-big`)
+
+Epic #6 row: Egosoft CAT/PCK/PBD/PBB; FreeSpace VP; Relic BIG/SGA. Provider: `game-archives-rs`. Also: big. The archives of Homeworld and Cataclysm. The archives of Homeworld Classic have the same signature and another list, and they are refused by name. See [Game archives](game-archives.md#homeworld-big).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The name RBF1.23 at the start of the file. |
+| list | partial |  | The files with their paths and dates. A file whose row does not fit the archive gets a number as its name. Names have no recorded encoding, so the user can choose one. |
+| metadata | partial |  | Sizes, places, dates in UTC and the method. |
+| read_stream | partial |  | Stored files as they are, and packed files unpacked, one at a time. An archive among them opens in place. |
+| raw_extract | partial |  | Copy or unpack the files through the shared placement and collision policy. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
+| test | partial |  | Read each selected file and compare its size. The format has checksums of the names and none of the data, and the result says so. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Names are masked with a constant, and the data is not. |
+| header_encryption | unsupported |  | The list is not encrypted. |
+| solid_streams | unsupported |  | Each file is packed on its own. |
+| volumes | unsupported |  | An archive is one file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Dates are shown and not restored. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Files as they are. |
+| lzss | partial | unsupported |  | The packing of the game, with a window of 4 KiB. |
+
+### Relic SGA (`relic-sga`)
+
+Epic #6 row: Egosoft CAT/PCK/PBD/PBB; FreeSpace VP; Relic BIG/SGA. Provider: `game-archives-rs`. Version 2 of Homeworld 2 and Dawn of War. Later versions are refused by name. See [Game archives](game-archives.md#relic-sga).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The name _ARCHIVE at the start of the file. |
+| list | partial |  | The files and folders. The drives of an archive are folders when it has more than one. When a part of the table is damaged, the files before it are shown. |
+| metadata | partial |  | The title, sizes, places, dates in UTC, CRC-32 and the method. |
+| read_stream | partial |  | Stored files as they are, and zlib files unpacked, one at a time. An archive among them opens in place. |
+| raw_extract | partial |  | Copy or unpack the files through the shared placement and collision policy. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
+| test | partial |  | Compare each selected file with its CRC-32. A test of the whole archive compares the MD5 of the table and the data, too. A file without a CRC-32 is named as not verified. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | No encryption is known in version 2. |
+| header_encryption | unsupported |  | The table is not encrypted. |
+| solid_streams | unsupported |  | Each file is packed on its own. |
+| volumes | unsupported |  | An archive is one file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Dates are shown and not restored. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Files as they are. |
+| zlib | partial | unsupported |  | Files packed with zlib. |
+
 ### Valve VPK (`vpk`)
 
 Epic #6 row: Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP. Provider: `game-archives-rs`. Versions 1 and 2. Other versions are refused by name. The signature of version 2 and hashes that are not MD5 are named and not compared. See [Game archives](game-archives.md#valve-vpk).
@@ -2730,6 +2792,36 @@ Epic #6 row: Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP. Provider: `game-archives-rs`. A
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Lumps as they are. |
 | lzma | partial | unsupported |  | Lumps of a compressed Source map. |
+
+### Zanzarah PAK (`zanzarah`)
+
+Epic #6 row: Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity. Provider: `game-archives-rs`. Also: pak. The archives of Zanzarah: The Hidden Portal. See [Game archives](game-archives.md#zanzarah-pak).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The format has no signature. A file is one when its whole list fits it and the first file starts as the files of this format do. |
+| list | partial |  | The files with their paths, without the step to the folder above that each path starts with. Names have no recorded encoding, so the user can choose one. |
+| metadata | partial |  | Sizes and places. The format has no dates or attributes. |
+| read_stream | partial |  | Files as they are, one at a time. An archive among them opens in place. |
+| raw_extract | partial |  | Copy the files through the shared placement and collision policy. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
+| test | partial |  | Read each selected file and compare its size. The format has no checksum, and the result says so. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | No encryption is known in this format. |
+| header_encryption | unsupported |  | The list is not encrypted. |
+| solid_streams | unsupported |  | Each file is stored on its own. |
+| volumes | unsupported |  | An archive is one file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | The format has no dates or attributes. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Files as they are. |
 
 ### BinHex (`binhex`)
 
@@ -2906,14 +2998,12 @@ Each row is planned for every operation; the linked issues own the work and the 
 | Flash movie (`swf`) | SWF/compressed SWF/FLV |  | #6 | Unpacking the movie is not an export of its resources. ActionScript is data and never runs. See [PDF, PDB, SWF and FLV](research/documents-debug-media.md). |
 | Flash video (`flv`) | SWF/compressed SWF/FLV |  | #6 | Listing tags, saving a track and decoding it are separate. Encrypted tags have no sample. See [PDF, PDB, SWF and FLV](research/documents-debug-media.md). |
 | Egosoft catalogs (`egosoft`) | Egosoft CAT/PCK/PBD/PBB; FreeSpace VP; Relic BIG/SGA | cat, pbd, pbb | #6 | A .cat file is read with the .dat file beside it. X2, X3 and X4 were read in a prototype. See [game engine archives](research/game-archives.md). |
-| Relic BIG and SGA (`relic`) | Egosoft CAT/PCK/PBD/PBB; FreeSpace VP; Relic BIG/SGA | big, sga | #6 | Homeworld BIG without compression and SGA 2 were read in a prototype. SGA 3 to 11 have no independent sample. See [game engine archives](research/game-archives.md). |
 | Steam GCF, NCF and Xbox XZP (`steam-cache`) | Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP | gcf, ncf, xzp | #6 | No permissive description and no legal sample was found. See [game engine archives](research/game-archives.md). |
 | MPQ (MoPaQ) (`mpq`) | MPQ/MoPaQ/relevant SC2 variants | mopaq, sc2replay, sc2map, s2ma, w3x, w3m | #6 | Versions 1 to 4 with the classic tables and StarCraft II replays were read in a prototype; maps have no sample. Names come only from the list file. CASC is another format and is not covered. See [game engine archives](research/game-archives.md). |
 | Ren'Py RPA (`renpy`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity | rpa, rpi | #6 | Versions 1.0 to 3.0 were read in a prototype. The index is a Python pickle; only plain data in it is read, and nothing in it runs. See [game engine archives](research/game-archives.md). |
 | RPG Maker archive (`rpg-maker`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity | rgssad, rgss2a, rgss3a | #6 | Versions 1 and 3 were read in a prototype. See [game engine archives](research/game-archives.md). |
 | Godot PCK (`godot-pck`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity | pck | #6 | Versions 1 to 4, alone and at the end of a program, were read in a prototype. Encrypted packages keep their key in the game. Egosoft's .pck is another format. See [game engine archives](research/game-archives.md). |
 | Unity bundles (`unity`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity | unity3d | #6 | UnityFS 6 to 9, UnityRaw, UnityWeb and UnityWebData were read in a prototype, as raw files. Serialized files and converted textures, sounds and meshes are separate work. See [game engine archives](research/game-archives.md). |
-| Zanzarah PAK (`zanzarah`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity |  | #6 | Read in a prototype, on generated files only. See [game engine archives](research/game-archives.md). |
 | Wolf RPG archive (`wolfrpg`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity | wolf | #6 | The key is in the game's engine, and no free sample was found. See [game engine archives](research/game-archives.md). |
 | StuffIt X (`stuffit-x`) | SIT/SITX/HQX/MacBinary/AppleDouble/resource forks | sitx | #6 | No open program that was tried reads the archives made on a Mac. See [old archives and classic Mac files](research/legacy-archives.md). |
 | ACE (`ace`) | ACE/classic ARC/HA |  | #6 | Read for comparison, with a crate that stays out of the product. Volumes, passwords and self-extracting files are separate work. See [old archives and classic Mac files](research/legacy-archives.md). |
@@ -2922,7 +3012,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 | IMP, AIN, UC2, RK, LIMIT and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #6 | The known decoders have terms or origins that ArcForge cannot take, or none was found. An old .j archive is not a Java JAR. See [old archives and classic Mac files](research/legacy-archives.md). |
 | User helper formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
-117 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+118 records cover 47 matrix rows; aliases and extensions are not counted as formats.
 
 ## Native preview hosts
 
@@ -2931,4 +3021,4 @@ Extensions of the system file browser that show an archive's hierarchy in its pr
 | Host | Status | Source | Targets | Formats | Issues | Boundary |
 | --- | --- | --- | --- | --- | --- | --- |
 | Quick Look extension (`quicklook`) | partial | path | x86_64-apple-darwin, aarch64-apple-darwin | zip, 7z, tar-ustar, gzip, zlib, bzip2, xz, lzma-alone, zstd, brotli, lzip, compress, rar, cpio, xar, deb, rpm, pkg, cab, wim, lha, arj, chm, binhex, stuffit |  | Read only, in the extension's sandbox: the previewed file alone is readable, so the other volumes of a multi-volume archive are not. |
-| Explorer preview handler (`explorer-preview`) | partial | stream | x86_64-pc-windows-msvc, aarch64-pc-windows-msvc | zip, 7z, tar-ustar, gzip, zlib, bzip2, xz, lzma-alone, zstd, brotli, lzip, compress, rar, ar, cpio, aar, xar, deb, rpm, pkg, cab, wim, lha, arj, chm, msi, iso9660, cue, nrg, mds, isz, raw-disk, vdi, vhd, vhdx, vmdk, qcow, qcow2, dmg, fat, ntfs, ext2, ext3, ext4, hfs, hfsplus, hfsx, apfs, cramfs, squashfs, exfat, ihex, uefi, ole-cfb, eml, mht, mbox, tnef, freespace-vp, vpk, bsp, binhex, macbinary, stuffit |  | Read only, at low integrity: ZIP is read in place; other formats are copied privately up to 256 MiB, and a larger stream shows the limit. |
+| Explorer preview handler (`explorer-preview`) | partial | stream | x86_64-pc-windows-msvc, aarch64-pc-windows-msvc | zip, 7z, tar-ustar, gzip, zlib, bzip2, xz, lzma-alone, zstd, brotli, lzip, compress, rar, ar, cpio, aar, xar, deb, rpm, pkg, cab, wim, lha, arj, chm, msi, iso9660, cue, nrg, mds, isz, raw-disk, vdi, vhd, vhdx, vmdk, qcow, qcow2, dmg, fat, ntfs, ext2, ext3, ext4, hfs, hfsplus, hfsx, apfs, cramfs, squashfs, exfat, ihex, uefi, ole-cfb, eml, mht, mbox, tnef, freespace-vp, relic-sga, vpk, bsp, binhex, macbinary, stuffit |  | Read only, at low integrity: ZIP is read in place; other formats are copied privately up to 256 MiB, and a larger stream shows the limit. |

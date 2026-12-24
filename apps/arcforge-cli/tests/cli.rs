@@ -198,7 +198,10 @@ fn doctor_reports_supported_archive_operations() {
             "createinstall",
             "vpk",
             "bsp",
-            "freespace-vp"
+            "freespace-vp",
+            "homeworld-big",
+            "relic-sga",
+            "zanzarah"
         ])
     );
 }
@@ -625,9 +628,12 @@ fn formats_doctor_and_commands_share_the_support_records() {
             "tnef",
             "pdf",
             "freespace-vp",
+            "homeworld-big",
+            "relic-sga",
             "vpk",
             "quake-pak",
             "bsp",
+            "zanzarah",
             "binhex",
             "macbinary",
             "applesingle",

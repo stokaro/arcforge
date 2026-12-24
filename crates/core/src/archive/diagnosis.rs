@@ -18,7 +18,7 @@ const TAIL: u64 = 22 + u16::MAX as u64;
 /// What ArcForge opens, for a file it does not: a family for every format
 /// record that offers to list.
 const OPENED: &str = if EVERY_FORMAT {
-    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA and LZH archives, StuffIt archives, ARJ archives, CHM help files, InstallShield cabinets, InstallShield 3 archives, OLE compound files, MSI and MSM databases, NSIS, Inno Setup, InstallShield, install4j, Wise and CreateInstall installers, PE resources, object files, Intel HEX records, UEFI firmware files, Quake PAK and WAD files, Valve VPK and FreeSpace VP archives, maps of Quake and Source games, files attached to PDF documents, disk images, Windows images (WIM and ESD), saved mail and mailboxes, classic Mac files (BinHex, MacBinary and AppleSingle), DEB, RPM and macOS installer packages, and single compressed files."
+    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA and LZH archives, StuffIt archives, ARJ archives, CHM help files, InstallShield cabinets, InstallShield 3 archives, OLE compound files, MSI and MSM databases, NSIS, Inno Setup, InstallShield, install4j, Wise and CreateInstall installers, PE resources, object files, Intel HEX records, UEFI firmware files, Quake PAK and WAD files, Valve VPK, FreeSpace VP, Homeworld BIG, Relic SGA and Zanzarah PAK archives, maps of Quake and Source games, files attached to PDF documents, disk images, Windows images (WIM and ESD), saved mail and mailboxes, classic Mac files (BinHex, MacBinary and AppleSingle), DEB, RPM and macOS installer packages, and single compressed files."
 } else {
     "ArcForge Unpacker Free opens ZIP archives and TAR archives compressed with gzip (.tar.gz and .tgz)."
 };
@@ -567,6 +567,8 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "Valve VPK" => "vpk",
         "Source map" => "bsp",
         "FreeSpace VP" => "freespace-vp",
+        "Homeworld BIG" => "homeworld-big",
+        "Relic SGA" => "relic-sga",
         "MBR partition table" => "mbr",
         "GUID partition table" => "gpt",
         "Apple partition map" => "apm",
@@ -860,6 +862,8 @@ fn recognize(head: &[u8]) -> Content {
         (b"\x34\x12\xaa\x55", "Valve VPK"),
         (b"VBSP", "Source map"),
         (b"VPVP", "FreeSpace VP"),
+        (b"RBF1.23", "Homeworld BIG"),
+        (b"_ARCHIVE", "Relic SGA"),
     ];
     if let Some((_, format)) = archive.iter().find(|(signature, _)| starts(signature)) {
         return Content::Archive(format);
@@ -1009,6 +1013,8 @@ mod tests {
             (b"\x34\x12\xaa\x55\x02\0\0\0\x40\0\0\0", "Valve VPK"),
             (b"VBSP\x14\0\0\0\x0c\x04\0\0", "Source map"),
             (b"VPVP\x02\0\0\0\x10\0\0\0", "FreeSpace VP"),
+            (b"RBF1.23\x01\0\0\0\x01\0\0\0", "Homeworld BIG"),
+            (b"_ARCHIVE\x02\0\0\0", "Relic SGA"),
         ] {
             let problem = "the directory is cut short".to_owned();
             assert_eq!(
@@ -1224,7 +1230,10 @@ mod tests {
                 "uefi" => "UEFI firmware files",
                 "quake-pak" => "Quake PAK and WAD files",
                 "vpk" => "Valve VPK",
-                "freespace-vp" => "FreeSpace VP archives",
+                "freespace-vp" => "FreeSpace VP",
+                "homeworld-big" => "Homeworld BIG",
+                "relic-sga" => "Relic SGA",
+                "zanzarah" => "Zanzarah PAK archives",
                 "bsp" => "maps of Quake and Source games",
                 "pdf" => "files attached to PDF documents",
                 "mbr" | "gpt" | "apm" | "raw-disk" | "fat" | "exfat" | "ntfs" | "ext2" | "ext3"

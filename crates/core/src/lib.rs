@@ -650,7 +650,10 @@ mod tests {
                 "createinstall",
                 "vpk",
                 "bsp",
-                "freespace-vp"
+                "freespace-vp",
+                "homeworld-big",
+                "relic-sga",
+                "zanzarah"
             ]
         );
         assert_eq!(
@@ -791,9 +794,12 @@ mod tests {
                 "tnef",
                 "pdf",
                 "freespace-vp",
+                "homeworld-big",
+                "relic-sga",
                 "vpk",
                 "quake-pak",
                 "bsp",
+                "zanzarah",
                 "binhex",
                 "macbinary",
                 "applesingle",

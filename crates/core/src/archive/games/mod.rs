@@ -1,11 +1,13 @@
 //! Archives that games keep their files in: Valve VPK (#1023), the maps of
-//! Quake, GoldSrc and Source (#1024), and FreeSpace VP (#1025).
+//! Quake, GoldSrc and Source (#1024), FreeSpace VP (#1025), Homeworld BIG,
+//! Relic SGA 2 and Zanzarah PAK (#1033).
 //! `docs/game-archives.md` records the choices and the limits. Quake PAK and
 //! WAD files are views, in `views/game.rs`.
 
 use std::fmt;
 use std::sync::Arc;
 
+use super::provider::BudgetReader;
 use super::registry::{ArchivePlacement, ArchiveProvider, OpenedArchive, ProviderSource};
 use super::source::{
     Beside, HostFile, ReadMeter, ReadSource, Siblings, SidecarAccess, SourceSlice, SourceWindow,
@@ -19,22 +21,34 @@ use super::{
 };
 
 mod bsp;
+mod homeworld;
+mod sga;
 mod table;
 #[cfg(test)]
 pub(in crate::archive) mod tests;
 mod vp;
 mod vpk;
+mod zanzarah;
 
-use table::Opening;
+use table::{Index, Opening};
 
 pub(crate) const PROVIDER: &str = "game-archives-rs";
 pub(crate) const VPK: &str = "vpk";
 pub(crate) const BSP: &str = "bsp";
 pub(crate) const VP: &str = "freespace-vp";
+pub(crate) const HOMEWORLD: &str = "homeworld-big";
+pub(crate) const SGA: &str = "relic-sga";
+pub(crate) const ZANZARAH: &str = "zanzarah";
 
 /// The support record IDs of the compression methods.
 const STORED: &str = "stored";
 const LZMA: &str = "lzma";
+const LZSS: &str = "lzss";
+const ZLIB: &str = "zlib";
+
+/// What a Test says of a format that records no checksum.
+const SIZE_ONLY: &str =
+    "The format has no checksum. Reading a file compares only its size with the one in the list.";
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
@@ -46,7 +60,7 @@ fn unsupported(reason: impl fmt::Display) -> ArchiveError {
     ArchiveError::Unsupported(reason.to_string())
 }
 
-/// The format of a file that starts with `prefix`.
+/// The format that the signature at the start of a file names.
 fn format_of(prefix: &[u8]) -> Option<&'static str> {
     if vpk::recognizes(prefix) {
         Some(VPK)
@@ -54,9 +68,26 @@ fn format_of(prefix: &[u8]) -> Option<&'static str> {
         Some(BSP)
     } else if vp::recognizes(prefix) {
         Some(VP)
+    } else if homeworld::recognizes(prefix) {
+        Some(HOMEWORLD)
+    } else if sga::recognizes(prefix) {
+        Some(SGA)
     } else {
         None
     }
+}
+
+/// The format without a signature whose whole index fits the file. `reader`
+/// is called only when the start of the file can be such an index.
+fn indexed(
+    prefix: &[u8],
+    index: &Index<'_>,
+    reader: impl Fn() -> BudgetReader,
+) -> Result<Option<&'static str>, ArchiveError> {
+    if zanzarah::may_start(prefix) && zanzarah::fits(index, &mut reader(), prefix)? {
+        return Ok(Some(ZANZARAH));
+    }
+    Ok(None)
 }
 
 /// The most that [`format_of`] looks at.
@@ -83,10 +114,19 @@ fn open(opening: Opening<'_>) -> Result<OpenedArchive, ArchiveError> {
         .report(OpenProgress::bytes(OpenPhase::Reading, 0, None));
     let prefix = prefix_of(&*opening.selected)?;
     opening.meter.add(prefix.len() as u64);
-    match format_of(&prefix) {
+    let format = match format_of(&prefix) {
+        None => indexed(&prefix, &opening.index(), || {
+            opening.reader(&opening.selected)
+        })?,
+        found => found,
+    };
+    match format {
         Some(VPK) => vpk::open(opening),
         Some(BSP) => bsp::open(opening, &prefix),
         Some(VP) => vp::open(opening),
+        Some(HOMEWORLD) => homeworld::open(opening),
+        Some(SGA) => sga::open(opening),
+        Some(ZANZARAH) => zanzarah::open(opening),
         _ => Err(unsupported("This is not a game archive.")),
     }
 }
@@ -133,6 +173,9 @@ impl ArchiveProvider for GameProvider {
                 },
                 variant(BSP, "Quake or Source map", "bsp", &[STORED, LZMA]),
                 variant(VP, "FreeSpace VP", "vp", &[STORED]),
+                variant(HOMEWORLD, "Homeworld BIG", "big", &[STORED, LZSS]),
+                variant(SGA, "Relic SGA", "sga", &[STORED, ZLIB]),
+                variant(ZANZARAH, "Zanzarah PAK", "pak", &[STORED]),
             ],
         }
     }
@@ -143,6 +186,20 @@ impl ArchiveProvider for GameProvider {
 
     fn recognized_format(&self, _name: &str, prefix: &[u8]) -> Option<String> {
         format_of(prefix).map(Into::into)
+    }
+
+    fn recognizes_index(
+        &self,
+        _name: &str,
+        prefix: &[u8],
+        source: &Arc<dyn ReadSource>,
+        meter: &ReadMeter,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<Option<&'static str>, ArchiveError> {
+        indexed(prefix, &Index { limits, cancel }, || {
+            BudgetReader::over_source(Arc::clone(source), Some(meter.clone()), limits, cancel)
+        })
     }
 
     fn needs_sidecars(&self, format: &str) -> bool {

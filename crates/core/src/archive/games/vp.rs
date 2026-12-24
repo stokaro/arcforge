@@ -166,9 +166,6 @@ pub(super) fn open(opening: Opening<'_>) -> Result<OpenedArchive, ArchiveError> 
         return Err(SUBJECT.invalid(table.damage.unwrap_or_default()));
     }
     check_data(&opening, &mut reader, &mut table)?;
-    table.checks.push(
-        "The format has no checksum. Reading a file compares only its size with the one in the list."
-            .into(),
-    );
+    table.checks.push(super::SIZE_ONLY.into());
     opening.finish(table)
 }

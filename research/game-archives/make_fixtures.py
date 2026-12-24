@@ -177,8 +177,35 @@ def egosoft_pck(body, key0):
     return bytes([key0]) + bytes(c ^ key0 ^ 0xC8 for c in packed)
 
 
-def homeworld_big(files):
-    """Homeworld RBF1.23: hashed table, masked names, stored data."""
+def lzss(body):
+    """Homeworld's packing: a 1 and a byte, or a 0, a place in a ring of 4096
+    bytes and a length of 2 to 17. The ring starts at place 1; place 0 ends."""
+    bits, at, seen = [], 0, {}
+    number = lambda value, count: bits.extend(value >> n & 1 for n in reversed(range(count)))
+    while at < len(body):
+        length, place = 1, 0
+        for start in reversed(seen.get(body[at:at + 2], [])[-64:]):
+            run = 2
+            while run < 17 and at + run < len(body) and body[start + run] == body[at + run]:
+                run += 1
+            if run > length and at - start < 4096 - 17 and (start + 1) % 4096:
+                length, place = run, (start + 1) % 4096
+        if length == 1:
+            number(1, 1)
+            number(body[at], 8)
+        else:
+            number(place, 13)
+            number(length - 2, 4)
+        for n in range(at, at + length):
+            seen.setdefault(body[n:n + 2], []).append(n)
+        at += length
+    number(0, 13)
+    bits += [0] * (-len(bits) % 8)
+    return bytes(int("".join(map(str, bits[n:n + 8])), 2) for n in range(0, len(bits), 8))
+
+
+def homeworld_big(files, packed=False):
+    """Homeworld RBF1.23: hashed table, masked names, stored or LZSS data."""
     rows, data = [], bytearray()
     base = 15 + 32 * len(files)
     for path, body in files.items():
@@ -189,8 +216,10 @@ def homeworld_big(files):
         for c in name:
             masked.append(c ^ last)
             last = c
-        rows.append((key, u32(*key, len(name), len(body), len(body), base + len(data), TIME) + bytes([0, 0xC9, 0xCA, 0xCB])))
-        data += masked + b"\0" + body
+        stored = lzss(body) if packed else body
+        row = u32(*key, len(name), len(stored), len(body), base + len(data), TIME)
+        rows.append((key, row + bytes([packed, 0xC9, 0xCA, 0xCB])))
+        data += masked + b"\0" + stored
     return b"RBF1.23" + u32(len(files), 1) + b"".join(r for _, r in sorted(rows)) + data
 
 
@@ -423,6 +452,7 @@ def build():
     out["x4.cat"], out["x4.dat"] = x4(files)
     out["masked.pck"] = egosoft_pck(files["text/readme.txt"], 0x5A)
     out["homeworld.big"] = homeworld_big(files)
+    out["homeworld-lzss.big"] = homeworld_big(files, packed=True)
     out["homeworld2.big"] = sga2(files)
     out["v1.rpa"], out["v1.rpi"] = rpa(files, 1)
     out["v2.rpa"] = rpa(files, 2)[0]

@@ -64,3 +64,4 @@
 162 vpk box 3f6c86 vpk
 163 bsp grid 7a5a2f bsp
 164 freespace-vp box 5b4b8a vp
+165 relic-sga box 7a4b3c sga

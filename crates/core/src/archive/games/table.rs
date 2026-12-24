@@ -6,7 +6,9 @@ use std::fmt;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::sync::Arc;
 
+use flate2::bufread::ZlibDecoder;
 use lzma_rust2::LzmaReader;
+use md5::{Digest as _, Md5};
 use sha2::{Digest, Sha256};
 
 use crate::archive::derived;
@@ -59,6 +61,9 @@ pub(super) enum Codec {
         properties: u8,
         window: u32,
     },
+    /// The packing of Homeworld.
+    Lzss,
+    Zlib,
     /// One that ArcForge does not read, with the ID that is shown for it.
     Unread(&'static str),
 }
@@ -69,6 +74,8 @@ impl Codec {
         match self {
             Self::Stored => super::STORED,
             Self::Lzma { .. } => super::LZMA,
+            Self::Lzss => super::LZSS,
+            Self::Zlib => super::ZLIB,
             Self::Unread(id) => id,
         }
     }
@@ -78,6 +85,8 @@ impl Codec {
         match self {
             Self::Stored | Self::Unread(_) => 0,
             Self::Lzma { properties, window } => lzma_memory(window.into(), lzma_lc_lp(properties)),
+            // A window, and a buffer for the packed data.
+            Self::Lzss | Self::Zlib => 64 * 1024 + CHUNK as u64,
         }
     }
 }
@@ -272,6 +281,16 @@ impl MemberFormat for Table {
                     decoder.set_relaxed_end_condition(false);
                     output.copy(&mut decoder)?;
                 }
+                Codec::Lzss => {
+                    let unpacked = super::homeworld::unpack(packed, member.size, &mut |bytes| {
+                        output.take(bytes)
+                    });
+                    unpacked.map_err(|error| output.damaged(error))?;
+                }
+                Codec::Zlib => {
+                    let packed = BufReader::with_capacity(CHUNK, packed);
+                    output.copy(&mut ZlibDecoder::new(packed))?;
+                }
                 Codec::Unread(id) => {
                     return Err(ArchiveError::Unsupported(format!(
                         "ArcForge does not read files that are packed with {id}"
@@ -404,6 +423,51 @@ impl MemberFormat for Table {
     }
 }
 
+/// The MD5 of `salt` and the bytes of `span`. `done` is told of each piece.
+pub(super) fn digest(
+    reader: &mut BudgetReader,
+    salt: &[u8],
+    span: Span,
+    done: &mut dyn FnMut(u64),
+) -> Result<[u8; 16], ArchiveError> {
+    let mut hash = Md5::new();
+    hash.update(salt);
+    let mut chunk = vec![0; CHUNK];
+    let mut left = span.length;
+    reader.seek(SeekFrom::Start(span.at))?;
+    while left > 0 {
+        let count = usize::try_from(left).map_or(CHUNK, |left| left.min(CHUNK));
+        reader.read_exact(&mut chunk[..count])?;
+        hash.update(&chunk[..count]);
+        left -= count as u64;
+        done(count as u64);
+    }
+    Ok(hash.finalize().into())
+}
+
+/// What bounds the reading of an index.
+pub(super) struct Index<'a> {
+    pub limits: &'a ArchiveLimits,
+    pub cancel: &'a CancellationToken,
+}
+
+impl Index<'_> {
+    /// Check a list that takes `bytes` of the file and has `count` files.
+    pub fn allow(&self, count: u64, bytes: u64) -> Result<(), ArchiveError> {
+        if count > self.limits.max_entries {
+            return Err(ArchiveError::LimitExceeded(
+                "game archive entry count".into(),
+            ));
+        }
+        if bytes > self.limits.max_metadata_bytes {
+            return Err(ArchiveError::LimitExceeded(
+                "game archive list bytes".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// What the readers of the formats need to open a file.
 pub(super) struct Opening<'a> {
     pub selected: Arc<dyn ReadSource>,
@@ -434,19 +498,16 @@ impl Opening<'_> {
             .report(OpenProgress::bytes(OpenPhase::Reading, done, Some(total)));
     }
 
+    pub fn index(&self) -> Index<'_> {
+        Index {
+            limits: self.limits,
+            cancel: self.cancel,
+        }
+    }
+
     /// Check a list that takes `bytes` of the file and has `count` files.
     pub fn allow(&self, count: u64, bytes: u64) -> Result<(), ArchiveError> {
-        if count > self.limits.max_entries {
-            return Err(ArchiveError::LimitExceeded(
-                "game archive entry count".into(),
-            ));
-        }
-        if bytes > self.limits.max_metadata_bytes {
-            return Err(ArchiveError::LimitExceeded(
-                "game archive list bytes".into(),
-            ));
-        }
-        Ok(())
+        self.index().allow(count, bytes)
     }
 
     pub fn finish(self, mut table: Table) -> Result<OpenedArchive, ArchiveError> {

@@ -205,6 +205,23 @@ pub trait ArchiveProvider: Send + Sync {
         false
     }
 
+    /// The format of a file without a signature whose whole index fits it.
+    /// Consulted only when no provider recognizes the content, and before
+    /// [`Self::recognizes_name`]. It runs for every file without a
+    /// signature, so `prefix` has to rule out nearly all of them before
+    /// more of `source` is read.
+    fn recognizes_index(
+        &self,
+        _name: &str,
+        _prefix: &[u8],
+        _source: &Arc<dyn super::source::ReadSource>,
+        _meter: &super::source::ReadMeter,
+        _limits: &ArchiveLimits,
+        _cancel: &CancellationToken,
+    ) -> Result<Option<&'static str>, ArchiveError> {
+        Ok(None)
+    }
+
     /// Whether the archive may follow a program that starts with `prefix`,
     /// as in a self-extracting archive. Together with a program view,
     /// the archive remains available as an alternative through

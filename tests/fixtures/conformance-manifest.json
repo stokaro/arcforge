@@ -3366,6 +3366,78 @@
         {"id": 8, "path": "data/data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
       ],
       "test": "unverified"
+    },
+    {
+      "id": "homeworld-big/stored",
+      "provider": "game-archives-rs",
+      "format": "homeworld-big",
+      "source": "research/game-archives/fixtures/homeworld.big",
+      "name": "homeworld.big",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/game-archives/make_fixtures.py"},
+      "input_sha256": "db0d1892caa319cee2a5291b64684da54b131259274b4e5c6a32fddadb611343",
+      "expected_by": {"name": "python-naabal", "version": "1ff7b7f"},
+      "entries": [
+        {"id": 0, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 1, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "homeworld-big/lzss",
+      "provider": "game-archives-rs",
+      "format": "homeworld-big",
+      "source": "research/game-archives/fixtures/homeworld-lzss.big",
+      "name": "homeworld-lzss.big",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/game-archives/make_fixtures.py"},
+      "input_sha256": "78d0fbb1ea3db9391402bf6e42975664b2aeb55d22852f18dbf72c5faad26389",
+      "expected_by": {"name": "python-naabal", "version": "1ff7b7f"},
+      "entries": [
+        {"id": 0, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 1, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "relic-sga/version-2",
+      "provider": "game-archives-rs",
+      "format": "relic-sga",
+      "source": "research/game-archives/fixtures/homeworld2.big",
+      "name": "homeworld2.big",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/game-archives/make_fixtures.py"},
+      "input_sha256": "1659024a84129d0848bd2167b7c3df49860a9657afda2f0332769f6cea43cfc7",
+      "expected_by": {"name": "relic-tool-sga-v2", "version": "2.1.0"},
+      "entries": [
+        {"id": 0, "path": "text", "kind": "directory"},
+        {"id": 1, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 2, "path": "art", "kind": "directory"},
+        {"id": 3, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 4, "path": "sound", "kind": "directory"},
+        {"id": 5, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 6, "path": "data", "kind": "directory"},
+        {"id": 7, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "zanzarah/pak",
+      "provider": "game-archives-rs",
+      "format": "zanzarah",
+      "source": "research/game-archives/fixtures/zanzarah.pak",
+      "name": "zanzarah.pak",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/game-archives/make_fixtures.py"},
+      "input_sha256": "6ac09f7a6f2bfdb32082a8b292e907fe3ed070189a8b330b1b13cb8037c7943e",
+      "expected_by": {"name": "zanzapack", "version": "c1862c4"},
+      "entries": [
+        {"id": 0, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 1, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
     }
   ],
   "negative": [

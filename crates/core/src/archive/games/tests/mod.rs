@@ -9,8 +9,11 @@ use crate::archive::members::test_support::{Folder, names, open_with, read, test
 use crate::archive::{ArchiveLimits, ArchiveSnapshot, EntryVerdict, TestOutcome};
 
 mod bsp;
+mod homeworld;
+mod sga;
 mod vp;
 mod vpk;
+mod zanzarah;
 
 /// The files that the generator packs, in its order.
 const INPUTS: [(&str, &str); 4] = [

@@ -132,3 +132,44 @@ fn vp_archives_list_test_and_extract_with_folders_and_dates() {
     let text = String::from_utf8_lossy(&damaged.stderr).into_owned();
     assert!(text.contains("invalid VP archive"), "{text}");
 }
+
+/// Homeworld BIG, Relic SGA 2 and Zanzarah PAK (#1033). Two of them share an
+/// extension, and the third one has no signature.
+#[test]
+fn archives_of_homeworld_and_zanzarah_open_by_their_contents() {
+    for (name, format, verified) in [
+        ("homeworld.big", "homeworld-big", false),
+        ("homeworld-lzss.big", "homeworld-big", false),
+        ("homeworld2.big", "relic-sga", true),
+        ("zanzarah.pak", "zanzarah", false),
+    ] {
+        let fixture = Fixture::new();
+        let path = fixture.0.join("no extension");
+        fs::copy(sample(name), &path).unwrap();
+        let info = success(cli("info", &path, &["--json"]));
+        assert_eq!(info["data"]["format"], format, "{info}");
+        let tested = cli("test", &path, &[]);
+        assert_eq!(tested.status.success(), verified, "{name}");
+        let text = String::from_utf8_lossy(&tested.stdout).into_owned();
+        let says = if verified {
+            "The CRC-32 of each file is compared"
+        } else {
+            "compares only its size"
+        };
+        assert!(text.contains(says), "{text}");
+        extracts_the_inputs(&path);
+    }
+}
+
+#[test]
+fn another_version_of_sga_is_refused_by_name() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("later.sga");
+    let mut bytes = fs::read(sample("homeworld2.big")).unwrap();
+    bytes[8] = 5;
+    fs::write(&path, bytes).unwrap();
+    let output = cli("list", &path, &[]);
+    assert!(!output.status.success());
+    let text = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(text.contains("version 5.0 of SGA"), "{text}");
+}

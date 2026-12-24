@@ -2,14 +2,12 @@
 //! data is in `name_000.vpk` and so on, in the list, or after it.
 
 use std::collections::{BTreeMap, HashSet};
-use std::io::{Read, Seek, SeekFrom};
 use std::sync::Arc;
 
 use md5::{Digest, Md5};
 
-use super::table::{MAX_NAME, Member, Opening, Problem, Rest, Span, Table};
+use super::table::{MAX_NAME, Member, Opening, Problem, Rest, Span, Table, digest};
 use super::{VPK, unsupported};
-use crate::archive::members::CHUNK;
 use crate::archive::members::fields::{Fields, Subject, Sum};
 use crate::archive::provider::BudgetReader;
 use crate::archive::registry::OpenedArchive;
@@ -285,26 +283,6 @@ struct Sums {
     whole: Option<Span>,
 }
 
-/// The MD5 of `span`. `done` is told of each piece.
-fn digest(
-    reader: &mut BudgetReader,
-    span: Span,
-    done: &mut dyn FnMut(u64),
-) -> Result<[u8; 16], ArchiveError> {
-    let mut hash = Md5::new();
-    let mut chunk = vec![0; CHUNK];
-    let mut left = span.length;
-    reader.seek(SeekFrom::Start(span.at))?;
-    while left > 0 {
-        let count = usize::try_from(left).map_or(CHUNK, |left| left.min(CHUNK));
-        reader.read_exact(&mut chunk[..count])?;
-        hash.update(&chunk[..count]);
-        left -= count as u64;
-        done(count as u64);
-    }
-    Ok(hash.finalize().into())
-}
-
 fn md5_at(reader: &mut BudgetReader, at: u64) -> Result<[u8; 16], ArchiveError> {
     let mut sum = [0; 16];
     reader.read_at(at, &mut sum)?;
@@ -345,7 +323,7 @@ impl Rest for Sums {
                     continue;
                 };
                 let same = match file.part(offset, length) {
-                    Some(span) => digest(reader, span, &mut done)? == sum,
+                    Some(span) => digest(reader, b"", span, &mut done)? == sum,
                     None => false,
                 };
                 if !same {
@@ -364,7 +342,7 @@ impl Rest for Sums {
         }
         if let Some(span) = self.whole {
             let expected = md5_at(reader, span.length)?;
-            if digest(reader, span, &mut done)? != expected {
+            if digest(reader, b"", span, &mut done)? != expected {
                 return Ok(Some(format!(
                     "the MD5 of the first {} bytes of the file does not match",
                     span.length
@@ -453,7 +431,7 @@ fn trailer(
         ));
     }
     if let Some(recorded) = recorded {
-        if digest(reader, tree, &mut |_| {})? != md5_at(reader, recorded.at)? {
+        if digest(reader, b"", tree, &mut |_| {})? != md5_at(reader, recorded.at)? {
             damage("the MD5 of the list of files does not match");
         }
         if rows_sum != md5_at(reader, recorded.at + 16)? {
