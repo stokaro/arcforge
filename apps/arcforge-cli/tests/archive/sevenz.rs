@@ -536,6 +536,20 @@ fn an_encrypted_7z_is_edited_with_its_password_from_standard_input() {
     assert_eq!(report["kind"], "delete");
     assert_eq!(report["data"]["entries_removed"], 1);
     assert_eq!(report["data"]["retained_copied"], 1);
+    // A 7z has no recovery record, so the message does not speak of one.
+    let copy = fixture.0.join("copy.7z");
+    let saved = cli(
+        "delete",
+        &path,
+        &["--entry", "4", "--output", copy.to_str().unwrap()],
+    );
+    let text = String::from_utf8(saved.stdout).unwrap();
+    assert!(
+        text.contains(
+            "1 kept file was copied without decoding, so no checksum was compared; Test checks it."
+        ),
+        "{text}"
+    );
     let tested = super::passwords::archive_command(
         "test",
         &deleted,

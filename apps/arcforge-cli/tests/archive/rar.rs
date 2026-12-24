@@ -970,7 +970,7 @@ fn a_save_without_a_recovery_record_says_it_copied_kept_files_unchecked() {
         );
         let text = String::from_utf8_lossy(&saved.stdout);
         assert!(
-            text.contains("1 kept file was copied without decoding, and the archive has no recovery record to check them against; Test checks them."),
+            text.contains("1 kept file was copied without decoding, and the archive has no recovery record to check it against; Test checks it."),
             "in place: {in_place}: {text}"
         );
         assert!(

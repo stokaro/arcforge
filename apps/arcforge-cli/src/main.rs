@@ -2431,21 +2431,21 @@ pub(crate) fn saved_text(summary: String, saved: &arcforge_core::archive::SavedA
             format!("{count} kept files were")
         }
     };
-    if report.retained_unverified > 0 && saved.snapshot.capabilities().format.id == "asar" {
-        text.push_str(&format!(
-            "{} copied without a check, because the archive has no SHA-256 for {}.\n",
-            files(report.retained_unverified),
-            if report.retained_unverified == 1 {
-                "it"
-            } else {
-                "them"
-            }
-        ));
-    } else if report.retained_unverified > 0 {
-        text.push_str(&format!(
-            "{} copied without decoding, and the archive has no recovery record to check them against; Test checks them.\n",
-            files(report.retained_unverified)
-        ));
+    if report.retained_unverified > 0 {
+        let count = report.retained_unverified;
+        let them = if count == 1 { "it" } else { "them" };
+        let files = files(count);
+        text.push_str(&match saved.snapshot.capabilities().format.id.as_str() {
+            "asar" => format!(
+                "{files} copied without a check, because the archive has no SHA-256 for {them}.\n"
+            ),
+            "rar" => format!(
+                "{files} copied without decoding, and the archive has no recovery record to check {them} against; Test checks {them}.\n"
+            ),
+            _ => format!(
+                "{files} copied without decoding, so no checksum was compared; Test checks {them}.\n"
+            ),
+        });
     } else if report.retained_copied > 0 {
         text.push_str(&format!(
             "{} copied without decoding; the source's recovery record found no damage.\n",
