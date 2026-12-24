@@ -166,6 +166,22 @@ fn an_extracted_archive_moves_only_when_everything_came_out() {
     assert_eq!(source["reason"], "incomplete");
     assert_eq!(fs::read(&archive).unwrap(), original);
 
+    // One that left out what it cannot read says so with its own exit code
+    // (#1035), and the archive stays, too.
+    let fixtures =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../research/game-archives/fixtures");
+    for name in ["v1_dir.vpk", "v1_000.vpk"] {
+        fs::copy(fixtures.join(name), fixture.0.join(name)).unwrap();
+    }
+    let mut unread = args("out/unread");
+    unread[1] = "v1_dir.vpk";
+    let output = run(&fixture, &unread);
+    assert_eq!(output.status.code(), Some(11), "{}", text(&output.stderr));
+    let result = document(&output.stdout);
+    let steps = &result["data"]["post_actions"]["steps"];
+    assert_eq!(steps[0]["sources"][0]["reason"], "incomplete");
+    assert!(fixture.0.join("v1_dir.vpk").is_file());
+
     // An extraction that fails runs nothing and keeps its own exit code.
     fs::create_dir(fixture.0.join("out/taken")).unwrap();
     let output = run(&fixture, &args("out/taken"));

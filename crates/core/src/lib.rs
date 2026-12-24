@@ -559,7 +559,7 @@ mod tests {
     fn discovery_advertises_what_each_provider_does() {
         let report = diagnostics();
         assert!(report.ready_for_archive_operations);
-        assert_eq!(report.archive_provider_count, 20);
+        assert_eq!(report.archive_provider_count, 22);
         assert_eq!(
             report.supported_archive_formats,
             [
@@ -647,7 +647,20 @@ mod tests {
                 "installshield-setup",
                 "install4j",
                 "wise",
-                "createinstall"
+                "createinstall",
+                "vpk",
+                "bsp",
+                "freespace-vp",
+                "homeworld-big",
+                "relic-sga",
+                "zanzarah",
+                "egosoft-cat",
+                "egosoft-pck",
+                "godot-pck",
+                "renpy",
+                "rpg-maker",
+                "mpq",
+                "unity"
             ]
         );
         assert_eq!(
@@ -787,12 +800,25 @@ mod tests {
                 "mbox",
                 "tnef",
                 "pdf",
+                "egosoft-cat",
+                "egosoft-pck",
+                "freespace-vp",
+                "homeworld-big",
+                "relic-sga",
+                "vpk",
                 "quake-pak",
+                "bsp",
+                "mpq",
+                "renpy",
+                "rpg-maker",
+                "godot-pck",
+                "unity",
+                "zanzarah",
                 "binhex",
                 "macbinary",
                 "applesingle",
                 "appledouble",
-                "stuffit"
+                "stuffit",
             ]
         );
         assert_eq!(support.unavailable_here, 0);

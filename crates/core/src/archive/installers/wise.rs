@@ -10,7 +10,8 @@ use std::io::{Seek, SeekFrom};
 use std::sync::Arc;
 
 use super::{
-    Checked, Fields, Kind, Member, Opening, Setup, Work, invalid, rename, unsupported, zipped,
+    Checked, Fields, Kind, Member, Opening, Setup, Sum, Work, invalid, rename, subject,
+    unsupported, zipped,
 };
 use crate::archive::members::Decoded;
 use crate::archive::program::Span;
@@ -108,7 +109,7 @@ fn or_none<T>(result: Result<T, ArchiveError>) -> Result<Option<T>, ArchiveError
 /// The header at `start`. The length of the file, which is its last size,
 /// tells it from other data.
 fn parse(reader: &mut BudgetReader, start: u64, end: u64) -> Result<Option<Header>, ArchiveError> {
-    let mut fields = Fields::new(reader, start, end, NAME)?;
+    let mut fields = Fields::new(reader, start, end, subject(NAME))?;
     // The length of the name of a DLL, which no known installer has, and
     // values that are not known.
     let Some(script_size) = or_none((|| {
@@ -171,7 +172,7 @@ fn front(mut fields: Fields<'_>, mut lengths: Vec<u64>) -> Result<Front, Archive
     }
     Ok(Front {
         lengths,
-        at: fields.at - 4,
+        at: fields.at() - 4,
     })
 }
 
@@ -388,15 +389,15 @@ pub(super) fn open(
     }
     opening.limits.decoder_memory.check(script.size)?;
     let mut text = Script { bytes: Vec::new() };
-    let mut checked = Checked {
-        output: &mut text,
-        crc: crc32fast::Hasher::new(),
-        left: script.size,
-        name: NAME,
-    };
+    let mut checked = Checked::new(
+        &mut text,
+        script.size,
+        Sum::Crc32(script.crc32),
+        subject(NAME),
+    );
     part.seek(SeekFrom::Start(script.data))?;
     zipped::decode(&mut part, script.method, script.packed, &mut checked)?;
-    checked.finish(Some(script.crc32))?;
+    checked.finish()?;
     opening.report(part.bytes_read(), header.end);
     reader.account_archive_reads(part.bytes_read())?;
     let mut paths = paths(&text.bytes, &files, base);

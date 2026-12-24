@@ -18,7 +18,7 @@ use crate::archive::derived::dos_time;
 use crate::archive::members::{Costs, Decoded, MemberFormat, MemberSession, entries, hex};
 use crate::archive::provider::BudgetReader;
 use crate::archive::registry::{ArchiveContents, OpenedArchive};
-use crate::archive::source::{Parts, ReadMeter, ReadSource, SidecarKind};
+use crate::archive::source::{Beside, Parts, ReadMeter, ReadSource, SetSource, SidecarKind};
 use crate::archive::tar::part;
 use crate::archive::{
     ArchiveEntry, ArchiveError, ArchiveLimits, CancellationToken, EntryFacts, EntryId, EntryKind,
@@ -27,7 +27,7 @@ use crate::archive::{
 };
 use data::{Piece, Stored};
 use header::{COMMON, COMPRESSED, Common, Contents, Data, Header, Listed, SPLIT};
-use set::{Beside, SetName, SetSource, VOLUME_HEAD, Volume};
+use set::{SetName, VOLUME_HEAD, Volume};
 
 /// Media of 1.44 MB each for a set of 5 GB.
 const MAX_VOLUMES: usize = 4096;
@@ -226,7 +226,7 @@ impl Set {
             records: header.files,
             shared: None,
         };
-        let mut present = opening.beside.volumes(&opening.name)?;
+        let mut present = opening.name.volumes(&mut opening.beside)?;
         if opening.name.volume {
             present.insert(opening.name.number);
         }

@@ -315,6 +315,17 @@ pub struct ExtractionReport {
     pub apple_double: Vec<AppleDoubleOutcome>,
 }
 
+impl ExtractionReport {
+    /// How many entries were left out because their data cannot be read.
+    /// The extraction finished, but it is not a full one.
+    pub fn unread(&self) -> u64 {
+        self.skipped
+            .iter()
+            .filter(|output| output.reason == SkipReason::NotRead)
+            .count() as u64
+    }
+}
+
 /// Where extraction writes.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -2670,6 +2681,55 @@ fn extraction_notes<'a>(
         .filter_map(|entry| snapshot.session.extraction_note(entry.entry_id))
         .filter(move |note| seen.insert(*note))
         .map(str::to_owned)
+        .chain(unread_notes(snapshot, plan))
+}
+
+/// Why entries of `plan` were left out because they cannot be read: each
+/// reason once, with the first entry that has it. An archive can lack
+/// thousands of files, so after some reasons the rest are only counted.
+fn unread_notes(snapshot: &ArchiveSnapshot, plan: &ExtractionPlan) -> Vec<String> {
+    const REASONS: usize = 10;
+    let mut found: Vec<(&str, &str, u64)> = Vec::new();
+    let mut places: HashMap<&str, usize> = HashMap::new();
+    for output in &plan.skipped {
+        let Some(id) = output
+            .entry_id
+            .filter(|_| output.reason == SkipReason::NotRead)
+        else {
+            continue;
+        };
+        let Some(reason) = snapshot.session.unread_reason(id) else {
+            continue;
+        };
+        let place = *places.entry(reason).or_insert_with(|| {
+            found.push((reason, &output.path, 0));
+            found.len() - 1
+        });
+        found[place].2 += 1;
+    }
+    let mut notes: Vec<String> = found
+        .iter()
+        .take(REASONS)
+        .map(|(reason, path, count)| {
+            // Some reasons are a clause and others whole sentences.
+            let end = if reason.ends_with('.') { "" } else { "." };
+            let note = format!("“{path}” cannot be extracted: {reason}{end}");
+            match count - 1 {
+                0 => note,
+                1 => format!("{note} The same is true of 1 more file."),
+                more => format!("{note} The same is true of {more} more files."),
+            }
+        })
+        .collect();
+    let rest = found.get(REASONS..).unwrap_or_default();
+    if !rest.is_empty() {
+        let files: u64 = rest.iter().map(|(_, _, count)| count).sum();
+        notes.push(format!(
+            "{files} more files cannot be extracted for {} other reasons. Their details say why.",
+            rest.len()
+        ));
+    }
+    notes
 }
 
 /// What extracting `selection`, whose members are read, into `destination`

@@ -113,6 +113,32 @@ fn mc_extract_keeps_good_outputs_and_reports_a_mixed_marked_batch() {
     assert!(contents.contains("-good file.zip"));
 }
 
+/// An archive with a file that cannot be read is no success (#1035).
+#[test]
+fn mc_extract_counts_an_archive_with_unread_files_as_failed() {
+    let fixture = Fixture::new();
+    let source = fs::canonicalize(&fixture.0).unwrap();
+    let samples =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../research/game-archives/fixtures");
+    for name in ["v1_dir.vpk", "v1_000.vpk"] {
+        fs::copy(samples.join(name), source.join(name)).unwrap();
+    }
+    let target = source.join("destination");
+    fs::create_dir(&target).unwrap();
+    let packet = packet(&source, b"", b"v1_dir.vpk ");
+
+    let result = menu_action(
+        &fixture,
+        &["--destination".as_ref(), target.as_os_str()],
+        &packet,
+    );
+    assert_eq!(result.status.code(), Some(4));
+    let report = String::from_utf8_lossy(&result.stderr);
+    assert!(report.contains("and 2 could not be read"), "{report}");
+    assert!(report.contains("0 succeeded, 1 failed"), "{report}");
+    assert!(target.join("v1_dir/text/readme.txt").is_file());
+}
+
 #[test]
 fn mc_extract_requires_a_terminal_for_interactive_choices() {
     let fixture = Fixture::new();

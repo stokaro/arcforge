@@ -323,6 +323,16 @@ beside it follows the same sources. Copyright (c) 2006-2014 The Gentee Group.
 `tests/fixtures/installers/createinstall.exe` was packed by the encoder of that
 revision. The [reuse inventory](docs/reference/gentee.md) lists the changes.
 
+## StormLib decoders of MPQ archives
+
+[`huffman.rs`](crates/core/src/archive/engines/mpq/huffman.rs) and
+[`adpcm.rs`](crates/core/src/archive/engines/mpq/adpcm.rs) are ported from
+[StormLib](https://github.com/ladislav-zezula/StormLib), revision
+[`d60b7e6d3501474f4d92c7b9c752a37e78385f67`](https://github.com/ladislav-zezula/StormLib/tree/d60b7e6d3501474f4d92c7b9c752a37e78385f67),
+and the reader beside them follows its description of the format. Copyright (c)
+1999-2013 Ladislav Zezula. [MIT license](licenses/stormlib-MIT.txt). The
+[reuse inventory](docs/reference/stormlib.md) lists the changes.
+
 ## blast decoder and unshield layout of InstallShield archives
 
 The decoder of the PKWARE Data Compression Library in

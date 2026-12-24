@@ -262,6 +262,22 @@ pub fn test_archive(
             bytes_done: run.decoded(),
         });
     }
+    let mut rest = None;
+    if whole_archive && mode == IntegrityMode::Test && stopped.is_none() {
+        let before = run.decoded();
+        let mut report = |read: u64| {
+            progress(TestProgress {
+                entries_done: total,
+                entries_total: total,
+                bytes_done: before.saturating_add(read),
+            });
+        };
+        match run.rest(&mut report) {
+            Ok(damage) => rest = damage,
+            Err(Stop::Limit(limit)) => stopped = Some(limit),
+            Err(Stop::Fatal(error)) => return Err(error),
+        }
+    }
     let (bytes_read, final_limit) = run.finish(stopped.is_some())?;
     if stopped.is_none() {
         stopped = final_limit.map(|limit| format!("{limit} (checking the file again)"));
@@ -281,7 +297,10 @@ pub fn test_archive(
     let not_tested = count(|verdict| *verdict == EntryVerdict::NotTested);
     let unverified = entries.len() - verified - damaged - not_tested;
     let recovered = snapshot.capabilities().format.id == super::recovery::RECOVERED_FORMAT;
-    let archive_damage = whole_archive.then(|| snapshot.session.damage()).flatten();
+    let archive_damage = whole_archive
+        .then(|| snapshot.session.damage())
+        .flatten()
+        .or(rest);
     let outcome = if damaged > 0 || archive_damage.is_some() {
         TestOutcome::Damaged
     } else if stopped.is_some() {
@@ -377,6 +396,29 @@ impl<'a> TestRun<'a> {
             let totals = stream.totals();
             self.read = self.read.saturating_add(totals.bytes_read);
             self.written = self.written.saturating_add(totals.bytes_written);
+        }
+    }
+
+    /// Compare what the archive records besides its entries.
+    fn rest(&mut self, read: &mut dyn FnMut(u64)) -> Result<Option<String>, Stop> {
+        // The stream stays: its end can have a check of its own.
+        let streamed = self
+            .stream
+            .as_ref()
+            .map_or(0, |stream| stream.totals().bytes_read);
+        let mut limits = self.remaining();
+        limits.max_read_bytes = limits.max_read_bytes.saturating_sub(streamed);
+        match self
+            .snapshot
+            .session
+            .verify_rest(&limits, self.cancel, read)
+        {
+            Ok((damage, bytes)) => {
+                self.read = self.read.saturating_add(bytes);
+                Ok(damage)
+            }
+            Err(ArchiveError::LimitExceeded(limit)) => Err(Stop::Limit(limit)),
+            Err(error) => Err(Stop::Fatal(error)),
         }
     }
 

@@ -27,6 +27,8 @@ mod destination;
 mod diagnosis;
 mod direct_mode;
 mod editing;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod engines;
 mod extraction;
 mod filename_decisions;
 mod filename_profiles;
@@ -35,6 +37,8 @@ mod folder;
 pub mod folder_index;
 pub mod folder_volume;
 mod free_space;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod games;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 pub mod helper;
 mod inputs;

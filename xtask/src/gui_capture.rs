@@ -191,6 +191,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     // The next scene closes the list of this one.
     ("162-extract-new-names", None),
     ("161-mac-binhex", None),
+    ("163-extract-unread-report", None),
     ("95-split-zip-info", None),
     ("98-appledouble-review", None),
     ("99-appledouble-report", None),
@@ -289,6 +290,7 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "156-memory-extract-cancel"
             | "157-memory-extract-alert"
             | "158-memory-extracted"
+            | "163-extract-unread-report"
             | "98-appledouble-review"
             | "99-appledouble-report"
             | "48-add-review"
@@ -1135,6 +1137,9 @@ fn capture(
             }
             if *scene == "98-appledouble-review" {
                 storage_fixtures.verify_unwritten(&storage_directory)?;
+            }
+            if *scene == "163-extract-unread-report" {
+                recorded["unread_output"] = storage::verify_unread_output(&storage_directory)?;
             }
             if *scene == workflows::DIRECT_ALERT_SCENE {
                 workflows::verify_unsaved(directory, &fixture_hash)?;
@@ -2188,6 +2193,7 @@ fn capture(
     }
     evidence["tar_fixture"]["unchanged_after_capture"] = json!(true);
     storage_fixtures.verify_after_capture(&storage_directory)?;
+    storage::verify_unread_output(&storage_directory)?;
     memory::verify_unchanged(&storage_directory, &evidence["memory_fixture"])?;
     evidence["memory_fixture"]["unchanged_after_capture"] = json!(true);
     evidence["memory_fixture"]["extraction"] = memory::verify_extraction(&storage_directory, true)?;
@@ -3934,7 +3940,10 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
     }
     if matches!(
         scene,
-        "99-appledouble-report" | "126-editor-extract-report" | "158-memory-extracted"
+        "99-appledouble-report"
+            | "126-editor-extract-report"
+            | "158-memory-extracted"
+            | "163-extract-unread-report"
     ) && alert["default_button"] != "Done"
     {
         return Err("the extraction report sheet must default to Done".into());
@@ -3976,7 +3985,8 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
         | "122-editor-add-review"
         | "125-editor-extract-review"
         | "126-editor-extract-report"
-        | "158-memory-extracted" => "button 0",
+        | "158-memory-extracted"
+        | "163-extract-unread-report" => "button 0",
         _ => return Ok(()),
     };
     if alert["answer"] != answer {
@@ -4011,6 +4021,9 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     }
     if scene == "158-memory-extracted" {
         return memory::validate_extraction(value);
+    }
+    if scene == "163-extract-unread-report" {
+        return storage::validate_unread_report(value);
     }
     if scene == "129-memory-test-completed" {
         return memory::validate_result(value, true);
@@ -7074,6 +7087,7 @@ fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
             | "125-editor-extract-review"
             | "126-editor-extract-report"
             | "158-memory-extracted"
+            | "163-extract-unread-report"
     ) || new_archive_sheet_scene(scene)
     {
         Some("--sheet-region")
@@ -7695,6 +7709,13 @@ mod tests {
         assert!(validate_sheet_buttons(&sheet("Done", "button 0"), scene).is_ok());
         assert!(validate_sheet_buttons(&sheet("Copy Destination", "button 0"), scene).is_err());
         assert!(validate_sheet_buttons(&sheet("Done", "button 1"), scene).is_err());
+
+        let scene = "163-extract-unread-report";
+        assert!(SCENES.contains(&(scene, None)));
+        assert!(alert_scene(scene));
+        assert_eq!(mac_sheet_flag(scene), Some("--sheet-region"));
+        assert!(validate_sheet_buttons(&sheet("Done", "button 0"), scene).is_ok());
+        assert!(validate_sheet_buttons(&sheet("Copy Destination", "button 0"), scene).is_err());
     }
 
     #[test]

@@ -5,12 +5,12 @@
 
 use std::fmt;
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
 
 use super::derived::{self, dos_time};
+use super::members::fields::{Checked, Fields, Subject, Sum};
 use super::members::{CHUNK, Costs, Decoded, MemberFormat, MemberSession, entries, hex};
 use super::program;
 use super::provider::{BudgetReader, codec_name};
@@ -59,120 +59,19 @@ const POLICY: MetadataPolicy = MetadataPolicy::new(
     &[EXTRACT_DEFAULT],
 );
 
-fn invalid(name: &str, problem: impl fmt::Display) -> ArchiveError {
-    ArchiveError::InvalidArchive(format!("invalid {name} installer: {problem}"))
+const fn subject(name: &'static str) -> Subject {
+    Subject {
+        name,
+        kind: "installer",
+    }
+}
+
+fn invalid(name: &'static str, problem: impl fmt::Display) -> ArchiveError {
+    subject(name).invalid(problem)
 }
 
 fn unsupported(name: &str, reason: impl fmt::Display) -> ArchiveError {
     ArchiveError::Unsupported(format!("{name} installer: {reason}"))
-}
-
-/// Reads fields one after another, never past `end`.
-struct Fields<'a> {
-    reader: BufReader<&'a mut BudgetReader>,
-    at: u64,
-    end: u64,
-    /// What the fields are part of, for messages.
-    name: &'static str,
-}
-
-impl<'a> Fields<'a> {
-    fn new(
-        reader: &'a mut BudgetReader,
-        at: u64,
-        end: u64,
-        name: &'static str,
-    ) -> Result<Self, ArchiveError> {
-        if at > end || end > reader.len() {
-            return Err(invalid(name, "its header lies outside the file"));
-        }
-        reader.seek(SeekFrom::Start(at))?;
-        Ok(Self {
-            reader: BufReader::with_capacity(4096, reader),
-            at,
-            end,
-            name,
-        })
-    }
-
-    fn room(&self, count: u64) -> Result<u64, ArchiveError> {
-        self.at
-            .checked_add(count)
-            .filter(|&end| end <= self.end)
-            .ok_or_else(|| {
-                invalid(
-                    self.name,
-                    format_args!("the field at byte {} runs past the end", self.at),
-                )
-            })
-    }
-
-    fn array<const N: usize>(&mut self) -> Result<[u8; N], ArchiveError> {
-        let end = self.room(N as u64)?;
-        let mut bytes = [0; N];
-        self.reader.read_exact(&mut bytes)?;
-        self.at = end;
-        Ok(bytes)
-    }
-
-    fn u8(&mut self) -> Result<u8, ArchiveError> {
-        Ok(self.array::<1>()?[0])
-    }
-
-    fn u16(&mut self) -> Result<u16, ArchiveError> {
-        Ok(u16::from_le_bytes(self.array()?))
-    }
-
-    fn u32(&mut self) -> Result<u32, ArchiveError> {
-        Ok(u32::from_le_bytes(self.array()?))
-    }
-
-    fn u64(&mut self) -> Result<u64, ArchiveError> {
-        Ok(u64::from_le_bytes(self.array()?))
-    }
-
-    /// `count` bytes to keep, at most `most`.
-    fn bytes(&mut self, count: u64, most: usize) -> Result<Vec<u8>, ArchiveError> {
-        let end = self.room(count)?;
-        let count = usize::try_from(count)
-            .ok()
-            .filter(|&count| count <= most)
-            .ok_or_else(|| {
-                invalid(
-                    self.name,
-                    format_args!("the field at byte {} is too long", self.at),
-                )
-            })?;
-        let mut bytes = vec![0; count];
-        self.reader.read_exact(&mut bytes)?;
-        self.at = end;
-        Ok(bytes)
-    }
-
-    /// The bytes before the next NUL, at most `most`.
-    fn text(&mut self, most: usize) -> Result<Vec<u8>, ArchiveError> {
-        let mut text = Vec::new();
-        let room = (self.end - self.at).min(most as u64 + 1);
-        (&mut self.reader).take(room).read_until(0, &mut text)?;
-        self.at += text.len() as u64;
-        if text.pop() != Some(0) {
-            return Err(invalid(
-                self.name,
-                format_args!("the text before byte {} has no end", self.at),
-            ));
-        }
-        Ok(text)
-    }
-
-    fn skip(&mut self, count: u64) -> Result<(), ArchiveError> {
-        let end = self.room(count)?;
-        match i64::try_from(count) {
-            Ok(count) => self.reader.seek_relative(count)?,
-            Err(_) => return Err(invalid(self.name, "a field is too long")),
-        }
-        self.at = end;
-        Ok(())
-    }
 }
 
 /// When a file was changed.
@@ -264,73 +163,6 @@ impl<K: Kind> Setup<K> {
     }
 }
 
-/// Passes a file on and compares its size and its CRC-32 with the recorded
-/// ones.
-struct Checked<'a> {
-    output: &'a mut dyn Decoded,
-    crc: crc32fast::Hasher,
-    left: u64,
-    name: &'static str,
-}
-
-impl Checked<'_> {
-    fn take(&mut self, bytes: &[u8]) -> Result<(), ArchiveError> {
-        self.left = self.left.checked_sub(bytes.len() as u64).ok_or_else(|| {
-            invalid(
-                self.name,
-                "the data of a file is longer than its recorded size",
-            )
-        })?;
-        self.crc.update(bytes);
-        for part in bytes.chunks(CHUNK) {
-            self.output.take(part)?;
-        }
-        Ok(())
-    }
-
-    fn pass(&mut self, count: u64) -> Result<(), ArchiveError> {
-        self.output.pass(count)
-    }
-
-    /// Copy `input` to its end.
-    fn copy(&mut self, input: &mut dyn Read) -> Result<(), ArchiveError> {
-        let mut chunk = vec![0; CHUNK];
-        loop {
-            let count = input
-                .read(&mut chunk)
-                .map_err(|error| self.damaged(error))?;
-            if count == 0 {
-                return Ok(());
-            }
-            self.take(&chunk[..count])?;
-        }
-    }
-
-    /// Decoders report data that is not valid in several ways.
-    fn damaged(&self, error: io::Error) -> ArchiveError {
-        match error.kind() {
-            io::ErrorKind::InvalidInput | io::ErrorKind::InvalidData => {
-                invalid(self.name, "the compressed data of a file is damaged")
-            }
-            io::ErrorKind::UnexpectedEof => invalid(self.name, "the data of a file is cut short"),
-            _ => error.into(),
-        }
-    }
-
-    fn finish(self, crc32: Option<u32>) -> Result<(), ArchiveError> {
-        if self.left > 0 {
-            return Err(invalid(
-                self.name,
-                "the data of a file is shorter than its recorded size",
-            ));
-        }
-        if crc32.is_some_and(|crc32| crc32 != self.crc.finalize()) {
-            return Err(invalid(self.name, "the CRC-32 of a file does not match"));
-        }
-        Ok(())
-    }
-}
-
 impl<K: Kind> MemberFormat for Setup<K> {
     const NAME: &'static str = K::NAME;
     const CHECKSUMS: bool = true;
@@ -372,14 +204,10 @@ impl<K: Kind> MemberFormat for Setup<K> {
         if member.directory {
             return Ok(());
         }
-        let mut output = Checked {
-            output,
-            crc: crc32fast::Hasher::new(),
-            left: member.size,
-            name: K::NAME,
-        };
+        let sum = member.crc32.map_or(Sum::None, Sum::Crc32);
+        let mut output = Checked::new(output, member.size, sum, subject(K::NAME));
         K::decode(self, id as usize, state, reader, &mut output)?;
-        output.finish(member.crc32)
+        output.finish()
     }
 
     fn properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
