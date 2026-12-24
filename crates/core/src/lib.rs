@@ -651,7 +651,8 @@ mod tests {
                 "godot-pck",
                 "renpy",
                 "rpg-maker",
-                "mpq"
+                "mpq",
+                "unity"
             ]
         );
         assert_eq!(
@@ -796,6 +797,7 @@ mod tests {
                 "renpy",
                 "rpg-maker",
                 "godot-pck",
+                "unity",
                 "binhex",
                 "macbinary",
                 "applesingle",

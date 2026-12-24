@@ -118,6 +118,7 @@ generator's input; the fixture column says which. `candidate not run`,
 | UnityFS 6, 7, 8: stored, LZ4, LZMA | `UnityFS` 00 at 0 | Own reader. UnityPy 1.25.4, MIT, as reference | 3 generated bundles equal the input and UnityPy; 9 real ones (Unity 2017.4 to 6000.7) equal UnityPy | prototype works | Slice 10 |
 | UnityFS 9 (Unity 7000 beta) | same, 9 at 8 | Own reader. UnityPy 1.25.4 fails on LZ4 and lists nothing for LZMA | `unityfs-v9.bundle` equals the input. A real build as LZ4 and as LZMA gives the same 4 files | prototype works | Slice 10; check again when Unity 7000 is final |
 | UnityFS with LZHAM | codec 4 | none | none | no fixture | Slice 10 refuses it |
+| UnityFS with Zstandard | codec 5 | none | `contentdirectory-zstd/content0.archive` of UnityDataTools | not read | Slice 10 refuses it |
 | UnityFS, Unity China encryption | block flag 100 (hex) and a header | UnityPy reads it with a key | none | no fixture | Slice 16 |
 | UnityRaw, UnityWeb 1 to 3 | `UnityRaw`, `UnityWeb` at 0 | Own reader | `old.unityraw`, `old.unity3d` (version 3) equal the input and UnityPy | prototype works | Slice 10 |
 | `UnityWebData1.0` (`.data` of web builds) | that text at 0, often inside gzip or Brotli | Own reader | Real `HelloWorld.data`: 6 files; the bundle in it equals UnityPy | prototype works | Slice 10 |
@@ -278,7 +279,9 @@ with flag 2; in 1 and older 2 from the start of the whole file. Godot 4.0 writes
 - Version 9 adds a 64-bit offset to each row of the block list, from the start of
   the data, and leaves padding between blocks. Earlier versions have none.
 - From version 7 the header is aligned to 16 bytes. UnityPy also does this for
-  version 6 from Unity 2019.4.15 on; no sample has it.
+  version 6 from Unity 2019.4.15 on; no real sample has it.
+- Unity's own test files have a bundle of version 8 with block method 5, which is
+  Zstandard. UnityPy 1.25.4 does not read it.
 - The entries are serialized files and their `.resS` and `.resource` data. That
   is the raw export. Textures, sounds and meshes need the serialized-file reader
   and a codec each, with their own fixtures and checks.
@@ -354,6 +357,9 @@ gave the same files, byte for byte, as the other reader:
 | `devilutionx.mpq` release 5 of [devilutionx-assets](https://github.com/diasurgical/devilutionx-assets/releases) | `190701ca282fef8fa8b3f165322760813d6b199462bb4e2587a20068c08accd3` | 143 | StormLib `d60b7e6` |
 | `1.0.0.16117/1.SC2Replay`, 2010, in [sc2reader](https://github.com/ggtracker/sc2reader) `test_replays` at `382b1935` | `da41516d285acb2ddb9d07b039e64499c50ffdb5312babd35fb17de802b8b4c4` | 10 | StormLib `d60b7e6` |
 | `3.16/AbyssalReef.SC2Replay`, 2016, from the same place | `9eacb378e6d976429f58120be845aa64e671fe51c4ad81be4d1180caaba66558` | 17 | StormLib `d60b7e6` |
+| The bundles of [UnityDataTools](https://github.com/Unity-Technologies/UnityDataTools) `1eb37f9a` that the [README](../../research/game-archives/README.md) lists, except version 9: ten files | in the README | 31 | UnityPy 1.25.4 |
+| `LeadingEdgeBuilds/AssetBundlesLz4/scenes` and `LeadingEdgeBuilds/AssetBundles/scenes`, version 9, from the same place | in the README | 4 each | each other |
+| `WebBundles/HelloWorld.data` from the same place | in the README | 6 | UnityPy 1.25.4 |
 
 **Not run:** any of this on Windows or on arm64 Linux; the Windows DLLs;
 HLLib's GCF and XZP readers (no sample); archives over 4 GiB; a commercial game's
@@ -378,7 +384,7 @@ case. "Check" is the independent reader and the real sample to run once and reco
 | 7. Godot PCK | Versions 1 to 4, alone and in a program. Encrypted, sparse and patch entries say what they are. Done: [Game engine archives](../game-engines.md#godot-pck) | all `godot*.pck`; a generated embedded one | Godot itself; one official demo export |
 | 8. Ren'Py RPA | 1.0, 2.0 and 3.0 with the fixed pickle subset; other versions refused by name. Done: [Game engine archives](../game-engines.md#renpy) | `v1.rpi`, `v2.rpa`, `v3.rpa`, `official.rpa`, `rpatool.rpa`, `bad-rpa-*` | Ren'Py 8.3.4; a free visual novel |
 | 9. RPG Maker | RGSSAD 1 and 3, Shift JIS names from the filename profile. Done: [Game engine archives](../game-engines.md#rpg-maker) | `xp.rgssad`, `ace.rgss3a`; one with Japanese names | rpgmad-lib; a free game |
-| 10. Unity bundles | UnityFS 6 to 9, UnityRaw and UnityWeb 1 to 3, `UnityWebData1.0`. Raw files only | all `unityfs-*`, `old.*`, `bad-unityfs-lz4` | UnityPy; UnityDataTools' files |
+| 10. Unity bundles | UnityFS 6 to 9, UnityRaw and UnityWeb 1 to 3, `UnityWebData1.0`. Raw files only. Done: [Game engine archives](../game-engines.md#unity) | all `unityfs-*`, `old.*`, `bad-unityfs-lz4` | UnityPy; UnityDataTools' files |
 | 11. Egosoft | X2/X3 and X4 catalogs, masked PCK, PBD, PBB | `x3.cat`, `x4.cat`, `masked.pck` | x3wcx's tests, x4pack; a free mod |
 | 12. Relic, old | Homeworld `RBF1.23` with LZSS, and SGA 2 | `homeworld.big`, `homeworld2.big`; a new one with LZSS | python-naabal, relic-tool-sga-v2; a free mod |
 | 13. Zanzarah PAK | The one known layout, with unpackrat's trimming rule | `zanzarah.pak` | zzio. No free sample is known |

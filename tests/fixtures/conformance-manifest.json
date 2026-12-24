@@ -3775,6 +3775,181 @@
         {"id": 4, "path": "(listfile)", "kind": "file", "size": 63, "sha256": "1029f4f2f97c4b35e2ee9cc1ba428922d2483283336f825e7c0445461569a9e8"}
       ],
       "test": "verified"
+    },
+    {
+      "id": "unity/stored",
+      "provider": "engines-rs",
+      "format": "unity",
+      "source": "tests/fixtures/game-engines/unityfs-stored.bundle",
+      "name": "unityfs-stored.bundle",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/game-archives/make_fixtures.py"},
+      "input_sha256": "2054c19726ad315435a4c01ba77b6b2490fae3b604ecd10d75cec1f3bab1267b",
+      "expected_by": {"name": "UnityPy", "version": "1.25.4"},
+      "entries": [
+        {"id": 0, "path": "CAB-zero", "kind": "file", "size": 64, "sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"},
+        {"id": 1, "path": "CAB-text_readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 2, "path": "CAB-art_pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 3, "path": "CAB-sound_tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 4, "path": "CAB-data_big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "unity/lz4",
+      "provider": "engines-rs",
+      "format": "unity",
+      "source": "tests/fixtures/game-engines/unityfs-lz4.bundle",
+      "name": "unityfs-lz4.bundle",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/game-archives/make_fixtures.py"},
+      "input_sha256": "a2416d82a61fff33fa49af79ac69f4dda212fd47d8305275fa4c940b7a4beeb6",
+      "expected_by": {"name": "UnityPy", "version": "1.25.4"},
+      "entries": [
+        {"id": 0, "path": "CAB-zero", "kind": "file", "size": 64, "sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"},
+        {"id": 1, "path": "CAB-text_readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 2, "path": "CAB-art_pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 3, "path": "CAB-sound_tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 4, "path": "CAB-data_big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "unity/lzma",
+      "provider": "engines-rs",
+      "format": "unity",
+      "source": "tests/fixtures/game-engines/unityfs-lzma.bundle",
+      "name": "unityfs-lzma.bundle",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/game-archives/make_fixtures.py"},
+      "input_sha256": "de7bbf0f7eeb598b620ae882d3f0c79a5e7178be2cd57f48cca9a7ebdf11a533",
+      "expected_by": {"name": "UnityPy", "version": "1.25.4"},
+      "entries": [
+        {"id": 0, "path": "CAB-zero", "kind": "file", "size": 64, "sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"},
+        {"id": 1, "path": "CAB-text_readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 2, "path": "CAB-art_pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 3, "path": "CAB-sound_tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 4, "path": "CAB-data_big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "unity/v6-aligned",
+      "provider": "engines-rs",
+      "format": "unity",
+      "source": "tests/fixtures/game-engines/unityfs-v6-aligned.bundle",
+      "name": "unityfs-v6-aligned.bundle",
+      "creator": {"name": "UnityPy", "version": "1.25.4", "generator": "research/game-archives/make_unity.py"},
+      "input_sha256": "05478601ef55c6078b7d578fb3971cb8cab43c103c21f035b723ead216598ffa",
+      "expected_by": {"name": "UnityPy", "version": "1.25.4"},
+      "entries": [
+        {"id": 0, "path": "CAB-zero", "kind": "file", "size": 64, "sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"},
+        {"id": 1, "path": "CAB-text_readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 2, "path": "CAB-art_pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 3, "path": "CAB-sound_tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 4, "path": "CAB-data_big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "unity/v7",
+      "provider": "engines-rs",
+      "format": "unity",
+      "source": "tests/fixtures/game-engines/unityfs-v7.bundle",
+      "name": "unityfs-v7.bundle",
+      "creator": {"name": "UnityPy", "version": "1.25.4", "generator": "research/game-archives/make_unity.py"},
+      "input_sha256": "f77a08fd0673760301951e6754fe4cddd87b85c6164edfe8e63bad21c55d0e48",
+      "expected_by": {"name": "UnityPy", "version": "1.25.4"},
+      "entries": [
+        {"id": 0, "path": "CAB-zero", "kind": "file", "size": 64, "sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"},
+        {"id": 1, "path": "CAB-text_readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 2, "path": "CAB-art_pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 3, "path": "CAB-sound_tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 4, "path": "CAB-data_big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "unity/v8",
+      "provider": "engines-rs",
+      "format": "unity",
+      "source": "tests/fixtures/game-engines/unityfs-v8.bundle",
+      "name": "unityfs-v8.bundle",
+      "creator": {"name": "UnityPy", "version": "1.25.4", "generator": "research/game-archives/make_unity.py"},
+      "input_sha256": "dc4f445533783c1d8ca51719440ba15d8b4ba53d4bc6f2351e9eb02a36650516",
+      "expected_by": {"name": "UnityPy", "version": "1.25.4"},
+      "entries": [
+        {"id": 0, "path": "CAB-zero", "kind": "file", "size": 64, "sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"},
+        {"id": 1, "path": "CAB-text_readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 2, "path": "CAB-art_pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 3, "path": "CAB-sound_tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 4, "path": "CAB-data_big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "unity/raw",
+      "provider": "engines-rs",
+      "format": "unity",
+      "source": "tests/fixtures/game-engines/old.unityraw",
+      "name": "old.unityraw",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/game-archives/make_fixtures.py"},
+      "input_sha256": "8e299e3d1311ed2fee042331a24ad242decdd949922b6c8944b94f809dc20831",
+      "expected_by": {"name": "UnityPy", "version": "1.25.4"},
+      "entries": [
+        {"id": 0, "path": "readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 1, "path": "pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 2, "path": "tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "unity/web",
+      "provider": "engines-rs",
+      "format": "unity",
+      "source": "tests/fixtures/game-engines/old.unity3d",
+      "name": "old.unity3d",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/game-archives/make_fixtures.py"},
+      "input_sha256": "9ad0377a61c89d38aea9b949dc6ca262b15dd818f6e6f715623ce0fe7d28ea40",
+      "expected_by": {"name": "UnityPy", "version": "1.25.4"},
+      "entries": [
+        {"id": 0, "path": "readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 1, "path": "pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 2, "path": "tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "unity/web-levels",
+      "provider": "engines-rs",
+      "format": "unity",
+      "source": "tests/fixtures/game-engines/old-levels.unity3d",
+      "name": "old-levels.unity3d",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/game-archives/make_unity.py"},
+      "input_sha256": "d2a89fb3b1ee53834acfbe9d7d5cbdd76b289fc7ee9c860ed29a68e297ef367d",
+      "expected_by": {"name": "UnityPy", "version": "1.25.4"},
+      "entries": [
+        {"id": 0, "path": "readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 1, "path": "pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 2, "path": "tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "unity/web-data",
+      "provider": "engines-rs",
+      "format": "unity",
+      "source": "tests/fixtures/game-engines/web.data",
+      "name": "web.data",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/game-archives/make_unity.py"},
+      "input_sha256": "31a2240eb0fb2abdd0fc0d35b643167a2e3f08396dc193e6842631755e072a3d",
+      "expected_by": {"name": "UnityPy", "version": "1.25.4"},
+      "entries": [
+        {"id": 0, "path": "data.unity3d", "kind": "file", "size": 4419, "sha256": "dc4f445533783c1d8ca51719440ba15d8b4ba53d4bc6f2351e9eb02a36650516"},
+        {"id": 1, "path": "RuntimeInitializeOnLoads.json", "kind": "file", "size": 11, "sha256": "017d1b3141c8513471ad6d10320730ea717fd533d7758a6c96fd07fbc357f955"},
+        {"id": 2, "path": "Il2CppData/Metadata/global-metadata.dat", "kind": "file", "size": 256, "sha256": "40aff2e9d2d8922e47afd4648e6967497158785fbd1da870e7110266bf944880"}
+      ],
+      "test": "unverified"
     }
   ],
   "negative": [

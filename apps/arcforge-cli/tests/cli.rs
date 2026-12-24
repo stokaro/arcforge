@@ -199,7 +199,8 @@ fn doctor_reports_supported_archive_operations() {
             "godot-pck",
             "renpy",
             "rpg-maker",
-            "mpq"
+            "mpq",
+            "unity"
         ])
     );
 }
@@ -630,6 +631,7 @@ fn formats_doctor_and_commands_share_the_support_records() {
             "renpy",
             "rpg-maker",
             "godot-pck",
+            "unity",
             "binhex",
             "macbinary",
             "applesingle",

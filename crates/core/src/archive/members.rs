@@ -4,6 +4,7 @@
 //! extraction and Test are here once.
 
 pub(in crate::archive) mod fields;
+pub(in crate::archive) mod forward;
 #[cfg(test)]
 pub(in crate::archive) mod test_support;
 pub(in crate::archive) mod window;

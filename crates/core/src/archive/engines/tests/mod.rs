@@ -19,6 +19,7 @@ mod godot;
 mod mpq;
 mod renpy;
 mod rpgmaker;
+mod unity;
 
 pub(in crate::archive) fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))

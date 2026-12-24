@@ -11,6 +11,7 @@ use super::{
     Checked, Fields, Kind, LZMA, Member, Opening, STORED, Setup, Work, Written, invalid, zipped,
 };
 use crate::archive::members::CHUNK;
+use crate::archive::members::forward::Forward;
 use crate::archive::program::Span;
 use crate::archive::provider::{BudgetReader, embedded};
 use crate::archive::registry::OpenedArchive;
@@ -178,58 +179,23 @@ pub(super) struct Install4j {
     intact: Option<bool>,
 }
 
-/// The bytes of a data file, read forward.
-struct Part {
-    source: Arc<dyn ReadSource>,
-    at: u64,
-    end: u64,
-    read: u64,
-}
-
-impl Read for Part {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        let left = usize::try_from(self.end - self.at).unwrap_or(usize::MAX);
-        let count = buffer.len().min(left);
-        let count = self
-            .source
-            .read_at(self.at, &mut buffer[..count])
-            .map_err(io::Error::other)?;
-        self.at += count as u64;
-        self.read += count as u64;
-        Ok(count)
-    }
-}
-
 /// An LZMA stream that is read forward, and how far it was decoded.
 struct Unpacked {
-    decoder: LzmaReader<BufReader<Part>>,
+    decoder: LzmaReader<BufReader<Forward>>,
     at: u64,
-    /// The bytes of the installer that were already counted.
-    counted: u64,
 }
 
 impl Unpacked {
     fn new(source: Arc<dyn ReadSource>, at: u64, length: u64) -> Result<Self, ArchiveError> {
-        let part = Part {
-            source,
-            at,
-            end: at + length,
-            read: 0,
-        };
-        let input = BufReader::with_capacity(CHUNK, part);
+        let input = BufReader::with_capacity(CHUNK, Forward::new(source, at, at + length));
         let mut decoder = LzmaReader::new_mem_limit(input, u32::MAX, None).map_err(lzma)?;
         decoder.set_relaxed_end_condition(false);
-        Ok(Self {
-            decoder,
-            at: 0,
-            counted: 0,
-        })
+        Ok(Self { decoder, at: 0 })
     }
 
     /// The bytes of the installer read since the last call.
     fn taken(&mut self) -> u64 {
-        let read = self.decoder.inner().get_ref().read;
-        read - std::mem::replace(&mut self.counted, read)
+        self.decoder.inner_mut().get_mut().taken()
     }
 }
 

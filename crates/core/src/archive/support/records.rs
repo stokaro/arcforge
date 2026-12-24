@@ -655,6 +655,11 @@ const ENGINE_DEPENDENCIES: &[Dependency] = &[
         features: &["default"],
     },
     Dependency {
+        name: "lz4_flex",
+        version: "0.14.2",
+        features: &["std", "safe-encode", "safe-decode", "checked-decode"],
+    },
+    Dependency {
         name: "arcforge-lzma-rust2",
         version: "0.27.0+arcforge",
         features: &["std", "xz"],
@@ -2706,6 +2711,35 @@ const MPQ_FEATURES: &[FeatureRecord] = &[
         S::Unsupported,
         &[],
         "Each file is compressed on its own.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "The format has no volumes.",
+    ),
+    WITHOUT_COMMENTS,
+    WITHOUT_FILE_METADATA,
+];
+
+const UNITY_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "A bundle with the encryption of Unity China is refused by name. The key is not in the bundle.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "The list of the files is not encrypted.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Partial,
+        &[],
+        "The files share blocks. For one file ArcForge unpacks the LZ4 blocks that have it, or an LZMA block from its start. Extract All unpacks an LZMA block once.",
     ),
     feature(
         F::Volumes,
@@ -5592,14 +5626,33 @@ pub const RECORDS: &[FormatRecord] = &[
         pending: &[],
         boundary: "Versions 1 to 4, alone or at the end of a program. Imported pictures and sounds keep the form that Godot uses. Encrypted files, sparse packages and the entries of a patch are named and not read. Egosoft's .pck is another format, and ArcForge registers no file type. See [Game engine archives](game-engines.md#godot-pck).",
     },
-    pending(
-        "unity",
-        "Unity bundles",
-        42,
-        &["unity3d"],
-        &[6],
-        "UnityFS 6 to 9, UnityRaw, UnityWeb and UnityWebData were read in a prototype, as raw files. Serialized files and converted textures, sounds and meshes are separate work. See [game engine archives](research/game-archives.md).",
-    ),
+    FormatRecord {
+        id: "unity",
+        label: "Unity bundle",
+        matrix_row: MATRIX_ROWS[42],
+        further_matrix_rows: &[],
+        aliases: &["unity3d", "assetbundle", "unityraw", "unityweb"],
+        extensions: &[],
+        provider: Some(ENGINE_PROVIDER),
+        operations: engine_operations!(
+            "The signature at the start of the file.",
+            "The files that Unity put into the bundle, in the order of their data.",
+            "Sizes, the versions of the bundle and of Unity, and the compression.",
+            "Unpacked files. An archive among them opens in place if the bundle is not compressed, and from an unpacked copy otherwise.",
+            "Unpack each file and compare its length. The format has no checksum, so a file is reported as not checked.",
+        ),
+        features: UNITY_FEATURES,
+        codecs: &[
+            package_codec("stored", "Blocks as they are."),
+            package_codec(
+                "lz4",
+                "Blocks of LZ4 and LZ4HC, 128 KiB each in the files of Unity.",
+            ),
+            package_codec("lzma", "One block for all files in the bundles of Unity."),
+        ],
+        pending: &[],
+        boundary: "UnityFS 6 to 9, UnityRaw and UnityWeb 1 to 3, and UnityWebData 1.0. The files are Unity's own: ArcForge does not list the objects in them and does not convert pictures, sounds and models. LZHAM and Zstandard blocks and the encryption of Unity China are refused by name. ArcForge registers no file type. See [Game engine archives](game-engines.md#unity).",
+    },
     pending(
         "zanzarah",
         "Zanzarah PAK",

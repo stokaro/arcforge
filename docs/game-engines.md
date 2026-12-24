@@ -11,7 +11,9 @@ opens these without another program and without running anything from them:
   ([#1030](https://github.com/stokaro/arcforge/issues/1030)),
 - [MPQ](#mpq), the archive of Blizzard's games, replays and maps
   ([#1026](https://github.com/stokaro/arcforge/issues/1026),
-  [#1027](https://github.com/stokaro/arcforge/issues/1027)).
+  [#1027](https://github.com/stokaro/arcforge/issues/1027)),
+- [Unity](#unity) bundles
+  ([#1031](https://github.com/stokaro/arcforge/issues/1031)).
 
 The desktop and the CLI use the same read-only `engines-rs` provider. It works
 the same on macOS, Windows and Linux. ArcForge does not register file types for
@@ -173,6 +175,47 @@ archive, and Warcraft III maps, which have 512 bytes there.
 The reader follows the sources of StormLib under the MIT license, and the
 decoders of Huffman codes and ADPCM are ported from there. The
 [inventory](reference/stormlib.md) lists what was taken.
+
+## Unity
+
+Games made with Unity can have their files in bundles: `data.unity3d`, asset
+bundles with any extension or none, and the `.data` file of a build for the web.
+ArcForge reads UnityFS 6 to 9, which Unity 5.3 and later write, the older
+UnityRaw and UnityWeb 1 to 3, and UnityWebData 1.0.
+
+- **The files** in a bundle are Unity's own, such as `CAB-…`, `…sharedAssets`,
+  `level0` and `….resS`. Each can hold many objects. ArcForge does not list the
+  objects and does not turn them into pictures, sounds or models.
+- **Compression.** The files of a bundle are one row of data, which is packed in
+  blocks with LZ4 or LZMA or not at all. With LZ4, ArcForge unpacks only the
+  blocks of the file that you want. With LZMA there is usually one block for
+  everything, so a file at its end needs all data before it. Extract All unpacks
+  that block once. The packed size of a file is not shown, because the files
+  share the blocks.
+- **Builds for the web** can have the `.data` file in gzip or Brotli. Open that
+  file, then the `.data` file in it, then `data.unity3d`.
+- **A bundle that is cut short** opens with a warning, and the files before the
+  cut can be read.
+- **Checks.** The format has no checksum. Only the length of each file is
+  compared, and Test says that nothing else was.
+- **Not read:**
+  - Bundles with the encryption of Unity China. The key is not in the bundle, and
+    the message says so.
+  - Blocks with LZHAM or with Zstandard, which test files of the newest Unity
+    have. The files in such blocks are listed and named, and the others can be
+    read.
+  - UnityRaw and UnityWeb later than version 3.
+
+| Version | Checked with |
+| --- | --- |
+| UnityFS 6 | Bundles of Unity 2017.4 and 2019.4, and files that UnityPy reads |
+| UnityFS 6 with an aligned header | A file that UnityPy wrote |
+| UnityFS 7 and 8 | Bundles of Unity 2021.3, 2023.1 and 6000.7, and files that UnityPy wrote |
+| UnityFS 9 (beta of Unity 7000) | One set of scenes that Unity built with LZ4 and with LZMA. Both give the same files. UnityPy does not read this version |
+| UnityRaw and UnityWeb 1 to 3 | Test files only, which UnityPy reads |
+| UnityWebData 1.0 | A web build with 6 files, and the bundle in it |
+| Zstandard | A file of Unity, which is refused |
+| LZHAM, Unity China | Test files only, which are refused |
 
 ## Limits
 

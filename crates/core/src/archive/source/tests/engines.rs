@@ -7,7 +7,7 @@ fn bytes(name: &str) -> Vec<u8> {
     fs::read(fixture(name)).unwrap()
 }
 
-const FILES: [(&str, &str); 10] = [
+const FILES: [(&str, &str); 14] = [
     ("godot3.6.pck", "godot-pck"),
     ("godot4.8.pck", "godot-pck"),
     ("renpy2.rpa", "renpy"),
@@ -18,6 +18,10 @@ const FILES: [(&str, &str); 10] = [
     ("v4-later.mpq", "mpq"),
     ("starcraft2.mpq", "mpq"),
     ("warcraft3.w3x", "mpq"),
+    ("unityfs-lz4.bundle", "unity"),
+    ("old.unityraw", "unity"),
+    ("old.unity3d", "unity"),
+    ("web.data", "unity"),
 ];
 
 /// The name of the file says nothing: other programs use these extensions.
@@ -54,10 +58,10 @@ fn a_game_archive_opens_inside_a_zip() {
         let parent = open(&path, &traversal, None).unwrap();
         let doc = nested(&parent, entry(&parent, name), &traversal, None).unwrap();
         assert_eq!(doc.capabilities.format.id, format);
-        assert_eq!(
-            read_entry(&doc, entry(&doc, "data/big.bin")).unwrap().len(),
-            5000
-        );
+        let largest = doc.entries.iter().max_by_key(|entry| entry.size).unwrap();
+        assert!(largest.size > 4000, "{name}");
+        let read = read_entry(&doc, largest.id).unwrap();
+        assert_eq!(read.len() as u64, largest.size, "{name}");
     }
 }
 
@@ -86,4 +90,22 @@ fn an_index_of_renpy_finds_its_data_in_the_archive_around_it() {
         matches!(&error, ArchiveError::MissingSidecar { reference, .. } if reference == "script.rpa"),
         "{error:?}"
     );
+}
+
+/// The data of a web build has a bundle in it, and web servers often have the
+/// data in gzip.
+#[test]
+fn a_unity_bundle_opens_inside_the_data_of_a_web_build() {
+    let folder = Folder::new();
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), Default::default());
+    encoder.write_all(&bytes("web.data")).unwrap();
+    let path = folder.write("game.data.gz", &encoder.finish().unwrap());
+    let traversal = budget();
+    let outer = open(&path, &traversal, None).unwrap();
+    let data = nested(&outer, outer.entries[0].id, &traversal, None).unwrap();
+    assert_eq!(data.capabilities.format.id, "unity");
+    let doc = nested(&data, entry(&data, "data.unity3d"), &traversal, None).unwrap();
+    assert_eq!(doc.capabilities.format.id, "unity");
+    let big = read_entry(&doc, entry(&doc, "CAB-data_big.bin")).unwrap();
+    assert_eq!(big.len(), 5000);
 }

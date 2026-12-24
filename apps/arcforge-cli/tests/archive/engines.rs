@@ -112,3 +112,31 @@ fn mpq_archives_list_test_and_extract() {
         "{text}"
     );
 }
+
+/// Unity bundles, and the data of a build for the web (#1031).
+#[test]
+fn unity_bundles_list_test_and_extract() {
+    for (name, version, compression) in [
+        ("unityfs-stored.bundle", "UnityFS 6", "Stored"),
+        ("unityfs-lz4.bundle", "UnityFS 6", "LZ4"),
+        ("unityfs-v7.bundle", "UnityFS 7", "LZMA"),
+        ("unityfs-v8.bundle", "UnityFS 8", "LZ4"),
+        ("unityfs-v9.bundle", "UnityFS 9", "LZ4"),
+        ("old.unityraw", "UnityRaw 3", "Stored"),
+        ("old.unity3d", "UnityWeb 3", "LZMA"),
+        ("web.data", "UnityWebData 1.0", "Stored"),
+    ] {
+        let path = sample(name);
+        let info = success(cli("info", &path, &["--json"]));
+        assert_eq!(info["data"]["format"], "unity", "{info}");
+        let text = output("info", &path);
+        assert!(text.contains(&format!("Bundle: {version}\n")), "{text}");
+        assert!(
+            text.contains(&format!("Compression: {compression}\n")),
+            "{text}"
+        );
+        let report = cli("test", &path, &[]);
+        assert_eq!(report.status.code(), Some(11), "{name}");
+        extracts_as_recorded("game-engines", name);
+    }
+}

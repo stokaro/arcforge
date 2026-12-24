@@ -791,6 +791,36 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/game-engines/v4-packed.mpq" => {
             include_bytes!("../../../tests/fixtures/game-engines/v4-packed.mpq")
         }
+        "tests/fixtures/game-engines/unityfs-stored.bundle" => {
+            include_bytes!("../../../tests/fixtures/game-engines/unityfs-stored.bundle")
+        }
+        "tests/fixtures/game-engines/unityfs-lz4.bundle" => {
+            include_bytes!("../../../tests/fixtures/game-engines/unityfs-lz4.bundle")
+        }
+        "tests/fixtures/game-engines/unityfs-lzma.bundle" => {
+            include_bytes!("../../../tests/fixtures/game-engines/unityfs-lzma.bundle")
+        }
+        "tests/fixtures/game-engines/unityfs-v6-aligned.bundle" => {
+            include_bytes!("../../../tests/fixtures/game-engines/unityfs-v6-aligned.bundle")
+        }
+        "tests/fixtures/game-engines/unityfs-v7.bundle" => {
+            include_bytes!("../../../tests/fixtures/game-engines/unityfs-v7.bundle")
+        }
+        "tests/fixtures/game-engines/unityfs-v8.bundle" => {
+            include_bytes!("../../../tests/fixtures/game-engines/unityfs-v8.bundle")
+        }
+        "tests/fixtures/game-engines/old.unityraw" => {
+            include_bytes!("../../../tests/fixtures/game-engines/old.unityraw")
+        }
+        "tests/fixtures/game-engines/old.unity3d" => {
+            include_bytes!("../../../tests/fixtures/game-engines/old.unity3d")
+        }
+        "tests/fixtures/game-engines/old-levels.unity3d" => {
+            include_bytes!("../../../tests/fixtures/game-engines/old-levels.unity3d")
+        }
+        "tests/fixtures/game-engines/web.data" => {
+            include_bytes!("../../../tests/fixtures/game-engines/web.data")
+        }
         "tests/fixtures/mac-files/binhex-no-rle.hqx" => {
             include_bytes!("../../../tests/fixtures/mac-files/binhex-no-rle.hqx")
         }

@@ -1,6 +1,7 @@
 //! The packages of game engines whose files ArcForge can read without a key:
-//! Godot PCK (#1028), Ren'Py RPA (#1029), RPG Maker (#1030) and the MPQ of
-//! Blizzard's games (#1026, #1027). They are only read, and nothing in them is run.
+//! Godot PCK (#1028), Ren'Py RPA (#1029), RPG Maker (#1030), the MPQ of
+//! Blizzard's games (#1026, #1027) and Unity's bundles (#1031). They are only
+//! read, and nothing in them is run.
 //! `docs/game-engines.md` records the choices and the limits.
 
 use std::fmt;
@@ -40,12 +41,14 @@ mod renpy;
 mod rpgmaker;
 #[cfg(test)]
 pub(in crate::archive) mod tests;
+mod unity;
 
 pub(crate) const PROVIDER: &str = "engines-rs";
 pub(crate) const GODOT: &str = "godot-pck";
 pub(crate) const RENPY: &str = "renpy";
 pub(crate) const RPG_MAKER: &str = "rpg-maker";
 pub(crate) const MPQ: &str = "mpq";
+pub(crate) const UNITY: &str = "unity";
 
 const STORED: &str = "stored";
 
@@ -112,6 +115,11 @@ trait Kind: fmt::Debug + Send + Sync + Sized + 'static {
     fn utf8(&self, member: &Member<Self::Body>) -> bool;
     fn work(&self, _member: &Member<Self::Body>) -> Work {
         Work::default()
+    }
+    /// Whether the packed data of a file is its own, and not a part of blocks
+    /// that it shares with other files.
+    fn separate(&self, _member: &Member<Self::Body>) -> bool {
+        true
     }
     /// Give the bytes of a file to `output`, which compares them.
     fn decode(
@@ -220,6 +228,11 @@ impl<'a> Checked<'a> {
             self.output.take(part)?;
         }
         Ok(())
+    }
+
+    /// `count` bytes were decoded only to reach the file.
+    fn pass(&mut self, count: u64) -> Result<(), ArchiveError> {
+        self.output.pass(count)
     }
 
     /// Copy `count` bytes from `at` as they are, after `change`.
@@ -367,8 +380,9 @@ impl<K: Kind> MemberFormat for Archive<K> {
         );
         entry.name = part::resolve(&member.name, self.kind.utf8(member), policy.choice_for(id));
         self.kind.path(member, &mut entry.name);
-        entry.compressed_size = member.packed;
-        entry.container.packed_size = Some(member.packed);
+        let packed = self.kind.separate(member).then_some(member.packed);
+        entry.compressed_size = packed.unwrap_or(0);
+        entry.container.packed_size = packed;
         entry.container.codec = member.codec.clone();
         entry.encrypted = member.encrypted;
         if let Some(crc32) = member.sums.crc32 {
@@ -507,7 +521,8 @@ fn variant(id: &str, label: &str, extension: &str, codecs: &[&str]) -> FormatCap
         encrypted_content: false,
         encrypted_headers: false,
         multi_disk: false,
-        solid_streams: false,
+        // Only the files of a Unity bundle share blocks.
+        solid_streams: id == UNITY,
         metadata_policies: vec![POLICY],
         write: false,
     }
@@ -523,6 +538,8 @@ fn format_of(prefix: &[u8]) -> Option<&'static str> {
         Some(RPG_MAKER)
     } else if mpq::recognizes(prefix) {
         Some(MPQ)
+    } else if unity::recognizes(prefix) {
+        Some(UNITY)
     } else {
         None
     }
@@ -550,6 +567,7 @@ fn open(
         Some(RENPY) => renpy::open(opening, reader, name, beside),
         Some(RPG_MAKER) => rpgmaker::open(opening, reader),
         Some(MPQ) => mpq::open(opening, reader),
+        Some(UNITY) => unity::open(opening, reader),
         // The signature is after the start of the map.
         None if prefix.starts_with(mpq::MAP) => mpq::open(opening, reader),
         _ => Err(ArchiveError::Unsupported(
@@ -574,6 +592,12 @@ impl ArchiveProvider for EngineProvider {
                     "MPQ archive",
                     "mpq",
                     &[STORED, mpq::PACKED, mpq::PKWARE],
+                ),
+                variant(
+                    UNITY,
+                    "Unity bundle",
+                    "unity3d",
+                    &[STORED, unity::LZ4, unity::LZMA],
                 ),
             ],
         }
