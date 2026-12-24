@@ -322,7 +322,8 @@ impl Plan {
         for &id in removed {
             changes.remove(archive.index(id)?);
         }
-        for (&id, name) in renamed {
+        // The new name of an entry that is deleted later is still staged.
+        for (&id, name) in renamed.iter().filter(|(id, _)| !removed.contains(id)) {
             changes.rename(archive.index(id)?, &**name);
         }
         for (&id, input) in &files.replaced {
@@ -520,7 +521,7 @@ fn save_planned(
         .write_with_progress(
             SpaceChecked::new(&mut stage),
             |input, output| {
-                copy_verified(input, cancel, |bytes| output.write_all(bytes))
+                copy_verified(&input, cancel, |bytes| output.write_all(bytes))
                     .map(drop)
                     .map_err(std::io::Error::other)
             },

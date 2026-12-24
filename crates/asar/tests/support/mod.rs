@@ -98,7 +98,7 @@ pub fn changed(bytes: &[u8], edit: impl FnOnce(&Archive, &mut Edit)) -> Result<V
     let plan = archive.plan(changes, Cursor::new(bytes))?;
     let (length, planned) = (plan.len(), plan.entries().to_vec());
     let mut new = Cursor::new(Vec::new());
-    let written = plan.write(&mut new, |data, output| output.write_all(data))?;
+    let written = plan.write(&mut new, |data, output| output.write_all(&data))?;
     assert_eq!(written.len(), length);
     assert_eq!(new.position(), length);
     let opened = Archive::open(&mut new)?;

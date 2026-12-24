@@ -13,7 +13,9 @@ use crate::error::{Error, Result, invalid};
 /// data is read. The [`read`](Read::read) that reaches the end of a block
 /// fails when its checksum does not match, so no reader gets the end of a
 /// file that was changed. The error is of the kind
-/// [`InvalidData`](io::ErrorKind::InvalidData) and holds an [`Error`].
+/// [`InvalidData`](io::ErrorKind::InvalidData) and holds an [`Error`]. Each
+/// read after it fails with the same error, so a file that was changed never
+/// looks as if it had come to its end.
 #[derive(Debug)]
 pub struct FileReader<'a, R> {
     source: R,
@@ -21,6 +23,8 @@ pub struct FileReader<'a, R> {
     left: u64,
     checking: Option<Checking<'a>>,
     checked: bool,
+    /// What did not match.
+    problem: Option<String>,
 }
 
 impl<'a, R: Read> FileReader<'a, R> {
@@ -31,6 +35,7 @@ impl<'a, R: Read> FileReader<'a, R> {
             left: length,
             checking: sums.map(|sums| Checking::new(sums, length)).transpose()?,
             checked: sums.is_some(),
+            problem: None,
         };
         // There is no read that reaches the end of an empty file.
         if length == 0 {
@@ -52,6 +57,17 @@ impl<'a, R: Read> FileReader<'a, R> {
         self.checked
     }
 
+    /// Compare what `bytes`, the next part of the file, brings to an end.
+    fn check(&mut self, bytes: &[u8]) -> Result<()> {
+        if let Some(checking) = &mut self.checking {
+            checking.update(bytes)?;
+        }
+        if self.left == 0 {
+            self.finish()?;
+        }
+        Ok(())
+    }
+
     fn finish(&mut self) -> Result<()> {
         self.checking.take().map_or(Ok(()), Checking::finish)
     }
@@ -59,6 +75,9 @@ impl<'a, R: Read> FileReader<'a, R> {
 
 impl<R: Read> Read for FileReader<'_, R> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if let Some(problem) = &self.problem {
+            return Err(Error::Invalid(problem.clone()).into());
+        }
         let most = usize::try_from(self.left)
             .unwrap_or(usize::MAX)
             .min(buffer.len());
@@ -70,11 +89,11 @@ impl<R: Read> Read for FileReader<'_, R> {
             return Err(io::ErrorKind::UnexpectedEof.into());
         }
         self.left -= count as u64;
-        if let Some(checking) = &mut self.checking {
-            checking.update(&buffer[..count])?;
-        }
-        if self.left == 0 {
-            self.finish()?;
+        if let Err(error) = self.check(&buffer[..count]) {
+            if let Error::Invalid(problem) = &error {
+                self.problem = Some(problem.clone());
+            }
+            return Err(error.into());
         }
         Ok(count)
     }

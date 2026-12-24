@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use std::io::{Read, Seek, SeekFrom};
 use std::ops::{ControlFlow, Range};
 
@@ -7,7 +6,7 @@ use sha2::{Digest as _, Sha256};
 use crate::entry::{Checksum, Entry, EntryProblem, File, Kind, Sha256Sums};
 use crate::error::{Error, ReadOnly, Result, invalid};
 use crate::header::{Header, Limits};
-use crate::list::{self, Listing};
+use crate::list::{self, Hidden, Listing};
 use crate::progress::{Count, Phase, Progress, unwatched};
 use crate::read::FileReader;
 
@@ -56,35 +55,47 @@ pub enum Data {
 /// What lies beside the archive and is not changed with it.
 #[derive(Clone, Debug, Default)]
 struct Unpacked {
-    /// The paths of the folders that the list marks.
-    folders: HashSet<String>,
+    /// The folders that the list marks and those that they are in, in the
+    /// order of [`place`]. Their paths would take many times the space of a
+    /// list that has a long name above many of them.
+    folders: Vec<u32>,
     /// For each entry, whether it or something in it is beside the archive.
     holds: Vec<bool>,
 }
 
 impl Unpacked {
     fn of(entries: &[Entry]) -> Self {
-        let mut unpacked = Self {
-            folders: HashSet::new(),
-            holds: vec![false; entries.len()],
-        };
+        let mut holds = vec![false; entries.len()];
+        let mut on_the_way = vec![false; entries.len()];
         for (index, entry) in entries
             .iter()
             .enumerate()
             .filter(|(_, entry)| entry.unpacked)
         {
-            if entry.kind == Kind::Folder {
-                unpacked.folders.insert(names(entries, index).join("/"));
-                continue;
-            }
+            let seen = if entry.kind == Kind::Folder {
+                &mut on_the_way
+            } else {
+                &mut holds
+            };
             let mut at = Some(index);
-            while let Some(index) = at.filter(|&index| !unpacked.holds[index]) {
-                unpacked.holds[index] = true;
+            while let Some(index) = at.filter(|&index| !seen[index]) {
+                seen[index] = true;
                 at = entries[index].parent();
             }
         }
-        unpacked
+        let mut folders: Vec<u32> = (0..)
+            .zip(on_the_way)
+            .filter_map(|(index, seen)| seen.then_some(index))
+            .collect();
+        folders.sort_unstable_by_key(|&index| (place(entries, index), index));
+        Self { folders, holds }
     }
+}
+
+/// The folder that an entry is in, and its name there.
+fn place(entries: &[Entry], index: u32) -> (Option<u32>, &str) {
+    let entry = &entries[index as usize];
+    (entry.parent, &entry.name)
 }
 
 /// The names from the top of the archive to an entry.
@@ -136,6 +147,7 @@ impl Archive {
             entries: Vec::new(),
             unicode: true,
             repeated: false,
+            hidden: Hidden::default(),
         };
         Self::new(listing, 0, 0, Sha256::digest(EMPTY).into(), true)
     }
@@ -158,9 +170,13 @@ impl Archive {
         let has = |problem: fn(&Self, usize) -> bool| {
             (0..archive.entries.len()).any(|index| problem(&archive, index))
         };
-        archive.read_only = if has(|archive, index| archive.data(index) == Some(Data::Cut)) {
+        archive.read_only = if archive.inside(0, listing.hidden.end).is_none()
+            || has(|archive, index| archive.data(index) == Some(Data::Cut))
+        {
             Some(ReadOnly::Cut)
-        } else if has(|archive, index| archive.entries[index].problem.is_some()) {
+        } else if listing.hidden.damaged
+            || has(|archive, index| archive.entries[index].problem.is_some())
+        {
             Some(ReadOnly::Damaged)
         } else if has(|archive, index| {
             let name = archive.entries[index].name();
@@ -337,13 +353,24 @@ impl Archive {
     /// the start of `path`. Nothing can be added there. `path` can name the
     /// folder itself.
     pub fn unpacked_folder<'p>(&self, path: &'p str) -> Option<&'p str> {
-        if self.unpacked.folders.is_empty() {
-            return None;
+        let folders = &self.unpacked.folders;
+        let mut parent = None;
+        let mut end = 0;
+        for name in path.split('/') {
+            end += name.len();
+            let wanted = (parent, name);
+            let at = folders.partition_point(|&index| place(&self.entries, index) < wanted);
+            let index = *folders.get(at)?;
+            if place(&self.entries, index) != wanted {
+                return None;
+            }
+            if self.entries[index as usize].unpacked {
+                return path.get(..end);
+            }
+            parent = Some(index);
+            end += 1;
         }
-        path.match_indices('/')
-            .map(|(end, _)| &path[..end])
-            .chain(std::iter::once(path))
-            .find(|folder| self.unpacked.folders.contains(*folder))
+        None
     }
 
     /// Why the archive cannot be changed, or `None` when it can.

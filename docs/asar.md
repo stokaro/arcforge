@@ -40,8 +40,9 @@ Electron does not check that either. A save writes the usual padding.
 - **Links.** The archive has the place that a link leads to from its top.
   ArcForge shows it and makes the link from the folder that the link is in. A
   link that would lead out of the destination is not made. Old versions of the
-  asar program list the files behind a link to a folder once more. They are left
-  out, because Electron does not use them, and the link says how many there are.
+  asar program list what is behind a link to a folder once more. These entries
+  are left out, because Electron does not use them, and the link says how many
+  there are. A save keeps them.
 
 Names are UTF-8. The format has no dates, comments or encryption, and it does
 not compress.
@@ -98,6 +99,7 @@ its data as text. ArcForge reads more than that:
 | An empty file without a place | An empty file |
 | No size, no place, or one that is not a whole number | The file is damaged, and the archive is read-only |
 | A name twice in the same folder | Shows the last one, as JavaScript and Electron use only that. A warning says that there are others, and the archive is read-only |
+| A damaged entry below a link, or one whose data is missing | The entry is not shown, like all entries there, and the archive is read-only |
 | A name that is not Unicode, for example half of a surrogate pair, which JavaScript writes for some names of Windows | Shows “�” in place of what is not Unicode, with a warning. Extraction uses that name too. The archive is read-only |
 
 Electron is stricter. It finds no file in the archive whose size is text or
@@ -118,6 +120,9 @@ What a save does:
 - When files share data and one of them changes, the others keep theirs. Data is
   left out only when the last file that uses it is gone. Data that belonged to
   no file before stays.
+- What the list has below a link stays with the link: the data of files there
+  is kept, and their places in the list are changed when the data moves. When
+  the link is deleted, they go with it.
 - A replaced file keeps its place in the list and its mark as a program. A new
   file is marked as a program when it is one on the disk. On Windows a new file
   is never marked, because Windows has no such mark.
@@ -226,8 +231,8 @@ test in each changes each byte of an archive. The tests of saving are in
 The conformance suite reads a changed archive with Python's `json` and SHA-256.
 
 The fuzz target `crates/asar/fuzz` opens any bytes, reads every file, changes the
-archive and compares what was kept. It ran 52 million times in 15 minutes with
-6 processes on 24 December 2026 and found nothing.
+archive and compares what was kept, also below links. It ran 36 million times in
+15 minutes with 6 processes on 24 December 2026 and found nothing.
 
 | Archive | Checked with |
 | --- | --- |
@@ -244,6 +249,10 @@ renamed a file, replaced one with 9 MiB of new data, and added a folder with a
 program and an empty file, one save after another. `@electron/asar` 4.3.4 then listed and
 extracted each archive. Every file was as expected, the fields and the order of
 the kept entries were the same, and the new checksums were right.
+
+An archive that `asar` 3.0.3 made has the files behind two links to folders
+again below the links. After each of four changes with `afc`, the data of every
+file that was left was the same, also below the links.
 
 A small app with Electron 45.8.2 on Linux (ARM64) started with its archive
 before and after such changes, and used the replaced, added and renamed files.

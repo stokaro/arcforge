@@ -8,6 +8,7 @@ use std::io::{Cursor, Read as _};
 
 use arcforge_asar::{Archive, Changes, Data, Error, Header, Limits};
 use libfuzzer_sys::fuzz_target;
+use serde_json::Value;
 
 fn contents(archive: &Archive, bytes: &[u8], index: usize) -> Option<Vec<u8>> {
     let mut data = Vec::new();
@@ -17,6 +18,44 @@ fn contents(archive: &Archive, bytes: &[u8], index: usize) -> Option<Vec<u8>> {
         .read_to_end(&mut data)
         .ok()?;
     Some(data)
+}
+
+/// The data of the files below links, which are no entries of the archive.
+/// `link` is whether `value` is below one.
+fn below_links(value: &Value, link: bool, data: &[u8], found: &mut Vec<Vec<u8>>) {
+    let Some(files) = value.get("files").and_then(Value::as_object) else {
+        return;
+    };
+    for file in files.values() {
+        let is_link = file.get("link").is_some();
+        if !link || is_link || file.get("files").is_some() {
+            below_links(file, link || is_link, data, found);
+            continue;
+        }
+        let number = |field: &str| {
+            let value = file.get(field)?;
+            let text = value.as_str().and_then(|text| text.parse().ok());
+            text.or(value.as_f64().map(|number| number as usize))
+        };
+        if file.get("unpacked") != Some(&Value::Bool(true))
+            && let (Some(size), Some(offset)) = (number("size"), number("offset"))
+        {
+            found.push(data[offset..offset + size].to_vec());
+        }
+    }
+}
+
+/// `None` for a list that `serde_json` does not take, such as one with a name
+/// that is not Unicode.
+fn hidden(archive: &Archive, bytes: &[u8]) -> Option<Vec<Vec<u8>>> {
+    let header = Header::read(Cursor::new(bytes), &Limits::default()).unwrap();
+    let list = serde_json::from_slice(header.json()).ok()?;
+    let mut found = Vec::new();
+    let data = &bytes[archive.data_start() as usize..];
+    below_links(&list, false, data, &mut found);
+    // A link that got another path is in another place of the list.
+    found.sort_unstable();
+    Some(found)
 }
 
 fuzz_target!(|input: &[u8]| {
@@ -89,6 +128,15 @@ fuzz_target!(|input: &[u8]| {
     written.verify(&changed, &mut new).unwrap();
     assert_eq!(changed.read_only(), None);
     let new = new.into_inner();
+    if let (Some(mut before), Some(kept)) = (hidden(&archive, bytes), hidden(&changed, &new)) {
+        if picked < count && choice % 3 == 0 {
+            // What was below a link that is gone went with it.
+            before.retain(|data| kept.contains(data));
+            assert!(kept.len() <= before.len());
+        } else {
+            assert_eq!(kept, before);
+        }
+    }
     for index in 0..count {
         let path = archive.path(index).unwrap();
         if index == picked

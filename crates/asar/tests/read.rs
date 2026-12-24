@@ -4,10 +4,11 @@ mod support;
 
 use std::io::{self, Cursor, Read as _};
 use std::ops::ControlFlow;
+use std::time::{Duration, Instant};
 
 use arcforge_asar::{
-    Archive, Checksum, Data, EntryProblem, Error, Header, Kind, Limit, Limits, ReadOnly,
-    relative_target,
+    Archive, Checksum, ChecksumProblem, Data, EntryProblem, Error, Header, Kind, Limit, Limits,
+    ReadOnly, relative_target,
 };
 use support::{
     asar, entry, integrity, lengths, open, padded, paths, read, read_at, refused, sha, top,
@@ -261,8 +262,8 @@ fn the_last_of_two_entries_with_one_name_counts() {
 #[test]
 fn entries_below_a_link_are_left_out_and_counted() {
     for link in [
-        r#""files":{"a":{"files":{"b":{"size":1,"offset":"0"},"b":{}}}},"link":"x""#,
-        r#""link":"x","files":{"a":{"files":{"b":{"size":1,"offset":"0"}}},"b":{}}"#,
+        r#""files":{"a":{"files":{"b":{"size":1,"offset":"0"},"b":{"size":0}}}},"link":"x""#,
+        r#""link":"x","files":{"a":{"link":"y","files":{"b":{"size":1,"offset":"0"}}},"b":{"files":{}}}"#,
     ] {
         let bytes = top(
             &format!(r#""l":{{{link}}},"x":{{"size":1,"offset":"0"}}"#),
@@ -347,6 +348,46 @@ fn a_file_beside_the_archive_is_read_from_what_the_caller_opens() {
     }
 }
 
+#[test]
+fn a_folder_that_is_marked_is_found_among_many() {
+    let file = r#"{"files":{},"unpacked":true}"#;
+    let many = |names: &[&str]| -> String {
+        let items: Vec<_> = names
+            .iter()
+            .map(|name| format!("\"{name}\":{file}"))
+            .collect();
+        items.join(",")
+    };
+    let archive = open(&top(
+        &format!(
+            r#""z":{{"files":{{{0}}}}},"é":{{"files":{{"in":{{"files":{{{1}}}}},"a":{{"files":{{}}}}}}}},{1},"b":{{"files":{{{0}}}}}"#,
+            many(&["y", "a", "yy"]),
+            many(&["x", "c"]),
+        ),
+        b"",
+    ));
+    for (path, folder) in [
+        ("z/yy", Some("z/yy")),
+        ("z/y/a/b", Some("z/y")),
+        ("b/a/", Some("b/a")),
+        ("é/in/c/x", Some("é/in/c")),
+        ("x/z/y", Some("x")),
+        ("c", Some("c")),
+        ("z", None),
+        ("z/x", None),
+        ("é/a", None),
+        ("é/a/x", None),
+        ("é/in", None),
+        ("y", None),
+        ("a", None),
+        ("z//y", None),
+        ("/x", None),
+        ("", None),
+    ] {
+        assert_eq!(archive.unpacked_folder(path), folder, "{path}");
+    }
+}
+
 /// The whole file and each of its blocks have a SHA-256, and either can be the
 /// one that is wrong.
 #[test]
@@ -414,6 +455,38 @@ fn the_end_of_a_wrong_file_is_never_given_out() {
     ));
 }
 
+/// A reader that goes on after an error must not take the file for a short
+/// one.
+#[test]
+fn each_read_after_a_wrong_checksum_fails_too() {
+    let data = b"0123456789";
+    let good = integrity(data, 4);
+    let wrong = |part: &[u8]| good.replace(&sha(part), &sha(b"x"));
+    for (integrity, problem) in [
+        (wrong(b"4567"), "block 2 of a file"),
+        (wrong(b"89"), "block 3 of a file"),
+        (wrong(data), "the SHA-256 of a file"),
+    ] {
+        let list = format!(r#""a":{{"size":10,"offset":"0","integrity":{integrity}}}"#);
+        let bytes = top(&list, data);
+        let archive = open(&bytes);
+        let mut file = archive.read(0, Cursor::new(&bytes)).unwrap();
+        let first = loop {
+            match file.read(&mut [0; 3]) {
+                Ok(count) => assert_ne!(count, 0),
+                Err(error) => break error,
+            }
+        };
+        assert!(first.to_string().contains(problem), "{first}");
+        for length in [0, 1, 100] {
+            let error = file.read(&mut vec![0; length]).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+            assert_eq!(error.to_string(), first.to_string());
+        }
+        assert!(file.read_to_end(&mut Vec::new()).is_err());
+    }
+}
+
 /// Version 3.2 of the program adds the checksum of an empty block to a file
 /// that ends at the end of a block.
 #[test]
@@ -429,6 +502,31 @@ fn a_file_of_whole_blocks_can_have_an_empty_block_after_them() {
         let list = format!(r#""a":{{"size":200,"offset":"0","integrity":{integrity}}}"#);
         assert_eq!(read(&top(&list, &data), "a").is_ok(), reads, "{integrity}");
     }
+}
+
+/// One that is wrong is enough, and the others are still looked at.
+#[test]
+fn checksums_of_blocks_that_are_none_are_not_kept() {
+    let with = |blocks: &str| {
+        let integrity = format!(
+            r#"{{"algorithm":"SHA256","hash":"{0}","blockSize":1,"blocks":[{1}]}}"#,
+            sha(b""),
+            blocks
+        );
+        top(
+            &format!(r#""a":{{"size":1,"offset":"0","integrity":{integrity}}}"#),
+            b"a",
+        )
+    };
+    let sum = format!("\"{}\"", sha(b"a"));
+    for blocks in [r#""""#.to_owned(), format!(r#"{sum},"","#) + &sum] {
+        let archive = open(&with(&blocks));
+        assert!(matches!(
+            archive.entries()[0].kind(),
+            Kind::File(file) if file.checksum == Checksum::Invalid(ChecksumProblem::Block)
+        ));
+    }
+    assert!(refused(&with(r#""",5"#)).contains("a checksum"));
 }
 
 #[test]
@@ -539,6 +637,25 @@ fn deep_long_and_many_names_stay_within_the_limits() {
     });
     assert!(matches!(stopped, Err(Error::Canceled)));
     assert_eq!(calls, 6);
+}
+
+/// Each link once looked through all names that were there twice, which took
+/// minutes for a list like this.
+#[test]
+fn many_links_and_repeated_names_take_no_longer_than_others() {
+    let count = 150_000;
+    let repeated = vec![r#""a":{"size":0}"#; count].join(",");
+    let links: String = (0..count)
+        .map(|index| format!(r#","l{index}":{{"link":""}}"#))
+        .collect();
+    let bytes = top(&format!(r#""d":{{"files":{{{repeated}}}}}{links}"#), b"");
+    let start = Instant::now();
+    let archive = open(&bytes);
+    let time = start.elapsed();
+    assert_eq!(archive.entries().len(), count + 2);
+    assert_eq!(archive.entries()[1].overridden(), count - 1);
+    assert_eq!(archive.read_only(), Some(ReadOnly::Repeated));
+    assert!(time < Duration::from_secs(15), "{time:?}");
 }
 
 /// An index of another archive is no panic.

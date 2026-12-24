@@ -23,7 +23,7 @@
 //! # let empty = Archive::empty();
 //! # let mut changes = arcforge_asar::Changes::new();
 //! # changes.add_file("lib/index.js", 5, false, b"hello");
-//! # empty.plan(changes, std::io::empty())?.write(&mut bytes, |data, out| out.write_all(*data))?;
+//! # empty.plan(changes, std::io::empty())?.write(&mut bytes, |data, out| out.write_all(data))?;
 //!
 //! // `bytes` can as well be a `std::fs::File`.
 //! let archive = Archive::open(&mut bytes)?;

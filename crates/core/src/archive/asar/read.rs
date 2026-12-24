@@ -325,7 +325,12 @@ impl Archive {
             .sum();
         // The data of a damaged entry, or of one that is not shown, would
         // look as if no file had it.
-        if facts.damaged > 0 || self.is_repeated() {
+        let below_links = self
+            .list
+            .entries()
+            .iter()
+            .any(|entry| matches!(entry.kind(), Kind::Link(link) if link.hidden > 0));
+        if facts.damaged > 0 || self.is_repeated() || below_links {
             return facts;
         }
         let mut end = self.list.data_start();

@@ -3,7 +3,7 @@
 
 mod support;
 
-use std::io::{self, Cursor};
+use std::io::{self, Cursor, Read as _};
 use std::ops::ControlFlow;
 
 use arcforge_asar::{Archive, Changes, Error, Kind, NameProblem, Phase, ReadOnly};
@@ -108,7 +108,7 @@ fn an_archive_is_written_where_the_output_is() {
     let written = empty
         .plan(changes, io::empty())
         .unwrap()
-        .write(&mut new, |data, output| output.write_all(data))
+        .write(&mut new, |data, output| output.write_all(&data))
         .unwrap();
     assert_eq!(new.position(), 6 + written.len());
     let new = new.into_inner();
@@ -210,32 +210,89 @@ fn a_new_file_gets_the_checksums_of_its_blocks() {
     }
 }
 
-/// A link stays as it is when what it leads to is gone, and what the list has
-/// below a link stays with it.
+/// A link stays as it is when what it leads to is gone.
 #[test]
 fn a_link_keeps_its_target() {
     let old = top(
-        r#""lib":{"files":{"a.js":{"size":1,"offset":"0"}}},"a":{"link":"lib/a.js"},"old":{"link":"lib","files":{"a.js":{"size":1,"offset":"0"}}}"#,
+        r#""lib":{"files":{"a.js":{"size":1,"offset":"0"}}},"a":{"link":"lib/a.js"}"#,
         b"a",
     );
     let new = changed(&old, |archive, changes| {
-        let lib = at(archive, "lib");
-        changes.rename(at(archive, "a"), "bin/a").remove(lib);
-        for index in archive.below(lib).unwrap() {
-            changes.remove(index);
-        }
+        changes
+            .rename(at(archive, "a"), "bin/a")
+            .remove(at(archive, "lib"))
+            .remove(at(archive, "lib/a.js"));
     })
     .unwrap();
     let archive = open(&new);
-    assert_eq!(paths(&archive), ["old", "bin", "bin/a"]);
+    assert_eq!(paths(&archive), ["bin", "bin/a"]);
     assert!(
         matches!(entry(&archive, "bin/a").kind(), Kind::Link(link) if link.target == "lib/a.js")
     );
-    assert!(
-        stored(&new)
-            .0
-            .contains(r#""old":{"link":"lib","files":{"a.js":{"size":1,"offset":"0"}}}"#)
+}
+
+/// What the list has below a link has data too, which moves with the rest and
+/// stays when no other file has it.
+#[test]
+fn files_below_a_link_keep_their_data() {
+    let list = r#""first":{"size":3,"offset":"0"},"lib":{"files":{"y":{"size":2,"offset":"3"}}},"l":{"link":"lib","files":{"y":{"size":2, "offset" : "3"},"in":{"files":{"z":{"x":[{"offset":"9"}],"offset":"1","size":"1","offset":5},"to":{"offset":"0","link":"y","files":{"w":{"size":1,"offset":"7"}}},"empty":{"size":0},"beside":{"size":4,"offset":"0","unpacked":true},"d":{"files":{},"offset":"0"}}}}},"last":{"size":1,"offset":"6"}"#;
+    let old = top(list, b"AAAyyzLw");
+    let archive = open(&old);
+    assert_eq!(archive.read_only(), None);
+    assert!(matches!(entry(&archive, "l").kind(), Kind::Link(link) if link.hidden == 8));
+    // Nothing moves.
+    let new = changed(&old, |archive, changes| {
+        changes.rename(at(archive, "l"), "L");
+    })
+    .unwrap();
+    assert_eq!(new, top(&list.replace("\"l\":", "\"L\":"), b"AAAyyzLw"));
+    // The data of `lib/y` belongs to `l/y` too, so it stays when that goes.
+    let new = changed(&old, |archive, changes| {
+        changes
+            .remove(at(archive, "first"))
+            .remove(at(archive, "lib/y"))
+            .rename(at(archive, "l"), "far/away/l")
+            .add_file("new", 1, false, b"n".to_vec());
+    })
+    .unwrap();
+    let (list, data) = stored(&new);
+    assert_eq!(data, b"yyzLwn");
+    assert_eq!(
+        list,
+        format!(
+            r#"{{"files":{{"lib":{{"files":{{}}}},"last":{{"size":1,"offset":"3"}},"far":{{"files":{{"away":{{"files":{{"l":{{"link":"lib","files":{{"y":{{"size":2, "offset" : "0"}},"in":{{"files":{{"z":{{"x":[{{"offset":"9"}}],"offset":"1","size":"1","offset":"2"}},"to":{{"offset":"0","link":"y","files":{{"w":{{"size":1,"offset":"4"}}}}}},"empty":{{"size":0}},"beside":{{"size":4,"offset":"0","unpacked":true}},"d":{{"files":{{}},"offset":"0"}}}}}}}}}}}}}}}}}},"new":{{"size":1,"offset":"5","integrity":{}}}}}}}"#,
+            integrity(b"n", BLOCK)
+        )
     );
+    // They go with the link.
+    let new = changed(&old, |archive, changes| {
+        changes.remove(at(archive, "l"));
+    })
+    .unwrap();
+    assert_eq!(stored(&new).1, b"AAAyyL");
+    assert_eq!(read(&new, "last").unwrap(), b"L");
+}
+
+/// Data below a link that cannot be moved is as bad as that of an entry.
+#[test]
+fn a_damaged_file_below_a_link_makes_the_archive_read_only() {
+    for (file, reason) in [
+        ("{}", Some(ReadOnly::Damaged)),
+        (r#"{"size":1}"#, Some(ReadOnly::Damaged)),
+        (r#"{"size":9,"offset":"x"}"#, Some(ReadOnly::Damaged)),
+        (r#"{"size":2,"offset":"0"}"#, Some(ReadOnly::Cut)),
+        (r#"{"size":0,"offset":"2"}"#, Some(ReadOnly::Cut)),
+        (
+            r#"{"size":1,"offset":"18446744073709551615"}"#,
+            Some(ReadOnly::Cut),
+        ),
+        (r#"{"size":9,"unpacked":true}"#, None),
+        (r#"{"size":1,"offset":"0"}"#, None),
+        (r#"{"size":0,"offset":"1"}"#, None),
+    ] {
+        let list = format!(r#""l":{{"link":"d","files":{{"d":{{"files":{{"a":{file}}}}}}}}}"#);
+        assert_eq!(open(&top(&list, b"a")).read_only(), reason, "{file}");
+    }
 }
 
 #[test]
@@ -312,6 +369,60 @@ fn names_that_a_list_cannot_hold_are_refused() {
     }
 }
 
+/// The names of a path are counted to find its folders, so one that is empty
+/// would lead into the wrong folder.
+#[test]
+fn a_path_with_an_empty_name_is_refused() {
+    let old = top(r#""a":{"files":{"b":{"size":0}}},"c":{"size":0}"#, b"");
+    let folder: [AtPath; 2] = [
+        |changes, path| changes.add_folder(path),
+        |changes, path| changes.rename(0, path),
+    ];
+    let file: [AtPath; 2] = [
+        |changes, path| changes.add_file(path, 0, false, Vec::new()),
+        |changes, path| changes.rename(2, path),
+    ];
+    let check = |change: AtPath, path: &str| {
+        let error = refusal(&old, |_, changes| {
+            change(changes, path);
+        });
+        assert!(
+            matches!(
+                error,
+                Error::Name {
+                    problem: NameProblem::Empty,
+                    ..
+                }
+            ),
+            "{path}: {error:?}"
+        );
+    };
+    for change in folder.into_iter().chain(file) {
+        for path in [
+            "", "/", "//", "/x", "/ab/x", "/é/x", "a//x", "a//é/x", "a//bc/x", "x//",
+        ] {
+            check(change, path);
+        }
+    }
+    // Only the path of a folder can end with a slash.
+    for change in file {
+        check(change, "x/");
+        check(change, "a/x/");
+    }
+    let new = changed(&old, |_, changes| {
+        changes
+            .add_folder("n/")
+            .rename(0, "é/")
+            .add_file("ab/x", 0, false, Vec::new())
+            .add_file("ac/y", 0, false, Vec::new());
+    })
+    .unwrap();
+    assert_eq!(
+        paths(&open(&new)),
+        ["é", "é/b", "c", "n", "ab", "ab/x", "ac", "ac/y"]
+    );
+}
+
 #[test]
 fn changes_that_do_not_fit_are_refused_with_the_reason() {
     let old = top(
@@ -352,9 +463,27 @@ fn changes_that_do_not_fit_are_refused_with_the_reason() {
         ),
         (
             refused(|changes| {
-                changes.replace(3, 0, Vec::new()).replace(3, 0, Vec::new());
+                changes.replace(1, 0, Vec::new()).replace(1, 0, Vec::new());
             }),
-            "“b” cannot be replaced by a file",
+            "“d/a” cannot be replaced twice",
+        ),
+        (
+            refused(|changes| {
+                changes.replace(3, 0, Vec::new()).remove(3);
+            }),
+            "“b” cannot be both replaced and removed",
+        ),
+        (
+            refused(|changes| {
+                changes.rename(1, "c").remove(1);
+            }),
+            "“d/a” cannot be both renamed and removed",
+        ),
+        (
+            refused(|changes| {
+                changes.rename(0, "c").rename(0, "c");
+            }),
+            "“d” cannot be renamed twice",
         ),
     ] {
         assert_eq!(reason, expected);
@@ -413,6 +542,25 @@ fn archives_that_a_new_list_could_not_say_the_same_of_are_read_only() {
     }
 }
 
+/// So they can be readers, which are used up when they are read.
+#[test]
+fn contents_are_given_out_by_value() {
+    let mut changes = Changes::<Box<dyn io::Read>>::new();
+    changes
+        .add_file("a", 3, false, Box::new(&b"abc"[..]))
+        .add_file("b", 2, false, Box::new(io::repeat(b'x').take(2)));
+    let mut new = Cursor::new(Vec::new());
+    Archive::empty()
+        .plan(changes, io::empty())
+        .unwrap()
+        .write(&mut new, |mut reader, output| {
+            io::copy(&mut reader, output).map(drop)
+        })
+        .unwrap();
+    assert_eq!(read(new.get_ref(), "a").unwrap(), b"abc");
+    assert_eq!(read(new.get_ref(), "b").unwrap(), b"xx");
+}
+
 #[test]
 fn contents_of_another_size_are_an_error() {
     for (given, expected) in [(&b"ab"[..], 2), (b"abcd", 4)] {
@@ -423,7 +571,7 @@ fn contents_of_another_size_are_an_error() {
             .unwrap()
             .write(Cursor::new(Vec::new()), |data, output| {
                 // The caller can hide the error, and it still counts.
-                let _ = output.write_all(data);
+                let _ = output.write_all(&data);
                 Ok(())
             })
             .unwrap_err();
@@ -594,7 +742,7 @@ fn a_new_archive_that_is_not_as_it_was_written_is_found() {
         let written = archive
             .plan(changes, Cursor::new(&old))
             .unwrap()
-            .write(&mut new, |data, output| output.write_all(data))
+            .write(&mut new, |data, output| output.write_all(&data))
             .unwrap();
         (written, new.into_inner())
     };

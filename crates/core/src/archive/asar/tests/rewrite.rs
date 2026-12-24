@@ -755,6 +755,20 @@ fn the_warning_names_the_archive() {
     );
 }
 
+/// An entry that got a new name and was deleted after that is only deleted.
+#[test]
+fn a_new_name_of_a_deleted_entry_does_not_count() {
+    let (_folder, snapshot) = opened(&top(
+        r#""a":{"size":1,"offset":"0"},"b":{"size":1,"offset":"1"}"#,
+        b"ab",
+    ));
+    let change = changes_to(&snapshot).rename("a", "c").remove("a");
+    let saved = replace(&change).unwrap();
+    assert_eq!(names(&saved.snapshot), ["b"]);
+    assert_eq!(saved.report.entries_removed, 1);
+    assert_eq!(saved.report.entries_renamed, 0);
+}
+
 /// Electron reads the size as an `int`. Such a file is not refused, and the
 /// review of the save says so before anything is written.
 #[test]

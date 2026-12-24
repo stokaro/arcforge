@@ -71,7 +71,11 @@ pub struct Link {
     pub target: String,
     /// How many entries the list has below the link. Old versions of the asar
     /// program wrote them. Electron looks for files where the link leads to
-    /// and never reads these, so they are not among the entries.
+    /// and never reads these, so they are not among the entries. A change
+    /// keeps them with the link: their data stays, and their places in it are
+    /// put right when it moves. When the data of one of them is missing or
+    /// its size or place cannot be read, the archive is
+    /// [read-only](crate::Archive::read_only), as for an entry.
     pub hidden: usize,
 }
 

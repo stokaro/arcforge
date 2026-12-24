@@ -37,10 +37,11 @@ fn print(path: &str) -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 A file with a wrong SHA-256 gives an error, and its last part is not given out
-before that. A file can also lie beside the archive, in the folder
-`app.asar.unpacked`. The list says so (`Data::Unpacked`), and the program opens
-such a file itself and gives it to `Archive::read_unpacked`. The example
-`examples/asar.rs` lists an archive or prints one of its files.
+before that. Each later read of it gives the same error. A file can also lie
+beside the archive, in the folder `app.asar.unpacked`. The list says so
+(`Data::Unpacked`), and the program opens such a file itself and gives it to
+`Archive::read_unpacked`. The example `examples/asar.rs` lists an archive or
+prints one of its files.
 
 ## Change
 
@@ -67,10 +68,14 @@ fn change(old: &[u8]) -> Result<Vec<u8>, arcforge_asar::Error> {
 }
 ```
 
-`plan` checks everything and writes nothing. `verify` compares the new archive
-with the plan and reads all files in it. The order of the list, fields that the
-crate does not know and data that several files share stay as they are. For a new
-archive start with `Archive::empty()`. `plan_with_progress`,
+The function that `write` gets is called once for each new file and is given
+what `add_file` or `replace` was given for it, so that can be an open file too.
+`plan` checks everything and writes nothing. It refuses changes that do not fit
+each other, such as a new path for an entry that is removed. `verify` compares
+the new archive with the plan and reads all files in it. The order of the list,
+fields that the crate does not know and data that several files share stay as
+they are. So do the entries that old archives have below a link, with their
+data. For a new archive start with `Archive::empty()`. `plan_with_progress`,
 `write_with_progress` and `verify_with_progress` take a callback that can show
 the progress and stop the work.
 
@@ -97,6 +102,8 @@ be changed, and `Archive::read_only` says why:
 - An entry with no size, or with a size or place that is no whole number. Only
   this entry is damaged.
 - A file whose data goes on past the end of the archive.
+- An entry like these below a link. Electron does not use what is there, and the
+  crate gives only the number of these entries.
 - A name twice in one folder. Programs use the last one, and the crate gives
   that one and the number of the others.
 - A name or another text that is not Unicode, for example with half of a
@@ -135,7 +142,7 @@ When it changes or creates an archive, version 0.1.0 does not:
   So it did after a file was removed, one renamed, one replaced and a folder
   added in each of them.
 - The fuzz target in the repository opens any bytes, reads all files, changes the
-  archive and compares what was kept. It ran 52 million times and found nothing.
+  archive and compares what was kept. It ran 36 million times and found nothing.
 - What Electron accepts comes from its source and that of Chromium in December
   2026. Older versions were not looked at.
 

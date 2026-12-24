@@ -17,6 +17,7 @@ cargo-fuzz = true
 [dependencies]
 arcforge-asar = { path = ".." }
 libfuzzer-sys = "0.4"
+serde_json = "1"
 
 [[bin]]
 name = "read_and_change"

@@ -169,11 +169,11 @@ pub struct Verified {
 impl<'a, T, R: Read + Seek> Plan<'a, T, R> {
     /// Write the new archive at the place where `output` is.
     ///
-    /// `contents` writes the data of one new file, all of its bytes in any
-    /// number of parts. It is called once for each, in the order in which the
-    /// data is stored. `output` needs [`Seek`] because the checksums of the
-    /// new files are in the list, which comes first and is written again at
-    /// the end.
+    /// `contents` gets the `T` of one new file and writes its data, all of the
+    /// bytes in any number of parts. It is called once for each, in the order
+    /// in which the data is stored. `output` needs [`Seek`] because the
+    /// checksums of the new files are in the list, which comes first and is
+    /// written again at the end.
     ///
     /// Do not write over the file that the archive is read from. Write a new
     /// one, look at it with [`Written::verify`], and put it in the place of
@@ -181,7 +181,7 @@ impl<'a, T, R: Read + Seek> Plan<'a, T, R> {
     pub fn write<W: Write + Seek>(
         self,
         output: W,
-        contents: impl FnMut(&T, &mut dyn Write) -> io::Result<()>,
+        contents: impl FnMut(T, &mut dyn Write) -> io::Result<()>,
     ) -> Result<Written<'a, R>> {
         self.write_with_progress(output, contents, unwatched)
     }
@@ -191,7 +191,7 @@ impl<'a, T, R: Read + Seek> Plan<'a, T, R> {
     pub fn write_with_progress<W: Write + Seek>(
         mut self,
         mut output: W,
-        mut contents: impl FnMut(&T, &mut dyn Write) -> io::Result<()>,
+        mut contents: impl FnMut(T, &mut dyn Write) -> io::Result<()>,
         mut progress: impl FnMut(Progress) -> ControlFlow<()>,
     ) -> Result<Written<'a, R>> {
         let files = (self.ends.len() + self.new.len()) as u64;
@@ -220,7 +220,8 @@ impl<'a, T, R: Read + Seek> Plan<'a, T, R> {
             }
         }
         count.done(self.ends.len() as u64);
-        for file in &self.new {
+        let mut new = HashMap::new();
+        for file in std::mem::take(&mut self.new) {
             let mut target = Target {
                 output: &mut output,
                 data: &mut data,
@@ -230,7 +231,7 @@ impl<'a, T, R: Read + Seek> Plan<'a, T, R> {
                 written: 0,
                 failure: None,
             };
-            let result = contents(&file.contents, &mut target);
+            let result = contents(file.contents, &mut target);
             let Target {
                 sums,
                 written,
@@ -248,6 +249,7 @@ impl<'a, T, R: Read + Seek> Plan<'a, T, R> {
                 });
             }
             self.tree.set(file.item, "integrity", &sums.finish());
+            new.insert(file.item, (file.size, file.executable));
             count.one_more();
             count.report()?;
         }
@@ -264,11 +266,7 @@ impl<'a, T, R: Read + Seek> Plan<'a, T, R> {
         Ok(Written {
             archive: self.archive,
             order: self.tree.walk(),
-            new: self
-                .new
-                .iter()
-                .map(|file| (file.item, (file.size, file.executable)))
-                .collect(),
+            new,
             source: self.source,
             kept: self.kept,
             list_sha256: Sha256::digest(&json).into(),

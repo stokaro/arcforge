@@ -6,7 +6,7 @@ use std::ops::ControlFlow;
 
 use crate::archive::{Archive, EMPTY};
 use crate::entry::{Entry, Kind};
-use crate::error::{Error, Limit, Result, check_name, invalid};
+use crate::error::{Error, Limit, NameProblem, Result, check_name, invalid};
 use crate::header::{Header, Limits, head};
 use crate::list::{self, MAX_PATH, path_too_long};
 use crate::progress::{Count, Phase, Progress, unwatched};
@@ -21,7 +21,12 @@ const MAX_DEPTH: usize = 128;
 /// `T` is what finds the contents of a new file when it is written, such as a
 /// path or the bytes themselves. Indexes are those of the archive that the
 /// changes are for. Paths have `/` between the names, and folders that are
-/// not there yet are made.
+/// not there yet are made. A path with an empty name in it, such as `/a` or
+/// `a//b`, is refused. Only the path of a folder can have one `/` at its end.
+///
+/// An entry can get a new path and new contents together. A second path or
+/// second contents for one entry are refused, and so are both for an entry
+/// that is removed.
 ///
 /// Nothing is checked here. [`Archive::plan`] does that.
 #[derive(Clone, Debug)]
@@ -61,7 +66,7 @@ impl<T> Changes<T> {
 
     /// Take an entry out. For a folder, [`Archive::below`] gives what else
     /// has to go. The change is refused when something stays in it that is
-    /// not moved out.
+    /// not moved out. What the list has below a link goes with the link.
     pub fn remove(&mut self, index: usize) -> &mut Self {
         self.removed.push(index);
         self
@@ -236,6 +241,22 @@ fn stored_name(name: &str) -> Result<&str> {
     }
 }
 
+/// `path`, when no name in it is empty.
+fn checked_path(path: &str) -> Result<&str> {
+    if path.split('/').any(str::is_empty) {
+        return Err(Error::Name {
+            name: String::new(),
+            problem: NameProblem::Empty,
+        });
+    }
+    Ok(path)
+}
+
+/// The same for a folder, whose path can end with a slash.
+fn folder_path(path: &str) -> Result<&str> {
+    checked_path(path.strip_suffix('/').unwrap_or(path))
+}
+
 fn join(folder: &str, name: &str) -> String {
     if folder.is_empty() {
         name.to_owned()
@@ -284,11 +305,24 @@ impl<'a> Editing<'a> {
             archive.check_inside(index)?;
             gone[index + 1] = true;
         }
+        // Two wishes for one entry that do not go together.
+        let clash = |index: usize, what: &str| {
+            let path = archive.path(index).unwrap_or_default();
+            Err(Error::Refused(format!("“{path}” cannot be {what}")))
+        };
         let mut names = HashMap::new();
         for (index, path) in &changes.renamed {
             archive.check_inside(*index)?;
-            if !gone[index + 1] {
-                names.insert(index + 1, path.trim_end_matches('/'));
+            let path = if archive.entries[*index].kind == Kind::Folder {
+                folder_path(path)?
+            } else {
+                checked_path(path)?
+            };
+            if gone[index + 1] {
+                return clash(*index, "both renamed and removed");
+            }
+            if names.insert(index + 1, path).is_some() {
+                return clash(*index, "renamed twice");
             }
         }
         let renamed = self.place(&names, &gone, count)?;
@@ -299,15 +333,15 @@ impl<'a> Editing<'a> {
             archive.check_inside(index)?;
             let entry = &archive.entries[index];
             let item = index + 1;
-            let file = match &entry.kind {
-                Kind::File(file) if !gone[item] && !replaced[item] => file,
-                _ => {
-                    return Err(Error::Refused(format!(
-                        "“{}” cannot be replaced by a file",
-                        entry.name
-                    )));
-                }
+            let Kind::File(file) = &entry.kind else {
+                return clash(index, "replaced by a file");
             };
+            if gone[item] {
+                return clash(index, "both replaced and removed");
+            }
+            if replaced[item] {
+                return clash(index, "replaced twice");
+            }
             replaced[item] = true;
             new.push(NewFile {
                 item,
@@ -320,7 +354,7 @@ impl<'a> Editing<'a> {
             count.report()?;
             match added {
                 Added::Folder(path) => {
-                    self.folder(path.trim_end_matches('/'))?;
+                    self.folder(folder_path(&path)?)?;
                 }
                 Added::File {
                     path,
@@ -328,7 +362,7 @@ impl<'a> Editing<'a> {
                     executable,
                     contents,
                 } => {
-                    let path = path.trim_end_matches('/');
+                    let path = checked_path(&path)?;
                     let (parent, leaf) = path.rsplit_once('/').unwrap_or(("", path));
                     let folder = self.folder(parent)?;
                     self.enter(folder)?;
@@ -352,7 +386,15 @@ impl<'a> Editing<'a> {
         }
 
         let stays = |index: usize| !gone[index + 1] && !replaced[index + 1];
-        let kept = kept(archive, stays);
+        // What is below a link goes where the link goes.
+        let files = files_inside(archive)
+            .map(|(index, file, offset)| (offset, file.size, stays(index)))
+            .chain(
+                tree.hidden()
+                    .iter()
+                    .map(|file| (file.offset, file.size, !gone[file.link])),
+            );
+        let kept = kept(archive.length() - archive.data_start(), files);
         let mut ends = Vec::new();
         for (index, file, offset) in files_inside(archive) {
             if stays(index) {
@@ -364,6 +406,13 @@ impl<'a> Editing<'a> {
             }
         }
         ends.sort_unstable();
+        for index in 0..tree.hidden().len() {
+            let file = &tree.hidden()[index];
+            let place = kept.place(file.offset);
+            if place != file.offset {
+                tree.move_hidden(index, place);
+            }
+        }
         let too_long = |limit| move || Error::Limit(limit);
         let mut at = kept.length;
         for file in &new {
@@ -488,7 +537,8 @@ impl<'a> Editing<'a> {
         Ok(())
     }
 
-    /// The folder at `path`, made when nothing is there.
+    /// The folder at `path`, made when nothing is there. No name in `path` is
+    /// empty, and an empty path is the top.
     fn folder(&mut self, path: &str) -> Result<usize> {
         if path.len() > MAX_PATH {
             return Err(unreadable(path_too_long()));
@@ -497,8 +547,11 @@ impl<'a> Editing<'a> {
             return Err(unreadable(invalid("it has too many folders in each other")));
         }
         let mut folder = TOP;
+        if path.is_empty() {
+            return Ok(folder);
+        }
         let mut at = 0;
-        for name in path.split('/').filter(|name| !name.is_empty()) {
+        for name in path.split('/') {
             at += name.len() + usize::from(at > 0);
             folder = match self.folders.get(&path[..at]) {
                 Some(&folder) => folder,
@@ -548,20 +601,21 @@ fn files_inside(archive: &Archive) -> impl Iterator<Item = (usize, &crate::entry
         })
 }
 
-/// Which data stays when only the files for which `stays` is true do.
-fn kept(archive: &Archive, stays: impl Fn(usize) -> bool) -> Kept {
+/// Which of `length` bytes of data stay. `files` has the offset and the size
+/// of each file, and whether the file stays.
+fn kept(length: u64, files: impl Iterator<Item = (u64, u64, bool)>) -> Kept {
     let mut dead = Vec::new();
     let mut used = Vec::new();
-    for (index, file, offset) in files_inside(archive).filter(|(_, file, _)| file.size > 0) {
+    for (offset, size, stays) in files.filter(|&(_, size, _)| size > 0) {
         // An archive with a file that goes on past its end is read-only.
-        let range = (offset, offset + file.size);
-        if stays(index) {
+        let range = (offset, offset + size);
+        if stays {
             used.push(range);
         } else {
             dead.push(range);
         }
     }
-    Kept::new(archive.length() - archive.data_start(), dead, used)
+    Kept::new(length, dead, used)
 }
 
 type Range = (u64, u64);

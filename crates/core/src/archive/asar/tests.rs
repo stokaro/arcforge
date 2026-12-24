@@ -158,6 +158,13 @@ fn entries_below_a_link_are_left_out_and_counted() {
     );
     let (_folder, snapshot) = opened(&bytes);
     assert_eq!(names(&snapshot), ["l", "x"]);
+    // The data of a file below a link is not that of no file.
+    let bytes = top(
+        r#""l":{"files":{"a":{"size":1,"offset":"0"}},"link":"x"},"x":{"size":1,"offset":"1"}"#,
+        b"ax",
+    );
+    let (_folder, snapshot) = opened(&bytes);
+    assert_eq!(snapshot.warnings, Vec::<String>::new());
 }
 
 #[test]

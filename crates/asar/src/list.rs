@@ -4,7 +4,7 @@ use std::fmt;
 
 use serde::Deserialize;
 use serde::de::value::MapAccessDeserializer;
-use serde::de::{DeserializeSeed, Error as _, IgnoredAny, MapAccess, Visitor};
+use serde::de::{DeserializeSeed, Error as _, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
 use crate::entry::{Checksum, ChecksumProblem, Entry, EntryProblem, File, Kind, Link, Sha256Sums};
 use crate::error::{Error, Limit, Result, invalid};
@@ -27,6 +27,16 @@ pub(crate) struct Listing {
     pub unicode: bool,
     /// Whether a folder has a name twice.
     pub repeated: bool,
+    pub hidden: Hidden,
+}
+
+/// The files below links, which are no entries.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Hidden {
+    /// Whether one of them is damaged.
+    pub damaged: bool,
+    /// Where the last of their data ends, from the start of the data.
+    pub end: u64,
 }
 
 pub(crate) fn path_too_long() -> Error {
@@ -39,6 +49,7 @@ pub(crate) fn parse(json: &[u8], limits: &Limits, count: &mut Count<'_, '_>) -> 
         entries: Vec::new(),
         overridden: Vec::new(),
         unicode: true,
+        hidden: Hidden::default(),
         paths: 0,
         most_paths: (json.len() as u64)
             .saturating_mul(PATHS_PER_LIST)
@@ -68,6 +79,7 @@ struct Build<'a, 'b, 'c> {
     /// Entries that a later one with the same name replaces.
     overridden: Vec<u32>,
     unicode: bool,
+    hidden: Hidden,
     /// The bytes that the paths of all entries take.
     paths: u64,
     most_paths: u64,
@@ -133,6 +145,27 @@ impl Build<'_, '_, '_> {
         }
     }
 
+    /// Leave out what was added since there were `entries` entries and
+    /// `overridden` overridden ones, all of it below one link. Returns how
+    /// many entries the list has there.
+    fn hide(&mut self, entries: usize, overridden: usize) -> usize {
+        self.overridden.truncate(overridden);
+        let mut count = 0;
+        for entry in self.entries.drain(entries..) {
+            count += 1;
+            match entry.kind {
+                _ if entry.problem.is_some() => self.hidden.damaged = true,
+                Kind::File(File { size, offset, .. }) if !entry.unpacked => {
+                    let end = offset.unwrap_or(0).saturating_add(size);
+                    self.hidden.end = self.hidden.end.max(end);
+                }
+                Kind::Link(link) => count += link.hidden,
+                _ => {}
+            }
+        }
+        count
+    }
+
     /// Leave out the overridden entries with all that is in them.
     fn finish(self) -> Listing {
         let mut entries = self.entries;
@@ -158,10 +191,13 @@ impl Build<'_, '_, '_> {
                 !gone
             });
         }
+        // A vector that grew can have room for twice as many.
+        entries.shrink_to_fit();
         Listing {
             entries,
             unicode: self.unicode,
             repeated,
+            hidden: self.hidden,
         }
     }
 }
@@ -266,6 +302,7 @@ impl<'de> Visitor<'de> for Value<'_, '_, '_, '_> {
     }
 
     fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<(), M::Error> {
+        let overridden = self.build.overridden.len();
         let mut folder = false;
         let mut link: Option<Text> = None;
         let mut size = None;
@@ -314,9 +351,7 @@ impl<'de> Visitor<'de> for Value<'_, '_, '_, '_> {
         let build = self.build;
         let mut problem = None;
         let kind = if let Some(link) = link {
-            let hidden = build.entries.len() - next as usize;
-            build.entries.truncate(next as usize);
-            build.overridden.retain(|&index| index < next);
+            let hidden = build.hide(next as usize, overridden);
             build.unicode &= link.raw.is_none();
             Kind::Link(Link {
                 target: link.text,
@@ -437,13 +472,18 @@ impl<'de> Deserialize<'de> for Number {
     }
 }
 
+/// The number that `json`, the value of a size or an offset, says.
+pub(crate) fn number(json: &str) -> Option<u64> {
+    serde_json::from_str::<Option<Number>>(json).ok()??.0
+}
+
 #[derive(Deserialize)]
 struct Integrity {
     algorithm: String,
     hash: Option<Hash>,
     #[serde(rename = "blockSize")]
     block_size: Option<u64>,
-    blocks: Option<Vec<Hash>>,
+    blocks: Option<Blocks>,
 }
 
 /// A SHA-256 in hexadecimal digits, or `None` for any other text.
@@ -478,6 +518,37 @@ impl<'de> Deserialize<'de> for Hash {
     }
 }
 
+/// The checksums of the blocks. When one of them is no SHA-256, none is kept.
+/// A wrong one can be shorter than the space that it would take.
+struct Blocks(Option<Vec<[u8; 32]>>);
+
+impl<'de> Deserialize<'de> for Blocks {
+    fn deserialize<D: serde::Deserializer<'de>>(json: D) -> Result<Self, D::Error> {
+        struct Hashes;
+        impl<'de> Visitor<'de> for Hashes {
+            type Value = Blocks;
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("the checksums of the blocks")
+            }
+            fn visit_seq<S: SeqAccess<'de>>(self, mut list: S) -> Result<Blocks, S::Error> {
+                // Most files have one block.
+                let mut blocks = Some(Vec::with_capacity(1));
+                while let Some(Hash(hash)) = list.next_element()? {
+                    match (&mut blocks, hash) {
+                        (Some(blocks), Some(hash)) => blocks.push(hash),
+                        _ => blocks = None,
+                    }
+                }
+                if let Some(blocks) = &mut blocks {
+                    blocks.shrink_to_fit();
+                }
+                Ok(Blocks(blocks))
+            }
+        }
+        json.deserialize_seq(Hashes)
+    }
+}
+
 impl Integrity {
     fn checksum(self) -> Checksum {
         if !self.algorithm.eq_ignore_ascii_case("SHA256") {
@@ -488,10 +559,7 @@ impl Integrity {
         };
         let Some(blocks) = self
             .blocks
-            .unwrap_or_default()
-            .into_iter()
-            .map(|hash| hash.0)
-            .collect::<Option<Vec<_>>>()
+            .map_or_else(|| Some(Vec::new()), |blocks| blocks.0)
         else {
             return Checksum::Invalid(ChecksumProblem::Block);
         };

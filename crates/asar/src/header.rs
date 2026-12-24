@@ -21,7 +21,9 @@ use crate::error::{Error, Limit, Result, invalid};
 const LENGTHS: usize = 16;
 
 /// How much an archive may need when it is opened. Each entry takes about a
-/// hundred bytes of memory and more for its name and its checksums.
+/// hundred bytes of memory. Its name, its target and its checksums take no
+/// more than in the list, or up to four times as much for text that is not
+/// Unicode. Opening takes the list and about twice all that for a moment.
 ///
 /// ```
 /// let limits = arcforge_asar::Limits::default().with_max_entries(10_000);
