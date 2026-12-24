@@ -1671,6 +1671,7 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
         "mht",
         "mbox",
         "tnef",
+        "tbb",
         "binhex",
         "macbinary",
         "applesingle",

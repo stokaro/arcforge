@@ -9,6 +9,8 @@
     python3 generate.py tests OUT                    the fixtures of ArcForge
                                                      itself, tests/fixtures/
                                                      outlook
+    python3 generate.py thebat OUT                   the message base in
+                                                     tests/fixtures/thebat
 
 PST structures follow [MS-PST]; section numbers are in the comments. The
 4 KiB-page OST layout is not in [MS-PST]; it follows the facts listed in
@@ -799,10 +801,20 @@ MAILS = [
 ]  # fmt: skip
 
 
-def tbb():
+# What ArcForge's tests read besides: colors, priorities, a subject with a
+# slash, and a message whose attachment is not in it.
+MORE_MAILS = [
+    (0x42, b"From: Sender Example <sender@example.com>\r\nSubject: Meeting 24/12\r\n\r\nFlagged and high.\r\n", 3, 5),
+    (0x10, b"From: sender@example.com\r\nSubject: Plan\r\nDate: Thu, 18 Jan 2024 09:30:00 +0200\r\n\r\nIts file is kept elsewhere.\r\n",
+     0, 0x100000000 - 5),
+]  # fmt: skip
+
+
+def tbb(mails=MAILS):
     out = struct.pack("<II", 0x19790620, 3080).ljust(3080, b"\0")
-    for n, (flags, mail) in enumerate(MAILS):
-        out += struct.pack("<12I", 0x19700921, 48, 0, 1705478400 + n, n + 1, flags, 0, 0, 0, len(mail), 0, 0)
+    for n, (flags, mail, *more) in enumerate(mails):
+        color, priority = more or (0, 0)
+        out += struct.pack("<12I", 0x19700921, 48, 0, 1705478400 + n, n + 1, flags, 0, color, priority, len(mail), 0, 0)
         out += mail
     return out
 
@@ -863,6 +875,8 @@ def main(args):
         return large(args[1], int(args[2]), int(args[3]))
     if args[0] == "tests":
         return tests(pathlib.Path(args[1]))
+    if args[0] == "thebat":
+        return pathlib.Path(args[1], "messages.tbb").write_bytes(tbb(MAILS + MORE_MAILS))
     everything = args[0] == "all"
     out = pathlib.Path(args[1] if len(args) > 1 else HERE / "fixtures")
     out.mkdir(parents=True, exist_ok=True)

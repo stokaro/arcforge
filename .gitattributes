@@ -36,6 +36,7 @@ crates/core/src/archive/passphrase/eff_large_wordlist.txt -whitespace
 # Keep the mail fixtures byte for byte: CRLF lines and trailing spaces are
 # part of what the tests read.
 tests/fixtures/mail/** -text -whitespace
+tests/fixtures/thebat/*.tbb binary
 
 # Keep the Mac fixtures as the tools of macOS wrote them.
 tests/fixtures/mac-files/** -text -whitespace

@@ -316,7 +316,7 @@ pub const PROVIDERS: &[ProviderRecord] = &[
             },
         ],
         targets: SIX_TARGETS,
-        entry_point: "registered: a mail header block, a mailbox From line, the TNEF signature, or a .eml, .mht or .mbox name",
+        entry_point: "registered: a mail header block, a mailbox From line, the signature of a TNEF stream or a message base of The Bat!, or a .eml, .mht, .mbox or .tbb name",
     },
     ProviderRecord {
         id: MAC_PROVIDER,
@@ -2170,7 +2170,7 @@ const MAIL_OPERATIONS: &[OperationRecord] = &[
         O::Detect,
         S::Partial,
         MAIL_PROVIDER,
-        "A header block with a field only mail has, a mailbox From line followed by a header, or the TNEF signature. A .eml, .mht or .mbox name opens a file whose first line is a header field.",
+        "A header block with a field only mail has, a mailbox From line followed by a header, or the signature of a TNEF stream or a message base of The Bat!. A .eml, .mht or .mbox name opens a file whose first line is a header field.",
     ),
     offered(
         O::List,
@@ -5524,14 +5524,20 @@ pub const RECORDS: &[FormatRecord] = &[
         pending: &[],
         boundary: "Files of Outlook 2013 and later, with pages of 4 KiB. Microsoft does not document this layout. Compared with libpff on three files that Outlook wrote. A file that Windows Information Protection encrypts is refused by name. See [Outlook files](outlook.md).",
     },
-    pending(
-        "tbb",
-        "The Bat! TBB message base",
-        35,
-        &[],
-        &[6],
-        "Holds the messages as they were received; not an MBox. Read in a prototype without its index. Encrypted bases have no sample. See [mailboxes](research/mailboxes.md).",
-    ),
+    FormatRecord {
+        id: "tbb",
+        label: "The Bat! message base",
+        matrix_row: MATRIX_ROWS[35],
+        further_matrix_rows: &[],
+        aliases: &["the bat", "messages.tbb"],
+        extensions: &[],
+        provider: Some(MAIL_PROVIDER),
+        operations: MAIL_OPERATIONS,
+        features: MAIL_FEATURES,
+        codecs: MIME_CODECS,
+        pending: &[],
+        boundary: "Messages as they were received, deleted ones too, without the index of the base. Compared with TheBat::Read_TBB on a generated base and two that The Bat! wrote. An encrypted base is refused, because no description of one is public. ArcForge registers no file type. See [Mail](mail.md#message-bases-of-the-bat-1044).",
+    },
     FormatRecord {
         id: "tnef",
         label: "TNEF winmail.dat",
@@ -6918,6 +6924,7 @@ pub(super) const SHARED_EXTENSIONS: &[(&str, &[&str])] = &[
     ("unity", &["unity3d", "assetbundle"]),
     ("pst", &["pst"]),
     ("ost", &["ost"]),
+    ("tbb", &["tbb"]),
 ];
 
 /// The native preview host adapters of epic #13. What has been checked of

@@ -39,6 +39,7 @@ python3 generate.py fixtures                    # the committed files
 python3 generate.py all OUT                     # 4 layouts x 3 encodings
 python3 generate.py large OUT.pst 100000 1000000
 python3 generate.py tests ../../tests/fixtures/outlook  # what ArcForge's tests read
+python3 generate.py thebat ../../tests/fixtures/thebat  # the same for The Bat!; thebat.pl writes its manifest
 ```
 
 | File | Layout |

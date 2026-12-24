@@ -3,6 +3,7 @@
 //! read, each part against what those readers decoded, as recorded in
 //! tests/fixtures/mail/manifest.txt.
 mod rtf;
+mod tbb;
 
 use super::*;
 use sha2::{Digest, Sha256};

@@ -31,7 +31,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `wim-rs` | 0.2.0-dev | native Rust | bundled | `sha1 0.11.0`, `quick-xml 0.41.0` | all six release targets | registered: opening a file whose first bytes are the MSWIM signature |
 | `disk-images-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6` | all six release targets | registered: checked disk signatures and an explicit raw disk view |
 | `object-views-rs` | 0.2.0-dev | native Rust | bundled | `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz) | all six release targets | registered: object headers, game resource directories, Intel HEX lines and UEFI file or volume headers, or explicit PDF attachments |
-| `mail-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `encoding_rs 0.8.44`, `jiff 1.0.3` | all six release targets | registered: a mail header block, a mailbox From line, the TNEF signature, or a .eml, .mht or .mbox name |
+| `mail-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `encoding_rs 0.8.44`, `jiff 1.0.3` | all six release targets | registered: a mail header block, a mailbox From line, the signature of a TNEF stream or a message base of The Bat!, or a .eml, .mht, .mbox or .tbb name |
 | `mac-files-rs` | 0.2.0-dev | native Rust | bundled | `jiff 1.0.3` | all six release targets | registered: the BinHex line, the AppleSingle or AppleDouble signature, a MacBinary header, or a .hqx name |
 | `stuffit-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `crc32fast 1.5.6`, `jiff 1.0.3` | all six release targets | registered: the signatures of StuffIt 1.5 to 4.5 and of StuffIt 5 to 7 at the start of the supplied file or archive entry |
 | `compound-rs` | 0.2.0-dev | native Rust | bundled | none | all six release targets | registered: the eight-byte compound file signature and a checked sector layout |
@@ -2458,7 +2458,7 @@ Epic #6 row: MIME/EML/MHT/MBox. Provider: `mail-rs`. Also: mime, rfc822, message
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
-| detect | partial |  | A header block with a field only mail has, a mailbox From line followed by a header, or the TNEF signature. A .eml, .mht or .mbox name opens a file whose first line is a header field. |
+| detect | partial |  | A header block with a field only mail has, a mailbox From line followed by a header, or the signature of a TNEF stream or a message base of The Bat!. A .eml, .mht or .mbox name opens a file whose first line is a header field. |
 | list | partial |  | Every part of every message, numbered as IMAP numbers them. An attached message and each message of a mailbox are a raw .eml beside a folder of their parts. Names come from the part, or from the type when it has none, and are numbered when they repeat. |
 | metadata | partial |  | Content type, charset, transfer encoding, disposition, stored name, Content-ID, Content-Location and positions; sender, recipients, date, subject and Message-ID of each message. No signature is checked. |
 | read_stream | partial |  | Decode base64, quoted-printable and x-uuencode while reading. Nothing is rendered or fetched. |
@@ -2491,7 +2491,7 @@ Epic #6 row: MIME/EML/MHT/MBox. Provider: `mail-rs`. Pages saved as multipart/re
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
-| detect | partial |  | A header block with a field only mail has, a mailbox From line followed by a header, or the TNEF signature. A .eml, .mht or .mbox name opens a file whose first line is a header field. |
+| detect | partial |  | A header block with a field only mail has, a mailbox From line followed by a header, or the signature of a TNEF stream or a message base of The Bat!. A .eml, .mht or .mbox name opens a file whose first line is a header field. |
 | list | partial |  | Every part of every message, numbered as IMAP numbers them. An attached message and each message of a mailbox are a raw .eml beside a folder of their parts. Names come from the part, or from the type when it has none, and are numbered when they repeat. |
 | metadata | partial |  | Content type, charset, transfer encoding, disposition, stored name, Content-ID, Content-Location and positions; sender, recipients, date, subject and Message-ID of each message. No signature is checked. |
 | read_stream | partial |  | Decode base64, quoted-printable and x-uuencode while reading. Nothing is rendered or fetched. |
@@ -2524,7 +2524,7 @@ Epic #6 row: MIME/EML/MHT/MBox. Provider: `mail-rs`. Also: mailbox. mboxo and mb
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
-| detect | partial |  | A header block with a field only mail has, a mailbox From line followed by a header, or the TNEF signature. A .eml, .mht or .mbox name opens a file whose first line is a header field. |
+| detect | partial |  | A header block with a field only mail has, a mailbox From line followed by a header, or the signature of a TNEF stream or a message base of The Bat!. A .eml, .mht or .mbox name opens a file whose first line is a header field. |
 | list | partial |  | Every part of every message, numbered as IMAP numbers them. An attached message and each message of a mailbox are a raw .eml beside a folder of their parts. Names come from the part, or from the type when it has none, and are numbered when they repeat. |
 | metadata | partial |  | Content type, charset, transfer encoding, disposition, stored name, Content-ID, Content-Location and positions; sender, recipients, date, subject and Message-ID of each message. No signature is checked. |
 | read_stream | partial |  | Decode base64, quoted-printable and x-uuencode while reading. Nothing is rendered or fetched. |
@@ -2676,13 +2676,46 @@ Epic #6 row: PST/OST. Provider: `outlook-rs`. Also: ost 4k. Files of Outlook 201
 | zlib | partial | unsupported |  | Packed blocks. One that does not unpack to its recorded size is refused. |
 | LZFu | partial | unsupported |  | The RTF of a message, with its recorded size and CRC-32. |
 
+### The Bat! message base (`tbb`)
+
+Epic #6 row: TBB/TNEF-winmail.dat. Provider: `mail-rs`. Also: the bat, messages.tbb. Messages as they were received, deleted ones too, without the index of the base. Compared with TheBat::Read_TBB on a generated base and two that The Bat! wrote. An encrypted base is refused, because no description of one is public. ArcForge registers no file type. See [Mail](mail.md#message-bases-of-the-bat-1044).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | A header block with a field only mail has, a mailbox From line followed by a header, or the signature of a TNEF stream or a message base of The Bat!. A .eml, .mht or .mbox name opens a file whose first line is a header field. |
+| list | partial |  | Every part of every message, numbered as IMAP numbers them. An attached message and each message of a mailbox are a raw .eml beside a folder of their parts. Names come from the part, or from the type when it has none, and are numbered when they repeat. |
+| metadata | partial |  | Content type, charset, transfer encoding, disposition, stored name, Content-ID, Content-Location and positions; sender, recipients, date, subject and Message-ID of each message. No signature is checked. |
+| read_stream | partial |  | Decode base64, quoted-printable and x-uuencode while reading. Nothing is rendered or fetched. |
+| raw_extract | partial |  | Write each part's decoded bytes and each attached message as stored. |
+| transformed_export | unsupported |  | Parts are exported as their transfer encoding decodes them; no other conversion. |
+| test | partial |  | Read every part to its end. TNEF attribute checksums are checked on open; MIME has no checksums. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | S/MIME and PGP parts are listed as stored; nothing is decrypted. |
+| header_encryption | unsupported |  | Mail has no header password. |
+| solid_streams | unsupported |  | Each part is read on its own. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Extraction keeps the part names and data. The message date shows in the listing but is not written to the files. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | 7bit, 8bit and binary parts, and attached messages, as stored. |
+| base64 | partial | unsupported |  | Characters outside the alphabet are skipped, as RFC 2045 says. |
+| quoted-printable | partial | unsupported |  | Codes, soft line breaks and trailing blanks as RFC 2045 decodes them; line breaks stay as stored. |
+| x-uuencode | partial | unsupported |  | The lines between begin and end, as Python's email package reads them. |
+
 ### TNEF winmail.dat (`tnef`)
 
 Epic #6 row: TBB/TNEF-winmail.dat. Provider: `mail-rs`. Also: winmail.dat, ms-tnef. Message and attachment attributes with their checksums. Read the plain text and RTF bodies separately and use attachment properties for names, types and IDs. See [Mail](mail.md).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
-| detect | partial |  | A header block with a field only mail has, a mailbox From line followed by a header, or the TNEF signature. A .eml, .mht or .mbox name opens a file whose first line is a header field. |
+| detect | partial |  | A header block with a field only mail has, a mailbox From line followed by a header, or the signature of a TNEF stream or a message base of The Bat!. A .eml, .mht or .mbox name opens a file whose first line is a header field. |
 | list | partial |  | Every part of every message, numbered as IMAP numbers them. An attached message and each message of a mailbox are a raw .eml beside a folder of their parts. Names come from the part, or from the type when it has none, and are numbered when they repeat. |
 | metadata | partial |  | Content type, charset, transfer encoding, disposition, stored name, Content-ID, Content-Location and positions; sender, recipients, date, subject and Message-ID of each message. No signature is checked. |
 | read_stream | partial |  | Decode base64, quoted-printable and x-uuencode while reading. Nothing is rendered or fetched. |
@@ -3331,7 +3364,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | Setup Factory installer (`setup-factory`) | Wise/Setup Factory/CreateInstall/Gentee/VISE |  | #6 | Versions 8 to 10 share a layout that was read from one installer, which is not enough evidence. Versions 3.1 to 7 have no sample. See [installers](research/installers.md). |
 | Installer VISE (`vise`) | Wise/Setup Factory/CreateInstall/Gentee/VISE |  | #6 | Two open programs agree on two Mac installers; ArcForge has no reader yet. Installers for Windows have no sample. See [installers](research/installers.md). |
 | Xen virtual appliance (`xva`) | Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA | xva | #6 | The TAR members are readable separately. Combining chunk sequences into verified virtual disks remains pending. |
-| The Bat! TBB message base (`tbb`) | TBB/TNEF-winmail.dat |  | #6 | Holds the messages as they were received; not an MBox. Read in a prototype without its index. Encrypted bases have no sample. See [mailboxes](research/mailboxes.md). |
 | Program database (`pdb`) | PDB/MSF/MSFZ | msf | #6 | MSF 7.00 and 2.00 were read in a prototype; the 2.00 evidence is a converted file. A source path and its checksum are not the source file. See [PDF, PDB, SWF and FLV](research/documents-debug-media.md). |
 | Portable program database (`portable-pdb`) | PDB/MSF/MSFZ |  | #6 | .NET metadata, not MSF. Read in a prototype, alone and out of a program. See [PDF, PDB, SWF and FLV](research/documents-debug-media.md). |
 | Compressed program database (`msfz`) | PDB/MSF/MSFZ |  | #6 | MSFZ 0 is experimental by its own specification, and no file written by a Microsoft tool was found. See [PDF, PDB, SWF and FLV](research/documents-debug-media.md). |

@@ -157,7 +157,7 @@ prototype 16 and 3. Production should show the rest in a folder of its own
 ### RTF
 
 In the sample stores the recorded size and CRC-32 of every packed RTF stream are
-right. Eight stored (`MELA`) streams of `passwordprotectedPST.pst` have the size of
+right. Thirteen stored (`MELA`) streams of `passwordprotectedPST.pst` have the size of
 the whole stream where [MS-OXRTFCP] wants the size of the RTF. Their RTF is
 complete, so ArcForge reads it; libpff 20180714 does not. The same version of libpff
 writes one zero byte after unpacked RTF.
@@ -347,7 +347,8 @@ reading only. The GUI shows the folder tree and the CLI uses the same entries in
 4. **Decompress the RTF body in PST and OST.** Done with the streaming LZFu
    decoder that [Mail](../mail.md) uses for winmail.dat. HTML and plain text are
    taken out of RTF that was made from them.
-5. **Browse and extract The Bat! message bases.** `0001 Subject.eml` raw plus its
+5. **Browse and extract The Bat! message bases.** Done, see [Mail](../mail.md).
+   `0001 Subject.eml` raw plus its
    parts, deleted flag and received time in Info. Uses the mbox listing. Tests:
    `messages.tbb`, the two damage cases, a generated base above 4 GB.
 6. **Collect missing mailbox samples.** ANSI PST from a real Outlook, a cyclic PST,

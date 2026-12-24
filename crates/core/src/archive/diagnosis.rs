@@ -619,6 +619,7 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "MHTML web archive" => "mht",
         "mailbox" => "mbox",
         "TNEF winmail.dat" => "tnef",
+        "The Bat! message base" => "tbb",
         "Outlook" => "pst",
         "BinHex" => "binhex",
         "MacBinary" => "macbinary",
@@ -745,7 +746,16 @@ fn classify(found: Found, error: &ArchiveError) -> OpenFailure {
         Content::Other(content) => OpenFailure::NotArchive {
             content: Some(content),
         },
-        Content::Unknown => OpenFailure::NotArchive { content: None },
+        Content::Unknown => match error {
+            // A reader took the file by its name and says why it cannot read
+            // it, as for an encrypted base of The Bat!.
+            ArchiveError::Unsupported(reason) if *error != super::registry::unrecognized() => {
+                OpenFailure::Other {
+                    reason: capitalized(reason),
+                }
+            }
+            _ => OpenFailure::NotArchive { content: None },
+        },
     }
 }
 
@@ -1264,7 +1274,7 @@ mod tests {
                 | "ext4" | "hfs" | "hfsplus" | "hfsx" | "apfs" | "apfs-snapshots" | "vdi"
                 | "vhd" | "vhdx" | "vmdk" | "qcow" | "qcow2" | "dmg" | "cramfs" | "squashfs"
                 | "iso9660" | "udf" | "cue" | "nrg" | "mds" | "isz" => "disk images",
-                "eml" | "mht" | "mbox" | "tnef" => "saved mail and mailboxes",
+                "eml" | "mht" | "mbox" | "tnef" | "tbb" => "saved mail and mailboxes",
                 "pst" | "pst-ansi" | "ost" | "ost-2013" => "Outlook PST and OST files",
                 "binhex" | "macbinary" | "applesingle" | "appledouble" => "classic Mac files",
                 "lha" => "LHA and LZH archives",

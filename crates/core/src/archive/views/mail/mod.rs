@@ -1,5 +1,6 @@
 //! Saved mail: a message (EML), a web page saved as MHTML, a mailbox
-//! (MBox) and Outlook's TNEF `winmail.dat`. Each part of a message is an
+//! (MBox), a message base of The Bat! and Outlook's TNEF `winmail.dat`.
+//! Each part of a message is an
 //! entry that reads its bytes from the source and decodes base64 or
 //! quoted-printable as it is read. An attached message is listed as its
 //! raw `.eml` beside a folder with its parts; a mailbox lists every message
@@ -8,6 +9,7 @@
 mod header;
 mod mime;
 mod rtf;
+mod tbb;
 mod tnef;
 mod transfer;
 
@@ -33,6 +35,7 @@ pub(in crate::archive) const EML: &str = "eml";
 pub(in crate::archive) const MHT: &str = "mht";
 pub(in crate::archive) const MBOX: &str = "mbox";
 pub(in crate::archive) const TNEF: &str = "tnef";
+pub(in crate::archive) const TBB: &str = "tbb";
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
@@ -79,6 +82,7 @@ impl MailProvider {
                 variant(MHT, "MHTML web archive", &mime),
                 variant(MBOX, "Mailbox", &mime),
                 variant(TNEF, "TNEF winmail.dat", &["stored", "LZFu"]),
+                variant(TBB, "The Bat! message base", &mime),
             ],
         }
     }
@@ -96,6 +100,9 @@ fn variant(name: &str, prefix: &[u8]) -> Option<&'static str> {
     if prefix.starts_with(&tnef::SIGNATURE) {
         return Some(TNEF);
     }
+    if tbb::is_base(prefix) {
+        return Some(TBB);
+    }
     if mime::looks_like_mailbox(prefix) {
         return Some(MBOX);
     }
@@ -109,6 +116,7 @@ fn variant(name: &str, prefix: &[u8]) -> Option<&'static str> {
 pub(in crate::archive) fn label(prefix: &[u8]) -> Option<&'static str> {
     variant("", prefix).map(|format| match format {
         TNEF => "TNEF winmail.dat",
+        TBB => "The Bat! message base",
         MBOX => "mailbox",
         MHT => "MHTML web archive",
         _ => "email message",
@@ -148,6 +156,9 @@ impl ArchiveProvider for MailProvider {
         match extension(name).as_str() {
             "eml" | "mht" | "mhtml" => starts_with_field(prefix),
             "mbox" | "mbx" => prefix.starts_with(b"From "),
+            // An encrypted base has no known signature, and opening it says
+            // so.
+            "tbb" => true,
             _ => false,
         }
     }
@@ -155,6 +166,7 @@ impl ArchiveProvider for MailProvider {
         variant(name, prefix)
             .or_else(|| match extension(name).as_str() {
                 "mbox" | "mbx" => Some(MBOX),
+                "tbb" => Some(TBB),
                 _ => Some(message_variant(name, prefix)),
             })
             .map(Into::into)
@@ -204,6 +216,7 @@ impl ArchiveProvider for MailProvider {
                 MailProvider.recognizes_name(&name, &prefix).then(|| {
                     match extension(&name).as_str() {
                         "mbox" | "mbx" => MBOX,
+                        "tbb" => TBB,
                         _ => message_variant(&name, &prefix),
                     }
                 })
@@ -217,6 +230,7 @@ impl ArchiveProvider for MailProvider {
         match format {
             TNEF => tnef::read(&mut layout, whole, "")?,
             MBOX => mailbox(&mut layout, whole)?,
+            TBB => tbb::read(&mut layout, whole)?,
             _ => message(&mut layout, whole)?,
         }
         ix.finish(marked, format)
@@ -668,6 +682,43 @@ impl Layout<'_, '_> {
         self.walk(inner, &inner_message, number, true)
     }
 
+    /// A message of a list: its raw `.eml`, and a folder with its parts.
+    /// `received` is its date when the message has none, and `entity` is
+    /// `None` for a message without a byte. Returns the folder's name.
+    fn listed(
+        &mut self,
+        stem: &str,
+        span: Span,
+        entity: Option<&Entity>,
+        mut details: Vec<FormatDetail>,
+        problems: &[String],
+        received: Option<i64>,
+    ) -> Result<String, ArchiveError> {
+        let folder = self.folder_for("", stem);
+        if let Some(entity) = entity {
+            message_details(&mut details, &entity.headers);
+        }
+        let date = entity.and_then(|entity| date(&entity.headers)).or(received);
+        let file = format!("{folder}.eml");
+        let root = Message { folder: "", date };
+        self.add(
+            &root,
+            &file,
+            file.as_bytes(),
+            Piece::Source(span),
+            details,
+            problems,
+        )?;
+        if let Some(entity) = entity {
+            let parts = Message {
+                folder: &folder,
+                date,
+            };
+            self.walk(entity, &parts, "", true)?;
+        }
+        Ok(folder)
+    }
+
     /// A folder in `parent` named `stem` that no entry takes, with
     /// `stem.eml` beside it free too.
     fn folder_for(&mut self, parent: &str, stem: &str) -> String {
@@ -765,35 +816,16 @@ fn mailbox(layout: &mut Layout<'_, '_>, whole: Span) -> Result<(), ArchiveError>
         let number = index + 1;
         let subject = entity.headers.text("subject").unwrap_or_default();
         let stem = message_name(number, width, &subject);
-        let folder = layout.folder_for("", &stem);
         let span = Span {
             at: *start,
             len: entity.end - start,
         };
-        let mut details = vec![
+        let details = vec![
             FormatDetail::new("Message", number.to_string()),
             FormatDetail::new("Envelope", header::lossy(envelope)),
             FormatDetail::new("Message at", start.to_string()),
         ];
-        message_details(&mut details, &entity.headers);
-        let msg = Message {
-            folder: &folder,
-            date: date(&entity.headers),
-        };
-        let file = format!("{folder}.eml");
-        let root = Message {
-            folder: "",
-            date: msg.date,
-        };
-        layout.add(
-            &root,
-            &file,
-            file.as_bytes(),
-            Piece::Source(span),
-            details,
-            &[],
-        )?;
-        layout.walk(entity, &msg, "", true)?;
+        layout.listed(&stem, span, Some(entity), details, &[], None)?;
     }
     Ok(())
 }

@@ -747,6 +747,9 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/mail/winmail.dat" => {
             include_bytes!("../../../tests/fixtures/mail/winmail.dat")
         }
+        "tests/fixtures/thebat/messages.tbb" => {
+            include_bytes!("../../../tests/fixtures/thebat/messages.tbb")
+        }
         "tests/fixtures/libarchive-lha/test_read_format_lha_header0.lzh" => {
             include_bytes!(
                 "../../../tests/fixtures/libarchive-lha/test_read_format_lha_header0.lzh"

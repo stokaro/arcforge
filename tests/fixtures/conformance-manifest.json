@@ -1244,6 +1244,31 @@
       "test": "unverified"
     },
     {
+      "id": "tbb/messages",
+      "provider": "mail-rs",
+      "format": "tbb",
+      "source": "tests/fixtures/thebat/messages.tbb",
+      "name": "messages.tbb",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/mailboxes/generate.py"},
+      "input_sha256": "d50a6a5f20860f7a21ba7ffd6103f9ce1e46f4d6a102b6e7d4edce0aa013ddfc",
+      "expected_by": {"name": "TheBat::Read_TBB and CPython email", "version": "0.02, 3.15.2"},
+      "entries": [
+        {"id": 0, "path": "0001 Plan.eml", "kind": "file", "size": 184, "sha256": "782c6d3970e0741cfadb654fd6b8882d6eee9577855671a944a4fd50afb27438"},
+        {"id": 1, "path": "0001 Plan/Message.txt", "kind": "file", "size": 28, "sha256": "e828434468cb36fc1ce162dfd16a63e0ca396a5783c1b9c4454abf0231eb0219"},
+        {"id": 2, "path": "0002 Deleted.eml", "kind": "file", "size": 84, "sha256": "936ee9ef6f2daaa7c31159803ce497e56c9aa9f9e9cef35702a2b1719662f8c6"},
+        {"id": 3, "path": "0002 Deleted/Message.txt", "kind": "file", "size": 21, "sha256": "bd052085c2b8a1f7fe7ad7d9f71d8df07f1bdb50ae3b4702358647a2fb91830c"},
+        {"id": 4, "path": "0003 Отчёт.eml", "kind": "file", "size": 311, "sha256": "16eaffad18a52e5ee2bf0b87a3a227bbbe6b9766a8b6a54432ad4180c3e233f2"},
+        {"id": 5, "path": "0003 Отчёт/Message.txt", "kind": "file", "size": 13, "sha256": "df745e15029eba7db1b3927f469a01e04452738ee9b50d424a9cc9343b75162f"},
+        {"id": 6, "path": "0003 Отчёт/data.bin", "kind": "file", "size": 16, "sha256": "be45cb2605bf36bebde684841a28f0fd43c69850a3dce5fedba69928ee3a8991"},
+        {"id": 7, "path": "0004.eml", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 8, "path": "0005 Meeting 24_12.eml", "kind": "file", "size": 88, "sha256": "9513a562ffa47a47b0ec21447c915f11b906e4cf15d2ad3c55c64af3d1897aba"},
+        {"id": 9, "path": "0005 Meeting 24_12/Message.txt", "kind": "file", "size": 19, "sha256": "8f22c489809631e9635b2abeccff4fe71645e3c6263870389f2f78fb658b42de"},
+        {"id": 10, "path": "0006 Plan.eml", "kind": "file", "size": 111, "sha256": "077c9c19012250fcb2f37dfa3114cc69bfd40f562c1e19e402dfef4305a57409"},
+        {"id": 11, "path": "0006 Plan/Message.txt", "kind": "file", "size": 29, "sha256": "7e81d6fd0758b2aeddc51d9b1e4b5e30c5c96b9d46eb84e09db82b2ebe052e8d"}
+      ],
+      "test": "unverified"
+    },
+    {
       "id": "binhex/macos",
       "provider": "mac-files-rs",
       "format": "binhex",
@@ -5299,6 +5324,22 @@
       "mutation": [{"set": {"offset": 11, "hex": "f0ffffff"}}],
       "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
       "note": "The first attribute claims more bytes than the stream has."
+    },
+    {
+      "id": "tbb/messages/truncated",
+      "category": "truncated",
+      "from": "tbb/messages",
+      "mutation": [{"truncate": 4075}],
+      "expect": {"operation": "test", "test": "damaged", "listed": 13, "fails": ["0006 Plan (missing end)"]},
+      "note": "The base ends inside its last message."
+    },
+    {
+      "id": "tbb/messages/corrupt_header",
+      "category": "corrupt_header",
+      "from": "tbb/messages",
+      "mutation": [{"set": {"offset": 0, "hex": "00"}}],
+      "expect": {"operation": "detect", "error": "unsupported", "diagnosis": "other"},
+      "note": "Without the signature the file can be an encrypted base."
     },
     {
       "id": "binhex/macos/corrupt_header",
