@@ -1,16 +1,22 @@
-//! What the tests of the ARJ and CHM readers share.
+//! What the tests of the formats that are lists of files share.
 
+use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::archive::registry::{builtin_registry, preview_entry};
 use crate::archive::{
-    ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryId,
-    ExtractionLimits, ExtractionSelection, FilenamePolicy, IntegrityMode, StreamLimits, TestReport,
-    plan_extraction, test_archive,
+    ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken,
+    EntryId, ExtractionLimits, ExtractionSelection, FilenamePolicy, InputLimits, InputRequest,
+    IntegrityMode, NewFolders, Renames, SaveTarget, SavedArchive, StagedFiles, StreamLimits,
+    TestReport, UpdateMode, Utf8Conversions, WorkProgressSink, plan_extraction, plan_inputs,
+    save_archive_with_progress, test_archive,
 };
+
+static NO_UTF8: Utf8Conversions = Utf8Conversions::new();
 
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -227,4 +233,118 @@ pub(in crate::archive) fn change_bytes(
         }
     }
     opened
+}
+
+pub(in crate::archive) fn changes_to(snapshot: &ArchiveSnapshot) -> Change<'_> {
+    Change {
+        snapshot,
+        removed: BTreeSet::new(),
+        renamed: Renames::new(),
+        files: StagedFiles::new(),
+        new_folders: NewFolders::new(),
+    }
+}
+
+/// What one save changes.
+pub(in crate::archive) struct Change<'s> {
+    snapshot: &'s ArchiveSnapshot,
+    pub(in crate::archive) removed: BTreeSet<EntryId>,
+    pub(in crate::archive) renamed: Renames,
+    pub(in crate::archive) files: StagedFiles,
+    pub(in crate::archive) new_folders: NewFolders,
+}
+
+impl Change<'_> {
+    /// Delete `path`, and what it holds when it is a folder.
+    pub(in crate::archive) fn remove(mut self, path: &str) -> Self {
+        let id = self
+            .snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == path)
+            .unwrap_or_else(|| panic!("{path} is listed"))
+            .id;
+        self.removed.insert(id);
+        if path.ends_with('/') {
+            self.removed.extend(
+                self.snapshot
+                    .entries
+                    .iter()
+                    .filter(|entry| entry.name.display.starts_with(path))
+                    .map(|entry| entry.id),
+            );
+        }
+        self
+    }
+
+    /// Give `path` another path, and with a folder all it holds.
+    pub(in crate::archive) fn rename(mut self, path: &str, name: &str) -> Self {
+        for entry in &self.snapshot.entries {
+            let display = &entry.name.display;
+            if display == path {
+                self.renamed.insert(entry.id, Arc::from(name));
+            } else if path.ends_with('/')
+                && let Some(rest) = display.strip_prefix(path)
+            {
+                self.renamed
+                    .insert(entry.id, Arc::from(format!("{name}{rest}")));
+            }
+        }
+        self
+    }
+
+    pub(in crate::archive) fn folder(mut self, path: &str) -> Self {
+        self.new_folders.insert(Arc::from(path));
+        self
+    }
+
+    /// Put `sources` from disk into the folder `destination`.
+    pub(in crate::archive) fn add(mut self, sources: &[PathBuf], destination: &str) -> Self {
+        let plan = plan_inputs(
+            self.snapshot,
+            self.edits(),
+            &InputRequest {
+                sources,
+                destination,
+                mode: UpdateMode::AddReplace,
+                filter: None,
+            },
+            &InputLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        plan.stage(&mut self.removed, &mut self.files, &mut self.new_folders);
+        self
+    }
+
+    pub(in crate::archive) fn edits(&self) -> ArchiveEdits<'_> {
+        ArchiveEdits {
+            removed: &self.removed,
+            renamed: &self.renamed,
+            utf8: &NO_UTF8,
+            archive_comment: None,
+            new_folders: &self.new_folders,
+            files: &self.files,
+        }
+    }
+
+    pub(in crate::archive) fn save_with(
+        &self,
+        target: SaveTarget<'_>,
+        cancel: &CancellationToken,
+    ) -> Result<SavedArchive, ArchiveError> {
+        save_archive_with_progress(
+            self.snapshot,
+            self.edits(),
+            target,
+            &StreamLimits::user_started(),
+            cancel,
+            &WorkProgressSink::default(),
+        )
+    }
+
+    pub(in crate::archive) fn save(&self, destination: &Path) -> SavedArchive {
+        self.save_with(SaveTarget::NewFile(destination), &CancellationToken::new())
+            .unwrap()
+    }
 }

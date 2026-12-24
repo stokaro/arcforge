@@ -120,9 +120,11 @@ progress callback (`arcforge_job_set_progress`) and its cancellation flag
 next call with that job. `arcforge_status_name` names a status. A successful
 call can also give warnings, sentences about what it did that the caller should
 know, such as a symbolic link `arcforge_create` stored with a target that is
-absolute or leads out of the archive: `arcforge_job_warning_count` and
-`arcforge_job_warning` read them, valid until the next call with the job. In
-Rust they are `CreateSummary::warnings`.
+absolute or leads out of the archive, or that an app can refuse to open with its
+changed [ASAR archive](asar.md#the-app-can-refuse-a-changed-archive):
+`arcforge_job_warning_count` and `arcforge_job_warning` read them, valid until
+the next call with the job. In Rust they are `CreateSummary::warnings` and
+`SaveSummary::warnings`.
 
 | Status | Meaning |
 | --- | --- |

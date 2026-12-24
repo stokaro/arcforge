@@ -3054,7 +3054,7 @@ Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `asar-rs`. Also: electron. The 
 | transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
 | test | partial |  | Read each selected file and compare its size and SHA-256. A file without one is reported as not checked. |
 | create | unsupported |  | ArcForge does not make new ASAR archives. |
-| rewrite | planned | #1039 | Read only. |
+| rewrite | partial |  | Deletes, renames, moves, adds and replaces files and makes folders. The data of the other files, the order of the list and fields that ArcForge does not know are kept, and new files get the SHA-256 of all of it and of its blocks. A file beside the archive is not changed. An app can compare the archive with a checksum or signature that ArcForge cannot update, so the first save warns. |
 | repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
 
 | Feature | Status | Issue | Note |
@@ -3068,7 +3068,7 @@ Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `asar-rs`. Also: electron. The 
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
-| stored | partial | unsupported |  | Files as they are. |
+| stored | partial | partial |  | Files as they are. |
 
 ### BinHex (`binhex`)
 

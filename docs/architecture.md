@@ -376,6 +376,13 @@ and the workspace waits for dismissal before allowing another Save. An
 expired review reports its outcome and keeps the staged edits. The CLI
 replaces a file only with `--overwrite` or `--in-place`.
 
+A provider can say that another program relies on the opened file, as an app
+does on its ASAR archive. The text is a `ChangeWarning` in the core, so the
+desktop and the CLI say the same. The desktop asks before the first save over
+the opened file, before the worker starts, and remembers the answer for the
+open document. Save As shows the text in the review above. The CLI prints it
+with the result and in a dry run.
+
 CLI rewrite previews can include a local review identifier. It binds the
 prepared observation of the source and destination, the destination
 directory identity, the filename policy, and the requested edits and disk

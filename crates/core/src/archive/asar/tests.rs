@@ -16,6 +16,8 @@ use crate::archive::{
     FilenamePolicy, TestOutcome,
 };
 
+mod rewrite;
+
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures/asar")

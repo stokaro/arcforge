@@ -4,8 +4,8 @@ use std::sync::Arc;
 use super::extraction::{portable_collision_key, validate_local_path, validate_portable_path};
 use super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveSnapshot, CancellationToken, EntryId,
-    EntryKind, ExtractionLimits, FilenameEncoding, NameProvenance, NameResolution, NameState,
-    StagedFiles, StagedInput, StoredNames, Utf8Conversions,
+    EntryKind, EntryLink, ExtractionLimits, FilenameEncoding, NameProvenance, NameResolution,
+    NameState, StagedFiles, StagedInput, StoredNames, Utf8Conversions,
 };
 
 pub type Renames = BTreeMap<EntryId, Arc<str>>;
@@ -107,6 +107,12 @@ pub fn plan_new_folder(
     } else {
         format!("{parent}/{name}")
     };
+    if let Some(reason) = StoredNames::of_archive(&snapshot.capabilities().format.id).problem(&path)
+    {
+        return Err(ArchiveError::Unsupported(format!(
+            "this folder name cannot be used: {reason}"
+        )));
+    }
     // The name is typed and must fit every system. The folder is there.
     let limits = ExtractionLimits::default();
     validate_portable_path(0, name, &limits)
@@ -1032,6 +1038,13 @@ pub fn project_names(
         } else {
             continue;
         };
+        if let Some(link) = snapshot.session.renamed_link(id, name) {
+            entry.link = Some(EntryLink::Symbolic {
+                target: Some(link),
+                directory: None,
+                junction: false,
+            });
+        }
         // IDs and original evidence survive every policy and history transition.
         entry.name = NameResolution {
             display: name.to_string(),

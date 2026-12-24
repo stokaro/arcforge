@@ -1402,6 +1402,9 @@ pub(super) enum Task {
         mode: ViewMode,
         /// A shorter review deadline for the native capture fixture.
         review_timeout: Option<std::time::Duration>,
+        /// The user has not been told yet what a change can do to the app
+        /// that the archive belongs to.
+        warn_of_change: bool,
     },
     Extract {
         document: Arc<PreparedDocument>,
@@ -3544,6 +3547,7 @@ pub(super) fn execute(
             comment,
             mode,
             review_timeout,
+            warn_of_change,
         } => {
             let target = match destination {
                 SaveDestination::ReplaceSource => SaveTarget::ReplaceSource,
@@ -3584,9 +3588,13 @@ pub(super) fn execute(
                     (Some(deadline), Some(review)) => Some(deadline.min(review)),
                     (deadline, review) => deadline.or(review),
                 };
-                super::save_review::request(review, &request.cancel, deadline, &mut |sample| {
-                    progress(sample)
-                })
+                super::save_review::request(
+                    review,
+                    *warn_of_change,
+                    &request.cancel,
+                    deadline,
+                    &mut |sample| progress(sample),
+                )
             };
             let sink = work_progress(progress, SAVE_ACTION);
             if let Some(enclosing) = enclosing {

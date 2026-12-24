@@ -38,7 +38,7 @@ fn two_images(fixture: &Fixture) -> PathBuf {
 }
 
 /// The ID of the entry at `path`, as text.
-fn entry_id(archive: &Path, path: &str) -> String {
+pub(super) fn entry_id(archive: &Path, path: &str) -> String {
     let listing = success(cli("list", archive, &["--json", "--container"]));
     listing["data"]["entries"]
         .as_array()

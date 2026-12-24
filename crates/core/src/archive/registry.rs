@@ -908,6 +908,24 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Err(unavailable(ArchiveCapability::Rename))
     }
 
+    /// What a user should know before the first change of this archive, whose
+    /// file is called `name`.
+    fn change_warning(&self, _name: &str) -> Option<super::ChangeWarning> {
+        None
+    }
+
+    /// Whether a save leaves the files beside the archive that it reads as
+    /// they are, so that it writes only the archive.
+    fn saves_alone(&self) -> bool {
+        false
+    }
+
+    /// What a symbolic link leads to once a save has given it `name`, where
+    /// the format does not store the target from the folder of the link.
+    fn renamed_link(&self, _entry: EntryId, _name: &str) -> Option<String> {
+        None
+    }
+
     /// Whether a save renames and copies a symbolic link entry, keeping its
     /// target as it is. Renaming and copying refuse links otherwise.
     fn edits_links(&self) -> bool {
@@ -1152,7 +1170,7 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
     }
 }
 
-fn unavailable(capability: ArchiveCapability) -> ArchiveError {
+pub(super) fn unavailable(capability: ArchiveCapability) -> ArchiveError {
     ArchiveError::Unsupported(format!("provider does not implement {}", capability.name()))
 }
 

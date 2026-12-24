@@ -1754,8 +1754,8 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
             "encrypted_content":false,
         }, {
             "name":"asar-rs",
-            "operations":["list","info","preview","extract","test","hash"],
-            "write":false,
+            "operations":["list","info","preview","extract","delete","rename","new_folder","test","add_files","hash"],
+            "write":true,
             "encrypted_content":false,
         }],
     }});

@@ -4164,7 +4164,9 @@ impl<'p> Output<'_, 'p> {
 
     /// TAR checks the member headers and reads all declared bytes when it
     /// copies a member or writes the source used by a hard link. TAR has no
-    /// member CRC. Keep this decision separate from the checksum report.
+    /// member CRC. An ASAR archive from before version 3.1 has no checksums
+    /// either, and still says which files are programs. Keep this decision
+    /// separate from the checksum report.
     fn can_restore_streamed_metadata(&self, crc32_verified: bool) -> bool {
         let provider = &self.snapshot.capabilities().provider;
         crc32_verified
@@ -4172,6 +4174,8 @@ impl<'p> Output<'_, 'p> {
                 super::tar::TAR_PROVIDER,
                 super::package::CONTAINER_PROVIDER,
                 super::package::PACKAGE_PROVIDER,
+                #[cfg(not(arcforge_variant = "unpacker-free"))]
+                super::asar::PROVIDER,
             ]
             .contains(&provider.as_str())
     }

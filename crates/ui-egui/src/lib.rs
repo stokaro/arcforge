@@ -17,6 +17,7 @@ pub use archive_folders::{FolderClose, FolderSession};
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 pub use archive_folders::{MountArchive, MountProtectedArchive, ShowFolder};
 mod archive_password;
+mod change_warning;
 mod changes;
 mod collect;
 mod columns;
@@ -1303,6 +1304,11 @@ pub struct ArchiveWorkspace {
     extraction_defaults: extract_into::ExtractionDefaults,
     saving: Option<bool>,
     save_review: Option<save_review::Review>,
+    /// A save over the opened file that waits for the user, who has to know
+    /// what the change can do to the app the archive belongs to (#1039).
+    pending_change: Option<change_warning::PendingSave>,
+    /// The document token of the archive for which the user was told so.
+    change_warned: Option<u64>,
     exporting_listing: Option<bool>,
     listing: listing::ListingExportState,
     filename_review: filename_review::FilenameReview,
@@ -1778,6 +1784,8 @@ impl ArchiveWorkspace {
             extraction_defaults: extract_into::ExtractionDefaults::default(),
             saving: None,
             save_review: None,
+            pending_change: None,
+            change_warned: None,
             exporting_listing: None,
             listing: listing::ListingExportState::default(),
             filename_review: filename_review::FilenameReview::default(),
@@ -3419,6 +3427,7 @@ impl ArchiveWorkspace {
         self.service_finder_drop_conflict(parent, context);
         self.service_document_choice(parent, context);
         self.service_memory_prompt(parent, context);
+        self.service_change_alert(parent, context);
         self.service_save_review(parent, context);
         self.service_open_failure_alert(parent, context);
         self.repaint = Some(context.clone());
@@ -7162,6 +7171,7 @@ impl ArchiveWorkspace {
             return true;
         }
         self.alert_pending()
+            || self.pending_change.is_some()
             || self.write_limits_dialog.is_some()
             || self.mac_metadata_dialog.is_some()
             || self.reset_settings_dialog.is_some()

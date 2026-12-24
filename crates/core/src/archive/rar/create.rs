@@ -48,9 +48,7 @@ use super::super::destination::DestinationParent;
 use super::super::free_space::{SpaceChecked, SpaceWatch};
 use super::super::provider::{StagingZip, VerifiedFile, check_zip_destination, verify_directory};
 use super::super::registry::{ArchivePlacement, ArchiveProvider, ProviderSource, snapshot_id};
-use super::super::source::{
-    FileKey, SidecarAccess, SidecarPolicy, SidecarResolver, TraversalBudget, TraversalLimits,
-};
+use super::super::source::{FileKey, SidecarAccess};
 use super::super::write_budget::WriteBudget;
 use super::super::{
     ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot,
@@ -1167,7 +1165,7 @@ fn verify_set(
     let token = ReadCancellation::from_flag(cancel.shared_flag());
     let mut read = ArchiveReadOptions::new().with_cancellation(&token);
     read.password = password.map(ArchivePassword::expose);
-    let access = written_set_access(path, &file, cancel)?;
+    let access = SidecarAccess::written(path, &file, cancel)?;
     let counted = budget.meter().counter();
     let set = super::volumes::open_set(super::volumes::SetRequest {
         path,
@@ -1271,26 +1269,6 @@ fn verify_set(
     Ok(())
 }
 
-/// How the set ArcForge wrote reaches its other volumes: beside the first,
-/// with no deadline, as the user is waiting for it.
-fn written_set_access(
-    path: &Path,
-    file: &File,
-    cancel: &CancellationToken,
-) -> Result<SidecarAccess, ArchiveError> {
-    Ok(SidecarAccess {
-        resolver: Arc::new(SidecarResolver::new(SidecarPolicy::siblings_of(path))),
-        budget: TraversalBudget::new(
-            TraversalLimits {
-                time_limit: Duration::MAX,
-                ..TraversalLimits::default()
-            },
-            cancel,
-        ),
-        selected: FileKey::of(file)?,
-    })
-}
-
 /// Open the published set from its first volume, `file`, which the caller
 /// checked is the file ArcForge staged, as the document the caller shows.
 /// Returns the snapshot and any warning.
@@ -1300,7 +1278,7 @@ fn open_published(
     password: Option<&ArchivePassword>,
     cancel: &CancellationToken,
 ) -> Result<(ArchiveSnapshot, Option<String>), ArchiveError> {
-    let access = written_set_access(first, &file, cancel)?;
+    let access = SidecarAccess::written(first, &file, cancel)?;
     let snapshot = open_snapshot(
         ProviderSource::new(first.to_owned(), file),
         Some(&access),

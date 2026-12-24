@@ -969,7 +969,7 @@ pub unsafe extern "C" fn arcforge_archive_delete(
             let archive = reference(archive).ok_or_else(|| invalid("archive is NULL"))?;
             let ids = elements(ids, count, "ids")?;
             let destination = text(destination, "destination")?;
-            let result = archive.delete(&job.job(), ids, destination)?;
+            let result = archive.delete(job, ids, destination)?;
             store(out, result);
             Ok(())
         })
@@ -998,7 +998,7 @@ pub unsafe extern "C" fn arcforge_archive_rename(
             let archive = reference(archive).ok_or_else(|| invalid("archive is NULL"))?;
             let name = required(name, "name")?;
             let destination = text(destination, "destination")?;
-            let result = archive.rename(&job.job(), id, name, destination)?;
+            let result = archive.rename(job, id, name, destination)?;
             store(out, result);
             Ok(())
         })

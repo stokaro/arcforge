@@ -5,13 +5,22 @@ such as scripts, pages and pictures, in an `.asar` archive. On macOS it is
 `Contents/Resources/app.asar` in the app, and on Windows and Linux
 `resources/app.asar` in its folder. ArcForge opens it as a list of those files
 ([#1039](https://github.com/stokaro/arcforge/issues/1039)) and runs nothing
-from it. The desktop and the CLI use the same read-only `asar-rs` provider. It
-works the same on macOS, Windows and Linux.
+from it. You can also change the files and save the archive, but read about
+[the check that an app can have](#the-app-can-refuse-a-changed-archive) first.
+The desktop and the CLI use the same `asar-rs` provider. It works the same on
+macOS, Windows and Linux.
 
-ArcForge does not register the file type. These files are inside installed
-apps, and a double-click on one should not start an editor for it. Open the
-file from ArcForge's own Files list, with **File > Open**, by dropping it on the
-window, or in the CLI.
+ArcForge does not register the file type, for three reasons:
+
+- These files are parts of installed apps. A double-click on one should not
+  start an editor for it.
+- ArcForge could become the default program for a file whose change can stop an
+  app from opening.
+- Quick Look on macOS and the preview of File Explorer give a program only the
+  file itself. They could not show what is in the `.unpacked` folder.
+
+Open the file from ArcForge's own Files list, with **File > Open**, by dropping
+it on the window, or in the CLI.
 
 An ASAR archive has no signature. A file is one when the four lengths at its
 start fit each other and a JSON object follows, whatever its name.
@@ -20,7 +29,8 @@ start fit each other and a JSON object follows, whatever its name.
 
 - **Folders, files and links**, in the order of the list in the archive.
 - **Programs.** The list says which files are programs. Extraction restores
-  that permission when you ask for it, as for other formats.
+  that permission when you ask for it, as for other formats, also from an
+  archive without checksums.
 - **Files with shared data.** Files with the same contents can have their data
   in one place. Each of them is shown with its size, and Info says how many
   there are.
@@ -71,10 +81,98 @@ algorithm.
 The checksum of the list itself is not in the archive. The app can have it, and
 ArcForge does not look for it.
 
+## Edit and save
+
+Rename, delete, move, add and replace files, and make folders. Undo and Redo
+work until you save. Save replaces the archive, Save As writes a copy, and
+[Direct Mode](zip-browser.md#direct-mode) saves each change at once.
+
+What a save does:
+
+- It writes the SHA-256 of a new or replaced file, and one for each block of
+  4 MiB, as the asar program does.
+- It keeps the data of the other files as it is, the order of the list, and the
+  fields of the list that ArcForge does not know.
+- When files share data and one of them changes, the others keep theirs. Data is
+  left out only when the last file that uses it is gone. Data that belonged to
+  no file before stays.
+- A replaced file keeps its place in the list and its mark as a program. A new
+  file is marked as a program when it is one on the disk. On Windows a new file
+  is never marked, because Windows has no such mark.
+- A link keeps the place it leads to, also when the file there is renamed, moved
+  or deleted.
+- It opens the new archive, compares the list with the edits, and reads all
+  files before the new archive takes the place of the old one. A kept file
+  without a SHA-256 has nothing to compare with, and the result says how many of
+  those there are. A file that did not match its SHA-256 before is copied as it
+  is and named.
+
+A save that fails, is canceled, finds the disk full or finds the file changed by
+another program leaves the original as it was and removes its unfinished copy.
+Details of saving are in [the save rules](zip-browser.md).
+
+These changes are refused with a reason, before anything is written:
+
+- Any change of a file beside the archive, and renaming, moving or deleting a
+  folder that has such a file in it. ArcForge does not change the `.unpacked`
+  folder, and Electron would look for the file in the wrong place.
+- Adding to a folder that the list marks as `unpacked`.
+- A name that the list cannot hold safely: `__proto__`, an empty name, `.`, `..`,
+  or a name with a separator.
+- Copying a file inside the archive.
+- A comment or a password. The format has neither.
+
+An archive stays read-only, and the window says why, when it is inside another
+archive or a larger file, when the end of its data is missing, or when its list
+has a name that ArcForge could not write again.
+
+**Save As** writes only the archive. It does not copy the `.unpacked` folder. If
+the list names files that are there, copy the folder too, and give it the name
+of the new archive with `.unpacked` at the end.
+
+## The app can refuse a changed archive
+
+The developer of an app can turn on
+[a check in Electron](https://www.electronjs.org/docs/latest/tutorial/asar-integrity).
+The app then has the SHA-256 of the list in its archive, in `Info.plist` on macOS
+or in a resource of the program on Windows. When the list has changed, Electron
+closes the app at its start. Every change of a file changes the list. Linux has
+no such check.
+
+On macOS the archive is also part of the code signature of the app. After a
+change the signature is not valid any more, and macOS can refuse to open the app.
+
+ArcForge cannot update the checksum in the app or its signature. So before the
+first save over an open ASAR archive, or the first change in Direct Mode, it
+asks:
+
+> **The app might not open after this change**
+>
+> “app.asar” belongs to an app. The app or the system can compare it with a
+> stored checksum or signature, and ArcForge cannot update those. Keep a copy of
+> the original file, so that you can put it back.
+
+- **Save** saves the archive. ArcForge does not ask again while it is open.
+- **Save As…** writes a copy and leaves the original.
+- **Cancel** writes nothing. The change stays staged. In Direct Mode it also
+  turns the mode off, so that you can undo the change.
+
+Save As does not ask, because the original stays. The review before the first
+copy has the same note.
+
+`afc` prints a warning and saves:
+
+    Warning: “app.asar” belongs to an app. The app or the system can compare it with a stored checksum or signature. If the app no longer opens, put the original file back.
+
+With `--json` it is in `post_commit_warnings`. `--dry-run` shows it before
+anything is written.
+
+An update of the app replaces the archive, and your changes with it.
+
 ## Not supported
 
-- Changing an ASAR archive is planned.
 - ArcForge does not make new ASAR archives.
+- It does not change the checksum in an app and does not sign an app again.
 
 ## Tests
 
@@ -82,7 +180,9 @@ ArcForge does not look for it.
 the asar program and records what `@electron/asar` 4.3.4 reads from the
 archives. The tests compare every file with that record. Damaged and hostile
 lists are built in `crates/core/src/archive/asar/tests.rs`, and one test changes
-each byte of an archive.
+each byte of an archive. The tests of saving are in
+`crates/core/src/archive/asar/tests/rewrite.rs`. The conformance suite reads a
+changed archive with Python's `json` and SHA-256.
 
 | Archive | Checked with |
 | --- | --- |
@@ -92,6 +192,18 @@ each byte of an archive.
 | With files beside it | A test file, and the archives of installed apps |
 | Made on Windows, with `\` in links | Built in a test only |
 | A checksum other than SHA-256 | Built in a test only |
+
+Changed archives were compared too. In copies of the archives of 13 installed
+apps and of the test files, `afc` deleted a file (and in most of them a folder),
+renamed a file, replaced one with 9 MiB of new data, and added a folder with a
+program and an empty file, one save after another. `@electron/asar` 4.3.4 then listed and
+extracted each archive. Every file was as expected, the fields and the order of
+the kept entries were the same, and the new checksums were right.
+
+A small app with Electron 45.8.2 on Linux (ARM64) started with its archive
+before and after such changes, and used the replaced, added and renamed files.
+The check of the archive exists only on macOS and Windows. ArcForge was not
+tested with an app that has it turned on.
 
 No code of `@electron/asar` is in ArcForge. The program was used to write and
 read the files above, and its source to learn the layout.

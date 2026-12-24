@@ -648,6 +648,7 @@ impl Plan {
             encryption: None,
             entries: Vec::new(),
             stream: None,
+            change_warning: None,
             file_metadata: file.metadata(),
         };
         report.review_id = review_id(

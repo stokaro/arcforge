@@ -12,19 +12,20 @@ pub(in crate::archive) mod window;
 use std::collections::HashMap;
 use std::fmt::{self, Write as _};
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
 use super::derived::Output;
 use super::provider::BudgetReader;
-use super::registry::{ArchiveSession, EntryAccess};
-use super::source::{Parts, ReadSource, SourceWindow};
+use super::registry::{ArchiveSession, EntryAccess, WrittenArchive, unavailable};
+use super::source::{HostFile, Parts, ReadSource, SourceWindow};
 use super::{
-    ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken, DownloadMark,
-    EntryId, EntryStream, FilenamePolicy, OpenPhase, OpenProgress, OpenProgressSink,
-    ProviderMetadataProperties, SkipReason, StreamLimits, StreamProgress, StreamTotals,
-    StreamedEntry,
+    ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream,
+    CancellationToken, ChangeWarning, DownloadMark, EntryId, EntryStream, FilenamePolicy,
+    OpenPhase, OpenProgress, OpenProgressSink, ProviderMetadataProperties, Publication,
+    ReviewRewrite, RewriteMetadataPreview, SkipReason, StreamLimits, StreamProgress, StreamTotals,
+    StreamedEntry, WorkProgressSink, ZipReplacementMetadata,
 };
 
 /// The most a decoder gives its [`Decoded`] at once, so that a cancel is
@@ -121,10 +122,48 @@ pub(in crate::archive) trait MemberFormat:
     fn damage(&self) -> Option<String> {
         None
     }
+    /// How the archive is changed, for a format that ArcForge writes.
+    fn edits(&self) -> Option<&dyn MemberEdits> {
+        None
+    }
     /// What the source holds that the list does not have.
     fn unlisted(&self) -> Option<String> {
         None
     }
+}
+
+/// How a format is changed. [`ArchiveSession`] says what each check and save
+/// is for.
+pub(in crate::archive) trait MemberEdits {
+    fn matches_host_file(&self, file: &HostFile) -> bool;
+    fn change_warning(&self, name: &str) -> Option<ChangeWarning>;
+    fn disabled_reason(&self, capability: ArchiveCapability) -> Option<String>;
+    fn check_rename(&self, entry: EntryId, name: &str) -> Result<(), ArchiveError>;
+    fn check_new_entries(&self, folder: &str) -> Result<(), ArchiveError>;
+    fn check_deletion(&self, entry: EntryId) -> Result<(), ArchiveError>;
+    /// What a link leads to once it has the path `name`.
+    fn renamed_link(&self, entry: EntryId, name: &str) -> Option<String>;
+    fn replacement_metadata(&self, entry: EntryId) -> Result<ZipReplacementMetadata, ArchiveError>;
+    fn preview_rewrite(
+        &self,
+        policy: &FilenamePolicy,
+        edits: ArchiveEdits<'_>,
+        destination: &Path,
+        publication: Publication,
+        cancel: &CancellationToken,
+    ) -> Result<RewriteMetadataPreview, ArchiveError>;
+    #[expect(clippy::too_many_arguments, reason = "the session's save call")]
+    fn save(
+        &self,
+        policy: &FilenamePolicy,
+        edits: ArchiveEdits<'_>,
+        destination: &Path,
+        publication: Publication,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+        review: Option<&ReviewRewrite<'_>>,
+        progress: &WorkProgressSink,
+    ) -> Result<WrittenArchive, ArchiveError>;
 }
 
 /// The entries of `format`, with their names read by `policy`.
@@ -237,6 +276,114 @@ impl Decoded for Preview<'_> {
 }
 
 impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
+    fn matches_host_file(&self, file: &HostFile) -> bool {
+        self.format
+            .edits()
+            .is_some_and(|edits| edits.matches_host_file(file))
+    }
+
+    fn change_warning(&self, name: &str) -> Option<ChangeWarning> {
+        self.format.edits()?.change_warning(name)
+    }
+
+    fn disabled_reason(&self, capability: ArchiveCapability) -> Option<String> {
+        self.format.edits()?.disabled_reason(capability)
+    }
+
+    /// The files beside the archive are not part of it.
+    fn saves_alone(&self) -> bool {
+        self.format.edits().is_some()
+    }
+
+    fn check_rename(&self, entry: EntryId, name: &str) -> Result<(), ArchiveError> {
+        match self.format.edits() {
+            Some(edits) => edits.check_rename(entry, name),
+            None => Err(unavailable(ArchiveCapability::Rename)),
+        }
+    }
+
+    fn edits_links(&self) -> bool {
+        self.format.edits().is_some()
+    }
+
+    fn renamed_link(&self, entry: EntryId, name: &str) -> Option<String> {
+        self.format.edits()?.renamed_link(entry, name)
+    }
+
+    fn check_new_entries(&self, folder: &str) -> Result<(), ArchiveError> {
+        self.format
+            .edits()
+            .map_or(Ok(()), |edits| edits.check_new_entries(folder))
+    }
+
+    fn check_deletion(&self, entry: EntryId) -> Result<(), ArchiveError> {
+        self.format
+            .edits()
+            .map_or(Ok(()), |edits| edits.check_deletion(entry))
+    }
+
+    /// The ZIP write profile does not cover these saves.
+    fn save_limits(&self, profile: &StreamLimits) -> StreamLimits {
+        if self.format.edits().is_some() {
+            StreamLimits::user_started()
+        } else {
+            profile.clone()
+        }
+    }
+
+    fn preview_replacement_metadata(
+        &self,
+        entry: EntryId,
+        _edits: ArchiveEdits<'_>,
+        _mode: u32,
+    ) -> Result<ZipReplacementMetadata, ArchiveError> {
+        match self.format.edits() {
+            Some(edits) => edits.replacement_metadata(entry),
+            None => Err(unavailable(ArchiveCapability::AddFiles)),
+        }
+    }
+
+    fn preview_rewrite(
+        &self,
+        policy: &FilenamePolicy,
+        edits: ArchiveEdits<'_>,
+        destination: &Path,
+        publication: Publication,
+        _limits: &StreamLimits,
+        cancel: &CancellationToken,
+    ) -> Result<RewriteMetadataPreview, ArchiveError> {
+        match self.format.edits() {
+            Some(format) => format.preview_rewrite(policy, edits, destination, publication, cancel),
+            None => Err(unavailable(ArchiveCapability::SaveCopy)),
+        }
+    }
+
+    fn save_copy_reviewed(
+        &self,
+        policy: &FilenamePolicy,
+        edits: ArchiveEdits<'_>,
+        destination: &Path,
+        publication: Publication,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+        review: Option<&ReviewRewrite<'_>>,
+        progress: &WorkProgressSink,
+    ) -> Result<WrittenArchive, ArchiveError> {
+        match self.format.edits() {
+            Some(format) => format.save(
+                policy,
+                edits,
+                destination,
+                publication,
+                limits,
+                cancel,
+                review,
+                progress,
+            ),
+            None => Err(unavailable(ArchiveCapability::SaveCopy)),
+        }
+    }
+
     fn metadata_properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
         self.format.properties(entry)
     }

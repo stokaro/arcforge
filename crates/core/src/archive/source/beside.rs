@@ -64,6 +64,16 @@ impl<'a> Beside<'a> {
         Ok((source, beside))
     }
 
+    /// The folder of an archive that is one file, which its reader opens
+    /// itself: only the files beside it are parts.
+    pub fn around(access: &'a SidecarAccess) -> Self {
+        Self::Folder {
+            access,
+            parts: Parts::new(Arc::clone(&access.resolver), Arc::default(), &access.budget),
+            names: HashMap::new(),
+        }
+    }
+
     /// Whether the user can be asked for a file that is missing.
     pub fn asks(&self) -> bool {
         matches!(self, Self::Folder { .. })
@@ -186,6 +196,19 @@ impl SetSource {
             companions: true,
             ..Self::new(selected)?
         })
+    }
+
+    /// The same set with its first file under another name.
+    pub fn rebound(&self, first: Arc<dyn ReadSource>) -> Result<Self, ArchiveError> {
+        let mut set = Self {
+            companions: self.companions,
+            ..Self::new(&first)?
+        };
+        set.push(first)?;
+        for file in self.files.iter().skip(1) {
+            set.push(Arc::clone(file))?;
+        }
+        Ok(set)
     }
 
     /// The files that the archive is made of.

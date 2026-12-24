@@ -99,6 +99,9 @@ pub(super) struct Node {
     pub parent: Option<u32>,
     pub name: Box<str>,
     pub kind: Kind,
+    /// Whether the list marks it as lying beside the archive. The asar
+    /// program also marks folders and links.
+    pub unpacked: bool,
 }
 
 /// The names from the top of the archive to node `index`. The list can have
@@ -197,6 +200,7 @@ impl Build<'_> {
             parent,
             name: name.into(),
             kind: Kind::Folder,
+            unpacked: false,
         });
         Ok((index, path))
     }
@@ -304,7 +308,9 @@ impl<'de> Visitor<'de> for Entry<'_, '_> {
                 )));
             }
         };
-        nodes[index as usize].kind = kind;
+        let node = &mut nodes[index as usize];
+        node.kind = kind;
+        node.unpacked = unpacked;
         Ok(())
     }
 }

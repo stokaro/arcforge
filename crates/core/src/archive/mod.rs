@@ -11,6 +11,7 @@ pub mod backends;
 #[cfg_attr(arcforge_variant = "unpacker-free", path = "cab/absent.rs")]
 pub mod cab;
 mod capabilities;
+mod change_warning;
 mod checksums;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod chm;
@@ -138,6 +139,7 @@ pub use apple_double_inspect::{
     text_of as apple_double_text, utc_time, write_value as write_apple_double_value,
 };
 pub use capabilities::*;
+pub use change_warning::ChangeWarning;
 pub use checksums::{
     ChecksumCheck, ChecksumCheckError, ChecksumChecks, ChecksumList, ChecksumListError,
     ChecksumListFile, ChecksumReport, ChecksumResult, ChecksumRun, ChecksumSummary, ListedChecksum,
@@ -691,7 +693,8 @@ pub struct EditReport {
     /// decoding it.
     pub retained_copied: usize,
     /// Of those, the files nothing checked: the source had no recovery
-    /// record to check them against. Test decodes them.
+    /// record, or an ASAR archive no SHA-256, to check them against. Test
+    /// decodes them.
     pub retained_unverified: usize,
     /// The source's date or identity changed after it was opened, but its
     /// metadata revision did not, so the save ran against the current file.

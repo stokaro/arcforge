@@ -288,6 +288,34 @@ fn edits_save_a_copy_and_a_failed_save_keeps_the_source() {
     );
 }
 
+/// The library cannot ask, so a save of the archive of an app says in its
+/// warnings that the app may not open.
+#[test]
+fn a_save_of_an_asar_archive_has_the_warning() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("app.asar");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/asar/app.asar");
+    fs::copy(fixture, &path).unwrap();
+    let job = Job::new();
+    let archive = Archive::open(&path, &OpenOptions::default(), &job).unwrap();
+    let main = archive
+        .entries()
+        .iter()
+        .find(|entry| entry.path == "main.js")
+        .unwrap()
+        .id;
+    let copy = directory.path().join("copy.asar");
+    for to in [SaveTo::NewFile(&copy), SaveTo::ReplaceSource] {
+        let saved = archive.rename(main, "start.js", to, &job).unwrap();
+        assert_eq!(saved.warnings.len(), 1, "{:?}", saved.warnings);
+        assert!(
+            saved.warnings[0].starts_with("“app.asar” belongs to an app."),
+            "{:?}",
+            saved.warnings
+        );
+    }
+}
+
 #[test]
 fn extraction_into_an_existing_folder_follows_the_conflict_choice() {
     let directory = tempfile::tempdir().unwrap();

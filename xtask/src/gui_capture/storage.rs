@@ -36,6 +36,12 @@ const UNREAD_FILES: [(&str, &[u8]); 2] = [
     ),
 ];
 const UNREAD_OUTPUT: &str = "Field kit_dir-extracted";
+/// A small archive that belongs to no app, in a folder of its own.
+const APP_ARCHIVE: (&str, &str, &[u8]) = (
+    "Archive of an app",
+    "app.asar",
+    include_bytes!("../../../tests/fixtures/asar/app.asar"),
+);
 /// The AppleDouble file the harness adds to the ditto ZIP: a copy of
 /// `__MACOSX/Notes/._a.txt` for an item the archive does not hold.
 const ORPHAN: &str = "__MACOSX/Notes/._lonely.txt";
@@ -202,6 +208,11 @@ impl Fixtures {
             fs::write(&path, bytes)?;
             inputs.insert(relative, file_sha256(&path)?);
         }
+        let (folder, name, bytes) = APP_ARCHIVE;
+        let path = directory.join(folder).join(name);
+        fs::create_dir(directory.join(folder))?;
+        fs::write(&path, bytes)?;
+        inputs.insert(format!("{folder}/{name}"), file_sha256(&path)?);
         Ok(Self { inputs })
     }
 
@@ -227,6 +238,7 @@ impl Fixtures {
             },
             "new_names_source": "tests/fixtures/extraction-names.zip",
             "missing_vpk_file_source": "research/game-archives/fixtures/v1_dir.vpk",
+            "app_archive_source": "tests/fixtures/asar/app.asar",
             "wim_source": "tests/fixtures/wim/dism-lzx.wim.gz",
             "finder_zip_orphan": ORPHAN,
             "sha256": self.inputs,
@@ -342,6 +354,41 @@ pub(super) fn validate_unread_report(value: &Value) -> Result<()> {
         Ok(())
     } else {
         Err(format!("the report does not say which files are missing: {value}").into())
+    }
+}
+
+/// The archive of an app has the bytes it was opened with, and no stage or
+/// copy is beside it. Returns its SHA-256.
+pub(super) fn verify_app_archive(directory: &Path) -> Result<String> {
+    let (folder, name, bytes) = APP_ARCHIVE;
+    let folder = directory.join(folder);
+    require_names(&folder, &[name])?;
+    let path = folder.join(name);
+    if fs::read(&path)? != bytes {
+        return Err(format!("{name} was saved without an answer or after Cancel").into());
+    }
+    file_sha256(&path)
+}
+
+/// Scene 164: the alert has the text of #1039, and Return chooses Cancel.
+pub(super) fn validate_change_alert(value: &Value) -> Result<()> {
+    let alert = &value["change_alert"];
+    if value["archive_open"] == true
+        && value["archive_name"] == APP_ARCHIVE.1
+        && value["snapshot_id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+        && alert["staged_deletion"] == "main.js"
+        && alert["question"] == "The app might not open after this change"
+        && alert["detail"]
+            == "“app.asar” belongs to an app. The app or the system can compare it with a stored checksum or signature, and ArcForge cannot update those. Keep a copy of the original file, so that you can put it back."
+        && alert["kind"] == "warning"
+        && alert["actions"] == json!(["Save", "Save As…"])
+        && alert["default_button"] == "Cancel"
+    {
+        Ok(())
+    } else {
+        Err(format!("the save did not ask about the archive of an app: {value}").into())
     }
 }
 
@@ -1172,6 +1219,53 @@ mod tests {
         ready["open_failure"]["actions"] = json!(["Open file location"]);
         assert!(validate_split_zip_failure(&ready, "97-split-zip-damaged").is_ok());
     }
+
+    /// The alert must have its text and Cancel for Return, and a save that
+    /// happened all the same must be seen.
+    #[test]
+    fn the_change_alert_must_leave_the_archive_as_it_was() {
+        let good = json!({
+            "os": "windows",
+            "archive_open": true,
+            "archive_name": "app.asar",
+            "snapshot_id": "asar",
+            "change_alert": {
+                "staged_deletion": "main.js",
+                "question": "The app might not open after this change",
+                "detail": "“app.asar” belongs to an app. The app or the system can compare it with a stored checksum or signature, and ArcForge cannot update those. Keep a copy of the original file, so that you can put it back.",
+                "kind": "warning",
+                "actions": ["Save", "Save As…"],
+                "default_button": "Cancel",
+            },
+        });
+        validate_change_alert(&good).unwrap();
+        for (key, value) in [
+            ("question", json!("Save these archive changes?")),
+            ("detail", json!("“app.asar” belongs to an app.")),
+            ("kind", json!("question")),
+            ("actions", json!(["Save"])),
+            ("default_button", json!("Save")),
+        ] {
+            let mut wrong = good.clone();
+            wrong["change_alert"][key] = value;
+            assert!(validate_change_alert(&wrong).is_err(), "{key}");
+        }
+
+        let directory =
+            std::env::temp_dir().join(format!("arcforge-change-alert-{}", std::process::id()));
+        let (folder, name, bytes) = APP_ARCHIVE;
+        let folder = directory.join(folder);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join(name), bytes).unwrap();
+        verify_app_archive(&directory).unwrap();
+        fs::write(folder.join(".arcforge-save-1"), bytes).unwrap();
+        assert!(verify_app_archive(&directory).is_err());
+        fs::remove_file(folder.join(".arcforge-save-1")).unwrap();
+        fs::write(folder.join(name), &bytes[1..]).unwrap();
+        assert!(verify_app_archive(&directory).is_err());
+        fs::remove_dir_all(directory).unwrap();
+    }
+
     /// The report must warn and name the file that is not there, and what
     /// it leaves out must not be on disk.
     #[test]

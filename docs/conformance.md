@@ -64,8 +64,9 @@ A negative case also says what must still work:
 `writes` create an archive from the manifest's `inputs`, or rename and delete
 in a fixture and save it as a new file. Each names its independent readers in
 order of preference: `python:<module>` (CPython's `zipfile`, `tarfile`,
-`gzip`, `zlib`, `bz2`, `lzma`, `compression.zstd`, and `lzip`, which is
-CPython's `lzma` with lzip's framing and checks), or `tool:<program>` (`7zz`,
+`gzip`, `zlib`, `bz2`, `lzma`, `compression.zstd`, `lzip`, which is
+CPython's `lzma` with lzip's framing and checks, and `asar`, which is CPython's
+`json` with the layout of ASAR and its checksums), or `tool:<program>` (`7zz`,
 `zstd`, `brotli`, `lzip`, and `unrar`, the UnRAR that `ARCFORGE_UNRAR` names
 and never one found on `PATH`).
 

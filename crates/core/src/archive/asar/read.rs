@@ -1,20 +1,24 @@
 //! The files of an ASAR archive: from its list when it opens, and their data
 //! from the archive or from the folder beside it later.
 
+use std::collections::HashSet;
 use std::io::{Read as _, Seek as _, SeekFrom};
 use std::sync::Arc;
 
 use sha2::{Digest as _, Sha256};
 
 use super::list::{self, Checksum, Kind, LENGTHS, Node, Sha256Sums};
+use super::rewrite::EDITING;
 use super::{FORMAT, NAME, STORED, invalid};
 use crate::archive::derived;
-use crate::archive::members::{CHUNK, Costs, Decoded, MemberFormat, MemberSession, entries, hex};
+use crate::archive::members::{
+    CHUNK, Costs, Decoded, MemberEdits, MemberFormat, MemberSession, entries, hex,
+};
 use crate::archive::provider::BudgetReader;
 use crate::archive::registry::{ArchiveContents, OpenedArchive};
 use crate::archive::source::{
-    Beside, PartSource, Parts, ReadMeter, ReadSource, SetSource, SidecarKind, SidecarReference,
-    SourceWindow,
+    Beside, HostFile, PartSource, Parts, ReadMeter, ReadSource, SetSource, SidecarKind,
+    SidecarReference, SourceWindow,
 };
 use crate::archive::tar::part;
 use crate::archive::{
@@ -25,7 +29,7 @@ use crate::archive::{
 
 /// Where the data of a file is.
 #[derive(Debug)]
-enum Place {
+pub(super) enum Place {
     /// In the archive, or what is wrong with the place that the list gives.
     Inside(Result<u64, &'static str>),
     /// In a file of its own beside the archive: where it starts in the
@@ -39,31 +43,73 @@ enum Place {
 
 #[derive(Debug)]
 pub(super) struct Archive {
-    nodes: Vec<Node>,
-    places: Vec<Place>,
+    pub(super) nodes: Vec<Node>,
+    pub(super) places: Vec<Place>,
     /// The length of the list.
-    list: u32,
-    data_at: u64,
+    pub(super) list: u32,
+    pub(super) data_at: u64,
     /// The folder with the files that are not in the archive.
-    folder: String,
-    facts: Facts,
+    pub(super) folder: String,
+    pub(super) facts: Facts,
     /// The archive and the files beside it, when it has some.
     set: Option<Arc<SetSource>>,
     beside: Option<Arc<Parts>>,
+    pub(super) own: Option<Own>,
+    pub(super) unpacked: Unpacked,
+}
+
+/// The file that is the whole archive. Without one there is nothing that a
+/// save could replace.
+#[derive(Debug)]
+pub(super) struct Own {
+    pub file: Arc<HostFile>,
+    /// The SHA-256 of the list that was read.
+    pub list: [u8; 32],
+    pub revision: String,
+}
+
+/// What lies beside the archive and is not changed with it.
+#[derive(Debug, Default)]
+pub(super) struct Unpacked {
+    /// The paths of the folders that the list marks.
+    pub folders: HashSet<String>,
+    /// For each entry, whether it or something in it is beside the archive.
+    pub holds: Vec<bool>,
+}
+
+impl Unpacked {
+    fn of(nodes: &[Node]) -> Self {
+        let mut unpacked = Self {
+            folders: HashSet::new(),
+            holds: vec![false; nodes.len()],
+        };
+        for (index, node) in nodes.iter().enumerate().filter(|(_, node)| node.unpacked) {
+            if node.kind == Kind::Folder {
+                unpacked.folders.insert(list::path(nodes, index).join("/"));
+                continue;
+            }
+            let mut at = Some(index);
+            while let Some(index) = at.filter(|&index| !unpacked.holds[index]) {
+                unpacked.holds[index] = true;
+                at = nodes[index].parent.map(|parent| parent as usize);
+            }
+        }
+        unpacked
+    }
 }
 
 /// What Info and Test say of the whole archive.
 #[derive(Debug, Default)]
-struct Facts {
+pub(super) struct Facts {
     files: usize,
     checked: usize,
     beside: usize,
     /// Files beside the archive that cannot be read.
-    refused: usize,
+    pub refused: usize,
     /// Files whose data another file has too.
     shared: usize,
     /// Files whose data goes on past the end of the archive.
-    cut: usize,
+    pub cut: usize,
     /// Bytes that belong to no file.
     unlisted: u64,
 }
@@ -71,6 +117,8 @@ struct Facts {
 /// What opening the archive needs.
 pub(super) struct Opening<'a> {
     pub source: Arc<dyn ReadSource>,
+    /// The same file, when it is the whole archive.
+    pub own: Option<Arc<HostFile>>,
     pub name: &'a str,
     pub beside: Beside<'a>,
     pub meter: &'a ReadMeter,
@@ -81,8 +129,28 @@ pub(super) struct Opening<'a> {
 }
 
 pub(super) fn open(opening: Opening<'_>) -> Result<OpenedArchive, ArchiveError> {
+    let (contents, metadata_revision, session) = read(opening)?;
+    let disabled = if session.format.edit_blocker().is_some() {
+        EDITING.to_vec()
+    } else {
+        Vec::new()
+    };
+    Ok(OpenedArchive {
+        format: FORMAT.into(),
+        metadata_revision,
+        contents,
+        disabled,
+        session: Arc::new(session),
+    })
+}
+
+/// The entries of an archive, its revision and its session.
+pub(super) fn read(
+    opening: Opening<'_>,
+) -> Result<(ArchiveContents, String, MemberSession<Archive>), ArchiveError> {
     let Opening {
         source,
+        own,
         name,
         beside,
         meter,
@@ -121,10 +189,17 @@ pub(super) fn open(opening: Opening<'_>) -> Result<OpenedArchive, ArchiveError> 
     hash.update(b"ArcForge ASAR v1");
     hash.update(length.to_le_bytes());
     hash.update(&json);
+    let own = own.map(|file| Own {
+        file,
+        list: Sha256::digest(&json).into(),
+        revision: String::new(),
+    });
     drop(json);
 
     let mut archive = Archive {
         places: Vec::with_capacity(nodes.len()),
+        unpacked: Unpacked::of(&nodes),
+        own,
         nodes,
         list: frame.list,
         data_at: frame.data_at,
@@ -140,23 +215,45 @@ pub(super) fn open(opening: Opening<'_>) -> Result<OpenedArchive, ArchiveError> 
     let uncompressed_size = entries
         .iter()
         .fold(0_u64, |sum, entry| sum.saturating_add(entry.size));
-    Ok(OpenedArchive {
-        format: FORMAT.into(),
-        metadata_revision: format!("{:x}", hash.finalize()),
-        contents: ArchiveContents {
+    let revision = format!("{:x}", hash.finalize());
+    if let Some(own) = &mut archive.own {
+        own.revision.clone_from(&revision);
+    }
+    Ok((
+        ArchiveContents {
             entries,
             compressed_size: length,
             uncompressed_size,
             comment_hex: String::new(),
             warnings: archive.warnings(),
         },
-        disabled: Vec::new(),
-        session: Arc::new(MemberSession {
+        revision,
+        MemberSession {
             source,
             format: archive,
             opened_read: reader.bytes_read(),
-        }),
-    })
+        },
+    ))
+}
+
+/// Read a session from `file`, which is its archive under another name.
+pub(super) fn rebind(
+    session: &mut MemberSession<Archive>,
+    file: Arc<HostFile>,
+) -> Result<(), ArchiveError> {
+    let source: Arc<dyn ReadSource> = Arc::clone(&file) as _;
+    session.source = match &session.format.set {
+        Some(set) => {
+            let set = Arc::new(set.rebound(source)?);
+            session.format.set = Some(Arc::clone(&set));
+            set
+        }
+        None => source,
+    };
+    if let Some(own) = &mut session.format.own {
+        own.file = file;
+    }
+    Ok(())
 }
 
 impl Archive {
@@ -321,6 +418,11 @@ impl Archive {
         warnings
     }
 
+    /// The length of the file that is the archive, without those beside it.
+    pub(super) fn length(&self) -> u64 {
+        self.own.as_ref().map_or(0, |own| own.file.len())
+    }
+
     fn node(&self, id: EntryId) -> Option<(usize, &Node)> {
         let index = usize::try_from(id).ok()?;
         Some((index, self.nodes.get(index)?))
@@ -347,7 +449,7 @@ impl Archive {
     }
 
     /// The checksums that reading the file compares.
-    fn sums(&self, index: usize) -> Option<&Sha256Sums> {
+    pub(super) fn sums(&self, index: usize) -> Option<&Sha256Sums> {
         match &self.nodes[index].kind {
             Kind::File {
                 checksum: Checksum::Sha256(sums),
@@ -360,11 +462,15 @@ impl Archive {
     /// What a link leads to, from the folder that it is in, as a system
     /// writes it. The list has it from the top of the archive.
     fn target(&self, index: usize, link: &str) -> String {
-        let path = list::path(&self.nodes, index).join("/");
-        let mut folder: Vec<&str> = path.split('/').collect();
-        folder.pop();
-        relative(&folder, link)
+        target_from(&list::path(&self.nodes, index).join("/"), link)
     }
+}
+
+/// What `link`, a path from the top of the archive, is for a link at `path`.
+pub(super) fn target_from(path: &str, link: &str) -> String {
+    let mut folder: Vec<&str> = path.split('/').collect();
+    folder.pop();
+    relative(&folder, link)
 }
 
 /// `link`, a path from the top of the archive, from inside `folder`. An
@@ -402,7 +508,7 @@ pub(super) fn relative(folder: &[&str], link: &str) -> String {
 
 /// Compares a file with its SHA-256 and with those of its blocks, which
 /// Electron reads one at a time.
-struct Checking<'a> {
+pub(super) struct Checking<'a> {
     sums: &'a Sha256Sums,
     whole: Sha256,
     /// The block being read, its hash, and what is left of it. `None` when
@@ -411,7 +517,7 @@ struct Checking<'a> {
 }
 
 impl<'a> Checking<'a> {
-    fn new(sums: &'a Sha256Sums, size: u64) -> Result<Self, ArchiveError> {
+    pub fn new(sums: &'a Sha256Sums, size: u64) -> Result<Self, ArchiveError> {
         let needed = if sums.block == 0 {
             0
         } else {
@@ -439,7 +545,7 @@ impl<'a> Checking<'a> {
         })
     }
 
-    fn update(&mut self, mut bytes: &[u8]) -> Result<(), ArchiveError> {
+    pub fn update(&mut self, mut bytes: &[u8]) -> Result<(), ArchiveError> {
         self.whole.update(bytes);
         while let Some((_, hash, left)) = &mut self.block
             && !bytes.is_empty()
@@ -470,7 +576,7 @@ impl<'a> Checking<'a> {
         Ok(())
     }
 
-    fn finish(mut self) -> Result<(), ArchiveError> {
+    pub fn finish(mut self) -> Result<(), ArchiveError> {
         if let Some((_, _, left)) = &self.block
             && *left < self.sums.block
         {
@@ -748,5 +854,9 @@ impl MemberFormat for Archive {
 
     fn shared_inputs(&self) -> Option<&Parts> {
         self.beside.as_deref()
+    }
+
+    fn edits(&self) -> Option<&dyn MemberEdits> {
+        Some(self)
     }
 }

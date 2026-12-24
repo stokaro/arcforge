@@ -12929,6 +12929,7 @@ mod apple_double;
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 mod archive_folders;
 mod archive_passwords;
+mod change_warning;
 mod collect;
 mod commands;
 mod context_menus;

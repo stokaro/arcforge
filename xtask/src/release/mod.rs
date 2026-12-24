@@ -1675,8 +1675,11 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["providers"][21]["encrypted_content"] != false
                 || value["data"]["providers"][22]["name"] != "asar-rs"
                 || value["data"]["providers"][22]["operations"]
-                    != json!(["list", "info", "preview", "extract", "test", "hash"])
-                || value["data"]["providers"][22]["write"] != false
+                    != json!([
+                        "list", "info", "preview", "extract", "delete", "rename", "new_folder",
+                        "test", "add_files", "hash"
+                    ])
+                || value["data"]["providers"][22]["write"] != true
                 || value["data"]["providers"][22]["encrypted_content"] != false)
         {
             return Err("unpacked CLI violated the archive capability contract".into());

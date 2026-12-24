@@ -36,7 +36,15 @@ pub(super) fn save(
         }
     };
     progress.clear();
-    saved
+    // `afc` does not ask before a change, so what the alert of the app says is
+    // a warning of the report.
+    saved.map(|mut saved| {
+        if let Some(warning) = snapshot.change_warning() {
+            let warnings = &mut saved.report.post_commit_warnings;
+            warnings.insert(0, warning.notice);
+        }
+        saved
+    })
 }
 
 /// The review of a save of `snapshot`'s archive.
@@ -170,6 +178,9 @@ pub(super) fn text(snapshot: &ArchiveSnapshot, preview: &RewriteMetadataPreview)
         RewriteDownloadMark::Unverified => "unverified",
     };
     let _ = writeln!(text, "Download mark · {mark}");
+    if let Some(warning) = &preview.change_warning {
+        let _ = writeln!(text, "Warning: {}", escape_display(&warning.notice));
+    }
     text.push_str("Preview only.\n");
     text
 }

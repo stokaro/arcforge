@@ -7,6 +7,7 @@ use std::io::Read;
 use std::path::Path;
 
 mod alerts;
+mod change_alert;
 mod extraction_form;
 mod extraction_names;
 mod extraction_progress;
@@ -26,6 +27,7 @@ mod storage;
 mod temporary;
 mod workflows;
 
+pub use change_alert::ReadyChangeAlert;
 pub(super) use extraction_form::EarlierForms;
 pub use extraction_names::ReadyNewNames;
 pub(super) use extraction_progress::{DestinationCheck, ProgressCapture};
@@ -362,6 +364,8 @@ pub enum Scene {
     MacBinHex,
     /// The report about files that could not be read.
     ExtractUnreadReport,
+    /// The alert before a save over the archive of an app.
+    AppArchiveChange,
     SplitZipInfo,
     AppleDoubleReview,
     AppleDoubleReport,
@@ -539,6 +543,7 @@ impl Scene {
         Self::ExtractNewNames,
         Self::MacBinHex,
         Self::ExtractUnreadReport,
+        Self::AppArchiveChange,
         Self::SplitZipInfo,
         Self::AppleDoubleReview,
         Self::AppleDoubleReport,
@@ -660,6 +665,7 @@ impl Scene {
             Self::ExtractNewNames => "162-extract-new-names",
             Self::MacBinHex => "161-mac-binhex",
             Self::ExtractUnreadReport => "163-extract-unread-report",
+            Self::AppArchiveChange => "164-app-archive-change",
             Self::SplitZipInfo => "95-split-zip-info",
             Self::SplitZipMissing => "96-split-zip-missing",
             Self::MemoryOpenAlert => "107-memory-open-alert",
@@ -795,6 +801,7 @@ impl Scene {
                 | Self::MemoryExtractAlert
                 | Self::MemoryExtracted
                 | Self::ExtractUnreadReport
+                | Self::AppArchiveChange
                 | Self::AppleDoubleReview
                 | Self::AppleDoubleReport
                 | Self::EditorAddReview
@@ -908,6 +915,8 @@ pub enum ReadyScene {
     NewNames(ReadyNewNames),
     /// Scene 163: an extraction without the files it could not read.
     UnreadReport(ReadyUnreadReport),
+    /// Scene 164: a save over the archive of an app asks first.
+    ChangeAlert(ReadyChangeAlert),
     UnlockPrompt(ReadyPassword),
     TemporaryAlert(ReadyTemporaryAlert),
     EditorUpdate {
@@ -1628,6 +1637,7 @@ impl ArchiveWorkspace {
             .or_else(|| self.test_alert())
             .or_else(|| self.capture_memory_alert())
             .or_else(|| self.capture_add_alert())
+            .or_else(|| self.capture_change_alert())
             .or_else(|| self.capture_save_review_alert())
             .or_else(|| self.capture_creation_alert())
             .or_else(|| self.capture_write_limits_alert())
@@ -2347,7 +2357,15 @@ impl ArchiveWorkspace {
             Scene::ExtractUnreadReport => {
                 return self.prepare_unread_report_capture(context, saved_copy);
             }
-            Scene::SplitZipInfo => return self.prepare_split_zip_capture(context, saved_copy),
+            Scene::AppArchiveChange => {
+                return self.prepare_change_alert_capture(context, saved_copy);
+            }
+            Scene::SplitZipInfo => {
+                if self.leave_change_alert_capture(context, saved_copy)? {
+                    return Ok(None);
+                }
+                return self.prepare_split_zip_capture(context, saved_copy);
+            }
             Scene::AppleDoubleReview | Scene::AppleDoubleReport => {
                 return self.prepare_apple_double_capture(scene, context, saved_copy);
             }

@@ -1,6 +1,7 @@
 //! ASAR archives of Electron apps from the CLI (#1039), against the files that
 //! `@electron/asar` read.
 use super::arj_chm::{extracts_as_recorded, old_fixture};
+use super::wim::entry_id;
 use super::*;
 
 fn sample(name: &str) -> PathBuf {
@@ -35,27 +36,30 @@ fn asar_links_and_programs_are_extracted() {
     use std::os::unix::fs::PermissionsExt as _;
 
     let fixture = Fixture::new();
-    let destination = fixture.0.join("out");
-    success(extract(
-        &sample("app.asar"),
-        &destination,
-        &["--preserve-metadata"],
-    ));
-    for (link, target) in [
-        ("lib/greeting.js", "greet.js"),
-        ("lib/deep/er/up.js", "../../greet.js"),
-        ("shortcut", "lib/deep"),
-    ] {
-        let found = fs::read_link(destination.join(link)).unwrap();
-        assert_eq!(found, Path::new(target), "{link}");
-        assert!(destination.join(link).exists(), "{link}");
+    // Version 3.0 wrote no checksums.
+    for name in ["app.asar", "v3.0.asar"] {
+        let destination = fixture.0.join(name);
+        success(extract(
+            &sample(name),
+            &destination,
+            &["--preserve-metadata"],
+        ));
+        for (link, target) in [
+            ("lib/greeting.js", "greet.js"),
+            ("lib/deep/er/up.js", "../../greet.js"),
+            ("shortcut", "lib/deep"),
+        ] {
+            let found = fs::read_link(destination.join(link)).unwrap();
+            assert_eq!(found, Path::new(target), "{link}");
+            assert!(destination.join(link).exists(), "{link}");
+        }
+        let mode = |name: &str| {
+            let data = fs::metadata(destination.join(name)).unwrap();
+            data.permissions().mode() & 0o777
+        };
+        assert_eq!(mode("bin/run.sh"), 0o755);
+        assert_eq!(mode("main.js") & 0o111, 0);
     }
-    let mode = |name: &str| {
-        let data = fs::metadata(destination.join(name)).unwrap();
-        data.permissions().mode() & 0o777
-    };
-    assert_eq!(mode("bin/run.sh"), 0o755);
-    assert_eq!(mode("main.js") & 0o111, 0);
 }
 
 /// The files of the missing folder are left out and named, and the others are
@@ -77,4 +81,138 @@ fn an_asar_archive_without_the_folder_beside_it_extracts_the_rest() {
     let text = String::from_utf8_lossy(&info.stdout).into_owned();
     let expected = "Files beside the archive: 2, in “app.asar.unpacked”. 2 of them cannot be read";
     assert!(text.contains(expected), "{text}");
+}
+
+const NOTICE: &str = "“app.asar” belongs to an app. The app or the system can compare it with a stored checksum or signature. If the app no longer opens, put the original file back.";
+
+/// Every command that saves the archive says that the app may not open, as a
+/// line of the text and in the JSON report, and goes on.
+#[test]
+fn a_change_of_an_asar_archive_warns_and_is_saved() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("app.asar");
+    fs::copy(sample("app.asar"), &path).unwrap();
+    let before = fs::read(&path).unwrap();
+
+    // A review writes nothing and has the same warning.
+    let id = entry_id(&path, "main.js");
+    let rename = ["--entry", &id, "--name", "start.js"];
+    let review = cli(
+        "rename",
+        &path,
+        &[&rename[..], &["--in-place", "--dry-run"]].concat(),
+    );
+    let text = String::from_utf8(review.stdout).unwrap();
+    assert!(review.status.success(), "{text}");
+    assert!(text.contains(&format!("Warning: {NOTICE}\n")), "{text}");
+    let review = success(cli(
+        "rename",
+        &path,
+        &[&rename[..], &["--in-place", "--dry-run", "--json"]].concat(),
+    ));
+    assert_eq!(review["data"]["change_warning"]["notice"], NOTICE);
+    assert_eq!(
+        review["data"]["change_warning"]["question"],
+        "The app might not open after this change"
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+
+    // To a new file: the original stays.
+    let copy = fixture.0.join("copy.asar");
+    let mut arguments = [&rename[..], &["--json", "--output"]].concat();
+    arguments.push(copy.to_str().unwrap());
+    let report = success(cli("rename", &path, &arguments));
+    assert_eq!(
+        report["data"]["post_commit_warnings"],
+        json!([NOTICE]),
+        "{report}"
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    entry_id(&copy, "start.js");
+
+    // Over the original.
+    let output = cli("rename", &path, &[&rename[..], &["--in-place"]].concat());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(output.status.success(), "{text}");
+    assert!(output.stderr.is_empty());
+    assert!(text.contains("Retained data verified."), "{text}");
+    assert!(text.ends_with(&format!("\nWarning: {NOTICE}\n")), "{text}");
+    assert_eq!(fs::read(&path).unwrap(), fs::read(&copy).unwrap());
+
+    // Also when only warnings are wanted.
+    let output = cli(
+        "delete",
+        &path,
+        &["--quiet", "--include", "lib/", "--in-place"],
+    );
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("Warning: {NOTICE}\n")
+    );
+    let added = fixture.0.join("added.txt");
+    fs::write(&added, "added").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_afc"))
+        .args(["update", "--in-place", "--to", "new", "--"])
+        .args([&path, &added])
+        .output()
+        .unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(output.status.success(), "{text}");
+    assert!(text.ends_with(&format!("\nWarning: {NOTICE}\n")), "{text}");
+    let tested = success(cli("test", &path, &["--json"]));
+    assert_eq!(tested["data"]["report"]["outcome"], "verified");
+    let out = fixture.0.join("out");
+    extract(&path, &out, &[]);
+    assert_eq!(
+        fs::read_to_string(out.join("new/added.txt")).unwrap(),
+        "added"
+    );
+    assert!(!out.join("lib").exists());
+}
+
+/// Archives of old versions have no SHA-256, and the report says that nothing
+/// was compared.
+#[test]
+fn a_save_says_which_kept_files_have_no_checksum() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("app.asar");
+    fs::copy(sample("v3.0.asar"), &path).unwrap();
+    let id = entry_id(&path, "main.js");
+    let output = cli("delete", &path, &["--entry", &id, "--in-place"]);
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(output.status.success(), "{text}");
+    assert!(
+        text.contains(
+            " kept files were copied without a check, because the archive has no SHA-256 for them.\n"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("recovery record"), "{text}");
+}
+
+#[test]
+fn a_file_beside_an_asar_archive_is_not_changed() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("app.asar");
+    fs::copy(sample("unpacked.asar"), &path).unwrap();
+    let native = fixture.0.join("app.asar.unpacked/native");
+    fs::create_dir_all(&native).unwrap();
+    for name in ["addon.node", "data.bin"] {
+        fs::copy(
+            sample("unpacked.asar.unpacked").join("native").join(name),
+            native.join(name),
+        )
+        .unwrap();
+    }
+    let before = fs::read(&path).unwrap();
+    let id = entry_id(&path, "native/addon.node");
+    let output = cli("delete", &path, &["--json", "--entry", &id, "--in-place"]);
+    assert!(!output.status.success());
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        error.contains("in the folder “app.asar.unpacked” beside it"),
+        "{error}"
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    assert!(native.join("addon.node").exists());
 }

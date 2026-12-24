@@ -196,6 +196,7 @@ impl ReviewedMetadata {
                 entries,
                 stream: None,
                 encryption: plan.encryption(source, edits),
+                change_warning: None,
                 file_metadata: file.metadata(),
             },
             file,

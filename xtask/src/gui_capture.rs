@@ -192,6 +192,8 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("162-extract-new-names", None),
     ("161-mac-binhex", None),
     ("163-extract-unread-report", None),
+    // Scene 95 takes the change of this one back.
+    ("164-app-archive-change", None),
     ("95-split-zip-info", None),
     ("98-appledouble-review", None),
     ("99-appledouble-report", None),
@@ -291,6 +293,7 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "157-memory-extract-alert"
             | "158-memory-extracted"
             | "163-extract-unread-report"
+            | "164-app-archive-change"
             | "98-appledouble-review"
             | "99-appledouble-report"
             | "48-add-review"
@@ -1140,6 +1143,11 @@ fn capture(
             }
             if *scene == "163-extract-unread-report" {
                 recorded["unread_output"] = storage::verify_unread_output(&storage_directory)?;
+            }
+            // Before the answer, and in the next scene after Cancel.
+            if matches!(*scene, "164-app-archive-change" | "95-split-zip-info") {
+                recorded["app_archive_sha256"] =
+                    json!(storage::verify_app_archive(&storage_directory)?);
             }
             if *scene == workflows::DIRECT_ALERT_SCENE {
                 workflows::verify_unsaved(directory, &fixture_hash)?;
@@ -3920,7 +3928,10 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
     }
     let destructive_review = matches!(
         scene,
-        "50-save-review" | "76-rar-save-review" | "119-archive-conversion-review"
+        "50-save-review"
+            | "76-rar-save-review"
+            | "119-archive-conversion-review"
+            | "164-app-archive-change"
     );
     if destructive_review && alert["default_button"] != "Cancel" {
         return Err(format!(
@@ -3966,7 +3977,9 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
         | "157-memory-extract-alert" => "return",
         "156-memory-extract-cancel" => "escape",
         "50-save-review" => "expiry",
-        "76-rar-save-review" | "119-archive-conversion-review" => "escape",
+        "76-rar-save-review" | "119-archive-conversion-review" | "164-app-archive-change" => {
+            "escape"
+        }
         // AppKit puts Cancel after the first action of the recovery steps,
         // of the check, of the reviews of scenes 94 and 155 and of the
         // macOS metadata choice, so button 1 cancels: nothing is written
@@ -4024,6 +4037,9 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     }
     if scene == "163-extract-unread-report" {
         return storage::validate_unread_report(value);
+    }
+    if scene == "164-app-archive-change" {
+        return storage::validate_change_alert(value);
     }
     if scene == "129-memory-test-completed" {
         return memory::validate_result(value, true);
@@ -7088,6 +7104,7 @@ fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
             | "126-editor-extract-report"
             | "158-memory-extracted"
             | "163-extract-unread-report"
+            | "164-app-archive-change"
     ) || new_archive_sheet_scene(scene)
     {
         Some("--sheet-region")
@@ -7716,6 +7733,15 @@ mod tests {
         assert_eq!(mac_sheet_flag(scene), Some("--sheet-region"));
         assert!(validate_sheet_buttons(&sheet("Done", "button 0"), scene).is_ok());
         assert!(validate_sheet_buttons(&sheet("Copy Destination", "button 0"), scene).is_err());
+
+        // Return and Escape both leave the archive of an app as it is.
+        let scene = "164-app-archive-change";
+        assert!(SCENES.contains(&(scene, None)));
+        assert!(alert_scene(scene));
+        assert_eq!(mac_sheet_flag(scene), Some("--sheet-region"));
+        assert!(validate_sheet_buttons(&sheet("Cancel", "escape"), scene).is_ok());
+        assert!(validate_sheet_buttons(&sheet("Save", "escape"), scene).is_err());
+        assert!(validate_sheet_buttons(&sheet("Cancel", "button 0"), scene).is_err());
     }
 
     #[test]

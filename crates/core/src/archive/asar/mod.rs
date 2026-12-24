@@ -15,10 +15,14 @@ use super::{
     ProviderDescriptor,
 };
 
+use rewrite::{REWRITE_POLICY, UPDATE_POLICY};
+
 mod list;
 mod read;
+mod rewrite;
 #[cfg(test)]
 mod tests;
+mod tree;
 
 pub(crate) const PROVIDER: &str = "asar-rs";
 pub(crate) const FORMAT: &str = "asar";
@@ -56,19 +60,25 @@ impl ArchiveProvider for AsarProvider {
                     ArchiveCapability::Info,
                     ArchiveCapability::Preview,
                     ArchiveCapability::Extract,
+                    ArchiveCapability::Delete,
+                    ArchiveCapability::Rename,
+                    ArchiveCapability::NewFolder,
                     ArchiveCapability::Test,
+                    ArchiveCapability::AddFiles,
                     ArchiveCapability::Hash,
+                    ArchiveCapability::SaveCopy,
+                    ArchiveCapability::ReplaceArchive,
                 ],
                 preview_compression: vec![STORED.into()],
                 extraction_compression: vec![STORED.into()],
-                write_compression: Vec::new(),
+                write_compression: vec![STORED.into()],
                 write_encryption: Vec::new(),
                 encrypted_content: false,
                 encrypted_headers: false,
                 multi_disk: false,
                 solid_streams: false,
-                metadata_policies: vec![POLICY],
-                write: false,
+                metadata_policies: vec![POLICY, REWRITE_POLICY, UPDATE_POLICY],
+                write: true,
             }],
         }
     }
@@ -117,13 +127,24 @@ impl ArchiveProvider for AsarProvider {
         policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
-        password: Option<&ArchivePassword>,
+        _password: Option<&ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
         cancel.check()?;
         let ProviderSource { path, file, meter } = source;
         let host = Arc::new(HostFile::from_open(path, file, None, true)?);
-        self.open_lent(host, &meter, policy, limits, cancel, password, progress)
+        let name = name_of(&*host);
+        read::open(read::Opening {
+            source: Arc::clone(&host) as _,
+            own: Some(host),
+            name: &name,
+            beside: Beside::Alone,
+            meter: &meter,
+            policy,
+            limits,
+            cancel,
+            progress,
+        })
     }
 
     fn open_window(
@@ -166,6 +187,7 @@ impl ArchiveProvider for AsarProvider {
         let name = name_of(&*source);
         read::open(read::Opening {
             source,
+            own: None,
             name: &name,
             beside: Beside::Alone,
             meter,
@@ -197,15 +219,16 @@ impl ArchiveProvider for AsarProvider {
                 .map(Some);
         };
         let ProviderSource { path, file, meter } = source;
-        let (source, beside) = Beside::selected(&path, file, access)?;
         let name = path
             .file_name()
-            .map(|name| name.to_string_lossy())
+            .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
+        let host = Arc::new(HostFile::from_open(path, file, None, true)?);
         read::open(read::Opening {
-            source,
+            source: Arc::clone(&host) as _,
+            own: Some(host),
             name: &name,
-            beside,
+            beside: Beside::around(access),
             meter: &meter,
             policy,
             limits,

@@ -244,7 +244,9 @@ pub struct SaveSummary {
     pub entries_renamed: u64,
     pub entries_retained: u64,
     pub bytes_written: u64,
-    /// Problems after the copy was published. The copy is in place.
+    /// What the caller should know about the published copy, such as that an
+    /// app can refuse its changed ASAR archive, and problems after the copy
+    /// was published. The copy is in place.
     pub warnings: Vec<String>,
 }
 
@@ -536,13 +538,17 @@ impl Archive {
             &sink,
         )?;
         let report = saved.report;
+        let mut warnings = report.post_commit_warnings;
+        if let Some(change) = self.snapshot.change_warning() {
+            warnings.insert(0, change.notice);
+        }
         Ok(SaveSummary {
             destination: report.destination,
             entries_removed: report.entries_removed as u64,
             entries_renamed: report.entries_renamed as u64,
             entries_retained: report.entries_retained as u64,
             bytes_written: report.bytes_written,
-            warnings: report.post_commit_warnings,
+            warnings,
         })
     }
 

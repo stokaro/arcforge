@@ -1118,7 +1118,9 @@ impl Session {
                     | Scene::MemoryTestCompleted => AlertAnswer::Return,
                     // A save review that replaces a file makes Cancel the
                     // default button, and Escape still has to choose it.
-                    Scene::RarSaveReview | Scene::ConversionReview => AlertAnswer::Escape,
+                    Scene::RarSaveReview | Scene::ConversionReview | Scene::AppArchiveChange => {
+                        AlertAnswer::Escape
+                    }
                     // The password sheet has OK then Cancel.
                     Scene::EncryptedOpenPassword | Scene::WrongPasswordRetry => {
                         AlertAnswer::Button(1)
@@ -2328,6 +2330,19 @@ fn scene_metadata(
                 "actions": report.alert.actions,
                 "kind": report.alert.kind,
                 "default_button": report.alert.default_button,
+            });
+        }
+        ReadyScene::ChangeAlert(change) => {
+            value["archive_open"] = json!(true);
+            value["archive_name"] = json!(change.archive_name);
+            value["snapshot_id"] = json!(change.snapshot_id);
+            value["change_alert"] = json!({
+                "staged_deletion": change.staged_deletion,
+                "question": change.alert.question,
+                "detail": change.alert.detail,
+                "actions": change.alert.actions,
+                "kind": change.alert.kind,
+                "default_button": change.alert.default_button,
             });
         }
         ReadyScene::OpenFailure(failure) => {

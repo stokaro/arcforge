@@ -26,19 +26,24 @@ pub(super) const REVIEW_TIME_LIMIT: &str = "time to review the save";
 
 pub(super) struct Request {
     report: RewriteMetadataPreview,
+    warn: bool,
     answer: SyncSender<Answer>,
     close_requested: Arc<AtomicBool>,
 }
 
 /// Keep the exclusive worker ticket and its verified stage until a decision.
 /// The wait owns no workspace state and never blocks the UI thread.
+/// `warn` asks about an archive that another program relies on even if
+/// nothing else needs a decision: the user has not been told yet.
 pub(super) fn request(
     report: &RewriteMetadataPreview,
+    warn: bool,
     cancel: &CancellationToken,
     deadline: Option<Instant>,
     progress: &mut dyn FnMut(JobProgress),
 ) -> Result<RewriteReviewDecision, ArchiveError> {
-    if !report.needs_confirmation() {
+    let warn = warn && report.change_warning.is_some();
+    if !warn && !report.needs_confirmation() {
         return Ok(RewriteReviewDecision::Proceed);
     }
     super::jobs::check_cancel(cancel)?;
@@ -46,6 +51,7 @@ pub(super) fn request(
     let close_requested = Arc::<AtomicBool>::default();
     progress(JobProgress::SaveReview(Box::new(Request {
         report: report.clone(),
+        warn,
         answer,
         close_requested: close_requested.clone(),
     })));
@@ -89,6 +95,9 @@ pub(super) struct Review {
     /// The label of the archive format being saved, such as ZIP or RAR.
     format: String,
     report: RewriteMetadataPreview,
+    /// The user has not been told yet what the change can do to the app that
+    /// the archive belongs to.
+    warn: bool,
     answer: Option<SyncSender<Answer>>,
     close_requested: Arc<AtomicBool>,
     page: usize,
@@ -192,6 +201,12 @@ impl Review {
             RewriteDownloadMark::Unverified => {
                 detail.push_str("\nArcForge could not verify the download mark.");
             }
+        }
+        // A save over the opened file had its own alert.
+        if let Some(warning) = &report.change_warning
+            && (self.warn || report.publication != Publication::ReplaceSource)
+        {
+            let _ = write!(detail, "\n\n{}", warning.detail);
         }
         let mut actions = vec![AlertAction {
             label: action.into(),
@@ -443,6 +458,7 @@ impl ArchiveWorkspace {
             ticket,
             format,
             report: request.report,
+            warn: request.warn,
             answer: Some(request.answer),
             close_requested: request.close_requested,
             page: 0,
@@ -534,6 +550,9 @@ impl ArchiveWorkspace {
             _ => Err(ArchiveError::Cancelled),
         };
         let approved = decision.is_ok();
+        if approved && review.report.change_warning.is_some() {
+            self.change_warning_shown();
+        }
         if respond.try_send(decision).is_ok() && approved {
             self.status = format!("Publishing the verified {}…", review.format);
         }

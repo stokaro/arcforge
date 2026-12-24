@@ -6509,12 +6509,20 @@ pub const RECORDS: &[FormatRecord] = &[
                 &[],
                 "ArcForge does not make new ASAR archives.",
             ),
-            not_offered(O::Rewrite, S::Planned, &[1039], ARCHIVE_REWRITE),
+            offered(
+                O::Rewrite,
+                S::Partial,
+                ASAR_PROVIDER,
+                "Deletes, renames, moves, adds and replaces files and makes folders. The data of the other files, the order of the list and fields that ArcForge does not know are kept, and new files get the SHA-256 of all of it and of its blocks. A file beside the archive is not changed. An app can compare the archive with a checksum or signature that ArcForge cannot update, so the first save warns.",
+            ),
             not_offered(O::Repair, S::Unsupported, &[], REPAIR),
         ],
         features: ASAR_FEATURES,
-        codecs: &[package_codec("stored", "Files as they are.")],
-        pending: &[1039],
+        codecs: &[CodecRecord {
+            encode: S::Partial,
+            ..package_codec("stored", "Files as they are.")
+        }],
+        pending: &[],
         boundary: "The archives of Electron apps. ArcForge registers no file type. See [ASAR archives](asar.md).",
     },
     FormatRecord {
@@ -6850,7 +6858,8 @@ const fn writes(note: &'static str) -> OperationRecord {
 /// Finder, File Explorer and Linux file managers do not offer it for them. Its
 /// own Files list shows such files, and what they hold decides whether they
 /// open. Other programs use most of those of games. An `.asar` file is a part
-/// of an installed app, so a double-click should not open an editor for it.
+/// of an installed app that a change can stop, so a double-click should not
+/// open an editor for it.
 pub(super) const SHARED_EXTENSIONS: &[(&str, &[&str])] = &[
     ("vpk", &["vpk"]),
     ("bsp", &["bsp"]),

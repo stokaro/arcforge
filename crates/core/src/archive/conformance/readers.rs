@@ -1,8 +1,9 @@
 //! Readers ArcForge did not write, for what ArcForge writes: CPython's
 //! `zipfile`, `tarfile`, `gzip`, `zlib`, `bz2`, `lzma` and
-//! `compression.zstd`, the `zstd`, `brotli` and `lzip` programs, 7-Zip
-//! (`7zz` or `7z`) where it is installed, and the UnRAR program that
-//! `ARCFORGE_UNRAR` names. Each runs as a separate process.
+//! `compression.zstd`, its `json` for the list of an ASAR archive, the `zstd`,
+//! `brotli` and `lzip` programs, 7-Zip (`7zz` or `7z`) where it is installed,
+//! and the UnRAR program that `ARCFORGE_UNRAR` names. Each runs as a separate
+//! process.
 //!
 //! A missing reader is reported as `unavailable`, and the case's own
 //! outcome stays what ArcForge's reading gave, so the harness runs without
@@ -313,6 +314,43 @@ print(json.dumps({"name": name, "version": sys.version.split()[0], "entries": [
     {"path": "", "kind": "file", "size": len(out), "sha256": hashlib.sha256(out).hexdigest()}]}))
 "#;
 
+/// An ASAR reader in CPython: its `json` reads the list, and `hashlib`
+/// compares each checksum. `@electron/asar` needs Node.js, which not every
+/// machine has; docs/asar.md says what was compared with it.
+const ASAR: &str = r#"
+import hashlib, json, struct, sys
+with open(sys.argv[1], "rb") as source:
+    data = source.read()
+four, inner, payload, length = struct.unpack("<4I", data[:16])
+if four != 4 or payload != inner - 4 or not length <= inner - 8 < length + 4:
+    sys.exit("the four lengths do not fit")
+if any(data[16 + length:8 + inner]):
+    sys.exit("the bytes after the list are not zero")
+base, entries = 8 + inner, []
+def walk(folder, prefix):
+    for name, item in folder["files"].items():
+        path = prefix + name
+        if "link" in item:
+            entries.append({"path": path, "kind": "symlink"})
+        elif "files" in item:
+            entries.append({"path": path, "kind": "directory"})
+            walk(item, path + "/")
+        else:
+            start = base + int(item["offset"])
+            chunk = data[start:start + item["size"]]
+            if len(chunk) != item["size"]:
+                sys.exit(path + ": the data is cut")
+            known = item["integrity"]
+            size = known["blockSize"]
+            blocks = [chunk[at:at + size] for at in range(0, len(chunk), size)] or [b""]
+            if known["algorithm"] != "SHA256" or known["hash"] != hashlib.sha256(chunk).hexdigest() \
+                    or known["blocks"] != [hashlib.sha256(block).hexdigest() for block in blocks]:
+                sys.exit(path + ": a checksum does not match")
+            entries.append({"path": path, "kind": "file", "size": len(chunk), "sha256": known["hash"]})
+walk(json.loads(data[16:16 + length]), "")
+print(json.dumps({"name": "CPython json (ASAR layout)", "version": sys.version.split()[0], "entries": entries}))
+"#;
+
 /// `python:<module>` on `path`. For `tarfile`, the stream around the TAR
 /// comes from the file's suffix.
 fn python_reader(module: &str, path: &Path) -> Attempt {
@@ -320,6 +358,7 @@ fn python_reader(module: &str, path: &Path) -> Attempt {
     let (script, argument, what) = match module {
         "zipfile" => (ZIPFILE, "", "CPython zipfile"),
         "tarfile" => (TARFILE, wrapper_of(path), "CPython tarfile"),
+        "asar" => (ASAR, "", "CPython json (ASAR layout)"),
         "gzip" => (STREAM, "gzip", "CPython gzip"),
         "zlib" => (STREAM, "zlib", "CPython zlib"),
         "bz2" => (STREAM, "bzip2", "CPython bz2"),

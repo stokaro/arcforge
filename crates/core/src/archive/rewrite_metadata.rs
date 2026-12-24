@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use super::stream::StreamFormat;
-use super::{ArchiveError, EntryId, Publication, ZipInputMetadata, ZipReplacementMetadata};
+use super::{
+    ArchiveError, ChangeWarning, EntryId, Publication, ZipInputMetadata, ZipReplacementMetadata,
+};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct RewriteHeaderMetadata {
@@ -181,6 +183,11 @@ pub struct RewriteMetadataPreview {
     pub stream: Option<RewriteStream>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub encryption: Option<RewriteEncryption>,
+    /// What a program that relies on the archive can do after the change. An
+    /// interface that says it once decides when to show it, so it does not ask
+    /// for a confirmation by itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub change_warning: Option<ChangeWarning>,
     pub file_metadata: RewriteFileMetadata,
 }
 

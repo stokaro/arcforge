@@ -497,7 +497,7 @@ fn update_archive(
                         report.entries_removed,
                         report.folders_added + report.folders_created,
                     ),
-                    report,
+                    &saved,
                 ),
             }
         }
@@ -1210,7 +1210,7 @@ fn archive_operation(
                             saved.report.entries_removed,
                             saved.report.entries_retained,
                         ),
-                        &saved.report,
+                        &saved,
                     ),
                 },
                 Err(error) => save_error(error, options.json),
@@ -1258,7 +1258,7 @@ fn archive_operation(
                             escape_display(&saved.report.destination),
                             saved.report.entries_renamed,
                         ),
-                        &saved.report,
+                        &saved,
                     ),
                 },
                 Err(error) => {
@@ -1322,7 +1322,7 @@ fn archive_operation(
                             escape_display(&saved.report.destination),
                             saved.report.entries_renamed,
                         ),
-                        &saved.report,
+                        &saved,
                     ),
                 },
                 Err(error) => {
@@ -1378,7 +1378,7 @@ fn archive_operation(
                             escape_display(&saved.report.destination),
                             saved.report.folders_created,
                         ),
-                        &saved.report,
+                        &saved,
                     ),
                 },
                 Err(error) => {
@@ -1421,7 +1421,7 @@ fn archive_operation(
                                 "replaced"
                             },
                         ),
-                        &saved.report,
+                        &saved,
                     ),
                 },
                 Err(error) => {
@@ -1488,7 +1488,7 @@ fn change_password(
             code: 0,
             text: saved_text(
                 format!("Saved {}.", escape_display(&saved.report.destination)),
-                &saved.report,
+                &saved,
             ),
         },
         Err(error) => filename_commands::save_operation_error(snapshot, error, options.json),
@@ -2406,7 +2406,8 @@ fn save_outcome(error: &ArchiveError) -> &'static str {
 
 /// A successful save's text report, followed by any warning about the
 /// published file.
-pub(crate) fn saved_text(summary: String, report: &arcforge_core::archive::EditReport) -> String {
+pub(crate) fn saved_text(summary: String, saved: &arcforge_core::archive::SavedArchive) -> String {
+    let report = &saved.report;
     let mut text = summary;
     if report.retained_crc32_verified && report.entries_retained > 0 {
         text.push_str(" Retained data verified.");
@@ -2430,7 +2431,17 @@ pub(crate) fn saved_text(summary: String, report: &arcforge_core::archive::EditR
             format!("{count} kept files were")
         }
     };
-    if report.retained_unverified > 0 {
+    if report.retained_unverified > 0 && saved.snapshot.capabilities().format.id == "asar" {
+        text.push_str(&format!(
+            "{} copied without a check, because the archive has no SHA-256 for {}.\n",
+            files(report.retained_unverified),
+            if report.retained_unverified == 1 {
+                "it"
+            } else {
+                "them"
+            }
+        ));
+    } else if report.retained_unverified > 0 {
         text.push_str(&format!(
             "{} copied without decoding, and the archive has no recovery record to check them against; Test checks them.\n",
             files(report.retained_unverified)
@@ -3659,7 +3670,7 @@ fn copy_entries(
             ));
             Output {
                 code: 0,
-                text: saved_text(text, &saved.report),
+                text: saved_text(text, &saved),
             }
         }
         Err(error) => filename_commands::save_operation_error(snapshot, error, options.json),
