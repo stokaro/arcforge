@@ -2,6 +2,7 @@
 
 use crate::crypto::{DecryptionError, DecryptionTarget, Decryptor};
 use crate::data::Data;
+use crate::limits;
 use crate::metadata::Metadata;
 use crate::object::Name;
 use crate::object::ObjectIdentifier;
@@ -82,6 +83,11 @@ fn fallback_xref_map_inner<'a>(
     let mut last_obj_num = None;
 
     loop {
+        limits::check();
+        if xref_map.len() > limits::MAX_OBJECTS {
+            limits::exceed();
+            break;
+        }
         let cur_pos = r.offset();
 
         let mut old_r = r.clone();
@@ -879,6 +885,11 @@ fn xref_stream_subsection<'a>(
     insert_map: &mut XrefMap,
 ) -> Option<()> {
     for i in 0..num_elements {
+        if insert_map.len() > limits::MAX_OBJECTS {
+            limits::exceed();
+            return None;
+        }
+
         let f_type = if f1_len == 0 {
             1
         } else {
@@ -988,6 +999,11 @@ impl ObjectStream {
         Some(Self { data, members })
     }
 
+    /// ArcForge: the memory for `limits::MAX_KEPT`.
+    pub(crate) fn size(&self) -> usize {
+        self.data.len() + self.members.len() * size_of::<(u32, Option<Range<usize>>)>()
+    }
+
     fn read_members(stream: &Stream<'_>, data: &[u8]) -> Option<Vec<(u32, Option<Range<usize>>)>> {
         let num_objects = stream.dict().get::<usize>(N)?;
         let first_offset = stream.dict().get::<usize>(FIRST)?;
@@ -996,7 +1012,7 @@ impl ObjectStream {
         let mut members = vec![];
         let mut last_start = None;
 
-        for _ in 0..num_objects {
+        for _ in 0..num_objects.min(limits::MAX_OBJECTS) {
             r.skip_white_spaces_and_comments();
             let obj_num = r.read_without_context::<u32>()?;
             r.skip_white_spaces_and_comments();

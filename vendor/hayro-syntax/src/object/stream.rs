@@ -2,6 +2,7 @@
 
 use crate::crypto::DecryptionTarget;
 use crate::filter::Filter;
+use crate::limits;
 use crate::object::Dict;
 use crate::object::Name;
 use crate::object::dict::keys::{DECODE_PARMS, DP, F, FILTER, IDENTITY, LENGTH, NAME, TYPE, XREF};
@@ -185,8 +186,19 @@ impl<'a> Stream<'a> {
             return Err(DecodeFailure::StreamDecode);
         }
 
+        // ArcForge: see `limits`. An image has a size, and other data has none.
+        limits::check();
+        let is_image = image_params.width > 0 && image_params.height > 0;
         let data = self.raw_data();
         let filters_and_params = self.filters_and_params();
+        let count = filters_and_params.filters.len();
+        if is_image
+            && !limits::image_fits(image_params)
+            && !(filters_and_params.filters.last() == Some(&Filter::DctDecode)
+                && image_params.num_components.is_none_or(|count| count <= 3))
+        {
+            return Err(DecodeFailure::ImageDecode);
+        }
 
         let mut current: Option<FilterResult<'a>> = None;
 
@@ -204,14 +216,30 @@ impl<'a> Stream<'a> {
                 current.as_ref().map(|c| c.data.as_ref()).unwrap_or(&data),
                 params,
                 image_params,
-            )?;
+            );
+            // A decoder that was stopped fails like one with bad data.
+            limits::check();
+            let new = new?;
+            if new.data.len() >= limits::MAX_STREAM && !(is_image && i + 1 == count) {
+                limits::exceed();
+                return Err(DecodeFailure::StreamDecode);
+            }
             current = Some(new);
         }
 
-        Ok(current.unwrap_or(FilterResult {
+        let result = current.unwrap_or(FilterResult {
             data,
             image_data: None,
-        }))
+        });
+        if !is_image {
+            let Some(memory) = limits::memory_for(&self.dict, result.data.len()) else {
+                limits::exceed();
+                return Err(DecodeFailure::StreamDecode);
+            };
+            limits::charge(self.dict.obj_id(), memory);
+        }
+
+        Ok(result)
     }
 
     fn crypt_filter(&self) -> Option<Name<'a>> {

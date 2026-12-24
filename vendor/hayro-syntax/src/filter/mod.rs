@@ -13,6 +13,7 @@ mod png;
 mod predictor;
 mod run_length;
 
+use crate::limits;
 use crate::object::Dict;
 use crate::object::Name;
 use crate::object::dict::keys::*;
@@ -65,22 +66,25 @@ impl Filter {
         &self,
         data: &[u8],
         params: &Dict<'_>,
-        #[cfg_attr(not(feature = "images"), allow(unused))] image_params: &ImageDecodeParams,
+        image_params: &ImageDecodeParams,
     ) -> Result<FilterResult<'static>, DecodeFailure> {
+        // ArcForge: the rows of an image can have one more byte each, for a predictor.
+        let limit = limits::MAX_STREAM + image_params.height as usize;
+
         match self {
             Self::AsciiHexDecode => ascii_hex::decode(data)
                 .map(FilterResult::from_data)
                 .ok_or(DecodeFailure::StreamDecode),
-            Self::Ascii85Decode => ascii_85::decode(data)
+            Self::Ascii85Decode => ascii_85::decode(data, limit)
                 .map(FilterResult::from_data)
                 .ok_or(DecodeFailure::StreamDecode),
-            Self::RunLengthDecode => run_length::decode(data)
+            Self::RunLengthDecode => run_length::decode(data, limit)
                 .map(FilterResult::from_data)
                 .ok_or(DecodeFailure::StreamDecode),
-            Self::LzwDecode => lzw_flate::lzw::decode(data, params)
+            Self::LzwDecode => lzw_flate::lzw::decode(data, params, limit)
                 .map(FilterResult::from_data)
                 .ok_or(DecodeFailure::StreamDecode),
-            Self::FlateDecode => lzw_flate::flate::decode(data, params)
+            Self::FlateDecode => lzw_flate::flate::decode(data, params, limit)
                 .map(FilterResult::from_data)
                 .ok_or(DecodeFailure::StreamDecode),
             #[cfg(feature = "images")]

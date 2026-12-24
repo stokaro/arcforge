@@ -3,11 +3,11 @@ pub(crate) mod flate {
     use crate::object::Dict;
     use alloc::vec::Vec;
 
-    pub(crate) fn decode(data: &[u8], params: &Dict<'_>) -> Option<Vec<u8>> {
+    pub(crate) fn decode(data: &[u8], params: &Dict<'_>, limit: usize) -> Option<Vec<u8>> {
         let data = zlib_body(data).unwrap_or(data);
         // Broken encoders can refer to data before the start, which should read as zeros.
-        let decoded = inflate(data, false)
-            .or_else(|_| inflate(data, true))
+        let decoded = inflate(data, false, limit)
+            .or_else(|_| inflate(data, true, limit))
             .unwrap_or_else(|partial| partial);
         predictor::apply(decoded, params)
     }
@@ -26,7 +26,7 @@ pub(crate) mod flate {
     }
 
     #[cfg(feature = "unsafe")]
-    fn inflate(mut data: &[u8], zero_window: bool) -> Result<Vec<u8>, Vec<u8>> {
+    fn inflate(mut data: &[u8], zero_window: bool, limit: usize) -> Result<Vec<u8>, Vec<u8>> {
         use zlib_rs::{Inflate, InflateFlush, Status};
 
         static ZEROS: [u8; WINDOW_SIZE] = [0; WINDOW_SIZE];
@@ -41,7 +41,13 @@ pub(crate) mod flate {
         let initial = data.len().clamp(512, WINDOW_SIZE);
 
         loop {
-            out.resize((out.len() * 2).max(initial), 0);
+            // ArcForge: a stream that goes on after the limit ends there.
+            if written >= limit {
+                out.truncate(written);
+                return Ok(out);
+            }
+            crate::limits::check();
+            out.resize((out.len() * 2).max(initial).min(limit), 0);
 
             let (total_in, total_out) = (inflate.total_in(), inflate.total_out());
             let result = inflate.decompress(data, &mut out[written..], InflateFlush::Finish);
@@ -65,7 +71,7 @@ pub(crate) mod flate {
     }
 
     #[cfg(not(feature = "unsafe"))]
-    fn inflate(mut data: &[u8], zero_window: bool) -> Result<Vec<u8>, Vec<u8>> {
+    fn inflate(mut data: &[u8], zero_window: bool, limit: usize) -> Result<Vec<u8>, Vec<u8>> {
         use alloc::boxed::Box;
         use alloc::vec;
         use miniz_oxide::inflate::TINFLStatus;
@@ -79,7 +85,14 @@ pub(crate) mod flate {
         let initial = data.len().clamp(512, WINDOW_SIZE);
 
         loop {
-            out.resize((out.len() * 2).max(initial), 0);
+            // ArcForge: a stream that goes on after the limit ends there.
+            if written >= start + limit {
+                out.truncate(written);
+                out.drain(..start);
+                return Ok(out);
+            }
+            crate::limits::check();
+            out.resize((out.len() * 2).max(initial).min(start + limit), 0);
 
             let (status, consumed, produced) = decompress(
                 &mut decompressor,
@@ -112,12 +125,12 @@ pub(crate) mod lzw {
     use alloc::vec;
     use alloc::vec::Vec;
 
-    pub(crate) fn decode(data: &[u8], params: &Dict<'_>) -> Option<Vec<u8>> {
+    pub(crate) fn decode(data: &[u8], params: &Dict<'_>, limit: usize) -> Option<Vec<u8>> {
         let early_change = params
             .get::<u8>(EARLY_CHANGE)
             .map(|e| e != 0)
             .unwrap_or(true);
-        let decoded = decode_impl(data, early_change)?;
+        let decoded = decode_impl(data, early_change, limit)?;
 
         predictor::apply(decoded, params)
     }
@@ -127,7 +140,7 @@ pub(crate) mod lzw {
     const MAX_ENTRIES: usize = 4096;
     const INITIAL_SIZE: u16 = 258;
 
-    fn decode_impl(data: &[u8], early_change: bool) -> Option<Vec<u8>> {
+    fn decode_impl(data: &[u8], early_change: bool, limit: usize) -> Option<Vec<u8>> {
         let mut table = Table::new(early_change);
         let mut bit_size = table.code_length();
         let mut reader = BitReader::new(data);
@@ -135,6 +148,10 @@ pub(crate) mod lzw {
         let mut prev = None;
 
         loop {
+            if decoded.len() >= limit {
+                return Some(decoded);
+            }
+
             let next = match reader.read(bit_size) {
                 Some(code) => code as usize,
                 None => {
@@ -257,7 +274,7 @@ mod tests {
     #[test]
     fn decode_lzw() {
         let input = [0x80, 0x0B, 0x60, 0x50, 0x22, 0x0C, 0x0C, 0x85, 0x01];
-        let decoded = lzw::decode(&input, &Dict::default()).unwrap();
+        let decoded = lzw::decode(&input, &Dict::default(), 100).unwrap();
 
         assert_eq!(decoded, vec![45, 45, 45, 45, 45, 65, 45, 45, 45, 66]);
     }
@@ -268,7 +285,7 @@ mod tests {
             0x78, 0x9c, 0xf3, 0x48, 0xcd, 0xc9, 0xc9, 0x7, 0x0, 0x5, 0x8c, 0x1, 0xf5,
         ];
 
-        let decoded = flate::decode(&input, &Dict::default()).unwrap();
+        let decoded = flate::decode(&input, &Dict::default(), 100).unwrap();
         assert_eq!(decoded, b"Hello");
     }
 
@@ -276,7 +293,7 @@ mod tests {
     fn decode_flate() {
         let input = [0xf3, 0x48, 0xcd, 0xc9, 0xc9, 0x7, 0x0];
 
-        let decoded = flate::decode(&input, &Dict::default()).unwrap();
+        let decoded = flate::decode(&input, &Dict::default(), 100).unwrap();
         assert_eq!(decoded, b"Hello");
     }
 }

@@ -1,9 +1,14 @@
+use crate::limits::{size_fits, stop_flag};
 use crate::object::Dict;
 use crate::object::Stream;
 use crate::object::dict::keys::JBIG2_GLOBALS;
 use crate::object::stream::{FilterResult, ImageColorSpace, ImageData, ImageDecodeParams};
 use alloc::borrow::Cow;
 use alloc::vec::Vec;
+use core::sync::atomic::Ordering;
+
+/// ArcForge: for the page and the symbols of an image of `limits::MAX_IMAGE_PIXELS`.
+const MEMORY_LIMIT: usize = 128 << 20;
 
 pub(crate) fn decode(
     data: &[u8],
@@ -14,12 +19,20 @@ pub(crate) fn decode(
         .get::<Stream<'_>>(JBIG2_GLOBALS)
         .and_then(|g| g.decoded_data().ok());
 
-    let settings = hayro_jbig2::DecodeSettings::default();
+    let settings = hayro_jbig2::DecodeSettings {
+        memory_limit: Some(MEMORY_LIMIT),
+        cancel: stop_flag()
+            .map(|stop| hayro_jbig2::CancelHandle::new(move || stop.load(Ordering::Relaxed))),
+        ..Default::default()
+    };
     let globals = globals
         .map(|globals| hayro_jbig2::Globals::new(&globals, &settings))
         .transpose()
         .ok()?;
     let page = hayro_jbig2::Page::new_embedded(data, globals.as_ref(), &settings).ok()?;
+    if !size_fits(page.width(), page.height(), 1) {
+        return None;
+    }
     let bitmap = page.decode().ok()?;
 
     // Expand to 8 bpc unless indexed, for easier RGBA8 conversion.

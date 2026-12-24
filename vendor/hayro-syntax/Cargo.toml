@@ -99,7 +99,8 @@ optional = true
 default-features = false
 
 [dependencies.zune-jpeg]
-version = "0.5"
+version = "0.5.19"
+features = ["scaled"]
 optional = true
 default-features = false
 
@@ -136,6 +137,7 @@ use_self = "warn"
 wildcard_dependencies = "warn"
 
 [lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(arcforge_variant, values("app-store", "free", "unpacker-free"))'] }
 elided_lifetimes_in_paths = "warn"
 keyword_idents_2024 = "forbid"
 missing_docs = "warn"

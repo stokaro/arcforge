@@ -1,12 +1,14 @@
+use crate::limits::size_fits;
 use crate::object::Dict;
 use crate::object::dict::keys::COLOR_TRANSFORM;
 use crate::object::stream::{FilterResult, ImageColorSpace, ImageData, ImageDecodeParams};
 use alloc::borrow::Cow;
 use core::num::NonZeroU32;
-use zune_jpeg::zune_core::bytestream::ZCursor;
+use zune_jpeg::JpegDecoder;
+use zune_jpeg::zune_core::bytestream::{ZByteReaderTrait, ZCursor};
 use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::colorspace::ColorSpace::CMYK;
-use zune_jpeg::zune_core::options::DecoderOptions;
+use zune_jpeg::zune_core::options::{DecoderOptions, JpegScale};
 
 pub(crate) fn decode(
     data: &[u8],
@@ -16,6 +18,10 @@ pub(crate) fn decode(
     if image_params.width > u16::MAX as u32 || image_params.height > u16::MAX as u32 {
         return None;
     }
+    let large = !size_fits(image_params.width, image_params.height, 1);
+    if large && !large_scan_fits(data, image_params) {
+        return None;
+    }
 
     // Some JPEGs have bogus oversized dimensions, so patch them from the image dictionary.
     let data = maybe_patch_jpeg_dimensions(data, image_params)?;
@@ -23,8 +29,12 @@ pub(crate) fn decode(
     let options = DecoderOptions::default()
         .set_max_width(u16::MAX as usize)
         .set_max_height(u16::MAX as usize);
-    let mut decoder = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(&*data), options);
+    let mut decoder = JpegDecoder::new_with_options(ZCursor::new(&*data), options);
     decoder.decode_headers().ok()?;
+    let (width, height) = decoder.dimensions()?;
+    if !large && !size_fits(width as u32, height as u32, 1) {
+        return None;
+    }
 
     let color_transform = params.get::<u8>(COLOR_TRANSFORM);
     let input_color_space = decoder.input_colorspace().unwrap();
@@ -56,7 +66,22 @@ pub(crate) fn decode(
         out_colorspace = ColorSpace::RGB;
     }
 
-    decoder.set_options(DecoderOptions::default().jpeg_set_out_colorspace(out_colorspace));
+    // From upstream after 0.10.0 (#2047), except for a large scan.
+    // If the scale doesn't divide the size evenly, the last column and row of the reduced image
+    // include padding from outside the image, which can show up as a faint line.
+    let scale = if large {
+        Some(large_scan_scale(&data, &mut decoder, image_params)?)
+    } else {
+        image_params
+            .target_dimension
+            .and_then(|target| scale_for_target(&decoder, target))
+    };
+
+    decoder.set_options(
+        DecoderOptions::default()
+            .jpeg_set_out_colorspace(out_colorspace)
+            .jpeg_set_scale(scale),
+    );
     let mut decoded = decoder.decode().ok()?;
 
     if out_colorspace == ColorSpace::YCCK {
@@ -71,8 +96,8 @@ pub(crate) fn decode(
         }
     }
 
-    let width = decoder.dimensions().unwrap().0 as u32;
-    let height = decoder.dimensions().unwrap().1 as u32;
+    let (width, height) = decoder.output_dimensions()?;
+    let (width, height) = (width as u32, height as u32);
 
     let image_data = ImageData {
         alpha: None,
@@ -92,6 +117,83 @@ pub(crate) fn decode(
         data: Cow::Owned(decoded),
         image_data: Some(image_data),
     })
+}
+
+fn scale_for_target<T: ZByteReaderTrait>(
+    decoder: &JpegDecoder<T>,
+    (target_width, target_height): (u32, u32),
+) -> Option<JpegScale> {
+    let (width, height) = decoder.dimensions()?;
+    let factor = (width as u32)
+        .checked_div(target_width)?
+        .min((height as u32).checked_div(target_height)?);
+
+    let scale = match factor {
+        0 | 1 => return None,
+        2 | 3 => JpegScale::Half,
+        4..=7 => JpegScale::Quarter,
+        _ => JpegScale::Eighth,
+    };
+
+    decoder.scaled_dimensions(scale).map(|_| scale)
+}
+
+/// ArcForge: whether a scan over the size limit of images may be decoded at a reduced size.
+pub(crate) fn large_scan_fits(data: &[u8], image_params: &ImageDecodeParams) -> bool {
+    const MAX_SCAN_BYTES: usize = 16 << 20;
+    const MAX_SCAN_PIXELS: u64 = 1 << 26;
+    const MAX_SCAN_SIDE: u32 = 16_384;
+
+    let (width, height) = (image_params.width, image_params.height);
+    data.len() <= MAX_SCAN_BYTES
+        && width.max(height) <= MAX_SCAN_SIDE
+        && u64::from(width) * u64::from(height) <= MAX_SCAN_PIXELS
+        && !image_params.is_indexed
+}
+
+/// ArcForge: the scale for a scan over the size limit, or `None` when decoding it would need the
+/// full size. Only a sequential scan with all components is decoded one row of blocks at a time.
+/// A progressive one, and one scan for each component, keep planes of the full size.
+fn large_scan_scale(
+    data: &[u8],
+    decoder: &mut JpegDecoder<ZCursor<&[u8]>>,
+    image_params: &ImageDecodeParams,
+) -> Option<JpegScale> {
+    const MAX_REDUCED_PIXELS: usize = 4 << 20;
+
+    let info = decoder.info()?;
+    if !info.sof.is_sequential_dct()
+        || !matches!(info.components, 1 | 3)
+        || (u32::from(info.width), u32::from(info.height))
+            != (image_params.width, image_params.height)
+    {
+        return None;
+    }
+
+    // The headers end after the start of the first scan.
+    let end = usize::try_from(decoder.inner_reader().position().ok()?).ok()?;
+    let length = 6 + 2 * info.components;
+    let start = end.checked_sub(usize::from(length) + 2)?;
+    if !data
+        .get(start..end)?
+        .starts_with(&[0xff, 0xda, 0, length, info.components])
+    {
+        return None;
+    }
+
+    let (target_width, target_height) = image_params.target_dimension?;
+    let mut scale = None;
+    for next in [JpegScale::Eighth, JpegScale::Quarter, JpegScale::Half] {
+        let (width, height) = decoder.scaled_dimensions(next)?;
+        if width.checked_mul(height)? > MAX_REDUCED_PIXELS {
+            break;
+        }
+        scale = Some(next);
+        if width as u32 >= target_width && height as u32 >= target_height {
+            break;
+        }
+    }
+    scale
 }
 
 fn maybe_patch_jpeg_dimensions<'a>(

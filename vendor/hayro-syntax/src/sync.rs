@@ -63,7 +63,9 @@ pub(crate) trait MutexExt<T> {
 #[cfg(feature = "std")]
 impl<T> MutexExt<T> for Mutex<T> {
     fn get(&self) -> MutexGuard<'_, T> {
-        self.lock().unwrap()
+        // ArcForge: ending the work of `limits::watch` leaves nothing half done under a lock.
+        self.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 
@@ -82,11 +84,13 @@ pub(crate) trait RwLockExt<T> {
 #[cfg(feature = "std")]
 impl<T> RwLockExt<T> for RwLock<T> {
     fn get(&self) -> RwLockReadGuard<'_, T> {
-        self.read().unwrap()
+        self.read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn put(&self) -> RwLockWriteGuard<'_, T> {
-        self.write().unwrap()
+        self.write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 

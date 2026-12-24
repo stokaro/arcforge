@@ -84,6 +84,10 @@ pub struct UntypedIter<'a> {
     operator: Option<Operator<'a>>,
 }
 
+/// The most data for one operator. The text of an operator takes more than 100 times its size,
+/// and all of it is in memory at once.
+const MAX_OPERANDS: usize = 3 << 19;
+
 impl<'a> UntypedIter<'a> {
     /// Create a new untyped iterator.
     pub fn new(data: &'a [u8]) -> Self {
@@ -106,9 +110,14 @@ impl<'a> UntypedIter<'a> {
     /// Return the next instruction.
     #[allow(clippy::should_implement_trait)]
     pub fn next(&mut self) -> Option<Instruction<'_, 'a>> {
+        crate::limits::check();
         self.stack.clear();
 
+        let start = self.reader.offset();
         let operator = read_instruction(&mut self.reader, &mut self.stack)?;
+        if operator.as_ref() != b"BI" && self.reader.offset() - start > MAX_OPERANDS {
+            crate::limits::exceed();
+        }
         self.operator = Some(operator);
         Some(Instruction {
             operands: &self.stack,
@@ -193,6 +202,7 @@ fn read_inline_image<'a>(r: &mut Reader<'a>, stack: &mut Stack<'a>) -> Option<()
     let start_offset = r.offset();
 
     'outer: while let Some(pos) = find_needle(r.tail()?, b"EI") {
+        crate::limits::check();
         r.read_bytes(pos)?;
 
         if r.peek_bytes(2) == Some(b"EI") {

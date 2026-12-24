@@ -1,6 +1,7 @@
 //! Reading the pages of a PDF document.
 
 use crate::content::{TypedIter, UntypedIter};
+use crate::limits;
 use crate::object::Array;
 use crate::object::Dict;
 use crate::object::Name;
@@ -61,6 +62,10 @@ impl<'a> Pages<'a> {
         let mut pages = vec![];
 
         for object in xref.objects() {
+            limits::check();
+            if pages.len() > limits::MAX_PAGES {
+                break;
+            }
             if let Some(dict) = object.into_dict()
                 && let Some(page) = Page::new(&dict, &PagesContext::new(), ctx, true)
             {
@@ -125,6 +130,11 @@ fn resolve_pages<'a>(
     let mut stack = vec![PageTreeFrame::new(pages_dict, ctx)?];
 
     while let Some(frame) = stack.last_mut() {
+        limits::check();
+        if entries.len() > limits::MAX_PAGES {
+            break;
+        }
+
         let Some(kid) = frame.kids.next() else {
             stack.pop();
 
@@ -261,6 +271,10 @@ impl<'a> Page<'a> {
                     let mut collected = vec![];
 
                     for stream in streams {
+                        if collected.len() + stream.len() > limits::MAX_STREAM {
+                            limits::exceed();
+                            break;
+                        }
                         collected.extend(stream);
                         // Streams must have at least one whitespace in-between.
                         collected.push(b' ');

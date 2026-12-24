@@ -85,7 +85,10 @@ pub(crate) mod trivia;
 pub(crate) mod util;
 
 pub mod content;
+// ArcForge: ArcForge Unpacker Free has no cipher code (#643).
+#[cfg_attr(arcforge_variant = "unpacker-free", path = "crypto/absent.rs")]
 mod crypto;
+pub mod limits;
 pub mod metadata;
 pub mod object;
 pub mod page;

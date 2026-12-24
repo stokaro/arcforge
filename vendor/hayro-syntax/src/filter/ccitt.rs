@@ -1,3 +1,4 @@
+use crate::limits::{MAX_IMAGE_PIXELS, size_fits, stop_flag};
 use crate::object::Dict;
 use crate::object::dict::keys::{
     BLACK_IS_1, COLUMNS, ENCODED_BYTE_ALIGN, END_OF_BLOCK, END_OF_LINE, K, ROWS,
@@ -6,6 +7,7 @@ use crate::object::stream::{FilterResult, ImageColorSpace, ImageData, ImageDecod
 use alloc::borrow::Cow;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::sync::atomic::Ordering;
 use hayro_ccitt::{DecodeSettings, Decoder, EncodingMode};
 
 pub(crate) fn decode(
@@ -23,10 +25,17 @@ pub(crate) fn decode(
         params.get::<u32>(ROWS).unwrap_or(0)
     };
     let output_len = (columns as usize).checked_mul(rows as usize)?;
+    if !size_fits(columns, rows.max(1), 1) {
+        return None;
+    }
 
     let settings = DecodeSettings {
         columns,
-        rows,
+        rows: if rows == 0 {
+            MAX_IMAGE_PIXELS as u32 / columns.max(1)
+        } else {
+            rows
+        },
         end_of_block: params.get::<bool>(END_OF_BLOCK).unwrap_or(true),
         end_of_line: params.get::<bool>(END_OF_LINE).unwrap_or(false),
         rows_are_byte_aligned: params.get::<bool>(ENCODED_BYTE_ALIGN).unwrap_or(false),
@@ -38,7 +47,8 @@ pub(crate) fn decode(
             EncodingMode::Group3_2D
         },
         strict: false,
-        cancel: None,
+        cancel: stop_flag()
+            .map(|stop| hayro_ccitt::CancelHandle::new(move || stop.load(Ordering::Relaxed))),
     };
     let white: u8 = if params.get::<bool>(BLACK_IS_1).unwrap_or(false) {
         0x00

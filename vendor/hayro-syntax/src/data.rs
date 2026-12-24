@@ -1,3 +1,4 @@
+use crate::limits;
 use crate::object::ObjectIdentifier;
 use crate::object::Stream;
 use crate::reader::ReaderContext;
@@ -7,6 +8,7 @@ use crate::util::SegmentList;
 use crate::xref::ObjectStream;
 use alloc::vec::Vec;
 use core::fmt::{Debug, Formatter};
+use core::sync::atomic::{AtomicUsize, Ordering};
 
 /// A container for the bytes of a PDF file.
 #[derive(Clone)]
@@ -57,6 +59,8 @@ pub(crate) struct Data {
     // 32 segments are more than enough as we can't have more objects than this.
     object_streams: SegmentList<ObjectStream, 32>,
     map: Mutex<FxHashMap<ObjectIdentifier, usize>>,
+    // ArcForge: the bytes in `object_streams`.
+    kept: AtomicUsize,
 }
 
 impl Debug for Data {
@@ -71,6 +75,7 @@ impl Data {
             data,
             object_streams: SegmentList::new(),
             map: Mutex::new(FxHashMap::default()),
+            kept: AtomicUsize::new(0),
         }
     }
 
@@ -90,6 +95,11 @@ impl Data {
         // Decoding may resolve other objects, so do it without holding the cache lock.
         let stream = ctx.xref().get_with::<Stream<'_>>(id, ctx)?;
         let object_stream = ObjectStream::new(&stream)?;
+        let kept = self.kept.fetch_add(object_stream.size(), Ordering::Relaxed);
+        if kept >= limits::MAX_KEPT {
+            limits::exceed();
+            return None;
+        }
 
         let mut locked = self.map.get();
         if let Some(&idx) = locked.get(&id) {
