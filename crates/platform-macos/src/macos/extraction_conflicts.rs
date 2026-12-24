@@ -31,6 +31,13 @@ const CANCEL: isize = 2;
 const CONTINUE: isize = 3;
 const FIRST_BULK: isize = 4;
 const UNCHOSEN: &str = "Choose an action";
+/// The buttons after "Apply to all" follow each other, and a title that is
+/// wider than the others makes its button wider.
+const BULK_LEFT: f64 = 112.0;
+const BULK_BOTTOM: f64 = 222.0;
+const BULK_WIDTH: f64 = 100.0;
+const BULK_HEIGHT: f64 = 26.0;
+const BULK_GAP: f64 = 6.0;
 const BULK: [ExtractionConflictChoice; 3] = [
     ExtractionConflictChoice::Replace,
     ExtractionConflictChoice::KeepBoth,
@@ -125,7 +132,7 @@ impl ConflictSheet {
                 &content,
                 target,
                 "",
-                rect(112.0 + index as f64 * 106.0, 222.0, 100.0, 26.0),
+                rect(BULK_LEFT, BULK_BOTTOM, BULK_WIDTH, BULK_HEIGHT),
                 sel!(extractConflictButton:),
             );
             button.setTag(FIRST_BULK + index as isize);
@@ -255,6 +262,7 @@ impl ConflictSheet {
         }
         self.bulk_label
             .setHidden(!form.bulk.into_iter().any(|enabled| enabled));
+        let mut left = BULK_LEFT;
         for (index, (button, choice)) in self.bulk.iter().zip(BULK).enumerate() {
             let choice = match choice {
                 ExtractionConflictChoice::KeepBoth if form.new_names => {
@@ -264,6 +272,12 @@ impl ConflictSheet {
             };
             button.setHidden(!form.bulk[index]);
             button.setTitle(&NSString::from_str(choice.label()));
+            if form.bulk[index] {
+                button.sizeToFit();
+                let width = button.frame().size.width.max(BULK_WIDTH);
+                button.setFrame(rect(left, BULK_BOTTOM, width, BULK_HEIGHT));
+                left += width + BULK_GAP;
+            }
         }
         self.update_action();
         if self.panel.sheetParent().is_none() && parent.attachedSheet().is_none() {

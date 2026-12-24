@@ -15,6 +15,11 @@ use super::{
     validate_filename_workflow, validate_listing_state,
 };
 
+/// What scripts/capture_windows_dialog.ps1 reports for the review that it changed.
+const KEEP_BOTH: &str = "Keep both (verified native selection)";
+/// And for the review that opens with a new name chosen in each row.
+const USE_NEW_NAME: &str = "Use new name (verified native selection)";
+
 pub(super) fn capture(
     root: &Path,
     directory: &Path,
@@ -155,6 +160,7 @@ pub(super) fn windows_extraction_conflict_capture<'a>(
     let capture = &options_capture["extraction_conflicts"];
     let reported = &observed["native_extraction_conflicts"];
     if capture["status"] != "captured"
+        || capture["conflict_choice"] != KEEP_BOTH
         || capture["window_id"].as_u64().is_none_or(|id| id == 0)
         || capture["parent_window_id"]
             .as_u64()
@@ -208,6 +214,9 @@ pub(super) fn capture_windows_new_names(
         "extraction-conflicts",
         &buttons,
     )?;
+    if report["conflict_choice"] != USE_NEW_NAME {
+        return Err("the captured review does not start with new names".into());
+    }
     if report["window_id"] != identity["window_id"]
         || report["parent_window_id"] != identity["parent_window_id"]
     {
@@ -890,7 +899,7 @@ fn validate_report(
             .is_some_and(|label| label == "Continue in background");
     let action_verified = if role == "extraction-conflicts" {
         value["cancellation"].is_null()
-            && value["conflict_choice"] == "Keep both (verified native selection)"
+            && (value["conflict_choice"] == KEEP_BOTH || value["conflict_choice"] == USE_NEW_NAME)
             && value["owner_disabled_during_review"] == true
     } else if background {
         value["cancellation"].is_null()
@@ -1077,16 +1086,24 @@ mod tests {
         };
         assert!(verify(&review).is_err());
         review["cancellation"] = Value::Null;
-        review["conflict_choice"] = json!("Keep both (verified native selection)");
+        review["owner_disabled_during_review"] = json!(true);
+        assert!(verify(&review).is_err());
+        for choice in [USE_NEW_NAME, KEEP_BOTH] {
+            review["conflict_choice"] = json!(choice);
+            assert!(verify(&review).is_ok());
+        }
+        review["owner_disabled_during_review"] = json!(false);
         assert!(verify(&review).is_err());
         review["owner_disabled_during_review"] = json!(true);
-        assert!(verify(&review).is_ok());
 
         let mut observed = json!({"native_extraction_conflicts": {
             "window_id": review["window_id"], "parent_window_id": review["parent_window_id"],
         }});
-        let options = json!({"extraction_conflicts": review});
+        let mut options = json!({"extraction_conflicts": review});
         assert!(windows_extraction_conflict_capture(&options, &observed).is_ok());
+        options["extraction_conflicts"]["conflict_choice"] = json!(USE_NEW_NAME);
+        assert!(windows_extraction_conflict_capture(&options, &observed).is_err());
+        options["extraction_conflicts"]["conflict_choice"] = json!(KEEP_BOTH);
         observed["native_extraction_conflicts"]["window_id"] = json!(999);
         assert!(windows_extraction_conflict_capture(&options, &observed).is_err());
 
