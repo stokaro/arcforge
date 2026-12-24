@@ -326,6 +326,9 @@ pub(crate) struct Session {
     /// Scene 40: the file it right-clicks once the first file is selected,
     /// and whether the click was sent.
     unselected_menu_row: Option<(String, bool)>,
+    /// The system's number of the Settings window, while it is open.
+    #[cfg(any(target_os = "macos", windows))]
+    settings_window_id: Option<u64>,
     /// Scenes 13 and 152 have typed their new name.
     rename_input_sent: bool,
     direct_rename_input_sent: bool,
@@ -410,6 +413,8 @@ impl Session {
             background_menu_click_sent: false,
             dark_menu_click_sent: false,
             unselected_menu_row: None,
+            #[cfg(any(target_os = "macos", windows))]
+            settings_window_id: None,
             rename_input_sent: false,
             direct_rename_input_sent: false,
             collect_clipboard_installed: false,
@@ -550,6 +555,12 @@ impl Session {
                 })
             })
         })
+    }
+
+    /// Which system window shows Settings in this frame.
+    #[cfg(any(target_os = "macos", windows))]
+    pub(crate) fn observe_settings(&mut self, window_id: Option<u64>) {
+        self.settings_window_id = window_id;
     }
 
     pub(crate) fn after_frame(
@@ -1312,6 +1323,11 @@ impl Session {
             return;
         }
         #[cfg(any(target_os = "macos", windows))]
+        if scene == Scene::SortedFormats && self.settings_window_id.is_none() {
+            context.request_repaint_after(Duration::from_millis(25));
+            return;
+        }
+        #[cfg(any(target_os = "macos", windows))]
         if scene == Scene::Operations && extraction_progress_window_ids.is_some() {
             context.request_repaint_after(Duration::from_millis(25));
             return;
@@ -1387,6 +1403,10 @@ impl Session {
                         "window_id": sheet,
                         "parent_window_id": parent,
                     });
+                }
+                #[cfg(any(target_os = "macos", windows))]
+                if scene == Scene::SortedFormats {
+                    metadata["settings_window_id"] = json!(self.settings_window_id);
                 }
                 #[cfg(target_os = "linux")]
                 if matches!(
@@ -1882,6 +1902,27 @@ fn scene_metadata(
                 "detail": alert.detail,
                 "actions": alert.actions,
                 "default_button": alert.default_button,
+            });
+        }
+        ReadyScene::Formats(formats) => {
+            value["format_list"] = json!({
+                "window_title": formats.title,
+                "search": formats.search,
+                "sorted_by": formats.sorted_by,
+                "descending": formats.descending,
+                "formats": formats.formats,
+            });
+        }
+        ReadyScene::OpenChoice(choice) => {
+            value["archive_open"] = json!(true);
+            value["snapshot_id"] = json!(choice.snapshot_id);
+            value["open_choice"] = json!({
+                "entry": choice.entry,
+                "stand_in_app": choice.stand_in,
+                "question": choice.alert.question,
+                "detail": choice.alert.detail,
+                "actions": choice.alert.actions,
+                "default_button": choice.alert.default_button,
             });
         }
         ReadyScene::WriteLimits(alert) => {
@@ -2622,6 +2663,46 @@ mod tests {
         assert_eq!(value["snapshot_id"], "conversion-source");
         assert_eq!(value["conversion_review"]["default_button"], "Cancel");
         assert_eq!(value["conversion_review"]["actions"][0], "Convert");
+    }
+
+    #[test]
+    fn the_scenes_of_1055_and_1057_record_what_the_windows_say() {
+        use arcforge_ui_egui::native_capture::{ReadyFormats, ReadyInputAlert, ReadyOpenChoice};
+        let context = egui::Context::default();
+        let ready = ReadyScene::Formats(ReadyFormats {
+            title: "Settings".into(),
+            search: "image".into(),
+            sorted_by: "Format".into(),
+            descending: true,
+            formats: vec!["UDF image".into(), "ISO 9660 image".into()],
+        });
+        let value = scene_metadata(Scene::SortedFormats, &ready, &context, None);
+        assert_eq!(value["format_list"]["search"], "image");
+        assert_eq!(value["format_list"]["descending"], true);
+        assert_eq!(
+            value["format_list"]["formats"],
+            json!(["UDF image", "ISO 9660 image"])
+        );
+
+        let ready = ReadyScene::OpenChoice(ReadyOpenChoice {
+            snapshot_id: "backup".into(),
+            entry: "Weather.xapk",
+            stand_in: "App Player",
+            alert: ReadyInputAlert {
+                question: "How do you want to open “Weather.xapk”?".into(),
+                detail: "This file is an archive.".into(),
+                details: None,
+                actions: vec!["Open as Archive".into(), "Open in App Player".into()],
+                kind: "question",
+                default_button: "Open as Archive".into(),
+            },
+        });
+        let value = scene_metadata(Scene::OpenChoice, &ready, &context, None);
+        assert_eq!(value["snapshot_id"], "backup");
+        assert_eq!(value["open_choice"]["entry"], "Weather.xapk");
+        assert_eq!(value["open_choice"]["stand_in_app"], "App Player");
+        assert_eq!(value["open_choice"]["default_button"], "Open as Archive");
+        assert_eq!(value["open_choice"]["actions"][1], "Open in App Player");
     }
 
     #[test]

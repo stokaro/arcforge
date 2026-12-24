@@ -1286,6 +1286,9 @@ pub struct ArchiveWorkspace {
     /// Scene 115's open of an archive inside another, held during its copy.
     #[cfg(feature = "native-capture")]
     capture_nested_hold: Option<Arc<jobs::open_hold::Hold>>,
+    /// The applications of the system while a capture scene has its own.
+    #[cfg(feature = "native-capture")]
+    capture_applications: native_capture::SetAside,
     #[cfg(feature = "native-capture")]
     capture_memory: native_capture::MemoryCapture,
     /// Scene 80 has opened the self-extracting RAR.
@@ -1765,6 +1768,8 @@ impl ArchiveWorkspace {
             capture_preparation_first_row: None,
             #[cfg(feature = "native-capture")]
             capture_nested_hold: None,
+            #[cfg(feature = "native-capture")]
+            capture_applications: None,
             #[cfg(feature = "native-capture")]
             capture_memory: Default::default(),
             #[cfg(feature = "native-capture")]

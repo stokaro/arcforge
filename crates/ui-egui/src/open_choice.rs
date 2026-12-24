@@ -358,6 +358,26 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// The question on the screen, for the capture harness.
+    #[cfg(feature = "native-capture")]
+    pub(super) fn capture_open_choice_alert(&self) -> Option<NativeAlert> {
+        let choice = self
+            .open_choice
+            .as_ref()
+            .filter(|choice| choice.alert.is_some())?;
+        let Found::Choice(program) = &choice.found else {
+            return None;
+        };
+        let program = program
+            .as_ref()
+            .map(|(application, _)| application.name.as_str());
+        Some(choice_alert(
+            &copy_name(&choice.copy),
+            program,
+            self.appearance,
+        ))
+    }
+
     /// Whether the window still shows the archive that the file is in.
     fn shows(&self, choice: &OpenChoice) -> bool {
         choice.generation == self.generation && choice.document == self.document_token

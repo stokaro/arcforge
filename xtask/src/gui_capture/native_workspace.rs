@@ -129,7 +129,12 @@ pub(super) fn linux_scene(scene: &str) -> bool {
                 | "63-restored-workspace"
                 | "41-dark-staged-changes"
         )
-        && std::env::var("ARCFORGE_CAPTURE_ISOLATED_X11").as_deref() == Ok("1")
+        && isolated_x11()
+}
+
+/// Whether the capture runs on the private X11 desktop of its script.
+pub(super) fn isolated_x11() -> bool {
+    std::env::var("ARCFORGE_CAPTURE_ISOLATED_X11").as_deref() == Ok("1")
 }
 
 pub(super) fn capture_linux(
@@ -170,7 +175,7 @@ pub(super) fn capture_linux(
     Ok(report)
 }
 
-fn verify_linux(
+pub(super) fn verify_linux(
     report: &Value,
     pid: u32,
     client: &Value,

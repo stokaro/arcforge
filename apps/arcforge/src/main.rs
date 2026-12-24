@@ -552,6 +552,11 @@ impl eframe::App for DesktopApp {
         }
         #[cfg(feature = "native-capture")]
         if let Some(capture) = &mut self.capture {
+            #[cfg(any(windows, target_os = "macos"))]
+            capture.observe_settings(
+                self.form_windows
+                    .window_id(arcforge_ui_egui::FormWindow::Settings),
+            );
             capture.after_frame(&mut self.workspace, ui.ctx(), &self.native_shell);
             capture.service_native_capture_input(&self.native_shell, ui.ctx());
             if let Some(panel_id) = capture.take_panel_to_cancel() {

@@ -1,9 +1,12 @@
 # Observe the launched ArcForge window and its native caption controls.
+# With -DialogWindow, observe the dialog of the application that has this
+# window handle, such as Settings, instead of the archive window.
 param(
     [Parameter(Mandatory)][uint32]$AppProcessId,
     [Parameter(Mandatory)][string]$Title,
     [Parameter(Mandatory)][string]$Output,
-    [switch]$IntegratedTitleBar
+    [switch]$IntegratedTitleBar,
+    [uint64]$DialogWindow = 0
 )
 
 $ErrorActionPreference = 'Stop'
@@ -56,7 +59,7 @@ public static class ArcForgeWorkspaceCapture
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, uint attribute, out NativeRect bounds, int size);
     [DllImport("dwmapi.dll")] static extern int DwmFlush();
 
-    static Rectangle Observe(IntPtr window, uint process, string title, bool integrated, out string reason)
+    static Rectangle Observe(IntPtr window, uint process, string title, bool integrated, IntPtr dialog, out string reason)
     {
         var name = new StringBuilder(1025);
         var className = new StringBuilder(128);
@@ -67,8 +70,11 @@ public static class ArcForgeWorkspaceCapture
             return Rectangle.Empty;
         reason = "foreground ArcForge window did not match the scene title and menu mode";
         if (GetWindowText(window, name, name.Capacity) == 0 || name.ToString() != title ||
-            GetClassName(window, className, className.Capacity) == 0 ||
-            className.ToString() == "#32770" || (GetMenu(window) != IntPtr.Zero) == integrated)
+            GetClassName(window, className, className.Capacity) == 0)
+            return Rectangle.Empty;
+        if (dialog == IntPtr.Zero
+            ? className.ToString() == "#32770" || (GetMenu(window) != IntPtr.Zero) == integrated
+            : window != dialog || className.ToString() != "#32770")
             return Rectangle.Empty;
         reason = "DWM did not report caption button bounds";
         NativeRect buttons;
@@ -141,10 +147,11 @@ public static class ArcForgeWorkspaceCapture
         return report;
     }
 
-    public static int[] Capture(uint process, string title, string output, bool integrated)
+    public static int[] Capture(uint process, string title, string output, bool integrated, ulong dialogHandle)
     {
         if (!Environment.UserInteractive)
             throw new InvalidOperationException("An interactive Windows desktop is required.");
+        var dialog = new IntPtr(checked((long)dialogHandle));
         var previousDpi = SetThreadDpiAwarenessContext(new IntPtr(-4));
         if (previousDpi == IntPtr.Zero)
             throw new InvalidOperationException("Per-monitor DPI coordinates are unavailable.");
@@ -163,11 +170,11 @@ public static class ArcForgeWorkspaceCapture
                 while (!app.HasExited && deadline.ElapsedMilliseconds < 5000)
                 {
                     var foreground = GetForegroundWindow();
-                    var bounds = Observe(foreground, process, title, integrated, out reason);
+                    var bounds = Observe(foreground, process, title, integrated, dialog, out reason);
                     if (!activationRequested && bounds.IsEmpty)
                     {
                         app.Refresh();
-                        var candidate = app.MainWindowHandle;
+                        var candidate = dialog == IntPtr.Zero ? app.MainWindowHandle : dialog;
                         var candidateTitle = new StringBuilder(1025);
                         uint owner;
                         if (candidate != IntPtr.Zero && candidate != foreground &&
@@ -180,15 +187,17 @@ public static class ArcForgeWorkspaceCapture
                         }
                     }
                     if (!bounds.IsEmpty && previous == bounds && foreground == window &&
-                        DwmFlush() == 0 && Observe(window, process, title, integrated, out reason) == bounds)
+                        DwmFlush() == 0 && Observe(window, process, title, integrated, dialog, out reason) == bounds)
                     {
                         using (var bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format24bppRgb))
                         using (var graphics = Graphics.FromImage(bitmap))
                         {
                             graphics.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size, CopyPixelOperation.SourceCopy);
-                            if (Observe(window, process, title, integrated, out reason) != bounds)
-                                throw new InvalidOperationException("The archive window moved or lost focus during capture.");
+                            if (Observe(window, process, title, integrated, dialog, out reason) != bounds)
+                                throw new InvalidOperationException("The window moved or lost focus during capture.");
                             bitmap.Save(output, ImageFormat.Png);
+                            if (dialog != IntPtr.Zero)
+                                return new [] { bounds.Width, bounds.Height, (int)GetDpiForWindow(window) };
                             return InspectCaptionButtons(window, bounds, bitmap);
                         }
                     }
@@ -203,7 +212,24 @@ public static class ArcForgeWorkspaceCapture
     }
 }
 '@
-$Capture = [ArcForgeWorkspaceCapture]::Capture($AppProcessId, $Title, $Output, $IntegratedTitleBar.IsPresent)
+$Capture = [ArcForgeWorkspaceCapture]::Capture(
+    $AppProcessId, $Title, $Output, $IntegratedTitleBar.IsPresent, $DialogWindow)
+if ($DialogWindow) {
+    @{
+        status = 'captured'
+        os = 'windows'
+        capture_kind = 'native-window'
+        capture_api = 'System.Drawing.Graphics.CopyFromScreen (SRCCOPY)'
+        native_window_chrome = $true
+        ownership_verified = $true
+        app_process_id = $AppProcessId
+        window_title = $Title
+        dialog_window = $DialogWindow
+        pixel_dimensions = @($Capture[0], $Capture[1])
+        dpi = $Capture[2]
+    } | ConvertTo-Json -Compress
+    return
+}
 @{
     status = 'captured'
     os = 'windows'

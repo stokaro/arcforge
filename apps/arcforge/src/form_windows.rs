@@ -109,6 +109,21 @@ impl FormWindows {
         }
     }
 
+    /// The system's number of an open window, for the capture harness.
+    #[cfg(feature = "native-capture")]
+    pub(crate) fn window_id(&self, window: FormWindow) -> Option<u64> {
+        let open = self.open.iter().find(|open| open.window == window)?;
+        #[cfg(target_os = "macos")]
+        return open.native.window_number().map(u64::from);
+        #[cfg(windows)]
+        match open.native.window_handle().ok()?.as_raw() {
+            raw_window_handle::RawWindowHandle::Win32(handle) => {
+                u64::try_from(handle.hwnd.get()).ok()
+            }
+            _ => None,
+        }
+    }
+
     /// Present the question of the workspace over the window it was asked
     /// in. False when that is the archive window.
     pub(crate) fn present_question(
