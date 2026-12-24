@@ -2560,10 +2560,10 @@ Epic #6 row: PST/OST. Provider: `outlook-rs`. Also: outlook, personal folders. F
 | --- | --- | --- | --- |
 | detect | partial |  | The signature, the kind and the version in the header. The extension does not matter. |
 | list | partial |  | The folders from the one that Outlook shows as the top, and in each message its headers, text, HTML, RTF and attachments. An attached message is a folder. Folders that Outlook hides are under Other folders if they hold messages. |
-| metadata | partial |  | Sender, recipients, subject, times and class of an item, type and Content-ID of an attachment, and the layout, encoding and password of the file. |
+| metadata | partial |  | Sender, recipients, subject, times and class of an item, type and Content-ID of an attachment, and the layout, encoding and password of the file. The user can choose how text without a recorded encoding is read. |
 | read_stream | partial |  | Decode the blocks of a text or an attachment while reading. Nothing is rendered or fetched, and links are text. |
 | raw_extract | partial |  | Write HTML and attachments as stored, RTF unpacked, text as UTF-8, and the properties of contacts, meetings and drafts as a text file. HTML or text that the store has only inside the RTF is taken out of it. |
-| transformed_export | unsupported |  | A message is a folder of its parts. Saving it as one EML file is not offered yet. |
+| transformed_export | partial |  | Build an EML file of a message from its headers, texts and attachments. It is not the message as it was received. |
 | test | partial |  | Read every part to its end. The CRC-32 of each page and block and the recorded sizes are compared. The format has no checksum of a whole message. |
 | create | unsupported |  | Read only. |
 | rewrite | unsupported |  | Read only. |
@@ -2591,10 +2591,10 @@ Epic #6 row: PST/OST. Provider: `outlook-rs`. Also: outlook 97. Files of Outlook
 | --- | --- | --- | --- |
 | detect | partial |  | The signature, the kind and the version in the header. The extension does not matter. |
 | list | partial |  | As in the Unicode layout. The names of folders have no recorded encoding: ArcForge takes the one that most messages name, and the user can choose another. |
-| metadata | partial |  | Sender, recipients, subject, times and class of an item, type and Content-ID of an attachment, and the layout, encoding and password of the file. |
+| metadata | partial |  | Sender, recipients, subject, times and class of an item, type and Content-ID of an attachment, and the layout, encoding and password of the file. The user can choose how text without a recorded encoding is read. |
 | read_stream | partial |  | Decode the blocks of a text or an attachment while reading. Nothing is rendered or fetched, and links are text. |
 | raw_extract | partial |  | Write HTML and attachments as stored, RTF unpacked, text as UTF-8, and the properties of contacts, meetings and drafts as a text file. HTML or text that the store has only inside the RTF is taken out of it. |
-| transformed_export | unsupported |  | A message is a folder of its parts. Saving it as one EML file is not offered yet. |
+| transformed_export | partial |  | Build an EML file of a message from its headers, texts and attachments. It is not the message as it was received. |
 | test | partial |  | Read every part to its end. The CRC-32 of each page and block and the recorded sizes are compared. The format has no checksum of a whole message. |
 | create | unsupported |  | Read only. |
 | rewrite | unsupported |  | Read only. |
@@ -2622,10 +2622,10 @@ Epic #6 row: PST/OST. Provider: `outlook-rs`. Also: offline outlook. Files of Ou
 | --- | --- | --- | --- |
 | detect | partial |  | The signature, the kind and the version in the header. The extension does not matter. |
 | list | partial |  | As in a PST file, from the top folder of the mailbox. The file holds what Outlook had copied from the server, so a message can be there without its attachments. |
-| metadata | partial |  | Sender, recipients, subject, times and class of an item, type and Content-ID of an attachment, and the layout, encoding and password of the file. |
+| metadata | partial |  | Sender, recipients, subject, times and class of an item, type and Content-ID of an attachment, and the layout, encoding and password of the file. The user can choose how text without a recorded encoding is read. |
 | read_stream | partial |  | Decode the blocks of a text or an attachment while reading. Nothing is rendered or fetched, and links are text. |
 | raw_extract | partial |  | Write HTML and attachments as stored, RTF unpacked, text as UTF-8, and the properties of contacts, meetings and drafts as a text file. HTML or text that the store has only inside the RTF is taken out of it. |
-| transformed_export | unsupported |  | A message is a folder of its parts. Saving it as one EML file is not offered yet. |
+| transformed_export | partial |  | Build an EML file of a message from its headers, texts and attachments. It is not the message as it was received. |
 | test | partial |  | Read every part to its end. The CRC-32 of each page and block and the recorded sizes are compared. The format has no checksum of a whole message. |
 | create | unsupported |  | Read only. |
 | rewrite | unsupported |  | Read only. |
@@ -2653,10 +2653,10 @@ Epic #6 row: PST/OST. Provider: `outlook-rs`. Also: ost 4k. Files of Outlook 201
 | --- | --- | --- | --- |
 | detect | partial |  | The signature, the kind and the version in the header. The extension does not matter. |
 | list | partial |  | As in a PST file, from the top folder of the mailbox. The file holds what Outlook had copied from the server, so a message can be there without its attachments. |
-| metadata | partial |  | Sender, recipients, subject, times and class of an item, type and Content-ID of an attachment, and the layout, encoding and password of the file. |
+| metadata | partial |  | Sender, recipients, subject, times and class of an item, type and Content-ID of an attachment, and the layout, encoding and password of the file. The user can choose how text without a recorded encoding is read. |
 | read_stream | partial |  | Decode the blocks of a text or an attachment while reading. Nothing is rendered or fetched, and links are text. |
 | raw_extract | partial |  | Write HTML and attachments as stored, RTF unpacked, text as UTF-8, and the properties of contacts, meetings and drafts as a text file. HTML or text that the store has only inside the RTF is taken out of it. |
-| transformed_export | unsupported |  | A message is a folder of its parts. Saving it as one EML file is not offered yet. |
+| transformed_export | partial |  | Build an EML file of a message from its headers, texts and attachments. It is not the message as it was received. |
 | test | partial |  | Read every part to its end. The CRC-32 of each page and block and the recorded sizes are compared. The format has no checksum of a whole message. |
 | create | unsupported |  | Read only. |
 | rewrite | unsupported |  | Read only. |

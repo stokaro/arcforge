@@ -98,6 +98,8 @@ fn variant(id: &str, label: &str, extension: &str, codecs: &[&str]) -> FormatCap
             // Only for a store with 8-bit text that has no encoding.
             ArchiveCapability::ReinterpretNames,
             ArchiveCapability::Extract,
+            // A message as a mail file.
+            ArchiveCapability::TransformedExport,
             ArchiveCapability::Test,
             ArchiveCapability::Hash,
         ],
