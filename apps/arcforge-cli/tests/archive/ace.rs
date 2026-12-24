@@ -38,6 +38,12 @@ fn ace_files_with_a_password_need_the_right_one() {
 
     let out = fixture.0.join("out");
     let flags = ["--password-stdin", "--output", out.to_str().unwrap()];
+    // A wrong password stops the extraction, as damage does not.
+    let wrong = run("extract", &flags, "wrong\n");
+    let message = String::from_utf8(wrong.stderr).unwrap();
+    assert_eq!(wrong.status.code(), Some(4), "{message}");
+    assert!(message.contains("the password is wrong"), "{message}");
+    fs::remove_dir_all(&out).unwrap();
     let done = run("extract", &flags, "secret\n");
     assert!(done.status.success(), "{done:?}");
     for (size, digest, file) in recorded("ace", "locked.ace") {

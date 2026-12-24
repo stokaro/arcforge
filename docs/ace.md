@@ -94,7 +94,8 @@ ArcForge does not create or change ACE archives.
 - ACE has no end mark. An archive cut exactly between two files looks whole.
 - Each file is compared with its size and CRC-32 when it is read. A wrong one is
   an error for that file, and in a solid archive also for later files that
-  refer to it.
+  refer to it. An extraction [leaves them out](zip-browser.md#damaged-files)
+  and goes on with the others.
 
 ## Limits
 

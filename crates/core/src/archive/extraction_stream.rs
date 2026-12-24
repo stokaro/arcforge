@@ -237,6 +237,7 @@ fn stream_tar(
         changed_names: Vec::new(),
         outputs: Vec::new(),
         skipped: Vec::new(),
+        damage: None,
         bytes_written: 0,
         crc32_verified: false,
         incomplete: None,

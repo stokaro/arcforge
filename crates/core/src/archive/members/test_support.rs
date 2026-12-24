@@ -10,7 +10,8 @@ use crate::archive::registry::{ArchiveProvider, builtin_registry, preview_entry}
 use crate::archive::source::{HostFile, ReadMeter, ReadSource};
 use crate::archive::{
     ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryId,
-    ExtractionLimits, ExtractionSelection, FilenamePolicy, IntegrityMode, StreamLimits, TestReport,
+    EntryKind, ExtractionLimits, ExtractionReport, ExtractionSelection, ExtractionStatus,
+    FilenamePolicy, IntegrityMode, SkipReason, StreamLimits, TestReport, extract_archive,
     plan_extraction, test_archive,
 };
 
@@ -138,6 +139,67 @@ pub(in crate::archive) fn extract_refusal(snapshot: &ArchiveSnapshot) -> Archive
         &CancellationToken::new(),
     )
     .unwrap_err()
+}
+
+/// Extracts all of `snapshot`, whose entries `damaged` cannot be read because
+/// their data is damaged, and checks that only they are missing.
+pub(in crate::archive) fn leaves_out(
+    snapshot: &ArchiveSnapshot,
+    damaged: &[EntryId],
+) -> ExtractionReport {
+    let folder = Folder::new();
+    let output = folder.path().join("out");
+    let report = extract_archive(
+        snapshot,
+        &ExtractionSelection::All,
+        &output,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+    assert!(report.error.is_none() && report.incomplete.is_none());
+    let skipped: Vec<_> = report
+        .skipped
+        .iter()
+        .map(|output| (output.entry_id.unwrap(), output.reason))
+        // Windows does not let every user create links.
+        .filter(|(_, reason)| *reason != SkipReason::LinkNotCreated)
+        .collect();
+    let expected: Vec<_> = damaged
+        .iter()
+        .map(|&id| (id, SkipReason::Damaged))
+        .collect();
+    assert_eq!(skipped, expected, "{:?}", report.warnings);
+    assert_eq!(report.unread(), damaged.len() as u64);
+    let mut bytes = 0;
+    for entry in &snapshot.entries {
+        let path = output.join(&entry.name.display);
+        if damaged.contains(&entry.id) && !entry.is_directory {
+            assert!(!path.exists(), "{path:?} is damaged");
+        } else if entry.kind == EntryKind::File {
+            let data = std::fs::read(&path).unwrap();
+            assert_eq!(data, read(snapshot, entry.id).unwrap(), "{path:?}");
+            bytes += data.len() as u64;
+        } else if entry.is_directory {
+            assert!(path.is_dir(), "{path:?}");
+        }
+    }
+    assert_eq!(report.bytes_written, bytes);
+    assert_eq!(report.crc32_verified, damaged.is_empty());
+    if let Some(&first) = damaged.first() {
+        let name = snapshot
+            .entry(first)
+            .unwrap()
+            .name
+            .display
+            .trim_end_matches('/');
+        let named = format!("“{name}” is damaged and was left out: ");
+        let found = report.warnings.iter().any(|note| note.starts_with(&named));
+        assert!(found, "{:?}", report.warnings);
+    }
+    report
 }
 
 /// Copy one file to `output`.

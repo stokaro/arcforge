@@ -1962,6 +1962,7 @@ fn skip_reason(reason: arcforge_core::archive::SkipReason) -> &'static str {
         R::Superseded => "a later entry has the same path",
         R::MacMetadataFolder => "it held only macOS metadata, which is applied or left out",
         R::NotRead => "the entry could not be read. See its details for the reason",
+        R::Damaged => "the data is damaged",
     }
 }
 
@@ -3469,6 +3470,7 @@ mod tests {
                 changed_names: Vec::new(),
                 outputs: Vec::new(),
                 skipped: Vec::new(),
+                damage: None,
                 bytes_written: 23,
                 crc32_verified: false,
                 incomplete: Some(IncompleteExtractionEntry {
@@ -3521,6 +3523,7 @@ mod tests {
             changed_names: Vec::new(),
             outputs: Vec::new(),
             skipped: Vec::new(),
+            damage: None,
             bytes_written: 11,
             crc32_verified: false,
             incomplete: Some(IncompleteExtractionEntry {
@@ -3567,6 +3570,7 @@ mod tests {
             changed_names: Vec::new(),
             outputs: Vec::new(),
             skipped: Vec::new(),
+            damage: None,
             bytes_written: 4,
             crc32_verified: true,
             incomplete: None,

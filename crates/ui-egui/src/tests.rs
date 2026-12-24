@@ -6375,6 +6375,7 @@ pub(crate) fn extraction_report(status: ExtractionStatus) -> ExtractionReport {
         changed_names: Vec::new(),
         outputs: Vec::new(),
         skipped: Vec::new(),
+        damage: None,
         bytes_written: 16,
         crc32_verified: status == ExtractionStatus::Completed,
         incomplete: None,

@@ -107,7 +107,8 @@ after programs that are built there.
   that the headers have are compared. Of a file that MacLHA may have packed,
   the first 128 bytes are decoded, which tell whether it has two forks.
 - A file is decoded when it is read, tested or extracted, and its length and
-  its CRC-16 are compared then. A damaged file does not stop the others.
+  its CRC-16 are compared then. A damaged file does not stop the others: an
+  extraction [leaves it out](zip-browser.md#damaged-files).
 - A header that is damaged, or data that goes on past the end of the archive,
   ends the list there. A warning gives the place and the reason. What comes
   before it can be read. The archive does not open when its first header is

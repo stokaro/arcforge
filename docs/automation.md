@@ -114,7 +114,7 @@ uses the new command names from the same table. Exit codes kept their meaning.
 | 3 | Not used since version 2. It was a planned command, which is now an unknown command, 2 |
 | 4 | The archive work failed |
 | 5 to 9, 13 to 18 | The archive did not open, each status for its own reason ([CLI use](zip-browser.md#cli-use)) |
-| 10, 11, 12 | `test`, `hash` and `volumes check` found damage, could not check everything, or met a limit; the report is on standard output. 11 also comes from `extract`: it finished, but left out entries that ArcForge cannot read. `report.skipped` names them with the reason `not_read` |
+| 10, 11, 12 | `test`, `hash` and `volumes check` found damage, could not check everything, or met a limit; the report is on standard output. 11 also comes from `extract`: it finished, but left out entries that are damaged or that ArcForge cannot read. `report.skipped` names them with the reason `damaged` or `not_read`, and `report.warnings` says what is wrong |
 | 19 | The archive work succeeded and an `--after-*` action was not done ([post-actions](post-actions.md)) |
 | 130, 143, 129 | Ctrl+C, SIGTERM or SIGHUP stopped the command; on Windows Ctrl+C, Ctrl+Break and closing the console give 130 |
 

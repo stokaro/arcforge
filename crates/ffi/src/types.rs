@@ -300,8 +300,10 @@ pub struct ArcforgeExtractResult {
     pub directories_created: u64,
     pub links_created: u64,
     pub bytes_written: u64,
+    /// Outputs that were not written, such as damaged entries.
     pub skipped: u64,
-    /// Every written entry's data matched its checksum.
+    /// Every entry's data matched its checksum. False when a damaged one was
+    /// left out.
     pub verified: bool,
 }
 

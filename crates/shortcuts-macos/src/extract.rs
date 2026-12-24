@@ -17,7 +17,7 @@ use arcforge_core::archive::preset::{
 };
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveSnapshot, ExtractionLimits, ExtractionPhase, ExtractionReport,
-    ExtractionSelection, ExtractionStatus, Placement, StreamLimits, escape_display,
+    ExtractionSelection, ExtractionStatus, Placement, SkipReason, StreamLimits, escape_display,
     extract_archive_with,
 };
 
@@ -169,7 +169,7 @@ pub(crate) fn run(request: &ExtractRequest, job: &Job) -> Result<Outcome, Failur
     };
     match report.status {
         // A cancel that comes after the work finished leaves the result.
-        ExtractionStatus::Completed => {
+        ExtractionStatus::Completed if report.damage.is_none() => {
             let published = stage.publish(&staged, &request.folder, &name, request.if_exists)?;
             let mut message = format!(
                 "Extracted {} and {} into “{}” ({} bytes).",
@@ -196,11 +196,13 @@ pub(crate) fn run(request: &ExtractRequest, job: &Job) -> Result<Outcome, Failur
             Ok(Outcome::completed(message, vec![published]))
         }
         ExtractionStatus::Cancelled => Err(stage.discard(Failure::new("canceled", "Canceled."))),
-        ExtractionStatus::Failed => {
-            let cause = report.error.clone().map_or_else(
-                || Failure::new("other", "The extraction failed."),
-                Failure::from,
-            );
+        ExtractionStatus::Completed | ExtractionStatus::Failed => {
+            let cause = (report.error.clone())
+                .or_else(|| report.damage.as_deref().cloned())
+                .map_or_else(
+                    || Failure::new("other", "The extraction failed."),
+                    Failure::from,
+                );
             let (missing, missing_count) = missing(&snapshot, &report);
             let wrote = report.files_written + report.links_created + report.directories_created;
             if !request.keep_partial || wrote == 0 {
@@ -268,19 +270,28 @@ fn remove_incomplete(root: &Path, report: &ExtractionReport) -> Option<String> {
     (!removed).then(|| entry.path.clone())
 }
 
-/// The entries a failed extraction did not finish, in the archive's order:
-/// at most [`LISTED`] names, and how many there are.
+fn is_damaged(reason: SkipReason) -> bool {
+    reason == SkipReason::Damaged
+}
+
+/// The entries that are damaged or that a failed extraction did not finish,
+/// in the archive's order: at most [`LISTED`] names, and how many there are.
 fn missing(snapshot: &ArchiveSnapshot, report: &ExtractionReport) -> (Vec<String>, u64) {
+    let of = |damaged: bool| -> BTreeSet<_> {
+        report
+            .skipped
+            .iter()
+            .filter(|skipped| is_damaged(skipped.reason) == damaged)
+            .filter_map(|skipped| skipped.entry_id)
+            .collect()
+    };
+    let (damaged, left_out) = (of(true), of(false));
     let done: BTreeSet<_> = report.completed_entries.iter().copied().collect();
-    let left_out: BTreeSet<_> = report
-        .skipped
-        .iter()
-        .filter_map(|skipped| skipped.entry_id)
-        .collect();
     let mut names = Vec::new();
     let mut total = 0u64;
     for entry in &snapshot.entries {
-        if done.contains(&entry.id) || left_out.contains(&entry.id) {
+        let finished = done.contains(&entry.id) || left_out.contains(&entry.id);
+        if finished && !damaged.contains(&entry.id) {
             continue;
         }
         total += 1;

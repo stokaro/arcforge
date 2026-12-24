@@ -57,6 +57,8 @@ mod metadata;
 
 #[path = "extraction_apple_double.rs"]
 mod apple_double;
+#[path = "extraction_damaged.rs"]
+mod damaged;
 #[path = "extraction_links.rs"]
 mod links;
 // Creation applies extraction's rule to the links it stores.
@@ -269,7 +271,8 @@ pub struct ExtractionReport {
     pub status: ExtractionStatus,
     pub entries_planned: u64,
     /// Planned entries that are done: written, or skipped because of what
-    /// exists. Entries that the layout leaves out are only in `skipped`.
+    /// exists or because they are damaged. Entries that the layout leaves out
+    /// are only in `skipped`.
     pub completed_entries: Vec<EntryId>,
     /// Files written, including replacements and Keep Both copies.
     pub files_written: u64,
@@ -295,6 +298,11 @@ pub struct ExtractionReport {
     pub outputs: Vec<String>,
     /// Outputs that were not written, and why.
     pub skipped: Vec<SkippedOutput>,
+    /// What is wrong with the first entry that is left out as
+    /// [`SkipReason::Damaged`], for a caller that needs every entry. The
+    /// warnings have the reasons for all of them.
+    #[serde(skip)]
+    pub damage: Option<Box<ArchiveError>>,
     pub bytes_written: u64,
     /// The complete operation verified data for every entry it wrote.
     /// Skipped entries are not read. The JSON field name is historical.
@@ -316,12 +324,12 @@ pub struct ExtractionReport {
 }
 
 impl ExtractionReport {
-    /// How many entries were left out because their data cannot be read.
-    /// The extraction finished, but it is not a full one.
+    /// How many entries were left out because their data is damaged or
+    /// cannot be read. The extraction finished, but it is not a full one.
     pub fn unread(&self) -> u64 {
         self.skipped
             .iter()
-            .filter(|output| output.reason == SkipReason::NotRead)
+            .filter(|output| matches!(output.reason, SkipReason::Damaged | SkipReason::NotRead))
             .count() as u64
     }
 }
@@ -2684,13 +2692,9 @@ fn extraction_notes<'a>(
         .chain(unread_notes(snapshot, plan))
 }
 
-/// Why entries of `plan` were left out because they cannot be read: each
-/// reason once, with the first entry that has it. An archive can lack
-/// thousands of files, so after some reasons the rest are only counted.
+/// Why entries of `plan` were left out because they cannot be read.
 fn unread_notes(snapshot: &ArchiveSnapshot, plan: &ExtractionPlan) -> Vec<String> {
-    const REASONS: usize = 10;
-    let mut found: Vec<(&str, &str, u64)> = Vec::new();
-    let mut places: HashMap<&str, usize> = HashMap::new();
+    let mut reasons = damaged::Reasons::default();
     for output in &plan.skipped {
         let Some(id) = output
             .entry_id
@@ -2698,38 +2702,15 @@ fn unread_notes(snapshot: &ArchiveSnapshot, plan: &ExtractionPlan) -> Vec<String
         else {
             continue;
         };
-        let Some(reason) = snapshot.session.unread_reason(id) else {
-            continue;
-        };
-        let place = *places.entry(reason).or_insert_with(|| {
-            found.push((reason, &output.path, 0));
-            found.len() - 1
-        });
-        found[place].2 += 1;
+        if let Some(reason) = snapshot.session.unread_reason(id) {
+            reasons.add(reason, &output.path);
+        }
     }
-    let mut notes: Vec<String> = found
-        .iter()
-        .take(REASONS)
-        .map(|(reason, path, count)| {
-            // Some reasons are a clause and others whole sentences.
-            let end = if reason.ends_with('.') { "" } else { "." };
-            let note = format!("“{path}” cannot be extracted: {reason}{end}");
-            match count - 1 {
-                0 => note,
-                1 => format!("{note} The same is true of 1 more file."),
-                more => format!("{note} The same is true of {more} more files."),
-            }
-        })
-        .collect();
-    let rest = found.get(REASONS..).unwrap_or_default();
-    if !rest.is_empty() {
-        let files: u64 = rest.iter().map(|(_, _, count)| count).sum();
-        notes.push(format!(
-            "{files} more files cannot be extracted for {} other reasons. Their details say why.",
-            rest.len()
-        ));
-    }
-    notes
+    reasons.notes(
+        "cannot be extracted",
+        "cannot be extracted",
+        "Their details say why.",
+    )
 }
 
 /// What extracting `selection`, whose members are read, into `destination`
@@ -3858,6 +3839,7 @@ fn extract_selected<'s>(
         changed_names: Vec::new(),
         outputs: Vec::new(),
         skipped: plan.skipped.clone(),
+        damage: None,
         bytes_written: 0,
         crc32_verified: false,
         incomplete: None,
@@ -3873,6 +3855,7 @@ fn extract_selected<'s>(
         apple_double: Vec::new(),
     };
     let mut apple = apple_double::AppleDoubles::new(&plan, matches!(root, Root::New(_)));
+    let mut damaged = damaged::Damaged::default();
     let mut placer = Placer::new(
         &plan,
         options,
@@ -3922,6 +3905,7 @@ fn extract_selected<'s>(
                 placer: &mut placer,
                 marker: &mut marker,
                 apple: &mut apple,
+                damaged: &mut damaged,
                 progress: &mut *progress,
                 crc32_verified: true,
                 local_bytes: 0,
@@ -4023,6 +4007,7 @@ fn extract_selected<'s>(
         report.crc32_verified = crc32_verified;
         Ok(())
     })();
+    let operation = operation.and(damaged.finish(&mut report));
     report.warnings.extend(placer.homes.take_warnings());
     if let Some(staging) = &staging {
         staging.close(&mut report.warnings);
@@ -4109,14 +4094,16 @@ struct Output<'j, 'p> {
     marker: &'j mut Marker<'p>,
     /// The AppleDouble members to apply, read as the archive stores them.
     apple: &'j mut apple_double::AppleDoubles<'p>,
+    /// The entries left out because their data is damaged.
+    damaged: &'j mut damaged::Damaged,
     progress: &'j mut dyn FnMut(ExtractionProgress),
     /// Every entry written so far was checked against a recorded checksum.
     crc32_verified: bool,
     /// Bytes copied from files this extraction wrote, which the stream
     /// does not count.
     local_bytes: u64,
-    /// Link targets and AppleDouble members the stream read, which it
-    /// counts but no file holds.
+    /// Link targets, AppleDouble members and the data of damaged files
+    /// that the stream read, which it counts but no file holds.
     link_bytes: u64,
     links: links::Links<'p>,
     /// The destination's volume. On a network volume each file is flushed
@@ -4201,9 +4188,17 @@ impl<'p> Output<'_, 'p> {
             let mut update = |value: StreamProgress| {
                 update_progress(self.progress, self.plan, self.report, value, (local, link))
             };
-            let verified = stream
-                .copy_entry(entry.entry_id, &mut io::sink(), &mut update)?
-                .crc32_verified;
+            let before = stream.totals().bytes_written;
+            let verified = match stream.copy_entry(entry.entry_id, &mut io::sink(), &mut update) {
+                Ok(read) => read.crc32_verified,
+                // The folder stays, as files can be written into it.
+                Err(error) if self.goes_on_after(stream, &error) => {
+                    let id = entry.entry_id;
+                    self.left_out(stream, (id, actual.clone()), before, &error);
+                    false
+                }
+                Err(error) => return Err(error),
+            };
             self.crc32_verified &= verified;
             if let Some((id, directory)) = self.placer.new_explicit_directory.take() {
                 debug_assert_eq!(id, entry.entry_id);
@@ -4302,6 +4297,7 @@ impl<'p> Output<'_, 'p> {
         });
         let mut applied_metadata: Option<AppliedMetadata> = None;
         let mut applied_apple_double = Vec::new();
+        let before = stream.totals().bytes_written;
         let copied = (|| -> Result<bool, ArchiveError> {
             // Marked before any byte is written, so a payload never
             // exists without the mark when the destination can store it.
@@ -4407,6 +4403,14 @@ impl<'p> Output<'_, 'p> {
             }
             Ok(verified)
         })();
+        let copied = match copied {
+            Err(error) if self.goes_on_after(stream, &error) => {
+                let place = (&*directory, &*written, output_path);
+                self.leave_out_file(stream, entry, place, (file, how), before, error)?;
+                return Ok(false);
+            }
+            copied => copied,
+        };
         let verified = match how {
             WriteKind::Replace {
                 stage,
@@ -4546,6 +4550,7 @@ impl<'p> Output<'_, 'p> {
                 join(&parent_actual, &written)
             ));
         }
+        self.damaged.read |= entry.size > 0;
         self.report.files_written += 1;
         self.report.outputs.push(output_path);
         self.report.completed_entries.push(entry.entry_id);
@@ -6526,6 +6531,9 @@ impl Marker<'_> {
     }
 }
 
+#[cfg(test)]
+#[path = "extraction_damaged_tests.rs"]
+mod damaged_tests;
 #[cfg(test)]
 #[path = "extraction_tests.rs"]
 mod tests;

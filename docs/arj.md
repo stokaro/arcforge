@@ -103,7 +103,8 @@ ArcForge does not create or change ARJ archives.
 - An archive without its end mark is reported the same way, as files can be
   missing. Bytes after the end mark are named in a warning.
 - Each file is compared with its size and CRC-32 when it is read. A wrong one
-  is an error for that file only.
+  is an error for that file only. An extraction
+  [leaves it out](zip-browser.md#damaged-files) and goes on with the others.
 
 ## Limits
 

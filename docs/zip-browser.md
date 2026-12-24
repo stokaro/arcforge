@@ -1270,7 +1270,7 @@ JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|mo
 | 8 | A ZIP whose end record is missing (incomplete) |
 | 9 | A ZIP whose directory cannot be used (damaged), or an archive in another format this build reads whose headers cannot be (`broken_archive`) |
 | 10 | `test`, `hash` or `volumes check` found an entry or volume damaged, or a digest that differs; the report is on stdout |
-| 11 | `test` or `hash` found nothing damaged but could not check every entry, or `hash` left a path out of its list, or `extract` left out entries that ArcForge cannot read; the report is on stdout |
+| 11 | `test` or `hash` found nothing damaged but could not check every entry, or `hash` left a path out of its list, or `extract` left out entries that are damaged or that ArcForge cannot read; the report is on stdout |
 | 12 | A limit stopped `test` or `hash` first; the report is on stdout |
 | 13 | A provider is unavailable on this computer. The message identifies the missing component and how to enable it. |
 | 14 | The password is wrong: the archive's check value refused it, or the data it decrypted failed its checksum, which damage would also cause (`data.open_failure.evidence` is `check_value` or `checksum`). |
@@ -2939,6 +2939,24 @@ An error returned **before destination creation** means this invocation created 
 Completed and partial output remains in the destination after cancellation, CRC/I/O error, or a detected source/destination change. Files replaced before the failure stay replaced; the file being replaced keeps its old content. No automatic recursive cleanup or whole-tree rollback is performed. A retry with `--output` needs another new directory; with `--into`, the outputs written so far are existing paths for the next run. The report is an observation of the job's work, not a guarantee that another process cannot subsequently alter the files. Abrupt process termination or power failure may prevent a report and requires inspection of the destination; whole-tree crash durability is not promised. On a local disk new files are left to the operating system to write back, as other archivers do; only a file that replaces an existing one is flushed before the rename, so a crash cannot leave an empty file in place of the original. On a network volume every file is flushed before it counts, so a write error the server reports late fails that entry.
 
 The desktop offers cooperative Cancel, shows actual progress, and retains the exclusive extraction ticket until the final result. A late cancel preserves the completed outcome. The core checks cancellation during reads and writes and between entries. In `afc` the first Ctrl+C, SIGTERM or SIGHUP (on Windows also Ctrl+Break and closing the console window) stops a standalone archive command the same way: nothing is published, the stage is removed, and the command reports `cancelled`. It then ends the way the signal would have: on Unix by the signal, which a shell reports as 130 for Ctrl+C, 143 for SIGTERM and 129 for SIGHUP, and on Windows with exit code 130. The command waits for that report however long the operation takes to stop. A second signal, or after SIGHUP or the console closing a command that has not stopped within two seconds, makes the handler remove the private copies and the session folder and end the process at once; the stage the operation was writing can then stay beside the destination, and no terminal JSON report is written ([work over an opened archive](#work-over-an-opened-archive), [command-line contract](automation.md#stopping-a-command)). The [Midnight Commander F2 action](reference/midnight-commander-f2.md) supports cooperative Ctrl+C and saves its own batch report. OS-blocked filesystem calls can delay cooperative cancellation.
+
+### Damaged files
+
+One damaged file does not stop the extraction of an LHA, ARJ, ARC or ACE
+archive ([#1061](https://github.com/stokaro/arcforge/issues/1061)). A file whose
+checksum or size is wrong, or whose data does not decode, is left out, and the
+others are extracted. Its unfinished copy is removed, and a file that it was to
+replace stays as it was. A hard link to a damaged file is left out too. A folder
+whose own record is damaged is created.
+
+The report is `completed`, and each damaged entry is in `skipped` with the reason
+`damaged`. The warnings give the reasons, each once with the first file that has
+it. The desktop shows the alert that it has for files that could not be read, and
+`afc extract` ends with exit code 11. A post-action does not move or delete an
+archive after that.
+
+A wrong or missing password, a missing volume, an error of the disk, a full
+disk, a limit and Cancel still stop the extraction.
 
 ### What follows an extraction or a save
 

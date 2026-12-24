@@ -2384,6 +2384,34 @@ fn a_full_temporary_volume_refuses_the_copy_and_keeps_nothing() {
     assert_eq!(session.held_bytes(), 0);
 }
 
+/// An extraction goes on without a damaged file. A copy is only that file, so
+/// it fails with what is wrong.
+#[test]
+fn a_copy_of_a_damaged_file_fails_with_the_damage() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("report.lzh");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
+    let mut bytes = fs::read(fixtures.join("libarchive-lha/test_read_format_lha_lh6.lzh")).unwrap();
+    // In the packed data of the last file.
+    let at = bytes.len() - 6;
+    bytes[at] ^= 0x10;
+    fs::write(&archive, bytes).unwrap();
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let result = session.copy_entry(
+        &snapshot,
+        5,
+        CopyOrigin::default(),
+        &CancellationToken::new(),
+        |_| Ok(()),
+    );
+    let Err(error) = result else {
+        panic!("a damaged file was copied");
+    };
+    assert!(matches!(error, ArchiveError::InvalidArchive(_)), "{error}");
+    assert!(copy_folders(session.path()).is_empty());
+}
+
 #[test]
 fn a_refused_or_canceled_copy_writes_nothing() {
     let scratch = Scratch::new();

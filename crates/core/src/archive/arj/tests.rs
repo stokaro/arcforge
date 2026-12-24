@@ -10,8 +10,8 @@ use sha2::{Digest, Sha256};
 use super::decode::unpack;
 use super::format::{Start, start};
 use crate::archive::members::test_support::{
-    Folder, cancel_inside, change_bytes, copy, detail, entry, extract_refusal, names, open_with,
-    opened, read, refused, test,
+    Folder, cancel_inside, change_bytes, copy, detail, entry, extract_refusal, leaves_out, names,
+    open_with, opened, read, refused, test,
 };
 use crate::archive::members::window::WINDOW;
 use crate::archive::provider::BudgetReader;
@@ -738,6 +738,7 @@ fn arj_a_file_must_match_its_size_and_crc() {
     let report = test(&snapshot);
     assert_eq!(report.damaged, 3, "{report:?}");
     assert_eq!(report.bytes_verified, 4, "{report:?}");
+    leaves_out(&snapshot, &[0, 1, 2]);
 }
 
 #[test]

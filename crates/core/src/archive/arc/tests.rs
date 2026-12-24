@@ -11,14 +11,15 @@ use sha2::{Digest, Sha256};
 
 use super::decode::MEMORY;
 use crate::archive::members::test_support::{
-    Folder, cancel_inside, change_bytes, copy, detail, entry, extract_refusal, names,
+    Folder, cancel_inside, change_bytes, copy, detail, entry, extract_refusal, leaves_out, names,
     not_recognized_in_fixtures, open_with, opened, read, refused, test,
 };
 use crate::archive::registry::{open_archive_for_preview, preview_entry};
 use crate::archive::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot,
-    CancellationToken, DecoderMemory, EntryKind, FilenameChoice, FilenameEncoding, FilenamePolicy,
-    OpenProgressSink, PasswordEvidence, PasswordStatus, StreamLimits, TestOutcome,
+    CancellationToken, DecoderMemory, EntryKind, ExtractionLimits, ExtractionSelection,
+    ExtractionStatus, FilenameChoice, FilenameEncoding, FilenamePolicy, OpenProgressSink,
+    PasswordEvidence, PasswordStatus, StreamLimits, TestOutcome, extract_archive,
 };
 
 fn fixture(name: &str) -> PathBuf {
@@ -516,21 +517,21 @@ fn arc_lengths_past_the_end_stop_the_list_with_a_reason() {
 
 #[test]
 fn arc_a_file_must_match_its_size_and_crc() {
-    let good = Member::stored(b"GOOD", b"good");
+    let stored = |name| Member::stored(name, b"good");
     let (_folder, snapshot) = opened(&archive(&[
         Member {
             crc: 1,
-            ..good.clone()
+            ..stored(b"CRC")
         },
         Member {
             size: 5,
-            ..good.clone()
+            ..stored(b"SHORT")
         },
         Member {
             size: 3,
-            ..good.clone()
+            ..stored(b"LONG")
         },
-        good,
+        stored(b"GOOD"),
     ]));
     // A password can be why the first one is wrong. The others are stored
     // with two sizes, which no password changes.
@@ -544,6 +545,39 @@ fn arc_a_file_must_match_its_size_and_crc() {
     let report = test(&snapshot);
     assert_eq!(report.damaged, 3, "{report:?}");
     assert_eq!(report.bytes_verified, 4, "{report:?}");
+    let report = leaves_out(&snapshot, &[0, 1, 2]);
+    assert!(
+        report.warnings[0].ends_with(", or it has a password that was not given."),
+        "{:?}",
+        report.warnings
+    );
+}
+
+/// ARC does not mark files with a password. When no file can be read, the
+/// extraction asks for one, and nothing is left behind.
+#[test]
+fn arc_an_extraction_without_a_right_file_asks_for_a_password() {
+    let wrong = Member {
+        crc: 1,
+        ..Member::stored(b"WRONG", b"data")
+    };
+    let empty = Member::stored(b"EMPTY", b"");
+    let (folder, snapshot) = opened(&archive(&[wrong, empty]));
+    let report = extract_archive(
+        &snapshot,
+        &ExtractionSelection::All,
+        &folder.path().join("out"),
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Failed, "{report:?}");
+    let error = report.error.as_ref().unwrap();
+    assert!(damaged_or_encrypted(error), "{error:?}");
+    assert_eq!(report.unread(), 0, "{report:?}");
+    assert_eq!(report.completed_entries, [1]);
+    assert!(!folder.path().join("out/WRONG").exists());
 }
 
 #[test]

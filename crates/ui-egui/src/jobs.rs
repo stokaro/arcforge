@@ -3898,7 +3898,7 @@ fn prepare_transfer(
             )
         });
     let error = match extracted {
-        Ok(report) if report.status == ExtractionStatus::Completed => {
+        Ok(report) if report.status == ExtractionStatus::Completed && report.damage.is_none() => {
             return match outgoing.publish(items) {
                 Ok(paths) => Ok(Completed::TransferPrepared(paths)),
                 Err(error) => {
@@ -3909,8 +3909,10 @@ fn prepare_transfer(
             };
         }
         Ok(report) if report.status == ExtractionStatus::Cancelled => ArchiveError::Cancelled,
+        // A transfer without a damaged file would look like a whole one.
         Ok(report) => report
             .error
+            .or(report.damage.map(|error| *error))
             .unwrap_or_else(|| ArchiveError::Io("the items could not be extracted".into())),
         Err(error) => error,
     };

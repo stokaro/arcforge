@@ -5522,16 +5522,16 @@
       "category": "truncated",
       "from": "lha/header0.lzh",
       "mutation": [{"truncate": 300}],
-      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
-      "note": "The final member ends beyond the supplied source."
+      "expect": {"operation": "test", "test": "damaged", "listed": 5},
+      "note": "Cut inside the header of the last file, so the list ends before it."
     },
     {
       "id": "lha/header0.lzh/corrupt_header",
       "category": "corrupt_header",
       "from": "lha/header0.lzh",
       "mutation": [{"flip": {"offset": 198, "xor": 1}}],
-      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
-      "note": "A byte of file1's method changes, so its header checksum no longer matches."
+      "expect": {"operation": "test", "test": "damaged", "listed": 4},
+      "note": "The checksum in the header of file1 changes, so the list ends before file1."
     },
     {
       "id": "lha/header0.lzh/path_traversal",

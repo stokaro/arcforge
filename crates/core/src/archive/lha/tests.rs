@@ -4,6 +4,7 @@
 mod mac;
 mod methods;
 
+use crate::archive::members::test_support::leaves_out;
 use crate::archive::registry::builtin_registry;
 use crate::archive::{
     ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryId, FilenamePolicy,
@@ -249,6 +250,7 @@ fn a_damaged_file_does_not_keep_the_others_from_being_read() {
         report.entries[5].verdict,
         EntryVerdict::Damaged { .. }
     ));
+    leaves_out(&snapshot, &[5]);
 }
 
 #[test]
@@ -366,6 +368,7 @@ fn an_entry_with_a_header_that_contradicts_itself_is_damaged_alone() {
         for id in [0, 2] {
             assert_eq!(read[id].as_ref().unwrap(), b"123456789", "{what}");
         }
+        leaves_out(&snapshot, &[1]);
     }
 
     // A link that has data is the file that it is packed as.

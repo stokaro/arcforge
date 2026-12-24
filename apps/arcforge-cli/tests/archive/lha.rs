@@ -125,6 +125,57 @@ fn a_file_in_a_method_that_is_not_read_is_named_and_the_others_extract() {
     assert_eq!(fs::read(&archive).unwrap(), bytes);
 }
 
+/// A damaged file is named and left out, and the others are extracted (#1061).
+/// A file that was there before stays.
+#[test]
+fn a_damaged_file_is_left_out_and_the_others_extract() {
+    let fixture = Fixture::new();
+    let archive = fixture.0.join("damaged.lzh");
+    let mut damaged = member(b"-lh0-", "bad.txt", b"packed");
+    let last = damaged.len() - 1;
+    damaged[last] ^= 1;
+    let bytes = [
+        member(b"-lh0-", "first.txt", b"first"),
+        damaged,
+        member(b"-lh0-", "last.txt", b"last"),
+        vec![0],
+    ]
+    .concat();
+    fs::write(&archive, &bytes).unwrap();
+    let listed = success(cli("list", &archive, &["--json"]));
+    assert_eq!(listed["data"]["entries"].as_array().unwrap().len(), 3);
+    let tested = cli("test", &archive, &[]);
+    assert_eq!(tested.status.code(), Some(10), "{tested:?}");
+
+    let new = fixture.0.join("new");
+    let output = extract(&archive, &new, &[]);
+    assert_eq!(output.status.code(), Some(11), "{output:?}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let report = &report["data"]["report"];
+    assert_eq!(report["status"], "completed", "{report}");
+    assert_eq!(report["skipped"].as_array().unwrap().len(), 1, "{report}");
+    assert_eq!(report["skipped"][0]["path"], "bad.txt", "{report}");
+    assert_eq!(report["skipped"][0]["reason"], "damaged", "{report}");
+    assert_eq!(fs::read(new.join("first.txt")).unwrap(), b"first");
+    assert_eq!(fs::read(new.join("last.txt")).unwrap(), b"last");
+    assert!(!new.join("bad.txt").exists());
+
+    let there = fixture.0.join("there");
+    fs::create_dir(&there).unwrap();
+    fs::write(there.join("bad.txt"), b"mine").unwrap();
+    let into = there.to_str().unwrap();
+    let options = ["--into", into, "--if-exists", "replace"];
+    let output = cli("extract", &archive, &options);
+    assert_eq!(output.status.code(), Some(11), "{output:?}");
+    let text = String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).into_owned();
+    assert!(
+        text.contains("“bad.txt” is damaged and was left out: "),
+        "{text}"
+    );
+    assert_eq!(fs::read(there.join("bad.txt")).unwrap(), b"mine");
+    assert_eq!(fs::read_dir(&there).unwrap().count(), 3);
+}
+
 #[test]
 fn a_name_that_leaves_the_folder_is_not_written() {
     let fixture = Fixture::new();

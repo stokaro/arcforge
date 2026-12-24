@@ -12,7 +12,7 @@ use super::bits::Tree;
 use super::format::crc32;
 use super::lz77::DICTIONARY;
 use crate::archive::members::test_support::{
-    Folder, cancel_inside, change_bytes, copy, detail, entry, extract_refusal, names,
+    Folder, cancel_inside, change_bytes, copy, detail, entry, extract_refusal, leaves_out, names,
     not_recognized_in_fixtures, open_with, opened, read, refused, test,
 };
 use crate::archive::members::{CHUNK, hex};
@@ -384,6 +384,8 @@ fn ace_a_solid_archive_is_decoded_once_after_damage() {
     let totals = stream.finish().unwrap();
     assert_eq!(totals.bytes_discarded, 0);
     assert!(totals.bytes_read < 2 * 50 * 5000, "{totals:?}");
+    let damaged: Vec<_> = (0..good as u64).collect();
+    leaves_out(&snapshot, &damaged);
 }
 
 #[test]

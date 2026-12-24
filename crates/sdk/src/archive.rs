@@ -216,10 +216,14 @@ pub struct ExtractSummary {
     /// Outputs that were not written, such as files skipped because they
     /// existed.
     pub skipped: u64,
+    /// The entries among [`Self::skipped`] whose data is damaged or cannot be
+    /// read. The others were extracted.
+    pub unread: u64,
     /// Entries written under a new name, with
     /// [`ExtractOptions::change_names`].
     pub changed_names: u64,
-    /// Every written entry's data matched its checksum.
+    /// Every entry's data matched its checksum. False when a damaged one was
+    /// left out.
     pub verified: bool,
     pub warnings: Vec<String>,
 }
@@ -504,6 +508,7 @@ impl Archive {
                 links_created: report.links_created,
                 bytes_written: report.bytes_written,
                 skipped: report.skipped.len() as u64,
+                unread: report.unread(),
                 changed_names: report.changed_names.len() as u64,
                 verified: report.crc32_verified,
                 warnings: report.warnings,

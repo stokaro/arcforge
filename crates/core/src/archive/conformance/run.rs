@@ -1067,7 +1067,7 @@ fn extract(
         cancel,
         &mut |_| {},
     )?;
-    match &report.error {
+    match report.error.as_ref().or(report.damage.as_deref()) {
         Some(error) => Err(error.clone()),
         None => Ok(report),
     }

@@ -392,6 +392,7 @@ mod tests {
                 changed_names: Vec::new(),
                 outputs: Vec::new(),
                 skipped: Vec::new(),
+                damage: None,
                 bytes_written,
                 crc32_verified: false,
                 incomplete: incomplete.then(|| arcforge_core::archive::IncompleteExtractionEntry {

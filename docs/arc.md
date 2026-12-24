@@ -83,8 +83,10 @@ named only. No self-extracting file of ARC itself was found.
   missing. Bytes after the end are named in a warning, unless they only fill
   up a block.
 - Each file is compared with its size and CRC-16 when it is read. A wrong one
-  is an error for that file only. A CRC-16 is weak: one damaged file in 65,536
-  passes.
+  is an error for that file only. An extraction
+  [leaves it out](zip-browser.md#damaged-files) and goes on with the others.
+  When no file is right, it says that the archive is damaged or needs a
+  password. A CRC-16 is weak: one damaged file in 65,536 passes.
 
 ## Limits
 
