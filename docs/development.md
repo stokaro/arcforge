@@ -221,26 +221,7 @@ For ZIP creation, `arcforge-zip` 9.8.3+arcforge adds `EntryDeflater`,
 remains zip 9.8.2. Publish the fork before packaging the new core and
 CLI for crates.io. The earlier 9.8.2+arcforge release lacks these APIs.
 
-### Versions of other crates
-
-A published library (`arcforge-platform-fs`, `arcforge-quantum`,
-`arcforge-sfx`, `arcforge-core`) names the lowest version it accepts of
-another project's crate, as in `rustix = "1.1.6"`. Never write
-`"=1.1.6"`, `"~1.1.6"` or an upper bound there. Cargo builds one version of
-a crate for each compatible range, so a program that already uses rustix
-1.1.7 could not add a library that asks for exactly 1.1.6.
-
-ArcForge's own builds do not float: `Cargo.lock` fixes every version, and all
-builds use `--locked`. To take a newer version, run `cargo update -p <crate>`
-and raise the number in the manifest only when the code needs the newer one.
-
-ArcForge's own crates and its builds of other crates (`arcforge-*`) keep
-exact versions, because they are released together. Crates that only the
-desktop application or `afc` uses may keep them too.
-`cargo xtask check` and `cargo xtask layers` refuse any other exact or capped
-version in a published library.
-
-### Order, versions and commands
+### Order and versions
 
 All crates ArcForge publishes carry the workspace version, `0.x` until 1.0.
 The workspace dependencies on them name it exactly (`version =
@@ -270,6 +251,24 @@ Publish in this order, each after the crates it needs:
 3. `arcforge-sfx`.
 4. `arcforge-core`.
 5. `arcforge-cli`.
+
+### Versions of other crates
+
+`arcforge-platform-fs`, `arcforge-quantum`, `arcforge-sfx` and
+`arcforge-core` name the lowest version of each other project's crate that
+ArcForge is tested with, such as `rustix = "1.1.6"`, and never an exact one.
+Cargo builds one version of a crate for each compatible range. A program
+that needs rustix 1.1.7 therefore cannot use a library that asks for
+`=1.1.6`, and it would have to wait for a release of ArcForge for every fix
+in such a crate. `cargo xtask check` and `cargo xtask layers` refuse an exact
+version there, and `~` or an upper bound as well.
+
+`Cargo.lock` fixes the versions of ArcForge's own builds, which all use
+`--locked`. The exact versions stay for ArcForge's crates and forks, which
+are released together, and for `arcforge-cli` and the desktop application,
+which nothing depends on.
+
+### Commands
 
 From a clean checkout of the release commit, with the owner's crates.io
 token:

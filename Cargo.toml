@@ -26,6 +26,9 @@ arcforge-save-name = { path = "crates/save-name" }
 arcforge-quantum = { path = "crates/quantum", version = "=0.2.0-dev" }
 arcforge-sfx = { path = "crates/sfx-windows", version = "=0.2.0-dev" }
 arcforge-platform-linux = { path = "crates/platform-linux" }
+# The published libraries (core and the crates it needs) name the lowest
+# version of another project's crate, never an exact one, so that a program
+# that uses them can take a later one. Cargo.lock fixes what ArcForge builds.
 html5gum = { version = "0.9.2", default-features = false }
 pulldown-cmark = { version = "0.13.6", default-features = false }
 egui = { version = "=0.38.1", default-features = false, features = ["default_fonts"] }
