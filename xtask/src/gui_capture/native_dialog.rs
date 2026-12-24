@@ -131,7 +131,7 @@ pub(super) fn capture_windows_extraction_options(
     }
     let conflicts = capture(
         "36-extract-conflicts-native-window",
-        "Existing items",
+        "Items that need a choice",
         "extraction-conflicts",
         &["Extract", "Cancel"],
     )?;
@@ -167,6 +167,55 @@ pub(super) fn windows_extraction_conflict_capture<'a>(
         );
     }
     Ok(capture)
+}
+
+/// Scene 162: the same review with a new name chosen in each row.
+pub(super) fn capture_windows_new_names(
+    root: &Path,
+    directory: &Path,
+    scene: &str,
+    app_pid: u32,
+    observed: &Value,
+) -> Result<Value> {
+    const TITLE: &str = "Items that need a choice";
+    let identity = &observed["native_extraction_conflicts"];
+    let owner = identity["parent_window_id"]
+        .as_u64()
+        .filter(|id| *id != 0 && Some(*id) != identity["window_id"].as_u64())
+        .ok_or("the native Windows review of new names has no owner")?;
+    let buttons = ["Extract".to_owned(), "Cancel".to_owned()];
+    let stem = format!("{scene}-native-window");
+    let png = directory.join(format!("{stem}.png"));
+    let mut command = Command::new("pwsh");
+    command
+        .args(["-NoProfile", "-NonInteractive", "-File"])
+        .arg(root.join("scripts/capture_windows_dialog.ps1"))
+        .args(["-AppProcessId", &app_pid.to_string()])
+        .args(["-Title", TITLE, "-Kind", "extraction-conflicts"])
+        .args(["-Buttons", &buttons.join("|"), "-NewNames"])
+        .args(["-ExpectedOwner", &owner.to_string()])
+        .arg("-Output")
+        .arg(&png)
+        .current_dir(root);
+    logged_command(&mut command, directory, &stem, Duration::from_secs(31))?;
+    let mut report = read_json(&directory.join(format!("{stem}.stdout.log")))?;
+    validate_report(
+        &report,
+        app_pid,
+        TITLE,
+        native_png_dimensions(&png, false)?,
+        "windows",
+        "extraction-conflicts",
+        &buttons,
+    )?;
+    if report["window_id"] != identity["window_id"]
+        || report["parent_window_id"] != identity["parent_window_id"]
+    {
+        return Err("the captured review of new names is another window".into());
+    }
+    report["png"] = json!(format!("{stem}.png"));
+    report["sha256"] = json!(file_sha256(&png)?);
+    Ok(report)
 }
 
 pub(super) fn capture_windows_extraction_progress(
@@ -1008,7 +1057,7 @@ mod tests {
     #[test]
     fn windows_extraction_conflicts_require_native_choice_and_matching_window() {
         let mut review = report("windows");
-        review["title"] = json!("Existing items");
+        review["title"] = json!("Items that need a choice");
         review["window_role"] = json!("extraction-conflicts");
         review["dialog_backend"] = json!("DialogBoxIndirectParamW");
         review["button_labels"] = json!(["Extract", "Cancel"]);
@@ -1019,7 +1068,7 @@ mod tests {
             validate_report(
                 value,
                 41,
-                "Existing items",
+                "Items that need a choice",
                 [800, 600],
                 "windows",
                 "extraction-conflicts",

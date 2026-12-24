@@ -13,7 +13,7 @@ use arcforge_core::archive::{
     CancellationToken, ConflictChoice, ConversionConsent, ConversionFeature, ConversionFormat,
     ConversionOptions, EntryId, ExtractionLimits, ExtractionOptions, ExtractionProgress,
     ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice, FilenameEncoding,
-    FilenamePolicy, Placement, extract_archive_with, open_archive, prepare_conversion,
+    FilenamePolicy, NameChoice, Placement, extract_archive_with, open_archive, prepare_conversion,
 };
 use arcforge_core::{
     ArchiveOperation, COMMANDS, Command, CommandError, VERSION, diagnostics, execute,
@@ -101,6 +101,7 @@ impl Job {
             skip_empty_folders: false,
             files: ConflictChoice::Stop,
             folders: ConflictChoice::Merge,
+            names: NameChoice::Stop,
             choices: BTreeMap::new(),
             apple_double: AppleDoubleChoice::default(),
             leave_out_download_mark: false,

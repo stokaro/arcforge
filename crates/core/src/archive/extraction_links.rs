@@ -31,9 +31,10 @@ use cap_std::fs::{Dir, File};
 
 use super::{
     ArchiveEntry, ArchiveError, ArchiveSnapshot, EntryId, EntryKind, EntryLink, EntryStream,
-    ExtractionPlan, FileData, ModifiedTime, Output, PendingDirectory, PlannedExtractionEntry,
-    SkipReason, SkippedOutput, conflict_error, decide, guard_source, join, open_output_directory,
-    open_path, portable_collision_key, probe, publish_progress, reserved_device_name, split_path,
+    ExtractionPlan, FileData, ModifiedTime, NameRules, Output, PendingDirectory,
+    PlannedExtractionEntry, Quoted, SkipReason, SkippedOutput, conflict_error, decide,
+    guard_source, join, open_output_directory, open_path, portable_collision_key, probe,
+    publish_progress, reserved_device_name, split_path,
 };
 use super::{ConflictChoice, Decision, ExtractionPhase, RenamedOutput, ReplacedOutput};
 
@@ -399,9 +400,12 @@ pub(super) struct Links<'p> {
     finished: HashSet<EntryId>,
     /// Those of them written without an identity to link or copy from.
     unidentified: HashSet<EntryId>,
-    /// Planned outputs by portable key: whether each is a folder, and its
-    /// entry.
+    /// Planned outputs by the destination's key: whether each is a folder,
+    /// and its entry.
     outputs: HashMap<String, (bool, Option<EntryId>)>,
+    rules: NameRules,
+    /// The new paths of outputs that do not have the archive's name.
+    changed: HashMap<&'p str, &'p str>,
     /// Archive paths by portable key: whether each is a folder. Built on
     /// first use.
     archived: Option<HashMap<String, bool>>,
@@ -494,16 +498,24 @@ impl<'p> Links<'p> {
         let outputs = if symbolic {
             plan.outputs
                 .iter()
-                .map(|node| {
-                    (
-                        portable_collision_key(&node.path),
-                        (node.directory, node.entry),
-                    )
-                })
+                .map(|node| (plan.rules.key(&node.path), (node.directory, node.entry)))
                 .collect()
         } else {
             HashMap::new()
         };
+        // A link to a path that two entries have leads to the one that kept
+        // its name.
+        let kept: HashSet<&str> = if plan.changed_names.is_empty() {
+            HashSet::new()
+        } else {
+            plan.outputs.iter().map(|node| &*node.path).collect()
+        };
+        let changed = plan
+            .changed_names
+            .iter()
+            .filter(|name| !kept.contains(&*name.path))
+            .map(|name| (&*name.path, &*name.written))
+            .collect();
         Self {
             deferred: BTreeMap::new(),
             by_folder: HashMap::new(),
@@ -513,6 +525,8 @@ impl<'p> Links<'p> {
             finished: HashSet::new(),
             unidentified: HashSet::new(),
             outputs,
+            rules: plan.rules,
+            changed,
             archived: None,
             waiting: Vec::new(),
         }
@@ -564,6 +578,26 @@ impl<'p> Links<'p> {
         self.deferred.insert(sequence, item);
     }
 
+    /// Where the target `path` of a link was written, when that is not the
+    /// path that the link names. Both are below the destination.
+    fn changed_target(&self, path: &str) -> Option<String> {
+        if self.changed.is_empty() {
+            return None;
+        }
+        let ends = path.match_indices('/').map(|(end, _)| end);
+        [path.len()]
+            .into_iter()
+            .chain(ends.rev())
+            .find_map(|end| {
+                Some(format!(
+                    "{}{}",
+                    self.changed.get(&path[..end])?,
+                    &path[end..]
+                ))
+            })
+            .filter(|written| self.rules.key(written) != self.rules.key(path))
+    }
+
     /// Whether `item` can be written now, or whether its source is still to
     /// come.
     fn ready(&self, item: &Deferred<'_>) -> bool {
@@ -594,7 +628,7 @@ impl<'p> Links<'p> {
     ) -> bool {
         let key = portable_collision_key(path);
         let planned = |_: &str| {
-            let (directory, entry) = *self.outputs.get(&key)?;
+            let (directory, entry) = *self.outputs.get(&self.rules.key(path))?;
             if directory {
                 return Some(true);
             }
@@ -768,6 +802,17 @@ impl<'p> Output<'_, 'p> {
             });
             match checked {
                 Ok((target, text)) => {
+                    let (archive_parent, _) = split_path(&archived.name.display);
+                    if let Some(written) =
+                        self.links.changed_target(&target.resolve(archive_parent))
+                    {
+                        self.report.warnings.push(format!(
+                            "The link {} leads to {}, which was written as {}.",
+                            Quoted(&entry.path),
+                            Quoted(&text),
+                            Quoted(&written)
+                        ));
+                    }
                     // A target with no names is a folder that holds the link.
                     let folder = target.names.is_empty()
                         || self.links.folder_target(

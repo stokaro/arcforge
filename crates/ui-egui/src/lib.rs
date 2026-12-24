@@ -233,8 +233,8 @@ use arcforge_core::archive::{
     AppleDoubleChoice, ArchiveCapability, ArchiveEntry, ArchiveError, CancellationToken,
     EntryAccess, EntryId, EntryKind, ExtractionOptions, ExtractionPhase, ExtractionProgress,
     ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice, FilenameEncoding,
-    FilenamePolicy, ListingFormat, ListingScope, NameCandidateId, NameProvenance, NameState,
-    Placement, UpdateMode, escape_display,
+    FilenamePolicy, ListingFormat, ListingScope, NameCandidateId, NameChoice, NameProvenance,
+    NameState, Placement, UpdateMode, escape_display,
 };
 use arcforge_core::{EditionFeature, VERSION};
 use display::format_bytes;
@@ -7744,7 +7744,8 @@ impl ArchiveWorkspace {
                     let entries = extract_into::allowed(conflicts.item(row))
                         .iter()
                         .map(|&choice| MenuEntry::Item {
-                            title: extract_into::choice_label(choice).into(),
+                            title: extract_into::row_choice_label(conflicts.item(row), choice)
+                                .into(),
                             enabled: true,
                             checked: Some(current == Some(choice)),
                             radio: true,
@@ -7781,11 +7782,15 @@ impl ArchiveWorkspace {
             return;
         }
         let choices = conflicts.selected_choices();
+        let new_names = conflicts.name_count() > 0;
         let Some(request) = &mut self.extraction.request else {
             return;
         };
-        let kept = request.options.choices.clone();
+        let kept = (request.options.choices.clone(), request.options.names);
         request.options.choices.extend(choices);
+        if new_names {
+            request.options.names = NameChoice::Change;
+        }
         let check = request.options.preserve_metadata;
         let state = std::mem::take(&mut self.extraction.state);
         if self.run_extraction(check, context) {
@@ -7794,7 +7799,7 @@ impl ArchiveWorkspace {
         // Nothing was submitted. Keep the list and its choices, unless the
         // request was dropped because the archive changed.
         if let Some(request) = &mut self.extraction.request {
-            request.options.choices = kept;
+            (request.options.choices, request.options.names) = kept;
             self.extraction.state = state;
         }
     }

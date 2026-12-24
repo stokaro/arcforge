@@ -317,6 +317,27 @@ fn extraction_into_an_existing_folder_follows_the_conflict_choice() {
 }
 
 #[test]
+fn a_name_the_folder_cannot_use_is_changed_only_on_request() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("same.zip");
+    fs::write(&path, stored_zip(&[("a.txt", b"one"), ("a.txt", b"two")])).unwrap();
+    let job = Job::new();
+    let archive = Archive::open(&path, &OpenOptions::default(), &job).unwrap();
+    let output = directory.path().join("out");
+    let error = archive
+        .extract(&output, &ExtractOptions::default(), &job)
+        .unwrap_err();
+    assert_eq!(error.code(), ErrorCode::InvalidArgument, "{error:?}");
+    assert!(!output.exists());
+    let summary = archive
+        .extract(&output, &ExtractOptions::default().changing_names(), &job)
+        .unwrap();
+    assert_eq!((summary.files_written, summary.changed_names), (2, 1));
+    assert_eq!(fs::read(output.join("a.txt")).unwrap(), b"one");
+    assert_eq!(fs::read_dir(&output).unwrap().count(), 2);
+}
+
+#[test]
 fn a_wrong_or_missing_password_is_its_own_error() {
     let directory = tempfile::tempdir().unwrap();
     let input = directory.path().join("secret.txt");

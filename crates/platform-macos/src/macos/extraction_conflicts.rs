@@ -43,6 +43,7 @@ impl ExtractionConflictChoice {
             Self::Replace => "Replace",
             Self::KeepNewer => "Replace if newer",
             Self::KeepBoth => "Keep both",
+            Self::NewName => "Use new name",
             Self::Skip => "Skip",
             Self::Merge => "Merge",
         }
@@ -139,11 +140,10 @@ impl ConflictSheet {
             NSTableView::initWithFrame(NSTableView::alloc(mtm), rect(0.0, 0.0, BODY, 123.0));
         table.setStyle(NSTableViewStyle::Plain);
         table.setUsesAlternatingRowBackgroundColors(true);
-        accessibility_label(&table, "Existing items");
-        for (index, (heading, width)) in
-            [("Path", 285.0), ("Existing Item", 108.0), ("Action", 146.0)]
-                .into_iter()
-                .enumerate()
+        accessibility_label(&table, "Items that need a choice");
+        for (index, (heading, width)) in [("Path", 285.0), ("Reason", 108.0), ("Action", 146.0)]
+            .into_iter()
+            .enumerate()
         {
             let column = NSTableColumn::initWithIdentifier(
                 NSTableColumn::alloc(mtm),
@@ -256,6 +256,12 @@ impl ConflictSheet {
         self.bulk_label
             .setHidden(!form.bulk.into_iter().any(|enabled| enabled));
         for (index, (button, choice)) in self.bulk.iter().zip(BULK).enumerate() {
+            let choice = match choice {
+                ExtractionConflictChoice::KeepBoth if form.new_names => {
+                    ExtractionConflictChoice::NewName
+                }
+                choice => choice,
+            };
             button.setHidden(!form.bulk[index]);
             button.setTitle(&NSString::from_str(choice.label()));
         }
@@ -288,7 +294,7 @@ impl ConflictSheet {
         let index = column.identifier().to_string().parse::<usize>().ok()?;
         let value = match index {
             0 => item.path.as_str(),
-            1 => item.existing,
+            1 => item.reason,
             2 => item
                 .choice
                 .map_or(UNCHOSEN, ExtractionConflictChoice::label),

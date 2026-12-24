@@ -729,6 +729,9 @@ pub(crate) fn extract(extract: Extract) -> Result<ArchiveOptions, Usage> {
     if let Some(choice) = extract.folders {
         extraction.folders = choice;
     }
+    if let Some(choice) = extract.names {
+        extraction.names = choice;
+    }
     if let Some(choice) = extract.apple_double {
         extraction.apple_double = choice;
     }
@@ -774,6 +777,7 @@ pub(crate) fn extract(extract: Extract) -> Result<ArchiveOptions, Usage> {
             }
         };
         options.extraction = ExtractionOptions {
+            names: options.extraction.names,
             choices: std::mem::take(&mut options.extraction.choices),
             ..resolved.options
         };

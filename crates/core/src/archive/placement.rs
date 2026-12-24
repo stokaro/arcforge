@@ -127,7 +127,8 @@ pub enum SkipReason {
     InSkippedFolder,
     /// A flat extraction, or Skip Empty Folders, leaves out this folder.
     Layout,
-    /// A flat extraction gives an earlier entry the same name.
+    /// A flat extraction gives an earlier entry the same name, or this is
+    /// another record of a folder that is written once.
     Duplicate,
     /// A link's target is absolute or leads out of the destination. The
     /// link is not created and nothing is written in its place.
@@ -177,6 +178,12 @@ pub enum BlockReason {
     /// Skip or Keep Both resolve it. A warning names the folder and says
     /// why each candidate was refused.
     StageUnavailable,
+    /// The destination cannot use the name in the archive, and no choice
+    /// accepts the new one.
+    ChangedName,
+    /// The destination takes this folder for another one of the archive, and
+    /// no choice accepts that both are written into it.
+    SameFolder,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

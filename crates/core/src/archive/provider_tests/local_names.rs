@@ -372,12 +372,19 @@ fn an_archive_folder_shows_what_extraction_writes() {
         assert!(tree.omissions().is_empty());
     }
     let windows = index(&snapshot, FolderPlatform::Windows);
-    assert!(
-        windows
-            .omissions()
-            .iter()
-            .any(|(_, reason)| *reason == Omission::UnsafePath)
-    );
+    for name in ["What's new？.txt", "10：30.txt", "end．", "dev＼x2d.mount"] {
+        assert!(windows.lookup(ItemId::ROOT, name).is_some(), "{name}");
+    }
+    assert!(windows.omissions().is_empty());
+}
+
+/// A name from Unix that would start at the root of a disk or a server.
+#[test]
+fn an_archive_folder_on_windows_leaves_out_a_name_that_starts_with_a_backslash() {
+    let entries = [EntryFixture::stored(b"\\\\server\\share", b"data")];
+    let file = TempArchive::new(&zip_fixture(&entries, b"").bytes);
+    let windows = index(&file.open(), FolderPlatform::Windows);
+    assert_eq!(windows.omissions(), [(0, Omission::UnsafePath)]);
 }
 
 #[test]

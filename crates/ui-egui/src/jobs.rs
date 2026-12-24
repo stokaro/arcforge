@@ -3791,6 +3791,23 @@ impl ExtractionJob<'_> {
         {
             checkpoint.record_worker_cancellation();
         }
+        // The folder cannot use some of the names. Nothing was written; show
+        // the new ones, unless the archive has a path that no name fixes.
+        if let Err(ArchiveError::PathCollision { .. } | ArchiveError::UnsafeEntryPath { .. }) =
+            &result
+            && let Ok(preview) = arcforge_core::archive::preview_extraction_with_progress(
+                &document.snapshot,
+                &selection,
+                destination,
+                options,
+                &document_limits(document),
+                &request.cancel,
+                &mut |sample| progress(JobProgress::Extraction(sample)),
+            )
+            && preview.blocked > 0
+        {
+            return Ok(Completed::ExtractionPreview(Box::new(preview)));
+        }
         result.map(|outcome| match outcome {
             Reviewed::Preview(preview) => Completed::ExtractionPreview(Box::new(preview)),
             Reviewed::Extracted(mut report) => {

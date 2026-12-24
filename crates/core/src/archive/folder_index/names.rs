@@ -55,7 +55,8 @@ impl FolderPlatform {
         }
         if self != Self::Windows
             || raw.len() > limits.max_path_bytes
-            || raw.contains(['\\', '\0'])
+            || raw.starts_with('\\')
+            || raw.contains('\0')
             || matches!(raw.as_bytes(), [b'a'..=b'z' | b'A'..=b'Z', b':', ..])
         {
             return Err(Omission::UnsafePath);
@@ -68,7 +69,12 @@ impl FolderPlatform {
             if depth > 0 {
                 mapped.push('/');
             }
-            mapped.push_str(&windows_name(part));
+            let name = windows_name(part, true);
+            if name.len() > 255 {
+                mapped.push_str(&with_suffix(&name, "~1"));
+            } else {
+                mapped.push_str(&name);
+            }
         }
         if valid(&mapped) {
             Ok((raw, Cow::Owned(mapped)))
@@ -78,25 +84,27 @@ impl FolderPlatform {
     }
 }
 
-fn windows_name(part: &str) -> String {
+/// `part` with visible characters in place of those that Windows does not
+/// allow in a name, and with `_` after the name of a device when `devices`.
+pub(in crate::archive) fn windows_name(part: &str, devices: bool) -> String {
     let end = part.trim_end_matches(['.', ' ']).len();
     let mut name = String::new();
     for (index, ch) in part.char_indices() {
         let visible = match ch {
             '.' if index >= end => '．',
             ' ' if index >= end => '␠',
-            '<' | '>' | ':' | '"' | '|' | '?' | '*' => char::from_u32(0xfee0 + ch as u32).unwrap(),
+            '\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*' => {
+                char::from_u32(0xfee0 + ch as u32).unwrap()
+            }
             '\u{1}'..='\u{1f}' => char::from_u32(0x2400 + ch as u32).unwrap(),
             '\u{7f}' => '␡',
+            _ if ch.is_control() => char::REPLACEMENT_CHARACTER,
             _ => ch,
         };
         name.push(visible);
     }
-    if reserved_device_name(&name) {
+    if devices && reserved_device_name(&name) {
         name.insert(name.find('.').unwrap_or(name.len()), '_');
-    }
-    if name.len() > 255 {
-        return with_suffix(&name, "~1");
     }
     name
 }
@@ -104,10 +112,25 @@ fn windows_name(part: &str) -> String {
 /// Fit the counter even when the name already uses the component limit.
 /// Preserve a normal extension, including on the Windows projection.
 pub(super) fn with_suffix(name: &str, suffix: &str) -> String {
+    shortened(name, suffix, |name| name.len() <= 255)
+}
+
+/// `name` with `suffix` before its extension, cut in front of the suffix
+/// until it `fits`.
+pub(in crate::archive) fn shortened(
+    name: &str,
+    suffix: &str,
+    fits: impl Fn(&str) -> bool,
+) -> String {
     let at = name
         .rfind('.')
-        .filter(|&i| i > 0 && name.len() - i + suffix.len() < 255);
+        .filter(|&at| at > 0 && fits(&format!("_{suffix}{}", &name[at..])));
     let (stem, extension) = name.split_at(at.unwrap_or(name.len()));
-    let end = stem.floor_char_boundary((255 - suffix.len() - extension.len()).min(stem.len()));
-    format!("{}{suffix}{extension}", &stem[..end])
+    let mut stem = stem.to_owned();
+    loop {
+        let candidate = format!("{stem}{suffix}{extension}");
+        if fits(&candidate) || stem.pop().is_none() {
+            return candidate;
+        }
+    }
 }

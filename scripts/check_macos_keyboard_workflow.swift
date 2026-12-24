@@ -2087,7 +2087,7 @@ do {
                     "The conflict count or pending action is missing.")
         try require(popUps.contains { $0["name"] == "Action for selection" && $0["value"] == "Choose an action" },
                     "The selected row and its action menu must show the same prompt.")
-        try requireNamed(["AXTable: Existing items", "AXTextArea: Note"], in: areas, of: "The conflict sheet")
+        try requireNamed(["AXTable: Items that need a choice", "AXTextArea: Note"], in: areas, of: "The conflict sheet")
         try requireClear(beside, of: "The conflict sheet")
         try require(order.missed.isEmpty,
                     "Tab does not reach \(order.missed) in the conflict sheet; it visits \(order.visited)")

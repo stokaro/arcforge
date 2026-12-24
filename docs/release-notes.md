@@ -56,6 +56,9 @@ No version has been released yet. Development bundles contain the following.
 
 - Extract selected items or the whole archive into a new or an existing folder, with a list of existing items and a choice for each.
 - Extraction rejects unsafe paths, links, special files and encrypted content, and carries the download mark to extracted files.
+- An archive with names that the folder cannot hold no longer stops the whole extraction. ArcForge shows such items with a new name each, and Extract writes them: `What's new?.txt` on Windows, a name that is too long, two entries with one name, or `README` beside `Readme` on a disk that ignores case. Folders that differ only in case become one. `afc extract --names change` does the same, and `--dry-run` lists the new names (#990).
+- On Linux and on a case-sensitive macOS disk, names that differ only in case are two files, as they are on that disk. Before, an archive with both was refused everywhere (#990).
+- A ZIP that a Windows program wrote with `\` between folders extracts into those folders on macOS and Linux too (#990).
 - On macOS and Linux, files with names that only Windows does not allow, such as `What's new?.txt` or `aux.c`, extract as they are, and they can be added to an archive, moved and dragged out. Before, one such name stopped the whole extraction (#988). RAR, CAB and WIM cannot hold every such name; the review lists those files.
 - Archive > macOS Metadata in Archives… chooses what happens to the `._` files that macOS stores beside each item or under `__MACOSX`, in a ZIP, 7z, RAR or TAR alike: Apply to Files sets them as the item's macOS metadata (macOS only, the default there), Keep as ._ Files writes them as ordinary files, and Leave Out skips them (the default on Windows and Linux). With Apply to Files, extracting a file or folder brings its metadata even when its `._` file is not selected. A `._` file that holds more than metadata, has no item or is ambiguous stays an ordinary file. The extraction review names the choice and each member's result. `afc extract --apple-double apply|keep|skip` does the same, and `info --entry ID` says what a `._` file describes and holds. The choice saved as macOS Metadata in TAR… carries over.
 - With Apply to Files and Extract with Metadata (`--preserve-metadata`), a file whose `._` file comes after it in the archive, as usual in a `__MACOSX` folder, keeps the time and read-only mode restored from the archive (#591). A resource fork set later had moved the file's modification time to now, and a read-only file refused its metadata. A time that cannot be set again is reported and not counted as restored.
@@ -101,6 +104,8 @@ No version has been released yet. Development bundles contain the following.
 ### Library
 
 - Other programs can list, test, extract, create, and delete or rename entries into a new copy through `libarcforge`, a C library, or `arcforge-sdk`, its Rust facade, with progress, cancellation and limits, and with the app's safety guarantees. Each release target has a library package with the header, shared and static libraries, a pkg-config file on Linux and an XCFramework on macOS. Its capability report is the app's. [The library](library.md)
+- `arcforge-core` takes later compatible versions of the libraries it uses. Version 0.1.0 asked for exact ones, so a program that needed a newer version of one of them could not be built with it (#992).
+- `ExtractOptions::changing_names` writes entries whose names the folder cannot hold under new names (#990).
 
 ### Command line
 

@@ -51,7 +51,8 @@ pub struct ExtractionConflictChoice {
 
 pub struct ExtractionConflictRow {
     pub path: String,
-    pub existing: &'static str,
+    /// Why the item needs a choice.
+    pub reason: &'static str,
     pub allowed: Vec<ExtractionConflictChoice>,
     pub choice: Option<ExtractionConflictChoice>,
 }
@@ -245,7 +246,7 @@ unsafe fn initialize(dialog: HWND, state: &Session<'_>) -> bool {
             style as usize,
             style as LPARAM,
         );
-        for (index, (heading, width)) in [("Path", 183), ("Existing item", 85), ("Action", 97)]
+        for (index, (heading, width)) in [("Path", 183), ("Reason", 85), ("Action", 97)]
             .into_iter()
             .enumerate()
         {
@@ -321,7 +322,7 @@ unsafe fn list_notification(dialog: HWND, state: &Session<'_>, lparam: LPARAM) {
                     .and_then(|row| (state.form.row)(row));
                 let text = row.as_ref().map_or("", |row| match item.iSubItem {
                     0 => &row.path,
-                    1 => row.existing,
+                    1 => row.reason,
                     2 => row.choice.map_or("Choose an action", |choice| choice.label),
                     _ => "",
                 });
@@ -580,7 +581,7 @@ fn wide(text: &str) -> Vec<u16> {
 }
 
 fn conflict_template() -> Template {
-    let mut template = Template::new("Existing items", [386, 256], 14);
+    let mut template = Template::new("Items that need a choice", [386, 256], 14);
     for (id, rect, style) in [
         (HEADING, [10, 10, 366, 13], SS_ENDELLIPSIS),
         (DESTINATION, [10, 25, 366, 12], SS_PATHELLIPSIS),

@@ -1,6 +1,6 @@
 //! Darwin filesystem operations. This module has no AppKit dependencies.
 
-use std::ffi::{c_int, c_uint, c_void};
+use std::ffi::{c_int, c_long, c_uint, c_void};
 use std::os::fd::{AsFd, AsRawFd};
 use std::os::macos::fs::MetadataExt;
 use std::ptr::{self, NonNull};
@@ -26,6 +26,7 @@ const SF_IMMUTABLE: u32 = 0x0002_0000;
 const SF_APPEND: u32 = 0x0004_0000;
 
 unsafe extern "C" {
+    fn fpathconf(fd: c_int, name: c_int) -> c_long;
     fn fchflags(fd: c_int, flags: c_uint) -> c_int;
     fn fgetattrlist(
         fd: c_int,
@@ -54,6 +55,21 @@ fn status(value: c_int) -> io::Result<()> {
         Ok(())
     } else {
         Err(io::Error::last_os_error())
+    }
+}
+
+/// Whether the volume of `file` keeps names that differ only in case apart.
+///
+/// Darwin answers yes for a file system that does not say, such as a network
+/// volume, so the answer holds only for APFS and HFS+.
+pub fn case_sensitive(file: &impl AsFd) -> io::Result<bool> {
+    // Darwin sys/unistd.h.
+    const PC_CASE_SENSITIVE: c_int = 11;
+    // SAFETY: The descriptor is borrowed for the call, which takes no
+    // pointers.
+    match unsafe { fpathconf(file.as_fd().as_raw_fd(), PC_CASE_SENSITIVE) } {
+        -1 => Err(io::Error::last_os_error()),
+        value => Ok(value == 1),
     }
 }
 

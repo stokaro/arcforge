@@ -36,7 +36,7 @@ mod macos;
 
 #[cfg(target_os = "macos")]
 pub use macos::{
-    InheritedAcl, clear_staging_acl, directory_has_mutating_grants,
+    InheritedAcl, case_sensitive, clear_staging_acl, directory_has_mutating_grants,
     directory_inherits_mutating_grants, has_extended_acl, inherited_acl, is_locked, unlock,
     volume_uuid,
 };

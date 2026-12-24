@@ -1316,7 +1316,9 @@ impl Session {
             return;
         }
         #[cfg(any(target_os = "macos", windows))]
-        if scene == Scene::ExtractConflicts && extraction_conflict_window_ids.is_none() {
+        if matches!(scene, Scene::ExtractConflicts | Scene::ExtractNewNames)
+            && extraction_conflict_window_ids.is_none()
+        {
             context.request_repaint_after(Duration::from_millis(25));
             return;
         }
@@ -1366,7 +1368,7 @@ impl Session {
                     });
                 }
                 #[cfg(any(target_os = "macos", windows))]
-                if scene == Scene::ExtractConflicts
+                if matches!(scene, Scene::ExtractConflicts | Scene::ExtractNewNames)
                     && let Some((sheet, parent)) = extraction_conflict_window_ids
                 {
                     metadata["native_extraction_conflicts"] = json!({
@@ -2299,6 +2301,17 @@ fn scene_metadata(
                 "inspector_tab": view.inspector_tab,
                 "inspector_tabs": view.inspector_tabs,
                 "inspector_width": view.inspector_width,
+            });
+        }
+        ReadyScene::NewNames(view) => {
+            value["archive_open"] = json!(true);
+            value["archive_name"] = json!(view.archive_name);
+            value["snapshot_id"] = json!(view.snapshot_id);
+            value["new_names"] = json!({
+                "heading": view.heading,
+                "rows": view.rows,
+                "chosen": view.chosen,
+                "nothing_written": view.nothing_written,
             });
         }
         ReadyScene::OpenFailure(failure) => {

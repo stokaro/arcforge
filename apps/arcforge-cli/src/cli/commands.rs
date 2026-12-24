@@ -8,8 +8,8 @@ use arcforge_core::archive::preset::{PresetFormat, PresetKind, PresetLevel};
 use arcforge_core::archive::rar::RarRecoveryVolumes;
 use arcforge_core::archive::tar::TarVariant;
 use arcforge_core::archive::{
-    AppleDoubleChoice, ConflictChoice, ConversionFormat, EntryId, ListingFormat, UpdateMode,
-    ZipSizeMode,
+    AppleDoubleChoice, ConflictChoice, ConversionFormat, EntryId, ListingFormat, NameChoice,
+    UpdateMode, ZipSizeMode,
 };
 use clap::{Args, Parser, Subcommand, ValueHint};
 
@@ -445,10 +445,17 @@ pub(crate) struct Extract {
     /// What to do with a folder that exists
     #[arg(long, value_name = "action", value_parser = values::folders())]
     pub folders: Option<ConflictChoice>,
+    /// What to do with a name that the folder cannot use
+    ///
+    /// Such as What's new?.txt on Windows, a name that is too long, or
+    /// README beside Readme on a disk that ignores case. --dry-run lists the
+    /// new names. Folders that differ only in case become one folder.
+    #[arg(long, value_name = "action", value_parser = values::names())]
+    pub names: Option<NameChoice>,
     /// Action for one output path
     ///
-    /// The paths are in --dry-run. It wins over --if-exists and --folders.
-    /// Repeat for more paths.
+    /// The paths are in --dry-run. It wins over --if-exists, --folders and
+    /// --names. Repeat for more paths.
     #[arg(long, value_name = "path=action", value_parser = values::path_choice())]
     pub choice: Vec<(String, ConflictChoice)>,
     /// Extract an entry by ID from list. Repeat to select more

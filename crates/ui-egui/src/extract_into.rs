@@ -15,9 +15,9 @@ use std::sync::{Arc, RwLock};
 
 use arcforge_core::archive::{
     AppleDoubleAction, AppleDoubleChoice, AppleDoubleResult, AppleDoubleSkip, ArchiveEntry,
-    BlockReason, ConflictChoice, EntryId, EntryKind, ExistingKind, ExtractionOptions,
-    ExtractionPreview, ExtractionReport, OutputAction, Placement, PreviewItem, SEQUESTERED_FOLDER,
-    escape_display,
+    BlockReason, ChangedName, ConflictChoice, EntryId, EntryKind, ExistingKind, ExtractionOptions,
+    ExtractionPreview, ExtractionReport, NameChoice, NameProblem, OutputAction, Placement,
+    PreviewItem, SEQUESTERED_FOLDER, escape_display,
 };
 
 use super::jobs::PreparedDocument;
@@ -74,6 +74,8 @@ impl ExtractionDefaults {
             // Skip and Keep Both resolve them, the others refuse them.
             files: self.files,
             folders: self.folders,
+            // The review shows the new names first.
+            names: NameChoice::Stop,
             choices: BTreeMap::new(),
             leave_out_download_mark: false,
         }
@@ -229,6 +231,8 @@ pub(super) struct Conflicts {
     pub preview: Arc<ExtractionPreview>,
     /// Indices into `preview.items` of the blocked items.
     pub rows: Arc<[usize]>,
+    /// Indices into `preview.changed_names` by the new path.
+    names: Arc<BTreeMap<String, usize>>,
     choices: Arc<RwLock<BTreeMap<String, ConflictChoice>>>,
     summary: String,
     bulk: [bool; BULK_CHOICES.len()],
@@ -241,7 +245,8 @@ pub(super) struct Conflicts {
 impl Conflicts {
     /// The blocked items of `preview`. Choices made before a recheck stay in
     /// the extraction request; the preview already applied them, so every
-    /// row here starts without a choice.
+    /// row here starts without a choice. A row for a new name starts with
+    /// that name, which replaces nothing.
     pub(super) fn new(preview: ExtractionPreview) -> Self {
         let rows: Arc<[usize]> = preview
             .items
@@ -255,14 +260,25 @@ impl Conflicts {
                 .any(|&index| allowed(&preview.items[index]).contains(&choice))
         });
         let summary = conflict_summary(&preview);
+        let mut names = BTreeMap::new();
+        for (index, name) in preview.changed_names.iter().enumerate() {
+            names.entry(name.written.clone()).or_insert(index);
+        }
+        let choices: BTreeMap<_, _> = rows
+            .iter()
+            .map(|&index| &preview.items[index])
+            .filter(|item| needs_name(item))
+            .map(|item| (item.path.clone(), allowed(item)[0]))
+            .collect();
         Self {
             preview: Arc::new(preview),
             rows,
-            choices: Arc::new(RwLock::new(BTreeMap::new())),
+            names: Arc::new(names),
+            chosen: choices.len(),
+            choices: Arc::new(RwLock::new(choices)),
             summary,
             bulk,
             revision: 0,
-            chosen: 0,
         }
     }
 
@@ -273,6 +289,7 @@ impl Conflicts {
             count: self.rows.len(),
             preview: Arc::clone(&self.preview),
             rows: Arc::clone(&self.rows),
+            names: Arc::clone(&self.names),
             choices: Arc::clone(&self.choices),
         }
     }
@@ -305,6 +322,14 @@ impl Conflicts {
 
     pub(super) fn item(&self, row: usize) -> &PreviewItem {
         &self.preview.items[self.rows[row]]
+    }
+
+    /// The rows that are there because of a name.
+    pub(super) fn name_count(&self) -> usize {
+        self.rows
+            .iter()
+            .filter(|&&index| needs_name(&self.preview.items[index]))
+            .count()
     }
 
     /// The choice for a blocked row, if one was made and still fits.
@@ -353,7 +378,19 @@ impl Conflicts {
             .is_some_and(|index| self.bulk[index])
     }
 
+    /// The label of an apply-to-all button.
+    pub(super) fn bulk_label(&self, choice: ConflictChoice) -> &'static str {
+        super::extraction_choice_label(choice, self.only_names())
+    }
+
+    /// Whether every row is there because of a name.
+    pub(super) fn only_names(&self) -> bool {
+        self.name_count() == self.rows.len()
+    }
+
     /// The choices to extract with: every made choice that fits its path.
+    /// A new name is accepted for the whole extraction instead, so that an
+    /// existing item at the new path is still asked about.
     pub(super) fn selected_choices(&self) -> BTreeMap<String, ConflictChoice> {
         let choices = self
             .choices
@@ -363,7 +400,9 @@ impl Conflicts {
             .iter()
             .filter_map(|&index| {
                 let item = &self.preview.items[index];
-                Some((item.path.clone(), choice_for(item, &choices)?))
+                let choice = choice_for(item, &choices)?;
+                (!needs_name(item) || choice == ConflictChoice::Skip)
+                    .then(|| (item.path.clone(), choice))
             })
             .collect()
     }
@@ -382,6 +421,57 @@ pub(super) fn choice_for(
         .get(&item.path)
         .copied()
         .filter(|choice| allowed(item).contains(choice))
+}
+
+/// Whether the row is there because the destination cannot use the name in
+/// the archive.
+pub(super) fn needs_name(item: &PreviewItem) -> bool {
+    matches!(
+        item.action,
+        OutputAction::Blocked {
+            reason: BlockReason::ChangedName | BlockReason::SameFolder
+        }
+    )
+}
+
+/// The path of a row. For a new name it has the path in the archive too.
+pub(super) fn row_path(
+    item: &PreviewItem,
+    preview: &ExtractionPreview,
+    names: &BTreeMap<String, usize>,
+) -> String {
+    match changed_name(item, preview, names) {
+        Some(name) => changed_name_line(name),
+        None => escape_display(&item.path),
+    }
+}
+
+fn changed_name<'a>(
+    item: &PreviewItem,
+    preview: &'a ExtractionPreview,
+    names: &BTreeMap<String, usize>,
+) -> Option<&'a ChangedName> {
+    if !needs_name(item) {
+        return None;
+    }
+    preview.changed_names.get(*names.get(&item.path)?)
+}
+
+/// "net/xt_mark.h → xt_mark 2.h": the path in the archive and the new name,
+/// or the new path when a folder above has another name too.
+pub(super) fn changed_name_line(name: &ChangedName) -> String {
+    let folder = |path: &str| path.rfind('/').map_or(0, |end| end + 1);
+    let (old, new) = (folder(&name.path), folder(&name.written));
+    let written = if name.path[..old] == name.written[..new] {
+        &name.written[new..]
+    } else {
+        &name.written
+    };
+    format!(
+        "{} → {}",
+        escape_display(&name.path),
+        escape_display(written)
+    )
 }
 
 pub(super) const BULK_CHOICES: [ConflictChoice; 3] = [
@@ -405,6 +495,13 @@ fn conflict_summary(preview: &ExtractionPreview) -> String {
         }
     }
     let mut parts = vec![super::counted(preview.created, "new item", "new items")];
+    if !preview.changed_names.is_empty() {
+        parts.push(super::counted(
+            preview.changed_names.len() as u64,
+            "new name",
+            "new names",
+        ));
+    }
     if merged > 0 {
         parts.push(format!(
             "{} merged",
@@ -439,6 +536,8 @@ pub(super) fn allowed(item: &PreviewItem) -> &'static [ConflictChoice] {
         | BlockReason::NotAFolder
         | BlockReason::SourceArchive
         | BlockReason::StageUnavailable => &[C::KeepBoth, C::Skip],
+        BlockReason::ChangedName => &[C::KeepBoth, C::Skip],
+        BlockReason::SameFolder => &[C::Merge],
         // The core names the kind mismatch; this also covers an item whose
         // kind does not match the output.
         BlockReason::Exists if item.directory != folder_there => &[C::KeepBoth, C::Skip],
@@ -450,6 +549,13 @@ pub(super) fn allowed(item: &PreviewItem) -> &'static [ConflictChoice] {
         BlockReason::Exists => &[C::Replace, C::KeepBoth, C::Skip],
     }
 }
+
+/// The label of `choice` for one row.
+pub(super) fn row_choice_label(item: &PreviewItem, choice: ConflictChoice) -> &'static str {
+    super::extraction_choice_label(choice, needs_name(item))
+}
+
+pub(super) const NEW_NAME: &str = "Use new name";
 
 /// The label of a choice in the sheet. The interface asks instead of
 /// stopping, so Stop reads "Ask".
@@ -473,7 +579,7 @@ pub(super) const FILE_CHOICES: [ConflictChoice; 5] = [
 ];
 
 /// What a flat extraction into a new folder does with two files of the same
-/// name. Nothing exists there yet, so there is no list to ask with.
+/// name.
 pub(super) const DUPLICATE_CHOICES: [ConflictChoice; 3] = [
     ConflictChoice::Stop,
     ConflictChoice::KeepBoth,
@@ -482,7 +588,6 @@ pub(super) const DUPLICATE_CHOICES: [ConflictChoice; 3] = [
 
 pub(super) fn duplicate_label(choice: ConflictChoice) -> &'static str {
     match choice {
-        ConflictChoice::Stop => "Stop",
         ConflictChoice::Skip => "Skip the later file",
         other => choice_label(other),
     }
@@ -556,8 +661,20 @@ impl ExtractionPolicy {
     }
 }
 
-/// What is at a blocked item's path, in the list's second column.
-pub(super) fn existing_label(item: &PreviewItem) -> &'static str {
+/// Why a row needs a choice, in the list's second column.
+pub(super) fn reason_label(
+    item: &PreviewItem,
+    preview: &ExtractionPreview,
+    names: &BTreeMap<String, usize>,
+) -> &'static str {
+    if let Some(name) = changed_name(item, preview, names) {
+        return match name.problem {
+            NameProblem::NotAllowed => "Not allowed",
+            NameProblem::TooLong => "Too long",
+            NameProblem::Taken => "Name in use",
+            NameProblem::SameFolder => "Same folder",
+        };
+    }
     if matches!(
         item.action,
         OutputAction::Blocked {
@@ -567,10 +684,10 @@ pub(super) fn existing_label(item: &PreviewItem) -> &'static str {
         return "This archive";
     }
     match item.existing {
-        Some(ExistingKind::File) => "File",
-        Some(ExistingKind::Directory) => "Folder",
-        Some(ExistingKind::Link) => "Link",
-        Some(ExistingKind::Other) | None => "Other item",
+        Some(ExistingKind::File) => "File exists",
+        Some(ExistingKind::Directory) => "Folder exists",
+        Some(ExistingKind::Link) => "Link exists",
+        Some(ExistingKind::Other) | None => "Item exists",
     }
 }
 
@@ -583,6 +700,13 @@ pub(super) fn report_counts(report: &ExtractionReport) -> Option<String> {
     }
     if !report.kept_both.is_empty() {
         parts.push(format!("{} kept with a new name", report.kept_both.len()));
+    }
+    if !report.changed_names.is_empty() {
+        parts.push(super::counted(
+            report.changed_names.len() as u64,
+            "new name",
+            "new names",
+        ));
     }
     if !report.skipped.is_empty() {
         parts.push(format!("{} skipped", report.skipped.len()));
@@ -782,11 +906,33 @@ pub(super) fn folder_name(path: &Path) -> String {
     super::native_path::bounded(Path::new(path.file_name().unwrap_or(path.as_os_str())))
 }
 
-pub(super) fn conflict_heading(count: usize, folder: &str) -> String {
-    match count {
-        0 => format!("Nothing in “{folder}” needs a choice now"),
-        1 => format!("1 item already exists in “{folder}”"),
-        count => format!("{count} items already exist in “{folder}”"),
+/// The heading for `count` rows, `names` of them because of a name.
+pub(super) fn conflict_heading(count: usize, names: usize, folder: &str) -> String {
+    match (count, names) {
+        (0, _) => format!("Nothing in “{folder}” needs a choice now"),
+        (1, 0) => format!("1 item already exists in “{folder}”"),
+        (count, 0) => format!("{count} items already exist in “{folder}”"),
+        (1, _) => format!("1 item needs a new name in “{folder}”"),
+        (count, names) if count == names => {
+            format!("{count} items need a new name in “{folder}”")
+        }
+        (count, _) => format!("{count} items need a choice in “{folder}”"),
+    }
+}
+
+/// What the list is for, below its heading.
+pub(super) fn conflict_notice(count: usize, names: usize) -> &'static str {
+    match (count, names) {
+        (0, _) => "The items that were in the way are gone. Nothing has been written yet.",
+        (count, 0) if count > 0 => {
+            "Choose what to do with each item. Nothing has been written yet."
+        }
+        (count, names) if count == names => {
+            "The folder cannot use these names from the archive. Check the new ones. Nothing has been written yet."
+        }
+        _ => {
+            "Some items exist, and some names from the archive cannot be used. Choose what to do with each item. Nothing has been written yet."
+        }
     }
 }
 
@@ -801,13 +947,10 @@ pub(super) fn conflicts_ui(
 ) -> ConflictStep {
     let folder = folder_name(destination);
     let count = conflicts.rows.len();
-    ui.heading(conflict_heading(count, &folder));
+    let names = conflicts.name_count();
+    ui.heading(conflict_heading(count, names, &folder));
     ui.add_space(6.0);
-    ui.label(if count == 0 {
-        "The items that were in the way are gone. Nothing has been written yet."
-    } else {
-        "Choose what to do with each one. Nothing has been written yet."
-    });
+    ui.label(conflict_notice(count, names));
     ui.small(conflicts.summary());
     // Why an item cannot be replaced, or a folder gets no metadata.
     for warning in &conflicts.preview.warnings {
@@ -820,7 +963,8 @@ pub(super) fn conflicts_ui(
         control_row(ui, |ui| {
             ui.label("Apply to all:");
             for choice in BULK_CHOICES {
-                if conflicts.any_allows(choice) && ui.button(choice_label(choice)).clicked() {
+                if conflicts.any_allows(choice) && ui.button(conflicts.bulk_label(choice)).clicked()
+                {
                     conflicts.apply_to_all(choice);
                 }
             }
@@ -836,15 +980,16 @@ pub(super) fn conflicts_ui(
                 .show_rows(ui, row_height, count, |ui, rows| {
                     for row in rows {
                         let item = conflicts.item(row);
-                        let shown = escape_display(&item.path);
-                        let kind = existing_label(item);
+                        let shown = row_path(item, &conflicts.preview, &conflicts.names);
+                        let kind = reason_label(item, &conflicts.preview, &conflicts.names);
                         let choice = conflicts.choice(row);
                         control_row(ui, |ui| {
                             let width = (ui.available_width() - 250.0).max(80.0);
                             cell_label(ui, width, row_height, &super::bounded_display(&shown))
                                 .on_hover_text(shown.as_str());
                             cell_label(ui, 90.0, row_height, kind);
-                            let label = choice.map_or("Choose…", choice_label);
+                            let label =
+                                choice.map_or("Choose…", |choice| row_choice_label(item, choice));
                             let button = native_choice_button(
                                 ui,
                                 &format!("Action for {shown}"),

@@ -99,14 +99,9 @@ fn detect(_root: &Dir, _path: &Path) -> Volume {
 
 /// Whether `root` is on FAT or exFAT and the system does not map the names
 /// that these cannot hold, as Linux does not. macOS maps them.
+#[cfg(target_os = "linux")]
 pub(super) fn fat_names(root: &Dir) -> bool {
-    #[cfg(target_os = "linux")]
-    return rustix::fs::fstatfs(root).is_ok_and(|volume| fat_volume(volume.f_type as u32));
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = root;
-        false
-    }
+    rustix::fs::fstatfs(root).is_ok_and(|volume| fat_volume(volume.f_type as u32))
 }
 
 #[cfg(any(target_os = "linux", test))]

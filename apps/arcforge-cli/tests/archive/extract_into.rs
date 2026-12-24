@@ -285,6 +285,69 @@ fn preserve_metadata_previews_and_restores_a_file_without_changing_defaults() {
     assert_eq!(fs::read(archive).unwrap(), original);
 }
 
+/// Two entries with one name stop the command, which shows the new name and
+/// the option that accepts it (#990).
+#[test]
+fn a_name_the_folder_cannot_use_gets_a_new_one_only_on_request() {
+    let fixture = Fixture::adapter_inventory();
+    let archive = fixture.path();
+    let destination = fixture.0.join("out");
+    let output = destination.to_str().unwrap();
+    let new = keep_both_name("same", ".txt");
+    let line = format!("New name: same.txt as {new} (another item has this name)\n");
+
+    let refused = extract_with(&archive, &["--output", output]);
+    assert_eq!(refused.status.code(), Some(4));
+    let text =
+        String::from_utf8(refused.stderr).unwrap() + &String::from_utf8_lossy(&refused.stdout);
+    assert!(text.contains(&line), "{text}");
+    assert!(
+        text.contains("Nothing was written. Add --names change"),
+        "{text}"
+    );
+    assert!(!destination.exists());
+    let failure = archive_failure(extract(&archive, &destination, &[]));
+    assert_eq!(failure["data"]["error"]["kind"], "path_collision");
+
+    let preview = extract_with(&archive, &["--output", output, "--dry-run"]);
+    assert!(preview.status.success());
+    let text = String::from_utf8(preview.stdout).unwrap();
+    assert!(text.contains(&line), "{text}");
+    assert!(
+        text.contains(&format!("{new}: blocked (it needs a new name)\n")),
+        "{text}"
+    );
+    assert!(text.contains("Blocked: 1. "), "{text}");
+    assert!(!destination.exists());
+
+    let report = success(extract(&archive, &destination, &["--names", "change"]));
+    let report = &report["data"]["report"];
+    assert_eq!(report["files_written"], 3);
+    assert_eq!(
+        report["changed_names"],
+        json!([{
+            "entry_id": 1,
+            "path": "same.txt",
+            "written": new,
+            "directory": false,
+            "problem": "taken",
+        }])
+    );
+    assert_eq!(names(&destination), sorted(["folder", "same.txt", &new]));
+
+    let one = fixture.0.join("one");
+    let choice = format!("{new}=skip");
+    let report = success(extract(&archive, &one, &["--choice", &choice]));
+    assert_eq!(report["data"]["report"]["files_written"], 2);
+    assert_eq!(names(&one), ["folder", "same.txt"]);
+}
+
+fn sorted<const N: usize>(names: [&str; N]) -> Vec<String> {
+    let mut names = names.map(str::to_owned).to_vec();
+    names.sort();
+    names
+}
+
 #[test]
 fn placement_options_are_checked_before_anything_is_opened() {
     let fixture = Fixture::new();
