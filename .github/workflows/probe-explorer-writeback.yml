@@ -41,7 +41,13 @@ jobs:
             --status success --limit 1 --json databaseId -q '.[0].databaseId')"
           gh run download -R "$GITHUB_REPOSITORY" "$run_id" -n "arcforge-${{ matrix.target }}" -D arcforge
           echo "Run $run_id"
-          cd arcforge && 7z x -y -ounpacked arcforge-*.zip > /dev/null && find . -name arcforge.exe
+          ls -l arcforge
+          mkdir unpacked
+          for archive in arcforge/*.zip; do
+            case "$archive" in *cli*|*free*) continue ;; esac
+            7z x -y -ounpacked "$archive" > /dev/null
+          done
+          find unpacked -name arcforge.exe
       - name: Build the probe
         shell: bash
         run: |
@@ -51,7 +57,7 @@ jobs:
         shell: bash
         run: |
           python -c "import platform; print(platform.platform())"
-          app="$(find arcforge/unpacked -name arcforge.exe | head -1)"
+          app="$(find unpacked -name arcforge.exe | head -1)"
           python -u research/explorer-writeback/scenarios.py probe-target/debug/arcforge-explorer-writeback.exe results "$app"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
