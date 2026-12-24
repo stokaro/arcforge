@@ -37,6 +37,8 @@ mod tests;
 
 pub use archived::{ArchivedInputs, WrittenArchive};
 pub use describe::{FILE_MANAGER, PlanLine, PlanSubject, TRASH, describe_plan};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(in crate::archive) use exclusive::lacks_exclusive_rename;
 pub use host::{HostFeature, Notice, PostActionHost, Trashed};
 pub use plan::{
     DEFAULT_TIME_LIMIT_SECONDS, MAX_PLAN_BYTES, MAX_TIME_LIMIT_SECONDS, PLAN_VERSION, Placeholder,

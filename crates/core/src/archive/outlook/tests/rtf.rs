@@ -1,6 +1,7 @@
 //! The text of messages that is in their RTF (#1042).
 
 use super::*;
+use crate::archive::outlook::charset::Charset;
 use crate::archive::outlook::database::Fault;
 use crate::archive::outlook::rtf::{Origin, Original, origin};
 
@@ -22,13 +23,13 @@ fn made(rtf: &[u8], step: usize) -> Result<String, String> {
         found.extend_from_slice(bytes);
         Ok(())
     };
-    let mut original = Original::new(origin(rtf).unwrap());
+    let mut original = Original::new(origin(rtf).unwrap(), Charset::DEFAULT);
     let done = rtf
         .chunks(step)
         .try_for_each(|part| original.feed(part, &mut each))
         .and_then(|()| original.finish(&mut each));
     match done {
-        Ok(()) => Ok(String::from_utf8(found).unwrap()),
+        Ok(_) => Ok(String::from_utf8(found).unwrap()),
         Err(Fault::Damaged(problem)) => Err(problem),
         Err(Fault::Stop(error)) => panic!("{error}"),
     }

@@ -17,6 +17,7 @@ use super::{
 use database::{Cache, Database, HEADER, Header, Layout};
 use store::Walk;
 
+mod charset;
 mod database;
 mod eml;
 mod eml_header;
@@ -86,25 +87,22 @@ pub(crate) struct OutlookProvider;
 
 fn variant(id: &str, label: &str, extension: &str, codecs: &[&str]) -> FormatCapabilities {
     let codecs: Vec<String> = codecs.iter().map(|&codec| codec.into()).collect();
-    let mut operations = vec![
-        ArchiveCapability::List,
-        ArchiveCapability::Info,
-        ArchiveCapability::Preview,
-    ];
-    if id == PST_ANSI {
-        // Only this layout has names without an encoding.
-        operations.push(ArchiveCapability::ReinterpretNames);
-    }
-    operations.extend([
-        ArchiveCapability::Extract,
-        ArchiveCapability::Test,
-        ArchiveCapability::Hash,
-    ]);
     FormatCapabilities {
         id: id.into(),
         label: label.into(),
         extension: extension.into(),
-        operations,
+        operations: vec![
+            ArchiveCapability::List,
+            ArchiveCapability::Info,
+            ArchiveCapability::Preview,
+            // Only for a store with 8-bit text that has no encoding.
+            ArchiveCapability::ReinterpretNames,
+            ArchiveCapability::Extract,
+            // A message as a mail file.
+            ArchiveCapability::TransformedExport,
+            ArchiveCapability::Test,
+            ArchiveCapability::Hash,
+        ],
         preview_compression: codecs.clone(),
         extraction_compression: codecs,
         write_compression: Vec::new(),
@@ -239,6 +237,11 @@ impl ArchiveProvider for OutlookProvider {
         if store.password {
             warnings.insert(0, session::PASSWORD.into());
         }
+        let disabled = if store.unsure {
+            Vec::new()
+        } else {
+            vec![ArchiveCapability::ReinterpretNames]
+        };
         let store = Arc::new(store);
         let entries = entries(&store, policy, cancel, progress)?;
         source.check_unchanged()?;
@@ -255,7 +258,7 @@ impl ArchiveProvider for OutlookProvider {
                 comment_hex: String::new(),
                 warnings,
             },
-            disabled: Vec::new(),
+            disabled,
             session: Arc::new(MemberSession {
                 source,
                 format: store,

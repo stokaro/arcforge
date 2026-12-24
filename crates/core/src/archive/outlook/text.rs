@@ -4,45 +4,66 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
-use encoding_rs::{Encoding, UTF_16LE};
+use encoding_rs::UTF_16LE;
 
+use super::charset::{Basis, Charset, Page, Reader, wide};
 use super::database::{Database, Each, Node, Result, u16_at, u32_at};
 use super::properties::{
-    ANSI, BOOLEAN, INTEGER64, LONG, Place, Properties, SHORT, SHORT_TEXT, TEXT, TIME, Table, decode,
+    ANSI, BOOLEAN, INTEGER64, LONG, Place, Properties, SHORT, SHORT_TEXT, TEXT, TIME, Table,
 };
 use super::rtf::{Origin, Original};
 use super::seconds;
-use super::store::{Body, RichText, sender, subject, tag};
+use super::store::{Body, RichText, sender, tag};
 use crate::archive::lzfu::{self, Decoder};
 use crate::archive::tar::part;
 
 const BYTE_ORDER_MARK: &[u8] = "\u{feff}".as_bytes();
 
+/// What the files with text need besides the store.
+#[derive(Debug, Default)]
+pub(super) struct Texts {
+    named: Named,
+    pub reader: Reader,
+}
+
 impl Body {
     /// Give the bytes of the file to `each`.
-    pub fn write(self, db: &mut Database<'_>, named: &mut Named, each: Each<'_>) -> Result<()> {
+    pub fn write(self, db: &mut Database<'_>, texts: &mut Texts, each: Each<'_>) -> Result<()> {
         match self {
             Self::Stored(place) => place.stream(db, each),
-            Self::Text {
-                place,
-                encoding,
-                page,
-            } => {
-                if page {
+            Self::Text { place, html } => {
+                if html {
                     each(BYTE_ORDER_MARK)?;
                 }
-                convert(db, place, encoding, each)
+                convert(db, place, Charset::Web(UTF_16LE), each)?;
+                Ok(())
+            }
+            Self::Ansi(place, page) => {
+                let reading = texts.reader.reading;
+                let (mut charset, mut basis) = reading.charset(page);
+                // The same rule as for a name.
+                if basis == Basis::User && !fits(db, place, charset)? {
+                    (charset, basis) = reading.guess(page);
+                }
+                if convert(db, place, charset, each)? {
+                    texts.reader.note(charset, basis);
+                }
+                Ok(())
             }
             Self::Rtf(rtf) => rtf.unpack(db, each),
-            Self::Original(rtf, origin) => {
+            Self::Original { rtf, origin, page } => {
                 if origin == Origin::Html {
                     each(BYTE_ORDER_MARK)?;
                 }
-                let mut original = Original::new(origin);
+                let (charset, basis) = texts.reader.reading.charset(page.unsure());
+                let mut original = Original::new(origin, charset);
                 rtf.unpack(db, &mut |bytes| original.feed(bytes, each))?;
-                original.finish(each)
+                if original.finish(each)? {
+                    texts.reader.note(charset, basis);
+                }
+                Ok(())
             }
-            Self::Properties(node) => list(db, node, named, each),
+            Self::Properties(node, page) => list(db, node, page, texts, each),
         }
     }
 }
@@ -61,39 +82,52 @@ impl RichText {
     }
 }
 
-/// Text as UTF-8, without the zeros that some writers put at the end.
-fn convert(
-    db: &mut Database<'_>,
-    place: Place,
-    encoding: &'static Encoding,
-    each: Each<'_>,
-) -> Result<()> {
-    let mut decoder = encoding.new_decoder_without_bom_handling();
-    let mut text = String::with_capacity(16 * 1024);
+/// The part of a text that is converted at once.
+const PIECE: usize = 4096;
+
+/// Text as UTF-8, without the zeros that some writers put at the end. Says
+/// whether the store has a byte that is not ASCII in it.
+fn convert(db: &mut Database<'_>, place: Place, charset: Charset, each: Each<'_>) -> Result<bool> {
+    let mut decoder = charset.decoder();
+    let mut text = String::with_capacity(4 * PIECE);
     let mut zeros = 0_u64;
+    let mut eight_bit = false;
     let mut feed = |bytes: &[u8], last: bool| {
-        let mut rest = bytes;
-        loop {
-            let (result, read, _) = decoder.decode_to_string(rest, &mut text, last);
-            rest = &rest[read..];
-            let kept = text.trim_end_matches('\0');
-            if !kept.is_empty() {
-                while zeros > 0 {
-                    let some = zeros.min(1024);
-                    each(&[0; 1024][..some as usize])?;
-                    zeros -= some;
-                }
-                each(kept.as_bytes())?;
+        decoder.feed(bytes, last, &mut text);
+        let kept = text.trim_end_matches('\0');
+        if !kept.is_empty() {
+            while zeros > 0 {
+                let some = zeros.min(1024);
+                each(&[0; 1024][..some as usize])?;
+                zeros -= some;
             }
-            zeros += (text.len() - kept.len()) as u64;
-            text.clear();
-            if result == encoding_rs::CoderResult::InputEmpty {
-                return Ok(());
-            }
+            each(kept.as_bytes())?;
         }
+        zeros += (text.len() - kept.len()) as u64;
+        text.clear();
+        Ok(())
     };
-    place.stream(db, &mut |bytes| feed(bytes, false))?;
-    feed(&[], true)
+    place.stream(db, &mut |bytes| {
+        eight_bit |= !bytes.is_ascii();
+        bytes.chunks(PIECE).try_for_each(|some| feed(some, false))
+    })?;
+    feed(&[], true)?;
+    Ok(eight_bit)
+}
+
+/// Whether all of a text is in the encoding.
+fn fits(db: &mut Database<'_>, place: Place, charset: Charset) -> Result<bool> {
+    let mut decoder = charset.decoder();
+    let mut text = String::with_capacity(4 * PIECE);
+    let mut fits = true;
+    place.stream(db, &mut |bytes| {
+        for some in bytes.chunks(PIECE) {
+            fits &= decoder.feed(some, false, &mut text);
+            text.clear();
+        }
+        Ok(())
+    })?;
+    Ok(fits && decoder.feed(&[], true, &mut text))
 }
 
 /// The properties that the list names, in its order. [MS-OXPROPS]
@@ -196,6 +230,9 @@ fn names(db: &mut Database<'_>) -> Result<HashMap<u16, String>> {
     const STRINGS: u16 = 4;
     /// More than the 32,767 numbers that there are.
     const MOST: usize = 1 << 20;
+    /// The bytes of the longest name that MAPI allows, which has 254
+    /// characters and a zero. A longer one is damage.
+    const LONGEST: u32 = 2 * 255;
     let mut names = HashMap::new();
     let Some(node) = db.node(NAMES)? else {
         return Ok(names);
@@ -206,21 +243,24 @@ fn names(db: &mut Database<'_>) -> Result<HashMap<u16, String>> {
         None => Ok(Vec::new()),
     };
     let (sets, entries, strings) = (stream(SETS)?, stream(ENTRIES)?, stream(STRINGS)?);
+    // Each name has its own bytes, so all of them are not longer than these.
+    let mut room = strings.len();
     for entry in entries.as_chunks::<8>().0 {
         let (value, set, number) = (u32_at(entry, 0)?, u16_at(entry, 4)?, u16_at(entry, 6)?);
         let name = if set & 1 == 1 {
             // The value is where the name is.
             let at = value as usize;
-            let Ok(length) = u32_at(&strings, at) else {
-                continue;
-            };
-            let Some(text) = strings
-                .get(at + 4..)
-                .and_then(|text| text.get(..length as usize))
+            let text = u32_at(&strings, at)
+                .ok()
+                .filter(|&length| length <= LONGEST)
+                .and_then(|length| strings.get(at + 4..)?.get(..length as usize));
+            // A property without a sound name is listed by its number.
+            let (Some(text), Some(left)) = (text, room.checked_sub(text.map_or(0, <[u8]>::len)))
             else {
                 continue;
             };
-            decode(UTF_16LE, text)
+            room = left;
+            wide(text)
         } else {
             // 1 and 2 are sets that every store has, and the others are in
             // the list of sets, from 3.
@@ -247,9 +287,15 @@ fn elsewhere(id: u16) -> bool {
     matches!(id, tag::HEADERS | tag::BODY | tag::HTML | 0x1009)
 }
 
-fn list(db: &mut Database<'_>, node: Node, named: &mut Named, each: Each<'_>) -> Result<()> {
+fn list(
+    db: &mut Database<'_>,
+    node: Node,
+    page: Page,
+    texts: &mut Texts,
+    each: Each<'_>,
+) -> Result<()> {
     let item = Properties::open(db, node)?;
-    let encoding = item.encoding();
+    let Texts { named, reader } = texts;
     let named = named.read(db)?;
     let known = |id: u16| KNOWN.iter().position(|known| known.0 == id);
     let label = |id: u16| -> (usize, String) {
@@ -264,13 +310,17 @@ fn list(db: &mut Database<'_>, node: Node, named: &mut Named, each: Each<'_>) ->
             None => (usize::MAX, format!("Property {id:#06x}")),
         }
     };
-    let mut text = |id| item.text(db, id, encoding);
+    let mut text = |id| item.text(db, id, page);
     let (name, address) = (
         text(tag::SENDER_NAME)?.unwrap_or_default(),
         text(tag::SENDER_ADDRESS)?.unwrap_or_default(),
     );
-    line(each, "From", &sender(&name, &address))?;
-    recipients(db, &item, &mut |_, person| {
+    line(
+        each,
+        "From",
+        &sender(&reader.read(&name), &reader.read(&address)),
+    )?;
+    recipients(db, &item, reader, &mut |person| {
         line(each, person.label(), &sender(&person.name, &person.address))
     })?;
     let mut found: Vec<(usize, String, u16, u16)> = item
@@ -287,12 +337,13 @@ fn list(db: &mut Database<'_>, node: Node, named: &mut Named, each: Each<'_>) ->
     for (order, label, id, kind) in found {
         let value = match kind {
             ANSI | TEXT => {
-                let mut value = item.text(db, id, encoding)?.unwrap_or_default();
+                let mut value = item.text(db, id, page)?.unwrap_or_default();
+                if id == tag::SUBJECT {
+                    value = value.without_mark();
+                }
+                let mut value = reader.read(&value).into_owned();
                 if value.len() >= SHORT_TEXT / 2 {
                     value.push_str(" [...]");
-                }
-                if id == tag::SUBJECT {
-                    value = subject(&value).to_owned();
                 }
                 value
             }
@@ -322,7 +373,11 @@ fn list(db: &mut Database<'_>, node: Node, named: &mut Named, each: Each<'_>) ->
         line(each, &label, &value)?;
     }
     if binary > 0 {
-        each(format!("\r\n{binary} properties are not text and are left out.\r\n").as_bytes())?;
+        let what = match binary {
+            1 => "1 property is not text and is left out.".into(),
+            _ => format!("{binary} properties are not text and are left out."),
+        };
+        each(format!("\r\n{what}\r\n").as_bytes())?;
     }
     Ok(())
 }
@@ -350,10 +405,15 @@ pub(super) struct Person {
     pub address: String,
 }
 
+/// The label of the person who wrote the message, whom some programs list
+/// with those whom it is for.
+pub(super) const ORIGINATOR: &str = "Originator";
+
 impl Person {
     /// [MS-OXCMSG] 2.2.3.1.2: the field that has the person.
     pub fn label(&self) -> &'static str {
         match self.kind & 0xf {
+            0 => ORIGINATOR,
             2 => "Cc",
             3 => "Bcc",
             _ => "To",
@@ -365,7 +425,8 @@ impl Person {
 pub(super) fn recipients(
     db: &mut Database<'_>,
     message: &Properties,
-    each: &mut dyn FnMut(&mut Database<'_>, Person) -> Result<()>,
+    reader: &mut Reader,
+    each: &mut dyn FnMut(Person) -> Result<()>,
 ) -> Result<()> {
     const RECIPIENTS: u32 = 0x692;
     const KIND: u16 = 0x0c15;
@@ -375,18 +436,18 @@ pub(super) fn recipients(
     let Some(node) = message.subnode(db, RECIPIENTS)? else {
         return Ok(());
     };
-    let encoding = message.encoding();
+    let page = message.page();
     Table::open(db, node)?.rows(db, &mut |db, row| {
-        let mail = row.text(db, MAIL_ADDRESS, encoding)?;
+        let mail = row.text(db, MAIL_ADDRESS, page)?;
         let address = match mail.filter(|address| !address.is_empty()) {
             Some(address) => address,
-            None => row.text(db, ADDRESS, encoding)?.unwrap_or_default(),
+            None => row.text(db, ADDRESS, page)?.unwrap_or_default(),
         };
-        let person = Person {
+        let name = row.text(db, tag::NAME, page)?.unwrap_or_default();
+        each(Person {
             kind: row.number(KIND).unwrap_or(1),
-            name: row.text(db, tag::NAME, encoding)?.unwrap_or_default(),
-            address,
-        };
-        each(db, person)
+            name: reader.read(&name).into_owned(),
+            address: reader.read(&address).into_owned(),
+        })
     })
 }

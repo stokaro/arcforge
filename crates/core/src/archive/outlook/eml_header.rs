@@ -30,26 +30,24 @@ pub(super) struct Seen {
 }
 
 impl Seen {
-    /// Note a field, and say whether it was there before. Only fields that a
-    /// message has once can be.
-    fn field(&mut self, name: &str) -> bool {
+    fn field(&mut self, name: &str) {
         self.any = true;
-        let seen = match name {
-            "from" => &mut self.from,
-            "to" => &mut self.to,
-            "cc" => &mut self.cc,
-            "bcc" => &mut self.bcc,
-            "subject" => &mut self.subject,
-            "date" => &mut self.date,
-            _ => return false,
-        };
-        std::mem::replace(seen, true)
+        match name {
+            "from" => self.from = true,
+            "to" => self.to = true,
+            "cc" => self.cc = true,
+            "bcc" => self.bcc = true,
+            "subject" => self.subject = true,
+            "date" => self.date = true,
+            _ => {}
+        }
     }
 }
 
-/// Passes on the header fields of a text (RFC 5322 2.2). A blank line does
-/// not end it, because everything in the property is a header. Some programs
-/// put the headers of the parts after it, which start with two hyphens.
+/// Passes on the header fields of a text (RFC 5322 2.2) up to the first blank
+/// line after one. What follows is of the parts of the message or of another
+/// message: some programs put the headers of the parts there, which start
+/// with two hyphens.
 #[derive(Default)]
 pub(super) struct Filter {
     line: Vec<u8>,
@@ -59,11 +57,16 @@ pub(super) struct Filter {
     /// that go on from it are.
     begun: bool,
     keeps: bool,
-    blank: bool,
+    /// Whether a field came before, and whether a blank line ended them.
+    fields: bool,
     ended: bool,
+    /// The headers of the parts have begun.
+    parts: bool,
     pub seen: Seen,
     /// How many lines are no field of this message.
     pub left_out: u64,
+    /// How many lines come after the blank one, without those of the parts.
+    pub after_end: u64,
 }
 
 impl Filter {
@@ -89,11 +92,13 @@ impl Filter {
         let line = std::mem::take(&mut self.line);
         let too_long = std::mem::take(&mut self.too_long);
         let line = one_line(&String::from_utf8_lossy(&line));
-        if self.ended {
+        if line.trim().is_empty() {
+            self.ended |= self.fields && !line.starts_with([' ', '\t']);
             return Ok(());
         }
-        if line.trim().is_empty() {
-            self.blank |= !line.starts_with([' ', '\t']);
+        if self.ended {
+            self.parts |= line.starts_with("--");
+            self.after_end += u64::from(!self.parts);
             return Ok(());
         }
         let begun = std::mem::replace(&mut self.begun, true);
@@ -102,10 +107,6 @@ impl Filter {
                 return fold(&line, out);
             }
             self.left_out += u64::from(self.keeps);
-            return Ok(());
-        }
-        if line.starts_with("--") && self.blank {
-            self.ended = true;
             return Ok(());
         }
         let name = line.split(':').next().unwrap_or_default();
@@ -121,16 +122,16 @@ impl Filter {
             self.left_out += u64::from(!known);
             return Ok(());
         }
+        self.fields = true;
         self.keeps = !(field.starts_with("content-")
             || field == "mime-version"
             || field == "x-arcforge-note");
         if self.keeps {
-            let again = self.seen.field(&field);
-            // After a blank line it can be that of an attached message.
-            self.keeps = !(again && self.blank);
-            self.left_out += u64::from(!self.keeps);
+            self.seen.field(&field);
+            fold(&line, out)
+        } else {
+            Ok(())
         }
-        if self.keeps { fold(&line, out) } else { Ok(()) }
     }
 }
 
@@ -466,27 +467,27 @@ mod tests {
     }
 
     #[test]
-    fn stored_headers_keep_their_fields_and_never_end_early() {
+    fn stored_headers_keep_their_fields_up_to_the_first_blank_line() {
         let (text, filter) = filtered(
             "Microsoft Mail Internet Headers Version 2.0\r\n\
              Received: from a\r\n\tby b\r\n\
-             From: A <a@example.org>\r\n\r\n\
-             To: b@example.org\n \n\
+             From: A <a@example.org>\r\n\
+             To: b@example.org\n\
              Subject: caf\u{e9} \u{2028}X: y\r\
              Content-Type: multipart/mixed;\r\n boundary=x\r\n\
              MIME-Version: 1.0\r\n\
              no field\r\n\
              bad name: 1\r\n and its next line\r\n\
              From: again@example.org\r\n\
-             X-Last: 1\0\u{b}2\r\n\
-             \r\n--x\r\nX-Part: 1\r\n",
+             X-Last: 1\0\u{b}2\r\n \r\n\
+             \r\nMessage-ID: <inner@example.org>\r\n\r\nText\r\n--x\r\nX-Part: 1\r\n",
         );
         assert_eq!(
             text,
             "Received: from a\r\n\tby b\r\nFrom: A <a@example.org>\r\nTo: b@example.org\r\n\
-             Subject: caf\u{e9}  X: y\r\nX-Last: 1  2\r\n"
+             Subject: caf\u{e9}  X: y\r\nFrom: again@example.org\r\nX-Last: 1  2\r\n"
         );
-        assert_eq!(filter.left_out, 3);
+        assert_eq!((filter.left_out, filter.after_end), (2, 2));
         let seen = filter.seen;
         assert!(seen.any && seen.from && seen.to && seen.subject);
         assert!(!seen.cc && !seen.bcc && !seen.date);

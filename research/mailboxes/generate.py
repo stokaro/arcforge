@@ -467,8 +467,8 @@ def stored_rtf(text):
 
 
 class Store:
-    def __init__(self, writer, password=None):
-        self.w, self.password = writer, password
+    def __init__(self, writer, password=None, name_map=None):
+        self.w, self.password, self.name_map = writer, password, name_map
         self.counts, self.roles = {2: 0x400, 4: 0x10000, 5: 0x400}, {}
         # 2.4.7: the named properties as (set, number). PidLidBusyStatus is in
         # every store, because libpff does not open one without any name.
@@ -486,6 +486,8 @@ class Store:
 
     def message(self, m, embedded=False):
         """The nodes of a message: (data bid, subnode bid)."""
+        if "raw" in m:
+            return m["raw"](self.w), 0
         w, node = self.w, Node(self.w, 0xBC)
         node.subs[0x692] = table(
             w, RECIPIENTS, [(i, {0x0C15: (*kind, 1)[0], 0x3001: n, 0x3002: "SMTP", 0x3003: a})
@@ -578,6 +580,7 @@ class Store:
             buckets[bucket] = buckets.get(bucket, b"") + entry
         names = {1: (INT, 251), 2: (BIN, guids), 3: (BIN, entries), 4: (BIN, b"")}
         names |= {bucket: (BIN, data) for bucket, data in buckets.items()}
+        names = self.name_map or names
         w.node(0x61, *properties(Node(w, 0xBC), names))
         w.finish()
 
@@ -837,6 +840,105 @@ def exported():
     ], []  # fmt: skip
 
 
+def gaps():
+    """Messages of which the store has less than it says, or more than one form."""
+    fonts = rb"\deff0{\fonttbl{\f0\fswiss Arial;}}"
+    text = rb"{\rtf1\ansi\ansicpg1251\fromtext " + fonts + rb"\f0\fs20 The text.\par}"
+    page = rb"{\rtf1\ansi\ansicpg1251\fromhtml1 " + fonts + rb"{\*\htmltag64 <p>}The page{\*\htmltag72 </p>}}"
+    # The page of 16-bit text is none of the 8-bit text in an RTF.
+    wide = page.replace(b"1251", b"1200").replace(b"The page", rb"\'cf\'eb\'e0\'ed")
+    nobody = {pid: None for pid in (0x0C1A, 0x0C1E, 0x0C1F)}
+    cms = {"name": "smime.p7m", "data": base64.b64decode(ENCRYPTED), "props": {0x370E: (STR, "application/pkcs7-mime")}}
+    inner = (
+        "From: Sender Example <sender@example.com>\r\nno field\r\nMessage-ID: <outer@example.com>\r\n\r\n"
+        "Received: from inner\r\nMessage-ID: <inner@example.com>\r\nCc: inner@example.com\r\n\r\n"
+        "--part\r\nContent-Type: text/plain\r\n"
+    )
+    return [{"name": "Inbox", "messages": [
+        {"subject": "Empty text", "to": PEOPLE, "headers": headers("Empty text"), "text": "", "rtf": text},
+        {"subject": "Zero text", "to": PEOPLE, "headers": headers("Zero text"), "text": "\0", "rtf": text},
+        {"subject": "Empty page", "to": PEOPLE, "headers": headers("Empty page"), "html": b"", "rtf": page},
+        {"subject": "Own RTF", "to": PEOPLE, "headers": headers("Own RTF"), "text": "", "rtf": RTF},
+        {"subject": "Header only", "to": PEOPLE, "headers": headers("Header only"),
+         "props": {0x0E07: (INT, 0x11), 0x0E1B: (BOOL, 1)}},
+        {"subject": "Wide page", "to": PEOPLE, "headers": headers("Wide page"), "rtf": wide},
+        {"subject": "Encrypted", "to": PEOPLE, "headers": headers("Encrypted"), "text": "Next to it.\r\n", "html": b"<p>Next to it</p>",
+         "props": {0x001A: (STR, "IPM.Note.SMIME")}, "attachments": [cms]},
+        {"subject": "Organizer", "text": "Text.\r\n", "to": [("Organizer", "organizer@example.com", 0), *PEOPLE]},
+        {"subject": "No sender", "text": "Text.\r\n", "to": [("Organizer", "", 0), *PEOPLE], "props": nobody},
+        {"subject": "Two headers", "text": "Text.\r\n", "headers": inner, "to": PEOPLE},
+    ]}]  # fmt: skip
+
+
+def pages():
+    """8-bit text that has no code page, or only the one of the Internet form."""
+    def mail(subject, text, message=None, internet=None, **more):
+        pages = {0x3FFD: message and (INT, message), 0x3FDE: internet and (INT, internet)}
+        return {"subject": subject, "text": text, "to": [("Иван", "ivan@example.com")], "props": pages} | more
+    return [{"name": "Inbox", "messages": [
+        mail("План", "Привет.\r\n", attachments=[
+            {"name": "данные.txt", "data": b"data\r\n"}, {"name": "Письмо", "message": mail("Внутри", "Ещё.\r\n")}]),
+        mail("План", "Привет.\r\n", internet=20866),
+        mail("Plan", "Letter. " * 1200 + "Привет.\r\n", message=1200),
+        dict(mail("Plan", "Text.\r\n"), to=PEOPLE),
+    ]}]  # fmt: skip
+
+
+def heap_page(items, client=None):
+    """One block of a heap. Each item is its bytes or its two offsets."""
+    head = 2 if client is None else 12
+    body, ends = b"", [head]
+    for item in items:
+        body += item
+        ends.append(head + len(body))
+    body += bytes(len(body) % 2)
+    at = head + len(body)
+    start = struct.pack("<H", at) if client is None else struct.pack("<HBBI4x", at, 0xEC, client, 0x20)
+    return start + body, ends
+
+
+def heap_table(ends):
+    return struct.pack(f"<HH{len(ends)}H", len(ends) - 1, 0, *ends)
+
+
+def hostile():
+    """Heaps that no writer makes, and names that are the same bytes."""
+    record = lambda n: struct.pack("<HHI", 0x6000 + n, INT, n)
+    root = lambda level, hid: struct.pack("<BBBBI", 0xB5, 2, 6, level, hid)
+    children = lambda hids: b"".join(struct.pack("<HI", 0x6000, hid) for hid in hids)
+    leaf = b"".join(record(n) for n in range(100))
+
+    def twice(w):
+        """Two IDs of one block, so that a tree has its records twice."""
+        body, ends = heap_page([root(1, 0x40), children([0x10020, 0x20020])], 0xBC)
+        first = w.block(body + heap_table(ends))
+        body, ends = heap_page([leaf])
+        second = w.block(body + heap_table(ends))
+        return w.block(struct.pack("<BBHI3Q", 1, 1, 3, 1, first, second, second), True)
+
+    def overlapping(w):
+        """Items that are the same bytes: every second one has all of them."""
+        count = 60
+        hids = [(3 + 2 * n) << 5 for n in range(count)]
+        body, ends = heap_page([root(1, 0x40), children(hids), leaf], 0xBC)
+        return w.block(body + heap_table(ends[:2] + ends[2:] * count))
+
+    # A sound name, one that is too long, and one name for many properties.
+    texts = ["Sound", "L" * 300, "S" * 254]
+    strings, places = b"", []
+    for text in texts:
+        places.append(len(strings))
+        strings += struct.pack("<I", 2 * len(text)) + text.encode("utf-16-le")
+    places += [places[-1]] * 9
+    entries = b"".join(struct.pack("<IHH", at, 1, n) for n, at in enumerate(places))
+    names = {1: (INT, 251), 2: (BIN, bytes(16)), 3: (BIN, entries), 4: (BIN, strings)}
+    named = {0x8000 + n: (STR, f"value {n}") for n in range(len(places))}
+    return [{"name": "Inbox", "messages": [
+        {"subject": "Twice", "raw": twice}, {"subject": "Overlapping", "raw": overlapping},
+        {"subject": "Names", "text": "Text.\r\n", "to": PEOPLE, "props": named},
+    ]}], names  # fmt: skip
+
+
 def roots(top, deleted=()):
     """The folders under the root folder, in node order: see Store.write."""
     return [
@@ -925,9 +1027,9 @@ def build(path, layout, crypt, password=None, top=None, deleted=()):
     write(path, layout, crypt, password, roots(top or content(), deleted))
 
 
-def write(path, layout, crypt, password, tree):
+def write(path, layout, crypt, password, tree, name_map=None):
     with open(path, "wb") as f:
-        Store(Writer(f, LAYOUTS[layout], CRYPT[crypt]), password).write(tree)
+        Store(Writer(f, LAYOUTS[layout], CRYPT[crypt]), password, name_map).write(tree)
 
 
 def tests(out):
@@ -942,6 +1044,10 @@ def tests(out):
     build(out / "items.pst", "pst-unicode", "none", b"password", *items())
     build(out / "rich.pst", "pst-unicode", "none", None, *rich())
     build(out / "export.pst", "pst-unicode", "none", None, *exported())
+    build(out / "gaps.pst", "pst-unicode", "none", None, gaps())
+    build(out / "pages.pst", "pst-ansi", "none", None, pages())
+    tree, names = hostile()
+    write(out / "hostile.pst", "pst-unicode", "none", None, roots(tree), names)
     write(out / "unicode-permute.ost", "ost-unicode", "permute", None, mailbox(False))
     write(out / "large-pages.ost", "ost-4k", "none", None, mailbox(True))
 

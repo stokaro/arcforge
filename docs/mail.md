@@ -122,7 +122,9 @@ in a message is text.
   in it gets a warning. ArcForge does not look for the files.
 - **Memos** are in the index only and are not shown.
 - **Damage:** the base has no checksums. ArcForge checks that each message ends
-  where the next one starts. If the length of a message is wrong, the message is
+  where the next one starts. The header of the file says where the first message
+  starts. If there is one before that place, ArcForge starts with it and shows a
+  warning. If the length of a message is wrong, the message is
   shown up to the next one, and an entry `(missing end)` has the reason. Bytes
   that belong to no message are listed as `Unreadable data at` their offset. The
   messages before and after can be read, a test reports the damage, and

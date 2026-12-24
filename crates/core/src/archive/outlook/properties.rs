@@ -3,12 +3,10 @@
 
 use std::collections::HashSet;
 
-use encoding_rs::{Encoding, UTF_16LE, WINDOWS_1252};
-
+use super::charset::{Page, Text, wide};
 use super::database::{
-    Database, Each, Extent, Layout, Node, Result, damaged, u16_at, u32_at, u64_at,
+    Database, Each, Extent, Layout, Node, Result, damaged, key_of, u16_at, u32_at, u64_at,
 };
-use crate::archive::code_page;
 
 const HEAP: u8 = 0xec;
 const TREE: u8 = 0xb5;
@@ -29,6 +27,10 @@ pub(super) const TIME: u16 = 0x40;
 pub(super) const SHORT_TEXT: usize = 0x1_0000;
 /// No heap has more blocks than its IDs can name.
 const HEAP_BLOCKS: usize = 0x1_0000;
+/// No item has more properties than there are IDs for them.
+const MOST_PROPERTIES: usize = 0x1_0000;
+/// How many records are read between two looks for a cancel.
+const RECORDS: usize = 4096;
 
 /// Where the bytes of a value are.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -104,6 +106,12 @@ impl Heap {
         if first.len() < 12 || first[2] != HEAP {
             return damaged("the data of a node is not a heap");
         }
+        // An item would have several IDs, and a tree could have it each time.
+        let mut sorted: Vec<u64> = blocks.iter().map(|&block| key_of(block)).collect();
+        sorted.sort_unstable();
+        if let Some(twice) = sorted.windows(2).find(|pair| pair[0] == pair[1]) {
+            return damaged(format_args!("a heap has the block {:#x} twice", twice[0]));
+        }
         Ok(Self {
             client: first[3],
             root: u32_at(&first, 4)?,
@@ -177,6 +185,8 @@ impl Heap {
         }
         // An item that is in a tree twice would make it endless.
         let mut seen = HashSet::new();
+        // Items do not overlap, so they are not longer than the heap.
+        let mut room = self.blocks.len() * db.header.layout.block_size();
         let mut left = vec![(u32_at(&header, 4)?, header[3])];
         while let Some((id, level)) = left.pop() {
             if id == 0 {
@@ -185,7 +195,12 @@ impl Heap {
             if !seen.insert(id) {
                 return damaged("a tree in a heap contains itself");
             }
+            db.reader.check()?;
             let item = self.bytes(db, id)?;
+            room = match room.checked_sub(item.len()) {
+                Some(room) => room,
+                None => return damaged("a tree in a heap is longer than the heap"),
+            };
             if level == 0 {
                 for record in item.chunks_exact(sizes.0 + sizes.1) {
                     let (key, data) = record.split_at(sizes.0);
@@ -228,6 +243,9 @@ impl Properties {
         }
         let mut values = Vec::new();
         heap.records(db, heap.root, (2, 6), &mut |key, data| {
+            if values.len() == MOST_PROPERTIES {
+                return damaged("a node has more properties than there are IDs for them");
+            }
             values.push(Value {
                 id: u16_at(key, 0)?,
                 kind: u16_at(data, 0)?,
@@ -235,14 +253,18 @@ impl Properties {
             });
             Ok(())
         })?;
+        // They are in this order. A second value of one ID is not used.
+        values.sort_by_key(|value: &Value| value.id);
+        values.dedup_by_key(|value| value.id);
         Ok(Self { heap, values })
     }
 
     fn value(&self, id: u16) -> Option<Value> {
-        self.values.iter().copied().find(|value| value.id == id)
+        let at = self.values.binary_search_by_key(&id, |value| value.id);
+        Some(self.values[at.ok()?])
     }
 
-    /// The IDs and types of all values, in the order of the store.
+    /// The IDs and types of all values, in the order of the IDs.
     pub fn list(&self) -> impl Iterator<Item = (u16, u16)> {
         self.values.iter().map(|value| (value.id, value.kind))
     }
@@ -276,29 +298,14 @@ impl Properties {
         }
     }
 
-    /// A short text. A longer one is cut.
-    pub fn text(
-        &self,
-        db: &mut Database<'_>,
-        id: u16,
-        ansi: &'static Encoding,
-    ) -> Result<Option<String>> {
-        Ok(self
-            .raw_text(db, id)?
-            .map(|(encoding, bytes)| decode(encoding.unwrap_or(ansi), &bytes)))
-    }
-
-    /// The bytes of a short text, and its encoding when the store fixes it.
-    pub fn raw_text(
-        &self,
-        db: &mut Database<'_>,
-        id: u16,
-    ) -> Result<Option<(Option<&'static Encoding>, Vec<u8>)>> {
-        match self.place(db, id)? {
-            Some((TEXT, place)) => Ok(Some((Some(UTF_16LE), place.head(db, SHORT_TEXT)?))),
-            Some((ANSI, place)) => Ok(Some((None, place.head(db, SHORT_TEXT)?))),
-            _ => Ok(None),
-        }
+    /// A short text, whose page is `page` when it is 8-bit text. A longer
+    /// one is cut.
+    pub fn text(&self, db: &mut Database<'_>, id: u16, page: Page) -> Result<Option<Text>> {
+        Ok(match self.place(db, id)? {
+            Some((TEXT, place)) => Some(Text::Known(wide(&place.head(db, SHORT_TEXT)?))),
+            Some((ANSI, place)) => Some(Text::of(&place.head(db, SHORT_TEXT)?, page)),
+            _ => None,
+        })
     }
 
     /// 2.3.3.5: the subnode of an object, with its own subnodes.
@@ -316,19 +323,10 @@ impl Properties {
         db.subnode(self.heap.subnodes, id)
     }
 
-    /// The encoding of 8-bit text in a message.
-    pub fn encoding(&self) -> &'static Encoding {
-        [0x3ffd, 0x3fde]
-            .into_iter()
-            .find_map(|id| code_page::encoding(self.number(id)?))
-            .unwrap_or(WINDOWS_1252)
+    /// What the store says of the encoding of 8-bit text in a message.
+    pub fn page(&self) -> Page {
+        Page::of(self.number(0x3ffd), self.number(0x3fde))
     }
-}
-
-pub(super) fn decode(encoding: &'static Encoding, bytes: &[u8]) -> String {
-    let (text, _) = encoding.decode_without_bom_handling(bytes);
-    // Some writers end a text with a zero.
-    text.trim_end_matches('\0').to_owned()
 }
 
 /// A column of a table.
@@ -400,12 +398,17 @@ impl Table {
     /// of the IDs.
     pub fn index(&self, db: &mut Database<'_>) -> Result<Vec<(u32, u32)>> {
         let short = db.header.layout == Layout::Ansi;
+        // No file has less than a byte for each row, packed or not.
+        let most = db.reader.len();
         let mut rows = Vec::new();
         self.heap.records(
             db,
             self.index,
             (4, if short { 2 } else { 4 }),
             &mut |key, data| {
+                if rows.len() as u64 >= most {
+                    return damaged("a table has more rows than the file has room for");
+                }
                 let at = if short {
                     u32::from(u16_at(data, 0)?)
                 } else {
@@ -439,7 +442,10 @@ impl Table {
             (db.data_blocks(node.data, usize::MAX)?, None)
         };
         let in_block = db.header.layout.block_size() / self.width;
-        for (_, number) in index {
+        for (done, (_, number)) in index.into_iter().enumerate() {
+            if done % RECORDS == 0 {
+                db.reader.check()?;
+            }
             let number = number as usize;
             let missing = || damaged("a table has no data for one of its rows");
             let row = |bytes: &[u8], number: usize| {
@@ -482,18 +488,16 @@ impl Row<'_> {
         }
     }
 
-    pub fn text(
-        &self,
-        db: &mut Database<'_>,
-        id: u16,
-        ansi: &'static Encoding,
-    ) -> Result<Option<String>> {
-        let (encoding, cell) = match self.cell(id) {
-            Some((TEXT, cell)) => (UTF_16LE, cell),
-            Some((ANSI, cell)) => (ansi, cell),
+    pub fn text(&self, db: &mut Database<'_>, id: u16, page: Page) -> Result<Option<Text>> {
+        let (kind, cell) = match self.cell(id) {
+            Some((kind @ (TEXT | ANSI), cell)) => (kind, cell),
             _ => return Ok(None),
         };
         let place = self.table.heap.place(db, u32_at(cell, 0)?)?;
-        Ok(Some(decode(encoding, &place.head(db, SHORT_TEXT)?)))
+        let bytes = place.head(db, SHORT_TEXT)?;
+        Ok(Some(match kind {
+            TEXT => Text::Known(wide(&bytes)),
+            _ => Text::of(&bytes, page),
+        }))
     }
 }

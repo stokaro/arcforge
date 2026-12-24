@@ -1983,3 +1983,22 @@ fn a_promised_folder_never_writes_to_a_replacement_destination() {
     );
     assert_eq!(fs::read_dir(&destination).unwrap().count(), 1);
 }
+
+/// The fallback for a file system without an exclusive rename.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn a_rename_over_an_empty_file_replaces_nothing_else() {
+    let folder = Fixture::empty();
+    let dir = Dir::open_ambient_dir(&folder.0, ambient_authority()).unwrap();
+    dir.write("staged", b"whole").unwrap();
+    dir.write("taken", b"theirs").unwrap();
+    let error = rename_over_empty(&dir, "staged", &dir, "taken").unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(dir.read("taken").unwrap(), b"theirs");
+    rename_over_empty(&dir, "staged", &dir, "new").unwrap();
+    assert_eq!(dir.read("new").unwrap(), b"whole");
+    assert!(!dir.exists("staged"));
+    // A rename that fails takes the empty file away again.
+    rename_over_empty(&dir, "missing", &dir, "other").unwrap_err();
+    assert!(!dir.exists("other"));
+}

@@ -5,6 +5,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use super::*;
+use crate::archive::outlook::charset::{Page, Text};
 use crate::archive::outlook::properties::Properties;
 use crate::archive::outlook::store::{
     ATTACHMENTS, FOLDERS_OF, MESSAGES_OF, ROOT, STORE, attachments, open, table_of,
@@ -48,8 +49,8 @@ impl Patch {
             let folders = table_of(db, TOP, FOLDERS_OF).unwrap().unwrap();
             folders.into_iter().find(|&id| {
                 let folder = open(db, id).unwrap();
-                let found = folder.text(db, tag::NAME, encoding_rs::WINDOWS_1252);
-                found.unwrap().as_deref() == Some(name)
+                let found = folder.text(db, tag::NAME, Page::Unknown);
+                found.unwrap() == Some(Text::Known(name.into()))
             })
         })
         .unwrap()
@@ -68,7 +69,11 @@ impl Patch {
 
     /// The node of the first message in a folder.
     pub(super) fn message(&self, folder: &str) -> Node {
-        self.node(self.messages(folder)[0])
+        self.message_at(folder, 0)
+    }
+
+    pub(super) fn message_at(&self, folder: &str, index: usize) -> Node {
+        self.node(self.messages(folder)[index])
     }
 
     fn node(&self, id: u32) -> Node {
@@ -466,6 +471,71 @@ fn a_tree_in_a_heap_that_contains_itself_is_refused() {
     let reason = damage(&snapshot, "Calendar/0001");
     assert!(reason.contains("contains itself"), "{reason}");
     contacts_can_be_read(&snapshot);
+}
+
+/// The blocks of these heaps are sound, one by one.
+#[test]
+fn a_heap_that_repeats_its_bytes_is_refused_and_not_unfolded() {
+    let snapshot = direct("hostile.pst");
+    for (name, expected) in [
+        ("Inbox/0001", "twice"),
+        ("Inbox/0002", "a tree in a heap is longer than the heap"),
+    ] {
+        let reason = damage(&snapshot, name);
+        assert!(reason.contains(expected), "{name}: {reason}");
+    }
+}
+
+#[test]
+fn many_properties_with_one_long_name_do_not_each_get_a_copy() {
+    let snapshot = direct("hostile.pst");
+    let list = text(&snapshot, "Inbox/0003 Names/Properties.txt");
+    let named = |name: &str| list.matches(&format!("\n{name}: value ")).count();
+    let long = "S".repeat(254);
+    assert_eq!((named("Sound"), named(&long)), (1, 2));
+    // The other ones are there too, under their numbers.
+    assert_eq!(list.matches("\nProperty 0x80").count(), 9);
+    assert!(list.contains("\nProperty 0x8001: value 1\r\n"), "{list}");
+}
+
+/// Let a property of a message name an item that its heap does not have.
+pub(super) fn lose(patch: &mut Patch, node: Node, tag: u16, kind: u16) {
+    patch.change(node.data, |heap| {
+        let record = [tag.to_le_bytes(), kind.to_le_bytes()].concat();
+        let at = heap.windows(4).rposition(|window| window == record);
+        let at = at.unwrap_or_else(|| panic!("{tag:#x}")) + 4;
+        heap[at..at + 4].copy_from_slice(&0xffe0_u32.to_le_bytes());
+    });
+}
+
+#[test]
+fn a_damaged_detail_of_a_message_is_named_on_its_entry() {
+    const STRING: u16 = 0x1f;
+    const TIME: u16 = 0x40;
+    for (tag, kind, label) in [
+        (tag::SUBJECT, STRING, "Subject"),
+        (tag::SENDER_NAME, STRING, "Name of the sender"),
+        (tag::SENDER_ADDRESS, STRING, "Address of the sender"),
+        (tag::SENT, TIME, "Time sent"),
+        (tag::RECEIVED, TIME, "Time received"),
+        (tag::CLASS, STRING, "Item class"),
+    ] {
+        let mut patch = Patch::of("gaps.pst");
+        let node = patch.message_at("Inbox", 7);
+        lose(&mut patch, node, tag, kind);
+        let (_folder, snapshot) = patch.open();
+        let name = match tag {
+            tag::SUBJECT => "Inbox/0008",
+            _ => "Inbox/0008 Organizer",
+        };
+        let shown = &entry(&snapshot, name).warnings;
+        let expected = format!("{label} is not shown, because the store is damaged: ");
+        assert!(
+            matches!(&shown[..], [one] if one.starts_with(&expected) && one.contains("no item")),
+            "{shown:?}"
+        );
+        assert_eq!(text(&snapshot, &format!("{name}/Message.txt")), "Text.\r\n");
+    }
 }
 
 /// The store `unicode-permute.pst` has an attachment in three blocks.

@@ -47,7 +47,8 @@ Open**, by dropping it on the window, or in the CLI.
   where the link points, and ArcForge does not open it.
 
 An OST holds what Outlook had copied from the server when the file was last
-used. A part that Outlook had not downloaded is not in it.
+used. A part that Outlook had not downloaded is not in it. When a message says
+that it has attachments and the file has none, the message has a warning.
 
 Names lose the characters that Windows reserves, as in [Mail](mail.md). A slash
 in a subject or in the name of a folder becomes `_`, and an attachment keeps the
@@ -67,8 +68,8 @@ Outlook often keeps a message as RTF and nothing else
 ([#1042](https://github.com/stokaro/arcforge/issues/1042)). Most messages in
 three of the four sample OST files are like that. When Outlook made the RTF from
 HTML or from plain text, it marks the RTF and leaves the original recoverable.
-If the store has no HTML or no text of its own for the message, ArcForge takes
-it out of the RTF:
+If the store has no HTML or no text of its own for the message, or an empty one,
+ArcForge takes it out of the RTF:
 
 - `Message.html` comes from RTF that was made from HTML.
 - `Message.txt` comes from RTF that was made from plain text.
@@ -92,8 +93,16 @@ afc export message mail.pst --include 'Inbox/**' --directory inbox
 One message goes to the file that you name. For several, or for a folder of the
 store, you choose a folder. The folders of the store become folders in it, and
 the names follow the rules of an extraction. Nothing in that folder is replaced:
-a file whose name is taken gets another one. A message goes to a hidden file
-first, so Cancel leaves no unfinished one, and messages that are finished stay.
+a file whose name is taken gets another one.
+
+A message goes to a hidden file first and gets its name when it is complete. If
+you cancel an export into a folder, the finished messages stay and the hidden
+file is removed. If ArcForge is stopped from outside, a file that starts with
+`.arcforge-extract-` can stay in the folder, and you can delete it.
+
+In the save panel you can choose a file to replace, but not the Outlook file
+itself. ArcForge refuses that also through a link or another name of the file,
+and for every part of an archive that the Outlook file is in.
 
 The store does not have the message as it was received, only its parts. The new
 file is built from them, and it says so in a header field:
@@ -103,8 +112,10 @@ X-ArcForge-Note: Rebuilt from an Outlook file.
  This is not the message as it was received.
 ```
 
-- **Header.** The transport headers of the store, but for those about the
-  structure of the original message. Lines that are no header field are left out.
+- **Header.** The transport headers of the store up to their first blank line,
+  but for those about the structure of the original message. What comes after the
+  blank line can be of another message. Those lines, and lines that are no header
+  field, are left out and counted in the report.
   If the store has no such headers, ArcForge makes From, To, Cc, Subject, Date
   and Message-ID from the properties. Bcc is added when only the list of
   recipients has it. Someone without an Internet address, such as a colleague on
@@ -115,7 +126,8 @@ X-ArcForge-Note: Rebuilt from an Outlook file.
 - **Attachments**, with their names, types and bytes. Pictures that the page
   shows are next to it. An attached message is a message in the file.
 - **S/MIME.** The signed or encrypted content is the body of the file, as the
-  store has it. OpenSSL verified and decrypted exported messages.
+  store has it. OpenSSL verified and decrypted exported messages. If the store
+  has a text next to that content, the file does not, and the report says so.
 - **Contacts, meetings and tasks** are no mail. Their text and attachments are
   exported. Their own fields, such as times, are not.
 
@@ -125,7 +137,8 @@ match any more. What else a message lacks is named in the report of `afc` and in
 **Activity**. An attachment that is damaged, or that the store has only as a
 link, is also named in the file itself, in the attachment
 `Not in this file.txt`. If something could not be read because the store is
-damaged, the app shows an alert, and `afc` ends with exit code 11.
+damaged, such as an attachment, the subject or a sender, the app shows an alert,
+and `afc` ends with exit code 11.
 
 The messages of a mailbox or of a base of The Bat! need no export. Each one is
 listed as the file that was received: extract it.
@@ -145,13 +158,29 @@ reason and does not open it.
 S/MIME messages are listed as stored. Nothing is decrypted, and no signature is
 checked. A mail program can do both with an [exported message](#save-messages-as-eml).
 
-## Names in ANSI files
+## Text without a known encoding
 
-A message in an ANSI file says which code page its text uses. The name of a
-folder does not. ArcForge takes the code page that most messages name. When no
-message names one, it reads the names as Windows-1252 and marks them as a guess.
-**Archive > Filename encoding…** reads them in another one, and so does
-`afc --filename-encoding`.
+An ANSI file has 8-bit text, and a message says which code page its text uses
+(`PidTagMessageCodepage`). ArcForge guesses the encoding of:
+
+- **A message that does not name its code page**, or one that ArcForge does not
+  have. If the message names the encoding of its Internet form
+  (`PidTagInternetCodepage`), ArcForge reads the text in the Windows code page
+  with the same letters. Otherwise it takes the code page that most messages
+  name, or Windows-1252 when none does.
+- **The name of a folder**, which has no code page of its own. ArcForge takes the
+  one that most messages name. Only when no message names one is that a guess.
+- **8-bit text in RTF** whose code page is missing or cannot be the page of 8-bit
+  text, such as 1200, which is UTF-16. A file of any layout can have this.
+
+A guess matters only for letters that are not ASCII. A name, message or file
+with such letters has a warning that names the encoding, and the names are marked
+as provisional. The report of an export lists the same guesses.
+**Archive > Filename encoding…** reads all of this text in the encoding that you
+choose: names, subjects, senders, `Message.txt`, `Properties.txt` and exported
+files. `afc --filename-encoding` does the same. Text that is not possible in the
+chosen encoding is still read as the guess, with its warning, and text whose code
+page is known does not change.
 
 ## Checks and damage
 
@@ -167,8 +196,14 @@ whole message, so a test cannot say that nothing is missing.
 - A folder, a message or an attachment that cannot be read stays in the list
   with the reason. The others can be read. `afc extract` then ends with exit
   code 11.
+- A damaged detail of a message, such as its subject, its sender or its time, is
+  named in a warning on the message. The rest of the message can be read.
 - A folder in itself, a message attached to itself and an index that leads back
-  to itself are named and end there.
+  to itself are named and end there. A list that has one block twice, or more
+  records than its bytes have room for, is refused.
+- Named properties of one store share its list of names. A name of more than 254
+  characters, or names that together are longer than that list, are shown as
+  numbers.
 
 A value is read block by block, so the size of an attachment does not matter for
 the memory, and Cancel works inside one.
@@ -191,6 +226,11 @@ only record of it.
 Microsoft does not document the pages of 4 KiB. ArcForge follows what libpff and
 the samples show. An item whose properties do not fit in one block of 64 KiB was
 checked only with the fixture, because no sample has one.
+
+Three more fixtures have the generator as their only record: `gaps.pst` has
+messages without a part that they should have, `pages.pst` has text without a code
+page, and `hostile.pst` has lists and names that no program writes. No sample has
+an ANSI text without a code page, so how often Outlook leaves it out is not known.
 
 Exported messages were read with the `email` package of Python 3.13: 720 in the
 samples and 13 in `export.pst`, with the attached ones. In 730 of them, the bodies

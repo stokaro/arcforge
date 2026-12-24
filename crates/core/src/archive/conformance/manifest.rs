@@ -184,6 +184,8 @@ pub(super) struct Transformed {
     /// metadata of the item it describes. `resource_bitmap` pairs a DIB
     /// with the separate BMP file that contains it. `intel_hex_data` and
     /// `lzma_section` associate original records with their decoded views.
+    /// `mail_message` pairs the folder of a message with the mail file that
+    /// an export builds from it.
     pub kind: String,
     /// Each member and the item it describes, as archive paths.
     pub members: Vec<TransformedMember>,
@@ -194,6 +196,11 @@ pub(super) struct Transformed {
 pub(super) struct TransformedMember {
     pub member: String,
     pub describes: String,
+    /// Of a mail file, which is no entry. Python's `email` package read the
+    /// file with this digest, and `tests/fixtures/outlook/eml.txt` has what it
+    /// found.
+    #[serde(default)]
+    pub sha256: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]

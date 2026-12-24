@@ -24,10 +24,11 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use super::ArchiveError;
 use super::apple_double::{self as format, HEADER};
 use super::destination::DestinationParent;
 use super::folder::ReplacementFolder;
+use super::source_files::SourceFiles;
+use super::{ArchiveError, ArchiveSnapshot};
 
 /// A part of the member, by offset and length in its bytes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -1032,8 +1033,18 @@ impl PlistReader<'_> {
 /// short name of its own so that any destination name fits, which replaces
 /// the destination in one rename once it is complete, so a failed export
 /// leaves no partial file and keeps a file it would have replaced. The
-/// volume keeps its free space reserve.
-pub fn write_value(destination: &Path, bytes: &[u8]) -> Result<(), ArchiveError> {
+/// volume keeps its free space reserve. A file that `snapshot`, the archive
+/// with the value, is read from is never replaced.
+pub fn write_value(
+    snapshot: &ArchiveSnapshot,
+    destination: &Path,
+    bytes: &[u8],
+) -> Result<(), ArchiveError> {
+    SourceFiles::of(snapshot).refuse_path(destination)?;
+    place_value(destination, bytes)
+}
+
+fn place_value(destination: &Path, bytes: &[u8]) -> Result<(), ArchiveError> {
     let invalid = || ArchiveError::InvalidDestination("choose a file name for the value".into());
     destination.file_name().ok_or_else(invalid)?;
     let folder = destination
