@@ -44,6 +44,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `installers-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz), `crc32fast 1.5.6` | all six release targets | registered: the header of an install4j, Wise or CreateInstall installer after a Windows program, or the lengths that an install4j shell script states |
 | `game-archives-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `lzma-rust2 0.27.0` (std, optimization), `md-5 0.11.0`, `crc32fast 1.5.6` | all six release targets | registered: the signature of a Valve VPK, a Source map, a FreeSpace VP, a Homeworld BIG, a Relic SGA or a packed file of an X game at the start of the supplied file or archive entry, or the whole index of a Quake map, a Zanzarah PAK or a catalog of an X game |
 | `engines-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `md-5 0.11.0`, `flate2 1.1.11` (zlib-rs, runtime_detection), `bzip2 0.6.1` (default), `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz), `ruzstd 0.9.1` (std, hash) | all six release targets | registered: the signature of a game archive at the start of the supplied file or archive entry, or of a Godot PCK at the end of a program |
+| `asar-rs` | 0.2.0-dev | native Rust | bundled | `serde_json 1.0.154` (default), `sha2 0.10.9` | all six release targets | registered: the four lengths and the start of the JSON list at the start of the supplied file or archive entry |
 
 ## Shipped formats
 
@@ -3039,6 +3040,36 @@ Epic #6 row: Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity. Provider: `ga
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Files as they are. |
 
+### ASAR (`asar`)
+
+Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `asar-rs`. Also: electron. The archives of Electron apps. ArcForge registers no file type. See [ASAR archives](asar.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The format has no signature. A file is one when the four lengths at its start fit each other and a JSON object follows. |
+| list | partial |  | Files, folders and links in the order of the list. A file that lies beside the archive and is missing there says so. |
+| metadata | partial |  | Sizes, the SHA-256 of each file, which files are programs, and where the data is. The format has no dates. |
+| read_stream | partial |  | Files as they are stored, in the archive or in the folder beside it. Each is compared with its size and with the SHA-256 of the whole and of its blocks. |
+| raw_extract | partial |  | Files, folders and links through the shared placement and collision policy. A link that leads out of the destination is left out and reported. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
+| test | partial |  | Read each selected file and compare its size and SHA-256. A file without one is reported as not checked. |
+| create | unsupported |  | ArcForge does not make new ASAR archives. |
+| rewrite | planned | #1039 | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | unsupported |  | Each file is stored on its own. Files with the same contents can share their data. |
+| volumes | unsupported |  | The format has no volumes. Files that are not in the archive are read from the folder with its name and .unpacked beside it. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Paths, links and which files are programs, which is all that the format has. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Files as they are. |
+
 ### BinHex (`binhex`)
 
 Epic #6 row: SIT/SITX/HQX/MacBinary/AppleDouble/resource forks. Provider: `mac-files-rs`. Also: binhex4. BinHex 4.0 in one file, with or without a message before the text. The parts of a file that was posted in several messages are not joined. See [Classic Mac files](mac-files.md).
@@ -3222,7 +3253,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 | IMP, AIN, UC2, RK, LIMIT and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #6 | The known decoders have terms or origins that ArcForge cannot take, or none was found. An old .j archive is not a Java JAR. See [old archives and classic Mac files](research/legacy-archives.md). |
 | User helper formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
-119 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+120 records cover 47 matrix rows; aliases and extensions are not counted as formats.
 
 ## Native preview hosts
 

@@ -1,0 +1,99 @@
+# ASAR archives of a small app. research/asar/make_fixtures.mjs made them and this list.
+# app.asar and unpacked.asar: written by @electron/asar 4.3.4. v3.2.asar, v3.0.asar: by asar 3.2.0 and 3.0.3.
+# @electron/asar 4.3.4 read all of them.
+file app.asar 648d91cd18b8de80d482a351f7fd30e427fe73725291731af2dfa19a17fec33f
+folder app.asar bin
+entry app.asar 21 105e215a408e079e78b7873c59fe7518f727e9d6ad3672bc5213737f218046c0 bin/run.sh
+folder app.asar empty folder
+folder app.asar lib
+entry app.asar 44 cfd2ef35b8cd486070aa3962a2095dc81a19d81cc2f604d17ac62a1282a5de9e lib/copy-of-greet.js
+folder app.asar lib/deep
+folder app.asar lib/deep/er
+entry app.asar 6190 78dd3b1c14ea224650e197d886d781a342bb8655af318a4eae5dab6c5bc9b922 lib/deep/er/lines.txt
+link app.asar lib/deep/er/up.js
+target app.asar lib/greet.js
+entry app.asar 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 lib/empty.txt
+entry app.asar 44 cfd2ef35b8cd486070aa3962a2095dc81a19d81cc2f604d17ac62a1282a5de9e lib/greet.js
+link app.asar lib/greeting.js
+target app.asar lib/greet.js
+entry app.asar 32 b1566a91f1a33a04d23ea42c5ff3b160eecafcf2c697ad178ad7b02ed73b8215 main.js
+folder app.asar native
+entry app.asar 790 24ddac7d58a70e846a7bfd5d05a9a5146bb3a8d7f910b5167ed9a1ffaab95303 native/addon.node
+entry app.asar 512 d86e386278a71782a283f96aae4f4e7437471abef71136bd2811f98245488d89 native/data.bin
+entry app.asar 54 2c71bab315ba2f7693c478d47b8a2d67fbb50e405b0d95e06af5b7263a5c133b package.json
+link app.asar shortcut
+target app.asar lib/deep
+folder app.asar Привет
+entry app.asar 13 dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166 Привет/naïve 文件.txt
+file unpacked.asar a8ce2efcb0cccfd7925f3e93f71cd4f3e9f14857531c6b503ec0b6c4772778d8
+folder unpacked.asar bin
+entry unpacked.asar 21 105e215a408e079e78b7873c59fe7518f727e9d6ad3672bc5213737f218046c0 bin/run.sh
+folder unpacked.asar empty folder
+folder unpacked.asar lib
+entry unpacked.asar 44 cfd2ef35b8cd486070aa3962a2095dc81a19d81cc2f604d17ac62a1282a5de9e lib/copy-of-greet.js
+folder unpacked.asar lib/deep
+folder unpacked.asar lib/deep/er
+entry unpacked.asar 6190 78dd3b1c14ea224650e197d886d781a342bb8655af318a4eae5dab6c5bc9b922 lib/deep/er/lines.txt
+link unpacked.asar lib/deep/er/up.js
+target unpacked.asar lib/greet.js
+entry unpacked.asar 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 lib/empty.txt
+entry unpacked.asar 44 cfd2ef35b8cd486070aa3962a2095dc81a19d81cc2f604d17ac62a1282a5de9e lib/greet.js
+link unpacked.asar lib/greeting.js
+target unpacked.asar lib/greet.js
+entry unpacked.asar 32 b1566a91f1a33a04d23ea42c5ff3b160eecafcf2c697ad178ad7b02ed73b8215 main.js
+folder unpacked.asar native
+entry unpacked.asar 790 24ddac7d58a70e846a7bfd5d05a9a5146bb3a8d7f910b5167ed9a1ffaab95303 native/addon.node
+entry unpacked.asar 512 d86e386278a71782a283f96aae4f4e7437471abef71136bd2811f98245488d89 native/data.bin
+entry unpacked.asar 54 2c71bab315ba2f7693c478d47b8a2d67fbb50e405b0d95e06af5b7263a5c133b package.json
+link unpacked.asar shortcut
+target unpacked.asar lib/deep
+folder unpacked.asar Привет
+entry unpacked.asar 13 dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166 Привет/naïve 文件.txt
+file v3.2.asar f629859ec69165904f5d44a1f345a4d8fa47a4a9e0d216624676b17f52aec58c
+folder v3.2.asar bin
+entry v3.2.asar 21 105e215a408e079e78b7873c59fe7518f727e9d6ad3672bc5213737f218046c0 bin/run.sh
+folder v3.2.asar empty folder
+folder v3.2.asar lib
+entry v3.2.asar 44 cfd2ef35b8cd486070aa3962a2095dc81a19d81cc2f604d17ac62a1282a5de9e lib/copy-of-greet.js
+folder v3.2.asar lib/deep
+folder v3.2.asar lib/deep/er
+entry v3.2.asar 6190 78dd3b1c14ea224650e197d886d781a342bb8655af318a4eae5dab6c5bc9b922 lib/deep/er/lines.txt
+link v3.2.asar lib/deep/er/up.js
+target v3.2.asar lib/greet.js
+entry v3.2.asar 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 lib/empty.txt
+entry v3.2.asar 44 cfd2ef35b8cd486070aa3962a2095dc81a19d81cc2f604d17ac62a1282a5de9e lib/greet.js
+link v3.2.asar lib/greeting.js
+target v3.2.asar lib/greet.js
+entry v3.2.asar 32 b1566a91f1a33a04d23ea42c5ff3b160eecafcf2c697ad178ad7b02ed73b8215 main.js
+folder v3.2.asar native
+entry v3.2.asar 790 24ddac7d58a70e846a7bfd5d05a9a5146bb3a8d7f910b5167ed9a1ffaab95303 native/addon.node
+entry v3.2.asar 512 d86e386278a71782a283f96aae4f4e7437471abef71136bd2811f98245488d89 native/data.bin
+entry v3.2.asar 54 2c71bab315ba2f7693c478d47b8a2d67fbb50e405b0d95e06af5b7263a5c133b package.json
+link v3.2.asar shortcut
+target v3.2.asar lib/deep
+folder v3.2.asar Привет
+entry v3.2.asar 13 dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166 Привет/naïve 文件.txt
+file v3.0.asar 145df1a1ca4be5e05f7c15b0b5466c9803ffb31745c6063307d3f2b2856a2c27
+folder v3.0.asar bin
+entry v3.0.asar 21 105e215a408e079e78b7873c59fe7518f727e9d6ad3672bc5213737f218046c0 bin/run.sh
+folder v3.0.asar empty folder
+folder v3.0.asar lib
+entry v3.0.asar 44 cfd2ef35b8cd486070aa3962a2095dc81a19d81cc2f604d17ac62a1282a5de9e lib/copy-of-greet.js
+folder v3.0.asar lib/deep
+folder v3.0.asar lib/deep/er
+entry v3.0.asar 6190 78dd3b1c14ea224650e197d886d781a342bb8655af318a4eae5dab6c5bc9b922 lib/deep/er/lines.txt
+link v3.0.asar lib/deep/er/up.js
+target v3.0.asar lib/greet.js
+entry v3.0.asar 0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 lib/empty.txt
+entry v3.0.asar 44 cfd2ef35b8cd486070aa3962a2095dc81a19d81cc2f604d17ac62a1282a5de9e lib/greet.js
+link v3.0.asar lib/greeting.js
+target v3.0.asar lib/greet.js
+entry v3.0.asar 32 b1566a91f1a33a04d23ea42c5ff3b160eecafcf2c697ad178ad7b02ed73b8215 main.js
+folder v3.0.asar native
+entry v3.0.asar 790 24ddac7d58a70e846a7bfd5d05a9a5146bb3a8d7f910b5167ed9a1ffaab95303 native/addon.node
+entry v3.0.asar 512 d86e386278a71782a283f96aae4f4e7437471abef71136bd2811f98245488d89 native/data.bin
+entry v3.0.asar 54 2c71bab315ba2f7693c478d47b8a2d67fbb50e405b0d95e06af5b7263a5c133b package.json
+link v3.0.asar shortcut
+target v3.0.asar lib/deep
+folder v3.0.asar Привет
+entry v3.0.asar 13 dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166 Привет/naïve 文件.txt

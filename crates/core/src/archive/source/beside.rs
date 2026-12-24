@@ -152,6 +152,8 @@ pub(in crate::archive) struct SetSource {
     /// Those of the file the set was opened from.
     identity: SourceIdentity,
     origin: Option<Arc<ImageOrigin>>,
+    /// Whether the files after the first are no parts of the archive.
+    companions: bool,
 }
 
 impl SetSource {
@@ -173,7 +175,26 @@ impl SetSource {
             length: 0,
             identity: selected.identity().clone(),
             origin,
+            companions: false,
         })
+    }
+
+    /// A set whose first file is the whole archive. The others only lie
+    /// beside it, so a move or a save of the archive leaves them alone.
+    pub fn with_companions(selected: &Arc<dyn ReadSource>) -> Result<Self, ArchiveError> {
+        Ok(Self {
+            companions: true,
+            ..Self::new(selected)?
+        })
+    }
+
+    /// The files that the archive is made of.
+    fn own_files(&self) -> &[Arc<dyn ReadSource>] {
+        if self.companions {
+            &self.files[..self.files.len().min(1)]
+        } else {
+            &self.files
+        }
     }
 
     /// Add a file and return where it starts.
@@ -252,11 +273,11 @@ impl ReadSource for SetSource {
     }
 
     fn joined_parts(&self) -> usize {
-        self.files.len()
+        self.own_files().len()
     }
 
     fn set_files(&self) -> Vec<PathBuf> {
-        self.files
+        self.own_files()
             .iter()
             .flat_map(|file| file.set_files())
             .collect()

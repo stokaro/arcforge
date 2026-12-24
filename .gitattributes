@@ -59,6 +59,10 @@ tests/fixtures/installshield/setup/*.exe binary
 tests/fixtures/installers/*.exe binary
 tests/fixtures/installers/*.sh binary
 
+# Keep the ASAR archives and the files beside them as the asar program wrote them.
+tests/fixtures/asar/*.asar binary
+tests/fixtures/asar/*.unpacked/** binary
+
 # Keep the packages of game engines as their programs wrote them.
 tests/fixtures/game-engines/*.pck binary
 tests/fixtures/game-engines/*.rp[ai] binary

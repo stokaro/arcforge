@@ -758,6 +758,15 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/mac-files/binhex-unnamed.hqx" => {
             include_bytes!("../../../tests/fixtures/mac-files/binhex-unnamed.hqx")
         }
+        "tests/fixtures/asar/app.asar" => {
+            include_bytes!("../../../tests/fixtures/asar/app.asar")
+        }
+        "tests/fixtures/asar/v3.0.asar" => {
+            include_bytes!("../../../tests/fixtures/asar/v3.0.asar")
+        }
+        "tests/fixtures/asar/v3.2.asar" => {
+            include_bytes!("../../../tests/fixtures/asar/v3.2.asar")
+        }
         "tests/fixtures/game-engines/godot3.6.pck" => {
             include_bytes!("../../../tests/fixtures/game-engines/godot3.6.pck")
         }
@@ -1214,6 +1223,7 @@ fn manifest_reference(fixture: &Value, source: &str, bytes: Vec<u8>) -> Result<R
         "installers-rs" => "installers-rs",
         "game-archives-rs" => "game-archives-rs",
         "engines-rs" => "engines-rs",
+        "asar-rs" => "asar-rs",
         provider => return Err(format!("{source}: unexpected provider {provider}").into()),
     };
     let check = match field("test")? {
@@ -1378,6 +1388,7 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
                     | "installers-rs"
                     | "game-archives-rs"
                     | "engines-rs"
+                    | "asar-rs"
             )
         ) || matches!(row["format"].as_str(), Some("nsis" | "inno" | "aar"))
     }) {

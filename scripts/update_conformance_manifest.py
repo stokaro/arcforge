@@ -69,6 +69,8 @@ SHA-256.
   rpg-maker       what rpgmad-lib decoded, recorded in the same file
   mpq             what StormLib read, recorded in the same file
   unity           what UnityPy unpacked, recorded in the same file
+  asar            what @electron/asar read, recorded with the fixture's SHA-256
+                  in tests/fixtures/asar/manifest.txt
   binhex, macbinary, applesingle, appledouble  what the tools of macOS
                   decoded, recorded with the fixture's SHA-256 in
                   tests/fixtures/mac-files/manifest.txt
@@ -1108,8 +1110,9 @@ def read_recorded(fixture, data, folder, reader):
     entries = []
     for line in lines:
         fields = line.split(" ", 4)
-        if fields[:2] == ["folder", name]:
-            entries.append({"path": line.split(" ", 2)[2], "kind": "directory"})
+        if fields[0] in ("folder", "link") and fields[1] == name:
+            kind = "directory" if fields[0] == "folder" else "symlink"
+            entries.append({"path": line.split(" ", 2)[2], "kind": kind})
         if fields[:2] == ["entry", name]:
             entries.append({"path": fields[4], "kind": "file", "size": int(fields[2]), "sha256": fields[3]})
     return reader, entries
@@ -1400,6 +1403,9 @@ def expectations(fixture, manifest, scratch):
     elif format_id == "godot-pck":
         reader, entries = read_recorded(
             fixture, data, "game-engines", {"name": "GodotPckTool", "version": "2.3"})
+    elif format_id == "asar":
+        reader, entries = read_recorded(
+            fixture, data, "asar", {"name": "@electron/asar", "version": "4.3.4"})
     elif format_id == "aar":
         reader, entries = read_aar(data)
     elif format_id == "inno":

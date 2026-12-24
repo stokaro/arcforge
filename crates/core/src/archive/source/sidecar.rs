@@ -55,7 +55,8 @@ pub enum SidecarKind {
     /// The file that lists what the volumes of a set hold, as `data1.hdr`
     /// of InstallShield does (#1016).
     Header,
-    /// A file of a set that lies beside it instead of in a volume (#1016).
+    /// A file of a set that lies beside it instead of in a volume (#1016), or
+    /// beside an ASAR archive instead of in it (#1039).
     Loose,
     /// The data of an archive whose list is a file of its own, as `01.dat` of
     /// an Egosoft catalog (#1032) and the first archives of Ren'Py (#1029).

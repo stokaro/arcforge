@@ -9,6 +9,7 @@ use super::{
     SupportOperation as O, SupportStatus as S,
 };
 use crate::archive::arj::PROVIDER as ARJ_PROVIDER;
+use crate::archive::asar::PROVIDER as ASAR_PROVIDER;
 use crate::archive::cab::CAB_PROVIDER;
 use crate::archive::chm::PROVIDER as CHM_PROVIDER;
 use crate::archive::compound::PROVIDER as COMPOUND_PROVIDER;
@@ -486,6 +487,15 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         targets: SIX_TARGETS,
         entry_point: "registered: the signature of a game archive at the start of the supplied file or archive entry, or of a Godot PCK at the end of a program",
     },
+    ProviderRecord {
+        id: ASAR_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: ASAR_DEPENDENCIES,
+        targets: SIX_TARGETS,
+        entry_point: "registered: the four lengths and the start of the JSON list at the start of the supplied file or archive entry",
+    },
 ];
 
 /// The parsers are ArcForge's own (docs/packages.md). These read the XML of
@@ -708,6 +718,21 @@ const ENGINE_DEPENDENCIES: &[Dependency] = &[
         name: "ruzstd",
         version: "0.9.1",
         features: &["std", "hash"],
+    },
+];
+
+/// The reader is in ArcForge (docs/asar.md). These read the list and compare
+/// the files, as `Cargo.lock` pins them.
+const ASAR_DEPENDENCIES: &[Dependency] = &[
+    Dependency {
+        name: "serde_json",
+        version: "1.0.154",
+        features: &["default"],
+    },
+    Dependency {
+        name: "sha2",
+        version: "0.10.9",
+        features: &[],
     },
 ];
 
@@ -2650,6 +2675,40 @@ const WITHOUT_FILE_METADATA: FeatureRecord = feature(
     &[],
     "Extraction keeps the paths and the data, which is all that the format has.",
 );
+
+const ASAR_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "The format has no encryption.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "The format has no encryption.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each file is stored on its own. Files with the same contents can share their data.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "The format has no volumes. Files that are not in the archive are read from the folder with its name and .unpacked beside it.",
+    ),
+    WITHOUT_COMMENTS,
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Paths, links and which files are programs, which is all that the format has.",
+    ),
+];
 
 const GODOT_FEATURES: &[FeatureRecord] = &[
     feature(
@@ -6396,6 +6455,68 @@ pub const RECORDS: &[FormatRecord] = &[
         &[6],
         "The key is in the game's engine, and no free sample was found. See [game engine archives](research/game-archives.md).",
     ),
+    // The epic was written before this format was asked for. It is a plain
+    // container, as those of this row are.
+    FormatRecord {
+        id: "asar",
+        label: "ASAR",
+        matrix_row: MATRIX_ROWS[8],
+        further_matrix_rows: &[],
+        aliases: &["electron"],
+        extensions: &[],
+        provider: Some(ASAR_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                ASAR_PROVIDER,
+                "The format has no signature. A file is one when the four lengths at its start fit each other and a JSON object follows.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                ASAR_PROVIDER,
+                "Files, folders and links in the order of the list. A file that lies beside the archive and is missing there says so.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                ASAR_PROVIDER,
+                "Sizes, the SHA-256 of each file, which files are programs, and where the data is. The format has no dates.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                ASAR_PROVIDER,
+                "Files as they are stored, in the archive or in the folder beside it. Each is compared with its size and with the SHA-256 of the whole and of its blocks.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                ASAR_PROVIDER,
+                "Files, folders and links through the shared placement and collision policy. A link that leads out of the destination is left out and reported.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                ASAR_PROVIDER,
+                "Read each selected file and compare its size and SHA-256. A file without one is reported as not checked.",
+            ),
+            not_offered(
+                O::Create,
+                S::Unsupported,
+                &[],
+                "ArcForge does not make new ASAR archives.",
+            ),
+            not_offered(O::Rewrite, S::Planned, &[1039], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: ASAR_FEATURES,
+        codecs: &[package_codec("stored", "Files as they are.")],
+        pending: &[1039],
+        boundary: "The archives of Electron apps. ArcForge registers no file type. See [ASAR archives](asar.md).",
+    },
     FormatRecord {
         id: "binhex",
         label: "BinHex",
@@ -6725,10 +6846,11 @@ const fn writes(note: &'static str) -> OperationRecord {
     offered(O::Create, S::Partial, STREAM_PROVIDER, note)
 }
 
-/// Extensions of game archives by format. Other programs use most of them
-/// too, so ArcForge does not register them with the system: Finder, File
-/// Explorer and Linux file managers do not offer it for them. Its own Files
-/// list shows such files, and what they hold decides whether they open.
+/// Extensions by format that ArcForge does not register with the system:
+/// Finder, File Explorer and Linux file managers do not offer it for them. Its
+/// own Files list shows such files, and what they hold decides whether they
+/// open. Other programs use most of those of games. An `.asar` file is a part
+/// of an installed app, so a double-click should not open an editor for it.
 pub(super) const SHARED_EXTENSIONS: &[(&str, &[&str])] = &[
     ("vpk", &["vpk"]),
     ("bsp", &["bsp"]),
@@ -6740,6 +6862,7 @@ pub(super) const SHARED_EXTENSIONS: &[(&str, &[&str])] = &[
     ("rpg-maker", &["rgssad", "rgss2a", "rgss3a"]),
     ("godot-pck", &["pck"]),
     ("unity", &["unity3d", "assetbundle"]),
+    ("asar", &["asar"]),
 ];
 
 /// The native preview host adapters of epic #13. What has been checked of

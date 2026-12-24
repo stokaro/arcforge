@@ -2196,6 +2196,8 @@ mod stuffit;
 #[path = "archive/arj_chm.rs"]
 mod arj_chm;
 
+#[path = "archive/asar.rs"]
+mod asar;
 #[path = "archive/engines.rs"]
 mod engines;
 #[path = "archive/games.rs"]

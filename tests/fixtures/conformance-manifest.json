@@ -4211,6 +4211,105 @@
         {"id": 2, "path": "Il2CppData/Metadata/global-metadata.dat", "kind": "file", "size": 256, "sha256": "40aff2e9d2d8922e47afd4648e6967497158785fbd1da870e7110266bf944880"}
       ],
       "test": "unverified"
+    },
+    {
+      "id": "asar/app",
+      "provider": "asar-rs",
+      "format": "asar",
+      "source": "tests/fixtures/asar/app.asar",
+      "name": "app.asar",
+      "creator": {"name": "@electron/asar", "version": "4.3.4", "generator": "research/asar/make_fixtures.mjs"},
+      "input_sha256": "648d91cd18b8de80d482a351f7fd30e427fe73725291731af2dfa19a17fec33f",
+      "expected_by": {"name": "@electron/asar", "version": "4.3.4"},
+      "test": "verified",
+      "entries": [
+        {"id": 0, "path": "bin", "kind": "directory"},
+        {"id": 1, "path": "bin/run.sh", "kind": "file", "size": 21, "sha256": "105e215a408e079e78b7873c59fe7518f727e9d6ad3672bc5213737f218046c0"},
+        {"id": 2, "path": "empty folder", "kind": "directory"},
+        {"id": 3, "path": "lib", "kind": "directory"},
+        {"id": 4, "path": "lib/copy-of-greet.js", "kind": "file", "size": 44, "sha256": "cfd2ef35b8cd486070aa3962a2095dc81a19d81cc2f604d17ac62a1282a5de9e"},
+        {"id": 5, "path": "lib/deep", "kind": "directory"},
+        {"id": 6, "path": "lib/deep/er", "kind": "directory"},
+        {"id": 7, "path": "lib/deep/er/lines.txt", "kind": "file", "size": 6190, "sha256": "78dd3b1c14ea224650e197d886d781a342bb8655af318a4eae5dab6c5bc9b922"},
+        {"id": 8, "path": "lib/deep/er/up.js", "kind": "symlink"},
+        {"id": 9, "path": "lib/empty.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 10, "path": "lib/greet.js", "kind": "file", "size": 44, "sha256": "cfd2ef35b8cd486070aa3962a2095dc81a19d81cc2f604d17ac62a1282a5de9e"},
+        {"id": 11, "path": "lib/greeting.js", "kind": "symlink"},
+        {"id": 12, "path": "main.js", "kind": "file", "size": 32, "sha256": "b1566a91f1a33a04d23ea42c5ff3b160eecafcf2c697ad178ad7b02ed73b8215"},
+        {"id": 13, "path": "native", "kind": "directory"},
+        {"id": 14, "path": "native/addon.node", "kind": "file", "size": 790, "sha256": "24ddac7d58a70e846a7bfd5d05a9a5146bb3a8d7f910b5167ed9a1ffaab95303"},
+        {"id": 15, "path": "native/data.bin", "kind": "file", "size": 512, "sha256": "d86e386278a71782a283f96aae4f4e7437471abef71136bd2811f98245488d89"},
+        {"id": 16, "path": "package.json", "kind": "file", "size": 54, "sha256": "2c71bab315ba2f7693c478d47b8a2d67fbb50e405b0d95e06af5b7263a5c133b"},
+        {"id": 17, "path": "shortcut", "kind": "symlink"},
+        {"id": 18, "path": "Привет", "kind": "directory"},
+        {"id": 19, "path": "Привет/naïve 文件.txt", "kind": "file", "size": 13, "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"}
+      ]
+    },
+    {
+      "id": "asar/v3.2",
+      "provider": "asar-rs",
+      "format": "asar",
+      "source": "tests/fixtures/asar/v3.2.asar",
+      "name": "v3.2.asar",
+      "creator": {"name": "asar", "version": "3.2.0", "generator": "research/asar/make_fixtures.mjs"},
+      "input_sha256": "f629859ec69165904f5d44a1f345a4d8fa47a4a9e0d216624676b17f52aec58c",
+      "expected_by": {"name": "@electron/asar", "version": "4.3.4"},
+      "test": "verified",
+      "entries": [
+        {"id": 0, "path": "bin", "kind": "directory"},
+        {"id": 1, "path": "bin/run.sh", "kind": "file", "size": 21, "sha256": "105e215a408e079e78b7873c59fe7518f727e9d6ad3672bc5213737f218046c0"},
+        {"id": 2, "path": "empty folder", "kind": "directory"},
+        {"id": 3, "path": "lib", "kind": "directory"},
+        {"id": 4, "path": "lib/copy-of-greet.js", "kind": "file", "size": 44, "sha256": "cfd2ef35b8cd486070aa3962a2095dc81a19d81cc2f604d17ac62a1282a5de9e"},
+        {"id": 5, "path": "lib/deep", "kind": "directory"},
+        {"id": 6, "path": "lib/deep/er", "kind": "directory"},
+        {"id": 7, "path": "lib/deep/er/lines.txt", "kind": "file", "size": 6190, "sha256": "78dd3b1c14ea224650e197d886d781a342bb8655af318a4eae5dab6c5bc9b922"},
+        {"id": 8, "path": "lib/deep/er/up.js", "kind": "symlink"},
+        {"id": 9, "path": "lib/empty.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 10, "path": "lib/greet.js", "kind": "file", "size": 44, "sha256": "cfd2ef35b8cd486070aa3962a2095dc81a19d81cc2f604d17ac62a1282a5de9e"},
+        {"id": 11, "path": "lib/greeting.js", "kind": "symlink"},
+        {"id": 12, "path": "main.js", "kind": "file", "size": 32, "sha256": "b1566a91f1a33a04d23ea42c5ff3b160eecafcf2c697ad178ad7b02ed73b8215"},
+        {"id": 13, "path": "native", "kind": "directory"},
+        {"id": 14, "path": "native/addon.node", "kind": "file", "size": 790, "sha256": "24ddac7d58a70e846a7bfd5d05a9a5146bb3a8d7f910b5167ed9a1ffaab95303"},
+        {"id": 15, "path": "native/data.bin", "kind": "file", "size": 512, "sha256": "d86e386278a71782a283f96aae4f4e7437471abef71136bd2811f98245488d89"},
+        {"id": 16, "path": "package.json", "kind": "file", "size": 54, "sha256": "2c71bab315ba2f7693c478d47b8a2d67fbb50e405b0d95e06af5b7263a5c133b"},
+        {"id": 17, "path": "shortcut", "kind": "symlink"},
+        {"id": 18, "path": "Привет", "kind": "directory"},
+        {"id": 19, "path": "Привет/naïve 文件.txt", "kind": "file", "size": 13, "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"}
+      ]
+    },
+    {
+      "id": "asar/v3.0",
+      "provider": "asar-rs",
+      "format": "asar",
+      "source": "tests/fixtures/asar/v3.0.asar",
+      "name": "v3.0.asar",
+      "creator": {"name": "asar", "version": "3.0.3", "generator": "research/asar/make_fixtures.mjs"},
+      "input_sha256": "145df1a1ca4be5e05f7c15b0b5466c9803ffb31745c6063307d3f2b2856a2c27",
+      "expected_by": {"name": "@electron/asar", "version": "4.3.4"},
+      "test": "unverified",
+      "entries": [
+        {"id": 0, "path": "bin", "kind": "directory"},
+        {"id": 1, "path": "bin/run.sh", "kind": "file", "size": 21, "sha256": "105e215a408e079e78b7873c59fe7518f727e9d6ad3672bc5213737f218046c0"},
+        {"id": 2, "path": "empty folder", "kind": "directory"},
+        {"id": 3, "path": "lib", "kind": "directory"},
+        {"id": 4, "path": "lib/copy-of-greet.js", "kind": "file", "size": 44, "sha256": "cfd2ef35b8cd486070aa3962a2095dc81a19d81cc2f604d17ac62a1282a5de9e"},
+        {"id": 5, "path": "lib/deep", "kind": "directory"},
+        {"id": 6, "path": "lib/deep/er", "kind": "directory"},
+        {"id": 7, "path": "lib/deep/er/lines.txt", "kind": "file", "size": 6190, "sha256": "78dd3b1c14ea224650e197d886d781a342bb8655af318a4eae5dab6c5bc9b922"},
+        {"id": 8, "path": "lib/deep/er/up.js", "kind": "symlink"},
+        {"id": 9, "path": "lib/empty.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 10, "path": "lib/greet.js", "kind": "file", "size": 44, "sha256": "cfd2ef35b8cd486070aa3962a2095dc81a19d81cc2f604d17ac62a1282a5de9e"},
+        {"id": 11, "path": "lib/greeting.js", "kind": "symlink"},
+        {"id": 12, "path": "main.js", "kind": "file", "size": 32, "sha256": "b1566a91f1a33a04d23ea42c5ff3b160eecafcf2c697ad178ad7b02ed73b8215"},
+        {"id": 13, "path": "native", "kind": "directory"},
+        {"id": 14, "path": "native/addon.node", "kind": "file", "size": 790, "sha256": "24ddac7d58a70e846a7bfd5d05a9a5146bb3a8d7f910b5167ed9a1ffaab95303"},
+        {"id": 15, "path": "native/data.bin", "kind": "file", "size": 512, "sha256": "d86e386278a71782a283f96aae4f4e7437471abef71136bd2811f98245488d89"},
+        {"id": 16, "path": "package.json", "kind": "file", "size": 54, "sha256": "2c71bab315ba2f7693c478d47b8a2d67fbb50e405b0d95e06af5b7263a5c133b"},
+        {"id": 17, "path": "shortcut", "kind": "symlink"},
+        {"id": 18, "path": "Привет", "kind": "directory"},
+        {"id": 19, "path": "Привет/naïve 文件.txt", "kind": "file", "size": 13, "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"}
+      ]
     }
   ],
   "negative": [
@@ -5836,6 +5935,56 @@
       "mutation": [{"set": {"offset": 20, "hex": "06000000"}}],
       "expect": {"operation": "read_stream", "error": "unsupported", "listed": 4, "fails": ["art/pixels.tga", "data/big.bin", "sound/tone.wav", "text/readme.txt"]},
       "note": "The header says that the files are beside the PCK. They are listed and refused by name."
+    },
+    {
+      "id": "asar/app/truncated",
+      "category": "truncated",
+      "from": "asar/app",
+      "mutation": [{"truncate": 10000}],
+      "expect": {"operation": "test", "test": "damaged", "listed": 20, "fails": ["native/data.bin", "package.json", "Привет/naïve 文件.txt"]},
+      "note": "Cut inside the data. Everything is listed. The files behind the cut are named."
+    },
+    {
+      "id": "asar/app/corrupt_header",
+      "category": "corrupt_header",
+      "from": "asar/app",
+      "mutation": [{"set": {"offset": 17, "hex": "78"}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The first name in the list has no quotes, so the list is no JSON."
+    },
+    {
+      "id": "asar/app/path_traversal",
+      "category": "path_traversal",
+      "from": "asar/app",
+      "mutation": [{"replace": {"from": "\"main.js\":{", "to": "\"../x.js\":{", "count": 1}}],
+      "expect": {"operation": "raw_extract", "error": "unsafe_entry_path"},
+      "note": "main.js is renamed ../x.js."
+    },
+    {
+      "id": "asar/app/oversized_entry",
+      "category": "oversized_entry",
+      "from": "asar/app",
+      "max_entry_bytes": 10,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 10 bytes per entry."
+    },
+    {
+      "id": "asar/app/duplicate_name",
+      "category": "duplicate_name",
+      "from": "asar/app",
+      "mutation": [{"replace": {"from": "\"empty.txt\":", "to": "\"greet.js\" :", "count": 1}}],
+      "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 20},
+      "note": "lib/empty.txt is renamed lib/greet.js; both are listed."
+    },
+    {
+      "id": "asar/app/missing_volume",
+      "category": "missing_volume",
+      "from": "asar/app",
+      "source": "tests/fixtures/asar/unpacked.asar",
+      "source_sha256": "a8ce2efcb0cccfd7925f3e93f71cd4f3e9f14857531c6b503ec0b6c4772778d8",
+      "name": "unpacked.asar",
+      "expect": {"operation": "read_stream", "error": "unsupported", "listed": 20, "fails": ["native/addon.node", "native/data.bin"]},
+      "note": "The folder unpacked.asar.unpacked is not beside the archive. Its two files are named with the reason and the others are read."
     }
   ],
   "not_applicable": [
@@ -5873,7 +6022,9 @@
     {"provider": "chm-rs", "category": "wrong_password", "reason": "CHM has no encryption."},
     {"provider": "chm-rs", "category": "missing_volume", "reason": "CHM has no volumes. ZIP, TAR and AR exercise shared numbered split detection."},
     {"provider": "installshield-rs", "category": "wrong_password", "reason": "No password is known in the InstallShield files that ArcForge reads."},
-    {"provider": "game-archives-rs", "category": "wrong_password", "reason": "No password is known in the game archives that ArcForge reads."}
+    {"provider": "game-archives-rs", "category": "wrong_password", "reason": "No password is known in the game archives that ArcForge reads."},
+    {"provider": "asar-rs", "category": "wrong_password", "reason": "ASAR has no encryption."},
+    {"provider": "asar-rs", "category": "unsupported_method", "reason": "ASAR has no compression."}
   ],
   "writes": [
     {"id": "zip/manifest-inputs/create", "provider": "zip-rs", "format": "zip", "operation": "create", "create": {"writer": "zip"}, "readers": ["python:zipfile"]},
