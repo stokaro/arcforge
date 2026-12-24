@@ -26,6 +26,9 @@ Open**, by dropping it on the window, or in the CLI.
   `IPM_SUBTREE` of the mailbox. A folder that
   Outlook does not show, such as an old Deleted Items, is under
   `Other folders` if it holds messages.
+- **Messages that were removed for good** are not listed, although the file can
+  still have their data. What is in the Deleted Items folder is listed like
+  every other message.
 - **A message** is a folder `0001 Subject`. The number is its place in the
   folder and has at least four digits. The subject is cut at 80 bytes.
 - **In a message:**

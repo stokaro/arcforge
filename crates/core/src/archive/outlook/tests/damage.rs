@@ -294,6 +294,30 @@ fn a_folder_inside_itself_is_listed_once() {
 }
 
 #[test]
+fn a_message_that_a_list_repeats_is_shown_and_counted_once() {
+    let mut patch = Patch::of("rich.pst");
+    let ids = patch.messages("Rich");
+    let table = patch.table(patch.folder("Rich"), MESSAGES_OF);
+    patch.change(table.data, |table| {
+        let (first, second) = (ids[0].to_le_bytes(), ids[1].to_le_bytes());
+        while let Some(at) = table.windows(4).position(|id| *id == second) {
+            table[at..at + 4].copy_from_slice(&first);
+        }
+    });
+    let (_folder, snapshot) = patch.open();
+    let shown = names(&snapshot);
+    assert!(shown.contains(&"Rich/0001 Only RTF/Message.rtf".into()));
+    assert!(shown.contains(&"Rich/0002 Text inside/Message.rtf".into()));
+    assert!(!shown.iter().any(|name| name.contains("HTML inside")));
+    let folder = entry(&snapshot, "Rich").id;
+    for entry in [None, Some(folder)] {
+        assert_eq!(detail(&snapshot, entry, "Items").as_deref(), Some("5"));
+    }
+    let warning = &snapshot.warnings[0];
+    assert!(warning.contains("repeats 1 of its items"), "{warning}");
+}
+
+#[test]
 fn a_damaged_list_of_messages_leaves_the_other_folders() {
     let mut patch = Patch::new();
     let table = patch.table(patch.folder("Calendar"), MESSAGES_OF);

@@ -607,7 +607,7 @@ impl<'a, 'b> Walk<'a, 'b> {
             };
             let messages = table_of(&mut self.db, id, MESSAGES_OF);
             match known(table(messages, tag::MESSAGES))? {
-                Ok(messages) => folder.messages = messages,
+                Ok(messages) => folder.messages = self.once(id, messages),
                 Err(reason) => folder.problems.push(Lost {
                     name: "Unreadable messages".into(),
                     id: id & !0x1f | MESSAGES_OF,
@@ -671,15 +671,25 @@ impl<'a, 'b> Walk<'a, 'b> {
         Ok(())
     }
 
+    /// The messages of a folder without those that its list repeats.
+    fn once(&mut self, folder: u32, mut messages: Vec<u32>) -> Vec<u32> {
+        let whole = messages.len();
+        let mut seen = HashSet::with_capacity(whole);
+        messages.retain(|&id| seen.insert(id));
+        let repeated = whole - messages.len();
+        if repeated > 0 {
+            self.warn(format!(
+                "The list of the folder {folder:#x} repeats {repeated} of its items. Each is shown once."
+            ));
+        }
+        messages
+    }
+
     fn messages(&mut self, folder: Option<u32>, ids: Vec<u32>) -> Result<(), ArchiveError> {
         let width = ids.len().to_string().len().max(4);
-        let mut seen = HashSet::with_capacity(ids.len());
+        self.store.messages += ids.len() as u64;
         for (index, id) in ids.into_iter().enumerate() {
-            self.store.messages += 1;
             let number = index + 1;
-            if !seen.insert(id) {
-                continue;
-            }
             let opened = node(&mut self.db, id)
                 .and_then(|node| Ok((node, Properties::open(&mut self.db, node)?)));
             match known(opened)? {

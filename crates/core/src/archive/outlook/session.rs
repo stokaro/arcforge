@@ -391,7 +391,11 @@ impl MemberFormat for Store {
     }
 
     fn unlisted(&self) -> Option<String> {
-        Some("the settings, search folders and deleted items of the store are not listed".into())
+        Some(
+            "messages that were removed for good are not listed, although the file can still have \
+             their data; neither are the settings and search folders of the mailbox"
+                .into(),
+        )
     }
 }
 
