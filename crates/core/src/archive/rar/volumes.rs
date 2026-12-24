@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
-use rars::extract_engine::{VolumeSelection, VolumeSet as RarsVolumeSet, walk_selected_volumes};
+use rars::extract_engine::{VolumeSet as RarsVolumeSet, walk_selected_volumes};
 use rars::volume_order::VolumeOrder;
 use rars::{
     Archive, ArchiveFamily, ArchiveMember, ArchiveReadOptions, ArchiveReader, ErrorKind,
@@ -1213,10 +1213,7 @@ pub(super) fn walk_set(
     walk_selected_volumes(
         RarsVolumeSet::Opened(&run),
         options,
-        &VolumeSelection {
-            members: &selection,
-            last_volume: None,
-        },
+        &selection,
         &mut |index, meta| {
             let logical = index + offset;
             if members.get(logical).map(|member| &member.meta.name) != Some(&meta.name) {

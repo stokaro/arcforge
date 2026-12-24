@@ -22,7 +22,7 @@ const FORK_HOST: &str = "git+https://github.com/stokaro/";
 const PREFIX: &str = "arcforge-";
 /// Copies that are known to be behind, by the start of their place, and the
 /// issue that brings them up to date. They do not fail the command.
-const PLANNED: [(&str, u32); 1] = [("stokaro/rars", 1004)];
+const PLANNED: &[(&str, u32)] = &[];
 
 /// A changed copy, by the name and version of the release it is based on.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -52,7 +52,7 @@ pub fn run(root: &Path) -> Result<()> {
         );
         if number(&fork.base) >= number(&newest) {
             println!("current  {line}");
-        } else if let Some(issue) = planned_in(&fork.place) {
+        } else if let Some(issue) = planned_in(PLANNED, &fork.place) {
             println!("planned  {line}, #{issue}");
             planned.insert(issue);
         } else {
@@ -78,8 +78,8 @@ pub fn run(root: &Path) -> Result<()> {
     .into())
 }
 
-fn planned_in(place: &str) -> Option<u32> {
-    PLANNED
+fn planned_in(planned: &[(&str, u32)], place: &str) -> Option<u32> {
+    planned
         .iter()
         .find(|(start, _)| place.starts_with(start))
         .map(|&(_, issue)| issue)
@@ -226,8 +226,10 @@ mod tests {
 
     #[test]
     fn a_planned_update_covers_its_place_only() {
-        assert_eq!(planned_in("stokaro/rars"), Some(1004));
-        assert_eq!(planned_in("vendor/zip"), None);
+        let planned = [("vendor/pdf/", 7)];
+        assert_eq!(planned_in(&planned, "vendor/pdf/fonts"), Some(7));
+        assert_eq!(planned_in(&planned, "vendor/pdfs"), None);
+        assert_eq!(planned_in(&planned, "stokaro/rars"), None);
     }
 
     #[test]
@@ -240,7 +242,7 @@ mod tests {
     #[test]
     fn git_forks_go_by_the_upstream_name() {
         let metadata = serde_json::json!({"packages": [
-            {"name": "arcforge-rars", "version": "0.13.3+arcforge",
+            {"name": "arcforge-rars", "version": "0.13.6+arcforge",
              "source": "git+https://github.com/stokaro/rars?rev=62dd#62dd"},
             {"name": "serde", "version": "1.0.0",
              "source": "registry+https://github.com/rust-lang/crates.io-index"},
@@ -250,7 +252,7 @@ mod tests {
             from_git(&metadata).unwrap(),
             [Fork {
                 upstream: "rars".into(),
-                base: "0.13.3+arcforge".into(),
+                base: "0.13.6+arcforge".into(),
                 place: "stokaro/rars".into(),
             }]
         );

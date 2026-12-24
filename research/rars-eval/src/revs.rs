@@ -3,7 +3,7 @@
 //! Official RAR makes a volume set with recovery volumes. Each scenario
 //! damages or deletes volumes in its own copy; then rars reads the set,
 //! rebuilds it from the recovery volumes (`rar50::repair_rev5_volumes_to`,
-//! `rar15_40::repair_rev3_volumes_to`), and UnRAR tests what rars rebuilt.
+//! `VolumeRepair` for RAR 4), and UnRAR tests what rars rebuilt.
 //! UnRAR's and RAR's own reconstruction run on separate copies. rars writes
 //! no recovery volumes: it writes the volume set, official RAR adds recovery
 //! volumes to it, and rars rebuilds a deleted volume of that set.
@@ -309,36 +309,31 @@ fn rars_rebuild_rev5(set: &Set, names: &[String], out: &Path) -> Result<(bool, S
 /// leaves out a damaged recovery volume and rebuilds a damaged data volume.
 fn rars_rebuild_rev3(set: &Set, names: &[String], out: &Path) -> Result<(bool, String)> {
     fresh_dir(out)?;
-    let mut notes = Vec::new();
-    let files: Vec<(&PathBuf, Vec<u8>)> = set
-        .recovery
-        .iter()
-        .map(|path| Ok((path, fs::read(path)?)))
-        .collect::<Result<_>>()?;
-    let mut recovery = Vec::new();
-    for (path, bytes) in &files {
-        match rars::rar15_40::Rev3Volume::parse(bytes) {
-            Ok(volume) => recovery.push(volume),
-            Err(error) => notes.push(format!(
-                "{} refused: {}",
-                file_name(path),
-                read::describe(&error)
-            )),
+    let mut repair = rars::VolumeRepair::new();
+    let files: Vec<&PathBuf> = set.volumes.iter().chain(&set.recovery).collect();
+    for path in &files {
+        if let Err(error) = repair.add(Some(path), fs::read(path)?) {
+            return Ok((false, read::describe(&error)));
         }
     }
-    let present: BTreeMap<usize, Vec<u8>> = set
-        .volumes
+    let mut notes: Vec<String> = repair
+        .damaged_recovery()
         .iter()
-        .filter_map(|path| Some((part_number(path)? - 1, fs::read(path).ok()?)))
+        .map(|(index, error)| {
+            format!(
+                "{} refused: {}",
+                file_name(files[*index]),
+                read::describe(error)
+            )
+        })
         .collect();
-    let data: Vec<Option<&[u8]>> = (0..names.len())
-        .map(|index| present.get(&index).map(Vec::as_slice))
-        .collect();
-    let result =
-        rars::rar15_40::repair_rev3_volumes_to(&data, &recovery, u64::MAX, |index, bytes| {
-            fs::write(out.join(&names[index]), bytes)?;
-            Ok(())
-        });
+    let result = repair.repair_to(|volume| {
+        let Some(name) = names.get(volume.index) else {
+            return Err(rars::Error::InvalidArgument("a volume past the set's last"));
+        };
+        fs::write(out.join(name), volume.data)?;
+        Ok(())
+    });
     Ok(match result {
         Ok(()) => (true, notes.join("; ")),
         Err(error) => {

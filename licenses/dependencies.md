@@ -21,7 +21,7 @@ Regeneration: [README.md](README.md). Snapshot: [dependencies.lock.json](depende
 
 ## 1. Apache License 2.0 (Apache-2.0)
 
-Applies to: `arcforge-rars@0.13.3+arcforge`.
+Applies to: `arcforge-rars@0.13.6+arcforge`.
 
 ````text
 
