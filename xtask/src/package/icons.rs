@@ -1,7 +1,7 @@
 //! Brand files and the document types whose icons the operating system uses.
 use std::collections::BTreeSet;
 
-use super::quicklook::{CONTENT_TYPES, UNPACKER_CONTENT_TYPES};
+use super::quicklook::{CONTENT_TYPES, OPEN_ONLY_TYPES, UNPACKER_CONTENT_TYPES};
 use super::{DOLPHIN_ARCHIVE_MENU, DOLPHIN_FOLDER_MENU, DOLPHIN_SERVICE_MENU};
 use crate::variant::Variant;
 
@@ -16,12 +16,12 @@ const GROUPS: &str = include_str!("../../../assets/brand/documents.txt");
 /// the same artwork. Choose from the extension's existing type list so adding
 /// an icon cannot claim a new type or broaden the viewer's file access.
 pub(super) fn mac_documents(variant: Variant) -> impl Iterator<Item = (&'static str, String)> {
-    let types: &[&str] = if variant.has_quick_look_extension() {
-        &CONTENT_TYPES
+    let types = if variant.has_quick_look_extension() {
+        [&CONTENT_TYPES[..], &OPEN_ONLY_TYPES].concat()
     } else {
-        &UNPACKER_CONTENT_TYPES
+        UNPACKER_CONTENT_TYPES.to_vec()
     };
-    types.iter().map(|&uti| {
+    types.into_iter().map(|uti| {
         let extension = MAC
             .lines()
             .filter_map(|line| line.split_once(' '))

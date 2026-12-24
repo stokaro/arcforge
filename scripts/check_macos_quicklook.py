@@ -1242,11 +1242,18 @@ def reselect(fixtures: Path, output: Path, helper: Path | None, options, version
     return result
 
 
+# Files of the shared corpus whose types few other apps offer to open.
+OPEN_WITH = [
+    "Japanese Names.lzh", "Damaged Member.lha", "Old Backup.arj", "Sources.sit", "Resume.hqx",
+    "Drivers.cab", "Backup.wim",
+]
+
+
 def open_with_files(probe: Path, paths: list[Path]) -> dict:
     """Ask Launch Services about the files themselves, including the default app."""
     result = json.loads(run(probe, "files", *paths).stdout)
     if result.get("status") != "observed" or set(result.get("files", {})) != {p.name for p in paths}:
-        raise RuntimeError("Launch Services did not report both LHA extensions.")
+        raise RuntimeError("Launch Services did not report every file.")
     return result["files"]
 
 
@@ -1438,11 +1445,16 @@ def check(options, source: Path, output: Path) -> dict:
         shared = fixtures / "Corpus"
         if options.corpus:
             corpus.write(shared)
-            # Check both spellings through NSWorkspace before any explicit registration.
+            # Ask through NSWorkspace before any explicit registration.
             probe = scratch / "file-handlers"
             run("xcrun", "swiftc", ROOT / "scripts/macos_install_probe.swift", "-o", probe, timeout=600)
-            lha_files = [shared / "Japanese Names.lzh", shared / "Damaged Member.lha"]
-            old_handlers = open_with_files(probe, lha_files)
+            offered = [shared / name for name in OPEN_WITH]
+            # Any file with this suffix has the MacBinary type, which Open With
+            # offers and Quick Look leaves alone.
+            firmware = scratch / "firmware.bin"
+            firmware.write_bytes(b"not MacBinary")
+            offered.append(firmware)
+            old_handlers = open_with_files(probe, offered)
         before = corpus.digests(fixtures)
         helper = build_helper(scratch)
         report["capture_helper"] = "scripts/capture_macos_window.swift" if helper else None
@@ -1455,8 +1467,8 @@ def check(options, source: Path, output: Path) -> dict:
             run("pluginkit", "-e", "use", "-i", BUNDLE_ID)
             time.sleep(2)
             if options.corpus:
-                handlers = open_with_files(probe, lha_files)
-                report["lha_open_with"] = {
+                handlers = open_with_files(probe, offered)
+                report["open_with"] = {
                     "before": old_handlers, "after": handlers,
                     "problems": open_with_problems(old_handlers, handlers, installed),
                 }
@@ -1650,9 +1662,9 @@ def main() -> int:
         if "passed" in scene.get("finder", {}) and not scene["finder"]["passed"]
     ]
     differing = [scene["fixture"] for scene in report.get("corpus", []) if not scene["passed"]]
-    handler_problems = report.get("lha_open_with", {}).get("problems", [])
+    handler_problems = report.get("open_with", {}).get("problems", [])
     for problem in handler_problems:
-        print(f"LHA: {problem}", file=sys.stderr)
+        print(f"Open With: {problem}", file=sys.stderr)
     for scene in report.get("corpus", []):
         if not scene["passed"]:
             print(

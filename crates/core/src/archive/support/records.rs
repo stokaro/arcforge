@@ -3298,7 +3298,7 @@ pub const RECORDS: &[FormatRecord] = &[
         matrix_row: MATRIX_ROWS[11],
         further_matrix_rows: &[],
         aliases: &[],
-        extensions: &["lzh", "lha", "pma"],
+        extensions: &["lzh", "lha", "lzs", "pma"],
         provider: Some(LHA_PROVIDER),
         operations: &[
             offered(
@@ -5099,7 +5099,13 @@ pub const PREVIEW_HOSTS: &[PreviewHostRecord] = &[
             "deb",
             "rpm",
             "pkg",
+            "cab",
+            "wim",
             "lha",
+            "arj",
+            "chm",
+            "binhex",
+            "stuffit",
         ],
         evidence: None,
         pending: &[],

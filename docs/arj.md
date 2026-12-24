@@ -4,7 +4,8 @@ ARJ was a common archive format on MS-DOS in the 1990s. ArcForge opens `.arj`
 archives without another program
 ([#994](https://github.com/stokaro/arcforge/issues/994)). The desktop and the
 CLI use the same read-only `arj-rs` provider. It works the same on macOS,
-Windows and Linux.
+Windows and Linux. The file managers offer ArcForge for `.arj` files, and Quick
+Look and the Explorer preview pane show what is in them.
 
 An archive is recognized by its main header: the signature `60 EA` at the
 start, a size the format allows, and the right CRC-32. The two bytes alone

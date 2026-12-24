@@ -35,7 +35,7 @@ host may have only a stream and no permission to create a copy or run a tool.
 - Opening checks every member's size and CRC-16. Test decodes the chosen
   members again. Each operation has its own read budget and cancellation
   token. A failed operation cannot finish as a verified stream.
-- Finder can offer ArcForge in Open With for `.lzh`, `.lha` and `.pma`. The
+- Finder can offer ArcForge in Open With for `.lzh`, `.lha`, `.lzs` and `.pma`. The
   app imports the existing type as an alternate viewer. The Quick Look
   extension and Explorer preview handler use the same reader and
   [preview cases](../../tests/fixtures/native-preview-corpus.json).

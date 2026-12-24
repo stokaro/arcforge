@@ -26,5 +26,11 @@ cpio application/x-cpio
 cpio application/x-cpio-compressed
 xar application/x-xar
 lha application/x-lha
+arj application/x-arj
+chm application/vnd.ms-htmlhelp
+chm application/x-chm
+sit application/x-stuffit
+hqx application/mac-binhex40
+macbin application/x-macbinary
 cab application/vnd.ms-cab-compressed
 wim application/x-ms-wim

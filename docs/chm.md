@@ -5,7 +5,9 @@ pages, pictures, style sheets and scripts. ArcForge opens it as a list of
 those files
 ([#995](https://github.com/stokaro/arcforge/issues/995)). The desktop and the
 CLI use the same read-only `chm-rs` provider. It works the same on macOS,
-Windows and Linux.
+Windows and Linux. The file managers offer ArcForge for `.chm` files and leave
+the default program as it is. Quick Look and the Explorer preview pane list what
+is in them.
 
 A file is recognized by the signature `ITSF` at the start and a version
 number after it, whatever its name. ArcForge reads version 3. It also reads

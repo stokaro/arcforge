@@ -5,7 +5,8 @@ hold folders and files with both forks, the type, the creator and the Finder
 flags. ArcForge opens them read-only
 ([#993](https://github.com/stokaro/arcforge/issues/993)). The desktop and the
 CLI use the same `stuffit-rs` provider. It needs no other program and works
-the same on macOS, Windows and Linux.
+the same on macOS, Windows and Linux. The file managers offer ArcForge for
+`.sit` files, and Quick Look and the Explorer preview pane show what is in them.
 
 | Archive of | Recognized by |
 | --- | --- |

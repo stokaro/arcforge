@@ -42,12 +42,13 @@ const APP_STORE_ENTITLEMENTS: [(&str, &str); 2] = [
         include_str!("../../../release/app-store/ArcForge.entitlements"),
     ),
 ];
-/// Every type of a format the core opens by path. The first fifteen are
+/// Every type that the previews and the index claim. The first eighteen are
 /// declared by macOS itself (checked with `mdls -name kMDItemContentType`
-/// on macOS 27.2); the app imports the rest, see [`IMPORTED_TYPES`]. A
-/// static library, `.a`, has no type in macOS, and ArcForge does not give
-/// it one: it opens by content from the open panel.
-pub(crate) const CONTENT_TYPES: [&str; 25] = [
+/// on macOS 27.2; StuffIt, BinHex and CAB on macOS 12, 15 and 27.3 too).
+/// The app imports the rest, see [`IMPORTED_TYPES`]. A static library, `.a`,
+/// has no type in macOS, and ArcForge does not give it one: it opens by
+/// content from the open panel.
+pub(crate) const CONTENT_TYPES: [&str; 31] = [
     "public.zip-archive",
     "com.pkware.zip-archive",
     "org.7-zip.7-zip-archive",
@@ -63,6 +64,9 @@ pub(crate) const CONTENT_TYPES: [&str; 25] = [
     "com.apple.bom-compressed-cpio",
     "com.apple.xar-archive",
     "com.apple.installer-package-archive",
+    "com.stuffit.archive.sit",
+    "com.apple.binhex-archive",
+    "com.microsoft.cab",
     "com.rarlab.rar-archive",
     "com.facebook.zst-archive",
     "com.facebook.tar-zst-archive",
@@ -73,6 +77,27 @@ pub(crate) const CONTENT_TYPES: [&str; 25] = [
     "com.redhat.rpm-archive",
     "org.debian.deb-archive",
     "org.7-zip.lha-archive",
+    "org.7-zip.arj-archive",
+    "com.microsoft.chm-archive",
+    "com.microsoft.wim-archive",
+];
+
+/// Types that Open With offers and that no preview or index claims.
+///
+/// - macOS gives the MacBinary type to every `.bin` file, and most of those
+///   are something else, such as firmware. AppleSingle is left out
+///   altogether: its `.as` is far more often ActionScript.
+/// - A disk image can hold a whole system. Quick Look and Spotlight would
+///   read it whenever somebody selects or copies one.
+pub(crate) const OPEN_ONLY_TYPES: [&str; 8] = [
+    "com.apple.macbinary-archive",
+    "public.iso-image",
+    "com.apple.disk-image-udif",
+    "com.vmware.foreign.vhd",
+    "com.vmware.vm-disk",
+    "com.microsoft.vhdx-image",
+    "org.virtualbox.vdi-image",
+    "org.qemu.qcow2-image",
 ];
 
 /// Types macOS 27.2 does not declare: their extensions get a dynamic type,
@@ -80,10 +105,11 @@ pub(crate) const CONTENT_TYPES: [&str; 25] = [
 /// stay owned by their formats. RAR, Zstandard and Brotli use the
 /// identifiers other archive apps import. Neither `.taz` nor `.tlz` is
 /// declared: `.tar.Z` and `.tar.lz` take the type of their last suffix.
-/// The RPM, Debian package and LHA types are the identifiers other archive apps
-/// import.
+/// The RPM, Debian package, LHA, ARJ, CHM, VHD and VMDK types are the
+/// identifiers other apps declare. For WIM, VHDX, VDI and QCOW2 every app
+/// has its own.
 /// (identifier, description, extensions, MIME type)
-pub(crate) const IMPORTED_TYPES: [(&str, &str, &[&str], Option<&str>); 10] = [
+pub(crate) const IMPORTED_TYPES: [(&str, &str, &[&str], Option<&str>); 18] = [
     (
         "com.rarlab.rar-archive",
         "RAR Archive",
@@ -131,8 +157,56 @@ pub(crate) const IMPORTED_TYPES: [(&str, &str, &[&str], Option<&str>); 10] = [
     (
         "org.7-zip.lha-archive",
         "LHA Archive",
-        &["lzh", "lha", "pma"],
+        &["lzh", "lha", "lzs", "pma"],
         Some("application/x-lzh-compressed"),
+    ),
+    (
+        "org.7-zip.arj-archive",
+        "ARJ Archive",
+        &["arj"],
+        Some("application/x-arj"),
+    ),
+    (
+        "com.microsoft.chm-archive",
+        "CHM Help File",
+        &["chm"],
+        Some("application/vnd.ms-htmlhelp"),
+    ),
+    (
+        "com.microsoft.wim-archive",
+        "Windows Image",
+        &["wim", "swm", "esd"],
+        Some("application/x-ms-wim"),
+    ),
+    (
+        "com.vmware.foreign.vhd",
+        "VHD Disk Image",
+        &["vhd"],
+        Some("application/x-vhd-disk"),
+    ),
+    (
+        "com.vmware.vm-disk",
+        "VMDK Disk Image",
+        &["vmdk"],
+        Some("application/x-vmdk-disk"),
+    ),
+    (
+        "com.microsoft.vhdx-image",
+        "VHDX Disk Image",
+        &["vhdx"],
+        Some("application/x-vhdx-disk"),
+    ),
+    (
+        "org.virtualbox.vdi-image",
+        "VDI Disk Image",
+        &["vdi"],
+        Some("application/x-vdi-disk"),
+    ),
+    (
+        "org.qemu.qcow2-image",
+        "QCOW2 Disk Image",
+        &["qcow2"],
+        Some("application/x-qemu-disk"),
     ),
 ];
 
@@ -147,8 +221,8 @@ pub(crate) const UNPACKER_CONTENT_TYPES: [&str; 4] = [
 ];
 
 /// The app's `CFBundleDocumentTypes` entry: ArcForge opens every type it
-/// previews, so it is offered in Finder's Open With menu, at the
-/// `Alternate` rank. Launch Services never prefers an `Alternate` handler
+/// previews and those of [`OPEN_ONLY_TYPES`], so it is offered in Finder's
+/// Open With menu, at the `Alternate` rank. Launch Services never prefers an `Alternate` handler
 /// to an app that claims a type at `Default` or `Owner`, such as Archive
 /// Utility, so installing ArcForge leaves those defaults as they were. See
 /// docs/decisions/macos-dmg.md. ArcForge Unpacker Free declares only its
@@ -162,8 +236,13 @@ pub(crate) fn document_types_plist(variant: Variant) -> String {
     let entries: String = super::icons::mac_documents(variant)
         .map(|(uti, icon)| {
             let name = icon.trim_start_matches("ArcForge-").trim_end_matches(".icns");
+            let kind = match name {
+                "ISO" | "DMG" | "VHD" | "VHDX" | "VMDK" | "VDI" | "QCOW2" => "Disk Image",
+                "CHM" | "HQX" | "MACBIN" => "File",
+                _ => "Archive",
+            };
             format!(
-                "<dict><key>CFBundleTypeName</key><string>{name} Archive</string><key>CFBundleTypeRole</key><string>{role}</string><key>LSHandlerRank</key><string>Alternate</string><key>CFBundleTypeIconFile</key><string>{icon}</string><key>LSItemContentTypes</key><array><string>{uti}</string></array></dict>"
+                "<dict><key>CFBundleTypeName</key><string>{name} {kind}</string><key>CFBundleTypeRole</key><string>{role}</string><key>LSHandlerRank</key><string>Alternate</string><key>CFBundleTypeIconFile</key><string>{icon}</string><key>LSItemContentTypes</key><array><string>{uti}</string></array></dict>"
             )
         })
         .collect();
@@ -644,7 +723,7 @@ mod tests {
                 .find(|s| s.starts_with(id))
                 .unwrap();
             let tags = declaration.split("</dict>").next().unwrap();
-            for suffix in ["lzh", "lha", "pma"] {
+            for suffix in ["lzh", "lha", "lzs", "pma"] {
                 assert!(tags.contains(&format!("<string>{suffix}</string>")));
             }
             assert!(document_types_plist(variant).contains(id));
@@ -664,8 +743,8 @@ mod tests {
         );
         for (identifier, _, extensions, _) in IMPORTED_TYPES {
             assert!(
-                CONTENT_TYPES.contains(&identifier),
-                "{identifier} is previewed"
+                CONTENT_TYPES.contains(&identifier) || OPEN_ONLY_TYPES.contains(&identifier),
+                "{identifier} is declared"
             );
             assert!(app.contains(&format!("<string>{identifier}</string>")));
             for extension in extensions {
@@ -686,10 +765,10 @@ mod tests {
         ] {
             let app = crate::package::macos_bundle_info_plist(variant, "11.0");
             let types = document_types_plist(variant);
-            let accepted: &[&str] = if variant == Variant::UnpackerFree {
-                &UNPACKER_CONTENT_TYPES
+            let accepted = if variant == Variant::UnpackerFree {
+                UNPACKER_CONTENT_TYPES.to_vec()
             } else {
-                &CONTENT_TYPES
+                [&CONTENT_TYPES[..], &OPEN_ONLY_TYPES].concat()
             };
             assert_eq!(app.matches("<key>CFBundleDocumentTypes</key>").count(), 1);
             assert!(app.contains(&types));
