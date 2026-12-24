@@ -1,3 +1,4 @@
+mod fonts;
 mod meter;
 mod raster;
 
@@ -588,12 +589,110 @@ mod tests {
         )
     }
 
+    /// A page that shows `texts`, one below the other, with these fonts.
+    fn page_with_text(texts: &[(&str, String)]) -> egui::ColorImage {
+        let (mut operators, mut fonts) = (String::new(), String::new());
+        for (index, (text, font)) in texts.iter().enumerate() {
+            let y = 340 - 60 * index;
+            operators += &format!("BT /F{index} 40 Tf 10 {y} Td {text} Tj ET ");
+            fonts += &format!("/F{index} {font} ");
+        }
+        let resources = format!("/Font << {fonts} >>");
+        let unicode = b"1 begincodespacerange <0000> <FFFF> endcodespacerange \
+                        2 beginbfchar <0010> <00AD> <0101> <0041> endbfchar";
+        render(page_with_operators(
+            &operators,
+            &resources,
+            &[stream("", unicode)],
+        ))
+        .unwrap()
+    }
+
+    /// A font that the PDF does not contain, with a glyph number for each two bytes of the text.
+    fn numbered_font(name: &str, entries: &str) -> String {
+        format!(
+            "<< /Type /Font /Subtype /Type0 /BaseFont /{name} /Encoding /Identity-H {entries} \
+             /DescendantFonts [<< /Type /Font /Subtype /CIDFontType2 /BaseFont /{name} /DW 900 \
+             /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> >>] >>"
+        )
+    }
+
+    /// A standard font, with the same distance between the characters.
+    fn named_font(name: &str) -> String {
+        let widths = "900 ".repeat(256);
+        format!(
+            "<< /Type /Font /Subtype /Type1 /BaseFont /{name} /Encoding /WinAnsiEncoding \
+             /FirstChar 0 /LastChar 255 /Widths [{widths}] >>"
+        )
+    }
+
+    #[test]
+    fn a_missing_font_shows_the_right_characters_for_its_numbers() {
+        // A z “ ” Á ó € -
+        let numbers = "<0024005D00B300B400C8007900BC0010>";
+        let names = r"(Az\223\224\301\363\200-)";
+        for (missing, standard) in [
+            ("ArialMT", "Helvetica"),
+            ("Arial,Bold", "Helvetica-Bold"),
+            ("ABCDEF+Arial-BoldItalicMT", "Helvetica-BoldOblique"),
+            ("TimesNewRomanPSMT", "Times-Roman"),
+            ("Times#20New#20Roman,Italic", "Times-Italic"),
+            ("CourierNewPS-BoldMT", "Courier-Bold"),
+            ("Verdana", "Helvetica"),
+        ] {
+            let shown = page_with_text(&[(numbers, numbered_font(missing, ""))]);
+            assert!(shown != page_with_text(&[]), "{missing}");
+            assert!(
+                shown == page_with_text(&[(names, named_font(standard))]),
+                "{missing}"
+            );
+        }
+
+        // The PDF says that glyph 16 is a soft hyphen, which the standard fonts do not have.
+        let arial = numbered_font("ArialMT", "/ToUnicode 5 0 R");
+        assert!(
+            page_with_text(&[("<0010>", arial)])
+                == page_with_text(&[("(-)", named_font("Helvetica"))])
+        );
+    }
+
+    #[test]
+    fn a_missing_font_shows_nothing_for_numbers_without_a_known_character() {
+        let blank = page_with_text(&[]);
+        for (font, numbers) in [
+            ("Calibri", "<002400450100>"),
+            ("NotoSans-Regular", "<002400450100>"),
+            ("Helvetica", "<002400450100>"),
+            // The numbers of Arial Black are those of Arial only at the start.
+            ("Arial-Black", "<00B300B40100>"),
+            ("ArialMT", "<0001010203FFD7FFFF24FFFF>"),
+        ] {
+            assert!(
+                page_with_text(&[(numbers, numbered_font(font, ""))]) == blank,
+                "{font}"
+            );
+        }
+
+        // All of these take the place of Helvetica. The text with names stays.
+        let with_name = ("<0101>", numbered_font("NotoSans", "/ToUnicode 5 0 R"));
+        let arial = ("<0024>", numbered_font("ArialMT", ""));
+        let unknown = ("<0024>", numbered_font("NotoSans", ""));
+        let letter = ("(A)", named_font("Helvetica"));
+        assert!(
+            page_with_text(&[with_name.clone(), arial.clone()])
+                == page_with_text(&[letter.clone(), letter.clone()])
+        );
+        assert!(page_with_text(&[with_name, arial, unknown]) == page_with_text(&[letter]));
+    }
+
     #[test]
     fn a_page_that_asks_for_too_much_ends_with_an_error() {
         const FLATE: &str = "/Filter /FlateDecode";
         const TWICE: &str = "/Filter [/FlateDecode /FlateDecode]";
         const GROUP: &str = "/Type /XObject /Subtype /Form /BBox [0 0 400 400] \
                              /Group << /S /Transparency /CS /DeviceGray >>";
+        const IMAGE: &str = "/Type /XObject /Subtype /Image /ColorSpace /DeviceGray \
+                             /BitsPerComponent 8";
         const CELL: &str = "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 400 400] \
                             /XStep 0.1 /YStep 0.1 /Resources << >>";
         let spaces = deflated(&vec![b' '; (64 << 20) + 1]);
@@ -657,6 +756,20 @@ mod tests {
                     500,
                 ),
             ),
+            (
+                "masks that are larger than their image",
+                page_with_operators(
+                    &"q 400 0 0 400 0 0 cm /I Do Q ".repeat(300),
+                    "/XObject << /I 5 0 R >>",
+                    &[
+                        stream(&format!("{IMAGE} /Width 1 /Height 1 /SMask 6 0 R"), &[0]),
+                        stream(
+                            &format!("{IMAGE} /Width 1000 /Height 1000 {FLATE}"),
+                            &deflated(&vec![0; 1_000_000]),
+                        ),
+                    ],
+                ),
+            ),
         ];
         for (name, pdf) in cases {
             let error = render(pdf).expect_err(name);
@@ -664,15 +777,71 @@ mod tests {
         }
     }
 
+    /// The data of a fax where the first 2432 pixels of each row are black.
+    fn fax(height: u32) -> Vec<u8> {
+        // No white pixels, 2432 + 0 black ones, and the end of the row as in the row before it.
+        let first = concat!("001", "00110101", "000000011101", "0000110111", "1");
+        let bits = first.to_owned() + &"111".repeat(height as usize - 1);
+        bits.as_bytes()
+            .chunks(8)
+            .map(|bits| {
+                let bits = std::str::from_utf8(bits).unwrap();
+                u8::from_str_radix(&format!("{bits:0<8}"), 2).unwrap()
+            })
+            .collect()
+    }
+
+    fn jbig2_page(width: u32, height: u32) -> Vec<u8> {
+        let mut page = vec![0, 0, 0, 0, 48, 0, 1, 0, 0, 0, 19];
+        for field in [width, height, 0, 0] {
+            page.extend(field.to_be_bytes());
+        }
+        page.extend([0, 0, 0]);
+        page
+    }
+
+    #[test]
+    fn a_scan_with_600_dots_per_inch_is_drawn() {
+        for (width, height) in [(4960, 7016), (5100, 6600), (7016, 9921)] {
+            let fax = fax(height);
+            // The same data, as a region of the page.
+            let mut jbig2 = jbig2_page(width, height);
+            jbig2.extend([0, 0, 0, 1, 38, 0, 1]);
+            jbig2.extend((fax.len() as u32 + 18).to_be_bytes());
+            for field in [width, height, 0, 0] {
+                jbig2.extend(field.to_be_bytes());
+            }
+            jbig2.extend([0, 1]);
+            jbig2.extend(&fax);
+
+            let ccitt = format!("/CCITTFaxDecode /DecodeParms << /K -1 /Columns {width} >>");
+            for (filter, data) in [(ccitt.as_str(), &fax), ("/JBIG2Decode", &jbig2)] {
+                for (kind, left, right) in [
+                    ("/ColorSpace /DeviceGray", 0, 255),
+                    ("/ColorSpace /DeviceGray /Decode [1 0]", 255, 0),
+                    ("/ImageMask true", 0, 255),
+                ] {
+                    let entries = format!(
+                        "/Width {width} /Height {height} /BitsPerComponent 1 {kind} /Filter {filter}"
+                    );
+                    let raster = render(page_with_image(&entries, data, 1)).unwrap();
+                    let row = &raster.pixels()[400 * 800..][..800];
+                    let edge = (2432 * 800 / width) as usize;
+                    assert!(
+                        row[..edge - 1].iter().all(|pixel| pixel.r() == left)
+                            && row[edge + 2..].iter().all(|pixel| pixel.r() == right),
+                        "{entries}"
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn an_image_that_is_too_large_is_an_image_error() {
         let zeros = deflated(&vec![0; 4 << 20]);
         // The size in the data is larger than the one in the PDF.
-        let mut jbig2 = vec![0, 0, 0, 0, 48, 0, 1, 0, 0, 0, 19];
-        for field in [100_000_u32, 100_000, 0, 0] {
-            jbig2.extend(field.to_be_bytes());
-        }
-        jbig2.extend([0, 0, 0]);
+        let (jbig2, wide_jbig2) = (jbig2_page(100_000, 100_000), jbig2_page(4000, 100));
         // A header for 4096 x 4096 pixels, in tiles of one pixel.
         let mut jpeg_2000 = vec![0xFF, 0x4F, 0xFF, 0x51, 0, 41, 0, 0];
         for field in [4096_u32, 4096, 0, 0, 1, 1, 0, 0] {
@@ -697,8 +866,17 @@ mod tests {
                 &zeros,
             ),
             (
+                "/Width 16384 /Height 8193 /BitsPerComponent 1 /Filter /CCITTFaxDecode \
+                 /DecodeParms << /K -1 /Columns 16384 >>",
+                &fax(8193),
+            ),
+            (
                 "/Width 100 /Height 100 /BitsPerComponent 1 /Filter /JBIG2Decode",
                 &jbig2,
+            ),
+            (
+                "/Width 100 /Height 100 /BitsPerComponent 1 /Filter /JBIG2Decode",
+                &wide_jbig2,
             ),
             (
                 "/Width 4096 /Height 4096 /BitsPerComponent 8 /Filter /JPXDecode",

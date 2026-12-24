@@ -17,6 +17,7 @@ use hayro::vello_cpu::color::palette::css::WHITE;
 use hayro::vello_cpu::{Pixmap, RasterizerSettings, RenderContext, Resources, TargetInit};
 use hayro::{RenderCache, RenderSettings};
 
+use super::fonts;
 use super::meter::measure;
 
 pub(super) const MAX_SIDE: f32 = 1600.0;
@@ -160,8 +161,12 @@ fn render_page(page: &Page<'_>) -> Result<egui::ColorImage, String> {
         ..Default::default()
     };
 
-    measure(page, width, height, transform, &settings);
+    let numbers = measure(page, width, height, transform, &settings);
     image_failed.store(false, Ordering::Relaxed);
+    let settings = InterpreterSettings {
+        font_resolver: fonts::resolver(numbers),
+        ..settings
+    };
 
     let mut context = RenderContext::new(width, height);
     hayro::render_into(

@@ -55,6 +55,8 @@ with these changes:
   shows them small. This is upstream's
   [#2047](https://github.com/LaurenzV/hayro/pull/2047) from after 0.10.0. An image
   over the pixel limit has rules of its own, see below.
+- `src/filter/scan.rs` is new. It reduces one-bit scans over the pixel limit while
+  `src/filter/ccitt.rs` and `src/filter/jbig2.rs` read their rows.
 - `src/object/stream.rs`, `src/data.rs`, `src/xref.rs`, `src/page.rs` and
   `src/content/mod.rs` apply the limits and look at the stop flag.
 - `src/sync.rs`: a lock stays usable after `watch` has ended work that held it.
@@ -81,6 +83,7 @@ workspace and run `cargo test` there, with and without `--features unsafe`.
 | Object streams kept with the document | 512 MiB | hayro-syntax `limits` |
 | Fonts, functions and meshes that one page decodes | 512 MiB | hayro-syntax `limits` |
 | An image or mask, in the document and in its own data | 2²⁴ pixels | hayro-syntax `limits` |
+| A CCITT or JBIG2 scan with one bit for each pixel | 2²⁷ pixels, reduced to at most 2²⁴ | hayro-syntax `limits` |
 | Outlines of a page | 16 million blocks of 4 × 4 pixels, about 500 MB | [`meter.rs`](../../crates/ui-egui/src/preview_pdf/meter.rs) |
 | Pictures, soft masks and pattern cells of a page | 512 MB | `meter.rs` |
 | Estimated time that nothing can interrupt | 5 s | `meter.rs` |
@@ -102,12 +105,65 @@ An image that cannot be decoded, or is over the limit, is left out of the page.
 If the page is then white, the preview reports the image error. A page that is
 blank by itself stays blank.
 
+CCITT, JBIG2, JPEG and JPEG 2000 data have a size of their own. It may be larger than
+the size in the document by an eighth and 16 pixels per side. The meter counts this
+larger size, because it does not decode images. Data that is larger still is refused.
+
 ### Large JPEG scans
 
 A JPEG over 2²⁴ pixels is decoded directly at a half, a quarter or an eighth of
 its size. This works for a sequential grayscale or three-component JPEG with one
 interleaved scan, at most 2²⁶ pixels, 16 MiB of compressed data and 16,384 pixels
 per side. The result has at most 4 Mi pixels.
+
+### Large one-bit scans
+
+A page with 600 dots per inch has 35 million pixels as A4 (4960 × 7016), 34 million
+as Letter (5100 × 6600) and 70 million as A3 (7016 × 9921). hayro uses one byte for
+each pixel of a decoded image, so these are over the limit of 2²⁴ pixels.
+
+A CCITT or JBIG2 scan over that limit is therefore reduced while its rows are read.
+Squares of 2 × 2 or 3 × 3 pixels become one gray pixel, whichever is the smallest
+that stays within 2²⁴ pixels. A4 and Letter keep 300 dots per inch, and A3 keeps 200.
+The raster of a page has at most 1600 pixels per side, which is less than any of them.
+
+The memory for one scan is bounded by two numbers:
+
+- The bits: at most 2²⁷ pixels, which are 16 MiB. A JBIG2 page is kept as bits until
+  it is complete. With its symbols it stays within the 128 MiB that the JBIG2 decoder
+  may use for any image. CCITT needs only the current row.
+- The gray pixels: at most 2²⁴ bytes, the same 16 MiB as for every other image.
+
+The limit of 2²⁷ pixels is about twice the size of an A3 page with 600 dots per inch.
+A scan with more pixels, with an indexed color space, or without a height is refused.
+So is a one-bit image of that size with another compression, such as Flate.
+
+## Fonts that are not in the PDF
+
+hayro contains the Foxit fonts for the 14 standard fonts of PDF, and uses them for
+all fonts that a PDF names and does not contain. It finds a character by its name
+or its Unicode value. Some PDFs have neither and give only glyph numbers of the
+missing font. hayro would take these numbers for those of the Foxit font, which has
+another order, and show other characters.
+
+[`fonts.rs`](../../crates/ui-egui/src/preview_pdf/fonts.rs) gives hayro copies of
+the Foxit fonts with two sets of glyphs. The glyphs for names have numbers that no
+PDF uses. The low numbers have the glyphs that the missing font has there:
+
+- Arial, Times New Roman, Courier New, Verdana, Georgia and Tahoma have the same
+  characters from glyph 3 to 257.
+- Arial Black, Arial Narrow, Comic Sans, Impact and Trebuchet have them up to 171.
+- For other fonts and numbers the characters are not known. They are left out, and
+  their space stays empty.
+
+The table comes from the character maps in the fonts themselves, as macOS has them.
+hayro asks for some of the fonts without the name of the missing one. The meter
+sees that name in the glyphs of its first pass. If a page uses several missing
+fonts that get the same Foxit font, only the numbers that are the same in all of
+them are shown.
+
+The Foxit fonts have about 230 Latin characters. Others, such as Greek and
+Cyrillic, are left out as well.
 
 ## Known differences
 
@@ -116,6 +172,5 @@ Compared with the earlier renderer on the same files:
 - Pages with many transparent objects, soft masks or pattern cells that it
   refused are drawn.
 - Knockout groups are drawn as ordinary groups, as macOS does.
-- Text in a font that is not embedded and that names its characters only by the
-  glyph numbers of Arial or Times New Roman can show wrong characters. The earlier
-  renderer had tables for these two fonts.
+- Text in a missing font that has only glyph numbers is right for more fonts, and
+  is left out where the earlier renderer showed other characters.
