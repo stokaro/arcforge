@@ -194,7 +194,8 @@ fn doctor_reports_supported_archive_operations() {
             "installshield-z",
             "installshield-setup",
             "install4j",
-            "wise"
+            "wise",
+            "createinstall"
         ])
     );
 }
@@ -580,6 +581,7 @@ fn formats_doctor_and_commands_share_the_support_records() {
             "installshield-z",
             "installshield-setup",
             "wise",
+            "createinstall",
             "install4j",
             "iso9660",
             "udf",

@@ -312,6 +312,17 @@ The records of Setup programs and the decoding of their files in
 Copyright (c) 2017 lifenjoiner. [MIT license](licenses/ISx-MIT.txt). The
 [reuse inventory](docs/reference/installshield.md) lists the changes.
 
+## Gentee decoder and archive layout of CreateInstall setups
+
+The LZGE decoder in `crates/core/src/archive/installers/lzge.rs` is ported from
+[c-gentee](https://github.com/gentee/c-gentee), revision
+[`f231d698ef7ed54406888619427db7432dccec0e`](https://github.com/gentee/c-gentee/tree/f231d698ef7ed54406888619427db7432dccec0e),
+and the layout of the launcher and of the GEA archive in `createinstall.rs`
+beside it follows the same sources. Copyright (c) 2006-2014 The Gentee Group.
+[MIT license](licenses/gentee-MIT.txt). One file in the test setup
+`tests/fixtures/installers/createinstall.exe` was packed by the encoder of that
+revision. The [reuse inventory](docs/reference/gentee.md) lists the changes.
+
 ## blast decoder and unshield layout of InstallShield archives
 
 The decoder of the PKWARE Data Compression Library in

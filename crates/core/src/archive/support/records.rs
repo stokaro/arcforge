@@ -464,7 +464,7 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         distribution: Distribution::Bundled,
         dependencies: INSTALLER_DEPENDENCIES,
         targets: SIX_TARGETS,
-        entry_point: "registered: the header of an install4j or Wise installer after a Windows program, or the lengths that an install4j shell script states",
+        entry_point: "registered: the header of an install4j, Wise or CreateInstall installer after a Windows program, or the lengths that an install4j shell script states",
     },
 ];
 
@@ -585,8 +585,9 @@ const CAB_DEPENDENCIES: &[Dependency] = &[
     },
 ];
 
-/// The parsers are in ArcForge (docs/setup-programs.md). These decode the
-/// files of a ZIP and compare them, as `Cargo.lock` pins them.
+/// The parsers and the LZGE decoder are in ArcForge (docs/setup-programs.md).
+/// These decode the files of a ZIP and compare them, as `Cargo.lock` pins
+/// them.
 const INSTALLER_DEPENDENCIES: &[Dependency] = &[
     Dependency {
         name: "flate2",
@@ -2503,6 +2504,45 @@ const WISE_FEATURES: &[FeatureRecord] = &[
     ),
 ];
 
+const CREATEINSTALL_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "A file with a password is listed and not read. No sample of one was found.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "The list of files is not encrypted.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Partial,
+        &[],
+        "Files that share a solid block are reached through the ones before them.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "An archive in several volumes is refused by name. No sample of one was found.",
+    ),
+    feature(
+        F::Comments,
+        S::Unsupported,
+        &[],
+        "The format has no comments.",
+    ),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Times and attributes are shown and not restored.",
+    ),
+];
+
 const OBJECT_FEATURES: &[FeatureRecord] = &[
     feature(
         F::ContentEncryption,
@@ -4375,14 +4415,64 @@ pub const RECORDS: &[FormatRecord] = &[
         &[6],
         "Versions 8 to 10 share a layout that was read from one installer, which is not enough evidence. Versions 3.1 to 7 have no sample. See [installers](research/installers.md).",
     ),
-    pending(
-        "createinstall",
-        "CreateInstall and Gentee installer",
-        20,
-        &["gentee"],
-        &[6],
-        "CreateInstall 8 with a GEA 2 archive was read in a prototype. Older archives, PPMd and passwords are not. See [installers](research/installers.md).",
-    ),
+    FormatRecord {
+        id: "createinstall",
+        label: "CreateInstall installer",
+        matrix_row: MATRIX_ROWS[20],
+        further_matrix_rows: &[],
+        aliases: &["gentee"],
+        extensions: &[],
+        provider: Some(INSTALLER_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "The record of the launcher in a PE program, which has its own offset, and the archive that it gives. Open As keeps the program itself available.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "The files in their folders. Names have no recorded encoding, so the user can choose one.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "Sizes, times, attributes, the version of each file and when the setup was made.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "Stored and LZGE files, also when several share a solid block. An archive among them opens in place.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "Copy the files through the shared placement and collision policy, without running the installer.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "Decode each selected file and compare its CRC-32.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: CREATEINSTALL_FEATURES,
+        codecs: &[
+            package_codec("stored", "Blocks as they are."),
+            package_codec("lzge", "The LZ77 method of the Gentee language."),
+        ],
+        pending: &[],
+        boundary: "Setups with a GEA 2 archive. One real setup of CreateInstall 8 was tested. A GEA 1 archive, a setup of 2003, PPMd, a password and several volumes are refused by name; of these, only a setup of 2003 was at hand. See [Setup programs](setup-programs.md#createinstall).",
+    },
     pending(
         "vise",
         "Installer VISE",

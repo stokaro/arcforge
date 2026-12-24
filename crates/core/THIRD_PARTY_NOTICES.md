@@ -68,6 +68,13 @@ The records of Setup programs and the decoding of their files in
 `3c4177ddd0519244490ff8e78d380110c8dacdc8`. Copyright (c) 2017 lifenjoiner.
 MIT license: [licenses/ISx-MIT.txt](licenses/ISx-MIT.txt).
 
+The LZGE decoder in `src/archive/installers/lzge.rs` is ported from
+[c-gentee](https://github.com/gentee/c-gentee), revision
+`f231d698ef7ed54406888619427db7432dccec0e`, and the layout of the launcher and
+of the GEA archive in `src/archive/installers/createinstall.rs` follows the
+same sources. Copyright (c) 2006-2014 The Gentee Group. MIT license:
+[licenses/gentee-MIT.txt](licenses/gentee-MIT.txt).
+
 The decoder in `src/archive/installshield/dcl.rs` is an altered version of
 `blast.c` 1.3 from zlib's `contrib/blast`. Copyright (C) 2003, 2012, 2013 Mark
 Adler. zlib license: [licenses/blast-Zlib.txt](licenses/blast-Zlib.txt).

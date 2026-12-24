@@ -1,10 +1,11 @@
 //! Installers whose files follow a program or a shell script: install4j
-//! (#1019) and Wise (#1020). The program is never run, and neither is a
-//! script. `docs/setup-programs.md` records the choices and the limits.
+//! (#1019), Wise (#1020) and CreateInstall (#1021). The program is never
+//! run, and neither is a script. `docs/setup-programs.md` records the
+//! choices and the limits.
 
 use std::fmt;
 use std::fs::File;
-use std::io::{self, BufReader, Read, Seek, SeekFrom};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
@@ -23,11 +24,13 @@ use super::zip_metadata::policy::EXTRACT_DEFAULT;
 use super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchivePassword,
     CancellationToken, EntryChecksum, EntryId, FilenamePolicy, FormatCapabilities, FormatDetail,
-    MetadataOperation, MetadataPolicy, NameProvenance, NameResolution, OpenPhase, OpenProgress,
-    OpenProgressSink, ProviderDescriptor, ProviderMetadataProperties,
+    MetadataOperation, MetadataPolicy, ModifiedTime, NameProvenance, NameResolution, OpenPhase,
+    OpenProgress, OpenProgressSink, ProviderDescriptor, ProviderMetadataProperties,
 };
 
+mod createinstall;
 mod install4j;
+mod lzge;
 #[cfg(test)]
 pub(in crate::archive) mod tests;
 mod wise;
@@ -36,6 +39,10 @@ mod zipped;
 pub(crate) const PROVIDER: &str = "installers-rs";
 pub(crate) const INSTALL4J: &str = "install4j";
 pub(crate) const WISE: &str = "wise";
+pub(crate) const CREATEINSTALL: &str = "createinstall";
+
+/// The third kind in messages.
+const CREATEINSTALL_NAME: &str = "CreateInstall";
 
 /// The folder for what an installer packs for itself and does not install,
 /// as for NSIS.
@@ -44,10 +51,11 @@ const OWN: &str = "Installer data/";
 const STORED: &str = "stored";
 const DEFLATE: &str = "deflate";
 const LZMA: &str = "lzma";
+const LZGE: &str = "lzge";
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extract files with filesystem defaults. A DOS time has no time zone, so it is shown and not restored.",
+    "Extract files with filesystem defaults. A DOS time has no time zone, so it is shown and not restored. Attributes are shown.",
     &[EXTRACT_DEFAULT],
 );
 
@@ -111,6 +119,10 @@ impl<'a> Fields<'a> {
         Ok(self.array::<1>()?[0])
     }
 
+    fn u16(&mut self) -> Result<u16, ArchiveError> {
+        Ok(u16::from_le_bytes(self.array()?))
+    }
+
     fn u32(&mut self) -> Result<u32, ArchiveError> {
         Ok(u32::from_le_bytes(self.array()?))
     }
@@ -137,6 +149,21 @@ impl<'a> Fields<'a> {
         Ok(bytes)
     }
 
+    /// The bytes before the next NUL, at most `most`.
+    fn text(&mut self, most: usize) -> Result<Vec<u8>, ArchiveError> {
+        let mut text = Vec::new();
+        let room = (self.end - self.at).min(most as u64 + 1);
+        (&mut self.reader).take(room).read_until(0, &mut text)?;
+        self.at += text.len() as u64;
+        if text.pop() != Some(0) {
+            return Err(invalid(
+                self.name,
+                format_args!("the text before byte {} has no end", self.at),
+            ));
+        }
+        Ok(text)
+    }
+
     fn skip(&mut self, count: u64) -> Result<(), ArchiveError> {
         let end = self.room(count)?;
         match i64::try_from(count) {
@@ -152,7 +179,12 @@ impl<'a> Fields<'a> {
 #[derive(Clone, Copy, Debug)]
 enum Written {
     Unknown,
-    Dos { date: u16, time: u16 },
+    Dos {
+        date: u16,
+        time: u16,
+    },
+    /// Steps of 100 ns since 1601.
+    Windows(u64),
 }
 
 /// A file that an installer packs.
@@ -417,6 +449,14 @@ impl<K: Kind> MemberFormat for Setup<K> {
                 entry.modified = modified;
                 entry.modified_time.dos_seconds = dos_seconds;
             }
+            Written::Windows(ticks) => {
+                let seconds = (ticks / 10_000_000) as i64 - 11_644_473_600;
+                entry.modified = part::utc_text(seconds);
+                entry.modified_time = ModifiedTime {
+                    utc_seconds: Some(seconds),
+                    dos_seconds: None,
+                };
+            }
         }
         Some(entry)
     }
@@ -437,6 +477,7 @@ fn rename(name: &mut NameResolution, change: impl FnOnce(&str) -> String) {
 enum Found {
     Install4j(install4j::Medium),
     Wise(wise::Header),
+    CreateInstall(createinstall::Launcher),
 }
 
 impl Found {
@@ -444,6 +485,7 @@ impl Found {
         match self {
             Self::Install4j(_) => INSTALL4J,
             Self::Wise(_) => WISE,
+            Self::CreateInstall(_) => CREATEINSTALL,
         }
     }
 
@@ -451,6 +493,7 @@ impl Found {
         match self {
             Self::Install4j(medium) => medium.start(),
             Self::Wise(header) => header.start,
+            Self::CreateInstall(launcher) => launcher.start(),
         }
     }
 }
@@ -465,10 +508,13 @@ fn find(reader: &mut BudgetReader) -> Result<Option<Found>, ArchiveError> {
     if let Some(medium) = install4j::launcher(reader, span)? {
         return Ok(Some(Found::Install4j(medium)));
     }
-    Ok(wise::header(reader, span)?.map(Found::Wise))
+    if let Some(header) = wise::header(reader, span)? {
+        return Ok(Some(Found::Wise(header)));
+    }
+    Ok(createinstall::launcher(reader, span)?.map(Found::CreateInstall))
 }
 
-/// What the readers of both kinds need to open a file.
+/// What the readers of the three kinds need to open a file.
 struct Opening<'a> {
     source: Arc<dyn ReadSource>,
     meter: &'a ReadMeter,
@@ -611,6 +657,7 @@ impl InstallerProvider {
         match found {
             Found::Install4j(medium) => install4j::open(opening, reader, medium),
             Found::Wise(header) => wise::open(opening, reader, header),
+            Found::CreateInstall(launcher) => createinstall::open(opening, reader, launcher),
         }
         .map(Some)
     }
@@ -629,6 +676,12 @@ impl ArchiveProvider for InstallerProvider {
                     true,
                 ),
                 variant(WISE, "Wise installer", &[STORED, DEFLATE], false),
+                variant(
+                    CREATEINSTALL,
+                    "CreateInstall installer",
+                    &[STORED, LZGE],
+                    true,
+                ),
             ],
         }
     }

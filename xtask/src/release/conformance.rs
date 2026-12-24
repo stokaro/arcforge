@@ -661,6 +661,9 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/installers/wise.exe" => {
             include_bytes!("../../../tests/fixtures/installers/wise.exe")
         }
+        "tests/fixtures/installers/createinstall.exe" => {
+            include_bytes!("../../../tests/fixtures/installers/createinstall.exe")
+        }
         "tests/fixtures/installshield/demo.z" => {
             include_bytes!("../../../tests/fixtures/installshield/demo.z")
         }

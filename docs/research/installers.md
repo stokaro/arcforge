@@ -359,6 +359,7 @@ dangerous name, an output limit, and Cancel inside one large file.
 5. **Open CreateInstall 8 setups.** Own reader with the LZGE port (MIT notice).
    PPMd and password members are named and refused. Fixture `createinstall/`.
    Replaces Observer's Gentee module.
+   Done: [Setup programs](../setup-programs.md#createinstall).
 6. **Open Setup Factory 8 to 10 installers.** First step: installers of 8, 9 and
    10, and the field layout of `CSetupFileData` from them. Own reader. Fixture
    `setup-factory/`. Replaces part of Observer's Setup Factory module.

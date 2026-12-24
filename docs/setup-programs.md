@@ -1,13 +1,15 @@
-# Install4j and Wise installers
+# Install4j, Wise and CreateInstall installers
 
-Two more programs pack the files of an application behind a setup program.
+Three more programs pack the files of an application behind a setup program.
 ArcForge opens them without another program and without running anything from
 them:
 
 - [install4j](#install4j), for Windows and Unix
   ([#1019](https://github.com/stokaro/arcforge/issues/1019)),
 - [Wise](#wise), from the 1990s and 2000s
-  ([#1020](https://github.com/stokaro/arcforge/issues/1020)).
+  ([#1020](https://github.com/stokaro/arcforge/issues/1020)),
+- [CreateInstall](#createinstall), with the GEA archive of the Gentee language
+  ([#1021](https://github.com/stokaro/arcforge/issues/1021)).
 
 The desktop and the CLI use the same read-only `installers-rs` provider. It
 works the same on macOS, Windows and Linux. ArcForge does not register file
@@ -94,15 +96,41 @@ with a 16-bit program, which has no other view in ArcForge.
 | ZIP entries behind a 32-bit program | The installers of Python 1.5.2, 2.1.3, 2.2.3 and 2.3.5 |
 | Without ZIP records | A test file only, which is refused |
 
+## CreateInstall
+
+CreateInstall packs its files in a GEA archive, the format of the Gentee
+language. The launcher has a record that says where the archive is.
+
+- **Files** are listed in their folders, with sizes, dates, attributes and
+  versions. Attributes are shown and not restored.
+- **Names** have no recorded encoding, and the filename encoding can be chosen
+  for the setup or one file.
+- **Methods**: `stored` and `lzge`, the method of the Gentee language. Several
+  files can share a solid block, so that one needs the data before it. ArcForge
+  decodes such a block once when more of its files are read in order.
+- **Checks.** Each file has a CRC-32, which is compared when the file is read.
+- **Not read:** a file with a password and one that is packed with PPMd. They
+  are listed and named, and the other files can be read. A setup is refused by
+  name when its archive is GEA 1 or has several volumes, or when it is a setup
+  of 2003, which has another launcher.
+
+| Form | Checked with |
+| --- | --- |
+| CreateInstall 8 with GEA 2 | One real setup with 678 files, and a test file |
+| A setup of 2003 | One real setup, which is refused |
+| GEA 1, PPMd, a password, several volumes | Test files only, which are refused |
+
 ## Limits
 
 The number of entries, the size of the tables and the bytes read are bounded
 as for the other formats, and so is what a preview decodes. Files are decoded
-in pieces, and Cancel works between them. The dictionary of LZMA data counts
-against the memory that a decoder may use. A file that decodes to more or less
-than its size ends with an error for that file.
+in pieces, and Cancel works between them. The dictionary of LZMA data and the
+window of a GEA archive count against the memory that a decoder may use. A file
+that decodes to more or less than its size ends with an error for that file.
 
 The facts about the formats and the list of the real installers are in the
-[research](research/installers.md). The installers of Python were compared with
-REWise 0.4.0, which ran as a separate program in the research. ArcForge has no
-code from it.
+[research](research/installers.md). The reader of GEA archives follows the
+sources of the Gentee language under the MIT license; the
+[inventory](reference/gentee.md) lists what was taken. The installers of Python
+were compared with REWise 0.4.0, which ran as a separate program in the
+research. ArcForge has no code from it.

@@ -1,5 +1,5 @@
-//! install4j and Wise installers from the CLI, against the files that were
-//! packed.
+//! install4j, Wise and CreateInstall installers from the CLI, against the
+//! files that were packed.
 use super::arj_chm::{extracts_as_recorded, old_fixture};
 use super::*;
 
@@ -49,4 +49,16 @@ fn wise_installers_list_test_and_extract_without_running() {
     assert!(text.contains("Installer data/FILE0009.DAT"), "{text}");
     assert!(cli("test", &path, &[]).status.success());
     extracts_as_recorded("installers", "wise.exe");
+}
+
+/// Setups with a GEA 2 archive (#1021).
+#[test]
+fn createinstall_setups_list_test_and_extract_without_running() {
+    let path = sample("createinstall.exe");
+    let info = success(cli("info", &path, &["--json"]));
+    assert_eq!(info["data"]["format"], "createinstall", "{info}");
+    let text = output("list", &path);
+    assert!(text.contains("lzge"), "{text}");
+    assert!(cli("test", &path, &[]).status.success());
+    extracts_as_recorded("installers", "createinstall.exe");
 }
