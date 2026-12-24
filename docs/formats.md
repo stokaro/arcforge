@@ -1318,6 +1318,37 @@ Epic #6 row: InstallShield CAB/HDR/old .Z/EXE wrappers. Provider: `installshield
 | stored | partial | unsupported |  | Files with the flag 0x10. |
 | pkware-dcl | partial | unsupported |  | The implode method of the PKWARE Data Compression Library. |
 
+### InstallShield installer (`installshield-setup`)
+
+Epic #6 row: InstallShield CAB/HDR/old .Z/EXE wrappers. Provider: `installshield-rs`. Real programs of the layouts ISSetupStream, PackageForTheWeb, coded list and plain list were tested. For the InstallShield layout there is a test file that no InstallShield program made. 16-bit programs are not read. A compiled setup script inside is a file like the others. See [InstallShield files](installshield.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Files after the last section of a PE program, in one of five layouts: ISSetupStream, InstallShield, PackageForTheWeb, a list with coded names and a plain list. Open As keeps the program itself available. |
+| list | partial |  | The files with their names. Names of the InstallShield layout and of the plain list have no recorded encoding, so the user can choose one. Coded names are not known, so those files have numbers. |
+| metadata | partial |  | The layout, where the files start in the program, and the stored size of each file. These setups record no dates. A zlib stream does not say its unpacked size. |
+| read_stream | partial |  | Stored files, files coded with their name, and zlib streams, one at a time. An MSI package, a cabinet or a .Z archive among them opens in place. |
+| raw_extract | partial |  | Copy the files through the shared placement and collision policy, without running the setup program. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
+| test | partial |  | Decode each selected file. A zlib stream has an Adler-32, which is compared. Other files have no checksum, and the report says so. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | A file coded with its name is read, because the name is in the program. No setup with a password was found. |
+| header_encryption | unsupported |  | Coded names and the settings of PackageForTheWeb are not read. |
+| solid_streams | unsupported |  | Each file is compressed on its own. |
+| volumes | unsupported |  | All files are in the program. A cabinet set among them opens with its volumes. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | The setup records no dates or attributes, so there are none to restore. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Files as they are, and files coded with their name. |
+| deflate | partial | unsupported |  | Zlib streams. |
+
 ### ISO 9660 image (`iso9660`)
 
 Epic #6 row: ISO-9660/Joliet/Rock Ridge/UDF. Provider: `disk-images-rs`. Also: joliet, rock ridge. ISO 9660 with Joliet, the ISO 9660:1999 descriptor, Rock Ridge names, modes, owners, times, links, devices and relocated directories, zisofs and multi-extent files. No interleaved or Rock Ridge sparse files; associated files and El Torito boot images are not listed. ISO writing needs its own decision. See [Disk images](disk-images.md#optical-images-106).
@@ -2676,7 +2707,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | Format | Epic #6 row | Aliases | Issues | Boundary |
 | --- | --- | --- | --- | --- |
 | Microsoft Help 2 (`hxs`) | LHA/LZH/ARJ/CHM/HXS |  | #6 | No sample with a clear license was found, so nothing was read. See [old archives and classic Mac files](research/legacy-archives.md). |
-| InstallShield Setup (`installshield`) | InstallShield CAB/HDR/old .Z/EXE wrappers | inx | #6 | Five layouts of Setup programs were read in a prototype, without a helper program. A compiled setup script cannot be turned back into its source. See [installers](research/installers.md). |
 | Wise installer (`wise`) | Wise/Setup Factory/CreateInstall/Gentee/VISE |  | #6 | The form with a ZIP payload was read in a prototype, with the installed paths. The raw Deflate form has no sample with clear terms. See [installers](research/installers.md). |
 | Setup Factory installer (`setup-factory`) | Wise/Setup Factory/CreateInstall/Gentee/VISE |  | #6 | Versions 8 to 10 share a layout that was read from one installer, which is not enough evidence. Versions 3.1 to 7 have no sample. See [installers](research/installers.md). |
 | CreateInstall and Gentee installer (`createinstall`) | Wise/Setup Factory/CreateInstall/Gentee/VISE | gentee | #6 | CreateInstall 8 with a GEA 2 archive was read in a prototype. Older archives, PPMd and passwords are not. See [installers](research/installers.md). |

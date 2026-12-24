@@ -535,7 +535,7 @@ impl MemberFormat for Set {
     fn costs(&self, id: EntryId) -> Option<Costs> {
         let (file, _) = self.file(id)?;
         Some(Costs {
-            size: file.data.size,
+            size: Some(file.data.size),
             packed: file.data.stored(),
             memory: data::MEMORY,
             before: 0,

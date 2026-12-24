@@ -432,7 +432,7 @@ impl MemberFormat for Archive {
         let file = self.file(id)?;
         let packed = file.is_directory() || file.body.method() == 0;
         Some(Costs {
-            size: u64::from(file.body.size()),
+            size: Some(u64::from(file.body.size())),
             packed: u64::from(file.body.packed()),
             memory: if packed { 0 } else { (WINDOW + CHUNK) as u64 },
             before: 0,

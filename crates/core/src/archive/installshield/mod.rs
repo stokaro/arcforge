@@ -1,11 +1,16 @@
-//! What InstallShield packs: its cabinets (#1016) and the `.Z` archive of
-//! InstallShield 3 (#1018).
+//! What InstallShield packs: its cabinets (#1016), the files in its Setup
+//! programs (#1017) and the `.Z` archive of InstallShield 3 (#1018).
 //! `docs/installshield.md` records the choices and the limits.
 
 use std::collections::HashMap;
+use std::fs::File;
 use std::sync::Arc;
 
-use super::registry::{ArchivePlacement, ArchiveProvider, OpenedArchive, ProviderSource};
+use flate2::{Decompress, FlushDecompress, Status};
+
+use super::registry::{
+    ArchivePlacement, ArchiveProvider, OpenedArchive, ProgramArchive, ProgramSearch, ProviderSource,
+};
 use super::source::{
     HostFile, PartSource, Parts, ReadMeter, ReadSource, Siblings, SidecarAccess, SourceLayer,
     SourceSlice, SourceWindow, read_file_at,
@@ -19,6 +24,7 @@ use super::{
 
 mod cab;
 mod dcl;
+mod setup;
 #[cfg(test)]
 pub(in crate::archive) mod tests;
 mod z;
@@ -28,6 +34,8 @@ pub(crate) const PROVIDER: &str = "installshield-rs";
 pub(crate) const CAB: &str = "installshield-cab";
 /// The `.Z` archive of InstallShield 3.
 pub(crate) const Z: &str = "installshield-z";
+/// The files that a Setup program has after its last section.
+pub(crate) const SETUP: &str = "installshield-setup";
 
 /// The support record IDs of the compression methods.
 const STORED: &str = "stored";
@@ -40,8 +48,42 @@ const POLICY: MetadataPolicy = MetadataPolicy::new(
     &[EXTRACT_DEFAULT],
 );
 
+const SETUP_POLICY: MetadataPolicy = MetadataPolicy::new(
+    MetadataOperation::Extract,
+    "Extract files with filesystem defaults. The setup program records no times or attributes for them.",
+    &[EXTRACT_DEFAULT],
+);
+
 fn invalid(message: impl std::fmt::Display) -> ArchiveError {
     ArchiveError::InvalidArchive(format!("invalid InstallShield archive: {message}"))
+}
+
+/// Decode `packed` into `chunk` over and over, and give `take` each part.
+/// True when the stream ended. What is after its end is dropped.
+fn inflate(
+    decoder: &mut Decompress,
+    mut packed: &[u8],
+    chunk: &mut [u8],
+    take: &mut dyn FnMut(&[u8]) -> Result<(), ArchiveError>,
+) -> Result<bool, ArchiveError> {
+    loop {
+        let (read, written) = (decoder.total_in(), decoder.total_out());
+        let status = decoder
+            .decompress(packed, chunk, FlushDecompress::None)
+            .map_err(|_| invalid("the data of a file is not valid Deflate data"))?;
+        let read = (decoder.total_in() - read) as usize;
+        let written = (decoder.total_out() - written) as usize;
+        packed = &packed[read..];
+        if written > 0 {
+            take(&chunk[..written])?;
+        }
+        if status == Status::StreamEnd {
+            return Ok(true);
+        }
+        if read == 0 && written == 0 {
+            return Ok(false);
+        }
+    }
 }
 
 fn starts_as_cabinet(source: &dyn ReadSource) -> Result<bool, ArchiveError> {
@@ -124,6 +166,10 @@ impl ArchiveProvider for InstallShieldProvider {
                     ..variant(CAB, "InstallShield Cabinet", "cab", &[STORED, DEFLATE])
                 },
                 variant(Z, "InstallShield 3", "z", &[STORED, IMPLODE]),
+                FormatCapabilities {
+                    metadata_policies: vec![SETUP_POLICY],
+                    ..variant(SETUP, "InstallShield installer", "", &[STORED, DEFLATE])
+                },
             ],
         }
     }
@@ -134,6 +180,66 @@ impl ArchiveProvider for InstallShieldProvider {
 
     fn recognized_format(&self, _name: &str, prefix: &[u8]) -> Option<String> {
         Some(if cab::recognizes(prefix) { CAB } else { Z }.into())
+    }
+
+    fn recognizes_after_program(&self, prefix: &[u8]) -> bool {
+        prefix.starts_with(b"MZ")
+    }
+
+    fn locate_after_program(
+        &self,
+        file: &File,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        _progress: &OpenProgressSink,
+    ) -> Result<ProgramSearch, ArchiveError> {
+        let (start, bytes_read) = setup::locate(file, limits, cancel)?;
+        Ok(ProgramSearch {
+            bytes_read,
+            archive: start.map_or(ProgramArchive::None, |start| ProgramArchive::Contents {
+                format: SETUP,
+                start,
+            }),
+        })
+    }
+
+    fn open_after_program(
+        &self,
+        source: ProviderSource,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+    ) -> Result<Option<OpenedArchive>, ArchiveError> {
+        self.open_after_program_with_progress(
+            source,
+            policy,
+            limits,
+            cancel,
+            password,
+            &OpenProgressSink::default(),
+        )
+    }
+
+    fn open_after_program_with_progress(
+        &self,
+        source: ProviderSource,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<Option<OpenedArchive>, ArchiveError> {
+        self.open_with_sidecars(
+            source,
+            ArchivePlacement::AfterProgram { start: None },
+            None,
+            policy,
+            limits,
+            cancel,
+            password,
+            progress,
+        )
     }
 
     fn needs_sidecars(&self, format: &str) -> bool {
@@ -278,10 +384,12 @@ impl ArchiveProvider for InstallShieldProvider {
         password: Option<&ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<Option<OpenedArchive>, ArchiveError> {
-        let ArchivePlacement::Whole = placement else {
-            return Ok(None);
-        };
         cancel.check()?;
+        if let ArchivePlacement::AfterProgram { start } = placement {
+            let ProviderSource { path, file, meter } = source;
+            let host = Arc::new(HostFile::from_open(path, file, None, true)?);
+            return setup::open(host, start, &meter, policy, limits, cancel, progress);
+        }
         let mut prefix = [0; 4];
         let read = read_file_at(&source.file, 4, 0, &mut prefix)?;
         source.meter.add(read as u64);

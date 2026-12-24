@@ -637,6 +637,21 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/installshield/v17/data2.cab" => {
             include_bytes!("../../../tests/fixtures/installshield/v17/data2.cab")
         }
+        "tests/fixtures/installshield/setup/ISSetupStream.exe" => {
+            include_bytes!("../../../tests/fixtures/installshield/setup/ISSetupStream.exe")
+        }
+        "tests/fixtures/installshield/setup/InstallShield.exe" => {
+            include_bytes!("../../../tests/fixtures/installshield/setup/InstallShield.exe")
+        }
+        "tests/fixtures/installshield/setup/list.exe" => {
+            include_bytes!("../../../tests/fixtures/installshield/setup/list.exe")
+        }
+        "tests/fixtures/installshield/setup/coded-list.exe" => {
+            include_bytes!("../../../tests/fixtures/installshield/setup/coded-list.exe")
+        }
+        "tests/fixtures/installshield/setup/PackageForTheWeb.exe" => {
+            include_bytes!("../../../tests/fixtures/installshield/setup/PackageForTheWeb.exe")
+        }
         "tests/fixtures/installshield/demo.z" => {
             include_bytes!("../../../tests/fixtures/installshield/demo.z")
         }

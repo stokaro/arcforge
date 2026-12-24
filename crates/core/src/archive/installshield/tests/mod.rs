@@ -9,6 +9,7 @@ use crate::archive::members::test_support::{names, open_with, read};
 use crate::archive::{ArchiveLimits, ArchiveSnapshot};
 
 mod cab;
+mod setup;
 mod z;
 
 pub(super) fn fixture(name: &str) -> PathBuf {
@@ -38,7 +39,10 @@ fn holds_what_is_recorded(snapshot: &ArchiveSnapshot, name: &str) {
         .zip(names(snapshot))
         .map(|(entry, shown)| {
             let bytes = read(snapshot, entry.id).unwrap();
-            assert_eq!(bytes.len() as u64, entry.size, "{shown}");
+            // Only decoding shows the size of a zlib stream.
+            if let Some(size) = entry.container.size {
+                assert_eq!(bytes.len() as u64, size, "{shown}");
+            }
             format!("{} {:x} {shown}", bytes.len(), Sha256::digest(&bytes))
         })
         .collect();

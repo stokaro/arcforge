@@ -7,6 +7,8 @@ program and without running anything from them:
 - [InstallShield cabinets](#installshield-cabinets), `data1.hdr` with
   `data1.cab` and more volumes
   ([#1016](https://github.com/stokaro/arcforge/issues/1016)),
+- [Setup programs](#setup-programs) that carry their files behind the program
+  ([#1017](https://github.com/stokaro/arcforge/issues/1017)),
 - the `.Z` archive of [InstallShield 3](#installshield-3-archives)
   ([#1018](https://github.com/stokaro/arcforge/issues/1018)).
 
@@ -14,7 +16,8 @@ The desktop and the CLI use the same read-only `installshield-rs` provider. It
 works the same on macOS, Windows and Linux.
 
 ArcForge does not register file types for these formats: `.cab` is already
-there for Microsoft cabinets, and `.Z` belongs to Unix compress. Open the file
+there for Microsoft cabinets, `.Z` belongs to Unix compress, and `.exe` is a
+program. Open the file
 with **File > Open**, by dropping it on the window, or in the CLI. The contents
 decide which of the formats it is.
 
@@ -57,6 +60,51 @@ cabinet has the same extension, starts with `MSCF`, and is
 | 17 | A test file only. No real set was found. |
 | 6, 8 to 16, 18 and later | Nothing. They are read when their records fit. |
 
+## Setup programs
+
+A setup that comes as one `.exe` has its files after the last section of the
+program. ArcForge reads them from there and never runs the program. **File >
+Open As…** switches to the [program resources](object-files.md), and a program
+without such files opens as a program.
+
+There are five layouts, and Info names the one that was found:
+
+| Layout | What it holds | Checked with |
+| --- | --- | --- |
+| `ISSetupStream` | Files with names in UTF-16, often an MSI package, as zlib streams | Five real programs and a test file |
+| `InstallShield` | The same with older records | A test file only. No real program was found. |
+| PackageForTheWeb | One Microsoft cabinet, listed as `package.cab` | Three real programs and a test file |
+| List with coded names | Files with sizes and unreadable names | One real program and a test file |
+| List of files | Files with their paths, often a cabinet set in `Disk1` | Three real programs and a test file |
+
+- **Archives inside.** An MSI package, a Microsoft or InstallShield cabinet or a
+  `.Z` archive opens in place. The volumes of a cabinet set are found beside it
+  in the program.
+- **Coded names.** Nobody has described how the names in the coded list are
+  written, so those files are called `member-1`, `member-2` and so on. Their
+  contents are not coded. The settings before the cabinet of PackageForTheWeb
+  are not read either. Info says both.
+- **Coded files.** In the first two layouts a file can be coded with its own
+  name. ArcForge decodes it: the key is in the program, and there is no
+  password.
+- **Names** in the `InstallShield` layout and the list of files have no recorded
+  encoding, and the filename encoding can be chosen for the setup or one file.
+- **Sizes and dates.** No layout records a date. A zlib stream does not say how
+  long its contents are, so the size of such a file is unknown until it is
+  read.
+- **Checks.** A zlib stream ends with an Adler-32, which is compared. The other
+  files have no checksum, and Test says that their data was not verified.
+- **Signed programs.** The digital signature after the files is left out. It is
+  not checked.
+
+The first two layouts start with their name. If a record in them is damaged,
+the files before it are listed with a warning. Nothing marks the other three,
+so ArcForge takes them only when the records end exactly where the file ends. A
+setup of these layouts that was cut opens as a program. A list with coded names
+that was cut between two files cannot be told from a whole one.
+
+Setup programs for 16-bit Windows are not read: no sample was found.
+
 ## InstallShield 3 archives
 
 Setup folders from the middle of the 1990s hold files such as `DATA.Z` and
@@ -91,7 +139,9 @@ as for the other formats, and so is what a preview decodes. A file is decoded
 in pieces with a window of 64 KiB, and Cancel works between them. A file that
 decodes to more or less than its size ends with an error for that file only.
 A name can have up to 1,024 bytes. A cabinet can have up to 4,096 volumes and
-4,096 file groups.
+4,096 file groups. A Setup program can have up to 65,535 files. A zlib stream in
+it can decode to any length, so the limits on the size of a file count what
+arrives.
 
 ## Tests
 
@@ -101,11 +151,16 @@ sources and the checksums of the files in them.
 - The three `.Z` archives were made by InstallShield 3. What ArcForge reads
   from them equals what unshieldv3 0.2.2 extracts, and the conformance tests
   hold ArcForge to that list.
-
 - The cabinets in `v5`, `v7` and `v17` are written by
   `research/installers/make_fixtures.py`. What ArcForge reads from them equals
   what unshield 1.5.1 extracts, and the conformance tests hold ArcForge to that
   list.
+- The programs in `setup` come from the same script. ArcForge reads from them
+  what the script packed.
+- The real programs are not in the repository. For the five with `ISSetupStream`,
+  the files that ArcForge extracted had the same names and SHA-256 as those of
+  exav 0.0.3. For the other layouts, the archives inside were read with 7-Zip,
+  unshield and unshieldv3, which found them complete.
 - The real sets in the table above are not in the repository. For each of them,
   the files that ArcForge extracted had the same paths and SHA-256 as those of
   unshield 1.5.1, which writes `_` in place of some characters in names.

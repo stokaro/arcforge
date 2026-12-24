@@ -46,6 +46,31 @@ fn an_installshield_3_archive_in_volumes_says_what_it_is() {
     assert!(text.contains("\"installshield_volume\""), "{text}");
 }
 
+/// The files that a Setup program carries (#1017), in its five layouts.
+#[test]
+fn installshield_setups_list_test_and_extract_without_running() {
+    for (name, layout, check) in [
+        ("ISSetupStream", "ISSetupStream", "1 of the 3 files"),
+        ("InstallShield", "InstallShield", "1 of the 3 files"),
+        ("PackageForTheWeb", "PackageForTheWeb", "no checksums"),
+        ("coded-list", "List with coded names", "no checksums"),
+        ("list", "List of files", "no checksums"),
+    ] {
+        let name = format!("setup/{name}.exe");
+        let path = sample(&name);
+        let info = success(cli("info", &path, &["--json"]));
+        assert_eq!(info["data"]["format"], "installshield-setup", "{info}");
+        let text = output("info", &path);
+        assert!(text.contains(&format!("Layout: {layout}")), "{text}");
+        assert!(text.contains("pe@0"), "{text}");
+        let text = output("test", &path);
+        assert!(text.contains(check), "{text}");
+        extracts_as_recorded("installshield", &name);
+    }
+    let text = output("info", &sample("setup/coded-list.exe"));
+    assert!(text.contains("so each file has a number"), "{text}");
+}
+
 /// The cabinets of version 5 and later (#1016), from any file of the set.
 #[test]
 fn installshield_cabinets_list_test_and_extract_from_any_file_of_the_set() {

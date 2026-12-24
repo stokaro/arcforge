@@ -191,7 +191,8 @@ fn doctor_reports_supported_archive_operations() {
             "arj",
             "chm",
             "installshield-cab",
-            "installshield-z"
+            "installshield-z",
+            "installshield-setup"
         ])
     );
 }
@@ -575,6 +576,7 @@ fn formats_doctor_and_commands_share_the_support_records() {
             "inno",
             "installshield-cab",
             "installshield-z",
+            "installshield-setup",
             "iso9660",
             "udf",
             "cue",

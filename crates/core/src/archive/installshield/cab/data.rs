@@ -3,10 +3,10 @@
 
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
 
-use flate2::{Decompress, FlushDecompress, Status};
+use flate2::Decompress;
 use md5::{Digest, Md5};
 
-use super::super::invalid;
+use super::super::{inflate, invalid};
 use super::header::{COMPRESSED, Data, OBFUSCATED};
 use crate::archive::ArchiveError;
 use crate::archive::members::{CHUNK, Decoded};
@@ -144,7 +144,7 @@ pub(super) fn decode(
         // The oldest sets can be without the lengths, and nothing in them
         // says so.
         let lengths = major >= 5 || has_lengths(&mut stored)?;
-        inflate(stored, lengths, &mut unpacked)?;
+        inflate_chunks(stored, lengths, &mut unpacked)?;
     }
     if unpacked.written != data.size {
         return Err(invalid(format!(
@@ -183,7 +183,7 @@ fn has_lengths(stored: &mut Stored<'_>) -> Result<bool, ArchiveError> {
 
 /// Decode chunks that are each a stream of their own, or one stream. A chunk
 /// is flushed and not finished, so its end is where its bytes end.
-fn inflate(
+fn inflate_chunks(
     stored: Stored<'_>,
     lengths: bool,
     unpacked: &mut Unpacked<'_>,
@@ -214,22 +214,11 @@ fn inflate(
             let count = length.min(CHUNK as u64) as usize;
             stored.read_exact(&mut packed[..count])?;
             length -= count as u64;
-            let mut used = 0;
-            // What comes after the end of a stream is dropped. The size and
-            // the MD5 tell whether anything is missing.
-            while !ended {
-                let (read, written) = (decoder.total_in(), decoder.total_out());
-                let status = decoder
-                    .decompress(&packed[used..count], &mut chunk, FlushDecompress::None)
-                    .map_err(|_| invalid("a chunk of a file is not valid Deflate data"))?;
-                let read = (decoder.total_in() - read) as usize;
-                let written = (decoder.total_out() - written) as usize;
-                used += read;
-                unpacked.take(&chunk[..written])?;
-                ended = status == Status::StreamEnd;
-                if read == 0 && written == 0 {
-                    break;
-                }
+            // The size and the MD5 tell whether anything is missing.
+            if !ended {
+                ended = inflate(&mut decoder, &packed[..count], &mut chunk, &mut |bytes| {
+                    unpacked.take(bytes)
+                })?;
             }
         }
     }

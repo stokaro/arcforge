@@ -18,7 +18,7 @@ const TAIL: u64 = 22 + u16::MAX as u64;
 /// What ArcForge opens, for a file it does not: a family for every format
 /// record that offers to list.
 const OPENED: &str = if EVERY_FORMAT {
-    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA and LZH archives, StuffIt archives, ARJ archives, CHM help files, InstallShield cabinets, InstallShield 3 archives, OLE compound files, MSI and MSM databases, NSIS and Inno Setup installers, PE resources, object files, Intel HEX records, UEFI firmware files, Quake PAK and WAD files, files attached to PDF documents, disk images, Windows images (WIM and ESD), saved mail and mailboxes, classic Mac files (BinHex, MacBinary and AppleSingle), DEB, RPM and macOS installer packages, and single compressed files."
+    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA and LZH archives, StuffIt archives, ARJ archives, CHM help files, InstallShield cabinets, InstallShield 3 archives, OLE compound files, MSI and MSM databases, NSIS, Inno Setup and InstallShield installers, PE resources, object files, Intel HEX records, UEFI firmware files, Quake PAK and WAD files, files attached to PDF documents, disk images, Windows images (WIM and ESD), saved mail and mailboxes, classic Mac files (BinHex, MacBinary and AppleSingle), DEB, RPM and macOS installer packages, and single compressed files."
 } else {
     "ArcForge Unpacker Free opens ZIP archives and TAR archives compressed with gzip (.tar.gz and .tgz)."
 };
@@ -1208,7 +1208,7 @@ mod tests {
                 "ole-cfb" => "OLE compound files",
                 "msi" => "MSI and MSM databases",
                 "nsis" => "NSIS",
-                "inno" => "Inno Setup installers",
+                "inno" => "Inno Setup",
                 "pe" => "PE resources",
                 "object-files" => "object files",
                 "ihex" => "Intel HEX records",
@@ -1227,6 +1227,7 @@ mod tests {
                 "chm" => "CHM help files",
                 "installshield-cab" => "InstallShield cabinets",
                 "installshield-z" => "InstallShield 3 archives",
+                "installshield-setup" => "InstallShield installers",
                 id if StreamFormat::ALL.iter().any(|stream| stream.id() == id) => {
                     "single compressed files"
                 }

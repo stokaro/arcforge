@@ -643,7 +643,8 @@ mod tests {
                 "arj",
                 "chm",
                 "installshield-cab",
-                "installshield-z"
+                "installshield-z",
+                "installshield-setup"
             ]
         );
         assert_eq!(
@@ -741,6 +742,7 @@ mod tests {
                 "inno",
                 "installshield-cab",
                 "installshield-z",
+                "installshield-setup",
                 "iso9660",
                 "udf",
                 "cue",

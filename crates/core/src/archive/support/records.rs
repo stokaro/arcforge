@@ -2356,6 +2356,45 @@ const INSTALLSHIELD_Z_FEATURES: &[FeatureRecord] = &[
     ),
 ];
 
+const INSTALLSHIELD_SETUP_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "A file coded with its name is read, because the name is in the program. No setup with a password was found.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "Coded names and the settings of PackageForTheWeb are not read.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each file is compressed on its own.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "All files are in the program. A cabinet set among them opens with its volumes.",
+    ),
+    feature(
+        F::Comments,
+        S::Unsupported,
+        &[],
+        "The format has no comments.",
+    ),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "The setup records no dates or attributes, so there are none to restore.",
+    ),
+];
+
 const OBJECT_FEATURES: &[FeatureRecord] = &[
     feature(
         F::ContentEncryption,
@@ -3979,14 +4018,6 @@ pub const RECORDS: &[FormatRecord] = &[
         pending: &[],
         boundary: "File-only installers made with Inno Setup 6.0.5. Other layouts, scripts, password prompts, encryption and spanning multiple volumes are outside this subset. See [Installer files](installer-files.md#inno-setup).",
     },
-    pending(
-        "installshield",
-        "InstallShield Setup",
-        19,
-        &["inx"],
-        &[6],
-        "Five layouts of Setup programs were read in a prototype, without a helper program. A compiled setup script cannot be turned back into its source. See [installers](research/installers.md).",
-    ),
     FormatRecord {
         id: "installshield-cab",
         label: "InstallShield Cabinet",
@@ -4108,6 +4139,67 @@ pub const RECORDS: &[FormatRecord] = &[
         ],
         pending: &[],
         boundary: "Archives in one volume. See [InstallShield files](installshield.md).",
+    },
+    FormatRecord {
+        id: "installshield-setup",
+        label: "InstallShield installer",
+        matrix_row: MATRIX_ROWS[19],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &[],
+        provider: Some(INSTALLSHIELD_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "Files after the last section of a PE program, in one of five layouts: ISSetupStream, InstallShield, PackageForTheWeb, a list with coded names and a plain list. Open As keeps the program itself available.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "The files with their names. Names of the InstallShield layout and of the plain list have no recorded encoding, so the user can choose one. Coded names are not known, so those files have numbers.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "The layout, where the files start in the program, and the stored size of each file. These setups record no dates. A zlib stream does not say its unpacked size.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "Stored files, files coded with their name, and zlib streams, one at a time. An MSI package, a cabinet or a .Z archive among them opens in place.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "Copy the files through the shared placement and collision policy, without running the setup program.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "Decode each selected file. A zlib stream has an Adler-32, which is compared. Other files have no checksum, and the report says so.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: INSTALLSHIELD_SETUP_FEATURES,
+        codecs: &[
+            package_codec(
+                "stored",
+                "Files as they are, and files coded with their name.",
+            ),
+            package_codec("deflate", "Zlib streams."),
+        ],
+        pending: &[],
+        boundary: "Real programs of the layouts ISSetupStream, PackageForTheWeb, coded list and plain list were tested. For the InstallShield layout there is a test file that no InstallShield program made. 16-bit programs are not read. A compiled setup script inside is a file like the others. See [InstallShield files](installshield.md).",
     },
     pending(
         "wise",

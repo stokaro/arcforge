@@ -303,6 +303,15 @@ Copyright (c) 2003 David Eriksson. [MIT license](licenses/unshield-MIT.txt).
 The [reuse inventory](docs/reference/installshield.md) lists the files and
 changes.
 
+## ISx layout of InstallShield Setup programs
+
+The records of Setup programs and the decoding of their files in
+`crates/core/src/archive/installshield/setup` follow
+[ISx](https://github.com/lifenjoiner/ISx), revision
+[`3c4177ddd0519244490ff8e78d380110c8dacdc8`](https://github.com/lifenjoiner/ISx/tree/3c4177ddd0519244490ff8e78d380110c8dacdc8).
+Copyright (c) 2017 lifenjoiner. [MIT license](licenses/ISx-MIT.txt). The
+[reuse inventory](docs/reference/installshield.md) lists the changes.
+
 ## blast decoder and unshield layout of InstallShield archives
 
 The decoder of the PKWARE Data Compression Library in

@@ -17,7 +17,7 @@ use std::time::Instant;
 use super::derived::Output;
 use super::provider::BudgetReader;
 use super::registry::{ArchiveSession, EntryAccess};
-use super::source::{Parts, ReadSource};
+use super::source::{Parts, ReadSource, SourceWindow};
 use super::{
     ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken, DownloadMark,
     EntryId, EntryStream, FilenamePolicy, OpenPhase, OpenProgress, OpenProgressSink,
@@ -29,10 +29,14 @@ use super::{
 /// seen inside a large file.
 pub(in crate::archive) const CHUNK: usize = 64 * 1024;
 
+const ENTRY_BYTES: &str = "per-entry streamed output bytes";
+const TOTAL_BYTES: &str = "cumulative streamed output bytes";
+
 /// What a file takes to read.
 #[derive(Clone, Copy, Debug)]
 pub(in crate::archive) struct Costs {
-    pub size: u64,
+    /// `None` when only decoding shows it.
+    pub size: Option<u64>,
     pub packed: u64,
     /// The memory its decoder holds.
     pub memory: u64,
@@ -85,6 +89,11 @@ pub(in crate::archive) trait MemberFormat:
     /// checksums can have a file without one.
     fn checked(&self, _id: EntryId) -> bool {
         Self::CHECKSUMS
+    }
+    /// Where the bytes of a file are in the source as they are, when it has
+    /// no checksum. An archive inside is then read without a copy.
+    fn window(&self, _id: EntryId) -> Option<SourceWindow> {
+        None
     }
     /// Files beside the archive that it reads and that are not part of it.
     fn shared_inputs(&self) -> Option<&Parts> {
@@ -162,6 +171,8 @@ struct Preview<'a> {
     bytes: Vec<u8>,
     passed: u64,
     costs: Costs,
+    /// The most bytes that a preview has.
+    most: u64,
     cancel: &'a CancellationToken,
     progress: &'a OpenProgressSink,
 }
@@ -170,15 +181,11 @@ impl Preview<'_> {
     fn report(&self) -> Result<(), ArchiveError> {
         self.cancel.check()?;
         self.progress.report(
-            OpenProgress::bytes(
-                OpenPhase::Copying,
-                self.bytes.len() as u64,
-                Some(self.costs.size),
-            )
-            .decoded(
-                self.passed,
-                (self.costs.before > 0).then_some(self.costs.before),
-            ),
+            OpenProgress::bytes(OpenPhase::Copying, self.bytes.len() as u64, self.costs.size)
+                .decoded(
+                    self.passed,
+                    (self.costs.before > 0).then_some(self.costs.before),
+                ),
         );
         Ok(())
     }
@@ -191,6 +198,9 @@ impl Decoded for Preview<'_> {
     }
 
     fn take(&mut self, bytes: &[u8]) -> Result<(), ArchiveError> {
+        if bytes.len() as u64 > self.most.saturating_sub(self.bytes.len() as u64) {
+            return Err(ArchiveError::LimitExceeded("preview bytes".into()));
+        }
         self.bytes
             .try_reserve(bytes.len())
             .map_err(|_| ArchiveError::LimitExceeded("preview memory".into()))?;
@@ -266,6 +276,18 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
         Ok((bytes, self.format.checked(entry)))
     }
 
+    fn entry_window(&self, id: EntryId) -> Result<Option<SourceWindow>, ArchiveError> {
+        self.source.check_unchanged()?;
+        let Some(window) = self.format.window(id) else {
+            return Ok(None);
+        };
+        // An archive after a program is only found in a file of its own.
+        let mut start = [0; 2];
+        let read = self.source.read_at(window.start(), &mut start)?;
+        let program = start[..read] == *b"MZ";
+        Ok(Some(window).filter(|window| !program && window.len() < self.source.len()))
+    }
+
     fn source_length(&self) -> Option<u64> {
         (!self.volume_files().is_empty()).then(|| self.source.len())
     }
@@ -328,7 +350,9 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
     ) -> Result<Vec<u8>, ArchiveError> {
         self.check_entry(EntryAccess::Preview, entry)?;
         let costs = self.costs(entry)?;
-        if costs.size > limits.max_preview_bytes
+        if costs
+            .size
+            .is_some_and(|size| size > limits.max_preview_bytes)
             || costs.packed > limits.max_preview_compressed_bytes
         {
             return Err(ArchiveError::LimitExceeded(format!(
@@ -343,6 +367,7 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
             bytes: Vec::new(),
             passed: 0,
             costs,
+            most: limits.max_preview_bytes,
             cancel,
             progress,
         };
@@ -399,6 +424,8 @@ struct Members<'a, F: MemberFormat> {
 /// Output of one entry, with the bytes dropped on the way to it.
 struct Entry<'a> {
     output: Output<'a>,
+    /// The most bytes that the entry can still have, and what they are.
+    most: (u64, &'static str),
     discarded: &'a mut u64,
 }
 
@@ -410,6 +437,11 @@ impl Decoded for Entry<'_> {
     }
 
     fn take(&mut self, bytes: &[u8]) -> Result<(), ArchiveError> {
+        // The size of an entry can be unknown before it is decoded.
+        let (most, name) = self.most;
+        if bytes.len() as u64 > most.saturating_sub(*self.output.written) {
+            return Err(ArchiveError::LimitExceeded(name.into()));
+        }
         self.output.send(bytes, *self.discarded)
     }
 }
@@ -429,16 +461,15 @@ impl<F: MemberFormat> Members<'_, F> {
         if entries >= self.limits.max_entries {
             return Err(ArchiveError::LimitExceeded("streamed entry count".into()));
         }
-        if costs.size > self.limits.max_entry_bytes {
-            return Err(ArchiveError::LimitExceeded(
-                "per-entry streamed output bytes".into(),
-            ));
+        let size = costs.size.unwrap_or(0);
+        if size > self.limits.max_entry_bytes {
+            return Err(ArchiveError::LimitExceeded(ENTRY_BYTES.into()));
         }
         self.limits.decoder_memory.check(costs.memory)?;
         total
-            .checked_add(costs.size)
+            .checked_add(size)
             .filter(|&sum| sum <= self.limits.max_total_bytes)
-            .ok_or_else(|| ArchiveError::LimitExceeded("cumulative streamed output bytes".into()))
+            .ok_or_else(|| ArchiveError::LimitExceeded(TOTAL_BYTES.into()))
     }
 
     fn read(
@@ -453,6 +484,12 @@ impl<F: MemberFormat> Members<'_, F> {
         if let Some(reason) = self.session.format.refusal(id) {
             return Err(ArchiveError::Unsupported(reason.to_owned()));
         }
+        let total = self.limits.max_total_bytes.saturating_sub(base);
+        let most = if total < self.limits.max_entry_bytes {
+            (total, TOTAL_BYTES)
+        } else {
+            (self.limits.max_entry_bytes, ENTRY_BYTES)
+        };
         let mut written = 0;
         let result = self.session.format.decode(
             id,
@@ -461,7 +498,7 @@ impl<F: MemberFormat> Members<'_, F> {
             &mut Entry {
                 output: Output {
                     entry: id,
-                    size: costs.size,
+                    size: costs.size.unwrap_or(0),
                     base,
                     written: &mut written,
                     sink,
@@ -469,6 +506,7 @@ impl<F: MemberFormat> Members<'_, F> {
                     cancel: &self.cancel,
                     deadline: self.deadline,
                 },
+                most,
                 discarded: &mut self.totals.bytes_discarded,
             },
         );

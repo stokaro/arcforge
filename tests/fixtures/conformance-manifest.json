@@ -3097,6 +3097,82 @@
         {"id": 2, "path": "Text/APACHE-LICENSE-2.0.txt", "kind": "file", "size": 11358, "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"}
       ],
       "test": "unverified"
+    },
+    {
+      "id": "installshield-setup/ISSetupStream",
+      "provider": "installshield-rs",
+      "format": "installshield-setup",
+      "source": "tests/fixtures/installshield/setup/ISSetupStream.exe",
+      "name": "ISSetupStream.exe",
+      "creator": {"name": "CPython", "version": "3", "generator": "research/installers/make_fixtures.py"},
+      "input_sha256": "60a573d8f7fc5e225abb26256db9da6f95424b53d8c8798efc7cd2cb913b9b41",
+      "expected_by": {"name": "CPython", "version": "3"},
+      "entries": [
+        {"id": 0, "path": "setup.ini", "kind": "file", "size": 5050, "sha256": "31ad5883dcfa05c0610101f99c8190814bb7d6db333883eb4158bcfeab18e508"},
+        {"id": 1, "path": "noise.bin", "kind": "file", "size": 3072, "sha256": "1cb8d7b64c0fcaded562dbaed30d6f2b78f77ef65f45722cfe5f227c17d82c3c"},
+        {"id": 2, "path": "plain.txt", "kind": "file", "size": 12, "sha256": "10f0f99e01705ad0219241172f6629baa8aa68887403747fa9cc1a3611d53ebf"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "installshield-setup/InstallShield",
+      "provider": "installshield-rs",
+      "format": "installshield-setup",
+      "source": "tests/fixtures/installshield/setup/InstallShield.exe",
+      "name": "InstallShield.exe",
+      "creator": {"name": "CPython", "version": "3", "generator": "research/installers/make_fixtures.py"},
+      "input_sha256": "3ca5230f06a29b14b8e9a5d8b560b6408a8a50e06275b65b5c2066be7cea237d",
+      "expected_by": {"name": "CPython", "version": "3"},
+      "entries": [
+        {"id": 0, "path": "setup.ini", "kind": "file", "size": 5050, "sha256": "31ad5883dcfa05c0610101f99c8190814bb7d6db333883eb4158bcfeab18e508"},
+        {"id": 1, "path": "noise.bin", "kind": "file", "size": 3072, "sha256": "1cb8d7b64c0fcaded562dbaed30d6f2b78f77ef65f45722cfe5f227c17d82c3c"},
+        {"id": 2, "path": "plain.txt", "kind": "file", "size": 12, "sha256": "10f0f99e01705ad0219241172f6629baa8aa68887403747fa9cc1a3611d53ebf"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "installshield-setup/list",
+      "provider": "installshield-rs",
+      "format": "installshield-setup",
+      "source": "tests/fixtures/installshield/setup/list.exe",
+      "name": "list.exe",
+      "creator": {"name": "CPython", "version": "3", "generator": "research/installers/make_fixtures.py"},
+      "input_sha256": "5c88e562c87718cdeb72924fab967da5620147e130984ab144e32caa64307938",
+      "expected_by": {"name": "CPython", "version": "3"},
+      "entries": [
+        {"id": 0, "path": "Disk1/setup.ini", "kind": "file", "size": 5050, "sha256": "31ad5883dcfa05c0610101f99c8190814bb7d6db333883eb4158bcfeab18e508"},
+        {"id": 1, "path": "Disk1/noise.bin", "kind": "file", "size": 3072, "sha256": "1cb8d7b64c0fcaded562dbaed30d6f2b78f77ef65f45722cfe5f227c17d82c3c"},
+        {"id": 2, "path": "Disk1/plain.txt", "kind": "file", "size": 12, "sha256": "10f0f99e01705ad0219241172f6629baa8aa68887403747fa9cc1a3611d53ebf"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "installshield-setup/coded-list",
+      "provider": "installshield-rs",
+      "format": "installshield-setup",
+      "source": "tests/fixtures/installshield/setup/coded-list.exe",
+      "name": "coded-list.exe",
+      "creator": {"name": "CPython", "version": "3", "generator": "research/installers/make_fixtures.py"},
+      "input_sha256": "380383485a7da2abd2028ffe041161faa273de28a3f813ab2e684431870d0337",
+      "expected_by": {"name": "CPython", "version": "3"},
+      "entries": [
+        {"id": 0, "path": "member-1", "kind": "file", "size": 5050, "sha256": "31ad5883dcfa05c0610101f99c8190814bb7d6db333883eb4158bcfeab18e508"},
+        {"id": 1, "path": "member-2", "kind": "file", "size": 12, "sha256": "10f0f99e01705ad0219241172f6629baa8aa68887403747fa9cc1a3611d53ebf"},
+        {"id": 2, "path": "member-3", "kind": "file", "size": 3072, "sha256": "1cb8d7b64c0fcaded562dbaed30d6f2b78f77ef65f45722cfe5f227c17d82c3c"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "installshield-setup/PackageForTheWeb",
+      "provider": "installshield-rs",
+      "format": "installshield-setup",
+      "source": "tests/fixtures/installshield/setup/PackageForTheWeb.exe",
+      "name": "PackageForTheWeb.exe",
+      "creator": {"name": "CPython", "version": "3", "generator": "research/installers/make_fixtures.py"},
+      "input_sha256": "6a8abe05ec7d62c28060a0d6066f7df5ad211ba07196ce11bb2558e5bb79ca20",
+      "expected_by": {"name": "CPython", "version": "3"},
+      "entries": [{"id": 0, "path": "package.cab", "kind": "file", "size": 5128, "sha256": "0a2c1d9bfe97dcaa435b149ba1210a9443c9725f6cf67010de62c1eaff638e40"}],
+      "test": "unverified"
     }
   ],
   "negative": [
@@ -4383,6 +4459,38 @@
       "mutation": [{"set": {"offset": 10, "hex": "01"}}, {"set": {"offset": 30, "hex": "0201"}}],
       "expect": {"operation": "detect", "error": "unsupported_layout", "diagnosis": "unsupported_layout"},
       "note": "The header says that this is the first of two volumes. ArcForge does not join them and refuses the archive by name."
+    },
+    {
+      "id": "installshield-setup/ISSetupStream/truncated",
+      "category": "truncated",
+      "from": "installshield-setup/ISSetupStream",
+      "mutation": [{"truncate": 1080}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "Cut inside the record of the first file."
+    },
+    {
+      "id": "installshield-setup/ISSetupStream/corrupt_header",
+      "category": "corrupt_header",
+      "from": "installshield-setup/ISSetupStream",
+      "mutation": [{"set": {"offset": 1070, "hex": "ffffffff"}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The name of the first file is longer than the program."
+    },
+    {
+      "id": "installshield-setup/list/path_traversal",
+      "category": "path_traversal",
+      "from": "installshield-setup/list",
+      "mutation": [{"set": {"offset": 1034, "hex": "2e2e5c2e2e5c61"}}],
+      "expect": {"operation": "raw_extract", "error": "unsafe_entry_path"},
+      "note": "Disk1\\setup.ini is renamed ..\\..\\aetup.ini."
+    },
+    {
+      "id": "installshield-setup/ISSetupStream/oversized_entry",
+      "category": "oversized_entry",
+      "from": "installshield-setup/ISSetupStream",
+      "max_entry_bytes": 10,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 10 bytes per entry, and the size of the first file shows only while it is decoded."
     }
   ],
   "not_applicable": [

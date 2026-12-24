@@ -315,7 +315,7 @@ impl MemberFormat for Archive {
     fn costs(&self, id: EntryId) -> Option<Costs> {
         let file = self.member(id)?.file.as_ref();
         Some(Costs {
-            size: file.map_or(0, |file| u64::from(file.size)),
+            size: Some(file.map_or(0, |file| u64::from(file.size))),
             packed: file.map_or(0, |file| u64::from(file.packed)),
             memory: file
                 .filter(|file| !file.stored)
