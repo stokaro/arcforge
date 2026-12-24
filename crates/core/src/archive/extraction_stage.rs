@@ -283,6 +283,9 @@ impl Sources {
 #[cfg(all(test, unix))]
 thread_local! {
     pub(super) static TEST_SOURCES: RefCell<Option<Sources>> = const { RefCell::new(None) };
+    /// Take every volume for one that keeps no owners, such as exFAT.
+    pub(super) static TEST_WITHOUT_OWNERS: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
 }
 
 /// `$XDG_CACHE_HOME`, or `~/.cache`, on Linux; `~/Library/Caches` on macOS.

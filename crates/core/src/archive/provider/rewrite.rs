@@ -2244,6 +2244,8 @@ mod field_tests {
 }
 
 mod publish;
+#[cfg(not(windows))]
+pub(in crate::archive) use publish::move_new;
 pub(in crate::archive) use publish::{Published, names, place_new};
 
 /// Files moved out of a stage that one publication of several holds open

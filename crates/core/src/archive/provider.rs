@@ -32,6 +32,8 @@ mod rewrite;
 pub(in crate::archive) use file_metadata::{CarriedMark, RewriteFileStamp, copy_download_mark};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(in crate::archive) use file_metadata::{list_attributes, read_attribute};
+#[cfg(not(windows))]
+pub(in crate::archive) use rewrite::move_new;
 pub(in crate::archive) use rewrite::{
     ExistingTarget, FileReview, ReviewBinding, StagingZip, carry_file_metadata, names, place_new,
     review_id, verify_reviewed_stage,
