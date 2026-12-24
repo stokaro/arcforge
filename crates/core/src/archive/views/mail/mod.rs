@@ -329,6 +329,28 @@ pub(in crate::archive) fn file_name(raw: &str) -> Option<String> {
     Some(name)
 }
 
+/// The longest subject in the name of a message of a list, in bytes.
+const SUBJECT_IN_NAME: usize = 80;
+
+/// The whole of a title, such as a subject, as one component of a path. It is
+/// no path, so a slash in it becomes `_` like the other characters that a name
+/// cannot have.
+pub(in crate::archive) fn title_name(title: &str) -> Option<String> {
+    file_name(&title.replace(['/', '\\'], "_"))
+}
+
+/// The name of the message `number` in a list: the number, which has at least
+/// `width` digits, and the start of the subject.
+pub(in crate::archive) fn message_name(number: usize, width: usize, subject: &str) -> String {
+    let mut name = format!("{number:0width$}");
+    if let Some(subject) = title_name(subject) {
+        let end = subject.floor_char_boundary(SUBJECT_IN_NAME);
+        name.push(' ');
+        name.push_str(subject[..end].trim_end_matches(['.', ' ']));
+    }
+    name
+}
+
 /// The extension for a part of `kind` that has no name.
 fn extension_for(kind: &str) -> &'static str {
     match kind {
@@ -612,10 +634,11 @@ impl Layout<'_, '_> {
     ) -> Result<(), ArchiveError> {
         let (stored, _) = self.names(&entity.headers);
         let subject = inner.headers.text("subject");
-        let stem = stored
-            .as_deref()
-            .or(subject.as_deref())
-            .and_then(file_name)
+        let stem = match &stored {
+            Some(name) => file_name(name),
+            None => subject.as_deref().and_then(title_name),
+        };
+        let stem = stem
             .map(|name| match name.rsplit_once('.') {
                 Some((stem, ext)) if ext.eq_ignore_ascii_case("eml") && !stem.is_empty() => {
                     stem.to_owned()
@@ -740,16 +763,8 @@ fn mailbox(layout: &mut Layout<'_, '_>, whole: Span) -> Result<(), ArchiveError>
     for (index, (envelope, start, entity)) in messages.iter().enumerate() {
         layout.ix.check()?;
         let number = index + 1;
-        let subject = entity.headers.text("subject");
-        let mut stem = format!("{number:0width$}");
-        if let Some(subject) = subject.as_deref().and_then(file_name) {
-            let mut end = subject.len().min(80);
-            while !subject.is_char_boundary(end) {
-                end -= 1;
-            }
-            stem.push(' ');
-            stem.push_str(subject[..end].trim_end_matches(['.', ' ']));
-        }
+        let subject = entity.headers.text("subject").unwrap_or_default();
+        let stem = message_name(number, width, &subject);
         let folder = layout.folder_for("", &stem);
         let span = Span {
             at: *start,

@@ -418,6 +418,52 @@ third\n\n",
     assert_eq!(read("0003 three.eml"), b"Subject: three\n\nthird\n");
 }
 
+/// A subject is no path, so a slash in it does not cut it.
+#[test]
+fn a_message_is_named_by_its_whole_subject() {
+    let dir = Folder::new();
+    let long = format!("{}/end", "é".repeat(60));
+    let cases = [
+        ("Meeting 24/12", "0001 Meeting 24_12"),
+        ("Invoice A\\B: \"final\"?", "0002 Invoice A_B_ _final__"),
+        ("../x", "0003 .._x"),
+        ("/etc/passwd", "0004 _etc_passwd"),
+        ("", "0005"),
+        ("..", "0006"),
+        // "tab", a tab, "here", 0x01 and " end".
+        ("=?utf-8?B?dGFiCWhlcmUBIGVuZA==?=", "0007 tab_here_ end"),
+        (&long, &format!("0008 {}", "é".repeat(40))),
+    ];
+    let mut mailbox = String::new();
+    for (subject, _) in cases {
+        mailbox +=
+            &format!("From a@example.org Mon Dec  9 10:00:00 2024\nSubject: {subject}\n\nbody\n\n");
+    }
+    let path = dir.write("box.mbox", mailbox.as_bytes());
+    let doc = open(&path, &budget(), None).unwrap();
+    let expected: Vec<String> = cases
+        .iter()
+        .flat_map(|(_, name)| [format!("{name}.eml"), format!("{name}/Message.txt")])
+        .collect();
+    assert_eq!(paths(&doc), expected);
+    for (at, subject) in [(0, "Meeting 24/12"), (2, "../x"), (7, long.as_str())] {
+        let message = entry(&doc, &expected[2 * at]);
+        assert_eq!(detail(&doc, message, "Subject").as_deref(), Some(subject));
+    }
+
+    // An attached message without a name of its own has the same rule.
+    let path = dir.write(
+        "outer.eml",
+        b"From: a@example.org\nMIME-Version: 1.0\nContent-Type: message/rfc822\n\n\
+From: b@example.org\nSubject: ../Meeting 24/12\n\nbody\n",
+    );
+    let doc = open(&path, &budget(), None).unwrap();
+    assert_eq!(
+        paths(&doc),
+        [".._Meeting 24_12.eml", ".._Meeting 24_12/Message.txt"]
+    );
+}
+
 #[test]
 fn deep_and_flooded_messages_stay_in_bounds() {
     let dir = Folder::new();

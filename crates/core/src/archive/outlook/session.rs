@@ -4,14 +4,14 @@ use sha2::{Digest as _, Sha256};
 
 use super::database::{Cache, Database, Layout, WORKSPACE};
 use super::rtf::{self, Origin};
-use super::store::{Attachment, Body, Content, Item, Message, Name, Store, component};
+use super::store::{Attachment, Body, Content, Item, Message, Name, Store};
 use super::text::Named;
 use super::{LZFU, NAME, STORED, ZLIB};
 use crate::archive::members::{CHUNK, Costs, Decoded, MemberFormat, hex};
 use crate::archive::names::{FilenameEncoding, decode};
 use crate::archive::provider::BudgetReader;
 use crate::archive::tar::part;
-use crate::archive::views::mail::numbered;
+use crate::archive::views::mail::{numbered, title_name};
 use crate::archive::{
     ArchiveEntry, ArchiveError, EntryFacts, EntryId, FilenameChoice, FilenamePolicy, FormatDetail,
     NameProvenance, NameResolution, NameState, ProviderMetadataProperties, derived,
@@ -97,7 +97,7 @@ impl Store {
     ) -> String {
         let chosen = choice
             .encoding
-            .and_then(|encoding| Some((encoding, component(&decode(raw, encoding)?)?)));
+            .and_then(|encoding| Some((encoding, title_name(&decode(raw, encoding)?)?)));
         match chosen {
             Some((encoding, text)) => {
                 resolution.encoding = Some(encoding);

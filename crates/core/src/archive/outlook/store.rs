@@ -12,7 +12,7 @@ use super::rtf::{self, Origin};
 use super::text::Named;
 use super::{NAME, invalid_limit, seconds};
 use crate::archive::lzfu::{self, Decoder, Stream};
-use crate::archive::views::mail::{file_name, unique};
+use crate::archive::views::mail::{file_name, message_name, title_name, unique};
 use crate::archive::{ArchiveError, ArchiveLimits, OpenPhase, OpenProgress, OpenProgressSink};
 
 pub(super) const STORE: u32 = 0x21;
@@ -31,8 +31,6 @@ const MAX_ATTACHED_DEPTH: usize = 32;
 /// The smallest piece of a store. Each entry has at least one of its own,
 /// unless the store lists the same one again and again.
 const PIECE: u64 = 64;
-/// The longest subject in a name, in bytes.
-const SUBJECT_IN_NAME: usize = 80;
 /// How many problems are listed one by one.
 const MAX_WARNINGS: usize = 100;
 
@@ -193,11 +191,6 @@ fn detail(result: Result<Option<String>>) -> Result<String, ArchiveError> {
     Ok(known(result)?.ok().flatten().unwrap_or_default())
 }
 
-/// One component of a path. Folders and subjects can have a slash.
-pub(super) fn component(text: &str) -> Option<String> {
-    file_name(&text.replace(['/', '\\'], "_"))
-}
-
 /// 2.5.3.1.1.1: a subject with a prefix such as "RE: " starts with 1 and a
 /// character that has the length of the prefix.
 pub(super) fn subject(text: &str) -> &str {
@@ -209,12 +202,6 @@ pub(super) fn subject(text: &str) -> &str {
         }
         _ => text,
     }
-}
-
-/// The start of a subject that fits in the name of a message.
-fn short(subject: &str) -> &str {
-    let end = subject.floor_char_boundary(SUBJECT_IN_NAME);
-    subject[..end].trim_end_matches(['.', ' '])
 }
 
 pub(super) fn node(db: &mut Database<'_>, id: u32) -> Result<Node> {
@@ -668,7 +655,7 @@ impl<'a, 'b> Walk<'a, 'b> {
             if folder.id != ROOT
                 && let Some((encoding, bytes)) = &folder.name
             {
-                if let Some(text) = component(&decode(encoding.unwrap_or(names), bytes)) {
+                if let Some(text) = title_name(&decode(encoding.unwrap_or(names), bytes)) {
                     name.text = text;
                 }
                 name.raw = encoding.is_none().then(|| bytes.clone());
@@ -689,7 +676,7 @@ impl<'a, 'b> Walk<'a, 'b> {
         let mut seen = HashSet::with_capacity(ids.len());
         for (index, id) in ids.into_iter().enumerate() {
             self.store.messages += 1;
-            let number = format!("{:0width$}", index + 1);
+            let number = index + 1;
             if !seen.insert(id) {
                 continue;
             }
@@ -697,9 +684,19 @@ impl<'a, 'b> Walk<'a, 'b> {
                 .and_then(|node| Ok((node, Properties::open(&mut self.db, node)?)));
             match known(opened)? {
                 Ok((node, properties)) => {
-                    self.message(folder, id, node, &properties, Title::Number(number), 0)?;
+                    self.message(
+                        folder,
+                        id,
+                        node,
+                        &properties,
+                        Title::Number(number, width),
+                        0,
+                    )?;
                 }
-                Err(problem) => self.unread(folder, id, number, None, problem, true)?,
+                Err(problem) => {
+                    let name = message_name(number, width, "");
+                    self.unread(folder, id, name, None, problem, true)?;
+                }
             }
         }
         Ok(())
@@ -770,20 +767,17 @@ impl<'a, 'b> Walk<'a, 'b> {
             None => time(tag::CREATED)?,
         };
         let name = match title {
-            Title::Number(number) => match component(&facts.subject) {
-                Some(subject) => format!("{number} {}", short(&subject)),
-                None => number,
-            },
+            Title::Number(number, width) => message_name(number, width, &facts.subject),
             Title::Attached { name, names } => {
                 // Programs put the size after the name of an attachment.
-                let name = component(&facts.subject).or(name);
+                let name = title_name(&facts.subject).or(name);
                 names.take(&name.unwrap_or_else(|| "Attached message".into()))
             }
         };
         let entry = self.push(Item {
             parent,
             id,
-            name: Name::plain(name.trim_end().to_owned()),
+            name: Name::plain(name),
             content: Content::Message(Box::new(facts)),
             size: Some(0),
             stored: Some(0),
@@ -975,7 +969,8 @@ impl<'a, 'b> Walk<'a, 'b> {
 
 /// How a message gets its name.
 enum Title<'a> {
-    Number(String),
+    /// Its number in the folder, and the digits that the numbers have.
+    Number(usize, usize),
     Attached {
         name: Option<String>,
         names: &'a mut Names,

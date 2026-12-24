@@ -46,7 +46,9 @@ are not entries; their parts are listed in order in the same folder.
   attached message's subject.
 - A mailbox lists each message the same way: `0001 Subject.eml` and the
   folder `0001 Subject`. The number has at least four digits, and the
-  subject is cut at 80 bytes.
+  subject is cut at 80 bytes. A subject is no path: a slash in it becomes `_`
+  ([#1046](https://github.com/stokaro/arcforge/issues/1046)), and Info shows it
+  as it is.
 
 Info shows for each part its MIME part number as IMAP numbers it (RFC 3501
 6.4.5), content type, charset, transfer encoding, disposition, stored name,
