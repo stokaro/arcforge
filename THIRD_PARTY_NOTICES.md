@@ -293,6 +293,16 @@ LGPL-2.1-or-later choice; copyright 2026 Mikhail Gusarov,
 [full notice](licenses/chm-rs-Apache-2.0.txt). ArcForge changed both files; the
 [reuse inventory](docs/reference/chm-rs-reuse.md) lists the changes.
 
+## unshield layout of InstallShield cabinets
+
+The layout of InstallShield cabinets and the decoding of their files in
+`crates/core/src/archive/installshield/cab` follow
+[unshield](https://github.com/twogood/unshield), revision
+[`6f14d7a7a8273ba0fffb21bfd4d0c3736c4eb9ce`](https://github.com/twogood/unshield/tree/6f14d7a7a8273ba0fffb21bfd4d0c3736c4eb9ce).
+Copyright (c) 2003 David Eriksson. [MIT license](licenses/unshield-MIT.txt).
+The [reuse inventory](docs/reference/installshield.md) lists the files and
+changes.
+
 ## blast decoder and unshield layout of InstallShield archives
 
 The decoder of the PKWARE Data Compression Library in

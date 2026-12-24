@@ -104,6 +104,8 @@ pub enum ChecksumAlgorithm {
     Blake2sp,
     /// The hash WIM names each file's data by.
     Sha1,
+    /// The hash of a file in an InstallShield cabinet.
+    Md5,
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -135,6 +137,13 @@ impl EntryChecksum {
     pub fn blake2sp(value: &[u8; 32]) -> Self {
         Self {
             algorithm: ChecksumAlgorithm::Blake2sp,
+            value: hex(value),
+        }
+    }
+
+    pub fn md5(value: &[u8; 16]) -> Self {
+        Self {
+            algorithm: ChecksumAlgorithm::Md5,
             value: hex(value),
         }
     }

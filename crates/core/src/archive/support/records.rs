@@ -454,7 +454,7 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         distribution: Distribution::Bundled,
         dependencies: &[],
         targets: SIX_TARGETS,
-        entry_point: "registered: the eight-byte signature of an InstallShield 3 archive at the start of the supplied file or archive entry",
+        entry_point: "registered: the signature of an InstallShield cabinet or of an InstallShield 3 archive at the start of the supplied file or archive entry",
     },
 ];
 
@@ -2278,6 +2278,45 @@ const ARJ_FEATURES: &[FeatureRecord] = &[
     ),
 ];
 
+const INSTALLSHIELD_CAB_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "A file with unknown flags can be encrypted. It is named and not read, and no sample of one was found.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "No encryption of the list is known.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each file is compressed on its own.",
+    ),
+    feature(
+        F::Volumes,
+        S::Partial,
+        &[],
+        "A set opens from data1.hdr or from any of its volumes, in a folder or inside another archive, and a file that goes on in the next volume reads as one. A missing file of the set is named, and it can be chosen with Choose File… or `--sidecar`.",
+    ),
+    feature(
+        F::Comments,
+        S::Unsupported,
+        &[],
+        "The format has no comments.",
+    ),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Times have no time zone, so they are shown and not restored. DOS attributes are shown.",
+    ),
+];
+
 const INSTALLSHIELD_Z_FEATURES: &[FeatureRecord] = &[
     feature(
         F::ContentEncryption,
@@ -3100,7 +3139,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Detect,
                 S::Partial,
                 CAB_PROVIDER,
-                "The MSCF signature followed by four zero bytes. An InstallShield cabinet, which starts with ISc(, is another format: it is named and refused.",
+                "The MSCF signature followed by four zero bytes. An InstallShield cabinet, which starts with ISc(, is [another format](installshield.md).",
             ),
             offered(
                 O::List,
@@ -3216,7 +3255,7 @@ pub const RECORDS: &[FormatRecord] = &[
             ),
         ],
         pending: &[],
-        boundary: "Microsoft cabinets and cabinet sets; see [CAB support](cab.md). InstallShield cabinets are another [planned format](research/installers.md), and the cabinets inside an MSI package are read through the MSI record (#90).",
+        boundary: "Microsoft cabinets and cabinet sets; see [CAB support](cab.md). [InstallShield cabinets](installshield.md) are another format, and the cabinets inside an MSI package are read through the MSI record (#90).",
     },
     FormatRecord {
         id: "wim",
@@ -3942,12 +3981,73 @@ pub const RECORDS: &[FormatRecord] = &[
     },
     pending(
         "installshield",
-        "InstallShield",
+        "InstallShield Setup",
         19,
-        &["hdr", "inx"],
+        &["inx"],
         &[6],
-        "Cabinet sets that start with ISc( and five launcher layouts were read in a prototype, without a helper program. A compiled setup script cannot be turned back into its source. See [installers](research/installers.md).",
+        "Five layouts of Setup programs were read in a prototype, without a helper program. A compiled setup script cannot be turned back into its source. See [installers](research/installers.md).",
     ),
+    FormatRecord {
+        id: "installshield-cab",
+        label: "InstallShield Cabinet",
+        matrix_row: MATRIX_ROWS[19],
+        further_matrix_rows: &[],
+        aliases: &["hdr"],
+        extensions: &[],
+        provider: Some(INSTALLSHIELD_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "The ISc( signature at the start of data1.hdr or of a volume. A Microsoft cabinet has the same .cab extension and another signature.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "Files in their file groups and folders. Names before version 17 have no recorded encoding, so the user can choose one. A file that lies beside the cabinet, and one whose volume is missing, says so.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "Sizes, times without a time zone, DOS attributes, the MD5 and the volumes of each file, and the version of the cabinet.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "Stored, compressed and obfuscated files, one at a time, each compared with its size and with its MD5 when it has one. A file with flags that ArcForge does not know, as an encrypted one can have, is named and not read.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "Files and folders through the shared placement and collision policy.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "Decode each selected file and compare its size and its MD5. Cabinets from before version 5 have no MD5, and the report says so.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: INSTALLSHIELD_CAB_FEATURES,
+        codecs: &[
+            package_codec("stored", "Files without the compression flag."),
+            package_codec(
+                "deflate",
+                "Chunks of raw Deflate with their lengths, and the one stream without lengths of some old cabinets.",
+            ),
+        ],
+        pending: &[],
+        boundary: "Real cabinets of version 5, of version 7 and from before version 5 were tested. For version 17 there is a test file that no InstallShield program made. Versions 6, 8 to 16 and from 18 on are read when their records fit, and no sample of them was tested. See [InstallShield files](installshield.md).",
+    },
     FormatRecord {
         id: "installshield-z",
         label: "InstallShield 3",

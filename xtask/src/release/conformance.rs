@@ -610,6 +610,33 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/chm/pages.chm" => {
             include_bytes!("../../../tests/fixtures/chm/pages.chm")
         }
+        "tests/fixtures/installshield/v5/data1.hdr" => {
+            include_bytes!("../../../tests/fixtures/installshield/v5/data1.hdr")
+        }
+        "tests/fixtures/installshield/v5/data1.cab" => {
+            include_bytes!("../../../tests/fixtures/installshield/v5/data1.cab")
+        }
+        "tests/fixtures/installshield/v5/data2.cab" => {
+            include_bytes!("../../../tests/fixtures/installshield/v5/data2.cab")
+        }
+        "tests/fixtures/installshield/v7/data1.hdr" => {
+            include_bytes!("../../../tests/fixtures/installshield/v7/data1.hdr")
+        }
+        "tests/fixtures/installshield/v7/data1.cab" => {
+            include_bytes!("../../../tests/fixtures/installshield/v7/data1.cab")
+        }
+        "tests/fixtures/installshield/v7/data2.cab" => {
+            include_bytes!("../../../tests/fixtures/installshield/v7/data2.cab")
+        }
+        "tests/fixtures/installshield/v17/data1.hdr" => {
+            include_bytes!("../../../tests/fixtures/installshield/v17/data1.hdr")
+        }
+        "tests/fixtures/installshield/v17/data1.cab" => {
+            include_bytes!("../../../tests/fixtures/installshield/v17/data1.cab")
+        }
+        "tests/fixtures/installshield/v17/data2.cab" => {
+            include_bytes!("../../../tests/fixtures/installshield/v17/data2.cab")
+        }
         "tests/fixtures/installshield/demo.z" => {
             include_bytes!("../../../tests/fixtures/installshield/demo.z")
         }

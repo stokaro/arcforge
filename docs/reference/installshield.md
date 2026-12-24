@@ -9,6 +9,7 @@ and what ArcForge changed. Paths are relative to
 
 | Source | Revision | License | Used for |
 | --- | --- | --- | --- |
+| [twogood/unshield](https://github.com/twogood/unshield) | `6f14d7a7a8273ba0fffb21bfd4d0c3736c4eb9ce` | MIT, [text](../../licenses/unshield-MIT.txt) | `cab/header.rs`, `cab/set.rs`, `cab/data.rs` |
 | [`blast.c` 1.3](https://github.com/madler/zlib/tree/v1.3.1/contrib/blast) by Mark Adler | as in wfr/unshieldv3 `4e5700fb97ba9f0338b49c1031834ce42177f265`, SHA-256 `1ab3e479d342bfc144167b808fb00142264bc50f24a110ca88cc774e351c218e` | zlib, [text](../../licenses/blast-Zlib.txt) | `dcl.rs` |
 | [agrif/unshield](https://github.com/agrif/unshield) 0.2.0 | `118bc362b576f68ac4fad59237585aa8cc541bc9` | MIT, [text](../../licenses/agrif-unshield-MIT.txt) | `z.rs`, `demo.z` |
 
@@ -16,6 +17,9 @@ and what ArcForge changed. Paths are relative to
 
 | ArcForge file | Upstream | Changes |
 | --- | --- | --- |
+| `cab/header.rs` | `lib/cabfile.h`, `lib/file.c`, `lib/file_group.c`, `lib/helper.c`: the fields of the header, the records and the file groups, and how a version word is read | Every offset is checked against the list, which is read once within the metadata limit. Links lead to earlier records only, and each is followed one step. Damaged groups are a warning and leave the files listed. |
+| `cab/set.rs` | `lib/cabfile.h`, `lib/file.c`: the header of a volume, and which volume has a file | Files are found through the resolver that all sets share, or beside the set in the archive around it. |
+| `cab/data.rs` | `lib/file.c`: the obfuscation, the chunks of Deflate, and split files | Decoded in pieces of 64 KiB with cancellation. The parts of a split file must add up to its size. Chunks without lengths are recognized from the data and need no option. Unknown flags are refused. |
 | `dcl.rs` | `blast.c`: the lengths of the three codes, the base lengths and extra bits, and the steps of `decomp` | An altered version in Rust. It reads from a bounded stream with limits and cancellation and writes through the 64 KiB window that the ARJ reader uses too. Codes are looked up in tables in place of one bit at a time. The size of the file is known, and a stream that gives more or less is an error. |
 | `z.rs` | agrif/unshield `src/format.rs`: the fields of the header and of the two kinds of records | The table is read in order within limits on entries and memory. Every offset and length is checked against the archive. Folders without files are kept. A damaged record ends the list with a reason. |
 

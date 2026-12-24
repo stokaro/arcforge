@@ -10,13 +10,14 @@ pub(in crate::archive) mod window;
 use std::collections::HashMap;
 use std::fmt::{self, Write as _};
 use std::io::Write;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
 use super::derived::Output;
 use super::provider::BudgetReader;
 use super::registry::{ArchiveSession, EntryAccess};
-use super::source::ReadSource;
+use super::source::{Parts, ReadSource};
 use super::{
     ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken, DownloadMark,
     EntryId, EntryStream, FilenamePolicy, OpenPhase, OpenProgress, OpenProgressSink,
@@ -80,6 +81,15 @@ pub(in crate::archive) trait MemberFormat:
     /// An entry with its name read by `policy`.
     fn entry(&self, id: EntryId, policy: &FilenamePolicy) -> Option<ArchiveEntry>;
 
+    /// Whether `decode` compares a checksum of this file. A format with
+    /// checksums can have a file without one.
+    fn checked(&self, _id: EntryId) -> bool {
+        Self::CHECKSUMS
+    }
+    /// Files beside the archive that it reads and that are not part of it.
+    fn shared_inputs(&self) -> Option<&Parts> {
+        None
+    }
     /// Where the list of files ended early, and why.
     fn damage(&self) -> Option<String> {
         None
@@ -242,6 +252,34 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
 
     fn preview_checks_data(&self) -> bool {
         F::CHECKSUMS
+    }
+
+    fn preview_with_integrity(
+        &self,
+        entry: EntryId,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        progress: &OpenProgressSink,
+    ) -> Result<(Vec<u8>, bool), ArchiveError> {
+        let bytes = self.preview_with_progress(entry, policy, limits, cancel, progress)?;
+        Ok((bytes, self.format.checked(entry)))
+    }
+
+    fn source_length(&self) -> Option<u64> {
+        (!self.volume_files().is_empty()).then(|| self.source.len())
+    }
+
+    fn volume_files(&self) -> Vec<PathBuf> {
+        if self.source.joined_parts() > 1 {
+            self.source.set_files()
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn shared_inputs(&self) -> Option<&Parts> {
+        self.format.shared_inputs()
     }
 
     fn checks(&self) -> Vec<String> {
@@ -443,7 +481,7 @@ impl<F: MemberFormat> Members<'_, F> {
         Ok(StreamedEntry {
             entry_id: id,
             bytes_written: written,
-            crc32_verified: F::CHECKSUMS,
+            crc32_verified: self.session.format.checked(id),
         })
     }
 }

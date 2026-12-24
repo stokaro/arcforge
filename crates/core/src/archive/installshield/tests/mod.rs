@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 use crate::archive::members::test_support::{names, open_with, read};
 use crate::archive::{ArchiveLimits, ArchiveSnapshot};
 
+mod cab;
 mod z;
 
 pub(super) fn fixture(name: &str) -> PathBuf {

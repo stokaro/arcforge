@@ -190,6 +190,7 @@ fn doctor_reports_supported_archive_operations() {
             "lha",
             "arj",
             "chm",
+            "installshield-cab",
             "installshield-z"
         ])
     );
@@ -572,6 +573,7 @@ fn formats_doctor_and_commands_share_the_support_records() {
             "msi",
             "nsis",
             "inno",
+            "installshield-cab",
             "installshield-z",
             "iso9660",
             "udf",

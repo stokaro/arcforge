@@ -18,7 +18,7 @@ const TAIL: u64 = 22 + u16::MAX as u64;
 /// What ArcForge opens, for a file it does not: a family for every format
 /// record that offers to list.
 const OPENED: &str = if EVERY_FORMAT {
-    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA and LZH archives, StuffIt archives, ARJ archives, CHM help files, InstallShield 3 archives, OLE compound files, MSI and MSM databases, NSIS and Inno Setup installers, PE resources, object files, Intel HEX records, UEFI firmware files, Quake PAK and WAD files, files attached to PDF documents, disk images, Windows images (WIM and ESD), saved mail and mailboxes, classic Mac files (BinHex, MacBinary and AppleSingle), DEB, RPM and macOS installer packages, and single compressed files."
+    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA and LZH archives, StuffIt archives, ARJ archives, CHM help files, InstallShield cabinets, InstallShield 3 archives, OLE compound files, MSI and MSM databases, NSIS and Inno Setup installers, PE resources, object files, Intel HEX records, UEFI firmware files, Quake PAK and WAD files, files attached to PDF documents, disk images, Windows images (WIM and ESD), saved mail and mailboxes, classic Mac files (BinHex, MacBinary and AppleSingle), DEB, RPM and macOS installer packages, and single compressed files."
 } else {
     "ArcForge Unpacker Free opens ZIP archives and TAR archives compressed with gzip (.tar.gz and .tgz)."
 };
@@ -160,7 +160,7 @@ impl OpenFailure {
                 )
             }
             Self::UnsupportedFormat { format } => {
-                // "an InstallShield archive", "an ISO disk image archive".
+                // "an ISO disk image archive", "a StuffIt X archive".
                 let article = if format.starts_with(['A', 'E', 'I', 'O', 'a', 'e', 'i', 'o']) {
                     "an"
                 } else {
@@ -586,7 +586,7 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "DMG (UDIF)" => "dmg",
         "CramFS volume" => "cramfs",
         "SquashFS volume" => "squashfs",
-        "InstallShield" => "installshield",
+        "InstallShield Cabinet" => "installshield-cab",
         "InstallShield 3" => "installshield-z",
         "XAR" => "xar",
         "ar" => "ar",
@@ -836,7 +836,7 @@ fn recognize(head: &[u8]) -> Content {
         (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", "OLE compound file"),
         // InstallShield's own cabinets and their headers, which are
         // no Microsoft cabinets.
-        (b"ISc(", "InstallShield"),
+        (b"ISc(", "InstallShield Cabinet"),
         (b"\x13\x5d\x65\x8c\x3a\x01\x02\x00", "InstallShield 3"),
         (b"xar!", "XAR"),
         (b"!<arch>\n", "ar"),
@@ -1054,17 +1054,24 @@ mod tests {
         // An InstallShield cabinet is named, and is no Microsoft cabinet.
         assert_eq!(
             failure(b"ISc(\x04\x02\0\x01rest", unrecognized()),
-            OpenFailure::UnsupportedFormat {
-                format: "InstallShield"
+            OpenFailure::BrokenArchive {
+                format: "InstallShield Cabinet",
+                problem: "its InstallShield Cabinet header is not valid".into()
             }
         );
-        let installshield = OpenFailure::UnsupportedFormat {
-            format: "InstallShield",
-        };
-        assert!(installshield.explanation().contains("is planned (#6)"));
         assert_eq!(
-            installshield.summary("data1.cab"),
-            "“data1.cab” is an InstallShield archive, which ArcForge cannot open yet."
+            failure(b"StuffIt!rest", unrecognized()),
+            OpenFailure::UnsupportedFormat {
+                format: "StuffIt X"
+            }
+        );
+        let planned = OpenFailure::UnsupportedFormat {
+            format: "StuffIt X",
+        };
+        assert!(planned.explanation().contains("is planned (#"));
+        assert_eq!(
+            planned.summary("photos.sitx"),
+            "“photos.sitx” is a StuffIt X archive, which ArcForge cannot open yet."
         );
         // ArcForge reads Microsoft cabinets (#86): one that fails to open
         // is damaged.
@@ -1176,7 +1183,7 @@ mod tests {
         use crate::archive::stream::StreamFormat;
         use crate::archive::support::{RECORDS, SupportOperation};
         let planned = OpenFailure::UnsupportedFormat {
-            format: "InstallShield",
+            format: "StuffIt X",
         };
         let other = OpenFailure::UnsupportedFormat { format: "unknown" };
         assert_ne!(planned.explanation(), other.explanation());
@@ -1218,6 +1225,7 @@ mod tests {
                 "stuffit" => "StuffIt archives",
                 "arj" => "ARJ archives",
                 "chm" => "CHM help files",
+                "installshield-cab" => "InstallShield cabinets",
                 "installshield-z" => "InstallShield 3 archives",
                 id if StreamFormat::ALL.iter().any(|stream| stream.id() == id) => {
                     "single compressed files"

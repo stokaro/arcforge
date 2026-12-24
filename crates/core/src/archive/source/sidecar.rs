@@ -8,7 +8,8 @@
 //!   as the folder of the file the user opened, and its kind may be found
 //!   there: volumes, cabinets and extents may; a backing file may not
 //!   unless the policy says so, and a dictionary never, as a frame names
-//!   it by number.
+//!   it by number. A set that keeps files beside it in folders names each
+//!   folder on the way, which is held to the same rules.
 //! - The user chose that exact file for that reference, as in the panel
 //!   that asks for a missing part.
 //!
@@ -51,6 +52,11 @@ pub enum SidecarKind {
     LastVolume,
     /// The next or previous cabinet of a cabinet set.
     Cabinet,
+    /// The file that lists what the volumes of a set hold, as `data1.hdr`
+    /// of InstallShield does (#1016).
+    Header,
+    /// A file of a set that lies beside it instead of in a volume (#1016).
+    Loose,
     /// A part of a disk image stored in a file of its own.
     Extent,
     /// The image a differencing image is based on.
@@ -67,6 +73,8 @@ impl SidecarKind {
             Self::Volume { index } => format!("volume {}", index.saturating_add(1)),
             Self::LastVolume => "last volume".into(),
             Self::Cabinet => "cabinet".into(),
+            Self::Header => "header file".into(),
+            Self::Loose => "loose file".into(),
             Self::Extent => "image extent".into(),
             Self::BackingFile => "backing file".into(),
             Self::Dictionary { .. } => Self::DICTIONARY.into(),
@@ -76,7 +84,12 @@ impl SidecarKind {
     /// Whether a root may provide this kind without the user choosing it.
     fn sibling(self, policy: &SidecarPolicy) -> bool {
         match self {
-            Self::Volume { .. } | Self::LastVolume | Self::Cabinet | Self::Extent => true,
+            Self::Volume { .. }
+            | Self::LastVolume
+            | Self::Cabinet
+            | Self::Header
+            | Self::Loose
+            | Self::Extent => true,
             Self::BackingFile => policy.backing_files_in_roots,
             Self::Dictionary { .. } => false,
         }
@@ -91,6 +104,8 @@ pub enum SidecarReference {
     /// A name derived from the referring file's own name, such as the
     /// next volume's, in the platform's representation.
     Derived(OsString),
+    /// A file below the archive's folder: the folders and the name.
+    Below(Vec<String>),
 }
 
 impl SidecarReference {
@@ -99,6 +114,7 @@ impl SidecarReference {
         match self {
             Self::Stored(name) => name.clone(),
             Self::Derived(name) => name.to_string_lossy().into_owned(),
+            Self::Below(parts) => parts.join("/"),
         }
     }
 
@@ -106,6 +122,7 @@ impl SidecarReference {
         match self {
             Self::Stored(name) => OsString::from(name),
             Self::Derived(name) => name.clone(),
+            Self::Below(parts) => OsString::from(parts.join("/")),
         }
     }
 }
@@ -466,6 +483,24 @@ impl SidecarResolver {
             .iter()
             .map(|(name, _)| name.clone())
             .collect();
+        names.extend(self.names_below(&[], budget)?);
+        Ok(names)
+    }
+
+    /// The names in `folder` of the policy's folders, which is not reached
+    /// through a link.
+    pub fn names_below(
+        &self,
+        folder: &[String],
+        budget: &TraversalBudget,
+    ) -> Result<Vec<OsString>, ArchiveError> {
+        let mut names = Vec::new();
+        if folder
+            .iter()
+            .any(|name| validate_sidecar_name(name).is_err())
+        {
+            return Ok(names);
+        }
         for root in &self.roots {
             let dir = match root.dir() {
                 Ok(dir) => dir,
@@ -473,7 +508,15 @@ impl SidecarResolver {
                 #[cfg(unix)]
                 Err(RootError::Replaced) => return Err(ArchiveError::SourceChanged),
             };
-            let Ok(entries) = dir.entries() else {
+            let mut below: Option<Dir> = None;
+            if folder.iter().any(|name| {
+                let next = below.as_ref().unwrap_or(dir).open_dir_nofollow(name);
+                below = next.ok();
+                below.is_none()
+            }) {
+                continue;
+            }
+            let Ok(entries) = below.as_ref().unwrap_or(dir).entries() else {
                 continue;
             };
             for (count, entry) in entries.enumerate() {
@@ -833,8 +876,20 @@ fn check_reference(reference: &SidecarReference) -> Result<Vec<OsString>, String
                 _ => Err("it is not a plain file name".into()),
             }
         }
+        SidecarReference::Below(parts) => {
+            if parts.is_empty() || parts.len() > MAX_DEPTH {
+                return Err("it is not a path of a file".into());
+            }
+            for part in parts {
+                validate_sidecar_name(part)?;
+            }
+            Ok(parts.iter().map(OsString::from).collect())
+        }
     }
 }
+
+/// The most folders a [`SidecarReference::Below`] names.
+const MAX_DEPTH: usize = 32;
 
 /// Why `name` cannot name a sidecar, when it cannot: it must be one plain
 /// file name, portable to every supported platform.

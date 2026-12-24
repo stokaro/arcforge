@@ -57,6 +57,11 @@ Copyright 2026 Mikhail Gusarov. Apache License 2.0:
 
 ## InstallShield readers
 
+The layout and the decoding of cabinets in `src/archive/installshield/cab`
+follow [unshield](https://github.com/twogood/unshield), revision
+`6f14d7a7a8273ba0fffb21bfd4d0c3736c4eb9ce`. Copyright (c) 2003 David Eriksson.
+MIT license: [licenses/unshield-MIT.txt](licenses/unshield-MIT.txt).
+
 The decoder in `src/archive/installshield/dcl.rs` is an altered version of
 `blast.c` 1.3 from zlib's `contrib/blast`. Copyright (C) 2003, 2012, 2013 Mark
 Adler. zlib license: [licenses/blast-Zlib.txt](licenses/blast-Zlib.txt).

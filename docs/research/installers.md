@@ -341,6 +341,7 @@ dangerous name, an output limit, and Cancel inside one large file.
    unshield (MIT notice), with the resolver for `data1.hdr`, volumes and loose
    files. Fixtures `is-cab/`, plus generated sets for the old chunks and loose
    files. Replaces Observer's InstallShield module.
+   Done: [InstallShield files](../installshield.md).
 2. **Open InstallShield Setup programs and `.Z` archives.** Own readers, a
    PKWARE DCL decoder after `explode` and blast (both notices). Fixtures
    `is-exe/`, `is-z/`. Nested MSI, cabinet and `.Z` open in place. Replaces ISx.

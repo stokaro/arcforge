@@ -45,3 +45,41 @@ fn an_installshield_3_archive_in_volumes_says_what_it_is() {
     let text = String::from_utf8(failed.stderr).unwrap();
     assert!(text.contains("\"installshield_volume\""), "{text}");
 }
+
+/// The cabinets of version 5 and later (#1016), from any file of the set.
+#[test]
+fn installshield_cabinets_list_test_and_extract_from_any_file_of_the_set() {
+    for (version, files) in [("v5", 3), ("v7", 4), ("v17", 4)] {
+        for name in ["data1.hdr", "data1.cab", "data2.cab"] {
+            let path = sample(&format!("{version}/{name}"));
+            let info = success(cli("info", &path, &["--json"]));
+            assert_eq!(info["data"]["format"], "installshield-cab", "{info}");
+            let listed = output("list", &path);
+            assert!(listed.contains("Program_Files/data/noise.bin"), "{listed}");
+            let text = output("test", &path);
+            assert!(text.contains(&format!("({files} entries")), "{text}");
+            assert!(text.contains("has an MD5"), "{text}");
+        }
+        extracts_as_recorded("installshield", &format!("{version}/data1.hdr"));
+    }
+}
+
+#[test]
+fn a_missing_file_of_an_installshield_cabinet_is_named_and_can_be_given() {
+    let fixture = Fixture::new();
+    let put = |from: &str, to: &str| {
+        let path = fixture.0.join(to);
+        fs::copy(sample(from), &path).unwrap();
+        path
+    };
+    let header = put("v5/data1.hdr", "data1.hdr");
+    put("v5/data1.cab", "data1.cab");
+    let failed = cli("list", &header, &["--json"]);
+    assert_eq!(failed.status.code(), Some(17));
+    let text = String::from_utf8(failed.stderr).unwrap();
+    assert!(text.contains("data2.cab"), "{text}");
+    let disk = put("v5/data2.cab", "disk-two.bin");
+    let given = format!("data2.cab={}", disk.display());
+    let tested = cli("test", &header, &["--sidecar", &given]);
+    assert!(tested.status.success(), "{tested:?}");
+}

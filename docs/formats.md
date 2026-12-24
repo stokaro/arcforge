@@ -40,7 +40,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `lha-rs` | 0.2.0-dev | native Rust | bundled | `delharc 0.8.0` (std, no-unsafe-assertions, lh1, lhx, lz, pm, extend) | all six release targets | registered: LHA, LArc and PMarc member headers at the start of the supplied file or archive entry |
 | `arj-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6` | all six release targets | registered: an ARJ main header with the right size and CRC-32 at the start of the supplied file or archive entry |
 | `chm-rs` | 0.2.0-dev | native Rust | bundled | `lzxd 0.2.7` | all six release targets | registered: the ITSF signature and a version number at the start of the supplied file or archive entry |
-| `installshield-rs` | 0.2.0-dev | native Rust | bundled | none | all six release targets | registered: the eight-byte signature of an InstallShield 3 archive at the start of the supplied file or archive entry |
+| `installshield-rs` | 0.2.0-dev | native Rust | bundled | none | all six release targets | registered: the signature of an InstallShield cabinet or of an InstallShield 3 archive at the start of the supplied file or archive entry |
 
 ## Shipped formats
 
@@ -925,11 +925,11 @@ Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `package-rs`. Also: mpkg. Flat 
 
 ### Microsoft Cabinet (`cab`)
 
-Epic #6 row: CAB None/MSZIP/LZX/Quantum, cabinet sets. Provider: `cab-rs`. Microsoft cabinets and cabinet sets; see [CAB support](cab.md). InstallShield cabinets are another [planned format](research/installers.md), and the cabinets inside an MSI package are read through the MSI record (#90).
+Epic #6 row: CAB None/MSZIP/LZX/Quantum, cabinet sets. Provider: `cab-rs`. Microsoft cabinets and cabinet sets; see [CAB support](cab.md). [InstallShield cabinets](installshield.md) are another format, and the cabinets inside an MSI package are read through the MSI record (#90).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
-| detect | partial |  | The MSCF signature followed by four zero bytes. An InstallShield cabinet, which starts with ISc(, is another format: it is named and refused. |
+| detect | partial |  | The MSCF signature followed by four zero bytes. An InstallShield cabinet, which starts with ISc(, is [another format](installshield.md). |
 | list | partial |  | Every file of a cabinet or of its set, with no entry, metadata, read or time limit: opening shows its progress and stops when canceled. Counts, offsets and sizes are checked against the cabinet's length before they are used; the files of a cabinet damaged after its records are listed, and those past the damage fail when read. |
 | metadata | partial |  | Names, UTF-8 where a file's attributes say so, sizes, MS-DOS times, attributes, each file's folder and method, the cabinets of a set and their reserved space. An Authenticode signature is reported as present and never checked, so neither opening nor testing says who signed the cabinet. |
 | read_stream | partial |  | Stored, MSZIP, LZX and Quantum folders, LZX with windows of 32 KiB to 2 MiB and Quantum with windows of 1 KiB to 2 MiB. A file in a stored folder reads its own blocks; one in a compressed folder is decoded from the folder's start, within the preview's read, memory and time limits. Each block checksum the cabinet records is compared as the block is read. |
@@ -1255,6 +1255,37 @@ Epic #6 row: Inno Setup. Provider: `package-rs`. File-only installers made with 
 | bzip2 | partial | unsupported |  | Bzip2 chunks. |
 | lzma | partial | unsupported |  | LZMA without filters, independent or solid. |
 | lzma2 | partial | unsupported |  | LZMA2 with an 8 MiB dictionary, independent or solid. |
+
+### InstallShield Cabinet (`installshield-cab`)
+
+Epic #6 row: InstallShield CAB/HDR/old .Z/EXE wrappers. Provider: `installshield-rs`. Also: hdr. Real cabinets of version 5, of version 7 and from before version 5 were tested. For version 17 there is a test file that no InstallShield program made. Versions 6, 8 to 16 and from 18 on are read when their records fit, and no sample of them was tested. See [InstallShield files](installshield.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The ISc( signature at the start of data1.hdr or of a volume. A Microsoft cabinet has the same .cab extension and another signature. |
+| list | partial |  | Files in their file groups and folders. Names before version 17 have no recorded encoding, so the user can choose one. A file that lies beside the cabinet, and one whose volume is missing, says so. |
+| metadata | partial |  | Sizes, times without a time zone, DOS attributes, the MD5 and the volumes of each file, and the version of the cabinet. |
+| read_stream | partial |  | Stored, compressed and obfuscated files, one at a time, each compared with its size and with its MD5 when it has one. A file with flags that ArcForge does not know, as an encrypted one can have, is named and not read. |
+| raw_extract | partial |  | Files and folders through the shared placement and collision policy. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
+| test | partial |  | Decode each selected file and compare its size and its MD5. Cabinets from before version 5 have no MD5, and the report says so. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | A file with unknown flags can be encrypted. It is named and not read, and no sample of one was found. |
+| header_encryption | unsupported |  | No encryption of the list is known. |
+| solid_streams | unsupported |  | Each file is compressed on its own. |
+| volumes | partial |  | A set opens from data1.hdr or from any of its volumes, in a folder or inside another archive, and a file that goes on in the next volume reads as one. A missing file of the set is named, and it can be chosen with Choose File… or `--sidecar`. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Times have no time zone, so they are shown and not restored. DOS attributes are shown. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Files without the compression flag. |
+| deflate | partial | unsupported |  | Chunks of raw Deflate with their lengths, and the one stream without lengths of some old cabinets. |
 
 ### InstallShield 3 (`installshield-z`)
 
@@ -2645,7 +2676,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 | Format | Epic #6 row | Aliases | Issues | Boundary |
 | --- | --- | --- | --- | --- |
 | Microsoft Help 2 (`hxs`) | LHA/LZH/ARJ/CHM/HXS |  | #6 | No sample with a clear license was found, so nothing was read. See [old archives and classic Mac files](research/legacy-archives.md). |
-| InstallShield (`installshield`) | InstallShield CAB/HDR/old .Z/EXE wrappers | hdr, inx | #6 | Cabinet sets that start with ISc( and five launcher layouts were read in a prototype, without a helper program. A compiled setup script cannot be turned back into its source. See [installers](research/installers.md). |
+| InstallShield Setup (`installshield`) | InstallShield CAB/HDR/old .Z/EXE wrappers | inx | #6 | Five layouts of Setup programs were read in a prototype, without a helper program. A compiled setup script cannot be turned back into its source. See [installers](research/installers.md). |
 | Wise installer (`wise`) | Wise/Setup Factory/CreateInstall/Gentee/VISE |  | #6 | The form with a ZIP payload was read in a prototype, with the installed paths. The raw Deflate form has no sample with clear terms. See [installers](research/installers.md). |
 | Setup Factory installer (`setup-factory`) | Wise/Setup Factory/CreateInstall/Gentee/VISE |  | #6 | Versions 8 to 10 share a layout that was read from one installer, which is not enough evidence. Versions 3.1 to 7 have no sample. See [installers](research/installers.md). |
 | CreateInstall and Gentee installer (`createinstall`) | Wise/Setup Factory/CreateInstall/Gentee/VISE | gentee | #6 | CreateInstall 8 with a GEA 2 archive was read in a prototype. Older archives, PPMd and passwords are not. See [installers](research/installers.md). |
@@ -2680,7 +2711,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 | IMP, AIN, UC2, RK, LIMIT and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #6 | The known decoders have terms or origins that ArcForge cannot take, or none was found. An old .j archive is not a Java JAR. See [old archives and classic Mac files](research/legacy-archives.md). |
 | User helper formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
-116 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+117 records cover 47 matrix rows; aliases and extensions are not counted as formats.
 
 ## Native preview hosts
 

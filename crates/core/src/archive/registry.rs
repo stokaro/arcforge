@@ -244,6 +244,28 @@ pub trait ArchiveProvider: Send + Sync {
         false
     }
 
+    /// Whether [`Self::open_with_siblings`] finds the other files of a
+    /// format that [`Self::needs_sidecars`] in the archive around it.
+    fn reads_siblings(&self) -> bool {
+        false
+    }
+
+    /// Open an archive of several files that is inside another archive,
+    /// where its other files are entries too (#1016).
+    #[allow(clippy::too_many_arguments)]
+    fn open_with_siblings(
+        &self,
+        _source: std::sync::Arc<dyn super::source::ReadSource>,
+        _siblings: &super::source::Siblings<'_>,
+        _meter: &super::source::ReadMeter,
+        _policy: &FilenamePolicy,
+        _limits: &ArchiveLimits,
+        _cancel: &CancellationToken,
+        _progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        Err(unrecognized())
+    }
+
     /// Whether [`Self::open_window`] reads a part of a file, such as an
     /// archive after a program or a stored entry. The registry gives a
     /// window only to a provider that reads them, and copies the window

@@ -1,10 +1,15 @@
-//! What InstallShield packs: the `.Z` archive of InstallShield 3 (#1018).
+//! What InstallShield packs: its cabinets (#1016) and the `.Z` archive of
+//! InstallShield 3 (#1018).
 //! `docs/installshield.md` records the choices and the limits.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::registry::{ArchiveProvider, OpenedArchive, ProviderSource};
-use super::source::{HostFile, ReadMeter, ReadSource, SourceSlice, SourceWindow};
+use super::registry::{ArchivePlacement, ArchiveProvider, OpenedArchive, ProviderSource};
+use super::source::{
+    HostFile, PartSource, Parts, ReadMeter, ReadSource, Siblings, SidecarAccess, SourceLayer,
+    SourceSlice, SourceWindow, read_file_at,
+};
 use super::zip_metadata::policy::EXTRACT_DEFAULT;
 use super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken,
@@ -12,18 +17,22 @@ use super::{
     ProviderDescriptor,
 };
 
+mod cab;
 mod dcl;
 #[cfg(test)]
 pub(in crate::archive) mod tests;
 mod z;
 
 pub(crate) const PROVIDER: &str = "installshield-rs";
+/// The `ISc(` cabinets of version 5 and later, and of the ones before it.
+pub(crate) const CAB: &str = "installshield-cab";
 /// The `.Z` archive of InstallShield 3.
 pub(crate) const Z: &str = "installshield-z";
 
 /// The support record IDs of the compression methods.
 const STORED: &str = "stored";
 const IMPLODE: &str = "pkware-dcl";
+const DEFLATE: &str = "deflate";
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
@@ -33,6 +42,28 @@ const POLICY: MetadataPolicy = MetadataPolicy::new(
 
 fn invalid(message: impl std::fmt::Display) -> ArchiveError {
     ArchiveError::InvalidArchive(format!("invalid InstallShield archive: {message}"))
+}
+
+fn starts_as_cabinet(source: &dyn ReadSource) -> Result<bool, ArchiveError> {
+    let mut prefix = [0; 4];
+    let read = source.read_at(0, &mut prefix)?;
+    Ok(cab::recognizes(&prefix[..read]))
+}
+
+/// The name of the innermost file that a source is.
+fn name_of(source: &dyn ReadSource) -> String {
+    let path = source
+        .identity()
+        .layers
+        .iter()
+        .rev()
+        .find_map(|layer| match layer {
+            SourceLayer::File { path, .. } => Some(path.as_str()),
+            SourceLayer::Entry { name, .. } | SourceLayer::Host { name, .. } => Some(name),
+            _ => None,
+        })
+        .unwrap_or_default();
+    path.rsplit(['/', '\\']).next().unwrap_or(path).to_owned()
 }
 
 /// The attribute bits of DOS, in words.
@@ -78,6 +109,8 @@ fn variant(id: &str, label: &str, extension: &str, codecs: &[&str]) -> FormatCap
     }
 }
 
+use cab::set::Beside;
+
 pub(crate) struct InstallShieldProvider;
 
 impl ArchiveProvider for InstallShieldProvider {
@@ -85,16 +118,29 @@ impl ArchiveProvider for InstallShieldProvider {
         ProviderDescriptor {
             id: PROVIDER.into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            variants: vec![variant(Z, "InstallShield 3", "z", &[STORED, IMPLODE])],
+            variants: vec![
+                FormatCapabilities {
+                    multi_disk: true,
+                    ..variant(CAB, "InstallShield Cabinet", "cab", &[STORED, DEFLATE])
+                },
+                variant(Z, "InstallShield 3", "z", &[STORED, IMPLODE]),
+            ],
         }
     }
 
     fn recognizes(&self, prefix: &[u8]) -> bool {
-        z::recognizes(prefix)
+        cab::recognizes(prefix) || z::recognizes(prefix)
     }
 
-    fn recognized_format(&self, _name: &str, _prefix: &[u8]) -> Option<String> {
-        Some(Z.into())
+    fn recognized_format(&self, _name: &str, prefix: &[u8]) -> Option<String> {
+        Some(if cab::recognizes(prefix) { CAB } else { Z }.into())
+    }
+
+    fn needs_sidecars(&self, format: &str) -> bool {
+        format == CAB
+    }
+    fn reads_siblings(&self) -> bool {
+        true
     }
 
     fn reads_windows(&self) -> bool {
@@ -183,6 +229,89 @@ impl ArchiveProvider for InstallShieldProvider {
         _password: Option<&ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
-        z::open(source, meter, policy, limits, cancel, progress)
+        if !starts_as_cabinet(&*source)? {
+            return z::open(source, meter, policy, limits, cancel, progress);
+        }
+        let name = name_of(&*source);
+        cab::open(
+            source,
+            &name,
+            Beside::Alone,
+            meter,
+            policy,
+            limits,
+            cancel,
+            progress,
+        )
+    }
+
+    fn open_with_siblings(
+        &self,
+        source: Arc<dyn ReadSource>,
+        siblings: &Siblings<'_>,
+        meter: &ReadMeter,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        cab::open(
+            source,
+            siblings.name(),
+            Beside::Archive(siblings),
+            meter,
+            policy,
+            limits,
+            cancel,
+            progress,
+        )
+    }
+
+    fn open_with_sidecars(
+        &self,
+        source: ProviderSource,
+        placement: ArchivePlacement,
+        sidecars: Option<&SidecarAccess>,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<Option<OpenedArchive>, ArchiveError> {
+        let ArchivePlacement::Whole = placement else {
+            return Ok(None);
+        };
+        cancel.check()?;
+        let mut prefix = [0; 4];
+        let read = read_file_at(&source.file, 4, 0, &mut prefix)?;
+        source.meter.add(read as u64);
+        let Some(access) = sidecars.filter(|_| cab::recognizes(&prefix)) else {
+            return self
+                .open_with_progress(source, policy, limits, cancel, password, progress)
+                .map(Some);
+        };
+        let ProviderSource { path, file, meter } = source;
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        // The reader meters what it reads, so the parts count for themselves.
+        let parts = Parts::new(Arc::clone(&access.resolver), Arc::default(), &access.budget);
+        let selected = parts.push_selected(&path, file)?;
+        cab::open(
+            Arc::new(PartSource::new(Arc::clone(&parts), selected)),
+            &name,
+            Beside::Folder {
+                access,
+                parts,
+                names: HashMap::new(),
+            },
+            &meter,
+            policy,
+            limits,
+            cancel,
+            progress,
+        )
+        .map(Some)
     }
 }

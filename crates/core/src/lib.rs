@@ -642,6 +642,7 @@ mod tests {
                 "lha",
                 "arj",
                 "chm",
+                "installshield-cab",
                 "installshield-z"
             ]
         );
@@ -738,6 +739,7 @@ mod tests {
                 "msi",
                 "nsis",
                 "inno",
+                "installshield-cab",
                 "installshield-z",
                 "iso9660",
                 "udf",

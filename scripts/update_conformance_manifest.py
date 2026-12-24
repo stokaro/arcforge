@@ -50,6 +50,8 @@ SHA-256.
   chm             the files that chmcmd packed, and what 7-Zip extracted,
                   recorded with the fixture's SHA-256 in
                   tests/fixtures/chm/manifest.txt
+  installshield-cab  what unshield extracted, recorded with the fixture's
+                  SHA-256 in tests/fixtures/installshield/manifest.txt
   installshield-z  what unshieldv3 extracted, recorded with the fixture's
                   SHA-256 in tests/fixtures/installshield/manifest.txt
   binhex, macbinary, applesingle, appledouble  what the tools of macOS
@@ -1032,14 +1034,15 @@ def read_mail(fixture, data, scratch):
 
 def read_recorded(fixture, data, folder, reader):
     """What `reader` found in the fixture, as the manifest of its folder records."""
+    name = fixture["source"].removeprefix(f"tests/fixtures/{folder}/")
     lines = (ROOT / "tests/fixtures" / folder / "manifest.txt").read_text(encoding="utf-8").splitlines()
-    assert f"file {fixture['name']} {sha256(data)}" in lines, fixture["id"]
+    assert f"file {name} {sha256(data)}" in lines, fixture["id"]
     entries = []
     for line in lines:
         fields = line.split(" ", 4)
-        if fields[:2] == ["folder", fixture["name"]]:
+        if fields[:2] == ["folder", name]:
             entries.append({"path": line.split(" ", 2)[2], "kind": "directory"})
-        if fields[:2] == ["entry", fixture["name"]]:
+        if fields[:2] == ["entry", name]:
             entries.append({"path": fields[4], "kind": "file", "size": int(fields[2]), "sha256": fields[3]})
     return reader, entries
 
@@ -1300,6 +1303,9 @@ def expectations(fixture, manifest, scratch):
     elif format_id == "chm":
         reader, entries = read_recorded(
             fixture, data, "chm", {"name": "7-Zip", "version": "26.06"})
+    elif format_id == "installshield-cab":
+        reader, entries = read_recorded(
+            fixture, data, "installshield", {"name": "unshield", "version": "1.5.1"})
     elif format_id == "installshield-z":
         reader, entries = read_recorded(
             fixture, data, "installshield", {"name": "unshieldv3", "version": "0.2.2"})
