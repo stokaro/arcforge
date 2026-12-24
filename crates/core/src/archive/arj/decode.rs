@@ -9,18 +9,24 @@ use std::io::{self, Read};
 use super::invalid;
 use crate::archive::ArchiveError;
 use crate::archive::members::CHUNK;
+use crate::archive::members::window::{Sink, Window};
 use crate::archive::provider::BudgetReader;
-
-/// The farthest a match reaches back, and what a decoder keeps.
-pub(super) const WINDOW: usize = 64 * 1024;
-
-type Sink<'a> = &'a mut dyn FnMut(&[u8]) -> Result<(), ArchiveError>;
 
 /// A problem in the data, carried in an `io::Error` as the errors of the
 /// reader are. It keeps the results of the inner loops small.
 #[cold]
 fn bad(problem: &'static str) -> io::Error {
     io::Error::other(invalid(problem))
+}
+
+/// Repeat a match in `output`.
+#[inline]
+fn repeat(output: &mut Window<'_>, distance: usize, length: usize) -> io::Result<()> {
+    if output.repeat(distance, length)? {
+        Ok(())
+    } else {
+        Err(bad(BAD_DISTANCE))
+    }
 }
 
 #[cold]
@@ -113,79 +119,6 @@ impl<'a> BitReader<'a> {
             ones += 1;
         }
         Ok(ones)
-    }
-}
-
-/// The last 64 KiB of a file, which its matches refer to, and what of them
-/// still goes to the output.
-struct Output<'a> {
-    ring: Vec<u8>,
-    at: usize,
-    sent: usize,
-    produced: u64,
-    size: u64,
-    sink: Sink<'a>,
-}
-
-impl<'a> Output<'a> {
-    fn new(size: u64, sink: Sink<'a>) -> Self {
-        Self {
-            ring: vec![0; WINDOW],
-            at: 0,
-            sent: 0,
-            produced: 0,
-            size,
-            sink,
-        }
-    }
-
-    fn done(&self) -> bool {
-        self.produced >= self.size
-    }
-
-    fn send(&mut self) -> io::Result<()> {
-        if self.sent < self.at {
-            (self.sink)(&self.ring[self.sent..self.at]).map_err(io::Error::other)?;
-        }
-        self.sent = self.at;
-        Ok(())
-    }
-
-    /// Go on `count` bytes, which are in the ring and do not pass its end.
-    #[inline]
-    fn advance(&mut self, count: usize) -> io::Result<()> {
-        self.at += count;
-        self.produced += count as u64;
-        if self.at == WINDOW {
-            self.send()?;
-            self.at = 0;
-            self.sent = 0;
-        }
-        Ok(())
-    }
-
-    #[inline]
-    fn literal(&mut self, byte: u8) -> io::Result<()> {
-        self.ring[self.at] = byte;
-        self.advance(1)
-    }
-
-    /// Repeat `length` bytes from `distance` back, which is at most
-    /// [`WINDOW`]. What passes the size of the file is left out.
-    fn repeat(&mut self, distance: usize, length: usize) -> io::Result<()> {
-        if distance as u64 > self.produced {
-            return Err(bad(BAD_DISTANCE));
-        }
-        let mut left = (self.size - self.produced).min(length as u64) as usize;
-        while left > 0 {
-            let from = (self.at + WINDOW - distance) % WINDOW;
-            // A piece that wraps nowhere and does not read what it writes.
-            let count = left.min(distance).min(WINDOW - from).min(WINDOW - self.at);
-            self.ring.copy_within(from..from + count, self.at);
-            self.advance(count)?;
-            left -= count;
-        }
-        Ok(())
     }
 }
 
@@ -370,7 +303,7 @@ fn read_code_table(bits: &mut BitReader<'_>, length_code: &Huffman) -> io::Resul
 }
 
 /// Methods 1 to 3: blocks of Huffman codes for literals and matches.
-fn decode_huffman(bits: &mut BitReader<'_>, output: &mut Output<'_>) -> io::Result<()> {
+fn decode_huffman(bits: &mut BitReader<'_>, output: &mut Window<'_>) -> io::Result<()> {
     while !output.done() {
         let mut symbols_left = bits.bits(16)?;
         let length_code = read_small_table(bits, LENGTH_SYMBOLS, Some(3))?;
@@ -390,7 +323,7 @@ fn decode_huffman(bits: &mut BitReader<'_>, output: &mut Output<'_>) -> io::Resu
                 0 => 0,
                 width => (1 << (width - 1)) | bits.bits(width - 1)?,
             };
-            output.repeat(distance as usize + 1, length)?;
+            repeat(output, distance as usize + 1, length)?;
         }
     }
     Ok(())
@@ -399,7 +332,7 @@ fn decode_huffman(bits: &mut BitReader<'_>, output: &mut Output<'_>) -> io::Resu
 /// Method 4, without Huffman codes. A length comes first: how many bits it
 /// has, 0 to 7, in unary, and those bits. Zero means that a literal byte
 /// follows. A distance has 9 to 13 bits, also in unary.
-fn decode_fastest(bits: &mut BitReader<'_>, output: &mut Output<'_>) -> io::Result<()> {
+fn decode_fastest(bits: &mut BitReader<'_>, output: &mut Window<'_>) -> io::Result<()> {
     while !output.done() {
         let width = bits.unary(7)?;
         let code = ((1 << width) - 1) + bits.bits(width)?;
@@ -411,7 +344,7 @@ fn decode_fastest(bits: &mut BitReader<'_>, output: &mut Output<'_>) -> io::Resu
         let length = code as usize + MIN_MATCH - 1;
         let width = 9 + bits.unary(4)?;
         let distance = ((1 << width) - (1 << 9)) + bits.bits(width)?;
-        output.repeat(distance as usize + 1, length)?;
+        repeat(output, distance as usize + 1, length)?;
     }
     Ok(())
 }
@@ -442,7 +375,7 @@ pub(super) fn unpack(
         }
         1..=4 => {
             let mut bits = BitReader::new(reader, packed);
-            let mut output = Output::new(size, sink);
+            let mut output = Window::new(size, sink);
             if method == 4 {
                 decode_fastest(&mut bits, &mut output)?;
             } else {

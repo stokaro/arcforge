@@ -293,6 +293,63 @@ LGPL-2.1-or-later choice; copyright 2026 Mikhail Gusarov,
 [full notice](licenses/chm-rs-Apache-2.0.txt). ArcForge changed both files; the
 [reuse inventory](docs/reference/chm-rs-reuse.md) lists the changes.
 
+## unshield layout of InstallShield cabinets
+
+The layout of InstallShield cabinets and the decoding of their files in
+`crates/core/src/archive/installshield/cab` follow
+[unshield](https://github.com/twogood/unshield), revision
+[`6f14d7a7a8273ba0fffb21bfd4d0c3736c4eb9ce`](https://github.com/twogood/unshield/tree/6f14d7a7a8273ba0fffb21bfd4d0c3736c4eb9ce).
+Copyright (c) 2003 David Eriksson. [MIT license](licenses/unshield-MIT.txt).
+The [reuse inventory](docs/reference/installshield.md) lists the files and
+changes.
+
+## ISx layout of InstallShield Setup programs
+
+The records of Setup programs and the decoding of their files in
+`crates/core/src/archive/installshield/setup` follow
+[ISx](https://github.com/lifenjoiner/ISx), revision
+[`3c4177ddd0519244490ff8e78d380110c8dacdc8`](https://github.com/lifenjoiner/ISx/tree/3c4177ddd0519244490ff8e78d380110c8dacdc8).
+Copyright (c) 2017 lifenjoiner. [MIT license](licenses/ISx-MIT.txt). The
+[reuse inventory](docs/reference/installshield.md) lists the changes.
+
+## Gentee decoder and archive layout of CreateInstall setups
+
+The LZGE decoder in `crates/core/src/archive/installers/lzge.rs` is ported from
+[c-gentee](https://github.com/gentee/c-gentee), revision
+[`f231d698ef7ed54406888619427db7432dccec0e`](https://github.com/gentee/c-gentee/tree/f231d698ef7ed54406888619427db7432dccec0e),
+and the layout of the launcher and of the GEA archive in `createinstall.rs`
+beside it follows the same sources. Copyright (c) 2006-2014 The Gentee Group.
+[MIT license](licenses/gentee-MIT.txt). One file in the test setup
+`tests/fixtures/installers/createinstall.exe` was packed by the encoder of that
+revision. The [reuse inventory](docs/reference/gentee.md) lists the changes.
+
+## blast decoder and unshield layout of InstallShield archives
+
+The decoder of the PKWARE Data Compression Library in
+`crates/core/src/archive/installshield/dcl.rs` is an altered version of
+`blast.c` 1.3 from
+[zlib's `contrib/blast`](https://github.com/madler/zlib/tree/v1.3.1/contrib/blast).
+Copyright (C) 2003, 2012, 2013 Mark Adler.
+[zlib license](licenses/blast-Zlib.txt).
+
+The layout of InstallShield 3 archives in `z.rs` beside it follows
+[unshield 0.2.0](https://github.com/agrif/unshield), revision
+[`118bc362b576f68ac4fad59237585aa8cc541bc9`](https://github.com/agrif/unshield/tree/118bc362b576f68ac4fad59237585aa8cc541bc9).
+Copyright (c) 2020 Aaron Griffith.
+[MIT license](licenses/agrif-unshield-MIT.txt). The test archive
+`tests/fixtures/installshield/demo.z` comes from the same revision.
+
+The test archives `medium.Z` and `stored.Z` in the same folder come from
+[wfr/unshieldv3](https://github.com/wfr/unshieldv3), revision
+[`4e5700fb97ba9f0338b49c1031834ce42177f265`](https://github.com/wfr/unshieldv3/tree/4e5700fb97ba9f0338b49c1031834ce42177f265),
+unchanged but for their names. Copyright (c) 2019 Wolfgang Frisch.
+**Apache-2.0**; the archives themselves hold the
+[text of the license](licenses/chm-rs-Apache-2.0.txt). They are used by tests
+only.
+
+The [reuse inventory](docs/reference/installshield.md) lists the files and
+changes.
+
 ## lhasa LHARK decoder
 
 The LHARK decoder in `crates/core/src/archive/lha/lhark.rs` is a port of the

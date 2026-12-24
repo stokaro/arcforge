@@ -48,13 +48,15 @@ pub(in crate::archive) use detect::group_digits;
 pub use detect::{Confidence, Detection, Interpretation, detect};
 pub use host_stream::{HostReader, HostStamp, HostStream};
 pub use nested::{
-    LayerEntry, NestedOpenFailure, OpenRequest, SPLIT_CHOICE, SPLIT_PREFIX, SourceLayerInfo,
-    SourceLocation, open_nested, open_nested_diagnosed,
+    LayerEntry, NestedOpenFailure, OpenRequest, SPLIT_CHOICE, SPLIT_PREFIX, Siblings,
+    SourceLayerInfo, SourceLocation, open_nested, open_nested_diagnosed,
 };
 #[cfg(all(test, target_os = "macos"))]
 pub(in crate::archive) use nested::{OpenStep, OpenStepGuard, on_open_step_for_tests};
 pub(in crate::archive) use nested::{open_detected, open_host, open_opened_at};
-pub use parts::{JoinedSource, MAX_OPEN_PARTS, PartFile, PartReader, Parts, SidecarAccess};
+pub use parts::{
+    JoinedSource, MAX_OPEN_PARTS, PartFile, PartReader, PartSource, Parts, SidecarAccess,
+};
 pub(in crate::archive) use sidecar::HandleSlot as HeldHandle;
 pub use sidecar::{
     FileKey, ResolvedSidecar, SidecarFound, SidecarKind, SidecarPolicy, SidecarReference,

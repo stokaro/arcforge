@@ -1090,6 +1090,33 @@ fn open_interpretation(
                 None => None,
             };
             match host {
+                // An archive in several files inside another one finds its
+                // other files there.
+                _ if whole
+                    && provider.adapter.reads_siblings()
+                    && provider.adapter.needs_sidecars(&chosen.format)
+                    && let Some(parent) = &parent =>
+                {
+                    let granted = budget.provider_limits(request.limits)?;
+                    let meter = ReadMeter::for_listing(budget);
+                    let result = provider.adapter.open_with_siblings(
+                        Arc::clone(source),
+                        &Siblings::new(parent, request),
+                        &meter,
+                        request.policy,
+                        &granted,
+                        budget.cancellation(),
+                        &request.progress,
+                    );
+                    charge_attempt(
+                        budget,
+                        &granted,
+                        source.len(),
+                        Some(&meter),
+                        result.as_ref().ok(),
+                    )?;
+                    result?
+                }
                 // A CUE sheet or an MDS descriptor selected by itself reads
                 // the files it names beside it.
                 Some(host)
@@ -1801,6 +1828,58 @@ fn open_nested_with(
         )));
     }
     parent.check_backing()?;
+    let (child_source, warning) = entry_source(parent, entry, request)?;
+    let record = parent
+        .entry(entry)
+        .ok_or(ArchiveError::EntryNotFound(entry))?;
+    let name = record.name.display.clone();
+    let layer = LayerEntry {
+        entry_id: entry,
+        name: name.clone(),
+        parent_snapshot: parent.id.clone(),
+        parent_revision: parent.metadata_revision.clone(),
+        parent_provider: parent.capabilities().provider.clone(),
+        encrypted: record.encrypted || parent.names_encrypted(),
+    };
+    let opened = open_detected(
+        registry,
+        Arc::clone(&child_source),
+        &name,
+        parent.path(),
+        Some(Parent {
+            snapshot: parent,
+            entry: layer,
+        }),
+        request,
+    );
+    let mut child = match opened {
+        Ok(child) => child,
+        Err(error) => {
+            // Classify the child while its bytes are still available.
+            if !matches!(error, ArchiveError::Cancelled) {
+                *diagnosis = Some(super::super::diagnose_source(child_source.as_ref(), &error));
+            }
+            return Err(error);
+        }
+    };
+    drop(child_source);
+    if let Some(warning) = warning {
+        child.warnings.push(warning);
+    }
+    // The child's open read the parent's open, the copy and its own open.
+    let read = budget.usage().read_bytes.saturating_sub(before);
+    Ok(child.with_opened_read(enclosing_read(parent).saturating_add(read)))
+}
+
+/// The bytes of a file in `parent`: where they are when the parent has them
+/// in one piece, or else in a private copy. The text is a warning about that
+/// copy.
+fn entry_source(
+    parent: &ArchiveSnapshot,
+    entry: EntryId,
+    request: &OpenRequest<'_>,
+) -> Result<(Arc<dyn ReadSource>, Option<String>), ArchiveError> {
+    let budget = request.budget;
     let record = parent
         .entry(entry)
         .ok_or(ArchiveError::EntryNotFound(entry))?;
@@ -1830,7 +1909,7 @@ fn open_nested_with(
         provider: parent.capabilities().provider.clone(),
         format: parent.capabilities().format.id.clone(),
     });
-    let (child_source, warning): (Arc<dyn ReadSource>, _) = if let Some(mapped) = parent
+    if let Some(mapped) = parent
         .session
         .mapped_entry(entry, &backing, &identity, request)?
     {
@@ -1840,7 +1919,7 @@ fn open_nested_with(
             ));
         }
         mapped.check_unchanged()?;
-        (mapped, None)
+        Ok((mapped, None))
     } else if let Some(window) = parent.session.entry_window(entry)? {
         // Only a checked, direct extent qualifies. The provider reads it
         // through a bounded window, or the usual copy step in
@@ -1856,7 +1935,7 @@ fn open_nested_with(
             length: window.len(),
         });
         slice.check_unchanged()?;
-        (Arc::new(slice), None)
+        Ok((Arc::new(slice), None))
     } else {
         // Determine available temporary space before the reservation. The
         // stream's output limit includes the space reserved for this copy.
@@ -1905,44 +1984,65 @@ fn open_nested_with(
                 "“{name}” holds the same bytes as an archive it is inside, so opening it would repeat that archive without end"
             )));
         }
-        (Arc::new(spool), warning)
-    };
-    let layer = LayerEntry {
-        entry_id: entry,
-        name: name.clone(),
-        parent_snapshot: parent.id.clone(),
-        parent_revision: parent.metadata_revision.clone(),
-        parent_provider: parent.capabilities().provider.clone(),
-        encrypted: record.encrypted || parent.names_encrypted(),
-    };
-    let opened = open_detected(
-        registry,
-        Arc::clone(&child_source),
-        &name,
-        parent.path(),
-        Some(Parent {
-            snapshot: parent,
-            entry: layer,
-        }),
-        request,
-    );
-    let mut child = match opened {
-        Ok(child) => child,
-        Err(error) => {
-            // Classify the child while its bytes are still available.
-            if !matches!(error, ArchiveError::Cancelled) {
-                *diagnosis = Some(super::super::diagnose_source(child_source.as_ref(), &error));
-            }
-            return Err(error);
-        }
-    };
-    drop(child_source);
-    if let Some(warning) = warning {
-        child.warnings.push(warning);
+        Ok((Arc::new(spool), warning))
     }
-    // The child's open read the parent's open, the copy and its own open.
-    let read = budget.usage().read_bytes.saturating_sub(before);
-    Ok(child.with_opened_read(enclosing_read(parent).saturating_add(read)))
+}
+
+/// The files beside an archive that is inside another one: the other files
+/// of the parent, by their paths from the folder of the archive (#1016).
+pub struct Siblings<'a> {
+    parent: &'a ArchiveSnapshot,
+    entry: EntryId,
+    request: &'a OpenRequest<'a>,
+    /// By the path in lowercase. Windows, where such sets come from, does
+    /// not tell the case apart.
+    files: std::collections::HashMap<String, EntryId>,
+}
+
+impl<'a> Siblings<'a> {
+    fn new(parent: &Parent<'a>, request: &'a OpenRequest<'a>) -> Self {
+        let archive = &parent.entry.name;
+        let folder = archive.rfind('/').map_or("", |at| &archive[..=at]);
+        let mut files = std::collections::HashMap::new();
+        for file in &parent.snapshot.entries {
+            if file.id != parent.entry.entry_id
+                && file.kind == EntryKind::File
+                && let Some(path) = file.name.display.strip_prefix(folder)
+            {
+                files.entry(path.to_ascii_lowercase()).or_insert(file.id);
+            }
+        }
+        Self {
+            parent: parent.snapshot,
+            entry: parent.entry.entry_id,
+            request,
+            files,
+        }
+    }
+
+    /// The name of the archive, without its folder.
+    pub fn name(&self) -> &str {
+        let path = self
+            .parent
+            .entry(self.entry)
+            .map_or("", |entry| entry.name.display.as_str());
+        path.rsplit('/').next().unwrap_or(path)
+    }
+
+    /// The paths of the files, in lowercase.
+    pub fn paths(&self) -> impl Iterator<Item = &str> {
+        self.files.keys().map(String::as_str)
+    }
+
+    /// The bytes of the file at `path`, whatever its case. `None` when there
+    /// is no such file.
+    pub fn open(&self, path: &str) -> Result<Option<Arc<dyn ReadSource>>, ArchiveError> {
+        let Some(&entry) = self.files.get(&path.to_ascii_lowercase()) else {
+            return Ok(None);
+        };
+        self.request.budget.check()?;
+        entry_source(self.parent, entry, self.request).map(|(source, _)| Some(source))
+    }
 }
 
 /// What opening `parent` read. A provider that does not count it is taken

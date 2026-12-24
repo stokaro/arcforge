@@ -112,6 +112,10 @@ fixture's `input_sha256`, `expected_by` and `entries`, and the
 | tnef | what Debian's `tnef` 1.4.18 extracted, recorded with the fixture's SHA-256 in `tests/fixtures/mail/manifest.txt` |
 | arj | the files that ARJ 3.10 packed, and what `arj` and 7-Zip extracted, recorded with the fixture's SHA-256 in `tests/fixtures/arj/manifest.txt` |
 | chm | the files that `chmcmd` packed, and what 7-Zip extracted, recorded with the fixture's SHA-256 in `tests/fixtures/chm/manifest.txt` |
+| installshield-cab | what unshield extracted, recorded with the fixture's SHA-256 in `tests/fixtures/installshield/manifest.txt` |
+| installshield-setup | the files that `research/installers/make_fixtures.py` packed, recorded with the fixture's SHA-256 in `tests/fixtures/installshield/manifest.txt` |
+| install4j, wise, createinstall | the files that `research/installers/make_fixtures.py` packed, recorded with the fixture's SHA-256 in `tests/fixtures/installers/manifest.txt` |
+| installshield-z | what unshieldv3 extracted, recorded with the fixture's SHA-256 in `tests/fixtures/installshield/manifest.txt` |
 | binhex, macbinary, applesingle, appledouble | what macOS's `binhex`, `macbinary`, `applesingle` and `ditto` decoded, recorded with the fixture's SHA-256 in `tests/fixtures/mac-files/manifest.txt` |
 | lha | the contents that libarchive's own test asserts, and what lhasa 0.6.0 extracts, recorded with the fixture's SHA-256 in `tests/fixtures/lhasa-lha/manifest.txt` |
 | stuffit | the forks that `unar` decoded, recorded with the fixture's SHA-256 in `tests/fixtures/stuffit/manifest.txt` |

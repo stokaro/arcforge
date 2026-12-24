@@ -5,9 +5,8 @@ preview, extraction, and integrity checks. The core includes the reader.
 External tools are used to generate and verify fixtures. ArcForge creates
 standalone cabinets with stored files and can read cabinet sets. Rewriting
 cabinets and creating sets are outside the creation subset. An MSI package is
-[its own format](compound-storage.md). An InstallShield cabinet (`ISc(`) is
-another format that ArcForge does not open yet; see the
-[installer research](research/installers.md).
+[its own format](compound-storage.md). An InstallShield cabinet (`ISc(`) has the
+same extension and is [another format](installshield.md).
 
 | Folder compression | Read support |
 | --- | --- |

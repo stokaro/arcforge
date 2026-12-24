@@ -330,7 +330,7 @@ impl MemberFormat for Archive {
             .lzx()
             .filter(|_| record.section == Section::Lzx && record.size > 0);
         Some(Costs {
-            size: record.size,
+            size: Some(record.size),
             // Packed data is less than twice a file of whole frames; the
             // decoder reads no more than the frames it needs.
             packed: record.size,

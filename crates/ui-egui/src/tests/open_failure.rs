@@ -507,11 +507,11 @@ fn each_case_offers_only_the_actions_that_can_work() {
         [FailureAction::OpenInDefaultApp.label(), reveal]
     );
 
-    let (_fixture, _, alert) = failed_open(b"ISc(\x04\x02\0\x01more", desktop(), &context);
+    let (_fixture, _, alert) = failed_open(b"StuffIt!more", desktop(), &context);
     let alert = alert.unwrap();
     assert_eq!(
         alert.question,
-        "“fixture.zip” is an InstallShield archive, which ArcForge cannot open yet."
+        "“fixture.zip” is a StuffIt X archive, which ArcForge cannot open yet."
     );
     assert_eq!(labels(&alert), [reveal]);
 

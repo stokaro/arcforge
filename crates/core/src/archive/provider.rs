@@ -11,6 +11,8 @@ pub(in crate::archive) use added::{InputFolders, VerifiedFile, copy_verified};
 pub(in crate::archive) use added::verify_directory;
 mod create;
 mod crypt;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+pub(in crate::archive) mod embedded;
 mod entry_data;
 
 pub(super) use create::{

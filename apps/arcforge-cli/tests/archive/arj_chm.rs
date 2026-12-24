@@ -3,7 +3,7 @@
 use super::*;
 use sha2::{Digest, Sha256};
 
-fn old_fixture(folder: &str, name: &str) -> PathBuf {
+pub(super) fn old_fixture(folder: &str, name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures")
         .join(folder)
@@ -33,7 +33,7 @@ fn sha256(bytes: &[u8]) -> String {
 }
 
 /// Extract `archive` and compare every file with the manifest.
-fn extracts_as_recorded(folder: &str, name: &str) {
+pub(super) fn extracts_as_recorded(folder: &str, name: &str) {
     let fixture = Fixture::new();
     let destination = fixture.0.join("out");
     success(extract(&old_fixture(folder, name), &destination, &[]));
