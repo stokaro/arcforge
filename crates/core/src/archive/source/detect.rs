@@ -718,7 +718,18 @@ fn programs(
     if self_extracting::can_follow(prefix) {
         let archive = search(&|file, limits| self_extracting::locate(file, limits, cancel))?;
         let kind = self_extracting::dos_or_os2(prefix, source.as_ref())?.unwrap_or(kind);
-        if let ProgramArchive::Contents { format, .. } = archive
+        // An installer or another archive that starts before it can hold it,
+        // or has it behind its own end.
+        let starts_first = |start| {
+            interpretations.iter().any(|item| {
+                matches!(
+                    item.confidence,
+                    Confidence::Contents | Confidence::Structure
+                ) && item.offset < start
+            })
+        };
+        if let ProgramArchive::Contents { format, start } = archive
+            && !starts_first(start)
             && let Some(provider) = registry
                 .providers()
                 .find(|provider| provider.descriptor.variants.iter().any(|v| v.id == format))

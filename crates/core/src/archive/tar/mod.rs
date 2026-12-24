@@ -184,6 +184,15 @@ pub(super) const LINKS_AND_SPECIAL_FILES: MetadataRule = MetadataRule {
     description: "Create a symbolic link whose target stays inside the destination, after the files. Refuse an absolute or escaping target and write nothing in its place. Link a hard link to its file from the same extraction, or write it as a copy. Devices and FIFOs are never created: extraction skips each one and reports it.",
 };
 
+/// Whether a TAR starts with these bytes.
+pub(in crate::archive) fn starts(bytes: &[u8]) -> bool {
+    // A search asks this at every byte, so the text of the checksum is first.
+    bytes
+        .get(148..154)
+        .is_some_and(|sum| sum.iter().any(|byte| matches!(byte, b'0'..=b'7')))
+        && header::looks_like_header(bytes)
+}
+
 /// AppleDouble members (`._name` beside `name`) carry macOS metadata.
 /// The extraction's choice decides what happens to them: macOS applies
 /// them by default, and every system can keep them as `._` files or leave

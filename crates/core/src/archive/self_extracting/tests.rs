@@ -308,6 +308,53 @@ fn an_archive_inside_the_archive_after_a_program_is_not_taken() {
     }
 }
 
+/// An old archive that is a file of an archive without compression.
+#[test]
+fn an_archive_inside_a_tar_after_a_program_is_not_taken() {
+    let folder = Folder::new();
+    let data = fixture("arj/method1.arj");
+    for magic in [&b"ustar\x0000"[..], b""] {
+        let mut tar = vec![0; 512];
+        tar[..5].copy_from_slice(b"a.arj");
+        for at in [100, 108, 116] {
+            tar[at..at + 7].copy_from_slice(b"0000644");
+        }
+        tar[124..135].copy_from_slice(format!("{:011o}", data.len()).as_bytes());
+        tar[136..147].copy_from_slice(b"07000000000");
+        tar[156] = b'0';
+        tar[257..257 + magic.len()].copy_from_slice(magic);
+        tar[148..156].fill(b' ');
+        let sum: u32 = tar.iter().copied().map(u32::from).sum();
+        tar[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+        tar.extend(&data);
+        tar.resize(tar.len().next_multiple_of(512) + 1024, 0);
+        for (name, stub, _) in programs() {
+            let found = choices(&folder.write(name, &[&stub[..], &tar].concat()));
+            assert!(
+                !found.iter().any(|(id, _)| id.starts_with("arj@")),
+                "{name}: {found:?}"
+            );
+        }
+    }
+}
+
+/// What is after an installer is no reason to open the file as the program.
+#[test]
+fn an_archive_after_an_installer_does_not_replace_it() {
+    let folder = Folder::new();
+    for (installer, format) in [
+        ("installers/createinstall.exe", "createinstall@"),
+        ("installers/install4j.exe", "install4j@"),
+        ("installshield/setup/ISSetupStream.exe", "installshield"),
+    ] {
+        for (archive, _, _) in ARCHIVES {
+            let bytes = [fixture(installer), fixture(archive)].concat();
+            let found = choices(&folder.write("setup.exe", &bytes));
+            assert!(found[0].0.starts_with(format), "{installer}: {found:?}");
+        }
+    }
+}
+
 /// The program that LhA for the Amiga writes holds its help text as an
 /// archive.
 #[test]

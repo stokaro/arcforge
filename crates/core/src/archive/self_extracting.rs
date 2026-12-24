@@ -15,7 +15,7 @@ use super::registry::{ProgramArchive, ProgramSearch};
 use super::source::{ReadMeter, ReadSource, SourceSlice, SourceWindow, group_digits};
 use super::views::pe_offset;
 use super::{
-    ArchiveError, ArchiveLimits, CancellationToken, FormatDetail, ace, arc, arj, lha, program,
+    ArchiveError, ArchiveLimits, CancellationToken, FormatDetail, ace, arc, arj, lha, program, tar,
 };
 
 /// How far after a program its archive can start. ARJ puts 2 or 8 bytes of
@@ -123,8 +123,11 @@ fn format(
     Ok(end.map(|end| (Format::Arc, end)))
 }
 
-/// Whether an archive of a format that has a search of its own starts here.
+/// Whether an archive of another format starts here, which can hold an old one.
 fn is_other(bytes: &[u8]) -> bool {
+    if tar::starts(bytes) {
+        return true;
+    }
     [
         &b"PK\x03\x04"[..],
         b"PK\x07\x08",
@@ -132,6 +135,10 @@ fn is_other(bytes: &[u8]) -> bool {
         b"RE\x7e\x5e",
         b"7z\xbc\xaf\x27\x1c",
         b"MSCF",
+        b"!<arch>\n",
+        b"070701",
+        b"070702",
+        b"070707",
     ]
     .iter()
     .any(|signature| bytes.starts_with(signature))

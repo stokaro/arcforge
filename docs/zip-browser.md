@@ -576,8 +576,10 @@ runs nothing:
 - ARJ and ACE count when the CRC of the main header is right. LHA and ARC count
   when one header leads to the next. Where the program does not end right
   before the archive, the headers must lead to the end of the archive.
-- When a ZIP, 7z, RAR or CAB archive starts first, the search ends. An old
-  archive stored in it is not taken for the one after the program.
+- When a ZIP, 7z, RAR, CAB, TAR, `cpio` or `ar` archive starts first, the search
+  ends. An old archive stored in it is not taken for the one after the program.
+- When an installer that ArcForge reads starts first, the file opens as that
+  installer.
 
 <a id="open-as"></a>
 **Open as ZIP** and **Open as RAR** open the file as that interpretation, as the CLI's `--open-as` does (see [Archives inside files](#archives-inside-files)). The alert has one button per interpretation and names each in its text with its byte offset; two of the same format also carry the offset in the button (**Open as ZIP at Byte 4,096**; sentence case on Windows). The Windows task dialog, ArcForge's GTK alert and zenity show any number of buttons; on KDE the alert comes from the GTK helper, since kdialog has room for two and no technical detail. On macOS the alert is ArcForge's own NSAlert sheet, which shows any number of buttons. An image with an archive appended also offers **Open in Default App**, which opens it in the image's application. The archive opens read-only, and the Info tab shows **Opened as**, **Can also open as** and, for an archive inside another, **Inside** with the nesting path, followed by the reason saving is off. A program with exactly one ZIP archive after it opens without the question, read-only, with the same rows; a self-extracting RAR opens as before.
