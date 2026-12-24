@@ -62,9 +62,11 @@ helper program is needed for anything in the first two groups.
 ## Families and variants
 
 Every result below is from this study unless it says "not run". No variant turned
-out to be infeasible. "Slice" is a number under Follow-up work. "hayro" is hayro-syntax 0.7.2 (Apache-2.0 OR MIT) at
-`vendor/pdfcraft-renderer`, from storytold/pdfcraft
-`059dbd6e00507cdfedd755bf6b712f883507fce0`.
+out to be infeasible. "Slice" is a number under Follow-up work. "hayro" is hayro-syntax 0.7.2 (Apache-2.0 OR MIT),
+which was in `vendor/pdfcraft-renderer` at the time, from storytold/pdfcraft
+`059dbd6e00507cdfedd755bf6b712f883507fce0`. The prototype now builds with 0.10.0
+from [`vendor/hayro-syntax`](../reference/pdf-renderer.md). Its tests on the
+committed fixtures pass with that version; the public files were not read again.
 
 | Variant | Identified by | Candidate | Fixture and result | Status | Next step |
 | --- | --- | --- | --- | --- | --- |

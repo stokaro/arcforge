@@ -2044,7 +2044,7 @@ the first frame of an animated image, and downsizes to **2048 pixels per side**.
 The source is bounded to 24 Mi pixels and a best-effort decoder budget of
 128 MiB. PDF preview rasterizes visible pages on a dedicated worker at up to
 **1600 pixels per side** using an embedded Rust renderer. See the [PDF
-renderer inventory](reference/pdfcraft-renderer.md) for its limits.
+renderer inventory](reference/pdf-renderer.md) for its limits.
 The verified bytes remain available in Hex if no rendered preview is available.
 On macOS, the archive worker prefers Image I/O for single-image JPEG and PNG
 payloads up to 16 MiB and 12 Mi pixels. It validates the image type and dimensions,

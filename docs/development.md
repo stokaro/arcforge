@@ -180,7 +180,7 @@ ArcForge's changes. Four dependencies of the published crates carry such
 changes, so the owner decided on 2026-12-18 and 2026-12-19 to publish
 them under ArcForge's prefix, with their license, authors and upstream
 links kept. The desktop-only patches (winit, eframe,
-accesskit_macos, smithay-clipboard, the PDF renderer) are not reached.
+accesskit_macos, smithay-clipboard, hayro-syntax) are not reached.
 
 | Package | Built from | Upstream | License | What upstream's crate lacks | Needed by |
 | --- | --- | --- | --- | --- | --- |
