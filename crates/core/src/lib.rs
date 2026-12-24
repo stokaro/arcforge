@@ -559,7 +559,7 @@ mod tests {
     fn discovery_advertises_what_each_provider_does() {
         let report = diagnostics();
         assert!(report.ready_for_archive_operations);
-        assert_eq!(report.archive_provider_count, 16);
+        assert_eq!(report.archive_provider_count, 17);
         assert_eq!(
             report.supported_archive_formats,
             [
@@ -639,7 +639,8 @@ mod tests {
                 "qcow",
                 "qcow2",
                 "lha",
-                "arj"
+                "arj",
+                "chm"
             ]
         );
         assert_eq!(
@@ -729,6 +730,7 @@ mod tests {
                 "wim",
                 "lha",
                 "arj",
+                "chm",
                 "pe",
                 "object-files",
                 "msi",

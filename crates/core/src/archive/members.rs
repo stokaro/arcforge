@@ -1,5 +1,5 @@
 //! A session over files that a reader finds in one source and decodes one
-//! at a time, as the reader of ARJ does. The format says what its
+//! at a time, as the readers of ARJ and CHM do. The format says what its
 //! files are and decodes one; the limits, the cancellation, the previews,
 //! extraction and Test are here once.
 
@@ -40,6 +40,8 @@ pub(in crate::archive) struct Costs {
 
 /// Where a decoder puts what it decodes.
 pub(in crate::archive) trait Decoded {
+    /// `count` more bytes were decoded only to reach the file.
+    fn pass(&mut self, count: u64) -> Result<(), ArchiveError>;
     /// The next bytes of the file, at most [`CHUNK`].
     fn take(&mut self, bytes: &[u8]) -> Result<(), ArchiveError>;
 }
@@ -175,6 +177,11 @@ impl Preview<'_> {
 }
 
 impl Decoded for Preview<'_> {
+    fn pass(&mut self, count: u64) -> Result<(), ArchiveError> {
+        self.passed = self.passed.saturating_add(count);
+        self.report()
+    }
+
     fn take(&mut self, bytes: &[u8]) -> Result<(), ArchiveError> {
         self.bytes
             .try_reserve(bytes.len())
@@ -364,6 +371,12 @@ struct Entry<'a> {
 }
 
 impl Decoded for Entry<'_> {
+    fn pass(&mut self, count: u64) -> Result<(), ArchiveError> {
+        *self.discarded = self.discarded.saturating_add(count);
+        self.output.check()?;
+        self.output.send(&[], *self.discarded)
+    }
+
     fn take(&mut self, bytes: &[u8]) -> Result<(), ArchiveError> {
         self.output.send(bytes, *self.discarded)
     }

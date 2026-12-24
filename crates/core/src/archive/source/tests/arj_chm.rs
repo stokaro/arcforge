@@ -1,4 +1,5 @@
-//! ARJ archives (#994) inside other files, and other files inside them.
+//! ARJ archives (#994) and CHM help files (#995) inside other files, and
+//! other files inside them.
 use super::*;
 
 fn fixture(name: &str) -> Vec<u8> {
@@ -82,4 +83,25 @@ fn two_bytes_of_arj_do_not_take_a_file_from_another_format() {
     assert_eq!(doc.capabilities.provider, "tar-rs");
     let found = detect_file(&path, &budget()).unwrap();
     assert_eq!(found.interpretations.len(), 1, "{found:?}");
+}
+
+#[test]
+fn a_chm_file_opens_inside_a_zip() {
+    let folder = Folder::new();
+    let inner = fixture("chm/pages.chm");
+    let path = folder.write("outer.zip", &zip(&[("help.chm", &inner)]));
+    let traversal = budget();
+    let parent = open(&path, &traversal, None).unwrap();
+    let doc = nested(&parent, entry(&parent, "help.chm"), &traversal, None).unwrap();
+    assert_eq!(doc.capabilities.provider, "chm-rs");
+    assert_eq!(
+        read_entry(&doc, entry(&doc, "sub/long.html"))
+            .unwrap()
+            .len(),
+        89_873
+    );
+    assert_eq!(
+        read_entry(&doc, entry(&doc, "index.html")).unwrap().len(),
+        64
+    );
 }

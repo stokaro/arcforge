@@ -18,7 +18,7 @@ const TAIL: u64 = 22 + u16::MAX as u64;
 /// What ArcForge opens, for a file it does not: a family for every format
 /// record that offers to list.
 const OPENED: &str = if EVERY_FORMAT {
-    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA and LZH archives, ARJ archives, OLE compound files, MSI and MSM databases, NSIS and Inno Setup installers, PE resources, object files, Intel HEX records, UEFI firmware files, Quake PAK and WAD files, files attached to PDF documents, disk images, Windows images (WIM and ESD), saved mail and mailboxes, classic Mac files (BinHex, MacBinary and AppleSingle), DEB, RPM and macOS installer packages, and single compressed files."
+    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA and LZH archives, ARJ archives, CHM help files, OLE compound files, MSI and MSM databases, NSIS and Inno Setup installers, PE resources, object files, Intel HEX records, UEFI firmware files, Quake PAK and WAD files, files attached to PDF documents, disk images, Windows images (WIM and ESD), saved mail and mailboxes, classic Mac files (BinHex, MacBinary and AppleSingle), DEB, RPM and macOS installer packages, and single compressed files."
 } else {
     "ArcForge Unpacker Free opens ZIP archives and TAR archives compressed with gzip (.tar.gz and .tgz)."
 };
@@ -402,7 +402,8 @@ impl OpenFailure {
                 "tar" => Some("archive.tar"),
                 "LHA" => Some("archive.lzh"),
                 // XAR is also the macOS installer package, RPM a Linux
-                // package, ar a Debian package, ISO a disk image.
+                // package, ar a Debian package, ISO a disk image. The
+                // viewer of CHM files on Windows runs scripts from them.
                 _ => None,
             },
             _ => None,
@@ -587,6 +588,7 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "Apple Archive" => "aar",
         "CPIO" => "cpio",
         "ARJ" => "arj",
+        "CHM" => "chm",
         "LHA" => "lha",
         "lzip" => "lzip",
         "RPM" => "rpm",
@@ -822,6 +824,7 @@ fn recognize(head: &[u8]) -> Content {
         (b"070702", "CPIO"),
         (b"070707", "CPIO"),
         (b"\x60\xea", "ARJ"),
+        (b"ITSF", "CHM"),
         (b"LZIP", "lzip"),
         (b"\xed\xab\xee\xdb", "RPM"),
     ];
@@ -1170,6 +1173,7 @@ mod tests {
                 "binhex" | "macbinary" | "applesingle" | "appledouble" => "classic Mac files",
                 "lha" => "LHA and LZH archives",
                 "arj" => "ARJ archives",
+                "chm" => "CHM help files",
                 id if StreamFormat::ALL.iter().any(|stream| stream.id() == id) => {
                     "single compressed files"
                 }

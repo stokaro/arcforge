@@ -268,6 +268,17 @@ selects **MIT** from the upstream MIT OR Apache-2.0 choice; copyright (c) 2025
 Rickard L, [full notice](licenses/unretro-MIT.txt). The
 [reuse inventory](docs/reference/unretro-reuse.md) lists the files and changes.
 
+## chm-rs CHM parser
+
+The headers, the directory and the compressed section of CHM files, in
+`crates/core/src/archive/chm/format.rs` and `lzx.rs` beside it, are ported from
+the published crate [`chm-rs` 0.3.0](https://crates.io/crates/chm-rs/0.3.0),
+SHA-256 `b741c3aff2893635ddadfc0b07c7242183afd29f4350c135063eb6d6f1f55f07`.
+ArcForge selects **Apache-2.0** from the upstream Apache-2.0 OR
+LGPL-2.1-or-later choice; copyright 2026 Mikhail Gusarov,
+[full notice](licenses/chm-rs-Apache-2.0.txt). ArcForge changed both files; the
+[reuse inventory](docs/reference/chm-rs-reuse.md) lists the changes.
+
 ## libarchive LHA test archives
 
 The LHA tests read seven archives from libarchive's test suite, uudecoded

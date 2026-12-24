@@ -38,6 +38,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `sevenz-rust2` | 0.30.0 | native Rust | bundled | `sevenz-rust2 0.30.0` (compress, aes256), `lzma-rust2 0.27.0` (std, optimization), `arcforge-lzma-rust2 0.26.0+arcforge` (std, encoder, lzip, xz), `crc32fast 1.5.6` | all six release targets | registered: opening a file whose first bytes are the 7z signature |
 | `lha-rs` | 0.2.0-dev | native Rust | bundled | `delharc 0.8.0` (std, no-unsafe-assertions) | all six release targets | registered: LHA and LZH member headers at the start of the supplied file or archive entry |
 | `arj-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6` | all six release targets | registered: an ARJ main header with the right size and CRC-32 at the start of the supplied file or archive entry |
+| `chm-rs` | 0.2.0-dev | native Rust | bundled | `lzxd 0.2.7` | all six release targets | registered: the ITSF signature and a version number at the start of the supplied file or archive entry |
 
 ## Shipped formats
 
@@ -1052,6 +1053,37 @@ Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `arj-rs`. Archives in one file. Encr
 | arj2 | partial | unsupported |  | Method 2, Huffman codes. |
 | arj3 | partial | unsupported |  | Method 3, Huffman codes. |
 | arj4 | partial | unsupported |  | Method 4, without Huffman codes. |
+
+### Compiled HTML Help (`chm`)
+
+Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `chm-rs`. Read-only. The table of contents, the index and links between pages are not used. HXS is another container with its own record. See [CHM help files](chm.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The ITSF signature and a version number at the start. Versions 2 and 3 are read; another version is refused by name. |
+| list | partial |  | Pages, pictures and other files in folders, with UTF-8 names. The streams of the help viewer are counted and not listed. |
+| metadata | partial |  | Sizes, the title, the first page, the program that wrote the file and its language. The format has no dates, permissions or comments. |
+| read_stream | partial |  | Stored and LZX files. A compressed file is read from the last point in front of it where the decoder starts anew. |
+| raw_extract | partial |  | Files and folders through the shared placement and collision policy. A file that is not read is left out and reported. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
+| test | partial |  | Decode each selected file. The format has no checksum, and the report says so. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | partial |  | All compressed files share one LZX stream, which starts anew at fixed points. Damage affects the files up to the next one. |
+| volumes | unsupported |  | A help file is one file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data, which is all that the format has. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Section 0. |
+| lzx | partial | unsupported |  | Section 1, one LZX stream with a reset table. |
 
 ### Windows program resources (`pe`)
 
@@ -2533,7 +2565,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 
 | Format | Epic #6 row | Aliases | Issues | Boundary |
 | --- | --- | --- | --- | --- |
-| Compiled HTML Help (`chm`) | LHA/LZH/ARJ/CHM/HXS |  | #6 | Read in a prototype. HXS is another container. See [old archives and classic Mac files](research/legacy-archives.md). |
 | Microsoft Help 2 (`hxs`) | LHA/LZH/ARJ/CHM/HXS |  | #6 | No sample with a clear license was found, so nothing was read. See [old archives and classic Mac files](research/legacy-archives.md). |
 | InstallShield (`installshield`) | InstallShield CAB/HDR/old .Z/EXE wrappers | hdr, inx | #6 | Cabinet sets that start with ISc(, the .Z archive of InstallShield 3 (not Unix compress) and five launcher layouts were read in a prototype, without a helper program. A compiled setup script cannot be turned back into its source. See [installers](research/installers.md). |
 | Wise installer (`wise`) | Wise/Setup Factory/CreateInstall/Gentee/VISE |  | #6 | The form with a ZIP payload was read in a prototype, with the installed paths. The raw Deflate form has no sample with clear terms. See [installers](research/installers.md). |
@@ -2580,4 +2611,4 @@ Extensions of the system file browser that show an archive's hierarchy in its pr
 | Host | Status | Source | Targets | Formats | Issues | Boundary |
 | --- | --- | --- | --- | --- | --- | --- |
 | Quick Look extension (`quicklook`) | partial | path | x86_64-apple-darwin, aarch64-apple-darwin | zip, 7z, tar-ustar, gzip, zlib, bzip2, xz, lzma-alone, zstd, brotli, lzip, compress, rar, cpio, xar, deb, rpm, pkg, lha |  | Read only, in the extension's sandbox: the previewed file alone is readable, so the other volumes of a multi-volume archive are not. |
-| Explorer preview handler (`explorer-preview`) | partial | stream | x86_64-pc-windows-msvc, aarch64-pc-windows-msvc | zip, 7z, tar-ustar, gzip, zlib, bzip2, xz, lzma-alone, zstd, brotli, lzip, compress, rar, ar, cpio, aar, xar, deb, rpm, pkg, cab, wim, lha, arj, msi, iso9660, cue, nrg, mds, isz, raw-disk, vdi, vhd, vhdx, vmdk, qcow, qcow2, dmg, fat, ntfs, ext2, ext3, ext4, hfs, hfsplus, hfsx, apfs, cramfs, squashfs, exfat, ihex, uefi, ole-cfb, eml, mht, mbox, tnef, binhex, macbinary |  | Read only, at low integrity: ZIP is read in place; other formats are copied privately up to 256 MiB, and a larger stream shows the limit. |
+| Explorer preview handler (`explorer-preview`) | partial | stream | x86_64-pc-windows-msvc, aarch64-pc-windows-msvc | zip, 7z, tar-ustar, gzip, zlib, bzip2, xz, lzma-alone, zstd, brotli, lzip, compress, rar, ar, cpio, aar, xar, deb, rpm, pkg, cab, wim, lha, arj, chm, msi, iso9660, cue, nrg, mds, isz, raw-disk, vdi, vhd, vhdx, vmdk, qcow, qcow2, dmg, fat, ntfs, ext2, ext3, ext4, hfs, hfsplus, hfsx, apfs, cramfs, squashfs, exfat, ihex, uefi, ole-cfb, eml, mht, mbox, tnef, binhex, macbinary |  | Read only, at low integrity: ZIP is read in place; other formats are copied privately up to 256 MiB, and a larger stream shows the limit. |

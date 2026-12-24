@@ -1,0 +1,8 @@
+# research/legacy-archives/make_archives.sh, with chmcmd of fp-utils 3.2.2 of Debian trixie.
+# Sizes and hashes of what 7-Zip 26.06 extracts. The pages equal the files that were packed.
+file pages.chm 8147d67f2a37859022c2d636cdae1bcb8d3a8a00e0470b6a58b25bd10aaf021f
+folder pages.chm sub
+entry pages.chm 136 febc8fc87eb016f5a57f483e5ac49c07cdfd9080dba42f6f3bb2c909f8857c26 _#_README_#_
+entry pages.chm 64 14bbd28ba1d1cd92ec929b2fc455c760b184896f4f565cc9df175156ae57f68e index.html
+entry pages.chm 89873 5781881e337fbd894e14a230815f1a3debcf42e8968347b79d3ffaf428d1f517 sub/long.html
+entry pages.chm 2056 42853129740793ed5bd2a5476607bd649e99e3d409a253604d65adf9df7c0f65 noise.bin

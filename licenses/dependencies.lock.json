@@ -4,7 +4,7 @@
   "scope": "active locked graph; all targets; workspace all-features; build/dev included",
   "package_count": 604,
   "files": {
-    ".gitattributes": "001fda2c99833d682fb55162d70dc18c4185be0052179c06e58221a1dd296c8f",
+    ".gitattributes": "6fdb49a22da9bf70b81db989d4fdab3f48615c098d626826acaa195d6229303b",
     "Cargo.lock": "c1e823a06421189cd8e22613c5e387f21852c8cc05c462a537fb095702990fcf",
     "Cargo.toml": "930b6557ed46fe020869bcd8c66b2a62ffda599fedb6386239f33414ee58e380",
     "LICENSE": "2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739",
@@ -38,6 +38,7 @@
     "licenses/artcraft-craft-anything-MIT.txt": "abcf121dcdf77d4230ea22b44a55b112cf21ce3d0c28dd39cf8d74baba95c7e1",
     "licenses/artcraft-photocraft-MIT.txt": "258e9f33c854efc431c33802c4aeb659ba701f0f4a727cc056e48798dd5335df",
     "licenses/burnout-wim-MIT.txt": "6e96a1423649443ac765f04da5408466ebcc65d89667f6aac3dd048aac5f3e03",
+    "licenses/chm-rs-Apache-2.0.txt": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
     "licenses/dependencies.md": "70b66ddea4f22281c1465eda8006b4ea58e93da24c6287b82c73351c3f06276d",
     "licenses/dependency-source-notices.md": "7a6b292492499912697331bc88143ebd46c39c3bd4179c132686161a287da953",
     "licenses/fonts/Hack-Regular.txt": "47c0cccbeec7e8614548cc485588b28149e7874188df5f41b36efebcee285c87",

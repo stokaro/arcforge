@@ -47,6 +47,9 @@ SHA-256.
   arj             the files that arj packed, and what arj and 7-Zip extracted,
                   recorded with the fixture's SHA-256 in
                   tests/fixtures/arj/manifest.txt
+  chm             the files that chmcmd packed, and what 7-Zip extracted,
+                  recorded with the fixture's SHA-256 in
+                  tests/fixtures/chm/manifest.txt
   binhex, macbinary, applesingle, appledouble  what the tools of macOS
                   decoded, recorded with the fixture's SHA-256 in
                   tests/fixtures/mac-files/manifest.txt
@@ -1009,6 +1012,8 @@ def read_recorded(fixture, data, folder, reader):
     entries = []
     for line in lines:
         fields = line.split(" ", 4)
+        if fields[:2] == ["folder", fixture["name"]]:
+            entries.append({"path": line.split(" ", 2)[2], "kind": "directory"})
         if fields[:2] == ["entry", fixture["name"]]:
             entries.append({"path": fields[4], "kind": "file", "size": int(fields[2]), "sha256": fields[3]})
     return reader, entries
@@ -1246,6 +1251,9 @@ def expectations(fixture, manifest, scratch):
     elif format_id == "arj":
         reader, entries = read_recorded(
             fixture, data, "arj", {"name": "arj and 7-Zip", "version": "3.10.22 and 25.01"})
+    elif format_id == "chm":
+        reader, entries = read_recorded(
+            fixture, data, "chm", {"name": "7-Zip", "version": "26.06"})
     elif format_id == "aar":
         reader, entries = read_aar(data)
     elif format_id == "inno":

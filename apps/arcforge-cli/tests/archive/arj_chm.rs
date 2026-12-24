@@ -1,4 +1,5 @@
-//! ARJ archives (#994) from the CLI, against the files that were packed.
+//! ARJ archives (#994) and CHM help files (#995) from the CLI, against the
+//! files that were packed.
 use super::*;
 use sha2::{Digest, Sha256};
 
@@ -93,4 +94,24 @@ fn arj_encrypted_files_and_volumes_say_what_they_are() {
             "{text}"
         );
     }
+}
+
+#[test]
+fn chm_files_list_test_and_extract_what_was_packed() {
+    let path = old_fixture("chm", "pages.chm");
+    let info = cli("info", &path, &[]);
+    let text = String::from_utf8_lossy(&info.stdout).into_owned();
+    assert!(
+        text.contains("Pages") && text.contains("index.html"),
+        "{text}"
+    );
+    let listed = success(cli("list", &path, &["--json"]));
+    let entries = listed["data"]["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 5, "{listed}");
+    assert!(!listed.to_string().contains("::DataSpace"), "{listed}");
+    // The format has no checksum, and the report must not say otherwise.
+    let tested = cli("test", &path, &[]);
+    let text = String::from_utf8_lossy(&tested.stdout).into_owned();
+    assert!(text.contains("no checksum"), "{text}");
+    extracts_as_recorded("chm", "pages.chm");
 }

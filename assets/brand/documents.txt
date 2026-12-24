@@ -59,3 +59,4 @@
 157 binhex mail 5f5a9c hqx hcx
 158 macbinary mail 3f7d58 macbin
 159 arj bundle 6d5a1f arj
+160 chm library 2f6f73 chm

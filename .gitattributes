@@ -44,6 +44,9 @@ tests/fixtures/mac-files/** -text -whitespace
 tests/fixtures/arj/*.arj binary
 tests/fixtures/arj/*.a01 binary
 
+# Keep the CHM fixture as chmcmd wrote it.
+tests/fixtures/chm/*.chm binary
+
 # Keep the libarchive LHA fixtures byte-identical to their uudecoded originals.
 tests/fixtures/libarchive-lha/*.lzh binary
 

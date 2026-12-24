@@ -607,6 +607,9 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/arj/method4.arj" => {
             include_bytes!("../../../tests/fixtures/arj/method4.arj")
         }
+        "tests/fixtures/chm/pages.chm" => {
+            include_bytes!("../../../tests/fixtures/chm/pages.chm")
+        }
         "tests/fixtures/mac-files/binhex.hqx" => {
             include_bytes!("../../../tests/fixtures/mac-files/binhex.hqx")
         }
@@ -880,6 +883,7 @@ fn manifest_reference(fixture: &Value, source: &str, bytes: Vec<u8>) -> Result<R
         "object-views-rs" => "object-views-rs",
         "disk-images-rs" => "disk-images-rs",
         "arj-rs" => "arj-rs",
+        "chm-rs" => "chm-rs",
         provider => return Err(format!("{source}: unexpected provider {provider}").into()),
     };
     let check = match field("test")? {
@@ -1029,7 +1033,14 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
     for fixture in fixtures.iter().filter(|row| {
         matches!(
             row["provider"].as_str(),
-            Some("wim-rs" | "compound-rs" | "object-views-rs" | "disk-images-rs" | "arj-rs")
+            Some(
+                "wim-rs"
+                    | "compound-rs"
+                    | "object-views-rs"
+                    | "disk-images-rs"
+                    | "arj-rs"
+                    | "chm-rs"
+            )
         ) || matches!(row["format"].as_str(), Some("nsis" | "inno" | "aar"))
     }) {
         let source = fixture["source"]

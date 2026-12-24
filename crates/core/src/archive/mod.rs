@@ -11,6 +11,8 @@ pub mod cab;
 mod capabilities;
 mod checksums;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
+mod chm;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 mod compound;
 #[cfg(test)]
 mod conformance;
