@@ -831,13 +831,13 @@ mod tests {
                 .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
                 .collect::<Vec<_>>()
         };
-        let encrypted = |user: &str, contents: &str| {
+        let encrypted = |handler: &str, user: &str, contents: &str| {
             let mut pdf = pdf_with_objects(&[
                 b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
                 b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
                 b"<< /Type /Page /MediaBox [0 0 40 60] /Contents 4 0 R >>".to_vec(),
                 stream("", &bytes(contents)),
-                format!("<< /Filter /Standard /V 1 /R 2 /P -4 /O <{OWNER}> /U <{user}> >>")
+                format!("<< /Filter /Standard {handler} /P -4 /O <{OWNER}> /U <{user}> >>")
                     .into_bytes(),
             ])
             .to_vec();
@@ -848,19 +848,30 @@ mod tests {
         };
 
         let open = encrypted(
+            "/V 1 /R 2",
             "a64e367000e34d42af67b3be5c91f5f87f252a369c6a874ea40a79129903a526",
             "80c4f1d260c0f3d76f3a247bde1096f3dd29e66b9133cc4b",
         );
         let with_password = encrypted(
+            "/V 1 /R 2",
             "c862c99b5925110c4f69d50f873d61f8461556883a9ed53f8924ea991033998e",
             "0a990d79ea1970a42a67921d7eb83812eba046ade26f5a50",
         );
+        // The pages are not encrypted. The password is for the attachments only.
+        let drawing = b"1 0 0 rg 0 0 40 60 re f\n".map(|byte| format!("{byte:02x}"));
+        let attachments = encrypted(
+            "/V 4 /R 4 /Length 128 /CF << /StdCF << /CFM /AESV2 >> >> /StmF /Identity /StrF /Identity /EFF /StdCF",
+            &"00".repeat(32),
+            &drawing.concat(),
+        );
         if BuildVariant::CURRENT.has(EditionFeature::Passwords) {
             assert_eq!(open.unwrap().pixels()[0], egui::Color32::RED);
+            assert_eq!(attachments.unwrap().pixels()[0], egui::Color32::RED);
             assert_eq!(with_password.unwrap_err(), "This PDF requires a password.");
         } else {
             let message = "This edition of ArcForge does not open encrypted PDF files.";
             assert_eq!(open.unwrap_err(), message);
+            assert_eq!(attachments.unwrap_err(), message);
             assert_eq!(with_password.unwrap_err(), message);
         }
     }

@@ -65,10 +65,34 @@ impl Decryptor {
         id: &[u8],
         password: &[u8],
     ) -> Result<Self, DecryptionError> {
-        match Self::with_password(dict, id, password) {
+        let result = match Self::with_password(dict, id, password) {
             Err(PasswordProtected) if !password.is_empty() => Self::with_password(dict, id, b""),
             result => result,
+        };
+
+        match result {
+            Err(PasswordProtected) => Self::attachments_only(dict).ok_or(PasswordProtected),
+            result => result,
         }
+    }
+
+    /// ArcForge: a document that encrypts only its attachments shows its pages without the
+    /// password. The attachments have no data then.
+    fn attachments_only(dict: &Dict<'_>) -> Option<Self> {
+        if !matches!(dict.get::<u8>(V), Some(4 | 5)) {
+            return None;
+        }
+
+        let filters = CryptFilters::from_dict(dict).ok()?;
+
+        (filters.strings == Cipher::Identity && filters.streams == Cipher::Identity).then(|| Self {
+            key: Vec::new(),
+            strings: Cipher::Identity,
+            streams: Cipher::Identity,
+            crypt_filters: filters.named.into_keys().map(|name| (name, None)).collect(),
+            plain_metadata: false,
+            metadata_id: None,
+        })
     }
 
     pub(crate) fn set_metadata_id(&mut self, id: ObjectIdentifier) {
