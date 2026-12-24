@@ -26,8 +26,12 @@ jobs:
           persist-credentials: false
       - name: Install the editors
         shell: pwsh
+        timeout-minutes: 15
         run: |
-          foreach ($package in 'notepadplusplus', 'vscode', 'libreoffice-fresh') {
+          # The x64 installer of LibreOffice never ends on ARM64.
+          $packages = @('notepadplusplus', 'vscode')
+          if ('${{ matrix.target }}' -like 'x86_64*') { $packages += 'libreoffice-fresh' }
+          foreach ($package in $packages) {
             choco install $package --yes --no-progress --limit-output
             Write-Host "${package}: $LASTEXITCODE"
           }
