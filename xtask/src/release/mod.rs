@@ -1478,7 +1478,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                         "inno",
                         "cab",
                         "wim",
-                        "ole-cfb", "msi", "pe", "object-files", "ihex", "uefi", "quake-pak", "pdf", "eml", "mht", "mbox", "tnef", "binhex", "macbinary", "applesingle", "appledouble", "stuffit", "mbr", "gpt", "apm", "raw-disk", "fat", "exfat", "ntfs", "ext2", "ext3", "ext4", "hfs", "hfsplus", "hfsx", "apfs", "apfs-snapshots", "dmg", "cramfs", "squashfs", "iso9660", "udf", "cue", "nrg", "mds", "isz", "vdi", "vhd", "vhdx", "vmdk", "qcow", "qcow2", "lha", "arj", "chm"
+                        "ole-cfb", "msi", "pe", "object-files", "ihex", "uefi", "quake-pak", "pdf", "eml", "mht", "mbox", "tnef", "binhex", "macbinary", "applesingle", "appledouble", "stuffit", "mbr", "gpt", "apm", "raw-disk", "fat", "exfat", "ntfs", "ext2", "ext3", "ext4", "hfs", "hfsplus", "hfsx", "apfs", "apfs-snapshots", "dmg", "cramfs", "squashfs", "iso9660", "udf", "cue", "nrg", "mds", "isz", "vdi", "vhd", "vhdx", "vmdk", "qcow", "qcow2", "lha", "arj", "chm", "installshield-z"
                     ])
                 || value["data"]["providers"][0]["operations"]
                     != json!([
@@ -1652,7 +1652,12 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["providers"][17]["operations"]
                     != json!(["list", "info", "preview", "extract", "test", "hash"])
                 || value["data"]["providers"][17]["write"] != false
-                || value["data"]["providers"][17]["encrypted_content"] != false)
+                || value["data"]["providers"][17]["encrypted_content"] != false
+                || value["data"]["providers"][18]["name"] != "installshield-rs"
+                || value["data"]["providers"][18]["operations"]
+                    != json!(["list", "info", "preview", "reinterpret_names", "extract", "test", "hash"])
+                || value["data"]["providers"][18]["write"] != false
+                || value["data"]["providers"][18]["encrypted_content"] != false)
         {
             return Err("unpacked CLI violated the archive capability contract".into());
         } else if matches!(index, 4 | 10) {

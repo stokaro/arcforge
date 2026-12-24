@@ -2988,6 +2988,53 @@
         {"id": 4, "path": "noise.bin", "kind": "file", "size": 2056, "sha256": "42853129740793ed5bd2a5476607bd649e99e3d409a253604d65adf9df7c0f65"}
       ],
       "test": "unverified"
+    },
+    {
+      "id": "installshield-z/demo",
+      "provider": "installshield-rs",
+      "format": "installshield-z",
+      "source": "tests/fixtures/installshield/demo.z",
+      "name": "demo.z",
+      "creator": {"name": "InstallShield", "version": "3"},
+      "input_sha256": "7cbff970b4d1a2c33d9e62b2cc67e28f6d3b5a658800570bc80c706cb8732257",
+      "expected_by": {"name": "unshieldv3", "version": "0.2.2"},
+      "entries": [
+        {"id": 0, "path": "hello.txt", "kind": "file", "size": 13, "sha256": "315f5bdb76d078c43b8ac0064e4a0164612b1fce77c869345bfc94c75894edd3"},
+        {"id": 1, "path": "subdir/test.txt", "kind": "file", "size": 5, "sha256": "20dd5ea141e2f5e6fd9e409e44e1f916691d4ca5d0fe198e3349978c2d8b33f2"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "installshield-z/medium",
+      "provider": "installshield-rs",
+      "format": "installshield-z",
+      "source": "tests/fixtures/installshield/medium.Z",
+      "name": "medium.Z",
+      "creator": {"name": "InstallShield", "version": "3"},
+      "input_sha256": "a6759649a06429d249cf70ff9f4bc6f6442d0a45be04a3bbe3529b9e4ddc148f",
+      "expected_by": {"name": "unshieldv3", "version": "0.2.2"},
+      "entries": [
+        {"id": 0, "path": "README.txt", "kind": "file", "size": 407, "sha256": "adb119b6ba6c576b92ab318cfadd735b92a2bbdb0d9298f5746ccb8ea64f8bef"},
+        {"id": 1, "path": "Images/Apache-icon.png", "kind": "file", "size": 11864, "sha256": "b800ccc137e6dd27e188b47858480b3f26a28e84f448d12eed3aeda070abd6f7"},
+        {"id": 2, "path": "Text/APACHE-LICENSE-2.0.txt", "kind": "file", "size": 11358, "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "installshield-z/stored",
+      "provider": "installshield-rs",
+      "format": "installshield-z",
+      "source": "tests/fixtures/installshield/stored.Z",
+      "name": "stored.Z",
+      "creator": {"name": "InstallShield", "version": "3"},
+      "input_sha256": "25ec48111b89e6e5739745a20a94111bee1215028281a483b10a53f6b4a3b6ba",
+      "expected_by": {"name": "unshieldv3", "version": "0.2.2"},
+      "entries": [
+        {"id": 0, "path": "README.txt", "kind": "file", "size": 407, "sha256": "adb119b6ba6c576b92ab318cfadd735b92a2bbdb0d9298f5746ccb8ea64f8bef"},
+        {"id": 1, "path": "Images/Apache-icon.png", "kind": "file", "size": 11864, "sha256": "b800ccc137e6dd27e188b47858480b3f26a28e84f448d12eed3aeda070abd6f7"},
+        {"id": 2, "path": "Text/APACHE-LICENSE-2.0.txt", "kind": "file", "size": 11358, "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"}
+      ],
+      "test": "unverified"
     }
   ],
   "negative": [
@@ -4168,6 +4215,54 @@
       "mutation": [{"set": {"offset": 257, "hex": "2f73616d652e62696e"}}, {"set": {"offset": 286, "hex": "2f73616d652e62696e"}}],
       "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 7},
       "note": "Two streams of the viewer are both renamed /same.bin; both are listed."
+    },
+    {
+      "id": "installshield-z/stored/truncated",
+      "category": "truncated",
+      "from": "installshield-z/stored",
+      "mutation": [{"truncate": 20000}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "Cut inside the data, so the table of files at the end is missing."
+    },
+    {
+      "id": "installshield-z/stored/corrupt_header",
+      "category": "corrupt_header",
+      "from": "installshield-z/stored",
+      "mutation": [{"set": {"offset": 23886, "hex": "ffff"}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The record of the first folder is longer than the archive."
+    },
+    {
+      "id": "installshield-z/stored/path_traversal",
+      "category": "path_traversal",
+      "from": "installshield-z/stored",
+      "mutation": [{"set": {"offset": 23957, "hex": "2e2e5c"}}],
+      "expect": {"operation": "raw_extract", "error": "unsafe_entry_path"},
+      "note": "README.txt is renamed ..\\DME.txt."
+    },
+    {
+      "id": "installshield-z/stored/oversized_entry",
+      "category": "oversized_entry",
+      "from": "installshield-z/stored",
+      "max_entry_bytes": 10,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 10 bytes per entry."
+    },
+    {
+      "id": "installshield-z/stored/duplicate_name",
+      "category": "duplicate_name",
+      "from": "installshield-z/stored",
+      "mutation": [{"set": {"offset": 23884, "hex": "0200"}}, {"set": {"offset": 23895, "hex": "0000"}}, {"set": {"offset": 24009, "hex": "0a524541444d452e747874"}}],
+      "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 4},
+      "note": "The first folder takes the file of the second, which is renamed README.txt; both are listed."
+    },
+    {
+      "id": "installshield-z/stored/missing_volume",
+      "category": "missing_volume",
+      "from": "installshield-z/stored",
+      "mutation": [{"set": {"offset": 10, "hex": "01"}}, {"set": {"offset": 30, "hex": "0201"}}],
+      "expect": {"operation": "detect", "error": "unsupported_layout", "diagnosis": "unsupported_layout"},
+      "note": "The header says that this is the first of two volumes. ArcForge does not join them and refuses the archive by name."
     }
   ],
   "not_applicable": [
@@ -4203,7 +4298,13 @@
     {"provider": "lha-rs", "category": "wrong_password", "reason": "LHA has no encryption."},
     {"provider": "lha-rs", "category": "missing_volume", "reason": "LHA has no volumes. ZIP, TAR and AR exercise shared numbered split detection."},
     {"provider": "chm-rs", "category": "wrong_password", "reason": "CHM has no encryption."},
-    {"provider": "chm-rs", "category": "missing_volume", "reason": "CHM has no volumes. ZIP, TAR and AR exercise shared numbered split detection."}
+    {"provider": "chm-rs", "category": "missing_volume", "reason": "CHM has no volumes. ZIP, TAR and AR exercise shared numbered split detection."},
+    {"provider": "installshield-rs", "category": "wrong_password", "reason": "No password is known in the InstallShield files that ArcForge reads."},
+    {
+      "provider": "installshield-rs",
+      "category": "unsupported_method",
+      "reason": "An InstallShield 3 archive has one compression method and a flag for stored files, and no number that could name another."
+    }
   ],
   "writes": [
     {"id": "zip/manifest-inputs/create", "provider": "zip-rs", "format": "zip", "operation": "create", "create": {"writer": "zip"}, "readers": ["python:zipfile"]},

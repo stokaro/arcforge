@@ -1273,6 +1273,9 @@ impl ProviderRegistry {
             registry
                 .register(super::chm::ChmProvider)
                 .expect("the CHM descriptor is valid");
+            registry
+                .register(super::installshield::InstallShieldProvider)
+                .expect("the InstallShield descriptor is valid");
         }
         registry
     }

@@ -344,6 +344,7 @@ dangerous name, an output limit, and Cancel inside one large file.
 2. **Open InstallShield Setup programs and `.Z` archives.** Own readers, a
    PKWARE DCL decoder after `explode` and blast (both notices). Fixtures
    `is-exe/`, `is-z/`. Nested MSI, cabinet and `.Z` open in place. Replaces ISx.
+   The `.Z` archives are done: [InstallShield files](../installshield.md).
 3. **Open Install4j installers for Windows, Unix and macOS.** Own reader over the
    existing ZIP and LZMA code; a private copy for LZMA-wrapped data. Fixtures
    `install4j/`. Replaces Observer's Install4j module.

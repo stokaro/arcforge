@@ -50,6 +50,8 @@ SHA-256.
   chm             the files that chmcmd packed, and what 7-Zip extracted,
                   recorded with the fixture's SHA-256 in
                   tests/fixtures/chm/manifest.txt
+  installshield-z  what unshieldv3 extracted, recorded with the fixture's
+                  SHA-256 in tests/fixtures/installshield/manifest.txt
   binhex, macbinary, applesingle, appledouble  what the tools of macOS
                   decoded, recorded with the fixture's SHA-256 in
                   tests/fixtures/mac-files/manifest.txt
@@ -1298,6 +1300,9 @@ def expectations(fixture, manifest, scratch):
     elif format_id == "chm":
         reader, entries = read_recorded(
             fixture, data, "chm", {"name": "7-Zip", "version": "26.06"})
+    elif format_id == "installshield-z":
+        reader, entries = read_recorded(
+            fixture, data, "installshield", {"name": "unshieldv3", "version": "0.2.2"})
     elif format_id == "aar":
         reader, entries = read_aar(data)
     elif format_id == "inno":

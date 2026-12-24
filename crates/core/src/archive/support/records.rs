@@ -12,6 +12,7 @@ use crate::archive::arj::PROVIDER as ARJ_PROVIDER;
 use crate::archive::cab::CAB_PROVIDER;
 use crate::archive::chm::PROVIDER as CHM_PROVIDER;
 use crate::archive::compound::PROVIDER as COMPOUND_PROVIDER;
+use crate::archive::installshield::PROVIDER as INSTALLSHIELD_PROVIDER;
 use crate::archive::lha::PROVIDER as LHA_PROVIDER;
 use crate::archive::package::{CONTAINER_PROVIDER, PACKAGE_PROVIDER, PackageFormat};
 use crate::archive::rar::{RAR_PROVIDER, RARS_VERSION};
@@ -445,6 +446,15 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         }],
         targets: SIX_TARGETS,
         entry_point: "registered: the ITSF signature and a version number at the start of the supplied file or archive entry",
+    },
+    ProviderRecord {
+        id: INSTALLSHIELD_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: &[],
+        targets: SIX_TARGETS,
+        entry_point: "registered: the eight-byte signature of an InstallShield 3 archive at the start of the supplied file or archive entry",
     },
 ];
 
@@ -2268,6 +2278,45 @@ const ARJ_FEATURES: &[FeatureRecord] = &[
     ),
 ];
 
+const INSTALLSHIELD_Z_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "No encryption is known in this format.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "No encryption is known in this format.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each file is compressed on its own.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "An archive in several volumes is refused by name, from any of its files. No sample of one was found.",
+    ),
+    feature(
+        F::Comments,
+        S::Unsupported,
+        &[],
+        "The format has no comments.",
+    ),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Times have no time zone, so they are shown and not restored. DOS attributes are shown.",
+    ),
+];
+
 const OBJECT_FEATURES: &[FeatureRecord] = &[
     feature(
         F::ContentEncryption,
@@ -3897,8 +3946,69 @@ pub const RECORDS: &[FormatRecord] = &[
         19,
         &["hdr", "inx"],
         &[6],
-        "Cabinet sets that start with ISc(, the .Z archive of InstallShield 3 (not Unix compress) and five launcher layouts were read in a prototype, without a helper program. A compiled setup script cannot be turned back into its source. See [installers](research/installers.md).",
+        "Cabinet sets that start with ISc( and five launcher layouts were read in a prototype, without a helper program. A compiled setup script cannot be turned back into its source. See [installers](research/installers.md).",
     ),
+    FormatRecord {
+        id: "installshield-z",
+        label: "InstallShield 3",
+        matrix_row: MATRIX_ROWS[19],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &[],
+        provider: Some(INSTALLSHIELD_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "The signature of InstallShield 3 at the start of the file. A Unix compress file has the same .Z extension and another signature.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "Files in their folders, and empty folders. Names have no recorded encoding, so the user can choose one. A list that ends at a damaged record says so.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "Sizes, times without a time zone, DOS attributes, the method of each file and when the archive was made.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "Stored and compressed files, one at a time, each compared with its size.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "Files and folders through the shared placement and collision policy.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "Decode each selected file and compare its size. The format has no checksum, and the report says so.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: INSTALLSHIELD_Z_FEATURES,
+        codecs: &[
+            package_codec("stored", "Files with the flag 0x10."),
+            package_codec(
+                "pkware-dcl",
+                "The implode method of the PKWARE Data Compression Library.",
+            ),
+        ],
+        pending: &[],
+        boundary: "Archives in one volume. See [InstallShield files](installshield.md).",
+    },
     pending(
         "wise",
         "Wise installer",

@@ -8096,6 +8096,34 @@ DEALINGS IN THE SOFTWARE.
 
 ## 219. MIT License (MIT)
 
+Applies to: `arcforge-core@0.2.0-dev`.
+
+````text
+The MIT License (MIT)
+
+Copyright (c) 2020 Aaron Griffith <aargri@gmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+````
+
+## 220. MIT License (MIT)
+
 Applies to: `lz4_flex@0.14.2`.
 
 ````text
@@ -8121,7 +8149,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-## 220. MIT License (MIT)
+## 221. MIT License (MIT)
 
 Applies to: `async-broadcast@0.7.2`.
 
@@ -8149,7 +8177,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 221. MIT License (MIT)
+## 222. MIT License (MIT)
 
 Applies to: `xkbcommon-dl@0.4.2`.
 
@@ -8177,7 +8205,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 222. MIT License (MIT)
+## 223. MIT License (MIT)
 
 Applies to: `harfrust@0.15.0`.
 
@@ -8206,7 +8234,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 223. MIT License (MIT)
+## 224. MIT License (MIT)
 
 Applies to: `weezl@0.1.12`.
 
@@ -8235,7 +8263,7 @@ SOFTWARE.
 
 ````
 
-## 224. MIT License (MIT)
+## 225. MIT License (MIT)
 
 Applies to: `crunchy@0.2.4`.
 
@@ -8263,7 +8291,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 225. MIT License (MIT)
+## 226. MIT License (MIT)
 
 Applies to: `yeslogic-fontconfig-sys@6.0.2`.
 
@@ -8295,7 +8323,7 @@ SOFTWARE.
 
 ````
 
-## 226. MIT License (MIT)
+## 227. MIT License (MIT)
 
 Applies to: `os_pipe@1.2.3`.
 
@@ -8321,7 +8349,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-## 227. MIT License (MIT)
+## 228. MIT License (MIT)
 
 Applies to: `fuser@0.21.0`.
 
@@ -8351,7 +8379,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-## 228. MIT License (MIT)
+## 229. MIT License (MIT)
 
 Applies to: `open@5.4.5`.
 
@@ -8383,7 +8411,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-## 229. MIT License (MIT)
+## 230. MIT License (MIT)
 
 Applies to: `version_check@0.9.5`.
 
@@ -8409,7 +8437,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-## 230. MIT License (MIT)
+## 231. MIT License (MIT)
 
 Applies to: `bincode@1.3.3`.
 
@@ -8437,7 +8465,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 231. MIT License (MIT)
+## 232. MIT License (MIT)
 
 Applies to: `generic-array@0.14.7`.
 
@@ -8465,7 +8493,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 232. MIT License (MIT)
+## 233. MIT License (MIT)
 
 Applies to: `quick-xml@0.41.0`.
 
@@ -8495,7 +8523,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-## 233. MIT License (MIT)
+## 234. MIT License (MIT)
 
 Applies to: `arcforge-core@0.2.0-dev`.
 
@@ -8530,7 +8558,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 234. MIT No Attribution (MIT-0)
+## 235. MIT No Attribution (MIT-0)
 
 Applies to: `ppmd-rust@1.5.0`.
 
@@ -8553,7 +8581,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-## 235. Mozilla Public License 2.0 (MPL-2.0)
+## 236. Mozilla Public License 2.0 (MPL-2.0)
 
 Applies to: `cbindgen@0.29.4`.
 
@@ -8933,7 +8961,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 ````
 
-## 236. Mozilla Public License 2.0 (MPL-2.0)
+## 237. Mozilla Public License 2.0 (MPL-2.0)
 
 Applies to: `option-ext@0.2.0`.
 
@@ -9313,7 +9341,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 ````
 
-## 237. SIL Open Font License 1.1 (OFL-1.1)
+## 238. SIL Open Font License 1.1 (OFL-1.1)
 
 Applies to: `epaint_default_fonts@0.38.1`.
 
@@ -9412,7 +9440,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ````
 
-## 238. Ubuntu Font Licence v1.0 (Ubuntu-font-1.0)
+## 239. Ubuntu Font Licence v1.0 (Ubuntu-font-1.0)
 
 Applies to: `epaint_default_fonts@0.38.1`.
 
@@ -9515,7 +9543,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM OTHER
 DEALINGS IN THE FONT SOFTWARE.
 ````
 
-## 239. Unicode License v3 (Unicode-3.0)
+## 240. Unicode License v3 (Unicode-3.0)
 
 Applies to: `unicode-ident@1.0.27`, `unicode-normalization@0.1.26`.
 
@@ -9561,7 +9589,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ````
 
-## 240. Unicode License v3 (Unicode-3.0)
+## 241. Unicode License v3 (Unicode-3.0)
 
 Applies to: `unicode-properties@0.1.5`.
 
@@ -9607,7 +9635,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ````
 
-## 241. Unicode License v3 (Unicode-3.0)
+## 242. Unicode License v3 (Unicode-3.0)
 
 Applies to: `yoke-derive@0.8.4`, `yoke@0.8.4`, `zerofrom-derive@0.1.8`, `zerofrom@0.1.8`.
 
@@ -9660,7 +9688,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 ````
 
-## 242. zlib License (Zlib)
+## 243. zlib License (Zlib)
 
 Applies to: `zlib-rs@0.6.9`.
 
@@ -9686,7 +9714,7 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ````
 
-## 243. zlib License (Zlib)
+## 244. zlib License (Zlib)
 
 Applies to: `slotmap@1.1.1`.
 
@@ -9712,7 +9740,7 @@ the following restrictions:
  3. This notice may not be removed or altered from any source distribution.
 ````
 
-## 244. zlib License (Zlib)
+## 245. zlib License (Zlib)
 
 Applies to: `foldhash@0.1.5`, `foldhash@0.2.0`.
 
@@ -9738,7 +9766,7 @@ the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ````
 
-## 245. bzip2 and libbzip2 License v1.0.6 (bzip2-1.0.6)
+## 246. bzip2 and libbzip2 License v1.0.6 (bzip2-1.0.6)
 
 Applies to: `libbz2-rs-sys@0.2.7`.
 

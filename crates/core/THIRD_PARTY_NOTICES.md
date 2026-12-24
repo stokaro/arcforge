@@ -55,6 +55,17 @@ crate [chm-rs 0.3.0](https://crates.io/crates/chm-rs/0.3.0), with changes.
 Copyright 2026 Mikhail Gusarov. Apache License 2.0:
 [licenses/chm-rs-Apache-2.0.txt](licenses/chm-rs-Apache-2.0.txt).
 
+## InstallShield readers
+
+The decoder in `src/archive/installshield/dcl.rs` is an altered version of
+`blast.c` 1.3 from zlib's `contrib/blast`. Copyright (C) 2003, 2012, 2013 Mark
+Adler. zlib license: [licenses/blast-Zlib.txt](licenses/blast-Zlib.txt).
+
+The layout of the `.Z` archive in `src/archive/installshield/z.rs` follows
+[unshield 0.2.0](https://github.com/agrif/unshield). Copyright (c) 2020 Aaron
+Griffith. MIT license:
+[licenses/agrif-unshield-MIT.txt](licenses/agrif-unshield-MIT.txt).
+
 ## LHA reader
 
 The LHARK decoder in `src/archive/lha/lhark.rs` is a port of the LHARK parts

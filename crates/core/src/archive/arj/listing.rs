@@ -13,6 +13,7 @@ use super::format::{
 };
 use super::{FORMAT, METHODS, decode, invalid};
 use crate::archive::derived::dos_time;
+use crate::archive::members::window::WINDOW;
 use crate::archive::members::{CHUNK, Costs, Decoded, MemberFormat, MemberSession, entries, hex};
 use crate::archive::provider::BudgetReader;
 use crate::archive::registry::{ArchiveContents, OpenedArchive};
@@ -433,11 +434,7 @@ impl MemberFormat for Archive {
         Some(Costs {
             size: u64::from(file.body.size()),
             packed: u64::from(file.body.packed()),
-            memory: if packed {
-                0
-            } else {
-                (decode::WINDOW + CHUNK) as u64
-            },
+            memory: if packed { 0 } else { (WINDOW + CHUNK) as u64 },
             before: 0,
         })
     }

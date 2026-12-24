@@ -5,6 +5,7 @@
 
 #[cfg(test)]
 pub(in crate::archive) mod test_support;
+pub(in crate::archive) mod window;
 
 use std::collections::HashMap;
 use std::fmt::{self, Write as _};

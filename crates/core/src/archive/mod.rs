@@ -38,6 +38,8 @@ mod free_space;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 pub mod helper;
 mod inputs;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod installshield;
 mod integrity;
 #[cfg(test)]
 mod interrupted_writer;
@@ -988,6 +990,10 @@ pub enum UnsupportedLayout {
     /// One volume of an ARJ archive (name.arj, name.a01, …), which holds
     /// some of its files and pieces of others (#994).
     ArjVolume,
+    /// One volume of an InstallShield 3 archive that was split over several
+    /// disks (#1018).
+    #[serde(rename = "installshield_volume")]
+    InstallShieldVolume,
 }
 
 impl UnsupportedLayout {
@@ -999,6 +1005,7 @@ impl UnsupportedLayout {
             Self::EnclosedRarVolume => "one volume of a RAR volume set, inside another file",
             Self::EncryptedZip => "an encrypted ZIP archive",
             Self::ArjVolume => "one volume of an ARJ archive (name.arj, name.a01, …)",
+            Self::InstallShieldVolume => "one volume of an InstallShield 3 archive",
         }
     }
 }

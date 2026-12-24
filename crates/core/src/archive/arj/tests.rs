@@ -13,6 +13,7 @@ use crate::archive::members::test_support::{
     Folder, cancel_inside, change_bytes, copy, detail, entry, extract_refusal, names, open_with,
     opened, read, refused, test,
 };
+use crate::archive::members::window::WINDOW;
 use crate::archive::provider::BudgetReader;
 use crate::archive::registry::{
     ArchiveProvider, SignatureRank, open_archive_for_preview, preview_entry,
@@ -703,7 +704,7 @@ fn arj_the_decoder_asks_for_its_memory() {
         snapshot.session.preview(0, &policy, &limits, &cancel),
         Err(ArchiveError::MemoryNeeded { .. })
     ));
-    assert!(snapshot.session.copy_workspace(0).unwrap() >= super::decode::WINDOW as u64);
+    assert!(snapshot.session.copy_workspace(0).unwrap() >= WINDOW as u64);
 }
 
 /// Most significant bit first, as ARJ packs its codes.

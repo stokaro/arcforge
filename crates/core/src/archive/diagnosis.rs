@@ -18,7 +18,7 @@ const TAIL: u64 = 22 + u16::MAX as u64;
 /// What ArcForge opens, for a file it does not: a family for every format
 /// record that offers to list.
 const OPENED: &str = if EVERY_FORMAT {
-    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA and LZH archives, StuffIt archives, ARJ archives, CHM help files, OLE compound files, MSI and MSM databases, NSIS and Inno Setup installers, PE resources, object files, Intel HEX records, UEFI firmware files, Quake PAK and WAD files, files attached to PDF documents, disk images, Windows images (WIM and ESD), saved mail and mailboxes, classic Mac files (BinHex, MacBinary and AppleSingle), DEB, RPM and macOS installer packages, and single compressed files."
+    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA and LZH archives, StuffIt archives, ARJ archives, CHM help files, InstallShield 3 archives, OLE compound files, MSI and MSM databases, NSIS and Inno Setup installers, PE resources, object files, Intel HEX records, UEFI firmware files, Quake PAK and WAD files, files attached to PDF documents, disk images, Windows images (WIM and ESD), saved mail and mailboxes, classic Mac files (BinHex, MacBinary and AppleSingle), DEB, RPM and macOS installer packages, and single compressed files."
 } else {
     "ArcForge Unpacker Free opens ZIP archives and TAR archives compressed with gzip (.tar.gz and .tgz)."
 };
@@ -187,6 +187,9 @@ impl OpenFailure {
             Self::UnsupportedLayout {
                 layout: UnsupportedLayout::ArjVolume,
             } => format!("“{name}” is one volume of an ARJ archive in several files."),
+            Self::UnsupportedLayout {
+                layout: UnsupportedLayout::InstallShieldVolume,
+            } => format!("“{name}” is one volume of an InstallShield 3 archive in several files."),
             Self::Damaged { .. } | Self::BrokenArchive { .. } => {
                 format!("“{name}” is damaged.")
             }
@@ -259,6 +262,9 @@ impl OpenFailure {
             Self::UnsupportedLayout {
                 layout: UnsupportedLayout::ArjVolume,
             } => "The volumes, name.arj, name.a01, name.a02 and so on, hold one archive together, and a file can start in one and go on in the next. ArcForge does not join them yet, and does not list one alone as if it were the whole archive. The file was not changed.".into(),
+            Self::UnsupportedLayout {
+                layout: UnsupportedLayout::InstallShieldVolume,
+            } => "The volumes were written for one disk each and hold one archive together, and a file can start in one and go on in the next. ArcForge does not join them yet, and does not list one alone as if it were the whole archive. The file was not changed.".into(),
             Self::ProviderUnavailable { reason, .. } => format!(
                 "{} The file itself was not judged.",
                 sentence(reason)
@@ -581,6 +587,7 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "CramFS volume" => "cramfs",
         "SquashFS volume" => "squashfs",
         "InstallShield" => "installshield",
+        "InstallShield 3" => "installshield-z",
         "XAR" => "xar",
         "ar" => "ar",
         "Apple Archive" => "aar",
@@ -830,6 +837,7 @@ fn recognize(head: &[u8]) -> Content {
         // InstallShield's own cabinets and their headers, which are
         // no Microsoft cabinets.
         (b"ISc(", "InstallShield"),
+        (b"\x13\x5d\x65\x8c\x3a\x01\x02\x00", "InstallShield 3"),
         (b"xar!", "XAR"),
         (b"!<arch>\n", "ar"),
         (b"!<thin>\n", "ar"),
@@ -1210,6 +1218,7 @@ mod tests {
                 "stuffit" => "StuffIt archives",
                 "arj" => "ARJ archives",
                 "chm" => "CHM help files",
+                "installshield-z" => "InstallShield 3 archives",
                 id if StreamFormat::ALL.iter().any(|stream| stream.id() == id) => {
                     "single compressed files"
                 }

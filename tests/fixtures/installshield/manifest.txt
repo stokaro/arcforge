@@ -1,0 +1,14 @@
+# The three InstallShield 3 archives were made by InstallShield 3 itself.
+# demo.z: agrif/unshield 118bc362b576f68ac4fad59237585aa8cc541bc9, src/examples/demo.z, MIT.
+# medium.Z, stored.Z: wfr/unshieldv3 4e5700fb97ba9f0338b49c1031834ce42177f265, test-data/TestArchive1-MediumCompression.Z and TestArchive1-NoCompression.Z, Apache-2.0.
+file demo.z 7cbff970b4d1a2c33d9e62b2cc67e28f6d3b5a658800570bc80c706cb8732257
+file medium.Z a6759649a06429d249cf70ff9f4bc6f6442d0a45be04a3bbe3529b9e4ddc148f
+file stored.Z 25ec48111b89e6e5739745a20a94111bee1215028281a483b10a53f6b4a3b6ba
+entry demo.z 13 315f5bdb76d078c43b8ac0064e4a0164612b1fce77c869345bfc94c75894edd3 hello.txt
+entry demo.z 5 20dd5ea141e2f5e6fd9e409e44e1f916691d4ca5d0fe198e3349978c2d8b33f2 subdir/test.txt
+entry medium.Z 407 adb119b6ba6c576b92ab318cfadd735b92a2bbdb0d9298f5746ccb8ea64f8bef README.txt
+entry medium.Z 11864 b800ccc137e6dd27e188b47858480b3f26a28e84f448d12eed3aeda070abd6f7 Images/Apache-icon.png
+entry medium.Z 11358 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30 Text/APACHE-LICENSE-2.0.txt
+entry stored.Z 407 adb119b6ba6c576b92ab318cfadd735b92a2bbdb0d9298f5746ccb8ea64f8bef README.txt
+entry stored.Z 11864 b800ccc137e6dd27e188b47858480b3f26a28e84f448d12eed3aeda070abd6f7 Images/Apache-icon.png
+entry stored.Z 11358 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30 Text/APACHE-LICENSE-2.0.txt
