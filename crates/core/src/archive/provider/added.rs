@@ -280,7 +280,7 @@ pub(super) fn write_file<W: Write + Seek>(
             data.compressed = sealed.finish(input.size)?;
         }
     }
-    if check_unchanged(&file, input)?.change_time != opened {
+    if !check_unchanged(&file, input)?.unwritten_since(&opened) {
         return Err(changed(input));
     }
     let end = checked_write_end(data_start, data.compressed)?;
@@ -354,7 +354,7 @@ fn open_error(input: &StagedInput, error: &io::Error) -> ArchiveError {
     }
 }
 
-fn open_input(input: &StagedInput) -> Result<(File, Option<(i64, i64)>), ArchiveError> {
+fn open_input(input: &StagedInput) -> Result<(File, InputStamp), ArchiveError> {
     let Some((parent, leaf)) = parent_and_name(&input.source) else {
         return Err(unavailable(input, "is not a path to a file".into()));
     };
@@ -368,7 +368,7 @@ fn open_input_in(
     directory: &Dir,
     leaf: &OsStr,
     input: &StagedInput,
-) -> Result<(File, Option<(i64, i64)>), ArchiveError> {
+) -> Result<(File, InputStamp), ArchiveError> {
     let open_error = |error: io::Error| open_error(input, &error);
     // Opening a device or a pipe can block or have effects of its own, so
     // look before opening.
@@ -396,7 +396,7 @@ fn open_input_in(
         .open_with(leaf, &options)
         .map_err(open_error)?
         .into_std();
-    let opened = check_unchanged(&file, input)?.change_time;
+    let opened = check_unchanged(&file, input)?;
     Ok((file, opened))
 }
 
@@ -411,13 +411,13 @@ pub(in crate::archive) fn copy_verified(
 }
 
 fn copy_opened(
-    (mut file, opened): (File, Option<(i64, i64)>),
+    (mut file, opened): (File, InputStamp),
     input: &StagedInput,
     cancel: &CancellationToken,
     sink: impl FnMut(&[u8]) -> io::Result<()>,
 ) -> Result<u32, ArchiveError> {
     let crc32 = read_all(&mut file, input, &|| cancel.check(), sink)?;
-    if check_unchanged(&file, input)?.change_time != opened {
+    if !check_unchanged(&file, input)?.unwritten_since(&opened) {
         return Err(changed(input));
     }
     Ok(crc32)
@@ -600,7 +600,7 @@ impl InputFolders {
 /// for a writer that pulls its input rather than being handed it.
 pub(in crate::archive) struct VerifiedFile {
     file: File,
-    opened: Option<(i64, i64)>,
+    opened: InputStamp,
     /// The offset of the next read.
     read: u64,
     hasher: Hasher,
@@ -625,9 +625,9 @@ impl VerifiedFile {
         })
     }
 
-    /// The change time when the file was opened, where the platform has one.
-    /// Any write changes it.
-    pub(in crate::archive) fn change_time(&self) -> Option<(i64, i64)> {
+    /// The file as it was opened, to compare with another opening of it
+    /// ([`InputStamp::unwritten_since`]).
+    pub(in crate::archive) fn stamp(&self) -> InputStamp {
         self.opened
     }
 
@@ -682,7 +682,7 @@ impl VerifiedFile {
         }
         if count == 0 {
             if self.read != input.size
-                || check_unchanged(&self.file, input)?.change_time != self.opened
+                || !check_unchanged(&self.file, input)?.unwritten_since(&self.opened)
             {
                 return Err(changed(input));
             }

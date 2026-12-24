@@ -897,15 +897,11 @@ impl DocumentDesktop {
             // An open in the background shows nothing in front.
             #[cfg(target_os = "macos")]
             if resolved.as_folders && request.activated {
-                if let Some((_, window)) = self.window_holding(&path, resolved) {
-                    window.workspace.note_repeated_system_open();
-                }
                 let action = ArchiveFileAction::AlsoAsFolder;
                 self.also_as_folder(path, action, resolved, context);
                 continue;
             }
-            let id = if let Some((id, window)) = self.window_holding(&path, resolved) {
-                window.workspace.note_repeated_system_open();
+            let id = if let Some((id, _)) = self.window_holding(&path, resolved) {
                 id
             } else if (!self.root_hidden || request.activated)
                 && self.root.workspace.archive_window_paths().next().is_none()

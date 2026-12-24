@@ -46,6 +46,7 @@ use same_file::Handle;
 
 use super::super::destination::DestinationParent;
 use super::super::free_space::{SpaceChecked, SpaceWatch};
+use super::super::inputs::InputStamp;
 use super::super::provider::{StagingZip, VerifiedFile, check_zip_destination, verify_directory};
 use super::super::registry::{ArchivePlacement, ArchiveProvider, ProviderSource, snapshot_id};
 use super::super::source::{
@@ -292,11 +293,8 @@ struct Shared {
     /// The change time each planned file had when rars first opened it.
     /// Every later opening must find the same one, so all the bytes rars
     /// read come from one unchanged file, however it seeks.
-    opened: Mutex<Vec<Option<ChangeTime>>>,
+    opened: Mutex<Vec<Option<InputStamp>>>,
 }
-
-/// A file's change time where the platform has one.
-type ChangeTime = Option<(i64, i64)>;
 
 impl Shared {
     fn fail(&self, error: ArchiveError) -> io::Error {
@@ -316,8 +314,8 @@ impl Shared {
     /// Check that `file` is the same unchanged file as at the first opening.
     fn opened(&self, index: usize, file: &VerifiedFile, input: &StagedInput) -> io::Result<()> {
         let mut values = self.opened.lock().unwrap_or_else(PoisonError::into_inner);
-        let first = values[index].get_or_insert(file.change_time());
-        if *first == file.change_time() {
+        let first = values[index].get_or_insert(file.stamp());
+        if file.stamp().unwritten_since(first) {
             Ok(())
         } else {
             drop(values);
@@ -1342,7 +1340,7 @@ fn expected_files(
         // An empty file, or one rars read only in parts, is read here once
         // more; it must still be the file rars read.
         let mut file = VerifiedFile::open(entry.input)?;
-        if first.is_some_and(|first| first != file.change_time()) {
+        if first.is_some_and(|first| !file.stamp().unwritten_since(&first)) {
             return Err(changed(entry.input));
         }
         while file.read(entry.input, &mut buffer)? != 0 {

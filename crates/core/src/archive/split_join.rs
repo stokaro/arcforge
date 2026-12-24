@@ -171,8 +171,8 @@ pub fn split_file(
     }
     // The input must have been one unchanged file throughout.
     if source.read(&mut buffer[..1])? != 0
-        || SourceStamp::of(&source)? != input_stamp
-        || SourceStamp::of_path(input).ok().as_ref() != Some(&input_stamp)
+        || !SourceStamp::of(&source)?.same_data(&input_stamp)
+        || !SourceStamp::of_path(input).is_ok_and(|named| named.same_data(&input_stamp))
         || FileKey::of(&super::source::open_regular(input)?)? != input_key
     {
         return Err(ArchiveError::SourceChanged);

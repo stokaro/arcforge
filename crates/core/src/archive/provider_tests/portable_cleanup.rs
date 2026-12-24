@@ -153,15 +153,10 @@ fn approved_cleanup_preserves_retained_bytes_and_requires_the_reviewed_source() 
     }
     assert_eq!(fs::read(&file.path).unwrap(), bytes);
 
-    // Updating only the filesystem timestamp changes the source version while
-    // leaving the archive and all ZIP headers byte-for-byte identical.
+    // Writing the same bytes again changes the source version while leaving
+    // the archive and all ZIP headers byte-for-byte identical.
     let later = std::time::SystemTime::now() + Duration::from_secs(120);
-    OpenOptions::new()
-        .write(true)
-        .open(&file.path)
-        .unwrap()
-        .set_modified(later)
-        .unwrap();
+    rewrite_unchanged(&file.path, later);
 
     let refused = file.directory.join("refused.zip");
     for target in [SaveTarget::NewFile(&refused), SaveTarget::ReplaceSource] {

@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use super::super::ArchiveError;
-use super::super::provider::{KeptStamp, SourceStamp};
+use super::super::stamp::{KeptStamp, SourceStamp};
 use super::{
     FileKey, HostFile, HostWindow, ReadSource, SidecarFound, SidecarKind, SidecarReference,
     SidecarRequest, SidecarResolver, SidecarSeal, SourceIdentity, TraversalBudget,
@@ -52,9 +52,8 @@ impl HostFile {
         FileKey::of(&self.file)
     }
 
-    /// The length and times the file has had since it was opened: its
-    /// change time moves with Launch Services' record of the open
-    /// ([`KeptStamp`]).
+    /// The length and times the file has had since it was opened, as last
+    /// checked ([`KeptStamp`]).
     pub(in crate::archive) fn stamp(&self) -> SourceStamp {
         self.stamp.get()
     }
@@ -70,7 +69,7 @@ enum Origin {
         kind: SidecarKind,
         reference: SidecarReference,
         /// The file as it was resolved, which a reopening must find.
-        seal: SidecarSeal,
+        seal: Box<SidecarSeal>,
         /// Where it was found: a reopening opens that file, by its path,
         /// and resolves nothing again.
         found: SidecarFound,
@@ -152,7 +151,7 @@ impl Parts {
             Origin::Resolved {
                 kind,
                 reference,
-                seal: resolved.seal.clone(),
+                seal: Box::new(resolved.seal.clone()),
                 found: resolved.found,
             },
             host,
@@ -390,7 +389,7 @@ impl PartFile {
                             kind: *kind,
                             reference: reference.clone(),
                             chain: &[],
-                            expect: Some(seal.clone()),
+                            expect: Some(SidecarSeal::clone(seal)),
                         },
                         &self.path,
                         *found,

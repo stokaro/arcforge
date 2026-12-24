@@ -510,11 +510,8 @@ fn an_automatic_source_retry_shares_read_and_time_budgets_with_the_first_attempt
             elapsed_before_retry,
             || {
                 if !touched {
-                    let descriptor = OpenOptions::new().write(true).open(&file.path).unwrap();
                     let time = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-                    descriptor
-                        .set_times(FileTimes::new().set_modified(time))
-                        .unwrap();
+                    rewrite_unchanged(&file.path, time);
                     touched = true;
                 }
             },
@@ -778,12 +775,7 @@ fn a_touched_source_with_unchanged_bytes_is_revalidated_and_saved() {
     let file = TempArchive::new(&two_entries().bytes);
     let source = file.open();
     let later = std::time::SystemTime::now() + std::time::Duration::from_secs(120);
-    fs::File::options()
-        .write(true)
-        .open(&file.path)
-        .unwrap()
-        .set_modified(later)
-        .unwrap();
+    rewrite_unchanged(&file.path, later);
     let saved = save_in_place(&source).unwrap();
     assert!(saved.report.source_revalidated);
     assert_eq!(names(&file.open()), ["keep.txt"]);
