@@ -203,7 +203,7 @@ asks:
   turns the mode off, so that you can undo the change.
 
 Save As does not ask, because the original stays. The review before the first
-copy has the same note.
+copy says that the changed copy may not work in place of the original.
 
 `afc` does not ask. Before it writes anything, it prints a warning on standard
 error, and then it saves. With `--in-place` the warning is:

@@ -10,14 +10,14 @@ use super::{ArchiveEdits, ArchiveSnapshot, Publication};
 pub struct ChangeWarning {
     /// What an alert before the first save over the archive says.
     pub question: String,
-    /// The rest of that alert, and what the review of the first Save As says.
-    /// A program that does not ask says it before it saves over the archive.
+    /// The rest of that alert. A program that does not ask says it before it
+    /// saves over the archive.
     pub detail: String,
     /// What a report says after a save over the archive. The advice of
     /// `detail` would come too late there.
     pub replaced: String,
     /// What to say of a save to another file, which leaves the archive as it
-    /// is.
+    /// is. The review of the first Save As has it.
     pub copied: String,
 }
 

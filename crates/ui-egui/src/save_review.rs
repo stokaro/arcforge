@@ -209,7 +209,7 @@ impl Review {
         if let Some(warning) = &report.change_warning
             && (self.warn || report.publication != Publication::ReplaceSource)
         {
-            let _ = write!(detail, "\n\n{}", warning.detail);
+            let _ = write!(detail, "\n\n{}", warning.before(report.publication));
         }
         let mut actions = vec![AlertAction {
             label: action.into(),

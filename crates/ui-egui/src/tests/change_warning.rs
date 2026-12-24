@@ -16,6 +16,8 @@ const SAVE_AS: &str = if cfg!(windows) {
 
 const NOTE: &str = "“app.asar” belongs to an app. The app or the system can compare it with a stored checksum or signature, and ArcForge cannot update those. Keep a copy of the original file, so that you can put it back.";
 
+const COPY_NOTE: &str = "“app.asar” belongs to an app. The app or the system can compare it with a stored checksum or signature, so the changed copy may not work in place of the original.";
+
 /// An archive that `@electron/asar` wrote, opened from a folder of its own.
 fn opened(fixture: &Fixture, context: &egui::Context) -> ArchiveWorkspace {
     let source =
@@ -206,7 +208,9 @@ fn the_review_of_the_first_save_as_has_the_note() {
         wait_for_save_review(&mut workspace);
         workspace.set_native_alerts(Box::new(move |alert, _| {
             assert_eq!(alert.question, "Save this ASAR copy?");
-            assert!(alert.detail.ends_with(NOTE), "{}", alert.detail);
+            // The original stays, so there is nothing to keep a copy of. macOS
+            // can mark the file, and then a row about that follows.
+            assert!(alert.detail.contains(COPY_NOTE), "{}", alert.detail);
             assert_eq!(alert.default_label(), "Cancel");
             Box::pin(std::future::ready(answer.clone()))
         }));
