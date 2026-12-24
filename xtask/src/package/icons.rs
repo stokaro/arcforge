@@ -83,11 +83,6 @@ pub(crate) fn application_icon_files(target: &str, variant: Variant) -> Vec<(Str
             "org.stokaro.arcforge.folder.desktop",
             "share/applications/org.stokaro.arcforge.folder.desktop",
         );
-        // Names the types that no database of the system has.
-        add(
-            "org.stokaro.arcforge.mime.xml",
-            "share/mime/packages/org.stokaro.arcforge.xml",
-        );
         add(
             "org.stokaro.arcforge.compress.desktop",
             DOLPHIN_SERVICE_MENU,

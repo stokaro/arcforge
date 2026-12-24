@@ -3292,7 +3292,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 
 ## Other extensions
 
-Files with these extensions often hold one of the formats above. ArcForge's own Files list shows them, and what a file holds decides whether it opens. The system offers ArcForge for some of them, and never makes it their default.
+Files with these extensions often hold one of the formats above. ArcForge's own Files list shows them, and what a file holds decides whether it opens. The system offers ArcForge for some of them, and never makes it their default. On Linux, XAPK, APKS and APKM files have no type of their own, so ArcForge is offered as for the ZIP files that they are.
 
 | Format | Extensions | Offered by the system |
 | --- | --- | --- |

@@ -864,7 +864,9 @@ and in `afc` with `--inner`.
 The system offers ArcForge under Open With for APK, XAPK, APKS and APKM files
 ([#1053](https://github.com/stokaro/arcforge/issues/1053)). ArcForge does not
 take them from a program that opens them now; **Settings > Formats** shows
-which one does and can choose ArcForge. The system does not offer ArcForge for
+which one does and can choose ArcForge. On Linux, XAPK, APKS and APKM files
+have no type of their own: the desktop finds out that they are ZIP files, and
+the program for ZIP files opens them. The system does not offer ArcForge for
 JAR, WAR, EAR, AAB, AAR and IPA files and comics.
 
 The Files list shows packages and comics by their extension, and what a file

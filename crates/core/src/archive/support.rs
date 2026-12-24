@@ -1763,7 +1763,7 @@ pub(crate) fn render_markdown_with(stale: &dyn Fn(&Evidence) -> bool) -> String 
     );
     let _ = writeln!(
         out,
-        "\n## Other extensions\n\nFiles with these extensions often hold one of the formats above. ArcForge's own Files list shows them, and what a file holds decides whether it opens. The system offers ArcForge for some of them, and never makes it their default.\n\n| Format | Extensions | Offered by the system |\n| --- | --- | --- |"
+        "\n## Other extensions\n\nFiles with these extensions often hold one of the formats above. ArcForge's own Files list shows them, and what a file holds decides whether it opens. The system offers ArcForge for some of them, and never makes it their default. On Linux, XAPK, APKS and APKM files have no type of their own, so ArcForge is offered as for the ZIP files that they are.\n\n| Format | Extensions | Offered by the system |\n| --- | --- | --- |"
     );
     for (format, extensions, offered) in PACKAGES
         .iter()

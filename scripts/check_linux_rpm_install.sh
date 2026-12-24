@@ -130,7 +130,7 @@ test -x "$folder_action"
 grep -Fx 'Exec=arcforge --open-as-folder -- %f' "$folder_action"
 test -s /usr/share/licenses/arcforge/THIRD_PARTY_NOTICES.md
 rpm -qpl "$package" | grep -Fx /usr/share/doc/arcforge/BUILD-INFO.json
-for mime in application/zip application/vnd.android.package-archive application/x-android-package-set application/x-7z-compressed application/x-compressed-tar; do
+for mime in application/zip application/vnd.android.package-archive application/x-7z-compressed application/x-compressed-tar; do
     as_user gio mime "$mime" | grep -Fx $'\torg.stokaro.arcforge.desktop'
     as_user gio mime "$mime" | grep -Fx $'\torg.stokaro.arcforge.folder.desktop'
 done
@@ -170,7 +170,7 @@ done
 test "$original" = "$(user_tree)"
 test "$existing_archive" = "$(sha256sum "$scratch/user/existing.zip")"
 check_file_association
-for mime in application/zip application/vnd.android.package-archive application/x-android-package-set application/x-7z-compressed application/x-compressed-tar application/vnd.rar application/x-rpm; do
+for mime in application/zip application/vnd.android.package-archive application/x-7z-compressed application/x-compressed-tar application/vnd.rar application/x-rpm; do
     if as_user gio mime "$mime" | grep -Fx -e $'\torg.stokaro.arcforge.desktop' -e $'\torg.stokaro.arcforge.folder.desktop' >/dev/null; then
         echo "ArcForge is still registered for $mime after removal" >&2
         exit 1
