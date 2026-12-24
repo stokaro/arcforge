@@ -83,14 +83,16 @@ fn rpg_maker_archives_list_test_and_extract() {
     }
 }
 
-/// MPQ archives with the classic tables (#1026).
+/// MPQ archives (#1026, #1027). Only version 4 always has checksums.
 #[test]
 fn mpq_archives_list_test_and_extract() {
-    for (name, version) in [
-        ("v1-languages.mpq", "MPQ version: 1"),
-        ("v2-bzip2.mpq", "MPQ version: 2"),
-        ("starcraft2.mpq", "MPQ version: 4"),
-        ("warcraft3.w3x", "MPQ version: 1"),
+    for (name, version, tested) in [
+        ("v1-languages.mpq", "MPQ version: 1", 11),
+        ("v2-bzip2.mpq", "MPQ version: 2", 11),
+        ("starcraft2.mpq", "MPQ version: 4", 0),
+        ("warcraft3.w3x", "MPQ version: 1", 11),
+        ("v4-lzma.mpq", "MPQ version: 4", 0),
+        ("v4-later.mpq", "MPQ version: 4", 0),
     ] {
         let path = sample(name);
         let info = success(cli("info", &path, &["--json"]));
@@ -99,7 +101,7 @@ fn mpq_archives_list_test_and_extract() {
         assert!(text.contains(version), "{text}");
         assert!(output("list", &path).contains("text/readme.txt"));
         let report = cli("test", &path, &[]);
-        assert_eq!(report.status.code(), Some(11), "{name}");
+        assert_eq!(report.status.code(), Some(tested), "{name}");
         extracts_as_recorded("game-engines", name);
     }
     // A file that cannot be read does not stop the others.

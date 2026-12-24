@@ -654,6 +654,11 @@ const ENGINE_DEPENDENCIES: &[Dependency] = &[
         version: "0.6.1",
         features: &["default"],
     },
+    Dependency {
+        name: "arcforge-lzma-rust2",
+        version: "0.27.0+arcforge",
+        features: &["std", "xz"],
+    },
 ];
 
 /// The parser and the codecs are in ArcForge (docs/wim.md). These compare the
@@ -5507,14 +5512,14 @@ pub const RECORDS: &[FormatRecord] = &[
             "The files in their folders, with the names from the list in the archive. A file without a name gets a number.",
             "Sizes, the language of a file, and the version and the sector size of the archive.",
             "Decoded files. An archive among them opens from a decoded copy.",
-            "Decode each file and compare its length. The checksums that some archives have are not compared yet, so a file is reported as not checked.",
+            "Decode each file and compare the CRC-32 and MD5 of (attributes), the checksums of the sectors and the MD5 of the stored data, as far as the archive has them. A file with none is reported as not checked.",
         ),
         features: MPQ_FEATURES,
         codecs: &[
             package_codec("stored", "Files that are not compressed."),
             package_codec(
                 "mpq",
-                "zlib, bzip2, PKWARE and sparse, alone or together, chosen for each sector. Huffman, ADPCM and LZMA are named and not read.",
+                "zlib, bzip2, PKWARE, sparse, Huffman and ADPCM, alone or together, and LZMA, chosen for each sector.",
             ),
             package_codec(
                 "pkware",
@@ -5522,7 +5527,7 @@ pub const RECORDS: &[FormatRecord] = &[
             ),
         ],
         pending: &[],
-        boundary: "Versions 1 to 4 with the hash table and the block table, StarCraft II replays and maps, and Warcraft III maps. An encrypted file is read when its name is in the list of the archive, because the key is made from the name. Patches of World of Warcraft, and archives with only the later tables, are refused by name. CASC is another format. ArcForge registers no file type. See [Game engine archives](game-engines.md#mpq).",
+        boundary: "Versions 1 to 4 with the hash table and the block table or with only HET and BET, StarCraft II replays and maps, and Warcraft III maps. An encrypted file is read when its name is in the list of the archive, because the key is made from the name. Patches of World of Warcraft are refused by name. CASC is another format. ArcForge registers no file type. See [Game engine archives](game-engines.md#mpq).",
     },
     FormatRecord {
         id: "renpy",

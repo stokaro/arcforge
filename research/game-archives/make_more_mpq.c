@@ -4,7 +4,8 @@
  *   gcc -I StormLib/src -o make_more_mpq make_more_mpq.c libstorm.a -lstdc++
  *   ./make_more_mpq INPUTS OUT
  *
- * INPUTS also needs the sounds that wrap_mpq.py writes, and OUT must not have files of these names.
+ * INPUTS also needs the sounds that wrap_mpq.py writes, and OUT must not have
+ * files of these names.
  */
 #include <StormLib.h>
 #include <stdio.h>

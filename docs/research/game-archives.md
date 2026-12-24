@@ -94,11 +94,11 @@ generator's input; the fixture column says which. `candidate not run`,
 | MPQ 1 | `MPQ` 1A at a multiple of 512 | Own reader. mpq 0.8.1 (MIT/Apache-2.0), wow-mpq 0.8.0 (MIT OR Apache-2.0), ceres-mpq 0.1.9 (MIT), StormLib 9.22 (MIT) | `v1-*.mpq` equal StormLib; `devilutionx.mpq` (143 files) equals StormLib | prototype works | Slice 5 |
 | MPQ 2 | same, 1 at 12 | same; ceres-mpq refuses it | `v2-*.mpq` and a 2010 StarCraft II replay equal StormLib | prototype works | Slice 5 |
 | MPQ 3, 4 with classic tables | same, 2 or 3 at 12 | same; wow-mpq does not find the files | `v3-sparse`, `v4-zlib` and a 2016 replay equal StormLib | prototype works | Slice 5 |
-| MPQ 3, 4 with HET/BET tables only | hash table size 0 | StormLib, MIT, as the source for a port | none | no fixture | Slice 6 |
+| MPQ 3, 4 with HET/BET tables only | hash table size 0 | StormLib, MIT, as the source for a port | `v4-later.mpq`, and `v4-packed.mpq` with a compressed BET: StormLib `d60b7e6` reads them | fixtures only | Slice 6 |
 | MPQ without `(listfile)` | hash table without that name | any | `v1-nolist.mpq`: bytes right, names unknown | prototype works | Slice 5: numbered entries |
 | MPQ encrypted, name unknown | flag 10000 (hex) in the block | StormLib finds the key from known file headers | `v1-crypt-nolist.mpq`: StormLib reads it, the prototype says why it does not | prototype works (refusal) | Slice 16: key or name from the user |
 | MPQ PKWARE sectors | codec byte 08 | `implode` 0.1.1 (in mpq) and `pklib` 0.1.0 (in wow-mpq), MIT | `v1-pkware.mpq`: both crates equal the input; our reader refuses it by name | prototype works, in the crates | Slice 5 |
-| MPQ Huffman, ADPCM, LZMA sectors | codec bytes 01, 40 and 80, 12 | StormLib, MIT, as the source for a port | `v1-huffman.mpq`: StormLib reads it, wow-mpq gives wrong bytes, the rest refuse. None for ADPCM and LZMA | no fixture (ADPCM, LZMA) | Slice 6 |
+| MPQ Huffman, ADPCM, LZMA sectors | codec bytes 01, 40 and 80, 12 | StormLib, MIT, as the source for a port | `v1-huffman.mpq`: StormLib reads it, wow-mpq gives wrong bytes, the rest refuse. `v1-sound.mpq` and `v4-lzma.mpq`: StormLib `d60b7e6` reads them | fixtures by StormLib | Slice 6 |
 | MPQ patch files (World of Warcraft) | flag 100000 (hex) | wow-mpq `PatchChain` | none | no fixture | Slice 6 refuses by name |
 | StarCraft II `.SC2Replay` | `MPQ` 1B user data, then MPQ | as MPQ | 2 replays equal StormLib, 10 and 17 files | prototype works | Slice 5 |
 | StarCraft II `.SC2Map`, `.s2ma`, Warcraft III `.w3x` | MPQ after 0 or 512 bytes | as MPQ | none with a clear license | no fixture | Slice 5: generated prefix; ask a map author |
@@ -221,8 +221,11 @@ Crate results over nine StormLib files (`candidates/`): mpq 0.8.1 read 7 and
 refused Huffman and sparse by name. ceres-mpq read version 1 with zlib only, as
 it documents. wow-mpq read 6, did not find files in versions 3 and 4, and
 returned wrong bytes for Huffman with no error (right sizes, 0 of 4 right).
-StormLib 9.22 cannot read back the LZMA sectors it writes (error 1004), so there
-is no LZMA fixture. Every sector-checksum and `(attributes)` check is untested.
+StormLib 9.22 cannot read back the LZMA sectors it writes (error 1004), but
+`d60b7e6` can, and `v4-lzma.mpq` is from there. The other fixtures of that
+revision, in `tests/fixtures/game-engines`, have ADPCM, checksums of sectors and
+`(attributes)`. It writes no compressed tables, and it takes a compressed hash
+table for one that was cut and drops some of its rows.
 
 ### Egosoft and Homeworld
 
@@ -371,7 +374,7 @@ case. "Check" is the independent reader and the real sample to run once and reco
 | 3. BSP and VBSP | A map's lumps, and its embedded ZIP opened in place. BSP 29 and 30, VBSP, then LZMA lumps and L4D2's lump order | `goldsrc.bsp`, `source.bsp`; new ones for LZMA and L4D2 | HLLib, vbsp; a LibreQuake map |
 | 4. FreeSpace VP | Version 2. Compressed VP is refused by name | `sample.vp`, `bad-vp-offset.vp` | vp `8712319`; a free FreeSpace Open mod |
 | 5. MPQ, classic tables | Versions 1 to 4, StarCraft II replays, 512-byte prefixes, unnamed entries, languages; zlib, bzip2, sparse, and PKWARE by `pklib`, `implode` or our own decoder. Done: [Game engine archives](../game-engines.md#mpq) | all `*.mpq` here; a generated 512-byte prefix | StormLib; `devilutionx.mpq`, two replays |
-| 6. MPQ, the rest | Huffman, ADPCM and LZMA ported from StormLib with its notice; HET/BET-only tables, sector checksums; patch files refused by name | `v1-huffman.mpq`; first task: a fixture for each other part | StormLib |
+| 6. MPQ, the rest | Huffman, ADPCM and LZMA ported from StormLib with its notice; HET/BET-only tables, sector checksums; patch files refused by name. Done: [Game engine archives](../game-engines.md#mpq) | `v1-huffman.mpq`, `v1-sound.mpq`, `v4-lzma.mpq`, `v4-later.mpq`, `v1-checksums.mpq`, `v2-checksums.mpq` | StormLib |
 | 7. Godot PCK | Versions 1 to 4, alone and in a program. Encrypted, sparse and patch entries say what they are. Done: [Game engine archives](../game-engines.md#godot-pck) | all `godot*.pck`; a generated embedded one | Godot itself; one official demo export |
 | 8. Ren'Py RPA | 1.0, 2.0 and 3.0 with the fixed pickle subset; other versions refused by name. Done: [Game engine archives](../game-engines.md#renpy) | `v1.rpi`, `v2.rpa`, `v3.rpa`, `official.rpa`, `rpatool.rpa`, `bad-rpa-*` | Ren'Py 8.3.4; a free visual novel |
 | 9. RPG Maker | RGSSAD 1 and 3, Shift JIS names from the filename profile. Done: [Game engine archives](../game-engines.md#rpg-maker) | `xp.rgssad`, `ace.rgss3a`; one with Japanese names | rpgmad-lib; a free game |

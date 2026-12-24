@@ -1,6 +1,6 @@
 //! The packages of game engines whose files ArcForge can read without a key:
 //! Godot PCK (#1028), Ren'Py RPA (#1029), RPG Maker (#1030) and the MPQ of
-//! Blizzard's games (#1026). They are only read, and nothing in them is run.
+//! Blizzard's games (#1026, #1027). They are only read, and nothing in them is run.
 //! `docs/game-engines.md` records the choices and the limits.
 
 use std::fmt;

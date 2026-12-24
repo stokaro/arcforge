@@ -1,16 +1,21 @@
-//! MPQ, the archive of Blizzard's games: versions 1 to 4 with the hash table
-//! and the block table. The hash table has hashes of names and no names, so
-//! names come from `(listfile)`, a file in the archive. The key of an
-//! encrypted file is made from its name. The layout follows StormLib at
-//! `d60b7e6` (MIT), read as a description.
+//! MPQ, the archive of Blizzard's games: versions 1 to 4. Its tables have
+//! hashes of names and no names, so names come from `(listfile)`, a file in
+//! the archive. The key of an encrypted file is made from its name. The layout
+//! follows StormLib at `d60b7e6` (MIT), read as a description, and two of its
+//! decoders are ported; see `docs/reference/stormlib.md`.
 
+mod adpcm;
+mod checks;
 mod codec;
 pub(super) mod crypt;
+mod huffman;
+mod later;
 mod table;
 
 use std::fmt;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{
     Archive, BudgetReader, CHUNK, Checked, Kind, List, Member, Opening, STORED, Sums, Work,
@@ -20,7 +25,7 @@ use crate::archive::installshield::explode_up_to;
 use crate::archive::registry::OpenedArchive;
 use crate::archive::{ArchiveError, FormatDetail, NameResolution};
 use crypt::{Cipher, Purpose, hash};
-use table::{Block, Header, Row};
+use table::{Block, Header, Names, Row};
 
 pub(super) use table::{MAP, MAP_HEADER, SIGNATURE, recognizes};
 
@@ -32,14 +37,14 @@ pub(super) const PKWARE: &str = "pkware";
 
 /// The names of the files that an archive has for itself.
 const LIST: &[u8] = b"(listfile)";
-const OWN_NAMES: [&[u8]; 3] = [LIST, b"(attributes)", b"(signature)"];
+const ATTRIBUTES: &[u8] = b"(attributes)";
+const SIGNATURE_FILE: &[u8] = b"(signature)";
+const OWN_NAMES: [&[u8]; 3] = [LIST, ATTRIBUTES, SIGNATURE_FILE];
 /// The longest name of a list that is looked for.
 const MAX_LISTED_NAME: usize = 1024;
 /// A compressed file in one unit that is longer than this is not decoded in
 /// memory if its method allows that.
 const LARGE_UNIT: u32 = 1 << 20;
-/// More than the decoders of zlib, bzip2 and PKWARE hold.
-const STREAM_MEMORY: u64 = 5 << 20;
 
 /// The flags of a block.
 const IMPLODED: u32 = 0x100;
@@ -74,8 +79,10 @@ pub(super) struct File {
     /// one has to say its own.
     variant: bool,
     key: u32,
-    /// Whether it is one unit that is decoded while it is read.
-    streamed: bool,
+    /// The memory for a file in one unit that is decoded while it is read.
+    stream: Option<u64>,
+    /// Whether every part of the data had a checksum that was compared.
+    compared: AtomicBool,
 }
 
 impl File {
@@ -85,9 +92,23 @@ impl File {
     }
 }
 
+/// The file `(attributes)`, which has a CRC-32, a time and an MD5 for each
+/// file.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Attributes {
+    None,
+    Read,
+    /// It cannot be read, or it is not of the files that the archive has now.
+    Wrong,
+}
+
 #[derive(Debug)]
 struct Mpq {
     header: Header,
+    /// Whether the archive has CRC-32 and MD5 values that fit its files.
+    attributes: Attributes,
+    /// Whether a file has checksums for its sectors.
+    sector_checksums: bool,
     unnamed: usize,
     /// Blocks with data that no name leads to.
     lost: usize,
@@ -113,7 +134,7 @@ impl Block {
 impl Kind for Mpq {
     const NAME: &'static str = NAME;
     const FORMAT: &'static str = super::MPQ;
-    const CHECKSUMS: bool = false;
+    const CHECKSUMS: bool = true;
     type Body = File;
     type State = ();
 
@@ -126,12 +147,15 @@ impl Kind for Mpq {
         let (stored, size) = (u64::from(block.stored), u64::from(block.size));
         let memory = if !block.packed() {
             0
-        } else if member.body.streamed {
-            STREAM_MEMORY
+        } else if let Some(memory) = member.body.stream {
+            memory
         } else if block.flags & SINGLE_UNIT != 0 {
-            stored + 2 * size
+            codec::DECODER_MEMORY + stored + 2 * size
         } else {
-            (self.sectors(block) + 2) * 4 + 3 * u64::from(self.header.sector)
+            // The offsets and the checksums, and one sector.
+            codec::DECODER_MEMORY
+                + (self.sectors(block) + 2) * 12
+                + 3 * u64::from(self.header.sector)
         };
         Work { memory, before: 0 }
     }
@@ -148,32 +172,23 @@ impl Kind for Mpq {
         if block.size == 0 {
             return Ok(());
         }
-        if !block.packed() {
-            return self.stored(block, key, reader, output);
-        }
-        if block.flags & SINGLE_UNIT == 0 {
-            return self.sectored(block, key, reader, output);
-        }
-        let mut input = Unit::new(reader, block, key)?;
-        if !file.streamed {
-            let mut data = Vec::new();
-            input.read_to_end(&mut data)?;
-            return output.take(&self.unpack(block, data, block.size as usize, reader)?);
-        }
-        if block.flags & COMPRESSED != 0 {
-            let mut methods = [0];
-            input.read_exact(&mut methods)?;
-            return codec::stream(methods[0], input, output);
-        }
-        explode_up_to(
-            &mut input,
-            block.stored.into(),
-            block.size.into(),
-            &mut |bytes| output.take(bytes),
-            invalid,
-        )
-        .map_err(|error| damaged(NAME, error))?;
+        let part = u64::from(self.header.raw_part);
+        let parts = part > 0 && checks::parts(reader, block.at, block.stored.into(), part)?;
+        let sectors = if !block.packed() {
+            self.stored(block, key, reader, output)?;
+            false
+        } else if block.flags & SINGLE_UNIT != 0 {
+            self.unit(file, reader, output)?;
+            false
+        } else {
+            self.sectored(block, key, reader, output)?
+        };
+        file.compared.store(parts || sectors, Ordering::Relaxed);
         Ok(())
+    }
+
+    fn checked(&self, member: &Member<File>) -> bool {
+        member.sums != Sums::default() || member.body.compared.load(Ordering::Relaxed)
     }
 
     fn path(&self, member: &Member<File>, name: &mut NameResolution) {
@@ -224,7 +239,26 @@ impl Kind for Mpq {
     }
 
     fn checks(&self) -> Vec<String> {
-        vec!["Only the sizes of the files are compared.".into()]
+        let mut checks = Vec::new();
+        if self.attributes == Attributes::Read {
+            checks.push("The CRC-32 and MD5 values in (attributes) are compared.".into());
+        }
+        if self.header.raw_part > 0 {
+            checks.push("The MD5 of each part of the stored data is compared.".into());
+        }
+        if self.sector_checksums {
+            checks.push("The checksums of the sectors are compared.".into());
+        }
+        if checks.is_empty() {
+            checks.push("Only the sizes of the files are compared.".into());
+        }
+        if self.attributes == Attributes::Wrong {
+            checks.push(
+                "The checksums in (attributes) do not fit the files of this archive, so they are not used."
+                    .into(),
+            );
+        }
+        checks
     }
 
     fn unlisted(&self) -> Option<String> {
@@ -246,6 +280,34 @@ impl Kind for Mpq {
 }
 
 impl Mpq {
+    /// A compressed file in one unit.
+    fn unit(
+        &self,
+        file: &File,
+        reader: &mut BudgetReader,
+        output: &mut Checked<'_>,
+    ) -> Result<(), ArchiveError> {
+        let block = &file.block;
+        let mut input = Unit::new(reader, block, file.cipher())?;
+        if file.stream.is_none() {
+            let mut data = Vec::new();
+            input.read_to_end(&mut data)?;
+            return output.take(&self.unpack(block, data, block.size as usize, reader)?);
+        }
+        if block.flags & COMPRESSED != 0 {
+            return codec::stream(input, block.size, output);
+        }
+        explode_up_to(
+            &mut input,
+            block.stored.into(),
+            block.size.into(),
+            &mut |bytes| output.take(bytes),
+            invalid,
+        )
+        .map_err(|error| damaged(NAME, error))?;
+        Ok(())
+    }
+
     /// A file that is not compressed. Each sector is encrypted on its own.
     fn stored(
         &self,
@@ -280,14 +342,14 @@ impl Mpq {
     }
 
     /// A compressed file in sectors. It starts with the offset of each sector
-    /// and of the end.
+    /// and of the end. Returns whether each sector had a checksum.
     fn sectored(
         &self,
         block: &Block,
         key: Option<u32>,
         reader: &mut BudgetReader,
         output: &mut Checked<'_>,
-    ) -> Result<(), ArchiveError> {
+    ) -> Result<bool, ArchiveError> {
         let (count, unit) = (self.sectors(block), u64::from(self.header.sector));
         let offsets = self.offsets(block, count, key, reader)?;
         if offsets
@@ -296,6 +358,8 @@ impl Mpq {
         {
             return Err(invalid("the list of sectors of a file is damaged"));
         }
+        let sums = self.sector_sums(block, count, &offsets, reader)?;
+        let mut compared = !sums.is_empty();
         for (index, ends) in offsets.windows(2).take(count as usize).enumerate() {
             let &[from, to] = ends else { continue };
             let size = unit.min(u64::from(block.size) - index as u64 * unit);
@@ -308,9 +372,55 @@ impl Mpq {
             if let Some(key) = key {
                 Cipher::new(key.wrapping_add(index as u32)).decrypt(&mut data);
             }
+            match sums.get(index) {
+                Some(&sum) if checks::is_known(sum) => {
+                    if checks::of_sector(&data) != sum {
+                        return Err(invalid(format_args!(
+                            "the checksum of sector {index} of a file does not match"
+                        )));
+                    }
+                }
+                _ => compared = false,
+            }
             output.take(&self.unpack(block, data, size as usize, reader)?)?;
         }
-        Ok(())
+        Ok(compared)
+    }
+
+    /// The checksums of the sectors, or none. They are after the last sector,
+    /// and the list of the sectors has one more offset for their end.
+    fn sector_sums(
+        &self,
+        block: &Block,
+        count: u64,
+        offsets: &[u32],
+        reader: &mut BudgetReader,
+    ) -> Result<Vec<u32>, ArchiveError> {
+        let count = count as usize;
+        if block.flags & SECTOR_CHECKSUMS == 0
+            || offsets.len() != count + 2
+            || offsets[0] as usize != offsets.len() * 4
+        {
+            return Ok(Vec::new());
+        }
+        let (from, to) = (offsets[count], offsets[count + 1]);
+        // Many writers set the flag and leave the list out.
+        let length = to.saturating_sub(from);
+        if length < 4 || length > self.header.sector || to > block.stored {
+            return Ok(Vec::new());
+        }
+        let mut bytes = read(reader, block.at + u64::from(from), length.into())?;
+        if bytes.len() < count * 4 {
+            bytes = codec::unpack(&bytes, count * 4, self.header.version, &mut || {
+                reader.check()
+            })?;
+        }
+        Ok(bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|word| u32::from_le_bytes(*word))
+            .collect())
     }
 
     /// Unpack a sector, or a file in one unit. One that is as long as its
@@ -328,29 +438,31 @@ impl Mpq {
         if block.flags & COMPRESSED != 0 {
             codec::unpack(&data, size, self.header.version, &mut || reader.check())
         } else {
-            codec::pkware(&data, size)
+            codec::pkware(&data, size, &mut || reader.check())
         }
     }
 
-    /// Whether a file is one unit that is worth to decode while it is read,
-    /// and whose method allows it.
-    fn streamed(&self, file: &File, reader: &mut BudgetReader) -> bool {
+    /// The memory to decode a file while it is read, if it is one unit that is
+    /// large enough for that and its method allows it.
+    fn stream(&self, file: &File, reader: &mut BudgetReader) -> Option<u64> {
         let block = &file.block;
         if !block.packed()
             || block.flags & SINGLE_UNIT == 0
             || block.stored >= block.size
             || block.size <= LARGE_UNIT
         {
-            return false;
+            return None;
         }
         if block.flags & COMPRESSED == 0 {
-            return true;
+            return Some(codec::DECODER_MEMORY);
         }
         // Damage is reported when the file is read.
-        let mut methods = [0];
+        let mut head = [0; codec::HEAD];
         Unit::new(reader, block, file.cipher())
-            .is_ok_and(|mut unit| unit.read_exact(&mut methods).is_ok())
-            && codec::streams(methods[0])
+            .ok()?
+            .read_exact(&mut head)
+            .ok()?;
+        codec::stream_memory(head, block.size, self.header.version)
     }
 
     fn offsets(
@@ -492,14 +604,25 @@ pub(super) fn open(
     mut reader: BudgetReader,
 ) -> Result<OpenedArchive, ArchiveError> {
     let header = Header::read(&mut reader)?;
-    let (rows, blocks) = table::load(&opening, &mut reader, &header)?;
+    let (hashes, rows, blocks) = table::load(&opening, &mut reader, &header)?;
     let mut mpq = Mpq {
         header,
+        attributes: Attributes::None,
+        sector_checksums: false,
         unnamed: 0,
         lost: 0,
     };
     let mut warnings = Vec::new();
-    let names = names(&opening, &mpq, &mut reader, &rows, &blocks, &mut warnings)?;
+    let names = names(
+        &opening,
+        &mpq,
+        &mut reader,
+        hashes,
+        &rows,
+        &blocks,
+        &mut warnings,
+    )?;
+    let sums = sums(&opening, &mut mpq, &mut reader, &names, &rows, &blocks)?;
 
     // A name that several files have, one for each language.
     let mut order: Vec<usize> = (0..rows.len()).collect();
@@ -523,6 +646,7 @@ pub(super) fn open(
         let name = names[at].as_deref();
         mpq.unnamed += usize::from(name.is_none());
         let refusal = refusal(&block, name.is_some());
+        mpq.sector_checksums |= block.flags & SECTOR_CHECKSUMS != 0;
         let codec = if block.flags & COMPRESSED != 0 {
             PACKED
         } else if block.flags & IMPLODED != 0 {
@@ -537,9 +661,12 @@ pub(super) fn open(
             language: row.language,
             variant: variants[at],
             key: name.map_or(0, |name| block.key(name, mpq.header.base)),
-            streamed: false,
+            stream: None,
+            compared: AtomicBool::new(false),
         };
-        file.streamed = refusal.is_none() && mpq.streamed(&file, &mut reader);
+        if refusal.is_none() {
+            file.stream = mpq.stream(&file, &mut reader);
+        }
         list.push(Member {
             name: name.map_or_else(
                 || format!("File{:08}", row.block).into_bytes(),
@@ -548,7 +675,11 @@ pub(super) fn open(
             size: block.size.into(),
             packed: block.stored.into(),
             at: block.at,
-            sums: Sums::default(),
+            // The file with the values and a signature cannot have their own.
+            sums: match name {
+                Some(ATTRIBUTES | SIGNATURE_FILE) => Sums::default(),
+                _ => sums.get(row.block as usize).copied().unwrap_or_default(),
+            },
             codec: Some(codec.into()),
             encrypted: block.flags & ENCRYPTED != 0 && name.is_none(),
             refusal: refusal.map(Into::into),
@@ -609,6 +740,7 @@ fn names(
     opening: &Opening<'_>,
     mpq: &Mpq,
     reader: &mut BudgetReader,
+    hashes: Names,
     rows: &[Row],
     blocks: &[Block],
     warnings: &mut Vec<String>,
@@ -617,7 +749,7 @@ fn names(
     order.sort_by_key(|&at| rows[at].hashes);
     let mut names: Vec<Option<Arc<[u8]>>> = vec![None; rows.len()];
     let find = |name: &[u8]| {
-        let hashes = [hash(name, Purpose::NameA), hash(name, Purpose::NameB)];
+        let hashes = hashes.hashes(name);
         let first = order.partition_point(|&at| rows[at].hashes < hashes);
         order[first..]
             .iter()
@@ -637,7 +769,7 @@ fn names(
         size = size.saturating_add(block.size.into());
         let text = opening
             .metadata(size)
-            .and_then(|()| text(opening, mpq, reader, &block));
+            .and_then(|()| text(opening, mpq, reader, &block, LIST));
         let text = match text {
             Ok(text) => text,
             Err(
@@ -686,7 +818,46 @@ fn names_in(line: &[u8]) -> impl Iterator<Item = &[u8]> {
     std::iter::once(line).chain(parts.into_iter().flatten())
 }
 
-/// Collects the list of names.
+/// The checksums of the file of each block, from `(attributes)`. They are left
+/// out if that file cannot be used, because the files can be read without it.
+fn sums(
+    opening: &Opening<'_>,
+    mpq: &mut Mpq,
+    reader: &mut BudgetReader,
+    names: &[Option<Arc<[u8]>>],
+    rows: &[Row],
+    blocks: &[Block],
+) -> Result<Vec<Sums>, ArchiveError> {
+    let Some(at) = names
+        .iter()
+        .position(|name| name.as_deref() == Some(ATTRIBUTES))
+    else {
+        return Ok(Vec::new());
+    };
+    let block = blocks[rows[at].block as usize];
+    // Some archives have an empty one.
+    if block.size == 0 {
+        return Ok(Vec::new());
+    }
+    let text = match text(opening, mpq, reader, &block, ATTRIBUTES) {
+        Ok(text) => text,
+        Err(
+            ArchiveError::InvalidArchive(_)
+            | ArchiveError::Unsupported(_)
+            | ArchiveError::LimitExceeded(_),
+        ) => Vec::new(),
+        Err(error) => return Err(error),
+    };
+    let sums = checks::attributes(&text, blocks.len());
+    mpq.attributes = match &sums {
+        None => Attributes::Wrong,
+        Some(sums) if sums.iter().all(|sums| *sums == Sums::default()) => Attributes::None,
+        Some(_) => Attributes::Read,
+    };
+    Ok(sums.unwrap_or_default())
+}
+
+/// Collects a file that the archive has for itself.
 struct Collect<'a> {
     bytes: Vec<u8>,
     opening: &'a Opening<'a>,
@@ -709,12 +880,14 @@ fn text(
     mpq: &Mpq,
     reader: &mut BudgetReader,
     block: &Block,
+    name: &[u8],
 ) -> Result<Vec<u8>, ArchiveError> {
     if let Some(reason) = refusal(block, true) {
         return Err(unsupported(reason));
     }
+    opening.metadata(block.size.into())?;
     let member = Member {
-        name: LIST.to_vec(),
+        name: name.to_vec(),
         size: block.size.into(),
         packed: block.stored.into(),
         at: block.at,
@@ -728,8 +901,9 @@ fn text(
             named: true,
             language: 0,
             variant: false,
-            key: block.key(LIST, mpq.header.base),
-            streamed: false,
+            key: block.key(name, mpq.header.base),
+            stream: None,
+            compared: AtomicBool::new(false),
         },
     };
     opening

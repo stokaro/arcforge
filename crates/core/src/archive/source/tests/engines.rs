@@ -7,7 +7,7 @@ fn bytes(name: &str) -> Vec<u8> {
     fs::read(fixture(name)).unwrap()
 }
 
-const FILES: [(&str, &str); 9] = [
+const FILES: [(&str, &str); 10] = [
     ("godot3.6.pck", "godot-pck"),
     ("godot4.8.pck", "godot-pck"),
     ("renpy2.rpa", "renpy"),
@@ -15,6 +15,7 @@ const FILES: [(&str, &str); 9] = [
     ("xp.rgssad", "rpg-maker"),
     ("ace.rgss3a", "rpg-maker"),
     ("v4-zlib.mpq", "mpq"),
+    ("v4-later.mpq", "mpq"),
     ("starcraft2.mpq", "mpq"),
     ("warcraft3.w3x", "mpq"),
 ];

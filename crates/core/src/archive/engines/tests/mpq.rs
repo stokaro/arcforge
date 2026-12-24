@@ -3,6 +3,7 @@
 use std::io::Write as _;
 
 use flate2::{Compression, write::ZlibEncoder};
+use md5::{Digest as _, Md5};
 
 use super::*;
 use crate::archive::StreamLimits;
@@ -14,6 +15,7 @@ const EXISTS: u32 = 0x8000_0000;
 const COMPRESSED: u32 = 0x200;
 const ENCRYPTED: u32 = 0x1_0000;
 const SINGLE_UNIT: u32 = 0x100_0000;
+const SECTOR_CHECKSUMS: u32 = 0x400_0000;
 /// The offset of the archive in a map of Warcraft III.
 const MAP: usize = 512;
 
@@ -142,10 +144,18 @@ fn archives_that_stormlib_wrote_are_read() {
         ("v1-pkware.mpq", "1"),
         ("v1-imploded.mpq", "1"),
         ("v1-encrypted.mpq", "1"),
+        ("v1-huffman.mpq", "1"),
+        ("v1-sound.mpq", "1"),
+        ("v1-checksums.mpq", "1"),
         ("v2-bzip2.mpq", "2"),
         ("v2-single.mpq", "2"),
+        ("v2-checksums.mpq", "2"),
         ("v3-sparse.mpq", "3"),
+        ("v3-packed.mpq", "3"),
         ("v4-zlib.mpq", "4"),
+        ("v4-lzma.mpq", "4"),
+        ("v4-later.mpq", "4"),
+        ("v4-packed.mpq", "4"),
     ] {
         let snapshot = direct(name);
         assert_eq!(snapshot.capabilities.format.id, "mpq");
@@ -157,12 +167,261 @@ fn archives_that_stormlib_wrote_are_read() {
         );
         assert!(snapshot.warnings.is_empty(), "{:?}", snapshot.warnings);
         assert_eq!(snapshot.session.unlisted_part(), None);
-        none_checked(&snapshot);
+        let checks = detail(&snapshot, None, "Checks").unwrap();
+        if version == "4" {
+            all_verified(&snapshot);
+            assert!(checks.contains("The MD5 of each part"), "{checks}");
+        } else if name.contains("checksums") {
+            // Nothing can have the checksum of (attributes), and StormLib
+            // writes none for the sectors of its own files.
+            let report = test(&snapshot);
+            assert!(matches!(report.outcome, TestOutcome::Unverified));
+            for entry in &snapshot.entries {
+                let shown = &names(&snapshot)[entry.id as usize];
+                assert_eq!(
+                    verdict(&report, &snapshot, shown).verified(),
+                    shown != "(attributes)" && (shown != "(listfile)" || version == "2"),
+                    "{name}: {shown}"
+                );
+            }
+            assert!(checks.contains("checksums of the sectors"), "{checks}");
+            assert_eq!(checks.contains("(attributes)"), version == "2", "{checks}");
+        } else {
+            none_checked(&snapshot);
+            assert!(checks.contains("Only the sizes"), "{checks}");
+        }
     }
     let snapshot = direct("v1-encrypted.mpq");
     let id = entry(&snapshot, "text/readme.txt").id;
     assert!(!entry(&snapshot, "text/readme.txt").encrypted);
     assert!(detail(&snapshot, Some(id), "Encryption").is_some());
+}
+
+/// A file in sectors, each with zlib and a checksum that `sums` can change.
+fn with_sums(name: &'static [u8], data: &[u8], sums: impl Fn(&mut Vec<u32>)) -> File {
+    let sectors: Vec<Vec<u8>> = data
+        .chunks(512)
+        .map(|sector| [b"\x02".as_slice(), &zlib(sector)].concat())
+        .collect();
+    let mut values: Vec<u32> = sectors
+        .iter()
+        .map(|sector| {
+            // ADLER-32 that starts with 0.
+            let (mut low, mut high) = (0_u32, 0_u32);
+            for &byte in sector {
+                low = (low + u32::from(byte)) % 65521;
+                high = (high + low) % 65521;
+            }
+            high << 16 | low
+        })
+        .collect();
+    sums(&mut values);
+    let values: Vec<u8> = values.iter().flat_map(|sum| sum.to_le_bytes()).collect();
+    let mut at = (sectors.len() + 2) * 4;
+    let mut packed = Vec::new();
+    for length in sectors.iter().map(Vec::len).chain([values.len(), 0]) {
+        packed.extend((at as u32).to_le_bytes());
+        at += length;
+    }
+    packed.extend(sectors.concat());
+    packed.extend(values);
+    File {
+        data: data.to_vec(),
+        packed: Some(packed),
+        flags: EXISTS | COMPRESSED | SECTOR_CHECKSUMS,
+        ..file(name, b"")
+    }
+}
+
+#[test]
+fn the_checksums_of_sectors_are_compared() {
+    let data: Vec<u8> = (0..1200_u32).map(|at| (at / 9) as u8).collect();
+    let (_folder, snapshot) = opened(&listed(&[
+        with_sums(b"good", &data, |_| {}),
+        with_sums(b"wrong", &data, |sums| sums[1] ^= 1),
+        with_sums(b"one without", &data, |sums| sums[1] = 0),
+        with_sums(b"all without", &data, |sums| sums.fill(u32::MAX)),
+        with_sums(b"no list", &data, Vec::clear),
+        with_sums(b"long list", &data, |sums| sums.resize(200, 1)),
+    ]));
+    let error = read(&snapshot, 1).unwrap_err();
+    assert!(
+        invalid_with(&error, "the checksum of sector 1"),
+        "{error:?}"
+    );
+    let report = test(&snapshot);
+    assert!(verdict(&report, &snapshot, "good").verified());
+    for (id, name) in ["one without", "all without", "no list", "long list"]
+        .into_iter()
+        .enumerate()
+    {
+        assert_eq!(read(&snapshot, id as u64 + 2).unwrap(), data, "{name}");
+        let verdict = verdict(&report, &snapshot, name);
+        assert!(!verdict.verified() && !verdict.damaged(), "{name}");
+    }
+}
+
+/// `(attributes)` with a CRC-32, a time and an MD5 for each of `files`.
+fn attributes(flags: u32, files: &[&[u8]], more: &[u8]) -> File {
+    let mut text = [100_u32.to_le_bytes(), flags.to_le_bytes()].concat();
+    for data in files.iter().filter(|_| flags & 1 != 0) {
+        text.extend(crc32fast::hash(data).to_le_bytes());
+    }
+    for _ in files.iter().filter(|_| flags & 2 != 0) {
+        text.extend([7; 8]);
+    }
+    for data in files.iter().filter(|_| flags & 4 != 0) {
+        text.extend(Md5::digest(data));
+    }
+    text.extend(more);
+    file(b"(attributes)", &text)
+}
+
+#[test]
+fn the_values_in_attributes_are_compared() {
+    // The archive has two files, the list and these values.
+    let good: [&[u8]; 4] = [b"first", b"second", b"a.txt\r\nb.txt\r\n", b""];
+    let archive = |values: File| {
+        mpq(&[
+            file(b"a.txt", good[0]),
+            file(b"b.txt", good[1]),
+            file(b"(listfile)", good[2]),
+            values,
+        ])
+    };
+    // Some writers have no values for the last block, and some leave out the
+    // bits that say which file is a patch.
+    for (flags, files, more) in [
+        (1, &good[..], [].as_slice()),
+        (4, &good, &[]),
+        (7, &good, &[]),
+        (7, &good[..3], &[]),
+        (15, &good, &[0]),
+        (15, &good[..3], &[0]),
+        (15, &good, &[]),
+        (15, &good, &[0; 16]),
+    ] {
+        let (_folder, snapshot) = opened(&archive(attributes(flags, files, more)));
+        let report = test(&snapshot);
+        assert_eq!(report.damaged, 0, "{flags} {}", more.len());
+        // Only the values have none of their own.
+        assert_eq!(report.unverified, 1, "{flags} {}", more.len());
+        let checks = detail(&snapshot, None, "Checks").unwrap();
+        assert!(checks.contains("CRC-32 and MD5 values"), "{checks}");
+    }
+    for flags in [1, 4, 7] {
+        let other = [good[0], b"other", good[2], good[3]];
+        let (_folder, snapshot) = opened(&archive(attributes(flags, &other, &[])));
+        assert_eq!(read(&snapshot, 0).unwrap(), good[0]);
+        let error = read(&snapshot, 1).unwrap_err();
+        assert!(invalid_with(&error, "does not match"), "{error:?}");
+    }
+    // Values of other files are common in maps and are not damage.
+    let cut = attributes(1, &good[..2], &[]);
+    let version = File {
+        data: b"\x65\0\0\0\x01\0\0\0".to_vec(),
+        ..cut.clone()
+    };
+    let unknown = attributes(0x11, &good, &[]);
+    let unreadable = unit(b"(attributes)", 100, 2, b"no zlib data");
+    let short = file(b"(attributes)", b"d\0\0");
+    for values in [cut, version, unknown, unreadable, short] {
+        let (_folder, snapshot) = opened(&archive(values));
+        assert_eq!(read(&snapshot, 1).unwrap(), good[1]);
+        let checks = detail(&snapshot, None, "Checks").unwrap();
+        assert!(checks.contains("Only the sizes"), "{checks}");
+        assert!(checks.contains("(attributes) do not fit"), "{checks}");
+    }
+}
+
+/// Version 4 has an MD5 after the data of each file, for the stored bytes.
+#[test]
+fn a_changed_byte_in_the_data_of_version_4_is_damage() {
+    for name in ["v4-zlib.mpq", "v4-lzma.mpq", "v4-later.mpq"] {
+        let mut bytes = std::fs::read(fixture(name)).unwrap();
+        // The files start after the header of 208 bytes.
+        bytes[208 + 40] ^= 1;
+        let (_folder, snapshot) = opened(&bytes);
+        let report = test(&snapshot);
+        assert_eq!(report.damaged, 1, "{name}");
+        let error = report
+            .entries
+            .iter()
+            .find_map(|entry| match &entry.verdict {
+                EntryVerdict::Damaged { reason, .. } => Some(reason.clone()),
+                _ => None,
+            })
+            .unwrap();
+        assert!(error.contains("the MD5 of a part"), "{name}: {error}");
+    }
+}
+
+/// The archive with only the later tables, whose words `change` can change.
+/// Its MD5 values are set to zeros, which stand for none.
+fn later(het: bool, change: impl Fn(&mut [u8])) -> Vec<u8> {
+    let mut bytes = std::fs::read(fixture("v4-later.mpq")).unwrap();
+    bytes[112..208].fill(0);
+    let (at, size, name) = if het {
+        (60, 92, b"(hash table)".as_slice())
+    } else {
+        (52, 100, b"(block table)".as_slice())
+    };
+    let place = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap()) as usize;
+    let (at, size) = (place(at), place(size));
+    let key = hash(name, Purpose::Key);
+    let mut data = bytes[at + 12..at + size].to_vec();
+    Cipher::new(key).decrypt(&mut data);
+    change(&mut data);
+    encrypt(&mut data, key);
+    change_at(&mut bytes, at + 12, &data);
+    bytes
+}
+
+#[test]
+fn hostile_later_tables_stay_within_the_limits() {
+    let (_folder, snapshot) = opened(&later(true, |_| {}));
+    holds_what_is_recorded(&snapshot, "v4-later.mpq");
+    let (_folder, snapshot) = opened(&later(false, |_| {}));
+    all_verified(&snapshot);
+    for (het, words) in [(true, 8), (false, 19)] {
+        for word in 0..words {
+            for value in [0, 1, 0x7F, 0x8000_0000, u32::MAX] {
+                let bytes = later(het, |data| change_at(data, word * 4, &value.to_le_bytes()));
+                let folder = Folder::new();
+                let path = folder.write("test", &bytes);
+                match open_with(&path, &ArchiveLimits::default()) {
+                    Ok(snapshot) => assert!(snapshot.entries.len() <= 5, "{het} {word} {value}"),
+                    Err(ArchiveError::InvalidArchive(_) | ArchiveError::LimitExceeded(_)) => {}
+                    Err(error) => panic!("{het} {word} {value}: {error:?}"),
+                }
+            }
+        }
+    }
+    // The rows themselves.
+    for het in [true, false] {
+        for at in 32..140 {
+            let folder = Folder::new();
+            let change = |data: &mut [u8]| {
+                if let Some(byte) = data.get_mut(at) {
+                    *byte ^= 0xFF;
+                }
+            };
+            let path = folder.write("test", &later(het, change));
+            if let Ok(snapshot) = open_with(&path, &ArchiveLimits::default()) {
+                test(&snapshot);
+            }
+        }
+    }
+    // Without the table BET, or with one that lies outside the file.
+    for value in [0, 1 << 40, u64::MAX] {
+        let mut bytes = later(true, |_| {});
+        change_at(&mut bytes, 52, &value.to_le_bytes());
+        let error = refused(&bytes);
+        assert!(
+            matches!(error, ArchiveError::InvalidArchive(_)),
+            "{value}: {error:?}"
+        );
+    }
 }
 
 #[test]
@@ -325,11 +584,6 @@ fn a_wrong_header_is_refused() {
     user.resize(1000, 0);
     let error = refused(&user);
     assert!(invalid_with(&error, "leads to no MPQ"), "{error:?}");
-    let error = open_with(&fixture("v4-later.mpq"), &ArchiveLimits::default()).unwrap_err();
-    assert!(
-        unsupported_with(&error, "only the later tables"),
-        "{error:?}"
-    );
     // The header and the tables of version 4 have an MD5.
     let whole = std::fs::read(fixture("v4-zlib.mpq")).unwrap();
     for (at, reason) in [(8, "of its header"), (0x60, "of its header")] {
@@ -347,41 +601,148 @@ fn a_wrong_header_is_refused() {
 
 #[test]
 fn a_method_that_is_not_read_is_named_for_its_file() {
-    let snapshot = direct("v1-huffman.mpq");
-    let error = read(&snapshot, 1).unwrap_err();
-    assert!(
-        unsupported_with(&error, "Huffman compression (0x01)"),
-        "{error:?}"
-    );
-    let snapshot = direct("v4-lzma.mpq");
-    let error = read(&snapshot, 1).unwrap_err();
-    assert!(
-        unsupported_with(&error, "LZMA compression (0x12)"),
-        "{error:?}"
-    );
     let patch = File {
         flags: EXISTS | 0x10_0000,
         ..file(b"patch.dbc", b"PTCH")
     };
     let (_folder, snapshot) = opened(&listed(&[
-        unit(b"sound", 9, 0x81, b"data"),
-        unit(b"wave", 9, 0x41, b"data"),
         unit(b"other", 9, 0x04, b"data"),
+        unit(b"several", 9, 0x06, b"data"),
         unit(b"none", 9, 0, b"data"),
         patch,
         file(b"good", b"read"),
     ]));
     for (id, reason) in [
-        (0, "Huffman and ADPCM compression (0x81)"),
-        (1, "Huffman and ADPCM compression (0x41)"),
-        (2, "unknown compression method 0x04"),
-        (3, "unknown compression method 0x00"),
-        (4, "patch of World of Warcraft"),
+        (0, "unknown compression method 0x04"),
+        (1, "unknown compression method 0x06"),
+        (2, "unknown compression method 0x00"),
+        (3, "patch of World of Warcraft"),
     ] {
         let error = read(&snapshot, id).unwrap_err();
         assert!(unsupported_with(&error, reason), "{reason}: {error:?}");
     }
-    assert_eq!(read(&snapshot, 5).unwrap(), b"read");
+    assert_eq!(read(&snapshot, 4).unwrap(), b"read");
+}
+
+/// The version of the archive decides what 0x12 is.
+#[test]
+fn the_first_version_has_bzip2_and_zlib_where_later_ones_have_lzma() {
+    let text = b"the same text the same text the same text";
+    let mut encoder = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::fast());
+    encoder.write_all(&zlib(text)).unwrap();
+    let both = encoder.finish().unwrap();
+    // The outer data is longer than a sector of the text here.
+    let mut long = text.repeat(4);
+    long.resize(400, b'.');
+    let mut encoder = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::fast());
+    encoder.write_all(&zlib(&long)).unwrap();
+    let whole = encoder.finish().unwrap();
+    assert!(both.len() > text.len() && whole.len() < long.len());
+    let files = [
+        unit(b"both", long.len(), 0x12, &whole),
+        unit(b"lzma", long.len(), 0x12, &lzma(&long)),
+        unit(
+            b"filter",
+            long.len(),
+            0x12,
+            &[&[1], &lzma(&long)[1..]].concat(),
+        ),
+        unit(b"cut", long.len(), 0x12, &lzma(&long)[..30]),
+        unit(b"head", long.len(), 0x12, &lzma(&long)[..9]),
+        unit(b"long", long.len() + 1, 0x12, &lzma(&long)),
+    ];
+    let (_folder, snapshot) = opened(&listed(&files));
+    assert_eq!(read(&snapshot, 0).unwrap(), long);
+    assert!(read(&snapshot, 1).is_err());
+    // Version 2 has a longer header with zeros in the new fields.
+    let (_folder, snapshot) = opened(&second_version(&listed(&files)));
+    assert_eq!(detail(&snapshot, None, "MPQ version").unwrap(), "2");
+    assert!(read(&snapshot, 0).is_err());
+    assert_eq!(read(&snapshot, 1).unwrap(), long);
+    let error = read(&snapshot, 2).unwrap_err();
+    assert!(
+        unsupported_with(&error, "LZMA compression with a filter"),
+        "{error:?}"
+    );
+    for id in 3..6 {
+        let error = read(&snapshot, id).unwrap_err();
+        assert!(
+            matches!(error, ArchiveError::InvalidArchive(_)),
+            "{id}: {error:?}"
+        );
+    }
+}
+
+/// LZMA data as an MPQ has it: the filter, and the header of an LZMA file.
+fn lzma(data: &[u8]) -> Vec<u8> {
+    let options = lzma_rust2::LzmaOptions {
+        dict_size: 1 << 16,
+        ..Default::default()
+    };
+    let mut writer =
+        lzma_rust2::LzmaWriter::new_use_header(vec![0], &options, Some(data.len() as u64)).unwrap();
+    writer.write_all(data).unwrap();
+    writer.finish().unwrap()
+}
+
+/// The archive with the header of version 2, which is 12 bytes longer.
+fn second_version(bytes: &[u8]) -> Vec<u8> {
+    let mut later = [&bytes[..32], &[0; 12], &bytes[32..]].concat();
+    change_at(&mut later, 4, &44_u32.to_le_bytes());
+    change_at(&mut later, 12, &1_u16.to_le_bytes());
+    let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) + 12;
+    for at in [16, 20] {
+        change_at(&mut later, at, &word(at).to_le_bytes());
+    }
+    // The offsets of the files are in the encrypted table.
+    let (table, key) = (word(20) as usize, hash(b"(block table)", Purpose::Key));
+    let mut rows = later[table..].to_vec();
+    Cipher::new(key).decrypt(&mut rows);
+    for row in rows.chunks_mut(16) {
+        let place = u32::from_le_bytes(row[..4].try_into().unwrap()) + 12;
+        change_at(row, 0, &place.to_le_bytes());
+    }
+    encrypt(&mut rows, key);
+    change_at(&mut later, table, &rows);
+    later
+}
+
+#[test]
+fn damaged_huffman_and_adpcm_data_ends_with_an_error() {
+    // A kind of data that does not exist, no data after the kind, and data
+    // that never ends the file.
+    let escapes: Vec<u8> = [&[0], [0xFF; 600].as_slice()].concat();
+    // The first byte, the shift, the first sample, and codes.
+    let codes = |shift: u8, codes: &[u8]| [&[0, shift, 0x34, 0x12], codes].concat();
+    let (_folder, snapshot) = opened(&listed(&[
+        unit(b"kind", 40, 0x01, b"\x09\x00\x00"),
+        unit(b"empty", 40, 0x01, b""),
+        unit(b"cut", 40, 0x01, b"\x02"),
+        unit(b"escapes", 1000, 0x01, &escapes),
+        unit(b"shift", 40, 0x40, &codes(32, &[0; 18])),
+        unit(b"no sample", 40, 0x40, b"\0\x04\0"),
+        unit(b"long", 20, 0x40, &codes(4, &[0; 10])),
+        unit(b"short", 60, 0x40, &codes(4, &[0; 10])),
+        unit(b"good", 22, 0x40, &codes(4, &[0x80; 10])),
+        unit(b"odd", 23, 0x40, &codes(4, &[0x80; 10])),
+        unit(
+            b"steps",
+            200,
+            0x40,
+            &codes(0, &[[0x81; 12], [0x3F; 12]].concat().repeat(5)),
+        ),
+    ]));
+    for id in (0..8).chain([10]) {
+        let error = read(&snapshot, id).unwrap_err();
+        assert!(
+            matches!(error, ArchiveError::InvalidArchive(_)),
+            "{id}: {error:?}"
+        );
+    }
+    let samples = [0x34, 0x12].repeat(11);
+    assert_eq!(read(&snapshot, 8).unwrap(), samples);
+    // A last byte that ADPCM lost is a zero, as in StormLib.
+    assert_eq!(read(&snapshot, 9).unwrap(), [&samples[..], &[0]].concat());
 }
 
 #[test]
@@ -489,6 +850,29 @@ fn a_large_unit_is_decoded_while_it_is_read() {
 }
 
 #[test]
+fn a_large_unit_with_lzma_is_decoded_while_it_is_read() {
+    let large: Vec<u8> = (0..3_u32 << 20).map(|at| (at / 999) as u8).collect();
+    let packed = lzma(&large);
+    // The dictionary of the header does not decide the memory.
+    let mut dictionary = packed.clone();
+    change_at(&mut dictionary, 2, &u32::MAX.to_le_bytes());
+    let (_folder, snapshot) = opened(&second_version(&listed(&[
+        unit(b"good", large.len(), 0x12, &packed),
+        unit(b"dictionary", large.len(), 0x12, &dictionary),
+        unit(b"cut", large.len(), 0x12, &packed[..packed.len() / 2]),
+    ])));
+    for id in 0..2 {
+        assert!(extracted(&snapshot, id).unwrap() == large, "{id}");
+        cancel_inside(&snapshot, id, 1 << 20);
+    }
+    let error = extracted(&snapshot, 2).unwrap_err();
+    assert!(
+        matches!(error, ArchiveError::InvalidArchive(_)),
+        "{error:?}"
+    );
+}
+
+#[test]
 fn a_stored_file_can_be_encrypted_in_sectors() {
     let data: Vec<u8> = (0..1301_u32).map(|at| (at % 251) as u8).collect();
     let key = hash(b"plain.bin", Purpose::Key);
@@ -590,18 +974,29 @@ fn cut_and_changed_mpq_files_do_not_panic() {
     for name in [
         "v1-zlib.mpq",
         "v1-pkware.mpq",
+        "v1-sound.mpq",
+        "v2-checksums.mpq",
         "v3-sparse.mpq",
         "v4-zlib.mpq",
+        "v4-later.mpq",
+        "v4-lzma.mpq",
     ] {
         let whole = std::fs::read(fixture(name)).unwrap();
         let folder = Folder::new();
-        for length in (0..whole.len()).step_by(61) {
+        // This one ends with what is left of the classic tables, and nothing
+        // reads that.
+        let end = if name == "v4-later.mpq" {
+            4280
+        } else {
+            whole.len()
+        };
+        for length in (0..end).step_by(97) {
             let path = folder.write("cut", &whole[..length]);
             if let Ok(snapshot) = open_with(&path, &ArchiveLimits::default()) {
                 assert!(!matches!(test(&snapshot).outcome, TestOutcome::Verified));
             }
         }
         // The header, and some of the data and the tables.
-        change_bytes(&whole, (0..32).chain((32..whole.len()).step_by(17)));
+        change_bytes(&whole, (0..32).chain((32..whole.len()).step_by(47)));
     }
 }

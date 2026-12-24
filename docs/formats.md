@@ -42,7 +42,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `chm-rs` | 0.2.0-dev | native Rust | bundled | `lzxd 0.2.7` | all six release targets | registered: the ITSF signature and a version number at the start of the supplied file or archive entry |
 | `installshield-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `md-5 0.11.0` | all six release targets | registered: the signature of an InstallShield cabinet or of an InstallShield 3 archive at the start of the supplied file or archive entry |
 | `installers-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz), `crc32fast 1.5.6` | all six release targets | registered: the header of an install4j, Wise or CreateInstall installer after a Windows program, or the lengths that an install4j shell script states |
-| `engines-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `md-5 0.11.0`, `flate2 1.1.11` (zlib-rs, runtime_detection), `bzip2 0.6.1` (default) | all six release targets | registered: the signature of a game archive at the start of the supplied file or archive entry, or of a Godot PCK at the end of a program |
+| `engines-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `md-5 0.11.0`, `flate2 1.1.11` (zlib-rs, runtime_detection), `bzip2 0.6.1` (default), `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz) | all six release targets | registered: the signature of a game archive at the start of the supplied file or archive entry, or of a Godot PCK at the end of a program |
 
 ## Shipped formats
 
@@ -2642,7 +2642,7 @@ Epic #6 row: Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP. Provider: `object-views-rs`. Al
 
 ### MPQ archive (`mpq`)
 
-Epic #6 row: MPQ/MoPaQ/relevant SC2 variants. Provider: `engines-rs`. Also: mopaq, sc2replay, sc2map, s2ma, w3x, w3m. Versions 1 to 4 with the hash table and the block table, StarCraft II replays and maps, and Warcraft III maps. An encrypted file is read when its name is in the list of the archive, because the key is made from the name. Patches of World of Warcraft, and archives with only the later tables, are refused by name. CASC is another format. ArcForge registers no file type. See [Game engine archives](game-engines.md#mpq).
+Epic #6 row: MPQ/MoPaQ/relevant SC2 variants. Provider: `engines-rs`. Also: mopaq, sc2replay, sc2map, s2ma, w3x, w3m. Versions 1 to 4 with the hash table and the block table or with only HET and BET, StarCraft II replays and maps, and Warcraft III maps. An encrypted file is read when its name is in the list of the archive, because the key is made from the name. Patches of World of Warcraft are refused by name. CASC is another format. ArcForge registers no file type. See [Game engine archives](game-engines.md#mpq).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -2652,7 +2652,7 @@ Epic #6 row: MPQ/MoPaQ/relevant SC2 variants. Provider: `engines-rs`. Also: mopa
 | read_stream | partial |  | Decoded files. An archive among them opens from a decoded copy. |
 | raw_extract | partial |  | Copy the files as they are stored through the shared placement and collision policy. |
 | transformed_export | unsupported |  | Textures, sounds and models keep the form that the engine uses. |
-| test | partial |  | Decode each file and compare its length. The checksums that some archives have are not compared yet, so a file is reported as not checked. |
+| test | partial |  | Decode each file and compare the CRC-32 and MD5 of (attributes), the checksums of the sectors and the MD5 of the stored data, as far as the archive has them. A file with none is reported as not checked. |
 | create | unsupported |  | Read only. |
 | rewrite | unsupported |  | Read only. |
 | repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
@@ -2669,7 +2669,7 @@ Epic #6 row: MPQ/MoPaQ/relevant SC2 variants. Provider: `engines-rs`. Also: mopa
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Files that are not compressed. |
-| mpq | partial | unsupported |  | zlib, bzip2, PKWARE and sparse, alone or together, chosen for each sector. Huffman, ADPCM and LZMA are named and not read. |
+| mpq | partial | unsupported |  | zlib, bzip2, PKWARE, sparse, Huffman and ADPCM, alone or together, and LZMA, chosen for each sector. |
 | pkware | partial | unsupported |  | Files of old archives that have only this method. |
 
 ### Ren'Py archive (`renpy`)

@@ -767,6 +767,30 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/game-engines/warcraft3.w3x" => {
             include_bytes!("../../../tests/fixtures/game-engines/warcraft3.w3x")
         }
+        "tests/fixtures/game-engines/v1-huffman.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v1-huffman.mpq")
+        }
+        "tests/fixtures/game-engines/v4-lzma.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v4-lzma.mpq")
+        }
+        "tests/fixtures/game-engines/v1-sound.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v1-sound.mpq")
+        }
+        "tests/fixtures/game-engines/v1-checksums.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v1-checksums.mpq")
+        }
+        "tests/fixtures/game-engines/v2-checksums.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v2-checksums.mpq")
+        }
+        "tests/fixtures/game-engines/v4-later.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v4-later.mpq")
+        }
+        "tests/fixtures/game-engines/v3-packed.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v3-packed.mpq")
+        }
+        "tests/fixtures/game-engines/v4-packed.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v4-packed.mpq")
+        }
         "tests/fixtures/mac-files/binhex-no-rle.hqx" => {
             include_bytes!("../../../tests/fixtures/mac-files/binhex-no-rle.hqx")
         }

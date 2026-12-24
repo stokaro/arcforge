@@ -3,7 +3,7 @@
 use md5::{Digest as _, Md5};
 
 use super::crypt::{Cipher, Purpose, hash};
-use super::{Opening, codec, invalid, unsupported};
+use super::{Opening, codec, invalid, later, unsupported};
 use crate::archive::ArchiveError;
 use crate::archive::engines::Fields;
 use crate::archive::provider::BudgetReader;
@@ -27,13 +27,25 @@ pub(in crate::archive::engines) fn recognizes(prefix: &[u8]) -> bool {
 
 /// A table of the archive.
 #[derive(Clone, Copy, Debug, Default)]
-struct Table {
+pub(super) struct Table {
     /// Where it is in the source, and its length there.
-    at: u64,
-    stored: u64,
-    /// The length of its rows.
+    pub at: u64,
+    pub stored: u64,
+    /// The length of its rows. The later tables have it in their data.
     size: u64,
     md5: Option<[u8; 16]>,
+}
+
+impl Table {
+    /// Compare the MD5 of the stored bytes.
+    pub(super) fn check(&self, bytes: &[u8]) -> Result<(), ArchiveError> {
+        match self.md5 {
+            Some(md5) if <[u8; 16]>::from(Md5::digest(bytes)) != md5 => {
+                Err(invalid("the MD5 of a table does not match"))
+            }
+            _ => Ok(()),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -45,10 +57,30 @@ pub(super) struct Header {
     pub sector: u32,
     hashes: Table,
     blocks: Table,
-    /// The upper 16 bits of the offsets of the blocks.
-    high: Option<u64>,
-    /// Whether the archive has the later table HET.
-    later: bool,
+    /// The upper 16 bits of the offsets of the blocks, if the archive has
+    /// them.
+    high: Table,
+    /// The two tables that later versions have besides the others, or alone.
+    pub het: Table,
+    pub bet: Table,
+    /// The size of the parts of the stored data that have an MD5, or 0.
+    pub raw_part: u32,
+}
+
+/// How the archive hashes the names of its files.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Names {
+    Classic,
+    Later(later::Hash64),
+}
+
+impl Names {
+    pub(super) fn hashes(self, name: &[u8]) -> [u32; 2] {
+        match self {
+            Self::Classic => [hash(name, Purpose::NameA), hash(name, Purpose::NameB)],
+            Self::Later(later) => later::split(later.of(name)),
+        }
+    }
 }
 
 /// A row of the hash table.
@@ -106,33 +138,44 @@ impl Header {
                 size: block_rows * ROW,
                 ..Table::default()
             },
-            high: None,
-            later: false,
+            high: Table::default(),
+            het: Table::default(),
+            bet: Table::default(),
+            raw_part: 0,
         };
-        let mut others = Vec::new();
+        let mut archive_size = 0;
         if version > 0 {
-            header.high = Some(fields.u64()?).filter(|&at| at != 0);
+            header.high.at = fields.u64()?;
+            header.high.size = if header.high.at == 0 {
+                0
+            } else {
+                block_rows * 2
+            };
             header.hashes.at |= u64::from(fields.u16()?) << 32;
             header.blocks.at |= u64::from(fields.u16()?) << 32;
-            others.extend(header.high);
         }
         if version > 1 {
-            // The size of the archive, and the two later tables.
-            let [size, bet, het] = [fields.u64()?, fields.u64()?, fields.u64()?];
-            header.later = het != 0;
-            others.extend([size, bet, het]);
+            archive_size = fields.u64()?;
+            header.bet.at = fields.u64()?;
+            header.het.at = fields.u64()?;
         }
+        let [hashes, blocks, high, het, bet] = &mut [
+            &mut header.hashes,
+            &mut header.blocks,
+            &mut header.high,
+            &mut header.het,
+            &mut header.bet,
+        ];
         if version > 2 {
-            header.hashes.stored = fields.u64()?;
-            header.blocks.stored = fields.u64()?;
-            fields.skip(3 * 8 + 4)?;
-            let block_md5 = fields.array()?;
-            let hash_md5 = fields.array()?;
+            for table in [&mut *hashes, &mut *blocks, &mut *high, &mut *het, &mut *bet] {
+                table.stored = fields.u64()?;
+            }
+            header.raw_part = fields.u32()?;
             // MD5 values of zeros are not set.
             let known = |md5: [u8; 16]| Some(md5).filter(|md5| *md5 != [0; 16]);
-            header.blocks.md5 = known(block_md5);
-            header.hashes.md5 = known(hash_md5);
-            fields.skip(3 * 16)?;
+            for table in [blocks, hashes, high, bet, het] {
+                table.md5 = known(fields.array()?);
+            }
             let own = known(fields.array()?);
             drop(fields);
             let mut bytes = [0; 208 - 16];
@@ -142,22 +185,32 @@ impl Header {
             }
         } else {
             drop(fields);
-            // A compressed table is shorter than its rows and ends where the
-            // next one starts. Version 1 has no compressed tables.
-            let ends: Vec<u64> = others
-                .into_iter()
-                .chain([header.hashes.at, header.blocks.at, end - base])
-                .collect();
-            for table in [&mut header.hashes, &mut header.blocks] {
-                table.stored = table.size;
-                if version > 0
-                    && let Some(next) = ends.iter().filter(|&&at| at > table.at).min()
-                {
-                    table.stored = table.stored.min(next - table.at);
-                }
+            // A table can be compressed and ends where the next one starts.
+            // Version 1 has no compressed tables.
+            let ends = [
+                hashes.at,
+                blocks.at,
+                high.at,
+                het.at,
+                bet.at,
+                archive_size,
+                end - base,
+            ];
+            for table in [hashes, blocks, high, het, bet] {
+                let next = ends.iter().filter(|&&at| at > table.at).min();
+                table.stored = match next {
+                    Some(next) if version > 0 => next - table.at,
+                    _ => table.size,
+                };
             }
         }
-        for table in [&mut header.hashes, &mut header.blocks] {
+        for table in [
+            &mut header.hashes,
+            &mut header.blocks,
+            &mut header.high,
+            &mut header.het,
+            &mut header.bet,
+        ] {
             table.at = table
                 .at
                 .checked_add(base)
@@ -192,43 +245,27 @@ impl Header {
     }
 }
 
-/// Read the two tables. The rows are those that lead to a file, in the order
-/// of their blocks.
+/// Read the tables. The rows are those that lead to a file, in the order of
+/// their blocks.
 pub(super) fn load(
     opening: &Opening<'_>,
     reader: &mut BudgetReader,
     header: &Header,
-) -> Result<(Vec<Row>, Vec<Block>), ArchiveError> {
-    if header.hashes.size == 0 && header.later {
-        return Err(unsupported(
-            "it has only the later tables HET and BET, which ArcForge does not read",
-        ));
+) -> Result<(Names, Vec<Row>, Vec<Block>), ArchiveError> {
+    if header.hashes.size == 0 && header.het.at > header.base {
+        let (names, rows, blocks) = later::load(opening, reader, header)?;
+        return Ok((Names::Later(names), rows, blocks));
     }
-    let high_bytes = header.high.map_or(0, |_| header.blocks.size / ROW * 2);
-    if header.hashes.size + header.blocks.size + high_bytes > opening.limits.max_metadata_bytes {
-        return Err(ArchiveError::LimitExceeded("archive metadata bytes".into()));
-    }
+    let tables = [&header.hashes, &header.blocks, &header.high];
+    opening.metadata(tables.iter().map(|table| table.size).sum())?;
     let table = |reader: &mut BudgetReader, table: &Table, name: &[u8]| {
-        read(
-            opening,
-            reader,
-            table,
-            hash(name, Purpose::Key),
-            header.version,
-        )
+        let key = (!name.is_empty()).then(|| hash(name, Purpose::Key));
+        read(opening, reader, table, key, header.version)
     };
     let hashes = table(reader, &header.hashes, b"(hash table)")?;
     let blocks = table(reader, &header.blocks, b"(block table)")?;
-    let high = match header.high {
-        Some(at) => {
-            let at = at.saturating_add(header.base);
-            outside(reader, at, high_bytes)?;
-            let mut bytes = vec![0; high_bytes as usize];
-            reader.read_at(at, &mut bytes)?;
-            bytes
-        }
-        None => Vec::new(),
-    };
+    // Only this one is not encrypted.
+    let high = table(reader, &header.high, b"")?;
     let word = |row: &[u8], at: usize| {
         u32::from_le_bytes([row[at], row[at + 1], row[at + 2], row[at + 3]])
     };
@@ -262,10 +299,10 @@ pub(super) fn load(
         .filter(|row| blocks.get(row.block as usize).is_some_and(Block::exists))
         .collect();
     rows.sort_by_key(|row| row.block);
-    Ok((rows, blocks))
+    Ok((Names::Classic, rows, blocks))
 }
 
-fn outside(reader: &BudgetReader, at: u64, length: u64) -> Result<(), ArchiveError> {
+pub(super) fn outside(reader: &BudgetReader, at: u64, length: u64) -> Result<(), ArchiveError> {
     match at.checked_add(length) {
         Some(end) if end <= reader.len() => Ok(()),
         _ => Err(invalid("a table lies outside the file")),
@@ -277,20 +314,17 @@ fn read(
     opening: &Opening<'_>,
     reader: &mut BudgetReader,
     table: &Table,
-    key: u32,
+    key: Option<u32>,
     version: u16,
 ) -> Result<Vec<u8>, ArchiveError> {
     let stored = table.stored.min(table.size);
     outside(reader, table.at, stored)?;
     let mut bytes = vec![0; stored as usize];
     reader.read_at(table.at, &mut bytes)?;
-    if table
-        .md5
-        .is_some_and(|md5| <[u8; 16]>::from(Md5::digest(&bytes)) != md5)
-    {
-        return Err(invalid("the MD5 of a table does not match"));
+    table.check(&bytes)?;
+    if let Some(key) = key {
+        Cipher::new(key).decrypt(&mut bytes);
     }
-    Cipher::new(key).decrypt(&mut bytes);
     if stored < table.size {
         return codec::unpack(&bytes, table.size as usize, version, &mut || {
             opening.cancel.check()

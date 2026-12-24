@@ -10,7 +10,8 @@ opens these without another program and without running anything from them:
 - [RPG Maker](#rpg-maker) XP, VX and VX Ace
   ([#1030](https://github.com/stokaro/arcforge/issues/1030)),
 - [MPQ](#mpq), the archive of Blizzard's games, replays and maps
-  ([#1026](https://github.com/stokaro/arcforge/issues/1026)).
+  ([#1026](https://github.com/stokaro/arcforge/issues/1026),
+  [#1027](https://github.com/stokaro/arcforge/issues/1027)).
 
 The desktop and the CLI use the same read-only `engines-rs` provider. It works
 the same on macOS, Windows and Linux. ArcForge does not register file types for
@@ -131,15 +132,27 @@ archive, and Warcraft III maps, which have 512 bytes there.
   the name, the file is read. If not, ArcForge says so and does not try to find
   the key. Other programs can guess it from the start of known kinds of files.
 - **Compression.** Each sector of a file says how it is compressed: with zlib,
-  bzip2, PKWARE's library, a coding for runs of zeros, or several of them.
-- **Checks.** Version 4 has an MD5 of the header and of the tables, which are
-  compared. For the files only the lengths are compared, and Test says so.
+  bzip2, PKWARE's library, Huffman codes, a coding for runs of zeros, or several
+  of them, or with LZMA. Sounds can have ADPCM. That coding loses some of the
+  sound when the archive is made, so the file has the samples that a game plays.
+- **Tables.** Versions 3 and 4 can have two later tables, HET and BET, with the
+  classic ones or without them. ArcForge uses them when they are alone.
+- **Checks.** ArcForge compares each of these that an archive has:
+  - The CRC-32 and the MD5 of each file in `(attributes)`. Maps that were changed
+    later often have an `(attributes)` of other files. It is not used then, and
+    Info says so.
+  - The checksum of each sector. A sector can go without one.
+  - In version 4, the MD5 of the header, of the tables and of each part of the
+    stored data.
+
+  If a file has none of them, only its length is compared, and Test says so. The
+  signature of an archive is not checked.
 - **Not read:**
-  - Huffman, ADPCM and LZMA compression. A file with one of them is listed and
-    named.
   - Patches of World of Warcraft, which have only the changes to a file of
     another archive.
-  - Archives of version 3 or 4 that have only the later tables HET and BET.
+  - Warcraft III maps with tables that lie outside the file. Some programs that
+    protect maps write them so that only the game reads the map.
+  - Audio of the beta of StarCraft, which has a coding of its own.
   - CASC, which newer games use. It is a folder of files and another format.
 
 | Version | Checked with |
@@ -147,9 +160,19 @@ archive, and Warcraft III maps, which have 512 bytes there.
 | 1 | Files that StormLib wrote, and the archive of DevilutionX with 143 files |
 | 2 | Files that StormLib wrote, and a StarCraft II replay of 2010 |
 | 3 | A file that StormLib wrote |
-| 4 | A file that StormLib wrote, and a StarCraft II replay of 2016 |
+| 4 | Files that StormLib wrote, and a StarCraft II replay of 2016 |
 | Warcraft III maps | A test file only, which StormLib reads |
 | Files in several languages | A file that StormLib wrote |
+| Huffman, ADPCM and LZMA | Files that StormLib wrote |
+| HET and BET alone | A file of StormLib without the classic tables, which StormLib reads |
+| Compressed tables | Test files only, which StormLib reads |
+| Checksums of sectors | Files that StormLib wrote |
+| `(attributes)` | Files that StormLib wrote, and both replays |
+| MD5 of the stored data | Files that StormLib wrote, and the replay of 2016 |
+
+The reader follows the sources of StormLib under the MIT license, and the
+decoders of Huffman codes and ADPCM are ported from there. The
+[inventory](reference/stormlib.md) lists what was taken.
 
 ## Limits
 
