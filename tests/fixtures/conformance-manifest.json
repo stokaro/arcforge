@@ -6130,14 +6130,7 @@
     {"id": "tar-ustar/ustar.tar/rewrite", "provider": "tar-rs", "format": "tar-ustar", "operation": "rewrite", "fixture": "tar-ustar/ustar.tar", "readers": ["python:tarfile"]},
     {"id": "tar-pax/pax.tar/rewrite", "provider": "tar-rs", "format": "tar-pax", "operation": "rewrite", "fixture": "tar-pax/pax.tar", "readers": ["python:tarfile"]},
     {"id": "tar-gnu/gnu.tar/rewrite", "provider": "tar-rs", "format": "tar-gnu", "operation": "rewrite", "fixture": "tar-gnu/gnu.tar", "readers": ["python:tarfile"]},
-    {
-      "id": "asar/app/rewrite",
-      "provider": "asar-rs",
-      "format": "asar",
-      "operation": "rewrite",
-      "fixture": "asar/app",
-      "readers": ["python:asar"]
-    },
+    {"id": "asar/app/rewrite", "provider": "asar-rs", "format": "asar", "operation": "rewrite", "fixture": "asar/app", "readers": ["python:asar"]},
     {
       "id": "gzip/manifest-inputs/create",
       "provider": "stream-rs",
