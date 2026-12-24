@@ -41,9 +41,10 @@ class Repeated:
             part += piece
         return part
 
-with tarfile.open(folder / "Expedition.tar.gz", "w:gz", compresslevel=1) as archive:
+# One XZ block has to be decoded from its start for the last file.
+with tarfile.open(folder / "Expedition.tar.xz", "w:xz", preset=0) as archive:
     for name, size, data in [("Contents.txt", 9, io.BytesIO(b"One page\n")),
-                             ("Recording.wav", 768 << 20, Repeated()),
+                             ("Recording.wav", 512 << 20, Repeated()),
                              ("Field notes.txt", len(late), io.BytesIO(late))]:
         item = tarfile.TarInfo(name)
         item.size = size
@@ -145,8 +146,8 @@ try {
     Stop-ArcForge
     $report.removal = $clock.Elapsed.TotalSeconds
 
-    Start-ArcForge (Join-Path $work 'Expedition.tar.gz')
-    $path = Join-Path $root 'Expedition.tar.gz'
+    Start-ArcForge (Join-Path $work 'Expedition.tar.xz')
+    $path = Join-Path $root 'Expedition.tar.xz'
     for ($n = 0; $n -lt 240 -and -not (Find-View $path); $n++) { Start-Sleep -Milliseconds 500 }
     $explorer = Wait-Explorer $path
     Set-Frame $explorer

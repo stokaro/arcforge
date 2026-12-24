@@ -238,10 +238,14 @@ def check_busy(helper, source):
 
 
 def make_solid(path, late):
-    """A late file behind so much data that reaching it takes a while."""
+    """A late file behind so much data that reaching it takes a while.
+
+    Python writes one XZ block. ArcForge can only start at its beginning,
+    while it jumps over most of a gzip stream.
+    """
     block = random.Random(910).randbytes(1 << 19).hex().encode()
-    with tarfile.open(path, "w:gz", compresslevel=1) as archive:
-        for name, size in [("Early.txt", 5), ("Large.bin", 512 << 20), ("Late.txt", len(late))]:
+    with tarfile.open(path, "w:xz", preset=0) as archive:
+        for name, size in [("Early.txt", 5), ("Large.bin", 256 << 20), ("Late.txt", len(late))]:
             item = tarfile.TarInfo(name)
             item.size = size
             data = {"Early.txt": b"early", "Late.txt": late}.get(name)
@@ -300,7 +304,7 @@ def cancel_read(path):
 
 
 def check_requests(helper):
-    source, late = Path("Solid.tar.gz"), b"behind half a gigabyte\n"
+    source, late = Path("Solid.tar.xz"), b"behind a large file\n"
     make_solid(source, late)
     identifier, view = helper.open(source)
     cancel_read(view / "Late.txt")

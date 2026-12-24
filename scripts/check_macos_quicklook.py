@@ -82,7 +82,7 @@ close was logged but does not require it.
 `cargo run -p arcforge-quicklook-macos --features render-scenes --example
 render_scenes`.
 
-Python 3.9 or later; no third-party modules.
+Python 3.8 or later, as macOS 12 has it; no third-party modules.
 """
 
 from __future__ import annotations
@@ -237,7 +237,7 @@ def write_fixtures(directory: Path, cli: Path) -> None:
         )
         noise = scratch / "Noise"
         noise.mkdir()
-        (noise / "noise.bin").write_bytes(random.Random(7).randbytes(300_000))
+        (noise / "noise.bin").write_bytes(random.Random(7).getrandbits(300_000 * 8).to_bytes(300_000, "little"))
         run(
             cli, "create", "--level", "0", "--volume-size", "100k", "--",
             directory / "Volumes.rar", noise,
