@@ -1,21 +1,29 @@
 //! Ask how to open a file in the archive that belongs to another program and
 //! is an archive itself, such as an Android app (#1057).
 //!
-//! A double-click copies the file for its program, as for any other file.
-//! The worker looks at that copy first, because the contents decide and not
-//! the name. A file that is no archive goes to its program at once. For an
-//! archive, the window asks each time; nothing is remembered. The program
-//! gets the same copy, or the archive opens from it.
+//! The contents decide and not the name, so the worker looks at them first.
+//! A file that the archive has in one piece is read where it is, and copied
+//! only when a program gets it. Any other file is copied for its program, as
+//! for every file, and the worker looks at that copy. A file that is no
+//! archive goes to its program at once. For an archive, the window asks each
+//! time; nothing is remembered. The program gets the copy that was looked
+//! at, or the archive opens from it.
+//!
+//! A partition or a volume of a disk image is no file that somebody packed.
+//! It opens in the window without a question.
 
 use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::task::{Context as TaskContext, Poll, Waker};
 
-use arcforge_core::archive::nesting::{FileContents, NestedEntry, NestedOffer, plain_archive_name};
+use arcforge_core::archive::nesting::{
+    FileContents, NestedEntry, NestedOffer, is_disk_part, plain_archive_name,
+};
 use arcforge_core::archive::source::{TraversalBudget, TraversalLimits};
 use arcforge_core::archive::temporary::TemporaryCopy;
 use arcforge_core::archive::{
-    ArchiveError, ArchiveLimits, CancellationToken, EntryId, builtin_registry, escape_display,
+    ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryId, builtin_registry,
+    escape_display,
 };
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
@@ -25,7 +33,7 @@ use super::lifecycle::{
     present_alert,
 };
 use super::new_archive::platform_case;
-use super::open_file::{Handoff, opens_as_program};
+use super::open_file::{Handoff, OpeningFile, opens_as_program};
 use super::open_with::{Application, Applications};
 use super::{Appearance, ArchiveWorkspace, PickerRepaint, bounded_display};
 
@@ -40,13 +48,21 @@ pub(super) enum DoubleClick {
     Look,
 }
 
-/// How the worker looks at a copy before its program gets it.
+/// The program that opens a file, when the system can name it.
+type Program = Option<(Application, SharedApplications)>;
+
+/// How the worker looks at a file before its program gets it.
 pub(super) struct Look {
     /// The programs of the system, when the shell has them.
-    pub applications: Option<Arc<dyn Applications>>,
+    applications: Option<Arc<dyn Applications>>,
     /// The name belongs to a format this build opens, so the window opens
     /// the file, and says what is wrong with it, when no program does.
-    pub listed: bool,
+    listed: bool,
+    /// The entry is a part of a disk image.
+    disk_part: bool,
+    /// The program for the file, once the system was asked. None inside
+    /// when only ArcForge opens it.
+    program: OnceLock<Option<Program>>,
 }
 
 /// What the worker found.
@@ -58,7 +74,7 @@ pub(super) enum Found {
     Window,
     /// The user chooses between the window and this program, or the one the
     /// system starts when it cannot name it.
-    Choice(Option<(Application, SharedApplications)>),
+    Choice(Program),
 }
 
 /// The provider an application came from, which also starts it.
@@ -72,10 +88,36 @@ impl std::fmt::Debug for SharedApplications {
 }
 
 impl Look {
-    /// Decide by the contents of the copy at `path`. Blocking.
+    /// Decide without a copy how `entry`, called `name`, opens. None when
+    /// its contents cannot be read in the archive. Blocking.
+    pub(super) fn before_a_copy(
+        &self,
+        parent: &ArchiveSnapshot,
+        entry: EntryId,
+        name: &str,
+        cancel: &CancellationToken,
+    ) -> Result<Option<Found>, ArchiveError> {
+        // With no program for the type, the copy would be for nobody.
+        if self.listed && self.program(name).is_none() {
+            return Ok(Some(Found::Window));
+        }
+        let budget = TraversalBudget::new(TraversalLimits::default(), cancel);
+        let limits = ArchiveLimits::user_started();
+        match builtin_registry().detect_entry(parent, entry, &budget, &limits) {
+            Ok(Some(detection)) => Ok(Some(self.decide(FileContents::of(&detection), name))),
+            Ok(None) => Ok(None),
+            Err(error @ (ArchiveError::Cancelled | ArchiveError::SourceChanged)) => Err(error),
+            // The copy reads the whole entry and says what is wrong with it.
+            Err(_) => Ok(None),
+        }
+    }
+
+    /// Decide by the contents of the copy at `path` of the entry `name`.
+    /// Blocking.
     pub(super) fn at(
         &self,
         path: &Path,
+        name: &str,
         cancel: &CancellationToken,
     ) -> Result<Found, ArchiveError> {
         // The same detection, and the same limits, as the open that would
@@ -87,25 +129,37 @@ impl Look {
                 Err(ArchiveError::Cancelled) => return Err(ArchiveError::Cancelled),
                 Err(_) => FileContents::Other,
             };
-        if contents == FileContents::Other && !self.listed {
-            return Ok(Found::Program);
+        Ok(self.decide(contents, name))
+    }
+
+    fn decide(&self, contents: FileContents, name: &str) -> Found {
+        match contents {
+            FileContents::Other if !self.listed => Found::Program,
+            FileContents::Archive if self.disk_part => Found::Window,
+            _ => match self.program(name) {
+                None => Found::Window,
+                Some(program) if contents == FileContents::Archive => {
+                    Found::Choice(program.clone())
+                }
+                Some(_) => Found::Program,
+            },
         }
-        let program = match &self.applications {
-            Some(applications) => {
-                let name = path.file_name().unwrap_or_default().to_string_lossy();
-                // A system that cannot list its programs may still have one.
-                applications
-                    .list(&name, None)
-                    .map(|list| other_program(applications, list))
-                    .unwrap_or(Some(None))
-            }
-            None => Some(None),
+    }
+
+    /// The program of the system for the entry `name`, asked for once.
+    fn program(&self, name: &str) -> Option<&Program> {
+        let find = || {
+            let Some(applications) = &self.applications else {
+                return Some(None);
+            };
+            let name = name.rsplit('/').next().unwrap_or(name);
+            // A system that cannot list its programs may still have one.
+            applications
+                .list(name, None)
+                .map(|list| other_program(applications, list))
+                .unwrap_or(Some(None))
         };
-        Ok(match program {
-            None => Found::Window,
-            Some(program) if contents == FileContents::Archive => Found::Choice(program),
-            Some(_) => Found::Program,
-        })
+        self.program.get_or_init(find).as_ref()
     }
 }
 
@@ -115,7 +169,7 @@ impl Look {
 fn other_program(
     applications: &Arc<dyn Applications>,
     mut list: Vec<Application>,
-) -> Option<Option<(Application, SharedApplications)>> {
+) -> Option<Program> {
     let index = list
         .iter()
         .position(|application| application.default)
@@ -146,7 +200,10 @@ impl HeldCopy {
 /// A file that was looked at, until it opens here or its question is
 /// answered.
 pub(super) struct OpenChoice {
-    copy: TemporaryCopy,
+    entry: NestedEntry,
+    /// The copy that was looked at. None when the archive has the contents
+    /// where they can be read.
+    copy: Option<TemporaryCopy>,
     found: Found,
     /// The document the file is in.
     generation: u64,
@@ -213,9 +270,13 @@ impl ArchiveWorkspace {
             return DoubleClick::Program;
         }
         let listed = self.offer_by_name(&document.snapshot, entry) == NestedOffer::ByName;
-        // ArcForge gives no program to another one, so there is nothing to
-        // choose between.
-        if listed && (plain_archive_name(name) || opens_as_program(Path::new(name))) {
+        // ArcForge gives no program to another one, and a partition is no
+        // file for another app, so there is nothing to choose between.
+        if listed
+            && (plain_archive_name(name)
+                || opens_as_program(Path::new(name))
+                || is_disk_part(&document.snapshot, entry))
+        {
             return DoubleClick::Window;
         }
         // An archive that cannot open here now, such as one in an archive
@@ -237,15 +298,30 @@ impl ArchiveWorkspace {
         Some(Handoff::Look(Look {
             applications: self.open_with.as_ref().map(|open| open.provider.clone()),
             listed: self.offer_by_name(&document.snapshot, entry) == NestedOffer::ByName,
+            disk_part: is_disk_part(&document.snapshot, entry),
+            program: OnceLock::new(),
         }))
     }
 
-    /// The worker looked at `copy`, which its program does not get as it is.
+    /// The worker looked at `entry`, which its program does not get at once.
     /// The next frame opens it here, or asks.
-    pub(super) fn copy_looked_at(&mut self, copy: TemporaryCopy, found: Found) {
-        self.status = format!("Choose how to open “{}”.", copy_name(&copy));
+    pub(super) fn file_looked_at(
+        &mut self,
+        entry: EntryId,
+        copy: Option<TemporaryCopy>,
+        found: Found,
+    ) {
+        let Some(entry) = self
+            .document
+            .as_ref()
+            .and_then(|document| NestedEntry::new(&document.snapshot, entry, None))
+        else {
+            return;
+        };
+        self.status = format!("Choose how to open “{}”.", entry_name(&entry));
         self.error = None;
         self.open_choice = Some(OpenChoice {
+            entry,
             copy,
             found,
             generation: self.generation,
@@ -254,35 +330,47 @@ impl ArchiveWorkspace {
         });
     }
 
-    /// Open the file that `copy` was made of as an archive in this window.
-    fn open_copy_as_archive(&mut self, copy: TemporaryCopy, context: &egui::Context) {
+    /// Open the file as an archive in this window: from the copy that was
+    /// looked at, or as Open Archive does.
+    fn open_choice_here(&mut self, choice: OpenChoice, context: &egui::Context) {
         let Some(document) = self.document.clone() else {
             return;
         };
-        let Some(entry) = NestedEntry::new(&document.snapshot, copy.entry(), None) else {
-            return;
-        };
-        self.submit_nested_copy(document, entry, copy, context);
+        match choice.copy {
+            Some(copy) => self.submit_nested_copy(document, choice.entry, copy, context),
+            None => self.submit_nested_open(document, choice.entry, None, None, context),
+        }
     }
 
-    fn open_copy_in(
+    /// Give the file to `program`: the copy that was looked at, or one that
+    /// is made now.
+    fn open_choice_in(
         &mut self,
-        copy: TemporaryCopy,
-        program: Option<(Application, SharedApplications)>,
+        entry: &NestedEntry,
+        copy: Option<TemporaryCopy>,
+        program: Program,
         context: &egui::Context,
     ) {
-        let (handoff, status) = match program {
+        let (handoff, app) = match program {
             Some((application, applications)) => {
-                let status = format!(
-                    "Opening the file in {}…",
-                    bounded_display(&application.name)
-                );
-                (Handoff::Application(applications.0, application), status)
+                let app = bounded_display(&application.name);
+                (Handoff::Application(applications.0, application), app)
             }
-            None => (
-                Handoff::DefaultApp,
-                "Opening the file in the default app…".to_owned(),
-            ),
+            None => (Handoff::DefaultApp, "the default app".to_owned()),
+        };
+        let Some(copy) = copy else {
+            let Some(document) = self.document.clone() else {
+                return;
+            };
+            let status = format!("Preparing a temporary copy for {app}…");
+            self.submit_open_file(
+                document,
+                entry.entry_id,
+                Arc::new(handoff),
+                &status,
+                context,
+            );
+            return;
         };
         self.submit(
             Task::HandOver {
@@ -290,11 +378,14 @@ impl ArchiveWorkspace {
                 handoff,
             },
             true,
-            &status,
+            &format!("Opening the file in {app}…"),
             context,
         );
         if self.current.is_some() {
-            self.opening_file = Some(false);
+            self.opening_file = Some(OpeningFile {
+                stopped: false,
+                again: None,
+            });
         }
     }
 
@@ -306,10 +397,10 @@ impl ArchiveWorkspace {
         let Some(choice) = &mut self.open_choice else {
             return;
         };
-        let name = copy_name(&choice.copy);
+        let name = entry_name(&choice.entry);
         let Found::Choice(program) = &choice.found else {
             if let Some(choice) = self.open_choice.take().filter(|it| self.shows(it)) {
-                self.open_copy_as_archive(choice.copy, context);
+                self.open_choice_here(choice, context);
             }
             return;
         };
@@ -344,17 +435,19 @@ impl ArchiveWorkspace {
         if !self.shows(&choice) {
             return;
         }
-        match (answer, choice.found) {
-            (NativeAlertAnswer::Action(0), _) => self.open_copy_as_archive(choice.copy, context),
-            (NativeAlertAnswer::Action(1), Found::Choice(program)) => {
-                self.open_copy_in(choice.copy, program, context);
+        match answer {
+            NativeAlertAnswer::Action(0) => self.open_choice_here(choice, context),
+            NativeAlertAnswer::Action(1) => {
+                if let Found::Choice(program) = choice.found {
+                    self.open_choice_in(&choice.entry, choice.copy, program, context);
+                }
             }
-            (NativeAlertAnswer::Unavailable(reason), _) => {
+            NativeAlertAnswer::Unavailable(reason) => {
                 self.error = Some(escape_display(&format!(
                     "Could not ask how to open the file. {reason}"
                 )));
             }
-            (NativeAlertAnswer::Action(_) | NativeAlertAnswer::Cancel, _) => {}
+            NativeAlertAnswer::Action(_) | NativeAlertAnswer::Cancel => {}
         }
     }
 
@@ -372,7 +465,7 @@ impl ArchiveWorkspace {
             .as_ref()
             .map(|(application, _)| application.name.as_str());
         Some(choice_alert(
-            &copy_name(&choice.copy),
+            &entry_name(&choice.entry),
             program,
             self.appearance,
         ))
@@ -384,6 +477,6 @@ impl ArchiveWorkspace {
     }
 }
 
-fn copy_name(copy: &TemporaryCopy) -> String {
-    super::archive_label(copy.path())
+fn entry_name(entry: &NestedEntry) -> String {
+    bounded_display(entry.file_name())
 }

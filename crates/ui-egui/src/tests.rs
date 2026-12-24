@@ -7450,8 +7450,9 @@ fn a_temporary_open_copy_of_a_downloaded_archive_keeps_the_download_mark() {
     }
     let document = fixture.document();
     let session = ArchiveWorkspace::default().temporary.session().unwrap();
-    let copy = open_file::prepare(
+    let copy = open_file::prepare_in(
         &session,
+        session.reserve(),
         &document.snapshot,
         0,
         Default::default(),
@@ -7475,8 +7476,9 @@ fn temporary_open_copies_one_exact_file_and_keeps_its_bytes_for_the_session() {
     let document = fixture.document();
     let mut workspace = ArchiveWorkspace::default();
     let session = workspace.temporary.session().unwrap();
-    let copy = open_file::prepare(
+    let copy = open_file::prepare_in(
         &session,
+        session.reserve(),
         &document.snapshot,
         1,
         Default::default(),
@@ -7528,8 +7530,9 @@ fn temporary_open_rejects_unsafe_names_cancelled_work_and_corrupt_payloads() {
     let cancel = CancellationToken::new();
     let session = ArchiveWorkspace::default().temporary.session().unwrap();
     let prepare = |id| {
-        open_file::prepare(
+        open_file::prepare_in(
             &session,
+            session.reserve(),
             &document.snapshot,
             id,
             Default::default(),

@@ -508,12 +508,37 @@ Decided on 2026-12-24. A double-click on an Android app or a disk image
 inside an archive either gave the file to its app or opened it in the
 window, by its name alone. Both are right for some users, so ArcForge asks.
 
-- **The contents decide.** The worker makes the temporary copy that the app
-  would get and runs the detection of an open on it. This replaces the
-  first-bytes peek that the first slice left out: a peek at a ZIP does not
-  tell a document from an archive, and the copy is needed for most answers.
-  An open as an archive reads that copy and does not decode the entry
-  again. For a moment both copies are on the disk.
+- **The contents decide.** The worker runs the detection of an open on the
+  file. This replaces the first-bytes peek that the first slice left out: a
+  peek at a ZIP does not tell a document from an archive.
+- **A copy only when it is needed.** `ProviderRegistry::detect_entry` reads
+  a file where it is when the archive has it in one piece: stored in a ZIP
+  or a plain TAR, or in one extent of a file system. The copy is made after
+  the answer, and only for the app; Open as Archive then does what the row
+  menu's command does. The first version copied every file before it asked,
+  which wrote a 256 MiB partition to the disk for nothing and refused a
+  large one for lack of space. No checksum is compared during the look,
+  because the open or the copy that follows compares it.
+- **Otherwise the copy is looked at.** A compressed or encrypted file has to
+  be decoded, so the worker makes the temporary copy that the app would get.
+  An open as an archive reads that copy and does not decode the entry again.
+  For a moment both copies are on the disk. The worker asks the system for
+  the app first: a type of ours that no app opens goes to the window without
+  a copy for nobody.
+- **A partition is no file of another app.** The entries of a partition
+  table, a virtual disk, a DMG and a disc image's track list describe parts
+  of the disk. Nobody packed them, and an app would get a copy of a whole
+  partition. They open in the window, in place, as they did before.
+- **The copy takes the memory of the archive.** It is decoded with the
+  memory that the user agreed to for the open archive. A copy that needs
+  more stops before it writes anything, the memory alert asks, and the same
+  open goes on after Continue. This holds for a file that only goes to its
+  app as well.
+- **The download mark matters for the app only.** A volume that keeps no
+  marks makes a copy that no app may get. The refusal comes when an app
+  would get the file. An archive in such a copy opens in the window without
+  a question, since the app is no choice, and the archive keeps the mark of
+  the file it came from or warns that it cannot.
 - **A list of plain archives, not the list of formats.** The formats that
   ArcForge opens include disk images, packages and mail, which other apps
   own. `nesting::PLAIN_ARCHIVES` names the types that are only archives.
@@ -530,7 +555,7 @@ window, by its name alone. Both are right for some users, so ArcForge asks.
   When the system cannot list its apps, the button is Open in Default App.
   An empty list, or ArcForge as the default, leaves nothing to ask.
 - **Return opens the archive.** That answer starts no other program. Escape
-  is Cancel, which removes the copy.
+  is Cancel, which leaves no copy.
 - **Nothing for files that run code.** ArcForge refuses to give them to
   another app, so there is no choice. A `.msi` or `.chm` file opens in the
   window as before, and an `.exe` file is refused as before.

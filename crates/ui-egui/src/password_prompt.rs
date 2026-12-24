@@ -383,7 +383,7 @@ pub(super) enum Resume {
     PrepareSystemPdf(EntryId),
     OpenFile {
         entry: EntryId,
-        handoff: super::open_file::Handoff,
+        handoff: Arc<super::open_file::Handoff>,
         status: String,
     },
     Extract,

@@ -280,12 +280,23 @@ ArcForge reads. A double-click on such a file asks "How do you want to open
 - **Open as Archive** shows its files in this window. Return chooses it.
 - **Open in** the app, by its name, gives that app a temporary copy. When
   the system does not tell the name, the button is **Open in Default App**.
-- **Cancel**, or Escape, opens nothing and removes the copy.
+- **Cancel**, or Escape, opens nothing and leaves no copy.
 
 ArcForge asks each time and remembers nothing. No app starts before the
-answer. The contents decide, not the name: ArcForge looks at the temporary
-copy that the app would get anyway, and a file that is no archive opens in
-its app without a question. There is no question for
+answer. The contents decide, not the name, and a file that is no archive
+opens in its app without a question.
+
+ArcForge looks at the contents where they are when the archive has the file
+in one piece: a file without compression in a ZIP or a plain TAR, and most
+files in a disc or disk image. It makes a temporary copy of such a file only
+when an app gets it. Any other file has to be decoded first, so ArcForge
+looks at the temporary copy that the app would get. A copy that needs more
+memory than is available asks for it, as an extraction does, and then goes
+on. When the temporary folder cannot keep the
+[download mark](#downloaded-from-the-internet-mark) of a downloaded archive,
+no app gets the file; an archive in it still opens in the window.
+
+There is no question for
 
 - plain archives: ZIP, 7z, RAR, TAR and its compressed forms, single
   compressed files such as `.gz` and `.xz`, LHA, ARJ, StuffIt, cabinets, WIM,
@@ -296,7 +307,9 @@ its app without a question. There is no question for
   a single compressed file under another name, such as `.svgz`. ArcForge can
   list their parts, but they are not archives. They open in their app
 - a file that no other app opens, or whose app is ArcForge. It opens in the
-  window
+  window. ArcForge asks the system for the app before it makes a copy
+- a partition or a volume of a disk image, a snapshot, or a track of a disc
+  image. Nobody packed it as a file, so it opens in the window, where it is
 - a file in an archive with staged changes. An archive inside opens from the
   saved file only, so the file goes to its app
 
@@ -2926,7 +2939,7 @@ output. Both ordinary ZIPs and recovered listings use this check. [#253](https:/
 
 A destination that cannot store the mark (FAT or exFAT, or a share without extended attributes or streams) does not stop the extraction. The report then has `download_mark: "not_stored"` and a warning, the CLI prints it on a `Warning:` line, and the desktop shows it in the extraction report and the status bar. Otherwise `download_mark` is `kept` for a marked source and `absent` for an unmarked one. On macOS any other failure to set the attribute fails the extraction, with the output written so far retained as for other failures.
 
-Opening an entry in the default app uses the same extraction, so the temporary copy of a marked archive's file is marked too. If the temporary directory cannot store the mark, ArcForge does not hand the file over and asks you to extract it instead.
+Opening an entry in the default app uses the same extraction, so the temporary copy of a marked archive's file is marked too. If the temporary directory cannot store the mark, ArcForge does not hand the file over and asks you to extract it instead. An archive in the archive still opens in the window.
 
 **Settings > Extracting > Leave out the download mark** extracts without the mark, for archives you trust, and `afc extract --leave-out-download-mark` does the same for one extraction. The report then has `download_mark: "left_out"`. The setting does not apply to the copies ArcForge opens in another application: they keep the mark.
 

@@ -69,6 +69,17 @@ impl Desk {
         Self::with(fixture, list, answers)
     }
 
+    /// [`Self::new`] with entries that have to be decoded.
+    fn compressed(
+        entries: &[(&str, Vec<u8>)],
+        list: Result<Vec<Application>, String>,
+        answers: &[NativeAlertAnswer],
+    ) -> Self {
+        let fixture = Fixture::new(b"unused.txt");
+        fs::write(&fixture.path, compressed_zip(entries)).unwrap();
+        Self::with(fixture, list, answers)
+    }
+
     fn with(
         fixture: Fixture,
         list: Result<Vec<Application>, String>,
@@ -109,14 +120,21 @@ impl Desk {
 
     /// Run what was started until nothing is left to do.
     fn settle(&mut self) {
+        self.settle_with(|_| {});
+    }
+
+    /// [`Self::settle`], calling `step` after each job.
+    fn settle_with(&mut self, mut step: impl FnMut(&mut Self)) {
         for _ in 0..16 {
             finish_job(&mut self.workspace);
+            step(self);
             self.workspace
                 .service_native_picker(&NoNativeParent, &self.context);
             if self.workspace.current.is_none()
                 && self.workspace.password_prompt.is_none()
                 && self.workspace.resume_after_unlock.is_none()
                 && self.workspace.open_choice.is_none()
+                && !self.workspace.memory_prompt_on_screen()
             {
                 return;
             }
@@ -128,6 +146,16 @@ impl Desk {
         let entry = self.entry(name);
         self.workspace.open_file(entry, &self.context);
         self.settle();
+    }
+
+    /// Double-click `name` and count the copies for other programs after
+    /// each job, up to the end.
+    fn copies_while_opening(&mut self, name: &str) -> Vec<usize> {
+        let entry = self.entry(name);
+        self.workspace.open_file(entry, &self.context);
+        let mut counts = Vec::new();
+        self.settle_with(|desk| counts.push(desk.copies(name).len()));
+        counts
     }
 
     fn asked(&self) -> usize {
@@ -189,8 +217,8 @@ const PROGRAM: NativeAlertAnswer = NativeAlertAnswer::Action(1);
 #[test]
 fn an_archive_of_another_program_is_asked_about_and_opens_here() {
     let name = "ask-window.xapk";
-    let mut desk = Desk::new(
-        &[(name.as_bytes(), &inner())],
+    let mut desk = Desk::compressed(
+        &[(name, inner())],
         Ok(vec![program("Player", false), program("Emulator", true)]),
         &[ARCHIVE],
     );
@@ -234,8 +262,8 @@ fn an_archive_of_another_program_is_asked_about_and_opens_here() {
 #[test]
 fn the_program_gets_the_copy_that_was_looked_at() {
     let name = "ask-program.xapk";
-    let mut desk = Desk::new(
-        &[(name.as_bytes(), &inner())],
+    let mut desk = Desk::compressed(
+        &[(name, inner())],
         Ok(vec![program("Emulator", true)]),
         &[PROGRAM],
     );
@@ -258,8 +286,8 @@ fn the_program_gets_the_copy_that_was_looked_at() {
 #[test]
 fn cancel_opens_nothing_and_the_next_double_click_asks_again() {
     let name = "ask-again.xapk";
-    let mut desk = Desk::new(
-        &[(name.as_bytes(), &inner())],
+    let mut desk = Desk::compressed(
+        &[(name, inner())],
         Ok(vec![program("Emulator", true)]),
         &[NativeAlertAnswer::Cancel, PROGRAM, ARCHIVE],
     );
@@ -473,8 +501,8 @@ fn with_staged_changes_the_program_opens_the_file() {
 #[test]
 fn a_question_ends_with_the_archive_it_is_about() {
     let name = "ask-stale.xapk";
-    let mut desk = Desk::new(
-        &[(name.as_bytes(), &inner())],
+    let mut desk = Desk::compressed(
+        &[(name, inner())],
         Ok(vec![program("Emulator", true)]),
         &[PROGRAM],
     );
@@ -553,4 +581,286 @@ fn an_encrypted_file_asks_for_the_password_once() {
             desk.workspace.error
         );
     }
+}
+
+fn unpacked(bytes: &[u8]) -> Vec<u8> {
+    let mut output = Vec::new();
+    std::io::copy(&mut flate2::read::GzDecoder::new(bytes), &mut output).unwrap();
+    output
+}
+
+/// A partition or a volume of a disk image is no file that somebody packed.
+/// It opens here where it is, whatever app takes disk images, and nothing
+/// of it is copied.
+#[test]
+fn a_partition_opens_here_without_a_question_or_a_copy() {
+    let fixture = Fixture::new(b"unused.txt");
+    let disk = include_bytes!("../../../../tests/fixtures/disk/qcow2-v2.img.gz");
+    fs::write(&fixture.path, unpacked(disk)).unwrap();
+    let mut desk = Desk::with(fixture, Ok(vec![program("Disk Tool", true)]), &[]);
+    for (depth, name) in ["Logical disk.img", "Partition 1.img"].iter().enumerate() {
+        let copies = desk.copies_while_opening(name);
+        assert!(copies.iter().all(|&count| count == 0), "{name}: {copies:?}");
+        assert_eq!(
+            (desk.asked(), desk.depth()),
+            (0, depth + 1),
+            "{name}: {:?}",
+            desk.workspace.error
+        );
+    }
+    let private = arcforge_core::archive::temporary::process_session().unwrap();
+    for name in ["Logical disk.img", "Partition 1.img"] {
+        assert!(files_named(private.path(), name).is_empty(), "{name}");
+    }
+    assert!(desk.opened().is_empty());
+}
+
+/// A plain TAR with the file `name`.
+fn tar_with(name: &str, bytes: &[u8]) -> Vec<u8> {
+    let mut header = [0_u8; 512];
+    header[..name.len()].copy_from_slice(name.as_bytes());
+    header[100..108].copy_from_slice(b"0000644\0");
+    header[108..116].copy_from_slice(b"0000000\0");
+    header[116..124].copy_from_slice(b"0000000\0");
+    header[124..136].copy_from_slice(format!("{:011o}\0", bytes.len()).as_bytes());
+    header[136..148].copy_from_slice(b"00000000000\0");
+    header[148..156].fill(b' ');
+    header[156] = b'0';
+    header[257..265].copy_from_slice(b"ustar\x0000");
+    let sum: u32 = header.iter().map(|&byte| u32::from(byte)).sum();
+    header[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+    let mut tar = header.to_vec();
+    tar.extend_from_slice(bytes);
+    tar.resize(tar.len().next_multiple_of(512) + 1024, 0);
+    tar
+}
+
+/// A disk image that is stored without compression is looked at where it
+/// is. It is copied once, for the app the user chose.
+#[test]
+fn a_stored_image_is_copied_after_the_answer_only() {
+    let image = unpacked(include_bytes!(
+        "../../../../tests/fixtures/disk/optical-plain.iso.gz"
+    ));
+    for (name, tar) in [("stored-1057.iso", false), ("stored-tar-1057.iso", true)] {
+        let archive = if tar {
+            tar_with(name, &image)
+        } else {
+            stored_zip_entries(&[(name.as_bytes(), &image)])
+        };
+        for answer in [ARCHIVE, PROGRAM, NativeAlertAnswer::Cancel] {
+            let fixture = Fixture::new(b"unused.txt");
+            fs::write(&fixture.path, &archive).unwrap();
+            let mut desk = Desk::with(
+                fixture,
+                Ok(vec![program("Disk Tool", true)]),
+                std::slice::from_ref(&answer),
+            );
+            let entry = desk.entry(name);
+            desk.workspace.open_file(entry, &desk.context);
+            finish_job(&mut desk.workspace);
+            assert!(
+                desk.workspace.open_choice.is_some(),
+                "{name}: {:?}",
+                desk.workspace.error
+            );
+            assert!(desk.copies(name).is_empty(), "{:?}", desk.copies(name));
+            let private = arcforge_core::archive::temporary::process_session().unwrap();
+            assert!(files_named(private.path(), name).is_empty());
+
+            desk.settle();
+            let (opened, depth) = match answer {
+                ARCHIVE => (vec![], 1),
+                PROGRAM => (vec![("Disk Tool".to_owned(), image.clone())], 0),
+                _ => (vec![], 0),
+            };
+            assert_eq!(desk.asked(), 1);
+            assert_eq!(desk.depth(), depth, "{name}: {:?}", desk.workspace.error);
+            assert_eq!(desk.copies(name).len(), opened.len());
+            assert!(desk.opened() == opened, "{name}: {answer:?}");
+        }
+    }
+}
+
+/// ArcForge asks the system for an app before it makes a copy, so a type
+/// that only ArcForge opens is not copied for nobody.
+#[test]
+fn no_copy_is_made_for_a_type_that_no_program_opens() {
+    let name = "nobody-1057.iso";
+    for list in [vec![], vec![program("ArcForge", true)]] {
+        let mut desk = Desk::compressed(&[(name, inner())], Ok(list), &[]);
+        let copies = desk.copies_while_opening(name);
+        assert!(copies.iter().all(|&count| count == 0), "{copies:?}");
+        assert_eq!((desk.asked(), desk.depth()), (0, 1));
+    }
+}
+
+/// A ZIP with `entries`, each compressed.
+fn compressed_zip(entries: &[(&str, Vec<u8>)]) -> Vec<u8> {
+    use std::io::Write as _;
+    let folder = Fixture::new(b"unused.txt");
+    let inputs: Vec<PathBuf> = entries
+        .iter()
+        .map(|(name, bytes)| {
+            let path = folder.directory.join(name);
+            fs::File::create(&path).unwrap().write_all(bytes).unwrap();
+            path
+        })
+        .collect();
+    let output = folder.directory.join("compressed.zip");
+    let cancel = CancellationToken::new();
+    let limits = arcforge_core::archive::StreamLimits::user_started();
+    let inputs = arcforge_core::archive::plan_new_archive_inputs(
+        &inputs,
+        &arcforge_core::archive::InputLimits::from(&limits),
+        &cancel,
+    )
+    .unwrap();
+    arcforge_core::archive::create_archive(
+        &inputs,
+        &output,
+        &arcforge_core::archive::CreateOptions::default(),
+        &limits,
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    fs::read(&output).unwrap()
+}
+
+/// A copy that needs more memory than is available asks with the memory
+/// alert and goes on by itself, for a file that is looked at and for one
+/// that only goes to its app. What the user agreed to for the archive is
+/// not asked about again. The capture-only memory source stands in for a
+/// machine short of memory.
+#[cfg(feature = "native-capture")]
+#[test]
+fn a_copy_past_the_memory_available_asks_and_goes_on() {
+    use arcforge_core::archive::memory::capture_memory;
+    let _memory = super::hold_capture_memory();
+    // One raw block in a frame with a 512 MiB window and no content size:
+    // its decoder needs the whole window.
+    let wide = |bytes: &[u8]| {
+        let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, 0x00, 19 << 3];
+        frame.extend_from_slice(&(1 | (bytes.len() as u32) << 3).to_le_bytes()[..3]);
+        frame.extend_from_slice(bytes);
+        frame
+    };
+    for (name, bytes, choice) in [
+        ("wide-1057.xapk", inner(), true),
+        ("wide-1057.txt", b"notes".to_vec(), false),
+    ] {
+        let mut fixture = Fixture::new(b"unused.txt");
+        fixture.path = fixture.directory.join(format!("{name}.zst"));
+        fs::write(&fixture.path, wide(&bytes)).unwrap();
+        // The memory alert, then the question about the archive.
+        let answers = [NativeAlertAnswer::Action(0), PROGRAM, PROGRAM];
+        capture_memory::set(Some(64 << 30));
+        let mut desk = Desk::with(fixture, Ok(vec![program("Tool", true)]), &answers);
+        let document = desk.workspace.document.clone().unwrap();
+        capture_memory::set(Some(64 << 20));
+
+        let opened = |desk: &Desk| {
+            let mut copies = desk.system_opened(name);
+            copies.extend(desk.opened().into_iter().map(|(_, bytes)| bytes));
+            copies
+        };
+        desk.double_click(name);
+        let questions: Vec<String> = desk
+            .alerts
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|alert| alert.question.clone())
+            .collect();
+        assert_eq!(
+            questions.len(),
+            1 + usize::from(choice),
+            "{name}: {questions:?} {} {:?}",
+            desk.workspace.status,
+            desk.workspace.error
+        );
+        assert!(questions[0].contains("of memory"), "{questions:?}");
+        assert!(document.agreed_memory().is_some());
+        assert_eq!(opened(&desk), std::slice::from_ref(&bytes), "{name}");
+        assert!(desk.workspace.error.is_none(), "{:?}", desk.workspace.error);
+
+        desk.double_click(name);
+        assert_eq!(desk.asked(), 1 + 2 * usize::from(choice), "{name}");
+        assert_eq!(opened(&desk), [bytes.clone(), bytes]);
+    }
+}
+
+/// Cancel in the memory alert opens nothing, and no error stays behind.
+#[cfg(feature = "native-capture")]
+#[test]
+fn a_copy_the_user_gives_no_memory_to_is_not_made() {
+    use arcforge_core::archive::memory::capture_memory;
+    let _memory = super::hold_capture_memory();
+    let name = "wide-canceled-1057.txt";
+    let mut fixture = Fixture::new(b"unused.txt");
+    fixture.path = fixture.directory.join(format!("{name}.zst"));
+    let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, 0x00, 19 << 3];
+    frame.extend_from_slice(&(1_u32 | 5 << 3).to_le_bytes()[..3]);
+    frame.extend_from_slice(b"notes");
+    fs::write(&fixture.path, frame).unwrap();
+    capture_memory::set(Some(64 << 30));
+    let mut desk = Desk::with(fixture, Ok(vec![]), &[NativeAlertAnswer::Cancel]);
+    capture_memory::set(Some(64 << 20));
+    desk.double_click(name);
+    assert_eq!(desk.asked(), 1);
+    assert!(desk.system_opened(name).is_empty());
+    assert!(desk.copies(name).is_empty());
+    assert!(desk.workspace.error.is_none(), "{:?}", desk.workspace.error);
+    assert!(
+        desk.workspace.status.starts_with("Nothing was written"),
+        "{}",
+        desk.workspace.status
+    );
+}
+
+/// The temporary volume keeps no download mark, so no app may get the copy
+/// of a downloaded file. The window may still show it: an archive opens
+/// here at once, and any other file says why its app does not get it.
+#[test]
+fn a_copy_without_its_download_mark_opens_here_and_goes_to_no_program() {
+    let archive = "unmarked-1057.xapk";
+    let text = "unmarked-1057.txt";
+    let entries = [(archive, inner()), (text, b"notes".to_vec())];
+    let mut desk = Desk::compressed(&entries, Ok(vec![program("Tool", true)]), &[]);
+
+    desk.double_click(text);
+    let error = desk.workspace.error.clone().unwrap_or_default();
+    assert!(error.contains("downloaded-from-the-internet"), "{error}");
+    assert!(desk.system_opened(text).is_empty());
+    assert!(desk.copies(text).is_empty());
+
+    desk.double_click(archive);
+    assert_eq!(
+        (desk.asked(), desk.depth()),
+        (0, 1),
+        "{:?}",
+        desk.workspace.error
+    );
+    assert!(desk.opened().is_empty());
+    assert!(desk.copies(archive).is_empty());
+}
+
+/// A stored file is asked about before its copy exists, so the refusal
+/// comes with the choice of the app. The archive can still open here.
+#[test]
+fn a_program_chosen_for_a_file_without_its_download_mark_is_refused() {
+    let name = "unmarked-stored-1057.xapk";
+    let mut desk = Desk::new(
+        &[(name.as_bytes(), &inner())],
+        Ok(vec![program("Tool", true)]),
+        &[PROGRAM, ARCHIVE],
+    );
+    desk.double_click(name);
+    let error = desk.workspace.error.clone().unwrap_or_default();
+    assert!(error.contains("downloaded-from-the-internet"), "{error}");
+    assert_eq!((desk.opened().len(), desk.depth()), (0, 0));
+    assert!(desk.copies(name).is_empty());
+    desk.double_click(name);
+    assert_eq!((desk.asked(), desk.depth()), (2, 1));
 }

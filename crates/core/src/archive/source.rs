@@ -53,7 +53,7 @@ pub use detect::{Confidence, Detection, Interpretation, detect};
 pub use host_stream::{HostReader, HostStamp, HostStream};
 pub use nested::{
     LayerEntry, NestedOpenFailure, OpenRequest, SPLIT_CHOICE, SPLIT_PREFIX, Siblings,
-    SourceLayerInfo, SourceLocation, open_nested, open_nested_diagnosed,
+    SourceLayerInfo, SourceLocation, detect_entry, open_nested, open_nested_diagnosed,
 };
 #[cfg(test)]
 pub(in crate::archive) use nested::{OpenHookGuard, on_open_for_tests};
@@ -627,6 +627,15 @@ impl SourceSlice {
 
     pub fn offset(&self) -> u64 {
         self.offset
+    }
+
+    /// The slice as the part of its parent that `identity` names.
+    pub(in crate::archive) fn with_identity(mut self, identity: SourceIdentity) -> Self {
+        self.identity = identity.with(SourceLayer::Slice {
+            offset: self.offset,
+            length: self.length,
+        });
+        self
     }
 }
 

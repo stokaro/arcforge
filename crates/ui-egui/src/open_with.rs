@@ -645,7 +645,7 @@ impl super::ArchiveWorkspace {
             Poll::Ready(chooser) => self.submit_open_file(
                 document,
                 pending.entry,
-                super::open_file::Handoff::Chooser(chooser),
+                Arc::new(super::open_file::Handoff::Chooser(chooser)),
                 "Preparing a temporary copy for the application chooser…",
                 context,
             ),

@@ -1392,7 +1392,9 @@ pub(super) enum Task {
     OpenFile {
         document: Arc<PreparedDocument>,
         entry: EntryId,
-        handoff: super::open_file::Handoff,
+        /// Shared with the window, which repeats the job with it after a
+        /// question about memory.
+        handoff: Arc<super::open_file::Handoff>,
         session: Arc<arcforge_core::archive::temporary::Session>,
         origin: arcforge_core::archive::temporary::CopyOrigin,
     },
@@ -1668,11 +1670,14 @@ pub(super) enum Completed {
         arcforge_core::archive::temporary::TemporaryCopy,
         super::open_file::OpenedIn,
     ),
-    /// The copy of a file that no program gets without a choice (#1057).
-    LookedAt(
-        arcforge_core::archive::temporary::TemporaryCopy,
-        super::open_choice::Found,
-    ),
+    /// A file that no program gets without a choice (#1057), with the copy
+    /// that its contents were read from. No copy when the archive has them
+    /// where they can be read.
+    LookedAt {
+        entry: EntryId,
+        copy: Option<arcforge_core::archive::temporary::TemporaryCopy>,
+        found: super::open_choice::Found,
+    },
     Extraction(ExtractionReport),
     ExtractionPreview(Box<ExtractionPreview>),
     Tested(Box<arcforge_core::archive::TestReport>),
@@ -3219,27 +3224,14 @@ pub(super) fn execute(
             session,
             origin,
         } => {
-            if document.entry(*entry).is_none() {
-                return Err(ArchiveError::EntryNotFound(*entry));
-            }
-            let mut copy = super::open_file::prepare(
+            return super::open_file::FileOpen {
+                document,
+                entry: *entry,
+                handoff,
                 session,
-                &document.snapshot,
-                *entry,
-                *origin,
-                &request.cancel,
-            )?;
-            check_cancel(&request.cancel)?;
-            if let super::open_file::Handoff::Look(look) = handoff {
-                match look.at(copy.path(), &request.cancel)? {
-                    super::open_choice::Found::Program => {}
-                    found => return Ok(Completed::LookedAt(copy, found)),
-                }
-                check_cancel(&request.cancel)?;
+                origin: *origin,
             }
-            let application = handoff.run(copy.path(), &request.cancel)?;
-            copy.mark_handed_off();
-            return Ok(Completed::OpenedFile(copy, application));
+            .run(&request.cancel);
         }
         Task::HandOver { copy, handoff } => {
             let mut copy = copy.take().ok_or(ArchiveError::Cancelled)?;

@@ -1498,6 +1498,86 @@ fn entry_source(
     request: &OpenRequest<'_>,
 ) -> Result<(Arc<dyn ReadSource>, Option<String>), ArchiveError> {
     let budget = request.budget;
+    let origin = entry_origin(parent, entry)?;
+    if let Some(source) = direct_source(parent, entry, &origin, request)? {
+        return Ok((source, None));
+    }
+    let EntryOrigin {
+        name,
+        expected,
+        backing,
+        identity,
+    } = origin;
+    // Determine available temporary space before the reservation. The
+    // stream's output limit includes the space reserved for this copy.
+    let limit = request.spool_limit();
+    // The parent's decoders copy the entry, with the memory the request
+    // gives them; the child's own open below takes `request.limits`.
+    let copy_memory = request.copy_memory.unwrap_or(request.limits.decoder_memory);
+    let limits = budget.stream_limits(limit, copy_memory);
+    // A parent that keeps its source can tell that it did not change
+    // since the copy was made.
+    let copied = request
+        .copied
+        .filter(|copy| parent.origin.is_some() && copy.is_copy_of(parent, entry));
+    if let Some(copy) = copied {
+        let mut writer = SpoolWriter::create(budget, &name, Some(copy.size()), limit)?
+            .with_progress(&request.progress);
+        // The volume of the copy may keep no marks. The archive still has
+        // its own, and this copy must carry it or say that it cannot.
+        let mark = if copy.lost_download_mark() {
+            super::super::begin_stream(parent, &limits, budget.cancellation())?.download_mark()?
+        } else {
+            copy.download_mark().cloned()
+        };
+        let warning = keep_download_mark(mark, &writer);
+        budget.charge_read(copy.copy_to(&mut writer)?)?;
+        return finish_copy(writer, &name, identity, backing).map(|spool| (spool, warning));
+    }
+    let _workspace = budget.reserve_memory(parent.session.copy_workspace(entry)?)?;
+    let mut writer = SpoolWriter::create(budget, &name, expected, limit)?;
+    let mut stream = super::super::begin_stream(parent, &limits, budget.cancellation())?;
+    let warning = keep_download_mark(stream.download_mark().ok().flatten(), &writer);
+    // The stream reports the bytes written of the declared size, and apart
+    // from them what it decodes only to reach the entry: the members before
+    // it in a solid block or a compressed TAR, which can take far longer
+    // than the copy itself.
+    let mut copying = |at: StreamProgress| {
+        request.progress.report(
+            OpenProgress::bytes(OpenPhase::Copying, at.entry_bytes_written, expected)
+                .decoded(at.bytes_discarded, None),
+        );
+    };
+    let copied = stream
+        .preflight_entries(&mut std::iter::once(entry))
+        .and_then(|()| stream.copy_entry(entry, &mut writer, &mut copying));
+    // What the stream read, and decoded only to reach the entry, counts
+    // whether or not the copy and the stream's last check succeed.
+    let used = stream.totals();
+    let finished = match copied {
+        Ok(_) => stream.finish(),
+        Err(error) => Err(error),
+    };
+    let read = finished
+        .as_ref()
+        .map_or(used.bytes_read, |totals| totals.bytes_read);
+    budget.charge_read(read)?;
+    budget.charge_decoded(used.bytes_discarded)?;
+    finished?;
+    finish_copy(writer, &name, identity, backing).map(|spool| (spool, warning))
+}
+
+/// A file in an archive, before anything of it is read.
+struct EntryOrigin {
+    name: String,
+    /// Its recorded size.
+    expected: Option<u64>,
+    /// The file or the bytes that the archive is read from.
+    backing: Arc<dyn ReadSource>,
+    identity: SourceIdentity,
+}
+
+fn entry_origin(parent: &ArchiveSnapshot, entry: EntryId) -> Result<EntryOrigin, ArchiveError> {
     let record = parent
         .entry(entry)
         .ok_or(ArchiveError::EntryNotFound(entry))?;
@@ -1527,86 +1607,95 @@ fn entry_source(
         provider: parent.capabilities().provider.clone(),
         format: parent.capabilities().format.id.clone(),
     });
+    Ok(EntryOrigin {
+        name,
+        expected: record.container.size,
+        backing,
+        identity,
+    })
+}
+
+/// The bytes of `entry` where they are, to open an archive in them without
+/// a copy: a disk that an image describes, or a checked range.
+fn direct_source(
+    parent: &ArchiveSnapshot,
+    entry: EntryId,
+    origin: &EntryOrigin,
+    request: &OpenRequest<'_>,
+) -> Result<Option<Arc<dyn ReadSource>>, ArchiveError> {
+    let EntryOrigin {
+        expected,
+        backing,
+        identity,
+        ..
+    } = origin;
     if let Some(mapped) = parent
         .session
-        .mapped_entry(entry, &backing, &identity, request)?
+        .mapped_entry(entry, backing, identity, request)?
     {
-        if record.container.size != Some(mapped.len()) || mapped.image_origin().is_none() {
+        if *expected != Some(mapped.len()) || mapped.image_origin().is_none() {
             return Err(ArchiveError::InvalidArchive(
                 "invalid logical disk source".into(),
             ));
         }
         mapped.check_unchanged()?;
-        Ok((mapped, None))
+        Ok(Some(mapped))
     } else if let Some(window) = parent.session.entry_window(entry)? {
         // Only a checked, direct extent qualifies. The provider reads it
         // through a bounded window, or the usual copy step in
         // open_interpretation supplies a file containing just these bytes.
-        if record.container.size != Some(window.len()) || window.len() >= backing.len() {
+        if *expected != Some(window.len()) || window.len() >= backing.len() {
             return Err(ArchiveError::InvalidArchive(
                 "invalid nested source window".into(),
             ));
         }
-        let mut slice = SourceSlice::new(backing, window.start(), window.len())?;
-        slice.identity = identity.with(SourceLayer::Slice {
-            offset: window.start(),
-            length: window.len(),
-        });
+        let slice = SourceSlice::new(Arc::clone(backing), window.start(), window.len())?
+            .with_identity(identity.clone());
         slice.check_unchanged()?;
-        Ok((Arc::new(slice), None))
+        Ok(Some(Arc::new(slice)))
     } else {
-        // Determine available temporary space before the reservation. The
-        // stream's output limit includes the space reserved for this copy.
-        let limit = request.spool_limit();
-        let expected = record.container.size;
-        // A parent that keeps its source can tell that it did not change
-        // since the copy was made.
-        let copied = request
-            .copied
-            .filter(|copy| parent.origin.is_some() && copy.is_copy_of(parent, entry));
-        if let Some(copy) = copied {
-            let mut writer = SpoolWriter::create(budget, &name, Some(copy.size()), limit)?
-                .with_progress(&request.progress);
-            let warning = keep_download_mark(copy.download_mark().cloned(), &writer);
-            budget.charge_read(copy.copy_to(&mut writer)?)?;
-            return finish_copy(writer, &name, identity, backing).map(|spool| (spool, warning));
-        }
-        let _workspace = budget.reserve_memory(parent.session.copy_workspace(entry)?)?;
-        let mut writer = SpoolWriter::create(budget, &name, expected, limit)?;
-        // The parent's decoders copy the entry, with the memory the request
-        // gives them; the child's own open below takes `request.limits`.
-        let copy_memory = request.copy_memory.unwrap_or(request.limits.decoder_memory);
-        let limits = budget.stream_limits(limit, copy_memory);
-        let mut stream = super::super::begin_stream(parent, &limits, budget.cancellation())?;
-        let warning = keep_download_mark(stream.download_mark().ok().flatten(), &writer);
-        // The stream reports the bytes written of the declared size, and apart
-        // from them what it decodes only to reach the entry: the members before
-        // it in a solid block or a compressed TAR, which can take far longer
-        // than the copy itself.
-        let mut copying = |at: StreamProgress| {
-            request.progress.report(
-                OpenProgress::bytes(OpenPhase::Copying, at.entry_bytes_written, expected)
-                    .decoded(at.bytes_discarded, None),
-            );
-        };
-        let copied = stream
-            .preflight_entries(&mut std::iter::once(entry))
-            .and_then(|()| stream.copy_entry(entry, &mut writer, &mut copying));
-        // What the stream read, and decoded only to reach the entry, counts
-        // whether or not the copy and the stream's last check succeed.
-        let used = stream.totals();
-        let finished = match copied {
-            Ok(_) => stream.finish(),
-            Err(error) => Err(error),
-        };
-        let read = finished
-            .as_ref()
-            .map_or(used.bytes_read, |totals| totals.bytes_read);
-        budget.charge_read(read)?;
-        budget.charge_decoded(used.bytes_discarded)?;
-        finished?;
-        finish_copy(writer, &name, identity, backing).map(|spool| (spool, warning))
+        Ok(None)
     }
+}
+
+/// Every valid interpretation of the file `entry` of `parent`, found by
+/// reading a few parts of it where it is in the archive (#1057). Nothing is
+/// decoded and no copy is made. `None` when that is not possible: the entry
+/// is compressed, encrypted or in several pieces, so only a copy can tell.
+///
+/// No checksum is compared. An open that follows reads the entry itself and
+/// checks it.
+pub fn detect_entry(
+    registry: &ProviderRegistry,
+    parent: &ArchiveSnapshot,
+    entry: EntryId,
+    budget: &TraversalBudget,
+    limits: &ArchiveLimits,
+) -> Result<Option<Detection>, ArchiveError> {
+    budget.check()?;
+    parent.check_backing()?;
+    let origin = entry_origin(parent, entry)?;
+    let policy = FilenamePolicy::default();
+    let request = OpenRequest::new(&policy, limits, budget);
+    let source = match direct_source(parent, entry, &origin, &request)? {
+        Some(source) => source,
+        None => {
+            let stored = Arc::clone(&parent.session).stored_source(
+                entry,
+                &parent.policy,
+                limits,
+                budget.cancellation(),
+                origin.identity,
+            )?;
+            let Some(stored) = stored else {
+                return Ok(None);
+            };
+            stored
+        }
+    };
+    let found = detect(registry, &source, &origin.name, budget, limits)?;
+    origin.backing.check_unchanged()?;
+    Ok(Some(found))
 }
 
 /// The private copy of the entry `name`, once its bytes are written and the
