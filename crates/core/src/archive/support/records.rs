@@ -5665,8 +5665,8 @@ pub const RECORDS: &[FormatRecord] = &[
         label: "FreeSpace VP",
         matrix_row: MATRIX_ROWS[39],
         further_matrix_rows: &[],
-        aliases: &[],
-        extensions: &["vp"],
+        aliases: &["vp"],
+        extensions: &[],
         provider: Some(GAME_PROVIDER),
         operations: &[
             offered(
@@ -5842,8 +5842,8 @@ pub const RECORDS: &[FormatRecord] = &[
         label: "Relic SGA",
         matrix_row: MATRIX_ROWS[39],
         further_matrix_rows: &[],
-        aliases: &[],
-        extensions: &["sga"],
+        aliases: &["sga"],
+        extensions: &[],
         provider: Some(GAME_PROVIDER),
         operations: &[
             offered(
@@ -5933,7 +5933,7 @@ pub const RECORDS: &[FormatRecord] = &[
         matrix_row: MATRIX_ROWS[40],
         further_matrix_rows: &[],
         aliases: &[],
-        extensions: &["vpk"],
+        extensions: &[],
         provider: Some(GAME_PROVIDER),
         operations: &[
             offered(
@@ -6080,7 +6080,7 @@ pub const RECORDS: &[FormatRecord] = &[
         matrix_row: MATRIX_ROWS[40],
         further_matrix_rows: &[],
         aliases: &["vbsp"],
-        extensions: &["bsp"],
+        extensions: &[],
         provider: Some(GAME_PROVIDER),
         operations: &[
             offered(
@@ -6716,6 +6716,23 @@ const fn writes(note: &'static str) -> OperationRecord {
     offered(O::Create, S::Partial, STREAM_PROVIDER, note)
 }
 
+/// Extensions of game archives by format. Other programs use most of them
+/// too, so ArcForge does not register them with the system: Finder, File
+/// Explorer and Linux file managers do not offer it for them. Its own Files
+/// list shows such files, and what they hold decides whether they open.
+pub(super) const SHARED_EXTENSIONS: &[(&str, &[&str])] = &[
+    ("vpk", &["vpk"]),
+    ("bsp", &["bsp"]),
+    ("freespace-vp", &["vp"]),
+    ("relic-sga", &["sga"]),
+    ("quake-pak", &["wad"]),
+    ("mpq", &["mpq", "w3x", "w3m", "sc2map", "sc2replay"]),
+    ("renpy", &["rpa"]),
+    ("rpg-maker", &["rgssad", "rgss2a", "rgss3a"]),
+    ("godot-pck", &["pck"]),
+    ("unity", &["unity3d", "assetbundle"]),
+];
+
 /// The native preview host adapters of epic #13. What has been checked of
 /// them, and on which systems, is in docs/verification/native-previews.md.
 pub const PREVIEW_HOSTS: &[PreviewHostRecord] = &[
@@ -6823,10 +6840,6 @@ pub const PREVIEW_HOSTS: &[PreviewHostRecord] = &[
             "mht",
             "mbox",
             "tnef",
-            "freespace-vp",
-            "relic-sga",
-            "vpk",
-            "bsp",
             "binhex",
             "macbinary",
             "stuffit",

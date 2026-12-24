@@ -20,6 +20,11 @@ works the same on macOS, Windows and Linux. The contents of a file decide its
 format, and the extension alone never does. Quake PAK and WAD files have a reader
 of their own, described in the [research](research/game-archives.md#stored-resources-in-arcforge).
 
+Other programs use the same extensions, so ArcForge does not register these file
+types with the system. Its own Files list shows `.vpk`, `.bsp`, `.vp`, `.sga` and
+`.wad` files. Open the others with **File > Open**, by dropping them on the
+window, or in the CLI.
+
 ArcForge gives the files as they are in the archive. A texture, a sound or a
 model of a game is not converted. An archive inside one of these, such as a ZIP
 in a package, opens in place, and a game archive inside a ZIP or another archive

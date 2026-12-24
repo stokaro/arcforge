@@ -808,17 +808,17 @@ mod tests {
                 "vpk",
                 "quake-pak",
                 "bsp",
-                "zanzarah",
                 "mpq",
                 "renpy",
                 "rpg-maker",
                 "godot-pck",
                 "unity",
+                "zanzarah",
                 "binhex",
                 "macbinary",
                 "applesingle",
                 "appledouble",
-                "stuffit"
+                "stuffit",
             ]
         );
         assert_eq!(support.unavailable_here, 0);

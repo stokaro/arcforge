@@ -18,9 +18,10 @@ opens these without another program and without running anything from them:
 The desktop and the CLI use the same read-only `engines-rs` provider. It works
 the same on macOS, Windows and Linux. ArcForge does not register file types for
 these packages, because their extensions belong to several programs. Open the
-file with **File > Open**, by dropping it on the window, or in the CLI. The
-contents decide what a file is, never its extension. The files of Quake and
-GoldSrc are described with the [object files](object-files.md).
+file from ArcForge's own Files list, which shows the usual extensions, with
+**File > Open**, by dropping it on the window, or in the CLI. The contents
+decide what a file is, never its extension. The files of Quake and GoldSrc are
+described with the [object files](object-files.md).
 
 Files are shown and extracted as they are stored. An engine changes pictures,
 sounds and models into a form of its own when a game is exported. ArcForge does

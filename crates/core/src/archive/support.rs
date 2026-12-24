@@ -33,6 +33,7 @@ pub(crate) mod inputs;
 )]
 mod records;
 
+use records::SHARED_EXTENSIONS;
 pub use records::{MATRIX_ROWS, MATRIX_SOURCE, PREVIEW_HOSTS, PROVIDERS, RECORDS};
 
 /// Schema identifier of the serialized inventory.
@@ -609,8 +610,9 @@ pub fn provider_record(id: &str) -> Option<&'static ProviderRecord> {
 }
 
 /// Whether a file with this extension opens in this build: a format record
-/// claims the extension, case ignored, and a provider present here lists
-/// it. The Files sidebar shows such files. Opening still goes by content.
+/// claims the extension, case ignored, or shares it with other programs
+/// ([`SHARED_EXTENSIONS`]), and a provider present here lists it. The Files
+/// sidebar shows such files. Opening still goes by content.
 /// An optional provider counts as present until a check found it missing,
 /// since the sidebar asks while it draws.
 pub fn opens_extension(extension: &str) -> bool {
@@ -621,9 +623,14 @@ pub fn opens_extension(extension: &str) -> bool {
         )
     };
     RECORDS.iter().any(|record| {
+        let shared = SHARED_EXTENSIONS
+            .iter()
+            .filter(|(id, _)| *id == record.id)
+            .flat_map(|(_, extensions)| *extensions);
         record
             .extensions
             .iter()
+            .chain(shared)
             .any(|known| known.eq_ignore_ascii_case(extension))
             && record
                 .operation(SupportOperation::List)

@@ -194,8 +194,7 @@ mod tests {
         let extensions = extensions();
         for listed in [
             ".zip", ".7z", ".rar", ".tar", ".tgz", ".txz", ".gz", ".bz2", ".xz", ".zst", ".cab",
-            ".iso", ".cue", ".nrg", ".mds", ".isz", ".lha", ".lzh", ".arj", ".chm", ".vpk", ".bsp",
-            ".vp", ".sga",
+            ".iso", ".cue", ".nrg", ".mds", ".isz", ".lha", ".lzh", ".arj", ".chm",
         ] {
             assert!(
                 extensions.iter().any(|extension| extension == listed),
