@@ -1,6 +1,6 @@
-//! install4j installers: the fixtures, and installers built here for what
-//! no sample has, such as hostile names and wrong lengths. Their programs
-//! are a header without code.
+//! install4j and Wise installers: the fixtures, and installers built here
+//! for what no sample has, such as hostile names and wrong lengths. Their
+//! programs are a header without code.
 
 use std::path::{Path, PathBuf};
 
@@ -12,6 +12,7 @@ use crate::archive::{
 };
 
 mod install4j;
+mod wise;
 
 pub(super) fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))

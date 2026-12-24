@@ -56,7 +56,7 @@ SHA-256.
                   SHA-256 in tests/fixtures/installshield/manifest.txt
   installshield-setup  the files that the generator packed, recorded with the
                   fixture's SHA-256 in tests/fixtures/installshield/manifest.txt
-  install4j       the files that the generator packed, recorded with the
+  install4j, wise  the files that the generator packed, recorded with the
                   fixture's SHA-256 in tests/fixtures/installers/manifest.txt
   binhex, macbinary, applesingle, appledouble  what the tools of macOS
                   decoded, recorded with the fixture's SHA-256 in
@@ -1316,7 +1316,7 @@ def expectations(fixture, manifest, scratch):
     elif format_id == "installshield-setup":
         reader, entries = read_recorded(
             fixture, data, "installshield", {"name": "CPython", "version": "3"})
-    elif format_id == "install4j":
+    elif format_id in ("install4j", "wise"):
         reader, entries = read_recorded(
             fixture, data, "installers", {"name": "CPython", "version": "3"})
     elif format_id == "aar":

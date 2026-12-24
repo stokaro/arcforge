@@ -41,7 +41,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `arj-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6` | all six release targets | registered: an ARJ main header with the right size and CRC-32 at the start of the supplied file or archive entry |
 | `chm-rs` | 0.2.0-dev | native Rust | bundled | `lzxd 0.2.7` | all six release targets | registered: the ITSF signature and a version number at the start of the supplied file or archive entry |
 | `installshield-rs` | 0.2.0-dev | native Rust | bundled | none | all six release targets | registered: the signature of an InstallShield cabinet or of an InstallShield 3 archive at the start of the supplied file or archive entry |
-| `installers-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz), `crc32fast 1.5.6` | all six release targets | registered: the header of an install4j installer after a Windows program, or the lengths that its shell script states |
+| `installers-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz), `crc32fast 1.5.6` | all six release targets | registered: the header of an install4j or Wise installer after a Windows program, or the lengths that an install4j shell script states |
 
 ## Shipped formats
 
@@ -1349,6 +1349,37 @@ Epic #6 row: InstallShield CAB/HDR/old .Z/EXE wrappers. Provider: `installshield
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Files as they are, and files coded with their name. |
 | deflate | partial | unsupported |  | Zlib streams. |
+
+### Wise installer (`wise`)
+
+Epic #6 row: Wise/Setup Factory/CreateInstall/Gentee/VISE. Provider: `installers-rs`. Installers whose files are ZIP entries. Five real ones were tested, one of them behind a 16-bit program. The older form without ZIP records is refused by name; no sample of it with clear terms was found. See [Setup programs](setup-programs.md#wise).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The header of Wise after a PE program or a 16-bit Windows program, which has the length of the whole file. Open As keeps a PE program itself available. |
+| list | partial |  | The files under the paths that the script of the installer gives them. A file that it does not name keeps its number, under Installer data. Paths have no recorded encoding, so the user can choose one. |
+| metadata | partial |  | The path as the script has it, sizes and times without a time zone. |
+| read_stream | partial |  | Stored and Deflate files, one at a time. An archive among them opens in place. |
+| raw_extract | partial |  | Copy the files through the shared placement and collision policy, without running the installer. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
+| test | partial |  | Decode each selected file and compare its CRC-32. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | No encrypted file was found. One is listed and not read. |
+| header_encryption | unsupported |  | No encryption is known in this format. |
+| solid_streams | unsupported |  | Each file is compressed on its own. |
+| volumes | unsupported |  | All files are in the installer. Installers for several floppy disks are not read. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Times have no time zone, so they are shown and not restored. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Files as they are. |
+| deflate | partial | unsupported |  | Files of the ZIP. |
 
 ### install4j installer (`install4j`)
 
@@ -2740,7 +2771,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | Format | Epic #6 row | Aliases | Issues | Boundary |
 | --- | --- | --- | --- | --- |
 | Microsoft Help 2 (`hxs`) | LHA/LZH/ARJ/CHM/HXS |  | #6 | No sample with a clear license was found, so nothing was read. See [old archives and classic Mac files](research/legacy-archives.md). |
-| Wise installer (`wise`) | Wise/Setup Factory/CreateInstall/Gentee/VISE |  | #6 | The form with a ZIP payload was read in a prototype, with the installed paths. The raw Deflate form has no sample with clear terms. See [installers](research/installers.md). |
 | Setup Factory installer (`setup-factory`) | Wise/Setup Factory/CreateInstall/Gentee/VISE |  | #6 | Versions 8 to 10 share a layout that was read from one installer, which is not enough evidence. Versions 3.1 to 7 have no sample. See [installers](research/installers.md). |
 | CreateInstall and Gentee installer (`createinstall`) | Wise/Setup Factory/CreateInstall/Gentee/VISE | gentee | #6 | CreateInstall 8 with a GEA 2 archive was read in a prototype. Older archives, PPMd and passwords are not. See [installers](research/installers.md). |
 | Installer VISE (`vise`) | Wise/Setup Factory/CreateInstall/Gentee/VISE |  | #6 | Two open programs agree on two Mac installers; ArcForge has no reader yet. Installers for Windows have no sample. See [installers](research/installers.md). |

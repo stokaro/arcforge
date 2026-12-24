@@ -645,7 +645,8 @@ mod tests {
                 "installshield-cab",
                 "installshield-z",
                 "installshield-setup",
-                "install4j"
+                "install4j",
+                "wise"
             ]
         );
         assert_eq!(
@@ -744,6 +745,7 @@ mod tests {
                 "installshield-cab",
                 "installshield-z",
                 "installshield-setup",
+                "wise",
                 "install4j",
                 "iso9660",
                 "udf",

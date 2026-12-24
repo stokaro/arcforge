@@ -1,6 +1,6 @@
 //! Installers whose files follow a program or a shell script: install4j
-//! (#1019). The program is never run, and neither is a script.
-//! `docs/setup-programs.md` records the choices and the limits.
+//! (#1019) and Wise (#1020). The program is never run, and neither is a
+//! script. `docs/setup-programs.md` records the choices and the limits.
 
 use std::fmt;
 use std::fs::File;
@@ -30,10 +30,12 @@ use super::{
 mod install4j;
 #[cfg(test)]
 pub(in crate::archive) mod tests;
+mod wise;
 mod zipped;
 
 pub(crate) const PROVIDER: &str = "installers-rs";
 pub(crate) const INSTALL4J: &str = "install4j";
+pub(crate) const WISE: &str = "wise";
 
 /// The folder for what an installer packs for itself and does not install,
 /// as for NSIS.
@@ -51,6 +53,10 @@ const POLICY: MetadataPolicy = MetadataPolicy::new(
 
 fn invalid(name: &str, problem: impl fmt::Display) -> ArchiveError {
     ArchiveError::InvalidArchive(format!("invalid {name} installer: {problem}"))
+}
+
+fn unsupported(name: &str, reason: impl fmt::Display) -> ArchiveError {
+    ArchiveError::Unsupported(format!("{name} installer: {reason}"))
 }
 
 /// Reads fields one after another, never past `end`.
@@ -99,6 +105,10 @@ impl<'a> Fields<'a> {
         self.reader.read_exact(&mut bytes)?;
         self.at = end;
         Ok(bytes)
+    }
+
+    fn u8(&mut self) -> Result<u8, ArchiveError> {
+        Ok(self.array::<1>()?[0])
     }
 
     fn u32(&mut self) -> Result<u32, ArchiveError> {
@@ -426,18 +436,21 @@ fn rename(name: &mut NameResolution, change: impl FnOnce(&str) -> String) {
 /// What detection found in a file, and where its data starts.
 enum Found {
     Install4j(install4j::Medium),
+    Wise(wise::Header),
 }
 
 impl Found {
     fn format(&self) -> &'static str {
         match self {
             Self::Install4j(_) => INSTALL4J,
+            Self::Wise(_) => WISE,
         }
     }
 
     fn start(&self) -> u64 {
         match self {
             Self::Install4j(medium) => medium.start(),
+            Self::Wise(header) => header.start,
         }
     }
 }
@@ -449,10 +462,13 @@ fn find(reader: &mut BudgetReader) -> Result<Option<Found>, ArchiveError> {
     let Some(span) = program::after(reader)? else {
         return Ok(None);
     };
-    Ok(install4j::launcher(reader, span)?.map(Found::Install4j))
+    if let Some(medium) = install4j::launcher(reader, span)? {
+        return Ok(Some(Found::Install4j(medium)));
+    }
+    Ok(wise::header(reader, span)?.map(Found::Wise))
 }
 
-/// What the reader of a kind needs to open a file.
+/// What the readers of both kinds need to open a file.
 struct Opening<'a> {
     source: Arc<dyn ReadSource>,
     meter: &'a ReadMeter,
@@ -594,6 +610,7 @@ impl InstallerProvider {
         };
         match found {
             Found::Install4j(medium) => install4j::open(opening, reader, medium),
+            Found::Wise(header) => wise::open(opening, reader, header),
         }
         .map(Some)
     }
@@ -604,12 +621,15 @@ impl ArchiveProvider for InstallerProvider {
         ProviderDescriptor {
             id: PROVIDER.into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            variants: vec![variant(
-                INSTALL4J,
-                "install4j installer",
-                &[STORED, DEFLATE, LZMA],
-                true,
-            )],
+            variants: vec![
+                variant(
+                    INSTALL4J,
+                    "install4j installer",
+                    &[STORED, DEFLATE, LZMA],
+                    true,
+                ),
+                variant(WISE, "Wise installer", &[STORED, DEFLATE], false),
+            ],
         }
     }
 

@@ -1,5 +1,5 @@
-//! install4j installers as files, inside other files, and with other files
-//! inside them.
+//! install4j and Wise installers as files, inside other files, and with
+//! other files inside them.
 use super::*;
 use crate::archive::installers::tests::{Zipped, zip as packed};
 
@@ -10,9 +10,10 @@ fn fixture(name: &str) -> Vec<u8> {
     fs::read(path).unwrap()
 }
 
-const FILES: [(&str, &str, &str); 2] = [
+const FILES: [(&str, &str, &str); 3] = [
     ("install4j.exe", "install4j", "bin/lines.txt"),
     ("install4j.sh", "install4j", "bin/lines.txt"),
+    ("wise.exe", "wise", "MAINDIR/lines.txt"),
 ];
 
 /// The program itself stays available, and nothing else reads a script.

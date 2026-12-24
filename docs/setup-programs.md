@@ -1,9 +1,13 @@
-# Install4j installers
+# Install4j and Wise installers
 
-install4j packs the files of an application behind a setup program for Windows
-or Unix. ArcForge opens such an installer without another program and without
-running anything from it
-([#1019](https://github.com/stokaro/arcforge/issues/1019)).
+Two more programs pack the files of an application behind a setup program.
+ArcForge opens them without another program and without running anything from
+them:
+
+- [install4j](#install4j), for Windows and Unix
+  ([#1019](https://github.com/stokaro/arcforge/issues/1019)),
+- [Wise](#wise), from the 1990s and 2000s
+  ([#1020](https://github.com/stokaro/arcforge/issues/1020)).
 
 The desktop and the CLI use the same read-only `installers-rs` provider. It
 works the same on macOS, Windows and Linux. ArcForge does not register file
@@ -57,6 +61,39 @@ ArcForge reads two lengths from the script as text and never runs it.
 | 5, 6, 8, 9, 11, 12 | Nothing. They are read when their tables fit. |
 | A password, pack200 | Test files only. No real sample was found. |
 
+## Wise
+
+Wise Installation System made many installers for Windows in the 1990s and
+2000s. ArcForge reads the ones whose files are ZIP entries. Some of them start
+with a 16-bit program, which has no other view in ArcForge.
+
+- **Paths.** The files are numbered in the ZIP, and the script of the installer
+  says where each one goes. ArcForge finds the records of the files in the
+  script and does not run it. A folder that is chosen during the installation
+  keeps its name: `%MAINDIR%\Lib\os.py` is listed as `MAINDIR/Lib/os.py`, and
+  Info shows the path as it is written.
+- **Files without a path** keep their number in `Installer data`. A record
+  counts only when its position, size, date and time all agree with the file.
+  Most of these files belong to the installer. The script and the bitmap of the
+  first window are there, too.
+- **Two files with one path** are both listed. Extraction names them and writes
+  nothing until a new name is allowed, as for [other
+  archives](zip-browser.md).
+- **Names** have no recorded encoding, and the filename encoding can be chosen
+  for the installer or one file.
+- **Dates** have no time zone: they are shown and not restored.
+- **Checks.** Each file has a CRC-32 in the ZIP, which is compared when the file
+  is read. The script has a CRC-32 for some files, too. ArcForge does not use
+  it, because real installers have other values there.
+- **Not read:** the older form, whose files are Deflate data without ZIP
+  records. ArcForge names it. No sample with clear terms was found.
+
+| Form | Checked with |
+| --- | --- |
+| ZIP entries behind a 16-bit program | The installer of Python 2.0.1 |
+| ZIP entries behind a 32-bit program | The installers of Python 1.5.2, 2.1.3, 2.2.3 and 2.3.5 |
+| Without ZIP records | A test file only, which is refused |
+
 ## Limits
 
 The number of entries, the size of the tables and the bytes read are bounded
@@ -66,4 +103,6 @@ against the memory that a decoder may use. A file that decodes to more or less
 than its size ends with an error for that file.
 
 The facts about the formats and the list of the real installers are in the
-[research](research/installers.md).
+[research](research/installers.md). The installers of Python were compared with
+REWise 0.4.0, which ran as a separate program in the research. ArcForge has no
+code from it.

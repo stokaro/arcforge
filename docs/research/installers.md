@@ -355,6 +355,7 @@ dangerous name, an output limit, and Cancel inside one large file.
 4. **Open Wise installers with a ZIP payload, with installed paths.** Own reader
    and an NE size function. No code from REWise or SabreTools. Fixture `wise/`
    and a generated NE file. Replaces Observer's Wise module for this form.
+   Done: [Setup programs](../setup-programs.md#wise).
 5. **Open CreateInstall 8 setups.** Own reader with the LZGE port (MIT notice).
    PPMd and password members are named and refused. Fixture `createinstall/`.
    Replaces Observer's Gentee module.

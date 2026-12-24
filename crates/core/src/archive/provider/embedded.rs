@@ -49,6 +49,11 @@ impl EmbeddedFile {
         self.flags & UTF8 != 0
     }
 
+    /// Where its data ends.
+    pub fn end(&self) -> u64 {
+        self.data + self.packed
+    }
+
     fn metadata(&self) -> u64 {
         size_of::<Self>() as u64 + self.name.len() as u64
     }
@@ -147,6 +152,45 @@ pub(in crate::archive) fn list(
         files.push(file);
     }
     Ok(files)
+}
+
+/// The entry whose local header is at `at`, which the directory need not
+/// have. `None` when there is none, or the header leaves its sizes to the
+/// end of the data. Its data ends at `end` at the latest.
+pub(in crate::archive) fn local(
+    reader: &mut BudgetReader,
+    at: u64,
+    end: u64,
+) -> Result<Option<EmbeddedFile>, ArchiveError> {
+    let mut header = [0; 30];
+    if at.checked_add(30).is_none_or(|header| header > end) {
+        return Ok(None);
+    }
+    reader.read_at(at, &mut header)?;
+    let flags = u16_at(&header, 6);
+    if header[..4] != *b"PK\x03\x04" || flags & DESCRIPTOR != 0 {
+        return Ok(None);
+    }
+    let name = u16_at(&header, 26);
+    let data = at + 30 + u64::from(name) + u64::from(u16_at(&header, 28));
+    let packed = u64::from(u32_at(&header, 18));
+    if data + packed > end {
+        return Ok(None);
+    }
+    let mut name = vec![0; name.into()];
+    reader.read_at(at + 30, &mut name)?;
+    Ok(Some(EmbeddedFile {
+        name,
+        flags,
+        method: u16_at(&header, 8),
+        time: u16_at(&header, 10),
+        date: u16_at(&header, 12),
+        crc32: u32_at(&header, 14),
+        packed,
+        size: u64::from(u32_at(&header, 22)),
+        header: at,
+        data,
+    }))
 }
 
 /// Bytes read forward, with their position.

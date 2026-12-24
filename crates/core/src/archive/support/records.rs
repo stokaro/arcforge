@@ -464,7 +464,7 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         distribution: Distribution::Bundled,
         dependencies: INSTALLER_DEPENDENCIES,
         targets: SIX_TARGETS,
-        entry_point: "registered: the header of an install4j installer after a Windows program, or the lengths that its shell script states",
+        entry_point: "registered: the header of an install4j or Wise installer after a Windows program, or the lengths that an install4j shell script states",
     },
 ];
 
@@ -585,8 +585,8 @@ const CAB_DEPENDENCIES: &[Dependency] = &[
     },
 ];
 
-/// The parser is in ArcForge (docs/setup-programs.md). These decode the files
-/// of a ZIP and compare them, as `Cargo.lock` pins them.
+/// The parsers are in ArcForge (docs/setup-programs.md). These decode the
+/// files of a ZIP and compare them, as `Cargo.lock` pins them.
 const INSTALLER_DEPENDENCIES: &[Dependency] = &[
     Dependency {
         name: "flate2",
@@ -2464,6 +2464,45 @@ const INSTALL4J_FEATURES: &[FeatureRecord] = &[
     ),
 ];
 
+const WISE_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "No encrypted file was found. One is listed and not read.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "No encryption is known in this format.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each file is compressed on its own.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "All files are in the installer. Installers for several floppy disks are not read.",
+    ),
+    feature(
+        F::Comments,
+        S::Unsupported,
+        &[],
+        "The format has no comments.",
+    ),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Times have no time zone, so they are shown and not restored.",
+    ),
+];
+
 const OBJECT_FEATURES: &[FeatureRecord] = &[
     feature(
         F::ContentEncryption,
@@ -4270,14 +4309,64 @@ pub const RECORDS: &[FormatRecord] = &[
         pending: &[],
         boundary: "Real programs of the layouts ISSetupStream, PackageForTheWeb, coded list and plain list were tested. For the InstallShield layout there is a test file that no InstallShield program made. 16-bit programs are not read. A compiled setup script inside is a file like the others. See [InstallShield files](installshield.md).",
     },
-    pending(
-        "wise",
-        "Wise installer",
-        20,
-        &[],
-        &[6],
-        "The form with a ZIP payload was read in a prototype, with the installed paths. The raw Deflate form has no sample with clear terms. See [installers](research/installers.md).",
-    ),
+    FormatRecord {
+        id: "wise",
+        label: "Wise installer",
+        matrix_row: MATRIX_ROWS[20],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &[],
+        provider: Some(INSTALLER_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "The header of Wise after a PE program or a 16-bit Windows program, which has the length of the whole file. Open As keeps a PE program itself available.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "The files under the paths that the script of the installer gives them. A file that it does not name keeps its number, under Installer data. Paths have no recorded encoding, so the user can choose one.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "The path as the script has it, sizes and times without a time zone.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "Stored and Deflate files, one at a time. An archive among them opens in place.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "Copy the files through the shared placement and collision policy, without running the installer.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "Decode each selected file and compare its CRC-32.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: WISE_FEATURES,
+        codecs: &[
+            package_codec("stored", "Files as they are."),
+            package_codec("deflate", "Files of the ZIP."),
+        ],
+        pending: &[],
+        boundary: "Installers whose files are ZIP entries. Five real ones were tested, one of them behind a 16-bit program. The older form without ZIP records is refused by name; no sample of it with clear terms was found. See [Setup programs](setup-programs.md#wise).",
+    },
     pending(
         "setup-factory",
         "Setup Factory installer",
