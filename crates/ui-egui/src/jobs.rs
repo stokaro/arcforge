@@ -3136,10 +3136,7 @@ pub(super) fn execute(
                 &preview_progress(progress, None),
             )?;
             check_cancel(&request.cancel)?;
-            if !allows_preview(
-                file.path(),
-                hayro::hayro_syntax::page::MAX_PREVIEW_PAGE_COUNT,
-            ) {
+            if !allows_preview(file.path(), hayro::hayro_syntax::limits::MAX_PAGES) {
                 return Err(ArchiveError::Unsupported(
                     "Quick Look needs an unencrypted PDF with a supported page count.".into(),
                 ));

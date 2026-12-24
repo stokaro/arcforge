@@ -72,6 +72,17 @@ The CRC-16 in the archive covers the header and both forks, not one of them.
 So ArcForge decodes and checks the whole file whichever fork is read, and
 shows the CRC-16 under **Packed as** and not as the checksum of a fork.
 
+## Entries without a name
+
+- A file without a name is listed as **Unnamed file**, the next one as
+  **Unnamed file 2**, with a warning. It can be read and extracted like any
+  other. lhasa leaves such a file out when it extracts.
+- A folder without a name stands for the place the archive is extracted to. It
+  is not listed, and a warning on the archive says how many there were. LHa for
+  UNIX 1.14i writes such entries at header level 0.
+- A path that starts with a separator loses it, with a warning. LHMelt and
+  Tascal LHa write such paths.
+
 ## Damage
 
 - Opening an archive decodes every file and checks its length and its CRC-16.
@@ -82,7 +93,6 @@ shows the CRC-16 under **Packed as** and not as the checksum of a fork.
 ## Limits
 
 - Self-extracting programs are not opened.
-- An archive with an entry that has no name does not open.
 - ArcForge does not create LHA archives.
 - Reading a file takes as much memory as the window of its method, at most
   512 KiB for `-lhx-`, and less than 100 KiB more.
@@ -101,10 +111,12 @@ repository.
 
 On 2026-12-24 the 217 archives of lhasa's tests, without one of 4.7 GB, were
 extracted with ArcForge and with lhasa 0.6.0. 198 gave the same. Of the other
-19, seven have absolute paths, `..` or control characters in names, and four
-have two entries for one path, which ArcForge refuses to write. Three have
-entries without a name, two are damaged, and from three of MacLHA lhasa keeps
-the MacBinary header.
+19, seven had absolute paths, `..` or control characters in names, four have
+two entries for one path, three had entries without a name, two are damaged,
+and from three of MacLHA lhasa keeps the MacBinary header. ArcForge refused all
+but the last three. It has since learned to read entries without a name and
+paths that start with a separator, and lhasa's files are the same for those of
+them that lhasa extracts.
 
 The decoders come from the `delharc` crate and, for LHARK, from
 [lhasa](reference/lhasa.md). The reasons for this reader are in

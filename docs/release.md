@@ -132,7 +132,8 @@ For [Snap](https://snapcraft.io/docs/reference/development/environment-variables
 (`SNAP` and `SNAP_NAME` together), it omits the folder commands.
 The [CLI test](../apps/arcforge-cli/tests/cli.rs) checks that neither
 environment starts a mount or reads the mount table. The
-[Flatpak decision and future host service study](../research/linux-archive-folder/flatpak.md)
+[Flatpak decision](../research/linux-archive-folder/flatpak.md) and the
+[decision against a host service](decisions/flatpak-host-service.md)
 keep browsing, editing and extraction independent of mount support.
 A [confined test installation](../research/linux-archive-folder/flatpak.md#confined-test-installation)
 verified those operations in a disposable Flatpak without host device

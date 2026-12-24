@@ -23,3 +23,17 @@ zz net.zlib.zlib-archive
 rpm com.redhat.rpm-archive
 deb org.debian.deb-archive
 lha org.7-zip.lha-archive
+sit com.stuffit.archive.sit
+hqx com.apple.binhex-archive
+macbin com.apple.macbinary-archive
+arj org.7-zip.arj-archive
+chm com.microsoft.chm-archive
+cab com.microsoft.cab
+wim com.microsoft.wim-archive
+iso public.iso-image
+dmg com.apple.disk-image-udif
+vhd com.vmware.foreign.vhd
+vmdk com.vmware.vm-disk
+vhdx com.microsoft.vhdx-image
+vdi org.virtualbox.vdi-image
+qcow2 org.qemu.qcow2-image

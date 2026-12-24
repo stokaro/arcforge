@@ -6,7 +6,6 @@ use std::time::{Duration, Instant};
 
 use cap_fs_ext::{DirExt as _, FollowSymlinks, OpenOptionsFollowExt as _};
 use cap_std::fs::{Metadata, OpenOptions};
-use jiff::tz::TimeZone;
 use same_file::Handle;
 use sha2::{Digest as _, Sha256};
 
@@ -16,6 +15,7 @@ use super::{
     CopyRecord, LiveRecovery, Sensitivity, Session, TemporaryCopy, Written,
     dragged_source_unchanged, hex, identity, modified_nanos, observed_file, private, sha256,
 };
+use crate::archive::clock::local_zone;
 use crate::archive::destination::DestinationParent;
 use crate::archive::free_space::{SpaceChecked, check_needed, volume_space};
 use crate::archive::inputs::{InputStamp, StagedInput};
@@ -502,12 +502,7 @@ fn stage_checked_input(
     crate::durable::sync_all(&output)?;
     let metadata = Metadata::from_just_metadata(output.metadata()?);
     let stamp = InputStamp::from_file(&output, &metadata)?;
-    let input = StagedInput::new(
-        folder.path().join(name),
-        &metadata,
-        &TimeZone::system(),
-        stamp,
-    );
+    let input = StagedInput::new(folder.path().join(name), &metadata, &local_zone(), stamp);
     drop(output);
     Ok(Some(input.with_private_folder(folder)))
 }

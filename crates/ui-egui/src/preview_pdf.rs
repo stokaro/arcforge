@@ -1,23 +1,18 @@
+mod fonts;
+mod meter;
+mod raster;
+
 use super::appearance::ContrastScroll as _;
 
 use std::collections::VecDeque;
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
-use std::time::{Duration, Instant};
+use std::sync::mpsc::{self, Receiver, SyncSender};
 
-use arcforge_core::{BuildVariant, EditionFeature};
-use hayro::hayro_interpret::{InterpreterSettings, InterpreterWarning};
-use hayro::hayro_syntax::page::{MAX_PREVIEW_PAGE_COUNT, Page};
-use hayro::hayro_syntax::{LoadPdfError, Pdf};
-use hayro::vello_cpu::color::palette::css::WHITE;
-use hayro::{RenderCache, RenderSettings};
+use raster::{Document, MAX_SIDE};
 
-const MAX_SIDE: f32 = 1600.0;
-const OPEN_TIME_LIMIT: Duration = Duration::from_secs(3);
-const PAGE_TIME_LIMIT: Duration = Duration::from_secs(15);
-
+/// Forms, patterns and masks can be nested, and each level takes some of the stack.
+const STACK_SIZE: usize = 16 << 20;
 const CACHED_PAGES: usize = 6;
 static RENDERER_BUSY: AtomicBool = AtomicBool::new(false);
 
@@ -31,11 +26,11 @@ struct DocumentLayout {
 }
 
 impl DocumentLayout {
-    fn new(pdf: &Pdf) -> Self {
-        let (width, height) = pdf.pages()[0].render_dimensions();
+    fn new(document: &Document) -> Self {
+        let (width, height) = document.pages()[0].render_dimensions();
         let aspect = height / width;
         Self {
-            pages: pdf.pages().len(),
+            pages: document.pages().len(),
             first_page_aspect: if aspect.is_finite() && aspect > 0.0 {
                 aspect.clamp(0.125, 8.0)
             } else {
@@ -84,6 +79,7 @@ impl PdfPreview {
         let ctx = ctx.clone();
         std::thread::Builder::new()
             .name("arcforge-pdf-preview".into())
+            .stack_size(STACK_SIZE)
             .spawn(move || {
                 let _slot = slot;
                 let send = |reply| {
@@ -92,19 +88,16 @@ impl PdfPreview {
                     ctx.request_repaint_of(super::preview_window_id(owner));
                     delivered
                 };
-                match load_pdf(bytes) {
-                    Ok(pdf) if !render_cancel.load(Ordering::Relaxed) => {
-                        if !send(Reply::Document(Ok(DocumentLayout::new(&pdf)))) {
+                match Document::open(bytes, &render_cancel) {
+                    Ok(mut document) if !render_cancel.load(Ordering::Relaxed) => {
+                        if !send(Reply::Document(Ok(DocumentLayout::new(&document)))) {
                             return;
                         }
                         while let Ok(index) = incoming.recv() {
                             if render_cancel.load(Ordering::Relaxed) {
                                 break;
                             }
-                            let page = pdf.pages().get(index);
-                            let result = page
-                                .ok_or_else(|| "This PDF page is unavailable.".to_owned())
-                                .and_then(|page| render_with_deadline(page, &render_cancel));
+                            let result = document.render(index, &render_cancel);
                             if !send(Reply::Page(index, result)) {
                                 break;
                             }
@@ -314,125 +307,12 @@ pub(super) fn loading(ui: &mut egui::Ui) {
     });
 }
 
-fn load_pdf(bytes: Arc<Vec<u8>>) -> Result<Pdf, String> {
-    let started = Instant::now();
-    let pdf = catch_unwind(AssertUnwindSafe(|| Pdf::new(bytes)))
-        .map_err(|_| "The PDF could not be read.")?
-        .map_err(|error| match error {
-            LoadPdfError::Decryption(_)
-                if !BuildVariant::CURRENT.has(EditionFeature::Passwords) =>
-            {
-                "This edition of ArcForge does not open encrypted PDF files."
-            }
-            LoadPdfError::Decryption(_) => "This PDF requires a password.",
-            LoadPdfError::Invalid => "The PDF could not be read.",
-        })?;
-    if started.elapsed() >= OPEN_TIME_LIMIT {
-        return Err("Opening the PDF exceeded its time limit.".into());
-    }
-    if pdf.pages().len() > MAX_PREVIEW_PAGE_COUNT {
-        return Err("This PDF has too many pages to preview.".into());
-    }
-    if pdf.pages().is_empty() {
-        return Err("The PDF has no pages.".into());
-    }
-    Ok(pdf)
-}
-
-fn render_with_deadline(page: &Page<'_>, cancel: &AtomicBool) -> Result<egui::ColorImage, String> {
-    let started = Instant::now();
-    let stop = Arc::new(AtomicBool::new(false));
-    std::thread::scope(|scope| {
-        let (finished, watch) = mpsc::channel::<()>();
-        let stop_rendering = Arc::clone(&stop);
-        let _watchdog = std::thread::Builder::new()
-            .name("arcforge-pdf-deadline".into())
-            .spawn_scoped(scope, move || {
-                while !cancel.load(Ordering::Relaxed) && started.elapsed() < PAGE_TIME_LIMIT {
-                    match watch.recv_timeout(Duration::from_millis(12)) {
-                        Err(RecvTimeoutError::Timeout) => continue,
-                        _ => return,
-                    }
-                }
-                stop_rendering.store(true, Ordering::Relaxed);
-            })
-            .map_err(|_| "Could not start the PDF preview.".to_owned())?;
-        let limit_hit = Arc::new(AtomicBool::new(false));
-        let result = catch_unwind(AssertUnwindSafe(|| {
-            render_page(page, Arc::clone(&stop), Arc::clone(&limit_hit))
-        }));
-        drop(finished);
-        if cancel.load(Ordering::Relaxed) {
-            return Err("PDF preview canceled.".into());
-        }
-        if started.elapsed() >= PAGE_TIME_LIMIT {
-            return Err("This PDF page took too long to render.".into());
-        }
-        if limit_hit.load(Ordering::Relaxed) {
-            return Err("PDF page exceeded its rendering limits.".into());
-        }
-        result.unwrap_or_else(|_| Err("The PDF page could not be rendered.".into()))
-    })
-}
-
-fn render_page(
-    page: &Page<'_>,
-    stop: Arc<AtomicBool>,
-    limit_hit: Arc<AtomicBool>,
-) -> Result<egui::ColorImage, String> {
-    let (width, height) = page.render_dimensions();
-    if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
-        return Err("The PDF has invalid page dimensions.".into());
-    }
-
-    let scale = (MAX_SIDE / width.max(height)).min(2.0);
-    let extent = |points: f32| (points * scale).ceil().clamp(1.0, MAX_SIDE) as u16;
-    let (width, height) = (extent(width), extent(height));
-    let image_failed = Arc::new(AtomicBool::new(false));
-    let warning_image_failed = Arc::clone(&image_failed);
-    let image = hayro::render(
-        page,
-        &RenderCache::new(),
-        &InterpreterSettings {
-            render_annotations: false,
-            preview: true,
-            cancelled: Some(stop),
-            jbig2_work: 1 << 26,
-            warning_sink: Arc::new(move |warning| match warning {
-                InterpreterWarning::ContentTruncated => {
-                    limit_hit.store(true, Ordering::Relaxed);
-                }
-                InterpreterWarning::ImageDecodeFailure => {
-                    warning_image_failed.store(true, Ordering::Relaxed);
-                }
-                _ => {}
-            }),
-            ..Default::default()
-        },
-        &RenderSettings {
-            x_scale: scale,
-            y_scale: scale,
-            width: Some(width),
-            height: Some(height),
-            bg_color: WHITE,
-            max_coverage: Some(16 << 20),
-            ..Default::default()
-        },
-    );
-    let pixels = image.data_as_u8_slice();
-    if image_failed.load(Ordering::Relaxed) && pixels.iter().all(|&channel| channel == 255) {
-        return Err("Could not decode page images.".into());
-    }
-    Ok(egui::ColorImage::from_rgba_premultiplied(
-        [usize::from(width), usize::from(height)],
-        pixels,
-    ))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use arcforge_core::{BuildVariant, EditionFeature};
     use std::io::Write as _;
+    use std::time::{Duration, Instant};
 
     #[test]
     #[ignore = "run with scripts/probe_macos_pdf_ranges.py and its synthetic ZIP"]
@@ -486,17 +366,19 @@ mod tests {
         assert_eq!(payload.bytes.len() as u64, fixture_bytes);
 
         let started = Instant::now();
-        let pdf = load_pdf(payload.bytes).expect("parse the verified PDF payload");
+        let cancel = AtomicBool::new(false);
+        let mut pdf =
+            Document::open(payload.bytes, &cancel).expect("parse the verified PDF payload");
         phases.push(phase("open", started));
         assert_eq!(pdf.pages().len(), 3);
-        let cancel = AtomicBool::new(false);
         for (name, index, color) in [
             ("first", 0, egui::Color32::RED),
             ("last", 2, egui::Color32::BLUE),
             ("first_again", 0, egui::Color32::RED),
         ] {
             let started = Instant::now();
-            let raster = render_with_deadline(&pdf.pages()[index], &cancel)
+            let raster = pdf
+                .render(index, &cancel)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             phases.push(phase(name, started));
             assert_eq!(raster.resolution(), [1024, 1024]);
@@ -504,7 +386,7 @@ mod tests {
         }
         if include_scan {
             let started = Instant::now();
-            let scan = render_with_deadline(&pdf.pages()[1], &cancel);
+            let scan = pdf.render(1, &cancel);
             let mut sample = phase("scan", started);
             match scan {
                 Ok(raster) => {
@@ -544,6 +426,12 @@ mod tests {
                 "phases": phases,
             })
         );
+    }
+
+    /// Draws the first page.
+    fn render(pdf: Arc<Vec<u8>>) -> Result<egui::ColorImage, String> {
+        let cancel = AtomicBool::new(false);
+        Document::open(pdf, &cancel)?.render(0, &cancel)
     }
 
     fn four_page_pdf() -> Arc<Vec<u8>> {
@@ -621,8 +509,7 @@ mod tests {
             image::codecs::jpeg::JpegEncoder::new(&mut jpeg)
                 .encode(&pixels, width, height, image::ExtendedColorType::L8)
                 .unwrap();
-            let pdf = load_pdf(pdf_with_jpeg_scan(width, height, &jpeg)).unwrap();
-            let raster = render_with_deadline(&pdf.pages()[0], &AtomicBool::new(false)).unwrap();
+            let raster = render(pdf_with_jpeg_scan(width, height, &jpeg)).unwrap();
             assert_eq!(raster.resolution(), [200, 200]);
             assert!(raster.pixels()[100 * 200 + 50].r() < 64);
             assert!(raster.pixels()[100 * 200 + 150].r() > 240);
@@ -631,8 +518,7 @@ mod tests {
 
     #[test]
     fn a_blank_render_after_a_scan_decode_failure_reports_the_image_error() {
-        let pdf = load_pdf(pdf_with_jpeg_scan(4608, 4096, b"invalid jpeg")).unwrap();
-        let error = render_with_deadline(&pdf.pages()[0], &AtomicBool::new(false)).unwrap_err();
+        let error = render(pdf_with_jpeg_scan(4608, 4096, b"invalid jpeg")).unwrap_err();
         assert_eq!(error, "Could not decode page images.");
     }
 
@@ -642,7 +528,7 @@ mod tests {
         let bytes = four_page_pdf();
         assert!(recognizes(&bytes));
         assert!(!recognizes(b"<p>The %PDF- header is absent.</p>"));
-        let pdf = load_pdf(bytes).expect("PDF fixture parses");
+        let mut pdf = Document::open(bytes, &cancel).expect("PDF fixture parses");
         assert_eq!(pdf.pages().len(), 4);
         for (index, color) in [
             egui::Color32::RED,
@@ -653,12 +539,665 @@ mod tests {
         .into_iter()
         .enumerate()
         {
-            let raster =
-                render_with_deadline(&pdf.pages()[index], &cancel).expect("page fits the limits");
+            let raster = pdf.render(index, &cancel).expect("page fits the limits");
             assert_eq!(raster.resolution(), [80, 120]);
             assert_eq!(raster.pixels()[4000], color);
         }
-        assert!(load_pdf(Arc::new(b"%PDF-1.4\ninvalid".to_vec())).is_err());
+        assert!(Document::open(Arc::new(b"%PDF-1.4\ninvalid".to_vec()), &cancel).is_err());
+    }
+
+    fn stream(entries: &str, data: &[u8]) -> Vec<u8> {
+        let mut object = format!("<< {entries} /Length {} >>\nstream\n", data.len()).into_bytes();
+        object.extend_from_slice(data);
+        object.extend_from_slice(b"\nendstream");
+        object
+    }
+
+    fn deflated(data: &[u8]) -> Vec<u8> {
+        let mut encoder =
+            flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(data).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    /// One page with these contents, where the objects of `others` start at number 5.
+    fn page_with(contents: Vec<u8>, resources: &str, others: &[Vec<u8>]) -> Arc<Vec<u8>> {
+        let page = format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Contents 4 0 R /Resources << {resources} >> >>"
+        );
+        let mut objects = vec![
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+            page.into_bytes(),
+            contents,
+        ];
+        objects.extend_from_slice(others);
+        pdf_with_objects(&objects)
+    }
+
+    fn page_with_operators(operators: &str, resources: &str, others: &[Vec<u8>]) -> Arc<Vec<u8>> {
+        let contents = stream("/Filter /FlateDecode", &deflated(operators.as_bytes()));
+        page_with(contents, resources, others)
+    }
+
+    fn page_with_image(entries: &str, data: &[u8], times: usize) -> Arc<Vec<u8>> {
+        let image = stream(&format!("/Type /XObject /Subtype /Image {entries}"), data);
+        page_with_operators(
+            &"q 400 0 0 400 0 0 cm /I Do Q ".repeat(times),
+            "/XObject << /I 5 0 R >>",
+            &[image],
+        )
+    }
+
+    /// A page that shows `texts`, one below the other, with these fonts.
+    fn page_with_text(texts: &[(&str, String)]) -> egui::ColorImage {
+        let (mut operators, mut fonts) = (String::new(), String::new());
+        for (index, (text, font)) in texts.iter().enumerate() {
+            let y = 340 - 60 * index;
+            operators += &format!("BT /F{index} 40 Tf 10 {y} Td {text} Tj ET ");
+            fonts += &format!("/F{index} {font} ");
+        }
+        let resources = format!("/Font << {fonts} >>");
+        let unicode = b"1 begincodespacerange <0000> <FFFF> endcodespacerange \
+                        2 beginbfchar <0010> <00AD> <0101> <0041> endbfchar";
+        render(page_with_operators(
+            &operators,
+            &resources,
+            &[stream("", unicode)],
+        ))
+        .unwrap()
+    }
+
+    /// A font that the PDF does not contain, with a glyph number for each two bytes of the text.
+    fn numbered_font(name: &str, entries: &str) -> String {
+        format!(
+            "<< /Type /Font /Subtype /Type0 /BaseFont /{name} /Encoding /Identity-H {entries} \
+             /DescendantFonts [<< /Type /Font /Subtype /CIDFontType2 /BaseFont /{name} /DW 900 \
+             /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> >>] >>"
+        )
+    }
+
+    /// A standard font, with the same distance between the characters.
+    fn named_font(name: &str) -> String {
+        let widths = "900 ".repeat(256);
+        format!(
+            "<< /Type /Font /Subtype /Type1 /BaseFont /{name} /Encoding /WinAnsiEncoding \
+             /FirstChar 0 /LastChar 255 /Widths [{widths}] >>"
+        )
+    }
+
+    #[test]
+    fn a_missing_font_shows_the_right_characters_for_its_numbers() {
+        // A z “ ” Á ó € -
+        let numbers = "<0024005D00B300B400C8007900BC0010>";
+        let names = r"(Az\223\224\301\363\200-)";
+        for (missing, standard) in [
+            ("ArialMT", "Helvetica"),
+            ("Arial,Bold", "Helvetica-Bold"),
+            ("ABCDEF+Arial-BoldItalicMT", "Helvetica-BoldOblique"),
+            ("TimesNewRomanPSMT", "Times-Roman"),
+            ("Times#20New#20Roman,Italic", "Times-Italic"),
+            ("CourierNewPS-BoldMT", "Courier-Bold"),
+            ("Verdana", "Helvetica"),
+        ] {
+            let shown = page_with_text(&[(numbers, numbered_font(missing, ""))]);
+            assert!(shown != page_with_text(&[]), "{missing}");
+            assert!(
+                shown == page_with_text(&[(names, named_font(standard))]),
+                "{missing}"
+            );
+        }
+
+        // The PDF says that glyph 16 is a soft hyphen, which the standard fonts do not have.
+        let arial = numbered_font("ArialMT", "/ToUnicode 5 0 R");
+        assert!(
+            page_with_text(&[("<0010>", arial)])
+                == page_with_text(&[("(-)", named_font("Helvetica"))])
+        );
+    }
+
+    #[test]
+    fn a_missing_font_shows_nothing_for_numbers_without_a_known_character() {
+        let blank = page_with_text(&[]);
+        for (font, numbers) in [
+            ("Calibri", "<002400450100>"),
+            ("NotoSans-Regular", "<002400450100>"),
+            ("Helvetica", "<002400450100>"),
+            // The numbers of Arial Black are those of Arial only at the start.
+            ("Arial-Black", "<00B300B40100>"),
+            ("ArialMT", "<0001010203FFD7FFFF24FFFF>"),
+        ] {
+            assert!(
+                page_with_text(&[(numbers, numbered_font(font, ""))]) == blank,
+                "{font}"
+            );
+        }
+
+        // All of these take the place of Helvetica. The text with names stays.
+        let with_name = ("<0101>", numbered_font("NotoSans", "/ToUnicode 5 0 R"));
+        let arial = ("<0024>", numbered_font("ArialMT", ""));
+        let unknown = ("<0024>", numbered_font("NotoSans", ""));
+        let letter = ("(A)", named_font("Helvetica"));
+        assert!(
+            page_with_text(&[with_name.clone(), arial.clone()])
+                == page_with_text(&[letter.clone(), letter.clone()])
+        );
+        assert!(page_with_text(&[with_name, arial, unknown]) == page_with_text(&[letter]));
+    }
+
+    #[test]
+    fn a_page_that_asks_for_too_much_ends_with_an_error() {
+        const FLATE: &str = "/Filter /FlateDecode";
+        const TWICE: &str = "/Filter [/FlateDecode /FlateDecode]";
+        const GROUP: &str = "/Type /XObject /Subtype /Form /BBox [0 0 400 400] \
+                             /Group << /S /Transparency /CS /DeviceGray >>";
+        const IMAGE: &str = "/Type /XObject /Subtype /Image /ColorSpace /DeviceGray \
+                             /BitsPerComponent 8";
+        const CELL: &str = "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 400 400] \
+                            /XStep 0.1 /YStep 0.1 /Resources << >>";
+        let spaces = deflated(&vec![b' '; (64 << 20) + 1]);
+        let cases = [
+            ("contents", page_with(stream(FLATE, &spaces), "", &[])),
+            (
+                "contents compressed twice",
+                page_with(stream(TWICE, &deflated(&spaces)), "", &[]),
+            ),
+            (
+                "the text of one operator",
+                page_with_operators(&format!("BT ({}) Tj ET", "a".repeat(2 << 20)), "", &[]),
+            ),
+            (
+                "fills",
+                page_with_operators(&"0 0 400 400 re f ".repeat(200_000), "", &[]),
+            ),
+            (
+                "lines",
+                page_with_operators(&"0 0 m 400 400 l S ".repeat(200_000), "", &[]),
+            ),
+            (
+                "dashes",
+                page_with_operators("[0.2] 0 d 0 200 m 1000000000 200 l S", "", &[]),
+            ),
+            (
+                "groups",
+                page_with_operators(
+                    &"/X Do ".repeat(300_000),
+                    "/XObject << /X 5 0 R >>",
+                    &[stream(GROUP, b"0 0 4 4 re f")],
+                ),
+            ),
+            (
+                "forms that draw each other",
+                page_with_operators(
+                    "/X Do",
+                    "/XObject << /X 5 0 R >>",
+                    &(6..36)
+                        .map(|next| {
+                            let resources =
+                                format!("{GROUP} /Resources << /XObject << /X {next} 0 R >> >>");
+                            stream(&resources, b"0 0 400 400 re f /X Do /X Do")
+                        })
+                        .collect::<Vec<_>>(),
+                ),
+            ),
+            (
+                "copies of a pattern cell",
+                page_with_operators(
+                    "/Pattern cs /P scn 0 0 400 400 re f",
+                    "/Pattern << /P 5 0 R >>",
+                    &[stream(CELL, b"0 0 400 400 re f")],
+                ),
+            ),
+            (
+                "images",
+                page_with_image(
+                    "/Width 4096 /Height 4096 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /FlateDecode",
+                    &deflated(&vec![0; 2 << 20]),
+                    500,
+                ),
+            ),
+            (
+                "masks that are larger than their image",
+                page_with_operators(
+                    &"q 400 0 0 400 0 0 cm /I Do Q ".repeat(300),
+                    "/XObject << /I 5 0 R >>",
+                    &[
+                        stream(&format!("{IMAGE} /Width 1 /Height 1 /SMask 6 0 R"), &[0]),
+                        stream(
+                            &format!("{IMAGE} /Width 1000 /Height 1000 {FLATE}"),
+                            &deflated(&vec![0; 1_000_000]),
+                        ),
+                    ],
+                ),
+            ),
+        ];
+        for (name, pdf) in cases {
+            let error = render(pdf).expect_err(name);
+            assert_eq!(error, "PDF page exceeded its rendering limits.", "{name}");
+        }
+    }
+
+    /// The data of a fax where the first 2432 pixels of each row are black.
+    fn fax(height: u32) -> Vec<u8> {
+        // No white pixels, 2432 + 0 black ones, and the end of the row as in the row before it.
+        let first = concat!("001", "00110101", "000000011101", "0000110111", "1");
+        let bits = first.to_owned() + &"111".repeat(height as usize - 1);
+        bits.as_bytes()
+            .chunks(8)
+            .map(|bits| {
+                let bits = std::str::from_utf8(bits).unwrap();
+                u8::from_str_radix(&format!("{bits:0<8}"), 2).unwrap()
+            })
+            .collect()
+    }
+
+    fn jbig2_page(width: u32, height: u32) -> Vec<u8> {
+        let mut page = vec![0, 0, 0, 0, 48, 0, 1, 0, 0, 0, 19];
+        for field in [width, height, 0, 0] {
+            page.extend(field.to_be_bytes());
+        }
+        page.extend([0, 0, 0]);
+        page
+    }
+
+    fn jbig2(width: u32, height: u32, fax: &[u8]) -> Vec<u8> {
+        let mut jbig2 = jbig2_page(width, height);
+        jbig2.extend([0, 0, 0, 1, 38, 0, 1]);
+        jbig2.extend((fax.len() as u32 + 18).to_be_bytes());
+        for field in [width, height, 0, 0] {
+            jbig2.extend(field.to_be_bytes());
+        }
+        jbig2.extend([0, 1]);
+        jbig2.extend(fax);
+        jbig2
+    }
+
+    fn lzw(data: &[u8]) -> Vec<u8> {
+        let (mut codes, mut size) = (vec![(256_u16, 9)], 9);
+        let mut table = std::collections::HashMap::new();
+        let mut prefix = None;
+        for &byte in data {
+            let Some(code) = prefix else {
+                prefix = Some(u16::from(byte));
+                continue;
+            };
+            if let Some(&longer) = table.get(&(code, byte)) {
+                prefix = Some(longer);
+                continue;
+            }
+            codes.push((code, size));
+            let next = 258 + table.len() as u16;
+            table.insert((code, byte), next);
+            size = 16 - (next + 1).leading_zeros();
+            if next == 4093 {
+                codes.push((256, size));
+                table.clear();
+                size = 9;
+            }
+            prefix = Some(u16::from(byte));
+        }
+        codes.push((prefix.unwrap(), size));
+
+        let (mut bytes, mut bits, mut count) = (Vec::new(), 0_u32, 0);
+        for (code, size) in codes {
+            bits = bits << size | u32::from(code);
+            count += size;
+            while count >= 8 {
+                count -= 8;
+                bytes.push((bits >> count) as u8);
+            }
+        }
+        bytes.push((bits << (8 - count)) as u8);
+        bytes
+    }
+
+    /// The rows of a scan where the first 2432 pixels of each row are zeros and the others are
+    /// ones, as they are and for the predictors of TIFF and PNG.
+    fn rows(width: u32, height: u32) -> [(String, Vec<u8>); 3] {
+        let row: Vec<u8> = (0..width.div_ceil(8))
+            .map(|byte| if byte < 2432 / 8 { 0 } else { 255 })
+            .collect();
+        let mut change = vec![0; row.len()];
+        change[2432 / 8] = 0x80;
+        // The first row as it is, and the others like the row before.
+        let png = [&[0][..], &row].concat();
+        let up = [&[2][..], &vec![0; row.len()]].concat();
+        let up = up.repeat(height as usize - 1);
+
+        let parameters = |predictor| {
+            format!(
+                "/DecodeParms << /Predictor {predictor} /Columns {width} /BitsPerComponent 1 >>"
+            )
+        };
+        [
+            (String::new(), row.repeat(height as usize)),
+            (parameters(2), change.repeat(height as usize)),
+            (parameters(15), [png, up].concat()),
+        ]
+    }
+
+    /// The same scan in the three formats that programs use for a page.
+    fn scans(width: u32, height: u32) -> [(String, Vec<u8>); 3] {
+        let fax = fax(height);
+        let [(_, rows), ..] = rows(width, height);
+        [
+            ("/Filter /JBIG2Decode".into(), jbig2(width, height, &fax)),
+            (
+                format!("/Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns {width} >>"),
+                fax,
+            ),
+            ("/Filter /FlateDecode".into(), deflated(&rows)),
+        ]
+    }
+
+    /// Draws a scan and checks the color of its zeros on the left and its ones on the right.
+    fn check_scan(size: (u32, u32), entries: &str, data: &[u8], left: u8, right: u8) {
+        let (width, height) = size;
+        let entries = format!("/Width {width} /Height {height} /BitsPerComponent 1 {entries}");
+        let raster = render(page_with_image(&entries, data, 1)).unwrap();
+        let edge = (2432 * 800 / width) as usize;
+        for row in [0, 400, 799] {
+            let row = &raster.pixels()[row * 800..][..800];
+            assert!(
+                row[..edge - 1].iter().all(|pixel| pixel.r() == left)
+                    && row[edge + 2..].iter().all(|pixel| pixel.r() == right),
+                "{entries}"
+            );
+        }
+    }
+
+    /// A little more than an image may have.
+    const LARGE: (u32, u32) = (4160, 4096);
+
+    #[test]
+    fn a_scan_with_600_dots_per_inch_is_drawn() {
+        for (width, height) in [(4960, 7016), (5100, 6600), (7016, 9921)] {
+            for (filter, data) in scans(width, height) {
+                let entries = format!("/ColorSpace /DeviceGray {filter}");
+                check_scan((width, height), &entries, &data, 0, 255);
+            }
+        }
+    }
+
+    #[test]
+    fn a_large_scan_keeps_its_colors() {
+        for (filter, data) in scans(LARGE.0, LARGE.1) {
+            for (color, zero, one) in [
+                ("/ColorSpace /DeviceGray /Decode [1 0]", 255, 0),
+                ("/ImageMask true", 0, 255),
+                ("/ImageMask true /Decode [1 0]", 255, 0),
+                ("/ColorSpace [/Indexed /DeviceGray 1 <40FF>]", 0x40, 255),
+                (
+                    "/ColorSpace [/Indexed /DeviceGray 1 <40FF>] /Decode [1 0]",
+                    255,
+                    0x40,
+                ),
+            ] {
+                check_scan(LARGE, &format!("{color} {filter}"), &data, zero, one);
+            }
+        }
+    }
+
+    #[test]
+    fn a_large_scan_can_have_any_filter() {
+        for (parameters, rows) in rows(LARGE.0, LARGE.1) {
+            let color = format!("/ColorSpace /DeviceGray {parameters}");
+            let flate = format!("{color} /Filter /FlateDecode");
+            check_scan(LARGE, &flate, &deflated(&rows), 0, 255);
+            check_scan(
+                LARGE,
+                &format!("{color} /Filter /LZWDecode"),
+                &lzw(&rows),
+                0,
+                255,
+            );
+            if parameters.is_empty() {
+                check_scan(LARGE, &color, &rows, 0, 255);
+            }
+        }
+    }
+
+    #[test]
+    fn a_color_key_hides_the_same_pixels_of_a_large_scan() {
+        let [.., (filter, data)] = scans(LARGE.0, LARGE.1);
+        let entries = format!(
+            "/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /Width {} /Height {} \
+             /BitsPerComponent 1 /Mask [1 1] {filter}",
+            LARGE.0, LARGE.1
+        );
+        let raster = render(page_with_operators(
+            "0.5 g 0 0 400 400 re f 400 0 0 400 0 0 cm /I Do",
+            "/XObject << /I 5 0 R >>",
+            &[stream(&entries, &data)],
+        ))
+        .unwrap();
+        let row = &raster.pixels()[400 * 800..][..800];
+        assert_eq!((row[100].r(), row[700].r()), (0, 128));
+    }
+
+    #[test]
+    fn an_image_that_is_too_large_is_an_image_error() {
+        let zeros = deflated(&vec![0; 4 << 20]);
+        // The size in the data is larger than the one in the PDF.
+        let (jbig2, wide_jbig2) = (jbig2_page(100_000, 100_000), jbig2_page(4000, 100));
+        // A header for 4096 x 4096 pixels, in tiles of one pixel.
+        let mut jpeg_2000 = vec![0xFF, 0x4F, 0xFF, 0x51, 0, 41, 0, 0];
+        for field in [4096_u32, 4096, 0, 0, 1, 1, 0, 0] {
+            jpeg_2000.extend(field.to_be_bytes());
+        }
+        jpeg_2000.extend([0, 1, 7, 1, 1]);
+        jpeg_2000.extend([0xFF, 0x52, 0, 12, 0, 0, 0, 1, 0, 0, 4, 4, 0, 1]);
+        jpeg_2000.extend([0xFF, 0x5C, 0, 4, 0x40, 0x40]);
+        jpeg_2000.extend([0xFF, 0x90, 0, 10, 0, 0, 0, 0, 0, 0, 0, 1, 0xFF, 0x93]);
+        for (entries, data) in [
+            (
+                "/Width 5000 /Height 5000 /BitsPerComponent 2 /Filter /FlateDecode",
+                &zeros,
+            ),
+            (
+                "/Width 16384 /Height 8193 /BitsPerComponent 1 /Filter /FlateDecode",
+                &zeros,
+            ),
+            (
+                "/Width 16384 /Height 8192 /BitsPerComponent 1 /Filter /FlateDecode",
+                &vec![],
+            ),
+            (
+                "/Width 4000000000 /Height 4000000000 /BitsPerComponent 8 /Filter /FlateDecode",
+                &zeros,
+            ),
+            (
+                "/Width 4096 /Height 4096 /BitsPerComponent 1 /Filter /CCITTFaxDecode \
+                 /DecodeParms << /K -1 /Columns 4294967295 >>",
+                &zeros,
+            ),
+            (
+                "/Width 16384 /Height 8193 /BitsPerComponent 1 /Filter /CCITTFaxDecode \
+                 /DecodeParms << /K -1 /Columns 16384 >>",
+                &fax(8193),
+            ),
+            (
+                "/Width 100 /Height 100 /BitsPerComponent 1 /Filter /JBIG2Decode",
+                &jbig2,
+            ),
+            (
+                "/Width 100 /Height 100 /BitsPerComponent 1 /Filter /JBIG2Decode",
+                &wide_jbig2,
+            ),
+            (
+                "/Width 4096 /Height 4096 /BitsPerComponent 8 /Filter /JPXDecode",
+                &jpeg_2000,
+            ),
+        ] {
+            let entries = format!("{entries} /ColorSpace /DeviceGray");
+            let error = render(page_with_image(&entries, data, 1)).expect_err(&entries);
+            assert_eq!(error, "Could not decode page images.", "{entries}");
+        }
+    }
+
+    #[test]
+    fn a_damaged_or_deeply_nested_pdf_does_not_stop_the_program() {
+        let good = four_page_pdf();
+        for end in (0..good.len()).step_by(13) {
+            let _ = render(Arc::new(good[..end].to_vec()));
+            let mut changed = good.to_vec();
+            changed[end] ^= 0x15;
+            let _ = render(Arc::new(changed));
+        }
+
+        for operators in ["[", "<</A", "q ", "/A BMC ", "BT ", "0 0 9 9 re W n "] {
+            let _ = render(page_with_operators(&operators.repeat(100_000), "", &[]));
+        }
+        let mut tree = vec!["<< /Type /Catalog /Pages 2 0 R >>".to_owned()];
+        for next in 3..20_000 {
+            tree.push(format!("<< /Type /Pages /Count 1 /Kids [{next} 0 R] >>"));
+        }
+        let _ = render(pdf_with_objects(&tree));
+    }
+
+    #[test]
+    fn a_canceled_pdf_ends_early() {
+        let canceled = |pdf: Arc<Vec<u8>>| {
+            let cancel = AtomicBool::new(false);
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    std::thread::sleep(Duration::from_millis(100));
+                    cancel.store(true, Ordering::Relaxed);
+                });
+                let started = Instant::now();
+                let error = Document::open(pdf, &cancel)
+                    .and_then(|mut pdf| pdf.render(0, &cancel))
+                    .unwrap_err();
+                assert_eq!(error, "PDF preview canceled.");
+                assert!(started.elapsed() < Duration::from_secs(2));
+            });
+        };
+
+        // Each level of the page tree has the next one twice.
+        let mut tree = vec![
+            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+            "<< /Type /Pages /Count 9 /Kids 3 0 R >>".to_owned(),
+        ];
+        for next in 4..60 {
+            let node = format!("<< /Type /Pages /Kids {next} 0 R >>");
+            tree.push(format!("[{node} {node}]"));
+        }
+        canceled(pdf_with_objects(&tree));
+
+        // The end of the image could be at each of these places.
+        let mut contents = b"BI /W 1 /H 1 /BPC 8 /CS /G ID ".to_vec();
+        contents.extend(b"EI \xFF".repeat(2_000_000));
+        let contents = stream("/Filter /FlateDecode", &deflated(&contents));
+        canceled(page_with(contents, "", &[]));
+    }
+
+    #[test]
+    fn a_pdf_has_at_most_ten_thousand_pages() {
+        let with_pages = |count| {
+            let kids = "<< /Type /Page /MediaBox [0 0 9 9] >>".repeat(count);
+            pdf_with_objects(&[
+                "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+                format!("<< /Type /Pages /Count {count} /Kids [{kids}] >>"),
+            ])
+        };
+        let cancel = AtomicBool::new(false);
+        let pdf = Document::open(with_pages(10_000), &cancel).unwrap();
+        assert_eq!(pdf.pages().len(), 10_000);
+        let error = Document::open(with_pages(10_001), &cancel).err();
+        assert_eq!(
+            error.as_deref(),
+            Some("This PDF has too many pages to preview.")
+        );
+    }
+
+    #[test]
+    fn a_page_unit_makes_the_page_larger() {
+        let pdf = pdf_with_objects(&[
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+            b"<< /Type /Page /MediaBox [0 0 40 60] /UserUnit 5 /Contents 4 0 R >>".to_vec(),
+            stream("", b"1 0 0 rg 0 0 40 30 re f"),
+        ]);
+        let raster = render(pdf).unwrap();
+        assert_eq!(raster.resolution(), [400, 600]);
+        assert_eq!(raster.pixels()[299 * 400], egui::Color32::WHITE);
+        assert_eq!(raster.pixels()[300 * 400], egui::Color32::RED);
+    }
+
+    #[test]
+    fn annotations_are_not_drawn() {
+        let page = "<< /Type /Page /MediaBox [0 0 40 60] /Annots [<< /Type /Annot /Subtype /Stamp \
+                    /F 4 /Rect [0 0 40 60] /AP << /N 4 0 R >> >>] >>";
+        let raster = render(pdf_with_objects(&[
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+            page.as_bytes().to_vec(),
+            stream(
+                "/Type /XObject /Subtype /Form /BBox [0 0 40 60]",
+                b"1 0 0 rg 0 0 40 60 re f",
+            ),
+        ]))
+        .unwrap();
+        assert!(
+            raster
+                .pixels()
+                .iter()
+                .all(|pixel| *pixel == egui::Color32::WHITE)
+        );
+    }
+
+    #[test]
+    fn an_encrypted_pdf_opens_only_without_a_password() {
+        const OWNER: &str = "2055c756c72e1ad702608e8196acad447ad32d17cff583235f6dd15fed7dab67";
+        let bytes = |hex: &str| {
+            (0..hex.len())
+                .step_by(2)
+                .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
+                .collect::<Vec<_>>()
+        };
+        let encrypted = |handler: &str, user: &str, contents: &str| {
+            let mut pdf = pdf_with_objects(&[
+                b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+                b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+                b"<< /Type /Page /MediaBox [0 0 40 60] /Contents 4 0 R >>".to_vec(),
+                stream("", &bytes(contents)),
+                format!("<< /Filter /Standard {handler} /P -4 /O <{OWNER}> /U <{user}> >>")
+                    .into_bytes(),
+            ])
+            .to_vec();
+            let trailer = pdf.windows(5).rposition(|text| text == b"/Root").unwrap();
+            let id = b"/Encrypt 5 0 R /ID [(0123456789abcdef) (0123456789abcdef)] ";
+            pdf.splice(trailer..trailer, id.iter().copied());
+            render(Arc::new(pdf))
+        };
+
+        let open = encrypted(
+            "/V 1 /R 2",
+            "a64e367000e34d42af67b3be5c91f5f87f252a369c6a874ea40a79129903a526",
+            "80c4f1d260c0f3d76f3a247bde1096f3dd29e66b9133cc4b",
+        );
+        let with_password = encrypted(
+            "/V 1 /R 2",
+            "c862c99b5925110c4f69d50f873d61f8461556883a9ed53f8924ea991033998e",
+            "0a990d79ea1970a42a67921d7eb83812eba046ade26f5a50",
+        );
+        // The pages are not encrypted. The password is for the attachments only.
+        let drawing = b"1 0 0 rg 0 0 40 60 re f\n".map(|byte| format!("{byte:02x}"));
+        let attachments = encrypted(
+            "/V 4 /R 4 /Length 128 /CF << /StdCF << /CFM /AESV2 >> >> /StmF /Identity /StrF /Identity /EFF /StdCF",
+            &"00".repeat(32),
+            &drawing.concat(),
+        );
+        if BuildVariant::CURRENT.has(EditionFeature::Passwords) {
+            assert_eq!(open.unwrap().pixels()[0], egui::Color32::RED);
+            assert_eq!(attachments.unwrap().pixels()[0], egui::Color32::RED);
+            assert_eq!(with_password.unwrap_err(), "This PDF requires a password.");
+        } else {
+            let message = "This edition of ArcForge does not open encrypted PDF files.";
+            assert_eq!(open.unwrap_err(), message);
+            assert_eq!(attachments.unwrap_err(), message);
+            assert_eq!(with_password.unwrap_err(), message);
+        }
     }
 
     #[test]

@@ -207,7 +207,7 @@ fn the_folder_of_a_mac_file_comes_from_its_own_header() {
         "ff4469736bff6f6e65ff52656164204d65"
     );
 
-    // Nothing but the separator keeps it, and the placement rules refuse it.
+    // Nothing but the separator names no folder.
     let root = Packed {
         method: b"-lhd-",
         level: 1,
@@ -219,7 +219,9 @@ fn the_folder_of_a_mac_file_comes_from_its_own_header() {
         crc: 0,
     };
     let bytes = archive(&[root.member()]);
-    assert_eq!(names(&open_bytes(&folder, &bytes).unwrap()), ["/"]);
+    let snapshot = open_bytes(&folder, &bytes).unwrap();
+    assert!(snapshot.entries.is_empty());
+    assert_eq!(snapshot.warnings.len(), 1);
 }
 
 #[test]

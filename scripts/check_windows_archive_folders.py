@@ -238,10 +238,14 @@ def check_busy(helper, source):
 
 
 def make_solid(path, late):
-    """A late file behind so much data that reaching it takes a while."""
+    """A late file behind so much data that reaching it takes a while.
+
+    Python writes one XZ block. ArcForge can only start at its beginning,
+    while it jumps over most of a gzip stream.
+    """
     block = random.Random(910).randbytes(1 << 19).hex().encode()
-    with tarfile.open(path, "w:gz", compresslevel=1) as archive:
-        for name, size in [("Early.txt", 5), ("Large.bin", 512 << 20), ("Late.txt", len(late))]:
+    with tarfile.open(path, "w:xz", preset=0) as archive:
+        for name, size in [("Early.txt", 5), ("Large.bin", 256 << 20), ("Late.txt", len(late))]:
             item = tarfile.TarInfo(name)
             item.size = size
             data = {"Early.txt": b"early", "Late.txt": late}.get(name)
@@ -300,7 +304,7 @@ def cancel_read(path):
 
 
 def check_requests(helper):
-    source, late = Path("Solid.tar.gz"), b"behind half a gigabyte\n"
+    source, late = Path("Solid.tar.xz"), b"behind a large file\n"
     make_solid(source, late)
     identifier, view = helper.open(source)
     cancel_read(view / "Late.txt")
@@ -546,6 +550,28 @@ def check_handover(source):
     event("A new helper finished an interrupted removal")
 
 
+def check_changed(helper, source):
+    """The owner can open the folder for writing. An edit then outlives it."""
+    identifier, view = helper.open(source)
+    changed = view / "Notes" / "Welcome.txt"
+    assert (view / "Read me.txt").read_bytes()
+    subprocess.run(["icacls", str(changed), "/grant", f"{os.environ['USERNAME']}:M"],
+                   check=True, stdout=subprocess.DEVNULL)
+    changed.write_bytes(b"edited")
+    try:
+        helper.request(close=identifier)
+    except AssertionError as error:
+        assert changed.name in str(error) and str(changed.parent) in str(error), error
+    else:
+        raise AssertionError("Closing did not mention the changed file")
+    left = sorted(path.relative_to(view) for path in view.rglob("*"))
+    assert left == [Path("Notes"), Path("Notes/Welcome.txt")], left
+    assert changed.read_bytes() == b"edited"
+    changed.unlink()
+    eventually("The folder of a removed edit stayed", lambda: not view.exists(), 30)
+    event("A changed file was kept, and nothing else")
+
+
 def main():
     if sys.platform != "win32" or ctypes.windll.shell32.IsUserAnAdmin():
         raise AssertionError("This test must run as a standard Windows user")
@@ -570,6 +596,7 @@ def main():
         helper.request(close=identifier)
         assert not view.exists()
         event("Hard links and close passed")
+        check_changed(helper, source)
         check_busy(helper, source)
         check_corrupt(helper)
         check_requests(helper)

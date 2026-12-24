@@ -8,9 +8,8 @@ use std::task::{Context as TaskContext, Poll, Waker};
 
 use arcforge_core::archive::{
     ExtractionMetadataItem, ExtractionPermissionsAction, ExtractionPreview, ExtractionTimeAction,
-    MetadataPolicy, ModifiedTime, OutputAction, escape_display,
+    MetadataPolicy, ModifiedTime, OutputAction, escape_display, local_zone,
 };
-use jiff::tz::TimeZone;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use super::lifecycle::{
@@ -270,7 +269,7 @@ fn time_description(time: ExtractionTimeAction) -> String {
                 dos_seconds: None,
             };
             let clock = time
-                .in_zone(&TimeZone::system())
+                .in_zone(&local_zone())
                 .unwrap_or_else(|| format!("{utc_seconds} seconds from the Unix epoch"));
             format!("Set modification time to {clock}")
         }

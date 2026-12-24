@@ -2,7 +2,7 @@
 //! items that need a choice, and the report for an existing folder.
 
 use arcforge_core::archive::{
-    BlockReason, ConflictChoice, ExistingKind, ExtractionLimits, OutputAction,
+    BlockReason, ConflictChoice, ExistingKind, ExtractionLimits, OutputAction, local_zone,
 };
 
 use super::super::extract_into::{ConflictStep, Conflicts, TopLevel, allowed};
@@ -253,7 +253,7 @@ fn native_metadata_review_can_cancel_then_restore_the_previewed_time() {
             utc_seconds: Some(1_600_000_000),
             dos_seconds: None,
         };
-        let shown = time.in_zone(&jiff::tz::TimeZone::system()).unwrap();
+        let shown = time.in_zone(&local_zone()).unwrap();
         assert!(rows.contains(&format!("to {shown}")), "{rows}");
         if cfg!(unix) {
             assert!(rows.contains("0755 from archive mode 0777"), "{rows}");

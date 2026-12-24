@@ -8,7 +8,7 @@ use std::{
 
 use arcforge_core::archive::{
     ArchiveEntry, ArchiveError, CancellationToken, ModifiedTime, NameProvenance, NameState,
-    entry_properties,
+    entry_properties, local_zone,
 };
 use arcforge_core::settings::{MAX_ARCHIVE_COLUMN_WIDTH, MIN_ARCHIVE_COLUMN_WIDTH};
 use jiff::tz::TimeZone;
@@ -269,7 +269,7 @@ impl Value<'_> {
                     utc_seconds: utc.then_some(seconds),
                     dos_seconds: None,
                 };
-                let zone = TimeZone::system();
+                let zone = local_zone();
                 // An MS-DOS time is of an unknown zone, so it has no day
                 // that could be called today. The Inspector always shows
                 // the exact time.
@@ -309,7 +309,7 @@ pub(super) fn modified(entry: &ArchiveEntry) -> String {
     shown_time(
         entry.modified_time,
         entry.modified.as_deref(),
-        &TimeZone::system(),
+        &local_zone(),
     )
 }
 
@@ -699,7 +699,7 @@ fn option_sort_key(document: &PreparedDocument, row: ViewRow, column: Column) ->
     match value(document, row, column)? {
         Value::Text(text) => Some(Value::Text(Cow::Owned(text.to_lowercase()))),
         Value::Date(seconds, true, recorded) => Some(Value::Date(
-            clock_seconds(seconds, &TimeZone::system()),
+            clock_seconds(seconds, &local_zone()),
             true,
             recorded,
         )),

@@ -536,6 +536,83 @@ fn direct_lha_empty_name_extension_keeps_the_base_name() {
     assert_eq!(preview(&snapshot, "notes.txt"), b"123456789");
 }
 
+fn named(method: &[u8; 5], name: &[u8], extra: &[u8], data: &[u8]) -> Vec<u8> {
+    Packed {
+        method,
+        level: 1,
+        os: b'U',
+        name,
+        extra,
+        packed: data,
+        size: data.len(),
+        crc: crc16(data),
+    }
+    .member()
+}
+
+#[test]
+fn direct_lha_entries_without_a_name_keep_the_others_usable() {
+    // The extended header 2 is the folder, and 0xff separates its names.
+    let folder = [2, b'd', b'i', 0xff, 0, 0];
+    let bytes = archive(&[
+        named(b"-lhd-", b"", &[], b""),
+        named(b"-lh0-", b"", &[], b"first"),
+        named(b"-lh0-", b"a.txt", &[], b"second"),
+        named(b"-lh0-", b"", &folder, b"third"),
+    ]);
+    let file = Folder::new();
+    let snapshot = open_bytes(&file, &bytes).unwrap();
+    let names: Vec<_> = snapshot.entries.iter().map(|e| e.name.shown()).collect();
+    assert_eq!(names, ["Unnamed file", "a.txt", "di/Unnamed file 2"]);
+    assert_eq!(
+        snapshot.warnings,
+        ["One folder has no name in the archive and is not listed."]
+    );
+    assert_eq!(
+        snapshot.entries[0].warnings,
+        ["The archive has no name for this file. ArcForge shows it as “Unnamed file”."]
+    );
+    assert!(snapshot.entries[1].warnings.is_empty());
+    assert_eq!(snapshot.entries[0].raw_name_hex, "");
+    for (id, data) in [(0, "first"), (1, "second"), (2, "third")] {
+        assert_eq!(copied(&snapshot, id).unwrap(), data.as_bytes());
+    }
+}
+
+#[test]
+fn direct_lha_archive_of_nameless_folders_is_empty() {
+    let member = named(b"-lhd-", b"", &[], b"");
+    let file = Folder::new();
+    let snapshot = open_bytes(&file, &archive(&[member.clone(), member])).unwrap();
+    assert!(snapshot.entries.is_empty());
+    assert_eq!(
+        snapshot.warnings,
+        ["2 folders have no name in the archive and are not listed."]
+    );
+}
+
+#[test]
+fn direct_lha_paths_from_the_root_of_a_disk_can_be_extracted() {
+    let folder = [2, 0xff, b't', b'm', 0xff, 0, 0];
+    let bytes = archive(&[
+        named(b"-lhd-", b"", &folder, b""),
+        named(b"-lh0-", b"a.txt", &folder, b"data"),
+        named(b"-lh0-", b"\\b.txt", &[], b"more"),
+    ]);
+    let file = Folder::new();
+    let snapshot = open_bytes(&file, &bytes).unwrap();
+    let names: Vec<_> = snapshot.entries.iter().map(|e| e.name.shown()).collect();
+    assert_eq!(names, ["tm/", "tm/a.txt", "b.txt"]);
+    assert_eq!(snapshot.entries[1].raw_name_hex, "ff746dff612e747874");
+    for entry in &snapshot.entries {
+        assert_eq!(
+            entry.warnings,
+            ["The stored path starts at the root of a disk. ArcForge shows it without that."]
+        );
+    }
+    assert_eq!(copied(&snapshot, 1).unwrap(), b"data");
+}
+
 #[test]
 fn direct_lha_test_detects_replacement_before_it_reports_verified_bytes() {
     use crate::archive::{IntegrityMode, test_archive};

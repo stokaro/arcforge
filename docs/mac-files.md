@@ -9,6 +9,14 @@ such a file as the one file inside it
 CLI use the same read-only `mac-files-rs` provider. It works the same on
 macOS, Windows and Linux.
 
+The file managers offer ArcForge for `.hqx` files, and Quick Look and the
+Explorer preview pane show the file inside. macOS gives every `.bin` file the
+MacBinary type. Finder therefore offers ArcForge for `.bin` files, but Quick
+Look leaves them alone, because most of them are something else, such as
+firmware. Linux knows the MacBinary III type by its content, whatever the name.
+AppleSingle's `.as` is not offered: it is far more often ActionScript. Every
+one of these files opens with File > Open.
+
 | Format | ID | Recognized by |
 | --- | --- | --- |
 | BinHex 4.0 | `binhex` | a line that starts with `(This file must be converted with BinHex` in the first 512 bytes, or a `.hqx` or `.hcx` name when that line is missing or further down. The text must start in the first 64 KiB |

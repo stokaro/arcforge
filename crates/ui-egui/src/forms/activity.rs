@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Waker};
 
 use arcforge_core::activity::{ActivityEntry, ActivityKind, ActivityOutcome};
-use arcforge_core::archive::escape_display;
+use arcforge_core::archive::{escape_display, local_zone};
 use arcforge_core::jobs::{JobKind, JobState};
 use arcforge_core::settings::Appearance;
 use arcforge_form::{Control, Form, FormEvent, Page, Row, Table, TableRow};
@@ -167,10 +167,7 @@ fn queued_at(moment: std::time::SystemTime, zone: &TimeZone) -> String {
 }
 
 fn entry_text(entry: &ActivityEntry) -> String {
-    entry.text(
-        &started(entry, &TimeZone::system(), false),
-        native_path::display,
-    )
+    entry.text(&started(entry, &local_zone(), false), native_path::display)
 }
 
 pub(crate) fn clear_alert(appearance: Appearance) -> NativeAlert {
@@ -204,7 +201,7 @@ impl ArchiveWorkspace {
         let revision = self.activity.revision();
         let can_review = self.can_present_background_extraction_review();
         let state = self.forms.activity.as_mut()?;
-        let zone = TimeZone::system();
+        let zone = local_zone();
         let made_from = RowsOf {
             revision,
             filter: state.filter,

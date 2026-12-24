@@ -237,9 +237,7 @@ def main() -> None:
     files = [ROOT / "Cargo.lock", ROOT / "Cargo.toml", ROOT / "about.toml", ROOT / "scripts/dependency-licenses.md.in", Path(__file__), ROOT / "LICENSE"]
     files += list(ROOT.glob("crates/*/Cargo.toml")) + list(ROOT.glob("apps/*/Cargo.toml")) + [ROOT / "xtask/Cargo.toml"]
     files += list(ROOT.glob("crates/*/assets/fonts/*.ttf"))
-    vendor = ROOT / "vendor" / "pdfcraft-renderer"
-    files += list(vendor.glob("*/Cargo.toml"))
-    files += [p for p in vendor.rglob("*LICENSE*") if p.is_file()]
+    files += [ROOT / "vendor/hayro-syntax/Cargo.toml", *sorted((ROOT / "vendor/hayro-syntax").glob("LICENSE*"))]
     files += [ROOT / "vendor/accesskit_macos/Cargo.toml", *sorted((ROOT / "vendor/accesskit_macos").glob("LICENSE*"))]
     files += [ROOT / "vendor/eframe/Cargo.toml", ROOT / "vendor/eframe/LICENSE-MIT"]
     files += [ROOT / "vendor/lzma-rust2/Cargo.toml", ROOT / "vendor/lzma-rust2/LICENSE"]

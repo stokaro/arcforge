@@ -19,12 +19,12 @@ const DEPTH: usize = 64;
 #[derive(Default)]
 struct Found {
     /// Stream object, then the names and places that lead to it.
-    files: BTreeMap<(i32, i32), Vec<String>>,
-    labels: BTreeMap<(i32, i32), String>,
+    files: BTreeMap<(u32, i32), Vec<String>>,
+    labels: BTreeMap<(u32, i32), String>,
     rows: Vec<Row>,
 }
 
-fn key(reference: ObjRef) -> (i32, i32) {
+fn key(reference: ObjRef) -> (u32, i32) {
     (reference.obj_number, reference.gen_number)
 }
 
@@ -91,7 +91,7 @@ pub fn read(data: Vec<u8>, password: &str, budget: &mut Budget<'_>) -> Result<Ve
         if let Some(value) = value {
             found
                 .rows
-                .push(Row::new(Kind::Note, "Info", name, value.clone()).note(text(value)));
+                .push(Row::new(Kind::Note, "Info", name, value.to_vec()).note(text(value)));
         }
     }
     Ok(found.rows)
@@ -148,7 +148,7 @@ fn labels(pdf: &Pdf, found: &mut Found, budget: &mut Budget<'_>) -> Result<()> {
     Ok(())
 }
 
-fn streams(spec: &Dict<'_>) -> BTreeSet<(i32, i32)> {
+fn streams(spec: &Dict<'_>) -> BTreeSet<(u32, i32)> {
     let files = spec.get::<Dict<'_>>("EF");
     ["UF", "F", "Unix", "Mac", "DOS"]
         .iter()
@@ -319,8 +319,8 @@ pub fn unpack(stream: &Stream<'_>, budget: &mut Budget<'_>) -> Result<Vec<u8>> {
         [] => budget.copy(&raw),
         [Filter::FlateDecode] if !predictor => budget.read(flate2::read::ZlibDecoder::new(&*raw)),
         _ => {
-            let limit = usize::try_from(budget.bytes)?.min(hayro_syntax::MAX_DECODED_STREAM);
-            let data = stream.decoded_within(limit).map_err(|e| anyhow!("{e:?}"))?;
+            let limit = usize::try_from(budget.bytes)?.min(hayro_syntax::limits::MAX_STREAM);
+            let data = stream.decoded().map_err(|e| anyhow!("{e:?}"))?;
             if data.len() >= limit {
                 bail!("output limit reached");
             }

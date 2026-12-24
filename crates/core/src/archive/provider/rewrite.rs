@@ -15,6 +15,7 @@ use jiff::tz::TimeZone;
 use same_file::Handle;
 use sha2::{Digest, Sha256};
 
+use super::super::clock::local_zone;
 use super::super::destination::{DestinationParent, directory_identity};
 use super::super::folder::{self, StageHome};
 use super::super::free_space::SpaceChecked;
@@ -498,7 +499,7 @@ fn prepare_rewrite<'a>(
         }
     }
     let now = SystemTime::now();
-    let zone = TimeZone::system();
+    let zone = local_zone();
     let mut directories = new_directories(new_folders, now, &zone)?;
     let mut added_files = Vec::new();
     for (path, input) in &files.added {

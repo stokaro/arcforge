@@ -211,7 +211,7 @@ fn prepare_file(
             write_original(&mut file, &bytes, cancel)?;
             drop(file);
             check_cancel(cancel)?;
-            if !allows_preview(&path, hayro::hayro_syntax::page::MAX_PREVIEW_PAGE_COUNT) {
+            if !allows_preview(&path, hayro::hayro_syntax::limits::MAX_PAGES) {
                 return Err(io::Error::from(io::ErrorKind::InvalidData));
             }
         }

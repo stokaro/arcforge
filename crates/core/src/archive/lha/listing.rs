@@ -65,6 +65,7 @@ pub(super) fn open(
     let mut levels = std::collections::BTreeSet::new();
     let mut methods = std::collections::BTreeSet::new();
     let mut unread = false;
+    let mut unnamed = Unnamed::default();
     let mut size = 0u64;
     let mut header_bytes = 0u64;
     let mut hash = Sha256::new();
@@ -133,7 +134,9 @@ pub(super) fn open(
             id,
             mac.as_ref(),
         )?];
-        if let Some(mac) = &mac
+        if !unnamed.settle(&mut found[0].0) {
+            found.clear();
+        } else if let Some(mac) = &mac
             && let Some(sidecar) = split(&mut found[0], mac)?
         {
             found.push(sidecar);
@@ -160,7 +163,7 @@ pub(super) fn open(
     }
     reader.check()?;
     source.check_unchanged()?;
-    if entries.is_empty() {
+    if entries.is_empty() && unnamed.folders == 0 {
         return Err(invalid("missing member header"));
     }
     let contents = ArchiveContents {
@@ -168,7 +171,7 @@ pub(super) fn open(
         compressed_size: source.len(),
         uncompressed_size: size,
         comment_hex: String::new(),
-        warnings: Vec::new(),
+        warnings: unnamed.warning().into_iter().collect(),
     };
     Ok(OpenedArchive {
         format: "lha".into(),
@@ -350,6 +353,56 @@ fn split(
     entry.compressed_size = 0;
     entry.container.packed_size = None;
     Ok(Some((entry, item)))
+}
+
+/// Entries that say no name. One of them is no reason to refuse the others.
+#[derive(Default)]
+struct Unnamed {
+    files: u32,
+    folders: u32,
+}
+
+impl Unnamed {
+    /// Make the path of `entry` one that a file can have. `false` for a folder
+    /// without a name: it stands for the place the archive is extracted to.
+    fn settle(&mut self, entry: &mut ArchiveEntry) -> bool {
+        let path = entry.name.display.trim_start_matches('/');
+        let rooted = path.len() < entry.name.display.len();
+        if entry.is_directory && path.is_empty() {
+            self.folders += 1;
+            return false;
+        }
+        let mut path = path.to_owned();
+        if rooted {
+            entry.warnings.push(
+                "The stored path starts at the root of a disk. ArcForge shows it without that."
+                    .into(),
+            );
+        }
+        if !entry.is_directory && (path.is_empty() || path.ends_with('/')) {
+            self.files += 1;
+            let name = match self.files {
+                1 => "Unnamed file".to_owned(),
+                n => format!("Unnamed file {n}"),
+            };
+            entry.warnings.push(format!(
+                "The archive has no name for this file. ArcForge shows it as “{name}”."
+            ));
+            path.push_str(&name);
+        }
+        entry.name.display = path;
+        true
+    }
+
+    fn warning(&self) -> Option<String> {
+        match self.folders {
+            0 => None,
+            1 => Some("One folder has no name in the archive and is not listed.".into()),
+            n => Some(format!(
+                "{n} folders have no name in the archive and are not listed."
+            )),
+        }
+    }
 }
 
 struct MemberName<'a> {
@@ -556,9 +609,6 @@ fn entry(
     } else {
         (raw.as_slice(), None)
     };
-    if path.is_empty() {
-        return Err(invalid("empty name"));
-    }
     let mut name = resolve(path);
     let kind = if symlink {
         EntryKind::Symlink

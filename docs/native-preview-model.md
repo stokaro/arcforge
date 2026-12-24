@@ -158,7 +158,7 @@ model.
 ## One corpus for both hosts
 
 [`tests/fixtures/native-preview-corpus.json`](../tests/fixtures/native-preview-corpus.json)
-holds 20 archives and what a preview of each one says: its state, every row
+holds 27 archives and what a preview of each one says: its state, every row
 with its depth, size, time and flags, and the totals. They cover nested, empty
 and damaged archives, hidden and encrypted entries, unknown times and sizes,
 duplicate, Unicode, legacy and invalid names, and declarations the data does

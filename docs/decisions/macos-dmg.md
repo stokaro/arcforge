@@ -162,14 +162,21 @@ describes the job.
 
 ## File types and default apps
 
-The app declares one `CFBundleDocumentTypes` entry with the 24 content types
-the core opens and the Quick Look extension previews, role `Editor`, rank
-`Alternate`. It keeps importing the nine types macOS does not declare
-(RAR, Zstandard, Zstandard TAR, Brotli, lzip, LZMA, zlib, RPM and Debian
-packages), so those files get a type. macOS reserves `.pkg` for Installer
-on versions with the Launch Services protection. ArcForge reads flat
-installer packages opened from its own file picker. [Suspicious Package
-documents the Finder restriction](https://www.mothersruin.com/software/SuspiciousPackage/faq.html#finder-open-with).
+The app has a `CFBundleDocumentTypes` entry for each content type the Quick
+Look extension previews, role `Editor`, rank `Alternate`. It imports the types
+macOS does not declare, such as RAR, Zstandard, LHA, ARJ and WIM, so those
+files get a type. The list is in
+[`quicklook.rs`](../../xtask/src/package/quicklook.rs).
+
+Disk images (ISO, DMG, VHD, VHDX, VMDK, VDI, QCOW2) and MacBinary files are in
+Open With only (#1005, #1009). An image can hold a whole system, and Quick Look
+and Spotlight would read it whenever somebody selects or copies one. macOS
+gives the MacBinary type to every `.bin` file, and most of those are something
+else.
+
+macOS reserves `.pkg` for Installer on versions with the Launch Services
+protection. ArcForge reads flat installer packages opened from its own file
+picker. [Suspicious Package documents the Finder restriction](https://www.mothersruin.com/software/SuspiciousPackage/faq.html#finder-open-with).
 
 Launch Services picks a default app by the user's choice first, then by
 rank: `Owner`, then `Default`, then `Alternate`. An `Alternate` app is
@@ -178,8 +185,9 @@ claims the type at `Default` or above, such as Archive Utility for ZIP. A
 type no app claims at all (RAR on a clean Mac, where double-clicking shows
 "There is no application set to open") gets ArcForge as its only app. That
 gives a user who installs ArcForge for RAR files a working double-click
-without taking anything another app had. The Linux desktop entry follows
-the same rule: it registers ArcForge for ZIP and leaves the user's default.
+without taking anything another app had. A Linux
+desktop entry has no rank, so it leaves out types that another program should
+open on a double-click, such as virtual disks.
 
 The install check records, before and after installing, upgrading and
 uninstalling, the default app and every app for each declared type and for

@@ -184,6 +184,13 @@ def archives() -> dict:
     return {
         "Japanese Names.lzh": lha,
         "Damaged Member.lha": bytes(damaged_lha),
+        # Written by ARJ, StuffIt 7 and macOS; the manifest in each folder says so.
+        "Old Backup.arj": (FIXTURES / "arj/method1.arj").read_bytes(),
+        "Sources.sit": (FIXTURES / "stuffit/stuffit5-windows.sit").read_bytes(),
+        "Resume.hqx": (FIXTURES / "mac-files/binhex.hqx").read_bytes(),
+        # Written by gcab and wimlib; see docs/cab.md and docs/wim.md.
+        "Drivers.cab": cabinet("gcab-mszip.cab"),
+        "Backup.wim": gzip.decompress((FIXTURES / "wim/ntfs.wim.gz").read_bytes()),
         "Nested.zip": zipped(nested),
         "Empty.zip": zipped([]),
         "Unknown Times.zip": unknown_times(),
@@ -203,6 +210,15 @@ def archives() -> dict:
         "Compressed.tar.gz": gzipped(tar()),
         "Stream.txt.gz": gzipped(b"Trip photos and notes.\n" * 20),
     }
+
+
+def cabinet(name: str) -> bytes:
+    """A cabinet of the reference corpus, where each has a line of its own."""
+    for line in (FIXTURES / "cab-corpus.txt").read_text(encoding="utf-8").splitlines():
+        fields = line.split()
+        if len(fields) == 2 and fields[0] == name:
+            return bytes.fromhex(fields[1])
+    raise SystemExit(f"cab-corpus.txt: no {name}")
 
 
 def decode(name: str, member: str = "") -> bytes:

@@ -146,11 +146,16 @@ pub struct PreviewCounts {
     pub original_bytes: u64,
     pub compressed_bytes: u64,
     /// Records whose original size is not recorded, as in a gzip stream;
-    /// `original_bytes` leaves them out and is then a lower bound.
+    /// `original_bytes` leaves them out and is then a lower bound. A folder
+    /// has no bytes of its own, so one without a size does not count.
     pub unknown_original_sizes: u64,
     /// Records whose packed size is not recorded, as in every member of a
     /// compressed TAR; `compressed_bytes` is then a lower bound.
     pub unknown_packed_sizes: u64,
+}
+
+fn unknown(kind: EntryKind, size: Option<u64>) -> u64 {
+    u64::from(size.is_none() && kind != EntryKind::Directory)
 }
 
 impl PreviewCounts {
@@ -188,8 +193,8 @@ impl PreviewCounts {
             special: u64::from(entry.kind == EntryKind::Special),
             original_bytes: entry.recorded_size().unwrap_or(0),
             compressed_bytes: entry.recorded_packed_size().unwrap_or(0),
-            unknown_original_sizes: u64::from(entry.recorded_size().is_none()),
-            unknown_packed_sizes: u64::from(entry.recorded_packed_size().is_none()),
+            unknown_original_sizes: unknown(entry.kind, entry.recorded_size()),
+            unknown_packed_sizes: unknown(entry.kind, entry.recorded_packed_size()),
             ..Self::default()
         }
     }
@@ -723,8 +728,8 @@ impl<'a> Builder<'a> {
                     special: u64::from(record.kind == EntryKind::Special),
                     original_bytes: record.original_size.unwrap_or(0),
                     compressed_bytes: record.compressed_size.unwrap_or(0),
-                    unknown_original_sizes: u64::from(record.original_size.is_none()),
-                    unknown_packed_sizes: u64::from(record.compressed_size.is_none()),
+                    unknown_original_sizes: unknown(record.kind, record.original_size),
+                    unknown_packed_sizes: unknown(record.kind, record.compressed_size),
                     ..PreviewCounts::default()
                 }
             } else {
