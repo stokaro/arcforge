@@ -6,7 +6,7 @@
 //! Most members are one entry. MacLHA packs a file as MacBinary, so that
 //! member gives the data fork and, beside it, `._name` with the rest.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use delharc::CompressionMethod;
 
@@ -36,6 +36,12 @@ pub(crate) const FORMAT: &str = "lha";
 pub(crate) const METHODS: [&str; 14] = [
     "lh0", "lh1", "lh4", "lh5", "lh6", "lh7", "lhx", "lhark", "lzs", "larc-lz4", "lz5", "pm0",
     "pm1", "pm2",
+];
+
+/// What is compared when.
+const CHECKS: [&str; 2] = [
+    "Opening compares each header with its checksum, when it has one.",
+    "Reading a file compares it with its CRC-16.",
 ];
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
@@ -335,6 +341,8 @@ struct Session {
     items: Vec<Item>,
     opened_read: u64,
     details: Vec<super::FormatDetail>,
+    /// Where the list ended early, and why.
+    damage: Option<String>,
 }
 
 /// One header and the packed data after it.
@@ -350,6 +358,10 @@ struct Member {
     level: u8,
     mode: Option<u32>,
     owner: Option<(u16, u16)>,
+    /// What is wrong with the header, so that there is nothing to decode.
+    problem: Option<&'static str>,
+    /// What reading an `-lh7-` member has shown about its method.
+    settled: OnceLock<Codec>,
 }
 
 /// What it takes to get a member's data.
@@ -358,7 +370,8 @@ enum Codec {
     /// A folder or a link: there is no data.
     Nothing,
     Known(CompressionMethod),
-    /// The method LHARK writes as `-lh7-`.
+    /// The method LHARK writes as `-lh7-`. Until the data is read, a mark in
+    /// the header is all that tells the two apart.
     Lhark,
     NotRead,
 }
@@ -403,7 +416,18 @@ impl Codec {
         })
     }
 
-    /// What the decoder keeps of the data it has written.
+    /// The method that has the same name in a header.
+    fn namesake(self) -> Option<Self> {
+        const LH7: Codec = Codec::Known(CompressionMethod::Lh7);
+        match self {
+            LH7 => Some(Self::Lhark),
+            Self::Lhark => Some(LH7),
+            _ => None,
+        }
+    }
+
+    /// What the decoder keeps of the data it has written. The two methods
+    /// with one name have the same window.
     fn window(self) -> u64 {
         use CompressionMethod as M;
         const KIB: u64 = 1024;

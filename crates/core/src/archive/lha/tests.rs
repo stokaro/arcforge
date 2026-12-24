@@ -180,37 +180,229 @@ fn direct_lha_independent_header_and_method_fixtures() {
         assert!(
             details
                 .iter()
-                .any(|d| d.label == "Checked" && d.value.contains("CRC-16")),
+                .any(|d| d.label == "Checks" && d.value.contains("CRC-16")),
             "{name}"
         );
     }
 }
 
+/// Read all entries in one pass, as Test does.
+fn read_all(snapshot: &ArchiveSnapshot) -> Vec<Result<Vec<u8>, ArchiveError>> {
+    let policy = FilenamePolicy::default();
+    let mut stream = snapshot
+        .session
+        .begin_stream(
+            &policy,
+            &StreamLimits::user_started(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+    let read = snapshot.entries.iter().map(|entry| {
+        let mut bytes = Vec::new();
+        let result = stream.copy_entry(entry.id, &mut bytes, &mut |_| {});
+        if result.is_err() {
+            assert!(stream.resume_after_entry_error(), "{result:?}");
+        }
+        result.map(|_| bytes)
+    });
+    let read = read.collect();
+    stream.finish().unwrap();
+    read
+}
+
+fn is_damage<T: std::fmt::Debug>(result: &Result<T, ArchiveError>, text: &str) {
+    assert!(
+        matches!(result, Err(ArchiveError::InvalidArchive(found)) if found.contains(text)),
+        "{result:?}"
+    );
+}
+
 #[test]
-fn direct_lha_damage_is_rejected_without_a_second_reader() {
-    let good = std::fs::read(fixture("test_read_format_lha_lh6.lzh")).unwrap();
-    let dir = Folder::new();
-    let mut payload = good.clone();
-    let at = payload.len() - 6;
-    payload[at] ^= 0x10;
-    let mut header = good.clone();
-    header[30] ^= 1;
-    for (i, bytes) in [payload, header, good[..300].to_vec()].iter().enumerate() {
-        let path = dir.path().join(format!("damaged-{i}.lzh"));
-        std::fs::write(&path, bytes).unwrap();
-        let err = builtin_registry()
-            .open(
-                &path,
-                &Default::default(),
-                &ArchiveLimits::default(),
-                &CancellationToken::new(),
-            )
-            .unwrap_err();
-        assert!(
-            matches!(err, ArchiveError::InvalidArchive(_)),
-            "{i}: {err:?}"
-        );
-        assert_eq!(std::fs::read(path).unwrap(), *bytes);
+fn a_damaged_file_does_not_keep_the_others_from_being_read() {
+    use crate::archive::{EntryVerdict, IntegrityMode, TestOutcome, test_archive};
+    let mut bytes = std::fs::read(fixture("test_read_format_lha_lh6.lzh")).unwrap();
+    // In the packed data of the last file.
+    let at = bytes.len() - 6;
+    bytes[at] ^= 0x10;
+    let folder = Folder::new();
+    let snapshot = open_bytes(&folder, &bytes).unwrap();
+    assert_eq!(snapshot.entries.len(), 6);
+    assert!(snapshot.warnings.is_empty(), "{:?}", snapshot.warnings);
+    let read = read_all(&snapshot);
+    assert_eq!(read[4].as_ref().unwrap().len(), 60);
+    is_damage(&read[5], "");
+    is_damage(&copied(&snapshot, 5), "");
+    assert!(copied(&snapshot, 4).is_ok());
+
+    let report = test_archive(
+        &snapshot,
+        &Default::default(),
+        IntegrityMode::Test,
+        &StreamLimits::user_started(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.outcome, TestOutcome::Damaged);
+    assert_eq!((report.damaged, report.verified), (1, 5));
+    assert!(matches!(
+        report.entries[5].verdict,
+        EntryVerdict::Damaged { .. }
+    ));
+}
+
+#[test]
+fn a_damaged_header_ends_the_list_there() {
+    use crate::archive::{IntegrityMode, TestOutcome, test_archive};
+    let folder = Folder::new();
+    let good = |name: &[u8]| named(b"-lh0-", name, &[], b"123456789");
+    let first = good(b"a.txt");
+    let at = first.len();
+    let mut checksum = good(b"b.txt");
+    checksum[1] ^= 1;
+    let mut method = good(b"b.txt");
+    method[4] = b'?';
+    method[1] = method[1].wrapping_add(b'?').wrapping_sub(b'h');
+    let mut level = good(b"b.txt");
+    level[20] = 7;
+    let mut data = good(b"b.txt");
+    data.pop();
+    let cut = good(b"b.txt")[..12].to_vec();
+    for (what, second, text) in [
+        ("checksum", checksum, "does not match its checksum"),
+        ("method", method, "names no method"),
+        ("level", level, "has a level that is not known"),
+        ("cut data", data, "the data of “b.txt”"),
+        ("cut header", cut, "goes on past the end of the archive"),
+        ("no header", b"This is text.".to_vec(), "at byte"),
+    ] {
+        assert!(open_bytes(&folder, &second).is_err(), "{what}");
+        let snapshot = open_bytes(&folder, &[first.clone(), second].concat()).unwrap();
+        assert_eq!(snapshot.entries.len(), 1, "{what}");
+        let [warning] = snapshot.warnings.as_slice() else {
+            panic!("{what}: {:?}", snapshot.warnings);
+        };
+        assert!(warning.contains(text), "{what}: {warning}");
+        assert!(warning.contains("nothing from there on is listed"));
+        assert!(warning.contains(&at.to_string()) || what == "cut data");
+        assert_eq!(copied(&snapshot, 0).unwrap(), b"123456789");
+        let report = test_archive(
+            &snapshot,
+            &Default::default(),
+            IntegrityMode::Test,
+            &StreamLimits::user_started(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(report.outcome, TestOutcome::Damaged, "{what}");
+        assert_eq!((report.damaged, report.verified), (0, 1), "{what}");
+        assert!(report.archive_damage.is_some(), "{what}");
+    }
+}
+
+/// Entries whose header cannot be true, between two good files.
+#[test]
+fn an_entry_with_a_header_that_contradicts_itself_is_damaged_alone() {
+    // The extended header 0x50 has the mode of Unix: a link.
+    let link = [0x50, 0xff, 0xa1, 0, 0];
+    let folder = Folder::new();
+    let made = |method, name, extra, packed: &[u8], size, crc| {
+        Packed {
+            method,
+            level: 1,
+            os: b'U',
+            name,
+            extra,
+            packed,
+            size,
+            crc,
+        }
+        .member()
+    };
+    for (what, member, text) in [
+        (
+            "a folder with data",
+            made(b"-lhd-", b"dir", &[], b"abc", 0, 0),
+            "folder",
+        ),
+        (
+            "a folder with a size",
+            made(b"-lhd-", b"dir", &[], b"", 9, 0),
+            "folder",
+        ),
+        (
+            "a folder with a CRC-16",
+            made(b"-lhd-", b"dir", &[], b"", 0, 7),
+            "folder",
+        ),
+        (
+            "stored with two sizes",
+            made(b"-lh0-", b"b", &[], b"123456789", 8, 0xbb3d),
+            "stored",
+        ),
+        (
+            "a link without a target",
+            made(b"-lhd-", b"link", &link, b"", 0, 0),
+            "target",
+        ),
+        (
+            "a link to nothing",
+            made(b"-lhd-", b"link|", &link, b"", 0, 0),
+            "target",
+        ),
+    ] {
+        let good = named(b"-lh0-", b"good", &[], b"123456789");
+        let last = named(b"-lh0-", b"last", &[], b"123456789");
+        let snapshot = open_bytes(&folder, &archive(&[good, member, last])).unwrap();
+        assert_eq!(snapshot.entries.len(), 3, "{what}");
+        assert!(snapshot.warnings.is_empty(), "{what}");
+        let [warning] = snapshot.entries[1].warnings.as_slice() else {
+            panic!("{what}: {:?}", snapshot.entries[1].warnings);
+        };
+        assert!(warning.contains(text), "{what}: {warning}");
+        let read = read_all(&snapshot);
+        is_damage(&read[1], text);
+        for id in [0, 2] {
+            assert_eq!(read[id].as_ref().unwrap(), b"123456789", "{what}");
+        }
+    }
+
+    // A link that has data is the file that it is packed as.
+    let member = made(b"-lh0-", b"link", &link, b"123456789", 9, 0xbb3d);
+    let snapshot = open_bytes(&folder, &archive(&[member])).unwrap();
+    assert_eq!(snapshot.entries[0].kind, crate::archive::EntryKind::File);
+    assert_eq!(snapshot.entries[0].warnings.len(), 1);
+    assert_eq!(copied(&snapshot, 0).unwrap(), b"123456789");
+}
+
+/// Only the headers are read, and 128 bytes of a file that MacLHA may have
+/// packed.
+#[test]
+fn opening_does_not_read_the_files() {
+    let folder = Folder::new();
+    let data = vec![7; 4 << 20];
+    let member = |level, os| {
+        Packed {
+            method: b"-lh0-",
+            level,
+            os,
+            name: b"large",
+            extra: &[],
+            packed: &data,
+            size: data.len(),
+            crc: crc16(&data),
+        }
+        .member()
+    };
+    for (level, os) in [(0, 0), (1, b'U'), (1, b'm')] {
+        let bytes = archive(&[member(level, os), member(level, os)]);
+        let snapshot = open_bytes(&folder, &bytes).unwrap();
+        assert_eq!(snapshot.entries.len(), 2);
+        let read = snapshot.session.bytes_read_opening().unwrap();
+        assert!(read < 100_000, "{level}: {read}");
+        let checked = detail(&snapshot, None, "Checks").unwrap();
+        assert!(checked.contains("CRC-16"), "{checked}");
     }
 }
 
@@ -338,10 +530,12 @@ fn direct_lha_memory_accounts_for_the_decoder_actually_used_for_lh6() {
         .iter()
         .find(|e| e.container.codec.as_deref() == Some("lh6"))
         .unwrap();
-    assert!(matches!(
-        builtin_registry().open(&fixture(name), &policy, &limits, &stop),
-        Err(ArchiveError::MemoryNeeded { needed: RING, .. })
-    ));
+    // The list needs no decoder.
+    assert!(
+        builtin_registry()
+            .open(&fixture(name), &policy, &limits, &stop)
+            .is_ok()
+    );
     assert!(matches!(
         snapshot.session.preview(item.id, &policy, &limits, &stop),
         Err(ArchiveError::MemoryNeeded { needed: RING, .. })

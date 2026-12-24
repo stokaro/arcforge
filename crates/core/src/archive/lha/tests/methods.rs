@@ -193,17 +193,18 @@ fn lhark_and_lh7_are_told_apart_by_their_data() {
     unmarked[os] = b'M';
     unmarked[1] = unmarked[1].wrapping_add(b'M' - b' ');
     let snapshot = open_bytes(&folder, &unmarked).unwrap();
-    assert_eq!(
-        snapshot.entries[0].container.codec.as_deref(),
-        Some("lhark")
-    );
+    // The list has what the header says.
+    assert_eq!(snapshot.entries[0].container.codec.as_deref(), Some("lh7"));
     assert_eq!(copied(&snapshot, 0).unwrap(), expected);
 
-    // Two blocks: the size of the first one's trees moves the second.
-    let blocks = [(b'a', 700), (b'b', 60)];
-    for (bits, codec) in [(5, "lh7"), (6, "lhark")] {
-        let (bytes, data) = runs(bits, &blocks);
-        for os in *b" M" {
+    // Two blocks: the size of the first one's trees moves the second. In the
+    // large file the first block is longer than what is tried first, so both
+    // methods decode the start.
+    let small = [(b'a', 700), (b'b', 60)];
+    let large = [(b'a', 0xffff), (b'a', 100), (b'b', 60)];
+    for (bits, blocks) in [(5, small.as_slice()), (6, &small), (5, &large), (6, &large)] {
+        let (bytes, data) = runs(bits, blocks);
+        for (os, codec) in [(b' ', "lhark"), (b'M', "lh7")] {
             let member = Packed {
                 method: b"-lh7-",
                 level: 1,
@@ -217,14 +218,17 @@ fn lhark_and_lh7_are_told_apart_by_their_data() {
             let snapshot = open_bytes(&folder, &archive(&[member.member()])).unwrap();
             let entry = &snapshot.entries[0];
             assert_eq!(entry.container.codec.as_deref(), Some(codec), "{os}");
-            assert_eq!(copied(&snapshot, 0).unwrap(), data);
+            // The second time the method is known.
+            for _ in 0..2 {
+                assert!(copied(&snapshot, 0).unwrap() == data, "{bits} {os}");
+            }
 
             let damaged = Packed {
                 crc: member.crc ^ 1,
                 ..member
             };
-            let error = open_bytes(&folder, &archive(&[damaged.member()])).unwrap_err();
-            assert!(matches!(error, ArchiveError::InvalidArchive(_)), "{error}");
+            let snapshot = open_bytes(&folder, &archive(&[damaged.member()])).unwrap();
+            is_damage(&copied(&snapshot, 0), "");
         }
     }
 }
@@ -382,10 +386,11 @@ fn a_folder_that_an_amiga_program_stored_as_an_empty_file_is_a_folder() {
 fn damaged_and_dishonest_members_are_errors() {
     let folder = Folder::new();
     let refused = |bytes: &[u8], what: &str| {
-        let error = open_bytes(&folder, bytes).unwrap_err();
+        let result = open_bytes(&folder, bytes).and_then(|snapshot| copied(&snapshot, 0));
         assert!(
-            matches!(error, ArchiveError::InvalidArchive(_)),
-            "{what}: {error:?}"
+            matches!(result, Err(ArchiveError::InvalidArchive(_))),
+            "{what}: {:?}",
+            result.map(|bytes| bytes.len())
         );
     };
     refused(&std::fs::read(lhasa("damaged.pma")).unwrap(), "damaged.pma");
@@ -537,7 +542,9 @@ fn a_canceled_read_stops_inside_one_file() {
     let policy = FilenamePolicy::default();
     for (codec, member) in large_members() {
         let snapshot = open_bytes(&folder, &archive(&[member])).unwrap();
-        assert_eq!(snapshot.entries[0].container.codec.as_deref(), Some(codec));
+        // A header without the mark of LHARK names the other method.
+        let listed = if codec == "lhark" { "lh7" } else { codec };
+        assert_eq!(snapshot.entries[0].container.codec.as_deref(), Some(listed));
         assert_eq!(copied(&snapshot, 0).unwrap().len(), 600_000);
         let cancel = CancellationToken::new();
         let mut stream = snapshot
@@ -561,16 +568,19 @@ fn a_canceled_read_stops_inside_one_file() {
 
 #[test]
 fn the_window_of_each_method_counts_against_the_memory_limit() {
-    let open_with = |name: &str, bytes| {
-        builtin_registry().open(
-            &lhasa(name),
-            &FilenamePolicy::default(),
-            &ArchiveLimits {
-                decoder_memory: DecoderMemory::Background(bytes),
-                ..ArchiveLimits::default()
-            },
-            &CancellationToken::new(),
-        )
+    let read_with = |name: &str, bytes| {
+        let limits = StreamLimits {
+            decoder_memory: DecoderMemory::Background(bytes),
+            ..StreamLimits::user_started()
+        };
+        let snapshot = open(name);
+        let policy = FilenamePolicy::default();
+        let mut stream = snapshot
+            .session
+            .begin_stream(&policy, &limits, &CancellationToken::new())
+            .unwrap();
+        let file = snapshot.entries.iter().find(|entry| !entry.is_directory);
+        stream.copy_entry(file.unwrap().id, &mut std::io::sink(), &mut |_| {})
     };
     for (name, kib) in [
         ("lzs.lzs", 2),
@@ -583,15 +593,32 @@ fn the_window_of_each_method_counts_against_the_memory_limit() {
         ("lhx.lzh", 512),
     ] {
         let window = kib << 10;
-        assert!(open_with(name, window).is_ok(), "{name}");
-        let error = open_with(name, window - 1).unwrap_err();
+        assert!(read_with(name, window).is_ok(), "{name}");
+        let error = read_with(name, window - 1).unwrap_err();
         assert!(
             matches!(error, ArchiveError::MemoryNeeded { needed, .. } if needed == window),
             "{name}: {error:?}"
         );
     }
-    // A method that is not read takes none.
+    // The list needs none, except for the start of a file that MacLHA may
+    // have packed.
+    let open_with = |name: &str, bytes| {
+        builtin_registry().open(
+            &lhasa(name),
+            &FilenamePolicy::default(),
+            &ArchiveLimits {
+                decoder_memory: DecoderMemory::Background(bytes),
+                ..ArchiveLimits::default()
+            },
+            &CancellationToken::new(),
+        )
+    };
+    assert!(open_with("lhx.lzh", 0).is_ok());
     assert!(open_with("lh2.lzh", 0).is_ok());
+    assert!(matches!(
+        open_with("maclha-level0.lzh", 0),
+        Err(ArchiveError::MemoryNeeded { .. })
+    ));
 }
 
 #[test]

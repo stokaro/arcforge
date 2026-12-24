@@ -1009,7 +1009,7 @@ Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `lha-rs`. Archives of LHA, LArc, PMa
 | test | partial |  | Read each selected member again and verify its decoded length and CRC-16. |
 | create | unsupported |  | Read only. |
 | rewrite | unsupported |  | Read only. |
-| repair | unsupported |  | A damaged LHA archive does not open. |
+| repair | unsupported |  | Damaged files are not repaired. The others can be read. |
 
 | Feature | Status | Issue | Note |
 | --- | --- | --- | --- |

@@ -87,11 +87,12 @@ fn both_forks_of_a_mac_file_are_entries() {
         let mut damaged = bytes.clone();
         let at = damaged.len() - 100;
         damaged[at] ^= 1;
-        let error = open_bytes(&folder, &damaged).unwrap_err();
-        assert!(
-            matches!(&error, ArchiveError::InvalidArchive(text) if text.contains("CRC-16")),
-            "{error}"
-        );
+        // The CRC-16 covers both forks, so neither of them is sure.
+        let snapshot = open_bytes(&folder, &damaged).unwrap();
+        assert_eq!(names(&snapshot), ["Read Me", "._Read Me"]);
+        for read in read_all(&snapshot) {
+            is_damage(&read, "CRC-16");
+        }
     }
 }
 

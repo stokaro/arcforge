@@ -33,9 +33,11 @@ names the method. The other files stay usable. The same is true for a method
 that ArcForge does not know.
 
 **LHARK** has its own method and calls it `-lh7-`, the name of another method
-of LHA. Nothing in the header tells them apart for sure. ArcForge decodes the
-file as one, and when the CRC-16 does not match, as the other. Info shows
-`-lh7- (LHARK)` for such an archive.
+of LHA. Nothing in the header tells them apart for sure. The list takes a file
+for one of LHARK when the header has level 1 and a space for the system, as
+LHARK writes it, and Info shows `-lh7- (LHARK)` then. When the file is read,
+its data decides: ArcForge decodes the start in both ways, and all of it when
+both work, and compares the CRC-16.
 
 ## What is listed
 
@@ -100,9 +102,19 @@ after programs that are built there.
 
 ## Damage
 
-- Opening an archive decodes every file and checks its length and its CRC-16.
-  An archive with a damaged file does not open.
-- **Test** decodes the chosen files again.
+- Opening an archive reads the headers only, so a large one opens fast
+  ([#1061](https://github.com/stokaro/arcforge/issues/1061)). The checksums
+  that the headers have are compared. Of a file that MacLHA may have packed,
+  the first 128 bytes are decoded, which tell whether it has two forks.
+- A file is decoded when it is read, tested or extracted, and its length and
+  its CRC-16 are compared then. A damaged file does not stop the others.
+- A header that is damaged, or data that goes on past the end of the archive,
+  ends the list there. A warning gives the place and the reason. What comes
+  before it can be read. The archive does not open when its first header is
+  damaged.
+- An entry whose header contradicts itself is listed as damaged, such as a
+  folder with data, or a link without a target. A link that is packed as a file
+  is shown as that file, with a warning.
 - A file that is not read is listed without a check, and **Test** says so.
 
 ## Limits

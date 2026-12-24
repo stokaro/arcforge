@@ -608,7 +608,9 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
     }
 
     fn extraction_damage(&self) -> Option<String> {
-        self.format.damage()
+        self.format
+            .damage()
+            .map(|damage| format!("The archive is damaged: {damage}."))
     }
 
     fn unlisted_part(&self) -> Option<String> {

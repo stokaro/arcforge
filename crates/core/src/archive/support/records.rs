@@ -4026,7 +4026,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Repair,
                 S::Unsupported,
                 &[],
-                "A damaged LHA archive does not open.",
+                "Damaged files are not repaired. The others can be read.",
             ),
         ],
         features: LHA_FEATURES,
