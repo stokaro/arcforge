@@ -192,6 +192,12 @@ as in the app hold through both interfaces:
 - Extraction never writes outside its destination; an entry that would leave it
   fails the call with `UNSAFE_PATH` before any file is written.
 - A new folder must not exist; an existing one follows the conflict choice.
+- An entry whose name the destination cannot hold, or that another entry has
+  already there, fails the call before any file is written. In Rust,
+  `ExtractOptions::changing_names` writes such entries under
+  [new names](zip-browser.md#names-the-destination-cannot-use) and
+  `ExtractSummary::changed_names` lists them. The C interface does not have
+  this option: its options struct keeps its size within an ABI version.
 - Delete, rename and create write a new file, verify it, and only then put it in
   place. A failed or canceled call leaves the source archive and the destination
   as they were.
