@@ -453,7 +453,7 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         version: env!("CARGO_PKG_VERSION"),
         route: ProviderRoute::NativeRust,
         distribution: Distribution::Bundled,
-        dependencies: &[],
+        dependencies: INSTALLSHIELD_DEPENDENCIES,
         targets: SIX_TARGETS,
         entry_point: "registered: the signature of an InstallShield cabinet or of an InstallShield 3 archive at the start of the supplied file or archive entry",
     },
@@ -581,6 +581,21 @@ const CAB_DEPENDENCIES: &[Dependency] = &[
     Dependency {
         name: "lzxd",
         version: "0.2.7",
+        features: &[],
+    },
+];
+
+/// The readers and the PKWARE decoder are ArcForge's own
+/// (docs/installshield.md).
+const INSTALLSHIELD_DEPENDENCIES: &[Dependency] = &[
+    Dependency {
+        name: "flate2",
+        version: "1.1.11",
+        features: &["zlib-rs", "runtime_detection"],
+    },
+    Dependency {
+        name: "md-5",
+        version: "0.11.0",
         features: &[],
     },
 ];
