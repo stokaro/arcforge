@@ -188,6 +188,10 @@ pub struct RewriteMetadataPreview {
     /// for a confirmation by itself.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub change_warning: Option<ChangeWarning>,
+    /// What someone should know about the files that the save adds or
+    /// replaces.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub input_warnings: Vec<String>,
     pub file_metadata: RewriteFileMetadata,
 }
 
@@ -214,6 +218,7 @@ impl RewriteMetadataPreview {
     /// An explicit archive-comment edit or a name flag change can save directly.
     pub fn needs_confirmation(&self) -> bool {
         self.publication == Publication::ReplaceExisting
+            || !self.input_warnings.is_empty()
             || self.entries.iter().any(|entry| {
                 !entry.local.removed_extra_fields.is_empty()
                     || !entry.central.removed_extra_fields.is_empty()

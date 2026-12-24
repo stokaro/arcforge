@@ -202,6 +202,9 @@ impl Review {
                 detail.push_str("\nArcForge could not verify the download mark.");
             }
         }
+        for warning in &report.input_warnings {
+            let _ = write!(detail, "\n\n{warning}");
+        }
         // A save over the opened file had its own alert.
         if let Some(warning) = &report.change_warning
             && (self.warn || report.publication != Publication::ReplaceSource)
@@ -600,6 +603,82 @@ mod tests {
             destination
         );
         assert!(label.path_rows.iter().all(|part| part.lines().count() <= 4));
+    }
+
+    /// The user has seen the alert about the app, but not what is said about
+    /// the files of this save.
+    #[test]
+    fn a_warning_about_an_added_file_asks_and_is_shown() {
+        use arcforge_core::archive::{
+            ArchiveEdits, ArchiveLimits, FilenamePolicy, NewFolders, Renames, SaveTarget,
+            StagedFiles, StreamLimits, Utf8Conversions, open_archive, preview_archive_rewrite,
+        };
+
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/asar/app.asar");
+        let cancel = CancellationToken::new();
+        let snapshot = open_archive(
+            &fixture,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &cancel,
+        )
+        .unwrap();
+        let main = snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == "main.js");
+        let removed = [main.unwrap().id].into();
+        let mut report = preview_archive_rewrite(
+            &snapshot,
+            ArchiveEdits {
+                removed: &removed,
+                renamed: &Renames::new(),
+                utf8: &Utf8Conversions::new(),
+                archive_comment: None,
+                new_folders: &NewFolders::new(),
+                files: &StagedFiles::new(),
+            },
+            SaveTarget::ReplaceSource,
+            &StreamLimits::user_started(),
+            &cancel,
+        )
+        .unwrap();
+        let mut asked = 0;
+        for warning in [None, Some("“big.bin” is 2 GiB or larger.")] {
+            report.input_warnings = warning.map(str::to_owned).into_iter().collect();
+            let result = request(&report, false, &cancel, None, &mut |progress| {
+                let JobProgress::SaveReview(request) = progress else {
+                    panic!("only the review is reported");
+                };
+                asked += 1;
+                let review = Review {
+                    ticket: Ticket {
+                        generation: 0,
+                        request: 0,
+                    },
+                    format: "ASAR".into(),
+                    report: request.report.clone(),
+                    warn: request.warn,
+                    answer: None,
+                    close_requested: request.close_requested.clone(),
+                    page: 0,
+                    alert: None,
+                };
+                let alert = review.native_alert(Appearance::default(), true);
+                assert_eq!(alert.question, "Save these archive changes?");
+                assert!(alert.detail.ends_with("\n\n“big.bin” is 2 GiB or larger."));
+                assert!(!alert.detail.contains("belongs to an app"));
+                request.answer.send(Ok(())).unwrap();
+            });
+            let decision = if warning.is_some() {
+                RewriteReviewDecision::Approved
+            } else {
+                RewriteReviewDecision::Proceed
+            };
+            assert_eq!(result, Ok(decision));
+        }
+        assert_eq!(asked, 1);
     }
 
     #[test]

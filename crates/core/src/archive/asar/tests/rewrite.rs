@@ -17,7 +17,8 @@ use crate::archive::provider::{fail_next_replace, pause_after_next_publication_s
 use crate::archive::{
     ArchiveCapability, ArchiveError, ArchiveSnapshot, CancellationToken, FREE_SPACE_RESERVE,
     RenameTarget, SaveTarget, SavedArchive, StreamLimits, TestOutcome, WorkProgressSink,
-    free_space, plan_move, plan_new_folder, plan_rename_with_edits, save_archive_with_progress,
+    free_space, plan_move, plan_new_folder, plan_rename_with_edits, preview_archive_rewrite,
+    save_archive_with_progress,
 };
 
 const BLOCK: usize = 4 * 1024 * 1024;
@@ -751,5 +752,53 @@ fn the_warning_names_the_archive() {
     assert_eq!(
         warning.notice,
         "“app.asar” belongs to an app. The app or the system can compare it with a stored checksum or signature. If the app no longer opens, put the original file back."
+    );
+}
+
+/// Electron reads the size as an `int`. Such a file is not refused, and the
+/// review of the save says so before anything is written.
+#[test]
+fn a_file_that_electron_would_not_find_is_named_before_the_save() {
+    let folder = Folder::new();
+    let source = folder.write("app.asar", &fs::read(fixture("app.asar")).unwrap());
+    let input = folder.write("main.js", b"");
+    let resize = |size: u64| {
+        let file = fs::File::options().write(true).open(&input).unwrap();
+        file.set_len(size).unwrap();
+    };
+    let snapshot = open(&source);
+    let told = |folders: &[&str]| {
+        let mut change = changes_to(&snapshot);
+        for folder in folders {
+            change = change.add(std::slice::from_ref(&input), folder);
+        }
+        let preview = preview_archive_rewrite(
+            &snapshot,
+            change.edits(),
+            SaveTarget::NewFile(&source.with_file_name("new.asar")),
+            &StreamLimits::user_started(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        let told = snapshot.input_warnings(change.edits());
+        assert_eq!(preview.input_warnings, told);
+        assert_eq!(preview.needs_confirmation(), !told.is_empty());
+        told
+    };
+    resize((1 << 31) - 1);
+    assert_eq!(told(&["lib/", ""]), Vec::<String>::new());
+    resize(1 << 31);
+    assert_eq!(
+        told(&["lib/"]),
+        [
+            "“main.js” is 2 GiB or larger. An Electron app will probably not find a file of this size in an ASAR archive."
+        ]
+    );
+    // One takes the place of a file, and two are new.
+    assert_eq!(
+        told(&["", "lib/", "bin/"]),
+        [
+            "“main.js” and 2 more files are 2 GiB or larger. An Electron app will probably not find files of this size in an ASAR archive."
+        ]
     );
 }

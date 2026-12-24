@@ -300,3 +300,25 @@ fn an_asar_archive_with_a_wrong_entry_is_read_and_not_changed() {
         assert_eq!(fs::read(&path).unwrap(), before);
     }
 }
+
+/// The file has no contents on a disk that can keep it like this, and a dry
+/// run does not read it.
+#[test]
+fn a_file_that_an_electron_app_would_not_find_is_a_warning() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("app.asar");
+    fs::copy(sample("app.asar"), &path).unwrap();
+    let large = fixture.0.join("large.bin");
+    fs::File::create(&large).unwrap().set_len(1 << 31).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_afc"))
+        .args(["update", "--in-place", "--dry-run", "--"])
+        .args([&path, &large])
+        .output()
+        .unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(output.status.success(), "{text}");
+    assert!(
+        text.contains("Warning: “large.bin” is 2 GiB or larger. An Electron app will probably not find a file of this size in an ASAR archive.\n"),
+        "{text}"
+    );
+}

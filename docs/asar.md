@@ -129,6 +129,22 @@ What a save does:
   those there are. A file that did not match its SHA-256 before is copied as it
   is and named.
 
+Before a save that adds or replaces a file of 2 GiB or more, ArcForge says that
+an Electron app will probably not find it: Electron reads the size of a file as
+a signed number of 32 bits. The app asks in its review of the save, `afc` prints
+a warning, and neither refuses the file. This is how these files were on
+24 December 2026, and older versions were not checked:
+
+- Electron, commit `54b8578b4db6`: `shell/common/asar/archive.cc`
+  (`FillFileInfoWithNode` takes the size with `FindInt`).
+- Chromium, commit `9634207bf302`: `base/values.cc`,
+  `base/json/json_reader.cc` and
+  `third_party/rust/serde_json_lenient/v0_2/wrapper/visitor.rs`, which make a
+  larger number a floating-point value that `FindInt` does not give.
+
+`@electron/asar` (commit `41df55fdda06`, `src/filesystem.ts`) adds no file above
+4,294,967,295 bytes.
+
 A save that fails, is canceled, finds the disk full or finds the file changed by
 another program leaves the original as it was and removes its unfinished copy.
 Details of saving are in [the save rules](zip-browser.md).

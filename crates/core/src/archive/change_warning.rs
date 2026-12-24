@@ -4,7 +4,7 @@
 
 use serde::Serialize;
 
-use super::ArchiveSnapshot;
+use super::{ArchiveEdits, ArchiveSnapshot};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct ChangeWarning {
@@ -22,5 +22,12 @@ impl ArchiveSnapshot {
     pub fn change_warning(&self) -> Option<ChangeWarning> {
         let name = self.path().file_name()?.to_string_lossy();
         self.session.change_warning(&name)
+    }
+
+    /// What to say about the files that `edits` add or replace, such as one
+    /// that is too large for the programs that use the archive. The review of
+    /// a save has the same sentences.
+    pub fn input_warnings(&self, edits: ArchiveEdits<'_>) -> Vec<String> {
+        self.session.input_warnings(edits)
     }
 }

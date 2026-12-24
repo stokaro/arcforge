@@ -197,6 +197,7 @@ impl ReviewedMetadata {
                 stream: None,
                 encryption: plan.encryption(source, edits),
                 change_warning: None,
+                input_warnings: Vec::new(),
                 file_metadata: file.metadata(),
             },
             file,

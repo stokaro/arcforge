@@ -538,10 +538,14 @@ impl Archive {
             &sink,
         )?;
         let report = saved.report;
-        let mut warnings = report.post_commit_warnings;
-        if let Some(change) = self.snapshot.change_warning() {
-            warnings.insert(0, change.notice);
-        }
+        let mut warnings: Vec<_> = self
+            .snapshot
+            .change_warning()
+            .map(|change| change.notice)
+            .into_iter()
+            .chain(self.snapshot.input_warnings(edits))
+            .collect();
+        warnings.extend(report.post_commit_warnings);
         Ok(SaveSummary {
             destination: report.destination,
             entries_removed: report.entries_removed as u64,

@@ -914,6 +914,12 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         None
     }
 
+    /// What a user should know about the files that `edits` add or replace
+    /// before a save writes them.
+    fn input_warnings(&self, _edits: ArchiveEdits<'_>) -> Vec<String> {
+        Vec::new()
+    }
+
     /// Whether a save leaves the files beside the archive that it reads as
     /// they are, so that it writes only the archive.
     fn saves_alone(&self) -> bool {

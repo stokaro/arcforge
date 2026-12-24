@@ -36,15 +36,22 @@ pub(super) fn save(
         }
     };
     progress.clear();
-    // `afc` does not ask before a change, so what the alert of the app says is
-    // a warning of the report.
+    // `afc` does not ask before a change, so what the alerts of the app say
+    // are warnings of the report.
     saved.map(|mut saved| {
-        if let Some(warning) = snapshot.change_warning() {
-            let warnings = &mut saved.report.post_commit_warnings;
-            warnings.insert(0, warning.notice);
-        }
+        let mut warnings = change_notes(snapshot, edits);
+        warnings.append(&mut saved.report.post_commit_warnings);
+        saved.report.post_commit_warnings = warnings;
         saved
     })
+}
+
+fn change_notes(snapshot: &ArchiveSnapshot, edits: ArchiveEdits<'_>) -> Vec<String> {
+    let notice = snapshot.change_warning().map(|warning| warning.notice);
+    notice
+        .into_iter()
+        .chain(snapshot.input_warnings(edits))
+        .collect()
 }
 
 /// The review of a save of `snapshot`'s archive.
@@ -180,6 +187,9 @@ pub(super) fn text(snapshot: &ArchiveSnapshot, preview: &RewriteMetadataPreview)
     let _ = writeln!(text, "Download mark · {mark}");
     if let Some(warning) = &preview.change_warning {
         let _ = writeln!(text, "Warning: {}", escape_display(&warning.notice));
+    }
+    for warning in &preview.input_warnings {
+        let _ = writeln!(text, "Warning: {}", escape_display(warning));
     }
     text.push_str("Preview only.\n");
     text

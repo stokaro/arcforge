@@ -11,7 +11,7 @@ use std::ops::ControlFlow;
 use std::path::Path;
 use std::sync::Arc;
 
-use arcforge_asar::{Changes, Error, Kind, Progress, ReadOnly, relative_target};
+use arcforge_asar::{Changes, ELECTRON_MAX_SIZE, Error, Kind, Progress, ReadOnly, relative_target};
 use same_file::Handle;
 
 use super::read::{self, Archive, Own};
@@ -172,6 +172,31 @@ impl Archive {
             .ok()
             .filter(|&index| index < self.list.entries().len())
             .ok_or(ArchiveError::EntryNotFound(id))
+    }
+
+    /// Electron reads the size of a file as an `int`, so a file from 2 GiB on
+    /// is not there for an app. Other programs can read it, so it is not
+    /// refused.
+    fn too_large(&self, edits: ArchiveEdits<'_>) -> Vec<String> {
+        let is_large = |input: &StagedInput| !input.directory && input.size > ELECTRON_MAX_SIZE;
+        let files = edits.files;
+        let replaced = files.replaced.iter().filter(|(_, input)| is_large(input));
+        let added = files.added.iter().filter(|(_, input)| is_large(input));
+        let mut names = replaced
+            .filter_map(|(&id, _)| Some(self.list.entries().get(self.index(id).ok()?)?.name()))
+            .chain(added.map(|(path, _)| path.rsplit('/').next().unwrap_or(path)));
+        let Some(name) = names.next() else {
+            return Vec::new();
+        };
+        vec![match names.count() {
+            0 => format!(
+                "“{name}” is 2 GiB or larger. An Electron app will probably not find a file of this size in an ASAR archive."
+            ),
+            more => format!(
+                "“{name}” and {more} more {} are 2 GiB or larger. An Electron app will probably not find files of this size in an ASAR archive.",
+                if more == 1 { "file" } else { "files" }
+            ),
+        }]
     }
 
     /// Fail when a change of the entry would need one beside the archive.
@@ -372,6 +397,7 @@ impl Plan {
 
     fn review(
         &self,
+        archive: &Archive,
         own: &Own,
         policy: &FilenamePolicy,
         edits: ArchiveEdits<'_>,
@@ -395,6 +421,7 @@ impl Plan {
                 .path()
                 .file_name()
                 .map(|name| change_warning(&name.to_string_lossy())),
+            input_warnings: archive.too_large(edits),
             file_metadata: file.metadata(),
         };
         report.review_id = review_id(
@@ -476,7 +503,7 @@ fn save_planned(
     progress: &WorkProgressSink,
 ) -> Result<WrittenArchive, ArchiveError> {
     let mut reviewed = review
-        .map(|_| plan.review(own, policy, edits, publication, cancel))
+        .map(|_| plan.review(archive, own, policy, edits, publication, cancel))
         .transpose()?;
     let mut staging = StagingZip::new(&plan.target)?;
     let file = staging.create_file()?;
@@ -708,6 +735,10 @@ impl MemberEdits for Archive {
         Some(change_warning(name))
     }
 
+    fn input_warnings(&self, edits: ArchiveEdits<'_>) -> Vec<String> {
+        self.too_large(edits)
+    }
+
     fn disabled_reason(&self, capability: ArchiveCapability) -> Option<String> {
         self.edit_blocker()
             .filter(|_| EDITING.contains(&capability))
@@ -774,7 +805,7 @@ impl MemberEdits for Archive {
         let own = self.editable()?;
         let budget = WriteBudget::new("ASAR save", &StreamLimits::user_started());
         let (plan, _) = Plan::new(self, edits, destination, publication, &budget, cancel)?;
-        let review = plan.review(own, policy, edits, publication, cancel)?;
+        let review = plan.review(self, own, policy, edits, publication, cancel)?;
         own.reopen()?;
         Ok(review.report)
     }

@@ -309,7 +309,7 @@ impl Change<'_> {
                 mode: UpdateMode::AddReplace,
                 filter: None,
             },
-            &InputLimits::default(),
+            &InputLimits::from(&StreamLimits::user_started()),
             &CancellationToken::new(),
         )
         .unwrap();

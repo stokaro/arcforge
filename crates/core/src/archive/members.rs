@@ -137,6 +137,7 @@ pub(in crate::archive) trait MemberFormat:
 pub(in crate::archive) trait MemberEdits {
     fn matches_host_file(&self, file: &HostFile) -> bool;
     fn change_warning(&self, name: &str) -> Option<ChangeWarning>;
+    fn input_warnings(&self, edits: ArchiveEdits<'_>) -> Vec<String>;
     fn disabled_reason(&self, capability: ArchiveCapability) -> Option<String>;
     fn check_rename(&self, entry: EntryId, name: &str) -> Result<(), ArchiveError>;
     fn check_new_entries(&self, folder: &str) -> Result<(), ArchiveError>;
@@ -284,6 +285,13 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
 
     fn change_warning(&self, name: &str) -> Option<ChangeWarning> {
         self.format.edits()?.change_warning(name)
+    }
+
+    fn input_warnings(&self, edits: ArchiveEdits<'_>) -> Vec<String> {
+        self.format
+            .edits()
+            .map(|format| format.input_warnings(edits))
+            .unwrap_or_default()
     }
 
     fn disabled_reason(&self, capability: ArchiveCapability) -> Option<String> {
