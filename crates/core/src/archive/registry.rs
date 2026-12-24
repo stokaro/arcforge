@@ -1265,6 +1265,9 @@ impl ProviderRegistry {
                 .register(super::views::mac::MacFileProvider)
                 .expect("the descriptor of the Mac envelopes is valid");
             registry
+                .register(super::views::mac::stuffit::StuffItProvider)
+                .expect("the StuffIt descriptor is valid");
+            registry
                 .register(super::views::disk::DiskProvider::TABLE)
                 .expect("the disk image descriptor is valid");
             registry

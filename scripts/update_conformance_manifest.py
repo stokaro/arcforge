@@ -47,6 +47,8 @@ SHA-256.
   binhex, macbinary, applesingle, appledouble  what the tools of macOS
                   decoded, recorded with the fixture's SHA-256 in
                   tests/fixtures/mac-files/manifest.txt
+  stuffit         the forks that unar decoded, recorded with the fixture's
+                  SHA-256 in tests/fixtures/stuffit/manifest.txt
 
 Everything else in the manifest is written by hand and kept as it is.
 
@@ -1012,6 +1014,25 @@ def read_mac_file(fixture, data):
     return {"name": "the tools of macOS", "version": lines[0].split()[-1]}, entries
 
 
+def read_stuffit(fixture, data):
+    """The forks that unar decoded, and each resource fork with the Finder
+    information in an AppleDouble file."""
+    lines = (ROOT / "tests/fixtures/stuffit/manifest.txt").read_text(encoding="utf-8").splitlines()
+    assert f"file {fixture['name']} {sha256(data)}" in lines, fixture["id"]
+    entries = []
+    for line in lines:
+        kind, _, rest = line.partition(" ")
+        name, _, rest = rest.partition(" ")
+        if name != fixture["name"]:
+            continue
+        if kind == "folder":
+            entries.append(entry(rest, "directory"))
+        elif kind == "entry":
+            size, digest, path = rest.split(" ", 2)
+            entries.append({"path": path, "kind": "file", "size": int(size), "sha256": digest})
+    return {"name": "unar", "version": "1.10.8"}, entries
+
+
 def read_aar(data):
     """Walk only the uncompressed aa fixture, checking SHA-256 against its actual data."""
     rows, at = [], 0
@@ -1228,6 +1249,8 @@ def expectations(fixture, manifest, scratch):
         reader, entries = read_mail(fixture, data, scratch)
     elif format_id in ("binhex", "macbinary", "applesingle", "appledouble"):
         reader, entries = read_mac_file(fixture, data)
+    elif format_id == "stuffit":
+        reader, entries = read_stuffit(fixture, data)
     elif format_id == "aar":
         reader, entries = read_aar(data)
     elif format_id == "inno":

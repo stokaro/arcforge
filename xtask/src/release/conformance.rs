@@ -619,6 +619,18 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/mac-files/appledouble.ad" => {
             include_bytes!("../../../tests/fixtures/mac-files/appledouble.ad")
         }
+        "tests/fixtures/stuffit/classic.sit" => {
+            include_bytes!("../../../tests/fixtures/stuffit/classic.sit")
+        }
+        "tests/fixtures/stuffit/stuffit5.sit" => {
+            include_bytes!("../../../tests/fixtures/stuffit/stuffit5.sit")
+        }
+        "tests/fixtures/stuffit/stuffit5-windows.sit" => {
+            include_bytes!("../../../tests/fixtures/stuffit/stuffit5-windows.sit")
+        }
+        "tests/fixtures/stuffit/classic-password.sit" => {
+            include_bytes!("../../../tests/fixtures/stuffit/classic-password.sit")
+        }
         "tests/fixtures/object-views/bitmap.bin" => {
             include_bytes!("../../../tests/fixtures/object-views/bitmap.bin")
         }

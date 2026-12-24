@@ -197,6 +197,9 @@ impl ArchiveSession for Session {
                 "Opening finds every part and the size it decodes to; reading checks that each part still decodes to that size. MIME has no checksums, and S/MIME or PGP signatures are not checked."
             }
             super::mac::BINHEX => "Opening checks the header's CRC. Reading a fork checks its CRC.",
+            super::mac::stuffit::FORMAT => {
+                "Opening checks the header of each file. Reading a fork checks its CRC."
+            }
             super::mac::MACBINARY | super::mac::APPLESINGLE | super::mac::APPLEDOUBLE => {
                 "Opening checks the header and where each fork is. The forks have no checksum."
             }
@@ -392,6 +395,9 @@ impl Reader<'_> {
                     Piece::BinHex(fork) => {
                         fork.copy(session.source.as_ref(), &mut self.totals, &mut output)?
                     }
+                    Piece::StuffIt(fork) => {
+                        fork.copy(session.source.as_ref(), &mut self.totals, &mut output)?
+                    }
                     Piece::RichText(body) => body.copy(
                         session.source.as_ref(),
                         &mut buffer,
@@ -510,9 +516,12 @@ impl Reader<'_> {
         Ok(StreamedEntry {
             entry_id: entry,
             bytes_written: written,
-            // BinHex text has a CRC for its header and for each fork. The
-            // copy above failed if one of them is wrong.
-            crc32_verified: session.format == super::mac::BINHEX,
+            // BinHex and StuffIt have a CRC for each fork. The copy above
+            // failed if it is wrong.
+            crc32_verified: matches!(
+                session.format.as_str(),
+                super::mac::BINHEX | super::mac::stuffit::FORMAT
+            ),
         })
     }
 }

@@ -33,6 +33,13 @@ Gjekaj. MIT license: [licenses/burnout-wim-MIT.txt](licenses/burnout-wim-MIT.txt
 Its LZMS code is a port of wimlib code by Eric Biggers, who permitted the
 port under the MIT license on 2026-11-13.
 
+## StuffIt reader
+
+The StuffIt reader in `src/archive/views/mac/stuffit/` is a port of the
+StuffIt modules of the published crate
+[unretro 0.3.0](https://crates.io/crates/unretro/0.3.0). Copyright (c) 2025
+Rickard L. MIT license: [licenses/unretro-MIT.txt](licenses/unretro-MIT.txt).
+
 ## EFF large word list
 
 `src/archive/passphrase/eff_large_wordlist.txt` is the Electronic Frontier

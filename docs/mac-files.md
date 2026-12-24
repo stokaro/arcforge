@@ -81,9 +81,9 @@ Dates and Finder comments are shown and not written.
 - The parts of a BinHex file that was posted in several messages are not
   joined.
 - ArcForge does not create these files.
-- StuffIt archives, which are often inside, do not open yet. Extract the
-  `.sit` file and use another program for it. What reading them takes is in
-  [the research](research/legacy-archives.md).
+- A StuffIt archive inside opens from the list, as [StuffIt
+  archives](stuffit.md) says. A StuffIt X archive (`.sitx`) inside does not
+  open. Extract it and use another program for it.
 
 ## Tests
 
