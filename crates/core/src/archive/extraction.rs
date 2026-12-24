@@ -65,6 +65,14 @@ pub(in crate::archive) use links::{Refusal as LinkRefusal, Target as LinkTarget}
 mod names;
 pub use names::{ChangedName, NameChoice, NameProblem};
 use names::{NameRules, Namer, check_inside, check_not_a_stage};
+
+/// Whether an extraction into `folder` takes two names for one file. Tests ask
+/// it because a Linux file system can keep names apart that differ in case.
+#[cfg(test)]
+pub(in crate::archive) fn one_file(folder: &Path, a: &str, b: &str) -> bool {
+    let rules = NameRules::at(folder, Placement::ExistingDirectory);
+    rules.key(a) == rules.key(b)
+}
 #[path = "extraction_spool.rs"]
 mod spool;
 #[path = "extraction_stage.rs"]

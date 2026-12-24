@@ -7,6 +7,7 @@ use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
 use super::super::super::apple_double::build;
+use super::super::super::extraction::one_file;
 use super::super::super::free_space::test_space;
 use super::super::super::source::{OpenRequest, TraversalBudget, TraversalLimits};
 use super::super::super::{
@@ -449,6 +450,11 @@ fn two_spellings_of_one_path_collide_as_in_a_plan() {
     raw.file(Magic::Ustar, "Readme.txt", b"one\n")
         .file(Magic::Ustar, "README.txt", b"two\n");
     let folder = Folder::new();
+    if !one_file(&folder.path(""), "Readme.txt", "README.txt") {
+        let (_, streamed) = same_tree("case.tar", &raw.end(), &ExtractionOptions::default());
+        assert_eq!(streamed.report.files_written, 2);
+        return;
+    }
     let path = folder.write("case.tar", &raw.end());
     let index = indexed(
         &path,

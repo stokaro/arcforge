@@ -72,9 +72,17 @@ fn every_method_of_lha_extracts() {
         assert!(passed.status.success(), "{name}");
 
         let destination = fixture.0.join("kept");
-        success(extract(&archive, &destination, &["--apple-double", "keep"]));
+        // Windows cannot hold a name with a dot at its end.
+        let options = ["--apple-double", "keep", "--names", "change"];
+        let report = success(extract(&archive, &destination, &options));
+        let changed = report["data"]["report"]["changed_names"].as_array();
         for (_, size, digest, path) in items.iter().filter(|item| item.0 == name) {
-            let bytes = fs::read(destination.join(path)).unwrap();
+            let written = changed
+                .into_iter()
+                .flatten()
+                .find(|change| change["path"] == path.as_str())
+                .map_or(path.as_str(), |change| change["written"].as_str().unwrap());
+            let bytes = fs::read(destination.join(written)).unwrap();
             let found = (bytes.len() as u64, &sha256(&bytes));
             assert_eq!(found, (*size, digest), "{name}: {path}");
         }

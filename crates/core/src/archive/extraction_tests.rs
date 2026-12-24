@@ -384,16 +384,23 @@ fn every_ascii_collision_key_matches_unicode_normalization_and_folding() {
 
 #[test]
 fn duplicate_case_unicode_and_prefix_collisions_fail_before_writes() {
-    for (a, b) in [
-        ("file", "file"),
-        ("file", "FILE"),
-        ("é.txt", "e\u{301}.txt"),
-        ("straße", "STRASSE"),
-        ("Folder/a", "folder/b"),
-        ("a", "a/b"),
+    // The last two are the names that are one file, or not, on this volume.
+    for (a, b, first, second) in [
+        ("file", "file", "file", "file"),
+        ("file", "FILE", "file", "FILE"),
+        ("é.txt", "e\u{301}.txt", "é.txt", "e\u{301}.txt"),
+        ("straße", "STRASSE", "straße", "STRASSE"),
+        ("Folder/a", "folder/b", "Folder", "folder"),
+        ("a", "a/b", "a", "a"),
     ] {
         let fixture = Fixture::new(&[Entry::file(a, b"one"), Entry::file(b, b"two")]);
         let result = fixture.extract(ExtractionSelection::All);
+        if !one_file(&fixture.0, first, second) {
+            result.unwrap();
+            assert_eq!(fs::read(fixture.output().join(a)).unwrap(), b"one");
+            assert_eq!(fs::read(fixture.output().join(b)).unwrap(), b"two");
+            continue;
+        }
         assert!(
             matches!(result, Err(ArchiveError::PathCollision { .. })),
             "{a:?}/{b:?}: {result:?}"
@@ -507,11 +514,18 @@ fn links_special_files_and_existing_destinations_are_never_overwritten() {
         },
         Entry::file("LINK/file", b"through"),
     ]);
-    assert!(matches!(
-        fixture.extract(ExtractionSelection::All),
-        Err(ArchiveError::PathCollision { .. })
-    ));
-    assert!(!fixture.output().exists());
+    let result = fixture.extract(ExtractionSelection::All);
+    if one_file(&fixture.0, "link", "LINK") {
+        assert!(matches!(result, Err(ArchiveError::PathCollision { .. })));
+        assert!(!fixture.output().exists());
+    } else {
+        // The file is in a folder of its own, not where the link points.
+        result.unwrap();
+        let folder = fixture.output().join("LINK");
+        assert!(fs::symlink_metadata(&folder).unwrap().is_dir());
+        assert_eq!(fs::read(folder.join("file")).unwrap(), b"through");
+        assert!(!fixture.output().join("file").exists());
+    }
     for directory in [false, true] {
         let fixture = Fixture::new(&[Entry::file("file", b"new")]);
         if directory {
