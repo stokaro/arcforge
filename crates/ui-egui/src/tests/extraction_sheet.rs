@@ -1131,6 +1131,13 @@ fn the_new_names_scene_lists_what_this_system_cannot_write() {
 /// The new name does not hide that something else has it already.
 #[test]
 fn an_existing_item_at_a_new_name_is_asked_about_next() {
+    // Replace is a choice about the archive's own names.
+    for files in [ConflictChoice::Stop, ConflictChoice::Replace] {
+        existing_item_at_a_new_name(files);
+    }
+}
+
+fn existing_item_at_a_new_name(files: ConflictChoice) {
     let fixture = archive(&[(b"a.txt", b"first"), (b"a.txt", b"second")]);
     let out = folder(&fixture);
     let new = keep_both_name("a", ".txt");
@@ -1139,6 +1146,7 @@ fn an_existing_item_at_a_new_name_is_asked_about_next() {
     let mut workspace = open(&fixture);
     workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
     workspace.extraction.placement = Placement::ExistingDirectory;
+    workspace.extraction_defaults.files = files;
     extract(&mut workspace, &context);
     assert_eq!(
         allowed(conflicts(&mut workspace).item(0)),

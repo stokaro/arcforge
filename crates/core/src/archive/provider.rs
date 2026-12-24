@@ -1984,7 +1984,15 @@ fn build_entries(
             ArchiveError::InvalidArchive("uncompressed-size total overflow".into())
         })?;
         let mut warnings = Vec::new();
-        let kind = entry_kind(record);
+        let name = resolve_record_name(record, policy.choice_for(id));
+        // The bytes alone do not tell a folder from a file whose last
+        // character ends in 0x5c. The decoded name does.
+        let kind = match entry_kind(record) {
+            EntryKind::File if may_be_directory(record) && name.display.ends_with('/') => {
+                EntryKind::Directory
+            }
+            kind => kind,
+        };
         if kind == EntryKind::Symlink {
             warnings.push("Symbolic-link metadata; preview reads its stored payload without following a target.".into());
         }
@@ -2018,7 +2026,7 @@ fn build_entries(
             });
         entries.push(ArchiveEntry {
             id,
-            name: resolve_record_name(record, policy.choice_for(id)),
+            name,
             raw_name_hex: hex(&raw.name),
             raw_extra_hex: hex(&raw.extra),
             raw_comment_hex: hex(&raw.comment),
@@ -2039,7 +2047,7 @@ fn build_entries(
             } else {
                 None
             },
-            is_directory: is_directory(record),
+            is_directory: kind == EntryKind::Directory,
             encrypted: encrypted(record),
             local_header_offset: raw.local_offset,
             modified,
@@ -2246,6 +2254,15 @@ impl<'a> RepeatedNames<'a> {
 
 fn is_directory(record: &ProviderRecord) -> bool {
     entry_kind(record) == EntryKind::Directory
+}
+
+/// Whether a record that [`entry_kind`] takes for a file is a folder when
+/// its last byte turns out to be a separator: an empty one without a type.
+fn may_be_directory(record: &ProviderRecord) -> bool {
+    backslash_separates(record)
+        && record.raw.name.ends_with(b"\\")
+        && record.raw.size == 0
+        && raw_unix_mode(record).unwrap_or(0) & 0o170_000 == 0
 }
 
 fn raw_unix_mode(record: &ProviderRecord) -> Option<u32> {

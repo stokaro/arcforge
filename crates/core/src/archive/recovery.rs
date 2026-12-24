@@ -69,10 +69,19 @@ impl Recovered {
         self.flags & 1 != 0
     }
 
+    /// Whether the bytes say that this is a folder. See
+    /// [`Self::may_be_directory`].
     fn directory(&self) -> bool {
         let separator =
             self.name.ends_with(b"\\") && (self.name.is_ascii() || self.flags & (1 << 11) != 0);
         (self.name.ends_with(b"/") || separator) && self.size == 0
+    }
+
+    /// Whether it is a folder when the last byte of its name turns out to
+    /// be a separator. In Shift JIS, GBK and Big5 it can be a part of the
+    /// last character.
+    fn may_be_directory(&self) -> bool {
+        self.name.ends_with(b"\\") && self.size == 0
     }
 }
 
@@ -778,7 +787,6 @@ fn entries(
             if let Some(problem) = &record.problem {
                 warnings.push(format!("It cannot be read: {problem}."));
             }
-            let directory = record.directory();
             let mut name = resolve_names(
                 HeaderNameEvidence {
                     raw: &record.name,
@@ -791,6 +799,8 @@ fn entries(
             // A local header does not say which system made the entry. Names
             // with a backslash as a separator are far more common.
             name.separate_backslashes();
+            let directory =
+                record.directory() || (record.may_be_directory() && name.display.ends_with('/'));
             Ok(ArchiveEntry {
                 id,
                 name,

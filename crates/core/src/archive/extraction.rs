@@ -188,6 +188,8 @@ impl ExtractionPlan {
 struct OutputNode {
     path: String,
     directory: bool,
+    /// Whether the last name of `path` is not the one in the archive.
+    new_name: bool,
     /// The archive entry, or `None` for a folder that is only a parent.
     entry: Option<EntryId>,
 }
@@ -379,11 +381,22 @@ impl ExtractionOptions {
             })
     }
 
-    fn choice(&self, path: &str, directory: bool) -> ConflictChoice {
-        self.choices
-            .get(path)
-            .copied()
-            .unwrap_or(if directory { self.folders } else { self.files })
+    /// The choice for what exists at an output's path. What has a new name
+    /// is not the archive's own earlier copy of that output, but something
+    /// unrelated. A choice for every file or folder does not replace it or
+    /// write into it; one for this path does.
+    fn choice(&self, path: &str, directory: bool, new_name: bool) -> ConflictChoice {
+        if let Some(&choice) = self.choices.get(path) {
+            return choice;
+        }
+        match if directory { self.folders } else { self.files } {
+            ConflictChoice::Replace | ConflictChoice::KeepNewer | ConflictChoice::Merge
+                if new_name =>
+            {
+                ConflictChoice::Stop
+            }
+            choice => choice,
+        }
     }
 }
 
@@ -1015,6 +1028,8 @@ struct Layout<'a> {
     defer_password: bool,
     /// What the destination does with names.
     rules: NameRules,
+    /// The folder that is written into, when it exists already.
+    existing: Option<&'a Path>,
     /// The choices by output path when the plan may give new names. Skip
     /// leaves such an output out.
     new_names: Option<&'a BTreeMap<String, ConflictChoice>>,
@@ -1023,9 +1038,10 @@ struct Layout<'a> {
 impl<'a> Layout<'a> {
     /// The layout for an extraction to `destination`, with new names where
     /// the archive's cannot be used there.
-    fn at(destination: &Path, options: &'a ExtractionOptions) -> Self {
+    fn at(destination: &'a Path, options: &'a ExtractionOptions) -> Self {
         Self {
             rules: NameRules::at(destination, options.placement),
+            existing: (options.placement == Placement::ExistingDirectory).then_some(destination),
             new_names: Some(&options.choices),
             ..Self::from(options)
         }
@@ -1041,6 +1057,7 @@ impl From<&ExtractionOptions> for Layout<'_> {
             apple_double: options.apple_double,
             defer_password: false,
             rules: NameRules::default(),
+            existing: None,
             new_names: None,
         }
     }
@@ -1050,6 +1067,35 @@ impl From<&ExtractionOptions> for Layout<'_> {
 /// cannot be used and `layout` allows others, the plan lists the new ones
 /// and holds the error that the archive's names give.
 fn prepare_plan(
+    snapshot: &ArchiveSnapshot,
+    selection: &ExtractionSelection,
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+    started: Instant,
+    mut layout: Layout<'_>,
+) -> Result<ExtractionPlan, ArchiveError> {
+    loop {
+        let plan = plan_names(snapshot, selection, limits, cancel, started, layout)?;
+        let Some(destination) = layout.existing else {
+            return Ok(plan);
+        };
+        let rules = layout.rules.with_folders_in(
+            destination,
+            plan.outputs
+                .iter()
+                .map(|node| (&*node.path, node.directory)),
+            || check_job(started, limits, cancel),
+        )?;
+        if rules == layout.rules {
+            return Ok(plan);
+        }
+        // Rules only get stricter, so this ends.
+        layout.rules = rules;
+    }
+}
+
+/// The plan by the rules of `layout`.
+fn plan_names(
     snapshot: &ArchiveSnapshot,
     selection: &ExtractionSelection,
     limits: &ExtractionLimits,
@@ -1146,7 +1192,16 @@ fn build_plan(
     } else {
         None
     };
-    for id in ids {
+    // A kept `._` file is named after the file that it describes.
+    let described = |id| match snapshot.apple_double_member(id)?.named_association()? {
+        AppleDoubleOf::Entry(of) => Some(of),
+        AppleDoubleOf::Root => None,
+    };
+    let companions = change_names && layout.apple_double == AppleDoubleChoice::Keep;
+    let (later, first): (Vec<_>, Vec<_>) = ids
+        .into_iter()
+        .partition(|&id| companions && described(id).is_some());
+    for id in first.into_iter().chain(later) {
         check_job(started, limits, cancel)?;
         let entry = entry_by_id(snapshot, id)?;
         if superseded.contains(&id) {
@@ -1224,9 +1279,9 @@ fn build_plan(
                         continue;
                     }
                     ConflictChoice::KeepBoth => {
+                        let base = layout.rules.to_number(&path, false);
                         path = (2..=MAX_KEEP_BOTH)
-                            .map(|number| keep_both_name(&path, number, false))
-                            .take_while(|candidate| candidate.len() <= 255)
+                            .map(|number| keep_both_name(&base, number, false))
                             .find(|candidate| !nodes.contains_key(&layout.rules.key(candidate)))
                             .ok_or_else(|| {
                                 ArchiveError::Unsupported(format!(
@@ -1241,7 +1296,8 @@ fn build_plan(
         }
         let directory = entry.kind == EntryKind::Directory;
         if let Some(namer) = &mut namer {
-            path = namer.place(&path, directory, id, &mut plan_bytes)?;
+            let describes = companions.then(|| described(id)).flatten();
+            path = namer.place(&path, directory, (id, describes), &mut plan_bytes)?;
             if directory
                 && nodes
                     .get(&layout.rules.key(&path))
@@ -1293,6 +1349,7 @@ fn build_plan(
             }
         }
         leave_out_names(&mut plan, &mut nodes, choices);
+        plan.entries.sort_by_key(|entry| entry.entry_id);
     }
     if layout.skip_empty_folders && !layout.flatten {
         drop_empty_folders(&mut plan, &mut nodes, started, limits, cancel)?;
@@ -1302,10 +1359,17 @@ fn build_plan(
     }
     plan.apple_double = apple_double_items(snapshot, &plan, apple_double, layout.apple_double)?;
     plan.output_paths = nodes.len() as u64;
+    let new_names: HashSet<&str> = plan
+        .changed_names
+        .iter()
+        .filter(|name| name.problem != NameProblem::SameFolder)
+        .map(|name| &*name.written)
+        .collect();
     plan.outputs = nodes
         .into_values()
         .map(|node| OutputNode {
             entry: node.explicit.then_some(node.owner),
+            new_name: new_names.contains(&*node.spelling),
             path: node.spelling,
             directory: node.directory,
         })
@@ -1485,17 +1549,34 @@ fn leave_out_names(
     });
 }
 
-/// The changed names that no choice accepts.
+/// The outputs with a changed name that no choice accepts.
 fn refused_names<'a>(
     plan: &'a ExtractionPlan,
-    options: &'a ExtractionOptions,
-) -> impl Iterator<Item = &'a ChangedName> {
-    plan.changed_names
-        .iter()
-        .filter(|name| match options.choices.get(&name.written) {
+    options: &ExtractionOptions,
+) -> HashMap<&'a str, BlockReason> {
+    let mut refused = HashMap::new();
+    for name in &plan.changed_names {
+        let refuses = match options.choices.get(&name.written) {
             Some(choice) => *choice == ConflictChoice::Stop,
             None => options.names == NameChoice::Stop,
-        })
+        };
+        if !refuses {
+            continue;
+        }
+        if name.problem == NameProblem::SameFolder {
+            refused
+                .entry(&*name.written)
+                .or_insert(BlockReason::SameFolder);
+        } else {
+            refused.insert(&*name.written, BlockReason::ChangedName);
+        }
+    }
+    // What the layout or a choice leaves out needs no name.
+    if !refused.is_empty() {
+        let outputs: HashSet<&str> = plan.outputs.iter().map(|node| &*node.path).collect();
+        refused.retain(|path, _| outputs.contains(path));
+    }
+    refused
 }
 
 /// Leave out the folders, explicit or implicit, that hold no planned file.
@@ -3049,6 +3130,8 @@ enum PlannedFolder<'a> {
     /// A new folder on the same volume as this nearest existing ancestor.
     New(&'a str),
     Skipped,
+    /// Its new name waits for a choice.
+    Refused,
 }
 
 fn preview_parent<'a>(
@@ -3140,16 +3223,7 @@ fn preflight(
         unstaged: HashSet::new(),
     };
     let (root, source) = root;
-    let mut refused = HashMap::<&str, BlockReason>::new();
-    for name in refused_names(plan, options) {
-        if name.problem == NameProblem::SameFolder {
-            refused
-                .entry(&name.written)
-                .or_insert(BlockReason::SameFolder);
-        } else {
-            refused.insert(&name.written, BlockReason::ChangedName);
-        }
-    }
+    let refused = refused_names(plan, options);
     let refuse = |walk: &mut Walk, node: &OutputNode, reason| {
         walk.blocked += 1;
         walk.items.push(PreviewItem {
@@ -3179,7 +3253,7 @@ fn preflight(
     let mut reserved: HashSet<String> = plan
         .outputs
         .iter()
-        .map(|node| portable_collision_key(&node.path))
+        .map(|node| plan.rules.key(&node.path))
         .collect();
     let mut folders = HashMap::<&str, PlannedFolder<'_>>::new();
     let mut opened: Option<(String, Dir)> = None;
@@ -3204,18 +3278,22 @@ fn preflight(
         #[cfg(unix)]
         let pinned = node.directory && directory_needs_staging(options, snapshot, node.entry);
         let state = match parent_state {
-            PlannedFolder::Skipped => {
+            // The names in a folder that waits for a choice are listed
+            // with it.
+            PlannedFolder::Existing | PlannedFolder::New(_) | PlannedFolder::Refused
+                if refused.contains_key(&*node.path) =>
+            {
+                refuse(&mut walk, node, refused[&*node.path]);
+                PlannedFolder::Refused
+            }
+            PlannedFolder::Skipped | PlannedFolder::Refused => {
                 walk.items.push(item(
                     None,
                     OutputAction::Skip {
                         reason: SkipReason::InSkippedFolder,
                     },
                 ));
-                PlannedFolder::Skipped
-            }
-            _ if refused.contains_key(&*node.path) => {
-                refuse(&mut walk, node, refused[&*node.path]);
-                PlannedFolder::Skipped
+                parent_state
             }
             PlannedFolder::New(_volume_at) => {
                 #[cfg(unix)]
@@ -3247,7 +3325,7 @@ fn preflight(
                             .and_then(|id| snapshot.entry(id))
                             .map(|entry| entry.modified_time)
                             .unwrap_or_default();
-                        let choice = options.choice(&node.path, node.directory);
+                        let choice = options.choice(&node.path, node.directory, node.new_name);
                         let found = Some(existing.kind);
                         let decision = decide(choice, node.directory, &existing, time);
                         match guard_source(decision, directory, name, source)? {
@@ -3277,16 +3355,15 @@ fn preflight(
                                 }
                                 let candidate = keep_both_candidate(
                                     directory,
-                                    name,
+                                    (name, &plan.rules.to_number(name, node.directory)),
                                     node.directory,
                                     |candidate| {
-                                        !reserved.contains(&portable_collision_key(&join(
-                                            parent, candidate,
-                                        )))
+                                        !reserved
+                                            .contains(&plan.rules.key(&join(parent, candidate)))
                                     },
                                 )?;
                                 let written = join(parent, &candidate);
-                                reserved.insert(portable_collision_key(&written));
+                                reserved.insert(plan.rules.key(&written));
                                 walk.items
                                     .push(item(found, OutputAction::KeepBoth { written }));
                                 PlannedFolder::New(parent)
@@ -3494,8 +3571,10 @@ fn extract_selected<'s>(
 ) -> Result<ExtractionReport, ArchiveError> {
     let layout = Layout::at(destination, options);
     let mut plan = prepare_plan(snapshot, selection, limits, cancel, started, layout)?;
+    // For an existing folder, what is there decides which outputs are left.
     if let Some(error) = &plan.name_error
-        && refused_names(&plan, options).next().is_some()
+        && options.placement == Placement::NewDirectory
+        && !refused_names(&plan, options).is_empty()
     {
         return Err(error.clone());
     }
@@ -3647,6 +3726,19 @@ fn extract_selected<'s>(
             &StageHomes::new(&existing.path),
         )?;
         if walk.blocked > 0 {
+            let by_name = |item: &PreviewItem| {
+                matches!(
+                    item.action,
+                    OutputAction::Blocked {
+                        reason: BlockReason::ChangedName | BlockReason::SameFolder
+                    }
+                )
+            };
+            if let Some(error) = &plan.name_error
+                && walk.items.iter().any(by_name)
+            {
+                return Err(error.clone());
+            }
             let paths = walk
                 .items
                 .iter()
@@ -3977,6 +4069,9 @@ enum FileData {
     /// hard link or copy.
     Written {
         file: File,
+        /// The size of the file that holds the data. A TAR records zero
+        /// for a hard link.
+        size: u64,
         /// The source's CRC32 was verified when it was written.
         verified: bool,
         /// The CRC32 the archive records for these bytes.
@@ -4137,7 +4232,6 @@ impl<'p> Output<'_, 'p> {
             bytes_written: 0,
             replacing: matches!(how, WriteKind::Replace { .. }),
         });
-        let size = archived.recorded_size().unwrap_or(archived.size);
         let mut applied_metadata: Option<AppliedMetadata> = None;
         let mut applied_apple_double = Vec::new();
         let copied = (|| -> Result<bool, ArchiveError> {
@@ -4178,6 +4272,7 @@ impl<'p> Output<'_, 'p> {
                     }
                     FileData::Written {
                         file: mut source,
+                        size,
                         verified,
                         crc32,
                     } => {
@@ -4714,7 +4809,11 @@ struct Placer<'a> {
     source: Option<ProtectedInputs>,
     /// Explicit folder entries by output path.
     owners: HashMap<&'a str, EntryId>,
-    /// Portable keys of every planned path and of every Keep Both name.
+    /// What the destination does with names.
+    rules: NameRules,
+    /// The planned paths whose last name is not the one in the archive.
+    new_names: HashSet<&'a str>,
+    /// Keys of every planned path and of every Keep Both name.
     reserved: HashSet<String>,
     /// Folders already placed: the actual path, or `None` when skipped.
     folders: HashMap<String, Option<String>>,
@@ -4787,10 +4886,17 @@ impl<'a> Placer<'a> {
                 .filter(|node| node.directory)
                 .filter_map(|node| Some((node.path.as_str(), node.entry?)))
                 .collect(),
+            rules: plan.rules,
+            new_names: plan
+                .outputs
+                .iter()
+                .filter(|node| node.new_name)
+                .map(|node| &*node.path)
+                .collect(),
             reserved: plan
                 .outputs
                 .iter()
-                .map(|node| portable_collision_key(&node.path))
+                .map(|node| plan.rules.key(&node.path))
                 .collect(),
             folders: HashMap::new(),
             created: HashSet::new(),
@@ -4799,6 +4905,12 @@ impl<'a> Placer<'a> {
             #[cfg(target_os = "macos")]
             reviewed_replacement: None,
         }
+    }
+
+    /// The choice for what exists at the path of the output `planned`.
+    fn choice(&self, planned: &str, directory: bool) -> ConflictChoice {
+        self.options
+            .choice(planned, directory, self.new_names.contains(planned))
     }
 
     fn keep_promised_ancestors(&mut self, next_path: &str) {
@@ -4923,7 +5035,7 @@ impl<'a> Placer<'a> {
                     Err(error) => return Err(error.into()),
                 }
             };
-            let choice = self.options.choice(planned, true);
+            let choice = self.choice(planned, true);
             return match decide(choice, true, &existing, ModifiedTime::default()) {
                 Decision::Merge => {
                     // Opening without following proves it is still a folder.
@@ -5071,7 +5183,7 @@ impl<'a> Placer<'a> {
                     Err(error) => return Err(error.into()),
                 }
             };
-            let choice = self.options.choice(planned, false);
+            let choice = self.choice(planned, false);
             let mut decision = decide(choice, false, &existing, time);
             if let Some(source) = &self.source {
                 decision = guard_source(decision, directory, name, source)?;
@@ -5195,7 +5307,7 @@ impl<'a> Placer<'a> {
                     Err(error) => return Err(error.into()),
                 }
             };
-            let choice = self.options.choice(planned, false);
+            let choice = self.choice(planned, false);
             let mut decision = decide(choice, false, &existing, time);
             if let Some(source) = &self.source {
                 decision = guard_source(decision, directory, name, source)?;
@@ -5244,12 +5356,10 @@ impl<'a> Placer<'a> {
         is_directory: bool,
         mut create: impl FnMut(&str) -> io::Result<T>,
     ) -> Result<(String, T), ArchiveError> {
+        let base = self.rules.to_number(name, is_directory);
         for number in 2..=MAX_KEEP_BOTH {
-            let candidate = keep_both_name(name, number, is_directory);
-            if candidate.len() > 255 {
-                break;
-            }
-            let key = portable_collision_key(&join(parent_actual, &candidate));
+            let candidate = keep_both_name(&base, number, is_directory);
+            let key = self.rules.key(&join(parent_actual, &candidate));
             if self.reserved.contains(&key) {
                 continue;
             }

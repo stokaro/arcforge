@@ -1871,6 +1871,7 @@ fn changed_name_line(name: &ChangedName) -> String {
             NameProblem::TooLong => "the name is too long",
             NameProblem::Taken => "another item has this name",
             NameProblem::SameFolder => "the disk takes both for one folder",
+            NameProblem::GoesWith => "the file it describes has a new name",
         }
     )
 }

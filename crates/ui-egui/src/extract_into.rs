@@ -673,6 +673,7 @@ pub(super) fn reason_label(
             NameProblem::TooLong => "Too long",
             NameProblem::Taken => "Name in use",
             NameProblem::SameFolder => "Same folder",
+            NameProblem::GoesWith => "File renamed",
         };
     }
     if matches!(

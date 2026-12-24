@@ -278,17 +278,63 @@ fn the_system_that_made_a_zip_entry_decides_what_a_backslash_is() {
 fn a_backslash_byte_inside_a_character_is_no_separator() {
     let name = b"\x95\x5c\\\x95\x5c";
     let file = TempArchive::new(&made_by(&[EntryFixture::stored(name, b"")], 0));
-    assert!(!file.open().entries[0].is_directory);
-    let policy = FilenamePolicy {
+    let snapshot = file.open_with(FilenameEncoding::ShiftJis);
+    assert_eq!(snapshot.entries[0].name.display, "表/表");
+    assert!(!snapshot.entries[0].is_directory);
+}
+
+/// The folders of a ZIP from an older Windows, in the code page of the
+/// system, with a backslash at the end and nothing else that marks them.
+#[test]
+fn a_folder_in_an_old_code_page_is_a_folder() {
+    use FilenameEncoding as E;
+    for (encoding, folder, name) in [
+        (E::Cp866, &b"\xaf\xa0\xaf\xaa\xa0"[..], "папка"),
+        (E::ShiftJis, b"\x95\x5c", "表"),
+        (E::Cp437, b"caf\x82", "café"),
+    ] {
+        let entries = [
+            EntryFixture::stored(&[folder, b"\\"].concat(), b""),
+            EntryFixture::stored(&[folder, b"\\a.txt"].concat(), b"data"),
+        ];
+        let file = TempArchive::new(&made_by(&entries, 0));
+        let check = |snapshot: &ArchiveSnapshot, output: &str| {
+            assert_eq!(snapshot.entries[0].name.display, format!("{name}/"));
+            assert_eq!(snapshot.entries[0].kind, EntryKind::Directory);
+            let output = file.directory.join(output);
+            extract(snapshot, &output).unwrap();
+            assert_eq!(fs::read(output.join(name).join("a.txt")).unwrap(), b"data");
+        };
+        check(&file.open_with(encoding), "out");
+        let fixture = zip_fixture(&entries, b"");
+        fs::write(&file.path, &fixture.bytes[..fixture.central_offset + 10]).unwrap();
+        let recovered = scan_entries(
+            &file.path,
+            &in_encoding(encoding),
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        check(&recovered, "recovered");
+    }
+}
+
+fn in_encoding(encoding: FilenameEncoding) -> FilenamePolicy {
+    FilenamePolicy {
         archive: FilenameChoice {
-            encoding: Some(FilenameEncoding::ShiftJis),
+            encoding: Some(encoding),
             ..FilenameChoice::default()
         },
         ..FilenamePolicy::default()
-    };
-    let cancel = CancellationToken::new();
-    let snapshot = open_archive(&file.path, &policy, &ArchiveLimits::default(), &cancel).unwrap();
-    assert_eq!(snapshot.entries[0].name.display, "表/表");
+    }
+}
+
+impl TempArchive {
+    fn open_with(&self, encoding: FilenameEncoding) -> ArchiveSnapshot {
+        let cancel = CancellationToken::new();
+        let policy = in_encoding(encoding);
+        open_archive(&self.path, &policy, &ArchiveLimits::default(), &cancel).unwrap()
+    }
 }
 
 #[test]

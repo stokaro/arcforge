@@ -513,6 +513,13 @@ pub(in crate::archive) mod test_file_system {
         }
     }
 
+    /// Whether an extraction on this thread makes no hard link either.
+    pub(in crate::archive) fn refuses_hard_links() -> bool {
+        LACKS
+            .with(Cell::get)
+            .is_some_and(|lacks| lacks != Lacks::Nothing)
+    }
+
     pub(super) fn lacks() -> Lacks {
         LACKS.with(Cell::get).unwrap_or_else(|| {
             match std::env::var("ARCFORGE_TEST_PUBLICATION").as_deref() {

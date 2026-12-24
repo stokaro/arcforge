@@ -406,6 +406,8 @@ pub(super) struct Links<'p> {
     rules: NameRules,
     /// The new paths of outputs that do not have the archive's name.
     changed: HashMap<&'p str, &'p str>,
+    /// The folders among all of those, also where a file has the name.
+    changed_folders: HashMap<&'p str, &'p str>,
     /// Archive paths by portable key: whether each is a folder. Built on
     /// first use.
     archived: Option<HashMap<String, bool>>,
@@ -504,7 +506,8 @@ impl<'p> Links<'p> {
             HashMap::new()
         };
         // A link to a path that two entries have leads to the one that kept
-        // its name.
+        // its name. Only a folder has something in it, so a link into one
+        // of that name follows the folder.
         let kept: HashSet<&str> = if plan.changed_names.is_empty() {
             HashSet::new()
         } else {
@@ -514,6 +517,12 @@ impl<'p> Links<'p> {
             .changed_names
             .iter()
             .filter(|name| !kept.contains(&*name.path))
+            .map(|name| (&*name.path, &*name.written))
+            .collect();
+        let changed_folders = plan
+            .changed_names
+            .iter()
+            .filter(|name| name.directory)
             .map(|name| (&*name.path, &*name.written))
             .collect();
         Self {
@@ -527,6 +536,7 @@ impl<'p> Links<'p> {
             outputs,
             rules: plan.rules,
             changed,
+            changed_folders,
             archived: None,
             waiting: Vec::new(),
         }
@@ -581,20 +591,16 @@ impl<'p> Links<'p> {
     /// Where the target `path` of a link was written, when that is not the
     /// path that the link names. Both are below the destination.
     fn changed_target(&self, path: &str) -> Option<String> {
-        if self.changed.is_empty() {
+        if self.changed.is_empty() && self.changed_folders.is_empty() {
             return None;
         }
-        let ends = path.match_indices('/').map(|(end, _)| end);
-        [path.len()]
-            .into_iter()
-            .chain(ends.rev())
-            .find_map(|end| {
-                Some(format!(
-                    "{}{}",
-                    self.changed.get(&path[..end])?,
-                    &path[end..]
-                ))
-            })
+        let inside = |(end, _)| {
+            let written = self.changed_folders.get(&path[..end])?;
+            Some(format!("{written}{}", &path[end..]))
+        };
+        let changed = self.changed.get(path).map(|&written| written.to_owned());
+        changed
+            .or_else(|| path.rmatch_indices('/').find_map(inside))
             .filter(|written| self.rules.key(written) != self.rules.key(path))
     }
 
@@ -1108,7 +1114,13 @@ impl<'p> Output<'_, 'p> {
                 parent_actual,
                 (name, &entry.path),
                 time,
-                |directory, name| source_directory.hard_link(&written.name, directory, name),
+                |directory, name| {
+                    #[cfg(test)]
+                    if super::super::provider::test_file_system::refuses_hard_links() {
+                        return Err(io::Error::from_raw_os_error(1));
+                    }
+                    source_directory.hard_link(&written.name, directory, name)
+                },
             )?;
             if let Placed::Created { name: actual, .. } = &placed {
                 // The new name must be the written file, not one swapped in
@@ -1140,19 +1152,21 @@ impl<'p> Output<'_, 'p> {
             .identity
             .open_named(&source_directory, &written.name)
             .map_err(|_| ArchiveError::DestinationChanged)?;
-        // The CRC32 the archive records for the data, on the file that
-        // holds it.
-        let crc32 = chain
+        // What the archive records for the data is on the file that holds
+        // it.
+        let root = chain
             .last()
             .and_then(|root| self.snapshot.entry(*root))
-            .filter(|root| root.link.is_none())
-            .and_then(ArchiveEntry::recorded_crc32);
+            .filter(|root| root.link.is_none());
+        let crc32 = root.and_then(ArchiveEntry::recorded_crc32);
+        let size = root.map_or(entry.size, |root| root.recorded_size().unwrap_or(root.size));
         self.write_file(
             stream,
             entry,
             anchored,
             FileData::Written {
                 file,
+                size,
                 verified: written.verified,
                 crc32,
             },
@@ -1237,7 +1251,7 @@ impl<'p> Output<'_, 'p> {
         time: ModifiedTime,
         create: impl Fn(&Dir, &str) -> io::Result<()>,
     ) -> Result<Placed, ArchiveError> {
-        let choice = self.options.choice(planned, false);
+        let choice = self.placer.choice(planned, false);
         for _ in 0..3 {
             let Some(decision) = self.decide_link(choice, directory, name, time)? else {
                 match create(directory, name) {

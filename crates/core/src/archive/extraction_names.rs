@@ -2,6 +2,7 @@
 //! which ones it takes for the same file, and the new name for one that
 //! does not fit (#990).
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -60,6 +61,8 @@ pub enum NameProblem {
     /// The destination takes the folder for another one. What is in both
     /// goes into that one.
     SameFolder,
+    /// The `._` file goes with a file that has a new name.
+    GoesWith,
 }
 
 /// An output whose name differs from the archive's.
@@ -76,8 +79,8 @@ pub struct ChangedName {
     pub problem: NameProblem,
 }
 
-/// Which names a volume takes for the same file.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// Which names a volume takes for the same file, the most names first.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 #[allow(dead_code)] // Each system has some of them.
 enum Same {
     /// Those that differ in case or in Unicode normalization. This is also
@@ -90,24 +93,39 @@ enum Same {
     Exact,
 }
 
-/// The names that a volume can hold.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// The names that a volume can hold, the fewest first.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 #[allow(dead_code)] // Each system has some of them.
 enum Held {
     Windows,
+    /// FAT and exFAT on Linux.
+    LinuxFat,
     /// macOS maps the names that FAT and exFAT cannot hold.
     MacOs,
     Unix,
-    /// FAT and exFAT on Linux.
-    LinuxFat,
 }
 
-/// What the destination does with names. A wrong answer is not dangerous:
-/// each file is created only where none exists.
+/// What a volume counts in a name, of which it takes 255.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[allow(dead_code)] // Each system has some of them.
+enum Length {
+    /// Bytes. On macOS also the units below: this is the answer for a
+    /// volume that is not known.
+    Bytes,
+    /// UTF-16 units of the decomposed name, which is what HFS+ stores.
+    DecomposedUnits,
+    /// UTF-16 units.
+    Units,
+}
+
+/// What the destination does with names. A file is created only where none
+/// exists, but a choice to replace what exists would also replace what this
+/// extraction wrote. Two names that may be one file must never pass for two.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct NameRules {
     same: Same,
     held: Held,
+    length: Length,
 }
 
 impl Default for NameRules {
@@ -121,6 +139,11 @@ impl Default for NameRules {
             held: Held::MacOs,
             #[cfg(not(any(windows, target_os = "macos")))]
             held: Held::Unix,
+            length: if cfg!(any(windows, target_os = "macos")) {
+                Length::Units
+            } else {
+                Length::Bytes
+            },
         }
     }
 }
@@ -147,15 +170,22 @@ impl NameRules {
     /// The rules of the volume of `folder`.
     #[cfg(target_os = "macos")]
     pub(super) fn of(folder: &Dir) -> Self {
-        let local = rustix::fs::fstatfs(folder).is_ok_and(|volume| {
-            let name = volume.f_fstypename.map(|ch| ch as u8);
-            name.starts_with(b"apfs\0") || name.starts_with(b"hfs\0")
-        });
+        let kind = rustix::fs::fstatfs(folder)
+            .map_or([0; 16], |volume| volume.f_fstypename.map(|ch| ch as u8));
+        let is = |name: &[u8]| kind.starts_with(name) && kind[name.len()] == 0;
+        let local = is(b"apfs") || is(b"hfs");
         Self {
             same: if local && arcforge_platform_fs::case_sensitive(folder).unwrap_or(false) {
                 Same::Normalized
             } else {
                 Same::Folded
+            },
+            length: if is(b"apfs") || is(b"exfat") || is(b"msdos") {
+                Length::Units
+            } else if is(b"hfs") {
+                Length::DecomposedUnits
+            } else {
+                Length::Bytes
             },
             ..Self::default()
         }
@@ -176,6 +206,7 @@ impl NameRules {
             } else {
                 Held::Unix
             },
+            ..Self::default()
         }
     }
 
@@ -183,6 +214,76 @@ impl NameRules {
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     pub(super) fn of(_folder: &Dir) -> Self {
         Self::default()
+    }
+
+    /// Rules that every volume of this system accepts.
+    const STRICTEST: Self = Self {
+        same: Same::Folded,
+        #[cfg(windows)]
+        held: Held::Windows,
+        #[cfg(target_os = "macos")]
+        held: Held::MacOs,
+        #[cfg(not(any(windows, target_os = "macos")))]
+        held: Held::LinuxFat,
+        length: if cfg!(windows) {
+            Length::Units
+        } else {
+            Length::Bytes
+        },
+    };
+
+    /// These rules together with those of the folders that `outputs` go to
+    /// and that exist in `destination`. Another volume can be mounted
+    /// there, and on Linux one folder can fold case where the folder above
+    /// it does not. `outputs` lists parents before what is in them.
+    pub(super) fn with_folders_in<'p>(
+        self,
+        destination: &Path,
+        outputs: impl Iterator<Item = (&'p str, bool)> + Clone,
+        check: impl Fn() -> Result<(), ArchiveError>,
+    ) -> Result<Self, ArchiveError> {
+        // Most archives fit everywhere, and no folder has to be asked.
+        let mut keys = HashSet::new();
+        let mut fits = true;
+        for (path, _) in outputs.clone() {
+            check()?;
+            fits = Self::STRICTEST.problem(split_path(path).1).is_none()
+                && (self.same == Same::Folded || keys.insert(Self::STRICTEST.key(path)));
+            if !fits {
+                break;
+            }
+        }
+        if fits {
+            return Ok(self);
+        }
+        let Ok(root) = Dir::open_ambient_dir(destination, ambient_authority()) else {
+            return Ok(self);
+        };
+        let mut rules = self;
+        let mut missing: Option<&str> = None;
+        for (path, directory) in outputs {
+            check()?;
+            let inside = |folder: &str| {
+                path.strip_prefix(folder)
+                    .is_some_and(|rest| rest.starts_with('/'))
+            };
+            if !directory || missing.is_some_and(inside) {
+                continue;
+            }
+            // What is not a folder, a link among it, is never written into.
+            match super::open_path(&root, path) {
+                Ok(folder) => {
+                    let found = Self::of(&folder);
+                    rules = Self {
+                        same: rules.same.min(found.same),
+                        held: rules.held.min(found.held),
+                        length: rules.length.min(found.length),
+                    };
+                }
+                Err(_) => missing = Some(path),
+            }
+        }
+        Ok(rules)
     }
 
     /// Two paths with one key are one file for the destination.
@@ -194,10 +295,15 @@ impl NameRules {
         }
     }
 
-    fn fits(self, name: &str) -> bool {
-        match self.held {
-            Held::Windows | Held::MacOs => name.encode_utf16().count() <= 255,
-            Held::Unix | Held::LinuxFat => name.len() <= 255,
+    pub(super) fn fits(self, name: &str) -> bool {
+        // No character takes more units, decomposed or not, than two for
+        // each of its bytes.
+        let decomposed =
+            || name.len() <= 127 || name.nfd().map(char::len_utf16).sum::<usize>() <= 255;
+        match self.length {
+            Length::Units => name.len() <= 255 || name.encode_utf16().count() <= 255,
+            Length::DecomposedUnits => decomposed(),
+            Length::Bytes => name.len() <= 255 && (self.held != Held::MacOs || decomposed()),
         }
     }
 
@@ -263,11 +369,12 @@ impl NameRules {
         }
     }
 
-    /// The `number`th name for `name`, in the style of Keep Both.
-    fn numbered(self, name: &str, number: u32, directory: bool) -> String {
-        let numbered = keep_both_name(name, number, directory);
-        if self.fits(&numbered) {
-            return numbered;
+    /// The name to number for copies of `name`: `name`, or its beginning
+    /// when there is no room for a number of seven digits.
+    pub(super) fn to_number(self, name: &str, directory: bool) -> Cow<'_, str> {
+        let fits = |name: &str| self.fits(&keep_both_name(name, 1_000_000, directory));
+        if fits(name) {
+            return Cow::Borrowed(name);
         }
         // The number stays at the end of the stem, so cut before it.
         let mut stem = name.to_owned();
@@ -276,12 +383,12 @@ impl NameRules {
             _ => String::new(),
         };
         while stem.pop().is_some() {
-            let numbered = keep_both_name(&format!("{stem}{extension}"), number, directory);
-            if self.fits(&numbered) {
-                return numbered;
+            let cut = format!("{stem}{extension}");
+            if fits(&cut) {
+                return Cow::Owned(cut);
             }
         }
-        numbered
+        Cow::Borrowed(name)
     }
 }
 
@@ -399,17 +506,19 @@ struct Given {
 pub(super) struct Namer<'l> {
     rules: NameRules,
     limits: &'l ExtractionLimits,
-    /// The names that fit: the folder in the archive and the key of the name.
+    /// The keys of the paths in the archive whose last name fits.
     own: HashSet<String>,
     /// Where each folder of the archive is written.
     folders: HashMap<String, String>,
     given: HashMap<String, Given>,
     /// The last number tried for a name, so that many equal names do not
-    /// each start from two.
+    /// each start from two. Long names that have one beginning share it.
     numbers: HashMap<String, u32>,
     changed: Vec<ChangedName>,
     /// The changed folders in `changed`, by their path in the archive.
     changed_folders: HashMap<String, usize>,
+    /// The changed names of entries in `changed`.
+    changed_entries: HashMap<EntryId, usize>,
 }
 
 impl<'l> Namer<'l> {
@@ -429,9 +538,9 @@ impl<'l> Namer<'l> {
                 .map(|(at, _)| at)
                 .chain([path.len()])
             {
-                let (parent, name) = split_path(&path[..end]);
-                if rules.problem(name).is_none() {
-                    let key = join(parent, &rules.key(name));
+                let path = &path[..end];
+                if rules.problem(split_path(path).1).is_none() {
+                    let key = rules.key(path);
                     if !own.contains(&key) {
                         charge_plan(plan_bytes, key.len(), limits)?;
                         own.insert(key);
@@ -448,6 +557,7 @@ impl<'l> Namer<'l> {
             numbers: HashMap::new(),
             changed: Vec::new(),
             changed_folders: HashMap::new(),
+            changed_entries: HashMap::new(),
         })
     }
 
@@ -456,14 +566,18 @@ impl<'l> Namer<'l> {
     }
 
     /// The path below the destination for the entry `id`, which is at `path`
-    /// in the archive.
+    /// in the archive. `describes` is the entry that a `._` file belongs to,
+    /// which has its path already: the two names stay together.
     pub(super) fn place(
         &mut self,
         path: &str,
         directory: bool,
-        id: EntryId,
+        (id, describes): (EntryId, Option<EntryId>),
         plan_bytes: &mut usize,
     ) -> Result<String, ArchiveError> {
+        let wanted = describes
+            .and_then(|id| self.changed_entries.get(&id))
+            .map(|&index| format!("._{}", split_path(&self.changed[index].written).1));
         let mut parent = String::new();
         for (end, _) in path.match_indices('/') {
             parent = self.folder(&path[..end], &parent, None, plan_bytes)?;
@@ -471,7 +585,13 @@ impl<'l> Namer<'l> {
         let written = if directory {
             self.folder(path, &parent, Some(id), plan_bytes)?
         } else {
-            self.name(path, &parent, false, Some(id), plan_bytes)?
+            self.name(
+                (path, wanted.as_deref()),
+                &parent,
+                false,
+                Some(id),
+                plan_bytes,
+            )?
         };
         // A number or another character makes a path longer.
         if written.len() > self.limits.max_path_bytes {
@@ -495,11 +615,12 @@ impl<'l> Namer<'l> {
             if let Some(&index) = self.changed_folders.get(path) {
                 let entry = &mut self.changed[index].entry_id;
                 *entry = entry.or(id);
+                self.changed_entries.extend(id.map(|id| (id, index)));
             }
             return Ok(written.clone());
         }
         let known = self.changed.len();
-        let written = self.name(path, parent, true, id, plan_bytes)?;
+        let written = self.name((path, None), parent, true, id, plan_bytes)?;
         if self.changed.len() > known {
             self.changed_folders.insert(path.to_owned(), known);
         }
@@ -509,10 +630,10 @@ impl<'l> Namer<'l> {
     }
 
     /// Give the output at `path` in the archive a name in `parent`, a folder
-    /// below the destination.
+    /// below the destination: `wanted`, or the one it has.
     fn name(
         &mut self,
-        path: &str,
+        (path, wanted): (&str, Option<&str>),
         parent: &str,
         directory: bool,
         id: Option<EntryId>,
@@ -520,10 +641,10 @@ impl<'l> Namer<'l> {
     ) -> Result<String, ArchiveError> {
         let rules = self.rules;
         let (raw_parent, raw) = split_path(path);
-        let mut problem = rules.problem(raw);
-        let name = match problem {
-            Some(_) => rules.fitted(raw),
-            None => raw.to_owned(),
+        let (mut problem, name) = match (wanted, rules.problem(raw)) {
+            (Some(wanted), _) => (Some(NameProblem::GoesWith), rules.fitted(wanted)),
+            (None, Some(problem)) => (Some(problem), rules.fitted(raw)),
+            (None, None) => (None, raw.to_owned()),
         };
         let mut written = join(parent, &name);
         let mut key = rules.key(&written);
@@ -534,12 +655,16 @@ impl<'l> Namer<'l> {
             written.clone_from(&given.written);
             problem = Some(NameProblem::SameFolder);
         } else {
-            let reserved = |name: &str| self.own.contains(&join(raw_parent, &rules.key(name)));
+            let reserved = |name: &str| self.own.contains(&rules.key(&join(raw_parent, name)));
             if self.given.contains_key(&key) || (problem.is_some() && reserved(&name)) {
-                let last = self.numbers.entry(key).or_insert(1);
+                let base = rules.to_number(&name, directory);
+                let last = self
+                    .numbers
+                    .entry(rules.key(&join(parent, &base)))
+                    .or_insert(1);
                 loop {
                     *last += 1;
-                    let candidate = rules.numbered(&name, *last, directory);
+                    let candidate = keep_both_name(&base, *last, directory);
                     written = join(parent, &candidate);
                     key = rules.key(&written);
                     if !self.given.contains_key(&key) && !reserved(&candidate) {
@@ -564,6 +689,8 @@ impl<'l> Namer<'l> {
         }
         if let Some(problem) = problem {
             charge_plan(plan_bytes, path.len() + written.len(), self.limits)?;
+            self.changed_entries
+                .extend(id.map(|id| (id, self.changed.len())));
             self.changed.push(ChangedName {
                 entry_id: id,
                 path: path.to_owned(),
@@ -583,22 +710,27 @@ mod tests {
     const WINDOWS: NameRules = NameRules {
         same: Same::Folded,
         held: Held::Windows,
+        length: Length::Units,
     };
     const MAC: NameRules = NameRules {
         same: Same::Folded,
         held: Held::MacOs,
+        length: Length::Units,
     };
     const MAC_CASE: NameRules = NameRules {
         same: Same::Normalized,
         held: Held::MacOs,
+        length: Length::Units,
     };
     const LINUX: NameRules = NameRules {
         same: Same::Exact,
         held: Held::Unix,
+        length: Length::Bytes,
     };
     const FAT: NameRules = NameRules {
         same: Same::Folded,
         held: Held::LinuxFat,
+        length: Length::Bytes,
     };
 
     /// The paths that `paths` get; a last slash marks a folder.
@@ -614,7 +746,7 @@ mod tests {
                 let directory = path.ends_with('/');
                 let path = path.trim_end_matches('/');
                 namer
-                    .place(path, directory, id as EntryId, &mut bytes)
+                    .place(path, directory, (id as EntryId, None), &mut bytes)
                     .unwrap()
             })
             .collect::<Vec<_>>();
@@ -794,7 +926,104 @@ mod tests {
         let (written, changed) = place(MAC, &names);
         assert_eq!(written.iter().collect::<HashSet<_>>().len(), names.len());
         assert_eq!(changed.len(), names.len() - 1);
-        assert!(started.elapsed().as_secs() < 20);
+        // Long names that are different until a number cuts them.
+        let names: Vec<_> = (0..10_000)
+            .map(|index| format!("{}{index:05}", "n".repeat(250)))
+            .collect();
+        let twice: Vec<_> = names.iter().chain(&names).map(|name| &**name).collect();
+        let (written, _) = place(LINUX, &twice);
+        assert_eq!(written.iter().collect::<HashSet<_>>().len(), twice.len());
+        assert!(started.elapsed().as_secs() < 40);
+    }
+
+    #[test]
+    fn hfs_counts_the_decomposed_name() {
+        let hfs = NameRules {
+            length: Length::DecomposedUnits,
+            ..MAC
+        };
+        for (name, fits) in [
+            ("é".repeat(127), true),
+            ("é".repeat(128), false),
+            ("각".repeat(85), true),
+            ("각".repeat(86), false),
+            ("n".repeat(255), true),
+        ] {
+            assert!(MAC.fits(&name));
+            assert_eq!(hfs.fits(&name), fits, "{name}");
+            // A volume that is not known takes what every one of them does.
+            let unknown = NameRules::STRICTEST;
+            if cfg!(target_os = "macos") {
+                assert_eq!(unknown.fits(&name), fits && name.len() <= 255);
+            }
+        }
+        let (written, _) = place(hfs, &[&"é".repeat(200)]);
+        assert_eq!(written[0], format!("{}~1", "é".repeat(126)));
+    }
+
+    #[test]
+    fn a_folder_that_another_one_is_merged_with_keeps_its_own_names() {
+        let second = keep_both_name("a", 2, false);
+        let third = keep_both_name("a", 3, false);
+        let own = format!("Docs/{second}");
+        let (written, changed) = place(MAC, &["Docs/a", "docs/a", &own]);
+        assert_eq!(written, ["Docs/a".to_owned(), format!("Docs/{third}"), own]);
+        assert_eq!(changed.len(), 2);
+    }
+
+    #[test]
+    fn a_companion_follows_the_name_of_its_file() {
+        let limits = ExtractionLimits::default();
+        let mut bytes = 0;
+        let paths = ["A.txt", "a.txt", "._a.txt", "b.txt", "._b.txt"];
+        let archive = paths.iter().copied();
+        let mut namer = Namer::new(MAC, archive, &limits, &mut bytes, || Ok(())).unwrap();
+        let written: Vec<_> = [
+            ("A.txt", 0, None),
+            ("a.txt", 1, None),
+            ("._a.txt", 2, Some(1)),
+            ("b.txt", 3, None),
+            ("._b.txt", 4, Some(3)),
+        ]
+        .map(|(path, id, describes)| {
+            namer
+                .place(path, false, (id, describes), &mut bytes)
+                .unwrap()
+        })
+        .into();
+        assert_eq!(written[1], numbered("a.txt"));
+        assert_eq!(written[2], format!("._{}", written[1]));
+        assert_eq!(written[3..], ["b.txt", "._b.txt"]);
+        let changed = namer.into_changed();
+        assert_eq!(changed.len(), 2);
+        assert_eq!(changed[1].problem, NameProblem::GoesWith);
+    }
+
+    #[test]
+    fn a_folder_with_stricter_rules_decides_for_the_whole_plan() {
+        let root = std::env::temp_dir().join(format!("arcforge-rules-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("sub/below")).unwrap();
+        let folder = Dir::open_ambient_dir(&root, ambient_authority()).unwrap();
+        let there = NameRules::of(&folder);
+        // As if the folders were on a volume that allows more.
+        let loose = NameRules {
+            same: Same::Exact,
+            held: Held::Unix,
+            length: Length::Units,
+        };
+        let rules = |outputs: &[(&str, bool)]| {
+            loose
+                .with_folders_in(&root, outputs.iter().copied(), || Ok(()))
+                .unwrap()
+        };
+        let conflict = |folder| [(folder, true), ("sub/A", false), ("sub/a", false)];
+        let sub = rules(&conflict("sub"));
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(sub.same, there.same);
+        // Nothing to ask where the names fit everywhere, or where the
+        // folder does not exist yet.
+        assert_eq!(rules(&[("sub", true), ("sub/a", false)]), loose);
+        assert_eq!(rules(&conflict("sub")), loose);
     }
 
     /// The names were tried on both file systems with Linux 7.2.

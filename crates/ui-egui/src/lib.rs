@@ -7663,9 +7663,10 @@ impl ArchiveWorkspace {
         // item that goes directly into an existing folder under its own
         // name claims only that name and the folder of macOS metadata
         // beside it, so that two extractions into one folder run at once.
-        // Flattened files and new names chosen for conflicts land beside
-        // it, so those claim the folder.
-        let renames = request.options.files == arcforge_core::archive::ConflictChoice::KeepBoth
+        // Flattened files, new names chosen for conflicts and names that
+        // the folder cannot hold land beside it, so those claim the folder.
+        let renames = request.options.names == NameChoice::Change
+            || request.options.files == arcforge_core::archive::ConflictChoice::KeepBoth
             || request.options.folders == arcforge_core::archive::ConflictChoice::KeepBoth
             || request
                 .options
