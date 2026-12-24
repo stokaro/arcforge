@@ -111,7 +111,7 @@ use super::{
 pub const RAR_PROVIDER: &str = "rars";
 /// The version of the rars build ArcForge pins, from the `arcforge` branch
 /// of stokaro/rars, as its `crates/rars/Cargo.toml` declares it.
-pub const RARS_VERSION: &str = "0.13.3+arcforge";
+pub const RARS_VERSION: &str = "0.13.6+arcforge";
 /// The format ID in descriptors and support records.
 pub const RAR_FORMAT: &str = "rar";
 

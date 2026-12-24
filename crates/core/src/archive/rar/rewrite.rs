@@ -721,12 +721,18 @@ impl Plan {
         {
             builder = builder.rar50_settings(settings);
         }
+        let comment = match archive_comment {
+            None => kept_comment,
+            Some("") => None,
+            Some(comment) => Some(comment.as_bytes().to_vec()),
+        };
         // RAR encrypts the comment behind encrypted headers too, so a new
         // one must not be written in the clear; an encrypted comment behind
         // readable headers stays encrypted, and a plain one stays plain.
+        // rars refuses a comment password for an archive without a comment.
         if let Some(password) = password
             .as_ref()
-            .filter(|_| session.comment_should_be_encrypted())
+            .filter(|_| comment.is_some() && session.comment_should_be_encrypted())
         {
             builder = builder.archive_comment_password(Some(password.expose().to_vec()));
         }
@@ -826,11 +832,6 @@ impl Plan {
                     .then(|| Packing::of(member)),
             });
         }
-        let comment = match archive_comment {
-            None => kept_comment,
-            Some("") => None,
-            Some(comment) => Some(comment.as_bytes().to_vec()),
-        };
         Ok(Self {
             target,
             existing,
