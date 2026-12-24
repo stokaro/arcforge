@@ -134,6 +134,8 @@ fn variant(id: &str, label: &str, extension: &str, codecs: &[&str]) -> FormatCap
     }
 }
 
+pub(super) use dcl::explode_up_to;
+
 pub(crate) struct InstallShieldProvider;
 
 impl ArchiveProvider for InstallShieldProvider {

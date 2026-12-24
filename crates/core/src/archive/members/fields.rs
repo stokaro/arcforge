@@ -57,12 +57,17 @@ impl<'a> Fields<'a> {
         self.at
     }
 
+    pub fn end(&self) -> u64 {
+        self.end
+    }
+
     /// The fields end at `end` from now on.
     pub fn end_at(&mut self, end: u64) {
         self.end = end;
     }
 
-    fn room(&self, count: u64) -> Result<u64, ArchiveError> {
+    /// Where `count` more bytes end, or an error when they do not fit.
+    pub fn room(&self, count: u64) -> Result<u64, ArchiveError> {
         self.at
             .checked_add(count)
             .filter(|&end| end <= self.end)

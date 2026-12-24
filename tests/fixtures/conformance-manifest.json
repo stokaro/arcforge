@@ -3486,6 +3486,713 @@
       "expected_by": {"name": "x3kc", "version": "1fdadcc"},
       "entries": [{"id": 0, "path": "masked.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"}],
       "test": "verified"
+    },
+    {
+      "id": "godot-pck/godot3.6",
+      "provider": "engines-rs",
+      "format": "godot-pck",
+      "source": "tests/fixtures/game-engines/godot3.6.pck",
+      "name": "godot3.6.pck",
+      "creator": {"name": "Godot", "version": "3.6", "generator": "research/game-archives/pack.gd"},
+      "input_sha256": "11dd0642edbaa256aec5f588abc2085a04ee45b5fb72362f0e1c26d04f523dab",
+      "expected_by": {"name": "GodotPckTool", "version": "2.3"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "godot-pck/godot4.0",
+      "provider": "engines-rs",
+      "format": "godot-pck",
+      "source": "tests/fixtures/game-engines/godot4.0.pck",
+      "name": "godot4.0.pck",
+      "creator": {"name": "Godot", "version": "4.0", "generator": "research/game-archives/pack.gd"},
+      "input_sha256": "64e7d53f09eb53d5a7cd6e0b7d64428fe11080b1b8622977039d1a8945741e7d",
+      "expected_by": {"name": "GodotPckTool", "version": "2.3"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "godot-pck/godot4.4.1",
+      "provider": "engines-rs",
+      "format": "godot-pck",
+      "source": "tests/fixtures/game-engines/godot4.4.1.pck",
+      "name": "godot4.4.1.pck",
+      "creator": {"name": "Godot", "version": "4.4.1", "generator": "research/game-archives/pack.gd"},
+      "input_sha256": "1fa50cbf5c4fad6b8993951e0a13a6d410b8c1a104886dacd5cabdfc09b465ff",
+      "expected_by": {"name": "GodotPckTool", "version": "2.3"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "godot-pck/godot4.6",
+      "provider": "engines-rs",
+      "format": "godot-pck",
+      "source": "tests/fixtures/game-engines/godot4.6.pck",
+      "name": "godot4.6.pck",
+      "creator": {"name": "Godot", "version": "4.6", "generator": "research/game-archives/pack.gd"},
+      "input_sha256": "76604d5485d81ad4950105e7225a4f222e036040b295c2b03cf8195c6efa261e",
+      "expected_by": {"name": "GodotPckTool", "version": "2.3"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "godot-pck/godot4.8",
+      "provider": "engines-rs",
+      "format": "godot-pck",
+      "source": "tests/fixtures/game-engines/godot4.8.pck",
+      "name": "godot4.8.pck",
+      "creator": {"name": "Godot", "version": "4.8", "generator": "research/game-archives/pack.gd"},
+      "input_sha256": "e422eb15e44152bfaad247f9abb3841be98d4a3215d5ba0f1bc6085d3477ae18",
+      "expected_by": {"name": "GodotPckTool", "version": "2.3"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "renpy/rpa1",
+      "provider": "engines-rs",
+      "format": "renpy",
+      "source": "tests/fixtures/game-engines/renpy1.rpi",
+      "name": "renpy1.rpi",
+      "sidecars": [{"source": "tests/fixtures/game-engines/renpy1.rpa", "name": "renpy1.rpa", "sha256": "8d92612dd9cb1070ef18608612a2df10096475d05b8ba462e59db8c76832e2f2"}],
+      "creator": {"name": "Python", "version": "3", "generator": "research/game-archives/make_fixtures.py"},
+      "input_sha256": "8a9c8faa5e31ef93296e15cbd88dd691106a5f5279bb188505282b35a6ddfb3c",
+      "expected_by": {"name": "Ren'Py", "version": "8.3.4"},
+      "entries": [
+        {"id": 0, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 1, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "renpy/rpa2",
+      "provider": "engines-rs",
+      "format": "renpy",
+      "source": "tests/fixtures/game-engines/renpy2.rpa",
+      "name": "renpy2.rpa",
+      "creator": {"name": "Python", "version": "3", "generator": "research/game-archives/make_fixtures.py"},
+      "input_sha256": "c6b1392c80d5d13ea1218368d0a8a5e4ff5a69909cf80549e63b43c4b101e74f",
+      "expected_by": {"name": "Ren'Py", "version": "8.3.4"},
+      "entries": [
+        {"id": 0, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 1, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "renpy/rpa3",
+      "provider": "engines-rs",
+      "format": "renpy",
+      "source": "tests/fixtures/game-engines/renpy3.rpa",
+      "name": "renpy3.rpa",
+      "creator": {"name": "Ren'Py", "version": "8.3.4", "generator": "research/game-archives/make_rpa.py"},
+      "input_sha256": "ee88104556b1da484a00fedc478f08147533c3ad89cb011718a8e5dbd37b3e4a",
+      "expected_by": {"name": "Ren'Py", "version": "8.3.4"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "renpy/rpatool",
+      "provider": "engines-rs",
+      "format": "renpy",
+      "source": "tests/fixtures/game-engines/rpatool3.rpa",
+      "name": "rpatool3.rpa",
+      "creator": {"name": "rpatool", "version": "74f26d5d"},
+      "input_sha256": "c8a86557bd503f8a4c4d3d62127d7a2fb788076710afd7826737071bb7f51bdc",
+      "expected_by": {"name": "Ren'Py", "version": "8.3.4"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "rpg-maker/rgssad1",
+      "provider": "engines-rs",
+      "format": "rpg-maker",
+      "source": "tests/fixtures/game-engines/xp.rgssad",
+      "name": "xp.rgssad",
+      "creator": {"name": "Python", "version": "3", "generator": "research/game-archives/make_fixtures.py"},
+      "input_sha256": "b787a6a4cf76f73aabea00896c3d6f39e1ffa4703a10964383fc122ff0ac5084",
+      "expected_by": {"name": "rpgmad-lib", "version": "8.1.0"},
+      "entries": [
+        {"id": 0, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 1, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "rpg-maker/rgssad3",
+      "provider": "engines-rs",
+      "format": "rpg-maker",
+      "source": "tests/fixtures/game-engines/ace.rgss3a",
+      "name": "ace.rgss3a",
+      "creator": {"name": "Python", "version": "3", "generator": "research/game-archives/make_fixtures.py"},
+      "input_sha256": "0347a126f3ef8ed794aabdf18e0f365cdc40374373bc6c7e87ad5d87b5a0ea06",
+      "expected_by": {"name": "rpgmad-lib", "version": "8.1.0"},
+      "entries": [
+        {"id": 0, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 1, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "mpq/v1-zlib",
+      "provider": "engines-rs",
+      "format": "mpq",
+      "source": "tests/fixtures/game-engines/v1-zlib.mpq",
+      "name": "v1-zlib.mpq",
+      "creator": {"name": "StormLib", "version": "9.22", "generator": "research/game-archives/make_mpq.c"},
+      "input_sha256": "a3362d1d08ab1fddfaca3c7c8491fd24fe48a925c06f0fa0d91d021eb49c4dd9",
+      "expected_by": {"name": "StormLib", "version": "d60b7e6"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 4, "path": "(listfile)", "kind": "file", "size": 63, "sha256": "1029f4f2f97c4b35e2ee9cc1ba428922d2483283336f825e7c0445461569a9e8"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "mpq/v1-pkware",
+      "provider": "engines-rs",
+      "format": "mpq",
+      "source": "tests/fixtures/game-engines/v1-pkware.mpq",
+      "name": "v1-pkware.mpq",
+      "creator": {"name": "StormLib", "version": "9.22", "generator": "research/game-archives/make_mpq.c"},
+      "input_sha256": "de60abbe7b74b37d402a5f1e6b995c121f5b033e50082c47ee26f7b189b06e8b",
+      "expected_by": {"name": "StormLib", "version": "d60b7e6"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 4, "path": "(listfile)", "kind": "file", "size": 63, "sha256": "1029f4f2f97c4b35e2ee9cc1ba428922d2483283336f825e7c0445461569a9e8"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "mpq/v1-imploded",
+      "provider": "engines-rs",
+      "format": "mpq",
+      "source": "tests/fixtures/game-engines/v1-imploded.mpq",
+      "name": "v1-imploded.mpq",
+      "creator": {"name": "StormLib", "version": "d60b7e6", "generator": "research/game-archives/make_more_mpq.c"},
+      "input_sha256": "2b8a5fee275bbbab5954436e9174753e65d5c004dc6b48d46771a965da359eb4",
+      "expected_by": {"name": "StormLib", "version": "d60b7e6"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 4, "path": "(listfile)", "kind": "file", "size": 63, "sha256": "1029f4f2f97c4b35e2ee9cc1ba428922d2483283336f825e7c0445461569a9e8"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "mpq/v1-encrypted",
+      "provider": "engines-rs",
+      "format": "mpq",
+      "source": "tests/fixtures/game-engines/v1-encrypted.mpq",
+      "name": "v1-encrypted.mpq",
+      "creator": {"name": "StormLib", "version": "9.22", "generator": "research/game-archives/make_mpq.c"},
+      "input_sha256": "06f800d537829048ecdaf113484d1ae9499272de4fc5ba4f1b0c3d05c12998bc",
+      "expected_by": {"name": "StormLib", "version": "d60b7e6"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 4, "path": "(listfile)", "kind": "file", "size": 63, "sha256": "1029f4f2f97c4b35e2ee9cc1ba428922d2483283336f825e7c0445461569a9e8"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "mpq/v1-languages",
+      "provider": "engines-rs",
+      "format": "mpq",
+      "source": "tests/fixtures/game-engines/v1-languages.mpq",
+      "name": "v1-languages.mpq",
+      "creator": {"name": "StormLib", "version": "d60b7e6", "generator": "research/game-archives/make_more_mpq.c"},
+      "input_sha256": "b844c42d4c16b7eaa23bafb20b93508b372d84d11ebe2393f01c6318a80556c6",
+      "expected_by": {"name": "StormLib", "version": "d60b7e6"},
+      "entries": [
+        {"id": 0, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 1, "path": "text/readme (deDE).txt", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 2, "path": "text/readme (language 0413).txt", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 4, "path": "(listfile)", "kind": "file", "size": 31, "sha256": "4500e4c59665d616975871284008a17a9a33bbfbfbe40e2eb7b8d9074575a357"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "mpq/v2-bzip2",
+      "provider": "engines-rs",
+      "format": "mpq",
+      "source": "tests/fixtures/game-engines/v2-bzip2.mpq",
+      "name": "v2-bzip2.mpq",
+      "creator": {"name": "StormLib", "version": "9.22", "generator": "research/game-archives/make_mpq.c"},
+      "input_sha256": "21099e5c7d9e37ec233327a236b0690914344397501de61fbfeae93811608dc2",
+      "expected_by": {"name": "StormLib", "version": "d60b7e6"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 4, "path": "(listfile)", "kind": "file", "size": 63, "sha256": "1029f4f2f97c4b35e2ee9cc1ba428922d2483283336f825e7c0445461569a9e8"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "mpq/v2-single",
+      "provider": "engines-rs",
+      "format": "mpq",
+      "source": "tests/fixtures/game-engines/v2-single.mpq",
+      "name": "v2-single.mpq",
+      "creator": {"name": "StormLib", "version": "9.22", "generator": "research/game-archives/make_mpq.c"},
+      "input_sha256": "a50f04254613f9c3f29b8538e421b1edb8057db5077068c4dcd11a211cdbff02",
+      "expected_by": {"name": "StormLib", "version": "d60b7e6"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 4, "path": "(listfile)", "kind": "file", "size": 63, "sha256": "1029f4f2f97c4b35e2ee9cc1ba428922d2483283336f825e7c0445461569a9e8"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "mpq/v3-sparse",
+      "provider": "engines-rs",
+      "format": "mpq",
+      "source": "tests/fixtures/game-engines/v3-sparse.mpq",
+      "name": "v3-sparse.mpq",
+      "creator": {"name": "StormLib", "version": "9.22", "generator": "research/game-archives/make_mpq.c"},
+      "input_sha256": "48d78c26d745a265d6fbc4de9b28cb94851968933fff9661cee12f14b9b433fd",
+      "expected_by": {"name": "StormLib", "version": "d60b7e6"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 4, "path": "(listfile)", "kind": "file", "size": 63, "sha256": "1029f4f2f97c4b35e2ee9cc1ba428922d2483283336f825e7c0445461569a9e8"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "mpq/v4-zlib",
+      "provider": "engines-rs",
+      "format": "mpq",
+      "source": "tests/fixtures/game-engines/v4-zlib.mpq",
+      "name": "v4-zlib.mpq",
+      "creator": {"name": "StormLib", "version": "9.22", "generator": "research/game-archives/make_mpq.c"},
+      "input_sha256": "5df25eb69486b9882e534696df42f4c0440fa797648a473d12e5961f0738bb49",
+      "expected_by": {"name": "StormLib", "version": "d60b7e6"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 4, "path": "(listfile)", "kind": "file", "size": 63, "sha256": "1029f4f2f97c4b35e2ee9cc1ba428922d2483283336f825e7c0445461569a9e8"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "mpq/starcraft2",
+      "provider": "engines-rs",
+      "format": "mpq",
+      "source": "tests/fixtures/game-engines/starcraft2.mpq",
+      "name": "starcraft2.mpq",
+      "creator": {"name": "StormLib", "version": "9.22", "generator": "research/game-archives/wrap_mpq.py"},
+      "input_sha256": "f9222fcc12ea84170937386feb331a9d14c2aa0711f0cf0619e6f5d0cddbddc8",
+      "expected_by": {"name": "StormLib", "version": "d60b7e6"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 4, "path": "(listfile)", "kind": "file", "size": 63, "sha256": "1029f4f2f97c4b35e2ee9cc1ba428922d2483283336f825e7c0445461569a9e8"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "mpq/warcraft3",
+      "provider": "engines-rs",
+      "format": "mpq",
+      "source": "tests/fixtures/game-engines/warcraft3.w3x",
+      "name": "warcraft3.w3x",
+      "creator": {"name": "StormLib", "version": "d60b7e6", "generator": "research/game-archives/make_more_mpq.c"},
+      "input_sha256": "7046e25c9e36f758e3b2d344c637569dcedb358c2a75b8ab29d1ae370c63a3e8",
+      "expected_by": {"name": "StormLib", "version": "d60b7e6"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 4, "path": "(listfile)", "kind": "file", "size": 63, "sha256": "1029f4f2f97c4b35e2ee9cc1ba428922d2483283336f825e7c0445461569a9e8"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "mpq/v1-huffman",
+      "provider": "engines-rs",
+      "format": "mpq",
+      "source": "tests/fixtures/game-engines/v1-huffman.mpq",
+      "name": "v1-huffman.mpq",
+      "creator": {"name": "StormLib", "version": "9.22", "generator": "research/game-archives/make_mpq.c"},
+      "input_sha256": "9e4485ea5b5b2bf64b45bad873dc11adc17f38ce2feedb5ce66c9d8fa822f36c",
+      "expected_by": {"name": "StormLib", "version": "d60b7e6"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 4, "path": "(listfile)", "kind": "file", "size": 63, "sha256": "1029f4f2f97c4b35e2ee9cc1ba428922d2483283336f825e7c0445461569a9e8"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "mpq/v1-sound",
+      "provider": "engines-rs",
+      "format": "mpq",
+      "source": "tests/fixtures/game-engines/v1-sound.mpq",
+      "name": "v1-sound.mpq",
+      "creator": {"name": "StormLib", "version": "d60b7e6", "generator": "research/game-archives/make_more_mpq.c"},
+      "input_sha256": "430222bbe0ced2afcc91cdb6c98b5cd645daac9011ee984fafa7dabf9eca065d",
+      "expected_by": {"name": "StormLib", "version": "d60b7e6"},
+      "entries": [
+        {"id": 0, "path": "sound/mono.wav", "kind": "file", "size": 3044, "sha256": "59fe1eefb8263346fecb616683f671e4c2fcf3b237ee352aaa218dc0c0f56d87"},
+        {"id": 1, "path": "sound/stereo.wav", "kind": "file", "size": 6044, "sha256": "adf644bc5def0c9870553b3cd2756ee73d293e5c838ced3fe744d6fc989b5096"},
+        {"id": 2, "path": "sound/mono-plain.wav", "kind": "file", "size": 3044, "sha256": "59fe1eefb8263346fecb616683f671e4c2fcf3b237ee352aaa218dc0c0f56d87"},
+        {"id": 3, "path": "sound/stereo-plain.wav", "kind": "file", "size": 6044, "sha256": "adf644bc5def0c9870553b3cd2756ee73d293e5c838ced3fe744d6fc989b5096"},
+        {"id": 4, "path": "sound/odd.wav", "kind": "file", "size": 3045, "sha256": "5381f09a9d33b56afb5ef45e5fb85f2bef7684bb4dc3c0f9b5274ac6b06692c2"},
+        {"id": 5, "path": "(listfile)", "kind": "file", "size": 95, "sha256": "5952affdf1f1492457a6327184367eef9c2054b0c380400be2a8f9f1c180a901"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "mpq/v4-lzma",
+      "provider": "engines-rs",
+      "format": "mpq",
+      "source": "tests/fixtures/game-engines/v4-lzma.mpq",
+      "name": "v4-lzma.mpq",
+      "creator": {"name": "StormLib", "version": "d60b7e6", "generator": "research/game-archives/make_more_mpq.c"},
+      "input_sha256": "fe55595f10cbefa790a8f16770f74a799f0d23dbbfe130e63bee0eed261cea83",
+      "expected_by": {"name": "StormLib", "version": "d60b7e6"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 4, "path": "(listfile)", "kind": "file", "size": 63, "sha256": "1029f4f2f97c4b35e2ee9cc1ba428922d2483283336f825e7c0445461569a9e8"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "mpq/v1-checksums",
+      "provider": "engines-rs",
+      "format": "mpq",
+      "source": "tests/fixtures/game-engines/v1-checksums.mpq",
+      "name": "v1-checksums.mpq",
+      "creator": {"name": "StormLib", "version": "d60b7e6", "generator": "research/game-archives/make_more_mpq.c"},
+      "input_sha256": "e4731d7af6b48cb47c6f2573ddeb04c58263398259d1665c9fe5e5c5f1ef41af",
+      "expected_by": {"name": "StormLib", "version": "d60b7e6"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 4, "path": "(listfile)", "kind": "file", "size": 63, "sha256": "1029f4f2f97c4b35e2ee9cc1ba428922d2483283336f825e7c0445461569a9e8"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "mpq/v2-checksums",
+      "provider": "engines-rs",
+      "format": "mpq",
+      "source": "tests/fixtures/game-engines/v2-checksums.mpq",
+      "name": "v2-checksums.mpq",
+      "creator": {"name": "StormLib", "version": "d60b7e6", "generator": "research/game-archives/make_more_mpq.c"},
+      "input_sha256": "172df44b0aab196312bfd297fa4640bff67d3ce88107d4d6f7ddb695ca57f62b",
+      "expected_by": {"name": "StormLib", "version": "d60b7e6"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 4, "path": "(listfile)", "kind": "file", "size": 63, "sha256": "1029f4f2f97c4b35e2ee9cc1ba428922d2483283336f825e7c0445461569a9e8"},
+        {"id": 5, "path": "(attributes)", "kind": "file", "size": 176, "sha256": "6d10e403436c48cdb56a6cf7c88409f97cd609efe029645a5e9d669af4d52f97"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "mpq/v4-later",
+      "provider": "engines-rs",
+      "format": "mpq",
+      "source": "tests/fixtures/game-engines/v4-later.mpq",
+      "name": "v4-later.mpq",
+      "creator": {"name": "StormLib", "version": "9.22", "generator": "research/game-archives/wrap_mpq.py"},
+      "input_sha256": "3c445a0bda2ac65cb251f2fe6d63132fdacc0945fb6678b1b77f943860da9aa9",
+      "expected_by": {"name": "StormLib", "version": "d60b7e6"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 4, "path": "(listfile)", "kind": "file", "size": 63, "sha256": "1029f4f2f97c4b35e2ee9cc1ba428922d2483283336f825e7c0445461569a9e8"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "mpq/v3-packed",
+      "provider": "engines-rs",
+      "format": "mpq",
+      "source": "tests/fixtures/game-engines/v3-packed.mpq",
+      "name": "v3-packed.mpq",
+      "creator": {"name": "StormLib", "version": "9.22", "generator": "research/game-archives/wrap_mpq.py"},
+      "input_sha256": "f34804c2cea7a184e92eadc591c16b0b88d24b3329fd61aa861249ccd24a2964",
+      "expected_by": {"name": "StormLib", "version": "d60b7e6"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 4, "path": "(listfile)", "kind": "file", "size": 63, "sha256": "1029f4f2f97c4b35e2ee9cc1ba428922d2483283336f825e7c0445461569a9e8"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "mpq/v4-packed",
+      "provider": "engines-rs",
+      "format": "mpq",
+      "source": "tests/fixtures/game-engines/v4-packed.mpq",
+      "name": "v4-packed.mpq",
+      "creator": {"name": "StormLib", "version": "9.22", "generator": "research/game-archives/wrap_mpq.py"},
+      "input_sha256": "e4848539acfc4b447d68eb39be41bb2d4cc6490d0a0d01e565814358e4a24865",
+      "expected_by": {"name": "StormLib", "version": "d60b7e6"},
+      "entries": [
+        {"id": 0, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 1, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 4, "path": "(listfile)", "kind": "file", "size": 63, "sha256": "1029f4f2f97c4b35e2ee9cc1ba428922d2483283336f825e7c0445461569a9e8"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "unity/stored",
+      "provider": "engines-rs",
+      "format": "unity",
+      "source": "tests/fixtures/game-engines/unityfs-stored.bundle",
+      "name": "unityfs-stored.bundle",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/game-archives/make_fixtures.py"},
+      "input_sha256": "2054c19726ad315435a4c01ba77b6b2490fae3b604ecd10d75cec1f3bab1267b",
+      "expected_by": {"name": "UnityPy", "version": "1.25.4"},
+      "entries": [
+        {"id": 0, "path": "CAB-zero", "kind": "file", "size": 64, "sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"},
+        {"id": 1, "path": "CAB-text_readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 2, "path": "CAB-art_pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 3, "path": "CAB-sound_tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 4, "path": "CAB-data_big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "unity/lz4",
+      "provider": "engines-rs",
+      "format": "unity",
+      "source": "tests/fixtures/game-engines/unityfs-lz4.bundle",
+      "name": "unityfs-lz4.bundle",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/game-archives/make_fixtures.py"},
+      "input_sha256": "a2416d82a61fff33fa49af79ac69f4dda212fd47d8305275fa4c940b7a4beeb6",
+      "expected_by": {"name": "UnityPy", "version": "1.25.4"},
+      "entries": [
+        {"id": 0, "path": "CAB-zero", "kind": "file", "size": 64, "sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"},
+        {"id": 1, "path": "CAB-text_readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 2, "path": "CAB-art_pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 3, "path": "CAB-sound_tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 4, "path": "CAB-data_big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "unity/lzma",
+      "provider": "engines-rs",
+      "format": "unity",
+      "source": "tests/fixtures/game-engines/unityfs-lzma.bundle",
+      "name": "unityfs-lzma.bundle",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/game-archives/make_fixtures.py"},
+      "input_sha256": "de7bbf0f7eeb598b620ae882d3f0c79a5e7178be2cd57f48cca9a7ebdf11a533",
+      "expected_by": {"name": "UnityPy", "version": "1.25.4"},
+      "entries": [
+        {"id": 0, "path": "CAB-zero", "kind": "file", "size": 64, "sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"},
+        {"id": 1, "path": "CAB-text_readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 2, "path": "CAB-art_pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 3, "path": "CAB-sound_tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 4, "path": "CAB-data_big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "unity/v6-aligned",
+      "provider": "engines-rs",
+      "format": "unity",
+      "source": "tests/fixtures/game-engines/unityfs-v6-aligned.bundle",
+      "name": "unityfs-v6-aligned.bundle",
+      "creator": {"name": "UnityPy", "version": "1.25.4", "generator": "research/game-archives/make_unity.py"},
+      "input_sha256": "05478601ef55c6078b7d578fb3971cb8cab43c103c21f035b723ead216598ffa",
+      "expected_by": {"name": "UnityPy", "version": "1.25.4"},
+      "entries": [
+        {"id": 0, "path": "CAB-zero", "kind": "file", "size": 64, "sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"},
+        {"id": 1, "path": "CAB-text_readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 2, "path": "CAB-art_pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 3, "path": "CAB-sound_tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 4, "path": "CAB-data_big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "unity/v7",
+      "provider": "engines-rs",
+      "format": "unity",
+      "source": "tests/fixtures/game-engines/unityfs-v7.bundle",
+      "name": "unityfs-v7.bundle",
+      "creator": {"name": "UnityPy", "version": "1.25.4", "generator": "research/game-archives/make_unity.py"},
+      "input_sha256": "f77a08fd0673760301951e6754fe4cddd87b85c6164edfe8e63bad21c55d0e48",
+      "expected_by": {"name": "UnityPy", "version": "1.25.4"},
+      "entries": [
+        {"id": 0, "path": "CAB-zero", "kind": "file", "size": 64, "sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"},
+        {"id": 1, "path": "CAB-text_readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 2, "path": "CAB-art_pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 3, "path": "CAB-sound_tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 4, "path": "CAB-data_big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "unity/v8",
+      "provider": "engines-rs",
+      "format": "unity",
+      "source": "tests/fixtures/game-engines/unityfs-v8.bundle",
+      "name": "unityfs-v8.bundle",
+      "creator": {"name": "UnityPy", "version": "1.25.4", "generator": "research/game-archives/make_unity.py"},
+      "input_sha256": "dc4f445533783c1d8ca51719440ba15d8b4ba53d4bc6f2351e9eb02a36650516",
+      "expected_by": {"name": "UnityPy", "version": "1.25.4"},
+      "entries": [
+        {"id": 0, "path": "CAB-zero", "kind": "file", "size": 64, "sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"},
+        {"id": 1, "path": "CAB-text_readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 2, "path": "CAB-art_pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 3, "path": "CAB-sound_tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 4, "path": "CAB-data_big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "unity/raw",
+      "provider": "engines-rs",
+      "format": "unity",
+      "source": "tests/fixtures/game-engines/old.unityraw",
+      "name": "old.unityraw",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/game-archives/make_fixtures.py"},
+      "input_sha256": "8e299e3d1311ed2fee042331a24ad242decdd949922b6c8944b94f809dc20831",
+      "expected_by": {"name": "UnityPy", "version": "1.25.4"},
+      "entries": [
+        {"id": 0, "path": "readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 1, "path": "pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 2, "path": "tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "unity/web",
+      "provider": "engines-rs",
+      "format": "unity",
+      "source": "tests/fixtures/game-engines/old.unity3d",
+      "name": "old.unity3d",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/game-archives/make_fixtures.py"},
+      "input_sha256": "9ad0377a61c89d38aea9b949dc6ca262b15dd818f6e6f715623ce0fe7d28ea40",
+      "expected_by": {"name": "UnityPy", "version": "1.25.4"},
+      "entries": [
+        {"id": 0, "path": "readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 1, "path": "pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 2, "path": "tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "unity/web-levels",
+      "provider": "engines-rs",
+      "format": "unity",
+      "source": "tests/fixtures/game-engines/old-levels.unity3d",
+      "name": "old-levels.unity3d",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/game-archives/make_unity.py"},
+      "input_sha256": "d2a89fb3b1ee53834acfbe9d7d5cbdd76b289fc7ee9c860ed29a68e297ef367d",
+      "expected_by": {"name": "UnityPy", "version": "1.25.4"},
+      "entries": [
+        {"id": 0, "path": "readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 1, "path": "pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 2, "path": "tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "unity/web-data",
+      "provider": "engines-rs",
+      "format": "unity",
+      "source": "tests/fixtures/game-engines/web.data",
+      "name": "web.data",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/game-archives/make_unity.py"},
+      "input_sha256": "31a2240eb0fb2abdd0fc0d35b643167a2e3f08396dc193e6842631755e072a3d",
+      "expected_by": {"name": "UnityPy", "version": "1.25.4"},
+      "entries": [
+        {"id": 0, "path": "data.unity3d", "kind": "file", "size": 4419, "sha256": "dc4f445533783c1d8ca51719440ba15d8b4ba53d4bc6f2351e9eb02a36650516"},
+        {"id": 1, "path": "RuntimeInitializeOnLoads.json", "kind": "file", "size": 11, "sha256": "017d1b3141c8513471ad6d10320730ea717fd533d7758a6c96fd07fbc357f955"},
+        {"id": 2, "path": "Il2CppData/Metadata/global-metadata.dat", "kind": "file", "size": 256, "sha256": "40aff2e9d2d8922e47afd4648e6967497158785fbd1da870e7110266bf944880"}
+      ],
+      "test": "unverified"
     }
   ],
   "negative": [
@@ -5046,6 +5753,71 @@
       "name": "lonely_dir.vpk",
       "expect": {"operation": "read_stream", "error": "unsupported", "listed": 4, "fails": ["text/readme.txt", "art/pixels.tga", "sound/tone.wav", "data/big.bin"]},
       "note": "The numbered files are not there. The list opens, and each file names the one that it needs."
+    },
+    {
+      "id": "godot-pck/godot4.6/truncated",
+      "category": "truncated",
+      "from": "godot-pck/godot4.6",
+      "mutation": [{"truncate": 6372}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "Cut inside the list of files, which is at the end."
+    },
+    {
+      "id": "godot-pck/godot4.6/corrupt_header",
+      "category": "corrupt_header",
+      "from": "godot-pck/godot4.6",
+      "mutation": [{"set": {"offset": 6272, "hex": "ffffffff"}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The list says that it has more files than fit in it."
+    },
+    {
+      "id": "godot-pck/godot4.6/wrong_password",
+      "category": "wrong_password",
+      "from": "godot-pck/godot4.6",
+      "mutation": [{"set": {"offset": 6328, "hex": "01000000"}}],
+      "password": "wrong",
+      "expect": {"operation": "read_stream", "error": "unsupported", "listed": 4, "fails": ["art/pixels.tga"]},
+      "note": "The first file is marked as encrypted. Its key is not a password, so it is refused by name."
+    },
+    {
+      "id": "godot-pck/godot4.6/path_traversal",
+      "category": "path_traversal",
+      "from": "godot-pck/godot4.6",
+      "mutation": [{"replace": {"from": "art/pixels.tga", "to": "../pixelss.tga", "count": 1}}],
+      "expect": {"operation": "raw_extract", "error": "unsafe_entry_path"},
+      "note": "art/pixels.tga is renamed ../pixelss.tga."
+    },
+    {
+      "id": "godot-pck/godot4.6/oversized_entry",
+      "category": "oversized_entry",
+      "from": "godot-pck/godot4.6",
+      "max_entry_bytes": 10,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 10 bytes per entry."
+    },
+    {
+      "id": "godot-pck/godot4.6/unsupported_method",
+      "category": "unsupported_method",
+      "from": "godot-pck/godot4.6",
+      "mutation": [{"set": {"offset": 6328, "hex": "04000000"}}],
+      "expect": {"operation": "read_stream", "error": "unsupported", "listed": 4, "fails": ["art/pixels.tga"]},
+      "note": "The first file is marked as the changes of a patch. The other files are read."
+    },
+    {
+      "id": "godot-pck/godot4.6/duplicate_name",
+      "category": "duplicate_name",
+      "from": "godot-pck/godot4.6",
+      "mutation": [{"replace": {"from": "sound/tone.wav", "to": "art/pixels.tga", "count": 1}}],
+      "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 4},
+      "note": "Two files are named art/pixels.tga; both are listed."
+    },
+    {
+      "id": "godot-pck/godot4.6/missing_volume",
+      "category": "missing_volume",
+      "from": "godot-pck/godot4.6",
+      "mutation": [{"set": {"offset": 20, "hex": "06000000"}}],
+      "expect": {"operation": "read_stream", "error": "unsupported", "listed": 4, "fails": ["art/pixels.tga", "data/big.bin", "sound/tone.wav", "text/readme.txt"]},
+      "note": "The header says that the files are beside the PCK. They are listed and refused by name."
     }
   ],
   "not_applicable": [

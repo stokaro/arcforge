@@ -1342,6 +1342,9 @@ impl ProviderRegistry {
             registry
                 .register(super::games::GameProvider)
                 .expect("the game archive descriptor is valid");
+            registry
+                .register(super::engines::EngineProvider)
+                .expect("the game engine descriptor is valid");
         }
         registry
     }

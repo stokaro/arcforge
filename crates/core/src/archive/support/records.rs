@@ -12,6 +12,7 @@ use crate::archive::arj::PROVIDER as ARJ_PROVIDER;
 use crate::archive::cab::CAB_PROVIDER;
 use crate::archive::chm::PROVIDER as CHM_PROVIDER;
 use crate::archive::compound::PROVIDER as COMPOUND_PROVIDER;
+use crate::archive::engines::PROVIDER as ENGINE_PROVIDER;
 use crate::archive::games::PROVIDER as GAME_PROVIDER;
 use crate::archive::installers::PROVIDER as INSTALLER_PROVIDER;
 use crate::archive::installshield::PROVIDER as INSTALLSHIELD_PROVIDER;
@@ -476,6 +477,15 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         targets: SIX_TARGETS,
         entry_point: "registered: the signature of a Valve VPK, a Source map, a FreeSpace VP, a Homeworld BIG, a Relic SGA or a packed file of an X game at the start of the supplied file or archive entry, or the whole index of a Quake map, a Zanzarah PAK or a catalog of an X game",
     },
+    ProviderRecord {
+        id: ENGINE_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: ENGINE_DEPENDENCIES,
+        targets: SIX_TARGETS,
+        entry_point: "registered: the signature of a game archive at the start of the supplied file or archive entry, or of a Godot PCK at the end of a program",
+    },
 ];
 
 /// The parsers are ArcForge's own (docs/packages.md). These read the XML of
@@ -658,6 +668,41 @@ const GAME_DEPENDENCIES: &[Dependency] = &[
         name: "crc32fast",
         version: "1.5.6",
         features: &[],
+    },
+];
+
+/// The parsers are in ArcForge (docs/game-engines.md). These compare the
+/// files and unpack the data, as `Cargo.lock` pins them.
+const ENGINE_DEPENDENCIES: &[Dependency] = &[
+    Dependency {
+        name: "crc32fast",
+        version: "1.5.6",
+        features: &[],
+    },
+    Dependency {
+        name: "md-5",
+        version: "0.11.0",
+        features: &[],
+    },
+    Dependency {
+        name: "flate2",
+        version: "1.1.11",
+        features: &["zlib-rs", "runtime_detection"],
+    },
+    Dependency {
+        name: "bzip2",
+        version: "0.6.1",
+        features: &["default"],
+    },
+    Dependency {
+        name: "lz4_flex",
+        version: "0.14.2",
+        features: &["std", "safe-encode", "safe-decode", "checked-decode"],
+    },
+    Dependency {
+        name: "arcforge-lzma-rust2",
+        version: "0.27.0+arcforge",
+        features: &["std", "xz"],
     },
 ];
 
@@ -2557,6 +2602,193 @@ const WISE_FEATURES: &[FeatureRecord] = &[
         &[],
         "Times have no time zone, so they are shown and not restored.",
     ),
+];
+
+/// The operations of a format that `engines` reads. A macro for the same
+/// reason as `stream!`.
+macro_rules! engine_operations {
+    ($detect:literal, $list:literal, $metadata:literal, $read:literal, $test:literal $(,)?) => {
+        &[
+            offered(O::Detect, S::Partial, ENGINE_PROVIDER, $detect),
+            offered(O::List, S::Partial, ENGINE_PROVIDER, $list),
+            offered(O::Metadata, S::Partial, ENGINE_PROVIDER, $metadata),
+            offered(O::ReadStream, S::Partial, ENGINE_PROVIDER, $read),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                ENGINE_PROVIDER,
+                "Copy the files as they are stored through the shared placement and collision policy.",
+            ),
+            not_offered(
+                O::TransformedExport,
+                S::Unsupported,
+                &[],
+                "Textures, sounds and models keep the form that the engine uses.",
+            ),
+            offered(O::Test, S::Partial, ENGINE_PROVIDER, $test),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ]
+    };
+}
+
+const WITHOUT_COMMENTS: FeatureRecord = feature(
+    F::Comments,
+    S::Unsupported,
+    &[],
+    "The format has no comments.",
+);
+const WITHOUT_FILE_METADATA: FeatureRecord = feature(
+    F::MetadataPreservation,
+    S::Partial,
+    &[],
+    "Extraction keeps the paths and the data, which is all that the format has.",
+);
+
+const GODOT_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "An encrypted file is listed and not read. Its key is in the game and not in the PCK, and ArcForge does not look for it.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "A PCK with an encrypted list of files is refused by name.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each file is stored on its own.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "A sparse PCK lists files that are beside it. They are named and not read. No sample of one was found.",
+    ),
+    WITHOUT_COMMENTS,
+    WITHOUT_FILE_METADATA,
+];
+
+const RENPY_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "The format has no encryption. The key in the header of version 3.0 only hides the index.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "The key in the header of version 3.0 is used. It is no password.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each file is stored on its own.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "The format has no volumes. An archive of version 1.0 has its index in an .rpi file and its data in an .rpa file beside it. Open the .rpi file.",
+    ),
+    WITHOUT_COMMENTS,
+    WITHOUT_FILE_METADATA,
+];
+
+const RPG_MAKER_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "The format has no password. Its files are masked with a key that is in the file, and they are read.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "Names and sizes are masked with a constant or a key in the header, and they are read.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each file is stored on its own.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "The format has no volumes.",
+    ),
+    WITHOUT_COMMENTS,
+    WITHOUT_FILE_METADATA,
+];
+
+const MPQ_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "The format has no password. The key of an encrypted file is made from its name, and the file is read if the archive has the name.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "The tables are encrypted with a constant of the format, and they are read.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each file is compressed on its own.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "The format has no volumes.",
+    ),
+    WITHOUT_COMMENTS,
+    WITHOUT_FILE_METADATA,
+];
+
+const UNITY_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "A bundle with the encryption of Unity China is refused by name. The key is not in the bundle.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "The list of the files is not encrypted.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Partial,
+        &[],
+        "The files share blocks. For one file ArcForge unpacks the LZ4 blocks that have it, or an LZMA block from its start. Extract All unpacks an LZMA block once.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "The format has no volumes.",
+    ),
+    WITHOUT_COMMENTS,
+    WITHOUT_FILE_METADATA,
 ];
 
 const CREATEINSTALL_FEATURES: &[FeatureRecord] = &[
@@ -5940,46 +6172,126 @@ pub const RECORDS: &[FormatRecord] = &[
         &[6],
         "No permissive description and no legal sample was found. See [game engine archives](research/game-archives.md).",
     ),
-    pending(
-        "mpq",
-        "MPQ (MoPaQ)",
-        41,
-        &["mopaq", "sc2replay", "sc2map", "s2ma", "w3x", "w3m"],
-        &[6],
-        "Versions 1 to 4 with the classic tables and StarCraft II replays were read in a prototype; maps have no sample. Names come only from the list file. CASC is another format and is not covered. See [game engine archives](research/game-archives.md).",
-    ),
-    pending(
-        "renpy",
-        "Ren'Py RPA",
-        42,
-        &["rpa", "rpi"],
-        &[6],
-        "Versions 1.0 to 3.0 were read in a prototype. The index is a Python pickle; only plain data in it is read, and nothing in it runs. See [game engine archives](research/game-archives.md).",
-    ),
-    pending(
-        "rpg-maker",
-        "RPG Maker archive",
-        42,
-        &["rgssad", "rgss2a", "rgss3a"],
-        &[6],
-        "Versions 1 and 3 were read in a prototype. See [game engine archives](research/game-archives.md).",
-    ),
-    pending(
-        "godot-pck",
-        "Godot PCK",
-        42,
-        &["pck"],
-        &[6],
-        "Versions 1 to 4, alone and at the end of a program, were read in a prototype. Encrypted packages keep their key in the game. Egosoft's .pck is another format. See [game engine archives](research/game-archives.md).",
-    ),
-    pending(
-        "unity",
-        "Unity bundles",
-        42,
-        &["unity3d"],
-        &[6],
-        "UnityFS 6 to 9, UnityRaw, UnityWeb and UnityWebData were read in a prototype, as raw files. Serialized files and converted textures, sounds and meshes are separate work. See [game engine archives](research/game-archives.md).",
-    ),
+    FormatRecord {
+        id: "mpq",
+        label: "MPQ archive",
+        matrix_row: MATRIX_ROWS[41],
+        further_matrix_rows: &[],
+        aliases: &["mopaq", "sc2replay", "sc2map", "s2ma", "w3x", "w3m"],
+        extensions: &[],
+        provider: Some(ENGINE_PROVIDER),
+        operations: engine_operations!(
+            "The signature at the start of the file, or after the 512 bytes of a Warcraft III map.",
+            "The files in their folders, with the names from the list in the archive. A file without a name gets a number.",
+            "Sizes, the language of a file, and the version and the sector size of the archive.",
+            "Decoded files. An archive among them opens from a decoded copy.",
+            "Decode each file and compare the CRC-32 and MD5 of (attributes), the checksums of the sectors and the MD5 of the stored data, as far as the archive has them. A file with none is reported as not checked.",
+        ),
+        features: MPQ_FEATURES,
+        codecs: &[
+            package_codec("stored", "Files that are not compressed."),
+            package_codec(
+                "mpq",
+                "zlib, bzip2, PKWARE, sparse, Huffman and ADPCM, alone or together, and LZMA, chosen for each sector.",
+            ),
+            package_codec(
+                "pkware",
+                "Files of old archives that have only this method.",
+            ),
+        ],
+        pending: &[],
+        boundary: "Versions 1 to 4 with the hash table and the block table or with only HET and BET, StarCraft II replays and maps, and Warcraft III maps. An encrypted file is read when its name is in the list of the archive, because the key is made from the name. Patches of World of Warcraft are refused by name. CASC is another format. ArcForge registers no file type. See [Game engine archives](game-engines.md#mpq).",
+    },
+    FormatRecord {
+        id: "renpy",
+        label: "Ren'Py archive",
+        matrix_row: MATRIX_ROWS[42],
+        further_matrix_rows: &[],
+        aliases: &["rpa", "rpi"],
+        extensions: &[],
+        provider: Some(ENGINE_PROVIDER),
+        operations: engine_operations!(
+            "The signature at the start of the file. The index of version 1.0 has none, so it needs the extension .rpi and an index that fits its data.",
+            "The files in their folders, from the index.",
+            "Sizes, and the version of the archive. For version 1.0, the name of the file with the data.",
+            "Files as they are stored. An archive among them opens in place.",
+            "Read each file and compare its length. The format has no checksum, so a file is reported as not checked.",
+        ),
+        features: RENPY_FEATURES,
+        codecs: &[package_codec("stored", "Files as they are.")],
+        pending: &[],
+        boundary: "Versions 1.0, 2.0 and 3.0. The index is a Python pickle: ArcForge reads the plain data in it, refuses anything else and runs nothing. Versions that other programs made up, such as 3.2 and 4.0, are refused by name. ArcForge registers no file type. See [Game engine archives](game-engines.md#renpy).",
+    },
+    FormatRecord {
+        id: "rpg-maker",
+        label: "RPG Maker archive",
+        matrix_row: MATRIX_ROWS[42],
+        further_matrix_rows: &[],
+        aliases: &["rgssad", "rgss2a", "rgss3a"],
+        extensions: &[],
+        provider: Some(ENGINE_PROVIDER),
+        operations: engine_operations!(
+            "The signature at the start of the file.",
+            "The files in their folders. Version 1 has no list, so ArcForge goes from file to file.",
+            "Sizes, and the version of the archive.",
+            "Files with the mask of the format taken off. An archive among them opens from a decoded copy.",
+            "Read each file and compare its length. The format has no checksum, so a file is reported as not checked.",
+        ),
+        features: RPG_MAKER_FEATURES,
+        codecs: &[package_codec(
+            "stored",
+            "Files under the mask of the format.",
+        )],
+        pending: &[],
+        boundary: "Version 1 of RPG Maker XP and VX, and version 3 of VX Ace. The keys are a constant of the format or in the file. Older names can be in Shift JIS: choose the filename encoding. ArcForge registers no file type. See [Game engine archives](game-engines.md#rpg-maker).",
+    },
+    FormatRecord {
+        id: "godot-pck",
+        label: "Godot PCK",
+        matrix_row: MATRIX_ROWS[42],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &[],
+        provider: Some(ENGINE_PROVIDER),
+        operations: engine_operations!(
+            "The signature at the start of the file. In a Windows or Linux program, the length and the signature at its end, or the section of a signed one.",
+            "The files in their folders, from the list in the PCK.",
+            "Sizes, the MD5 of each file, and the versions of the PCK and of Godot.",
+            "Files as they are stored. An archive among them opens in place.",
+            "Read each file and compare its MD5. A file without one is reported as not checked.",
+        ),
+        features: GODOT_FEATURES,
+        codecs: &[package_codec("stored", "Files as they are.")],
+        pending: &[],
+        boundary: "Versions 1 to 4, alone or at the end of a program. Imported pictures and sounds keep the form that Godot uses. Encrypted files, sparse packages and the entries of a patch are named and not read. Egosoft's .pck is another format, and ArcForge registers no file type. See [Game engine archives](game-engines.md#godot-pck).",
+    },
+    FormatRecord {
+        id: "unity",
+        label: "Unity bundle",
+        matrix_row: MATRIX_ROWS[42],
+        further_matrix_rows: &[],
+        aliases: &["unity3d", "assetbundle", "unityraw", "unityweb"],
+        extensions: &[],
+        provider: Some(ENGINE_PROVIDER),
+        operations: engine_operations!(
+            "The signature at the start of the file.",
+            "The files that Unity put into the bundle, in the order of their data.",
+            "Sizes, the versions of the bundle and of Unity, and the compression.",
+            "Unpacked files. An archive among them opens in place if the bundle is not compressed, and from an unpacked copy otherwise.",
+            "Unpack each file and compare its length. The format has no checksum, so a file is reported as not checked.",
+        ),
+        features: UNITY_FEATURES,
+        codecs: &[
+            package_codec("stored", "Blocks as they are."),
+            package_codec(
+                "lz4",
+                "Blocks of LZ4 and LZ4HC, 128 KiB each in the files of Unity.",
+            ),
+            package_codec("lzma", "One block for all files in the bundles of Unity."),
+        ],
+        pending: &[],
+        boundary: "UnityFS 6 to 9, UnityRaw and UnityWeb 1 to 3, and UnityWebData 1.0. The files are Unity's own: ArcForge does not list the objects in them and does not convert pictures, sounds and models. LZHAM and Zstandard blocks and the encryption of Unity China are refused by name. ArcForge registers no file type. See [Game engine archives](game-engines.md#unity).",
+    },
     FormatRecord {
         id: "zanzarah",
         label: "Zanzarah PAK",

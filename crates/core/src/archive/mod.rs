@@ -27,6 +27,8 @@ mod destination;
 mod diagnosis;
 mod direct_mode;
 mod editing;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod engines;
 mod extraction;
 mod filename_decisions;
 mod filename_profiles;

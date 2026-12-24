@@ -758,6 +758,129 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/mac-files/binhex-unnamed.hqx" => {
             include_bytes!("../../../tests/fixtures/mac-files/binhex-unnamed.hqx")
         }
+        "tests/fixtures/game-engines/godot3.6.pck" => {
+            include_bytes!("../../../tests/fixtures/game-engines/godot3.6.pck")
+        }
+        "tests/fixtures/game-engines/godot4.0.pck" => {
+            include_bytes!("../../../tests/fixtures/game-engines/godot4.0.pck")
+        }
+        "tests/fixtures/game-engines/godot4.4.1.pck" => {
+            include_bytes!("../../../tests/fixtures/game-engines/godot4.4.1.pck")
+        }
+        "tests/fixtures/game-engines/godot4.6.pck" => {
+            include_bytes!("../../../tests/fixtures/game-engines/godot4.6.pck")
+        }
+        "tests/fixtures/game-engines/godot4.8.pck" => {
+            include_bytes!("../../../tests/fixtures/game-engines/godot4.8.pck")
+        }
+        "tests/fixtures/game-engines/renpy1.rpi" => {
+            include_bytes!("../../../tests/fixtures/game-engines/renpy1.rpi")
+        }
+        "tests/fixtures/game-engines/renpy1.rpa" => {
+            include_bytes!("../../../tests/fixtures/game-engines/renpy1.rpa")
+        }
+        "tests/fixtures/game-engines/renpy2.rpa" => {
+            include_bytes!("../../../tests/fixtures/game-engines/renpy2.rpa")
+        }
+        "tests/fixtures/game-engines/renpy3.rpa" => {
+            include_bytes!("../../../tests/fixtures/game-engines/renpy3.rpa")
+        }
+        "tests/fixtures/game-engines/rpatool3.rpa" => {
+            include_bytes!("../../../tests/fixtures/game-engines/rpatool3.rpa")
+        }
+        "tests/fixtures/game-engines/xp.rgssad" => {
+            include_bytes!("../../../tests/fixtures/game-engines/xp.rgssad")
+        }
+        "tests/fixtures/game-engines/ace.rgss3a" => {
+            include_bytes!("../../../tests/fixtures/game-engines/ace.rgss3a")
+        }
+        "tests/fixtures/game-engines/v1-zlib.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v1-zlib.mpq")
+        }
+        "tests/fixtures/game-engines/v1-pkware.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v1-pkware.mpq")
+        }
+        "tests/fixtures/game-engines/v1-imploded.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v1-imploded.mpq")
+        }
+        "tests/fixtures/game-engines/v1-encrypted.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v1-encrypted.mpq")
+        }
+        "tests/fixtures/game-engines/v1-languages.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v1-languages.mpq")
+        }
+        "tests/fixtures/game-engines/v2-bzip2.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v2-bzip2.mpq")
+        }
+        "tests/fixtures/game-engines/v2-single.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v2-single.mpq")
+        }
+        "tests/fixtures/game-engines/v3-sparse.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v3-sparse.mpq")
+        }
+        "tests/fixtures/game-engines/v4-zlib.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v4-zlib.mpq")
+        }
+        "tests/fixtures/game-engines/starcraft2.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/starcraft2.mpq")
+        }
+        "tests/fixtures/game-engines/warcraft3.w3x" => {
+            include_bytes!("../../../tests/fixtures/game-engines/warcraft3.w3x")
+        }
+        "tests/fixtures/game-engines/v1-huffman.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v1-huffman.mpq")
+        }
+        "tests/fixtures/game-engines/v4-lzma.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v4-lzma.mpq")
+        }
+        "tests/fixtures/game-engines/v1-sound.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v1-sound.mpq")
+        }
+        "tests/fixtures/game-engines/v1-checksums.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v1-checksums.mpq")
+        }
+        "tests/fixtures/game-engines/v2-checksums.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v2-checksums.mpq")
+        }
+        "tests/fixtures/game-engines/v4-later.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v4-later.mpq")
+        }
+        "tests/fixtures/game-engines/v3-packed.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v3-packed.mpq")
+        }
+        "tests/fixtures/game-engines/v4-packed.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v4-packed.mpq")
+        }
+        "tests/fixtures/game-engines/unityfs-stored.bundle" => {
+            include_bytes!("../../../tests/fixtures/game-engines/unityfs-stored.bundle")
+        }
+        "tests/fixtures/game-engines/unityfs-lz4.bundle" => {
+            include_bytes!("../../../tests/fixtures/game-engines/unityfs-lz4.bundle")
+        }
+        "tests/fixtures/game-engines/unityfs-lzma.bundle" => {
+            include_bytes!("../../../tests/fixtures/game-engines/unityfs-lzma.bundle")
+        }
+        "tests/fixtures/game-engines/unityfs-v6-aligned.bundle" => {
+            include_bytes!("../../../tests/fixtures/game-engines/unityfs-v6-aligned.bundle")
+        }
+        "tests/fixtures/game-engines/unityfs-v7.bundle" => {
+            include_bytes!("../../../tests/fixtures/game-engines/unityfs-v7.bundle")
+        }
+        "tests/fixtures/game-engines/unityfs-v8.bundle" => {
+            include_bytes!("../../../tests/fixtures/game-engines/unityfs-v8.bundle")
+        }
+        "tests/fixtures/game-engines/old.unityraw" => {
+            include_bytes!("../../../tests/fixtures/game-engines/old.unityraw")
+        }
+        "tests/fixtures/game-engines/old.unity3d" => {
+            include_bytes!("../../../tests/fixtures/game-engines/old.unity3d")
+        }
+        "tests/fixtures/game-engines/old-levels.unity3d" => {
+            include_bytes!("../../../tests/fixtures/game-engines/old-levels.unity3d")
+        }
+        "tests/fixtures/game-engines/web.data" => {
+            include_bytes!("../../../tests/fixtures/game-engines/web.data")
+        }
         "tests/fixtures/mac-files/binhex-no-rle.hqx" => {
             include_bytes!("../../../tests/fixtures/mac-files/binhex-no-rle.hqx")
         }
@@ -1087,6 +1210,7 @@ fn manifest_reference(fixture: &Value, source: &str, bytes: Vec<u8>) -> Result<R
         "installshield-rs" => "installshield-rs",
         "installers-rs" => "installers-rs",
         "game-archives-rs" => "game-archives-rs",
+        "engines-rs" => "engines-rs",
         provider => return Err(format!("{source}: unexpected provider {provider}").into()),
     };
     let check = match field("test")? {
@@ -1250,6 +1374,7 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
                     | "installshield-rs"
                     | "installers-rs"
                     | "game-archives-rs"
+                    | "engines-rs"
             )
         ) || matches!(row["format"].as_str(), Some("nsis" | "inno" | "aar"))
     }) {

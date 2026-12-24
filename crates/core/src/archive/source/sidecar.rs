@@ -57,8 +57,8 @@ pub enum SidecarKind {
     Header,
     /// A file of a set that lies beside it instead of in a volume (#1016).
     Loose,
-    /// The file with the data of an archive that is only a list, as `01.dat`
-    /// of an Egosoft catalog is (#1032).
+    /// The data of an archive whose list is a file of its own, as `01.dat` of
+    /// an Egosoft catalog (#1032) and the first archives of Ren'Py (#1029).
     Data,
     /// A part of a disk image stored in a file of its own.
     Extent,

@@ -33,6 +33,8 @@ depend on packages with open advisories (`bzip2` 0.3.3, `rsa` 0.9.10).
 | `candidates/` | Published crates over the same fixtures |
 | `make_fixtures.py` | Writes `fixtures/*` with the standard library only |
 | `make_mpq.c`, `read_mpq.c` | Write and read MPQ files with StormLib |
+| `make_more_mpq.c`, `wrap_mpq.py`, `list_mpq.c` | The same for the MPQ files that only the tests of the core have |
+| `make_unity.py`, `list_unity.py` | Write and list more Unity bundles with UnityPy, for the same tests |
 | `pack.gd` | Writes a PCK with Godot's own `PCKPacker` |
 | `make_rpa.py` | Writes an RPA-3.0 with Ren'Py's own archiver |
 | `independent.py` | Reads the generated files with other programs |
@@ -103,6 +105,7 @@ Unity's own test files, from [UnityDataTools](https://github.com/Unity-Technolog
 | `LeadingEdgeBuilds/AssetBundlesLz4/scenes` | `633f0c9712e177203011aa0bb4f657abb2a4c2f577fb087d104b28e0c8e94c0e` |
 | `LeadingEdgeBuilds/AssetBundles/scenes` | `386049e6e550df15efbd17fc7ea16c68cb4caa1cd4967fc764faeb11428cbac3` |
 | `WebBundles/HelloWorld.data` | `2b2abb879ab0983f2469f45a5b0827bfa8f354c9b08738795065aa7f601d3201` |
+| `contentdirectory-zstd/content0.archive`, which is only used to see that ArcForge refuses it | `08ad8f69e38fcc721cb4e03822f65bb77e6ab2173e189fa066d30acb3f80a802` |
 
 [ValvePak](https://github.com/ValveResourceFormat/ValvePak) `c3add494`, folder
 `ValvePak/ValvePak.Test/Files`. The repository is MIT, but some files hold

@@ -63,6 +63,12 @@ SHA-256.
   install4j, wise, createinstall  the files that the generator packed, recorded
                   with the fixture's SHA-256 in
                   tests/fixtures/installers/manifest.txt
+  godot-pck       what GodotPckTool extracted, recorded with the fixture's
+                  SHA-256 in tests/fixtures/game-engines/manifest.txt
+  renpy           what Ren'Py read, recorded in the same file
+  rpg-maker       what rpgmad-lib decoded, recorded in the same file
+  mpq             what StormLib read, recorded in the same file
+  unity           what UnityPy unpacked, recorded in the same file
   binhex, macbinary, applesingle, appledouble  what the tools of macOS
                   decoded, recorded with the fixture's SHA-256 in
                   tests/fixtures/mac-files/manifest.txt
@@ -1379,6 +1385,21 @@ def expectations(fixture, manifest, scratch):
     elif format_id in ("install4j", "wise", "createinstall"):
         reader, entries = read_recorded(
             fixture, data, "installers", {"name": "CPython", "version": "3"})
+    elif format_id == "renpy":
+        reader, entries = read_recorded(
+            fixture, data, "game-engines", {"name": "Ren'Py", "version": "8.3.4"})
+    elif format_id == "rpg-maker":
+        reader, entries = read_recorded(
+            fixture, data, "game-engines", {"name": "rpgmad-lib", "version": "8.1.0"})
+    elif format_id == "mpq":
+        reader, entries = read_recorded(
+            fixture, data, "game-engines", {"name": "StormLib", "version": "d60b7e6"})
+    elif format_id == "unity":
+        reader, entries = read_recorded(
+            fixture, data, "game-engines", {"name": "UnityPy", "version": "1.25.4"})
+    elif format_id == "godot-pck":
+        reader, entries = read_recorded(
+            fixture, data, "game-engines", {"name": "GodotPckTool", "version": "2.3"})
     elif format_id == "aar":
         reader, entries = read_aar(data)
     elif format_id == "inno":
