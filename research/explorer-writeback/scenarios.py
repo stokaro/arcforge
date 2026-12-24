@@ -196,6 +196,25 @@ def keys(text):
                     f"[System.Windows.Forms.SendKeys]::SendWait('{text}')"], check=True, timeout=30)
 
 
+def focus(window):
+    """Windows 11 on the runner shows the Start menu, which takes the keyboard."""
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    for _ in range(6):
+        user32.SetForegroundWindow(window)
+        time.sleep(0.5)
+        if user32.GetForegroundWindow() == window:
+            return
+        keys("{ESC}")
+        time.sleep(0.5)
+        box = wintypes.RECT()
+        user32.GetWindowRect(window, ctypes.byref(box))
+        user32.SetCursorPos((box.left + box.right) // 2, (box.top + box.bottom) // 2)
+        user32.mouse_event(2, 0, 0, 0, 0)
+        user32.mouse_event(4, 0, 0, 0, 0)
+        time.sleep(0.5)
+    raise RuntimeError("The editor did not come to the front")
+
+
 def picture(name):
     target = OUTPUT / f"{name}.png"
     script = ("Add-Type -AssemblyName System.Windows.Forms, System.Drawing;"
@@ -213,8 +232,7 @@ def typed(command, title, label, settle=2.0):
         try:
             window, _ = wait_window(title)
             time.sleep(settle)
-            user32.SetForegroundWindow(window)
-            time.sleep(0.5)
+            focus(window)
             keys("typed ")
             time.sleep(0.5)
             keys("^s")
