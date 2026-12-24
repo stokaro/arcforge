@@ -53,12 +53,30 @@ jobs:
         run: |
           rustup toolchain install 1.100.1 --profile minimal
           cargo +1.100.1 build --locked --manifest-path research/explorer-writeback/Cargo.toml --target-dir probe-target
-      - name: Run the scenarios
+      - name: Run the scenarios as an administrator
         shell: bash
         run: |
           python -c "import platform; print(platform.platform())"
           app="$(find unpacked -name arcforge.exe | head -1)"
-          python -u research/explorer-writeback/scenarios.py probe-target/debug/arcforge-explorer-writeback.exe results "$app"
+          python -u research/explorer-writeback/scenarios.py probe-target/debug/arcforge-explorer-writeback.exe results/administrator "$app"
+      - name: Run them as an ordinary user
+        if: always()
+        shell: pwsh
+        run: |
+          # The token of a basic user: Administrators only deny, and the
+          # privileges that skip access lists are gone.
+          $app = (Get-ChildItem unpacked -Recurse -Filter arcforge.exe | Select-Object -First 1).FullName
+          $python = (Get-Command python.exe).Source
+          New-Item -ItemType Directory results/user -Force | Out-Null
+          $results = (Resolve-Path results/user).Path
+          $probe = (Resolve-Path probe-target/debug/arcforge-explorer-writeback.exe).Path
+          $script = (Resolve-Path research/explorer-writeback/scenarios.py).Path
+          Set-Content "$results/run.cmd" "@`"$python`" -u `"$script`" `"$probe`" `"$results`" `"$app`" > `"$results/log.txt`" 2>&1" -Encoding ascii
+          runas.exe /trustlevel:0x20000 "$results\run.cmd"
+          $until = (Get-Date).AddMinutes(12)
+          while (-not (Test-Path "$results/finished") -and (Get-Date) -lt $until) { Start-Sleep 5 }
+          Get-Content "$results/log.txt" | ForEach-Object { $_.Substring(0, [Math]::Min(500, $_.Length)) }
+          if (-not (Test-Path "$results/finished")) { throw 'The run as an ordinary user did not finish.' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

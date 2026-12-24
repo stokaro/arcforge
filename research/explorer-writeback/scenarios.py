@@ -33,7 +33,10 @@ NOTEPADPP = Path(r"C:\Program Files\Notepad++\notepad++.exe")
 CODE = Path(r"C:\Program Files\Microsoft VS Code\Code.exe")
 OFFICE = Path(r"C:\Program Files\LibreOffice\program")
 user32 = ctypes.windll.user32
-results = []
+# Programs that run as an administrator can turn on a privilege that skips
+# access lists. The workflow runs everything once with it and once without.
+ADMINISTRATOR = bool(ctypes.windll.shell32.IsUserAnAdmin())
+results = [{"name": "administrator", "result": ADMINISTRATOR}]
 
 
 def make_source():
@@ -115,7 +118,7 @@ def run(name, action, after=None, **options):
     results.append(record)
     print(json.dumps(record, ensure_ascii=True)[:1500], flush=True)
     (OUTPUT / "results.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
-    if len(results) == 1 and "failed" in record:
+    if len(results) == 2 and "failed" in record:
         sys.exit("The first and simplest scenario failed.")
 
 
@@ -281,7 +284,7 @@ def shell(script):
 
 # 4 no progress, 16 yes to all, 1024 no error window.
 SHELL_REPLACE = "$app.NameSpace($root).CopyHere(\"$work\\new\\Notes.txt\", 1044); Start-Sleep 4"
-SHELL_RENAME = "$app.NameSpace($root).ParseName('Notes.txt').Name='Renamed.txt'; Start-Sleep 2"
+SHELL_RENAME = "$app.NameSpace($root).ParseName('Notes.txt').Name='Renamed'; Start-Sleep 2"
 SHELL_DELETE = ("Add-Type -AssemblyName Microsoft.VisualBasic;"
                 "[Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile(\"$root\\Notes.txt\","
                 "'OnlyErrorDialogs','SendToRecycleBin'); Start-Sleep 2")
@@ -426,27 +429,39 @@ class Shipped:
         self.process.wait(60)
 
 
+def leftovers():
+    base = Path(os.environ["LOCALAPPDATA"], "ArcForge")
+    return listing(base) if base.exists() else {}
+
+
 def run_shipped(actions):
+    """The same programs on the folder that ArcForge has today, a new one for each."""
     archive = WORK / "Archive.zip"
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as file:
         for path in sorted(SOURCE.rglob("*")):
             file.write(path, path.relative_to(SOURCE))
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-    folder = Shipped(archive)
     wanted = listing(SOURCE)
     for name, action in actions:
         record = {"name": f"read-only: {name}"}
         try:
-            record["result"] = action(folder)
+            folder = Shipped(archive)
+            try:
+                record["result"] = action(folder)
+            except Exception as error:
+                record["refused"] = f"{type(error).__name__}: {error}"
+            time.sleep(0.5)
+            found = listing(folder.root)
+            record["changed"] = {key: found.get(key) for key in sorted(set(found) | set(wanted))
+                                 if found.get(key) != wanted.get(key)}
+            folder.end()
+            time.sleep(0.5)
+            record["left after closing"] = leftovers()
         except Exception as error:
-            record["refused"] = f"{type(error).__name__}: {error}"
-        time.sleep(0.5)
-        found = listing(folder.root)
-        record["changed"] = {key: found.get(key) for key in set(found) | set(wanted)
-                             if found.get(key) != wanted.get(key)}
+            record["failed"] = f"{type(error).__name__}: {error}"
+            traceback.print_exc()
         results.append(record)
         print(json.dumps(record)[:900], flush=True)
-    folder.end()
     results.append({"name": "read-only: the archive",
                     "same": hashlib.sha256(archive.read_bytes()).hexdigest() == digest})
 
@@ -487,11 +502,12 @@ def main():
         run(name, action)
     run("the archive changes too", together)
     crash()
-    try:
-        full_disk()
-    except Exception as error:
-        results.append({"name": "full disk", "failed": f"{type(error).__name__}: {error}"})
-        traceback.print_exc()
+    if ADMINISTRATOR:
+        try:
+            full_disk()
+        except Exception as error:
+            results.append({"name": "full disk", "failed": f"{type(error).__name__}: {error}"})
+            traceback.print_exc()
     if ARCFORGE:
         shutil.rmtree(WORK / "out", ignore_errors=True)
         (WORK / "out").mkdir()
@@ -501,6 +517,7 @@ def main():
             results.append({"name": "read-only", "failed": f"{type(error).__name__}: {error}"})
             traceback.print_exc()
     (OUTPUT / "results.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
+    (OUTPUT / "finished").touch()
 
 
 main()
