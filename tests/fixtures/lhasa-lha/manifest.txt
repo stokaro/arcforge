@@ -1,0 +1,49 @@
+# lhasa 75ed83559f23e9538e0045c62f53f77ab03d03d6, test/archives.
+# The contents are what lhasa 0.6.0, built from that revision, extracts. unar
+# 1.10.8 extracts the same from all but lhx.lzh, lzs.lzs and lhark.lzh, which it
+# does not read; those three hold the text that both take out of lh4.lzh. Both
+# leave the MacBinary header on the file of maclha-level0.lzh; its data fork is
+# that text too. The ._ items have the Finder information of the MacBinary
+# header, by the AppleDouble layout.
+file amiga-comment.lzh cd31b7cd3aaa938dafa3661b6fbf66f40c944dad9dcc71078c475bb5f604a28d
+file amiga-folder.lzh 6aa959e8cde1419925d3e85b95ff16b2963301df114fc8f2137c7af6b8f4f17a
+file amiga-level2.lzh d2eaa27ed04a44ecc21801dee9c692b52c866632466549eb3368d2fa9e31fb2a
+file comment.pma 7e0875fcc3d331c6e483d2a1b5e640f797d021395780eba7aac7b6d9d5a34866
+file damaged.pma 78c597281b572642e91853befe516cfa244b65e9bd877a082bc92cc12dbdb87f
+file lh1.lzh 3f31ac878c2b02ea9378c6e8a10bec88ebf5e4c0ff3923af51fda321d6ee9bba
+file lh2.lzh 16e1cba85552ddc930442874dbfd42c0042547da482793e31ac2aaf819dc765e
+file lh3.lzh 095f5675a1224db59db9f3c3075b234c2b62ee8710e34968882fccae4659e63e
+file lh4.lzh 287586d14f052cb1e128cc87f6277a3da6e88431369e65c815666a67718e065c
+file lhark.lzh bc123c7d9b75e5d4eb2c41c8d561b29fb60e8f0a0fba1b7d9a3eaf7ed280a1fc
+file lhx.lzh c9ab661c5502714f9556be89617bddff237e0e21e72657dc019707aed9751d9b
+file lz4.lzs 3f12c72033c6502cfb4d486e4e39f6422ea6fd6fa8eab8cf3335c7fb869fb8c5
+file lz5.lzs 3d1a8bb82174986a0e4581d83763f22c5bdae42f5a34eb4841bdafb2f14a6f3e
+file lzs.lzs a7a0ff6acfef86a49300e4f0dcfbe7a61ba21d05b1585809e5a393ce5635c3b3
+file maclha-level0.lzh 6c61a8b2abc661abe9724f0ebff4f0dc594c3c3537aec0ddcd0dd3aad87bab65
+file maclha-level1.lzh 8472f224b045e73cc7a888e478c6aed94bcb1fd1d7f84d5848ebeba73e42a699
+file parent-path.lzh 8c5328bbc97636ede12c7f45286062556296594510eb367e99d32687f294290d
+file pm0.pma b9dc05a9dd49b19c02d5e08bf8eb7fca584d280ed0083eefcd45c6314e4003ad
+file pm1.pma 13dfdbd992c2fac4964b3028c646aa68eb7a4a941a4224c4837058c3771b6346
+file pm2.pma 4428e8d9d4e5f61aa7fd041fc6048cfdb64052eaf2776f8b23b9430f506e7979
+entry lh1.lzh 65536 de2f256064a0af797747c2b97505dc0b9f3df0de4f489eac731c23ae9ca9cc31 65536.BIN
+entry lh4.lzh 18092 8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643 gpl-2
+entry lhx.lzh 18092 8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643 GPL-2
+entry lzs.lzs 18092 8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643 GPL-2
+entry lz4.lzs 12 a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447 SUBDIR/SUBDIR2/HELLO.TXT
+entry lz5.lzs 4234 9ca4f11d7f7f42b51c3052936eef90587feb718358813b21298c2cc5e30ff095 initial.bin
+entry pm0.pma 6912 0cb1a4b3dbb909a803100a92240a61163d99dee10a8329876a6b7996bdc9a27b GPL-2.GZ
+entry pm1.pma 25284 66875d5ccf1f362902a3a14fad934fcb69522cc2a2b4f5a84978fe2569c33e45 COPYING.TXT
+entry pm2.pma 18176 891ff81846fa2544373b4eec884593050069973c9be6771ed279959721aee739 GPL-2.
+entry comment.pma 128 481cc3b501c83a210c1840b9ec898a90c529de8fe3555c720656b620b56cea72 HELLO.TXT
+entry lhark.lzh 18092 8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643 GPL-2
+entry maclha-level0.lzh 18092 8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643 gpl-2
+entry maclha-level0.lzh 120 ac3e0f9e9ffc99f1ddc9c3a740bb8b332c03f20a48b4b579b15a64d83a4ef151 ._gpl-2
+entry maclha-level1.lzh 11 b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9 subdir/subdir2/hello.txt
+entry maclha-level1.lzh 120 85e7133b1a8d94077064e2d5401d36dadbdfdc2532c2ccf201599ef37f375efe subdir/subdir2/._hello.txt
+entry amiga-comment.lzh 29 23b17d47b897a5d8add97146af48bb67e988960960efe93a145616b8597882a9 metadata.txt
+entry amiga-folder.lzh 6 b81c5fd8c33901fa9d65e88d01fac74be043c7055eb5247d5d1663c3c46d4985 MainDir/00_File.txt
+entry amiga-folder.lzh 6 b81c5fd8c33901fa9d65e88d01fac74be043c7055eb5247d5d1663c3c46d4985 MainDir/01_Dir/File01.txt
+folder amiga-folder.lzh MainDir/02_EmptyDir
+entry amiga-folder.lzh 6 b81c5fd8c33901fa9d65e88d01fac74be043c7055eb5247d5d1663c3c46d4985 MainDir/03_Dir/File01.txt
+entry amiga-folder.lzh 6 b81c5fd8c33901fa9d65e88d01fac74be043c7055eb5247d5d1663c3c46d4985 MainDir/04_File.txt
+entry amiga-level2.lzh 12 a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447 subdir/subdir2/hello.txt

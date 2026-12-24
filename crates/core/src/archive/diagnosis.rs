@@ -781,6 +781,21 @@ pub(super) fn program_kind(head: &[u8]) -> Option<&'static str> {
         .map(|&(_, kind)| kind)
 }
 
+/// Whether `head` starts with a member of LHA, LArc or PMarc. An edition
+/// without the reader still names the format. The five bytes of a method are
+/// enough for the first two; PMarc also needs the checksum of its header.
+fn lha_member(head: &[u8]) -> bool {
+    match head.get(2..7) {
+        Some([b'-', b'l', b'h', _, b'-'] | [b'-', b'l', b'z', b's' | b'4' | b'5', b'-']) => true,
+        Some([b'-', b'p', b'm', _, b'-']) => {
+            head.get(2..2 + usize::from(head[0])).is_some_and(|header| {
+                header.iter().fold(0u8, |sum, b| sum.wrapping_add(*b)) == head[1]
+            })
+        }
+        _ => false,
+    }
+}
+
 /// Recognize a file by its first bytes. Archives come first, so a ZIP
 /// container such as an EPUB or a Word document reads as a ZIP.
 fn recognize(head: &[u8]) -> Content {
@@ -832,7 +847,7 @@ fn recognize(head: &[u8]) -> Content {
     if at(0x8001, b"CD001") {
         return Content::Archive("ISO disk image");
     }
-    if head.len() > 7 && at(2, b"-lh") && head[6] == b'-' {
+    if lha_member(head) {
         return Content::Archive("LHA");
     }
     let other = [
@@ -944,6 +959,22 @@ mod tests {
 
     fn unrecognized() -> ArchiveError {
         ArchiveError::Unsupported("no registered provider recognized this archive".into())
+    }
+
+    #[test]
+    fn a_member_of_lha_larc_or_pmarc_is_named() {
+        for (method, checked, lha) in [
+            (b"-lh5-", false, true),
+            (b"-lz5-", false, true),
+            (b"-lz9-", true, false),
+            (b"-pm2-", true, true),
+            (b"-pm2-", false, false),
+        ] {
+            let mut head = vec![method.len() as u8, u8::from(!checked)];
+            head[1] = method.iter().fold(head[1], |sum, b| sum.wrapping_add(*b));
+            head.extend_from_slice(method);
+            assert_eq!(lha_member(&head), lha, "{head:?}");
+        }
     }
 
     #[test]

@@ -46,6 +46,11 @@ tests/fixtures/stuffit/** -text -whitespace
 # Keep the libarchive LHA fixtures byte-identical to their uudecoded originals.
 tests/fixtures/libarchive-lha/*.lzh binary
 
+# Keep the LHA archives of lhasa's tests byte for byte.
+tests/fixtures/lhasa-lha/*.lzh binary
+tests/fixtures/lhasa-lha/*.lzs binary
+tests/fixtures/lhasa-lha/*.pma binary
+
 # Keep the fixtures of the format research byte for byte.
 research/installers/fixtures/** -text -whitespace
 research/legacy-archives/fixtures/** -text -whitespace

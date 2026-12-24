@@ -485,13 +485,34 @@ def read_wim(fixture):
     return {"name": tool, "version": version}, rows
 
 
-def read_lha(fixture):
+def read_lhasa(fixture, data):
+    """What lhasa extracts from an archive of its tests, and the Finder
+    information of a MacLHA file in an AppleDouble file."""
+    lines = (ROOT / "tests/fixtures/lhasa-lha/manifest.txt").read_text(encoding="utf-8").splitlines()
+    assert f"file {fixture['name']} {sha256(data)}" in lines, fixture["id"]
+    entries = []
+    for line in lines:
+        kind, _, rest = line.partition(" ")
+        name, _, rest = rest.partition(" ")
+        if name != fixture["name"]:
+            continue
+        if kind == "folder":
+            entries.append(entry(rest, "directory"))
+        elif kind == "entry":
+            size, digest, path = rest.split(" ", 2)
+            entries.append({"path": path, "kind": "file", "size": int(size), "sha256": digest})
+    return {"name": "lhasa", "version": "0.6.0"}, entries
+
+
+def read_lha(fixture, data):
     """The members libarchive's own LHA test asserts for its header fixtures.
 
     test_read_format_lha.c (v3.7.4) checks these paths and kinds, the
     symlink targets, and the two files' contents byte for byte; the
     contents below are its file1[] and file2[] arrays.
     """
+    if fixture["source"].startswith("tests/fixtures/lhasa-lha/"):
+        return read_lhasa(fixture, data)
     if not fixture["source"].startswith("tests/fixtures/libarchive-lha/test_read_format_lha_"):
         raise SystemExit(f"{fixture['id']}: no reference members for {fixture['source']}")
     file1 = b"                          file 1 contents\n" + b"hello\n" * 3
@@ -1277,7 +1298,7 @@ def expectations(fixture, manifest, scratch):
     elif format_id == "wim":
         reader, entries = read_wim(fixture)
     elif format_id == "lha":
-        reader, entries = read_lha(fixture)
+        reader, entries = read_lha(fixture, data)
     elif format_id in STREAMS:
         reader, entries = read_stream(fixture, data)
     else:

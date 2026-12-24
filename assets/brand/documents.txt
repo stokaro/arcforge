@@ -22,7 +22,7 @@
 120 pkg box 986027 pkg
 121 cab drawers 126065 cab
 122 wim window 18579e wim swm esd
-123 lha bundle a24828 lzh lha
+123 lha bundle a24828 lzh lha pma
 124 msi box 2255ae msi msm
 125 iso9660 disc 5554a2 iso
 126 cue disc 096873 cue

@@ -40,6 +40,14 @@ StuffIt modules of the published crate
 [unretro 0.3.0](https://crates.io/crates/unretro/0.3.0). Copyright (c) 2025
 Rickard L. MIT license: [licenses/unretro-MIT.txt](licenses/unretro-MIT.txt).
 
+## LHA reader
+
+The LHARK decoder in `src/archive/lha/lhark.rs` is a port of the LHARK parts
+of [lhasa](https://github.com/fragglet/lhasa), revision
+`75ed83559f23e9538e0045c62f53f77ab03d03d6`. The `delharc` crate, which decodes
+the other methods, is based on lhasa too. Copyright (c) 2011-2025, Simon
+Howard. ISC license: [licenses/lhasa-ISC.txt](licenses/lhasa-ISC.txt).
+
 ## EFF large word list
 
 `src/archive/passphrase/eff_large_wordlist.txt` is the Electronic Frontier

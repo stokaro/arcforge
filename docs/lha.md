@@ -1,0 +1,111 @@
+# LHA archives
+
+LHA was the usual archive program in Japan and on the Amiga. Its `.lzh` and
+`.lha` files, and the `.lzs` and `.pma` files of LArc and PMarc, have the same
+headers. ArcForge opens them read-only
+([#76](https://github.com/stokaro/arcforge/issues/76),
+[#998](https://github.com/stokaro/arcforge/issues/998)). The desktop, the CLI
+and the system previews use the same `lha-rs` provider. It needs no other
+program, makes no temporary copy, and works the same on macOS, Windows and
+Linux.
+
+An archive is recognized by its first header: a method such as `-lh5-` at byte
+2, and in header levels 0 to 2 the checksum of the header. The name does not
+matter. The format ID is `lha`.
+
+## Compression
+
+| Method | Written by | Checked with |
+| --- | --- | --- |
+| `-lh0-`, `-lz4-`, `-pm0-` | stored | archives of LHA, LArc and PMarc |
+| `-lh1-` | LHarc | one archive |
+| `-lh4-` | LHA for Amiga | one archive |
+| `-lh5-`, `-lh6-`, `-lh7-` | LHA | archives of LHA for UNIX |
+| `-lhx-` | UNLHA32.DLL | one archive |
+| `-lh7-` of LHARK | LHARK | one archive |
+| `-lzs-` | early LArc | one archive that a script made and LHA for DOS reads |
+| `-lz5-` | LArc | one archive |
+| `-pm1-`, `-pm2-` | PMarc | one archive each |
+| `-lh2-`, `-lh3-` | UNLHA32.DLL, on request | not read |
+
+A file in a method that ArcForge does not read stays in the list. Opening it
+names the method. The other files stay usable. The same is true for a method
+that ArcForge does not know.
+
+**LHARK** has its own method and calls it `-lh7-`, the name of another method
+of LHA. Nothing in the header tells them apart for sure. ArcForge decodes the
+file as one, and when the CRC-16 does not match, as the other. Info shows
+`-lh7- (LHARK)` for such an archive.
+
+## What is listed
+
+- **Files, folders and links** under their stored names. Names of DOS and
+  Windows programs are read as Japanese (code page 932). Names of other systems
+  outside ASCII are read as UTF-8, or else as code page 437 until you choose
+  another encoding.
+- **Comments** of a file, in the same encoding as its name. Info also shows the
+  header level, the mode and the owner numbers.
+
+## Mac files
+
+MacLHA packs each file as MacBinary, with both forks in it. ArcForge lists the
+file with its data fork, and beside it `._` and the name for a resource fork or
+Finder information, the same as for
+[classic Mac files](mac-files.md#what-is-listed). Info shows the type, the
+creator and the date of creation.
+
+A file counts as one of MacLHA when all of this is true. Otherwise it is
+listed as it is stored.
+
+- The header says that a Mac program wrote it, or has level 0, where it cannot
+  say so.
+- The data starts with a MacBinary header, and that has the same name as the
+  file has in the archive.
+- The file has the two forks of that header and nothing else.
+
+The names are read as Japanese when they have a character of two bytes in code
+page 932, and as Mac OS Roman otherwise. This can be wrong for a name that has
+two such bytes by chance; choose the encoding then. A `/` in a name is shown
+as `:`, as macOS does.
+
+The CRC-16 in the archive covers the header and both forks, not one of them.
+So ArcForge decodes and checks the whole file whichever fork is read, and
+shows the CRC-16 under **Packed as** and not as the checksum of a fork.
+
+## Damage
+
+- Opening an archive decodes every file and checks its length and its CRC-16.
+  An archive with a damaged file does not open.
+- **Test** decodes the chosen files again.
+- A file that is not read is listed without a check, and **Test** says so.
+
+## Limits
+
+- Self-extracting programs are not opened.
+- An archive with an entry that has no name does not open.
+- ArcForge does not create LHA archives.
+- Reading a file takes as much memory as the window of its method, at most
+  512 KiB for `-lhx-`, and less than 100 KiB more.
+- LHA has no encryption and no volumes.
+
+## Tests
+
+`tests/fixtures/libarchive-lha` has seven archives of libarchive's tests, and
+`tests/fixtures/lhasa-lha` has 20 of lhasa's. The manifest of the second folder
+has the checksums of what lhasa and unar extract, and the tests hold ArcForge
+to them. Archives for damage, limits, Cancel and names, and Mac files with a
+resource fork, are built by the tests in `crates/core/src/archive/lha/tests`.
+No archive of MacLHA with a resource fork had a license that allows passing it
+on. Three such archives were read for comparison and are not in the
+repository.
+
+On 2026-12-24 the 217 archives of lhasa's tests, without one of 4.7 GB, were
+extracted with ArcForge and with lhasa 0.6.0. 198 gave the same. Of the other
+19, seven have absolute paths, `..` or control characters in names, and four
+have two entries for one path, which ArcForge refuses to write. Three have
+entries without a name, two are damaged, and from three of MacLHA lhasa keeps
+the MacBinary header.
+
+The decoders come from the `delharc` crate and, for LHARK, from
+[lhasa](reference/lhasa.md). The reasons for this reader are in
+[its decision record](decisions/archive-helpers.md).
