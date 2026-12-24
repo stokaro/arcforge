@@ -57,6 +57,9 @@ pub enum SidecarKind {
     Header,
     /// A file of a set that lies beside it instead of in a volume (#1016).
     Loose,
+    /// The file with the data of an archive that is only a list, as `01.dat`
+    /// of an Egosoft catalog is (#1032).
+    Data,
     /// A part of a disk image stored in a file of its own.
     Extent,
     /// The image a differencing image is based on.
@@ -75,6 +78,7 @@ impl SidecarKind {
             Self::Cabinet => "cabinet".into(),
             Self::Header => "header file".into(),
             Self::Loose => "loose file".into(),
+            Self::Data => "data file".into(),
             Self::Extent => "image extent".into(),
             Self::BackingFile => "backing file".into(),
             Self::Dictionary { .. } => Self::DICTIONARY.into(),
@@ -89,6 +93,7 @@ impl SidecarKind {
             | Self::Cabinet
             | Self::Header
             | Self::Loose
+            | Self::Data
             | Self::Extent => true,
             Self::BackingFile => policy.backing_files_in_roots,
             Self::Dictionary { .. } => false,

@@ -4,6 +4,8 @@
 use std::fmt;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 
+use md5::{Digest, Md5};
+
 use super::{CHUNK, Decoded};
 use crate::archive::ArchiveError;
 use crate::archive::provider::BudgetReader;
@@ -143,11 +145,13 @@ pub(in crate::archive) enum Sum {
     #[default]
     None,
     Crc32(u32),
+    Md5([u8; 16]),
 }
 
 enum Running {
     None,
     Crc32(crc32fast::Hasher, u32),
+    Md5(Md5, [u8; 16]),
 }
 
 /// Passes a file on and compares its size and its checksum with the recorded
@@ -166,6 +170,7 @@ impl<'a> Checked<'a> {
             sum: match sum {
                 Sum::None => Running::None,
                 Sum::Crc32(expected) => Running::Crc32(crc32fast::Hasher::new(), expected),
+                Sum::Md5(expected) => Running::Md5(Md5::new(), expected),
             },
             left: size,
             subject,
@@ -180,6 +185,7 @@ impl<'a> Checked<'a> {
         match &mut self.sum {
             Running::None => {}
             Running::Crc32(hash, _) => hash.update(bytes),
+            Running::Md5(hash, _) => hash.update(bytes),
         }
         for part in bytes.chunks(CHUNK) {
             self.output.take(part)?;
@@ -229,6 +235,7 @@ impl<'a> Checked<'a> {
         let (name, same) = match self.sum {
             Running::None => return Ok(()),
             Running::Crc32(hash, expected) => ("CRC-32", hash.finalize() == expected),
+            Running::Md5(hash, expected) => ("MD5", hash.finalize()[..] == expected),
         };
         if same {
             Ok(())

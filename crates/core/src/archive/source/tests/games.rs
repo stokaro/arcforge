@@ -155,3 +155,57 @@ fn a_zanzarah_pak_opens_inside_a_zip_by_its_list() {
     }
     assert!(nested(&parent, entry(&parent, "cut"), &traversal, None).is_err());
 }
+
+/// The data file is found beside the catalog in the archive around it. A file
+/// of the catalog that is packed once more opens where it is, masked or not.
+#[test]
+fn a_catalog_opens_inside_a_zip_and_a_packed_file_inside_the_catalog() {
+    let folder = Folder::new();
+    let packed = fixture("masked.pck");
+    let mask = packed[0] ^ 0xc8;
+    let plain: Vec<u8> = packed[1..].iter().map(|byte| byte ^ mask).collect();
+    let list = format!(
+        "x.dat\ntypes/masked.pck {}\ntypes/plain.pck {}\n",
+        packed.len(),
+        plain.len()
+    );
+    let list: Vec<u8> = (0xdb_u8..=0xff)
+        .chain(0..)
+        .zip(list.bytes())
+        .map(|(mask, byte)| byte ^ mask)
+        .collect();
+    let data: Vec<u8> = [&packed[..], &plain]
+        .concat()
+        .iter()
+        .map(|byte| byte ^ 0x33)
+        .collect();
+    let path = folder.write(
+        "outer.zip",
+        &zip(&[
+            ("x.dat", b"another file"),
+            ("mod/07.cat", &list),
+            ("mod/07.DAT", &data),
+            ("alone/07.cat", &list),
+        ]),
+    );
+    let traversal = budget();
+    let parent = open(&path, &traversal, None).unwrap();
+    let catalog = nested(&parent, entry(&parent, "mod/07.cat"), &traversal, None).unwrap();
+    assert_eq!(catalog.capabilities.format.id, "egosoft-cat");
+    for (name, format, inside) in [
+        ("types/masked.pck", "egosoft-pck", "masked.txt"),
+        ("types/plain.pck", "gzip", "plain.txt"),
+    ] {
+        let doc = nested(&catalog, entry(&catalog, name), &traversal, None).unwrap();
+        assert_eq!(doc.capabilities.format.id, format);
+        let text = read_entry(&doc, entry(&doc, inside)).unwrap();
+        assert_eq!(text, input("text/readme.txt"));
+    }
+    let error = nested(&parent, entry(&parent, "alone/07.cat"), &traversal, None)
+        .err()
+        .unwrap();
+    assert!(
+        matches!(&error, ArchiveError::Unsupported(text) if text.contains("“07.dat”, which is not beside it")),
+        "{error:?}"
+    );
+}

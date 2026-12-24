@@ -9,6 +9,7 @@ use crate::archive::members::test_support::{Folder, names, open_with, read, test
 use crate::archive::{ArchiveLimits, ArchiveSnapshot, EntryVerdict, TestOutcome};
 
 mod bsp;
+mod egosoft;
 mod homeworld;
 mod sga;
 mod vp;

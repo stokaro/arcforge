@@ -15,7 +15,8 @@ SHA-256.
   ole-cfb         7-Zip for the storage directory and streams
   pe, object-files  7-Zip and the original LLVM bitmap and section inputs
   bsp             the lumps that struct and lzma of Python read by the table
-  quake-pak, vpk, freespace-vp, homeworld-big, relic-sga, zanzarah
+  quake-pak, vpk, freespace-vp, homeworld-big, relic-sga, zanzarah,
+  egosoft-cat, egosoft-pck
                   synthetic inputs, independently read back by the programs
                   that GAME_READERS names
   pdf                stored attachments checked with Poppler pdfdetach
@@ -840,8 +841,12 @@ def read_game(fixture):
     """The known inputs to make_fixtures.py, in directory order, also read
     back with the program that GAME_READERS names. WAD2 stores only a stem and
     a lump type. A VP has a row for each folder, below one that it names
-    `data`."""
+    `data`. A packed file of Egosoft is one of them."""
     root = ROOT / "research" / "game-archives" / "fixtures" / "inputs"
+    if fixture["format"] == "egosoft-pck":
+        name, version = GAME_READERS[fixture["format"]]
+        text = (root / "text" / "readme.txt").read_bytes()
+        return {"name": name, "version": version}, [entry("masked.txt", "file", text)]
     wad = fixture["id"] == "quake-pak/wad2"
     top = "data/" if fixture["format"] == "freespace-vp" else ""
     files = [entry(top.rstrip("/"), "directory")] if top else []
@@ -852,8 +857,8 @@ def read_game(fixture):
         if fixture["format"] in GAME_FOLDERS:
             files.append(entry(name.rsplit("/", 1)[0], "directory"))
         files.append(entry(name, "file", source.read_bytes()))
-    name, version = GAME_READERS[fixture["format"]]
-    return {"name": name, "version": version}, files
+    reader = GAME_READERS.get(fixture["id"]) or GAME_READERS[fixture["format"]]
+    return {"name": reader[0], "version": reader[1]}, files
 
 
 def read_map(fixture):
@@ -890,6 +895,9 @@ GAME_READERS = {
     "homeworld-big": ("python-naabal", "1ff7b7f"),
     "relic-sga": ("relic-tool-sga-v2", "2.1.0"),
     "zanzarah": ("zanzapack", "c1862c4"),
+    "egosoft-cat": ("x3kc", "1fdadcc"),
+    "egosoft-cat/x4": ("x4cat", "62148b0"),
+    "egosoft-pck": ("x3kc", "1fdadcc"),
 }
 # Those that list folders as well.
 GAME_FOLDERS = {"freespace-vp", "relic-sga"}

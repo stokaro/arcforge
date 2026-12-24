@@ -70,7 +70,8 @@ them at the paths it names.
 | UnityPy | 1.25.4 | MIT | UnityFS, UnityRaw, UnityWeb |
 | Ren'Py | 8.3.4 | MIT | RPA |
 | unrpa | 2.3.0 | GPL-3.0 | RPA |
-| x4cat | `62148b0` | MIT | X4 index lines |
+| x4cat | `62148b0` | MIT | X4 catalogs |
+| x3kc | `1fdadcc` (DIMOSUS/x3kc) | MIT | X2/X3 catalogs, and `.pck` files. `catx.py` and `unpck.py` |
 | relic-tool-sga-v2 | 2.1.0 | GPL-3.0 | SGA 2 |
 | python-naabal | `1ff7b7f` (aheadley/python-naabal) | MIT | Homeworld BIG, stored and packed. Unchanged, with Python 2.7 |
 | zanzapack | `c1862c4` (kabbi/zanzarah-tools) | MIT | Zanzarah |
@@ -173,3 +174,27 @@ Zanzarah PAK, the test files of [zzio](https://github.com/Helco/zzio) `16a1aa90`
 | --- | --- |
 | `archive_sample.pak` | `f02a4f03845e630bad91acfe57a3bdd6057445871663b26363fab7f79242468a` |
 | `archive_sample2.pak` | `4b246a47921aa2451c0a2925cf46bafcb27bd618d4085f4c67dd78c7af82cad2` |
+
+Catalogs of mods for X3 (the first three) and X4, from GitHub. The data file of
+the last one is shorter than its catalog says:
+
+| Repository | Revision | License | File | SHA-256 |
+| --- | --- | --- | --- | --- |
+| Rumialumia/Piratetech-eXtended | `118f129a` | MIT | `Piratetech-eXtended.cat` | `8fc25fbe50b74ec4a3bdef34ca4c1b23e9f43e28e2d1efa5081e51f490e9c767` |
+| Rumialumia/Piratetech-eXtended | `118f129a` | MIT | `Piratetech-eXtended.dat` | `513fe590302f9a0f109dbf381255373eaf2ec5660834b9a0e651aa310dc67690` |
+| NodusCursorius/Redanni_Refugee | `fc2539c7` | none named | `addon/10.cat` | `db5d49de22e4a80d5f8993b3f625cdb2706c9678a5658e8c44044b940d6a601e` |
+| NodusCursorius/Redanni_Refugee | `fc2539c7` | none named | `addon/10.dat` | `5cfcd69eddc8ad1925fe749ead3276853b6367d565bc9c75e1530a36cda865db` |
+| ArgonautOne22/x3-swlu-gic | `bad5e11a` | GPL-2.0 | `addon/17.cat` | `19894e77409f96af68d22a794cafbb3a97683065a75af532f8705f07d5052a21` |
+| ArgonautOne22/x3-swlu-gic | `bad5e11a` | GPL-2.0 | `addon/17.dat` | `631ad27f8385e978ec9d23c3b30c0f237eaf24ffd230a61a731596bed8b56d32` |
+| genen/AtlasShipLog | `0d5d19c0` | none named | `attachments/ext_01.cat` | `cafb9edf431b94d2adb1f8799e72ae7689daf321b264fc812d2cc71b3ae21b10` |
+| genen/AtlasShipLog | `0d5d19c0` | none named | `attachments/ext_01.dat` | `3699b0cc8fab995d643d12d37734da5fd8c2c2198553957441068781cf324d69` |
+| kuertee/x4-mod-ui-extensions | `adae8277` | none named | `subst_01.cat` | `ab78201a7641abad1fd8942f27b9f2e3d1bb9445971417eb16dcc8a9714c370a` |
+| kuertee/x4-mod-ui-extensions | `adae8277` | none named | `subst_01.dat` | `8fb5a8473e3d5fd0da88c3e9462fb0c49b83a42e3332e684e6cc8d7b689fd734` |
+| temetvince/x4-mod-fly-you-fools | `ef196276` | Unlicense | `tv.flyyoufools/ext_01.cat` | `9c34f4c7480d45d2de9422643920ba7fb4aed65665aecdaa439e05731fe2c76a` |
+| temetvince/x4-mod-fly-you-fools | `ef196276` | Unlicense | `tv.flyyoufools/ext_01.dat` | `e224c3ceb661ad04bfb1ef4074d9356289a8e12dd8807f7ebfd8e688aa28b801` |
+| Meldrey/x4_pp_mams | `1384d83a` | Unlicense | `pp_mams_packed/ext_01.cat` | `c053cdde315a36191e6d04dc8ba5d48fcf38b395ead12b024fdd104fc00b164b` |
+| Meldrey/x4_pp_mams | `1384d83a` | Unlicense | `pp_mams_packed/ext_01.dat` | `3cc5a69434c64bbaa6a64b6ffcb065f769f3d154f3e392b2d0bd64019d25c2e5` |
+| UniTrader/ut_console | `4324f363` | none named | `subst_01.cat` | `7d49a7feaa21aa26d9c0e90a3d93643942687c65fc4c4ee01d6998b0713038fb` |
+| UniTrader/ut_console | `4324f363` | none named | `subst_01.dat` | `c57c457f50eb11467865752da147e9671f6bd8ed6880285fbde71c50a5b53de8` |
+| ArgonautOne22/x3-swlu-gic | `bad5e11a` | GPL-2.0 | `addon/types/TWareT.pck` | `2f6d5bf879839d0d1f2a14034b8219b48b9d56765ed2e59720199ebdc5236516` |
+| ArgonautOne22/x3-swlu-gic | `bad5e11a` | GPL-2.0 | `addon/scripts/plugin.turbo.switch.pck` | `7959093e9dc3c6cf2e933c6ab6f2805d7e82896c40bba0669c9a4906948dad89` |

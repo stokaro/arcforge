@@ -1,6 +1,7 @@
 //! Archives that games keep their files in: Valve VPK (#1023), the maps of
 //! Quake, GoldSrc and Source (#1024), FreeSpace VP (#1025), Homeworld BIG,
-//! Relic SGA 2 and Zanzarah PAK (#1033).
+//! Relic SGA 2 and Zanzarah PAK (#1033), and the catalogs of Egosoft's X games
+//! (#1032).
 //! `docs/game-archives.md` records the choices and the limits. Quake PAK and
 //! WAD files are views, in `views/game.rs`.
 
@@ -21,6 +22,7 @@ use super::{
 };
 
 mod bsp;
+mod egosoft;
 mod homeworld;
 mod sga;
 mod table;
@@ -39,12 +41,15 @@ pub(crate) const VP: &str = "freespace-vp";
 pub(crate) const HOMEWORLD: &str = "homeworld-big";
 pub(crate) const SGA: &str = "relic-sga";
 pub(crate) const ZANZARAH: &str = "zanzarah";
+pub(crate) const CATALOG: &str = "egosoft-cat";
+pub(crate) const PACKED: &str = "egosoft-pck";
 
 /// The support record IDs of the compression methods.
 const STORED: &str = "stored";
 const LZMA: &str = "lzma";
 const LZSS: &str = "lzss";
 const ZLIB: &str = "zlib";
+const DEFLATE: &str = "deflate";
 
 /// What a Test says of a format that records no checksum.
 const SIZE_ONLY: &str =
@@ -72,20 +77,26 @@ fn format_of(prefix: &[u8]) -> Option<&'static str> {
         Some(HOMEWORLD)
     } else if sga::recognizes(prefix) {
         Some(SGA)
+    } else if egosoft::recognizes_packed(prefix) {
+        Some(PACKED)
     } else {
         None
     }
 }
 
-/// The format without a signature whose whole index fits the file. `reader`
-/// is called only when the start of the file can be such an index.
+/// The format without a signature whose whole index fits the file `name`.
+/// `reader` is called only when the start of the file can be such an index.
 fn indexed(
+    name: &str,
     prefix: &[u8],
     index: &Index<'_>,
     reader: impl Fn() -> BudgetReader,
 ) -> Result<Option<&'static str>, ArchiveError> {
     if zanzarah::may_start(prefix) && zanzarah::fits(index, &mut reader(), prefix)? {
         return Ok(Some(ZANZARAH));
+    }
+    if egosoft::may_start(name, prefix) && egosoft::fits(index, &mut reader(), name, prefix)? {
+        return Ok(Some(CATALOG));
     }
     Ok(None)
 }
@@ -115,7 +126,7 @@ fn open(opening: Opening<'_>) -> Result<OpenedArchive, ArchiveError> {
     let prefix = prefix_of(&*opening.selected)?;
     opening.meter.add(prefix.len() as u64);
     let format = match format_of(&prefix) {
-        None => indexed(&prefix, &opening.index(), || {
+        None => indexed(opening.name, &prefix, &opening.index(), || {
             opening.reader(&opening.selected)
         })?,
         found => found,
@@ -127,6 +138,8 @@ fn open(opening: Opening<'_>) -> Result<OpenedArchive, ArchiveError> {
         Some(HOMEWORLD) => homeworld::open(opening),
         Some(SGA) => sga::open(opening),
         Some(ZANZARAH) => zanzarah::open(opening),
+        Some(CATALOG) => egosoft::open(opening, &prefix),
+        Some(PACKED) => egosoft::open_packed(opening, &prefix),
         _ => Err(unsupported("This is not a game archive.")),
     }
 }
@@ -176,6 +189,11 @@ impl ArchiveProvider for GameProvider {
                 variant(HOMEWORLD, "Homeworld BIG", "big", &[STORED, LZSS]),
                 variant(SGA, "Relic SGA", "sga", &[STORED, ZLIB]),
                 variant(ZANZARAH, "Zanzarah PAK", "pak", &[STORED]),
+                FormatCapabilities {
+                    multi_disk: true,
+                    ..variant(CATALOG, "Egosoft X catalog", "cat", &[STORED])
+                },
+                variant(PACKED, "Egosoft packed file", "pck", &[DEFLATE]),
             ],
         }
     }
@@ -190,20 +208,20 @@ impl ArchiveProvider for GameProvider {
 
     fn recognizes_index(
         &self,
-        _name: &str,
+        name: &str,
         prefix: &[u8],
         source: &Arc<dyn ReadSource>,
         meter: &ReadMeter,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
     ) -> Result<Option<&'static str>, ArchiveError> {
-        indexed(prefix, &Index { limits, cancel }, || {
+        indexed(name, prefix, &Index { limits, cancel }, || {
             BudgetReader::over_source(Arc::clone(source), Some(meter.clone()), limits, cancel)
         })
     }
 
     fn needs_sidecars(&self, format: &str) -> bool {
-        format == VPK
+        matches!(format, VPK | CATALOG)
     }
     fn reads_siblings(&self) -> bool {
         true

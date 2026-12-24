@@ -118,6 +118,7 @@ fixture's `input_sha256`, `expected_by` and `entries`, and the
 | bsp | the lumps that CPython's `struct` and `lzma` read by the table of the map |
 | quake-pak, vpk, freespace-vp | the inputs of `research/game-archives/make_fixtures.py`, which vgio 1.3.0, the Python package `vpk` 1.4.0 and [vp](https://github.com/daftmugi/vp) `8712319` read back |
 | homeworld-big, relic-sga, zanzarah | the same inputs. [python-naabal](https://github.com/aheadley/python-naabal) `1ff7b7f`, relic-tool-sga-v2 2.1.0 and [zanzapack](https://github.com/kabbi/zanzarah-tools) `c1862c4` read them back; the last one leaves out four bytes of each file |
+| egosoft-cat, egosoft-pck | the same inputs. [x3kc](https://github.com/DIMOSUS/x3kc) `1fdadcc` read the catalog of X3 and the packed file back, and [x4cat](https://github.com/meethune/x4cat) `62148b0` the catalog of X4 |
 | installshield-z | what unshieldv3 extracted, recorded with the fixture's SHA-256 in `tests/fixtures/installshield/manifest.txt` |
 | binhex, macbinary, applesingle, appledouble | what macOS's `binhex`, `macbinary`, `applesingle` and `ditto` decoded, recorded with the fixture's SHA-256 in `tests/fixtures/mac-files/manifest.txt` |
 | lha | the contents that libarchive's own test asserts, and what lhasa 0.6.0 extracts, recorded with the fixture's SHA-256 in `tests/fixtures/lhasa-lha/manifest.txt` |

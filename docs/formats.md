@@ -42,7 +42,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `chm-rs` | 0.2.0-dev | native Rust | bundled | `lzxd 0.2.7` | all six release targets | registered: the ITSF signature and a version number at the start of the supplied file or archive entry |
 | `installshield-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `md-5 0.11.0` | all six release targets | registered: the signature of an InstallShield cabinet or of an InstallShield 3 archive at the start of the supplied file or archive entry |
 | `installers-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz), `crc32fast 1.5.6` | all six release targets | registered: the header of an install4j, Wise or CreateInstall installer after a Windows program, or the lengths that an install4j shell script states |
-| `game-archives-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `lzma-rust2 0.27.0` (std, optimization), `md-5 0.11.0`, `crc32fast 1.5.6` | all six release targets | registered: the signature of a Valve VPK, a Source map, a FreeSpace VP, a Homeworld BIG or a Relic SGA at the start of the supplied file or archive entry, or the whole index of a Quake map or a Zanzarah PAK |
+| `game-archives-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `lzma-rust2 0.27.0` (std, optimization), `md-5 0.11.0`, `crc32fast 1.5.6` | all six release targets | registered: the signature of a Valve VPK, a Source map, a FreeSpace VP, a Homeworld BIG, a Relic SGA or a packed file of an X game at the start of the supplied file or archive entry, or the whole index of a Quake map, a Zanzarah PAK or a catalog of an X game |
 
 ## Shipped formats
 
@@ -2610,6 +2610,66 @@ Epic #6 row: PDF attachments/annotations/scripts/metadata/images/media. Provider
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Stored PDF attachments. |
 
+### Egosoft X catalog (`egosoft-cat`)
+
+Epic #6 row: Egosoft CAT/PCK/PBD/PBB; FreeSpace VP; Relic BIG/SGA. Provider: `game-archives-rs`. Also: cat. The catalogs of X2, X3, X Rebirth and X4, each on its own: ArcForge does not lay several over each other as the games do. See [Game archives](game-archives.md#egosoft-x-catalogs).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The format has no signature. A file that ends in .cat is one when every line of it fits, for X2 and X3 after its mask is removed. |
+| list | partial |  | The files with their paths. A file whose data is not all in the data file is marked. Names have no recorded encoding, so the user can choose one. |
+| metadata | partial |  | Sizes and places. X Rebirth and X4 have dates in UTC and MD5, too. |
+| read_stream | partial |  | Files as they are, one at a time. A packed file or an archive among them opens in place. |
+| raw_extract | partial |  | Copy the files through the shared placement and collision policy. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
+| test | partial |  | Compare each selected file of X Rebirth and X4 with its MD5. The catalogs of X2 and X3 have no checksum, and the result says so. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The data of X2 and X3 is masked with a constant, which is no encryption. |
+| header_encryption | unsupported |  | The list of X2 and X3 is masked with a constant, which is no encryption. |
+| solid_streams | unsupported |  | Each file is stored on its own. |
+| volumes | partial |  | The files are in a .dat file with the name of the catalog. It is found beside the catalog, and the user can give it when it is elsewhere. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Dates are shown and not restored. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Files as they are, for X2 and X3 after the mask is removed. |
+
+### Egosoft packed file (`egosoft-pck`)
+
+Epic #6 row: Egosoft CAT/PCK/PBD/PBB; FreeSpace VP; Relic BIG/SGA. Provider: `game-archives-rs`. Also: pbd, pbb. Masked files of X2 and X3. Without a mask they are gzip files and open as such. See [Game archives](game-archives.md#egosoft-packed-files).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The start of a gzip stream after the mask of the first byte is removed. The name does not matter. |
+| list | partial |  | The one file, with the name that the games look for: .xml, .txt or .dds for a .pck by its contents, .bod for a .pbd and .bob for a .pbb. |
+| metadata | partial |  | The size, the date in UTC, CRC-32 and the mask. |
+| read_stream | partial |  | The unpacked file. |
+| raw_extract | partial |  | Unpack the file through the shared placement and collision policy. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
+| test | partial |  | Compare the file with its size and CRC-32. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The file is masked with a byte that it starts with, which is no encryption. |
+| header_encryption | unsupported |  | The format has no encrypted header. |
+| solid_streams | unsupported |  | A packed file holds one file. |
+| volumes | unsupported |  | A packed file is one file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | The date is shown and not restored. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| deflate | partial | unsupported |  | The gzip stream after the mask is removed. |
+
 ### FreeSpace VP (`freespace-vp`)
 
 Epic #6 row: Egosoft CAT/PCK/PBD/PBB; FreeSpace VP; Relic BIG/SGA. Provider: `game-archives-rs`. Version 2. Other versions are refused by name. Files that FreeSpace Open compressed are named and not read, because no free description of that form was found. See [Game archives](game-archives.md#freespace-vp).
@@ -2997,7 +3057,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | Compressed program database (`msfz`) | PDB/MSF/MSFZ |  | #6 | MSFZ 0 is experimental by its own specification, and no file written by a Microsoft tool was found. See [PDF, PDB, SWF and FLV](research/documents-debug-media.md). |
 | Flash movie (`swf`) | SWF/compressed SWF/FLV |  | #6 | Unpacking the movie is not an export of its resources. ActionScript is data and never runs. See [PDF, PDB, SWF and FLV](research/documents-debug-media.md). |
 | Flash video (`flv`) | SWF/compressed SWF/FLV |  | #6 | Listing tags, saving a track and decoding it are separate. Encrypted tags have no sample. See [PDF, PDB, SWF and FLV](research/documents-debug-media.md). |
-| Egosoft catalogs (`egosoft`) | Egosoft CAT/PCK/PBD/PBB; FreeSpace VP; Relic BIG/SGA | cat, pbd, pbb | #6 | A .cat file is read with the .dat file beside it. X2, X3 and X4 were read in a prototype. See [game engine archives](research/game-archives.md). |
 | Steam GCF, NCF and Xbox XZP (`steam-cache`) | Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP | gcf, ncf, xzp | #6 | No permissive description and no legal sample was found. See [game engine archives](research/game-archives.md). |
 | MPQ (MoPaQ) (`mpq`) | MPQ/MoPaQ/relevant SC2 variants | mopaq, sc2replay, sc2map, s2ma, w3x, w3m | #6 | Versions 1 to 4 with the classic tables and StarCraft II replays were read in a prototype; maps have no sample. Names come only from the list file. CASC is another format and is not covered. See [game engine archives](research/game-archives.md). |
 | Ren'Py RPA (`renpy`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity | rpa, rpi | #6 | Versions 1.0 to 3.0 were read in a prototype. The index is a Python pickle; only plain data in it is read, and nothing in it runs. See [game engine archives](research/game-archives.md). |
@@ -3012,7 +3071,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 | IMP, AIN, UC2, RK, LIMIT and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #6 | The known decoders have terms or origins that ArcForge cannot take, or none was found. An old .j archive is not a Java JAR. See [old archives and classic Mac files](research/legacy-archives.md). |
 | User helper formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
-118 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+119 records cover 47 matrix rows; aliases and extensions are not counted as formats.
 
 ## Native preview hosts
 

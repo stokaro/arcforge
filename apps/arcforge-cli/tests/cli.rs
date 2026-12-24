@@ -201,7 +201,9 @@ fn doctor_reports_supported_archive_operations() {
             "freespace-vp",
             "homeworld-big",
             "relic-sga",
-            "zanzarah"
+            "zanzarah",
+            "egosoft-cat",
+            "egosoft-pck"
         ])
     );
 }
@@ -627,6 +629,8 @@ fn formats_doctor_and_commands_share_the_support_records() {
             "mbox",
             "tnef",
             "pdf",
+            "egosoft-cat",
+            "egosoft-pck",
             "freespace-vp",
             "homeworld-big",
             "relic-sga",

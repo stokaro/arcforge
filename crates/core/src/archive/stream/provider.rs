@@ -26,7 +26,8 @@ use super::super::{
 use super::decode::{ZstdDictionary, ZstdFrame, decode_with};
 use super::encode::{STREAM_CREATE_POLICY, STREAM_EXTRACT_POLICY};
 use super::{
-    DecodeBudget, Decoded, STREAM_PROVIDER, StreamFacts, StreamFormat, decode, read_facts,
+    DecodeBudget, Decoded, STREAM_PROVIDER, StreamFacts, StreamFormat, decode, packed_game_name,
+    read_facts,
 };
 
 /// The bytes read to recognize a format and to fingerprint the source.
@@ -287,7 +288,10 @@ impl StreamProvider {
             }
             _ => None,
         };
-        let display = format.payload_name(&path);
+        let display = (format == StreamFormat::Gzip)
+            .then(|| packed_game_name(&name, &head[..]))
+            .flatten()
+            .unwrap_or_else(|| format.payload_name(&path));
         let name_hex = hex(display.as_bytes());
         let entry = ArchiveEntry {
             id: 0,

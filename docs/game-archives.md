@@ -11,7 +11,9 @@ without another program:
   ([#1025](https://github.com/stokaro/arcforge/issues/1025));
 - [Homeworld BIG](#homeworld-big), [Relic SGA](#relic-sga) and
   [Zanzarah PAK](#zanzarah-pak)
-  ([#1033](https://github.com/stokaro/arcforge/issues/1033)).
+  ([#1033](https://github.com/stokaro/arcforge/issues/1033));
+- [catalogs](#egosoft-x-catalogs) and [packed files](#egosoft-packed-files) of
+  Egosoft's X games ([#1032](https://github.com/stokaro/arcforge/issues/1032)).
 
 The desktop and the CLI use the same read-only `game-archives-rs` provider. It
 works the same on macOS, Windows and Linux. The contents of a file decide its
@@ -210,6 +212,68 @@ file starts with the number that starts each file in this format.
 The two archives are the test files of [zzio](https://github.com/Helco/zzio) at
 `16a1aa9`, and they hold the texts that its tests expect. No archive of the game
 is free, so none was checked.
+
+## Egosoft X catalogs
+
+X2, X3, X Rebirth and X4 keep their files in pairs: `01.cat` has the list, and
+`01.dat` has the data. Open the `.cat` file. Nothing in it names the format.
+ArcForge takes a file with that extension as a catalog only when every line of
+it fits. Other files that end in `.cat`, such as those of Windows, are not taken.
+
+- **Files** are listed with their paths. X Rebirth and X4 have the date of each
+  file in UTC, and X2 and X3 have none. Names have no recorded encoding.
+- **The data file** is found in the folder of the catalog by the name of the
+  catalog, or in the same folder inside another archive. When it is missing,
+  ArcForge asks for it, and `--sidecar 01.dat=PATH` gives it to `afc`. The first
+  line of an X2 or X3 catalog names a data file, too. The games do not use that
+  name, and neither does ArcForge. Info shows it.
+- **A mask.** The list and the data of X2 and X3 are masked with constants, which
+  ArcForge removes.
+- **Damage.** When the data file is shorter than the list says, the files at its
+  end are damaged and the others can be read.
+- **Checks.** X Rebirth and X4 have an MD5 of each file, which is compared when
+  the file is read. An MD5 of zeros stands for none. The format of X2 and X3 has
+  no checksum. Reading a file compares only its size, and Test says so.
+- **Several catalogs.** The games read all numbered catalogs of a folder, and a
+  later one replaces files of an earlier one. ArcForge opens one catalog at a
+  time and does not lay them over each other. In X4 an empty row with an MD5 of
+  zeros removes a file of an earlier catalog. ArcForge lists it as an empty file
+  and says so in its details.
+
+| Version | Checked with |
+| --- | --- |
+| X2 and X3 | Three real catalogs of mods for X3, and test files |
+| X Rebirth and X4 | Five real catalogs of mods for X4, and test files |
+
+The catalogs of the games are not free, so none was checked, and neither was one
+of X2 or X Rebirth. The files of X3 equal what
+[x3kc](https://github.com/DIMOSUS/x3kc) at `1fdadcc` extracts, and those of X4
+equal what [x4cat](https://github.com/meethune/x4cat) at `62148b0` extracts. The
+data file of one X4 mod is shorter than its catalog says, and ArcForge reports
+that.
+
+## Egosoft packed files
+
+X2 and X3 pack single files once more: `.pck` for texts, scripts and textures,
+`.pbd` and `.pbb` for models. Such a file is a gzip stream, and often each of its
+bytes is changed with one byte, which its first byte tells. ArcForge opens them on
+their own and in place inside a catalog.
+
+- **The name** is not in the packed file. ArcForge shows the one that the games
+  look for: `.bod` for a `.pbd` and `.bob` for a `.pbb`. A `.pck` becomes `.xml`,
+  `.txt` or `.dds` by its contents, and anything else keeps its name with `.out`.
+- **Checks.** The CRC-32 and the size are compared when the file is read.
+- **Without a mask** it is a gzip file and opens as one, with the same names.
+- **Not packed.** Some files with these extensions are the plain model or text.
+  They are not archives.
+
+| Kind | Checked with |
+| --- | --- |
+| Masked `.pck` | One real file of a mod for X3, and test files |
+| `.pck` without a mask | 45 real files of mods for X3, and test files |
+| `.pbd` and `.pbb` | Test files only |
+
+The real files equal what x3kc at `1fdadcc` unpacks.
 
 ## Limits
 

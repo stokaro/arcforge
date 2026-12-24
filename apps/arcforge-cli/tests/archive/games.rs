@@ -173,3 +173,50 @@ fn another_version_of_sga_is_refused_by_name() {
     let text = String::from_utf8_lossy(&output.stderr).into_owned();
     assert!(text.contains("version 5.0 of SGA"), "{text}");
 }
+
+/// Catalogs of the X games with their data file (#1032).
+#[test]
+fn catalogs_of_the_x_games_open_with_the_data_file_beside_them() {
+    for (name, verified) in [("x3", false), ("x4", true)] {
+        let fixture = Fixture::new();
+        let catalog = fixture.0.join("01.cat");
+        fs::copy(sample(&format!("{name}.cat")), &catalog).unwrap();
+        // Nothing beside it: the file is asked for by the name of the catalog.
+        let output = cli("list", &catalog, &[]);
+        assert_eq!(output.status.code(), Some(17));
+        let text = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(text.contains("--sidecar 01.dat=PATH"), "{text}");
+        let elsewhere = Fixture::new();
+        let data = elsewhere.0.join("data");
+        fs::copy(sample(&format!("{name}.dat")), &data).unwrap();
+        let given = format!("01.dat={}", data.display());
+        success(cli("list", &catalog, &["--json", "--sidecar", &given]));
+
+        fs::copy(&data, fixture.0.join("01.dat")).unwrap();
+        let info = success(cli("info", &catalog, &["--json"]));
+        assert_eq!(info["data"]["format"], "egosoft-cat", "{info}");
+        let tested = cli("test", &catalog, &[]);
+        assert_eq!(tested.status.success(), verified, "{name}");
+        let text = String::from_utf8_lossy(&tested.stdout).into_owned();
+        let says = if verified {
+            "The MD5 of each file is compared"
+        } else {
+            "compares only its size"
+        };
+        assert!(text.contains(says), "{text}");
+        extracts_the_inputs(&catalog);
+    }
+}
+
+#[test]
+fn a_file_of_the_x_games_that_is_packed_once_more_is_unpacked() {
+    let path = sample("masked.pck");
+    let info = success(cli("info", &path, &["--json"]));
+    assert_eq!(info["data"]["format"], "egosoft-pck", "{info}");
+    assert!(cli("test", &path, &[]).status.success());
+    let fixture = Fixture::new();
+    let destination = fixture.0.join("out");
+    success(extract(&path, &destination, &[]));
+    let packed = fs::read(sample("inputs/text/readme.txt")).unwrap();
+    assert_eq!(fs::read(destination.join("masked.txt")).unwrap(), packed);
+}

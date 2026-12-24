@@ -4,8 +4,8 @@ Research for [#112](https://github.com/stokaro/arcforge/issues/112),
 2026-12-18. Programs and fixtures: [research/game-archives](../../research/game-archives/README.md).
 The original results below describe the prototypes. ArcForge now reads
 stored Quake PAK files, uncompressed WAD2 and WAD3 lumps, Valve VPK, the maps
-of Quake, GoldSrc and Source, FreeSpace VP 2, Homeworld BIG, Relic SGA 2 and
-Zanzarah PAK. See
+of Quake, GoldSrc and Source, FreeSpace VP 2, Homeworld BIG, Relic SGA 2,
+Zanzarah PAK, and the catalogs and packed files of Egosoft. See
 [format support](../formats.md) and [Game archives](../game-archives.md) for
 the current limits.
 
@@ -72,9 +72,9 @@ generator's input; the fixture column says which. `candidate not run`,
 
 | Family and variant | Identified by | Candidate (version, license) | Fixture and result | Status | Next step |
 | --- | --- | --- | --- | --- | --- |
-| Egosoft X2/X3 CAT + DAT | No signature. Name `.cat`, and the unmasked first line names a `.dat`, and every line parses | Own reader. Reference: x3wcx `2a0fb96`, MIT | `x3.cat` equals the input. No independent reader ran | prototype works | Slice 11 |
-| Egosoft X Rebirth/X4 CAT + DAT | No signature. Name `.cat` and every line is `path size time md5` | Own reader. References: x4pack `4d1c5a1` and x4cat `62148b0`, MIT | `x4.cat` equals the input; x4cat parses the same index | prototype works | Slice 11 |
-| Egosoft PCK, PBD, PBB | gzip magic, plain or under a one-byte mask that is the first byte XOR C8 | Own reader with flate2. Reference: x3wcx | `masked.pck` equals the input. No independent reader ran | prototype works | Slice 11 |
+| Egosoft X2/X3 CAT + DAT | No signature. Name `.cat`, and the unmasked first line names a `.dat`, and every line parses | Own reader. Reference: x3wcx `2a0fb96`, MIT | `x3.cat` and three real catalogs equal x3kc `1fdadcc` | prototype works | Slice 11 |
+| Egosoft X Rebirth/X4 CAT + DAT | No signature. Name `.cat` and every line is `path size time md5` | Own reader. References: x4pack `4d1c5a1` and x4cat `62148b0`, MIT | `x4.cat` and four real catalogs equal x4cat `62148b0` | prototype works | Slice 11 |
+| Egosoft PCK, PBD, PBB | gzip magic, plain or under a one-byte mask that is the first byte XOR C8 | Own reader with flate2. Reference: x3wcx | `masked.pck` and 46 real `.pck` files, one of them masked, equal x3kc `1fdadcc` | prototype works | Slice 11 |
 | Egosoft files before X2 | not researched | none | none | no fixture | Slice 11 describes or excludes them |
 | FreeSpace VP 2 | `VPVP` at 0, version 2 at 4 | Own reader. Reference: vp `8712319`, MIT | `sample.vp` equals the input and vp | prototype works | Slice 4 |
 | FreeSpace Open compressed VP | not researched | none permissive found (QtVP is GPL-3.0) | none | no fixture | Slice 4: find a description, refuse until then |
@@ -242,7 +242,8 @@ is no LZMA fixture. Every sector-checksum and `(attributes)` check is untested.
   `subst_NN.cat` are separate archives. Later ones override earlier ones in the
   game; ArcForge shows each file as it is.
 - **PCK/PBD/PBB:** one gzip file. With a mask, byte 0 is k and the rest is XOR
-  `k ^ 0xC8`. `.pbd` holds a `.bod`, `.pbb` a `.bob`.
+  `k ^ 0xC8`. `.pbd` holds a `.bod`, `.pbb` a `.bob`. Mods also have files with
+  these extensions that are not packed.
 - **Homeworld:** 32-byte rows with CRC-32 of each half of the name; the name is
   before the data, each byte XOR the previous plain one from 0xD5. Packed data is
   LZSS, with the highest bit of each byte first: a 1 and a byte, or a 0, 12 bits

@@ -653,7 +653,9 @@ mod tests {
                 "freespace-vp",
                 "homeworld-big",
                 "relic-sga",
-                "zanzarah"
+                "zanzarah",
+                "egosoft-cat",
+                "egosoft-pck"
             ]
         );
         assert_eq!(
@@ -793,6 +795,8 @@ mod tests {
                 "mbox",
                 "tnef",
                 "pdf",
+                "egosoft-cat",
+                "egosoft-pck",
                 "freespace-vp",
                 "homeworld-big",
                 "relic-sga",

@@ -6,13 +6,13 @@ use std::fmt;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::sync::Arc;
 
-use flate2::bufread::ZlibDecoder;
+use flate2::bufread::{GzDecoder, ZlibDecoder};
 use lzma_rust2::LzmaReader;
 use md5::{Digest as _, Md5};
 use sha2::{Digest, Sha256};
 
 use crate::archive::derived;
-use crate::archive::members::fields::{Checked, Subject, Sum};
+use crate::archive::members::fields::{Checked, Masked, Subject, Sum};
 use crate::archive::members::{CHUNK, Costs, Decoded, MemberFormat, MemberSession, entries, hex};
 use crate::archive::provider::BudgetReader;
 use crate::archive::registry::{ArchiveContents, OpenedArchive};
@@ -56,6 +56,10 @@ impl Span {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Codec {
     Stored,
+    /// Stored, with every byte changed with this one.
+    Masked(u8),
+    /// A gzip stream with every byte changed with this one.
+    MaskedGzip(u8),
     /// Raw LZMA data: the byte with the properties, and the window.
     Lzma {
         properties: u8,
@@ -72,7 +76,8 @@ impl Codec {
     /// The support record ID.
     fn id(self) -> &'static str {
         match self {
-            Self::Stored => super::STORED,
+            Self::Stored | Self::Masked(_) => super::STORED,
+            Self::MaskedGzip(_) => super::DEFLATE,
             Self::Lzma { .. } => super::LZMA,
             Self::Lzss => super::LZSS,
             Self::Zlib => super::ZLIB,
@@ -83,10 +88,10 @@ impl Codec {
     /// The memory that its decoder holds.
     fn memory(self) -> u64 {
         match self {
-            Self::Stored | Self::Unread(_) => 0,
+            Self::Stored | Self::Masked(_) | Self::Unread(_) => 0,
             Self::Lzma { properties, window } => lzma_memory(window.into(), lzma_lc_lp(properties)),
             // A window, and a buffer for the packed data.
-            Self::Lzss | Self::Zlib => 64 * 1024 + CHUNK as u64,
+            Self::Lzss | Self::Zlib | Self::MaskedGzip(_) => 64 * 1024 + CHUNK as u64,
         }
     }
 }
@@ -167,6 +172,8 @@ pub(super) struct Table {
     pub files: Vec<String>,
     /// The files of an archive that has several.
     pub set: Option<Arc<SetSource>>,
+    /// Whether those are parts of one archive.
+    pub volumes: bool,
 }
 
 impl Table {
@@ -183,6 +190,7 @@ impl Table {
             rest: None,
             files: Vec::new(),
             set: None,
+            volumes: true,
         }
     }
 
@@ -273,6 +281,11 @@ impl MemberFormat for Table {
             let mut packed = (&mut *reader).take(span.length);
             match member.codec {
                 Codec::Stored => output.copy(&mut packed)?,
+                Codec::Masked(mask) => output.copy(&mut Masked::new(packed, mask))?,
+                Codec::MaskedGzip(mask) => {
+                    let packed = BufReader::with_capacity(CHUNK, Masked::new(packed, mask));
+                    output.copy(&mut GzDecoder::new(packed))?;
+                }
                 Codec::Lzma { properties, window } => {
                     let packed = BufReader::with_capacity(CHUNK, packed);
                     let mut decoder =
@@ -349,11 +362,12 @@ impl MemberFormat for Table {
                 }
             }
         }
+        let volumes = if self.volumes { self.files.len() } else { 1 };
         ProviderMetadataProperties {
             header_encrypted: entry.is_none().then_some(false),
             volume_count: entry
                 .is_none()
-                .then(|| u32::try_from(self.files.len().max(1)).unwrap_or(u32::MAX)),
+                .then(|| u32::try_from(volumes.max(1)).unwrap_or(u32::MAX)),
             decoded_comment: None,
             comment_encoding: None,
             format_details: details,
@@ -398,6 +412,7 @@ impl MemberFormat for Table {
                 entry.crc32 = crc32;
                 entry.container.checksums = vec![EntryChecksum::crc32(crc32)];
             }
+            Sum::Md5(md5) => entry.container.checksums = vec![EntryChecksum::md5(&md5)],
         }
         if let Some(seconds) = member.seconds {
             entry.modified = part::utc_text(seconds);
@@ -536,6 +551,7 @@ impl Opening<'_> {
             match member.sum {
                 Sum::None => hash.update([0]),
                 Sum::Crc32(sum) => hash.update(sum.to_le_bytes()),
+                Sum::Md5(sum) => hash.update(sum),
             }
             hash.update([
                 u8::from(member.directory),
