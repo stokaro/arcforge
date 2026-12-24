@@ -303,9 +303,13 @@ stops a bomb, Cancel inside one large file, and the byte-change test.
    only with streams made for the tests, and where an archive comment is
    stored is not known. Passwords, segments and `.sea` are slice 7.
 3. **Open ARJ archives.** Port of unretro. Methods 0 to 4, comments, DOS names
-   with a choice of encoding. Fixtures `arj/`.
+   with a choice of encoding. Fixtures `arj/`. Done: [ARJ archives](../arj.md).
+   Passwords, volumes and self-extracting files stay open in slice 7, and
+   chapters are listed without being separated.
 4. **Open CHM files.** chm-rs as a dependency, pinned, or its parser ported.
-   Fixture `chm/`.
+   Fixture `chm/`. Done with a port: [CHM help files](../chm.md). HXS stays
+   open in slice 8. A file written by HTML Help Workshop and one of version 2
+   have not been tested.
 5. **Read every LHA method without a helper.** delharc with `lhx` and
    `no-unsafe-assertions`. Same snapshot as today, plus encodings, comments,
    Test and the Mac App Store. Splits MacLHA members into forks, refuses

@@ -1267,6 +1267,12 @@ impl ProviderRegistry {
             registry
                 .register(super::lha::LhaProvider)
                 .expect("the LHA descriptor is valid");
+            registry
+                .register(super::arj::ArjProvider)
+                .expect("the ARJ descriptor is valid");
+            registry
+                .register(super::chm::ChmProvider)
+                .expect("the CHM descriptor is valid");
         }
         registry
     }

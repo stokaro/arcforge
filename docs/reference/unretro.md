@@ -1,7 +1,8 @@
 # unretro reuse inventory
 
 The [StuffIt reader](../stuffit.md) is a port of the StuffIt modules of
-unretro. This page records what was taken and what ArcForge changed.
+unretro. The [ARJ reader](../arj.md) takes its decoders and the layout of a
+header from it. This page records what was taken and what ArcForge changed.
 
 ## Pinned source
 
@@ -13,14 +14,16 @@ unretro. This page records what was taken and what ArcForge changed.
 | License | MIT OR Apache-2.0. ArcForge takes it under MIT; [notice](../../licenses/unretro-MIT.txt) |
 | Author | Rickard L |
 
-The crate is not a dependency. Its `docs/stuffit/README.md` says that the
+The crate is not a dependency.
+
+## StuffIt
+
+The `docs/stuffit/README.md` of the crate says that the
 StuffIt modules were written only from the description in that folder. The
 description has no code. Its authors studied another StuffIt library, version
 0.1.8, and ran unar as a black box. ArcForge did not check that claim.
 No source of The Unarchiver, `stuffit`, `arc-mac` or `newtua-core` was read
 for the port.
-
-## Ported files
 
 Paths are relative to `crates/core/src/archive/views/mac/stuffit/` and to
 `src/formats/macintosh/sit/` in the crate. The code was written for ArcForge's
@@ -46,3 +49,23 @@ every resource fork.
 The tests use the worked examples and the test streams of the description. The
 archives in [`tests/fixtures/stuffit`](../../tests/fixtures/stuffit/README.md)
 are not from the crate.
+
+## ARJ
+
+The crate holds a whole archive and each decoded file in memory, and has no
+cancellation. Paths are relative to `crates/core/src/archive/arj/` and to
+`src/` in the crate.
+
+| ArcForge file | Upstream file | Changes |
+| --- | --- | --- |
+| `decode.rs` | `formats/dos/arj.rs`: the bit reader, the Huffman tables, `decode_huffman` and `decode_fastest` | Bits come from a bounded reader with limits and cancellation. Output goes through a 64 KiB window in pieces. A match that reaches back before the start of the file is an error. |
+| `format.rs` | `formats/dos/arj.rs`: the constants, the fields of a header and the check of its CRC-32 | Headers are read one at a time from the source, within the archive's length and limits on their number. Extended headers are skipped with their own check of the length. |
+| `tests.rs` | the header and bit stream builders in the same file | Rewritten for ArcForge's session and errors. |
+
+The rest of the folder is ArcForge's own: the list, the names, dates and
+comments, the refusals, damage reports, and the session that it shares with
+other readers.
+
+No source of the GPL `arj` program and none of `unarc-rs` was read or copied.
+The fixtures are archives that the `arj` program wrote from data this project
+made; [ARJ archives](../arj.md#tests) says how.

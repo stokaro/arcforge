@@ -665,7 +665,7 @@ Applies to: `moxcms@0.8.1`, `pic-scale@0.7.14`, `pxfm@0.1.30`.
 
 ## 4. Apache License 2.0 (Apache-2.0)
 
-Applies to: `arcforge-lzma-rust2@0.26.0+arcforge`, `lzma-rust2@0.27.0`, `sevenz-rust2@0.30.0`.
+Applies to: `arcforge-lzma-rust2@0.26.1+arcforge`, `lzma-rust2@0.27.0`, `sevenz-rust2@0.30.0`.
 
 ````text
                                  Apache License

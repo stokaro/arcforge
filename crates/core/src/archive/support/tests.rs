@@ -1037,7 +1037,7 @@ fn offered_claims_need_a_compiled_provider_and_complete_evidence() {
     let pending = FormatRecord {
         features: zip_record().features,
         extensions: &["GZIP"],
-        ..*format_record("chm").unwrap()
+        ..*format_record("hxs").unwrap()
     };
     let problems: Vec<_> = validate(
         &[pending, *format_record("gzip").unwrap()],

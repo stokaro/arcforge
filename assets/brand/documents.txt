@@ -59,3 +59,5 @@
 157 binhex mail 5f5a9c hqx hcx
 158 macbinary mail 3f7d58 macbin
 159 stuffit bundle 2f6b8a sit
+160 arj bundle 6d5a1f arj
+161 chm library 2f6f73 chm

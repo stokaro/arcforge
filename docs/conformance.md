@@ -110,6 +110,8 @@ fixture's `input_sha256`, `expected_by` and `entries`, and the
 | zip-recovered | the entries of the fixture it is cut from |
 | eml, mht, mbox | CPython `email` and `mailbox` decode the parts; the script names them by the rules in [Mail](mail.md) |
 | tnef | what Debian's `tnef` 1.4.18 extracted, recorded with the fixture's SHA-256 in `tests/fixtures/mail/manifest.txt` |
+| arj | the files that ARJ 3.10 packed, and what `arj` and 7-Zip extracted, recorded with the fixture's SHA-256 in `tests/fixtures/arj/manifest.txt` |
+| chm | the files that `chmcmd` packed, and what 7-Zip extracted, recorded with the fixture's SHA-256 in `tests/fixtures/chm/manifest.txt` |
 | binhex, macbinary, applesingle, appledouble | what macOS's `binhex`, `macbinary`, `applesingle` and `ditto` decoded, recorded with the fixture's SHA-256 in `tests/fixtures/mac-files/manifest.txt` |
 | stuffit | the forks that `unar` decoded, recorded with the fixture's SHA-256 in `tests/fixtures/stuffit/manifest.txt` |
 

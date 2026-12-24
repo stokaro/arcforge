@@ -2193,6 +2193,9 @@ mod mac_files;
 #[path = "archive/stuffit.rs"]
 mod stuffit;
 
+#[path = "archive/arj_chm.rs"]
+mod arj_chm;
+
 #[path = "archive/apple_double.rs"]
 mod apple_double;
 

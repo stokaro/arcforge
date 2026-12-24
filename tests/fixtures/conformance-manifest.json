@@ -2724,6 +2724,88 @@
         {"id": 5, "path": "file2", "kind": "file", "size": 78, "sha256": "60f47caf717b06cf21b3bbb7775e49269a1b5cd6b94bba62da29a2ecb048ccf2"}
       ],
       "test": "verified"
+    },
+    {
+      "id": "arj/method1",
+      "provider": "arj-rs",
+      "format": "arj",
+      "source": "tests/fixtures/arj/method1.arj",
+      "name": "method1.arj",
+      "creator": {"name": "arj", "version": "3.10.22", "generator": "research/legacy-archives/make_archives.sh"},
+      "input_sha256": "fa5114ba58dd683e3afea1713cf52ec55911ff296df05680f51654cbffbd5130",
+      "expected_by": {"name": "arj and 7-Zip", "version": "3.10.22 and 25.01"},
+      "entries": [
+        {"id": 0, "path": "text.txt", "kind": "file", "size": 5631, "sha256": "05cd6342d22c3a57bcc2977728065fbba2baf0478c138e885210c408eaca22d3"},
+        {"id": 1, "path": "noise.bin", "kind": "file", "size": 2056, "sha256": "42853129740793ed5bd2a5476607bd649e99e3d409a253604d65adf9df7c0f65"},
+        {"id": 2, "path": "empty.dat", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "arj/method2",
+      "provider": "arj-rs",
+      "format": "arj",
+      "source": "tests/fixtures/arj/method2.arj",
+      "name": "method2.arj",
+      "creator": {"name": "arj", "version": "3.10.22", "generator": "research/legacy-archives/make_archives.sh"},
+      "input_sha256": "10ecc699b58323f670b111d0c5a5124b1153bb4892201b24c9946d6683249b8f",
+      "expected_by": {"name": "arj and 7-Zip", "version": "3.10.22 and 25.01"},
+      "entries": [
+        {"id": 0, "path": "text.txt", "kind": "file", "size": 5631, "sha256": "05cd6342d22c3a57bcc2977728065fbba2baf0478c138e885210c408eaca22d3"},
+        {"id": 1, "path": "noise.bin", "kind": "file", "size": 2056, "sha256": "42853129740793ed5bd2a5476607bd649e99e3d409a253604d65adf9df7c0f65"},
+        {"id": 2, "path": "empty.dat", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "arj/method3",
+      "provider": "arj-rs",
+      "format": "arj",
+      "source": "tests/fixtures/arj/method3.arj",
+      "name": "method3.arj",
+      "creator": {"name": "arj", "version": "3.10.22", "generator": "research/legacy-archives/make_archives.sh"},
+      "input_sha256": "0abc2033df904a0232d3f23c23d1734c2662bf3321613913d18448703fe7725e",
+      "expected_by": {"name": "arj and 7-Zip", "version": "3.10.22 and 25.01"},
+      "entries": [
+        {"id": 0, "path": "text.txt", "kind": "file", "size": 5631, "sha256": "05cd6342d22c3a57bcc2977728065fbba2baf0478c138e885210c408eaca22d3"},
+        {"id": 1, "path": "noise.bin", "kind": "file", "size": 2056, "sha256": "42853129740793ed5bd2a5476607bd649e99e3d409a253604d65adf9df7c0f65"},
+        {"id": 2, "path": "empty.dat", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "arj/method4",
+      "provider": "arj-rs",
+      "format": "arj",
+      "source": "tests/fixtures/arj/method4.arj",
+      "name": "method4.arj",
+      "creator": {"name": "arj", "version": "3.10.22", "generator": "research/legacy-archives/make_archives.sh"},
+      "input_sha256": "1a34f6e37ec2f367c0ccbbf08aadf3c2719816983b9cfb1f54a41812c7c457a2",
+      "expected_by": {"name": "arj and 7-Zip", "version": "3.10.22 and 25.01"},
+      "entries": [
+        {"id": 0, "path": "text.txt", "kind": "file", "size": 5631, "sha256": "05cd6342d22c3a57bcc2977728065fbba2baf0478c138e885210c408eaca22d3"},
+        {"id": 1, "path": "noise.bin", "kind": "file", "size": 2056, "sha256": "42853129740793ed5bd2a5476607bd649e99e3d409a253604d65adf9df7c0f65"},
+        {"id": 2, "path": "empty.dat", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "chm/pages",
+      "provider": "chm-rs",
+      "format": "chm",
+      "source": "tests/fixtures/chm/pages.chm",
+      "name": "pages.chm",
+      "creator": {"name": "chmcmd", "version": "3.2.2", "generator": "research/legacy-archives/make_archives.sh"},
+      "input_sha256": "8147d67f2a37859022c2d636cdae1bcb8d3a8a00e0470b6a58b25bd10aaf021f",
+      "expected_by": {"name": "7-Zip", "version": "26.06"},
+      "entries": [
+        {"id": 0, "path": "sub", "kind": "directory"},
+        {"id": 1, "path": "_#_README_#_", "kind": "file", "size": 136, "sha256": "febc8fc87eb016f5a57f483e5ac49c07cdfd9080dba42f6f3bb2c909f8857c26"},
+        {"id": 2, "path": "index.html", "kind": "file", "size": 64, "sha256": "14bbd28ba1d1cd92ec929b2fc455c760b184896f4f565cc9df175156ae57f68e"},
+        {"id": 3, "path": "sub/long.html", "kind": "file", "size": 89873, "sha256": "5781881e337fbd894e14a230815f1a3debcf42e8968347b79d3ffaf428d1f517"},
+        {"id": 4, "path": "noise.bin", "kind": "file", "size": 2056, "sha256": "42853129740793ed5bd2a5476607bd649e99e3d409a253604d65adf9df7c0f65"}
+      ],
+      "test": "unverified"
     }
   ],
   "negative": [
@@ -3788,6 +3870,122 @@
       "mutation": [{"set": {"offset": 294, "hex": "66696c6531"}}, {"reseal": "lha"}],
       "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 6},
       "note": "file2 is renamed file1 with a valid header checksum; both are listed."
+    },
+    {
+      "id": "arj/method1/truncated",
+      "category": "truncated",
+      "from": "arj/method1",
+      "mutation": [{"truncate": 2000}],
+      "expect": {"operation": "test", "test": "damaged", "listed": 1},
+      "note": "Cut inside the data of the second file, so the list ends after the first."
+    },
+    {
+      "id": "arj/method1/corrupt_header",
+      "category": "corrupt_header",
+      "from": "arj/method1",
+      "mutation": [{"flip": {"offset": 38, "xor": 1}}],
+      "expect": {"operation": "detect", "error": "unsupported", "diagnosis": "broken_archive"},
+      "note": "A letter of the name in the main header is another one, so its CRC-32 is wrong."
+    },
+    {
+      "id": "arj/method1/wrong_password",
+      "category": "wrong_password",
+      "from": "arj/method1",
+      "source": "tests/fixtures/arj/garbled.arj",
+      "source_sha256": "aefe9e1f28d78aa95e77cd405681e1bb27f09257cc8846b9e8f15fe07d41bb7c",
+      "password": "wrong",
+      "expect": {"operation": "read_stream", "error": "unsupported", "listed": 1, "fails": ["text.txt"]},
+      "note": "A garbled file is refused by name, with a password as without one."
+    },
+    {
+      "id": "arj/method1/path_traversal",
+      "category": "path_traversal",
+      "from": "arj/method1",
+      "mutation": [{"set": {"offset": 107, "hex": "2e2e2f612e747874"}}, {"reseal": "arj"}],
+      "expect": {"operation": "raw_extract", "error": "unsafe_entry_path"},
+      "note": "text.txt is renamed ../a.txt with a valid header CRC-32."
+    },
+    {
+      "id": "arj/method1/oversized_entry",
+      "category": "oversized_entry",
+      "from": "arj/method1",
+      "max_entry_bytes": 10,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 10 bytes per entry."
+    },
+    {
+      "id": "arj/method1/unsupported_method",
+      "category": "unsupported_method",
+      "from": "arj/method1",
+      "mutation": [{"set": {"offset": 66, "hex": "09"}}, {"reseal": "arj"}],
+      "expect": {"operation": "read_stream", "error": "unsupported", "listed": 3, "fails": ["text.txt"]},
+      "note": "text.txt declares method 9 with a valid header CRC-32. The other files are read."
+    },
+    {
+      "id": "arj/method1/duplicate_name",
+      "category": "duplicate_name",
+      "from": "arj/method1",
+      "mutation": [{"set": {"offset": 3054, "hex": "6e6f6973652e62696e"}}, {"reseal": "arj"}],
+      "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 3},
+      "note": "empty.dat is renamed noise.bin with a valid header CRC-32; both are listed."
+    },
+    {
+      "id": "arj/method1/missing_volume",
+      "category": "missing_volume",
+      "from": "arj/method1",
+      "source": "tests/fixtures/arj/volume.arj",
+      "source_sha256": "bd6f998ef50f9fba646579a9d2d123a2893ca9822826197e413ccf566f0cb168",
+      "name": "volume.arj",
+      "expect": {"operation": "detect", "error": "unsupported_layout", "diagnosis": "unsupported_layout"},
+      "note": "The first volume of a set that ARJ wrote is refused by name. ArcForge does not join ARJ volumes."
+    },
+    {
+      "id": "chm/pages/truncated",
+      "category": "truncated",
+      "from": "chm/pages",
+      "mutation": [{"truncate": 23000}],
+      "expect": {"operation": "test", "test": "damaged", "listed": 5, "fails": ["sub/long.html", "noise.bin"]},
+      "note": "Cut inside the compressed data. Everything is listed. The end of sub/long.html and noise.bin are behind the cut."
+    },
+    {
+      "id": "chm/pages/corrupt_header",
+      "category": "corrupt_header",
+      "from": "chm/pages",
+      "mutation": [{"set": {"offset": 120, "hex": "58585858"}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The header of the directory has no signature."
+    },
+    {
+      "id": "chm/pages/path_traversal",
+      "category": "path_traversal",
+      "from": "chm/pages",
+      "mutation": [{"set": {"offset": 334, "hex": "2f2e2e2f73652e62696e"}}],
+      "expect": {"operation": "raw_extract", "error": "unsafe_entry_path"},
+      "note": "/noise.bin is renamed /../se.bin."
+    },
+    {
+      "id": "chm/pages/oversized_entry",
+      "category": "oversized_entry",
+      "from": "chm/pages",
+      "max_entry_bytes": 10,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 10 bytes per entry."
+    },
+    {
+      "id": "chm/pages/unsupported_method",
+      "category": "unsupported_method",
+      "from": "chm/pages",
+      "mutation": [{"set": {"offset": 8715, "hex": "09"}}],
+      "expect": {"operation": "read_stream", "error": "unsupported", "listed": 5, "fails": ["index.html", "sub/long.html", "noise.bin"]},
+      "note": "The compressed files declare version 9 of LZX. The stored file is read."
+    },
+    {
+      "id": "chm/pages/duplicate_name",
+      "category": "duplicate_name",
+      "from": "chm/pages",
+      "mutation": [{"set": {"offset": 257, "hex": "2f73616d652e62696e"}}, {"set": {"offset": 286, "hex": "2f73616d652e62696e"}}],
+      "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 7},
+      "note": "Two streams of the viewer are both renamed /same.bin; both are listed."
     }
   ],
   "not_applicable": [
@@ -3821,7 +4019,9 @@
     {"provider": "mac-files-rs", "category": "wrong_password", "reason": "BinHex, MacBinary, AppleSingle and AppleDouble have no encryption."},
     {"provider": "mac-files-rs", "category": "duplicate_name", "reason": "Each of these files holds one file."},
     {"provider": "lha-rs", "category": "wrong_password", "reason": "LHA has no encryption."},
-    {"provider": "lha-rs", "category": "missing_volume", "reason": "LHA has no volumes. ZIP, TAR and AR exercise shared numbered split detection."}
+    {"provider": "lha-rs", "category": "missing_volume", "reason": "LHA has no volumes. ZIP, TAR and AR exercise shared numbered split detection."},
+    {"provider": "chm-rs", "category": "wrong_password", "reason": "CHM has no encryption."},
+    {"provider": "chm-rs", "category": "missing_volume", "reason": "CHM has no volumes. ZIP, TAR and AR exercise shared numbered split detection."}
   ],
   "writes": [
     {"id": "zip/manifest-inputs/create", "provider": "zip-rs", "format": "zip", "operation": "create", "create": {"writer": "zip"}, "readers": ["python:zipfile"]},

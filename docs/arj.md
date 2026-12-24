@@ -1,0 +1,89 @@
+# ARJ archives
+
+ARJ was a common archive format on MS-DOS in the 1990s. ArcForge opens `.arj`
+archives without another program
+([#994](https://github.com/stokaro/arcforge/issues/994)). The desktop and the
+CLI use the same read-only `arj-rs` provider. It works the same on macOS,
+Windows and Linux.
+
+An archive is recognized by its main header: the signature `60 EA` at the
+start, a size the format allows, and the right CRC-32. The two bytes alone
+are not enough, and the name does not matter. When a long archive comment
+puts the CRC-32 outside the first 512 bytes, any other signature counts
+more, and the header is checked when the archive opens.
+
+## What is read
+
+| Method | ID | |
+| --- | --- | --- |
+| 0 | `stored` | Not compressed |
+| 1, 2, 3 | `arj1`, `arj2`, `arj3` | Huffman codes; the three differ in how well the program that packed them searched |
+| 4 | `arj4` | The fastest method, without Huffman codes |
+
+- **Names** have no recorded encoding. ArcForge guesses as it does for ZIP,
+  and the filename encoding can be chosen for the archive or one file. A
+  backslash separates folders, except in an archive from Unix that says that
+  its paths use `/`.
+- **Dates** from DOS, OS/2 and Windows have no time zone: they are shown as
+  written and not restored. ARJ on Unix stores UTC, which can be restored.
+- **Attributes** are shown for files from DOS, OS/2 and Windows. For files
+  from Unix, Info shows the permissions, and they can be restored.
+- **Comments** of the archive and of its files are shown as text when they
+  are ASCII or UTF-8. In another encoding, only their bytes are given.
+- A **text file**, which ARJ marks as such, keeps the line ends it was stored
+  with. The `arj` program would change them to those of its system.
+- Info also shows the host system, the method, and the version of ARJ that
+  wrote the archive and that a file needs. Extended headers are counted and
+  skipped.
+
+## What is not read
+
+- **Encrypted files**, which ARJ calls garbled. They are listed as encrypted,
+  and reading one gives an error that says so. An extraction leaves them out
+  and reports them; the other files are extracted.
+- **Archives in volumes** (`name.arj`, `name.a01`, `name.a02` and so on). A
+  volume does not open, and the message says what it is. One volume listed
+  alone would look like a complete archive while files are missing or cut.
+- **Files that need more** than ArcForge knows: an unknown method or type, or
+  a version of ARJ above 11. Each is refused by name and the others are read.
+- **Chapters.** An archive with chapters opens, and a warning says that the
+  files of all chapters are in one list.
+- **Self-extracting programs** with an ARJ archive inside.
+- The **security envelope** at the end of an archive is named and not
+  checked. Recovery data (ARJ-PROTECT) is not used.
+
+The first two and self-extracting programs are open work in the
+[research](research/legacy-archives.md#follow-up-work). ArcForge does not
+create or change ARJ archives.
+
+## Damage
+
+- Each header has a CRC-32, which is compared when the archive opens. If the
+  main header is damaged, the archive does not open. If a later header is
+  damaged or cut off, or a file goes on past the end, the files before it are
+  listed with a warning, and Test reports the archive as damaged.
+- An archive without its end mark is reported the same way, as files can be
+  missing. Bytes after the end mark are named in a warning.
+- Each file is compared with its size and CRC-32 when it is read. A wrong one
+  is an error for that file only.
+
+## Limits
+
+The number of entries, the size of the headers and the bytes read are bounded
+as for the other formats, and so is what a preview decodes. One header can
+have up to 4,096 extended headers. A file is decoded in pieces with a window
+of 64 KiB, and Cancel works between them. A file that declares more data than
+it has ends with an error where the data ends.
+
+## Tests
+
+`tests/fixtures/arj` holds archives that ARJ 3.10.22 of Debian wrote from
+data that `research/legacy-archives/make_archives.sh` makes. Its manifest has
+the checksums of the archives and of the files in them. They equal what `arj`
+and 7-Zip 25.01 extract. The conformance tests hold ArcForge to the same
+list. Archives with hostile names, wrong lengths and other methods are built
+in `crates/core/src/archive/arj/tests.rs`, and one test changes single bytes
+of each fixture.
+
+The decoders are ported from the crate unretro 0.3.0; the
+[inventory](reference/unretro.md) lists the changes.

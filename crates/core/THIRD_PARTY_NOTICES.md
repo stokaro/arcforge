@@ -40,6 +40,21 @@ StuffIt modules of the published crate
 [unretro 0.3.0](https://crates.io/crates/unretro/0.3.0). Copyright (c) 2025
 Rickard L. MIT license: [licenses/unretro-MIT.txt](licenses/unretro-MIT.txt).
 
+## ARJ decoders
+
+The decoders in `src/archive/arj/decode.rs` and the header layout in
+`src/archive/arj/format.rs` are ported from the published crate
+[unretro 0.3.0](https://crates.io/crates/unretro/0.3.0). Copyright (c) 2025
+Rickard L. MIT license: [licenses/unretro-MIT.txt](licenses/unretro-MIT.txt).
+
+## CHM parser
+
+The headers and the directory in `src/archive/chm/format.rs` and the
+compressed section in `src/archive/chm/lzx.rs` are ported from the published
+crate [chm-rs 0.3.0](https://crates.io/crates/chm-rs/0.3.0), with changes.
+Copyright 2026 Mikhail Gusarov. Apache License 2.0:
+[licenses/chm-rs-Apache-2.0.txt](licenses/chm-rs-Apache-2.0.txt).
+
 ## EFF large word list
 
 `src/archive/passphrase/eff_large_wordlist.txt` is the Electronic Frontier

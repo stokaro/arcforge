@@ -115,7 +115,7 @@ enum Decoder {
     Failed(ArchiveError),
 }
 
-fn lzx_window(window: u8) -> Option<lzxd::WindowSize> {
+pub(in crate::archive) fn lzx_window(window: u8) -> Option<lzxd::WindowSize> {
     use lzxd::WindowSize;
     Some(match window {
         15 => WindowSize::KB32,

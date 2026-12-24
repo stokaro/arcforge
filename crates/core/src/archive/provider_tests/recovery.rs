@@ -286,7 +286,10 @@ fn a_file_that_is_not_a_zip_has_no_entries_to_scan() {
     let arj = TempArchive::new(b"\x60\xea\x26\0rest");
     assert_eq!(
         diagnose(&arj.path),
-        OpenFailure::UnsupportedFormat { format: "ARJ" }
+        OpenFailure::BrokenArchive {
+            format: "ARJ",
+            problem: "its ARJ header is not valid".into()
+        }
     );
     // ArcForge reads cabinets (#86), so a cabinet that fails is damaged.
     let cabinet = TempArchive::new(b"MSCF\0\0\0\0rest");

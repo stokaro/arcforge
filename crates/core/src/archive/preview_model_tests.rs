@@ -793,6 +793,7 @@ fn preview_hierarchy_empty_loading_and_unavailable_states_never_invent_totals() 
         UnsupportedLayout::SplitZip,
         UnsupportedLayout::RarRecoveryVolume,
         UnsupportedLayout::EnclosedRarVolume,
+        UnsupportedLayout::ArjVolume,
     ] {
         assert_eq!(
             PreviewFailure::from_archive_error(&ArchiveError::UnsupportedLayout(layout)),

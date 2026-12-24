@@ -41,7 +41,7 @@ pub(in crate::archive) enum Mutation {
         count: usize,
     },
     /// Recompute the header checks of `tar`, `7z`, `rar5`, `deb`, whose
-    /// stored members are TAR archives, `lha` with level 0 and 1 headers,
+    /// stored members are TAR archives, `lha` with level 0 and 1 headers, `arj`,
     /// or `wim` with metadata that is not compressed.
     Reseal(String),
 }
@@ -117,6 +117,7 @@ pub(super) fn apply(what: &str, mut bytes: Vec<u8>, mutations: &[Mutation]) -> V
                 "rar5" => reseal_rar5(what, &mut bytes),
                 "deb" => reseal_deb(what, &mut bytes),
                 "lha" => reseal_lha(what, &mut bytes),
+                "arj" => reseal_arj(what, &mut bytes),
                 "wim" => reseal_wim(what, &mut bytes),
                 other => panic!("{what}: cannot reseal {other}"),
             },
@@ -208,6 +209,27 @@ fn reseal_lha(what: &str, bytes: &mut [u8]) {
         bytes[at + 1] = header.iter().fold(0u8, |sum, &byte| sum.wrapping_add(byte));
         let packed = u32::from_le_bytes(bytes[at + 7..at + 11].try_into().unwrap());
         at += size + 2 + packed as usize;
+    }
+}
+
+/// Recompute the CRC-32 of each ARJ header. It follows the header, whose
+/// size is at offset 2; the main header has no data after it.
+fn reseal_arj(what: &str, bytes: &mut [u8]) {
+    let mut at = 0;
+    loop {
+        assert_eq!(bytes[at..at + 2], [0x60, 0xea], "{what}: no ARJ header");
+        let size = usize::from(u16::from_le_bytes([bytes[at + 2], bytes[at + 3]]));
+        if size == 0 {
+            return;
+        }
+        let end = at + 4 + size;
+        let header = &bytes[at + 4..end];
+        let packed = u32::from_le_bytes(header[12..16].try_into().unwrap());
+        let crc = crc32fast::hash(header);
+        bytes[end..end + 4].copy_from_slice(&crc.to_le_bytes());
+        assert_eq!(bytes[end + 4..end + 6], [0, 0], "{what}: extended header");
+        let data = if at == 0 { 0 } else { packed as usize };
+        at = end + 6 + data;
     }
 }
 

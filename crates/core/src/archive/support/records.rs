@@ -8,7 +8,9 @@ use super::{
     PreviewHostRecord, PreviewHostSource, ProviderRecord, ProviderRoute, SupportFeature as F,
     SupportOperation as O, SupportStatus as S,
 };
+use crate::archive::arj::PROVIDER as ARJ_PROVIDER;
 use crate::archive::cab::CAB_PROVIDER;
+use crate::archive::chm::PROVIDER as CHM_PROVIDER;
 use crate::archive::compound::PROVIDER as COMPOUND_PROVIDER;
 use crate::archive::lha::PROVIDER as LHA_PROVIDER;
 use crate::archive::package::{CONTAINER_PROVIDER, PACKAGE_PROVIDER, PackageFormat};
@@ -409,6 +411,32 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         }],
         targets: SIX_TARGETS,
         entry_point: "registered: LHA and LZH member headers at the start of the supplied file or archive entry",
+    },
+    ProviderRecord {
+        id: ARJ_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: &[Dependency {
+            name: "crc32fast",
+            version: "1.5.6",
+            features: &[],
+        }],
+        targets: SIX_TARGETS,
+        entry_point: "registered: an ARJ main header with the right size and CRC-32 at the start of the supplied file or archive entry",
+    },
+    ProviderRecord {
+        id: CHM_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: &[Dependency {
+            name: "lzxd",
+            version: "0.2.7",
+            features: &[],
+        }],
+        targets: SIX_TARGETS,
+        entry_point: "registered: the ITSF signature and a version number at the start of the supplied file or archive entry",
     },
 ];
 
@@ -2159,6 +2187,79 @@ const LHA_FEATURES: &[FeatureRecord] = &[
     ),
 ];
 
+const CHM_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "The format has no encryption.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "The format has no encryption.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Partial,
+        &[],
+        "All compressed files share one LZX stream, which starts anew at fixed points. Damage affects the files up to the next one.",
+    ),
+    feature(F::Volumes, S::Unsupported, &[], "A help file is one file."),
+    feature(
+        F::Comments,
+        S::Unsupported,
+        &[],
+        "The format has no comments.",
+    ),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Extraction keeps the paths and the data, which is all that the format has.",
+    ),
+];
+
+const ARJ_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "A garbled (encrypted) file is listed and refused by name. The other files of the archive are read.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "ARJ headers are never encrypted.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each file is compressed on its own.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "An archive in volumes (.arj, .a01) is refused by name, from any of its files.",
+    ),
+    feature(
+        F::Comments,
+        S::Unsupported,
+        &[],
+        "The comments of the archive and of its files are shown, as text when they are ASCII or UTF-8 and as bytes otherwise. They cannot be edited.",
+    ),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Modification times and safe permissions from Unix programs can be restored, as for TAR. DOS times have no time zone and are shown. DOS attributes are shown.",
+    ),
+];
+
 const OBJECT_FEATURES: &[FeatureRecord] = &[
     feature(
         F::ContentEncryption,
@@ -3251,24 +3352,127 @@ pub const RECORDS: &[FormatRecord] = &[
             package_codec("lh7", "LZHUFF with a 64 KiB window, decoded by delharc."),
         ],
         pending: &[],
-        boundary: "LHA and LZH use the bundled [in-process reader](decisions/archive-helpers.md). ARJ is a separate pending record.",
+        boundary: "LHA and LZH use the bundled [in-process reader](decisions/archive-helpers.md).",
     },
-    pending(
-        "arj",
-        "ARJ",
-        11,
-        &["arj"],
-        &[6],
-        "Methods 0 to 4 were read in a prototype. Passwords, GOST encryption and volumes are separate work. See [old archives and classic Mac files](research/legacy-archives.md).",
-    ),
-    pending(
-        "chm",
-        "Compiled HTML Help",
-        11,
-        &[],
-        &[6],
-        "Read in a prototype. HXS is another container. See [old archives and classic Mac files](research/legacy-archives.md).",
-    ),
+    FormatRecord {
+        id: "arj",
+        label: "ARJ",
+        matrix_row: MATRIX_ROWS[11],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &["arj"],
+        provider: Some(ARJ_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                ARJ_PROVIDER,
+                "A main header at the start of the file whose size and CRC-32 are right. Self-extracting programs are not recognized.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                ARJ_PROVIDER,
+                "Files and folders from their headers, each compared with its CRC-32. Names have no recorded encoding, so the user can choose one. A list that ends at damage says so. The files of all chapters are in one list.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                ARJ_PROVIDER,
+                "Sizes, methods, CRC-32, times, DOS attributes or Unix permissions, the host system, the version of ARJ and the comments. Extended headers are counted and not read.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                ARJ_PROVIDER,
+                "Methods 0 to 4, one file at a time, each compared with its size and CRC-32. A text file keeps its line ends as stored.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                ARJ_PROVIDER,
+                "Files and folders through the shared placement and collision policy. A file that is not read is left out and reported.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                ARJ_PROVIDER,
+                "Read each selected file and compare its size and CRC-32. An archive cut off or damaged after its last listed file is reported as damaged.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: ARJ_FEATURES,
+        codecs: &[
+            package_codec("stored", "Method 0."),
+            package_codec("arj1", "Method 1, Huffman codes."),
+            package_codec("arj2", "Method 2, Huffman codes."),
+            package_codec("arj3", "Method 3, Huffman codes."),
+            package_codec("arj4", "Method 4, without Huffman codes."),
+        ],
+        pending: &[],
+        boundary: "Archives in one file. Encrypted files, volumes, chapters and self-extracting programs are listed as open work in the [research](research/legacy-archives.md). See [ARJ archives](arj.md).",
+    },
+    FormatRecord {
+        id: "chm",
+        label: "Compiled HTML Help",
+        matrix_row: MATRIX_ROWS[11],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &["chm"],
+        provider: Some(CHM_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                CHM_PROVIDER,
+                "The ITSF signature and a version number at the start. Versions 2 and 3 are read; another version is refused by name.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                CHM_PROVIDER,
+                "Pages, pictures and other files in folders, with UTF-8 names. The streams of the help viewer are counted and not listed.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                CHM_PROVIDER,
+                "Sizes, the title, the first page, the program that wrote the file and its language. The format has no dates, permissions or comments.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                CHM_PROVIDER,
+                "Stored and LZX files. A compressed file is read from the last point in front of it where the decoder starts anew.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                CHM_PROVIDER,
+                "Files and folders through the shared placement and collision policy. A file that is not read is left out and reported.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                CHM_PROVIDER,
+                "Decode each selected file. The format has no checksum, and the report says so.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: CHM_FEATURES,
+        codecs: &[
+            package_codec("stored", "Section 0."),
+            package_codec("lzx", "Section 1, one LZX stream with a reset table."),
+        ],
+        pending: &[],
+        boundary: "Read-only. The table of contents, the index and links between pages are not used. HXS is another container with its own record. See [CHM help files](chm.md).",
+    },
     pending(
         "hxs",
         "Microsoft Help 2",
@@ -4902,6 +5106,8 @@ pub const PREVIEW_HOSTS: &[PreviewHostRecord] = &[
             "cab",
             "wim",
             "lha",
+            "arj",
+            "chm",
             "msi",
             "iso9660",
             "cue",
