@@ -453,13 +453,12 @@ one that is not.
 A name that would lead out of the folder, a link that points outside it and
 special files are refused. Links in the folder you give are never followed.
 
-Two entries with one name, or a name that the folder cannot hold, stop the
-command before anything is written. The error shows the new names, and --names
-change writes them. A TAR that goes into a new folder is written while it is
-read, so it stops at the first such name.
+An entry whose name the folder cannot hold, or whose name another entry has, is
+written under a new name, and the report lists it. --names stop ends the command
+instead.
 
-A file that already exists under one of the new names is never replaced by
---if-exists. Name it with --choice.
+What already exists under one of the new names is never replaced: the entry gets
+the next number. With --if-exists skip it is left out.
 
 With --if-exists keep-newer the times in the archive are compared, and a file is
 kept when the archive does not say its time zone.
@@ -492,13 +491,15 @@ Options
       --names <action>
           What to do with a name that the folder cannot use. Such as What's
           new?.txt on Windows, a name that is too long, or README beside Readme
-          on a disk that ignores case. --dry-run lists the new names. Folders
-          that differ only in case become one folder.
-          stop      End before anything is written (default)
-          change    Write it under a new name
+          on a disk that ignores case. Each character that is not allowed
+          becomes _, and a name that is taken gets a number: README (1). The
+          report and --dry-run list the new names. Folders that differ only in
+          case become one folder.
+          stop      End before anything is written
+          change    Write it under a new name (default)
       --choice <path=action>
           Action for one output path. The paths are in --dry-run. It wins over
-          --if-exists, --folders and --names. Repeat for more paths.
+          --if-exists and --folders. Repeat for more paths.
       --entry <id>
           Extract an entry by ID from list. Repeat to select more. Cannot be
           combined with a filter. Two entries with the same name have different

@@ -580,17 +580,20 @@ fn extraction_options_present_native_choices_and_do_not_write() {
                 title, enabled: true, checked: Some(selected), radio: true, ..
             } if title == expected && *selected == (expected == initial)));
         }
-        let keep_both = choices
-            .iter()
-            .position(|choice| *choice == "Keep both")
-            .unwrap();
-        workspace.answer_context_menu(Some(keep_both), &context);
+        // Repeated names get a number unless the later file is skipped.
+        let (picked, files) = if flatten {
+            ("Skip the later file", ConflictChoice::Skip)
+        } else {
+            ("Keep both", ConflictChoice::KeepBoth)
+        };
+        let picked = choices.iter().position(|choice| *choice == picked).unwrap();
+        workspace.answer_context_menu(Some(picked), &context);
         let defaults = &workspace.extraction_defaults;
         if initial == "Merge" {
             assert_eq!(defaults.folders, ConflictChoice::KeepBoth);
             assert_eq!(defaults.files, ConflictChoice::Stop);
         } else {
-            assert_eq!(defaults.files, ConflictChoice::KeepBoth);
+            assert_eq!(defaults.files, files);
             assert_eq!(defaults.folders, ConflictChoice::Merge);
         }
         assert!(matches!(
@@ -636,7 +639,7 @@ fn extraction_options_present_native_choices_and_do_not_write() {
                 .take_context_menu()
                 .expect("Space opens the system menu");
             assert!(matches!(
-                menu.entry(keep_both),
+                menu.entry(picked),
                 Some(MenuEntry::Item {
                     checked: Some(true),
                     ..

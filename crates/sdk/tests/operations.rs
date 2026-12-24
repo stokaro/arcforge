@@ -482,7 +482,7 @@ fn folder_index_is_a_frozen_directory_tree_with_bidirectional_entry_ids() {
     assert!(dir.source.is_none());
     assert_eq!(dir.parent, Some(root));
     assert_eq!(dir.name, "docs");
-    let file = tree.lookup(docs, "notes (2).txt").unwrap();
+    let file = tree.lookup(docs, "notes (1).txt").unwrap();
     let row = tree.item(file).unwrap();
     assert!(row.renamed);
     assert_eq!(row.kind, EntryKind::File);

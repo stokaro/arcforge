@@ -116,7 +116,7 @@ impl WrittenNames {
         if let Some(written) = entry.and_then(|id| self.entries.get(&id)) {
             return written.clone();
         }
-        let mut end = Some(path.len()).filter(|_| directory);
+        let mut end = directory.then_some(path.len());
         loop {
             if let Some(written) = end.and_then(|end| self.folders.get(&path[..end])) {
                 return format!("{written}{}", &path[end.unwrap_or_default()..]);

@@ -151,7 +151,7 @@ pub(crate) const PAGES: &[Page] = &[
             "Each file is checked against the checksum in the archive while it is written. When the command fails, files that are complete stay, and the report names the one that is not.",
             "A name that would lead out of the folder, a link that points outside it and special files are refused. Links in the folder you give are never followed.",
             "An entry whose name the folder cannot hold, or whose name another entry has, is written under a new name, and the report lists it. --names stop ends the command instead.",
-            "What already exists under one of the new names is never replaced: the entry gets the next number. With --if-exists skip it is left out.",
+            "What already exists under one of the new names is never replaced: the entry gets the next number. With --if-exists skip a file is left out, and with --folders skip a folder.",
             "With --if-exists keep-newer the times in the archive are compared, and a file is kept when the archive does not say its time zone.",
         ],
         topics: &[

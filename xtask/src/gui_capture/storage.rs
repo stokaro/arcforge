@@ -816,10 +816,11 @@ pub(super) fn verify_new_names(directory: &Path, observed: &Value) -> Result<Val
     if photos != "Photos" {
         top.push(photos);
     }
+    top.sort_unstable();
     require_names(&output, &top)?;
     require_names(
         &output.join("Field guide"),
-        &["Map.txt", "Map (1).txt", marked],
+        &["Map (1).txt", "Map.txt", marked],
     )?;
     let mut written = BTreeMap::new();
     for (parent, name, text) in [
