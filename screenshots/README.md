@@ -210,6 +210,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Disk images and file systems](disk-images/README.md) | GPT partition details, FAT inside QCOW2 and DMG, and files on exFAT, NTFS, ext4, SquashFS and CramFS on three desktops |
 | [File previews in installers and archives](file-views/README.md) | A converted bitmap, NSIS and Inno Setup files, Apple Archive and package members, a UEFI section and an Intel HEX range on three desktops |
 | [Compound streams and installer files](compound-files/README.md) | Raw CFB stream, a file in an embedded MSI cabinet, and a missing external cabinet on three desktops |
+| [New names for an extraction](extraction-new-names/README.md) | The list of items whose names the folder cannot hold, each with a new name, on macOS 26, Windows and Linux |
 | [Classic Mac files](mac-files/README.md) | A BinHex file with the file inside, its `._` item and the envelope in Info, on macOS 26, Windows and Linux |
 | [Split ZIP and AppleDouble](split-zip-appledouble/README.md) | Split ZIP Info and volume alerts, plus AppleDouble extraction review and report on macOS 26, Windows, and Linux |
 | [Compressed TAR archives](compressed-tar/README.md) | A `.tar.gz` opened as TAR in one step: a member's USTAR and PAX rows and the archive Info, on macOS 26, Windows and Linux |
