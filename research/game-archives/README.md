@@ -33,6 +33,7 @@ depend on packages with open advisories (`bzip2` 0.3.3, `rsa` 0.9.10).
 | `candidates/` | Published crates over the same fixtures |
 | `make_fixtures.py` | Writes `fixtures/*` with the standard library only |
 | `make_mpq.c`, `read_mpq.c` | Write and read MPQ files with StormLib |
+| `make_more_mpq.c`, `wrap_mpq.py`, `list_mpq.c` | The same for the MPQ files that only the tests of the core have |
 | `pack.gd` | Writes a PCK with Godot's own `PCKPacker` |
 | `make_rpa.py` | Writes an RPA-3.0 with Ren'Py's own archiver |
 | `independent.py` | Reads the generated files with other programs |

@@ -1,15 +1,16 @@
 # Game engine archives
 
-Games made with a general engine keep their files in packages that the engine
-defines. ArcForge opens these without another program and without running
-anything from them:
+Many games keep their files in packages that their engine defines. ArcForge
+opens these without another program and without running anything from them:
 
 - [Godot PCK](#godot-pck)
   ([#1028](https://github.com/stokaro/arcforge/issues/1028)),
 - [Ren'Py](#renpy) archives
   ([#1029](https://github.com/stokaro/arcforge/issues/1029)),
 - [RPG Maker](#rpg-maker) XP, VX and VX Ace
-  ([#1030](https://github.com/stokaro/arcforge/issues/1030)).
+  ([#1030](https://github.com/stokaro/arcforge/issues/1030)),
+- [MPQ](#mpq), the archive of Blizzard's games, replays and maps
+  ([#1026](https://github.com/stokaro/arcforge/issues/1026)).
 
 The desktop and the CLI use the same read-only `engines-rs` provider. It works
 the same on macOS, Windows and Linux. ArcForge does not register file types for
@@ -113,6 +114,42 @@ key is needed.
 | 1 | A project exported by RPG Maker VX. Its archive has the same files as the project |
 | 3 | The same for RPG Maker VX Ace |
 | Names in Shift JIS | Test files only |
+
+## MPQ
+
+Diablo, StarCraft, Warcraft III, World of Warcraft and StarCraft II keep their
+files in MPQ archives, and so do their replays and maps. ArcForge reads versions
+1 to 4, StarCraft II replays and maps, which have data of the game before the
+archive, and Warcraft III maps, which have 512 bytes there.
+
+- **Names** are not part of the format. An archive can have a file `(listfile)`
+  with them. A file that it does not name is listed as `File` and a number. The
+  names are in the encoding of the system that made the archive.
+- **Languages.** One name can have a file for each language. All of them are
+  listed, and the language is added to the name: `readme (deDE).txt`.
+- **Encrypted files.** The key is made from the name of the file. If the list has
+  the name, the file is read. If not, ArcForge says so and does not try to find
+  the key. Other programs can guess it from the start of known kinds of files.
+- **Compression.** Each sector of a file says how it is compressed: with zlib,
+  bzip2, PKWARE's library, a coding for runs of zeros, or several of them.
+- **Checks.** Version 4 has an MD5 of the header and of the tables, which are
+  compared. For the files only the lengths are compared, and Test says so.
+- **Not read:**
+  - Huffman, ADPCM and LZMA compression. A file with one of them is listed and
+    named.
+  - Patches of World of Warcraft, which have only the changes to a file of
+    another archive.
+  - Archives of version 3 or 4 that have only the later tables HET and BET.
+  - CASC, which newer games use. It is a folder of files and another format.
+
+| Version | Checked with |
+| --- | --- |
+| 1 | Files that StormLib wrote, and the archive of DevilutionX with 143 files |
+| 2 | Files that StormLib wrote, and a StarCraft II replay of 2010 |
+| 3 | A file that StormLib wrote |
+| 4 | A file that StormLib wrote, and a StarCraft II replay of 2016 |
+| Warcraft III maps | A test file only, which StormLib reads |
+| Files in several languages | A file that StormLib wrote |
 
 ## Limits
 

@@ -16,6 +16,7 @@ use crate::archive::{
 };
 
 mod godot;
+mod mpq;
 mod renpy;
 mod rpgmaker;
 

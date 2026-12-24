@@ -82,3 +82,31 @@ fn rpg_maker_archives_list_test_and_extract() {
         extracts_as_recorded("game-engines", name);
     }
 }
+
+/// MPQ archives with the classic tables (#1026).
+#[test]
+fn mpq_archives_list_test_and_extract() {
+    for (name, version) in [
+        ("v1-languages.mpq", "MPQ version: 1"),
+        ("v2-bzip2.mpq", "MPQ version: 2"),
+        ("starcraft2.mpq", "MPQ version: 4"),
+        ("warcraft3.w3x", "MPQ version: 1"),
+    ] {
+        let path = sample(name);
+        let info = success(cli("info", &path, &["--json"]));
+        assert_eq!(info["data"]["format"], "mpq", "{info}");
+        let text = output("info", &path);
+        assert!(text.contains(version), "{text}");
+        assert!(output("list", &path).contains("text/readme.txt"));
+        let report = cli("test", &path, &[]);
+        assert_eq!(report.status.code(), Some(11), "{name}");
+        extracts_as_recorded("game-engines", name);
+    }
+    // A file that cannot be read does not stop the others.
+    let report = cli("test", &sample("v1-encrypted-nolist.mpq"), &["--json"]);
+    let text = String::from_utf8_lossy(&report.stdout).into_owned();
+    assert!(
+        text.contains("the archive does not have the name"),
+        "{text}"
+    );
+}

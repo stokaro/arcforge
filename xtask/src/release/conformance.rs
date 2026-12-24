@@ -734,6 +734,39 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/game-engines/ace.rgss3a" => {
             include_bytes!("../../../tests/fixtures/game-engines/ace.rgss3a")
         }
+        "tests/fixtures/game-engines/v1-zlib.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v1-zlib.mpq")
+        }
+        "tests/fixtures/game-engines/v1-pkware.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v1-pkware.mpq")
+        }
+        "tests/fixtures/game-engines/v1-imploded.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v1-imploded.mpq")
+        }
+        "tests/fixtures/game-engines/v1-encrypted.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v1-encrypted.mpq")
+        }
+        "tests/fixtures/game-engines/v1-languages.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v1-languages.mpq")
+        }
+        "tests/fixtures/game-engines/v2-bzip2.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v2-bzip2.mpq")
+        }
+        "tests/fixtures/game-engines/v2-single.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v2-single.mpq")
+        }
+        "tests/fixtures/game-engines/v3-sparse.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v3-sparse.mpq")
+        }
+        "tests/fixtures/game-engines/v4-zlib.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/v4-zlib.mpq")
+        }
+        "tests/fixtures/game-engines/starcraft2.mpq" => {
+            include_bytes!("../../../tests/fixtures/game-engines/starcraft2.mpq")
+        }
+        "tests/fixtures/game-engines/warcraft3.w3x" => {
+            include_bytes!("../../../tests/fixtures/game-engines/warcraft3.w3x")
+        }
         "tests/fixtures/mac-files/binhex-no-rle.hqx" => {
             include_bytes!("../../../tests/fixtures/mac-files/binhex-no-rle.hqx")
         }

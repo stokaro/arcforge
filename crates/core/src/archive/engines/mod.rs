@@ -1,5 +1,6 @@
 //! The packages of game engines whose files ArcForge can read without a key:
-//! Godot PCK (#1028), Ren'Py RPA (#1029) and RPG Maker (#1030). They are only read, and nothing in them is run.
+//! Godot PCK (#1028), Ren'Py RPA (#1029), RPG Maker (#1030) and the MPQ of
+//! Blizzard's games (#1026). They are only read, and nothing in them is run.
 //! `docs/game-engines.md` records the choices and the limits.
 
 use std::fmt;
@@ -18,7 +19,7 @@ use super::members::{CHUNK, Costs, Decoded, MemberFormat, MemberSession, entries
 use super::provider::BudgetReader;
 use super::registry::{
     ArchiveContents, ArchivePlacement, ArchiveProvider, OpenedArchive, ProgramArchive,
-    ProgramSearch, ProviderSource,
+    ProgramSearch, ProviderSource, SignatureProbe,
 };
 use super::source::{
     HostFile, PROBE_BYTES, ReadMeter, ReadSource, Siblings, SidecarAccess, SourceSlice,
@@ -34,6 +35,7 @@ use super::{
 };
 
 mod godot;
+mod mpq;
 mod renpy;
 mod rpgmaker;
 #[cfg(test)]
@@ -43,6 +45,7 @@ pub(crate) const PROVIDER: &str = "engines-rs";
 pub(crate) const GODOT: &str = "godot-pck";
 pub(crate) const RENPY: &str = "renpy";
 pub(crate) const RPG_MAKER: &str = "rpg-maker";
+pub(crate) const MPQ: &str = "mpq";
 
 const STORED: &str = "stored";
 
@@ -410,6 +413,14 @@ impl Opening<'_> {
         )
     }
 
+    /// Refuse to keep more than the open may read of tables and names.
+    fn metadata(&self, bytes: u64) -> Result<(), ArchiveError> {
+        if bytes > self.limits.max_metadata_bytes {
+            return Err(ArchiveError::LimitExceeded("archive metadata bytes".into()));
+        }
+        Ok(())
+    }
+
     fn report(&self, done: u64, total: u64) {
         self.progress
             .report(OpenProgress::entries(OpenPhase::Reading, done, Some(total)));
@@ -510,6 +521,8 @@ fn format_of(prefix: &[u8]) -> Option<&'static str> {
         Some(RENPY)
     } else if rpgmaker::recognizes(prefix) {
         Some(RPG_MAKER)
+    } else if mpq::recognizes(prefix) {
+        Some(MPQ)
     } else {
         None
     }
@@ -536,6 +549,9 @@ fn open(
         Some(GODOT) => godot::open(opening, reader, 0, end),
         Some(RENPY) => renpy::open(opening, reader, name, beside),
         Some(RPG_MAKER) => rpgmaker::open(opening, reader),
+        Some(MPQ) => mpq::open(opening, reader),
+        // The signature is after the start of the map.
+        None if prefix.starts_with(mpq::MAP) => mpq::open(opening, reader),
         _ => Err(ArchiveError::Unsupported(
             "The file is no archive of a game engine that ArcForge reads.".into(),
         )),
@@ -553,12 +569,26 @@ impl ArchiveProvider for EngineProvider {
                 variant(GODOT, "Godot PCK", "pck", &[STORED]),
                 variant(RENPY, "Ren'Py archive", "rpa", &[STORED]),
                 variant(RPG_MAKER, "RPG Maker archive", "rgssad", &[STORED]),
+                variant(
+                    MPQ,
+                    "MPQ archive",
+                    "mpq",
+                    &[STORED, mpq::PACKED, mpq::PKWARE],
+                ),
             ],
         }
     }
 
     fn recognizes(&self, prefix: &[u8]) -> bool {
         format_of(prefix).is_some()
+    }
+
+    fn signature_at(&self, prefix: &[u8]) -> Option<SignatureProbe> {
+        prefix.starts_with(mpq::MAP).then_some(SignatureProbe {
+            offset: mpq::MAP_HEADER,
+            length: mpq::SIGNATURE.len(),
+            identify: |bytes| (bytes == mpq::SIGNATURE).then_some(MPQ),
+        })
     }
 
     fn recognizes_name(&self, name: &str, prefix: &[u8]) -> bool {

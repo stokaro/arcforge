@@ -650,7 +650,8 @@ mod tests {
                 "createinstall",
                 "godot-pck",
                 "renpy",
-                "rpg-maker"
+                "rpg-maker",
+                "mpq"
             ]
         );
         assert_eq!(
@@ -791,6 +792,7 @@ mod tests {
                 "tnef",
                 "pdf",
                 "quake-pak",
+                "mpq",
                 "renpy",
                 "rpg-maker",
                 "godot-pck",

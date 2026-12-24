@@ -7,13 +7,16 @@ fn bytes(name: &str) -> Vec<u8> {
     fs::read(fixture(name)).unwrap()
 }
 
-const FILES: [(&str, &str); 6] = [
+const FILES: [(&str, &str); 9] = [
     ("godot3.6.pck", "godot-pck"),
     ("godot4.8.pck", "godot-pck"),
     ("renpy2.rpa", "renpy"),
     ("renpy3.rpa", "renpy"),
     ("xp.rgssad", "rpg-maker"),
     ("ace.rgss3a", "rpg-maker"),
+    ("v4-zlib.mpq", "mpq"),
+    ("starcraft2.mpq", "mpq"),
+    ("warcraft3.w3x", "mpq"),
 ];
 
 /// The name of the file says nothing: other programs use these extensions.

@@ -198,7 +198,8 @@ fn doctor_reports_supported_archive_operations() {
             "createinstall",
             "godot-pck",
             "renpy",
-            "rpg-maker"
+            "rpg-maker",
+            "mpq"
         ])
     );
 }
@@ -625,6 +626,7 @@ fn formats_doctor_and_commands_share_the_support_records() {
             "tnef",
             "pdf",
             "quake-pak",
+            "mpq",
             "renpy",
             "rpg-maker",
             "godot-pck",

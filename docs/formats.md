@@ -42,7 +42,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `chm-rs` | 0.2.0-dev | native Rust | bundled | `lzxd 0.2.7` | all six release targets | registered: the ITSF signature and a version number at the start of the supplied file or archive entry |
 | `installshield-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `md-5 0.11.0` | all six release targets | registered: the signature of an InstallShield cabinet or of an InstallShield 3 archive at the start of the supplied file or archive entry |
 | `installers-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz), `crc32fast 1.5.6` | all six release targets | registered: the header of an install4j, Wise or CreateInstall installer after a Windows program, or the lengths that an install4j shell script states |
-| `engines-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `md-5 0.11.0`, `flate2 1.1.11` (zlib-rs, runtime_detection) | all six release targets | registered: the signature of a game archive at the start of the supplied file or archive entry, or of a Godot PCK at the end of a program |
+| `engines-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `md-5 0.11.0`, `flate2 1.1.11` (zlib-rs, runtime_detection), `bzip2 0.6.1` (default) | all six release targets | registered: the signature of a game archive at the start of the supplied file or archive entry, or of a Godot PCK at the end of a program |
 
 ## Shipped formats
 
@@ -2640,6 +2640,38 @@ Epic #6 row: Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP. Provider: `object-views-rs`. Al
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Stored files and lumps. |
 
+### MPQ archive (`mpq`)
+
+Epic #6 row: MPQ/MoPaQ/relevant SC2 variants. Provider: `engines-rs`. Also: mopaq, sc2replay, sc2map, s2ma, w3x, w3m. Versions 1 to 4 with the hash table and the block table, StarCraft II replays and maps, and Warcraft III maps. An encrypted file is read when its name is in the list of the archive, because the key is made from the name. Patches of World of Warcraft, and archives with only the later tables, are refused by name. CASC is another format. ArcForge registers no file type. See [Game engine archives](game-engines.md#mpq).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The signature at the start of the file, or after the 512 bytes of a Warcraft III map. |
+| list | partial |  | The files in their folders, with the names from the list in the archive. A file without a name gets a number. |
+| metadata | partial |  | Sizes, the language of a file, and the version and the sector size of the archive. |
+| read_stream | partial |  | Decoded files. An archive among them opens from a decoded copy. |
+| raw_extract | partial |  | Copy the files as they are stored through the shared placement and collision policy. |
+| transformed_export | unsupported |  | Textures, sounds and models keep the form that the engine uses. |
+| test | partial |  | Decode each file and compare its length. The checksums that some archives have are not compared yet, so a file is reported as not checked. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no password. The key of an encrypted file is made from its name, and the file is read if the archive has the name. |
+| header_encryption | unsupported |  | The tables are encrypted with a constant of the format, and they are read. |
+| solid_streams | unsupported |  | Each file is compressed on its own. |
+| volumes | unsupported |  | The format has no volumes. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data, which is all that the format has. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Files that are not compressed. |
+| mpq | partial | unsupported |  | zlib, bzip2, PKWARE and sparse, alone or together, chosen for each sector. Huffman, ADPCM and LZMA are named and not read. |
+| pkware | partial | unsupported |  | Files of old archives that have only this method. |
+
 ### Ren'Py archive (`renpy`)
 
 Epic #6 row: Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity. Provider: `engines-rs`. Also: rpa, rpi. Versions 1.0, 2.0 and 3.0. The index is a Python pickle: ArcForge reads the plain data in it, refuses anything else and runs nothing. Versions that other programs made up, such as 3.2 and 4.0, are refused by name. ArcForge registers no file type. See [Game engine archives](game-engines.md#renpy).
@@ -2910,7 +2942,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | Valve VPK (`vpk`) | Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP |  | #6 | Versions 1 and 2 with their numbered files were read in a prototype. See [game engine archives](research/game-archives.md). |
 | Quake and Source maps (`source-map`) | Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP | bsp, vbsp | #6 | Lumps and the ZIP inside a Source map were read in a prototype. Compressed lumps have no sample. See [game engine archives](research/game-archives.md). |
 | Steam GCF, NCF and Xbox XZP (`steam-cache`) | Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP | gcf, ncf, xzp | #6 | No permissive description and no legal sample was found. See [game engine archives](research/game-archives.md). |
-| MPQ (MoPaQ) (`mpq`) | MPQ/MoPaQ/relevant SC2 variants | mopaq, sc2replay, sc2map, s2ma, w3x, w3m | #6 | Versions 1 to 4 with the classic tables and StarCraft II replays were read in a prototype; maps have no sample. Names come only from the list file. CASC is another format and is not covered. See [game engine archives](research/game-archives.md). |
 | Unity bundles (`unity`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity | unity3d | #6 | UnityFS 6 to 9, UnityRaw, UnityWeb and UnityWebData were read in a prototype, as raw files. Serialized files and converted textures, sounds and meshes are separate work. See [game engine archives](research/game-archives.md). |
 | Zanzarah PAK (`zanzarah`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity |  | #6 | Read in a prototype, on generated files only. See [game engine archives](research/game-archives.md). |
 | Wolf RPG archive (`wolfrpg`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity | wolf | #6 | The key is in the game's engine, and no free sample was found. See [game engine archives](research/game-archives.md). |

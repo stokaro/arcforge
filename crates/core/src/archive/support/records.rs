@@ -649,6 +649,11 @@ const ENGINE_DEPENDENCIES: &[Dependency] = &[
         version: "1.1.11",
         features: &["zlib-rs", "runtime_detection"],
     },
+    Dependency {
+        name: "bzip2",
+        version: "0.6.1",
+        features: &["default"],
+    },
 ];
 
 /// The parser and the codecs are in ArcForge (docs/wim.md). These compare the
@@ -2667,6 +2672,35 @@ const RPG_MAKER_FEATURES: &[FeatureRecord] = &[
         S::Unsupported,
         &[],
         "Each file is stored on its own.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "The format has no volumes.",
+    ),
+    WITHOUT_COMMENTS,
+    WITHOUT_FILE_METADATA,
+];
+
+const MPQ_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "The format has no password. The key of an encrypted file is made from its name, and the file is read if the archive has the name.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "The tables are encrypted with a constant of the format, and they are read.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each file is compressed on its own.",
     ),
     feature(
         F::Volumes,
@@ -5460,14 +5494,36 @@ pub const RECORDS: &[FormatRecord] = &[
         &[6],
         "No permissive description and no legal sample was found. See [game engine archives](research/game-archives.md).",
     ),
-    pending(
-        "mpq",
-        "MPQ (MoPaQ)",
-        41,
-        &["mopaq", "sc2replay", "sc2map", "s2ma", "w3x", "w3m"],
-        &[6],
-        "Versions 1 to 4 with the classic tables and StarCraft II replays were read in a prototype; maps have no sample. Names come only from the list file. CASC is another format and is not covered. See [game engine archives](research/game-archives.md).",
-    ),
+    FormatRecord {
+        id: "mpq",
+        label: "MPQ archive",
+        matrix_row: MATRIX_ROWS[41],
+        further_matrix_rows: &[],
+        aliases: &["mopaq", "sc2replay", "sc2map", "s2ma", "w3x", "w3m"],
+        extensions: &[],
+        provider: Some(ENGINE_PROVIDER),
+        operations: engine_operations!(
+            "The signature at the start of the file, or after the 512 bytes of a Warcraft III map.",
+            "The files in their folders, with the names from the list in the archive. A file without a name gets a number.",
+            "Sizes, the language of a file, and the version and the sector size of the archive.",
+            "Decoded files. An archive among them opens from a decoded copy.",
+            "Decode each file and compare its length. The checksums that some archives have are not compared yet, so a file is reported as not checked.",
+        ),
+        features: MPQ_FEATURES,
+        codecs: &[
+            package_codec("stored", "Files that are not compressed."),
+            package_codec(
+                "mpq",
+                "zlib, bzip2, PKWARE and sparse, alone or together, chosen for each sector. Huffman, ADPCM and LZMA are named and not read.",
+            ),
+            package_codec(
+                "pkware",
+                "Files of old archives that have only this method.",
+            ),
+        ],
+        pending: &[],
+        boundary: "Versions 1 to 4 with the hash table and the block table, StarCraft II replays and maps, and Warcraft III maps. An encrypted file is read when its name is in the list of the archive, because the key is made from the name. Patches of World of Warcraft, and archives with only the later tables, are refused by name. CASC is another format. ArcForge registers no file type. See [Game engine archives](game-engines.md#mpq).",
+    },
     FormatRecord {
         id: "renpy",
         label: "Ren'Py archive",

@@ -9,6 +9,7 @@ use std::io::{self, Read};
 use std::sync::LazyLock;
 
 use super::invalid;
+use crate::archive::ArchiveError;
 use crate::archive::members::CHUNK;
 use crate::archive::members::window::{Sink, Window};
 use crate::archive::provider::BudgetReader;
@@ -72,17 +73,17 @@ static LITERALS: LazyLock<Table> = LazyLock::new(|| Table::new(&LITERAL_LENGTHS)
 static LENGTHS: LazyLock<Table> = LazyLock::new(|| Table::new(&LENGTH_LENGTHS));
 static DISTANCES: LazyLock<Table> = LazyLock::new(|| Table::new(&DISTANCE_LENGTHS));
 
-/// A problem in the data, carried in an `io::Error` as the errors of the
-/// reader are.
-#[cold]
-fn bad(problem: &'static str) -> io::Error {
-    io::Error::other(invalid(problem))
-}
+/// The size that a file is said to have is not the one that it decodes to.
+const WRONG_SIZE: &str = "a file does not decode to its size";
+
+/// Makes the error of the format around the stream.
+type Invalid = fn(&'static str) -> ArchiveError;
 
 /// Bits from the least significant end of each byte of the next `unread`
 /// bytes of the source.
 struct Bits<'a> {
-    reader: &'a mut BudgetReader,
+    reader: &'a mut dyn Read,
+    invalid: Invalid,
     unread: u64,
     held: Vec<u8>,
     used: usize,
@@ -93,6 +94,13 @@ struct Bits<'a> {
 }
 
 impl Bits<'_> {
+    /// A problem in the data, carried in an `io::Error` as the errors of the
+    /// reader are.
+    #[cold]
+    fn bad(&self, problem: &'static str) -> io::Error {
+        io::Error::other((self.invalid)(problem))
+    }
+
     #[cold]
     fn refill(&mut self) -> io::Result<()> {
         self.held.clear();
@@ -123,7 +131,7 @@ impl Bits<'_> {
     #[inline]
     fn consume(&mut self, count: u32) -> io::Result<()> {
         if u64::from(count) > self.left {
-            return Err(bad("the compressed data of a file ends early"));
+            return Err(self.bad("the compressed data of a file ends early"));
         }
         self.left -= u64::from(count);
         self.window >>= count;
@@ -147,9 +155,25 @@ pub(super) fn explode(
     size: u64,
     sink: Sink<'_>,
 ) -> io::Result<()> {
-    const WRONG_SIZE: &str = "a file does not decode to its size";
+    let invalid: Invalid = |problem| invalid(problem);
+    if explode_up_to(reader, packed, size, sink, invalid)? != size {
+        return Err(io::Error::other(invalid(WRONG_SIZE)));
+    }
+    Ok(())
+}
+
+/// Decode a stream of `packed` bytes, the next of `reader`, to at most `most`
+/// bytes, and return how many there are.
+pub(in crate::archive) fn explode_up_to(
+    reader: &mut dyn Read,
+    packed: u64,
+    most: u64,
+    sink: Sink<'_>,
+    invalid: Invalid,
+) -> io::Result<u64> {
     let bits = &mut Bits {
         reader,
+        invalid,
         unread: packed,
         held: Vec::new(),
         used: 0,
@@ -157,11 +181,11 @@ pub(super) fn explode(
         buffered: 0,
         left: packed.saturating_mul(8),
     };
-    let output = &mut Window::new(size, sink);
+    let output = &mut Window::new(most, sink);
     let coded = bits.take(8)?;
     let dictionary = bits.take(8)?;
     if coded > 1 || !(4..=6).contains(&dictionary) {
-        return Err(bad("a file does not start as a compressed file does"));
+        return Err(bits.bad("a file does not start as a compressed file does"));
     }
     loop {
         if bits.take(1)? == 0 {
@@ -171,7 +195,7 @@ pub(super) fn explode(
                 bits.take(8)?
             };
             if output.done() {
-                return Err(bad(WRONG_SIZE));
+                return Err(bits.bad(WRONG_SIZE));
             }
             output.literal(byte as u8)?;
             continue;
@@ -184,16 +208,14 @@ pub(super) fn explode(
         let low = if length == 2 { 2 } else { dictionary };
         let distance = (DISTANCES.decode(bits)? << low) + bits.take(low)? + 1;
         if u64::from(length) > output.left() {
-            return Err(bad(WRONG_SIZE));
+            return Err(bits.bad(WRONG_SIZE));
         }
         if !output.repeat(distance as usize, length as usize)? {
-            return Err(bad("a file refers to data before its start"));
+            return Err(bits.bad("a file refers to data before its start"));
         }
     }
-    if !output.done() {
-        return Err(bad(WRONG_SIZE));
-    }
-    output.send()
+    output.send()?;
+    Ok(most - output.left())
 }
 
 /// Every entry of the tables has a code, and the codes are the known ones.

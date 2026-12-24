@@ -151,6 +151,7 @@ fn variant(id: &str, label: &str, extension: &str, codecs: &[&str]) -> FormatCap
 }
 
 pub(super) use cab::set::{Beside, SetSource};
+pub(super) use dcl::explode_up_to;
 
 pub(crate) struct InstallShieldProvider;
 

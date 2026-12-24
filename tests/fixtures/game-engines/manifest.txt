@@ -3,6 +3,9 @@
 # renpy1.*, renpy2.rpa: written by research/game-archives/make_fixtures.py; Ren'Py 8.3.4 reads them.
 # renpy3.rpa: written by the archiver of Ren'Py 8.3.4. rpatool3.rpa: written by rpatool 74f26d5d.
 # xp.rgssad, ace.rgss3a: written by research/game-archives/make_fixtures.py; rpgmad-lib 8.1.0 reads them.
+# v1-*.mpq to v4-*.mpq: written by StormLib 9.22 or d60b7e6 with research/game-archives/make_mpq.c and
+# make_more_mpq.c. warcraft3.w3x, starcraft2.mpq: the same after a header that wrap_mpq.py wrote. StormLib
+# d60b7e6 reads all of them, and list_mpq.c printed the entries. They are in the order of the block table.
 file godot3.6.pck 11dd0642edbaa256aec5f588abc2085a04ee45b5fb72362f0e1c26d04f523dab
 file godot4.0.pck 64e7d53f09eb53d5a7cd6e0b7d64428fe11080b1b8622977039d1a8945741e7d
 file godot4.4.1.pck 1fa50cbf5c4fad6b8993951e0a13a6d410b8c1a104886dacd5cabdfc09b465ff
@@ -16,6 +19,22 @@ file renpy3.rpa ee88104556b1da484a00fedc478f08147533c3ad89cb011718a8e5dbd37b3e4a
 file rpatool3.rpa c8a86557bd503f8a4c4d3d62127d7a2fb788076710afd7826737071bb7f51bdc
 file xp.rgssad b787a6a4cf76f73aabea00896c3d6f39e1ffa4703a10964383fc122ff0ac5084
 file ace.rgss3a 0347a126f3ef8ed794aabdf18e0f365cdc40374373bc6c7e87ad5d87b5a0ea06
+file v1-zlib.mpq a3362d1d08ab1fddfaca3c7c8491fd24fe48a925c06f0fa0d91d021eb49c4dd9
+file v1-pkware.mpq de60abbe7b74b37d402a5f1e6b995c121f5b033e50082c47ee26f7b189b06e8b
+file v1-imploded.mpq 2b8a5fee275bbbab5954436e9174753e65d5c004dc6b48d46771a965da359eb4
+file v1-encrypted.mpq 06f800d537829048ecdaf113484d1ae9499272de4fc5ba4f1b0c3d05c12998bc
+file v1-encrypted-nolist.mpq 3c6a5c162fb5215394e4e83bd0dfc5ce6c8de7f420f4b4cadb4e8f3f6f867735
+file v1-nolist.mpq cb7f78c7b5d8beb83b7ea3b57d06f81c6b30f6013e8a399f170cb0af21927f64
+file v1-languages.mpq b844c42d4c16b7eaa23bafb20b93508b372d84d11ebe2393f01c6318a80556c6
+file v1-huffman.mpq 9e4485ea5b5b2bf64b45bad873dc11adc17f38ce2feedb5ce66c9d8fa822f36c
+file v2-bzip2.mpq 21099e5c7d9e37ec233327a236b0690914344397501de61fbfeae93811608dc2
+file v2-single.mpq a50f04254613f9c3f29b8538e421b1edb8057db5077068c4dcd11a211cdbff02
+file v3-sparse.mpq 48d78c26d745a265d6fbc4de9b28cb94851968933fff9661cee12f14b9b433fd
+file v4-zlib.mpq 5df25eb69486b9882e534696df42f4c0440fa797648a473d12e5961f0738bb49
+file v4-lzma.mpq fe55595f10cbefa790a8f16770f74a799f0d23dbbfe130e63bee0eed261cea83
+file starcraft2.mpq f9222fcc12ea84170937386feb331a9d14c2aa0711f0cf0619e6f5d0cddbddc8
+file warcraft3.w3x 7046e25c9e36f758e3b2d344c637569dcedb358c2a75b8ab29d1ae370c63a3e8
+file v4-later.mpq 3c445a0bda2ac65cb251f2fe6d63132fdacc0945fb6678b1b77f943860da9aa9
 entry godot3.6.pck 210 b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276 art/pixels.tga
 entry godot3.6.pck 5000 d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0 data/big.bin
 entry godot3.6.pck 444 6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766 sound/tone.wav
@@ -60,3 +79,58 @@ entry ace.rgss3a 444 632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c702
 entry ace.rgss3a 210 b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276 art/pixels.tga
 entry ace.rgss3a 444 6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766 sound/tone.wav
 entry ace.rgss3a 5000 d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0 data/big.bin
+entry v1-zlib.mpq 210 b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276 art/pixels.tga
+entry v1-zlib.mpq 5000 d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0 data/big.bin
+entry v1-zlib.mpq 444 6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766 sound/tone.wav
+entry v1-zlib.mpq 444 632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780 text/readme.txt
+entry v1-zlib.mpq 63 1029f4f2f97c4b35e2ee9cc1ba428922d2483283336f825e7c0445461569a9e8 (listfile)
+entry v1-pkware.mpq 210 b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276 art/pixels.tga
+entry v1-pkware.mpq 5000 d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0 data/big.bin
+entry v1-pkware.mpq 444 6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766 sound/tone.wav
+entry v1-pkware.mpq 444 632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780 text/readme.txt
+entry v1-pkware.mpq 63 1029f4f2f97c4b35e2ee9cc1ba428922d2483283336f825e7c0445461569a9e8 (listfile)
+entry v1-imploded.mpq 210 b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276 art/pixels.tga
+entry v1-imploded.mpq 5000 d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0 data/big.bin
+entry v1-imploded.mpq 444 6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766 sound/tone.wav
+entry v1-imploded.mpq 444 632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780 text/readme.txt
+entry v1-imploded.mpq 63 1029f4f2f97c4b35e2ee9cc1ba428922d2483283336f825e7c0445461569a9e8 (listfile)
+entry v1-encrypted.mpq 210 b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276 art/pixels.tga
+entry v1-encrypted.mpq 5000 d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0 data/big.bin
+entry v1-encrypted.mpq 444 6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766 sound/tone.wav
+entry v1-encrypted.mpq 444 632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780 text/readme.txt
+entry v1-encrypted.mpq 63 1029f4f2f97c4b35e2ee9cc1ba428922d2483283336f825e7c0445461569a9e8 (listfile)
+entry v1-languages.mpq 444 632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780 text/readme.txt
+entry v1-languages.mpq 210 b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276 text/readme (deDE).txt
+entry v1-languages.mpq 444 6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766 text/readme (language 0413).txt
+entry v1-languages.mpq 5000 d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0 data/big.bin
+entry v1-languages.mpq 31 4500e4c59665d616975871284008a17a9a33bbfbfbe40e2eb7b8d9074575a357 (listfile)
+entry v2-bzip2.mpq 210 b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276 art/pixels.tga
+entry v2-bzip2.mpq 5000 d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0 data/big.bin
+entry v2-bzip2.mpq 444 6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766 sound/tone.wav
+entry v2-bzip2.mpq 444 632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780 text/readme.txt
+entry v2-bzip2.mpq 63 1029f4f2f97c4b35e2ee9cc1ba428922d2483283336f825e7c0445461569a9e8 (listfile)
+entry v2-single.mpq 210 b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276 art/pixels.tga
+entry v2-single.mpq 5000 d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0 data/big.bin
+entry v2-single.mpq 444 6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766 sound/tone.wav
+entry v2-single.mpq 444 632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780 text/readme.txt
+entry v2-single.mpq 63 1029f4f2f97c4b35e2ee9cc1ba428922d2483283336f825e7c0445461569a9e8 (listfile)
+entry v3-sparse.mpq 210 b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276 art/pixels.tga
+entry v3-sparse.mpq 5000 d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0 data/big.bin
+entry v3-sparse.mpq 444 6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766 sound/tone.wav
+entry v3-sparse.mpq 444 632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780 text/readme.txt
+entry v3-sparse.mpq 63 1029f4f2f97c4b35e2ee9cc1ba428922d2483283336f825e7c0445461569a9e8 (listfile)
+entry v4-zlib.mpq 210 b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276 art/pixels.tga
+entry v4-zlib.mpq 5000 d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0 data/big.bin
+entry v4-zlib.mpq 444 6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766 sound/tone.wav
+entry v4-zlib.mpq 444 632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780 text/readme.txt
+entry v4-zlib.mpq 63 1029f4f2f97c4b35e2ee9cc1ba428922d2483283336f825e7c0445461569a9e8 (listfile)
+entry starcraft2.mpq 210 b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276 art/pixels.tga
+entry starcraft2.mpq 5000 d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0 data/big.bin
+entry starcraft2.mpq 444 6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766 sound/tone.wav
+entry starcraft2.mpq 444 632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780 text/readme.txt
+entry starcraft2.mpq 63 1029f4f2f97c4b35e2ee9cc1ba428922d2483283336f825e7c0445461569a9e8 (listfile)
+entry warcraft3.w3x 210 b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276 art/pixels.tga
+entry warcraft3.w3x 5000 d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0 data/big.bin
+entry warcraft3.w3x 444 6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766 sound/tone.wav
+entry warcraft3.w3x 444 632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780 text/readme.txt
+entry warcraft3.w3x 63 1029f4f2f97c4b35e2ee9cc1ba428922d2483283336f825e7c0445461569a9e8 (listfile)
