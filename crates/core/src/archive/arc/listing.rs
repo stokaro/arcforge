@@ -507,8 +507,11 @@ impl MemberFormat for Archive {
     }
 }
 
+/// Open the archive in `source`, which starts at `start` in its file.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn open(
     source: Arc<dyn ReadSource>,
+    start: u64,
     meter: &ReadMeter,
     policy: &FilenamePolicy,
     limits: &ArchiveLimits,
@@ -539,7 +542,9 @@ pub(super) fn open(
         contents,
         disabled: Vec::new(),
         session: Arc::new(
-            MemberSession::new(source, archive, reader.bytes_read()).with_password(password),
+            MemberSession::new(source, archive, reader.bytes_read())
+                .with_password(password)
+                .after_program(start),
         ),
     })
 }

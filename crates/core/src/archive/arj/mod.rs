@@ -9,6 +9,7 @@ use std::sync::Arc;
 use super::registry::{
     ArchivePlacement, ArchiveProvider, OpenedArchive, ProviderSource, SignatureRank,
 };
+use super::self_extracting::{self, Format};
 use super::source::{
     Beside, HostFile, ReadMeter, ReadSource, Siblings, SidecarAccess, SourceSlice, SourceWindow,
     name_of,
@@ -40,6 +41,11 @@ const POLICY: MetadataPolicy = MetadataPolicy::new(
 
 fn invalid(message: impl std::fmt::Display) -> ArchiveError {
     ArchiveError::InvalidArchive(format!("invalid ARJ archive: {message}"))
+}
+
+/// Whether `bytes`, which are after a program, are the start of an archive.
+pub(super) fn starts(bytes: &[u8]) -> bool {
+    format::start(bytes) == format::Start::Checked
 }
 
 pub(crate) struct ArjProvider;
@@ -189,7 +195,7 @@ impl ArchiveProvider for ArjProvider {
     ) -> Result<OpenedArchive, ArchiveError> {
         let name = name_of(&*source);
         listing::open(
-            source,
+            (source, 0),
             &name,
             Beside::Alone,
             meter,
@@ -213,7 +219,7 @@ impl ArchiveProvider for ArjProvider {
         progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
         listing::open(
-            source,
+            (source, 0),
             siblings.name(),
             Beside::Archive(siblings),
             meter,
@@ -228,7 +234,7 @@ impl ArchiveProvider for ArjProvider {
     fn open_with_sidecars(
         &self,
         source: ProviderSource,
-        _placement: ArchivePlacement,
+        placement: ArchivePlacement,
         sidecars: Option<&SidecarAccess>,
         policy: &FilenamePolicy,
         limits: &ArchiveLimits,
@@ -237,20 +243,31 @@ impl ArchiveProvider for ArjProvider {
         progress: &OpenProgressSink,
     ) -> Result<Option<OpenedArchive>, ArchiveError> {
         cancel.check()?;
-        let Some(access) = sidecars else {
-            return self
-                .open_with_progress(source, policy, limits, cancel, password, progress)
-                .map(Some);
-        };
         let ProviderSource { path, file, meter } = source;
         let name = path
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let (source, beside) = Beside::selected(&path, file, access)?;
-        listing::open(
-            source, &name, beside, &meter, policy, limits, cancel, password, progress,
-        )
-        .map(Some)
+        let (source, beside) = match sidecars {
+            Some(access) => Beside::selected(&path, file, access)?,
+            None => {
+                let host: Arc<dyn ReadSource> =
+                    Arc::new(HostFile::from_open(path, file, None, true)?);
+                (host, Beside::Alone)
+            }
+        };
+        let found = match placement {
+            ArchivePlacement::Whole => Some((source, 0)),
+            ArchivePlacement::AfterProgram { start } => {
+                self_extracting::archive(source, Format::Arj, start, &meter, limits, cancel)?
+            }
+        };
+        found
+            .map(|found| {
+                listing::open(
+                    found, &name, beside, &meter, policy, limits, cancel, password, progress,
+                )
+            })
+            .transpose()
     }
 }

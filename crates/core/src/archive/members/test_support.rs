@@ -236,7 +236,7 @@ pub(in crate::archive) fn change_bytes(
 }
 
 /// Every file of the repository's fixtures.
-fn fixture_files() -> Vec<PathBuf> {
+pub(in crate::archive) fn fixture_files() -> Vec<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut folders = vec![
         root.join("tests/fixtures"),

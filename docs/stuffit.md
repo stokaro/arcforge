@@ -78,6 +78,18 @@ kept or left out. Dates and comments are shown and not written.
   with a warning. An entry whose header does not match its checksum is listed
   with a warning.
 
+## Self-extracting archives
+
+A `.sea` file is a program of the classic Mac OS. Its code is in the resource
+fork, and its data fork is the archive. So it opens like a `.sit` file, on its
+own or in [BinHex or MacBinary](mac-files.md). Nothing in it is run.
+
+Three files of the time were checked, all in MacBinary: SuperClock and
+LightWayText 2.1.2, which StuffIt 1.5 to 4.5 wrote, and one of StuffIt 5. Every
+fork in them matches its checksum. They are not in the repository, as their
+license is not clear. Other programs wrote `.sea` files too: those of Compact
+Pro and DiskDoubler do not open.
+
 ## Limits
 
 - **Passwords.** Encrypted forks are listed. Opening one says that it is
@@ -86,7 +98,9 @@ kept or left out. Dates and comments are shown and not written.
   StuffIt 5 turns the password into a key, and not what the key is used for.
   `unar` reads some of these archives, but its license (LGPL) does not allow
   its code here.
-- Archives in several segments and self-extracting `.sea` programs do not open.
+- Archives in several segments do not open.
+- A self-extracting `.exe` that StuffIt for Windows wrote is not searched for
+  its archive. None was at hand.
 - StuffIt X (`.sitx`) is another format. ArcForge names it and does not open
   it. The [research](research/legacy-archives.md) says why.
 - The comment of an archive is not shown. Where it is stored is not known.

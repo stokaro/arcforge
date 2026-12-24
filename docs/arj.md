@@ -69,6 +69,14 @@ names the volumes, and for a file the volumes that it is in.
 - A preview in Quick Look or the Explorer preview pane can see only one file,
   so it shows the files of that volume and says so.
 
+## Self-extracting archives
+
+A DOS or Windows program with an ARJ archive after it opens as the archive.
+Nothing in the program is run. Info shows **Self-extracting** and **Archive
+starts at**. How the archive is found is in
+[archives after a program](zip-browser.md#archives-after-a-program). A set can
+start with a program: `name.exe`, `name.e01`, `name.e02`.
+
 ## What is not read
 
 - **Files encrypted with GOST**, which later versions of ARJ offer beside
@@ -81,13 +89,10 @@ names the volumes, and for a file the volumes that it is in.
   a version of ARJ above 11. Each is refused by name and the others are read.
 - **Chapters.** An archive with chapters opens, and a warning says that the
   files of all chapters are in one list.
-- **Self-extracting programs** with an ARJ archive inside.
 - The **security envelope** at the end of an archive is named and not
   checked. Recovery data (ARJ-PROTECT) is not used.
 
-Self-extracting programs are open work in the
-[research](research/legacy-archives.md#follow-up-work). ArcForge does not
-create or change ARJ archives.
+ArcForge does not create or change ARJ archives.
 
 ## Damage
 

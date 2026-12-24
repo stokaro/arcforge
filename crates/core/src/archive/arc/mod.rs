@@ -6,8 +6,10 @@
 
 use std::sync::Arc;
 
-use super::registry::{ArchiveProvider, OpenedArchive, ProviderSource};
-use super::source::{HostFile, ReadMeter, ReadSource, SourceSlice, SourceWindow};
+use super::provider::BudgetReader;
+use super::registry::{ArchivePlacement, ArchiveProvider, OpenedArchive, ProviderSource};
+use super::self_extracting::{self, Format};
+use super::source::{HostFile, ReadMeter, ReadSource, SidecarAccess, SourceSlice, SourceWindow};
 use super::zip_metadata::policy::EXTRACT_DEFAULT;
 use super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken,
@@ -49,6 +51,45 @@ const POLICY: MetadataPolicy = MetadataPolicy::new(
 
 fn invalid(message: impl std::fmt::Display) -> ArchiveError {
     ArchiveError::InvalidArchive(format!("invalid ARC archive: {message}"))
+}
+
+/// Where the archive ends whose first bytes are `bytes`, which are at `at`
+/// after a program, or `None` when none starts there. If the program ends
+/// there (`sure`), one file and the start of what follows are enough.
+pub(super) fn archive_end(
+    reader: &mut BudgetReader,
+    at: u64,
+    bytes: &[u8],
+    sure: bool,
+) -> Result<Option<u64>, ArchiveError> {
+    let Some(first) = format::Header::first(bytes) else {
+        return Ok(None);
+    };
+    let mut at = at.saturating_add(first.next());
+    // No more than this many headers are followed.
+    for _ in 0..1000 {
+        let left = reader.len().saturating_sub(at);
+        if left < 2 {
+            return Ok(None);
+        }
+        let mut header = [0; 32];
+        let header = &mut header[..left.min(32) as usize];
+        reader.read_at(at, header)?;
+        if !format::goes_on([header[0], header[1]]) {
+            return Ok(None);
+        }
+        if header[1] == 0 {
+            return Ok(Some(at + 2));
+        }
+        if sure {
+            break;
+        }
+        let Some(member) = format::Header::first(header) else {
+            return Ok(None);
+        };
+        at = at.saturating_add(member.next());
+    }
+    Ok(Some(at))
 }
 
 pub(crate) struct ArcProvider;
@@ -125,6 +166,35 @@ impl ArchiveProvider for ArcProvider {
 
     fn recognized_format(&self, _name: &str, _prefix: &[u8]) -> Option<String> {
         Some(FORMAT.into())
+    }
+
+    fn open_with_sidecars(
+        &self,
+        source: ProviderSource,
+        placement: ArchivePlacement,
+        _sidecars: Option<&SidecarAccess>,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<Option<OpenedArchive>, ArchiveError> {
+        let ArchivePlacement::AfterProgram { start } = placement else {
+            return self
+                .open_with_progress(source, policy, limits, cancel, password, progress)
+                .map(Some);
+        };
+        cancel.check()?;
+        let meter = source.meter.clone();
+        let host = Arc::new(HostFile::from_open(source.path, source.file, None, true)?);
+        let found = self_extracting::archive(host, Format::Arc, start, &meter, limits, cancel)?;
+        found
+            .map(|(archive, start)| {
+                listing::open(
+                    archive, start, &meter, policy, limits, cancel, password, progress,
+                )
+            })
+            .transpose()
     }
 
     fn reads_windows(&self) -> bool {
@@ -213,6 +283,6 @@ impl ArchiveProvider for ArcProvider {
         password: Option<&ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
-        listing::open(source, meter, policy, limits, cancel, password, progress)
+        listing::open(source, 0, meter, policy, limits, cancel, password, progress)
     }
 }

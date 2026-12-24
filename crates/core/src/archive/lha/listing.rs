@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 use super::{Codec, Comment, Item, Member, Session, invalid, stream};
 use crate::archive::provider::BudgetReader;
 use crate::archive::registry::{ArchiveContents, OpenedArchive};
+use crate::archive::self_extracting;
 use crate::archive::source::{ReadMeter, ReadSource};
 use crate::archive::tar::part;
 use crate::archive::views::mac::{self, macbinary};
@@ -47,8 +48,10 @@ impl Read for HeaderReader<'_> {
     }
 }
 
+/// Open the archive in `source`, which starts at `start` in its file.
 pub(super) fn open(
     source: Arc<dyn ReadSource>,
+    start: u64,
     meter: &ReadMeter,
     policy: &FilenamePolicy,
     limits: &ArchiveLimits,
@@ -86,14 +89,14 @@ pub(super) fn open(
         else {
             break;
         };
-        let start = reader.stream_position()?;
-        header_bytes += start - offset;
-        let end = start
+        let data = reader.stream_position()?;
+        header_bytes += data - offset;
+        let end = data
             .checked_add(header.compressed_size)
             .filter(|end| *end <= reader.len())
             .ok_or_else(|| invalid("member extends past the end of the source"))?;
         let mut member = Member {
-            start,
+            start: data,
             method: header.compression,
             codec: Codec::new(&header.compression)
                 .ok_or_else(|| invalid("the header names no method"))?,
@@ -173,6 +176,31 @@ pub(super) fn open(
         comment_hex: String::new(),
         warnings: unnamed.warning().into_iter().collect(),
     };
+    let mut details = self_extracting::details(start);
+    details.extend([
+        FormatDetail::new("Read with", "ArcForge (delharc)".into()),
+        FormatDetail::new(
+            "Header levels",
+            levels
+                .iter()
+                .map(u8::to_string)
+                .collect::<Vec<_>>()
+                .join(", "),
+        ),
+        FormatDetail::new(
+            "Methods",
+            methods.into_iter().collect::<Vec<_>>().join(", "),
+        ),
+        FormatDetail::new(
+            "Checked",
+            if unread {
+                "The CRC-16 of every member that ArcForge can read, when the archive opened"
+            } else {
+                "Every member's CRC-16 when the archive opened"
+            }
+            .into(),
+        ),
+    ]);
     Ok(OpenedArchive {
         format: "lha".into(),
         metadata_revision: format!("{:x}", hash.finalize()),
@@ -183,30 +211,7 @@ pub(super) fn open(
             members,
             items,
             opened_read: reader.bytes_read(),
-            details: vec![
-                FormatDetail::new("Read with", "ArcForge (delharc)".into()),
-                FormatDetail::new(
-                    "Header levels",
-                    levels
-                        .iter()
-                        .map(u8::to_string)
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                ),
-                FormatDetail::new(
-                    "Methods",
-                    methods.into_iter().collect::<Vec<_>>().join(", "),
-                ),
-                FormatDetail::new(
-                    "Checked",
-                    if unread {
-                        "The CRC-16 of every member that ArcForge can read, when the archive opened"
-                    } else {
-                        "Every member's CRC-16 when the archive opened"
-                    }
-                    .into(),
-                ),
-            ],
+            details,
         }),
     })
 }

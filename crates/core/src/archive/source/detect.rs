@@ -29,6 +29,7 @@
 //!   (including a sectionless ELF) opens a single checked payload. With
 //!   several payloads or other outer content the caller must choose.
 
+use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::Arc;
 
@@ -36,7 +37,10 @@ use serde::Serialize;
 
 use super::super::diagnosis::program_kind;
 use super::super::package::PackageFormat;
-use super::super::registry::{ProgramArchive, ProviderRegistry, SignatureRank};
+use super::super::registry::{
+    ProgramArchive, ProgramSearch, ProviderRegistry, RegisteredProvider, SignatureRank,
+};
+use super::super::self_extracting::{self, old_program};
 use super::super::{ArchiveError, ArchiveLimits, OpenProgressSink};
 use super::{ReadMeter, ReadSource, SourceCursor, TraversalBudget};
 use crate::{BuildVariant, EditionFeature};
@@ -397,7 +401,17 @@ pub(in crate::archive) fn detect_with_progress(
         interpretations.extend(zip_inside(registry, &mut cursor, length, program, budget)?);
         // A shell script can carry an installer's files as a program does.
         // It is no program for the rules about archives inside.
-        let carrier = program.or_else(|| prefix.starts_with(b"#!").then_some("a shell script"));
+        // An old program that says so only by its name or two bytes is one
+        // when nothing else is in the file.
+        let old = || {
+            interpretations
+                .is_empty()
+                .then(|| old_program(name, &prefix))
+                .flatten()
+        };
+        let carrier = program
+            .or_else(|| prefix.starts_with(b"#!").then_some("a shell script"))
+            .or_else(old);
         if let Some(kind) = carrier {
             programs(
                 registry,
@@ -651,8 +665,9 @@ fn packages(
     Ok(())
 }
 
-/// The archives providers find after a program, each by its own bounded
-/// search under the traversal's remaining limits.
+/// The archives after a program: those that providers find, each by its own
+/// bounded search under the traversal's remaining limits, and those that the
+/// one search for old formats finds.
 #[allow(clippy::too_many_arguments)]
 fn programs(
     registry: &ProviderRegistry,
@@ -662,101 +677,126 @@ fn programs(
     (budget, limits, progress): (&TraversalBudget, &ArchiveLimits, &OpenProgressSink),
     interpretations: &mut Vec<Interpretation>,
 ) -> Result<(), ArchiveError> {
-    for provider in registry.providers() {
-        if !provider.adapter.recognizes_after_program(prefix) {
-            continue;
-        }
+    let cancel = budget.cancellation();
+    let search = |locate: &dyn Fn(&File, &ArchiveLimits) -> Result<ProgramSearch, ArchiveError>| {
         let Some(host) = source.host_window() else {
-            continue;
+            return Ok(ProgramArchive::None);
         };
         let host = host?;
-        // A provider searches a whole file; a window of one is read as
-        // the file it is only when it is the whole file.
+        // The search takes a whole file; a window of one is read as the file
+        // it is only when it is the whole file.
         if host.window.start() != 0
             || host.window.len() != length
             || host.file.metadata()?.len() != length
         {
-            continue;
+            return Ok(ProgramArchive::None);
         }
         let _memory = budget.reserve_memory(PROGRAM_SCAN_MEMORY.min(length))?;
         let granted = budget.provider_limits(limits)?;
-        let found = provider.adapter.locate_after_program(
-            &host.file,
-            &granted,
-            budget.cancellation(),
-            progress,
-        );
-        let found = match found {
-            Ok(found) => found,
+        match locate(&host.file, &granted) {
+            Ok(found) => {
+                budget.charge_read(found.bytes_read)?;
+                Ok(found.archive)
+            }
             Err(error) => {
                 // The search cannot say what it read: charge all it could.
                 budget.charge_read(granted.max_read_bytes)?;
-                return Err(error);
+                Err(error)
             }
-        };
-        budget.charge_read(found.bytes_read)?;
-        let (format, label, confidence) = match found.archive {
-            ProgramArchive::Contents { format, .. } => {
-                let variant = provider
-                    .descriptor
-                    .variants
-                    .iter()
-                    .find(|v| v.id == format)
-                    .ok_or_else(|| ArchiveError::Unsupported("Unknown program contents".into()))?;
-                (
-                    variant.id.clone(),
-                    variant.label.clone(),
-                    Confidence::Contents,
-                )
-            }
-            _ => {
-                let (format, label) = provider.format_of("", &[]);
-                (format, label, Confidence::Structure)
-            }
-        };
-        let (id, offset, evidence, start) = match found.archive {
-            ProgramArchive::None => continue,
-            ProgramArchive::Contents { start, .. } => (
-                format!("{format}@{start}"),
-                start,
-                format!(
-                    "{label} header at byte {} after {kind}.",
-                    group_digits(start)
-                ),
-                Some(start),
-            ),
-            ProgramArchive::At(start) => (
-                format!("{format}@{start}"),
-                start,
-                format!(
-                    "{} archive whose headers check out at byte {} after {kind}.",
-                    label,
-                    group_digits(start)
-                ),
-                Some(start),
-            ),
-            ProgramArchive::Encrypted => (
-                format!("{format}@program"),
-                0,
-                format!(
-                    "{label} archive after {kind}; its headers are encrypted, so where it starts shows once it is opened with its password."
-                ),
-                None,
-            ),
-        };
-        interpretations.push(Interpretation {
-            id,
-            format,
-            label,
-            provider: provider.descriptor.id.clone(),
-            offset,
-            length: length.saturating_sub(offset),
-            confidence,
-            evidence,
-            route: Route::AfterProgram { start },
-        });
+        }
+    };
+    for provider in registry.providers() {
+        if provider.adapter.recognizes_after_program(prefix) {
+            let archive = search(&|file, limits| {
+                provider
+                    .adapter
+                    .locate_after_program(file, limits, cancel, progress)
+            })?;
+            interpretations.extend(after_program(provider, archive, kind, length)?);
+        }
+    }
+    if self_extracting::can_follow(prefix) {
+        let archive = search(&|file, limits| self_extracting::locate(file, limits, cancel))?;
+        let dos = self_extracting::is_dos(prefix, source.as_ref())?;
+        let kind = if dos { "a DOS program" } else { kind };
+        if let ProgramArchive::Contents { format, .. } = archive
+            && let Some(provider) = registry
+                .providers()
+                .find(|provider| provider.descriptor.variants.iter().any(|v| v.id == format))
+        {
+            interpretations.extend(after_program(provider, archive, kind, length)?);
+        }
     }
     Ok(())
+}
+
+/// How the archive that a search found after a program of `kind` opens.
+fn after_program(
+    provider: &RegisteredProvider,
+    archive: ProgramArchive,
+    kind: &str,
+    length: u64,
+) -> Result<Option<Interpretation>, ArchiveError> {
+    let (format, label, confidence) = match archive {
+        ProgramArchive::Contents { format, .. } => {
+            let variant = provider
+                .descriptor
+                .variants
+                .iter()
+                .find(|v| v.id == format)
+                .ok_or_else(|| ArchiveError::Unsupported("Unknown program contents".into()))?;
+            (
+                variant.id.clone(),
+                variant.label.clone(),
+                Confidence::Contents,
+            )
+        }
+        _ => {
+            let (format, label) = provider.format_of("", &[]);
+            (format, label, Confidence::Structure)
+        }
+    };
+    let (id, offset, evidence, start) = match archive {
+        ProgramArchive::None => return Ok(None),
+        ProgramArchive::Contents { start, .. } => (
+            format!("{format}@{start}"),
+            start,
+            format!(
+                "{label} header at byte {} after {kind}.",
+                group_digits(start)
+            ),
+            Some(start),
+        ),
+        ProgramArchive::At(start) => (
+            format!("{format}@{start}"),
+            start,
+            format!(
+                "{} archive whose headers check out at byte {} after {kind}.",
+                label,
+                group_digits(start)
+            ),
+            Some(start),
+        ),
+        ProgramArchive::Encrypted => (
+            format!("{format}@program"),
+            0,
+            format!(
+                "{label} archive after {kind}; its headers are encrypted, so where it starts shows once it is opened with its password."
+            ),
+            None,
+        ),
+    };
+    Ok(Some(Interpretation {
+        id,
+        format,
+        label,
+        provider: provider.descriptor.id.clone(),
+        offset,
+        length: length.saturating_sub(offset),
+        confidence,
+        evidence,
+        route: Route::AfterProgram { start },
+    }))
 }
 
 /// Collect distinct ZIP windows whose end records reach the end of the

@@ -22,6 +22,7 @@ use crate::archive::members::{
 };
 use crate::archive::provider::BudgetReader;
 use crate::archive::registry::{ArchiveContents, OpenedArchive};
+use crate::archive::self_extracting::{self, Format, Placed};
 use crate::archive::source::{Beside, ReadMeter, ReadSource, SetSource};
 use crate::archive::tar::part;
 use crate::archive::{
@@ -235,6 +236,19 @@ pub(super) struct Opening<'a> {
 }
 
 impl Opening<'_> {
+    /// The archive in the first volume of a set, which can be a program.
+    pub fn first(&self, source: Arc<dyn ReadSource>) -> Result<Arc<dyn ReadSource>, ArchiveError> {
+        let found = self_extracting::archive(
+            Arc::clone(&source),
+            Format::Arj,
+            None,
+            self.meter,
+            self.limits,
+            self.cancel,
+        )?;
+        Ok(found.map_or(source, |(archive, _)| archive))
+    }
+
     /// Read the headers of an archive or of one volume.
     pub fn list(&mut self, source: &Arc<dyn ReadSource>) -> Result<Listed, ArchiveError> {
         source.check_unchanged()?;
@@ -818,11 +832,11 @@ fn details(file: &File) -> Vec<FormatDetail> {
     details
 }
 
-/// Open the archive in `source`, which is named `name`, or the set that it
-/// is a volume of.
+/// Open the archive in `source`, or the set that it is a volume of. `name` is
+/// that of the file, in which the archive starts at `start`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn open(
-    source: Arc<dyn ReadSource>,
+    (source, start): Placed,
     name: &str,
     mut beside: Beside<'_>,
     meter: &ReadMeter,
@@ -903,7 +917,9 @@ pub(super) fn open(
         contents,
         disabled: Vec::new(),
         session: Arc::new(
-            MemberSession::new(source, archive, opening.bytes_read).with_password(password),
+            MemberSession::new(source, archive, opening.bytes_read)
+                .with_password(password)
+                .after_program(start),
         ),
     })
 }

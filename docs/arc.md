@@ -61,6 +61,17 @@ right.
 
 ArcForge does not create or change ARC archives.
 
+## Self-extracting archives
+
+A DOS program with an ARC archive after it opens as the archive. Nothing in
+the program is run. Info shows **Self-extracting** and **Archive starts at**.
+How the archive is found is in
+[archives after a program](zip-browser.md#archives-after-a-program).
+
+Two were checked: PKARC 3.61, whose 11 files equal what nomarch 1.4 gives for
+the archive in it, and PAK 2.51, whose 9 files use PAK's own methods and are
+named only. No self-extracting file of ARC itself was found.
+
 ## Damage
 
 - Headers have no checksum. When a header is not possible, or a file goes on

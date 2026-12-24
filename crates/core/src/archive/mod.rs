@@ -103,6 +103,7 @@ mod recovery;
 mod registry;
 mod relocation;
 mod rewrite_metadata;
+mod self_extracting;
 #[cfg_attr(arcforge_variant = "unpacker-free", path = "sevenz/absent.rs")]
 pub mod sevenz;
 pub mod source;

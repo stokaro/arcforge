@@ -83,6 +83,21 @@ shows the CRC-16 under **Packed as** and not as the checksum of a fork.
 - A path that starts with a separator loses it, with a warning. LHMelt and
   Tascal LHa write such paths.
 
+## Self-extracting archives
+
+A program with an LHA archive after it opens as the archive. Nothing in the
+program is run. ArcForge reads the programs of DOS, Windows, CP/M, the Amiga,
+the Atari ST and the X68000. Info shows **Self-extracting** and **Archive
+starts at**. How the archive is found is in
+[archives after a program](zip-browser.md#archives-after-a-program).
+
+The 15 self-extracting files among lhasa's tests open, and so do those of LHA
+2.13, LArc 3.33 and ZOO 2.10. lhasa 0.4.0 unpacks the same files, except for
+two that Explzh wrote and that it cannot open. The file in those two has the
+SHA-256 that it has in the others. The programs have no clear license, so they
+are not in the repository, and the tests put the archives of the fixtures
+after programs that are built there.
+
 ## Damage
 
 - Opening an archive decodes every file and checks its length and its CRC-16.
@@ -92,7 +107,6 @@ shows the CRC-16 under **Packed as** and not as the checksum of a fork.
 
 ## Limits
 
-- Self-extracting programs are not opened.
 - ArcForge does not create LHA archives.
 - Reading a file takes as much memory as the window of its method, at most
   512 KiB for `-lhx-`, and less than 100 KiB more.

@@ -171,7 +171,8 @@ pub(super) enum Start {
     No,
 }
 
-/// Look for a main header in the first bytes of a file.
+/// Look for a main header in the first bytes of a file, or of what is after
+/// a program.
 pub(super) fn start(prefix: &[u8]) -> Start {
     if prefix.len() < 4 + MIN_FIRST_HEADER || prefix[..2] != HEADER_ID {
         return Start::No;

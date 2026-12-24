@@ -995,11 +995,11 @@ Epic #6 row: WIM/split WIM/ESD/solid variants; Numbered raw byte splits/native Z
 
 ### LHA archive (`lha`)
 
-Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `lha-rs`. Archives of LHA, LArc, PMarc, LHARK and MacLHA. Methods `-lh2-`, `-lh3-` and unknown ones are named and not read. Self-extracting programs are not read. See [LHA archives](lha.md).
+Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `lha-rs`. Archives of LHA, LArc, PMarc, LHARK and MacLHA. Methods `-lh2-`, `-lh3-` and unknown ones are named and not read. See [LHA archives](lha.md).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
-| detect | partial |  | Member headers of LHA, LArc and PMarc at the start of the file, levels 0 through 3. PMarc and unknown methods need a matching header checksum. Self-extracting programs are not recognized. |
+| detect | partial |  | Member headers of LHA, LArc and PMarc at the start of the file, levels 0 through 3. PMarc and unknown methods need a matching header checksum. A self-extracting program opens like the archive in it. |
 | list | partial |  | LHA, LZH, LZS and PMA, read in process without a temporary copy. MS-DOS and Windows names default to code page 932, Mac names to that or Mac Roman. Other names are read as UTF-8, or else as code page 437 until another encoding is chosen. A file of MacLHA is its data fork, with a `._` item for the rest. |
 | metadata | partial |  | Original names and sizes, compression method, header level, CRC-16, comments, timestamps, Unix modes, numeric user and group IDs, link targets and Finder information when present. |
 | read_stream | partial |  | Read, preview and hash one member at a time. Check its decoded length and CRC-16 before reporting success. A file whose method is not read is listed, and the others stay usable. |
@@ -1038,11 +1038,11 @@ Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `lha-rs`. Archives of LHA, LArc, PMa
 
 ### ARJ (`arj`)
 
-Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `arj-rs`. Archives in one file or in volumes. Files encrypted with GOST, chapters and self-extracting programs are listed as open work in the [research](research/legacy-archives.md). See [ARJ archives](arj.md).
+Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `arj-rs`. Archives in one file, in volumes or after a program. Files encrypted with GOST and chapters are listed as open work in the [research](research/legacy-archives.md). See [ARJ archives](arj.md).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
-| detect | partial |  | A main header at the start of the file whose size and CRC-32 are right. Self-extracting programs are not recognized. |
+| detect | partial |  | A main header whose size and CRC-32 are right, at the start of the file or after the program of a self-extracting archive. |
 | list | partial |  | Files and folders from their headers, each compared with its CRC-32. Names have no recorded encoding, so the user can choose one. A list that ends at damage says so. The files of all chapters are in one list. |
 | metadata | partial |  | Sizes, methods, CRC-32, times, DOS attributes or Unix permissions, the host system, the version of ARJ, the volumes and the comments. Extended headers are counted and not read. |
 | read_stream | partial |  | Methods 0 to 4, one file at a time, each compared with its size and CRC-32. A text file keeps its line ends as stored. |
@@ -3162,11 +3162,11 @@ Epic #6 row: SIT/SITX/HQX/MacBinary/AppleDouble/resource forks. Provider: `mac-f
 
 ### StuffIt archive (`stuffit`)
 
-Epic #6 row: SIT/SITX/HQX/MacBinary/AppleDouble/resource forks. Provider: `stuffit-rs`. StuffIt 1.5 to 4.5 and StuffIt 5 to 7, on their own, in an envelope such as BinHex, or in another archive. Methods 5, 6 and 8, passwords, segments and self-extracting programs are not read. See [StuffIt archives](stuffit.md).
+Epic #6 row: SIT/SITX/HQX/MacBinary/AppleDouble/resource forks. Provider: `stuffit-rs`. StuffIt 1.5 to 4.5 and StuffIt 5 to 7, on their own, in an envelope such as BinHex, or in another archive. Methods 5, 6 and 8, passwords, segments and self-extracting programs for Windows are not read. See [StuffIt archives](stuffit.md).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
-| detect | partial |  | Both signatures of StuffIt 1.5 to 4.5, or the text at the start of StuffIt 5 to 7. Self-extracting programs are not recognized. |
+| detect | partial |  | Both signatures of StuffIt 1.5 to 4.5, or the text at the start of StuffIt 5 to 7. A self-extracting `.sea` file starts with them too. A program for Windows is not searched. |
 | list | partial |  | Files and folders, and a ._name item for a resource fork or Finder information. Where a header is damaged, the items before it are listed with a warning. |
 | metadata | partial |  | Type, creator, Finder flags, dates, the method and CRC-16 of the data fork, and the comment of a file in StuffIt 5. |
 | read_stream | partial |  | Read each fork on its own. A fork that is encrypted or in another method is named with the reason, and the others stay readable. |
@@ -3202,7 +3202,7 @@ Epic #6 row: ACE/classic ARC/HA. Provider: `arc-rs`. Archives of ARC, PKARC, PKP
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
-| detect | partial |  | A header at the start of the file, and the start of another one, or the end of the file, where its data ends. In a file named .arc, .ark or .pak the first header is enough. FreeArc uses .arc as well and is not taken for ARC. |
+| detect | partial |  | A header at the start of the file, and the start of another one, or the end of the file, where its data ends. In a file named .arc, .ark or .pak the first header is enough. The archive can be after the program of a self-extracting one. FreeArc uses .arc as well and is not taken for ARC. |
 | list | partial |  | Files from their headers, which have no checksum. Names have no recorded encoding, so the user can choose one. The folders of PAK and of ARC 6 are read. A list that ends at damage says so. |
 | metadata | partial |  | Sizes, methods, CRC-16, times and the comments of PKPAK and PAK. The records that ARC 6 and later add are counted and not read. |
 | read_stream | partial |  | Methods 1 to 9, one file at a time, each compared with its size and CRC-16. Methods 10 and 11 of PAK are named and not read. |
@@ -3270,6 +3270,7 @@ Files with these extensions often hold one of the formats above. ArcForge's own 
 | `7z` | cb7 | no |
 | `tar-ustar` | cbt | no |
 | `arc` | arc, ark | no |
+| `stuffit` | sea | no |
 | `vpk` | vpk | no |
 | `bsp` | bsp | no |
 | `freespace-vp` | vp | no |

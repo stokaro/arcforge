@@ -3929,7 +3929,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Detect,
                 S::Partial,
                 LHA_PROVIDER,
-                "Member headers of LHA, LArc and PMarc at the start of the file, levels 0 through 3. PMarc and unknown methods need a matching header checksum. Self-extracting programs are not recognized.",
+                "Member headers of LHA, LArc and PMarc at the start of the file, levels 0 through 3. PMarc and unknown methods need a matching header checksum. A self-extracting program opens like the archive in it.",
             ),
             offered(
                 O::List,
@@ -4006,7 +4006,7 @@ pub const RECORDS: &[FormatRecord] = &[
             package_codec("pm2", "PMarc 2, with an 8 KiB window, decoded by delharc."),
         ],
         pending: &[],
-        boundary: "Archives of LHA, LArc, PMarc, LHARK and MacLHA. Methods `-lh2-`, `-lh3-` and unknown ones are named and not read. Self-extracting programs are not read. See [LHA archives](lha.md).",
+        boundary: "Archives of LHA, LArc, PMarc, LHARK and MacLHA. Methods `-lh2-`, `-lh3-` and unknown ones are named and not read. See [LHA archives](lha.md).",
     },
     FormatRecord {
         id: "arj",
@@ -4021,7 +4021,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Detect,
                 S::Partial,
                 ARJ_PROVIDER,
-                "A main header at the start of the file whose size and CRC-32 are right. Self-extracting programs are not recognized.",
+                "A main header whose size and CRC-32 are right, at the start of the file or after the program of a self-extracting archive.",
             ),
             offered(
                 O::List,
@@ -4067,7 +4067,7 @@ pub const RECORDS: &[FormatRecord] = &[
             package_codec("arj4", "Method 4, without Huffman codes."),
         ],
         pending: &[],
-        boundary: "Archives in one file or in volumes. Files encrypted with GOST, chapters and self-extracting programs are listed as open work in the [research](research/legacy-archives.md). See [ARJ archives](arj.md).",
+        boundary: "Archives in one file, in volumes or after a program. Files encrypted with GOST and chapters are listed as open work in the [research](research/legacy-archives.md). See [ARJ archives](arj.md).",
     },
     FormatRecord {
         id: "chm",
@@ -6525,7 +6525,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Detect,
                 S::Partial,
                 STUFFIT_PROVIDER,
-                "Both signatures of StuffIt 1.5 to 4.5, or the text at the start of StuffIt 5 to 7. Self-extracting programs are not recognized.",
+                "Both signatures of StuffIt 1.5 to 4.5, or the text at the start of StuffIt 5 to 7. A self-extracting `.sea` file starts with them too. A program for Windows is not searched.",
             ),
             offered(
                 O::List,
@@ -6622,7 +6622,7 @@ pub const RECORDS: &[FormatRecord] = &[
             package_codec("Arsenic", "Method 15, in blocks of up to 16 MiB."),
         ],
         pending: &[],
-        boundary: "StuffIt 1.5 to 4.5 and StuffIt 5 to 7, on their own, in an envelope such as BinHex, or in another archive. Methods 5, 6 and 8, passwords, segments and self-extracting programs are not read. See [StuffIt archives](stuffit.md).",
+        boundary: "StuffIt 1.5 to 4.5 and StuffIt 5 to 7, on their own, in an envelope such as BinHex, or in another archive. Methods 5, 6 and 8, passwords, segments and self-extracting programs for Windows are not read. See [StuffIt archives](stuffit.md).",
     },
     pending(
         "stuffit-x",
@@ -6653,7 +6653,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Detect,
                 S::Partial,
                 ARC_PROVIDER,
-                "A header at the start of the file, and the start of another one, or the end of the file, where its data ends. In a file named .arc, .ark or .pak the first header is enough. FreeArc uses .arc as well and is not taken for ARC.",
+                "A header at the start of the file, and the start of another one, or the end of the file, where its data ends. In a file named .arc, .ark or .pak the first header is enough. The archive can be after the program of a self-extracting one. FreeArc uses .arc as well and is not taken for ARC.",
             ),
             offered(
                 O::List,
@@ -6850,6 +6850,7 @@ pub(super) const SHARED_EXTENSIONS: &[(&str, &[&str])] = &[
     ("7z", &["cb7"]),
     ("tar-ustar", &["cbt"]),
     ("arc", &["arc", "ark"]),
+    ("stuffit", &["sea"]),
     ("vpk", &["vpk"]),
     ("bsp", &["bsp"]),
     ("freespace-vp", &["vp"]),

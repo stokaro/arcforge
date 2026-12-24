@@ -211,10 +211,12 @@ impl Names {
     }
 }
 
+type Volume = (Listed, Arc<dyn ReadSource>);
+
 /// The volumes of a set that were read, by their numbers.
 pub(super) struct Set {
     names: Names,
-    volumes: BTreeMap<u32, (Listed, Arc<dyn ReadSource>)>,
+    volumes: BTreeMap<u32, Volume>,
     /// The error that asks for the first volume that is missing.
     missing: Option<ArchiveError>,
 }
@@ -305,14 +307,13 @@ impl Set {
         Ok(())
     }
 
-    #[allow(clippy::type_complexity)]
     fn try_load(
         &mut self,
         number: u32,
         found: &BTreeSet<u32>,
         beside: &mut Beside<'_>,
         opening: &mut Opening<'_>,
-    ) -> Result<Result<(Listed, Arc<dyn ReadSource>), Problem>, ArchiveError> {
+    ) -> Result<Result<Volume, Problem>, ArchiveError> {
         // Only the first missing volume is looked for by its name, to say
         // where it was not found.
         if !found.contains(&number) && self.missing.is_some() {
@@ -331,6 +332,11 @@ impl Set {
                 return Ok(Err(Problem::Refused(reason)));
             }
             Err(error) => return Err(error),
+        };
+        let source = if number == 0 && self.names.set.program {
+            opening.first(source)?
+        } else {
+            source
         };
         let listed = match opening.list(&source) {
             Ok(listed) => listed,

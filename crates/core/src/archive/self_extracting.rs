@@ -1,0 +1,318 @@
+//! Archives of old formats after the program that unpacks them (#1051).
+//!
+//! The headers of a DOS, Windows or Linux program say where it ends, and the
+//! archive starts there or a few bytes later. Old programs without such
+//! headers are short, so their first 64 KiB are searched. Nothing is run.
+//!
+//! One search serves every format, so that an archive inside the first one
+//! is never taken for it.
+
+use std::fs::File;
+use std::sync::Arc;
+
+use super::provider::BudgetReader;
+use super::registry::{ProgramArchive, ProgramSearch};
+use super::source::{ReadMeter, ReadSource, SourceSlice, SourceWindow, group_digits};
+use super::views::pe_offset;
+use super::{ArchiveError, ArchiveLimits, CancellationToken, FormatDetail, arc, arj, lha, program};
+
+/// How far after a program its archive can start. ARJ puts 2 or 8 bytes of
+/// its own between them, and Explzh up to 996.
+const GAP: u64 = 4 * 1024;
+/// How much of a program without a known end is searched.
+const SEARCHED: u64 = 64 * 1024;
+/// What can follow the end of an archive, from programs that sent or stored
+/// files in blocks.
+const PADDING: u64 = 512;
+/// The longest header that a check of a start needs in memory.
+const HEADER: usize = 4 * 1024;
+
+#[cfg(test)]
+mod tests;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Format {
+    Arj,
+    Lha,
+    Arc,
+}
+
+/// Programs that say what they are and have no place for an archive in their
+/// headers.
+const OLD_PROGRAMS: [(&[u8], &str); 3] = [
+    (b"\0\0\x03\xf3", "an Amiga program"),
+    (b"HU\0", "an X68000 program"),
+    (b"\x60\x1a", "an Atari program"),
+];
+
+/// What a file with these first bytes is, when it can be an old program that
+/// nothing else recognizes. A `.COM` file is the bare code, so only its name
+/// and the jump over its data tell. DOS also starts one that is named `.EXE`.
+pub(super) fn old_program(name: &str, prefix: &[u8]) -> Option<&'static str> {
+    let com = || {
+        let extension = name.rsplit_once('.').map(|(_, extension)| extension)?;
+        if !["com", "exe"]
+            .iter()
+            .any(|known| extension.eq_ignore_ascii_case(known))
+        {
+            return None;
+        }
+        match prefix.first()? {
+            0xeb | 0xe9 => Some("a DOS program"),
+            _ => (prefix.get(2..7) == Some(b"-pms-")).then_some("a CP/M program"),
+        }
+    };
+    OLD_PROGRAMS
+        .iter()
+        .find(|(signature, _)| prefix.starts_with(signature))
+        .map(|&(_, kind)| kind)
+        .or_else(com)
+}
+
+/// Whether the program that starts with `prefix` is one of DOS, without a part
+/// for Windows or OS/2. In an old one, code is where the place of that part
+/// would be.
+pub(super) fn is_dos(prefix: &[u8], source: &dyn ReadSource) -> Result<bool, ArchiveError> {
+    let mut header = [0; 2];
+    let read = match pe_offset(prefix) {
+        Some(offset) if offset < source.len() => source.read_at(offset, &mut header)?,
+        _ => 0,
+    };
+    let other = [b"PE", b"NE", b"LE", b"LX"].contains(&&header);
+    Ok(prefix.starts_with(b"MZ") && !(read == 2 && other))
+}
+
+/// Whether [`find`] looks into a file that starts with `prefix`.
+pub(super) fn can_follow(prefix: &[u8]) -> bool {
+    prefix.starts_with(b"MZ")
+        || prefix.starts_with(b"\x7fELF")
+        || old_program("a.com", prefix).is_some()
+}
+
+/// The archive that starts at `at`, whose first bytes are `bytes`, and where
+/// it ends. `sure` says that the program ends there, so one file is enough;
+/// anywhere else the headers must lead to the end.
+fn format(
+    reader: &mut BudgetReader,
+    at: u64,
+    bytes: &[u8],
+    sure: bool,
+) -> Result<Option<(Format, u64)>, ArchiveError> {
+    if arj::starts(bytes) {
+        return Ok(Some((Format::Arj, reader.len())));
+    }
+    if let Some(end) = lha::archive_end(reader, at, bytes, sure)? {
+        return Ok(Some((Format::Lha, end)));
+    }
+    let end = arc::archive_end(reader, at, bytes, sure)?;
+    Ok(end.map(|end| (Format::Arc, end)))
+}
+
+/// Whether an archive of a format that has a search of its own starts here.
+fn is_other(bytes: &[u8]) -> bool {
+    [
+        &b"PK\x03\x04"[..],
+        b"PK\x07\x08",
+        b"Rar!\x1a\x07",
+        b"RE\x7e\x5e",
+        b"7z\xbc\xaf\x27\x1c",
+        b"MSCF",
+    ]
+    .iter()
+    .any(|signature| bytes.starts_with(signature))
+}
+
+/// The end of a DOS program as its header gives it, in pages of 512 bytes.
+fn dos_end(header: &[u8]) -> Option<u64> {
+    let word = |at: usize| {
+        Some(u64::from(u16::from_le_bytes([
+            *header.get(at)?,
+            *header.get(at + 1)?,
+        ])))
+    };
+    let (last, pages) = (word(2)?, word(4)?);
+    let unused = if last == 0 {
+        0
+    } else {
+        512_u64.checked_sub(last)?
+    };
+    (pages * 512).checked_sub(unused).filter(|&end| end >= 28)
+}
+
+/// The end of a Linux program without debug data is that of the table of its
+/// sections.
+fn elf_end(header: &[u8]) -> Option<u64> {
+    let bytes = |at: usize, count: usize| {
+        let bytes = header.get(at..at + count)?;
+        Some(
+            bytes
+                .iter()
+                .rev()
+                .fold(0_u64, |value, &byte| value << 8 | u64::from(byte)),
+        )
+    };
+    // The class, and the order of the bytes.
+    let (table, size) = match header.get(4..6)? {
+        [1, 1] => (bytes(0x20, 4)?, 0x2e),
+        [2, 1] => (bytes(0x28, 8)?, 0x3a),
+        _ => return None,
+    };
+    table.checked_add(bytes(size, 2)? * bytes(size + 2, 2)?)
+}
+
+/// Where an archive can start: from the first place to the second, and the
+/// end of the program when it is known.
+type Place = (u64, u64, Option<u64>);
+
+/// The places where the archive after this program can start.
+fn places(reader: &mut BudgetReader) -> Result<Vec<Place>, ArchiveError> {
+    let length = reader.len();
+    let mut header = [0; 64];
+    let count = usize::try_from(length).map_or(64, |length| length.min(64));
+    reader.read_at(0, &mut header[..count])?;
+    let header = &header[..count];
+    let after = |end: u64| (end, end.saturating_add(GAP), Some(end));
+    let mut places = Vec::new();
+    if header.starts_with(b"MZ") {
+        if let Some(span) = program::after(reader)? {
+            // The end of a 16-bit program is rounded up.
+            let (start, end, sure) = after(span.start);
+            places.push((start.saturating_sub(span.unit - 1), end, sure));
+        }
+        // A program with a Windows part has its DOS part in front, and some
+        // count both in the header of the first.
+        places.extend(dos_end(header).map(|end| match pe_offset(header) {
+            Some(offset) if offset < length => (end, end + 1, Some(end)),
+            _ => after(end),
+        }));
+    } else if header.starts_with(b"\x7fELF") {
+        places.extend(elf_end(header).map(after));
+    } else if old_program("a.com", header).is_some() {
+        places.push((0, SEARCHED, None));
+    }
+    Ok(places)
+}
+
+/// The first archive that starts between `start` and `end`. `program_end` is
+/// where the program ends, when that is known.
+fn search(
+    reader: &mut BudgetReader,
+    (start, end, program_end): Place,
+) -> Result<Option<(Format, u64)>, ArchiveError> {
+    let length = reader.len();
+    let end = end.min(length);
+    if start >= end {
+        return Ok(None);
+    }
+    let held = usize::try_from(end - start).expect("at most 64 KiB") + HEADER;
+    let mut bytes = vec![0; held.min(usize::try_from(length - start).unwrap_or(held))];
+    reader.read_at(start, &mut bytes)?;
+    // An Amiga program holds its help text as an archive of its own. So where
+    // the end of the program is not known, an archive that goes to the end of
+    // the file comes first.
+    let mut inside = None;
+    let mut damaged = None;
+    let mut at = start;
+    while at < end {
+        let bytes = &bytes[(at - start) as usize..];
+        if let Some((format, after)) = format(reader, at, bytes, program_end == Some(at))? {
+            // An archive is not opened from its second file on: that would
+            // hide that the header of the first one is damaged.
+            let first = match damaged {
+                Some((damaged, next)) if next == at && format == Format::Lha => damaged,
+                _ => at,
+            };
+            if program_end.is_some() || length.saturating_sub(after) <= PADDING {
+                return Ok(Some((format, first)));
+            }
+            inside.get_or_insert((format, first));
+            at = after;
+        } else if is_other(bytes) {
+            break;
+        } else {
+            if let Some(next) = lha::after_damaged(bytes) {
+                damaged = Some((at, at.saturating_add(next)));
+            }
+            at += 1;
+        }
+    }
+    Ok(inside)
+}
+
+/// The archive after the program that `reader` starts with, and where it
+/// starts.
+fn find(reader: &mut BudgetReader) -> Result<Option<(Format, u64)>, ArchiveError> {
+    for place in places(reader)? {
+        let found = search(reader, place)?;
+        if found.is_some() {
+            return Ok(found);
+        }
+    }
+    Ok(None)
+}
+
+/// The search for detection, which serves all the formats at once.
+pub(super) fn locate(
+    file: &File,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+) -> Result<ProgramSearch, ArchiveError> {
+    let window = SourceWindow::whole(file.metadata()?.len());
+    let mut reader = BudgetReader::windowed(file.try_clone()?, window, None, limits, cancel);
+    let found = find(&mut reader)?;
+    Ok(ProgramSearch {
+        bytes_read: reader.bytes_read(),
+        archive: found.map_or(ProgramArchive::None, |(format, start)| {
+            let format = match format {
+                Format::Arj => arj::FORMAT,
+                Format::Lha => lha::FORMAT,
+                Format::Arc => arc::FORMAT,
+            };
+            ProgramArchive::Contents { format, start }
+        }),
+    })
+}
+
+/// An archive, and where it starts in its file.
+pub(super) type Placed = (Arc<dyn ReadSource>, u64);
+
+/// The archive of `format` after the program in `source`, and where it
+/// starts: at `start` when detection found it, or else after a search.
+pub(super) fn archive(
+    source: Arc<dyn ReadSource>,
+    format: Format,
+    start: Option<u64>,
+    meter: &ReadMeter,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+) -> Result<Option<Placed>, ArchiveError> {
+    let start = match start {
+        Some(start) => start,
+        None => {
+            let source = Arc::clone(&source);
+            let meter = Some(meter.clone());
+            let mut reader = BudgetReader::over_source(source, meter, limits, cancel);
+            match find(&mut reader)? {
+                Some((found, start)) if found == format => start,
+                _ => return Ok(None),
+            }
+        }
+    };
+    let length = source
+        .len()
+        .checked_sub(start)
+        .ok_or(ArchiveError::SourceChanged)?;
+    let slice = SourceSlice::new(source, start, length)?;
+    Ok(Some((Arc::new(slice), start)))
+}
+
+/// What Info shows for an archive that starts at `start` in its file.
+pub(super) fn details(start: u64) -> Vec<FormatDetail> {
+    if start == 0 {
+        return Vec::new();
+    }
+    vec![
+        FormatDetail::new("Self-extracting", "Yes".into()),
+        FormatDetail::new("Archive starts at", format!("byte {}", group_digits(start))),
+    ]
+}

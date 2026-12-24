@@ -561,6 +561,23 @@ CRCs. The program stays the file's default view; the archive is an Open As
 choice (`--open-as 7z@OFFSET`), read-only, and Info shows **Self-extracting**
 and **Archive starts at** ([7z archives](sevenz.md#self-extracting-archives-for-windows)).
 
+<a id="archives-after-a-program"></a>
+A program can carry an [ARJ](arj.md), [LHA](lha.md) or [ARC](arc.md) archive.
+It opens as the archive, and the view of a Windows program stays under **Open
+As**. One search serves the three formats, and it runs nothing:
+
+- The headers of a DOS, Windows or Linux program say where it ends. The
+  archive has to start there or in the 4 KiB after it.
+- Programs of CP/M, the Amiga, the Atari ST and the X68000, and DOS programs
+  without a header, do not say it. Their first 64 KiB are searched, and only
+  if nothing else in the file is recognized. A DOS or CP/M program without a
+  header also needs a name that ends in `.com` or `.exe`.
+- ARJ counts when the CRC-32 of its main header is right. LHA and ARC count
+  when one header leads to the next. Where the program does not end right
+  before the archive, the headers must lead to the end of the archive.
+- When a ZIP, 7z, RAR or CAB archive starts first, the search ends. An old
+  archive stored in it is not taken for the one after the program.
+
 <a id="open-as"></a>
 **Open as ZIP** and **Open as RAR** open the file as that interpretation, as the CLI's `--open-as` does (see [Archives inside files](#archives-inside-files)). The alert has one button per interpretation and names each in its text with its byte offset; two of the same format also carry the offset in the button (**Open as ZIP at Byte 4,096**; sentence case on Windows). The Windows task dialog, ArcForge's GTK alert and zenity show any number of buttons; on KDE the alert comes from the GTK helper, since kdialog has room for two and no technical detail. On macOS the alert is ArcForge's own NSAlert sheet, which shows any number of buttons. An image with an archive appended also offers **Open in Default App**, which opens it in the image's application. The archive opens read-only, and the Info tab shows **Opened as**, **Can also open as** and, for an archive inside another, **Inside** with the nesting path, followed by the reason saving is off. A program with exactly one ZIP archive after it opens without the question, read-only, with the same rows; a self-extracting RAR opens as before.
 

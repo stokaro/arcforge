@@ -200,10 +200,12 @@ fn an_archive_opens_from_an_envelope_and_from_other_archives() {
         );
     }
 
-    // A MacBinary header of version II, and the archive after it.
+    // A MacBinary header of version II, and the archive after it. The type
+    // and the creator are those of a self-extracting file (#1051).
     let mut binary = [0_u8; 128];
     binary[1] = 5;
-    binary[2..7].copy_from_slice(b"a.sit");
+    binary[2..7].copy_from_slice(b"a.sea");
+    binary[65..73].copy_from_slice(b"APPLaust");
     binary[83..87].copy_from_slice(&(classic.len() as u32).to_be_bytes());
     binary[122..124].copy_from_slice(&[129, 129]);
     let sum = binary[..124].iter().fold(0_u16, |mut crc, &byte| {
@@ -219,7 +221,7 @@ fn an_archive_opens_from_an_envelope_and_from_other_archives() {
     // The StuffIt archives in the other archives open from a checked copy.
     let length = classic.len() as u64;
     for (name, bytes, copied) in [
-        ("a.sit.bin", binary, 0),
+        ("a.sea.bin", binary, 0),
         ("a.zip", zip(&[("a.sit", &classic)]), length),
         (
             "outer.sit",

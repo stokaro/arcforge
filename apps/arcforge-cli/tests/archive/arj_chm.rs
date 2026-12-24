@@ -146,6 +146,47 @@ fn arj_and_arc_files_with_a_password_need_the_right_one() {
 }
 
 /// A set (#1050) opens from any of its volumes, and a missing one is named.
+/// The archive in a self-extracting file (#1051) opens by itself, and the
+/// view of the program with `--open-as`.
+#[test]
+fn an_old_archive_after_a_program_opens_without_running_it() {
+    let folder = Fixture::new();
+    // A DOS program of 600 bytes.
+    let mut program = vec![0x90_u8; 600];
+    program[..6].copy_from_slice(b"MZ\x58\0\x02\0");
+    for (fixture, format) in [
+        ("arj/method1.arj", "ARJ"),
+        ("arc/crunched.arc", "ARC"),
+        ("lhasa-lha/lh1.lzh", "LHA"),
+    ] {
+        let (kind, name) = fixture.split_once('/').unwrap();
+        let archive = old_fixture(kind, name);
+        let path = folder.0.join(format!("{format}.EXE"));
+        fs::write(
+            &path,
+            [program.clone(), fs::read(&archive).unwrap()].concat(),
+        )
+        .unwrap();
+        let info = cli("info", &path, &[]);
+        assert!(info.status.success(), "{fixture}");
+        let text = String::from_utf8_lossy(&info.stdout);
+        assert!(text.contains(&format!("Format: {format}")), "{text}");
+        assert!(text.contains("Archive starts at: byte 600"), "{text}");
+        let (whole, alone) = (folder.0.join(kind), folder.0.join(format!("{kind}-alone")));
+        success(extract(&path, &whole, &[]));
+        success(extract(&archive, &alone, &[]));
+        for item in fs::read_dir(&alone).unwrap() {
+            let item = item.unwrap();
+            assert_eq!(
+                fs::read(whole.join(item.file_name())).unwrap(),
+                fs::read(item.path()).unwrap(),
+                "{fixture}"
+            );
+        }
+        assert!(cli("test", &path, &[]).status.success(), "{fixture}");
+    }
+}
+
 #[test]
 fn arj_volumes_open_as_one_archive() {
     let names = ["parts.arj", "parts.a01", "parts.a02"];

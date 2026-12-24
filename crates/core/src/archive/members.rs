@@ -21,6 +21,7 @@ use std::time::Instant;
 use super::derived::Output;
 use super::provider::BudgetReader;
 use super::registry::{ArchiveSession, EntryAccess};
+use super::self_extracting;
 use super::source::{Parts, ReadSource, SourceWindow};
 use super::{
     ArchiveEntry, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveStream, CancellationToken,
@@ -210,6 +211,8 @@ pub(in crate::archive) struct MemberSession<F> {
     format: F,
     opened_read: u64,
     keys: Keys,
+    /// Where the archive starts in its file.
+    start: u64,
 }
 
 /// Counts what is decoded and gives nothing out.
@@ -246,7 +249,15 @@ impl<F: MemberFormat> MemberSession<F> {
             format,
             opened_read,
             keys: Keys::default(),
+            start: 0,
         }
+    }
+
+    /// The archive starts at `start` in its file, after a program when that
+    /// is not 0.
+    pub fn after_program(mut self, start: u64) -> Self {
+        self.start = start;
+        self
     }
 
     /// Take the password that the user gave with the archive.
@@ -394,6 +405,10 @@ impl Decoded for Preview<'_> {
 impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
     fn metadata_properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
         let mut properties = self.format.properties(entry);
+        if entry.is_none() {
+            let details = self_extracting::details(self.start);
+            properties.format_details.splice(0..0, details);
+        }
         if entry.is_none()
             && let Some(summary) = self.keys.status().summary(false)
         {
@@ -543,9 +558,16 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
             return Ok(None);
         };
         // An archive after a program is only found in a file of its own.
-        let mut start = [0; 2];
+        let mut start = [0; 16];
         let read = self.source.read_at(window.start(), &mut start)?;
-        let program = start[..read] == *b"MZ";
+        let start = &start[..read];
+        let named = || {
+            let entry = self.format.entry(id, &FilenamePolicy::default());
+            entry.is_some_and(|entry| {
+                self_extracting::old_program(&entry.name.display, start).is_some()
+            })
+        };
+        let program = start.starts_with(b"MZ") || named();
         Ok(Some(window).filter(|window| !program && window.len() < self.source.len()))
     }
 
