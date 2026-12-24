@@ -586,8 +586,8 @@ pub struct PreviewHostRecord {
     /// Planned until the adapter ships; verified needs native evidence on
     /// every target.
     pub status: SupportStatus,
-    /// The format records whose listing the host declares and was verified
-    /// in it. Empty while planned.
+    /// The format records whose listing the host declares to the system.
+    /// Empty while planned.
     #[serde(skip_serializing_if = "<[&str]>::is_empty")]
     pub formats: &'static [&'static str],
     /// Required for a verified host.
@@ -1718,7 +1718,7 @@ pub(crate) fn render_markdown_with(stale: &dyn Fn(&Evidence) -> bool) -> String 
     );
     let _ = writeln!(
         out,
-        "\n## Native preview hosts\n\nExtensions of the system file browser that show an archive's hierarchy in its preview surface (#13). The [native preview hosts decision](decisions/native-preview-hosts.md) records their sources, budgets and isolation. A host lists only the formats named here once it ships; payload previews and navigating into an archive as a folder (#644) are separate capabilities.\n\n| Host | Status | Source | Targets | Formats | Issues | Boundary |\n| --- | --- | --- | --- | --- | --- | --- |"
+        "\n## Native preview hosts\n\nExtensions of the system file browser that show an archive's hierarchy in its preview surface (#13). The [native preview hosts decision](decisions/native-preview-hosts.md) records their sources, budgets and isolation. [What has been checked](verification/native-previews.md) names the systems and formats that ran. A host lists only the formats named here; payload previews and navigating into an archive as a folder (#644) are separate capabilities.\n\n| Host | Status | Source | Targets | Formats | Issues | Boundary |\n| --- | --- | --- | --- | --- | --- | --- |"
     );
     for host in PREVIEW_HOSTS {
         let _ = writeln!(

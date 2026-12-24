@@ -231,20 +231,20 @@ fn publish(
     // One damaged snapshot does not hide the others.
     let piece = match snapshot.superblock(ix, c, live) {
         Ok(past) => match past.refusal {
-            Some(reason) => Err(reason),
+            Some(reason) => Err((reason, false)),
             None => Ok(Piece::Disk(Arc::new(image_of(
                 ix, c, newest, live, snapshot,
             )?))),
         },
-        Err(ArchiveError::InvalidArchive(reason) | ArchiveError::Unsupported(reason)) => {
-            Err(reason)
-        }
+        Err(ArchiveError::InvalidArchive(reason)) => Err((reason, true)),
+        Err(ArchiveError::Unsupported(reason)) => Err((reason, false)),
         Err(error) => return Err(error),
     };
     let size = c.image.len;
-    let piece = piece.unwrap_or_else(|reason| Piece::NotRead {
+    let piece = piece.unwrap_or_else(|(reason, damaged)| Piece::NotRead {
         reason,
         size: Some(size),
+        damaged,
     });
     let details = vec![
         FormatDetail::new("Volume", live.name.clone()),

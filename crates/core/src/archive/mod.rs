@@ -161,6 +161,7 @@ pub use listing::*;
 pub use mc_tree::McArchiveTree;
 pub use memory::{DecoderMemory, MemoryLimit};
 pub use metadata_policy::*;
+use names::Quoted;
 pub use names::*;
 pub use open_progress::{OpenEstimate, OpenPhase, OpenProgress, OpenProgressSink, TimeLeft};
 pub use password::{
@@ -1252,8 +1253,9 @@ impl fmt::Display for ArchiveError {
             }
             Self::PathCollision { path, entries } => write!(
                 f,
-                "{} archive entries map to the same output path {path:?}",
-                entries.len()
+                "{} archive entries map to the same output path {}",
+                entries.len(),
+                Quoted(path)
             ),
             Self::FilterTakesNothing => {
                 f.write_str("the filter takes none of these entries, so nothing was extracted")
@@ -1265,13 +1267,13 @@ impl fmt::Display for ArchiveError {
                 write!(f, "invalid destination: {message}")
             }
             Self::DestinationExists(path) => {
-                write!(f, "destination already exists: {path:?}")
+                write!(f, "destination already exists: {}", Quoted(path))
             }
             Self::DestinationChanged => f.write_str("destination changed during the operation"),
             Self::OutputConflicts { count, paths } => {
                 let named = paths
                     .iter()
-                    .map(|path| format!("{path:?}"))
+                    .map(|path| Quoted(path).to_string())
                     .collect::<Vec<_>>()
                     .join(", ");
                 let more = count.saturating_sub(paths.len() as u64);
@@ -1282,10 +1284,10 @@ impl fmt::Display for ArchiveError {
                 }
             }
             Self::DestinationNotWritable { path, reason } => {
-                write!(f, "cannot replace {path:?}: {reason}")
+                write!(f, "cannot replace {}: {reason}", Quoted(path))
             }
             Self::FolderNotGranted { folder, .. } => {
-                write!(f, "macOS has not allowed ArcForge to use the folder {folder:?}")
+                write!(f, "macOS has not allowed ArcForge to use the folder {}", Quoted(folder))
             }
             Self::InsufficientSpace {
                 available,
@@ -1358,7 +1360,7 @@ impl fmt::Display for ArchiveError {
                 "volumes of {volume_size} bytes cannot hold a volume's headers and the header of a file to add; choose a larger volume size"
             ),
             Self::InputUnavailable { path, reason } => {
-                write!(f, "{path:?} {reason}; nothing was saved")
+                write!(f, "{} {reason}; nothing was saved", Quoted(path))
             }
             Self::InterpretationRequired {
                 interpretations,
@@ -1383,7 +1385,7 @@ impl fmt::Display for ArchiveError {
                 searched,
                 ..
             } => {
-                write!(f, "the archive needs its {kind} {reference:?}, which is missing")?;
+                write!(f, "the archive needs its {kind} {}, which is missing", Quoted(reference))?;
                 if !searched.is_empty() {
                     write!(f, " from {}", searched.join(", "))?;
                 }
@@ -1394,13 +1396,14 @@ impl fmt::Display for ArchiveError {
                 reference,
                 reason,
                 ..
-            } => write!(f, "the archive's {kind} {reference:?} was refused: {reason}"),
+            } => write!(f, "the archive's {kind} {} was refused: {reason}", Quoted(reference)),
             Self::SaveNotPublished {
                 reason,
                 recovery_path,
             } => write!(
                 f,
-                "the verified archive was not published ({reason}); it was kept at {recovery_path:?}"
+                "the verified archive was not published ({reason}); it was kept at {}",
+                Quoted(recovery_path)
             ),
             Self::CreateBatchIncomplete {
                 published,
@@ -1422,7 +1425,7 @@ impl fmt::Display for ArchiveError {
                 };
                 write!(f, "saved {} {kind} {label} before stopping. ", published.len())?;
                 match cause.as_ref() {
-                    Self::InputUnavailable { path, reason } => write!(f, "{path:?} {reason}.")?,
+                    Self::InputUnavailable { path, reason } => write!(f, "{} {reason}.", Quoted(path))?,
                     cause => write!(f, "{cause}.")?,
                 }
                 if !destination_verified {
@@ -1430,7 +1433,7 @@ impl fmt::Display for ArchiveError {
                 }
                 f.write_str(" Paths at the time of saving:")?;
                 for report in published {
-                    write!(f, "\n  {:?}", report.destination)?;
+                    write!(f, "\n  {}", Quoted(&report.destination))?;
                     for warning in &report.post_commit_warnings {
                         write!(f, "\n    {warning}")?;
                     }

@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use arcforge_core::archive::{ArchiveError, escape_display};
+use arcforge_core::archive::{ArchiveError, escape_display, escape_message};
 
 /// Escape controls and invalid native units without doubling Windows path
 /// separators. Unix backslashes remain escaped because they belong to names.
@@ -51,7 +51,7 @@ pub(super) fn archive_error(error: &ArchiveError) -> String {
             escape_display(reason),
             display(Path::new(recovery_path)),
         ),
-        _ => escape_display(&error.to_string()),
+        _ => escape_message(&error.to_string()),
     }
 }
 
@@ -204,7 +204,11 @@ mod tests {
         };
         assert_eq!(
             archive_error(&archive_error_value),
-            escape_display(&archive_error_value.to_string())
+            if cfg!(windows) {
+                r#"2 archive entries map to the same output path "member\name\n.txt""#
+            } else {
+                r#"2 archive entries map to the same output path "member\\name\n.txt""#
+            }
         );
     }
 

@@ -32,6 +32,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `disk-images-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6` | all six release targets | registered: checked disk signatures and an explicit raw disk view |
 | `object-views-rs` | 0.2.0-dev | native Rust | bundled | `arcforge-lzma-rust2 0.26.0+arcforge` (std, xz) | all six release targets | registered: object headers, game resource directories, Intel HEX lines and UEFI file or volume headers, or explicit PDF attachments |
 | `mail-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `encoding_rs 0.8.44`, `jiff 1.0.3` | all six release targets | registered: a mail header block, a mailbox From line, the TNEF signature, or a .eml, .mht or .mbox name |
+| `mac-files-rs` | 0.2.0-dev | native Rust | bundled | `jiff 1.0.3` | all six release targets | registered: the BinHex line, the AppleSingle or AppleDouble signature, a MacBinary header, or a .hqx name |
 | `compound-rs` | 0.2.0-dev | native Rust | bundled | none | all six release targets | registered: the eight-byte compound file signature and a checked sector layout |
 | `rars` | 0.13.3+arcforge | native Rust | bundled | `arcforge-rars 0.13.3+arcforge` (default), `crc32fast 1.5.6`, `blake2s_simd 1.0.5`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `sha2 0.11.3`, `chardetng 1.0.0`, `encoding_rs 0.8.44`, `rayon 1.12.0` | all six release targets | registered: opening a file whose first bytes are a RAR signature, or a program with a RAR archive in its first 8 MiB that no other provider claims |
 | `sevenz-rust2` | 0.30.0 | native Rust | bundled | `sevenz-rust2 0.30.0` (compress, aes256), `lzma-rust2 0.27.0` (std, optimization), `arcforge-lzma-rust2 0.26.0+arcforge` (std, encoder, lzip, xz), `crc32fast 1.5.6` | all six release targets | registered: opening a file whose first bytes are the 7z signature |
@@ -2371,6 +2372,126 @@ Epic #6 row: Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP. Provider: `object-views-rs`. Al
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Stored files and lumps. |
 
+### BinHex (`binhex`)
+
+Epic #6 row: SIT/SITX/HQX/MacBinary/AppleDouble/resource forks. Provider: `mac-files-rs`. Also: binhex4. BinHex 4.0 in one file, with or without a message before the text. The parts of a file that was posted in several messages are not joined. See [Classic Mac files](mac-files.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The BinHex line, the signature of AppleSingle and AppleDouble, or the header checksum of MacBinary II and III. MacBinary I has neither, so its header must follow every rule and both forks must fit the file. A .hqx name opens BinHex text without its line. |
+| list | partial |  | The one file under its stored name, and a ._name item with its resource fork and Finder information when it has any. |
+| metadata | partial |  | Type, creator, Finder flags, dates, comment, and the locked and protected marks, as far as the format keeps them. |
+| read_stream | partial |  | Read the forks where they are. Decode BinHex while reading. |
+| raw_extract | partial |  | Write the data fork. The resource fork and the Finder information follow the choice for macOS metadata. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
+| test | partial |  | Read both forks to their end. BinHex has a CRC for each; the other formats have no checksum for the forks. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | These formats have no encryption. |
+| header_encryption | unsupported |  | These formats have no encryption. |
+| solid_streams | unsupported |  | One file. BinHex decodes past the data fork to read the resource fork. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | A Finder comment is shown in the inspector. It cannot be edited, and it is not written to the extracted file. |
+| metadata_preservation | partial |  | On macOS, extraction gives the file its resource fork and Finder information. Elsewhere they can be kept as a ._name file. The dates are shown, not written. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| BinHex | partial | unsupported |  | Six bits for each character and runs of one byte. The text of both forks is one stream. |
+
+### MacBinary (`macbinary`)
+
+Epic #6 row: SIT/SITX/HQX/MacBinary/AppleDouble/resource forks. Provider: `mac-files-rs`. Also: x-macbinary. Versions I, II and III, under any name; most are called .bin. See [Classic Mac files](mac-files.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The BinHex line, the signature of AppleSingle and AppleDouble, or the header checksum of MacBinary II and III. MacBinary I has neither, so its header must follow every rule and both forks must fit the file. A .hqx name opens BinHex text without its line. |
+| list | partial |  | The one file under its stored name, and a ._name item with its resource fork and Finder information when it has any. |
+| metadata | partial |  | Type, creator, Finder flags, dates, comment, and the locked and protected marks, as far as the format keeps them. |
+| read_stream | partial |  | Read the forks where they are. Decode BinHex while reading. |
+| raw_extract | partial |  | Write the data fork. The resource fork and the Finder information follow the choice for macOS metadata. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
+| test | partial |  | Read both forks to their end. BinHex has a CRC for each; the other formats have no checksum for the forks. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | These formats have no encryption. |
+| header_encryption | unsupported |  | These formats have no encryption. |
+| solid_streams | unsupported |  | One file. BinHex decodes past the data fork to read the resource fork. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | A Finder comment is shown in the inspector. It cannot be edited, and it is not written to the extracted file. |
+| metadata_preservation | partial |  | On macOS, extraction gives the file its resource fork and Finder information. Elsewhere they can be kept as a ._name file. The dates are shown, not written. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Both forks as stored. |
+
+### AppleSingle (`applesingle`)
+
+Epic #6 row: SIT/SITX/HQX/MacBinary/AppleDouble/resource forks. Provider: `mac-files-rs`. Versions 1 and 2, under any name. See [Classic Mac files](mac-files.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The BinHex line, the signature of AppleSingle and AppleDouble, or the header checksum of MacBinary II and III. MacBinary I has neither, so its header must follow every rule and both forks must fit the file. A .hqx name opens BinHex text without its line. |
+| list | partial |  | The one file under its stored name, and a ._name item with its resource fork and Finder information when it has any. |
+| metadata | partial |  | Type, creator, Finder flags, dates, comment, and the locked and protected marks, as far as the format keeps them. |
+| read_stream | partial |  | Read the forks where they are. Decode BinHex while reading. |
+| raw_extract | partial |  | Write the data fork. The resource fork and the Finder information follow the choice for macOS metadata. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
+| test | partial |  | Read both forks to their end. BinHex has a CRC for each; the other formats have no checksum for the forks. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | These formats have no encryption. |
+| header_encryption | unsupported |  | These formats have no encryption. |
+| solid_streams | unsupported |  | One file. BinHex decodes past the data fork to read the resource fork. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | A Finder comment is shown in the inspector. It cannot be edited, and it is not written to the extracted file. |
+| metadata_preservation | partial |  | On macOS, extraction gives the file its resource fork and Finder information. Elsewhere they can be kept as a ._name file. The dates are shown, not written. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Both forks as stored. |
+
+### AppleDouble (`appledouble`)
+
+Epic #6 row: SIT/SITX/HQX/MacBinary/AppleDouble/resource forks. Provider: `mac-files-rs`. A `._name` file opened on its own. It holds no data fork, so only the metadata is listed. Inside an archive such an item is [macOS metadata](apple-double.md). See [Classic Mac files](mac-files.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The BinHex line, the signature of AppleSingle and AppleDouble, or the header checksum of MacBinary II and III. MacBinary I has neither, so its header must follow every rule and both forks must fit the file. A .hqx name opens BinHex text without its line. |
+| list | partial |  | The one file under its stored name, and a ._name item with its resource fork and Finder information when it has any. |
+| metadata | partial |  | Type, creator, Finder flags, dates, comment, and the locked and protected marks, as far as the format keeps them. |
+| read_stream | partial |  | Read the forks where they are. Decode BinHex while reading. |
+| raw_extract | partial |  | Write the data fork. The resource fork and the Finder information follow the choice for macOS metadata. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
+| test | partial |  | Read both forks to their end. BinHex has a CRC for each; the other formats have no checksum for the forks. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | These formats have no encryption. |
+| header_encryption | unsupported |  | These formats have no encryption. |
+| solid_streams | unsupported |  | One file. BinHex decodes past the data fork to read the resource fork. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | A Finder comment is shown in the inspector. It cannot be edited, and it is not written to the extracted file. |
+| metadata_preservation | partial |  | On macOS, extraction gives the file its resource fork and Finder information. Elsewhere they can be kept as a ._name file. The dates are shown, not written. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | The metadata as stored. |
+
 ## Pending formats
 
 Each row is planned for every operation; the linked issues own the work and the boundary says what a future provider must not assume.
@@ -2408,7 +2529,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | Unity bundles (`unity`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity | unity3d | #6 | UnityFS 6 to 9, UnityRaw, UnityWeb and UnityWebData were read in a prototype, as raw files. Serialized files and converted textures, sounds and meshes are separate work. See [game engine archives](research/game-archives.md). |
 | Zanzarah PAK (`zanzarah`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity |  | #6 | Read in a prototype, on generated files only. See [game engine archives](research/game-archives.md). |
 | Wolf RPG archive (`wolfrpg`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity | wolf | #6 | The key is in the game's engine, and no free sample was found. See [game engine archives](research/game-archives.md). |
-| BinHex, MacBinary, AppleSingle and AppleDouble (`mac-envelopes`) | SIT/SITX/HQX/MacBinary/AppleDouble/resource forks | hqx, macbinary, applesingle, appledouble | #6 | An envelope holds one file with both forks and does not compress it. All four were read in a prototype. See [old archives and classic Mac files](research/legacy-archives.md). |
 | StuffIt and StuffIt 5 (`stuffit`) | SIT/SITX/HQX/MacBinary/AppleDouble/resource forks | sit | #6 | Methods 0, 13 and 15 were read in a prototype with both forks; methods 1, 2 and 3 have no sample. See [old archives and classic Mac files](research/legacy-archives.md). |
 | StuffIt X (`stuffit-x`) | SIT/SITX/HQX/MacBinary/AppleDouble/resource forks | sitx | #6 | No open program that was tried reads the archives made on a Mac. See [old archives and classic Mac files](research/legacy-archives.md). |
 | ACE (`ace`) | ACE/classic ARC/HA |  | #6 | Read for comparison, with a crate that stays out of the product. Volumes, passwords and self-extracting files are separate work. See [old archives and classic Mac files](research/legacy-archives.md). |
@@ -2417,13 +2537,13 @@ Each row is planned for every operation; the linked issues own the work and the 
 | IMP, AIN, UC2, RK, LIMIT and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #6 | The known decoders have terms or origins that ArcForge cannot take, or none was found. An old .j archive is not a Java JAR. See [old archives and classic Mac files](research/legacy-archives.md). |
 | User helper formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
-112 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+115 records cover 47 matrix rows; aliases and extensions are not counted as formats.
 
 ## Native preview hosts
 
-Extensions of the system file browser that show an archive's hierarchy in its preview surface (#13). The [native preview hosts decision](decisions/native-preview-hosts.md) records their sources, budgets and isolation. A host lists only the formats named here once it ships; payload previews and navigating into an archive as a folder (#644) are separate capabilities.
+Extensions of the system file browser that show an archive's hierarchy in its preview surface (#13). The [native preview hosts decision](decisions/native-preview-hosts.md) records their sources, budgets and isolation. [What has been checked](verification/native-previews.md) names the systems and formats that ran. A host lists only the formats named here; payload previews and navigating into an archive as a folder (#644) are separate capabilities.
 
 | Host | Status | Source | Targets | Formats | Issues | Boundary |
 | --- | --- | --- | --- | --- | --- | --- |
-| Quick Look extension (`quicklook`) | planned | path | x86_64-apple-darwin, aarch64-apple-darwin | none yet | #96, #98, #99 | Read only, in the extension's sandbox: the previewed file alone is readable, so the other volumes of a multi-volume archive are not. |
-| Explorer preview handler (`explorer-preview`) | planned | stream | x86_64-pc-windows-msvc, aarch64-pc-windows-msvc | none yet | #97, #98, #99 | Read only, at low integrity: ZIP is read in place; other formats are copied privately up to 256 MiB, and a larger stream shows the limit. |
+| Quick Look extension (`quicklook`) | partial | path | x86_64-apple-darwin, aarch64-apple-darwin | zip, 7z, tar-ustar, gzip, zlib, bzip2, xz, lzma-alone, zstd, brotli, lzip, compress, rar, cpio, xar, deb, rpm, pkg, lha |  | Read only, in the extension's sandbox: the previewed file alone is readable, so the other volumes of a multi-volume archive are not. |
+| Explorer preview handler (`explorer-preview`) | partial | stream | x86_64-pc-windows-msvc, aarch64-pc-windows-msvc | zip, 7z, tar-ustar, gzip, zlib, bzip2, xz, lzma-alone, zstd, brotli, lzip, compress, rar, ar, cpio, aar, xar, deb, rpm, pkg, cab, wim, lha, msi, iso9660, cue, nrg, mds, isz, raw-disk, vdi, vhd, vhdx, vmdk, qcow, qcow2, dmg, fat, ntfs, ext2, ext3, ext4, hfs, hfsplus, hfsx, apfs, cramfs, squashfs, exfat, ihex, uefi, ole-cfb, eml, mht, mbox, tnef, binhex, macbinary |  | Read only, at low integrity: ZIP is read in place; other formats are copied privately up to 256 MiB, and a larger stream shows the limit. |

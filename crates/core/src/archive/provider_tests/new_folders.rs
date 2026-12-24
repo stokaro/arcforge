@@ -338,8 +338,12 @@ fn saving_rechecks_new_folders_against_the_entries() {
         folders(&["a/", "A/"]),
         // Paths that never come from New Folder are refused all the same.
         folders(&["../escape/"]),
+        folders(&["C:/new/"]),
+        #[cfg(windows)]
         folders(&["con/"]),
+        #[cfg(windows)]
         folders(&["x\\y/"]),
+        #[cfg(windows)]
         folders(&["trailing./"]),
         folders(&["a//b/"]),
         folders(&["/root/"]),
@@ -376,21 +380,25 @@ fn a_moved_new_folder_path_is_checked_again() {
     let none = Renames::new();
     let removed = BTreeSet::new();
     let cancel = CancellationToken::new();
-    // A reserved device name is refused for a moved file, so also for a
-    // moved new folder.
+    // Windows refuses a reserved device name for a moved file, so also for a
+    // moved new folder. Elsewhere the folder `aux` is like any other.
     let staged = folders(&["Reports/"]);
-    let error = plan_move(
+    let moved = plan_move(
         &source,
         edits(&removed, &none, &staged),
         &[RenameTarget::Folder("Reports/")],
         "aux",
         &cancel,
-    )
-    .unwrap_err();
-    assert!(
-        error.to_string().contains("reserved device name"),
-        "{error}"
     );
+    if cfg!(windows) {
+        let error = moved.unwrap_err();
+        assert!(
+            error.to_string().contains("reserved device name"),
+            "{error}"
+        );
+    } else {
+        assert_eq!(moved.unwrap().new_folders, folders(&["aux/Reports/"]));
+    }
     // A path of 4,094 bytes fits the limit until the move adds "deep/".
     let top = "a".repeat(250);
     let path = format!("{}{}", format!("{top}/").repeat(16), "b".repeat(78));

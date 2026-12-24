@@ -11,7 +11,8 @@ use std::sync::{Arc, atomic::AtomicBool};
 
 use arcforge_core::archive::{
     ArchiveError, ArchiveLimits, CancellationToken, McArchiveTree, McTemporaryOutput, StreamLimits,
-    escape_display, export_entry_to_mc_temporary, load_filename_profile, open_archive, reinterpret,
+    escape_display, escape_message, export_entry_to_mc_temporary, load_filename_profile,
+    open_archive, reinterpret,
 };
 
 use super::super::cli::commands::{McViewPrepare, McViewPrune};
@@ -69,7 +70,7 @@ pub(crate) fn prune(prune: &McViewPrune) -> Output {
         },
         Err(error) => Output {
             code: 1,
-            text: format!("error: {}\n", escape_display(&error.to_string())),
+            text: format!("error: {}\n", escape_message(&error.to_string())),
         },
     }
 }
@@ -170,7 +171,7 @@ fn with_cancel(
             if let Some(hint) = super::memory_hint(&error) {
                 output.text = format!(
                     "error: {}\n{hint}\n",
-                    arcforge_core::archive::escape_display(&error.to_string())
+                    arcforge_core::archive::escape_message(&error.to_string())
                 );
             }
             output

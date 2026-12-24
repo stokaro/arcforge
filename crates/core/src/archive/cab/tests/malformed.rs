@@ -378,8 +378,8 @@ fn files_past_their_folder_are_listed_and_refused() {
     assert_eq!(report.outcome, TestOutcome::Damaged);
 }
 
-/// Names that leave the destination, Windows device names and drive names
-/// are listed with `/` for `\` and never written.
+/// Names that leave the destination and drive names are listed with `/` for
+/// `\` and never written. Windows device names are refused on Windows.
 #[test]
 fn names_that_leave_the_destination_are_listed_and_never_written() {
     let folder = Folder::new();
@@ -388,10 +388,13 @@ fn names_that_leave_the_destination_are_listed_and_never_written() {
         "\\absolute",
         "a\\..\\..\\escape",
         "C:\\escape",
-        "con.txt",
-        "docs\\NUL",
-        "aux\\x.txt",
-    ] {
+    ]
+    .into_iter()
+    .chain(
+        ["con.txt", "docs\\NUL", "aux\\x.txt"]
+            .into_iter()
+            .filter(|_| cfg!(windows)),
+    ) {
         let snapshot = open_bytes(&folder, &build(&spec(vec![file(name, b"x")]))).unwrap();
         assert_eq!(snapshot.entries[0].name.display, name.replace('\\', "/"));
         let output = folder.0.join("out");

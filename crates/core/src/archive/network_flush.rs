@@ -97,6 +97,25 @@ fn detect(_root: &Dir, _path: &Path) -> Volume {
     Volume::Network
 }
 
+/// Whether `root` is on FAT or exFAT and the system does not map the names
+/// that these cannot hold, as Linux does not. macOS maps them.
+pub(super) fn fat_names(root: &Dir) -> bool {
+    #[cfg(target_os = "linux")]
+    return rustix::fs::fstatfs(root).is_ok_and(|volume| fat_volume(volume.f_type as u32));
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = root;
+        false
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+const fn fat_volume(kind: u32) -> bool {
+    const MSDOS_SUPER_MAGIC: u32 = 0x4d44;
+    const EXFAT_SUPER_MAGIC: u32 = 0x2011_bab0;
+    matches!(kind, MSDOS_SUPER_MAGIC | EXFAT_SUPER_MAGIC)
+}
+
 /// A macOS volume from its `statfs` flags. Darwin marks every volume on a
 /// local device with `MNT_LOCAL` (sys/mount.h); SMB, NFS, AFP and WebDAV
 /// mounts, and macFUSE mounts without the `local` option, lack it.
@@ -236,6 +255,16 @@ mod tests {
         // An SMB mount: MNT_NOSUID | MNT_NODEV | MNT_ASYNC, no MNT_LOCAL.
         assert_eq!(macos_volume(0x08 | 0x10 | 0x40), Volume::Network);
         assert_eq!(macos_volume(0), Volume::Network);
+    }
+
+    /// ntfs3 and a FUSE file system take the names that Linux allows, or
+    /// refuse them by their own options.
+    #[test]
+    fn only_fat_and_exfat_have_fat_names() {
+        assert!(fat_volume(0x4d44) && fat_volume(0x2011_bab0));
+        for other in [0xef53, 0x9123_683e, 0x7366_746e, 0x6573_5546, 0x0102_1994] {
+            assert!(!fat_volume(other), "{other:#x}");
+        }
     }
 
     #[test]

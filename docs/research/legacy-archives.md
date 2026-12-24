@@ -137,7 +137,8 @@ fork. AppleSingle: a table of records; the reader refuses overlaps, repeats,
 a data fork in AppleDouble and records that end after the file.
 
 macOS 27.2.1's `macbinary encode` writes an empty name when the name is not
-ASCII. Such a file is not recognized as MacBinary, here or by the standard.
+ASCII. The prototype and the standard do not recognize such a file. ArcForge
+now opens it under the file's own name when the header checksum is right.
 [RFC 1740](https://www.rfc-editor.org/rfc/rfc1740),
 [RFC 1741](https://www.rfc-editor.org/rfc/rfc1741) and the
 [MacBinary II standard](http://files.stairways.com/other/macbinaryii-standard-info.txt)
@@ -293,7 +294,7 @@ stops a bomb, Cancel inside one large file, and the byte-change test.
 
 1. **Open a BinHex, MacBinary, AppleSingle or AppleDouble file as one file with
    both forks.** Native, ours. Fixtures `mac/`. Adds the shared `._name`
-   builder that slices 2 and 5 use.
+   builder that slices 2 and 5 use. Done: [Classic Mac files](../mac-files.md).
 2. **Open StuffIt and StuffIt 5 archives.** Port of unretro (MIT notice) to
    streams, from its specification. Methods 0, 1, 2, 3, 13, 15; others refused
    by name. Fixtures `stuffit/`, plus old archives for 1, 2 and 3.

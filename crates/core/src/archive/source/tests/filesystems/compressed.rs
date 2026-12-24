@@ -196,7 +196,7 @@ fn opening_a_fragment_uses_the_nested_workspace_allowance_before_decoding() {
 }
 
 #[test]
-fn linux_names_can_be_read_even_if_they_are_not_portable_for_extraction() {
+fn linux_names_can_be_read_even_where_they_cannot_be_written() {
     for data in [LE, UNPACKED] {
         for name in ["Guide:txt", r"Guide\txt"] {
             let mut image = data.to_vec();
@@ -217,9 +217,13 @@ fn linux_names_can_be_read_even_if_they_are_not_portable_for_extraction() {
                     &CancellationToken::new(),
                 )
             };
-            assert!(
-                matches!(plan(id),Err(ArchiveError::UnsafeEntryPath{entry_id,..}) if entry_id==id)
-            );
+            if cfg!(windows) {
+                assert!(
+                    matches!(plan(id),Err(ArchiveError::UnsafeEntryPath{entry_id,..}) if entry_id==id)
+                );
+            } else {
+                assert_eq!(plan(id).unwrap().entries[0].path, name);
+            }
             assert!(plan(entry(&doc, "Notes/Blue.txt")).is_ok());
         }
     }

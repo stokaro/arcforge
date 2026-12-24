@@ -25,14 +25,26 @@ pub(super) struct Session {
     pub items: Vec<Item>,
     pub info: Vec<FormatDetail>,
 }
+fn not_read(reason: &str, damaged: bool) -> ArchiveError {
+    if damaged {
+        ArchiveError::InvalidArchive(reason.into())
+    } else {
+        ArchiveError::Unsupported(reason.into())
+    }
+}
 impl Session {
     fn check(&self) -> Result<(), ArchiveError> {
         self.source.check_unchanged()
     }
     fn item(&self, id: EntryId) -> Result<&Item, ArchiveError> {
         let item = self.record(id)?;
-        if let [Piece::NotRead { reason, .. }] = item.parts.as_slice() {
-            return Err(ArchiveError::Unsupported(reason.clone()));
+        if let [
+            Piece::NotRead {
+                reason, damaged, ..
+            },
+        ] = item.parts.as_slice()
+        {
+            return Err(not_read(reason, *damaged));
         }
         Ok(item)
     }
@@ -101,7 +113,7 @@ impl ArchiveSession for Session {
         Ok(None)
     }
     fn entry_window(&self, id: EntryId) -> Result<Option<SourceWindow>, ArchiveError> {
-        if super::disk::is_table(&self.format) {
+        if super::disk::is_table(&self.format) || super::mac::stores_forks(&self.format) {
             self.check()?;
             if let [Piece::Source(span)] = self.item(id)?.parts.as_slice() {
                 return Ok(Some(SourceWindow::new(span.at, span.len)?));
@@ -183,6 +195,10 @@ impl ArchiveSession for Session {
             }
             super::mail::EML | super::mail::MHT | super::mail::MBOX => {
                 "Opening finds every part and the size it decodes to; reading checks that each part still decodes to that size. MIME has no checksums, and S/MIME or PGP signatures are not checked."
+            }
+            super::mac::BINHEX => "Opening checks the header's CRC. Reading a fork checks its CRC.",
+            super::mac::MACBINARY | super::mac::APPLESINGLE | super::mac::APPLEDOUBLE => {
+                "Opening checks the header and where each fork is. The forks have no checksum."
             }
             _ => {
                 "The file layout and read lengths are checked. Program signatures and payload authenticity are not verified."
@@ -367,11 +383,14 @@ impl Reader<'_> {
             for piece in &item.parts {
                 output.check()?;
                 match piece {
-                    Piece::NotRead { reason, .. } => {
-                        return Err(ArchiveError::Unsupported(reason.clone()));
-                    }
+                    Piece::NotRead {
+                        reason, damaged, ..
+                    } => return Err(not_read(reason, *damaged)),
                     Piece::Packed(block) => {
                         block.copy(session.source.as_ref(), &mut self.totals, &mut output)?
+                    }
+                    Piece::BinHex(fork) => {
+                        fork.copy(session.source.as_ref(), &mut self.totals, &mut output)?
                     }
                     Piece::RichText(body) => body.copy(
                         session.source.as_ref(),
@@ -491,7 +510,9 @@ impl Reader<'_> {
         Ok(StreamedEntry {
             entry_id: entry,
             bytes_written: written,
-            crc32_verified: false,
+            // BinHex text has a CRC for its header and for each fork. The
+            // copy above failed if one of them is wrong.
+            crc32_verified: session.format == super::mac::BINHEX,
         })
     }
 }

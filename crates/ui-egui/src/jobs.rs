@@ -20,7 +20,7 @@ use arcforge_core::archive::{
     ListingFormat, ListingLimits, ListingReport, ListingRequest, ModifiedTime, NameProvenance,
     NameResolution, NameState, NewFolders, OpenPhase, OpenProgress, OpenProgressSink,
     PasswordChange, PlanSummary, RenameTarget, ReviewPoint, Reviewed, SaveTarget, StagedFiles,
-    StreamLimits, WorkPhase, WorkProgress, WorkProgressSink, archive_properties,
+    StoredNames, StreamLimits, WorkPhase, WorkProgress, WorkProgressSink, archive_properties,
     check_create_batch_options, check_creation_options, check_staged_files,
     create_archive_batch_encrypted, export_listing_with_progress, extract_archive_reviewed,
     plan_copy, plan_create_batch_with_names, plan_filtered_archive_inputs, plan_inputs, plan_move,
@@ -1229,6 +1229,8 @@ pub(super) enum Task {
         /// Store symbolic links as links, for a ZIP or TAR; another format
         /// leaves them out.
         links: bool,
+        /// The names the format can store.
+        names: StoredNames,
         /// Which of the files go in, with what Git ignores left out or not.
         filter: Option<arcforge_core::archive::FilterRules>,
         gitignore: bool,
@@ -2611,6 +2613,7 @@ pub(super) fn execute(
             separate,
             unlimited,
             links,
+            names,
             filter,
             gitignore,
             preset,
@@ -2650,11 +2653,9 @@ pub(super) fn execute(
                 }
                 (CreationPlan::Separate(Arc::new(batch)), summary)
             } else {
-                let mut inputs =
-                    plan_filtered_archive_inputs(sources, filter, &input_limits, &request.cancel)?;
-                if !*links {
-                    inputs = inputs.without_links();
-                }
+                let inputs =
+                    plan_filtered_archive_inputs(sources, filter, &input_limits, &request.cancel)?
+                        .for_formats_with(*links, *names);
                 let summary = inputs.preview().summary();
                 (CreationPlan::Combined(Arc::new(inputs)), summary)
             };

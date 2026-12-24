@@ -6,6 +6,7 @@ mod game;
 mod ihex;
 mod image;
 mod index;
+pub(in crate::archive) mod mac;
 pub(in crate::archive) mod mail;
 mod objects;
 mod pdf;
@@ -129,7 +130,10 @@ pub(super) fn signature(bytes: &[u8]) -> Option<&'static str> {
     if let Some(label) = disk::table_label(bytes) {
         return Some(label);
     }
-    if let Some(label) = game::label(bytes).or_else(|| mail::label(bytes)) {
+    if let Some(label) = game::label(bytes)
+        .or_else(|| mail::label(bytes))
+        .or_else(|| mac::label(bytes))
+    {
         return Some(label);
     }
     ObjectProvider::Automatic.recognizes(bytes).then(|| {

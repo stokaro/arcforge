@@ -180,8 +180,10 @@ pub enum DefaultChange {
     SystemSettings(&'static str),
 }
 
-/// Most lists kept. The least recently asked is dropped.
-const MAX_LISTS: usize = 64;
+/// Most lists kept. The least recently asked is dropped. The Formats page
+/// asks for a list per format on every frame, and every extension of the
+/// selected one. With less room than that it would ask for ever.
+const MAX_LISTS: usize = 256;
 pub(super) const BASE_ICON_PIXELS: u16 = 16;
 const MAX_ICON_PIXELS: u16 = 80;
 /// How long a native menu waits for a list that is being looked up.

@@ -1641,6 +1641,13 @@ impl ArchiveSession for SourceState {
         )?))
     }
 
+    /// Some programs on Windows write one into a ZIP. A ZIP made on Unix (3)
+    /// or Darwin (19) has it as a part of the name.
+    fn backslash_may_separate(&self, id: EntryId) -> bool {
+        self.record(id)
+            .is_ok_and(|record| !matches!(record.raw.header[5], 3 | 19))
+    }
+
     /// A ZIP link stores its target as its data, which a save copies
     /// unchanged under the new name.
     fn edits_links(&self) -> bool {

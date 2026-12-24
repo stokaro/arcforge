@@ -72,6 +72,49 @@ pub enum ZipSizeMode {
     AllowZip64,
 }
 
+/// The names a format can store, of those a disk here can hold.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum StoredNames {
+    #[default]
+    Any,
+    /// The format reads a backslash as the separator.
+    WithoutBackslash,
+    /// Only names that Windows allows.
+    Windows,
+}
+
+impl StoredNames {
+    /// The names that can be added to an archive in the format `id`.
+    pub(super) fn of_archive(id: &str) -> Self {
+        match id {
+            "rar" | "cab" => Self::WithoutBackslash,
+            "wim" => Self::Windows,
+            _ => Self::Any,
+        }
+    }
+
+    /// Why `path` cannot be stored.
+    pub(super) fn problem(self, path: &str) -> Option<String> {
+        match self {
+            Self::Any => None,
+            Self::WithoutBackslash => path
+                .contains('\\')
+                .then(|| "the format reads a backslash as a folder separator".into()),
+            Self::Windows => {
+                let path = path.strip_suffix('/').unwrap_or(path);
+                let limits = super::ExtractionLimits::default();
+                match super::extraction::validate_portable_path(0, path, &limits) {
+                    Ok(()) => None,
+                    Err(ArchiveError::UnsafeEntryPath { reason, .. }) => Some(format!(
+                        "the format holds only names that Windows allows ({reason})"
+                    )),
+                    Err(other) => Some(other.to_string()),
+                }
+            }
+        }
+    }
+}
+
 /// The container a creation writes.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case", tag = "kind")]
@@ -124,6 +167,17 @@ impl CreateFormat {
     /// ZIP and TAR do; the other formats leave links out.
     pub const fn stores_links(self) -> bool {
         matches!(self, Self::Zip | Self::Tar(_))
+    }
+
+    /// The names a new archive in this format holds. The program of a
+    /// self-extracting 7z refuses an archive with any other name.
+    pub const fn stored_names(self) -> StoredNames {
+        match self {
+            Self::Rar(_) | Self::Cab => StoredNames::WithoutBackslash,
+            Self::Wim(_) => StoredNames::Windows,
+            Self::SevenZip(options) if options.self_extracting => StoredNames::Windows,
+            Self::Zip | Self::Stream(_) | Self::SevenZip(_) | Self::Tar(_) => StoredNames::Any,
+        }
     }
 
     /// Whether this is a self-extracting 7z for Windows (#120).

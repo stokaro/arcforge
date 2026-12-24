@@ -294,11 +294,25 @@ fn unsafe_paths_are_rejected_before_destination_creation() {
         "/absolute",
         "C:drive",
         "C:/drive",
-        "\\\\server\\share",
-        "folder\\file",
         "folder//file",
         "./file",
         "folder/../file",
+        "a\0b",
+    ] {
+        let fixture = Fixture::new(&[Entry::file(name, b"data")]);
+        let result = fixture.extract(ExtractionSelection::All);
+        assert!(
+            matches!(result, Err(ArchiveError::UnsafeEntryPath { .. })),
+            "{name:?}: {result:?}"
+        );
+        assert!(!fixture.output().exists(), "{name:?}");
+    }
+}
+
+/// Names that Windows cannot hold are ordinary on macOS and Linux.
+#[test]
+fn a_name_that_only_windows_refuses_is_written_as_it_is_elsewhere() {
+    for name in [
         "nul.txt",
         "CON .txt",
         "COM¹",
@@ -311,11 +325,68 @@ fn unsafe_paths_are_rejected_before_destination_creation() {
         "file:stream",
         "folder./file",
         "file ",
-        "a\0b",
         "a\nb",
+        "Icon\r",
         "a?b",
+        "\\\\server\\share",
+        "dev-disk\\x2duuid.mount",
     ] {
         let fixture = Fixture::new(&[Entry::file(name, b"data")]);
+        let result = fixture.extract(ExtractionSelection::All);
+        if cfg!(windows) {
+            assert!(
+                matches!(result, Err(ArchiveError::UnsafeEntryPath { .. })),
+                "{name:?}: {result:?}"
+            );
+            assert!(!fixture.output().exists(), "{name:?}");
+        } else {
+            result.unwrap();
+            assert_eq!(fs::read(fixture.output().join(name)).unwrap(), b"data");
+        }
+    }
+}
+
+/// The names were tried on both file systems with Linux 7.2.
+#[test]
+fn a_fat_disk_on_linux_holds_device_names_but_no_reserved_characters() {
+    for name in [
+        "plain.txt",
+        "aux.c",
+        "nul.txt",
+        "con .txt",
+        "a\u{7f}b",
+        "資料/é",
+    ] {
+        check_fat_name(7, name).unwrap();
+    }
+    for name in [
+        "What's new?.txt",
+        "10:30",
+        "a\\b",
+        "Icon\r",
+        "end.",
+        "end /file",
+    ] {
+        let error = check_fat_name(7, name).unwrap_err().to_string();
+        assert!(
+            error.contains("a FAT or exFAT disk cannot hold the name"),
+            "{error}"
+        );
+    }
+}
+
+/// Some programs on Windows write a backslash as the separator, so in a ZIP
+/// that was made there it is not known to be a part of the name.
+#[test]
+fn a_backslash_in_a_zip_from_windows_is_refused_on_every_system() {
+    for name in ["\\\\server\\share", "folder\\file"] {
+        let fixture = Fixture::new(&[Entry::file(name, b"data")]);
+        let mut bytes = fs::read(fixture.archive()).unwrap();
+        let central = bytes.windows(4).position(|at| at == b"PK\x01\x02").unwrap();
+        // The system in "version made by": 0 is MS-DOS, which Windows uses.
+        assert_eq!(bytes[central + 5], 3);
+        bytes[central + 5] = 0;
+        fs::write(fixture.archive(), bytes).unwrap();
         let result = fixture.extract(ExtractionSelection::All);
         assert!(
             matches!(result, Err(ArchiveError::UnsafeEntryPath { .. })),

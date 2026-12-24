@@ -26,7 +26,7 @@ Print in a Chromium browser with CSS page size, background graphics, no added he
 | Small drawing | [Reduced SVG](arcforge-small.svg) | Below 32 px |
 | Associations | [File groups](documents.txt), [macOS](mac-document-types.txt), [Linux](linux-document-types.txt) | Per-type icons, independent of default-app choice |
 
-The export contains 78 extensions in 56 groups. A drawing for a suffix is neither a capability promise nor a registration. Aliases can share a file class. On Windows the MSI references stable negative group IDs in the executable. On Linux the installed desktop theme can supply a MIME icon before `hicolor`. On macOS an existing default app can retain the document icon. See [the release rules](../../docs/release.md).
+The export contains 81 extensions in 58 groups. A drawing for a suffix is neither a capability promise nor a registration. Aliases can share a file class. On Windows the MSI references stable negative group IDs in the executable. On Linux the installed desktop theme can supply a MIME icon before `hicolor`. On macOS an existing default app can retain the document icon. See [the release rules](../../docs/release.md).
 
 The new macOS asset catalogs use a system background and one transparent character layer. Finder and the running app take their icon from the same bundle. The [macOS design source](macos/ArcForge.icon/icon.json) and the [companion](macos/ArcForgeUnpackerFree.icon/icon.json) list the active layers. Older art beside them is excluded from the export kit. The artwork appearance sheets in the guide are Icon Composer renders at 256 px and 1×. They are separate from operating system screenshots.
 

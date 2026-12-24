@@ -477,12 +477,12 @@ fn a_link_replaced_after_the_plan_stops_the_save() {
 }
 
 #[test]
-fn a_target_that_is_not_portable_is_a_problem_the_save_can_skip() {
+fn a_target_that_cannot_be_stored_is_a_problem_the_save_can_skip() {
     let archive = TempArchive::new(&[]);
     let root = archive.directory.join("root");
     fs::create_dir(&root).unwrap();
     fs::write(root.join("file.txt"), b"file").unwrap();
-    symlink("back\\slash", root.join("odd")).unwrap();
+    symlink("C:odd", root.join("odd")).unwrap();
     // Even an absolute target, whose other characters are not checked.
     symlink("/tmp/\u{1b}[31mred", root.join("escape")).unwrap();
     let plan = plan_of(std::slice::from_ref(&root));
@@ -499,7 +499,7 @@ fn a_target_that_is_not_portable_is_a_problem_the_save_can_skip() {
         odd.action,
         InputAction::Skip {
             reason: InputSkip::LinkTarget {
-                reason: "the target has characters that are not portable in a path".into(),
+                reason: "the target starts with a drive letter".into(),
             },
         }
     );
@@ -537,7 +537,7 @@ fn formats_that_do_not_store_links_leave_them_out_and_say_so() {
     let archive = TempArchive::new(&[]);
     let root = linked_tree(&archive.directory);
     // Even a link that would be a problem in a ZIP is only left out.
-    symlink("back\\slash", root.join("odd")).unwrap();
+    symlink("C:odd", root.join("odd")).unwrap();
     let plan = plan_of(std::slice::from_ref(&root));
     let left_out = |plan: &InputPlan| -> Vec<String> {
         plan.items

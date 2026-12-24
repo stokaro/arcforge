@@ -39,11 +39,11 @@ use arcforge_core::archive::{
     OutputAction, PasswordChange, PasswordStatus, PlanSummary, Publication, RenameTarget,
     RewriteMetadataPreview, SaveTarget, SidecarPolicy, SidecarReference, StagedFiles, StreamLimits,
     StreamedExtraction, TraversalBudget, archive_properties, builtin_registry, check_apple_double,
-    container_listing, diagnose_open, entry_properties, escape_display, export_entry,
-    export_listing_with_progress, extract_archive_streaming, extract_archive_with, plan_copy,
-    plan_inputs, plan_move, plan_new_folder, plan_rename, preview_archive_rewrite, preview_entry,
-    preview_extraction_with_progress, scan_entries_with_progress, supports_zip_removal,
-    write_archive_inventory,
+    container_listing, diagnose_open, entry_properties, escape_display, escape_message,
+    export_entry, export_listing_with_progress, extract_archive_streaming, extract_archive_with,
+    plan_copy, plan_inputs, plan_move, plan_new_folder, plan_rename, preview_archive_rewrite,
+    preview_entry, preview_extraction_with_progress, scan_entries_with_progress,
+    supports_zip_removal, write_archive_inventory,
 };
 use arcforge_core::{
     ArchiveOperation, Command as CoreCommand, CommandResult, diagnostics, execute,
@@ -848,7 +848,8 @@ fn archive_operation(
             )
         }
         ArchiveOperation::List => {
-            // ZIP lists its method number; another provider, its codec.
+            // ZIP lists its method number; another provider, its codec,
+            // or a dash where an entry has none.
             let zip = snapshot.capabilities().provider.starts_with("zip");
             let filter = affected
                 .as_ref()
@@ -871,8 +872,9 @@ fn archive_operation(
                         .recorded_packed_size()
                         .map_or_else(|| "?".into(), |size| size.to_string()),
                     match entry.container.codec.as_deref() {
-                        Some(codec) if !zip => codec.to_owned(),
-                        _ => entry.compression_method.to_string(),
+                        _ if zip => entry.compression_method.to_string(),
+                        Some(codec) => codec.to_owned(),
+                        None => "-".into(),
                     },
                     entry.name.state,
                     entry.name.shown()
@@ -2797,7 +2799,7 @@ fn inner_failure(
     let mut text = format!(
         "error: {} did not open as an archive: {}\n",
         layer_label(parent, layer),
-        escape_display(&error.to_string())
+        escape_message(&error.to_string())
     );
     if let ArchiveError::InterpretationRequired {
         interpretations, ..
@@ -2996,7 +2998,7 @@ fn archive_error_with_warnings(error: ArchiveError, json: bool, warnings: &[Stri
     }
     let text = format!(
         "error: {}\n{}{}",
-        escape_display(&error.to_string()),
+        escape_message(&error.to_string()),
         error_hint(&error).unwrap_or_default(),
         warning_lines(warnings)
     );

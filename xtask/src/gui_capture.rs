@@ -188,6 +188,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("149-cram-file", None),
     ("150-wim-image", None),
     ("160-apfs-snapshots", None),
+    ("161-mac-binhex", None),
     ("95-split-zip-info", None),
     ("98-appledouble-review", None),
     ("99-appledouble-report", None),
@@ -3262,6 +3263,7 @@ fn validate_scene(
             | "149-cram-file"
             | "150-wim-image"
             | "160-apfs-snapshots"
+            | "161-mac-binhex"
     ) {
         storage::validate_compound(value, scene)?;
     } else if scene == "95-split-zip-info" {
@@ -10561,6 +10563,14 @@ mod tests {
                 None,
                 None,
             ),
+            (
+                "161-mac-binhex",
+                "Resume.hqx",
+                "binhex",
+                "R\u{e9}sum\u{e9} 1.txt",
+                None,
+                None,
+            ),
         ] {
             assert!(SCENES.contains(&(name, None)), "{name} is missing");
             let mut observed = scene();
@@ -10595,13 +10605,18 @@ mod tests {
             if snapshots {
                 observed["enclosing_entries"] = json!([["dmg", "Logical disk.img"]]);
             }
-            let information = snapshots || matches!(name, "142-gpt-partition" | "150-wim-image");
+            let information = snapshots
+                || matches!(
+                    name,
+                    "142-gpt-partition" | "150-wim-image" | "161-mac-binhex"
+                );
             if information {
                 assert!(validate_scene(&observed, name, None, [1280, 800]).is_err());
                 observed["compound"]["inspector_tab"] = json!(1);
                 observed["selected_size"] = json!(match format {
                     "gpt" => 32_768,
                     "wim" => 1_560,
+                    "binhex" => 406,
                     _ => 16_777_216,
                 });
                 let mut stale = observed.clone();

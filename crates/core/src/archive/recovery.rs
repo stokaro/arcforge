@@ -998,6 +998,11 @@ impl RecoveredSession {
 }
 
 impl ArchiveSession for RecoveredSession {
+    /// A local header does not say which system made the entry.
+    fn backslash_may_separate(&self, _entry: EntryId) -> bool {
+        true
+    }
+
     fn bytes_read_opening(&self) -> Option<u64> {
         Some(self.opened_read)
     }

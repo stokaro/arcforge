@@ -170,7 +170,11 @@ fn content<'a>(
 
 impl<'a> Builder<'a> {
     fn add(&mut self, entry: &'a ArchiveEntry) -> Result<(), ArchiveError> {
-        let path = self.tree.platform.path(entry, self.limits);
+        let path = self.tree.platform.path(
+            entry,
+            self.snapshot.session.backslash_may_separate(entry.id),
+            self.limits,
+        );
         let prepared = path.and_then(|(raw, mapped)| {
             let (data, link) = content(&self.tree, entry)?;
             if let Some(target) = link {
@@ -253,7 +257,11 @@ impl<'a> Builder<'a> {
     // occupy different slots. Neither can be a reliable link target.
     fn mark_link_conflict(&mut self, entry: &ArchiveEntry) -> Result<(), ArchiveError> {
         let platform = self.tree.platform;
-        let Ok((path, _)) = platform.path(entry, self.limits) else {
+        let Ok((path, _)) = platform.path(
+            entry,
+            self.snapshot.session.backslash_may_separate(entry.id),
+            self.limits,
+        ) else {
             return Ok(());
         };
         let mut parent = ItemId::ROOT;

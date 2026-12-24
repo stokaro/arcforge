@@ -1146,6 +1146,57 @@ fn preview_host_records_are_truthful() {
     assert_eq!(json["preview_hosts"][1]["source"], "stream");
 }
 
+/// The formats a preview host reads that have an extension in `accepted`.
+fn read_by_hosts(accepted: &dyn Fn(&str) -> bool) -> Vec<&'static str> {
+    RECORDS
+        .iter()
+        .filter(|record| {
+            read_by_preview_hosts(record)
+                && record.status(SupportOperation::List).offered()
+                && record
+                    .extensions
+                    .iter()
+                    .any(|extension| accepted(extension))
+        })
+        .map(|record| record.id)
+        .collect()
+}
+
+/// The records name what the extensions register with the system. File
+/// Explorer gets every extension of the formats a host reads (`extensions`
+/// in `crates/preview-windows/src/registration.rs`), Quick Look the types
+/// in `xtask/src/package/quicklook.rs`.
+#[test]
+fn preview_host_records_name_the_formats_that_are_registered() {
+    let read = |path: &str| std::fs::read_to_string(repository().join(path)).unwrap();
+    let source = read("xtask/src/package/quicklook.rs");
+    let declared = source
+        .split_once("const CONTENT_TYPES")
+        .and_then(|(_, rest)| rest.split_once("];"))
+        .unwrap()
+        .0;
+    let types = read("assets/brand/mac-document-types.txt");
+    let quick_look: Vec<_> = types
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .filter(|(_, id)| declared.contains(&format!("\"{id}\"")))
+        .map(|(extension, _)| extension)
+        .collect();
+    assert!(quick_look.contains(&"zip"));
+    let formats = |id| {
+        PREVIEW_HOSTS
+            .iter()
+            .find(|host| host.id == id)
+            .unwrap()
+            .formats
+    };
+    assert_eq!(formats("explorer-preview"), read_by_hosts(&|_| true));
+    assert_eq!(
+        formats("quicklook"),
+        read_by_hosts(&|extension| quick_look.contains(&extension))
+    );
+}
+
 #[test]
 fn preview_host_records_that_overclaim_are_rejected() {
     let mut host = PREVIEW_HOSTS[0];
@@ -1166,6 +1217,7 @@ fn preview_host_records_that_overclaim_are_rejected() {
         );
     }
     let mut planned = PREVIEW_HOSTS[1];
+    planned.status = SupportStatus::Planned;
     planned.formats = &["zip"];
     planned.pending = &[];
     let problems: Vec<_> = validate_preview_hosts(&[planned], RECORDS)

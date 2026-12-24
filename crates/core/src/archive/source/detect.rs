@@ -36,7 +36,7 @@ use serde::Serialize;
 
 use super::super::diagnosis::program_kind;
 use super::super::package::PackageFormat;
-use super::super::registry::{ProgramArchive, ProviderRegistry};
+use super::super::registry::{ProgramArchive, ProviderRegistry, SignatureRank};
 use super::super::{ArchiveError, ArchiveLimits, OpenProgressSink};
 use super::{ReadMeter, ReadSource, SourceCursor, TraversalBudget};
 use crate::{BuildVariant, EditionFeature};
@@ -273,6 +273,7 @@ pub(in crate::archive) fn detect_with_progress(
     let mut interpretations = Vec::new();
     let mut prefer_embedded = false;
     let mut first_chunk = false;
+    let mut ranks = Vec::new();
     for provider in registry.providers() {
         let mut extra = None;
         // Read a nearby signature while the first block is still in the
@@ -298,6 +299,7 @@ pub(in crate::archive) fn detect_with_progress(
         first_chunk |= extra.is_some_and(|id| provider.adapter.embeds_first_stream(id));
         if extra.is_some() || provider.adapter.recognizes(&prefix) {
             prefer_embedded |= provider.adapter.prefer_embedded_archive(&prefix);
+            ranks.push(provider.adapter.signature_rank(&prefix));
             interpretations.push(whole(
                 provider,
                 extra.map_or_else(
@@ -314,6 +316,9 @@ pub(in crate::archive) fn detect_with_progress(
             ));
         }
     }
+    let highest = ranks.iter().max().copied().unwrap_or(SignatureRank::Usual);
+    let mut rank = ranks.into_iter();
+    interpretations.retain(|_| rank.next() == Some(highest));
     if first_chunk {
         interpretations.retain(|i| i.provider != super::super::stream::STREAM_PROVIDER);
     }

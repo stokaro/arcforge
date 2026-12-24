@@ -123,6 +123,10 @@ impl Fixtures {
                 include_bytes!("../../../tests/fixtures/disk/apfs-snapshots.dmg").as_slice(),
             ),
             (
+                "Resume.hqx",
+                include_bytes!("../../../tests/fixtures/mac-files/binhex.hqx").as_slice(),
+            ),
+            (
                 "Samples.sqfs",
                 include_bytes!("../../../tests/fixtures/disk/fragment.sqfs").as_slice(),
             ),
@@ -190,6 +194,7 @@ impl Fixtures {
                 "Station.qcow2": "tests/fixtures/disk/qcow2-v3.img.gz",
                 "Field Notes.dmg": "tests/fixtures/disk/udzo.dmg",
                 "Field Kit.dmg": "tests/fixtures/disk/apfs-snapshots.dmg",
+                "Resume.hqx": "tests/fixtures/mac-files/binhex.hqx",
                 "Cards.exfat": "tests/fixtures/disk/exfat.img.gz",
                 "Field notes.ntfs": "tests/fixtures/disk/ntfs.img.gz",
                 "Archive.ext4": "tests/fixtures/disk/ext4-1024.img.gz",
@@ -455,11 +460,12 @@ pub(super) fn validate_compound(value: &Value, scene: &str) -> Result<()> {
             None,
             None,
         ),
+        "161-mac-binhex" => ("Resume.hqx", "binhex", "R\u{e9}sum\u{e9} 1.txt", None, None),
         _ => return Err(format!("unknown compound scene {scene}").into()),
     };
     let tab = u8::from(matches!(
         scene,
-        "142-gpt-partition" | "150-wim-image" | "160-apfs-snapshots"
+        "142-gpt-partition" | "150-wim-image" | "160-apfs-snapshots" | "161-mac-binhex"
     ));
     let parents = match scene {
         "143-qcow-inside" => json!([["qcow2", "Logical disk.img"], ["mbr", "Partition 1.img"]]),
@@ -469,11 +475,13 @@ pub(super) fn validate_compound(value: &Value, scene: &str) -> Result<()> {
     };
     // Each disk scene selects a complete, known text file except for the
     // GPT scene, which selects the partition itself on the Info tab. The WIM
-    // scene shows its images there, and the APFS scene a snapshot.
+    // scene shows its images there, the APFS scene a snapshot, and the BinHex
+    // scene the file in the envelope.
     let size_matches = match format {
         "gpt" => value["selected_size"] == 32_768,
         "wim" => value["selected_size"] == 1_560,
         "apfs-snapshots" => value["selected_size"] == 16_777_216,
+        "binhex" => value["selected_size"] == 406,
         "fat" | "exfat" | "ntfs" | "ext4" | "squashfs" | "cramfs" => {
             preview.is_some_and(|text| value["selected_size"] == text.len())
         }

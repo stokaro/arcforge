@@ -13,6 +13,7 @@ use super::super::index::{Index, Span, bad};
 use super::mac::{Fork, Run, Value};
 use super::{be16, be32, be64};
 use crate::archive::ArchiveError;
+use crate::archive::views::mac::EPOCH;
 use btree::Tree;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
@@ -21,8 +22,6 @@ pub(super) const HFSPLUS: &str = "hfsplus";
 pub(super) const HFSX: &str = "hfsx";
 pub(super) use classic::HFS;
 
-/// Seconds from 1904-01-01 to 1970-01-01, both UTC.
-const EPOCH: u64 = 2_082_844_800;
 const EXTENTS_FILE: u32 = 3;
 const CATALOG_FILE: u32 = 4;
 const ATTRIBUTES_FILE: u32 = 8;

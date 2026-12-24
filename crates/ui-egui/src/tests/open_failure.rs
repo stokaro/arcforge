@@ -133,6 +133,12 @@ fn compound_capture_reads_the_selected_member_and_only_offers_to_locate_media() 
             include_bytes!("../../../../tests/fixtures/disk/apfs-snapshots.dmg").as_slice(),
             None,
         ),
+        (
+            Scene::MacBinHex,
+            "Resume.hqx",
+            include_bytes!("../../../../tests/fixtures/mac-files/binhex.hqx").as_slice(),
+            None,
+        ),
     ] {
         if matches!(
             scene,
@@ -185,6 +191,11 @@ fn compound_capture_reads_the_selected_member_and_only_offers_to_locate_media() 
                     assert_eq!(view.format, "apfs-snapshots");
                     assert_eq!(view.inspector_tab, 1);
                     assert_eq!(view.selected_size, Some(16_777_216));
+                }
+                if scene == Scene::MacBinHex {
+                    assert_eq!(view.format, "binhex");
+                    assert_eq!(view.inspector_tab, 1);
+                    assert_eq!(view.selected_size, Some(406));
                 }
                 if scene == Scene::GptPartition {
                     assert_eq!(view.inspector_tab, 1);

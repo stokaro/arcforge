@@ -17,7 +17,7 @@ use std::sync::atomic::AtomicBool;
 use arcforge_core::archive::{
     ArchiveError, ArchiveLimits, CancellationToken, DecoderMemory, ExtractionLimits,
     ExtractionSelection, ExtractionStatus, FilenamePolicy, MemoryLimit, escape_display,
-    extract_archive, open_archive,
+    escape_message, extract_archive, open_archive,
 };
 
 use super::cli::commands::{Mc, McExtract, McView};
@@ -521,7 +521,7 @@ fn extract_batch(job: Job, cancel: &CancellationToken, mut batch: BatchReport) -
                     let hint = report.error.as_ref().and_then(memory_hint);
                     let detail = report.error.map_or_else(
                         || "extraction stopped".into(),
-                        |error| escape_display(&error.to_string()),
+                        |error| escape_message(&error.to_string()),
                     );
                     let _ = writeln!(text, "{label}: {detail}");
                     if let Some(hint) = hint {
@@ -545,7 +545,7 @@ fn extract_batch(job: Job, cancel: &CancellationToken, mut batch: BatchReport) -
                 let _ = writeln!(text, "{label}: canceled");
             }
             Err(error) => {
-                let _ = writeln!(text, "{label}: {}", escape_display(&error.to_string()));
+                let _ = writeln!(text, "{label}: {}", escape_message(&error.to_string()));
                 if let Some(hint) = memory_hint(&error) {
                     let _ = writeln!(text, "  {hint}");
                 }

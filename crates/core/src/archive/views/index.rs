@@ -109,6 +109,9 @@ pub(super) enum Piece {
     NotRead {
         reason: String,
         size: Option<u64>,
+        /// The file is damaged there, rather than of a kind that is not
+        /// supported.
+        damaged: bool,
     },
     Source(Span),
     Disk(Arc<super::disk::Mapping>),
@@ -117,6 +120,8 @@ pub(super) enum Piece {
     /// Text-encoded bytes of the source, decoded as they are read: a MIME
     /// part in base64 or quoted-printable.
     Transfer(super::mail::Transfer),
+    /// One fork of a BinHex file, decoded from its text as it is read.
+    BinHex(super::mac::BinHexFork),
     /// LZFu message body stored in a TNEF MAPI property.
     RichText(super::mail::RichText),
     /// Logical bytes without backing storage, including unwritten file tails.
@@ -497,7 +502,7 @@ impl<'a> Index<'a> {
         let mut workspace = 0u64;
         for piece in &parts {
             let n = match piece {
-                Piece::NotRead { reason, size } => {
+                Piece::NotRead { reason, size, .. } => {
                     if parts.len() != 1 {
                         return Err(bad("unreadable entry mixed with file data"));
                     }
@@ -534,6 +539,18 @@ impl<'a> Index<'a> {
                         .ok_or_else(|| bad("RTF input length overflow"))?;
                     workspace = workspace.max(super::mail::RichText::WORKSPACE);
                     body.decoded
+                }
+                Piece::BinHex(fork) => {
+                    let span = fork.source();
+                    Span::whole(self.source.len()).part(span.at, span.len)?;
+                    input = input
+                        .checked_add(self.source.stored_bytes(span.at, span.len))
+                        .ok_or_else(|| bad("encoded length overflow"))?;
+                    discarded = discarded
+                        .checked_add(fork.skipped())
+                        .ok_or_else(|| bad("fork size overflow"))?;
+                    workspace = workspace.max(super::mac::BinHexFork::WORKSPACE);
+                    fork.len()
                 }
                 Piece::Transfer(transfer) => {
                     let span = transfer.source;
@@ -587,7 +604,7 @@ impl<'a> Index<'a> {
             .ok_or_else(|| bad("listing size overflow"))?;
         let raw = name.iter().map(|b| format!("{b:02x}")).collect();
         let mut row = entry(id, path, raw, size, false, at);
-        if let [Piece::NotRead { reason, size }] = parts.as_slice() {
+        if let [Piece::NotRead { reason, size, .. }] = parts.as_slice() {
             row.warnings.push(reason.clone());
             row.container.size = *size;
             row.container.codec = None;
@@ -608,6 +625,12 @@ impl<'a> Index<'a> {
             row.container.codec = Some(encoding.into());
             row.container.packed_size = Some(input);
             row.compressed_size = input;
+        } else if parts.iter().any(|piece| matches!(piece, Piece::BinHex(_))) {
+            // The text holds both forks, and only reading it shows where one
+            // ends.
+            row.container.codec = Some(super::mac::BinHexFork::CODEC.into());
+            row.container.packed_size = None;
+            row.compressed_size = 0;
         } else if input != size {
             row.container.codec = None;
             row.container.packed_size = None;

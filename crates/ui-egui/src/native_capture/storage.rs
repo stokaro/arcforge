@@ -127,6 +127,7 @@ impl ArchiveWorkspace {
                 "Field Kit.dmg",
                 "com.apple.TimeMachine.2026-12-23-160933.local.img",
             ),
+            Scene::MacBinHex => ("Resume.hqx", "R\u{e9}sum\u{e9} 1.txt"),
             _ => return Err(format!("{} is not a compound scene", scene.name())),
         };
         let fixture = saved_copy.with_file_name(STORAGE_FOLDER).join(archive);
@@ -186,7 +187,7 @@ impl ArchiveWorkspace {
         }
         let information = matches!(
             scene,
-            Scene::GptPartition | Scene::WimImage | Scene::ApfsSnapshots
+            Scene::GptPartition | Scene::WimImage | Scene::ApfsSnapshots | Scene::MacBinHex
         );
         let tab = u8::from(information);
         if self.inspector_tab != tab {

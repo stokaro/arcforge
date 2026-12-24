@@ -736,11 +736,11 @@ fn members_that_hold_more_than_metadata_are_ordinary_files() {
     assert!(!folder.path("root").exists());
 }
 
-/// Only the trailing dot of `._.` is accepted, as the name of a folder's
-/// metadata. Any other name the path policy refuses still stops the
-/// extraction before anything is written.
+/// Only the trailing dot of `._.` is accepted on every system, as the name
+/// of a folder's metadata. Windows refuses any other such name before
+/// anything is written. macOS and Linux write it.
 #[test]
-fn other_unsafe_names_are_still_refused() {
+fn other_names_with_a_trailing_dot_or_a_colon_follow_the_system() {
     let folder = Folder::new();
     let dotted = Raw::default()
         .file(
@@ -752,18 +752,23 @@ fn other_unsafe_names_are_still_refused() {
         .end();
     let archive = folder.write("dotted.tar", &dotted);
     let snapshot = open(&archive).unwrap();
-    let error = extract(
+    let result = extract(
         &snapshot,
         ExtractionSelection::All,
-        &folder.path("out"),
+        &folder.path("dotted"),
         &ExtractionOptions::default(),
-    )
-    .unwrap_err();
-    assert!(
-        matches!(&error, ArchiveError::UnsafeEntryPath { reason, .. } if reason.contains("trailing dot")),
-        "{error:?}"
     );
-    assert!(!folder.path("out").exists());
+    if cfg!(windows) {
+        let error = result.unwrap_err();
+        assert!(
+            matches!(&error, ArchiveError::UnsafeEntryPath { reason, .. } if reason.contains("trailing dot")),
+            "{error:?}"
+        );
+        assert!(!folder.path("dotted").exists());
+    } else {
+        result.unwrap();
+        assert!(folder.path("dotted/a.").exists());
+    }
 
     let colon = Raw::default()
         .file(
@@ -779,18 +784,23 @@ fn other_unsafe_names_are_still_refused() {
         snapshot.apple_double(id(&snapshot, "bad:name/._.")),
         Some(AppleDoubleOf::Entry(id(&snapshot, "bad:name/")))
     );
-    let error = extract(
+    let result = extract(
         &snapshot,
         ExtractionSelection::All,
-        &folder.path("out"),
+        &folder.path("colon"),
         &ExtractionOptions::default(),
-    )
-    .unwrap_err();
-    assert!(
-        matches!(&error, ArchiveError::UnsafeEntryPath { reason, .. } if reason.contains("reserved filename characters")),
-        "{error:?}"
     );
-    assert!(!folder.path("out").exists());
+    if cfg!(windows) {
+        let error = result.unwrap_err();
+        assert!(
+            matches!(&error, ArchiveError::UnsafeEntryPath { reason, .. } if reason.contains("reserved filename characters")),
+            "{error:?}"
+        );
+        assert!(!folder.path("colon").exists());
+    } else {
+        result.unwrap();
+        assert!(folder.path("colon/bad:name").exists());
+    }
 
     // `._.` below a folder that is not in the archive is no metadata, and
     // its trailing dot is refused as before.

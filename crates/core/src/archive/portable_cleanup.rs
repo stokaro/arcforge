@@ -7,7 +7,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use super::editing::effective_name;
-use super::extraction::{portable_collision_key, validate_portable_path};
+use super::extraction::{portable_collision_key, validate_entry_path};
 use super::{
     ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveSnapshot,
     CancellationToken, EntryId, EntryKind, ExtractionLimits, NameState, StagedFiles, StreamLimits,
@@ -253,7 +253,7 @@ pub fn plan_portable_cleanup_with_progress(
             .entry(portable_collision_key(path))
             .or_insert(0_usize) += 1;
         if entry.name.state != NameState::Resolved
-            || validate_portable_path(entry.id, path, &path_limits).is_err()
+            || validate_entry_path(&*snapshot.session, entry.id, path, &path_limits).is_err()
         {
             wrapper_safe = false;
             continue;

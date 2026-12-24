@@ -595,6 +595,30 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "research/documents-debug-media/fixtures/stored-files.pdf" => {
             include_bytes!("../../../research/documents-debug-media/fixtures/stored-files.pdf")
         }
+        "tests/fixtures/mac-files/binhex.hqx" => {
+            include_bytes!("../../../tests/fixtures/mac-files/binhex.hqx")
+        }
+        "tests/fixtures/mac-files/binhex-unnamed.hqx" => {
+            include_bytes!("../../../tests/fixtures/mac-files/binhex-unnamed.hqx")
+        }
+        "tests/fixtures/mac-files/binhex-no-rle.hqx" => {
+            include_bytes!("../../../tests/fixtures/mac-files/binhex-no-rle.hqx")
+        }
+        "tests/fixtures/mac-files/macbinary1.bin" => {
+            include_bytes!("../../../tests/fixtures/mac-files/macbinary1.bin")
+        }
+        "tests/fixtures/mac-files/macbinary2.bin" => {
+            include_bytes!("../../../tests/fixtures/mac-files/macbinary2.bin")
+        }
+        "tests/fixtures/mac-files/macbinary3-macroman.bin" => {
+            include_bytes!("../../../tests/fixtures/mac-files/macbinary3-macroman.bin")
+        }
+        "tests/fixtures/mac-files/applesingle.as" => {
+            include_bytes!("../../../tests/fixtures/mac-files/applesingle.as")
+        }
+        "tests/fixtures/mac-files/appledouble.ad" => {
+            include_bytes!("../../../tests/fixtures/mac-files/appledouble.ad")
+        }
         "tests/fixtures/object-views/bitmap.bin" => {
             include_bytes!("../../../tests/fixtures/object-views/bitmap.bin")
         }

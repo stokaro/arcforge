@@ -99,6 +99,18 @@ pub struct WrittenArchive {
     pub session: Arc<dyn ArchiveSession>,
 }
 
+/// How much a signature counts when the source has more than one. Only the
+/// matches of the highest rank stay.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum SignatureRank {
+    /// A line of text that a file of any other format can hold.
+    Weak,
+    Usual,
+    /// An envelope around one file. A trailer at the end belongs to that
+    /// file.
+    Envelope,
+}
+
 /// One positional header check for a signature that falls outside the
 /// initial prefix. The detector bounds the amount read and charges it to
 /// the same traversal as the prefix.
@@ -162,6 +174,12 @@ pub trait ArchiveProvider: Send + Sync {
     /// signature does not identify a stream spanning the entire source.
     fn embeds_first_stream(&self, _trailer_format: &str) -> bool {
         false
+    }
+
+    /// How much the match of a source that starts with `prefix` counts
+    /// beside the matches of other providers.
+    fn signature_rank(&self, _prefix: &[u8]) -> SignatureRank {
+        SignatureRank::Usual
     }
 
     /// An additional signature check, for example after a long DOS stub.
@@ -857,6 +875,12 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         false
     }
 
+    /// Whether a backslash in the name of `entry` may be the separator of a
+    /// program on Windows. The other readers turn such a separator into `/`.
+    fn backslash_may_separate(&self, _entry: EntryId) -> bool {
+        false
+    }
+
     /// Check that new files and folders may go into `folder`, a path without
     /// its last slash, or the top of the archive when it is empty.
     fn check_new_entries(&self, _folder: &str) -> Result<(), ArchiveError> {
@@ -1237,6 +1261,9 @@ impl ProviderRegistry {
             registry
                 .register(super::views::mail::MailProvider)
                 .expect("the mail descriptor is valid");
+            registry
+                .register(super::views::mac::MacFileProvider)
+                .expect("the descriptor of the Mac envelopes is valid");
             registry
                 .register(super::views::disk::DiskProvider::TABLE)
                 .expect("the disk image descriptor is valid");

@@ -135,10 +135,18 @@ impl Target {
         if text.len() > max_bytes {
             return Err(Refusal::Unsupported(TOO_LONG));
         }
-        if text
-            .chars()
-            .any(|c| c.is_control() || matches!(c, '\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*'))
-        {
+        // `C:name` starts at the current folder of a drive. An entry path that
+        // starts so is refused on every system too.
+        if matches!(text.as_bytes(), [b'a'..=b'z' | b'A'..=b'Z', b':', ..]) {
+            return Err(Refusal::Unsupported(
+                "the target starts with a drive letter",
+            ));
+        }
+        // Another program may print the target, so a control character in it
+        // is refused on every system. The rest are names on macOS and Linux.
+        let reserved =
+            |c| cfg!(windows) && matches!(c, '\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*');
+        if text.chars().any(|c| c.is_control() || reserved(c)) {
             return Err(Refusal::Unsupported(
                 "the target has characters that are not portable in a path",
             ));
@@ -153,8 +161,8 @@ impl Target {
                 ".." if target.names.is_empty() => target.up += 1,
                 ".." => return Err(Refusal::AfterName),
                 name => {
-                    if name.len() > 255 || name.ends_with(['.', ' ']) || reserved_device_name(name)
-                    {
+                    let windows = name.ends_with(['.', ' ']) || reserved_device_name(name);
+                    if name.len() > 255 || (cfg!(windows) && windows) {
                         return Err(Refusal::Unsupported(
                             "the target has a name that is not portable",
                         ));
@@ -1385,13 +1393,20 @@ mod tests {
                 "{text:?}"
             );
         }
-        for text in [
-            "x\\y", "a:b", "name.", "name ", "con", "nul.txt", "a\u{7}b", "",
-        ] {
+        for text in ["a\u{7}b", "", "C:name", "c:a/b"] {
             assert!(
                 matches!(Target::check(text, 5, 4096), Err(Refusal::Unsupported(_))),
                 "{text:?}"
             );
+        }
+        // Names on macOS and Linux that Windows does not allow.
+        for text in ["x\\y", "10:30", "name.", "name ", "con", "nul.txt"] {
+            let checked = Target::check(text, 5, 4096);
+            if cfg!(windows) {
+                assert!(matches!(checked, Err(Refusal::Unsupported(_))), "{text:?}");
+            } else {
+                assert_eq!(checked.unwrap().render('/'), text);
+            }
         }
         assert_eq!(
             Target::check(&"a".repeat(20), 0, 16),
