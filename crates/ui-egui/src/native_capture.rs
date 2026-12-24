@@ -2391,12 +2391,12 @@ impl ArchiveWorkspace {
                 return self.prepare_change_alert_capture(context, saved_copy);
             }
             Scene::SplitZipInfo => {
-                if self.leave_change_alert_capture(context, saved_copy)? {
-                    return Ok(None);
-                }
                 return self.prepare_split_zip_capture(context, saved_copy);
             }
             Scene::MessageExportReport => {
+                if self.leave_change_alert_capture(context, saved_copy)? {
+                    return Ok(None);
+                }
                 return self.prepare_message_export_capture(context, saved_copy);
             }
             Scene::AppleDoubleReview | Scene::AppleDoubleReport => {

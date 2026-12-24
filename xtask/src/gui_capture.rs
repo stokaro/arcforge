@@ -193,7 +193,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("162-extract-new-names", None),
     ("161-mac-binhex", None),
     ("163-extract-unread-report", None),
-    // Scene 95 takes the change of this one back.
+    // The next scene takes the change of this one back.
     ("164-app-archive-change", None),
     ("165-message-export-report", None),
     ("95-split-zip-info", None),
@@ -1154,7 +1154,10 @@ fn capture(
                 recorded["unread_output"] = storage::verify_unread_output(&storage_directory)?;
             }
             // Before the answer, and in the next scene after Cancel.
-            if matches!(*scene, "164-app-archive-change" | "95-split-zip-info") {
+            if matches!(
+                *scene,
+                "164-app-archive-change" | "165-message-export-report"
+            ) {
                 recorded["app_archive_sha256"] =
                     json!(storage::verify_app_archive(&storage_directory)?);
             }
