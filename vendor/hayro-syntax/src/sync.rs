@@ -1,4 +1,6 @@
+// ArcForge: only the ciphers use it, and one variant has none.
 #[cfg(feature = "std")]
+#[cfg_attr(arcforge_variant = "unpacker-free", allow(unused_imports))]
 pub(crate) use std::collections::HashMap;
 
 #[cfg(not(feature = "std"))]
