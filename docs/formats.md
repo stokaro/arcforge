@@ -40,6 +40,8 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `lha-rs` | 0.2.0-dev | native Rust | bundled | `delharc 0.8.0` (std, no-unsafe-assertions, lh1, lhx, lz, pm, extend) | all six release targets | registered: LHA, LArc and PMarc member headers at the start of the supplied file or archive entry |
 | `arj-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6` | all six release targets | registered: an ARJ main header with the right size and CRC-32 at the start of the supplied file or archive entry |
 | `chm-rs` | 0.2.0-dev | native Rust | bundled | `lzxd 0.2.7` | all six release targets | registered: the ITSF signature and a version number at the start of the supplied file or archive entry |
+| `installshield-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `md-5 0.11.0` | all six release targets | registered: the signature of an InstallShield cabinet or of an InstallShield 3 archive at the start of the supplied file or archive entry |
+| `installers-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz), `crc32fast 1.5.6` | all six release targets | registered: the header of an install4j, Wise or CreateInstall installer after a Windows program, or the lengths that an install4j shell script states |
 
 ## Shipped formats
 
@@ -924,11 +926,11 @@ Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `package-rs`. Also: mpkg. Flat 
 
 ### Microsoft Cabinet (`cab`)
 
-Epic #6 row: CAB None/MSZIP/LZX/Quantum, cabinet sets. Provider: `cab-rs`. Microsoft cabinets and cabinet sets; see [CAB support](cab.md). InstallShield cabinets are another [planned format](research/installers.md), and the cabinets inside an MSI package are read through the MSI record (#90).
+Epic #6 row: CAB None/MSZIP/LZX/Quantum, cabinet sets. Provider: `cab-rs`. Microsoft cabinets and cabinet sets; see [CAB support](cab.md). [InstallShield cabinets](installshield.md) are another format, and the cabinets inside an MSI package are read through the MSI record (#90).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
-| detect | partial |  | The MSCF signature followed by four zero bytes. An InstallShield cabinet, which starts with ISc(, is another format: it is named and refused. |
+| detect | partial |  | The MSCF signature followed by four zero bytes. An InstallShield cabinet, which starts with ISc(, is [another format](installshield.md). |
 | list | partial |  | Every file of a cabinet or of its set, with no entry, metadata, read or time limit: opening shows its progress and stops when canceled. Counts, offsets and sizes are checked against the cabinet's length before they are used; the files of a cabinet damaged after its records are listed, and those past the damage fail when read. |
 | metadata | partial |  | Names, UTF-8 where a file's attributes say so, sizes, MS-DOS times, attributes, each file's folder and method, the cabinets of a set and their reserved space. An Authenticode signature is reported as present and never checked, so neither opening nor testing says who signed the cabinet. |
 | read_stream | partial |  | Stored, MSZIP, LZX and Quantum folders, LZX with windows of 32 KiB to 2 MiB and Quantum with windows of 1 KiB to 2 MiB. A file in a stored folder reads its own blocks; one in a compressed folder is decoded from the folder's start, within the preview's read, memory and time limits. Each block checksum the cabinet records is compared as the block is read. |
@@ -1254,6 +1256,193 @@ Epic #6 row: Inno Setup. Provider: `package-rs`. File-only installers made with 
 | bzip2 | partial | unsupported |  | Bzip2 chunks. |
 | lzma | partial | unsupported |  | LZMA without filters, independent or solid. |
 | lzma2 | partial | unsupported |  | LZMA2 with an 8 MiB dictionary, independent or solid. |
+
+### InstallShield Cabinet (`installshield-cab`)
+
+Epic #6 row: InstallShield CAB/HDR/old .Z/EXE wrappers. Provider: `installshield-rs`. Also: hdr. Real cabinets of version 5, of version 7 and from before version 5 were tested. For version 17 there is a test file that no InstallShield program made. Versions 6, 8 to 16 and from 18 on are read when their records fit, and no sample of them was tested. See [InstallShield files](installshield.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The ISc( signature at the start of data1.hdr or of a volume. A Microsoft cabinet has the same .cab extension and another signature. |
+| list | partial |  | Files in their file groups and folders. Names before version 17 have no recorded encoding, so the user can choose one. A file that lies beside the cabinet, and one whose volume is missing, says so. |
+| metadata | partial |  | Sizes, times without a time zone, DOS attributes, the MD5 and the volumes of each file, and the version of the cabinet. |
+| read_stream | partial |  | Stored, compressed and obfuscated files, one at a time, each compared with its size and with its MD5 when it has one. A file with flags that ArcForge does not know, as an encrypted one can have, is named and not read. |
+| raw_extract | partial |  | Files and folders through the shared placement and collision policy. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
+| test | partial |  | Decode each selected file and compare its size and its MD5. Cabinets from before version 5 have no MD5, and the report says so. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | A file with unknown flags can be encrypted. It is named and not read, and no sample of one was found. |
+| header_encryption | unsupported |  | No encryption of the list is known. |
+| solid_streams | unsupported |  | Each file is compressed on its own. |
+| volumes | partial |  | A set opens from data1.hdr or from any of its volumes, in a folder or inside another archive, and a file that goes on in the next volume reads as one. A missing file of the set is named, and it can be chosen with Choose File… or `--sidecar`. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Times have no time zone, so they are shown and not restored. DOS attributes are shown. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Files without the compression flag. |
+| deflate | partial | unsupported |  | Chunks of raw Deflate with their lengths, and the one stream without lengths of some old cabinets. |
+
+### InstallShield 3 (`installshield-z`)
+
+Epic #6 row: InstallShield CAB/HDR/old .Z/EXE wrappers. Provider: `installshield-rs`. Archives in one volume. See [InstallShield files](installshield.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The signature of InstallShield 3 at the start of the file. A Unix compress file has the same .Z extension and another signature. |
+| list | partial |  | Files in their folders, and empty folders. Names have no recorded encoding, so the user can choose one. A list that ends at a damaged record says so. |
+| metadata | partial |  | Sizes, times without a time zone, DOS attributes, the method of each file and when the archive was made. |
+| read_stream | partial |  | Stored and compressed files, one at a time, each compared with its size. |
+| raw_extract | partial |  | Files and folders through the shared placement and collision policy. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
+| test | partial |  | Decode each selected file and compare its size. The format has no checksum, and the report says so. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | No encryption is known in this format. |
+| header_encryption | unsupported |  | No encryption is known in this format. |
+| solid_streams | unsupported |  | Each file is compressed on its own. |
+| volumes | unsupported |  | An archive in several volumes is refused by name, from any of its files. No sample of one was found. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Times have no time zone, so they are shown and not restored. DOS attributes are shown. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Files with the flag 0x10. |
+| pkware-dcl | partial | unsupported |  | The implode method of the PKWARE Data Compression Library. |
+
+### InstallShield installer (`installshield-setup`)
+
+Epic #6 row: InstallShield CAB/HDR/old .Z/EXE wrappers. Provider: `installshield-rs`. Real programs of the layouts ISSetupStream, PackageForTheWeb, coded list and plain list were tested. For the InstallShield layout there is a test file that no InstallShield program made. 16-bit programs are not read. A compiled setup script inside is a file like the others. See [InstallShield files](installshield.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Files after the last section of a PE program, in one of five layouts: ISSetupStream, InstallShield, PackageForTheWeb, a list with coded names and a plain list. Open As keeps the program itself available. |
+| list | partial |  | The files with their names. Names of the InstallShield layout and of the plain list have no recorded encoding, so the user can choose one. Coded names are not known, so those files have numbers. |
+| metadata | partial |  | The layout, where the files start in the program, and the stored size of each file. These setups record no dates. A zlib stream does not say its unpacked size. |
+| read_stream | partial |  | Stored files, files coded with their name, and zlib streams, one at a time. An MSI package, a cabinet or a .Z archive among them opens in place. |
+| raw_extract | partial |  | Copy the files through the shared placement and collision policy, without running the setup program. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
+| test | partial |  | Decode each selected file. A zlib stream has an Adler-32, which is compared. Other files have no checksum, and the report says so. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | A file coded with its name is read, because the name is in the program. No setup with a password was found. |
+| header_encryption | unsupported |  | Coded names and the settings of PackageForTheWeb are not read. |
+| solid_streams | unsupported |  | Each file is compressed on its own. |
+| volumes | unsupported |  | All files are in the program. A cabinet set among them opens with its volumes. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | The setup records no dates or attributes, so there are none to restore. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Files as they are, and files coded with their name. |
+| deflate | partial | unsupported |  | Zlib streams. |
+
+### Wise installer (`wise`)
+
+Epic #6 row: Wise/Setup Factory/CreateInstall/Gentee/VISE. Provider: `installers-rs`. Installers whose files are ZIP entries. Five real ones were tested, one of them behind a 16-bit program. The older form without ZIP records is refused by name; no sample of it with clear terms was found. See [Setup programs](setup-programs.md#wise).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The header of Wise after a PE program or a 16-bit Windows program, which has the length of the whole file. Open As keeps a PE program itself available. |
+| list | partial |  | The files under the paths that the script of the installer gives them. A file that it does not name keeps its number, under Installer data. Paths have no recorded encoding, so the user can choose one. |
+| metadata | partial |  | The path as the script has it, sizes and times without a time zone. |
+| read_stream | partial |  | Stored and Deflate files, one at a time. An archive among them opens in place. |
+| raw_extract | partial |  | Copy the files through the shared placement and collision policy, without running the installer. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
+| test | partial |  | Decode each selected file and compare its CRC-32. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | No encrypted file was found. One is listed and not read. |
+| header_encryption | unsupported |  | No encryption is known in this format. |
+| solid_streams | unsupported |  | Each file is compressed on its own. |
+| volumes | unsupported |  | All files are in the installer. Installers for several floppy disks are not read. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Times have no time zone, so they are shown and not restored. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Files as they are. |
+| deflate | partial | unsupported |  | Files of the ZIP. |
+
+### CreateInstall installer (`createinstall`)
+
+Epic #6 row: Wise/Setup Factory/CreateInstall/Gentee/VISE. Provider: `installers-rs`. Also: gentee. Setups with a GEA 2 archive. One real setup of CreateInstall 8 was tested. A GEA 1 archive, a setup of 2003, PPMd, a password and several volumes are refused by name; of these, only a setup of 2003 was at hand. See [Setup programs](setup-programs.md#createinstall).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The record of the launcher in a PE program, which has its own offset, and the archive that it gives. Open As keeps the program itself available. |
+| list | partial |  | The files in their folders. Names have no recorded encoding, so the user can choose one. |
+| metadata | partial |  | Sizes, times, attributes, the version of each file and when the setup was made. |
+| read_stream | partial |  | Stored and LZGE files, also when several share a solid block. An archive among them opens in place. |
+| raw_extract | partial |  | Copy the files through the shared placement and collision policy, without running the installer. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
+| test | partial |  | Decode each selected file and compare its CRC-32. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | A file with a password is listed and not read. No sample of one was found. |
+| header_encryption | unsupported |  | The list of files is not encrypted. |
+| solid_streams | partial |  | Files that share a solid block are reached through the ones before them. |
+| volumes | unsupported |  | An archive in several volumes is refused by name. No sample of one was found. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Times and attributes are shown and not restored. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Blocks as they are. |
+| lzge | partial | unsupported |  | The LZ77 method of the Gentee language. |
+
+### install4j installer (`install4j`)
+
+Epic #6 row: Install4j. Provider: `installers-rs`. Installers of versions 7, 10 and 13 for Windows and Unix were tested. A macOS installer is a disk image, and its .dat files open as the ZIP files they are. A password and pack200 are refused by name; no sample of either was found. See [Setup programs](setup-programs.md#install4j).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The table of the launcher after a PE program, or a shell script that states the length of its data. Open As keeps the program itself available. |
+| list | partial |  | The installed files and folders under the paths that they get, and the files of the launcher under Installer data. The license key in the table is not shown. |
+| metadata | partial |  | The system, the data file that each file is in, sizes and times without a time zone. |
+| read_stream | partial |  | Files of ZIP data, also when the ZIP is compressed again with LZMA. An archive among them opens in place. |
+| raw_extract | partial |  | Copy the files through the shared placement and collision policy, without running the installer. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
+| test | partial |  | Decode each selected file and compare its CRC-32. The data after a Windows launcher has a CRC-32 of its own, which is compared when the installer is opened. The runtime archive after a shell script has none, and the report says so. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | A data file that is not a ZIP is listed and not read, because a password can protect it. No sample of one was found. |
+| header_encryption | unsupported |  | The names in a protected data file are not listed. |
+| solid_streams | partial |  | Files in an LZMA data file are reached through the ones before them. |
+| volumes | unsupported |  | All files are in the installer. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Times have no time zone, so they are shown and not restored. The Unix modes that the ZIP can have are not restored. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Files as they are. |
+| deflate | partial | unsupported |  | Files of the ZIP. |
+| lzma | partial | unsupported |  | A ZIP that is compressed as a whole. |
 
 ### ISO 9660 image (`iso9660`)
 
@@ -2613,12 +2802,8 @@ Each row is planned for every operation; the linked issues own the work and the 
 | Format | Epic #6 row | Aliases | Issues | Boundary |
 | --- | --- | --- | --- | --- |
 | Microsoft Help 2 (`hxs`) | LHA/LZH/ARJ/CHM/HXS |  | #6 | No sample with a clear license was found, so nothing was read. See [old archives and classic Mac files](research/legacy-archives.md). |
-| InstallShield (`installshield`) | InstallShield CAB/HDR/old .Z/EXE wrappers | hdr, inx | #6 | Cabinet sets that start with ISc(, the .Z archive of InstallShield 3 (not Unix compress) and five launcher layouts were read in a prototype, without a helper program. A compiled setup script cannot be turned back into its source. See [installers](research/installers.md). |
-| Wise installer (`wise`) | Wise/Setup Factory/CreateInstall/Gentee/VISE |  | #6 | The form with a ZIP payload was read in a prototype, with the installed paths. The raw Deflate form has no sample with clear terms. See [installers](research/installers.md). |
 | Setup Factory installer (`setup-factory`) | Wise/Setup Factory/CreateInstall/Gentee/VISE |  | #6 | Versions 8 to 10 share a layout that was read from one installer, which is not enough evidence. Versions 3.1 to 7 have no sample. See [installers](research/installers.md). |
-| CreateInstall and Gentee installer (`createinstall`) | Wise/Setup Factory/CreateInstall/Gentee/VISE | gentee | #6 | CreateInstall 8 with a GEA 2 archive was read in a prototype. Older archives, PPMd and passwords are not. See [installers](research/installers.md). |
 | Installer VISE (`vise`) | Wise/Setup Factory/CreateInstall/Gentee/VISE |  | #6 | Two open programs agree on two Mac installers; ArcForge has no reader yet. Installers for Windows have no sample. See [installers](research/installers.md). |
-| Install4j installer (`install4j`) | Install4j |  | #6 | Installers for Windows, Unix and macOS were read in a prototype by their tables and stated lengths, not by a search. The scripts in them never run. See [installers](research/installers.md). |
 | Xen virtual appliance (`xva`) | Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA | xva | #6 | The TAR members are readable separately. Combining chunk sequences into verified virtual disks remains pending. |
 | Outlook PST mailbox (`pst`) | PST/OST |  | #6 | The Unicode and the ANSI layout were read in a prototype; the ANSI evidence is generated files only. A message exported as EML is rebuilt from properties, not the message that was received. See [mailboxes](research/mailboxes.md). |
 | Outlook OST mailbox (`ost`) | PST/OST |  | #6 | The Unicode layout and the 4 KiB-page layout of Outlook 2013 and later were read in a prototype. The ANSI layout has no sample, and a store encrypted by Windows Information Protection can only be named. See [mailboxes](research/mailboxes.md). |
@@ -2648,7 +2833,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 | IMP, AIN, UC2, RK, LIMIT and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #6 | The known decoders have terms or origins that ArcForge cannot take, or none was found. An old .j archive is not a Java JAR. See [old archives and classic Mac files](research/legacy-archives.md). |
 | User helper formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
-115 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+117 records cover 47 matrix rows; aliases and extensions are not counted as formats.
 
 ## Native preview hosts
 

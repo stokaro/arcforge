@@ -388,22 +388,22 @@ fn a_failed_write_to_standard_output_is_exit_code_1() {
 fn a_format_without_a_provider_fails_as_unsupported_and_is_not_offered() {
     let fixture = Fixture::new();
     let folder = fixture.0.as_path();
-    fs::write(folder.join("bundle.cab"), b"ISc(\x04\x02\0\x01rest").unwrap();
-    let output = run(folder, &["list", "--json", "bundle.cab"]);
+    fs::write(folder.join("bundle.sitx"), b"StuffIt!rest").unwrap();
+    let output = run(folder, &["list", "--json", "bundle.sitx"]);
     assert_eq!(output.status.code(), Some(7));
     assert!(output.stdout.is_empty());
-    let error = envelopes(&output, "installshield").unwrap();
+    let error = envelopes(&output, "a StuffIt X archive").unwrap();
     assert_eq!(error["data"]["open_failure"]["kind"], "unsupported_format");
-    assert_eq!(error["data"]["open_failure"]["format"], "InstallShield");
+    assert_eq!(error["data"]["open_failure"]["format"], "StuffIt X");
 
     let formats = success(run(folder, &["formats", "--json"]));
-    let installer = formats["data"]["formats"]
+    let planned = formats["data"]["formats"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|record| record["id"] == "installshield")
+        .find(|record| record["id"] == "stuffit-x")
         .unwrap();
-    assert_eq!(installer["summary"], "planned", "{installer}");
+    assert_eq!(planned["summary"], "planned", "{planned}");
 }
 
 /// The commands in the index of `--help`, with their groups.

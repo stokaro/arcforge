@@ -565,10 +565,11 @@ impl Diagnostics {
 impl NameResolution {
     /// Read each backslash as the separator of folders, as Windows does.
     /// This follows the decoding, because 0x5c can also be the second byte
-    /// of a character in Shift JIS, GBK or Big5.
+    /// of a character in Shift JIS, GBK or Big5. A backslash and a slash are
+    /// one separator: install4j ends the folders of a ZIP with both.
     pub(super) fn separate_backslashes(&mut self) {
         if self.provenance != NameProvenance::EscapedBytes && self.display.contains('\\') {
-            self.display = self.display.replace('\\', "/");
+            self.display = self.display.replace("\\/", "/").replace('\\', "/");
         }
     }
 }

@@ -2988,6 +2988,261 @@
         {"id": 4, "path": "noise.bin", "kind": "file", "size": 2056, "sha256": "42853129740793ed5bd2a5476607bd649e99e3d409a253604d65adf9df7c0f65"}
       ],
       "test": "unverified"
+    },
+    {
+      "id": "installshield-cab/v5",
+      "provider": "installshield-rs",
+      "format": "installshield-cab",
+      "source": "tests/fixtures/installshield/v5/data1.hdr",
+      "name": "data1.hdr",
+      "sidecars": [
+        {"source": "tests/fixtures/installshield/v5/data1.cab", "name": "data1.cab", "sha256": "3161170946575a856a3a70a126cb22f27d89ed31e101eb9a5b7f526bb982d6e4"},
+        {"source": "tests/fixtures/installshield/v5/data2.cab", "name": "data2.cab", "sha256": "d60ac0d2715b2f5dc19abdb02b01d0a008348d705aff22c4b283a4c3fed4bedb"}
+      ],
+      "creator": {"name": "CPython", "version": "3", "generator": "research/installers/make_fixtures.py"},
+      "input_sha256": "09a4fab51a9826b6a1fa82173f504549d7228211ace6bdd3ce73510872a13056",
+      "expected_by": {"name": "unshield", "version": "1.5.1"},
+      "entries": [
+        {"id": 0, "path": "Program_Files/lines.txt", "kind": "file", "size": 5050, "sha256": "31ad5883dcfa05c0610101f99c8190814bb7d6db333883eb4158bcfeab18e508"},
+        {"id": 1, "path": "Program_Files/data/noise.bin", "kind": "file", "size": 3072, "sha256": "1cb8d7b64c0fcaded562dbaed30d6f2b78f77ef65f45722cfe5f227c17d82c3c"},
+        {"id": 2, "path": "Program_Files/data/small.txt", "kind": "file", "size": 12, "sha256": "10f0f99e01705ad0219241172f6629baa8aa68887403747fa9cc1a3611d53ebf"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "installshield-cab/v7",
+      "provider": "installshield-rs",
+      "format": "installshield-cab",
+      "source": "tests/fixtures/installshield/v7/data1.hdr",
+      "name": "data1.hdr",
+      "sidecars": [
+        {"source": "tests/fixtures/installshield/v7/data1.cab", "name": "data1.cab", "sha256": "e87d02ce0573da137b0317cfac81abf92f6e93ebdd079f8b684a3a681c8fa343"},
+        {"source": "tests/fixtures/installshield/v7/data2.cab", "name": "data2.cab", "sha256": "4dda1648bc655cc80b72b69fc1bd24cf9aaa58f6e40e5013f35bb3142f602563"}
+      ],
+      "creator": {"name": "CPython", "version": "3", "generator": "research/installers/make_fixtures.py"},
+      "input_sha256": "e9b92ba7d336c929c422c548921698bbb9386f0f31edc01ef7c1dd80b143a36e",
+      "expected_by": {"name": "unshield", "version": "1.5.1"},
+      "entries": [
+        {"id": 0, "path": "Program_Files/lines.txt", "kind": "file", "size": 5050, "sha256": "31ad5883dcfa05c0610101f99c8190814bb7d6db333883eb4158bcfeab18e508"},
+        {"id": 1, "path": "Program_Files/data/noise.bin", "kind": "file", "size": 3072, "sha256": "1cb8d7b64c0fcaded562dbaed30d6f2b78f77ef65f45722cfe5f227c17d82c3c"},
+        {"id": 2, "path": "Program_Files/data/small.txt", "kind": "file", "size": 12, "sha256": "10f0f99e01705ad0219241172f6629baa8aa68887403747fa9cc1a3611d53ebf"},
+        {"id": 3, "path": "Program_Files/link.txt", "kind": "file", "size": 5050, "sha256": "31ad5883dcfa05c0610101f99c8190814bb7d6db333883eb4158bcfeab18e508"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "installshield-cab/v17",
+      "provider": "installshield-rs",
+      "format": "installshield-cab",
+      "source": "tests/fixtures/installshield/v17/data1.hdr",
+      "name": "data1.hdr",
+      "sidecars": [
+        {"source": "tests/fixtures/installshield/v17/data1.cab", "name": "data1.cab", "sha256": "bbbe6201aa59ac976ad714d054e64928a85ab182748e48b7972e7aa5b4c3c6ee"},
+        {"source": "tests/fixtures/installshield/v17/data2.cab", "name": "data2.cab", "sha256": "8713f77c40e33dd7f246add1ca4dfc4e7d737587e431d5834ed05e5fac3c5924"}
+      ],
+      "creator": {"name": "CPython", "version": "3", "generator": "research/installers/make_fixtures.py"},
+      "input_sha256": "f8ffa7ece8a32053c52111f7189c215444c86b4c25997d03c61383437cf5257d",
+      "expected_by": {"name": "unshield", "version": "1.5.1"},
+      "entries": [
+        {"id": 0, "path": "Program_Files/lines.txt", "kind": "file", "size": 5050, "sha256": "31ad5883dcfa05c0610101f99c8190814bb7d6db333883eb4158bcfeab18e508"},
+        {"id": 1, "path": "Program_Files/data/noise.bin", "kind": "file", "size": 3072, "sha256": "1cb8d7b64c0fcaded562dbaed30d6f2b78f77ef65f45722cfe5f227c17d82c3c"},
+        {"id": 2, "path": "Program_Files/data/small.txt", "kind": "file", "size": 12, "sha256": "10f0f99e01705ad0219241172f6629baa8aa68887403747fa9cc1a3611d53ebf"},
+        {"id": 3, "path": "Program_Files/link.txt", "kind": "file", "size": 5050, "sha256": "31ad5883dcfa05c0610101f99c8190814bb7d6db333883eb4158bcfeab18e508"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "installshield-z/demo",
+      "provider": "installshield-rs",
+      "format": "installshield-z",
+      "source": "tests/fixtures/installshield/demo.z",
+      "name": "demo.z",
+      "creator": {"name": "InstallShield", "version": "3"},
+      "input_sha256": "7cbff970b4d1a2c33d9e62b2cc67e28f6d3b5a658800570bc80c706cb8732257",
+      "expected_by": {"name": "unshieldv3", "version": "0.2.2"},
+      "entries": [
+        {"id": 0, "path": "hello.txt", "kind": "file", "size": 13, "sha256": "315f5bdb76d078c43b8ac0064e4a0164612b1fce77c869345bfc94c75894edd3"},
+        {"id": 1, "path": "subdir/test.txt", "kind": "file", "size": 5, "sha256": "20dd5ea141e2f5e6fd9e409e44e1f916691d4ca5d0fe198e3349978c2d8b33f2"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "installshield-z/medium",
+      "provider": "installshield-rs",
+      "format": "installshield-z",
+      "source": "tests/fixtures/installshield/medium.Z",
+      "name": "medium.Z",
+      "creator": {"name": "InstallShield", "version": "3"},
+      "input_sha256": "a6759649a06429d249cf70ff9f4bc6f6442d0a45be04a3bbe3529b9e4ddc148f",
+      "expected_by": {"name": "unshieldv3", "version": "0.2.2"},
+      "entries": [
+        {"id": 0, "path": "README.txt", "kind": "file", "size": 407, "sha256": "adb119b6ba6c576b92ab318cfadd735b92a2bbdb0d9298f5746ccb8ea64f8bef"},
+        {"id": 1, "path": "Images/Apache-icon.png", "kind": "file", "size": 11864, "sha256": "b800ccc137e6dd27e188b47858480b3f26a28e84f448d12eed3aeda070abd6f7"},
+        {"id": 2, "path": "Text/APACHE-LICENSE-2.0.txt", "kind": "file", "size": 11358, "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "installshield-z/stored",
+      "provider": "installshield-rs",
+      "format": "installshield-z",
+      "source": "tests/fixtures/installshield/stored.Z",
+      "name": "stored.Z",
+      "creator": {"name": "InstallShield", "version": "3"},
+      "input_sha256": "25ec48111b89e6e5739745a20a94111bee1215028281a483b10a53f6b4a3b6ba",
+      "expected_by": {"name": "unshieldv3", "version": "0.2.2"},
+      "entries": [
+        {"id": 0, "path": "README.txt", "kind": "file", "size": 407, "sha256": "adb119b6ba6c576b92ab318cfadd735b92a2bbdb0d9298f5746ccb8ea64f8bef"},
+        {"id": 1, "path": "Images/Apache-icon.png", "kind": "file", "size": 11864, "sha256": "b800ccc137e6dd27e188b47858480b3f26a28e84f448d12eed3aeda070abd6f7"},
+        {"id": 2, "path": "Text/APACHE-LICENSE-2.0.txt", "kind": "file", "size": 11358, "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "installshield-setup/ISSetupStream",
+      "provider": "installshield-rs",
+      "format": "installshield-setup",
+      "source": "tests/fixtures/installshield/setup/ISSetupStream.exe",
+      "name": "ISSetupStream.exe",
+      "creator": {"name": "CPython", "version": "3", "generator": "research/installers/make_fixtures.py"},
+      "input_sha256": "60a573d8f7fc5e225abb26256db9da6f95424b53d8c8798efc7cd2cb913b9b41",
+      "expected_by": {"name": "CPython", "version": "3"},
+      "entries": [
+        {"id": 0, "path": "setup.ini", "kind": "file", "size": 5050, "sha256": "31ad5883dcfa05c0610101f99c8190814bb7d6db333883eb4158bcfeab18e508"},
+        {"id": 1, "path": "noise.bin", "kind": "file", "size": 3072, "sha256": "1cb8d7b64c0fcaded562dbaed30d6f2b78f77ef65f45722cfe5f227c17d82c3c"},
+        {"id": 2, "path": "plain.txt", "kind": "file", "size": 12, "sha256": "10f0f99e01705ad0219241172f6629baa8aa68887403747fa9cc1a3611d53ebf"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "installshield-setup/InstallShield",
+      "provider": "installshield-rs",
+      "format": "installshield-setup",
+      "source": "tests/fixtures/installshield/setup/InstallShield.exe",
+      "name": "InstallShield.exe",
+      "creator": {"name": "CPython", "version": "3", "generator": "research/installers/make_fixtures.py"},
+      "input_sha256": "3ca5230f06a29b14b8e9a5d8b560b6408a8a50e06275b65b5c2066be7cea237d",
+      "expected_by": {"name": "CPython", "version": "3"},
+      "entries": [
+        {"id": 0, "path": "setup.ini", "kind": "file", "size": 5050, "sha256": "31ad5883dcfa05c0610101f99c8190814bb7d6db333883eb4158bcfeab18e508"},
+        {"id": 1, "path": "noise.bin", "kind": "file", "size": 3072, "sha256": "1cb8d7b64c0fcaded562dbaed30d6f2b78f77ef65f45722cfe5f227c17d82c3c"},
+        {"id": 2, "path": "plain.txt", "kind": "file", "size": 12, "sha256": "10f0f99e01705ad0219241172f6629baa8aa68887403747fa9cc1a3611d53ebf"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "installshield-setup/list",
+      "provider": "installshield-rs",
+      "format": "installshield-setup",
+      "source": "tests/fixtures/installshield/setup/list.exe",
+      "name": "list.exe",
+      "creator": {"name": "CPython", "version": "3", "generator": "research/installers/make_fixtures.py"},
+      "input_sha256": "5c88e562c87718cdeb72924fab967da5620147e130984ab144e32caa64307938",
+      "expected_by": {"name": "CPython", "version": "3"},
+      "entries": [
+        {"id": 0, "path": "Disk1/setup.ini", "kind": "file", "size": 5050, "sha256": "31ad5883dcfa05c0610101f99c8190814bb7d6db333883eb4158bcfeab18e508"},
+        {"id": 1, "path": "Disk1/noise.bin", "kind": "file", "size": 3072, "sha256": "1cb8d7b64c0fcaded562dbaed30d6f2b78f77ef65f45722cfe5f227c17d82c3c"},
+        {"id": 2, "path": "Disk1/plain.txt", "kind": "file", "size": 12, "sha256": "10f0f99e01705ad0219241172f6629baa8aa68887403747fa9cc1a3611d53ebf"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "installshield-setup/coded-list",
+      "provider": "installshield-rs",
+      "format": "installshield-setup",
+      "source": "tests/fixtures/installshield/setup/coded-list.exe",
+      "name": "coded-list.exe",
+      "creator": {"name": "CPython", "version": "3", "generator": "research/installers/make_fixtures.py"},
+      "input_sha256": "380383485a7da2abd2028ffe041161faa273de28a3f813ab2e684431870d0337",
+      "expected_by": {"name": "CPython", "version": "3"},
+      "entries": [
+        {"id": 0, "path": "member-1", "kind": "file", "size": 5050, "sha256": "31ad5883dcfa05c0610101f99c8190814bb7d6db333883eb4158bcfeab18e508"},
+        {"id": 1, "path": "member-2", "kind": "file", "size": 12, "sha256": "10f0f99e01705ad0219241172f6629baa8aa68887403747fa9cc1a3611d53ebf"},
+        {"id": 2, "path": "member-3", "kind": "file", "size": 3072, "sha256": "1cb8d7b64c0fcaded562dbaed30d6f2b78f77ef65f45722cfe5f227c17d82c3c"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "installshield-setup/PackageForTheWeb",
+      "provider": "installshield-rs",
+      "format": "installshield-setup",
+      "source": "tests/fixtures/installshield/setup/PackageForTheWeb.exe",
+      "name": "PackageForTheWeb.exe",
+      "creator": {"name": "CPython", "version": "3", "generator": "research/installers/make_fixtures.py"},
+      "input_sha256": "6a8abe05ec7d62c28060a0d6066f7df5ad211ba07196ce11bb2558e5bb79ca20",
+      "expected_by": {"name": "CPython", "version": "3"},
+      "entries": [{"id": 0, "path": "package.cab", "kind": "file", "size": 5128, "sha256": "0a2c1d9bfe97dcaa435b149ba1210a9443c9725f6cf67010de62c1eaff638e40"}],
+      "test": "unverified"
+    },
+    {
+      "id": "install4j/windows",
+      "provider": "installers-rs",
+      "format": "install4j",
+      "source": "tests/fixtures/installers/install4j.exe",
+      "name": "install4j.exe",
+      "creator": {"name": "CPython", "version": "3", "generator": "research/installers/make_fixtures.py"},
+      "input_sha256": "3f5f20d72c100187e0fb35b3b613c70cbfda08386190b8ef576c5f05861565d6",
+      "expected_by": {"name": "CPython", "version": "3"},
+      "entries": [
+        {"id": 0, "path": "bin", "kind": "directory"},
+        {"id": 1, "path": "bin/lines.txt", "kind": "file", "size": 5050, "sha256": "31ad5883dcfa05c0610101f99c8190814bb7d6db333883eb4158bcfeab18e508"},
+        {"id": 2, "path": "noise.bin", "kind": "file", "size": 3072, "sha256": "1cb8d7b64c0fcaded562dbaed30d6f2b78f77ef65f45722cfe5f227c17d82c3c"},
+        {"id": 3, "path": "Installer data/i4jparams.conf", "kind": "file", "size": 10, "sha256": "a462d952c3eb557d68e340cfed22d33a7709aa699cfee0256753ada8e8810e09"},
+        {"id": 4, "path": "Installer data/stats.properties", "kind": "file", "size": 7, "sha256": "e0b4162aab0ca0f7a30613dc4a7ee9be05d514268935b51952085dc6eef9c554"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "install4j/unix",
+      "provider": "installers-rs",
+      "format": "install4j",
+      "source": "tests/fixtures/installers/install4j.sh",
+      "name": "install4j.sh",
+      "creator": {"name": "CPython", "version": "3", "generator": "research/installers/make_fixtures.py"},
+      "input_sha256": "495bed245652f9b190411be6f3b00f2ccc7012095a28bdfc9c095c96bb9c5d1a",
+      "expected_by": {"name": "CPython", "version": "3"},
+      "entries": [
+        {"id": 0, "path": "bin", "kind": "directory"},
+        {"id": 1, "path": "bin/lines.txt", "kind": "file", "size": 5050, "sha256": "31ad5883dcfa05c0610101f99c8190814bb7d6db333883eb4158bcfeab18e508"},
+        {"id": 2, "path": "noise.bin", "kind": "file", "size": 3072, "sha256": "1cb8d7b64c0fcaded562dbaed30d6f2b78f77ef65f45722cfe5f227c17d82c3c"},
+        {"id": 3, "path": "Installer data/sfx_archive.tar.gz", "kind": "file", "size": 202, "sha256": "e36d2ce02d2e17cb6c878f5da686bcb405f9984b5876adf912271a57746133df"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "wise/zip-form",
+      "provider": "installers-rs",
+      "format": "wise",
+      "source": "tests/fixtures/installers/wise.exe",
+      "name": "wise.exe",
+      "creator": {"name": "CPython", "version": "3", "generator": "research/installers/make_fixtures.py"},
+      "input_sha256": "745df005077102b6a35be6aae7b892959c1008832112d3498a5d7b143b8d74e4",
+      "expected_by": {"name": "CPython", "version": "3"},
+      "entries": [
+        {"id": 0, "path": "MAINDIR/lines.txt", "kind": "file", "size": 5050, "sha256": "31ad5883dcfa05c0610101f99c8190814bb7d6db333883eb4158bcfeab18e508"},
+        {"id": 1, "path": "MAINDIR/data/noise.bin", "kind": "file", "size": 3072, "sha256": "1cb8d7b64c0fcaded562dbaed30d6f2b78f77ef65f45722cfe5f227c17d82c3c"},
+        {"id": 2, "path": "SYS32/small.txt", "kind": "file", "size": 12, "sha256": "10f0f99e01705ad0219241172f6629baa8aa68887403747fa9cc1a3611d53ebf"},
+        {"id": 3, "path": "Installer data/SCRIPT.BIN", "kind": "file", "size": 195, "sha256": "8da7960f76a2cc2a9622a9c4926454113553dcdfbcc3dbb50a7053918adf665b"},
+        {"id": 4, "path": "Installer data/WISE0001.DLL", "kind": "file", "size": 300, "sha256": "d3284a18c548e13c068c2db960903554ab4e0d7c27f47486f411afb0bb210fd1"},
+        {"id": 5, "path": "Installer data/FILE0009.DAT", "kind": "file", "size": 7, "sha256": "e171366fd174b86aedb2fbe78e8f4728684f474fd7428c93108fe57a9d940ed5"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "createinstall/gea2",
+      "provider": "installers-rs",
+      "format": "createinstall",
+      "source": "tests/fixtures/installers/createinstall.exe",
+      "name": "createinstall.exe",
+      "creator": {"name": "CPython", "version": "3", "generator": "research/installers/make_fixtures.py"},
+      "input_sha256": "13cb0c2eb8eab55da8bfada4ced9287ec762fa7e76cb2b5a596b9b0c9a75fb00",
+      "expected_by": {"name": "CPython", "version": "3"},
+      "entries": [
+        {"id": 0, "path": "setup/lines.txt", "kind": "file", "size": 5050, "sha256": "31ad5883dcfa05c0610101f99c8190814bb7d6db333883eb4158bcfeab18e508"},
+        {"id": 1, "path": "setup/data/noise.bin", "kind": "file", "size": 3072, "sha256": "1cb8d7b64c0fcaded562dbaed30d6f2b78f77ef65f45722cfe5f227c17d82c3c"},
+        {"id": 2, "path": "setup/data/small.txt", "kind": "file", "size": 12, "sha256": "10f0f99e01705ad0219241172f6629baa8aa68887403747fa9cc1a3611d53ebf"}
+      ],
+      "test": "verified"
     }
   ],
   "negative": [
@@ -4168,6 +4423,322 @@
       "mutation": [{"set": {"offset": 257, "hex": "2f73616d652e62696e"}}, {"set": {"offset": 286, "hex": "2f73616d652e62696e"}}],
       "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 7},
       "note": "Two streams of the viewer are both renamed /same.bin; both are listed."
+    },
+    {
+      "id": "installshield-cab/v7/truncated",
+      "category": "truncated",
+      "from": "installshield-cab/v7",
+      "mutation": [{"truncate": 1300}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "Cut inside the records of the files."
+    },
+    {
+      "id": "installshield-cab/v7/corrupt_header",
+      "category": "corrupt_header",
+      "from": "installshield-cab/v7",
+      "mutation": [{"set": {"offset": 524, "hex": "ffffffff"}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The table of files starts outside the file."
+    },
+    {
+      "id": "installshield-cab/v7/path_traversal",
+      "category": "path_traversal",
+      "from": "installshield-cab/v7",
+      "mutation": [{"set": {"offset": 1670, "hex": "2e2e5c2e2e5c612e74"}}],
+      "expect": {"operation": "raw_extract", "error": "unsafe_entry_path"},
+      "note": "lines.txt is renamed ..\\..\\a.t."
+    },
+    {
+      "id": "installshield-cab/v7/oversized_entry",
+      "category": "oversized_entry",
+      "from": "installshield-cab/v7",
+      "max_entry_bytes": 10,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 10 bytes per entry."
+    },
+    {
+      "id": "installshield-cab/v7/duplicate_name",
+      "category": "duplicate_name",
+      "from": "installshield-cab/v7",
+      "mutation": [{"set": {"offset": 1608, "hex": "dc010000"}}],
+      "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 4},
+      "note": "The record of link.txt gets the name lines.txt in the same folder; both are listed."
+    },
+    {
+      "id": "installshield-cab/v7/missing_volume",
+      "category": "missing_volume",
+      "from": "installshield-cab/v7",
+      "source": "tests/fixtures/installshield/v7/data2.cab",
+      "source_sha256": "4dda1648bc655cc80b72b69fc1bd24cf9aaa58f6e40e5013f35bb3142f602563",
+      "name": "data2.cab",
+      "expect": {"operation": "detect", "error": "missing_sidecar", "diagnosis": "missing_sidecar"},
+      "note": "The second volume without data1.hdr, which has the list of files, beside it."
+    },
+    {
+      "id": "installshield-cab/v7/unsupported_method",
+      "category": "unsupported_method",
+      "from": "installshield-cab/v7",
+      "mutation": [{"set": {"offset": 1376, "hex": "1000"}}],
+      "expect": {"operation": "read_stream", "error": "unsupported", "fails": ["Program_Files/data/small.txt"]},
+      "note": "The record has the flag 0x10, which no reader explains."
+    },
+    {
+      "id": "installshield-z/stored/truncated",
+      "category": "truncated",
+      "from": "installshield-z/stored",
+      "mutation": [{"truncate": 20000}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "Cut inside the data, so the table of files at the end is missing."
+    },
+    {
+      "id": "installshield-z/stored/corrupt_header",
+      "category": "corrupt_header",
+      "from": "installshield-z/stored",
+      "mutation": [{"set": {"offset": 23886, "hex": "ffff"}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The record of the first folder is longer than the archive."
+    },
+    {
+      "id": "installshield-z/stored/path_traversal",
+      "category": "path_traversal",
+      "from": "installshield-z/stored",
+      "mutation": [{"set": {"offset": 23957, "hex": "2e2e5c"}}],
+      "expect": {"operation": "raw_extract", "error": "unsafe_entry_path"},
+      "note": "README.txt is renamed ..\\DME.txt."
+    },
+    {
+      "id": "installshield-z/stored/oversized_entry",
+      "category": "oversized_entry",
+      "from": "installshield-z/stored",
+      "max_entry_bytes": 10,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 10 bytes per entry."
+    },
+    {
+      "id": "installshield-z/stored/duplicate_name",
+      "category": "duplicate_name",
+      "from": "installshield-z/stored",
+      "mutation": [{"set": {"offset": 23884, "hex": "0200"}}, {"set": {"offset": 23895, "hex": "0000"}}, {"set": {"offset": 24009, "hex": "0a524541444d452e747874"}}],
+      "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 4},
+      "note": "The first folder takes the file of the second, which is renamed README.txt; both are listed."
+    },
+    {
+      "id": "installshield-z/stored/missing_volume",
+      "category": "missing_volume",
+      "from": "installshield-z/stored",
+      "mutation": [{"set": {"offset": 10, "hex": "01"}}, {"set": {"offset": 30, "hex": "0201"}}],
+      "expect": {"operation": "detect", "error": "unsupported_layout", "diagnosis": "unsupported_layout"},
+      "note": "The header says that this is the first of two volumes. ArcForge does not join them and refuses the archive by name."
+    },
+    {
+      "id": "installshield-setup/ISSetupStream/truncated",
+      "category": "truncated",
+      "from": "installshield-setup/ISSetupStream",
+      "mutation": [{"truncate": 1080}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "Cut inside the record of the first file."
+    },
+    {
+      "id": "installshield-setup/ISSetupStream/corrupt_header",
+      "category": "corrupt_header",
+      "from": "installshield-setup/ISSetupStream",
+      "mutation": [{"set": {"offset": 1070, "hex": "ffffffff"}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The name of the first file is longer than the program."
+    },
+    {
+      "id": "installshield-setup/list/path_traversal",
+      "category": "path_traversal",
+      "from": "installshield-setup/list",
+      "mutation": [{"set": {"offset": 1034, "hex": "2e2e5c2e2e5c61"}}],
+      "expect": {"operation": "raw_extract", "error": "unsafe_entry_path"},
+      "note": "Disk1\\setup.ini is renamed ..\\..\\aetup.ini."
+    },
+    {
+      "id": "installshield-setup/ISSetupStream/oversized_entry",
+      "category": "oversized_entry",
+      "from": "installshield-setup/ISSetupStream",
+      "max_entry_bytes": 10,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 10 bytes per entry, and the size of the first file shows only while it is decoded."
+    },
+    {
+      "id": "install4j/windows/truncated",
+      "category": "truncated",
+      "from": "install4j/windows",
+      "mutation": [{"truncate": 3000}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "Cut inside the first data file."
+    },
+    {
+      "id": "install4j/windows/corrupt_header",
+      "category": "corrupt_header",
+      "from": "install4j/windows",
+      "mutation": [{"set": {"offset": 1061, "hex": "ffffffff"}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The list of the launcher files is longer than the installer."
+    },
+    {
+      "id": "install4j/unix/wrong_password",
+      "category": "wrong_password",
+      "from": "install4j/unix",
+      "mutation": [{"set": {"offset": 160, "hex": "00000000"}}],
+      "password": "wrong",
+      "expect": {"operation": "read_stream", "error": "unsupported", "listed": 3, "fails": ["Installer data/0.dat"]},
+      "note": "The first data file is neither a ZIP nor LZMA data, as one with a password. It is refused by name, with a password as without one."
+    },
+    {
+      "id": "install4j/windows/path_traversal",
+      "category": "path_traversal",
+      "from": "install4j/windows",
+      "mutation": [{"replace": {"from": "bin/lines.txt", "to": "../a/ines.txt", "count": 2}}],
+      "expect": {"operation": "raw_extract", "error": "unsafe_entry_path"},
+      "note": "bin/lines.txt is renamed ../a/ines.txt in both headers of the ZIP."
+    },
+    {
+      "id": "install4j/windows/oversized_entry",
+      "category": "oversized_entry",
+      "from": "install4j/windows",
+      "max_entry_bytes": 10,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 10 bytes per entry."
+    },
+    {
+      "id": "install4j/unix/unsupported_method",
+      "category": "unsupported_method",
+      "from": "install4j/unix",
+      "mutation": [{"set": {"offset": 203, "hex": "0900"}}, {"set": {"offset": 638, "hex": "0900"}}],
+      "expect": {"operation": "read_stream", "error": "unsupported", "listed": 4, "fails": ["bin/lines.txt"]},
+      "note": "Both headers of bin/lines.txt say Deflate64. The other files are read."
+    },
+    {
+      "id": "install4j/windows/duplicate_name",
+      "category": "duplicate_name",
+      "from": "install4j/windows",
+      "mutation": [{"replace": {"from": "i4jparams.conf;stats.properties", "to": "i4jparams.confi;i4jparams.confi", "count": 1}}],
+      "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 5},
+      "note": "Two launcher files are named i4jparams.confi; both are listed."
+    },
+    {
+      "id": "wise/zip-form/truncated",
+      "category": "truncated",
+      "from": "wise/zip-form",
+      "mutation": [{"truncate": 3000}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "Cut inside the data of a file. The header has the length of the whole installer."
+    },
+    {
+      "id": "wise/zip-form/corrupt_header",
+      "category": "corrupt_header",
+      "from": "wise/zip-form",
+      "mutation": [{"set": {"offset": 1628, "hex": "ffff"}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The name of FILE0000 runs into the next record."
+    },
+    {
+      "id": "wise/zip-form/path_traversal",
+      "category": "path_traversal",
+      "from": "wise/zip-form",
+      "mutation": [{"replace": {"from": "FILE0009.DAT", "to": "../../aa.DAT", "count": 2}}],
+      "expect": {"operation": "raw_extract", "error": "unsafe_entry_path"},
+      "note": "A file that the script does not name is renamed ../../aa.DAT."
+    },
+    {
+      "id": "wise/zip-form/oversized_entry",
+      "category": "oversized_entry",
+      "from": "wise/zip-form",
+      "max_entry_bytes": 10,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 10 bytes per entry."
+    },
+    {
+      "id": "wise/zip-form/unsupported_method",
+      "category": "unsupported_method",
+      "from": "wise/zip-form",
+      "mutation": [{"set": {"offset": 5102, "hex": "0900"}}, {"set": {"offset": 5436, "hex": "0900"}}],
+      "expect": {"operation": "read_stream", "error": "unsupported", "listed": 6, "fails": ["SYS32/small.txt"]},
+      "note": "Both headers of the file say Deflate64. The other files are read."
+    },
+    {
+      "id": "wise/zip-form/duplicate_name",
+      "category": "duplicate_name",
+      "from": "wise/zip-form",
+      "mutation": [{"replace": {"from": "FILE0009.DAT", "to": "WISE0001.DLL", "count": 2}}],
+      "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 6},
+      "note": "FILE0009.DAT is renamed WISE0001.DLL; both are listed."
+    },
+    {
+      "id": "createinstall/gea2/truncated",
+      "category": "truncated",
+      "from": "createinstall/gea2",
+      "mutation": [{"truncate": 3000}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "Cut inside the data of a file. The launcher has the length of the whole setup."
+    },
+    {
+      "id": "createinstall/gea2/corrupt_header",
+      "category": "corrupt_header",
+      "from": "createinstall/gea2",
+      "mutation": [{"set": {"offset": 1086, "hex": "ffff"}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The header of the archive has another length than the launcher."
+    },
+    {
+      "id": "createinstall/gea2/wrong_password",
+      "category": "wrong_password",
+      "from": "createinstall/gea2",
+      "mutation": [
+        {"set": {"offset": 564, "hex": "2312"}},
+        {"set": {"offset": 609, "hex": "0f0e"}},
+        {"set": {"offset": 1070, "hex": "d7"}},
+        {"set": {"offset": 1082, "hex": "8d"}},
+        {"set": {"offset": 1086, "hex": "2312"}},
+        {"set": {"offset": 1215, "hex": "80"}},
+        {"insert": {"offset": 1245, "hex": "01000000"}}
+      ],
+      "password": "wrong",
+      "expect": {"operation": "read_stream", "error": "unsupported", "listed": 3, "fails": ["setup/data/small.txt"]},
+      "note": "The record of small.txt says that it has a password. It is refused by name, with a password as without one."
+    },
+    {
+      "id": "createinstall/gea2/path_traversal",
+      "category": "path_traversal",
+      "from": "createinstall/gea2",
+      "mutation": [{"set": {"offset": 1158, "hex": "2e2e5c2e2e"}}],
+      "expect": {"operation": "raw_extract", "error": "unsafe_entry_path"},
+      "note": "The folder setup is renamed ..\\..."
+    },
+    {
+      "id": "createinstall/gea2/oversized_entry",
+      "category": "oversized_entry",
+      "from": "createinstall/gea2",
+      "max_entry_bytes": 10,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 10 bytes per entry."
+    },
+    {
+      "id": "createinstall/gea2/unsupported_method",
+      "category": "unsupported_method",
+      "from": "createinstall/gea2",
+      "mutation": [{"set": {"offset": 1319, "hex": "21"}}],
+      "expect": {"operation": "read_stream", "error": "unsupported", "listed": 3, "fails": ["setup/lines.txt"]},
+      "note": "The block of lines.txt says PPMd. The other files are read."
+    },
+    {
+      "id": "createinstall/gea2/duplicate_name",
+      "category": "duplicate_name",
+      "from": "createinstall/gea2",
+      "mutation": [{"set": {"offset": 1245, "hex": "6e6f6973652e62696e"}}],
+      "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 3},
+      "note": "small.txt is renamed noise.bin in the same folder; both are listed."
+    },
+    {
+      "id": "createinstall/gea2/missing_volume",
+      "category": "missing_volume",
+      "from": "createinstall/gea2",
+      "mutation": [{"set": {"offset": 1068, "hex": "0200"}}],
+      "expect": {"operation": "detect", "error": "unsupported", "diagnosis": "other"},
+      "note": "The header says that the archive has two volumes. It is refused by name."
     }
   ],
   "not_applicable": [
@@ -4203,7 +4774,8 @@
     {"provider": "lha-rs", "category": "wrong_password", "reason": "LHA has no encryption."},
     {"provider": "lha-rs", "category": "missing_volume", "reason": "LHA has no volumes. ZIP, TAR and AR exercise shared numbered split detection."},
     {"provider": "chm-rs", "category": "wrong_password", "reason": "CHM has no encryption."},
-    {"provider": "chm-rs", "category": "missing_volume", "reason": "CHM has no volumes. ZIP, TAR and AR exercise shared numbered split detection."}
+    {"provider": "chm-rs", "category": "missing_volume", "reason": "CHM has no volumes. ZIP, TAR and AR exercise shared numbered split detection."},
+    {"provider": "installshield-rs", "category": "wrong_password", "reason": "No password is known in the InstallShield files that ArcForge reads."}
   ],
   "writes": [
     {"id": "zip/manifest-inputs/create", "provider": "zip-rs", "format": "zip", "operation": "create", "create": {"writer": "zip"}, "readers": ["python:zipfile"]},

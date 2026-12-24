@@ -166,6 +166,27 @@ pub(super) fn preflight(
     window: super::super::source::SourceWindow,
     limits: &ArchiveLimits,
 ) -> Result<Footer, ArchiveError> {
+    let footer = read_footer(reader, window, limits)?;
+    if footer.count == 0 {
+        if footer.directory_offset != 0 {
+            return unsupported("prefixed empty ZIP archives");
+        }
+    } else {
+        let mut signature = [0; 4];
+        reader.read_at(0, &mut signature)?;
+        if signature != *b"PK\x03\x04" {
+            return unsupported("self-extracting or prefixed ZIP archives");
+        }
+    }
+    Ok(footer)
+}
+
+/// [`preflight`] for a ZIP that can have a program before its first entry.
+pub(super) fn read_footer(
+    reader: &mut BudgetReader,
+    window: super::super::source::SourceWindow,
+    limits: &ArchiveLimits,
+) -> Result<Footer, ArchiveError> {
     let file_len = window.len();
     reader.check()?;
     if file_len < 22 {
@@ -313,17 +334,6 @@ pub(super) fn preflight(
     )? != footer_start
     {
         return unsupported("central directory must end immediately at the ZIP footer");
-    }
-    if count == 0 {
-        if directory_offset != 0 {
-            return unsupported("prefixed empty ZIP archives");
-        }
-    } else {
-        let mut signature = [0; 4];
-        reader.read_at(0, &mut signature)?;
-        if signature != *b"PK\x03\x04" {
-            return unsupported("self-extracting or prefixed ZIP archives");
-        }
     }
     let comment = tail[end + 22..].to_vec();
     if directory_size

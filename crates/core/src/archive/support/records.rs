@@ -12,6 +12,8 @@ use crate::archive::arj::PROVIDER as ARJ_PROVIDER;
 use crate::archive::cab::CAB_PROVIDER;
 use crate::archive::chm::PROVIDER as CHM_PROVIDER;
 use crate::archive::compound::PROVIDER as COMPOUND_PROVIDER;
+use crate::archive::installers::PROVIDER as INSTALLER_PROVIDER;
+use crate::archive::installshield::PROVIDER as INSTALLSHIELD_PROVIDER;
 use crate::archive::lha::PROVIDER as LHA_PROVIDER;
 use crate::archive::package::{CONTAINER_PROVIDER, PACKAGE_PROVIDER, PackageFormat};
 use crate::archive::rar::{RAR_PROVIDER, RARS_VERSION};
@@ -446,6 +448,24 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         targets: SIX_TARGETS,
         entry_point: "registered: the ITSF signature and a version number at the start of the supplied file or archive entry",
     },
+    ProviderRecord {
+        id: INSTALLSHIELD_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: INSTALLSHIELD_DEPENDENCIES,
+        targets: SIX_TARGETS,
+        entry_point: "registered: the signature of an InstallShield cabinet or of an InstallShield 3 archive at the start of the supplied file or archive entry",
+    },
+    ProviderRecord {
+        id: INSTALLER_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: INSTALLER_DEPENDENCIES,
+        targets: SIX_TARGETS,
+        entry_point: "registered: the header of an install4j, Wise or CreateInstall installer after a Windows program, or the lengths that an install4j shell script states",
+    },
 ];
 
 /// The parsers are ArcForge's own (docs/packages.md). These read the XML of
@@ -561,6 +581,42 @@ const CAB_DEPENDENCIES: &[Dependency] = &[
     Dependency {
         name: "lzxd",
         version: "0.2.7",
+        features: &[],
+    },
+];
+
+/// The readers and the PKWARE decoder are ArcForge's own
+/// (docs/installshield.md).
+const INSTALLSHIELD_DEPENDENCIES: &[Dependency] = &[
+    Dependency {
+        name: "flate2",
+        version: "1.1.11",
+        features: &["zlib-rs", "runtime_detection"],
+    },
+    Dependency {
+        name: "md-5",
+        version: "0.11.0",
+        features: &[],
+    },
+];
+
+/// The parsers and the LZGE decoder are in ArcForge (docs/setup-programs.md).
+/// These decode the files of a ZIP and compare them, as `Cargo.lock` pins
+/// them.
+const INSTALLER_DEPENDENCIES: &[Dependency] = &[
+    Dependency {
+        name: "flate2",
+        version: "1.1.11",
+        features: &["zlib-rs", "runtime_detection"],
+    },
+    Dependency {
+        name: "arcforge-lzma-rust2",
+        version: "0.27.0+arcforge",
+        features: &["std", "xz"],
+    },
+    Dependency {
+        name: "crc32fast",
+        version: "1.5.6",
         features: &[],
     },
 ];
@@ -2268,6 +2324,240 @@ const ARJ_FEATURES: &[FeatureRecord] = &[
     ),
 ];
 
+const INSTALLSHIELD_CAB_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "A file with unknown flags can be encrypted. It is named and not read, and no sample of one was found.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "No encryption of the list is known.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each file is compressed on its own.",
+    ),
+    feature(
+        F::Volumes,
+        S::Partial,
+        &[],
+        "A set opens from data1.hdr or from any of its volumes, in a folder or inside another archive, and a file that goes on in the next volume reads as one. A missing file of the set is named, and it can be chosen with Choose File… or `--sidecar`.",
+    ),
+    feature(
+        F::Comments,
+        S::Unsupported,
+        &[],
+        "The format has no comments.",
+    ),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Times have no time zone, so they are shown and not restored. DOS attributes are shown.",
+    ),
+];
+
+const INSTALLSHIELD_Z_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "No encryption is known in this format.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "No encryption is known in this format.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each file is compressed on its own.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "An archive in several volumes is refused by name, from any of its files. No sample of one was found.",
+    ),
+    feature(
+        F::Comments,
+        S::Unsupported,
+        &[],
+        "The format has no comments.",
+    ),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Times have no time zone, so they are shown and not restored. DOS attributes are shown.",
+    ),
+];
+
+const INSTALLSHIELD_SETUP_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "A file coded with its name is read, because the name is in the program. No setup with a password was found.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "Coded names and the settings of PackageForTheWeb are not read.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each file is compressed on its own.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "All files are in the program. A cabinet set among them opens with its volumes.",
+    ),
+    feature(
+        F::Comments,
+        S::Unsupported,
+        &[],
+        "The format has no comments.",
+    ),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "The setup records no dates or attributes, so there are none to restore.",
+    ),
+];
+
+const INSTALL4J_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "A data file that is not a ZIP is listed and not read, because a password can protect it. No sample of one was found.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "The names in a protected data file are not listed.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Partial,
+        &[],
+        "Files in an LZMA data file are reached through the ones before them.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "All files are in the installer.",
+    ),
+    feature(
+        F::Comments,
+        S::Unsupported,
+        &[],
+        "The format has no comments.",
+    ),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Times have no time zone, so they are shown and not restored. The Unix modes that the ZIP can have are not restored.",
+    ),
+];
+
+const WISE_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "No encrypted file was found. One is listed and not read.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "No encryption is known in this format.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each file is compressed on its own.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "All files are in the installer. Installers for several floppy disks are not read.",
+    ),
+    feature(
+        F::Comments,
+        S::Unsupported,
+        &[],
+        "The format has no comments.",
+    ),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Times have no time zone, so they are shown and not restored.",
+    ),
+];
+
+const CREATEINSTALL_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "A file with a password is listed and not read. No sample of one was found.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "The list of files is not encrypted.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Partial,
+        &[],
+        "Files that share a solid block are reached through the ones before them.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "An archive in several volumes is refused by name. No sample of one was found.",
+    ),
+    feature(
+        F::Comments,
+        S::Unsupported,
+        &[],
+        "The format has no comments.",
+    ),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Times and attributes are shown and not restored.",
+    ),
+];
+
 const OBJECT_FEATURES: &[FeatureRecord] = &[
     feature(
         F::ContentEncryption,
@@ -3051,7 +3341,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Detect,
                 S::Partial,
                 CAB_PROVIDER,
-                "The MSCF signature followed by four zero bytes. An InstallShield cabinet, which starts with ISc(, is another format: it is named and refused.",
+                "The MSCF signature followed by four zero bytes. An InstallShield cabinet, which starts with ISc(, is [another format](installshield.md).",
             ),
             offered(
                 O::List,
@@ -3167,7 +3457,7 @@ pub const RECORDS: &[FormatRecord] = &[
             ),
         ],
         pending: &[],
-        boundary: "Microsoft cabinets and cabinet sets; see [CAB support](cab.md). InstallShield cabinets are another [planned format](research/installers.md), and the cabinets inside an MSI package are read through the MSI record (#90).",
+        boundary: "Microsoft cabinets and cabinet sets; see [CAB support](cab.md). [InstallShield cabinets](installshield.md) are another format, and the cabinets inside an MSI package are read through the MSI record (#90).",
     },
     FormatRecord {
         id: "wim",
@@ -3891,22 +4181,247 @@ pub const RECORDS: &[FormatRecord] = &[
         pending: &[],
         boundary: "File-only installers made with Inno Setup 6.0.5. Other layouts, scripts, password prompts, encryption and spanning multiple volumes are outside this subset. See [Installer files](installer-files.md#inno-setup).",
     },
-    pending(
-        "installshield",
-        "InstallShield",
-        19,
-        &["hdr", "inx"],
-        &[6],
-        "Cabinet sets that start with ISc(, the .Z archive of InstallShield 3 (not Unix compress) and five launcher layouts were read in a prototype, without a helper program. A compiled setup script cannot be turned back into its source. See [installers](research/installers.md).",
-    ),
-    pending(
-        "wise",
-        "Wise installer",
-        20,
-        &[],
-        &[6],
-        "The form with a ZIP payload was read in a prototype, with the installed paths. The raw Deflate form has no sample with clear terms. See [installers](research/installers.md).",
-    ),
+    FormatRecord {
+        id: "installshield-cab",
+        label: "InstallShield Cabinet",
+        matrix_row: MATRIX_ROWS[19],
+        further_matrix_rows: &[],
+        aliases: &["hdr"],
+        extensions: &[],
+        provider: Some(INSTALLSHIELD_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "The ISc( signature at the start of data1.hdr or of a volume. A Microsoft cabinet has the same .cab extension and another signature.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "Files in their file groups and folders. Names before version 17 have no recorded encoding, so the user can choose one. A file that lies beside the cabinet, and one whose volume is missing, says so.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "Sizes, times without a time zone, DOS attributes, the MD5 and the volumes of each file, and the version of the cabinet.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "Stored, compressed and obfuscated files, one at a time, each compared with its size and with its MD5 when it has one. A file with flags that ArcForge does not know, as an encrypted one can have, is named and not read.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "Files and folders through the shared placement and collision policy.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "Decode each selected file and compare its size and its MD5. Cabinets from before version 5 have no MD5, and the report says so.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: INSTALLSHIELD_CAB_FEATURES,
+        codecs: &[
+            package_codec("stored", "Files without the compression flag."),
+            package_codec(
+                "deflate",
+                "Chunks of raw Deflate with their lengths, and the one stream without lengths of some old cabinets.",
+            ),
+        ],
+        pending: &[],
+        boundary: "Real cabinets of version 5, of version 7 and from before version 5 were tested. For version 17 there is a test file that no InstallShield program made. Versions 6, 8 to 16 and from 18 on are read when their records fit, and no sample of them was tested. See [InstallShield files](installshield.md).",
+    },
+    FormatRecord {
+        id: "installshield-z",
+        label: "InstallShield 3",
+        matrix_row: MATRIX_ROWS[19],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &[],
+        provider: Some(INSTALLSHIELD_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "The signature of InstallShield 3 at the start of the file. A Unix compress file has the same .Z extension and another signature.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "Files in their folders, and empty folders. Names have no recorded encoding, so the user can choose one. A list that ends at a damaged record says so.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "Sizes, times without a time zone, DOS attributes, the method of each file and when the archive was made.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "Stored and compressed files, one at a time, each compared with its size.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "Files and folders through the shared placement and collision policy.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "Decode each selected file and compare its size. The format has no checksum, and the report says so.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: INSTALLSHIELD_Z_FEATURES,
+        codecs: &[
+            package_codec("stored", "Files with the flag 0x10."),
+            package_codec(
+                "pkware-dcl",
+                "The implode method of the PKWARE Data Compression Library.",
+            ),
+        ],
+        pending: &[],
+        boundary: "Archives in one volume. See [InstallShield files](installshield.md).",
+    },
+    FormatRecord {
+        id: "installshield-setup",
+        label: "InstallShield installer",
+        matrix_row: MATRIX_ROWS[19],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &[],
+        provider: Some(INSTALLSHIELD_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "Files after the last section of a PE program, in one of five layouts: ISSetupStream, InstallShield, PackageForTheWeb, a list with coded names and a plain list. Open As keeps the program itself available.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "The files with their names. Names of the InstallShield layout and of the plain list have no recorded encoding, so the user can choose one. Coded names are not known, so those files have numbers.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "The layout, where the files start in the program, and the stored size of each file. These setups record no dates. A zlib stream does not say its unpacked size.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "Stored files, files coded with their name, and zlib streams, one at a time. An MSI package, a cabinet or a .Z archive among them opens in place.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "Copy the files through the shared placement and collision policy, without running the setup program.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                INSTALLSHIELD_PROVIDER,
+                "Decode each selected file. A zlib stream has an Adler-32, which is compared. Other files have no checksum, and the report says so.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: INSTALLSHIELD_SETUP_FEATURES,
+        codecs: &[
+            package_codec(
+                "stored",
+                "Files as they are, and files coded with their name.",
+            ),
+            package_codec("deflate", "Zlib streams."),
+        ],
+        pending: &[],
+        boundary: "Real programs of the layouts ISSetupStream, PackageForTheWeb, coded list and plain list were tested. For the InstallShield layout there is a test file that no InstallShield program made. 16-bit programs are not read. A compiled setup script inside is a file like the others. See [InstallShield files](installshield.md).",
+    },
+    FormatRecord {
+        id: "wise",
+        label: "Wise installer",
+        matrix_row: MATRIX_ROWS[20],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &[],
+        provider: Some(INSTALLER_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "The header of Wise after a PE program or a 16-bit Windows program, which has the length of the whole file. Open As keeps a PE program itself available.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "The files under the paths that the script of the installer gives them. A file that it does not name keeps its number, under Installer data. Paths have no recorded encoding, so the user can choose one.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "The path as the script has it, sizes and times without a time zone.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "Stored and Deflate files, one at a time. An archive among them opens in place.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "Copy the files through the shared placement and collision policy, without running the installer.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "Decode each selected file and compare its CRC-32.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: WISE_FEATURES,
+        codecs: &[
+            package_codec("stored", "Files as they are."),
+            package_codec("deflate", "Files of the ZIP."),
+        ],
+        pending: &[],
+        boundary: "Installers whose files are ZIP entries. Five real ones were tested, one of them behind a 16-bit program. The older form without ZIP records is refused by name; no sample of it with clear terms was found. See [Setup programs](setup-programs.md#wise).",
+    },
     pending(
         "setup-factory",
         "Setup Factory installer",
@@ -3915,14 +4430,64 @@ pub const RECORDS: &[FormatRecord] = &[
         &[6],
         "Versions 8 to 10 share a layout that was read from one installer, which is not enough evidence. Versions 3.1 to 7 have no sample. See [installers](research/installers.md).",
     ),
-    pending(
-        "createinstall",
-        "CreateInstall and Gentee installer",
-        20,
-        &["gentee"],
-        &[6],
-        "CreateInstall 8 with a GEA 2 archive was read in a prototype. Older archives, PPMd and passwords are not. See [installers](research/installers.md).",
-    ),
+    FormatRecord {
+        id: "createinstall",
+        label: "CreateInstall installer",
+        matrix_row: MATRIX_ROWS[20],
+        further_matrix_rows: &[],
+        aliases: &["gentee"],
+        extensions: &[],
+        provider: Some(INSTALLER_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "The record of the launcher in a PE program, which has its own offset, and the archive that it gives. Open As keeps the program itself available.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "The files in their folders. Names have no recorded encoding, so the user can choose one.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "Sizes, times, attributes, the version of each file and when the setup was made.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "Stored and LZGE files, also when several share a solid block. An archive among them opens in place.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "Copy the files through the shared placement and collision policy, without running the installer.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "Decode each selected file and compare its CRC-32.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: CREATEINSTALL_FEATURES,
+        codecs: &[
+            package_codec("stored", "Blocks as they are."),
+            package_codec("lzge", "The LZ77 method of the Gentee language."),
+        ],
+        pending: &[],
+        boundary: "Setups with a GEA 2 archive. One real setup of CreateInstall 8 was tested. A GEA 1 archive, a setup of 2003, PPMd, a password and several volumes are refused by name; of these, only a setup of 2003 was at hand. See [Setup programs](setup-programs.md#createinstall).",
+    },
     pending(
         "vise",
         "Installer VISE",
@@ -3931,14 +4496,65 @@ pub const RECORDS: &[FormatRecord] = &[
         &[6],
         "Two open programs agree on two Mac installers; ArcForge has no reader yet. Installers for Windows have no sample. See [installers](research/installers.md).",
     ),
-    pending(
-        "install4j",
-        "Install4j installer",
-        21,
-        &[],
-        &[6],
-        "Installers for Windows, Unix and macOS were read in a prototype by their tables and stated lengths, not by a search. The scripts in them never run. See [installers](research/installers.md).",
-    ),
+    FormatRecord {
+        id: "install4j",
+        label: "install4j installer",
+        matrix_row: MATRIX_ROWS[21],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &[],
+        provider: Some(INSTALLER_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "The table of the launcher after a PE program, or a shell script that states the length of its data. Open As keeps the program itself available.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "The installed files and folders under the paths that they get, and the files of the launcher under Installer data. The license key in the table is not shown.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "The system, the data file that each file is in, sizes and times without a time zone.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "Files of ZIP data, also when the ZIP is compressed again with LZMA. An archive among them opens in place.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "Copy the files through the shared placement and collision policy, without running the installer.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                INSTALLER_PROVIDER,
+                "Decode each selected file and compare its CRC-32. The data after a Windows launcher has a CRC-32 of its own, which is compared when the installer is opened. The runtime archive after a shell script has none, and the report says so.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: INSTALL4J_FEATURES,
+        codecs: &[
+            package_codec("stored", "Files as they are."),
+            package_codec("deflate", "Files of the ZIP."),
+            package_codec("lzma", "A ZIP that is compressed as a whole."),
+        ],
+        pending: &[],
+        boundary: "Installers of versions 7, 10 and 13 for Windows and Unix were tested. A macOS installer is a disk image, and its .dat files open as the ZIP files they are. A password and pack200 are refused by name; no sample of either was found. See [Setup programs](setup-programs.md#install4j).",
+    },
     FormatRecord {
         aliases: &["joliet", "rock ridge"],
         operations: OPTICAL_OPERATIONS,

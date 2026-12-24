@@ -487,6 +487,52 @@ impl Seek for PartReader {
     }
 }
 
+/// One part as a source of its own, for a reader that places the files of
+/// its set itself.
+#[derive(Debug)]
+pub struct PartSource {
+    file: Arc<PartFile>,
+    /// A part is opened again through its set, which must not go first.
+    _parts: Arc<Parts>,
+    identity: SourceIdentity,
+}
+
+impl PartSource {
+    pub fn new(parts: Arc<Parts>, file: Arc<PartFile>) -> Self {
+        Self {
+            identity: SourceIdentity::file(file.path(), file.len()),
+            _parts: parts,
+            file,
+        }
+    }
+}
+
+impl ReadSource for PartSource {
+    fn len(&self) -> u64 {
+        self.file.len()
+    }
+
+    fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<usize, ArchiveError> {
+        self.file.read_at(offset, buffer)
+    }
+
+    fn identity(&self) -> &SourceIdentity {
+        &self.identity
+    }
+
+    fn check_unchanged(&self) -> Result<(), ArchiveError> {
+        self.file.check_unchanged()
+    }
+
+    fn set_files(&self) -> Vec<PathBuf> {
+        vec![self.file.path().to_owned()]
+    }
+
+    fn host_window(&self) -> Option<Result<HostWindow, ArchiveError>> {
+        Some(self.file.host_window())
+    }
+}
+
 impl SourceIdentity {
     /// The identity of parts read as one: the first part's file, with the
     /// joined length, named for display by the first and last part.

@@ -365,7 +365,10 @@ pub(in crate::archive) fn detect_with_progress(
             .any(|item| item.confidence == Confidence::Signature)
     {
         interpretations.extend(zip_inside(registry, &mut cursor, length, program, budget)?);
-        if let Some(kind) = program {
+        // A shell script can carry an installer's files as a program does.
+        // It is no program for the rules about archives inside.
+        let carrier = program.or_else(|| prefix.starts_with(b"#!").then_some("a shell script"));
+        if let Some(kind) = carrier {
             programs(
                 registry,
                 source,
@@ -414,6 +417,9 @@ pub(in crate::archive) fn detect_with_progress(
         (1, _, 1) if prefer_embedded => position(Confidence::Structure),
         (1, _, _) => position(Confidence::Signature),
         (0, 1, _) => position(Confidence::Name),
+        // The installer that a program without a view of its own is, such as
+        // a 16-bit one, rather than the ZIP that it packs its files in.
+        (0, 0, _) if count(Confidence::Contents) == 1 => position(Confidence::Contents),
         (0, 0, 1) if program.is_some() => position(Confidence::Structure),
         _ => None,
     };

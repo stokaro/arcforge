@@ -58,7 +58,7 @@ cancellation. Paths are relative to `crates/core/src/archive/arj/` and to
 
 | ArcForge file | Upstream file | Changes |
 | --- | --- | --- |
-| `decode.rs` | `formats/dos/arj.rs`: the bit reader, the Huffman tables, `decode_huffman` and `decode_fastest` | Bits come from a bounded reader with limits and cancellation. Output goes through a 64 KiB window in pieces. A match that reaches back before the start of the file is an error. |
+| `decode.rs` | `formats/dos/arj.rs`: the bit reader, the Huffman tables, `decode_huffman` and `decode_fastest` | Bits come from a bounded reader with limits and cancellation. Output goes through a 64 KiB window in pieces, which is in `members/window.rs` for other readers too. A match that reaches back before the start of the file is an error. |
 | `format.rs` | `formats/dos/arj.rs`: the constants, the fields of a header and the check of its CRC-32 | Headers are read one at a time from the source, within the archive's length and limits on their number. Extended headers are skipped with their own check of the length. |
 | `tests.rs` | the header and bit stream builders in the same file | Rewritten for ArcForge's session and errors. |
 

@@ -341,18 +341,25 @@ dangerous name, an output limit, and Cancel inside one large file.
    unshield (MIT notice), with the resolver for `data1.hdr`, volumes and loose
    files. Fixtures `is-cab/`, plus generated sets for the old chunks and loose
    files. Replaces Observer's InstallShield module.
+   Done: [InstallShield files](../installshield.md).
 2. **Open InstallShield Setup programs and `.Z` archives.** Own readers, a
    PKWARE DCL decoder after `explode` and blast (both notices). Fixtures
    `is-exe/`, `is-z/`. Nested MSI, cabinet and `.Z` open in place. Replaces ISx.
+   Done: [InstallShield files](../installshield.md). Names in the coded list stay
+   in item 10.
 3. **Open Install4j installers for Windows, Unix and macOS.** Own reader over the
    existing ZIP and LZMA code; a private copy for LZMA-wrapped data. Fixtures
    `install4j/`. Replaces Observer's Install4j module.
+   Done: [Setup programs](../setup-programs.md#install4j). The LZMA data is
+   decoded again for each read and needs no private copy.
 4. **Open Wise installers with a ZIP payload, with installed paths.** Own reader
    and an NE size function. No code from REWise or SabreTools. Fixture `wise/`
    and a generated NE file. Replaces Observer's Wise module for this form.
+   Done: [Setup programs](../setup-programs.md#wise).
 5. **Open CreateInstall 8 setups.** Own reader with the LZGE port (MIT notice).
    PPMd and password members are named and refused. Fixture `createinstall/`.
    Replaces Observer's Gentee module.
+   Done: [Setup programs](../setup-programs.md#createinstall).
 6. **Open Setup Factory 8 to 10 installers.** First step: installers of 8, 9 and
    10, and the field layout of `CSetupFileData` from them. Own reader. Fixture
    `setup-factory/`. Replaces part of Observer's Setup Factory module.
