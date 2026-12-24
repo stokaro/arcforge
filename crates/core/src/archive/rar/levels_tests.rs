@@ -152,14 +152,14 @@ fn each_level_packs_what_it_packed() {
         (
             5,
             false,
-            66728,
-            "64f9e83d5c5946d8ae27df58c2f6e59e593479978fbe02e01341955e4e8d7492",
+            66744,
+            "1c8ff810dca04e12b2ea92c80abe20893cdf45413443098362ba6f57aa6feabb",
         ),
         (
             5,
             true,
             66851,
-            "aca7f2520fbfac5a32be15987676da5916b2a053deea8d7e7d6a2e53743b73d1",
+            "910c106812979a9f83eea9de3175bd1cff7e7d477159b7c4ad5be78499837f6d",
         ),
         (
             6,
@@ -224,6 +224,7 @@ fn the_table_sets_every_knob_rars_has() {
             "optimal_parse",
             "nice_match_length",
             "parse_passes",
+            "seeded_pricing",
             "greedy",
             "sparse_rows",
             "short_matches",

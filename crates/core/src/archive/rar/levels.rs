@@ -52,13 +52,16 @@ struct Rar5Level {
     /// it fills sparsely.
     sparse_rows: bool,
     /// Whether matching looks for matches of two and three bytes. Long
-    /// chains and a shortest path priced once take none either way.
+    /// chains and a shortest path priced from a guess take none either way.
     short_matches: bool,
     lazy: bool,
     lookahead: usize,
     shortest_path: bool,
     nice: usize,
     passes: usize,
+    /// Whether a shortest path priced once prices from a quick parse of the
+    /// block rather than from a guess.
+    seeded_pricing: bool,
     tree_impatience: u8,
     long_chains: bool,
     /// With long chains: the nice length and screening lookahead of the
@@ -84,6 +87,7 @@ const FASTEST: Rar5Level = Rar5Level {
     shortest_path: false,
     nice: 512,
     passes: 3,
+    seeded_pricing: false,
     tree_impatience: 0,
     long_chains: false,
     whole_member: None,
@@ -132,15 +136,17 @@ const GOOD: Rar5Level = Rar5Level {
     ..FAST
 };
 
-/// More candidates, and one pass priced from a quick walk. Looking for
-/// matches of two and three bytes would take a sixth more time here.
+/// More candidates, and one pass priced from a quick parse. rars's own way
+/// to that, two passes of which the first is a walk, takes a tenth more time
+/// on source trees, and looking for matches of two and three bytes would take
+/// a sixth more.
 const BEST: Rar5Level = Rar5Level {
     method: 5,
     dictionary: 8 * MIB,
     candidates: 14,
     short_matches: false,
     nice: 128,
-    passes: 2,
+    seeded_pricing: true,
     ..GOOD
 };
 
@@ -172,6 +178,7 @@ impl Rar5Level {
             .with_shortest_path(self.shortest_path)
             .with_nice_match_length(self.nice)
             .with_parse_passes(self.passes)
+            .with_seeded_pricing(self.seeded_pricing)
             .with_tree_impatience(self.tree_impatience)
             .with_long_chains(self.long_chains)
             .with_whole_member_shortest_path(self.whole_member)

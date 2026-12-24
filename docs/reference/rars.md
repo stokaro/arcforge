@@ -10,9 +10,9 @@ upstream changes in by rebasing the branch.
 
 | | |
 | --- | --- |
-| Pinned commit | [`8aa7c93bfa3731edbe99ed78d66e839bda46710b`](https://github.com/stokaro/rars/commit/8aa7c93bfa3731edbe99ed78d66e839bda46710b), pushed as the fork branch `arcforge-eec9cbe1-c`, which becomes `arcforge`: [Publishing as arcforge-rars](#publishing-as-arcforge-rars) on top of `750fd2dea9b47d2a71d3dce3aa0b71ecb245e9ef` (the branch rebased onto upstream after release 0.13.6, #1004); the package is `arcforge-rars` `0.13.6+arcforge` and the library keeps the name `rars` |
+| Pinned commit | [`d3391c9110f228302deb443bf215e7f72c332134`](https://github.com/stokaro/rars/commit/d3391c9110f228302deb443bf215e7f72c332134), the head of the fork's branch `arcforge` since 24 December 2026: the branch rebased onto upstream after release 0.13.6 (#1004), [Publishing as arcforge-rars](#publishing-as-arcforge-rars) (`8aa7c93b`), and three commits after it, for [level 5's prices](#price-level-5s-one-pass-from-a-quick-parse), the fork's own page and a Clippy lint of Rust 1.101; the package is `arcforge-rars` `0.13.6+arcforge` and the library keeps the name `rars` |
 | Upstream base | [`eec9cbe18ed7754be1d0550642829040f08f50c8`](https://github.com/bitplane/rars/commit/eec9cbe18ed7754be1d0550642829040f08f50c8), 23 December 2026 (the merge of bitplane/rars#1350, after release 0.13.6), upstream `master` |
-| Before | `62dd0719afac1d5cbf7a18bc34e8bb6ccbfcdfe2` on upstream `3cbd367c` (19 December 2026), published as `arcforge-rars` `0.13.3+arcforge` and kept reachable by the fork's branch `arcforge-rars-publish`; before that `3dc760ca6458f198935bede120f84d732c8ef214`, the same source as the package `rars`; before that `a595a5b0ed8609ba83f961fc88cd62ff482e8a41` on the same base (7 December 2026), `86affa07` with the settings API and ArcForge's level values, kept reachable by the fork's tag `arcforge-a595a5b0`; before that `86affa076db6760aa64c8c663e0f74623a06ba54` on the same base (7 December 2026), kept reachable by the fork's tag `arcforge-86affa07`; before that `50c8346677e2220990f05e670b16ccf33d6835b6` on upstream `b709d091` (7 December 2026), kept reachable by the fork's tag `arcforge-50c83466`; before that `927def831790f7b82db328b7fd324847e663ffc0` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-927def83`; before that `56a1b6c3316f95e281ed16d08af7e88a7fa92092` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-56a1b6c3`; before that `74f75a1eb539b1d4597d1c3fa9b76534d894f294` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-74f75a1e`; before that `855143068e2766a5b7eaf8cc2f1658091d0a304e` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-85514306`; before that `fda3ff617e6c7d222568421abc97f4d82da4e863` on the same base (5 December 2026), kept reachable by the fork's tag `arcforge-fda3ff61`; before that `c7674ee3ed4153faa9738c267836738277c67ab0` on upstream `98d1ed26` (5 December 2026), kept reachable by the fork's tag `arcforge-c7674ee3`; before that `80900b85214d31ae91f9d047056f7f2c605f9a36` on the same base (4 December 2026), kept reachable by the fork's tag `arcforge-80900b85`; before that `e220217e74c090dc3d7973187d58cd38fffe6b21` on upstream `24db4147` (4 December 2026), kept reachable by the fork's tag `arcforge-e220217e`; before that `52490c6cd225685a533112903c174c338fc0d839` (3 December 2026), copied into `vendor/rars`; before that rars 0.13.2 as published on crates.io |
+| Before | `62dd0719afac1d5cbf7a18bc34e8bb6ccbfcdfe2` on upstream `3cbd367c` (19 December 2026), published as `arcforge-rars` `0.13.3+arcforge` and kept reachable by the fork's tag `arcforge-62dd0719` and its branch `arcforge-rars-publish`; before that `3dc760ca6458f198935bede120f84d732c8ef214`, the same source as the package `rars`; before that `a595a5b0ed8609ba83f961fc88cd62ff482e8a41` on the same base (7 December 2026), `86affa07` with the settings API and ArcForge's level values, kept reachable by the fork's tag `arcforge-a595a5b0`; before that `86affa076db6760aa64c8c663e0f74623a06ba54` on the same base (7 December 2026), kept reachable by the fork's tag `arcforge-86affa07`; before that `50c8346677e2220990f05e670b16ccf33d6835b6` on upstream `b709d091` (7 December 2026), kept reachable by the fork's tag `arcforge-50c83466`; before that `927def831790f7b82db328b7fd324847e663ffc0` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-927def83`; before that `56a1b6c3316f95e281ed16d08af7e88a7fa92092` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-56a1b6c3`; before that `74f75a1eb539b1d4597d1c3fa9b76534d894f294` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-74f75a1e`; before that `855143068e2766a5b7eaf8cc2f1658091d0a304e` on the same base (6 December 2026), kept reachable by the fork's tag `arcforge-85514306`; before that `fda3ff617e6c7d222568421abc97f4d82da4e863` on the same base (5 December 2026), kept reachable by the fork's tag `arcforge-fda3ff61`; before that `c7674ee3ed4153faa9738c267836738277c67ab0` on upstream `98d1ed26` (5 December 2026), kept reachable by the fork's tag `arcforge-c7674ee3`; before that `80900b85214d31ae91f9d047056f7f2c605f9a36` on the same base (4 December 2026), kept reachable by the fork's tag `arcforge-80900b85`; before that `e220217e74c090dc3d7973187d58cd38fffe6b21` on upstream `24db4147` (4 December 2026), kept reachable by the fork's tag `arcforge-e220217e`; before that `52490c6cd225685a533112903c174c338fc0d839` (3 December 2026), copied into `vendor/rars`; before that rars 0.13.2 as published on crates.io |
 | License | Apache-2.0, in the branch's [`COPYING`](https://github.com/stokaro/rars/blob/arcforge/COPYING) and in the [dependency notices](../../licenses/dependencies.md) |
 | Fixtures | ArcForge's tests read copies of the rars fixtures they use from [`tests/fixtures/rars`](../../tests/fixtures/rars/README.md), which records their licenses |
 | Users | `arcforge-core`'s RAR provider (`crates/core/src/archive/rar`, #83) through the workspace dependency, and `research/rars-eval`, which pins the same commit |
@@ -71,16 +71,18 @@ an offer before merging it. bitplane/rars#1096 and #1098, merged on
 5 December 2026, were the last offers made from stokaro/rars.
 
 The rebase from `3cbd367c` onto `eec9cbe1` (326 commits, releases 0.13.4 to
-0.13.6 and what followed) leaves twenty modifications, one commit each and two
-of them new, and retires what upstream now does itself (#1004):
+0.13.6 and what followed) leaves twenty-one modifications, one commit each and
+two of them new, and retires what upstream now does itself (#1004):
 
 - [Check RAR 3 recovery volumes](#check-rar-3-recovery-volumes-before-rebuilding-from-them)
   and [the reuse test](#a-reuse-test-that-does-not-depend-on-the-allocator)
   are superseded by upstream's versions.
 - [The side-by-side search](#search-a-member-in-runs-side-by-side) of
-  levels 4 and 5, with the two commits that tuned it, and the pricing
-  against a quick parse give way to upstream's shared tree
-  (bitplane/rars#1168, #1169) and quick walk (#1280).
+  levels 4 and 5, with the two commits that tuned it, gives way to
+  upstream's shared tree (bitplane/rars#1168, #1169).
+- [The pricing against a quick parse](#price-level-5s-one-pass-from-a-quick-parse)
+  first gave way to upstream's quick walk (#1280), which cost level 5 up to
+  14 percent more cycles on one thread, and came back.
 - The eight commits of level 3's lazy parse are two now, and the test that no
   level turns on a fork knob is part of the commits that add the knobs.
 - [Two new knobs](#levels-1-and-2-over-upstreams-searches) keep levels 1 and
@@ -89,8 +91,8 @@ of them new, and retires what upstream now does itself (#1004):
 An earlier rebase onto `5d04c774` (0.13.4), the fork's branch
 `arcforge-5d04c774-c`, was never pinned.
 
-ArcForge's level table follows: `BEST` prices one pass from upstream's quick
-walk (`passes: 2`), and the knobs of the retired commits are gone from it.
+ArcForge's level table follows: the knobs of the retired commits are gone from
+it. `BEST` still prices one pass from a quick parse (`seeded_pricing`).
 
 What the new base changes for ArcForge:
 
@@ -117,7 +119,10 @@ No fixture ArcForge copies changed.
 on a laptop with an Intel Core i7-1060NG7 (four cores, eight threads,
 Ubuntu 26.04). The old build, a byte copy of it as the control and the new
 build took turns in rotating order: five rounds at levels 1 and 2, three at
-levels 3 to 5 and for RAR 4, one for Smallest. The tree is 71 MB of text,
+levels 3 and 4 and for RAR 4, one for Smallest. The rows of level 5 are from
+a second run of five rounds, after it
+[priced from a quick parse](#price-level-5s-one-pass-from-a-quick-parse)
+again. The tree is 71 MB of text,
 small files, x86 code and random data, the code is 34 MB of ArcForge's
 sources, and the binaries are 98 MB of Linux programs and libraries. The
 table gives the new pin's medians against the old pin's in percent. `afc
@@ -149,12 +154,12 @@ create` reads the archive back, so its time includes a test.
 | Level 4, code, solid | +4 / +3 / -2 / +2 | -26 / -33 / -31 / -72 | same |
 | Level 4, bins | -1 / -1 / -2 / -23 | -11 / -9 / -9 / -21 | +1,094 (+0.003%) |
 | Level 4, bins, solid | -5 / -5 / -1 / -7 | -18 / -19 / -15 / -47 | +1,071 (+0.003%) |
-| Level 5, tree | +11 / +11 / +10 / -15 | -2 / -6 / -7 / -26 | +11,620 (+0.032%) |
-| Level 5, tree, solid | +15 / +16 / +12 / +3 | -41 / -29 / -29 / -56 | +11,568 (+0.032%) |
-| Level 5, code | +17 / +17 / +5 / +17 | +1 / +5 / +8 / -11 | -2,643 (-0.031%) |
-| Level 5, code, solid | +16 / +16 / +10 / +6 | -29 / -8 / -11 / -51 | +2,187 (+0.035%) |
-| Level 5, bins | +4 / +5 / +7 / -9 | -11 / -15 / -13 / -54 | -9,597 (-0.030%) |
-| Level 5, bins, solid | +3 / +3 / +6 / +6 | -16 / -17 / -15 / -63 | -12,654 (-0.040%) |
+| Level 5, tree | -2 / -2 / +1 / -21 | -4 / -7 / -10 / -27 | -21 |
+| Level 5, tree, solid | +2 / +2 / +1 / +4 | -39 / -28 / -32 / -56 | -712 (-0.002%) |
+| Level 5, code | -1 / -1 / -2 / +12 | -17 / -15 / +1 / +13 | -271 (-0.003%) |
+| Level 5, code, solid | -7 / -7 / -2 / +7 | -29 / -11 / -15 / -54 | -559 (-0.009%) |
+| Level 5, bins | -1 / -1 / -3 / -12 | -14 / -18 / -16 / -55 | -21,469 (-0.068%) |
+| Level 5, bins, solid | -2 / -2 / -2 / +7 | -23 / -21 / -19 / -64 | -21,538 (-0.068%) |
 | RAR 4 level 3, tree | +1 / +1 / +1 / -1 | +2 / +2 / 0 / +1 | same |
 | RAR 4 level 3, tree, solid | -1 / -1 / +2 / +2 | +1 / 0 / +1 / +2 | same |
 | Smallest, tree | -4 / -4 / -1 / +1 | -21 / -20 / -27 / -55 | +5,370 (+0.015%) |
@@ -173,21 +178,21 @@ that, the new pin costs this:
 
 - Size. Upstream's filter choices make binaries 0.001 percent larger at
   level 3 and 0.003 percent at level 4. Level 2 adds 17 and 280 bytes to
-  the code. Level 5 adds 0.03 percent to the tree and to the solid code,
-  and Smallest 0.02 and 0.03 percent to the tree. Smallest packs the
-  binaries 3 percent smaller and the code 0.2 to 0.5 percent.
-- Level 5 on one thread takes 5 to 12 percent more cycles, and up to 17
-  percent more wall time. On eight threads it takes 7 to 29 percent fewer
-  cycles and up to 63 percent less memory. The code without solid is the
-  exception, with 8 percent more cycles in the same time.
+  the code. Smallest adds 0.02 and 0.03 percent to the tree, and packs the
+  binaries 3 percent smaller and the code 0.2 to 0.5 percent. Level 5 packs
+  nothing larger.
+- Level 5 takes 3 percent fewer to 1 percent more cycles on one thread, which
+  is the control's noise. On eight threads it takes 10 to 32 percent fewer
+  cycles and 27 to 64 percent less memory, but on the code without solid the
+  same cycles and 11 MiB more memory. On one thread it takes 4 MiB more
+  memory on the code, and 5 to 8 MiB more on the solid cells.
 - Smallest on eight threads takes 9 to 13 percent more cycles on the code.
   Without solid that is 9 percent more wall time; solid, it is 27 percent
   less.
 - Peak memory. On eight threads level 2 takes 7 to 30 MiB more on three of
   six cells, level 1 takes 9 MiB more on the binaries and level 4 takes
   6 MiB more on the code. On one thread level 3 takes 28 MiB more on the
-  solid tree, level 5 takes 6 MiB more on the code, and Smallest 20 MiB
-  more on the binaries.
+  solid tree, and Smallest 20 MiB more on the binaries.
 - Level 1 on the code takes 21 to 39 percent more CPU time on eight
   threads, in both runs, with 1 to 3 percent fewer cycles: its threads run
   at a lower clock. In the second run the wall time was 3 percent lower.
@@ -199,13 +204,14 @@ is within half a percent of the old build in wall time, CPU time, cycles
 and memory.
 
 Level 5 could also look for matches of two and three bytes
-(`short_matches: true`). It would pack the binaries 3.4 percent and the
-code 0.5 percent smaller, and take 10 to 21 percent more cycles than it
-does now.
+(`short_matches: true`). Measured with two passes, that packed the binaries
+3.4 percent and the code 0.5 percent smaller, and took 10 to 21 percent more
+cycles.
 
 UnRAR 7.23 tested and extracted what the new build wrote from the three
 corpora at every level, solid and not, as RAR 5, and at levels 1, 3 and 5
-as RAR 4. The extracted files are the same as the originals.
+as RAR 4. The extracted files are the same as the originals. Level 5 was
+checked this way before it priced from a quick parse again.
 
 For #629 the branch was rebuilt on the same base without ArcForge's level
 values. "Keep rars's own ladder" (`1f4906a7`), the settings of "Bring the
@@ -410,11 +416,12 @@ license and upstream's credits kept; the code of ArcForge and of the fork
 keeps the crate name `rars`. The order and the commands for ArcForge's own
 crates are in [development](../development.md#publishing-on-cratesio).
 
-The rename is one commit and stays the last of the branch. It was first
+The rename is one commit, and a sync leaves it the last of the branch. It was first
 `62dd0719`, on top of `3dc760ca`, published as `0.13.3+arcforge`; the head
 before it, `a6dc30a8`, stays reachable through the branch
 `arcforge-a7e26414-b`. After the sync onto `eec9cbe1` it is `8aa7c93b`,
-with the version `0.13.6+arcforge`. It is made this way, in a clone of the
+with the version `0.13.6+arcforge`; three later commits stand on top of it,
+and the next sync puts it last again. It is made this way, in a clone of the
 fork:
 
 1. In `crates/rars/Cargo.toml`, set `name = "arcforge-rars"`, a
@@ -471,7 +478,7 @@ drift. The root line also has `version = "=0.13.6"`: the workspace
 builds the pinned commit, and a package of `arcforge-core` names the
 published crate, which must hold the same source. A new pin that changes the library needs a new release of
 `arcforge-rars` before ArcForge publishes again: `0.13.6+arcforge` at
-`8aa7c93b` is not published yet.
+`d3391c91` is not published yet.
 
 ## Modifications
 
@@ -516,9 +523,10 @@ skip-if-unknown flag now uses the named constant (`src/rar50/producer.rs`).
 ### Faster RAR-like levels 3 to 5
 
 Since the sync onto `eec9cbe1` upstream's own shared tree and first prices
-do most of what this section describes. ArcForge's `GOOD` and `BEST` rows
-use those, and of the branch's mechanisms only the rule for a descent
-without a match is left. The text below is the record up to `62dd0719`.
+do most of what this section describes. Of the branch's mechanisms two are
+left: the rule for a descent without a match, and
+[the pricing against a quick parse](#price-level-5s-one-pass-from-a-quick-parse).
+The text below is the record up to `62dd0719`.
 
 The `RarLike` levels 3 to 5 took 1.3 to 2.2 times RAR 7.23's wall and CPU
 time on the benchmark set. Most of that time went into the optimal parse:
@@ -697,8 +705,8 @@ benchmark made with that profile only with another made the same way.
   is [`39a1ef72`](https://github.com/stokaro/rars/commit/39a1ef72189b23a415bf979cfbfcb0ebf70467bc), "match_finder: Give up after three nodes without a match at any budget".
 - Upstream: merged upstream as bitplane/rars#1098 (36671266, the impatient
   tree descent; ceb5dfc1, joined solid runs; d3cb550d, the single-pass
-  parse's token growth). The side-by-side search, the wave rule, the copy of
-  a stretch's links and the pricing against a quick parse are
+  parse's token growth). The side-by-side search, the wave rule and the copy
+  of a stretch's links are
   [retired](#search-a-member-in-runs-side-by-side). The rule for a descent
   without a match is not offered; it changes no byte of rars's ladder, whose
   impatient level searches eight candidates.
@@ -1424,7 +1432,8 @@ ArcForge had and take what helps (#1004):
   time than ArcForge gives those levels. On one thread level 1 took 36
   percent more cycles with them on x86 code and 20 percent more on word
   text. Levels 3, 4 and Smallest leave it on; at 3 and 4 it changes nothing,
-  because long chains and a shortest path priced once take no such matches.
+  because long chains and a shortest path priced from a guess take no such
+  matches.
 
 - Files: `src/codec/match_rows.rs`, `src/codec/rar50/encoder.rs`,
   `src/codec/rar50/encoder/seed.rs`, `src/codec/rar50/short_match_tests.rs`,
@@ -1437,6 +1446,66 @@ ArcForge had and take what helps (#1004):
 - Issue: #1004.
 - Fork commits: [`6cb64f56`](https://github.com/stokaro/rars/commit/6cb64f56500233067b06e84593817019ff76df28), "rar50: Let settings leave out matches of two and three bytes";
   [`005a6e87`](https://github.com/stokaro/rars/commit/005a6e87e85722a63d200be294e6d5e14280291b), "rar50: Search sparsely filled rows in the greedy parse".
+- Upstream: not offered.
+
+### Price level 5's one pass from a quick parse
+
+Level 5 prices each block once. The prices come from Huffman code lengths,
+so it needs some before it has parsed anything. Since #403 ArcForge gave it
+the code lengths of a quick parse of the block's own matches. Upstream's
+26e47ce5 (bitplane/rars#1280) does nearly the same with two passes, the first
+of them a quick walk, and the sync onto `eec9cbe1` took that instead. On one
+thread level 5 then took 10 to 14 percent more cycles on the tree, 4 to 10 on
+the code and 6 to 8 on the binaries (#1004).
+
+A profile of `afc create --level 5` on one thread shows where they went, in
+percent of the old pin's cycles:
+
+| Part | Tree | Code |
+| --- | --- | --- |
+| Index that measures long matches on (new) | +11.8 | +4.8 |
+| Tree descents and the collector around them | +2.6 | +1.2 |
+| Huffman tables and bit counts | +0.8 | +2.2 |
+| Pricing loop | -1.9 | -2.7 |
+| Everything else | -1.0 | -0.4 |
+
+The first and the third belong to repricing. A parse of two passes keeps an
+index of every position, to measure a match on past the nice length for the
+pass after, and counts the bits of the walk and of the priced parse to keep
+the better one. A single pass has no use for either. One thread does not
+search the shared tree of bitplane/rars#1168 at all; it hands one tree from
+run to run.
+
+`EncodeOptions::seeded_pricing`, set with `Rar50Settings::with_seeded_pricing`,
+gives a parse of one pass the code lengths of a quick parse. It is the quick
+parse of `62dd0719` with one more rule: a match of four bytes from more than
+32 KiB back is left as literals. Level 5 uses it with `passes: 1`.
+
+What was tried, as the size of level 5 against `62dd0719`:
+
+| Prices of the one pass | Tree | Tree, solid | Code | Code, solid | Bins | Bins, solid |
+| --- | --- | --- | --- | --- | --- | --- |
+| Two passes, as upstream | +0.032% | +0.032% | -0.031% | +0.035% | -0.030% | -0.040% |
+| Upstream's walk | +0.032% | +0.032% | -0.031% | +0.036% | -0.035% | -0.043% |
+| The quick parse of `62dd0719` | same | same | same | same | +19 bytes | same |
+| The same with the 32 KiB rule (used) | -21 bytes | -0.002% | -0.003% | -0.009% | -0.068% | -0.068% |
+| The smaller of the walk and the quick parse in each block | -0.001% | -0.002% | -0.029% | -0.028% | -0.020% | -0.020% |
+
+The last needs the walk as well, 2 to 3 percent of the cycles in the
+profile, and was not taken. A single pass writes about what two passes write
+from the same walk, so speed and size do not pull against each other here:
+the sizes depend on the walk, and the cycles on the second pass.
+
+- Files: `src/codec/rar50/encoder/seed.rs`, `src/codec/rar50/encoder.rs`,
+  `src/rar50/write/settings.rs`.
+- Tests: in the branch, `a_seeded_pricing_pass_packs_smaller_than_a_guessing_one`
+  in `src/codec/rar50/tests.rs`, `seeded_pricing_reads_back` in
+  `tests/rar50_settings.rs`, and one pass in the two tests of
+  `src/rar50/write/compress.rs` that code runs alike on any number of
+  threads. In ArcForge, `levels_tests` pins level 5's packed data, which is
+  again what it was at `62dd0719`.
+- Issues: #403, #1004.
+- Fork commit: [`0e7b3b3e`](https://github.com/stokaro/rars/commit/0e7b3b3e94711d7aad4226e644b8deb4e2e8f272), "rar50: Price a single pass of the shortest path from a quick parse". Until `62dd0719` it was `e1797cfa`, "rar50: Let the shortest path price its first pass against a quick parse".
 - Upstream: not offered.
 
 ### Settings for each RAR 5 level
@@ -1455,8 +1524,9 @@ pin (#629).
 the method members record, the largest dictionary it fits to the
 data, whether `FilterPolicy::Auto` searches filters, and the parse
 (candidates, greedy or lazy matching and its lookahead, the shortest path,
-nice length, pricing passes, tree impatience, matches of two and three
-bytes, sparse rows, long chains and the whole-member shortest path), and
+nice length, pricing passes and pricing against a quick parse, tree
+impatience, matches of two and three bytes, sparse rows, long chains and the
+whole-member shortest path), and
 what the filter search and the store probe measure with
 (`with_screening`). `Rar50Settings::for_level` gives a level of rars's ladder.
 `Builder::rar50_settings` and `WriterOptions::with_rar50_settings` write
@@ -1478,7 +1548,9 @@ the kept ladder. What stays are the mechanisms the rows use and upstream
 lacks, each a knob that leaves rars's ladder as it is: `with_long_chains`
 and `with_whole_member_shortest_path` ([Lazy RAR-like level 3](#lazy-rar-like-level-3)),
 `with_sparse_rows` and `with_short_matches`
-([Levels 1 and 2 over upstream's searches](#levels-1-and-2-over-upstreams-searches)).
+([Levels 1 and 2 over upstream's searches](#levels-1-and-2-over-upstreams-searches)),
+and `with_seeded_pricing`
+([Price level 5's one pass from a quick parse](#price-level-5s-one-pass-from-a-quick-parse)).
 Two changes need no knob because they change no byte of rars's ladder: the
 impatient descent's budget past twelve candidates, and level 2's match
 rows, which find the same matches.
@@ -1696,20 +1768,17 @@ Windows heap does not do. The branch wrote the larger member first.
 
 Levels 4 and 5 searched a member longer than 4 MiB side by side in one job,
 copied the tree links of a stretch aside in runs, and kept a single-pass
-job from being alone in the last wave; level 5 priced its one pass against
-a quick parse of the block's own matches
+job from being alone in the last wave
 ([Faster RAR-like levels 3 to 5](#faster-rar-like-levels-3-to-5)).
 
 - Issues: #403, #605.
 - Fork commits, until `62dd0719`: `de673dd5`, "rar50: Search a member in
   runs side by side in one job"; `be82bd1f`, "match_finder: Copy a stretch's
   links aside in runs"; `c253d777`, "rar50: Do not leave a single-pass job
-  alone in the last wave"; `e1797cfa`, "rar50: Let the shortest path price
-  its first pass against a quick parse".
+  alone in the last wave".
 - Upstream: superseded by upstream's own versions. d50cb75e
   (bitplane/rars#1168) searches one shared tree on every thread instead of
-  seeding a tree per run, and #1169 speeds that search up. 26e47ce5 (#1280)
-  prices the first pass from a quick walk. On many threads both levels
-  take less time and memory with them than with the branch's versions; on
-  one thread level 5 takes more.
+  seeding a tree per run, and #1169 speeds that search up. On many threads
+  both levels take less time and memory with it than with the branch's
+  versions, and on one thread about the same time.
   [Syncing with upstream](#syncing-with-upstream) has the numbers.
