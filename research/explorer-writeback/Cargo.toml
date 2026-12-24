@@ -1,0 +1,17 @@
+[package]
+name = "arcforge-explorer-writeback"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "MIT"
+publish = false
+description = "A writable Cloud Files folder that reports what programs do in it (#911)"
+
+# Not a member of the ArcForge workspace: this is a probe, and the shipped
+# folder stays read-only.
+[workspace]
+
+[target.'cfg(windows)'.dependencies]
+serde_json = "1"
+sha2 = "0.11"
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Storage_CloudFilters", "Win32_Storage_FileSystem", "Win32_System_CorrelationVector", "Win32_System_IO"] }
