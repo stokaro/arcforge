@@ -25,7 +25,7 @@ const UPPER: [char; 128] = [
     '\u{00af}', '\u{02d8}', '\u{02d9}', '\u{02da}', '\u{00b8}', '\u{02dd}', '\u{02db}', '\u{02c7}',
 ];
 
-pub(in crate::archive::views) fn mac_roman(raw: &[u8]) -> String {
+pub(in crate::archive) fn mac_roman(raw: &[u8]) -> String {
     raw.iter()
         .map(|&b| match b {
             0..0x80 => char::from(b),

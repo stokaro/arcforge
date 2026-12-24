@@ -651,6 +651,48 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/mac-files/appledouble.ad" => {
             include_bytes!("../../../tests/fixtures/mac-files/appledouble.ad")
         }
+        "tests/fixtures/lhasa-lha/lh1.lzh" => {
+            include_bytes!("../../../tests/fixtures/lhasa-lha/lh1.lzh")
+        }
+        "tests/fixtures/lhasa-lha/lh4.lzh" => {
+            include_bytes!("../../../tests/fixtures/lhasa-lha/lh4.lzh")
+        }
+        "tests/fixtures/lhasa-lha/lhx.lzh" => {
+            include_bytes!("../../../tests/fixtures/lhasa-lha/lhx.lzh")
+        }
+        "tests/fixtures/lhasa-lha/lhark.lzh" => {
+            include_bytes!("../../../tests/fixtures/lhasa-lha/lhark.lzh")
+        }
+        "tests/fixtures/lhasa-lha/lzs.lzs" => {
+            include_bytes!("../../../tests/fixtures/lhasa-lha/lzs.lzs")
+        }
+        "tests/fixtures/lhasa-lha/lz4.lzs" => {
+            include_bytes!("../../../tests/fixtures/lhasa-lha/lz4.lzs")
+        }
+        "tests/fixtures/lhasa-lha/lz5.lzs" => {
+            include_bytes!("../../../tests/fixtures/lhasa-lha/lz5.lzs")
+        }
+        "tests/fixtures/lhasa-lha/pm0.pma" => {
+            include_bytes!("../../../tests/fixtures/lhasa-lha/pm0.pma")
+        }
+        "tests/fixtures/lhasa-lha/pm1.pma" => {
+            include_bytes!("../../../tests/fixtures/lhasa-lha/pm1.pma")
+        }
+        "tests/fixtures/lhasa-lha/pm2.pma" => {
+            include_bytes!("../../../tests/fixtures/lhasa-lha/pm2.pma")
+        }
+        "tests/fixtures/lhasa-lha/maclha-level0.lzh" => {
+            include_bytes!("../../../tests/fixtures/lhasa-lha/maclha-level0.lzh")
+        }
+        "tests/fixtures/lhasa-lha/maclha-level1.lzh" => {
+            include_bytes!("../../../tests/fixtures/lhasa-lha/maclha-level1.lzh")
+        }
+        "tests/fixtures/lhasa-lha/amiga-folder.lzh" => {
+            include_bytes!("../../../tests/fixtures/lhasa-lha/amiga-folder.lzh")
+        }
+        "tests/fixtures/lhasa-lha/amiga-level2.lzh" => {
+            include_bytes!("../../../tests/fixtures/lhasa-lha/amiga-level2.lzh")
+        }
         "tests/fixtures/stuffit/classic.sit" => {
             include_bytes!("../../../tests/fixtures/stuffit/classic.sit")
         }

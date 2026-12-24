@@ -2195,6 +2195,8 @@ mod stuffit;
 
 #[path = "archive/arj_chm.rs"]
 mod arj_chm;
+#[path = "archive/lha.rs"]
+mod lha;
 
 #[path = "archive/apple_double.rs"]
 mod apple_double;

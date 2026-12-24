@@ -113,6 +113,7 @@ fixture's `input_sha256`, `expected_by` and `entries`, and the
 | arj | the files that ARJ 3.10 packed, and what `arj` and 7-Zip extracted, recorded with the fixture's SHA-256 in `tests/fixtures/arj/manifest.txt` |
 | chm | the files that `chmcmd` packed, and what 7-Zip extracted, recorded with the fixture's SHA-256 in `tests/fixtures/chm/manifest.txt` |
 | binhex, macbinary, applesingle, appledouble | what macOS's `binhex`, `macbinary`, `applesingle` and `ditto` decoded, recorded with the fixture's SHA-256 in `tests/fixtures/mac-files/manifest.txt` |
+| lha | the contents that libarchive's own test asserts, and what lhasa 0.6.0 extracts, recorded with the fixture's SHA-256 in `tests/fixtures/lhasa-lha/manifest.txt` |
 | stuffit | the forks that `unar` decoded, recorded with the fixture's SHA-256 in `tests/fixtures/stuffit/manifest.txt` |
 
 Install `msitools`, `cabextract` and `innoextract` alongside 7-Zip and UnRAR before running the check.

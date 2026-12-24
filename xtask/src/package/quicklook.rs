@@ -131,7 +131,7 @@ pub(crate) const IMPORTED_TYPES: [(&str, &str, &[&str], Option<&str>); 10] = [
     (
         "org.7-zip.lha-archive",
         "LHA Archive",
-        &["lzh", "lha"],
+        &["lzh", "lha", "pma"],
         Some("application/x-lzh-compressed"),
     ),
 ];
@@ -644,7 +644,7 @@ mod tests {
                 .find(|s| s.starts_with(id))
                 .unwrap();
             let tags = declaration.split("</dict>").next().unwrap();
-            for suffix in ["lzh", "lha"] {
+            for suffix in ["lzh", "lha", "pma"] {
                 assert!(tags.contains(&format!("<string>{suffix}</string>")));
             }
             assert!(document_types_plist(variant).contains(id));

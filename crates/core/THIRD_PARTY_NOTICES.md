@@ -55,6 +55,14 @@ crate [chm-rs 0.3.0](https://crates.io/crates/chm-rs/0.3.0), with changes.
 Copyright 2026 Mikhail Gusarov. Apache License 2.0:
 [licenses/chm-rs-Apache-2.0.txt](licenses/chm-rs-Apache-2.0.txt).
 
+## LHA reader
+
+The LHARK decoder in `src/archive/lha/lhark.rs` is a port of the LHARK parts
+of [lhasa](https://github.com/fragglet/lhasa), revision
+`75ed83559f23e9538e0045c62f53f77ab03d03d6`. The `delharc` crate, which decodes
+the other methods, is based on lhasa too. Copyright (c) 2011-2025, Simon
+Howard. ISC license: [licenses/lhasa-ISC.txt](licenses/lhasa-ISC.txt).
+
 ## EFF large word list
 
 `src/archive/passphrase/eff_large_wordlist.txt` is the Electronic Frontier

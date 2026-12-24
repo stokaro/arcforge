@@ -1,8 +1,13 @@
-//! Built-in LHA tests use unmodified archives from libarchive's suite.
+//! Built-in LHA tests use unmodified archives from libarchive's suite, and
+//! from lhasa's for the older methods and MacLHA.
+
+mod mac;
+mod methods;
 
 use crate::archive::registry::builtin_registry;
 use crate::archive::{
-    ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, FilenamePolicy,
+    ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryId, FilenamePolicy,
+    StreamLimits,
 };
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -77,9 +82,7 @@ fn direct_lha_preview_uses_the_archive_code_page_without_a_private_copy() {
 
 #[test]
 fn direct_lha_test_checks_the_member_streams_again() {
-    use crate::archive::{
-        ArchiveCapability, IntegrityMode, StreamLimits, TestOutcome, test_archive,
-    };
+    use crate::archive::{ArchiveCapability, IntegrityMode, TestOutcome, test_archive};
     let snapshot = direct("test_read_format_lha_lh6.lzh");
     assert!(snapshot.capabilities.supports(ArchiveCapability::Test));
     let report = test_archive(
@@ -213,7 +216,6 @@ fn direct_lha_damage_is_rejected_without_a_second_reader() {
 
 #[test]
 fn direct_lha_limits_and_cancellation_stop_reads_and_poison_the_stream() {
-    use crate::archive::StreamLimits;
     let path = fixture("test_read_format_lha_header1.lzh");
     let policy = FilenamePolicy::default();
     let stop = CancellationToken::new();
@@ -271,7 +273,6 @@ fn direct_lha_limits_and_cancellation_stop_reads_and_poison_the_stream() {
 
 #[test]
 fn direct_lha_cancellation_between_short_writes_stops_the_sink() {
-    use crate::archive::StreamLimits;
     use std::io::{self, Write};
 
     struct Interrupt<'a> {
@@ -321,7 +322,7 @@ fn direct_lha_cancellation_between_short_writes_stops_the_sink() {
 
 #[test]
 fn direct_lha_memory_accounts_for_the_decoder_actually_used_for_lh6() {
-    use crate::archive::{DecoderMemory, StreamLimits};
+    use crate::archive::DecoderMemory;
     const RING: u64 = 64 * 1024;
     let policy = FilenamePolicy::default();
     let stop = CancellationToken::new();
@@ -375,26 +376,114 @@ fn direct_lha_preserves_directory_separator_bytes_for_inspection() {
     assert_eq!(names.entries[1].name.shown(), "表.txt");
 }
 
-// Stored data "123456789" has the standard CRC-16/ARC check value 0xbb3d.
-// Level 1 includes the extended header chain in the packed length.
-fn stored(level: u8, os: u8, name: &[u8], extra: &[u8]) -> Vec<u8> {
-    let mut header = b"-lh0-".to_vec();
-    let extra_len = u16::try_from(extra.len()).unwrap();
-    header.extend_from_slice(&(9 + u32::from(extra_len)).to_le_bytes());
-    header.extend_from_slice(&9u32.to_le_bytes());
-    header.extend_from_slice(&[0, 0, 33, 40, 0x20, level, u8::try_from(name.len()).unwrap()]);
-    header.extend_from_slice(name);
-    header.extend_from_slice(&0xbb3du16.to_le_bytes());
-    if level == 1 {
-        header.push(os);
-        header.extend_from_slice(&extra_len.to_le_bytes());
+/// A member to build. `extra` is the chain of extended headers at level 1
+/// and the area after the CRC-16 at level 0.
+struct Packed<'a> {
+    method: &'a [u8; 5],
+    level: u8,
+    os: u8,
+    name: &'a [u8],
+    extra: &'a [u8],
+    packed: &'a [u8],
+    size: usize,
+    crc: u16,
+}
+
+impl Packed<'_> {
+    fn member(&self) -> Vec<u8> {
+        let mut header = self.method.to_vec();
+        let extra_len = u16::try_from(self.extra.len()).unwrap();
+        let mut packed_len = u32::try_from(self.packed.len()).unwrap();
+        if self.level == 1 {
+            // Level 1 includes the extended header chain in the packed length.
+            packed_len += u32::from(extra_len);
+        }
+        header.extend_from_slice(&packed_len.to_le_bytes());
+        header.extend_from_slice(&u32::try_from(self.size).unwrap().to_le_bytes());
+        header.extend_from_slice(&[0, 0, 33, 40, 0x20, self.level]);
+        header.push(u8::try_from(self.name.len()).unwrap());
+        header.extend_from_slice(self.name);
+        header.extend_from_slice(&self.crc.to_le_bytes());
+        if self.level == 1 {
+            header.push(self.os);
+            header.extend_from_slice(&extra_len.to_le_bytes());
+        } else {
+            header.extend_from_slice(self.extra);
+        }
+        let sum = header.iter().fold(0u8, |sum, &byte| sum.wrapping_add(byte));
+        let mut bytes = vec![u8::try_from(header.len()).unwrap(), sum];
+        bytes.extend(header);
+        if self.level == 1 {
+            bytes.extend_from_slice(self.extra);
+        }
+        bytes.extend_from_slice(self.packed);
+        bytes
     }
-    let sum = header.iter().fold(0u8, |sum, &byte| sum.wrapping_add(byte));
-    let mut bytes = vec![u8::try_from(header.len()).unwrap(), sum];
-    bytes.extend(header);
-    bytes.extend_from_slice(extra);
-    bytes.extend_from_slice(b"123456789\0");
+}
+
+fn crc16(data: &[u8]) -> u16 {
+    let mut crc = delharc::crc::Crc16::default();
+    crc.digest(data);
+    crc.sum16()
+}
+
+/// Members one after another, and the zero that ends an archive.
+fn archive(members: &[Vec<u8>]) -> Vec<u8> {
+    let mut bytes = members.concat();
+    bytes.push(0);
     bytes
+}
+
+fn open_bytes(folder: &Folder, bytes: &[u8]) -> Result<ArchiveSnapshot, ArchiveError> {
+    let path = folder
+        .path()
+        .join(format!("{}.lzh", SEQUENCE.fetch_add(1, Ordering::Relaxed)));
+    std::fs::write(&path, bytes).unwrap();
+    builtin_registry().open(
+        &path,
+        &FilenamePolicy::default(),
+        &ArchiveLimits::default(),
+        &CancellationToken::new(),
+    )
+}
+
+fn detail(snapshot: &ArchiveSnapshot, entry: Option<EntryId>, label: &str) -> Option<String> {
+    snapshot
+        .session
+        .metadata_properties(entry)
+        .format_details
+        .into_iter()
+        .find(|detail| detail.label == label)
+        .map(|detail| detail.value)
+}
+
+/// What the stream that extraction and Test use gives for an entry.
+fn copied(snapshot: &ArchiveSnapshot, id: EntryId) -> Result<Vec<u8>, ArchiveError> {
+    let policy = FilenamePolicy::default();
+    let mut stream = snapshot.session.begin_stream(
+        &policy,
+        &StreamLimits::user_started(),
+        &CancellationToken::new(),
+    )?;
+    let mut bytes = Vec::new();
+    stream.copy_entry(id, &mut bytes, &mut |_| {})?;
+    stream.finish()?;
+    Ok(bytes)
+}
+
+// Stored data "123456789" has the standard CRC-16/ARC check value 0xbb3d.
+fn stored(level: u8, os: u8, name: &[u8], extra: &[u8]) -> Vec<u8> {
+    archive(&[Packed {
+        method: b"-lh0-",
+        level,
+        os,
+        name,
+        extra,
+        packed: b"123456789",
+        size: 9,
+        crc: 0xbb3d,
+    }
+    .member()])
 }
 
 #[test]
@@ -422,6 +511,9 @@ fn direct_lha_inline_comments_stay_out_of_names() {
             .unwrap();
         assert_eq!(snapshot.entries[0].name.shown(), "notes.txt");
         assert_eq!(snapshot.entries[0].raw_comment_hex, "6472616674");
+        let shown = snapshot.session.metadata_properties(Some(0));
+        assert_eq!(shown.decoded_comment.as_deref(), Some("draft"));
+        assert_eq!(shown.comment_encoding, Some("ascii"));
         assert_eq!(preview(&snapshot, "notes.txt"), b"123456789");
         assert_eq!(std::fs::read(path).unwrap(), bytes);
     }
@@ -446,7 +538,7 @@ fn direct_lha_empty_name_extension_keeps_the_base_name() {
 
 #[test]
 fn direct_lha_test_detects_replacement_before_it_reports_verified_bytes() {
-    use crate::archive::{IntegrityMode, StreamLimits, test_archive};
+    use crate::archive::{IntegrityMode, test_archive};
     let folder = Folder::new();
     let path = folder.path().join("notes.lzh");
     std::fs::copy(fixture("test_read_format_lha_lh6.lzh"), &path).unwrap();

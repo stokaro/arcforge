@@ -407,10 +407,18 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         dependencies: &[Dependency {
             name: "delharc",
             version: "0.8.0",
-            features: &["std", "no-unsafe-assertions"],
+            features: &[
+                "std",
+                "no-unsafe-assertions",
+                "lh1",
+                "lhx",
+                "lz",
+                "pm",
+                "extend",
+            ],
         }],
         targets: SIX_TARGETS,
-        entry_point: "registered: LHA and LZH member headers at the start of the supplied file or archive entry",
+        entry_point: "registered: LHA, LArc and PMarc member headers at the start of the supplied file or archive entry",
     },
     ProviderRecord {
         id: ARJ_PROVIDER,
@@ -2177,13 +2185,13 @@ const LHA_FEATURES: &[FeatureRecord] = &[
         F::Comments,
         S::Unsupported,
         &[],
-        "Comments in LHA headers are not displayed.",
+        "The comment of a file is shown in the inspector, in the encoding of its name. It cannot be edited. LHA has no comment for the archive.",
     ),
     feature(
         F::MetadataPreservation,
         S::Partial,
         &[],
-        "Modification times and safe permissions can be restored, as for TAR. Owners are shown and never applied.",
+        "Modification times and safe permissions can be restored, as for TAR. Owners are shown and never applied. On macOS, extraction gives a file of MacLHA its resource fork and Finder information; elsewhere they can be kept as a ._name file.",
     ),
 ];
 
@@ -3290,32 +3298,32 @@ pub const RECORDS: &[FormatRecord] = &[
         matrix_row: MATRIX_ROWS[11],
         further_matrix_rows: &[],
         aliases: &[],
-        extensions: &["lzh", "lha"],
+        extensions: &["lzh", "lha", "pma"],
         provider: Some(LHA_PROVIDER),
         operations: &[
             offered(
                 O::Detect,
                 S::Partial,
                 LHA_PROVIDER,
-                "Member headers at the start of the file, levels 0 through 3. Self-extracting programs are not recognized.",
+                "Member headers of LHA, LArc and PMarc at the start of the file, levels 0 through 3. PMarc and unknown methods need a matching header checksum. Self-extracting programs are not recognized.",
             ),
             offered(
                 O::List,
                 S::Partial,
                 LHA_PROVIDER,
-                "LHA and LZH, read in process without a temporary copy. MS-DOS and Windows names default to code page 932. Other names use their original bytes.",
+                "LHA, LZH, LZS and PMA, read in process without a temporary copy. MS-DOS and Windows names default to code page 932, Mac names to that or Mac Roman. Other names are read as UTF-8, or else as code page 437 until another encoding is chosen. A file of MacLHA is its data fork, with a `._` item for the rest.",
             ),
             offered(
                 O::Metadata,
                 S::Partial,
                 LHA_PROVIDER,
-                "Original names and sizes, compression method, header level, CRC-16, timestamps, Unix modes, numeric user and group IDs, and link targets when present.",
+                "Original names and sizes, compression method, header level, CRC-16, comments, timestamps, Unix modes, numeric user and group IDs, link targets and Finder information when present.",
             ),
             offered(
                 O::ReadStream,
                 S::Partial,
                 LHA_PROVIDER,
-                "Read, preview and hash one member at a time. Check its decoded length and CRC-16 before reporting success.",
+                "Read, preview and hash one member at a time. Check its decoded length and CRC-16 before reporting success. A file whose method is not read is listed, and the others stay usable.",
             ),
             offered(
                 O::RawExtract,
@@ -3347,12 +3355,34 @@ pub const RECORDS: &[FormatRecord] = &[
         features: LHA_FEATURES,
         codecs: &[
             package_codec("lh0", "Stored."),
+            package_codec(
+                "lh1",
+                "LZHUF with adaptive codes and a 4 KiB window, decoded by delharc.",
+            ),
+            package_codec("lh4", "LZHUFF with a 4 KiB window, decoded by delharc."),
             package_codec("lh5", "LZHUFF with an 8 KiB window, decoded by delharc."),
             package_codec("lh6", "LZHUFF with a 32 KiB window, decoded by delharc."),
             package_codec("lh7", "LZHUFF with a 64 KiB window, decoded by delharc."),
+            package_codec("lhx", "LZHUFF with a 512 KiB window, decoded by delharc."),
+            package_codec(
+                "lhark",
+                "LHARK's own method, which its files call -lh7-, decoded by ArcForge. The CRC-16 decides which of the two a file has.",
+            ),
+            package_codec(
+                "lzs",
+                "Early LArc, with a 2 KiB window, decoded by delharc.",
+            ),
+            package_codec(
+                "larc-lz4",
+                "-lz4- of LArc, stored. This is not the LZ4 of other formats.",
+            ),
+            package_codec("lz5", "LArc 3, with a 4 KiB window, decoded by delharc."),
+            package_codec("pm0", "PMarc, stored."),
+            package_codec("pm1", "PMarc 1, with a 16 KiB window, decoded by delharc."),
+            package_codec("pm2", "PMarc 2, with an 8 KiB window, decoded by delharc."),
         ],
         pending: &[],
-        boundary: "LHA and LZH use the bundled [in-process reader](decisions/archive-helpers.md).",
+        boundary: "Archives of LHA, LArc, PMarc, LHARK and MacLHA. Methods `-lh2-`, `-lh3-` and unknown ones are named and not read. Self-extracting programs are not read. See [LHA archives](lha.md).",
     },
     FormatRecord {
         id: "arj",

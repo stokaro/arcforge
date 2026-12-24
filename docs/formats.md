@@ -37,7 +37,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `compound-rs` | 0.2.0-dev | native Rust | bundled | none | all six release targets | registered: the eight-byte compound file signature and a checked sector layout |
 | `rars` | 0.13.3+arcforge | native Rust | bundled | `arcforge-rars 0.13.3+arcforge` (default), `crc32fast 1.5.6`, `blake2s_simd 1.0.5`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `sha2 0.11.3`, `chardetng 1.0.0`, `encoding_rs 0.8.44`, `rayon 1.12.0` | all six release targets | registered: opening a file whose first bytes are a RAR signature, or a program with a RAR archive in its first 8 MiB that no other provider claims |
 | `sevenz-rust2` | 0.30.0 | native Rust | bundled | `sevenz-rust2 0.30.0` (compress, aes256), `lzma-rust2 0.27.0` (std, optimization), `arcforge-lzma-rust2 0.27.0+arcforge` (std, encoder, lzip, xz), `crc32fast 1.5.6` | all six release targets | registered: opening a file whose first bytes are the 7z signature |
-| `lha-rs` | 0.2.0-dev | native Rust | bundled | `delharc 0.8.0` (std, no-unsafe-assertions) | all six release targets | registered: LHA and LZH member headers at the start of the supplied file or archive entry |
+| `lha-rs` | 0.2.0-dev | native Rust | bundled | `delharc 0.8.0` (std, no-unsafe-assertions, lh1, lhx, lz, pm, extend) | all six release targets | registered: LHA, LArc and PMarc member headers at the start of the supplied file or archive entry |
 | `arj-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6` | all six release targets | registered: an ARJ main header with the right size and CRC-32 at the start of the supplied file or archive entry |
 | `chm-rs` | 0.2.0-dev | native Rust | bundled | `lzxd 0.2.7` | all six release targets | registered: the ITSF signature and a version number at the start of the supplied file or archive entry |
 
@@ -990,14 +990,14 @@ Epic #6 row: WIM/split WIM/ESD/solid variants; Numbered raw byte splits/native Z
 
 ### LHA archive (`lha`)
 
-Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `lha-rs`. LHA and LZH use the bundled [in-process reader](decisions/archive-helpers.md).
+Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `lha-rs`. Archives of LHA, LArc, PMarc, LHARK and MacLHA. Methods `-lh2-`, `-lh3-` and unknown ones are named and not read. Self-extracting programs are not read. See [LHA archives](lha.md).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
-| detect | partial |  | Member headers at the start of the file, levels 0 through 3. Self-extracting programs are not recognized. |
-| list | partial |  | LHA and LZH, read in process without a temporary copy. MS-DOS and Windows names default to code page 932. Other names use their original bytes. |
-| metadata | partial |  | Original names and sizes, compression method, header level, CRC-16, timestamps, Unix modes, numeric user and group IDs, and link targets when present. |
-| read_stream | partial |  | Read, preview and hash one member at a time. Check its decoded length and CRC-16 before reporting success. |
+| detect | partial |  | Member headers of LHA, LArc and PMarc at the start of the file, levels 0 through 3. PMarc and unknown methods need a matching header checksum. Self-extracting programs are not recognized. |
+| list | partial |  | LHA, LZH, LZS and PMA, read in process without a temporary copy. MS-DOS and Windows names default to code page 932, Mac names to that or Mac Roman. Other names are read as UTF-8, or else as code page 437 until another encoding is chosen. A file of MacLHA is its data fork, with a `._` item for the rest. |
+| metadata | partial |  | Original names and sizes, compression method, header level, CRC-16, comments, timestamps, Unix modes, numeric user and group IDs, link targets and Finder information when present. |
+| read_stream | partial |  | Read, preview and hash one member at a time. Check its decoded length and CRC-16 before reporting success. A file whose method is not read is listed, and the others stay usable. |
 | raw_extract | partial |  | Files, folders and symbolic links through the shared placement, link and collision policy. |
 | transformed_export | unsupported |  | LHA stores each member's bytes; there is no other representation to export. |
 | test | partial |  | Read each selected member again and verify its decoded length and CRC-16. |
@@ -1011,15 +1011,25 @@ Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `lha-rs`. LHA and LZH use the bundle
 | header_encryption | unsupported |  | LHA has no encryption. |
 | solid_streams | unsupported |  | Each member is compressed on its own. |
 | volumes | unsupported |  | A single file. |
-| comments | unsupported |  | Comments in LHA headers are not displayed. |
-| metadata_preservation | partial |  | Modification times and safe permissions can be restored, as for TAR. Owners are shown and never applied. |
+| comments | unsupported |  | The comment of a file is shown in the inspector, in the encoding of its name. It cannot be edited. LHA has no comment for the archive. |
+| metadata_preservation | partial |  | Modification times and safe permissions can be restored, as for TAR. Owners are shown and never applied. On macOS, extraction gives a file of MacLHA its resource fork and Finder information; elsewhere they can be kept as a ._name file. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
 | lh0 | partial | unsupported |  | Stored. |
+| lh1 | partial | unsupported |  | LZHUF with adaptive codes and a 4 KiB window, decoded by delharc. |
+| lh4 | partial | unsupported |  | LZHUFF with a 4 KiB window, decoded by delharc. |
 | lh5 | partial | unsupported |  | LZHUFF with an 8 KiB window, decoded by delharc. |
 | lh6 | partial | unsupported |  | LZHUFF with a 32 KiB window, decoded by delharc. |
 | lh7 | partial | unsupported |  | LZHUFF with a 64 KiB window, decoded by delharc. |
+| lhx | partial | unsupported |  | LZHUFF with a 512 KiB window, decoded by delharc. |
+| lhark | partial | unsupported |  | LHARK's own method, which its files call -lh7-, decoded by ArcForge. The CRC-16 decides which of the two a file has. |
+| lzs | partial | unsupported |  | Early LArc, with a 2 KiB window, decoded by delharc. |
+| larc-lz4 | partial | unsupported |  | -lz4- of LArc, stored. This is not the LZ4 of other formats. |
+| lz5 | partial | unsupported |  | LArc 3, with a 4 KiB window, decoded by delharc. |
+| pm0 | partial | unsupported |  | PMarc, stored. |
+| pm1 | partial | unsupported |  | PMarc 1, with a 16 KiB window, decoded by delharc. |
+| pm2 | partial | unsupported |  | PMarc 2, with an 8 KiB window, decoded by delharc. |
 
 ### ARJ (`arj`)
 

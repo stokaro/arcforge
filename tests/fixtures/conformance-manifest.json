@@ -2726,6 +2726,188 @@
       "test": "verified"
     },
     {
+      "id": "lha/lh1",
+      "provider": "lha-rs",
+      "format": "lha",
+      "source": "tests/fixtures/lhasa-lha/lh1.lzh",
+      "name": "lh1.lzh",
+      "creator": {"name": "lhasa test data", "version": "75ed835"},
+      "input_sha256": "3f31ac878c2b02ea9378c6e8a10bec88ebf5e4c0ff3923af51fda321d6ee9bba",
+      "expected_by": {"name": "lhasa", "version": "0.6.0"},
+      "entries": [{"id": 0, "path": "65536.BIN", "kind": "file", "size": 65536, "sha256": "de2f256064a0af797747c2b97505dc0b9f3df0de4f489eac731c23ae9ca9cc31"}],
+      "test": "verified"
+    },
+    {
+      "id": "lha/lh4",
+      "provider": "lha-rs",
+      "format": "lha",
+      "source": "tests/fixtures/lhasa-lha/lh4.lzh",
+      "name": "lh4.lzh",
+      "creator": {"name": "LhA for Amiga", "version": "1.22"},
+      "input_sha256": "287586d14f052cb1e128cc87f6277a3da6e88431369e65c815666a67718e065c",
+      "expected_by": {"name": "lhasa", "version": "0.6.0"},
+      "entries": [{"id": 0, "path": "gpl-2", "kind": "file", "size": 18092, "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643"}],
+      "test": "verified"
+    },
+    {
+      "id": "lha/lhx",
+      "provider": "lha-rs",
+      "format": "lha",
+      "source": "tests/fixtures/lhasa-lha/lhx.lzh",
+      "name": "lhx.lzh",
+      "creator": {"name": "UNLHA32.DLL", "version": "2.67a"},
+      "input_sha256": "c9ab661c5502714f9556be89617bddff237e0e21e72657dc019707aed9751d9b",
+      "expected_by": {"name": "lhasa", "version": "0.6.0"},
+      "entries": [{"id": 0, "path": "GPL-2", "kind": "file", "size": 18092, "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643"}],
+      "test": "verified"
+    },
+    {
+      "id": "lha/lhark",
+      "provider": "lha-rs",
+      "format": "lha",
+      "source": "tests/fixtures/lhasa-lha/lhark.lzh",
+      "name": "lhark.lzh",
+      "creator": {"name": "LHARK", "version": "0.4d"},
+      "input_sha256": "bc123c7d9b75e5d4eb2c41c8d561b29fb60e8f0a0fba1b7d9a3eaf7ed280a1fc",
+      "expected_by": {"name": "lhasa", "version": "0.6.0"},
+      "entries": [{"id": 0, "path": "GPL-2", "kind": "file", "size": 18092, "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643"}],
+      "test": "verified"
+    },
+    {
+      "id": "lha/lzs",
+      "provider": "lha-rs",
+      "format": "lha",
+      "source": "tests/fixtures/lhasa-lha/lzs.lzs",
+      "name": "lzs.lzs",
+      "creator": {"name": "lz5-to-lzs script of lhasa", "version": "75ed835"},
+      "input_sha256": "a7a0ff6acfef86a49300e4f0dcfbe7a61ba21d05b1585809e5a393ce5635c3b3",
+      "expected_by": {"name": "lhasa", "version": "0.6.0"},
+      "entries": [{"id": 0, "path": "GPL-2", "kind": "file", "size": 18092, "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643"}],
+      "test": "verified"
+    },
+    {
+      "id": "lha/lz4",
+      "provider": "lha-rs",
+      "format": "lha",
+      "source": "tests/fixtures/lhasa-lha/lz4.lzs",
+      "name": "lz4.lzs",
+      "creator": {"name": "LArc", "version": "3.33"},
+      "input_sha256": "3f12c72033c6502cfb4d486e4e39f6422ea6fd6fa8eab8cf3335c7fb869fb8c5",
+      "expected_by": {"name": "lhasa", "version": "0.6.0"},
+      "entries": [{"id": 0, "path": "SUBDIR/SUBDIR2/HELLO.TXT", "kind": "file", "size": 12, "sha256": "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447"}],
+      "test": "verified"
+    },
+    {
+      "id": "lha/lz5",
+      "provider": "lha-rs",
+      "format": "lha",
+      "source": "tests/fixtures/lhasa-lha/lz5.lzs",
+      "name": "lz5.lzs",
+      "creator": {"name": "lhasa test data for LArc 3.33", "version": "75ed835"},
+      "input_sha256": "3d1a8bb82174986a0e4581d83763f22c5bdae42f5a34eb4841bdafb2f14a6f3e",
+      "expected_by": {"name": "lhasa", "version": "0.6.0"},
+      "entries": [{"id": 0, "path": "initial.bin", "kind": "file", "size": 4234, "sha256": "9ca4f11d7f7f42b51c3052936eef90587feb718358813b21298c2cc5e30ff095"}],
+      "test": "verified"
+    },
+    {
+      "id": "lha/pm0",
+      "provider": "lha-rs",
+      "format": "lha",
+      "source": "tests/fixtures/lhasa-lha/pm0.pma",
+      "name": "pm0.pma",
+      "creator": {"name": "PMarc 2 for MSX-DOS", "version": "2"},
+      "input_sha256": "b9dc05a9dd49b19c02d5e08bf8eb7fca584d280ed0083eefcd45c6314e4003ad",
+      "expected_by": {"name": "lhasa", "version": "0.6.0"},
+      "entries": [{"id": 0, "path": "GPL-2.GZ", "kind": "file", "size": 6912, "sha256": "0cb1a4b3dbb909a803100a92240a61163d99dee10a8329876a6b7996bdc9a27b"}],
+      "test": "verified"
+    },
+    {
+      "id": "lha/pm1",
+      "provider": "lha-rs",
+      "format": "lha",
+      "source": "tests/fixtures/lhasa-lha/pm1.pma",
+      "name": "pm1.pma",
+      "creator": {"name": "PMarc", "version": "1.24"},
+      "input_sha256": "13dfdbd992c2fac4964b3028c646aa68eb7a4a941a4224c4837058c3771b6346",
+      "expected_by": {"name": "lhasa", "version": "0.6.0"},
+      "entries": [{"id": 0, "path": "COPYING.TXT", "kind": "file", "size": 25284, "sha256": "66875d5ccf1f362902a3a14fad934fcb69522cc2a2b4f5a84978fe2569c33e45"}],
+      "test": "verified"
+    },
+    {
+      "id": "lha/pm2",
+      "provider": "lha-rs",
+      "format": "lha",
+      "source": "tests/fixtures/lhasa-lha/pm2.pma",
+      "name": "pm2.pma",
+      "creator": {"name": "PMarc 2 for MSX-DOS", "version": "2"},
+      "input_sha256": "4428e8d9d4e5f61aa7fd041fc6048cfdb64052eaf2776f8b23b9430f506e7979",
+      "expected_by": {"name": "lhasa", "version": "0.6.0"},
+      "entries": [{"id": 0, "path": "GPL-2.", "kind": "file", "size": 18176, "sha256": "891ff81846fa2544373b4eec884593050069973c9be6771ed279959721aee739"}],
+      "test": "verified"
+    },
+    {
+      "id": "lha/maclha-level0",
+      "provider": "lha-rs",
+      "format": "lha",
+      "source": "tests/fixtures/lhasa-lha/maclha-level0.lzh",
+      "name": "maclha-level0.lzh",
+      "creator": {"name": "MacLHA", "version": "2.24"},
+      "input_sha256": "6c61a8b2abc661abe9724f0ebff4f0dc594c3c3537aec0ddcd0dd3aad87bab65",
+      "expected_by": {"name": "lhasa", "version": "0.6.0"},
+      "entries": [
+        {"id": 0, "path": "gpl-2", "kind": "file", "size": 18092, "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643"},
+        {"id": 1, "path": "._gpl-2", "kind": "file", "size": 120, "sha256": "ac3e0f9e9ffc99f1ddc9c3a740bb8b332c03f20a48b4b579b15a64d83a4ef151"}
+      ],
+      "test": "verified",
+      "transformed": {"kind": "apple_double_metadata", "members": [{"member": "._gpl-2", "describes": "gpl-2"}]}
+    },
+    {
+      "id": "lha/maclha-level1",
+      "provider": "lha-rs",
+      "format": "lha",
+      "source": "tests/fixtures/lhasa-lha/maclha-level1.lzh",
+      "name": "maclha-level1.lzh",
+      "creator": {"name": "MacLHA", "version": "2.24"},
+      "input_sha256": "8472f224b045e73cc7a888e478c6aed94bcb1fd1d7f84d5848ebeba73e42a699",
+      "expected_by": {"name": "lhasa", "version": "0.6.0"},
+      "entries": [
+        {"id": 0, "path": "subdir/subdir2/hello.txt", "kind": "file", "size": 11, "sha256": "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"},
+        {"id": 1, "path": "subdir/subdir2/._hello.txt", "kind": "file", "size": 120, "sha256": "85e7133b1a8d94077064e2d5401d36dadbdfdc2532c2ccf201599ef37f375efe"}
+      ],
+      "test": "verified",
+      "transformed": {"kind": "apple_double_metadata", "members": [{"member": "subdir/subdir2/._hello.txt", "describes": "subdir/subdir2/hello.txt"}]}
+    },
+    {
+      "id": "lha/amiga-folder",
+      "provider": "lha-rs",
+      "format": "lha",
+      "source": "tests/fixtures/lhasa-lha/amiga-folder.lzh",
+      "name": "amiga-folder.lzh",
+      "creator": {"name": "LhA for Amiga", "version": "not recorded"},
+      "input_sha256": "6aa959e8cde1419925d3e85b95ff16b2963301df114fc8f2137c7af6b8f4f17a",
+      "expected_by": {"name": "lhasa", "version": "0.6.0"},
+      "entries": [
+        {"id": 0, "path": "MainDir/00_File.txt", "kind": "file", "size": 6, "sha256": "b81c5fd8c33901fa9d65e88d01fac74be043c7055eb5247d5d1663c3c46d4985"},
+        {"id": 1, "path": "MainDir/01_Dir/File01.txt", "kind": "file", "size": 6, "sha256": "b81c5fd8c33901fa9d65e88d01fac74be043c7055eb5247d5d1663c3c46d4985"},
+        {"id": 2, "path": "MainDir/02_EmptyDir", "kind": "directory"},
+        {"id": 3, "path": "MainDir/03_Dir/File01.txt", "kind": "file", "size": 6, "sha256": "b81c5fd8c33901fa9d65e88d01fac74be043c7055eb5247d5d1663c3c46d4985"},
+        {"id": 4, "path": "MainDir/04_File.txt", "kind": "file", "size": 6, "sha256": "b81c5fd8c33901fa9d65e88d01fac74be043c7055eb5247d5d1663c3c46d4985"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "lha/amiga-level2",
+      "provider": "lha-rs",
+      "format": "lha",
+      "source": "tests/fixtures/lhasa-lha/amiga-level2.lzh",
+      "name": "amiga-level2.lzh",
+      "creator": {"name": "LhA for Amiga", "version": "1.22"},
+      "input_sha256": "d2eaa27ed04a44ecc21801dee9c692b52c866632466549eb3368d2fa9e31fb2a",
+      "expected_by": {"name": "lhasa", "version": "0.6.0"},
+      "entries": [{"id": 0, "path": "subdir/subdir2/hello.txt", "kind": "file", "size": 12, "sha256": "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447"}],
+      "test": "verified"
+    },
+    {
       "id": "arj/method1",
       "provider": "arj-rs",
       "format": "arj",
@@ -3859,9 +4041,9 @@
       "id": "lha/header0.lzh/unsupported_method",
       "category": "unsupported_method",
       "from": "lha/header0.lzh",
-      "mutation": [{"set": {"offset": 199, "hex": "2d6c68312d"}}, {"reseal": "lha"}],
-      "expect": {"operation": "detect", "error": "unsupported", "diagnosis": "other"},
-      "note": "file1 declares the unsupported -lh1- method with a valid header checksum."
+      "mutation": [{"set": {"offset": 199, "hex": "2d6c68322d"}}, {"reseal": "lha"}],
+      "expect": {"operation": "read_stream", "error": "unsupported", "fails": ["file1"]},
+      "note": "file1 declares the -lh2- method, which ArcForge does not decode, with a valid header checksum. The other members stay readable."
     },
     {
       "id": "lha/header0.lzh/duplicate_name",

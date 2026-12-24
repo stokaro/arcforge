@@ -290,6 +290,24 @@ LGPL-2.1-or-later choice; copyright 2026 Mikhail Gusarov,
 [full notice](licenses/chm-rs-Apache-2.0.txt). ArcForge changed both files; the
 [reuse inventory](docs/reference/chm-rs-reuse.md) lists the changes.
 
+## lhasa LHARK decoder
+
+The LHARK decoder in `crates/core/src/archive/lha/lhark.rs` is a port of the
+LHARK parts of [lhasa](https://github.com/fragglet/lhasa), revision
+[`75ed83559f23e9538e0045c62f53f77ab03d03d6`](https://github.com/fragglet/lhasa/tree/75ed83559f23e9538e0045c62f53f77ab03d03d6).
+Copyright (c) 2011-2025, Simon Howard. [ISC license](licenses/lhasa-ISC.txt).
+The other LHA decoders come from the `delharc` crate, which is based on lhasa,
+so this notice is for them too. The
+[reuse inventory](docs/reference/lhasa.md) lists the files and changes.
+
+## lhasa LHA test archives
+
+The LHA tests read 20 archives from lhasa's test suite at the same revision,
+unchanged but for their names, in
+[`tests/fixtures/lhasa-lha`](tests/fixtures/lhasa-lha/README.md). They are
+under the same [ISC license](licenses/lhasa-ISC.txt). Several hold the text of
+a GNU license or of the MIT license as the file to pack.
+
 ## libarchive LHA test archives
 
 The LHA tests read seven archives from libarchive's test suite, uudecoded
@@ -299,8 +317,7 @@ and otherwise unchanged, at commit `313aa1fa10b657de791e3202c168a6c833bc3543`
 They are under libarchive's **BSD-2-Clause** license; the test sources that
 use them carry "Copyright (c) 2008, 2010 Michihiro NAKAJIMA" and "Copyright
 (c) 2011 Michihiro NAKAJIMA", and the README there gives the full license
-text. ArcForge runs the system's libarchive `bsdtar` to read LHA; it does
-not ship or link libarchive.
+text. ArcForge does not ship or link libarchive.
 
 ## Midnight Commander compatibility host
 
