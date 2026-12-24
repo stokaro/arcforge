@@ -14,6 +14,7 @@ SHA-256.
   rar             UnRAR 7 (ARCFORGE_UNRAR, or unrar on PATH)
   ole-cfb         7-Zip for the storage directory and streams
   pe, object-files  7-Zip and the original LLVM bitmap and section inputs
+  bsp             the lumps that struct and lzma of Python read by the table
   quake-pak, vpk  synthetic inputs, independently read back by vgio and by
                   the vpk package of Python
   pdf                stored attachments checked with Poppler pdfdetach
@@ -849,6 +850,31 @@ def read_game(fixture):
     return {"name": name, "version": version}, files
 
 
+def read_map(fixture):
+    """The lumps that have data, read by the table of a GoldSrc or a Source
+    map. The names follow docs/game-archives.md."""
+    data = source_bytes(fixture["source"])
+    source = data.startswith(b"VBSP")
+    names = {0: "00-entities.txt", 40: "40-pakfile.zip"}
+    files = []
+    for number in range(64 if source else 15):
+        if source:
+            at, size, _, real = struct.unpack_from("<4I", data, 8 + 16 * number)
+        else:
+            at, size, real = *struct.unpack_from("<2I", data, 4 + 8 * number), 0
+        lump = data[at:at + size]
+        if real:
+            mark, _, packed, properties, window = struct.unpack_from("<4sIIBI", lump)
+            assert mark == b"LZMA" and properties == 0x5D
+            settings = {"id": lzma.FILTER_LZMA1, "dict_size": window, "lc": 3, "lp": 0, "pb": 2}
+            decoder = lzma.LZMADecompressor(lzma.FORMAT_RAW, filters=[settings])
+            lump = decoder.decompress(lump[17:17 + packed], real)
+            assert len(lump) == real
+        if lump:
+            files.append(entry(names[number], "file", lump))
+    return {"name": "CPython", "version": sys.version.split()[0]}, files
+
+
 # The programs that read the generated game archives as the inputs, in
 # research/game-archives/independent.py.
 GAME_READERS = {
@@ -1285,6 +1311,8 @@ def expectations(fixture, manifest, scratch):
             entry("part.bin", "file", b"\x00\xff\x10\x0a\x01"),
             entry("readme.txt", "file", b"Keep\nendstream\nendobj\nthese lines.\n"),
         ]
+    elif format_id == "bsp":
+        reader, entries = read_map(fixture)
     elif format_id in GAME_READERS:
         reader, entries = read_game(fixture)
     elif format_id == "dmg":

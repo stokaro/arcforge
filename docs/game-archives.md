@@ -4,7 +4,9 @@ Many games keep their files in archives of their own. ArcForge opens these
 without another program:
 
 - [Valve VPK](#valve-vpk) of the Source and Source 2 engines
-  ([#1023](https://github.com/stokaro/arcforge/issues/1023)).
+  ([#1023](https://github.com/stokaro/arcforge/issues/1023));
+- [maps of Quake, GoldSrc and Source](#maps-of-quake-goldsrc-and-source)
+  ([#1024](https://github.com/stokaro/arcforge/issues/1024)).
 
 The desktop and the CLI use the same read-only `game-archives-rs` provider. It
 works the same on macOS, Windows and Linux. The contents of a file decide its
@@ -53,6 +55,51 @@ The real packages are the test files of
 [ValvePak](https://github.com/ValveResourceFormat/ValvePak) at `c3add494`. The
 contents of every file were compared with the Python packages `vpk` 1.4.0 and
 `srctools` 2.7.0.
+
+## Maps of Quake, GoldSrc and Source
+
+A map (`.bsp`) is a table of lumps, and each lump has one kind of data: the
+entities, the faces, the light and so on. ArcForge lists the lumps that have
+data and gives them as they are. It does not draw or convert a map.
+
+- **Names** are the number of the lump and what it holds: `00-entities.txt`,
+  `07-faces.lmp`, `40-pakfile.zip`. The entities are a text, and the other lumps
+  are binary data. A few numbers mean different things in different versions of
+  the Source engine. Such a lump has only its number, as `22.lmp`.
+- **The ZIP in a Source map** is lump 40. It has the textures and models that
+  were packed for this map, and it opens in place.
+- **Compressed maps.** `bspzip -repack -compress` packs most lumps with LZMA, and
+  ArcForge unpacks them. The game lump (35) has a table of its own with packed
+  parts, and it is given as it is.
+- **Added lumps.** Newer compilers for Quake maps add lumps behind the others,
+  each with a name (`BSPX`). They are listed in the folder `bspx`.
+- **Recognition.** A Source map starts with `VBSP`. A Quake or GoldSrc map starts
+  only with the number 29 or 30, so ArcForge takes it only when its whole table
+  fits: there are entities, the lumps start after the table and share no bytes,
+  and each one has whole rows.
+- **Checks.** The format has no checksum. Reading a lump compares only its size,
+  and Test says so.
+- **Not read:** maps with the table order of Left 4 Dead 2 and lumps with an
+  unknown mark, which are named, because no sample was found. Maps of Quake 2 and
+  3, of the Xbox 360 and of Titanfall are other formats and are not recognized.
+
+| Version | Checked with |
+| --- | --- |
+| 29 (Quake) | 24 real maps, ten of them with added lumps |
+| 30 (GoldSrc) | A test file only |
+| 19, 20, 21, 25 and 42 (Source) | Eight real maps |
+| 20 and 25 with LZMA lumps | Two real maps with 142 and 2 files in their ZIP, and a test file |
+| Left 4 Dead 2 | A test file only, which is refused |
+
+The real maps are those of LibreQuake 0.09-beta, `dm_lockdown` of Valve's
+[Source SDK 2013](https://github.com/ValveSoftware/source-sdk-2013), and test maps
+of [bsp_tool](https://github.com/snake-biscuits/bsp_tool),
+[srctools](https://github.com/TeamSpen210/srctools) and the
+[website of Momentum Mod](https://github.com/momentum-mod/website). Every lump
+was compared with what Python's `struct` and `lzma` read by the table. The lumps
+of the Source maps, except the game lump, were also compared with `srctools`
+2.7.0, and the entities of the Quake maps with `vgio` 1.3.0. The
+[research files](../research/game-archives/README.md) list the hashes of the maps.
 
 ## Limits
 

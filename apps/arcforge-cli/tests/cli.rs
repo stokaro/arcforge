@@ -196,7 +196,8 @@ fn doctor_reports_supported_archive_operations() {
             "install4j",
             "wise",
             "createinstall",
-            "vpk"
+            "vpk",
+            "bsp"
         ])
     );
 }
@@ -624,6 +625,7 @@ fn formats_doctor_and_commands_share_the_support_records() {
             "pdf",
             "vpk",
             "quake-pak",
+            "bsp",
             "binhex",
             "macbinary",
             "applesingle",

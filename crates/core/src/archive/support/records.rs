@@ -474,7 +474,7 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         distribution: Distribution::Bundled,
         dependencies: GAME_DEPENDENCIES,
         targets: SIX_TARGETS,
-        entry_point: "registered: the signature of a Valve VPK at the start of the supplied file or archive entry",
+        entry_point: "registered: the signature of a Valve VPK or a Source map, or the whole table of a Quake map, at the start of the supplied file or archive entry",
     },
 ];
 
@@ -632,8 +632,13 @@ const INSTALLER_DEPENDENCIES: &[Dependency] = &[
 ];
 
 /// The readers are in ArcForge (docs/game-archives.md). These compare the
-/// checksums, as `Cargo.lock` pins them.
+/// checksums and unpack files, as `Cargo.lock` pins them.
 const GAME_DEPENDENCIES: &[Dependency] = &[
+    Dependency {
+        name: "lzma-rust2",
+        version: "0.27.0",
+        features: &["std", "optimization"],
+    },
     Dependency {
         name: "md-5",
         version: "0.11.0",
@@ -5394,14 +5399,96 @@ pub const RECORDS: &[FormatRecord] = &[
         pending: &[],
         boundary: "Read-only Quake PAK, WAD2 and GoldSrc WAD3. No compressed lumps or texture conversion. See [game engine archives](research/game-archives.md).",
     },
-    pending(
-        "source-map",
-        "Quake and Source maps",
-        40,
-        &["bsp", "vbsp"],
-        &[6],
-        "Lumps and the ZIP inside a Source map were read in a prototype. Compressed lumps have no sample. See [game engine archives](research/game-archives.md).",
-    ),
+    FormatRecord {
+        id: "bsp",
+        label: "Quake and Source maps",
+        matrix_row: MATRIX_ROWS[40],
+        further_matrix_rows: &[],
+        aliases: &["vbsp"],
+        extensions: &["bsp"],
+        provider: Some(GAME_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                GAME_PROVIDER,
+                "The name VBSP of a Source map. A Quake or GoldSrc map has only a small number there, so its whole table of lumps must fit, too.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                GAME_PROVIDER,
+                "The lumps that have data, under their numbers and what they hold. A number that means different things in different engines has no name. Lumps that newer map compilers add behind a Quake map are listed under their own names.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                GAME_PROVIDER,
+                "Sizes and places. The version of the map and of its lumps, and the revision of a Source map.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                GAME_PROVIDER,
+                "Lumps as they are, or unpacked when the map compiler packed them with LZMA. The ZIP inside a Source map opens in place.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                GAME_PROVIDER,
+                "Copy the lumps through the shared placement and collision policy. A lump with an unknown mark is left out, and the report says why.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                GAME_PROVIDER,
+                "Read each selected lump and compare its size. The format has no checksum, and the result says so.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: &[
+            feature(
+                F::ContentEncryption,
+                S::Unsupported,
+                &[],
+                "No encryption is known in this format.",
+            ),
+            feature(
+                F::HeaderEncryption,
+                S::Unsupported,
+                &[],
+                "The table is not encrypted.",
+            ),
+            feature(
+                F::SolidStreams,
+                S::Unsupported,
+                &[],
+                "Each lump is stored or packed on its own.",
+            ),
+            feature(F::Volumes, S::Unsupported, &[], "A map is one file."),
+            feature(
+                F::Comments,
+                S::Unsupported,
+                &[],
+                "The format has no comments.",
+            ),
+            feature(
+                F::MetadataPreservation,
+                S::Partial,
+                &[],
+                "The format records no times or attributes, so files get the defaults of the file system.",
+            ),
+        ],
+        codecs: &[
+            package_codec("stored", "Lumps as they are."),
+            package_codec("lzma", "Lumps of a compressed Source map."),
+        ],
+        pending: &[],
+        boundary: "Versions 29 and 30 of Quake and GoldSrc, and the maps of the Source engine. The table of Left 4 Dead 2 is refused by name, and so is a lump with an unknown mark. Geometry and textures are not converted. See [Game archives](game-archives.md#maps-of-quake-goldsrc-and-source).",
+    },
     pending(
         "steam-cache",
         "Steam GCF, NCF and Xbox XZP",
@@ -5903,6 +5990,7 @@ pub const PREVIEW_HOSTS: &[PreviewHostRecord] = &[
             "mbox",
             "tnef",
             "vpk",
+            "bsp",
             "binhex",
             "macbinary",
             "stuffit",

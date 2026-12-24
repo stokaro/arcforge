@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use md5::{Digest, Md5};
 
-use super::table::{Codec, MAX_NAME, Member, Opening, Problem, Rest, Span, Table};
+use super::table::{MAX_NAME, Member, Opening, Problem, Rest, Span, Table};
 use super::{VPK, unsupported};
 use crate::archive::members::CHUNK;
 use crate::archive::members::fields::{Fields, Subject, Sum};
@@ -138,15 +138,10 @@ fn read(
                     length,
                 });
                 list.members.push(Member {
-                    name: path(&folder, &name, &extension),
-                    directory: false,
                     size: head + u64::from(length),
                     head: Span::new(at, head),
-                    body: Span::default(),
-                    codec: Codec::Stored,
                     sum: Sum::Crc32(crc32),
-                    seconds: None,
-                    problem: None,
+                    ..Member::file(path(&folder, &name, &extension))
                 });
             }
         }

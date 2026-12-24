@@ -25,12 +25,13 @@ fn extracts_the_inputs(path: &Path) {
     let fixture = Fixture::new();
     let destination = fixture.0.join("out");
     success(extract(path, &destination, &[]));
+    holds_the_inputs(&destination);
+}
+
+fn holds_the_inputs(folder: &Path) {
     for name in INPUTS {
         let packed = fs::read(sample(&format!("inputs/{name}"))).unwrap();
-        assert!(
-            fs::read(destination.join(name)).unwrap() == packed,
-            "{name}"
-        );
+        assert!(fs::read(folder.join(name)).unwrap() == packed, "{name}");
     }
 }
 
@@ -76,4 +77,34 @@ fn a_missing_numbered_file_of_a_vpk_is_named_and_the_rest_is_extracted() {
     // The file is read after it is put there.
     fs::copy(sample("v1_001.vpk"), fixture.0.join("v1_001.vpk")).unwrap();
     assert!(cli("test", &path, &[]).status.success());
+}
+
+/// Maps of Quake and Source, whose lumps get names that say what they hold
+/// (#1024).
+#[test]
+fn maps_list_their_lumps_and_open_the_zip_inside() {
+    let text = "{\n\"classname\" \"worldspawn\"\n}\n\0";
+    for name in ["source.bsp", "source-lzma.bsp"] {
+        let path = sample(name);
+        let info = success(cli("info", &path, &["--json"]));
+        assert_eq!(info["data"]["format"], "bsp", "{info}");
+        let listed = output("list", &path);
+        assert!(listed.contains("40-pakfile.zip"), "{listed}");
+        // The format has no checksum, and the test does not claim one.
+        let tested = cli("test", &path, &[]);
+        assert_eq!(tested.status.code(), Some(11));
+        assert!(String::from_utf8_lossy(&tested.stdout).contains("no checksum"));
+
+        let fixture = Fixture::new();
+        let destination = fixture.0.join("out");
+        success(extract(&path, &destination, &[]));
+        let entities = fs::read(destination.join("00-entities.txt")).unwrap();
+        assert_eq!(entities, text.as_bytes());
+
+        let destination = fixture.0.join("inner");
+        success(extract(&path, &destination, &["--inner", "1"]));
+        holds_the_inputs(&destination);
+    }
+    let listed = output("list", &sample("goldsrc.bsp"));
+    assert!(listed.contains("00-entities.txt"), "{listed}");
 }

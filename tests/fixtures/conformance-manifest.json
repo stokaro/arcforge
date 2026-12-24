@@ -3302,6 +3302,48 @@
         {"id": 3, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
       ],
       "test": "verified"
+    },
+    {
+      "id": "bsp/goldsrc",
+      "provider": "game-archives-rs",
+      "format": "bsp",
+      "source": "research/game-archives/fixtures/goldsrc.bsp",
+      "name": "goldsrc.bsp",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/game-archives/make_fixtures.py"},
+      "input_sha256": "6f0c849e51e3e176de3cc142a7022626272d2813ac5edb4f07e68288c4e1bbb3",
+      "expected_by": {"name": "CPython", "version": "3.15.2"},
+      "entries": [{"id": 0, "path": "00-entities.txt", "kind": "file", "size": 51, "sha256": "b7fb55022e9c5aacf4eaf3f19b5012709033dbf31e50039b788f20c9c10dc141"}],
+      "test": "unverified"
+    },
+    {
+      "id": "bsp/source",
+      "provider": "game-archives-rs",
+      "format": "bsp",
+      "source": "research/game-archives/fixtures/source.bsp",
+      "name": "source.bsp",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/game-archives/make_fixtures.py"},
+      "input_sha256": "17339048ed928d40c9939169d238ec8d9df9cf99db9c359217a505289fc92d99",
+      "expected_by": {"name": "CPython", "version": "3.15.2"},
+      "entries": [
+        {"id": 0, "path": "00-entities.txt", "kind": "file", "size": 30, "sha256": "fb301c583d3a0399a5c984b21d86e55b05a780608cf127d9510f6e7f35d63f1e"},
+        {"id": 1, "path": "40-pakfile.zip", "kind": "file", "size": 6534, "sha256": "84096ab6bf1e2856489331a5fbfb6dc28fe5e70f56a9fab452bf25d293803f14"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "bsp/source-lzma",
+      "provider": "game-archives-rs",
+      "format": "bsp",
+      "source": "research/game-archives/fixtures/source-lzma.bsp",
+      "name": "source-lzma.bsp",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/game-archives/make_fixtures.py"},
+      "input_sha256": "301aef85f4fbfbc1a9d1b41cef779d9f3b3b393827103bec1187636397564631",
+      "expected_by": {"name": "CPython", "version": "3.15.2"},
+      "entries": [
+        {"id": 0, "path": "00-entities.txt", "kind": "file", "size": 30, "sha256": "fb301c583d3a0399a5c984b21d86e55b05a780608cf127d9510f6e7f35d63f1e"},
+        {"id": 1, "path": "40-pakfile.zip", "kind": "file", "size": 3363, "sha256": "c50651ecded8604255d238d148e33a9d1533cb2501c0b73b02b0143b5982f7aa"}
+      ],
+      "test": "unverified"
     }
   ],
   "negative": [

@@ -41,7 +41,7 @@ depend on packages with open advisories (`bzip2` 0.3.3, `rsa` 0.9.10).
 
 All input files are synthetic: a text, a TGA image, a WAV tone and 5,000 bytes
 of mixed data. No game content is here. The fixtures are under this project's
-MIT license; 291,229 bytes in all.
+MIT license; 295,686 bytes in all.
 
 `fixtures/*` comes from `make_fixtures.py`. `fixtures/tool/*` was written by:
 
@@ -64,9 +64,9 @@ them at the paths it names.
 | StormLib | Debian 9.22-1 | MIT | MPQ |
 | HLLib | `a1e37afa` (RavuAlHemio/hllib) | LGPL-2.1-or-later for the library; the repository also has `GPL.txt` | PAK, WAD, VPK, VBSP |
 | vp | `8712319` (daftmugi/vp) | MIT | VP |
-| vgio | 1.3.0 | MIT | PAK, WAD2 |
+| vgio | 1.3.0 | MIT | PAK, WAD2, BSP 29 |
 | vpk (Python) | 1.4.0 | MIT | VPK |
-| srctools | 2.7.0 | MIT (package metadata) | VPK |
+| srctools | 2.7.0 | MIT (package metadata) | VPK, VBSP |
 | UnityPy | 1.25.4 | MIT | UnityFS, UnityRaw, UnityWeb |
 | Ren'Py | 8.3.4 | MIT | RPA |
 | unrpa | 2.3.0 | GPL-3.0 | RPA |
@@ -117,3 +117,26 @@ Valve's own maps:
 | `cs2_new_signature_actually_signed.vpk` | `8279de4e7c0a1d8b52d98b33efebac409ad13eb0b6ab8320b09e7d85b3a9d6b4` |
 | `monster_hunter_dashboard_balek3_chunk_hash.vpk` | `7b061873dfbcb08ac04aca4b9dfe8b7f626d9feb14cca20b8a9815e3251235ad` |
 | `test_without_suffix.vpk` | `e9fe9f8279ff4dd602e93ae3ce4a3d9766e9198299b69672d50171b9742d0153` |
+
+Maps. The first is in [Valve's Source SDK 2013](https://github.com/ValveSoftware/source-sdk-2013)
+`20709ee1` (Source 1 SDK License), folder `game/mod_hl2mp/maps`. The others are
+the test files of [bsp_tool](https://github.com/snake-biscuits/bsp_tool)
+`5584955b` (GPL-3.0), folder `tests/maps`, of
+[srctools](https://github.com/TeamSpen210/srctools) `2f15a30c`, folder
+`tests/test_vec`, and of the
+[website of Momentum Mod](https://github.com/momentum-mod/website) `97e53753`
+(MIT), folders `apps/backend-e2e/files` and `scripts/assets`:
+
+| File | SHA-256 |
+| --- | --- |
+| `dm_lockdown.bsp` | `93e4c7367b99cf35bae30467acc10c31c8bea48ac5199e80f5e73cc490da3523` |
+| `Quake/mp_lobby.bsp` | `16e938af766f14ee72125fd0d123007c7f3a8dba6a19a4b5a6b0b446c0e63ae5` |
+| `Momentum Mod/mp_lobby.bsp` | `f1bd0400070350f7e597643c3cd6f30996d375834dccc529aa3c3555c1c70a61` |
+| `Team Fortress 2/mp_lobby.bsp` | `5baa19716fc06c66a814afe9d87d3fd8ec684d6b457c43afbeb3d74d223995a1` |
+| `Team Fortress 2/test2.bsp` | `2922035b7d7a9bbea62d1a45545186a68b06c6092d0e1e8bf9bbe83d328b1187` |
+| `Team Fortress 2/test_displacement_decompile.bsp` | `2032b092479f83ce1705fd5cfb90a63d19df368859e3583331d3032d53eb16d2` |
+| `Team Fortress 2/test_physcollide.bsp` | `a40d51e77bb8adb09ba337f5685d1f64f18d8a1e77dc717b0e131ecda1b3b539` |
+| `rot_main.bsp` | `4f76e99a3163173c542fba17c29f104d296e2506b543be5d002ed5315c4a9d59` |
+| `map.bsp` | `79928562dda5f4a01621260ef283ff9d903dd84d5690975dd5c73fc31822f70c` |
+| `map_nozip.bsp` | `1099fb69a94821b6ac3e081214b2ef473ccd8d75bdbc55fc057fec73d16536cd` |
+| `surf_fruits.bsp` | `40feda69a2e333d71516b30c413c78002ef1d8517fd6ddea49cae196257e1968` |

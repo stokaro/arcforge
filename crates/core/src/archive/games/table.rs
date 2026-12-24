@@ -3,9 +3,10 @@
 //! how they are packed, and what the archive records of them.
 
 use std::fmt;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::sync::Arc;
 
+use lzma_rust2::LzmaReader;
 use sha2::{Digest, Sha256};
 
 use crate::archive::derived;
@@ -14,6 +15,7 @@ use crate::archive::members::{CHUNK, Costs, Decoded, MemberFormat, MemberSession
 use crate::archive::provider::BudgetReader;
 use crate::archive::registry::{ArchiveContents, OpenedArchive};
 use crate::archive::source::{Beside, ReadMeter, ReadSource, SetSource, SourceWindow};
+use crate::archive::stream::{lzma_lc_lp, lzma_memory};
 use crate::archive::tar::part;
 use crate::archive::{
     ArchiveEntry, ArchiveError, ArchiveLimits, CancellationToken, EntryChecksum, EntryId,
@@ -52,6 +54,11 @@ impl Span {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Codec {
     Stored,
+    /// Raw LZMA data: the byte with the properties, and the window.
+    Lzma {
+        properties: u8,
+        window: u32,
+    },
 }
 
 impl Codec {
@@ -59,6 +66,7 @@ impl Codec {
     fn id(self) -> &'static str {
         match self {
             Self::Stored => super::STORED,
+            Self::Lzma { .. } => super::LZMA,
         }
     }
 
@@ -66,6 +74,7 @@ impl Codec {
     fn memory(self) -> u64 {
         match self {
             Self::Stored => 0,
+            Self::Lzma { properties, window } => lzma_memory(window.into(), lzma_lc_lp(properties)),
         }
     }
 }
@@ -92,7 +101,27 @@ pub(super) struct Member {
     pub sum: Sum,
     /// When it was changed, in seconds since 1970.
     pub seconds: Option<i64>,
+    /// What Info shows of it besides where its data is.
+    pub details: Vec<FormatDetail>,
     pub problem: Option<Problem>,
+}
+
+impl Member {
+    /// An empty file at `name` that is stored and has no checksum.
+    pub fn file(name: Vec<u8>) -> Self {
+        Self {
+            name,
+            directory: false,
+            size: 0,
+            head: Span::default(),
+            body: Span::default(),
+            codec: Codec::Stored,
+            sum: Sum::None,
+            seconds: None,
+            details: Vec::new(),
+            problem: None,
+        }
+    }
 }
 
 /// Checksums of an archive besides those of its files.
@@ -232,6 +261,14 @@ impl MemberFormat for Table {
             let mut packed = (&mut *reader).take(span.length);
             match member.codec {
                 Codec::Stored => output.copy(&mut packed)?,
+                Codec::Lzma { properties, window } => {
+                    let packed = BufReader::with_capacity(CHUNK, packed);
+                    let mut decoder =
+                        LzmaReader::new_with_props(packed, member.size, properties, window, None)
+                            .map_err(|error| output.damaged(error))?;
+                    decoder.set_relaxed_end_condition(false);
+                    output.copy(&mut decoder)?;
+                }
             }
         }
         output.finish()
@@ -269,6 +306,7 @@ impl MemberFormat for Table {
             }
             Some(id) => {
                 if let Some(member) = self.member(id) {
+                    details.extend(member.details.iter().cloned());
                     if member.head.length > 0 {
                         details.push(FormatDetail::new(
                             "Bytes kept in the list of files",

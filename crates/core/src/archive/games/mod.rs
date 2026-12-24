@@ -1,4 +1,5 @@
-//! Archives that games keep their files in: Valve VPK (#1023).
+//! Archives that games keep their files in: Valve VPK (#1023), and the maps
+//! of Quake, GoldSrc and Source (#1024).
 //! `docs/game-archives.md` records the choices and the limits. Quake PAK and
 //! WAD files are views, in `views/game.rs`.
 
@@ -17,6 +18,7 @@ use super::{
     OpenProgressSink, ProviderDescriptor,
 };
 
+mod bsp;
 mod table;
 #[cfg(test)]
 pub(in crate::archive) mod tests;
@@ -26,9 +28,11 @@ use table::Opening;
 
 pub(crate) const PROVIDER: &str = "game-archives-rs";
 pub(crate) const VPK: &str = "vpk";
+pub(crate) const BSP: &str = "bsp";
 
 /// The support record IDs of the compression methods.
 const STORED: &str = "stored";
+const LZMA: &str = "lzma";
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
@@ -42,7 +46,13 @@ fn unsupported(reason: impl fmt::Display) -> ArchiveError {
 
 /// The format of a file that starts with `prefix`.
 fn format_of(prefix: &[u8]) -> Option<&'static str> {
-    vpk::recognizes(prefix).then_some(VPK)
+    if vpk::recognizes(prefix) {
+        Some(VPK)
+    } else if bsp::recognizes(prefix) {
+        Some(BSP)
+    } else {
+        None
+    }
 }
 
 /// The most that [`format_of`] looks at.
@@ -70,8 +80,9 @@ fn open(opening: Opening<'_>) -> Result<OpenedArchive, ArchiveError> {
     let prefix = prefix_of(&*opening.selected)?;
     opening.meter.add(prefix.len() as u64);
     match format_of(&prefix) {
-        Some(_) => vpk::open(opening),
-        None => Err(unsupported("This is not a game archive.")),
+        Some(VPK) => vpk::open(opening),
+        Some(BSP) => bsp::open(opening, &prefix),
+        _ => Err(unsupported("This is not a game archive.")),
     }
 }
 
@@ -110,10 +121,13 @@ impl ArchiveProvider for GameProvider {
         ProviderDescriptor {
             id: PROVIDER.into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            variants: vec![FormatCapabilities {
-                multi_disk: true,
-                ..variant(VPK, "Valve VPK", "vpk", &[STORED])
-            }],
+            variants: vec![
+                FormatCapabilities {
+                    multi_disk: true,
+                    ..variant(VPK, "Valve VPK", "vpk", &[STORED])
+                },
+                variant(BSP, "Quake or Source map", "bsp", &[STORED, LZMA]),
+            ],
         }
     }
 

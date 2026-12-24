@@ -648,7 +648,8 @@ mod tests {
                 "install4j",
                 "wise",
                 "createinstall",
-                "vpk"
+                "vpk",
+                "bsp"
             ]
         );
         assert_eq!(
@@ -790,6 +791,7 @@ mod tests {
                 "pdf",
                 "vpk",
                 "quake-pak",
+                "bsp",
                 "binhex",
                 "macbinary",
                 "applesingle",

@@ -613,6 +613,15 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "research/game-archives/fixtures/single.vpk" => {
             include_bytes!("../../../research/game-archives/fixtures/single.vpk")
         }
+        "research/game-archives/fixtures/goldsrc.bsp" => {
+            include_bytes!("../../../research/game-archives/fixtures/goldsrc.bsp")
+        }
+        "research/game-archives/fixtures/source.bsp" => {
+            include_bytes!("../../../research/game-archives/fixtures/source.bsp")
+        }
+        "research/game-archives/fixtures/source-lzma.bsp" => {
+            include_bytes!("../../../research/game-archives/fixtures/source-lzma.bsp")
+        }
         "research/documents-debug-media/fixtures/stored-files.pdf" => {
             include_bytes!("../../../research/documents-debug-media/fixtures/stored-files.pdf")
         }

@@ -56,3 +56,44 @@ fn a_vpk_inside_a_zip_names_the_numbered_file_that_is_missing() {
         "{error:?}"
     );
 }
+
+/// Lump 40 of a Source map is a ZIP that is stored as it is, so it opens where
+/// it is, without a copy.
+#[test]
+fn the_zip_inside_a_source_map_opens_in_place() {
+    let folder = Folder::new();
+    let map = fixture("source.bsp");
+    let path = folder.write("map.bsp", &map);
+    let traversal = budget();
+    let parent = open(&path, &traversal, None).unwrap();
+    assert_eq!(parent.capabilities.format.id, "bsp");
+    let decoded = traversal.remaining_decoded();
+    let doc = nested(&parent, entry(&parent, "40-pakfile.zip"), &traversal, None).unwrap();
+    assert_eq!(doc.capabilities.format.id, "zip");
+    assert_eq!(traversal.remaining_decoded(), decoded);
+    let name = "text/readme.txt";
+    assert_eq!(read_entry(&doc, entry(&doc, name)).unwrap(), input(name));
+
+    // The map inside a ZIP, and the ZIP inside the map.
+    let path = folder.write("outer.zip", &zip(&[("maps/map.bsp", &map)]));
+    let traversal = budget();
+    let parent = open(&path, &traversal, None).unwrap();
+    let doc = nested(&parent, entry(&parent, "maps/map.bsp"), &traversal, None).unwrap();
+    assert_eq!(doc.capabilities.format.id, "bsp");
+    let inner = nested(&doc, entry(&doc, "40-pakfile.zip"), &traversal, None).unwrap();
+    assert_eq!(
+        read_entry(&inner, entry(&inner, name)).unwrap(),
+        input(name)
+    );
+}
+
+/// The files in the ZIP of a compressed map are packed with LZMA one by one.
+#[test]
+fn the_zip_inside_a_compressed_source_map_opens() {
+    let traversal = budget();
+    let parent = open(&research("source-lzma.bsp"), &traversal, None).unwrap();
+    let doc = nested(&parent, entry(&parent, "40-pakfile.zip"), &traversal, None).unwrap();
+    for name in ["text/readme.txt", "data/big.bin"] {
+        assert_eq!(read_entry(&doc, entry(&doc, name)).unwrap(), input(name));
+    }
+}

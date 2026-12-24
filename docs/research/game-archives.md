@@ -3,7 +3,8 @@
 Research for [#112](https://github.com/stokaro/arcforge/issues/112),
 2026-12-18. Programs and fixtures: [research/game-archives](../../research/game-archives/README.md).
 The original results below describe the prototypes. ArcForge now reads
-stored Quake PAK files, uncompressed WAD2 and WAD3 lumps, and Valve VPK. See
+stored Quake PAK files, uncompressed WAD2 and WAD3 lumps, Valve VPK, and the
+maps of Quake, GoldSrc and Source. See
 [format support](../formats.md) and [Game archives](../game-archives.md) for
 the current limits.
 
@@ -91,7 +92,8 @@ generator's input; the fixture column says which. `candidate not run`,
 | WAD entries with a compression type | byte in the entry | none | none; no sample found | no fixture | Slice 2 refuses them by name |
 | BSP 29, 30 (Quake, GoldSrc) | version at 0, then 15 lumps that fit | Own reader | `goldsrc.bsp`; LibreQuake `b_rock1.bsp` lists 14 lumps, not compared | prototype works | Slice 3 |
 | VBSP (Source) | `VBSP` at 0 | Own reader; vbsp 0.9.2, MIT, parses map content | `source.bsp`: lump 40 is a ZIP and equals the input and HLLib | prototype works | Slice 3 |
-| VBSP with LZMA lumps, and L4D2's lump order | lump header | vbsp 0.9.2 has the rules | none | candidate not run | Slice 3 |
+| VBSP with LZMA lumps | `LZMA` at the start of the lump, and its size in the table | Own reader in the core | `source-lzma.bsp`, and two real maps equal CPython's `lzma` and srctools 2.7.0 | in the core | Slice 3 |
+| VBSP with L4D2's lump order | version before the offset in each row | vbsp 0.9.2 has the rule | none | candidate not run | Slice 3 |
 | MPQ 1 | `MPQ` 1A at a multiple of 512 | Own reader. mpq 0.8.1 (MIT/Apache-2.0), wow-mpq 0.8.0 (MIT OR Apache-2.0), ceres-mpq 0.1.9 (MIT), StormLib 9.22 (MIT) | `v1-*.mpq` equal StormLib; `devilutionx.mpq` (143 files) equals StormLib | prototype works | Slice 5 |
 | MPQ 2 | same, 1 at 12 | same; ceres-mpq refuses it | `v2-*.mpq` and a 2010 StarCraft II replay equal StormLib | prototype works | Slice 5 |
 | MPQ 3, 4 with classic tables | same, 2 or 3 at 12 | same; wow-mpq does not find the files | `v3-sparse`, `v4-zlib` and a 2016 replay equal StormLib | prototype works | Slice 5 |
@@ -177,8 +179,11 @@ empty file for a PAK entry past the end. It crashed (exit 139) on a false WAD3 t
   name[32], Unix time. Size 0 opens a folder and `..` closes it, so a depth limit
   is needed, and an empty file cannot be stored.
 - **BSP 29/30:** 15 lumps of offset and size. **VBSP:** 64 lumps of offset,
-  size, version, and an ident that is the unpacked size of an LZMA lump. Lump 40
-  is a normal ZIP, for the nested open ArcForge has.
+  size, version, and an ident that is the unpacked size of an LZMA lump. Such a
+  lump is `LZMA`, the size, the packed size, the five bytes of properties, and
+  raw LZMA data without an end mark. Lump 40 is a normal ZIP, for the nested open
+  ArcForge has. A compressed map has LZMA files in it. Programs for Quake maps
+  add lumps behind the 15: `BSPX`, a count, and rows of name[24], offset and size.
 - **Zanzarah:** u32 0, count, then path (length first), offset from the end of
   the table, size. Each block starts with the u32 0x101 and, in two of the three
   archives that unpackrat's notes describe, ends with 0x202. Its rule: cut both only

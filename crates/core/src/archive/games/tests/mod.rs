@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 use crate::archive::members::test_support::{Folder, names, open_with, read, test};
 use crate::archive::{ArchiveLimits, ArchiveSnapshot, EntryVerdict, TestOutcome};
 
+mod bsp;
 mod vpk;
 
 /// The files that the generator packs, in its order.
@@ -94,4 +95,14 @@ fn copied(files: &[&str]) -> Folder {
         folder.write(name, &bytes(name));
     }
     folder
+}
+
+/// A test reads every entry whole, and says that nothing proves the bytes.
+fn unverified(snapshot: &ArchiveSnapshot) {
+    let report = test(snapshot);
+    assert!(
+        matches!(report.outcome, TestOutcome::Unverified),
+        "{report:?}"
+    );
+    assert_eq!(report.damaged, 0, "{report:?}");
 }
