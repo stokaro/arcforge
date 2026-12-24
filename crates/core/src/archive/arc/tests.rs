@@ -380,6 +380,21 @@ fn arc_shows_the_comments_and_folders_of_pak() {
     assert!(snapshot.warnings[0].contains("12 bytes after the archive"));
 }
 
+/// Each record made the name longer, so many of them took hours.
+#[test]
+fn arc_a_file_has_one_folder_of_pak() {
+    let mut bytes = archive(&[Member::stored(b"A", b"1"), Member::stored(b"B", b"2")]);
+    bytes.extend(pak_record(2, 1, b""));
+    bytes.extend(pak_record(2, 1, b"FIRST"));
+    for _ in 0..200_000 {
+        bytes.extend(pak_record(2, 1, b"x"));
+    }
+    bytes.extend(pak_record(2, 2, b"OTHER\\"));
+    bytes.extend_from_slice(&[0xfe, 0]);
+    let (_folder, snapshot) = opened(&bytes);
+    assert_eq!(names(&snapshot), ["FIRST/A", "OTHER/B"]);
+}
+
 #[test]
 fn arc_lists_the_folders_of_arc_6() {
     let mut inner = Member::stored(b"DEEP.TXT", b"deep").bytes();

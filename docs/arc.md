@@ -38,7 +38,8 @@ right.
 - **Dates** have no time zone. They are shown as written and not restored.
 - **Comments** that PKPAK and PAK add to an archive or a file are shown as
   text when they are ASCII or UTF-8. In another encoding, only their bytes are
-  given. The folders that PAK records for its files are read too.
+  given. The folders that PAK records for its files are read too, one for each
+  file.
 - **Files with a password.** ARC does not mark them. A file that does not
   match its CRC-16 is reported as damaged or with a password, and the preview
   offers to enter one. The next Extract or Test asks too. `afc` takes the

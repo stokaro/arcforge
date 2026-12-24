@@ -1,7 +1,7 @@
 //! The files of an ARC archive: read from their headers when it opens,
 //! decoded one at a time later.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::Arc;
 
@@ -241,14 +241,20 @@ impl Archive {
         self.comment = notes.archive;
         let index = |number: u64| numbers.get(usize::try_from(number).ok()?).copied()?;
         for (number, comment) in notes.files {
+            headers.held.reader.check()?;
             if let Some(index) = index(number) {
                 let file = &mut self.files[index];
                 file.comment = comment;
             }
         }
+        // A file has one folder. With more of them its name could grow by
+        // one part for every few bytes of the archive.
+        let mut placed = HashSet::new();
         for (number, mut folder) in notes.folders {
+            headers.held.reader.check()?;
             if let Some(index) = index(number)
                 && !folder.is_empty()
+                && placed.insert(index)
             {
                 let file = &mut self.files[index];
                 if !folder.ends_with(b"\\") && !folder.ends_with(b"/") {
