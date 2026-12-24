@@ -8,11 +8,17 @@ itself: after most kinds of save Windows does not say which entry a file
 belongs to, and never when the save has ended. This answers
 [#911](https://github.com/stokaro/arcforge/issues/911).
 
-The [probe](https://github.com/stokaro/arcforge/tree/98103a679da7e449f675a67846a54e7f331ea6b8/research/explorer-writeback)
+The [probe](https://github.com/stokaro/arcforge/tree/e88f752377920795fb20893ee0a087e4b3a45b04/research/explorer-writeback)
 made a writable folder like ArcForge's, with the same Cloud Files flags, and
 let real programs save in it. Then it did the same in the folder that
-ArcForge ships. It ran on hosted Windows Server 2025 (x64, build 26100),
-once as an administrator and once as an ordinary user.
+ArcForge ships. It ran on hosted Windows Server 2025 (x64, build 26100) and
+Windows 11 (ARM64, build 26200), once as an administrator and once as an
+ordinary user.
+
+Both systems gave the same results for the ways to write a file, for Vim and
+for Explorer. The results for Notepad, Notepad++, Visual Studio Code and
+LibreOffice are from x64 only. On the ARM64 machine the first three did not
+get the keyboard, and the installer of LibreOffice did not end.
 
 ## What a save looks like
 
@@ -63,8 +69,8 @@ than the first.
 
 ## The folder that ships
 
-As an ordinary user, none of the 16 attempts changed anything in it: the
-saves, renames, moves and deletions above. The archive stayed the same byte
+As an ordinary user, none of the 16 attempts on x64 and none of the 12 on
+ARM64 changed anything in it: the saves, renames, moves and deletions above. The archive stayed the same byte
 for byte.
 
 A program that runs as an administrator with the backup privilege turned on
