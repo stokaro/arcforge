@@ -1319,7 +1319,7 @@ fn read_zip_from(
             compressed_size,
             uncompressed_size,
             comment_hex: hex(&footer.comment),
-            warnings: snapshot_warnings(),
+            warnings: ZIP_NOTES.map(str::to_owned).to_vec(),
         },
         source: SourceState {
             path,
@@ -2301,12 +2301,12 @@ fn encrypted(record: &ProviderRecord) -> bool {
     record.encryption != Encryption::None
 }
 
-fn snapshot_warnings() -> Vec<String> {
-    vec![
-        "Read-only metadata snapshot with retained local and central filename evidence. Selected entry structure is rechecked before placement.".into(),
-        "Listing does not verify payloads. CRC is verified only for successful complete entry reads.".into(),
-    ]
-}
+/// What the warnings of every ZIP say. They tell nothing about the one that
+/// was opened.
+pub(super) const ZIP_NOTES: [&str; 2] = [
+    "Read-only metadata snapshot with retained local and central filename evidence. Selected entry structure is rechecked before placement.",
+    "Listing does not verify payloads. CRC is verified only for successful complete entry reads.",
+];
 
 fn open_source_reader(
     source: &SourceState,

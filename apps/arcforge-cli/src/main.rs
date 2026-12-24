@@ -1,3 +1,4 @@
+mod archive_warnings;
 mod cli;
 mod conversion;
 mod create;
@@ -762,7 +763,8 @@ fn archive_operation(
         }
         affected = Some(found);
     }
-    match operation {
+    let warnings = archive_warnings::of(operation, &options, &snapshot);
+    let output = match operation {
         ArchiveOperation::FilenamePreview => {
             filename_commands::preview(snapshot, &options, &cancel)
         }
@@ -1433,7 +1435,8 @@ fn archive_operation(
         ArchiveOperation::Create | ArchiveOperation::PortableCleanup => {
             unreachable!("{} has its own path", operation.name())
         }
-    }
+    };
+    archive_warnings::after(output, &warnings, stdout)
 }
 
 /// Save the archive with a new password for every file, or without one.

@@ -73,7 +73,12 @@ the `post-actions` plan an `--after-*` option shows before the work, and
 `note`, a sentence for a person while the command goes on. A progress line is
 drawn only when standard error is a terminal. Without `--json` the result is
 text for people, which may change between versions; use `--json` or `--csv`
-in a script. `inventory` writes its own versioned document (see
+in a script. The text and CSV output of `info`, `list` and `test` is followed
+by the warnings about the archive, such as a missing volume, on standard
+error: each one once, on a line that starts with `Warning: `, and after ten of
+them a count of the others. They do not change the exit status, and `--quiet`
+keeps them. With `--json` standard error has no such lines: `info` and `list`
+give the warnings in `data.warnings`. `inventory` writes its own versioned document (see
 [the inventory](zip-browser.md#inventory-for-external-adapters)), `hash`
 without `--json` a `sha256sum` list, and `list --csv` CSV.
 

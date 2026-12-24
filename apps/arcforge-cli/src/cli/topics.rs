@@ -248,6 +248,9 @@ pub(crate) const TOPICS: &[Topic] = &[
             Block::Text(
                 "A result goes to standard output. Errors, notes and progress go to standard error, so a result can be sent to another program.",
             ),
+            Block::Text(
+                "The text and CSV output of 'afc info', 'afc list' and 'afc test' is followed by the warnings about the archive, such as a missing volume, on standard error. After ten warnings there is a count of the others. They do not change the exit code. With --json they are in data.warnings of 'afc info' and 'afc list'.",
+            ),
             Block::Title("JSON"),
             Block::Text(
                 "With --json standard output is one document with kind, data and schema_version. A failure is one document on one line of standard error, with kind error and the exit code in data.exit_code. Notes are documents too. A command written wrong gives the reason, the option and the next step.",

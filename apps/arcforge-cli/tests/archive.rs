@@ -2213,6 +2213,9 @@ mod installshield;
 #[path = "archive/lha.rs"]
 mod lha;
 
+#[path = "archive/warnings.rs"]
+mod warnings;
+
 #[path = "archive/apple_double.rs"]
 mod apple_double;
 

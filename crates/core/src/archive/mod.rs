@@ -430,6 +430,15 @@ impl ArchiveSnapshot {
         }
     }
 
+    /// The warnings about this archive: all but the notes that every archive
+    /// of its format has.
+    pub fn own_warnings(&self) -> impl Iterator<Item = &str> {
+        self.warnings
+            .iter()
+            .map(String::as_str)
+            .filter(|warning| !provider::ZIP_NOTES.contains(warning))
+    }
+
     /// The marker of the open that returned this snapshot.
     fn with_opened_at(mut self, opened_at: provider::OpenedAt) -> Self {
         self.opened_at = opened_at;
