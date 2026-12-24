@@ -8,6 +8,7 @@ use std::path::Path;
 
 mod alerts;
 mod extraction_form;
+mod extraction_names;
 mod extraction_progress;
 mod filename_workflow;
 mod files_sidebar;
@@ -25,6 +26,7 @@ mod temporary;
 mod workflows;
 
 pub(super) use extraction_form::EarlierForms;
+pub use extraction_names::ReadyNewNames;
 pub(super) use extraction_progress::{DestinationCheck, ProgressCapture};
 pub(crate) use memory::MemoryCapture;
 pub use memory::{ReadyMemoryAlert, ReadyMemoryResult};
@@ -353,6 +355,8 @@ pub enum Scene {
     CramFile,
     WimImage,
     ApfsSnapshots,
+    /// The list of names that the destination cannot use.
+    ExtractNewNames,
     MacBinHex,
     SplitZipInfo,
     AppleDoubleReview,
@@ -528,6 +532,7 @@ impl Scene {
         Self::CramFile,
         Self::WimImage,
         Self::ApfsSnapshots,
+        Self::ExtractNewNames,
         Self::MacBinHex,
         Self::SplitZipInfo,
         Self::AppleDoubleReview,
@@ -647,6 +652,7 @@ impl Scene {
             Self::CramFile => "149-cram-file",
             Self::WimImage => "150-wim-image",
             Self::ApfsSnapshots => "160-apfs-snapshots",
+            Self::ExtractNewNames => "162-extract-new-names",
             Self::MacBinHex => "161-mac-binhex",
             Self::SplitZipInfo => "95-split-zip-info",
             Self::SplitZipMissing => "96-split-zip-missing",
@@ -891,6 +897,8 @@ pub enum ReadyScene {
     AppleDoubleReport(ReadyAppleDoubleReport),
     /// Scenes 101 to 104.
     MetadataView(ReadyMetadataView),
+    /// Scene 162: new names for an extraction.
+    NewNames(ReadyNewNames),
     UnlockPrompt(ReadyPassword),
     TemporaryAlert(ReadyTemporaryAlert),
     EditorUpdate {
@@ -2323,6 +2331,9 @@ impl ArchiveWorkspace {
             | Scene::ApfsSnapshots
             | Scene::MacBinHex => {
                 return self.prepare_compound_capture(scene, context, saved_copy);
+            }
+            Scene::ExtractNewNames => {
+                return self.prepare_new_names_capture(context, saved_copy);
             }
             Scene::SplitZipInfo => return self.prepare_split_zip_capture(context, saved_copy),
             Scene::AppleDoubleReview | Scene::AppleDoubleReport => {

@@ -15,6 +15,11 @@ use super::{
     validate_filename_workflow, validate_listing_state,
 };
 
+/// What scripts/capture_windows_dialog.ps1 reports for the review that it changed.
+const KEEP_BOTH: &str = "Keep both (verified native selection)";
+/// And for the review that opens with a new name chosen in each row.
+const USE_NEW_NAME: &str = "Use new name (verified native selection)";
+
 pub(super) fn capture(
     root: &Path,
     directory: &Path,
@@ -131,7 +136,7 @@ pub(super) fn capture_windows_extraction_options(
     }
     let conflicts = capture(
         "36-extract-conflicts-native-window",
-        "Existing items",
+        "Items that need a choice",
         "extraction-conflicts",
         &["Extract", "Cancel"],
     )?;
@@ -155,6 +160,7 @@ pub(super) fn windows_extraction_conflict_capture<'a>(
     let capture = &options_capture["extraction_conflicts"];
     let reported = &observed["native_extraction_conflicts"];
     if capture["status"] != "captured"
+        || capture["conflict_choice"] != KEEP_BOTH
         || capture["window_id"].as_u64().is_none_or(|id| id == 0)
         || capture["parent_window_id"]
             .as_u64()
@@ -167,6 +173,58 @@ pub(super) fn windows_extraction_conflict_capture<'a>(
         );
     }
     Ok(capture)
+}
+
+/// Scene 162: the same review with a new name chosen in each row.
+pub(super) fn capture_windows_new_names(
+    root: &Path,
+    directory: &Path,
+    scene: &str,
+    app_pid: u32,
+    observed: &Value,
+) -> Result<Value> {
+    const TITLE: &str = "Items that need a choice";
+    let identity = &observed["native_extraction_conflicts"];
+    let owner = identity["parent_window_id"]
+        .as_u64()
+        .filter(|id| *id != 0 && Some(*id) != identity["window_id"].as_u64())
+        .ok_or("the native Windows review of new names has no owner")?;
+    let buttons = ["Extract".to_owned(), "Cancel".to_owned()];
+    let stem = format!("{scene}-native-window");
+    let png = directory.join(format!("{stem}.png"));
+    let mut command = Command::new("pwsh");
+    command
+        .args(["-NoProfile", "-NonInteractive", "-File"])
+        .arg(root.join("scripts/capture_windows_dialog.ps1"))
+        .args(["-AppProcessId", &app_pid.to_string()])
+        .args(["-Title", TITLE, "-Kind", "extraction-conflicts"])
+        .args(["-Buttons", &buttons.join("|"), "-NewNames"])
+        .args(["-ExpectedOwner", &owner.to_string()])
+        .arg("-Output")
+        .arg(&png)
+        .current_dir(root);
+    logged_command(&mut command, directory, &stem, Duration::from_secs(31))?;
+    let mut report = read_json(&directory.join(format!("{stem}.stdout.log")))?;
+    validate_report(
+        &report,
+        app_pid,
+        TITLE,
+        native_png_dimensions(&png, false)?,
+        "windows",
+        "extraction-conflicts",
+        &buttons,
+    )?;
+    if report["conflict_choice"] != USE_NEW_NAME {
+        return Err("the captured review does not start with new names".into());
+    }
+    if report["window_id"] != identity["window_id"]
+        || report["parent_window_id"] != identity["parent_window_id"]
+    {
+        return Err("the captured review of new names is another window".into());
+    }
+    report["png"] = json!(format!("{stem}.png"));
+    report["sha256"] = json!(file_sha256(&png)?);
+    Ok(report)
 }
 
 pub(super) fn capture_windows_extraction_progress(
@@ -841,7 +899,7 @@ fn validate_report(
             .is_some_and(|label| label == "Continue in background");
     let action_verified = if role == "extraction-conflicts" {
         value["cancellation"].is_null()
-            && value["conflict_choice"] == "Keep both (verified native selection)"
+            && (value["conflict_choice"] == KEEP_BOTH || value["conflict_choice"] == USE_NEW_NAME)
             && value["owner_disabled_during_review"] == true
     } else if background {
         value["cancellation"].is_null()
@@ -1008,7 +1066,7 @@ mod tests {
     #[test]
     fn windows_extraction_conflicts_require_native_choice_and_matching_window() {
         let mut review = report("windows");
-        review["title"] = json!("Existing items");
+        review["title"] = json!("Items that need a choice");
         review["window_role"] = json!("extraction-conflicts");
         review["dialog_backend"] = json!("DialogBoxIndirectParamW");
         review["button_labels"] = json!(["Extract", "Cancel"]);
@@ -1019,7 +1077,7 @@ mod tests {
             validate_report(
                 value,
                 41,
-                "Existing items",
+                "Items that need a choice",
                 [800, 600],
                 "windows",
                 "extraction-conflicts",
@@ -1028,16 +1086,24 @@ mod tests {
         };
         assert!(verify(&review).is_err());
         review["cancellation"] = Value::Null;
-        review["conflict_choice"] = json!("Keep both (verified native selection)");
+        review["owner_disabled_during_review"] = json!(true);
+        assert!(verify(&review).is_err());
+        for choice in [USE_NEW_NAME, KEEP_BOTH] {
+            review["conflict_choice"] = json!(choice);
+            assert!(verify(&review).is_ok());
+        }
+        review["owner_disabled_during_review"] = json!(false);
         assert!(verify(&review).is_err());
         review["owner_disabled_during_review"] = json!(true);
-        assert!(verify(&review).is_ok());
 
         let mut observed = json!({"native_extraction_conflicts": {
             "window_id": review["window_id"], "parent_window_id": review["parent_window_id"],
         }});
-        let options = json!({"extraction_conflicts": review});
+        let mut options = json!({"extraction_conflicts": review});
         assert!(windows_extraction_conflict_capture(&options, &observed).is_ok());
+        options["extraction_conflicts"]["conflict_choice"] = json!(USE_NEW_NAME);
+        assert!(windows_extraction_conflict_capture(&options, &observed).is_err());
+        options["extraction_conflicts"]["conflict_choice"] = json!(KEEP_BOTH);
         observed["native_extraction_conflicts"]["window_id"] = json!(999);
         assert!(windows_extraction_conflict_capture(&options, &observed).is_err());
 

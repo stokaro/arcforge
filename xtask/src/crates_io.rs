@@ -11,12 +11,16 @@
 //! each published crate, packages and verifies the crates that have none, and
 //! lists the files of the others. ArcForge's builds of other projects' crates
 //! ([`FORKS`]) are published under ArcForge's prefix; a crate that needs one
-//! waits only until crates.io has its version. Packaging and that check read
-//! the crates.io index, so the command needs network access and is not part
-//! of `cargo xtask check`.
+//! waits only until crates.io has its version. A version stays as it was
+//! published, so a fork that changed since needs a new one: the command
+//! compares its files with the published package. Packaging and those checks
+//! read crates.io, so the command needs network access and is not part of
+//! `cargo xtask check`. That one, and `cargo xtask layers`, run
+//! [`check_requirements`], which reads only the manifests.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -37,9 +41,6 @@ pub const PUBLISHED: [&str; 5] = [
 /// from a Git commit (`arcforge-rars`) or from `vendor/`; a package that
 /// needs one names its crates.io version, published before it.
 const FORKS: [&str; 3] = ["arcforge-rars", "arcforge-lzma-rust2", "arcforge-zip"];
-/// The published crate that is a program. Nothing depends on it, so its exact
-/// versions bind no other project.
-const PROGRAM: &str = "arcforge-cli";
 /// Files every published crate carries.
 const REQUIRED_FILES: [&str; 3] = ["Cargo.toml", "LICENSE", "README.md"];
 /// crates.io refuses a larger `.crate` file.
@@ -63,7 +64,20 @@ impl Waits {
 
 pub fn run(root: &Path) -> Result<()> {
     let metadata = crate::metadata(root, true)?;
-    let waits = waits(&metadata, root, &mut on_crates_io)?;
+    let mut changed = Vec::new();
+    for name in FORKS {
+        changed.extend(changed_fork(root, package_named(&metadata, name)?)?);
+    }
+    if !changed.is_empty() {
+        return Err(format!(
+            "crates.io keeps a version as it was published, so a changed fork needs a new version (docs/development.md#publishing-on-cratesio):\n{}",
+            changed.join("\n")
+        )
+        .into());
+    }
+    let waits = waits(&metadata, root, &mut |name, version| {
+        Ok(published_version(name, version)?.is_some())
+    })?;
     let ready: Vec<&str> = PUBLISHED
         .into_iter()
         .filter(|name| waits[*name].is_empty())
@@ -144,6 +158,62 @@ pub fn run(root: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The published libraries among [`PUBLISHED`]. Another program builds them
+/// next to its own dependencies; `arcforge-cli` is built by itself.
+const LIBRARIES: [&str; 4] = [
+    "arcforge-platform-fs",
+    "arcforge-quantum",
+    "arcforge-sfx",
+    "arcforge-core",
+];
+
+/// Refuses a published library that asks for one exact version of another
+/// project's crate, or sets an upper bound of its own. Cargo builds one version
+/// of a crate for each compatible range, so such a library cannot be added to
+/// a program that already uses a later one (#992).
+pub fn check_requirements(root: &Path) -> Result<()> {
+    let narrow = narrow_requirements(&crate::metadata(root, false)?)?;
+    if narrow.is_empty() {
+        println!("The published libraries accept later compatible versions of other crates.");
+        return Ok(());
+    }
+    Err(format!(
+        "a published library must name the lowest version of another project's crate, as in \"1.2.3\"; Cargo.lock fixes the one ArcForge builds with (docs/development.md#versions-of-other-crates):\n{}",
+        narrow.into_iter().collect::<Vec<_>>().join("\n")
+    )
+    .into())
+}
+
+/// The requirements that are not "this version or a later compatible one".
+/// ArcForge's own crates and its builds of other crates are released
+/// together and name each other exactly; development dependencies do not
+/// reach a crate's users.
+fn narrow_requirements(metadata: &Value) -> Result<BTreeSet<String>> {
+    let mut narrow = BTreeSet::new();
+    for library in LIBRARIES {
+        for dependency in package_named(metadata, library)?["dependencies"]
+            .as_array()
+            .ok_or_else(|| format!("{library} has no dependency list"))?
+        {
+            let name = dependency["name"]
+                .as_str()
+                .ok_or("dependency has no name")?;
+            let requirement = dependency["req"]
+                .as_str()
+                .ok_or_else(|| format!("{name} has no version requirement"))?;
+            if dependency["kind"].as_str() == Some("dev")
+                || PUBLISHED.contains(&name)
+                || FORKS.contains(&name)
+                || (requirement.starts_with('^') && !requirement.contains(','))
+            {
+                continue;
+            }
+            narrow.insert(format!("{library}: {name} {requirement}"));
+        }
+    }
+    Ok(narrow)
+}
+
 fn package_named<'a>(metadata: &'a Value, name: &str) -> Result<&'a Value> {
     metadata["packages"]
         .as_array()
@@ -153,40 +223,149 @@ fn package_named<'a>(metadata: &'a Value, name: &str) -> Result<&'a Value> {
         .ok_or_else(|| format!("no package {name}").into())
 }
 
-/// Whether crates.io has `version` of `name`, from its sparse index. Two
-/// versions that differ only after `+` are one version there.
-fn on_crates_io(name: &str, version: &str) -> Result<bool> {
-    let url = format!("https://index.crates.io/{}", index_path(name));
+/// The version of `name` on crates.io that `version` would be, from its
+/// sparse index. Two versions that differ only after `+` are one there.
+fn published_version(name: &str, version: &str) -> Result<Option<String>> {
+    let Some(index) = download(&format!("https://index.crates.io/{}", index_path(name)))? else {
+        return Ok(None);
+    };
+    let number = |version: &str| version.split('+').next().unwrap_or_default().to_owned();
+    let wanted = number(version);
+    Ok(String::from_utf8_lossy(&index)
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter_map(|entry| entry["vers"].as_str().map(str::to_owned))
+        .find(|published| number(published) == wanted))
+}
+
+/// The bytes at `url`, or `None` where the server has nothing there.
+pub(crate) fn download(url: &str) -> Result<Option<Vec<u8>>> {
     let output = Command::new("curl")
         .args(["--silent", "--show-error", "--location"])
-        .args(["--write-out", "\n%{http_code}", &url])
+        .args(["--write-out", "\n%{http_code}", url])
         .output()
         .map_err(|error| format!("curl {url}: {error}"))?;
-    let text = String::from_utf8_lossy(&output.stdout);
-    let (body, status) = text.rsplit_once('\n').unwrap_or(("", &text));
-    match (output.status.success(), status.trim()) {
-        (true, "404") => Ok(false),
-        (true, "200") => {
-            let wanted = version.split('+').next().unwrap_or(version);
-            Ok(body.lines().filter(|line| !line.is_empty()).any(|line| {
-                serde_json::from_str::<Value>(line).is_ok_and(|entry| {
-                    entry["vers"]
-                        .as_str()
-                        .is_some_and(|vers| vers.split('+').next() == Some(wanted))
-                })
-            }))
-        }
+    let mut bytes = output.stdout;
+    let end = bytes.iter().rposition(|&byte| byte == b'\n').unwrap_or(0);
+    let status = String::from_utf8_lossy(&bytes[end..]).trim().to_owned();
+    bytes.truncate(end);
+    match (output.status.success(), &*status) {
+        (true, "404") => Ok(None),
+        (true, "200") => Ok(Some(bytes)),
         _ => Err(format!(
-            "reading {url} failed: HTTP {}, {}",
-            status.trim(),
+            "reading {url} failed: HTTP {status}, {}",
             String::from_utf8_lossy(&output.stderr).trim_end()
         )
         .into()),
     }
 }
 
+/// How the fork `package` differs from the one that crates.io has under its
+/// version, if it has one.
+fn changed_fork(root: &Path, package: &Value) -> Result<Option<String>> {
+    let name = package["name"].as_str().ok_or("package has no name")?;
+    let version = package["version"]
+        .as_str()
+        .ok_or("package has no version")?;
+    let Some(published) = published_version(name, version)? else {
+        return Ok(None);
+    };
+    let url = format!(
+        "https://static.crates.io/crates/{name}/{name}-{}.crate",
+        published.replace('+', "%2B")
+    );
+    let bytes = download(&url)?.ok_or_else(|| format!("{url} is missing"))?;
+    let files = crate_files(&bytes)?;
+    // A Git dependency is what its commit is.
+    if let Some(source) = package["source"].as_str() {
+        let commit = source.rsplit_once('#').map_or("", |(_, commit)| commit);
+        let built = published_commit(&files);
+        return Ok((built.as_deref() != Some(commit)).then(|| {
+            format!(
+                "  {name} {published}: published from commit {}, not {commit}",
+                built.as_deref().unwrap_or("unknown")
+            )
+        }));
+    }
+    let manifest = Path::new(
+        package["manifest_path"]
+            .as_str()
+            .ok_or("no manifest path")?,
+    );
+    let folder = manifest.parent().ok_or("the manifest has no folder")?;
+    let output = crate::cargo(root)
+        .args(["package", "--list", "--allow-dirty", "--manifest-path"])
+        .arg(manifest)
+        .output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "cargo package --list for {name} failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim_end()
+        )
+        .into());
+    }
+    let mut ours = BTreeMap::new();
+    for file in String::from_utf8_lossy(&output.stdout).lines() {
+        if !GENERATED_FILES.contains(&file) {
+            let on_disk = if file == "Cargo.toml.orig" {
+                "Cargo.toml"
+            } else {
+                file
+            };
+            ours.insert(file.to_owned(), fs::read(folder.join(on_disk))?);
+        }
+    }
+    let changed = changed_files(&files, &ours);
+    Ok((!changed.is_empty()).then(|| format!("  {name} {published}: {}", changed.join(", "))))
+}
+
+/// What Cargo writes into a package. `Cargo.toml.orig` is the crate's own
+/// manifest.
+const GENERATED_FILES: [&str; 3] = ["Cargo.toml", "Cargo.lock", ".cargo_vcs_info.json"];
+
+/// The files of a `.crate` by their path in the crate.
+fn crate_files(bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>> {
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(bytes));
+    let mut files = BTreeMap::new();
+    for entry in archive.entries()? {
+        let mut entry = entry?;
+        let path = entry.path()?.to_string_lossy().replace('\\', "/");
+        // All of them are in one folder, `name-version`.
+        if let Some((_, path)) = path.split_once('/') {
+            let mut data = Vec::new();
+            entry.read_to_end(&mut data)?;
+            files.insert(path.to_owned(), data);
+        }
+    }
+    Ok(files)
+}
+
+/// The commit that a package was made from.
+fn published_commit(files: &BTreeMap<String, Vec<u8>>) -> Option<String> {
+    let info: Value = serde_json::from_slice(files.get(".cargo_vcs_info.json")?).ok()?;
+    Some(info["git"]["sha1"].as_str()?.to_owned())
+}
+
+/// The files that only one of the two packages has or that differ, without
+/// those that Cargo writes.
+fn changed_files(
+    published: &BTreeMap<String, Vec<u8>>,
+    ours: &BTreeMap<String, Vec<u8>>,
+) -> Vec<String> {
+    let names: BTreeSet<&String> = published.keys().chain(ours.keys()).collect();
+    names
+        .into_iter()
+        .filter(|name| !GENERATED_FILES.contains(&name.as_str()))
+        .filter(|name| published.get(*name) != ours.get(*name))
+        .map(|name| match &**name {
+            "Cargo.toml.orig" => "Cargo.toml".to_owned(),
+            name => name.to_owned(),
+        })
+        .collect()
+}
+
 /// A crate's file in the crates.io index, by the index's layout.
-fn index_path(name: &str) -> String {
+pub(crate) fn index_path(name: &str) -> String {
     let name = name.to_ascii_lowercase();
     match name.len() {
         1 => format!("1/{name}"),
@@ -203,32 +382,8 @@ fn publishable(package: &Value) -> bool {
         .is_none_or(|registries| !registries.is_empty())
 }
 
-/// The dependencies that a published library crate names with an exact
-/// version. Cargo builds one version of a crate for each compatible range, so
-/// such a requirement stops every program that needs a later one. ArcForge's
-/// own crates and its [`FORKS`] are released together and stay exact.
-fn exact_requirements(metadata: &Value) -> Result<Vec<String>> {
-    let mut found = Vec::new();
-    for name in PUBLISHED.into_iter().filter(|name| *name != PROGRAM) {
-        let package = package_named(metadata, name)?;
-        for dependency in package["dependencies"].as_array().into_iter().flatten() {
-            let of = dependency["name"].as_str().unwrap_or_default();
-            let requirement = dependency["req"].as_str().unwrap_or_default();
-            if requirement.starts_with('=')
-                && dependency["kind"].as_str() != Some("dev")
-                && !PUBLISHED.contains(&of)
-                && !FORKS.contains(&of)
-            {
-                found.push(format!("{of} {requirement} in {name}"));
-            }
-        }
-    }
-    Ok(found)
-}
-
 /// For each crate of [`PUBLISHED`], what it waits for, after checking that
-/// exactly those workspace crates can be published and that the libraries
-/// name no exact version of another project's crate. `on_crates_io` says
+/// exactly those workspace crates can be published. `on_crates_io` says
 /// whether crates.io has a version of one of the [`FORKS`].
 fn waits(
     metadata: &Value,
@@ -259,15 +414,6 @@ fn waits(
     if publishable_members != BTreeSet::from(PUBLISHED) {
         return Err(format!(
             "the workspace crates that can be published are {publishable_members:?}, not {PUBLISHED:?}; set publish = false in a crate that stays off crates.io, or add it to xtask/src/crates_io.rs and docs/development.md"
-        )
-        .into());
-    }
-
-    let exact = exact_requirements(metadata)?;
-    if !exact.is_empty() {
-        return Err(format!(
-            "a program that uses the library cannot take another version of a crate that the library names exactly: {}; name the lowest version instead (\"1.2.3\", not \"=1.2.3\"), as docs/development.md says",
-            exact.join(", ")
         )
         .into());
     }
@@ -415,6 +561,43 @@ mod tests {
         Ok(false)
     }
 
+    /// The published crates, with these dependencies of `arcforge-core`.
+    fn manifests(core: Value) -> Value {
+        json!({"packages": PUBLISHED.map(|name| json!({
+            "name": name,
+            "dependencies": if name == "arcforge-core" { core.clone() } else { json!([]) },
+        }))})
+    }
+
+    #[test]
+    fn a_library_accepts_later_versions_of_other_crates() {
+        let metadata = manifests(json!([
+            {"name": "rustix", "req": "^1.1.6", "kind": null},
+            {"name": "arcforge-platform-fs", "req": "=0.2.0-dev", "kind": null},
+            {"name": "arcforge-zip", "req": "=9.8.3", "kind": null},
+            {"name": "tempfile", "req": "=3.27.0", "kind": "dev"},
+        ]));
+        assert!(narrow_requirements(&metadata).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_library_with_an_exact_or_capped_version_is_named() {
+        let metadata = manifests(json!([
+            {"name": "rustix", "req": "=1.1.6", "kind": null},
+            {"name": "libc", "req": "~0.2.191", "kind": "build"},
+            {"name": "jiff", "req": "^1.0.3, <1.2", "kind": null},
+            {"name": "sha2", "req": "^0.10", "kind": null},
+        ]));
+        assert_eq!(
+            narrow_requirements(&metadata).unwrap(),
+            BTreeSet::from([
+                "arcforge-core: jiff ^1.0.3, <1.2".to_owned(),
+                "arcforge-core: libc ~0.2.191".to_owned(),
+                "arcforge-core: rustix =1.1.6".to_owned(),
+            ])
+        );
+    }
+
     fn node(id: &str, deps: &[(&str, Option<&str>)]) -> Value {
         json!({
             "id": id,
@@ -543,6 +726,59 @@ mod tests {
     }
 
     #[test]
+    fn a_fork_that_changed_since_its_publication_is_named_with_its_files() {
+        let package = |files: &[(&str, &str)]| {
+            let mut writer = tar::Builder::new(flate2::write::GzEncoder::new(
+                Vec::new(),
+                flate2::Compression::fast(),
+            ));
+            for (path, data) in files {
+                let mut header = tar::Header::new_gnu();
+                header.set_size(data.len() as u64);
+                header.set_mode(0o644);
+                writer
+                    .append_data(&mut header, format!("fork-1.0.0/{path}"), data.as_bytes())
+                    .unwrap();
+            }
+            writer.into_inner().unwrap().finish().unwrap()
+        };
+        let published = crate_files(&package(&[
+            (
+                ".cargo_vcs_info.json",
+                r#"{"git": {"sha1": "abc"}, "path_in_vcs": ""}"#,
+            ),
+            ("Cargo.lock", "generated"),
+            ("Cargo.toml", "generated"),
+            ("Cargo.toml.orig", "[package]"),
+            ("src/lib.rs", "one"),
+            ("src/old.rs", "gone"),
+        ]))
+        .unwrap();
+        assert_eq!(published_commit(&published).as_deref(), Some("abc"));
+        let ours = |files: &[(&str, &str)]| -> BTreeMap<String, Vec<u8>> {
+            files
+                .iter()
+                .map(|(name, data)| ((*name).to_owned(), data.as_bytes().to_vec()))
+                .collect()
+        };
+        let same = ours(&[
+            ("Cargo.toml.orig", "[package]"),
+            ("src/lib.rs", "one"),
+            ("src/old.rs", "gone"),
+        ]);
+        assert!(changed_files(&published, &same).is_empty());
+        let changed = ours(&[
+            ("Cargo.toml.orig", "[package] # new"),
+            ("src/lib.rs", "two"),
+            ("src/new.rs", "added"),
+        ]);
+        assert_eq!(
+            changed_files(&published, &changed),
+            ["Cargo.toml", "src/lib.rs", "src/new.rs", "src/old.rs"]
+        );
+    }
+
+    #[test]
     fn index_paths_follow_the_crates_io_layout() {
         assert_eq!(index_path("arcforge-zip"), "ar/cf/arcforge-zip");
         assert_eq!(index_path("Serde"), "se/rd/serde");
@@ -556,32 +792,6 @@ mod tests {
         let metadata = workspace(vec![package("zip", None, None)], &[("zip", Some("dev"))]);
         let waits = waits(&metadata, Path::new("/w"), &mut absent).unwrap();
         assert!(waits["arcforge-core"].is_empty(), "{waits:?}");
-    }
-
-    #[test]
-    fn a_library_names_no_exact_version_of_another_projects_crate() {
-        let dependency = |name: &str, req: &str, kind: Option<&str>| json!({"name": name, "req": req, "kind": kind});
-        let mut metadata = workspace(Vec::new(), &[]);
-        let core = PUBLISHED
-            .iter()
-            .position(|name| *name == "arcforge-core")
-            .unwrap();
-        let program = PUBLISHED.iter().position(|name| *name == PROGRAM).unwrap();
-        metadata["packages"][program]["dependencies"] =
-            json!([dependency("clap", "=4.6.10", None)]);
-        metadata["packages"][core]["dependencies"] = json!([
-            dependency("arcforge-platform-fs", "=1.0.0", None),
-            dependency("arcforge-rars", "=0.13.3", None),
-            dependency("serde", "^1", None),
-            dependency("tempfile", "=3.27.0", Some("dev")),
-        ]);
-        waits(&metadata, Path::new("/w"), &mut absent).unwrap();
-
-        metadata["packages"][core]["dependencies"] = json!([dependency("rustix", "=1.1.6", None)]);
-        let error = waits(&metadata, Path::new("/w"), &mut absent)
-            .unwrap_err()
-            .to_string();
-        assert!(error.contains("rustix =1.1.6 in arcforge-core"), "{error}");
     }
 
     #[test]

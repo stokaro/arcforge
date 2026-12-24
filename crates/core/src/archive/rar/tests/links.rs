@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use rars::{ArchiveMember, ArchiveMemberDetail, ArchiveReader, ArchiveVersion, Builder, Timestamp};
 use same_file::is_same_file;
 
+use super::super::super::extraction::one_file;
 use super::super::super::{
     ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryKind, EntryLink,
     EntryVerdict, ExtractionLimits, ExtractionOptions, ExtractionReport, ExtractionSelection,
@@ -465,13 +466,21 @@ fn no_entry_is_written_through_a_link() {
             .unwrap();
         let snapshot = crafted(&scratch, "through.rar", &builder);
         let out = scratch.0.join("out");
-        let error = extract_with(
+        let result = extract_with(
             &snapshot,
             ExtractionSelection::All,
             &out,
             &ExtractionOptions::default(),
-        )
-        .unwrap_err();
+        );
+        if path == "L/f.txt" && !one_file(&scratch.0, "l", "L") {
+            // The file is in a folder of its own, not where the link points.
+            result.unwrap();
+            assert!(fs::symlink_metadata(out.join("L")).unwrap().is_dir());
+            assert_eq!(fs::read(out.join(path)).unwrap(), b"through");
+            assert!(!out.join("sub/f.txt").exists());
+            continue;
+        }
+        let error = result.unwrap_err();
         assert!(
             matches!(&error, ArchiveError::PathCollision { entries, .. } if entries == &[1, 2]),
             "{path}: {error:?}"

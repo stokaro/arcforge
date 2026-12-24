@@ -6370,6 +6370,7 @@ pub(crate) fn extraction_report(status: ExtractionStatus) -> ExtractionReport {
         directories_merged: 0,
         replaced: Vec::new(),
         kept_both: Vec::new(),
+        changed_names: Vec::new(),
         outputs: Vec::new(),
         skipped: Vec::new(),
         bytes_written: 16,

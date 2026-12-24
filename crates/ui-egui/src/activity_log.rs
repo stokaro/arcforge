@@ -369,6 +369,9 @@ fn extraction_lines(report: &ExtractionReport, secret_names: bool) -> Vec<String
             escape_display(&output.written)
         )
     });
+    bounded(&mut lines, report.changed_names.iter(), |name| {
+        format!("New name: {}", super::extract_into::changed_name_line(name))
+    });
     bounded(&mut lines, report.skipped.iter(), |output| {
         format!(
             "Skipped: {} ({})",
@@ -386,7 +389,7 @@ fn skip_reason(reason: SkipReason) -> &'static str {
         SkipReason::TimeUnknown => "the times cannot be compared",
         SkipReason::InSkippedFolder => "its folder was skipped",
         SkipReason::Layout => "left out by the extraction options",
-        SkipReason::Duplicate => "another file has the same name",
+        SkipReason::Duplicate => "another item has the same name",
         SkipReason::LinkTargetOutside => "the link points outside the destination",
         SkipReason::LinkTargetUnsupported => "the link cannot be written safely",
         SkipReason::LinkNotCreated => "the system did not create the link",

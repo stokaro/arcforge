@@ -188,6 +188,8 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("149-cram-file", None),
     ("150-wim-image", None),
     ("160-apfs-snapshots", None),
+    // The next scene closes the list of this one.
+    ("162-extract-new-names", None),
     ("161-mac-binhex", None),
     ("95-split-zip-info", None),
     ("98-appledouble-review", None),
@@ -1412,6 +1414,15 @@ fn capture(
                     )?
                     .clone();
                 }
+                if cfg!(windows) && *scene == "162-extract-new-names" {
+                    recorded["native_window"] = native_dialog::capture_windows_new_names(
+                        root,
+                        directory,
+                        scene,
+                        child.0.id(),
+                        &observed,
+                    )?;
+                }
                 let appkit_sheet = match *scene {
                     "19-filename-group-preview"
                     | "24-filename-conversion-preview"
@@ -1419,7 +1430,7 @@ fn capture(
                         Some(("native_filename_review", "filename-review"))
                     }
                     "35-extract-options" => Some(("native_extraction_form", "extraction-form")),
-                    "36-extract-conflicts" => {
+                    "36-extract-conflicts" | "162-extract-new-names" => {
                         Some(("native_extraction_conflicts", "extraction-conflicts"))
                     }
                     "112-extract-progress" | "127-extract-writing-progress" => {
@@ -3266,6 +3277,8 @@ fn validate_scene(
             | "161-mac-binhex"
     ) {
         storage::validate_compound(value, scene)?;
+    } else if scene == "162-extract-new-names" {
+        storage::validate_new_names(value, std::env::consts::OS)?;
     } else if scene == "95-split-zip-info" {
         storage::validate_split_zip_info(value)?;
     } else if matches!(
@@ -7125,6 +7138,7 @@ fn capture_mac_window(
                 scene,
                 "35-extract-options"
                     | "36-extract-conflicts"
+                    | "162-extract-new-names"
                     | "112-extract-progress"
                     | "127-extract-writing-progress"
             ) {

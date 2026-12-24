@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.87"
 name = "accesskit_macos"
-version = "0.27.2"
+version = "0.27.3"
 authors = ["The AccessKit contributors"]
 build = false
 autolib = false
@@ -48,7 +48,7 @@ harness = false
 version = "0.25.2"
 
 [dependencies.accesskit_consumer]
-version = "0.39.2"
+version = "0.39.3"
 
 [dependencies.hashbrown]
 version = "0.17"

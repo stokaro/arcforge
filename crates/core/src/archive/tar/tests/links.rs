@@ -109,6 +109,51 @@ fn a_hard_link_stored_before_its_file_is_written_after_it() {
     assert_eq!(fs::read(output.join("early")).unwrap(), b"late\n");
 }
 
+/// FAT and exFAT have no hard links (#1000).
+#[test]
+fn a_disk_without_hard_links_gets_a_copy_of_the_file() {
+    use super::super::super::Placement;
+    use super::super::super::provider::test_file_system::{self, Lacks};
+    let data = vec![b'x'; 700_000];
+    let mut raw = Raw::default();
+    raw.link(b'1', "early", "data")
+        .file(Magic::Ustar, "data", &data)
+        .link(b'1', "sub/second", "data")
+        .link(b'1', "third", "sub/second")
+        .file(Magic::Ustar, "last", b"after the links\n");
+    let folder = Folder::new();
+    let snapshot = open(&folder.write("links.tar", &raw.end())).unwrap();
+    let _lacking = test_file_system::lack(Lacks::HardLinks);
+    for placement in [Placement::NewDirectory, Placement::ExistingDirectory] {
+        let output = folder.path(&format!("{placement:?}"));
+        if placement == Placement::ExistingDirectory {
+            fs::create_dir(&output).unwrap();
+        }
+        let report = extract_archive_with(
+            &snapshot,
+            &ExtractionSelection::All,
+            &output,
+            &ExtractionOptions {
+                placement,
+                ..ExtractionOptions::default()
+            },
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(report.error, None);
+        assert_eq!((report.files_written, report.links_created), (5, 0));
+        for name in ["early", "data", "sub/second", "third"] {
+            assert_eq!(fs::read(output.join(name)).unwrap(), data, "{name}");
+        }
+        assert_eq!(fs::read(output.join("last")).unwrap(), b"after the links\n");
+        assert_eq!(report.warnings.len(), 3, "{:?}", report.warnings);
+        #[cfg(unix)]
+        assert!(!same_file(&output.join("early"), &output.join("data")));
+    }
+}
+
 #[test]
 fn chains_of_hard_links_and_links_to_nothing() {
     let mut raw = Raw::default();

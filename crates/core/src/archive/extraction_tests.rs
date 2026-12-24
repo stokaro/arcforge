@@ -346,40 +346,11 @@ fn a_name_that_only_windows_refuses_is_written_as_it_is_elsewhere() {
     }
 }
 
-/// The names were tried on both file systems with Linux 7.2.
+/// ZIP requires `/`, but some programs on Windows write a backslash, as .NET
+/// did before 4.6.1.
 #[test]
-fn a_fat_disk_on_linux_holds_device_names_but_no_reserved_characters() {
-    for name in [
-        "plain.txt",
-        "aux.c",
-        "nul.txt",
-        "con .txt",
-        "a\u{7f}b",
-        "資料/é",
-    ] {
-        check_fat_name(7, name).unwrap();
-    }
-    for name in [
-        "What's new?.txt",
-        "10:30",
-        "a\\b",
-        "Icon\r",
-        "end.",
-        "end /file",
-    ] {
-        let error = check_fat_name(7, name).unwrap_err().to_string();
-        assert!(
-            error.contains("a FAT or exFAT disk cannot hold the name"),
-            "{error}"
-        );
-    }
-}
-
-/// Some programs on Windows write a backslash as the separator, so in a ZIP
-/// that was made there it is not known to be a part of the name.
-#[test]
-fn a_backslash_in_a_zip_from_windows_is_refused_on_every_system() {
-    for name in ["\\\\server\\share", "folder\\file"] {
+fn a_backslash_in_a_zip_from_windows_separates_folders_on_every_system() {
+    let extract = |name| {
         let fixture = Fixture::new(&[Entry::file(name, b"data")]);
         let mut bytes = fs::read(fixture.archive()).unwrap();
         let central = bytes.windows(4).position(|at| at == b"PK\x01\x02").unwrap();
@@ -388,12 +359,20 @@ fn a_backslash_in_a_zip_from_windows_is_refused_on_every_system() {
         bytes[central + 5] = 0;
         fs::write(fixture.archive(), bytes).unwrap();
         let result = fixture.extract(ExtractionSelection::All);
-        assert!(
-            matches!(result, Err(ArchiveError::UnsafeEntryPath { .. })),
-            "{name:?}: {result:?}"
-        );
-        assert!(!fixture.output().exists(), "{name:?}");
-    }
+        (fixture, result)
+    };
+    let (fixture, result) = extract("folder\\file");
+    result.unwrap();
+    assert_eq!(
+        fs::read(fixture.output().join("folder").join("file")).unwrap(),
+        b"data"
+    );
+    let (fixture, result) = extract("\\\\server\\share");
+    assert!(
+        matches!(result, Err(ArchiveError::UnsafeEntryPath { .. })),
+        "{result:?}"
+    );
+    assert!(!fixture.output().exists());
 }
 
 #[test]
@@ -405,16 +384,23 @@ fn every_ascii_collision_key_matches_unicode_normalization_and_folding() {
 
 #[test]
 fn duplicate_case_unicode_and_prefix_collisions_fail_before_writes() {
-    for (a, b) in [
-        ("file", "file"),
-        ("file", "FILE"),
-        ("é.txt", "e\u{301}.txt"),
-        ("straße", "STRASSE"),
-        ("Folder/a", "folder/b"),
-        ("a", "a/b"),
+    // The last two are the names that are one file, or not, on this volume.
+    for (a, b, first, second) in [
+        ("file", "file", "file", "file"),
+        ("file", "FILE", "file", "FILE"),
+        ("é.txt", "e\u{301}.txt", "é.txt", "e\u{301}.txt"),
+        ("straße", "STRASSE", "straße", "STRASSE"),
+        ("Folder/a", "folder/b", "Folder", "folder"),
+        ("a", "a/b", "a", "a"),
     ] {
         let fixture = Fixture::new(&[Entry::file(a, b"one"), Entry::file(b, b"two")]);
         let result = fixture.extract(ExtractionSelection::All);
+        if !one_file(&fixture.0, first, second) {
+            result.unwrap();
+            assert_eq!(fs::read(fixture.output().join(a)).unwrap(), b"one");
+            assert_eq!(fs::read(fixture.output().join(b)).unwrap(), b"two");
+            continue;
+        }
         assert!(
             matches!(result, Err(ArchiveError::PathCollision { .. })),
             "{a:?}/{b:?}: {result:?}"
@@ -528,11 +514,18 @@ fn links_special_files_and_existing_destinations_are_never_overwritten() {
         },
         Entry::file("LINK/file", b"through"),
     ]);
-    assert!(matches!(
-        fixture.extract(ExtractionSelection::All),
-        Err(ArchiveError::PathCollision { .. })
-    ));
-    assert!(!fixture.output().exists());
+    let result = fixture.extract(ExtractionSelection::All);
+    if one_file(&fixture.0, "link", "LINK") {
+        assert!(matches!(result, Err(ArchiveError::PathCollision { .. })));
+        assert!(!fixture.output().exists());
+    } else {
+        // The file is in a folder of its own, not where the link points.
+        result.unwrap();
+        let folder = fixture.output().join("LINK");
+        assert!(fs::symlink_metadata(&folder).unwrap().is_dir());
+        assert_eq!(fs::read(folder.join("file")).unwrap(), b"through");
+        assert!(!fixture.output().join("file").exists());
+    }
     for directory in [false, true] {
         let fixture = Fixture::new(&[Entry::file("file", b"new")]);
         if directory {
@@ -1574,6 +1567,8 @@ mod interrupted;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[path = "extraction_tests/mc_temporary.rs"]
 mod mc_temporary;
+#[path = "extraction_tests/names.rs"]
+mod names;
 #[path = "extraction_tests/placement.rs"]
 mod placement;
 #[cfg(unix)]

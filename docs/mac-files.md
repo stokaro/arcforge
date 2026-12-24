@@ -34,6 +34,8 @@ archive inside as its file.
 - **`._` and the name**, when the file has a resource fork, Finder
   information or extended attributes. It is an AppleDouble file as `ditto`
   writes it, the same as for files on [HFS disk images](disk-images.md).
+  [StuffIt archives](stuffit.md) and the [LHA archives of
+  MacLHA](lha.md#mac-files) list their files the same way.
 
 An envelope without a stored name, or with one that cannot be a file name,
 shows the file under the envelope's own name without its extension. The
@@ -81,9 +83,9 @@ Dates and Finder comments are shown and not written.
 - The parts of a BinHex file that was posted in several messages are not
   joined.
 - ArcForge does not create these files.
-- StuffIt archives, which are often inside, do not open yet. Extract the
-  `.sit` file and use another program for it. What reading them takes is in
-  [the research](research/legacy-archives.md).
+- A StuffIt archive inside opens from the list, as [StuffIt
+  archives](stuffit.md) says. A StuffIt X archive (`.sitx`) inside does not
+  open. Extract it and use another program for it.
 
 ## Tests
 

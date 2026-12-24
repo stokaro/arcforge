@@ -31,6 +31,13 @@ const CANCEL: isize = 2;
 const CONTINUE: isize = 3;
 const FIRST_BULK: isize = 4;
 const UNCHOSEN: &str = "Choose an action";
+/// The buttons after "Apply to all" follow each other, and a title that is
+/// wider than the others makes its button wider.
+const BULK_LEFT: f64 = 112.0;
+const BULK_BOTTOM: f64 = 222.0;
+const BULK_WIDTH: f64 = 100.0;
+const BULK_HEIGHT: f64 = 26.0;
+const BULK_GAP: f64 = 6.0;
 const BULK: [ExtractionConflictChoice; 3] = [
     ExtractionConflictChoice::Replace,
     ExtractionConflictChoice::KeepBoth,
@@ -43,6 +50,7 @@ impl ExtractionConflictChoice {
             Self::Replace => "Replace",
             Self::KeepNewer => "Replace if newer",
             Self::KeepBoth => "Keep both",
+            Self::NewName => "Use new name",
             Self::Skip => "Skip",
             Self::Merge => "Merge",
         }
@@ -124,7 +132,7 @@ impl ConflictSheet {
                 &content,
                 target,
                 "",
-                rect(112.0 + index as f64 * 106.0, 222.0, 100.0, 26.0),
+                rect(BULK_LEFT, BULK_BOTTOM, BULK_WIDTH, BULK_HEIGHT),
                 sel!(extractConflictButton:),
             );
             button.setTag(FIRST_BULK + index as isize);
@@ -139,11 +147,10 @@ impl ConflictSheet {
             NSTableView::initWithFrame(NSTableView::alloc(mtm), rect(0.0, 0.0, BODY, 123.0));
         table.setStyle(NSTableViewStyle::Plain);
         table.setUsesAlternatingRowBackgroundColors(true);
-        accessibility_label(&table, "Existing items");
-        for (index, (heading, width)) in
-            [("Path", 285.0), ("Existing Item", 108.0), ("Action", 146.0)]
-                .into_iter()
-                .enumerate()
+        accessibility_label(&table, "Items that need a choice");
+        for (index, (heading, width)) in [("Path", 285.0), ("Reason", 108.0), ("Action", 146.0)]
+            .into_iter()
+            .enumerate()
         {
             let column = NSTableColumn::initWithIdentifier(
                 NSTableColumn::alloc(mtm),
@@ -255,9 +262,22 @@ impl ConflictSheet {
         }
         self.bulk_label
             .setHidden(!form.bulk.into_iter().any(|enabled| enabled));
+        let mut left = BULK_LEFT;
         for (index, (button, choice)) in self.bulk.iter().zip(BULK).enumerate() {
+            let choice = match choice {
+                ExtractionConflictChoice::KeepBoth if form.new_names => {
+                    ExtractionConflictChoice::NewName
+                }
+                choice => choice,
+            };
             button.setHidden(!form.bulk[index]);
             button.setTitle(&NSString::from_str(choice.label()));
+            if form.bulk[index] {
+                button.sizeToFit();
+                let width = button.frame().size.width.max(BULK_WIDTH);
+                button.setFrame(rect(left, BULK_BOTTOM, width, BULK_HEIGHT));
+                left += width + BULK_GAP;
+            }
         }
         self.update_action();
         if self.panel.sheetParent().is_none() && parent.attachedSheet().is_none() {
@@ -288,7 +308,7 @@ impl ConflictSheet {
         let index = column.identifier().to_string().parse::<usize>().ok()?;
         let value = match index {
             0 => item.path.as_str(),
-            1 => item.existing,
+            1 => item.reason,
             2 => item
                 .choice
                 .map_or(UNCHOSEN, ExtractionConflictChoice::label),

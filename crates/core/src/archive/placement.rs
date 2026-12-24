@@ -127,7 +127,8 @@ pub enum SkipReason {
     InSkippedFolder,
     /// A flat extraction, or Skip Empty Folders, leaves out this folder.
     Layout,
-    /// A flat extraction gives an earlier entry the same name.
+    /// A flat extraction gives an earlier entry the same name, or this is
+    /// another record of a folder that is written once.
     Duplicate,
     /// A link's target is absolute or leads out of the destination. The
     /// link is not created and nothing is written in its place.
@@ -177,6 +178,13 @@ pub enum BlockReason {
     /// Skip or Keep Both resolve it. A warning names the folder and says
     /// why each candidate was refused.
     StageUnavailable,
+    /// The destination cannot use the name in the archive, and no choice
+    /// accepts the new one. Something may exist under the new name too: it
+    /// is reported once the name is accepted.
+    ChangedName,
+    /// The destination takes this folder for another one of the archive, and
+    /// no choice accepts that both are written into it.
+    SameFolder,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -301,17 +309,15 @@ pub(super) fn keep_both_name(name: &str, number: u32, directory: bool) -> String
 
 /// The first Keep Both name for `name` in `directory` that `free` accepts
 /// and that does not exist. `free` rejects names that other outputs use.
+/// `base` is what is left of `name` where the number has no room.
 pub(super) fn keep_both_candidate(
     directory: &Dir,
-    name: &str,
+    (name, base): (&str, &str),
     is_directory: bool,
     mut free: impl FnMut(&str) -> bool,
 ) -> Result<String, ArchiveError> {
     for number in 2..=MAX_KEEP_BOTH {
-        let candidate = keep_both_name(name, number, is_directory);
-        if candidate.len() > 255 {
-            break;
-        }
+        let candidate = keep_both_name(base, number, is_directory);
         if free(&candidate) && probe(directory, &candidate)?.is_none() {
             return Ok(candidate);
         }

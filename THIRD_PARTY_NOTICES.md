@@ -96,8 +96,8 @@ the license texts of both.
 ## XZ decoder source
 
 [`vendor/lzma-rust2`](vendor/lzma-rust2/) contains the library source from
-[`lzma-rust2` 0.26.0](https://crates.io/crates/lzma-rust2/0.26.0), published
-from [upstream commit `3913b242`](https://github.com/hasenbanck/lzma-rust2/tree/3913b2421ca9f933eb7550ee802375e55dbd05ff).
+[`lzma-rust2` 0.27.0](https://crates.io/crates/lzma-rust2/0.27.0), published
+from [upstream commit `c573964a`](https://github.com/hasenbanck/lzma-rust2/tree/c573964a5cb31f9414a97ccacf21915932969fe4).
 ArcForge adds `XzStream::set_dictionary_limit` in
 [`src/xz/reader.rs`](vendor/lzma-rust2/src/xz/reader.rs). The caller can cap
 each block's LZMA2 dictionary before decoding, and the memory check uses
@@ -125,8 +125,8 @@ The [upstream Apache-2.0 license](vendor/lzma-rust2/LICENSE) is unchanged.
 ## ZIP writer source
 
 [`vendor/zip`](vendor/zip/) contains the library source from
-[`zip` 9.8.2](https://crates.io/crates/zip/9.8.2), published from
-[upstream commit `37a9a815`](https://github.com/zip-rs/zip2/tree/37a9a8156893c7bce8ac3bf5c3c7cf264f7242ba).
+[`zip` 9.10.1](https://crates.io/crates/zip/9.10.1), published from
+[upstream commit `2751e6df`](https://github.com/zip-rs/zip2/tree/2751e6df15df32d56d545951ce9a8333bbe2510c).
 ArcForge adds the `deflate-miniz-oxide` feature to its `Cargo.toml` and
 [`src/write/miniz_deflate.rs`](vendor/zip/src/write/miniz_deflate.rs), and
 routes a Deflated entry whose level is negative to that writer in
@@ -258,6 +258,56 @@ wimlib code by Eric Biggers, who permitted the port under the MIT license on
 takes nothing newer than that crate. The
 [reuse inventory](docs/burnout-wim-reuse.md) lists the files and changes.
 
+## unretro StuffIt reader
+
+The StuffIt reader in `crates/core/src/archive/views/mac/stuffit/` is a port
+of the StuffIt modules of the published crate
+[`unretro` 0.3.0](https://crates.io/crates/unretro/0.3.0), SHA-256
+`b5b8d5d167956e07702ea6bc1ff0aea9cd9b9d428d2558ee5abb502b9bcf6442`, revision
+[`9f4eddada24be567202a789912a0df2e1ece8390`](https://github.com/rickardp/unretro/tree/9f4eddada24be567202a789912a0df2e1ece8390).
+Copyright (c) 2025 Rickard L. The crate is under MIT OR Apache-2.0; ArcForge
+takes it under the [MIT license](licenses/unretro-MIT.txt). The
+[reuse inventory](docs/reference/unretro.md) lists the files and changes.
+
+## unretro ARJ decoders
+
+The decoders of ARJ methods 1 to 4, in `crates/core/src/archive/arj/decode.rs`,
+and the header layout in `format.rs` beside it are ported from the published
+crate [`unretro` 0.3.0](https://crates.io/crates/unretro/0.3.0), SHA-256
+`b5b8d5d167956e07702ea6bc1ff0aea9cd9b9d428d2558ee5abb502b9bcf6442`. ArcForge
+selects **MIT** from the upstream MIT OR Apache-2.0 choice; copyright (c) 2025
+Rickard L, [full notice](licenses/unretro-MIT.txt). The
+[reuse inventory](docs/reference/unretro.md) lists the files and changes.
+
+## chm-rs CHM parser
+
+The headers, the directory and the compressed section of CHM files, in
+`crates/core/src/archive/chm/format.rs` and `lzx.rs` beside it, are ported from
+the published crate [`chm-rs` 0.3.0](https://crates.io/crates/chm-rs/0.3.0),
+SHA-256 `b741c3aff2893635ddadfc0b07c7242183afd29f4350c135063eb6d6f1f55f07`.
+ArcForge selects **Apache-2.0** from the upstream Apache-2.0 OR
+LGPL-2.1-or-later choice; copyright 2026 Mikhail Gusarov,
+[full notice](licenses/chm-rs-Apache-2.0.txt). ArcForge changed both files; the
+[reuse inventory](docs/reference/chm-rs-reuse.md) lists the changes.
+
+## lhasa LHARK decoder
+
+The LHARK decoder in `crates/core/src/archive/lha/lhark.rs` is a port of the
+LHARK parts of [lhasa](https://github.com/fragglet/lhasa), revision
+[`75ed83559f23e9538e0045c62f53f77ab03d03d6`](https://github.com/fragglet/lhasa/tree/75ed83559f23e9538e0045c62f53f77ab03d03d6).
+Copyright (c) 2011-2025, Simon Howard. [ISC license](licenses/lhasa-ISC.txt).
+The other LHA decoders come from the `delharc` crate, which is based on lhasa,
+so this notice is for them too. The
+[reuse inventory](docs/reference/lhasa.md) lists the files and changes.
+
+## lhasa LHA test archives
+
+The LHA tests read 20 archives from lhasa's test suite at the same revision,
+unchanged but for their names, in
+[`tests/fixtures/lhasa-lha`](tests/fixtures/lhasa-lha/README.md). They are
+under the same [ISC license](licenses/lhasa-ISC.txt). Several hold the text of
+a GNU license or of the MIT license as the file to pack.
+
 ## libarchive LHA test archives
 
 The LHA tests read seven archives from libarchive's test suite, uudecoded
@@ -267,8 +317,7 @@ and otherwise unchanged, at commit `313aa1fa10b657de791e3202c168a6c833bc3543`
 They are under libarchive's **BSD-2-Clause** license; the test sources that
 use them carry "Copyright (c) 2008, 2010 Michihiro NAKAJIMA" and "Copyright
 (c) 2011 Michihiro NAKAJIMA", and the README there gives the full license
-text. ArcForge runs the system's libarchive `bsdtar` to read LHA; it does
-not ship or link libarchive.
+text. ArcForge does not ship or link libarchive.
 
 ## Midnight Commander compatibility host
 
@@ -299,8 +348,8 @@ device also takes files dropped on the archive window under Wayland; the
 [source inventory](docs/reference/smithay-clipboard.md) records the exact
 release and the changes.
 
-ArcForge also carries a local copy of accesskit_macos 0.27.2 from
-[upstream commit `f3026222`](https://github.com/AccessKit/accesskit/tree/f3026222559c7f5f46d8f25cb7404de68eb149f0/adapters/macos),
+ArcForge also carries a local copy of accesskit_macos 0.27.3 from
+[upstream commit `6d0a5fef`](https://github.com/AccessKit/accesskit/tree/6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8/adapters/macos),
 under the [MIT](vendor/accesskit_macos/LICENSE-MIT) or
 [Apache-2.0](vendor/accesskit_macos/LICENSE-APACHE) terms, with the
 [Chromium BSD terms](vendor/accesskit_macos/LICENSE.chromium) for the parts

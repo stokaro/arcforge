@@ -7,8 +7,8 @@ use arcforge_core::archive::{
     ArchiveCapability, ArchiveEdits, ArchivePassword, ArchiveSnapshot, ConflictChoice,
     EntryKind as CoreKind, ExtractionOptions, ExtractionPhase, ExtractionProgress,
     ExtractionSelection, ExtractionStatus, FilenamePolicy, IntegrityMode, NO_STAGED_FILES,
-    NewFolders, OpenProgress, OpenProgressSink, PasswordStatus, Placement, RenameTarget,
-    SaveTarget, TestOutcome as CoreOutcome, TestProgress, WorkPhase, WorkProgress,
+    NameChoice, NewFolders, OpenProgress, OpenProgressSink, PasswordStatus, Placement,
+    RenameTarget, SaveTarget, TestOutcome as CoreOutcome, TestProgress, WorkPhase, WorkProgress,
     WorkProgressSink, extract_archive_with, open_archive_with_progress, plan_rename,
     save_archive_with_progress, test_archive,
 };
@@ -178,11 +178,21 @@ pub struct ExtractOptions {
     pub into_existing: bool,
     /// What to do with a file whose path exists, in an existing folder.
     pub on_conflict: OnConflict,
+    /// Write an entry whose name the destination cannot use under a new name,
+    /// such as `a?.txt` on Windows. By default such a name fails the
+    /// extraction before anything is written.
+    pub change_names: bool,
     /// The entries to extract, with what they contain; all when `None`.
     pub entries: Option<Vec<EntryId>>,
 }
 
 impl ExtractOptions {
+    /// Set [`change_names`](Self::change_names).
+    pub fn changing_names(mut self) -> Self {
+        self.change_names = true;
+        self
+    }
+
     pub fn into_existing(mut self, on_conflict: OnConflict) -> Self {
         self.into_existing = true;
         self.on_conflict = on_conflict;
@@ -206,6 +216,9 @@ pub struct ExtractSummary {
     /// Outputs that were not written, such as files skipped because they
     /// existed.
     pub skipped: u64,
+    /// Entries written under a new name, with
+    /// [`ExtractOptions::change_names`].
+    pub changed_names: u64,
     /// Every written entry's data matched its checksum.
     pub verified: bool,
     pub warnings: Vec<String>,
@@ -454,6 +467,11 @@ impl Archive {
                 Placement::NewDirectory
             },
             files,
+            names: if options.change_names {
+                NameChoice::Change
+            } else {
+                NameChoice::Stop
+            },
             choices: BTreeMap::new(),
             ..ExtractionOptions::default()
         };
@@ -486,6 +504,7 @@ impl Archive {
                 links_created: report.links_created,
                 bytes_written: report.bytes_written,
                 skipped: report.skipped.len() as u64,
+                changed_names: report.changed_names.len() as u64,
                 verified: report.crc32_verified,
                 warnings: report.warnings,
             }),

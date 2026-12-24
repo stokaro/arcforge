@@ -336,10 +336,17 @@ impl ArchiveWorkspace {
             // request. Give each list a separate native response identity.
             self.extraction_conflict_serial = self.extraction_conflict_serial.wrapping_add(1);
             let conflicts = super::extract_into::Conflicts::new(preview);
-            self.status = match conflicts.rows.len() {
-                0 => "Nothing in the folder needs a choice now.".into(),
-                1 => "1 item already exists. Choose what to do with it.".into(),
-                count => format!("{count} items already exist. Choose what to do with each."),
+            self.status = match (conflicts.rows.len(), conflicts.name_count()) {
+                (0, _) => "Nothing in the folder needs a choice now.".into(),
+                (1, 0) => "1 item already exists. Choose what to do with it.".into(),
+                (count, 0) => {
+                    format!("{count} items already exist. Choose what to do with each.")
+                }
+                (1, _) => "1 item needs a new name. Check it before extracting.".into(),
+                (count, names) if count == names => {
+                    format!("{count} items need a new name. Check them before extracting.")
+                }
+                (count, _) => format!("{count} items need a choice before extracting."),
             };
             self.extraction.state = ExtractionState::Conflicts(Box::new(conflicts));
         }

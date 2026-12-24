@@ -665,7 +665,7 @@ Applies to: `moxcms@0.8.1`, `pic-scale@0.7.14`, `pxfm@0.1.30`.
 
 ## 4. Apache License 2.0 (Apache-2.0)
 
-Applies to: `arcforge-lzma-rust2@0.26.0+arcforge`, `lzma-rust2@0.27.0`, `sevenz-rust2@0.30.0`.
+Applies to: `arcforge-lzma-rust2@0.27.0+arcforge`, `lzma-rust2@0.27.0`, `sevenz-rust2@0.30.0`.
 
 ````text
                                  Apache License
@@ -6890,6 +6890,34 @@ SOFTWARE.
 
 ## 176. MIT License (MIT)
 
+Applies to: `arcforge-core@0.2.0-dev`.
+
+````text
+MIT License
+
+Copyright (c) 2025 Rickard L
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+````
+
+## 177. MIT License (MIT)
+
 Applies to: `naga-types@30.0.2`, `naga@30.0.2`, `wgpu-core-deps-apple@30.0.2`, `wgpu-core-deps-windows-linux-android@30.0.2`, `wgpu-core@30.0.2`, `wgpu-hal@30.0.2`, `wgpu-naga-bridge@30.0.2`, `wgpu-types@30.0.2`, `wgpu@30.0.2`.
 
 ````text
@@ -6916,7 +6944,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 177. MIT License (MIT)
+## 178. MIT License (MIT)
 
 Applies to: `arcforge-cli@0.2.0-dev`, `arcforge-core@0.2.0-dev`, `arcforge-platform-fs@0.2.0-dev`, `arcforge-quantum@0.2.0-dev`, `arcforge-sfx@0.2.0-dev`.
 
@@ -6944,9 +6972,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 178. MIT License (MIT)
+## 179. MIT License (MIT)
 
-Applies to: `accesskit@0.25.2`, `accesskit_atspi_common@0.21.1`, `accesskit_consumer@0.39.2`, `accesskit_ios@0.2.2`, `accesskit_unix@0.24.1`, `accesskit_windows@0.35.2`, `blake2s_simd@1.0.5`, `block2@0.5.1`, `block2@0.6.2`, `brotli-decompressor@5.0.3`, `brotli-decompressor@6.4.1`, `chrono@0.4.45`, `dispatch2@0.3.1`, `dispatch@0.2.0`, `dpi@0.1.2`, `ecolor@0.38.1`, `egui-wgpu@0.38.1`, `egui-winit@0.38.1`, `egui@0.38.1`, `egui_glow@0.38.1`, `egui_system_font_provider@0.38.1`, `emath@0.38.1`, `epaint@0.38.1`, `jni-macros@0.22.4`, `jni-sys-macros@0.4.1`, `jni@0.22.4`, `libm@0.2.16`, `ndk-context@0.1.1`, `ndk-sys@0.6.0+11769913`, `ndk@0.9.0`, `objc-sys@0.3.5`, `objc2-app-kit@0.2.2`, `objc2-app-kit@0.3.2`, `objc2-core-foundation@0.3.2`, `objc2-core-graphics@0.3.2`, `objc2-core-text@0.3.2`, `objc2-encode@4.1.0`, `objc2-foundation@0.2.2`, `objc2-foundation@0.3.2`, `objc2-image-io@0.3.2`, `objc2-metal@0.3.2`, `objc2-quartz-core@0.3.2`, `objc2-ui-kit@0.2.2`, `objc2-ui-kit@0.3.2`, `objc2-uniform-type-identifiers@0.3.2`, `objc2-user-notifications@0.3.2`, `objc2@0.5.3`, `objc2@0.6.5`, `profiling@1.0.18`, `r-efi@6.0.0`, `type-map@0.5.1`, `winapi-i686-pc-windows-gnu@0.4.0`, `winapi-x86_64-pc-windows-gnu@0.4.0`, `windows-collections@0.101.0`, `windows-collections@0.3.2`, `windows-core@0.101.0`, `windows-core@0.62.2`, `windows-future@0.101.0`, `windows-future@0.3.2`, `windows-implement@0.60.2`, `windows-interface@0.59.3`, `windows-link@0.101.0`, `windows-link@0.2.1`, `windows-numerics@0.3.1`, `windows-result@0.101.0`, `windows-result@0.4.1`, `windows-strings@0.101.0`, `windows-strings@0.5.1`, `windows-sys@0.52.0`, `windows-sys@0.59.0`, `windows-sys@0.61.2`, `windows-targets@0.52.6`, `windows-threading@0.101.0`, `windows-threading@0.2.1`, `windows@0.62.2`, `windows_aarch64_gnullvm@0.52.6`, `windows_aarch64_msvc@0.52.6`, `windows_i686_gnu@0.52.6`, `windows_i686_gnullvm@0.52.6`, `windows_i686_msvc@0.52.6`, `windows_x86_64_gnu@0.52.6`, `windows_x86_64_gnullvm@0.52.6`, `windows_x86_64_msvc@0.52.6`, `zune-inflate@0.2.54`.
+Applies to: `accesskit@0.25.2`, `accesskit_atspi_common@0.21.1`, `accesskit_consumer@0.39.3`, `accesskit_ios@0.2.2`, `accesskit_unix@0.24.1`, `accesskit_windows@0.35.2`, `blake2s_simd@1.0.5`, `block2@0.5.1`, `block2@0.6.2`, `brotli-decompressor@5.0.3`, `brotli-decompressor@6.4.1`, `chrono@0.4.45`, `dispatch2@0.3.1`, `dispatch@0.2.0`, `dpi@0.1.2`, `ecolor@0.38.1`, `egui-wgpu@0.38.1`, `egui-winit@0.38.1`, `egui@0.38.1`, `egui_glow@0.38.1`, `egui_system_font_provider@0.38.1`, `emath@0.38.1`, `epaint@0.38.1`, `jni-macros@0.22.4`, `jni-sys-macros@0.4.1`, `jni@0.22.4`, `libm@0.2.16`, `ndk-context@0.1.1`, `ndk-sys@0.6.0+11769913`, `ndk@0.9.0`, `objc-sys@0.3.5`, `objc2-app-kit@0.2.2`, `objc2-app-kit@0.3.2`, `objc2-core-foundation@0.3.2`, `objc2-core-graphics@0.3.2`, `objc2-core-text@0.3.2`, `objc2-encode@4.1.0`, `objc2-foundation@0.2.2`, `objc2-foundation@0.3.2`, `objc2-image-io@0.3.2`, `objc2-metal@0.3.2`, `objc2-quartz-core@0.3.2`, `objc2-ui-kit@0.2.2`, `objc2-ui-kit@0.3.2`, `objc2-uniform-type-identifiers@0.3.2`, `objc2-user-notifications@0.3.2`, `objc2@0.5.3`, `objc2@0.6.5`, `profiling@1.0.18`, `r-efi@6.0.0`, `type-map@0.5.1`, `winapi-i686-pc-windows-gnu@0.4.0`, `winapi-x86_64-pc-windows-gnu@0.4.0`, `windows-collections@0.101.0`, `windows-collections@0.3.2`, `windows-core@0.101.0`, `windows-core@0.62.2`, `windows-future@0.101.0`, `windows-future@0.3.2`, `windows-implement@0.60.2`, `windows-interface@0.59.3`, `windows-link@0.101.0`, `windows-link@0.2.1`, `windows-numerics@0.3.1`, `windows-result@0.101.0`, `windows-result@0.4.1`, `windows-strings@0.101.0`, `windows-strings@0.5.1`, `windows-sys@0.52.0`, `windows-sys@0.59.0`, `windows-sys@0.61.2`, `windows-targets@0.52.6`, `windows-threading@0.101.0`, `windows-threading@0.2.1`, `windows@0.62.2`, `windows_aarch64_gnullvm@0.52.6`, `windows_aarch64_msvc@0.52.6`, `windows_i686_gnu@0.52.6`, `windows_i686_gnullvm@0.52.6`, `windows_i686_msvc@0.52.6`, `windows_x86_64_gnu@0.52.6`, `windows_x86_64_gnullvm@0.52.6`, `windows_x86_64_msvc@0.52.6`, `zune-inflate@0.2.54`.
 
 Standard SPDX terms; original source notices are retained in the companion inventory.
 
@@ -6969,7 +6997,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTI
 USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-## 179. MIT License (MIT)
+## 180. MIT License (MIT)
 
 Applies to: `tokio@1.54.1`.
 
@@ -6997,7 +7025,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 180. MIT License (MIT)
+## 181. MIT License (MIT)
 
 Applies to: `simd-adler32@0.3.10`.
 
@@ -7025,7 +7053,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 181. MIT License (MIT)
+## 182. MIT License (MIT)
 
 Applies to: `zune-core@0.5.3`, `zune-core@0.5.4`, `zune-jpeg@0.5.15`, `zune-jpeg@0.5.16-rc4`.
 
@@ -7033,38 +7061,6 @@ Applies to: `zune-core@0.5.3`, `zune-core@0.5.4`, `zune-jpeg@0.5.15`, `zune-jpeg
 MIT License
 
 Copyright (c) zune-image developers
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-````
-
-## 182. MIT License (MIT)
-
-Applies to: `miniz_oxide@0.8.9`, `miniz_oxide@0.9.1`.
-
-````text
-MIT License
-
-Copyright 2013-2014 RAD Game Tools and Valve Software
-Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
-Copyright (c) 2017 Frommi
-Copyright (c) 2017-2024 oyvindln
-
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -7097,6 +7093,7 @@ Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
 Copyright (c) 2017 Frommi
 Copyright (c) 2017-2024 oyvindln
 
+
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
 in the Software without restriction, including without limitation the rights
@@ -7117,6 +7114,37 @@ SOFTWARE.
 ````
 
 ## 184. MIT License (MIT)
+
+Applies to: `miniz_oxide@0.8.9`, `miniz_oxide@0.9.1`.
+
+````text
+MIT License
+
+Copyright 2013-2014 RAD Game Tools and Valve Software
+Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
+Copyright (c) 2017 Frommi
+Copyright (c) 2017-2024 oyvindln
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+````
+
+## 185. MIT License (MIT)
 
 Applies to: `fdeflate@0.3.7`, `image-webp@0.2.4`, `image@0.25.10`.
 
@@ -7148,7 +7176,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 185. MIT License (MIT)
+## 186. MIT License (MIT)
 
 Applies to: `simdutf8@0.1.5`.
 
@@ -7174,7 +7202,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 186. MIT License (MIT)
+## 187. MIT License (MIT)
 
 Applies to: `android-activity@0.6.1`, `color@0.3.3`, `half@2.7.1`, `linebender_resource_handle@0.1.1`.
 
@@ -7200,7 +7228,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 187. MIT License (MIT)
+## 188. MIT License (MIT)
 
 Applies to: `unicode-script@0.5.9`.
 
@@ -7234,7 +7262,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 188. MIT License (MIT)
+## 189. MIT License (MIT)
 
 Applies to: `wayland-protocols-plasma@0.3.12`.
 
@@ -7262,7 +7290,7 @@ WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF
 OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-## 189. MIT License (MIT)
+## 190. MIT License (MIT)
 
 Applies to: `rustc-hash@2.1.3`.
 
@@ -7292,39 +7320,9 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 190. MIT License (MIT)
-
-Applies to: `accesskit_macos@0.27.2`, `adler2@2.0.1`, `ambient-authority@0.0.2`, `async-channel@2.5.0`, `async-executor@1.14.1`, `async-io@2.6.0`, `async-lock@3.5.0`, `async-process@2.5.0`, `async-signal@0.2.14`, `async-task@4.7.1`, `async-trait@0.1.92`, `atomic-waker@1.1.2`, `blocking@1.7.0`, `cap-fs-ext@4.0.3`, `cap-primitives@4.0.3`, `cap-std@4.0.3`, `concurrent-queue@2.5.0`, `endi@1.1.1`, `event-listener-strategy@0.5.4`, `event-listener@5.4.2`, `fastrand@2.5.0`, `fs-set-times@0.20.3`, `futures-lite@2.6.1`, `hermit-abi@0.5.3`, `io-extras@0.19.0`, `io-lifetimes@2.0.4`, `io-lifetimes@3.0.1`, `itoa@1.0.19`, `linux-raw-sys@0.12.1`, `linux-raw-sys@0.4.15`, `num_enum@0.7.6`, `num_enum_derive@0.7.6`, `once_cell@1.21.4`, `ordered-stream@0.2.0`, `parking@2.2.1`, `pin-project-internal@1.2.0`, `pin-project-lite@0.2.18`, `pin-project@1.2.0`, `piper@0.2.5`, `polling@3.11.0`, `portable-atomic-util@0.2.8`, `portable-atomic@1.15.0`, `proc-macro-crate@3.5.0`, `proc-macro2@1.0.107`, `quote@1.0.47`, `ref-cast-impl@1.0.27`, `ref-cast@1.0.27`, `rustc-hash@1.1.0`, `rustix-linux-procfs@0.1.1`, `rustix@0.38.44`, `rustix@1.1.6`, `rustversion@1.0.23`, `semver@1.0.28`, `send_wrapper@0.6.0`, `serde@1.0.229`, `serde_core@1.0.229`, `serde_derive@1.0.229`, `serde_json@1.0.154`, `serde_repr@0.1.21`, `simd_cesu8@1.2.0`, `smol_str@0.2.2`, `syn@2.0.119`, `syn@3.0.10`, `system-deps@7.0.8`, `system-deps@9.0.1`, `thiserror-impl@1.0.69`, `thiserror-impl@2.0.21`, `thiserror@1.0.69`, `thiserror@2.0.21`, `typed-path@0.13.0`, `unicode-ident@1.0.27`, `x11-dl@2.21.0`, `zbus-lockstep-macros@0.5.2`, `zbus-lockstep@0.5.2`, `zmij@1.0.23`, `zvariant_utils@4.2.0`.
-
-````text
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-````
-
 ## 191. MIT License (MIT)
 
-Applies to: `async-recursion@1.2.0`, `glow@0.17.0`.
+Applies to: `accesskit_macos@0.27.3`, `adler2@2.0.1`, `ambient-authority@0.0.2`, `async-channel@2.5.0`, `async-executor@1.14.1`, `async-io@2.6.0`, `async-lock@3.5.0`, `async-process@2.5.0`, `async-signal@0.2.14`, `async-task@4.7.1`, `async-trait@0.1.92`, `atomic-waker@1.1.2`, `blocking@1.7.0`, `cap-fs-ext@4.0.3`, `cap-primitives@4.0.3`, `cap-std@4.0.3`, `concurrent-queue@2.5.0`, `endi@1.1.1`, `event-listener-strategy@0.5.4`, `event-listener@5.4.2`, `fastrand@2.5.0`, `fs-set-times@0.20.3`, `futures-lite@2.6.1`, `hermit-abi@0.5.3`, `io-extras@0.19.0`, `io-lifetimes@2.0.4`, `io-lifetimes@3.0.1`, `itoa@1.0.19`, `linux-raw-sys@0.12.1`, `linux-raw-sys@0.4.15`, `num_enum@0.7.6`, `num_enum_derive@0.7.6`, `once_cell@1.21.4`, `ordered-stream@0.2.0`, `parking@2.2.1`, `pin-project-internal@1.2.0`, `pin-project-lite@0.2.18`, `pin-project@1.2.0`, `piper@0.2.5`, `polling@3.11.0`, `portable-atomic-util@0.2.8`, `portable-atomic@1.15.0`, `proc-macro-crate@3.5.0`, `proc-macro2@1.0.107`, `quote@1.0.47`, `ref-cast-impl@1.0.27`, `ref-cast@1.0.27`, `rustc-hash@1.1.0`, `rustix-linux-procfs@0.1.1`, `rustix@0.38.44`, `rustix@1.1.6`, `rustversion@1.0.23`, `semver@1.0.28`, `send_wrapper@0.6.0`, `serde@1.0.229`, `serde_core@1.0.229`, `serde_derive@1.0.229`, `serde_json@1.0.154`, `serde_repr@0.1.21`, `simd_cesu8@1.2.0`, `smol_str@0.2.2`, `syn@2.0.119`, `syn@3.0.10`, `system-deps@7.0.8`, `system-deps@9.0.1`, `thiserror-impl@1.0.69`, `thiserror-impl@2.0.21`, `thiserror@1.0.69`, `thiserror@2.0.21`, `typed-path@0.13.0`, `unicode-ident@1.0.27`, `x11-dl@2.21.0`, `zbus-lockstep-macros@0.5.2`, `zbus-lockstep@0.5.2`, `zmij@1.0.23`, `zvariant_utils@4.2.0`.
 
 ````text
 Permission is hereby granted, free of charge, to any
@@ -7354,6 +7352,36 @@ DEALINGS IN THE SOFTWARE.
 
 ## 192. MIT License (MIT)
 
+Applies to: `async-recursion@1.2.0`, `glow@0.17.0`.
+
+````text
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+````
+
+## 193. MIT License (MIT)
+
 Applies to: `winnow@0.7.15`, `winnow@1.0.5`.
 
 ````text
@@ -7377,7 +7405,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-## 193. MIT License (MIT)
+## 194. MIT License (MIT)
 
 Applies to: `raw-window-metal@1.1.0`, `siphasher@1.0.4`.
 
@@ -7401,7 +7429,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 194. MIT License (MIT)
+## 195. MIT License (MIT)
 
 Applies to: `cairo-rs@0.22.11`, `cairo-sys-rs@0.22.9`, `gdk-pixbuf-sys@0.22.9`, `gdk-pixbuf@0.22.11`, `gdk4-sys@0.11.5`, `gdk4-wayland-sys@0.11.5`, `gdk4-wayland@0.11.5`, `gdk4-x11-sys@0.11.5`, `gdk4-x11@0.11.5`, `gdk4@0.11.5`, `gio-sys@0.22.11`, `gio@0.22.11`, `glib-macros@0.22.11`, `glib-sys@0.22.11`, `glib@0.22.11`, `gobject-sys@0.22.9`, `graphene-rs@0.22.8`, `graphene-sys@0.22.9`, `gsk4-sys@0.11.5`, `gsk4@0.11.5`, `gtk4-macros@0.11.5`, `gtk4-sys@0.11.5`, `gtk4@0.11.5`, `libadwaita-sys@0.9.2`, `libadwaita@0.9.2`, `pango-sys@0.22.11`, `pango@0.22.9`.
 
@@ -7426,7 +7454,7 @@ SOFTWARE.
 
 ````
 
-## 195. MIT License (MIT)
+## 196. MIT License (MIT)
 
 Applies to: `tinyvec@1.13.3`.
 
@@ -7438,7 +7466,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-## 196. MIT License (MIT)
+## 197. MIT License (MIT)
 
 Applies to: `pulldown-cmark@0.13.6`.
 
@@ -7466,7 +7494,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-## 197. MIT License (MIT)
+## 198. MIT License (MIT)
 
 Applies to: `fancy-regex@0.16.2`.
 
@@ -7494,7 +7522,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-## 198. MIT License (MIT)
+## 199. MIT License (MIT)
 
 Applies to: `deflate64@0.1.10`.
 
@@ -7525,7 +7553,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 199. MIT License (MIT)
+## 200. MIT License (MIT)
 
 Applies to: `android_system_properties@0.1.7`.
 
@@ -7552,9 +7580,9 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-## 200. MIT License (MIT)
+## 201. MIT License (MIT)
 
-Applies to: `arcforge-core@0.2.0-dev`, `arcforge-zip@9.8.3+arcforge`, `tracing-core@0.1.36`.
+Applies to: `arcforge-core@0.2.0-dev`, `arcforge-zip@9.10.1+arcforge`, `tracing-core@0.1.36`.
 
 ````text
 The MIT License (MIT)
@@ -7580,7 +7608,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 201. MIT License (MIT)
+## 202. MIT License (MIT)
 
 Applies to: `typenum@1.20.1`.
 
@@ -7608,7 +7636,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 202. MIT License (MIT)
+## 203. MIT License (MIT)
 
 Applies to: `xml-rs@0.8.29`.
 
@@ -7636,7 +7664,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 203. MIT License (MIT)
+## 204. MIT License (MIT)
 
 Applies to: `phf@0.13.1`, `phf@0.14.0`, `phf_generator@0.13.1`, `phf_generator@0.14.0`, `phf_macros@0.13.1`, `phf_macros@0.14.0`, `phf_shared@0.13.1`, `phf_shared@0.14.0`.
 
@@ -7663,7 +7691,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-## 204. MIT License (MIT)
+## 205. MIT License (MIT)
 
 Applies to: `aho-corasick@1.1.5`, `byteorder-lite@0.1.0`, `jiff-core@1.0.2`, `jiff-tzdb-platform@1.0.0`, `jiff-tzdb@1.0.0`, `jiff@1.0.3`, `memchr@2.8.3`, `walkdir@2.5.1`.
 
@@ -7691,7 +7719,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-## 205. MIT License (MIT)
+## 206. MIT License (MIT)
 
 Applies to: `nix@0.32.0`.
 
@@ -7719,7 +7747,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-## 206. MIT License (MIT)
+## 207. MIT License (MIT)
 
 Applies to: `strsim@0.11.1`.
 
@@ -7749,7 +7777,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 207. MIT License (MIT)
+## 208. MIT License (MIT)
 
 Applies to: `twox-hash@2.1.5`.
 
@@ -7777,7 +7805,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 208. MIT License (MIT)
+## 209. MIT License (MIT)
 
 Applies to: `combine@4.6.9`.
 
@@ -7806,7 +7834,7 @@ THE SOFTWARE.
 
 ````
 
-## 209. MIT License (MIT)
+## 210. MIT License (MIT)
 
 Applies to: `shlex@2.0.1`.
 
@@ -7834,7 +7862,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-## 210. MIT License (MIT)
+## 211. MIT License (MIT)
 
 Applies to: `gif@0.14.2`.
 
@@ -7862,7 +7890,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 211. MIT License (MIT)
+## 212. MIT License (MIT)
 
 Applies to: `orbclient@0.3.55`.
 
@@ -7890,7 +7918,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 212. MIT License (MIT)
+## 213. MIT License (MIT)
 
 Applies to: `bit_field@0.10.4`.
 
@@ -7918,7 +7946,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 213. MIT License (MIT)
+## 214. MIT License (MIT)
 
 Applies to: `color_quant@1.1.0`.
 
@@ -7946,7 +7974,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 214. MIT License (MIT)
+## 215. MIT License (MIT)
 
 Applies to: `same-file@1.0.6`, `winapi-util@0.1.11`.
 
@@ -7974,7 +8002,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-## 215. MIT License (MIT)
+## 216. MIT License (MIT)
 
 Applies to: `redox_users@0.5.3`.
 
@@ -8003,7 +8031,7 @@ SOFTWARE.
 
 ````
 
-## 216. MIT License (MIT)
+## 217. MIT License (MIT)
 
 Applies to: `roxmltree@0.21.2`.
 
@@ -8031,7 +8059,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 217. MIT License (MIT)
+## 218. MIT License (MIT)
 
 Applies to: `guillotiere@0.7.0`.
 
@@ -8058,7 +8086,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-## 218. MIT License (MIT)
+## 219. MIT License (MIT)
 
 Applies to: `crossbeam-deque@0.8.8`, `crossbeam-epoch@0.9.21`, `crossbeam-utils@0.8.23`.
 
@@ -8092,7 +8120,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-## 219. MIT License (MIT)
+## 220. MIT License (MIT)
 
 Applies to: `lz4_flex@0.14.2`.
 
@@ -8119,7 +8147,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-## 220. MIT License (MIT)
+## 221. MIT License (MIT)
 
 Applies to: `async-broadcast@0.7.2`.
 
@@ -8147,7 +8175,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 221. MIT License (MIT)
+## 222. MIT License (MIT)
 
 Applies to: `xkbcommon-dl@0.4.2`.
 
@@ -8175,7 +8203,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 222. MIT License (MIT)
+## 223. MIT License (MIT)
 
 Applies to: `harfrust@0.15.0`.
 
@@ -8204,7 +8232,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 223. MIT License (MIT)
+## 224. MIT License (MIT)
 
 Applies to: `weezl@0.1.12`.
 
@@ -8233,7 +8261,7 @@ SOFTWARE.
 
 ````
 
-## 224. MIT License (MIT)
+## 225. MIT License (MIT)
 
 Applies to: `crunchy@0.2.4`.
 
@@ -8261,7 +8289,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 225. MIT License (MIT)
+## 226. MIT License (MIT)
 
 Applies to: `yeslogic-fontconfig-sys@6.0.2`.
 
@@ -8293,7 +8321,7 @@ SOFTWARE.
 
 ````
 
-## 226. MIT License (MIT)
+## 227. MIT License (MIT)
 
 Applies to: `os_pipe@1.2.3`.
 
@@ -8319,7 +8347,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-## 227. MIT License (MIT)
+## 228. MIT License (MIT)
 
 Applies to: `fuser@0.21.0`.
 
@@ -8349,7 +8377,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-## 228. MIT License (MIT)
+## 229. MIT License (MIT)
 
 Applies to: `open@5.4.5`.
 
@@ -8381,7 +8409,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-## 229. MIT License (MIT)
+## 230. MIT License (MIT)
 
 Applies to: `version_check@0.9.5`.
 
@@ -8407,7 +8435,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-## 230. MIT License (MIT)
+## 231. MIT License (MIT)
 
 Applies to: `bincode@1.3.3`.
 
@@ -8435,7 +8463,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 231. MIT License (MIT)
+## 232. MIT License (MIT)
 
 Applies to: `generic-array@0.14.7`.
 
@@ -8463,7 +8491,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 232. MIT License (MIT)
+## 233. MIT License (MIT)
 
 Applies to: `quick-xml@0.41.0`.
 
@@ -8493,7 +8521,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-## 233. MIT License (MIT)
+## 234. MIT License (MIT)
 
 Applies to: `arcforge-core@0.2.0-dev`.
 
@@ -8528,7 +8556,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## 234. MIT No Attribution (MIT-0)
+## 235. MIT No Attribution (MIT-0)
 
 Applies to: `ppmd-rust@1.5.0`.
 
@@ -8551,7 +8579,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-## 235. Mozilla Public License 2.0 (MPL-2.0)
+## 236. Mozilla Public License 2.0 (MPL-2.0)
 
 Applies to: `cbindgen@0.29.4`.
 
@@ -8931,7 +8959,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 ````
 
-## 236. Mozilla Public License 2.0 (MPL-2.0)
+## 237. Mozilla Public License 2.0 (MPL-2.0)
 
 Applies to: `option-ext@0.2.0`.
 
@@ -9311,7 +9339,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 ````
 
-## 237. SIL Open Font License 1.1 (OFL-1.1)
+## 238. SIL Open Font License 1.1 (OFL-1.1)
 
 Applies to: `epaint_default_fonts@0.38.1`.
 
@@ -9410,7 +9438,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ````
 
-## 238. Ubuntu Font Licence v1.0 (Ubuntu-font-1.0)
+## 239. Ubuntu Font Licence v1.0 (Ubuntu-font-1.0)
 
 Applies to: `epaint_default_fonts@0.38.1`.
 
@@ -9513,7 +9541,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM OTHER
 DEALINGS IN THE FONT SOFTWARE.
 ````
 
-## 239. Unicode License v3 (Unicode-3.0)
+## 240. Unicode License v3 (Unicode-3.0)
 
 Applies to: `unicode-ident@1.0.27`, `unicode-normalization@0.1.26`.
 
@@ -9559,7 +9587,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ````
 
-## 240. Unicode License v3 (Unicode-3.0)
+## 241. Unicode License v3 (Unicode-3.0)
 
 Applies to: `unicode-properties@0.1.5`.
 
@@ -9605,7 +9633,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ````
 
-## 241. Unicode License v3 (Unicode-3.0)
+## 242. Unicode License v3 (Unicode-3.0)
 
 Applies to: `yoke-derive@0.8.4`, `yoke@0.8.4`, `zerofrom-derive@0.1.8`, `zerofrom@0.1.8`.
 
@@ -9658,7 +9686,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 ````
 
-## 242. zlib License (Zlib)
+## 243. zlib License (Zlib)
 
 Applies to: `zlib-rs@0.6.9`.
 
@@ -9684,7 +9712,7 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ````
 
-## 243. zlib License (Zlib)
+## 244. zlib License (Zlib)
 
 Applies to: `slotmap@1.1.1`.
 
@@ -9710,7 +9738,7 @@ the following restrictions:
  3. This notice may not be removed or altered from any source distribution.
 ````
 
-## 244. zlib License (Zlib)
+## 245. zlib License (Zlib)
 
 Applies to: `foldhash@0.1.5`, `foldhash@0.2.0`.
 
@@ -9736,7 +9764,7 @@ the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ````
 
-## 245. bzip2 and libbzip2 License v1.0.6 (bzip2-1.0.6)
+## 246. bzip2 and libbzip2 License v1.0.6 (bzip2-1.0.6)
 
 Applies to: `libbz2-rs-sys@0.2.7`.
 

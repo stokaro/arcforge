@@ -393,7 +393,9 @@ fn a_moved_new_folder_path_is_checked_again() {
     if cfg!(windows) {
         let error = moved.unwrap_err();
         assert!(
-            error.to_string().contains("reserved device name"),
+            error
+                .to_string()
+                .contains("does not allow the name \"aux\""),
             "{error}"
         );
     } else {

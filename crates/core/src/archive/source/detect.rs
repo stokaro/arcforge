@@ -120,14 +120,14 @@ impl Interpretation {
         self.offset != 0 || matches!(self.route, Route::AfterProgram { .. })
     }
 
-    /// A short phrase for menus and alerts: "ZIP archive after the
-    /// program".
     /// The format family the ID starts with: the part before the first `-`
     /// or `@`, such as `tar` for `tar-pax@0` and `zip` for `zip@4096`.
     pub fn family(&self) -> &str {
         self.id.split(['-', '@']).next().unwrap_or(self.id.as_str())
     }
 
+    /// A short phrase for menus and alerts: "ZIP archive after the
+    /// program".
     pub fn description(&self) -> String {
         self.described_as(&self.label)
     }

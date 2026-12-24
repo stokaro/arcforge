@@ -58,7 +58,7 @@ Source: <https://github.com/AccessKit/accesskit/blob/f3026222559c7f5f46d8f25cb74
 
 [Full notice](#notice-6ae314acf8e015716cdfbed46fdc6ded0a599411b8b98cd61c87f9940f85ffc7).
 
-## accesskit_consumer@0.39.2
+## accesskit_consumer@0.39.3
 
 Declared license: `MIT OR Apache-2.0`.
 
@@ -68,7 +68,7 @@ Manifest authors (not a substituted copyright notice): The AccessKit contributor
 
 ### Pinned upstream notice
 
-Source: <https://github.com/AccessKit/accesskit/blob/f3026222559c7f5f46d8f25cb7404de68eb149f0/LICENSE-MIT>.
+Source: <https://github.com/AccessKit/accesskit/blob/6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8/LICENSE-MIT>.
 
 [Full notice](#notice-6ae314acf8e015716cdfbed46fdc6ded0a599411b8b98cd61c87f9940f85ffc7).
 
@@ -86,7 +86,7 @@ Source: <https://github.com/AccessKit/accesskit/blob/f3026222559c7f5f46d8f25cb74
 
 [Full notice](#notice-6ae314acf8e015716cdfbed46fdc6ded0a599411b8b98cd61c87f9940f85ffc7).
 
-## accesskit_macos@0.27.2
+## accesskit_macos@0.27.3
 
 Declared license: `MIT OR Apache-2.0`.
 
@@ -114,7 +114,7 @@ SHA-256: `845022e0c1db1abb41a6ba4cd3c4b674ec290f3359d9d3c78ae558d4c0ed9308`.
 
 ### Pinned upstream notice
 
-Source: <https://github.com/AccessKit/accesskit/blob/f3026222559c7f5f46d8f25cb7404de68eb149f0/LICENSE-MIT>.
+Source: <https://github.com/AccessKit/accesskit/blob/6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8/LICENSE-MIT>.
 
 [Full notice](#notice-6ae314acf8e015716cdfbed46fdc6ded0a599411b8b98cd61c87f9940f85ffc7).
 
@@ -480,7 +480,7 @@ SHA-256: `2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739`.
 
 [Full notice](#notice-2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739).
 
-## arcforge-lzma-rust2@0.26.0+arcforge
+## arcforge-lzma-rust2@0.27.0+arcforge
 
 Declared license: `Apache-2.0`.
 
@@ -546,7 +546,7 @@ SHA-256: `2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739`.
 
 [Full notice](#notice-2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739).
 
-## arcforge-zip@9.8.3+arcforge
+## arcforge-zip@9.10.1+arcforge
 
 Declared license: `MIT`.
 

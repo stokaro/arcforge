@@ -21,22 +21,25 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 
 | Provider | Version | Route | Distribution | Dependencies | Targets | Entry point |
 | --- | --- | --- | --- | --- | --- | --- |
-| `zip-rs` | 9.8.2 | native Rust | bundled | `arcforge-zip 9.8.3+arcforge` (aes-crypto, deflate-flate2-zlib-rs, deflate-miniz-oxide), `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `miniz_oxide 0.9.1` (with-alloc), `crc32fast 1.5.6`, `deflate64 0.1.10`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `arcforge-lzma-rust2 0.26.0+arcforge` (std, xz), `ruzstd 0.9.1` (std, hash), `ppmd-rust 1.5.0`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `pbkdf2 0.13.0`, `getrandom 0.4.3` (std) | all six release targets | registered: opening a file whose first bytes are a ZIP signature |
+| `zip-rs` | 9.10.1 | native Rust | bundled | `arcforge-zip 9.10.1+arcforge` (aes-crypto, deflate-flate2-zlib-rs, deflate-miniz-oxide), `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `miniz_oxide 0.9.1` (with-alloc), `crc32fast 1.5.6`, `deflate64 0.1.10`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz), `ruzstd 0.9.1` (std, hash), `ppmd-rust 1.5.0`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `pbkdf2 0.13.0`, `getrandom 0.4.3` (std) | all six release targets | registered: opening a file whose first bytes are a ZIP signature |
 | `zip-scan` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9` | all six release targets | explicit: Scan for Entries on a ZIP whose directory is missing or damaged |
-| `stream-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `miniz_oxide 0.9.1` (with-alloc), `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `arcforge-lzma-rust2 0.26.0+arcforge` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `zstd-codec 0.10.2` (std), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: a stream signature, a .br, .zz or .lzma name when no signature matches, or explicit selection of raw Deflate or raw LZMA2 |
-| `tar-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `miniz_oxide 0.9.1` (with-alloc), `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `arcforge-lzma-rust2 0.26.0+arcforge` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `zstd-codec 0.10.2` (std), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: opening a file whose first 512 bytes are a TAR header with a valid checksum, or a compressed stream whose first 512 decoded bytes are |
+| `stream-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `miniz_oxide 0.9.1` (with-alloc), `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `arcforge-lzma-rust2 0.27.0+arcforge` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `zstd-codec 0.10.2` (std), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: a stream signature, a .br, .zz or .lzma name when no signature matches, or explicit selection of raw Deflate or raw LZMA2 |
+| `tar-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `miniz_oxide 0.9.1` (with-alloc), `crc32fast 1.5.6`, `bzip2 0.6.1` (default), `libbz2-rs-sys 0.2.7`, `arcforge-lzma-rust2 0.27.0+arcforge` (std, encoder, lzip, xz), `ruzstd 0.9.1` (std, hash), `zstd-codec 0.10.2` (std), `twox-hash 2.1.5`, `brotli 9.1.3` (std), `brotli-decompressor 6.4.1` | all six release targets | registered: opening a file whose first 512 bytes are a TAR header with a valid checksum, or a compressed stream whose first 512 decoded bytes are |
 | `container-rs` | 0.2.0-dev | native Rust | bundled | `ferrosys-lzfse 0.9.0`, `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9`, `sha3 0.10.8` | all six release targets | registered: opening a file that starts with an ar, Apple Archive or XAR signature or a valid CPIO header, or a compressed stream whose decoded start is a CPIO header |
 | `package-rs` | 0.2.0-dev | native Rust | bundled | `ferrosys-lzfse 0.9.0`, `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9`, `sha3 0.10.8` | all six release targets | registered: opening a file that starts with the RPM signature or an old DEB's version line, an ar archive whose first member is debian-binary, or a XAR whose table of contents names PackageInfo or Distribution |
 | `cab-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `lzxd 0.2.7` | all six release targets | registered: opening a file that starts with MSCF and four zero bytes |
 | `wim-rs` | 0.2.0-dev | native Rust | bundled | `sha1 0.11.0`, `quick-xml 0.41.0` | all six release targets | registered: opening a file whose first bytes are the MSWIM signature |
 | `disk-images-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6` | all six release targets | registered: checked disk signatures and an explicit raw disk view |
-| `object-views-rs` | 0.2.0-dev | native Rust | bundled | `arcforge-lzma-rust2 0.26.0+arcforge` (std, xz) | all six release targets | registered: object headers, game resource directories, Intel HEX lines and UEFI file or volume headers, or explicit PDF attachments |
+| `object-views-rs` | 0.2.0-dev | native Rust | bundled | `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz) | all six release targets | registered: object headers, game resource directories, Intel HEX lines and UEFI file or volume headers, or explicit PDF attachments |
 | `mail-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `encoding_rs 0.8.44`, `jiff 1.0.3` | all six release targets | registered: a mail header block, a mailbox From line, the TNEF signature, or a .eml, .mht or .mbox name |
 | `mac-files-rs` | 0.2.0-dev | native Rust | bundled | `jiff 1.0.3` | all six release targets | registered: the BinHex line, the AppleSingle or AppleDouble signature, a MacBinary header, or a .hqx name |
+| `stuffit-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `crc32fast 1.5.6`, `jiff 1.0.3` | all six release targets | registered: the signatures of StuffIt 1.5 to 4.5 and of StuffIt 5 to 7 at the start of the supplied file or archive entry |
 | `compound-rs` | 0.2.0-dev | native Rust | bundled | none | all six release targets | registered: the eight-byte compound file signature and a checked sector layout |
 | `rars` | 0.13.3+arcforge | native Rust | bundled | `arcforge-rars 0.13.3+arcforge` (default), `crc32fast 1.5.6`, `blake2s_simd 1.0.5`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `sha2 0.11.3`, `chardetng 1.0.0`, `encoding_rs 0.8.44`, `rayon 1.12.0` | all six release targets | registered: opening a file whose first bytes are a RAR signature, or a program with a RAR archive in its first 8 MiB that no other provider claims |
-| `sevenz-rust2` | 0.30.0 | native Rust | bundled | `sevenz-rust2 0.30.0` (compress, aes256), `lzma-rust2 0.27.0` (std, optimization), `arcforge-lzma-rust2 0.26.0+arcforge` (std, encoder, lzip, xz), `crc32fast 1.5.6` | all six release targets | registered: opening a file whose first bytes are the 7z signature |
-| `lha-rs` | 0.2.0-dev | native Rust | bundled | `delharc 0.8.0` (std, no-unsafe-assertions) | all six release targets | registered: LHA and LZH member headers at the start of the supplied file or archive entry |
+| `sevenz-rust2` | 0.30.0 | native Rust | bundled | `sevenz-rust2 0.30.0` (compress, aes256), `lzma-rust2 0.27.0` (std, optimization), `arcforge-lzma-rust2 0.27.0+arcforge` (std, encoder, lzip, xz), `crc32fast 1.5.6` | all six release targets | registered: opening a file whose first bytes are the 7z signature |
+| `lha-rs` | 0.2.0-dev | native Rust | bundled | `delharc 0.8.0` (std, no-unsafe-assertions, lh1, lhx, lz, pm, extend) | all six release targets | registered: LHA, LArc and PMarc member headers at the start of the supplied file or archive entry |
+| `arj-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6` | all six release targets | registered: an ARJ main header with the right size and CRC-32 at the start of the supplied file or archive entry |
+| `chm-rs` | 0.2.0-dev | native Rust | bundled | `lzxd 0.2.7` | all six release targets | registered: the ITSF signature and a version number at the start of the supplied file or archive entry |
 
 ## Shipped formats
 
@@ -987,14 +990,14 @@ Epic #6 row: WIM/split WIM/ESD/solid variants; Numbered raw byte splits/native Z
 
 ### LHA archive (`lha`)
 
-Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `lha-rs`. LHA and LZH use the bundled [in-process reader](decisions/archive-helpers.md). ARJ is a separate pending record.
+Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `lha-rs`. Archives of LHA, LArc, PMarc, LHARK and MacLHA. Methods `-lh2-`, `-lh3-` and unknown ones are named and not read. Self-extracting programs are not read. See [LHA archives](lha.md).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
-| detect | partial |  | Member headers at the start of the file, levels 0 through 3. Self-extracting programs are not recognized. |
-| list | partial |  | LHA and LZH, read in process without a temporary copy. MS-DOS and Windows names default to code page 932. Other names use their original bytes. |
-| metadata | partial |  | Original names and sizes, compression method, header level, CRC-16, timestamps, Unix modes, numeric user and group IDs, and link targets when present. |
-| read_stream | partial |  | Read, preview and hash one member at a time. Check its decoded length and CRC-16 before reporting success. |
+| detect | partial |  | Member headers of LHA, LArc and PMarc at the start of the file, levels 0 through 3. PMarc and unknown methods need a matching header checksum. Self-extracting programs are not recognized. |
+| list | partial |  | LHA, LZH, LZS and PMA, read in process without a temporary copy. MS-DOS and Windows names default to code page 932, Mac names to that or Mac Roman. Other names are read as UTF-8, or else as code page 437 until another encoding is chosen. A file of MacLHA is its data fork, with a `._` item for the rest. |
+| metadata | partial |  | Original names and sizes, compression method, header level, CRC-16, comments, timestamps, Unix modes, numeric user and group IDs, link targets and Finder information when present. |
+| read_stream | partial |  | Read, preview and hash one member at a time. Check its decoded length and CRC-16 before reporting success. A file whose method is not read is listed, and the others stay usable. |
 | raw_extract | partial |  | Files, folders and symbolic links through the shared placement, link and collision policy. |
 | transformed_export | unsupported |  | LHA stores each member's bytes; there is no other representation to export. |
 | test | partial |  | Read each selected member again and verify its decoded length and CRC-16. |
@@ -1008,15 +1011,90 @@ Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `lha-rs`. LHA and LZH use the bundle
 | header_encryption | unsupported |  | LHA has no encryption. |
 | solid_streams | unsupported |  | Each member is compressed on its own. |
 | volumes | unsupported |  | A single file. |
-| comments | unsupported |  | Comments in LHA headers are not displayed. |
-| metadata_preservation | partial |  | Modification times and safe permissions can be restored, as for TAR. Owners are shown and never applied. |
+| comments | unsupported |  | The comment of a file is shown in the inspector, in the encoding of its name. It cannot be edited. LHA has no comment for the archive. |
+| metadata_preservation | partial |  | Modification times and safe permissions can be restored, as for TAR. Owners are shown and never applied. On macOS, extraction gives a file of MacLHA its resource fork and Finder information; elsewhere they can be kept as a ._name file. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
 | lh0 | partial | unsupported |  | Stored. |
+| lh1 | partial | unsupported |  | LZHUF with adaptive codes and a 4 KiB window, decoded by delharc. |
+| lh4 | partial | unsupported |  | LZHUFF with a 4 KiB window, decoded by delharc. |
 | lh5 | partial | unsupported |  | LZHUFF with an 8 KiB window, decoded by delharc. |
 | lh6 | partial | unsupported |  | LZHUFF with a 32 KiB window, decoded by delharc. |
 | lh7 | partial | unsupported |  | LZHUFF with a 64 KiB window, decoded by delharc. |
+| lhx | partial | unsupported |  | LZHUFF with a 512 KiB window, decoded by delharc. |
+| lhark | partial | unsupported |  | LHARK's own method, which its files call -lh7-, decoded by ArcForge. The CRC-16 decides which of the two a file has. |
+| lzs | partial | unsupported |  | Early LArc, with a 2 KiB window, decoded by delharc. |
+| larc-lz4 | partial | unsupported |  | -lz4- of LArc, stored. This is not the LZ4 of other formats. |
+| lz5 | partial | unsupported |  | LArc 3, with a 4 KiB window, decoded by delharc. |
+| pm0 | partial | unsupported |  | PMarc, stored. |
+| pm1 | partial | unsupported |  | PMarc 1, with a 16 KiB window, decoded by delharc. |
+| pm2 | partial | unsupported |  | PMarc 2, with an 8 KiB window, decoded by delharc. |
+
+### ARJ (`arj`)
+
+Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `arj-rs`. Archives in one file. Encrypted files, volumes, chapters and self-extracting programs are listed as open work in the [research](research/legacy-archives.md). See [ARJ archives](arj.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | A main header at the start of the file whose size and CRC-32 are right. Self-extracting programs are not recognized. |
+| list | partial |  | Files and folders from their headers, each compared with its CRC-32. Names have no recorded encoding, so the user can choose one. A list that ends at damage says so. The files of all chapters are in one list. |
+| metadata | partial |  | Sizes, methods, CRC-32, times, DOS attributes or Unix permissions, the host system, the version of ARJ and the comments. Extended headers are counted and not read. |
+| read_stream | partial |  | Methods 0 to 4, one file at a time, each compared with its size and CRC-32. A text file keeps its line ends as stored. |
+| raw_extract | partial |  | Files and folders through the shared placement and collision policy. A file that is not read is left out and reported. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
+| test | partial |  | Read each selected file and compare its size and CRC-32. An archive cut off or damaged after its last listed file is reported as damaged. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | A garbled (encrypted) file is listed and refused by name. The other files of the archive are read. |
+| header_encryption | unsupported |  | ARJ headers are never encrypted. |
+| solid_streams | unsupported |  | Each file is compressed on its own. |
+| volumes | unsupported |  | An archive in volumes (.arj, .a01) is refused by name, from any of its files. |
+| comments | unsupported |  | The comments of the archive and of its files are shown, as text when they are ASCII or UTF-8 and as bytes otherwise. They cannot be edited. |
+| metadata_preservation | partial |  | Modification times and safe permissions from Unix programs can be restored, as for TAR. DOS times have no time zone and are shown. DOS attributes are shown. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Method 0. |
+| arj1 | partial | unsupported |  | Method 1, Huffman codes. |
+| arj2 | partial | unsupported |  | Method 2, Huffman codes. |
+| arj3 | partial | unsupported |  | Method 3, Huffman codes. |
+| arj4 | partial | unsupported |  | Method 4, without Huffman codes. |
+
+### Compiled HTML Help (`chm`)
+
+Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `chm-rs`. Read-only. The table of contents, the index and links between pages are not used. HXS is another container with its own record. See [CHM help files](chm.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The ITSF signature and a version number at the start. Versions 2 and 3 are read; another version is refused by name. |
+| list | partial |  | Pages, pictures and other files in folders, with UTF-8 names. The streams of the help viewer are counted and not listed. |
+| metadata | partial |  | Sizes, the title, the first page, the program that wrote the file and its language. The format has no dates, permissions or comments. |
+| read_stream | partial |  | Stored and LZX files. A compressed file is read from the last point in front of it where the decoder starts anew. |
+| raw_extract | partial |  | Files and folders through the shared placement and collision policy. A file that is not read is left out and reported. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
+| test | partial |  | Decode each selected file. The format has no checksum, and the report says so. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | partial |  | All compressed files share one LZX stream, which starts anew at fixed points. Damage affects the files up to the next one. |
+| volumes | unsupported |  | A help file is one file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data, which is all that the format has. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Section 0. |
+| lzx | partial | unsupported |  | Section 1, one LZX stream with a reset table. |
 
 ### Windows program resources (`pe`)
 
@@ -2492,14 +2570,48 @@ Epic #6 row: SIT/SITX/HQX/MacBinary/AppleDouble/resource forks. Provider: `mac-f
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | The metadata as stored. |
 
+### StuffIt archive (`stuffit`)
+
+Epic #6 row: SIT/SITX/HQX/MacBinary/AppleDouble/resource forks. Provider: `stuffit-rs`. StuffIt 1.5 to 4.5 and StuffIt 5 to 7, on their own, in an envelope such as BinHex, or in another archive. Methods 5, 6 and 8, passwords, segments and self-extracting programs are not read. See [StuffIt archives](stuffit.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | Both signatures of StuffIt 1.5 to 4.5, or the text at the start of StuffIt 5 to 7. Self-extracting programs are not recognized. |
+| list | partial |  | Files and folders, and a ._name item for a resource fork or Finder information. Where a header is damaged, the items before it are listed with a warning. |
+| metadata | partial |  | Type, creator, Finder flags, dates, the method and CRC-16 of the data fork, and the comment of a file in StuffIt 5. |
+| read_stream | partial |  | Read each fork on its own. A fork that is encrypted or in another method is named with the reason, and the others stay readable. |
+| raw_extract | partial |  | Write the data forks. The resource forks and the Finder information follow the choice for macOS metadata. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
+| test | partial |  | Read both forks of every file and check their CRC-16, or the CRC-32 that Arsenic has in its data. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | Encrypted forks are listed and named as encrypted. ArcForge does not take a password for them. |
+| header_encryption | unsupported |  | StuffIt does not encrypt its headers. |
+| solid_streams | unsupported |  | Each fork is compressed on its own. |
+| volumes | unsupported |  | The segments of StuffIt are not joined. |
+| comments | unsupported |  | The comment of a file is shown in the inspector. It cannot be edited. Where an archive comment would be is not known. |
+| metadata_preservation | partial |  | On macOS, extraction gives a file its resource fork and Finder information. Elsewhere they can be kept as a ._name file. The dates are shown, not written. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Method 0. |
+| RLE90 | partial | unsupported |  | Method 1. Not checked with a file that StuffIt wrote. |
+| LZW | partial | unsupported |  | Method 2. Not checked with a file that StuffIt wrote. |
+| Huffman | partial | unsupported |  | Method 3. Not checked with a file that StuffIt wrote. |
+| LZ+Huffman | partial | unsupported |  | Method 13. |
+| Deflate | partial | unsupported |  | Method 14. Not checked with a file that StuffIt wrote. |
+| Arsenic | partial | unsupported |  | Method 15, in blocks of up to 16 MiB. |
+
 ## Pending formats
 
 Each row is planned for every operation; the linked issues own the work and the boundary says what a future provider must not assume.
 
 | Format | Epic #6 row | Aliases | Issues | Boundary |
 | --- | --- | --- | --- | --- |
-| ARJ (`arj`) | LHA/LZH/ARJ/CHM/HXS | arj | #6 | Methods 0 to 4 were read in a prototype. Passwords, GOST encryption and volumes are separate work. See [old archives and classic Mac files](research/legacy-archives.md). |
-| Compiled HTML Help (`chm`) | LHA/LZH/ARJ/CHM/HXS |  | #6 | Read in a prototype. HXS is another container. See [old archives and classic Mac files](research/legacy-archives.md). |
 | Microsoft Help 2 (`hxs`) | LHA/LZH/ARJ/CHM/HXS |  | #6 | No sample with a clear license was found, so nothing was read. See [old archives and classic Mac files](research/legacy-archives.md). |
 | InstallShield (`installshield`) | InstallShield CAB/HDR/old .Z/EXE wrappers | hdr, inx | #6 | Cabinet sets that start with ISc(, the .Z archive of InstallShield 3 (not Unix compress) and five launcher layouts were read in a prototype, without a helper program. A compiled setup script cannot be turned back into its source. See [installers](research/installers.md). |
 | Wise installer (`wise`) | Wise/Setup Factory/CreateInstall/Gentee/VISE |  | #6 | The form with a ZIP payload was read in a prototype, with the installed paths. The raw Deflate form has no sample with clear terms. See [installers](research/installers.md). |
@@ -2529,7 +2641,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | Unity bundles (`unity`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity | unity3d | #6 | UnityFS 6 to 9, UnityRaw, UnityWeb and UnityWebData were read in a prototype, as raw files. Serialized files and converted textures, sounds and meshes are separate work. See [game engine archives](research/game-archives.md). |
 | Zanzarah PAK (`zanzarah`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity |  | #6 | Read in a prototype, on generated files only. See [game engine archives](research/game-archives.md). |
 | Wolf RPG archive (`wolfrpg`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity | wolf | #6 | The key is in the game's engine, and no free sample was found. See [game engine archives](research/game-archives.md). |
-| StuffIt and StuffIt 5 (`stuffit`) | SIT/SITX/HQX/MacBinary/AppleDouble/resource forks | sit | #6 | Methods 0, 13 and 15 were read in a prototype with both forks; methods 1, 2 and 3 have no sample. See [old archives and classic Mac files](research/legacy-archives.md). |
 | StuffIt X (`stuffit-x`) | SIT/SITX/HQX/MacBinary/AppleDouble/resource forks | sitx | #6 | No open program that was tried reads the archives made on a Mac. See [old archives and classic Mac files](research/legacy-archives.md). |
 | ACE (`ace`) | ACE/classic ARC/HA |  | #6 | Read for comparison, with a crate that stays out of the product. Volumes, passwords and self-extracting files are separate work. See [old archives and classic Mac files](research/legacy-archives.md). |
 | Classic ARC (`arc`) | ACE/classic ARC/HA |  | #6 | Not FreeArc, which also uses .arc. Methods 2, 3, 4, 8 and 9 were read for comparison, with a crate that stays out of the product. See [old archives and classic Mac files](research/legacy-archives.md). |
@@ -2546,4 +2657,4 @@ Extensions of the system file browser that show an archive's hierarchy in its pr
 | Host | Status | Source | Targets | Formats | Issues | Boundary |
 | --- | --- | --- | --- | --- | --- | --- |
 | Quick Look extension (`quicklook`) | partial | path | x86_64-apple-darwin, aarch64-apple-darwin | zip, 7z, tar-ustar, gzip, zlib, bzip2, xz, lzma-alone, zstd, brotli, lzip, compress, rar, cpio, xar, deb, rpm, pkg, lha |  | Read only, in the extension's sandbox: the previewed file alone is readable, so the other volumes of a multi-volume archive are not. |
-| Explorer preview handler (`explorer-preview`) | partial | stream | x86_64-pc-windows-msvc, aarch64-pc-windows-msvc | zip, 7z, tar-ustar, gzip, zlib, bzip2, xz, lzma-alone, zstd, brotli, lzip, compress, rar, ar, cpio, aar, xar, deb, rpm, pkg, cab, wim, lha, msi, iso9660, cue, nrg, mds, isz, raw-disk, vdi, vhd, vhdx, vmdk, qcow, qcow2, dmg, fat, ntfs, ext2, ext3, ext4, hfs, hfsplus, hfsx, apfs, cramfs, squashfs, exfat, ihex, uefi, ole-cfb, eml, mht, mbox, tnef, binhex, macbinary |  | Read only, at low integrity: ZIP is read in place; other formats are copied privately up to 256 MiB, and a larger stream shows the limit. |
+| Explorer preview handler (`explorer-preview`) | partial | stream | x86_64-pc-windows-msvc, aarch64-pc-windows-msvc | zip, 7z, tar-ustar, gzip, zlib, bzip2, xz, lzma-alone, zstd, brotli, lzip, compress, rar, ar, cpio, aar, xar, deb, rpm, pkg, cab, wim, lha, arj, chm, msi, iso9660, cue, nrg, mds, isz, raw-disk, vdi, vhd, vhdx, vmdk, qcow, qcow2, dmg, fat, ntfs, ext2, ext3, ext4, hfs, hfsplus, hfsx, apfs, cramfs, squashfs, exfat, ihex, uefi, ole-cfb, eml, mht, mbox, tnef, binhex, macbinary, stuffit |  | Read only, at low integrity: ZIP is read in place; other formats are copied privately up to 256 MiB, and a larger stream shows the limit. |

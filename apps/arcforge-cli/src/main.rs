@@ -31,19 +31,19 @@ use std::time::Instant;
 use arcforge_core::archive::post_action::{PostActionOperation, PreparedPostActions};
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits, ArchiveSnapshot,
-    CancellationToken, ChecksumCheckError, ChecksumList, ChecksumListFile, EntryId,
+    CancellationToken, ChangedName, ChecksumCheckError, ChecksumList, ChecksumListFile, EntryId,
     ExtractionLimits, ExtractionOptions, ExtractionPreview, ExtractionReport, ExtractionSelection,
     ExtractionStatus, FilenamePolicy, InputAction, InputFilter, InputLimits, InputPlan,
     InputRequest, IntegrityMode, InventoryError, ListingLimits, ListingRequest, ListingScope,
-    MemoryLimit, MetadataAction, MetadataPolicy, MetadataScope, NameState, NewFolders, OpenRequest,
-    OutputAction, PasswordChange, PasswordStatus, PlanSummary, Publication, RenameTarget,
-    RewriteMetadataPreview, SaveTarget, SidecarPolicy, SidecarReference, StagedFiles, StreamLimits,
-    StreamedExtraction, TraversalBudget, archive_properties, builtin_registry, check_apple_double,
-    container_listing, diagnose_open, entry_properties, escape_display, escape_message,
-    export_entry, export_listing_with_progress, extract_archive_streaming, extract_archive_with,
-    plan_copy, plan_inputs, plan_move, plan_new_folder, plan_rename, preview_archive_rewrite,
-    preview_entry, preview_extraction_with_progress, scan_entries_with_progress,
-    supports_zip_removal, write_archive_inventory,
+    MemoryLimit, MetadataAction, MetadataPolicy, MetadataScope, NameProblem, NameState, NewFolders,
+    OpenRequest, OutputAction, PasswordChange, PasswordStatus, PlanSummary, Publication,
+    RenameTarget, RewriteMetadataPreview, SaveTarget, SidecarPolicy, SidecarReference, StagedFiles,
+    StreamLimits, StreamedExtraction, TraversalBudget, archive_properties, builtin_registry,
+    check_apple_double, container_listing, diagnose_open, entry_properties, escape_display,
+    escape_message, export_entry, export_listing_with_progress, extract_archive_streaming,
+    extract_archive_with, plan_copy, plan_inputs, plan_move, plan_new_folder, plan_rename,
+    preview_archive_rewrite, preview_entry, preview_extraction_with_progress,
+    scan_entries_with_progress, supports_zip_removal, write_archive_inventory,
 };
 use arcforge_core::{
     ArchiveOperation, Command as CoreCommand, CommandResult, diagnostics, execute,
@@ -1711,7 +1711,18 @@ fn extraction_output(
                 plan,
             )
         }
-        Err(error) => filename_commands::operation_error(snapshot, error, json),
+        Err(error) => {
+            let hint = matches!(
+                error,
+                ArchiveError::UnsafeEntryPath { .. } | ArchiveError::PathCollision { .. }
+            )
+            .then(|| names_hint(snapshot, selection, destination, (options, limits), cancel))
+            .flatten()
+            .filter(|_| !json);
+            let mut output = filename_commands::operation_error(snapshot, error, json);
+            output.text.push_str(hint.as_deref().unwrap_or_default());
+            output
+        }
     }
 }
 
@@ -1776,6 +1787,9 @@ fn preview_text(preview: &ExtractionPreview) -> String {
             if item.directory { "/" } else { "" },
         );
     }
+    for name in &preview.changed_names {
+        text.push_str(&changed_name_line(name));
+    }
     for item in &preview.apple_double {
         use arcforge_core::archive::AppleDoubleAction;
         let action = match &item.action {
@@ -1834,11 +1848,72 @@ fn preview_text(preview: &ExtractionPreview) -> String {
     } else {
         let _ = writeln!(
             text,
-            "Blocked: {}. Choose another action for them with --if-exists, --folders or --choice PATH=ACTION.",
-            preview.blocked
+            "Blocked: {}. Choose another action for them with --if-exists, --folders, {}or --choice PATH=ACTION.",
+            preview.blocked,
+            if preview.changed_names.is_empty() {
+                ""
+            } else {
+                "--names "
+            }
         );
     }
     text
+}
+
+/// The path in the archive, the new path, and why the first cannot be used.
+fn changed_name_line(name: &ChangedName) -> String {
+    format!(
+        "New name: {} as {} ({})\n",
+        escape_display(&name.path),
+        escape_display(&name.written),
+        match name.problem {
+            NameProblem::NotAllowed => "the name is not allowed there",
+            NameProblem::TooLong => "the name is too long",
+            NameProblem::Taken => "another item has this name",
+            NameProblem::SameFolder => "the disk takes both for one folder",
+            NameProblem::GoesWith => "the file it describes has a new name",
+        }
+    )
+}
+
+/// How to extract an archive whose names stopped the extraction: the new
+/// names and the option that accepts them. A path that no name fixes, such
+/// as one that leaves the folder, has no such hint.
+fn names_hint(
+    snapshot: &ArchiveSnapshot,
+    selection: &ExtractionSelection,
+    destination: &Path,
+    (options, limits): (&ExtractionOptions, &ExtractionLimits),
+    cancel: &CancellationToken,
+) -> Option<String> {
+    const LISTED: usize = 10;
+    let preview = preview_extraction_with_progress(
+        snapshot,
+        selection,
+        destination,
+        options,
+        limits,
+        cancel,
+        &mut |_| {},
+    )
+    .ok()?;
+    if preview.changed_names.is_empty() {
+        return None;
+    }
+    let mut text = String::new();
+    for name in preview.changed_names.iter().take(LISTED) {
+        text.push_str(&changed_name_line(name));
+    }
+    if let Some(more) = preview
+        .changed_names
+        .len()
+        .checked_sub(LISTED)
+        .filter(|&more| more > 0)
+    {
+        text.push_str(&format!("And {more} more; --dry-run lists all of them.\n"));
+    }
+    text.push_str("Nothing was written. Add --names change to extract with the new names.\n");
+    Some(text)
 }
 
 /// The count of links an extraction created, when it created any.
@@ -1858,7 +1933,7 @@ fn skip_reason(reason: arcforge_core::archive::SkipReason) -> &'static str {
         R::TimeUnknown => "time cannot be compared",
         R::InSkippedFolder => "folder skipped",
         R::Layout => "layout",
-        R::Duplicate => "same name in a flat extraction",
+        R::Duplicate => "an earlier entry has the same name",
         R::LinkTargetOutside => "link target is outside the destination",
         R::LinkTargetUnsupported => "link target cannot be written safely",
         R::LinkNotCreated => "the system did not create the link",
@@ -1881,6 +1956,8 @@ fn block_reason(reason: arcforge_core::archive::BlockReason) -> &'static str {
         R::StageUnavailable => {
             "it cannot be replaced without a protected staging folder on this file system"
         }
+        R::ChangedName => "it needs a new name",
+        R::SameFolder => "the disk takes it for another folder of the archive",
     }
 }
 
@@ -1983,6 +2060,12 @@ fn extraction_report_output(
         }
     }
     text.push_str(&warning_lines(&report.warnings));
+    if matches!(
+        report.error,
+        Some(ArchiveError::UnsafeEntryPath { .. } | ArchiveError::PathCollision { .. })
+    ) {
+        text.push_str("Run the command with --dry-run and another --output to see whether --names change helps.\n");
+    }
     text.push_str("Created files remain in the destination; extraction did not complete.\n");
     Output { code, text }
 }
@@ -2005,6 +2088,9 @@ fn placement_lines(report: &ExtractionReport) -> String {
             escape_display(&renamed.path),
             escape_display(&renamed.written)
         );
+    }
+    for name in &report.changed_names {
+        text.push_str(&changed_name_line(name));
     }
     for skipped in &report.skipped {
         let _ = writeln!(
@@ -3348,6 +3434,7 @@ mod tests {
                 directories_merged: 0,
                 replaced: Vec::new(),
                 kept_both: Vec::new(),
+                changed_names: Vec::new(),
                 outputs: Vec::new(),
                 skipped: Vec::new(),
                 bytes_written: 23,
@@ -3399,6 +3486,7 @@ mod tests {
             directories_merged: 0,
             replaced: Vec::new(),
             kept_both: Vec::new(),
+            changed_names: Vec::new(),
             outputs: Vec::new(),
             skipped: Vec::new(),
             bytes_written: 11,
@@ -3444,6 +3532,7 @@ mod tests {
             directories_merged: 0,
             replaced: Vec::new(),
             kept_both: Vec::new(),
+            changed_names: Vec::new(),
             outputs: Vec::new(),
             skipped: Vec::new(),
             bytes_written: 4,

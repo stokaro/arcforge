@@ -66,6 +66,7 @@ cargo xtask layers
 cargo xtask notices
 cargo xtask skills
 cargo xtask rars-pin
+cargo xtask forks
 cargo xtask build
 cargo xtask test
 cargo xtask build --release
@@ -79,7 +80,7 @@ cargo xtask type-capture --directory target/native-type/local-review
 
 `xtask` finds the Cargo workspace from the directory where you start it. A binary reused through a shared `CARGO_TARGET_DIR` checks the current checkout, including when you start it from a workspace subdirectory.
 
-`check` is the standard local gate: formatting, scoped skills, dependency boundaries, license notices, tested baselines, Clippy, tests, and builds. `layers`, `notices`, `skills`, and `baselines` run their respective checks alone; `layers` also checks the [license of each crate](decisions/licensing.md). `skills-sync` regenerates Claude entry points from canonical repository skills; see [skill maintenance](agent-skills.md). `baselines` validates [`release/tested-baselines.json`](../release/tested-baselines.json), the systems, desktop sessions, scales and evidence for each release target, against the target manifest and the repository files it cites, and requires the generated [tested baselines page](verification/tested-baselines.md) to match; `baselines-sync` regenerates that page after an edit. `rars-pin` checks the rars commit ArcForge pins: both manifests and lockfiles name the same commit of the `arcforge` branch of stokaro/rars, the commit is on that branch, and the [rars reference](reference/rars.md) names it and its upstream base. It fetches the branches, so it needs Git and network access and `check` does not run it. Run it after changing the pin; see [syncing with upstream](reference/rars.md#syncing-with-upstream). `build`, `test`, and `package` use the shared Rust orchestration rather than requiring a particular shell. Target/profile options affect Cargo build/test steps, not source-only checks. Packaging always builds the release profile; supplying `--release` to `package` is optional. `library-header` writes `crates/ffi/include/arcforge.h` with cbindgen after a change to the C library; `check` fails while the header is out of date. `verify-library` builds and runs a C and a Rust program against a packaged [C library](library.md). `ci-matrix`, `verify-package`, `verify-library`, and `verify-release` share the [target manifest and release contract](release.md); see `cargo xtask --help` for their options. The target and profile can be supplied explicitly:
+`check` is the standard local gate: formatting, scoped skills, dependency boundaries, license notices, tested baselines, Clippy, tests, and builds. `layers`, `notices`, `skills`, and `baselines` run their respective checks alone; `layers` also checks the [license of each crate](decisions/licensing.md). `skills-sync` regenerates Claude entry points from canonical repository skills; see [skill maintenance](agent-skills.md). `baselines` validates [`release/tested-baselines.json`](../release/tested-baselines.json), the systems, desktop sessions, scales and evidence for each release target, against the target manifest and the repository files it cites, and requires the generated [tested baselines page](verification/tested-baselines.md) to match; `baselines-sync` regenerates that page after an edit. `rars-pin` checks the rars commit ArcForge pins: both manifests and lockfiles name the same commit of the `arcforge` branch of stokaro/rars, the commit is on that branch, and the [rars reference](reference/rars.md) names it and its upstream base. It fetches the branches, so it needs Git and network access and `check` does not run it. Run it after changing the pin; see [syncing with upstream](reference/rars.md#syncing-with-upstream). `forks` lists the changed copies of other crates that are behind upstream ([rules](#keeping-forks-current)); it needs network access too. `build`, `test`, and `package` use the shared Rust orchestration rather than requiring a particular shell. Target/profile options affect Cargo build/test steps, not source-only checks. Packaging always builds the release profile; supplying `--release` to `package` is optional. `library-header` writes `crates/ffi/include/arcforge.h` with cbindgen after a change to the C library; `check` fails while the header is out of date. `verify-library` builds and runs a C and a Rust program against a packaged [C library](library.md). `ci-matrix`, `verify-package`, `verify-library`, and `verify-release` share the [target manifest and release contract](release.md); see `cargo xtask --help` for their options. The target and profile can be supplied explicitly:
 
 ```sh
 cargo xtask build --target x86_64-unknown-linux-gnu --release
@@ -184,15 +185,15 @@ accesskit_macos, smithay-clipboard, the PDF renderer) are not reached.
 | Package | Built from | Upstream | License | What upstream's crate lacks | Needed by |
 | --- | --- | --- | --- | --- | --- |
 | `arcforge-rars` 0.13.3+arcforge | Git, `arcforge` branch of stokaro/rars | rars 0.13.3 | Apache-2.0 | The fork's modifications ([inventory](reference/rars.md)) | core, CLI |
-| `arcforge-zip` 9.8.3+arcforge | `vendor/zip` | zip 9.8.2 | MIT | `deflate-miniz-oxide`, `write::miniz_oxide_level` and bounded `EntryDeflater` workers ([notices](../THIRD_PARTY_NOTICES.md#zip-writer-source)) | core, CLI |
-| `arcforge-lzma-rust2` 0.26.0+arcforge | `vendor/lzma-rust2` | lzma-rust2 0.26.0 | Apache-2.0 | `XzStream::set_dictionary_limit`, a start at a later block, and inline length decoding on ARM64 ([notices](../THIRD_PARTY_NOTICES.md#xz-decoder-source)) | core, CLI |
+| `arcforge-zip` 9.10.1+arcforge | `vendor/zip` | zip 9.10.1 | MIT | `deflate-miniz-oxide`, `write::miniz_oxide_level` and bounded `EntryDeflater` workers ([notices](../THIRD_PARTY_NOTICES.md#zip-writer-source)) | core, CLI |
+| `arcforge-lzma-rust2` 0.27.0+arcforge | `vendor/lzma-rust2` | lzma-rust2 0.27.0 | Apache-2.0 | `XzStream::set_dictionary_limit`, a start at a later block, and inline length decoding on ARM64 ([notices](../THIRD_PARTY_NOTICES.md#xz-decoder-source)) | core, CLI |
 
 The workspace dependency keeps its key and names the package, so the code
 still says `rars`, `zip` and `lzma_rust2`:
 
 ```toml
 rars = { package = "arcforge-rars", git = "https://github.com/stokaro/rars", rev = "<pinned commit>" }
-zip = { package = "arcforge-zip", path = "vendor/zip", version = "=9.8.3", default-features = false }
+zip = { package = "arcforge-zip", path = "vendor/zip", version = "=9.10.1", default-features = false }
 ```
 
 The workspace builds from the Git commit or the vendored copy; a package
@@ -215,11 +216,47 @@ A fork change made after a version is published needs a new version
 number: crates.io treats two versions that differ only after `+` as one.
 The fork then takes the next patch version with `+arcforge`, and the
 records and `RARS_VERSION` in `crates/core/src/archive/rar/mod.rs` follow.
+`cargo xtask crates-io` compares each fork with the package that crates.io
+has under its version and names the files that differ, or the commit for
+`arcforge-rars`.
 
-For ZIP creation, `arcforge-zip` 9.8.3+arcforge adds `EntryDeflater`,
-`DeflatedEntry` and `ZipWriter::write_deflated`. The upstream baseline
-remains zip 9.8.2. Publish the fork before packaging the new core and
-CLI for crates.io. The earlier 9.8.2+arcforge release lacks these APIs.
+For ZIP creation, `arcforge-zip` 9.10.1+arcforge adds `EntryDeflater`,
+`DeflatedEntry` and `ZipWriter::write_deflated`. Publish the fork before
+packaging the new core and CLI for crates.io. The published 9.8.2+arcforge
+lacks these APIs.
+
+`arcforge-lzma-rust2` 0.27.0+arcforge adds `XzStream::resume`,
+`set_stop_between_blocks` and `between_blocks`, which the core uses to start
+at a later block, and keeps enough history for an LZMA2 chunk when the
+dictionary is smaller than the chunk. The published 0.26.0+arcforge lacks
+these changes.
+
+### Keeping forks current
+
+These rules cover every changed copy of another project's crate: the folders
+of `vendor/`, and winit and rars, which come from forks on GitHub.
+
+`cargo xtask forks` compares each copy with the newest release on crates.io.
+CI runs it every Monday (`.github/workflows/forks.yml`) and fails when one is
+behind. A copy whose update needs its own work is listed in `PLANNED` in
+`xtask/src/forks.rs` with its issue, and does not fail the run.
+
+1. Take the new release as published, and put ArcForge's changes on top.
+   `git merge-file` with the old release as the base does this file by file.
+2. Drop a change that upstream now has, or has solved as well.
+3. Number the copy like the release it is based on, with `+arcforge`. If
+   ArcForge changes a copy that is already on crates.io, it takes the next
+   patch version. When upstream has published that number too, update to that
+   release instead, so that one number never stands for two sources.
+4. Run upstream's own tests on the changed source. A published crate may lack
+   their data; take it from upstream's repository at the same commit.
+5. Update the version and commit in `THIRD_PARTY_NOTICES.md` and the copy's
+   reference page, the provider records in `crates/core`, the dependency
+   notices and `docs/formats.md`.
+
+The forks in the table above must be current before a release on crates.io.
+rars has [its own steps](reference/rars.md#syncing-with-upstream): a new
+commit must not be slower or pack larger than the one before.
 
 ### Order and versions
 
@@ -260,8 +297,8 @@ ArcForge is tested with, such as `rustix = "1.1.6"`, and never an exact one.
 Cargo builds one version of a crate for each compatible range. A program
 that needs rustix 1.1.7 therefore cannot use a library that asks for
 `=1.1.6`, and it would have to wait for a release of ArcForge for every fix
-in such a crate. `cargo xtask crates-io` and the tests of `xtask` refuse an
-exact version there.
+in such a crate. `cargo xtask check` and `cargo xtask layers` refuse an exact
+version there, and `~` or an upper bound as well.
 
 `Cargo.lock` fixes the versions of ArcForge's own builds, which all use
 `--locked`. The exact versions stay for ArcForge's crates and forks, which

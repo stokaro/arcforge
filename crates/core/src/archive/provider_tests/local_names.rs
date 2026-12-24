@@ -243,36 +243,121 @@ fn made_by(entries: &[EntryFixture], system: u8) -> Vec<u8> {
 /// of the name. The permissions do not matter: this fixture has none.
 #[test]
 fn the_system_that_made_a_zip_entry_decides_what_a_backslash_is() {
-    let entries = [EntryFixture::stored(b"folder\\file", b"data")];
-    for (system, accepted) in [(0, false), (3, true), (10, false), (11, false), (19, true)] {
+    let entries = [
+        EntryFixture::stored(b"folder\\", b""),
+        EntryFixture::stored(b"folder\\file", b"data"),
+    ];
+    for (system, part_of_the_name) in [(0, false), (3, true), (10, false), (11, false), (19, true)]
+    {
         let file = TempArchive::new(&made_by(&entries, system));
         let snapshot = file.open();
-        assert_eq!(snapshot.entries[0].posix_permissions, None);
+        assert_eq!(snapshot.entries[1].posix_permissions, None);
+        assert_eq!(snapshot.entries[0].is_directory, !part_of_the_name);
         let output = file.directory.join("out");
-        let result = extract(&snapshot, &output);
-        if accepted {
-            result.unwrap();
-            assert_eq!(fs::read(output.join("folder\\file")).unwrap(), b"data");
+        extract(&snapshot, &output).unwrap();
+        let written = if part_of_the_name {
+            "folder\\file"
         } else {
-            assert!(
-                matches!(result, Err(ArchiveError::UnsafeEntryPath { .. })),
-                "{system}: {result:?}"
-            );
-            assert!(!output.exists(), "{system}");
-        }
+            "folder/file"
+        };
+        assert_eq!(fs::read(output.join(written)).unwrap(), b"data", "{system}");
+        assert_eq!(output.join("folder").is_dir(), !part_of_the_name);
         for platform in [FolderPlatform::MacOs, FolderPlatform::Linux] {
             let tree = index(&snapshot, platform);
             assert_eq!(
                 tree.lookup(ItemId::ROOT, "folder\\file").is_some(),
-                accepted,
+                part_of_the_name,
                 "{system}"
             );
         }
     }
 }
 
+/// 0x5c is also the second byte of `表` in Shift JIS.
 #[test]
-fn a_backslash_found_by_a_scan_or_in_a_zip64_is_refused() {
+fn a_backslash_byte_inside_a_character_is_no_separator() {
+    let name = b"\x95\x5c\\\x95\x5c";
+    let file = TempArchive::new(&made_by(&[EntryFixture::stored(name, b"")], 0));
+    let snapshot = file.open_with(FilenameEncoding::ShiftJis);
+    assert_eq!(snapshot.entries[0].name.display, "表/表");
+    assert!(!snapshot.entries[0].is_directory);
+}
+
+/// The folders of a ZIP from an older Windows, in the code page of the
+/// system, with a backslash at the end and nothing else that marks them.
+#[test]
+fn a_folder_in_an_old_code_page_is_a_folder() {
+    use FilenameEncoding as E;
+    for (encoding, folder, name) in [
+        (E::Cp866, &b"\xaf\xa0\xaf\xaa\xa0"[..], "папка"),
+        (E::ShiftJis, b"\x95\x5c", "表"),
+        (E::Cp437, b"caf\x82", "café"),
+    ] {
+        let entries = [
+            EntryFixture::stored(&[folder, b"\\"].concat(), b""),
+            EntryFixture::stored(&[folder, b"\\a.txt"].concat(), b"data"),
+        ];
+        let file = TempArchive::new(&made_by(&entries, 0));
+        let check = |snapshot: &ArchiveSnapshot, output: &str| {
+            assert_eq!(snapshot.entries[0].name.display, format!("{name}/"));
+            assert_eq!(snapshot.entries[0].kind, EntryKind::Directory);
+            let output = file.directory.join(output);
+            extract(snapshot, &output).unwrap();
+            assert_eq!(fs::read(output.join(name).join("a.txt")).unwrap(), b"data");
+        };
+        check(&file.open_with(encoding), "out");
+        let fixture = zip_fixture(&entries, b"");
+        fs::write(&file.path, &fixture.bytes[..fixture.central_offset + 10]).unwrap();
+        let recovered = scan_entries(
+            &file.path,
+            &in_encoding(encoding),
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        check(&recovered, "recovered");
+    }
+}
+
+fn in_encoding(encoding: FilenameEncoding) -> FilenamePolicy {
+    FilenamePolicy {
+        archive: FilenameChoice {
+            encoding: Some(encoding),
+            ..FilenameChoice::default()
+        },
+        ..FilenamePolicy::default()
+    }
+}
+
+impl TempArchive {
+    fn open_with(&self, encoding: FilenameEncoding) -> ArchiveSnapshot {
+        let cancel = CancellationToken::new();
+        let policy = in_encoding(encoding);
+        open_archive(&self.path, &policy, &ArchiveLimits::default(), &cancel).unwrap()
+    }
+}
+
+#[test]
+fn a_separator_of_windows_never_leads_out_of_the_destination() {
+    for name in [
+        &b"..\\up.txt"[..],
+        b"C:\\up.txt",
+        b"\\\\server\\up.txt",
+        b"a\\\\up.txt",
+    ] {
+        let file = TempArchive::new(&made_by(&[EntryFixture::stored(name, b"data")], 0));
+        let output = file.directory.join("out");
+        let result = extract(&file.open(), &output);
+        assert!(
+            matches!(result, Err(ArchiveError::UnsafeEntryPath { .. })),
+            "{result:?}"
+        );
+        assert!(!output.exists());
+    }
+}
+
+#[test]
+fn a_backslash_found_by_a_scan_or_in_a_zip64_separates_folders() {
     let entries = [EntryFixture::stored(b"folder\\file", b"data")];
     // Cut off in the central directory: only the local headers are left.
     let fixture = zip_fixture(&entries, b"");
@@ -285,11 +370,8 @@ fn a_backslash_found_by_a_scan_or_in_a_zip64_is_refused() {
     )
     .unwrap();
     let output = file.directory.join("out");
-    let result = extract(&recovered, &output);
-    assert!(
-        matches!(result, Err(ArchiveError::UnsafeEntryPath { .. })),
-        "{result:?}"
-    );
+    extract(&recovered, &output).unwrap();
+    assert_eq!(fs::read(output.join("folder/file")).unwrap(), b"data");
 
     // A ZIP64 extra field with both sizes makes the format `zip64`.
     let mut bytes = Vec::new();
@@ -309,12 +391,8 @@ fn a_backslash_found_by_a_scan_or_in_a_zip64_is_refused() {
     let snapshot = file.open();
     assert_eq!(snapshot.capabilities().format.id, "zip64");
     let output = file.directory.join("out");
-    let result = extract(&snapshot, &output);
-    assert!(
-        matches!(result, Err(ArchiveError::UnsafeEntryPath { .. })),
-        "{result:?}"
-    );
-    assert!(!output.exists());
+    extract(&snapshot, &output).unwrap();
+    assert_eq!(fs::read(output.join("folder/file")).unwrap(), b"data");
 }
 
 fn index(snapshot: &ArchiveSnapshot, platform: FolderPlatform) -> FolderIndex {
@@ -340,12 +418,19 @@ fn an_archive_folder_shows_what_extraction_writes() {
         assert!(tree.omissions().is_empty());
     }
     let windows = index(&snapshot, FolderPlatform::Windows);
-    assert!(
-        windows
-            .omissions()
-            .iter()
-            .any(|(_, reason)| *reason == Omission::UnsafePath)
-    );
+    for name in ["What's new？.txt", "10：30.txt", "end．", "dev＼x2d.mount"] {
+        assert!(windows.lookup(ItemId::ROOT, name).is_some(), "{name}");
+    }
+    assert!(windows.omissions().is_empty());
+}
+
+/// A name from Unix that would start at the root of a disk or a server.
+#[test]
+fn an_archive_folder_on_windows_leaves_out_a_name_that_starts_with_a_backslash() {
+    let entries = [EntryFixture::stored(b"\\\\server\\share", b"data")];
+    let file = TempArchive::new(&zip_fixture(&entries, b"").bytes);
+    let windows = index(&file.open(), FolderPlatform::Windows);
+    assert_eq!(windows.omissions(), [(0, Omission::UnsafePath)]);
 }
 
 #[test]

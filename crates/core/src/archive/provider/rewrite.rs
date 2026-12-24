@@ -538,7 +538,8 @@ fn prepare_rewrite<'a>(
         if path.is_empty()
             || path.contains('\0')
             || path.len() > usize::from(u16::MAX)
-            || path.ends_with('/') != super::is_directory(record)
+            || (path.ends_with('/') != super::is_directory(record)
+                && !super::may_be_directory(record))
         {
             return Err(ArchiveError::Unsupported(format!(
                 "{path} cannot be a copy of entry {id}"

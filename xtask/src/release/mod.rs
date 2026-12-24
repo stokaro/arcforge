@@ -1446,7 +1446,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["application"]["version"] != VERSION
                 || value["data"]["application"]["stage"] != SMOKE_STAGE
                 || value["data"]["ready_for_archive_operations"] != true
-                || value["data"]["archive_provider_count"] != 15
+                || value["data"]["archive_provider_count"] != 18
                 || value["data"]["supported_archive_formats"]
                     != json!([
                         "zip",
@@ -1478,7 +1478,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                         "inno",
                         "cab",
                         "wim",
-                        "ole-cfb", "msi", "pe", "object-files", "ihex", "uefi", "quake-pak", "pdf", "eml", "mht", "mbox", "tnef", "binhex", "macbinary", "applesingle", "appledouble", "mbr", "gpt", "apm", "raw-disk", "fat", "exfat", "ntfs", "ext2", "ext3", "ext4", "hfs", "hfsplus", "hfsx", "apfs", "apfs-snapshots", "dmg", "cramfs", "squashfs", "iso9660", "udf", "cue", "nrg", "mds", "isz", "vdi", "vhd", "vhdx", "vmdk", "qcow", "qcow2", "lha"
+                        "ole-cfb", "msi", "pe", "object-files", "ihex", "uefi", "quake-pak", "pdf", "eml", "mht", "mbox", "tnef", "binhex", "macbinary", "applesingle", "appledouble", "stuffit", "mbr", "gpt", "apm", "raw-disk", "fat", "exfat", "ntfs", "ext2", "ext3", "ext4", "hfs", "hfsplus", "hfsx", "apfs", "apfs-snapshots", "dmg", "cramfs", "squashfs", "iso9660", "udf", "cue", "nrg", "mds", "isz", "vdi", "vhd", "vhdx", "vmdk", "qcow", "qcow2", "lha", "arj", "chm"
                     ])
                 || value["data"]["providers"][0]["operations"]
                     != json!([
@@ -1628,16 +1628,31 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                     != json!(["list", "info", "preview", "extract", "test", "hash"])
                 || value["data"]["providers"][12]["write"] != false
                 || value["data"]["providers"][12]["encrypted_content"] != false
-                || value["data"]["providers"][13]["name"] != "disk-images-rs"
+                || value["data"]["providers"][13]["name"] != "stuffit-rs"
                 || value["data"]["providers"][13]["operations"]
                     != json!(["list", "info", "preview", "extract", "test", "hash"])
                 || value["data"]["providers"][13]["write"] != false
                 || value["data"]["providers"][13]["encrypted_content"] != false
-                || value["data"]["providers"][14]["name"] != "lha-rs"
+                || value["data"]["providers"][14]["name"] != "disk-images-rs"
                 || value["data"]["providers"][14]["operations"]
                     != json!(["list", "info", "preview", "extract", "test", "hash"])
                 || value["data"]["providers"][14]["write"] != false
-                || value["data"]["providers"][14]["encrypted_content"] != false)
+                || value["data"]["providers"][14]["encrypted_content"] != false
+                || value["data"]["providers"][15]["name"] != "lha-rs"
+                || value["data"]["providers"][15]["operations"]
+                    != json!(["list", "info", "preview", "extract", "test", "hash"])
+                || value["data"]["providers"][15]["write"] != false
+                || value["data"]["providers"][15]["encrypted_content"] != false
+                || value["data"]["providers"][16]["name"] != "arj-rs"
+                || value["data"]["providers"][16]["operations"]
+                    != json!(["list", "info", "preview", "reinterpret_names", "extract", "test", "hash"])
+                || value["data"]["providers"][16]["write"] != false
+                || value["data"]["providers"][16]["encrypted_content"] != false
+                || value["data"]["providers"][17]["name"] != "chm-rs"
+                || value["data"]["providers"][17]["operations"]
+                    != json!(["list", "info", "preview", "extract", "test", "hash"])
+                || value["data"]["providers"][17]["write"] != false
+                || value["data"]["providers"][17]["encrypted_content"] != false)
         {
             return Err("unpacked CLI violated the archive capability contract".into());
         } else if matches!(index, 4 | 10) {

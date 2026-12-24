@@ -217,6 +217,21 @@ class DamageTests(unittest.TestCase):
             check.damage_offset(struct.pack("<8I", 0xFEEDFACF, 0x0100000C, 0, 2, 3, 0x4000, 0, 0) + bytes(0x4000))
 
 
+class OlderAppTests(unittest.TestCase):
+    def opens(self, *listings):
+        """How often the app is opened when macOS lists these entries, one
+        listing after each opening."""
+        subject = check.Lifecycle.__new__(check.Lifecycle)
+        subject.open_app = Mock(return_value={"started": True})
+        subject.wait = Mock(side_effect=[list(listing) for listing in listings])
+        return len(subject.open_until_registered("upgrade"))
+
+    def test_opens_the_older_app_again_only_while_macos_misses_it(self):
+        self.assertEqual(self.opens(["entry"]), 1)
+        self.assertEqual(self.opens([], ["entry"]), 2)
+        self.assertEqual(self.opens([], [], []), 3)
+
+
 class SafetyTests(unittest.TestCase):
     def test_refuses_to_run_outside_a_disposable_mac(self):
         environment = {key: value for key, value in os.environ.items()

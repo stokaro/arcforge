@@ -4,9 +4,8 @@ Research for [#113](https://github.com/stokaro/arcforge/issues/113),
 2026-12-18. Programs and fixtures: [research/legacy-archives](../../research/legacy-archives/README.md).
 This report describes the prototypes on that date. Check
 [format support](../formats.md) for the current subset. The
-[in-process LHA reader](../decisions/archive-helpers.md) now covers the
-methods the original helper read. The other methods in slice 5 are still
-research.
+[in-process LHA reader](../lha.md) now covers slice 5, but for `-lh2-`,
+`-lh3-` and self-extracting programs.
 
 ## Decision
 
@@ -38,14 +37,14 @@ Offsets are decimal from the start of the file.
 
 | Family and variant | Identified by | Candidate (version, license) | Fixture and result | Status | Next step |
 | --- | --- | --- | --- | --- | --- |
-| LHA `-lh0-`, `-lh5-`, `-lh6-`, `-lh7-`, `-lhd-`, header levels 0 to 3 | `-l??-` at 2, header checksum | delharc 0.8.0, MIT OR Apache-2.0 plus lhasa's ISC notice. At the time of this study, bsdtar helper | 144 of lhasa's test files with only these methods equal lhasa | prototype works | Slice 5 |
-| LHA `-lh1-`, `-lh4-`, `-lhx-` | same | delharc (`lhx` feature) | `lh1-64k.lzh`, `lh4.lzh`, `lhx.lzh` equal lhasa | prototype works | Slice 5 |
-| LHA `-lh2-`, `-lh3-` | same | none found: delharc and lhasa both refuse them | lhasa has `unlha32/lh2.lzh` and `lh3.lzh` (ISC), not committed | candidate not run | Slice 5: refuse by name; then describe the methods from those files |
-| LArc `-lzs-`, `-lz4-`, `-lz5-` | same | delharc | `initial.lzs`, `lzs.lzs` equal lhasa | prototype works | Slice 5 |
-| PMarc `-pm0-`, `-pm1-`, `-pm2-` | same | delharc | `pm2.pma` and 8 more equal lhasa | prototype works | Slice 5 |
-| LHARK, which stores its own method as `-lh7-` | same as `-lh7-`; lhasa tells them apart | lhasa, ISC, as source for a port | `lhark-lh7.lzh`: delharc, unretro and bsdtar fail, lhasa reads it | candidate not run | Slice 5: refuse by name, then port |
-| LHA from MacLHA | The member is a MacBinary file. Levels 1 and 2 also have the OS byte `m`; level 0 has none | delharc, then the envelope reader | `maclha.lzh` gives name and data fork | prototype works | Slice 5, after slice 1 |
-| LHA self-extracting | search the program for a header | delharc, given the offset | 13 programs in lhasa's tests; delharc alone does not find the header | candidate not run | Slice 5 |
+| LHA `-lh0-`, `-lh5-`, `-lh6-`, `-lh7-`, `-lhd-`, header levels 0 to 3 | `-l??-` at 2, header checksum | delharc 0.8.0, MIT OR Apache-2.0 plus lhasa's ISC notice. At the time of this study, bsdtar helper | 144 of lhasa's test files with only these methods equal lhasa | prototype works | Slice 5: done |
+| LHA `-lh1-`, `-lh4-`, `-lhx-` | same | delharc (`lhx` feature) | `lh1-64k.lzh`, `lh4.lzh`, `lhx.lzh` equal lhasa | prototype works | Slice 5: done |
+| LHA `-lh2-`, `-lh3-` | same | none found: delharc and lhasa both refuse them | lhasa has `unlha32/lh2.lzh` and `lh3.lzh` (ISC), not committed | candidate not run | Slice 5: named and not read, and the fixtures are committed. Then describe the methods from those files |
+| LArc `-lzs-`, `-lz4-`, `-lz5-` | same | delharc | `initial.lzs`, `lzs.lzs` equal lhasa | prototype works | Slice 5: done |
+| PMarc `-pm0-`, `-pm1-`, `-pm2-` | same | delharc | `pm2.pma` and 8 more equal lhasa | prototype works | Slice 5: done |
+| LHARK, which stores its own method as `-lh7-` | same as `-lh7-`; lhasa tells them apart | lhasa, ISC, as source for a port | `lhark-lh7.lzh`: delharc, unretro and bsdtar fail, lhasa reads it | candidate not run | Slice 5: done with a [port of lhasa](../reference/lhasa.md) |
+| LHA from MacLHA | The member is a MacBinary file. Levels 1 and 2 also have the OS byte `m`; level 0 has none | delharc, then the envelope reader | `maclha.lzh` gives name and data fork | prototype works | Slice 5: done |
+| LHA self-extracting | search the program for a header | delharc, given the offset | 13 programs in lhasa's tests; delharc alone does not find the header | candidate not run | Slice 7 |
 | ARJ methods 0 to 4 | `60 EA` at 0 and the header CRC-32 | unretro 0.3.0, MIT OR Apache-2.0 | `method1.arj` to `method4.arj`, plus method 0, equal the input, arj and 7-Zip | prototype works | Slice 3 |
 | ARJ garbled (standard) | flag in the file header | unarc-rs 0.8.1 for comparison | `garbled.arj`: unretro refuses it by name; unarc-rs and arj read it with the password | prototype works | Passwords and volumes |
 | ARJ GOST encryption | encryption version in the main header | none | arj 3.10.22 crashed while writing one | no fixture | Find a legal sample, then a reader for GOST 28147 |
@@ -297,15 +296,27 @@ stops a bomb, Cancel inside one large file, and the byte-change test.
    builder that slices 2 and 5 use. Done: [Classic Mac files](../mac-files.md).
 2. **Open StuffIt and StuffIt 5 archives.** Port of unretro (MIT notice) to
    streams, from its specification. Methods 0, 1, 2, 3, 13, 15; others refused
-   by name. Fixtures `stuffit/`, plus old archives for 1, 2 and 3.
+   by name. Fixtures `stuffit/`, plus old archives for 1, 2 and 3. Done, with
+   method 14 as well: [StuffIt archives](../stuffit.md). Open: no archive that
+   StuffIt wrote with method 1, 2, 3 or 14 was found, so those were checked
+   only with streams made for the tests, and where an archive comment is
+   stored is not known. Passwords, segments and `.sea` are slice 7.
 3. **Open ARJ archives.** Port of unretro. Methods 0 to 4, comments, DOS names
-   with a choice of encoding. Fixtures `arj/`.
+   with a choice of encoding. Fixtures `arj/`. Done: [ARJ archives](../arj.md).
+   Passwords, volumes and self-extracting files stay open in slice 7, and
+   chapters are listed without being separated.
 4. **Open CHM files.** chm-rs as a dependency, pinned, or its parser ported.
-   Fixture `chm/`.
+   Fixture `chm/`. Done with a port: [CHM help files](../chm.md). HXS stays
+   open in slice 8. A file written by HTML Help Workshop and one of version 2
+   have not been tested.
 5. **Read every LHA method without a helper.** delharc with `lhx` and
    `no-unsafe-assertions`. Same snapshot as today, plus encodings, comments,
    Test and the Mac App Store. Splits MacLHA members into forks, refuses
-   LHARK by name. Keep the helper until all its tests pass natively.
+   LHARK by name. Keep the helper until all its tests pass natively. Done, with
+   LHARK as well: [LHA archives](../lha.md). Open: `-lh2-` and `-lh3-`, which
+   neither delharc nor lhasa decodes, and self-extracting programs, which are
+   slice 7. No archive of MacLHA with a resource fork had a license
+   for the tests, so those are built there.
 6. **Open classic ARC archives.** Own reader, deark as source with its notice.
    Methods 1 to 9. Fixtures `arc/`, plus new ones for 1 and 3 to 7.
 7. **Passwords, volumes and self-extracting files** for ARJ, ARC, StuffIt and

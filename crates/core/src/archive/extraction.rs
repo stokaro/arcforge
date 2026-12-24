@@ -38,7 +38,6 @@ use super::placement::{
     keep_both_candidate, keep_both_name, probe,
 };
 use super::provider::EXTRACTED_MARK_NOT_KEPT;
-use super::registry::ArchiveSession;
 use super::{
     AppleDoubleAction, AppleDoubleChoice, AppleDoubleContent, AppleDoubleItem, AppleDoubleOf,
     AppleDoubleOutcome, AppleDoubleSkip, ArchiveCapability, ArchiveEntry, ArchiveError,
@@ -62,6 +61,18 @@ mod apple_double;
 mod links;
 // Creation applies extraction's rule to the links it stores.
 pub(in crate::archive) use links::{Refusal as LinkRefusal, Target as LinkTarget};
+#[path = "extraction_names.rs"]
+mod names;
+pub use names::{ChangedName, NameChoice, NameProblem};
+use names::{NameRules, Namer, check_inside, check_not_a_stage};
+
+/// Whether an extraction into `folder` takes two names for one file. Tests ask
+/// it because a Linux file system can keep names apart that differ in case.
+#[cfg(test)]
+pub(in crate::archive) fn one_file(folder: &Path, a: &str, b: &str) -> bool {
+    let rules = NameRules::at(folder, Placement::ExistingDirectory);
+    rules.key(a) == rules.key(b)
+}
 #[path = "extraction_spool.rs"]
 mod spool;
 #[path = "extraction_stage.rs"]
@@ -156,9 +167,19 @@ pub struct ExtractionPlan {
     /// with each. A member kept as a `._` file is in `entries` too.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub apple_double: Vec<AppleDoubleItem>,
+    /// Outputs that get another name than in the archive. `entries` has the
+    /// new paths.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub changed_names: Vec<ChangedName>,
     /// Every output path, files and folders, parents before children.
     #[serde(skip)]
     outputs: Vec<OutputNode>,
+    #[serde(skip)]
+    rules: NameRules,
+    /// Why the archive's names cannot be used, when `changed_names` lists
+    /// others.
+    #[serde(skip)]
+    name_error: Option<ArchiveError>,
 }
 
 impl ExtractionPlan {
@@ -175,6 +196,8 @@ impl ExtractionPlan {
 struct OutputNode {
     path: String,
     directory: bool,
+    /// Whether the last name of `path` is not the one in the archive.
+    new_name: bool,
     /// The archive entry, or `None` for a folder that is only a parent.
     entry: Option<EntryId>,
 }
@@ -261,6 +284,10 @@ pub struct ExtractionReport {
     pub replaced: Vec<ReplacedOutput>,
     /// Outputs written under another name because their path existed.
     pub kept_both: Vec<RenamedOutput>,
+    /// Outputs written under another name because the destination cannot use
+    /// the one in the archive.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub changed_names: Vec<ChangedName>,
     /// Where each entry was written, below the destination: files, links and
     /// folders that have an entry. Not in the JSON form, which names the
     /// outputs that differ from the archive.
@@ -317,8 +344,12 @@ pub struct ExtractionOptions {
     /// For a folder whose path exists. `Replace` and `KeepNewer` do not apply
     /// to folders.
     pub folders: ConflictChoice,
+    /// For a name that the destination cannot hold, or that it takes for the
+    /// name of another output.
+    pub names: NameChoice,
     /// Choices for single output paths, as the preview lists them. They
-    /// override `files` and `folders`.
+    /// override `files`, `folders` and `names`. For an output with a changed
+    /// name, `Skip` leaves it out and any choice but `Stop` accepts the name.
     pub choices: BTreeMap<String, ConflictChoice>,
     /// What to do with AppleDouble members, the macOS metadata in a TAR
     /// from macOS tar. The default comes from the system; Apply is refused
@@ -338,6 +369,7 @@ impl Default for ExtractionOptions {
             skip_empty_folders: false,
             files: ConflictChoice::Stop,
             folders: ConflictChoice::Merge,
+            names: NameChoice::Stop,
             choices: BTreeMap::new(),
             apple_double: AppleDoubleChoice::default(),
             leave_out_download_mark: false,
@@ -357,11 +389,22 @@ impl ExtractionOptions {
             })
     }
 
-    fn choice(&self, path: &str, directory: bool) -> ConflictChoice {
-        self.choices
-            .get(path)
-            .copied()
-            .unwrap_or(if directory { self.folders } else { self.files })
+    /// The choice for what exists at an output's path. What has a new name
+    /// is not the archive's own earlier copy of that output, but something
+    /// unrelated. A choice for every file or folder does not replace it or
+    /// write into it; one for this path does.
+    fn choice(&self, path: &str, directory: bool, new_name: bool) -> ConflictChoice {
+        if let Some(&choice) = self.choices.get(path) {
+            return choice;
+        }
+        match if directory { self.folders } else { self.files } {
+            ConflictChoice::Replace | ConflictChoice::KeepNewer | ConflictChoice::Merge
+                if new_name =>
+            {
+                ConflictChoice::Stop
+            }
+            choice => choice,
+        }
     }
 }
 
@@ -440,6 +483,10 @@ pub struct ExtractionPreview {
     pub items: Vec<PreviewItem>,
     /// Items that stop the extraction until they get another choice.
     pub blocked: u64,
+    /// Outputs that get another name than in the archive. Those that no
+    /// choice accepts are in `items` too, by the new path.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub changed_names: Vec<ChangedName>,
     pub total_bytes: u64,
     /// Per-entry metadata for outputs that will be written in preservation mode.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -978,7 +1025,7 @@ struct PathNode {
 
 /// The layout options that change the planned paths.
 #[derive(Clone, Copy, Default)]
-struct Layout {
+struct Layout<'a> {
     flatten: bool,
     skip_empty_folders: bool,
     /// Resolves two entries with the same flat name: Skip keeps the first,
@@ -987,9 +1034,29 @@ struct Layout {
     /// Keep makes AppleDouble members outputs.
     apple_double: AppleDoubleChoice,
     defer_password: bool,
+    /// What the destination does with names.
+    rules: NameRules,
+    /// The folder that is written into, when it exists already.
+    existing: Option<&'a Path>,
+    /// The choices by output path when the plan may give new names. Skip
+    /// leaves such an output out.
+    new_names: Option<&'a BTreeMap<String, ConflictChoice>>,
 }
 
-impl From<&ExtractionOptions> for Layout {
+impl<'a> Layout<'a> {
+    /// The layout for an extraction to `destination`, with new names where
+    /// the archive's cannot be used there.
+    fn at(destination: &'a Path, options: &'a ExtractionOptions) -> Self {
+        Self {
+            rules: NameRules::at(destination, options.placement),
+            existing: (options.placement == Placement::ExistingDirectory).then_some(destination),
+            new_names: Some(&options.choices),
+            ..Self::from(options)
+        }
+    }
+}
+
+impl From<&ExtractionOptions> for Layout<'_> {
     fn from(options: &ExtractionOptions) -> Self {
         Self {
             flatten: options.flatten,
@@ -997,17 +1064,80 @@ impl From<&ExtractionOptions> for Layout {
             duplicates: options.files,
             apple_double: options.apple_double,
             defer_password: false,
+            rules: NameRules::default(),
+            existing: None,
+            new_names: None,
         }
     }
 }
 
+/// The outputs of `selection` with their paths. Where the archive's names
+/// cannot be used and `layout` allows others, the plan lists the new ones
+/// and holds the error that the archive's names give.
 fn prepare_plan(
     snapshot: &ArchiveSnapshot,
     selection: &ExtractionSelection,
     limits: &ExtractionLimits,
     cancel: &CancellationToken,
     started: Instant,
-    layout: Layout,
+    mut layout: Layout<'_>,
+) -> Result<ExtractionPlan, ArchiveError> {
+    loop {
+        let plan = plan_names(snapshot, selection, limits, cancel, started, layout)?;
+        let Some(destination) = layout.existing else {
+            return Ok(plan);
+        };
+        let rules = layout.rules.with_folders_in(
+            destination,
+            plan.outputs
+                .iter()
+                .map(|node| (&*node.path, node.directory)),
+            || check_job(started, limits, cancel),
+        )?;
+        if rules == layout.rules {
+            return Ok(plan);
+        }
+        // Rules only get stricter, so this ends.
+        layout.rules = rules;
+    }
+}
+
+/// The plan by the rules of `layout`.
+fn plan_names(
+    snapshot: &ArchiveSnapshot,
+    selection: &ExtractionSelection,
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+    started: Instant,
+    layout: Layout<'_>,
+) -> Result<ExtractionPlan, ArchiveError> {
+    let error = match build_plan(snapshot, selection, limits, cancel, started, layout, false) {
+        Err(
+            error @ (ArchiveError::UnsafeEntryPath { .. } | ArchiveError::PathCollision { .. }),
+        ) if layout.new_names.is_some() => error,
+        result => return result,
+    };
+    match build_plan(snapshot, selection, limits, cancel, started, layout, true) {
+        Ok(plan) => Ok(ExtractionPlan {
+            name_error: Some(error),
+            ..plan
+        }),
+        // The first error names the archive's own path.
+        Err(ArchiveError::UnsafeEntryPath { .. } | ArchiveError::PathCollision { .. }) => {
+            Err(error)
+        }
+        Err(other) => Err(other),
+    }
+}
+
+fn build_plan(
+    snapshot: &ArchiveSnapshot,
+    selection: &ExtractionSelection,
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+    started: Instant,
+    layout: Layout<'_>,
+    change_names: bool,
 ) -> Result<ExtractionPlan, ArchiveError> {
     check_job(started, limits, cancel)?;
     snapshot.require(ArchiveCapability::Extract)?;
@@ -1037,13 +1167,49 @@ fn prepare_plan(
         skipped: Vec::new(),
         single_top_level: None,
         apple_double: Vec::new(),
+        changed_names: Vec::new(),
         outputs: Vec::new(),
+        rules: layout.rules,
+        name_error: None,
     };
     let mut apple_double = Vec::new();
     let mut nodes = BTreeMap::<String, PathNode>::new();
     let mut plan_bytes = 0usize;
     let superseded = superseded(snapshot, &ids, limits, cancel, started)?;
-    for id in ids {
+    let mut namer = if change_names {
+        let paths = ids
+            .iter()
+            .filter(|id| !superseded.contains(id))
+            .filter_map(|&id| snapshot.entry(id))
+            .filter(|entry| !(layout.flatten && entry.kind == EntryKind::Directory))
+            .map(|entry| {
+                let path = entry_path(entry);
+                if layout.flatten {
+                    split_path(path).1
+                } else {
+                    path
+                }
+            });
+        Some(Namer::new(
+            layout.rules,
+            paths,
+            limits,
+            &mut plan_bytes,
+            || check_job(started, limits, cancel),
+        )?)
+    } else {
+        None
+    };
+    // A kept `._` file is named after the file that it describes.
+    let described = |id| match snapshot.apple_double_member(id)?.named_association()? {
+        AppleDoubleOf::Entry(of) => Some(of),
+        AppleDoubleOf::Root => None,
+    };
+    let companions = change_names && layout.apple_double == AppleDoubleChoice::Keep;
+    let (later, first): (Vec<_>, Vec<_>) = ids
+        .into_iter()
+        .partition(|&id| companions && described(id).is_some());
+    for id in first.into_iter().chain(later) {
         check_job(started, limits, cancel)?;
         let entry = entry_by_id(snapshot, id)?;
         if superseded.contains(&id) {
@@ -1081,7 +1247,7 @@ fn prepare_plan(
             if layout.apple_double != AppleDoubleChoice::Keep
                 || folder_metadata(&entry.name.display)
             {
-                validated_apple_double_path(entry, limits)?;
+                validated_apple_double_path(entry, limits, change_names)?;
                 continue;
             }
         }
@@ -1097,10 +1263,7 @@ fn prepare_plan(
             Err(ArchiveError::PasswordRequired { .. }) if layout.defer_password => {}
             result => result?,
         }
-        if snapshot.session.backslash_may_separate(id) && entry.name.display.contains('\\') {
-            validate_portable_path(id, &entry.name.display, limits)?;
-        }
-        let mut path = output_path(entry, limits)?;
+        let mut path = output_path(entry, limits, layout.rules, change_names)?;
         if layout.flatten {
             if entry.kind == EntryKind::Directory {
                 plan.skipped.push(SkippedOutput {
@@ -1113,7 +1276,7 @@ fn prepare_plan(
             if let Some((_, name)) = path.rsplit_once('/') {
                 path = name.to_owned();
             }
-            if nodes.contains_key(&portable_collision_key(&path)) {
+            if nodes.contains_key(&layout.rules.key(&path)) {
                 match layout.duplicates {
                     ConflictChoice::Skip => {
                         plan.skipped.push(SkippedOutput {
@@ -1124,12 +1287,10 @@ fn prepare_plan(
                         continue;
                     }
                     ConflictChoice::KeepBoth => {
+                        let base = layout.rules.to_number(&path, false);
                         path = (2..=MAX_KEEP_BOTH)
-                            .map(|number| keep_both_name(&path, number, false))
-                            .take_while(|candidate| candidate.len() <= 255)
-                            .find(|candidate| {
-                                !nodes.contains_key(&portable_collision_key(candidate))
-                            })
+                            .map(|number| keep_both_name(&base, number, false))
+                            .find(|candidate| !nodes.contains_key(&layout.rules.key(candidate)))
                             .ok_or_else(|| {
                                 ArchiveError::Unsupported(format!(
                                     "no free name to keep both copies of {path}"
@@ -1139,6 +1300,23 @@ fn prepare_plan(
                     // The collision check below refuses the duplicate.
                     _ => {}
                 }
+            }
+        }
+        let directory = entry.kind == EntryKind::Directory;
+        if let Some(namer) = &mut namer {
+            let describes = companions.then(|| described(id)).flatten();
+            path = namer.place(&path, directory, (id, describes), &mut plan_bytes)?;
+            if directory
+                && nodes
+                    .get(&layout.rules.key(&path))
+                    .is_some_and(|node| node.explicit)
+            {
+                plan.skipped.push(SkippedOutput {
+                    entry_id: Some(id),
+                    path,
+                    reason: SkipReason::Duplicate,
+                });
+                continue;
             }
         }
         plan.total_bytes = plan
@@ -1152,7 +1330,8 @@ fn prepare_plan(
         }
         add_output(
             &mut nodes,
-            (&path, entry.kind == EntryKind::Directory, id),
+            (&path, directory, id),
+            layout.rules,
             limits,
             &mut plan_bytes,
             || check_job(started, limits, cancel),
@@ -1167,6 +1346,19 @@ fn prepare_plan(
             size: entry.size,
         });
     }
+    if let (Some(namer), Some(choices)) = (namer, layout.new_names) {
+        plan.changed_names = namer.into_changed();
+        if layout.flatten {
+            // The names were given to the last part of each path.
+            for name in &mut plan.changed_names {
+                if let Some(entry) = name.entry_id.and_then(|id| snapshot.entry(id)) {
+                    entry_path(entry).clone_into(&mut name.path);
+                }
+            }
+        }
+        leave_out_names(&mut plan, &mut nodes, choices);
+        plan.entries.sort_by_key(|entry| entry.entry_id);
+    }
     if layout.skip_empty_folders && !layout.flatten {
         drop_empty_folders(&mut plan, &mut nodes, started, limits, cancel)?;
     }
@@ -1175,10 +1367,17 @@ fn prepare_plan(
     }
     plan.apple_double = apple_double_items(snapshot, &plan, apple_double, layout.apple_double)?;
     plan.output_paths = nodes.len() as u64;
+    let new_names: HashSet<&str> = plan
+        .changed_names
+        .iter()
+        .filter(|name| name.problem != NameProblem::SameFolder)
+        .map(|name| &*name.written)
+        .collect();
     plan.outputs = nodes
         .into_values()
         .map(|node| OutputNode {
             entry: node.explicit.then_some(node.owner),
+            new_name: new_names.contains(&*node.spelling),
             path: node.spelling,
             directory: node.directory,
         })
@@ -1221,23 +1420,38 @@ fn output_kind(entry: &ArchiveEntry) -> Result<Option<SkipReason>, ArchiveError>
 
 /// The output path of an entry the plan writes, within the size limit of
 /// one entry and the path policy.
-fn output_path(entry: &ArchiveEntry, limits: &ExtractionLimits) -> Result<String, ArchiveError> {
+/// With `change_names` it is still the archive's path, which only has to
+/// stay inside the destination.
+fn output_path(
+    entry: &ArchiveEntry,
+    limits: &ExtractionLimits,
+    rules: NameRules,
+    change_names: bool,
+) -> Result<String, ArchiveError> {
     if entry.size > limits.stream.max_entry_bytes {
         return Err(ArchiveError::LimitExceeded(format!(
             "entry {} output bytes",
             entry.id
         )));
     }
-    validated_path(entry, limits)
+    let path = entry_path(entry);
+    if change_names {
+        check_inside(entry.id, path, limits)?;
+    } else {
+        rules.check(entry.id, path, limits)?;
+    }
+    check_not_a_stage(entry.id, path)?;
+    Ok(path.to_owned())
 }
 
 /// Add the output `path` of entry `id`, a folder when `directory`, and the
-/// folders above it to `nodes`, by their portable keys. Two spellings of
+/// folders above it to `nodes`, by their keys in `rules`. Two spellings of
 /// one key, a file where a folder is, and two entries for one explicit
 /// path collide.
 fn add_output<N: AsMut<PathNode> + From<PathNode>>(
     nodes: &mut BTreeMap<String, N>,
     (path, directory_entry, id): (&str, bool, EntryId),
+    rules: NameRules,
     limits: &ExtractionLimits,
     plan_bytes: &mut usize,
     check: impl Fn() -> Result<(), ArchiveError>,
@@ -1251,7 +1465,7 @@ fn add_output<N: AsMut<PathNode> + From<PathNode>>(
             prefix.push('/');
         }
         prefix.push_str(component);
-        let key = portable_collision_key(&prefix);
+        let key = rules.key(&prefix);
         let last = index + 1 == components.len();
         let directory = !last || directory_entry;
         if let Some(node) = nodes.get_mut(&key) {
@@ -1289,6 +1503,88 @@ impl AsMut<PathNode> for PathNode {
     fn as_mut(&mut self) -> &mut PathNode {
         self
     }
+}
+
+/// Leave out the outputs with a changed name whose choice is Skip, and what
+/// is in them.
+fn leave_out_names(
+    plan: &mut ExtractionPlan,
+    nodes: &mut BTreeMap<String, PathNode>,
+    choices: &BTreeMap<String, ConflictChoice>,
+) {
+    let left: HashSet<&str> = plan
+        .changed_names
+        .iter()
+        .map(|name| name.written.as_str())
+        .filter(|path| choices.get(*path) == Some(&ConflictChoice::Skip))
+        .collect();
+    if left.is_empty() {
+        return;
+    }
+    let reason = |path: &str| {
+        if left.contains(path) {
+            return Some(SkipReason::Chosen);
+        }
+        path.match_indices('/')
+            .any(|(end, _)| left.contains(&path[..end]))
+            .then_some(SkipReason::InSkippedFolder)
+    };
+    let mut kept_folders = HashSet::new();
+    plan.entries.retain(|entry| {
+        let Some(reason) = reason(&entry.path) else {
+            kept_folders.extend(
+                entry
+                    .path
+                    .match_indices('/')
+                    .map(|(end, _)| entry.path[..end].to_owned()),
+            );
+            return true;
+        };
+        plan.skipped.push(SkippedOutput {
+            entry_id: Some(entry.entry_id),
+            path: entry.path.clone(),
+            reason,
+        });
+        plan.total_bytes -= entry.size;
+        if entry.kind == EntryKind::File {
+            plan.total_files -= 1;
+        }
+        false
+    });
+    // A folder that was only the parent of what is left out goes too.
+    nodes.retain(|_, node| {
+        reason(&node.spelling).is_none() && (node.explicit || kept_folders.contains(&node.spelling))
+    });
+}
+
+/// The outputs with a changed name that no choice accepts.
+fn refused_names<'a>(
+    plan: &'a ExtractionPlan,
+    options: &ExtractionOptions,
+) -> HashMap<&'a str, BlockReason> {
+    let mut refused = HashMap::new();
+    for name in &plan.changed_names {
+        let refuses = match options.choices.get(&name.written) {
+            Some(choice) => *choice == ConflictChoice::Stop,
+            None => options.names == NameChoice::Stop,
+        };
+        if !refuses {
+            continue;
+        }
+        if name.problem == NameProblem::SameFolder {
+            refused
+                .entry(&*name.written)
+                .or_insert(BlockReason::SameFolder);
+        } else {
+            refused.insert(&*name.written, BlockReason::ChangedName);
+        }
+    }
+    // What the layout or a choice leaves out needs no name.
+    if !refused.is_empty() {
+        let outputs: HashSet<&str> = plan.outputs.iter().map(|node| &*node.path).collect();
+        refused.retain(|path, _| outputs.contains(path));
+    }
+    refused
 }
 
 /// Leave out the folders, explicit or implicit, that hold no planned file.
@@ -1433,7 +1729,7 @@ fn drop_metadata_folders(
 fn apple_double_selection<'s>(
     snapshot: &'s ArchiveSnapshot,
     selection: &ExtractionSelection,
-    layout: Layout,
+    layout: Layout<'_>,
     limits: &ExtractionLimits,
     cancel: &CancellationToken,
     started: Instant,
@@ -1575,45 +1871,35 @@ fn charge_plan(
     Ok(())
 }
 
-fn validated_path(entry: &ArchiveEntry, limits: &ExtractionLimits) -> Result<String, ArchiveError> {
+/// The path of `entry` in the archive, without a folder's last slash.
+fn entry_path(entry: &ArchiveEntry) -> &str {
     let name = &entry.name.display;
-    let path = if entry.kind == EntryKind::Directory {
+    if entry.kind == EntryKind::Directory {
         name.strip_suffix('/').unwrap_or(name)
     } else {
         name
-    };
-    validate_local_path(entry.id, path, limits)?;
-    if path.split('/').any(stage::reserved_name) {
-        return Err(ArchiveError::UnsafeEntryPath {
-            entry_id: entry.id,
-            reason: "a name reserved for ArcForge's extraction staging".into(),
-        });
     }
-    Ok(path.to_owned())
 }
 
 /// Check an AppleDouble member's path against the path policy. `._.` is the
 /// name for a folder's own metadata and is never written, so only the
 /// folder above it is checked; every other member's whole path is.
+/// With `change_names` it only has to stay inside the destination.
 fn validated_apple_double_path(
     entry: &ArchiveEntry,
     limits: &ExtractionLimits,
+    change_names: bool,
 ) -> Result<(), ArchiveError> {
-    let path = entry.name.display.as_str();
-    match path.rsplit_once('/') {
-        _ if path == "._." => Ok(()),
-        Some((parent, "._.")) => {
-            validate_local_path(entry.id, parent, limits)?;
-            if parent.split('/').any(stage::reserved_name) {
-                return Err(ArchiveError::UnsafeEntryPath {
-                    entry_id: entry.id,
-                    reason: "a name reserved for ArcForge's extraction staging".into(),
-                });
-            }
-            Ok(())
-        }
-        _ => validated_path(entry, limits).map(drop),
+    let path = match entry.name.display.as_str() {
+        "._." => return Ok(()),
+        path => path.strip_suffix("/._.").unwrap_or(path),
+    };
+    if change_names {
+        check_inside(entry.id, path, limits)?;
+    } else {
+        NameRules::default().check(entry.id, path, limits)?;
     }
+    check_not_a_stage(entry.id, path)
 }
 
 /// Whether `path` names a folder's own AppleDouble member, `._.`, a name
@@ -1714,38 +2000,17 @@ pub fn portable_collision_key(path: &str) -> String {
     path.nfd().default_case_fold().nfd().collect()
 }
 
-/// Check the path of an entry of an open archive: [`validate_local_path`],
-/// and [`validate_portable_path`] where a backslash may be a separator.
-pub(super) fn validate_entry_path(
-    session: &dyn ArchiveSession,
-    entry_id: EntryId,
-    path: &str,
-    limits: &ExtractionLimits,
-) -> Result<(), ArchiveError> {
-    if path.contains('\\') && session.backslash_may_separate(entry_id) {
-        return validate_portable_path(entry_id, path, limits);
-    }
-    validate_local_path(entry_id, path, limits)
-}
-
-/// Check a path against the names that this system can hold: those of
-/// [`validate_unix_path`] on macOS and Linux, and of
-/// [`validate_portable_path`] on Windows.
+/// Check a path against the names that this system can hold.
 pub(super) fn validate_local_path(
     entry_id: EntryId,
     path: &str,
     limits: &ExtractionLimits,
 ) -> Result<(), ArchiveError> {
-    if cfg!(unix) {
-        validate_unix_path(entry_id, path, limits)
-    } else {
-        validate_portable_path(entry_id, path, limits)
-    }
+    NameRules::default().check(entry_id, path, limits)
 }
 
-/// Check a path against the names that macOS and Linux can hold. They can
-/// hold names that Windows cannot, such as `What's new?.txt`, so a file with
-/// such a name can be extracted and added there.
+/// Check a path against the names that an archive folder shows on macOS and
+/// Linux. They can hold names that Windows cannot, such as `What's new?.txt`.
 ///
 /// A path that leaves the destination is refused, and so is one that starts
 /// with a drive letter. `._.` is refused too: macOS keeps a folder's own
@@ -1770,39 +2035,6 @@ pub(super) fn validate_unix_path(
         return Ok(());
     }
     Err(refused)
-}
-
-/// Refuse names that the volume of `root` cannot hold, before anything is
-/// written there.
-fn check_volume_names<'a>(
-    root: &Dir,
-    mut paths: impl Iterator<Item = (Option<EntryId>, &'a str)>,
-) -> Result<(), ArchiveError> {
-    if !network_flush::fat_names(root) {
-        return Ok(());
-    }
-    paths.try_for_each(|(id, path)| check_fat_name(id.unwrap_or_default(), path))
-}
-
-/// Check a path against the names that Linux writes on FAT and exFAT. It
-/// fails for `What's new?.txt` and writes `end.` as `end`.
-fn check_fat_name(entry_id: EntryId, path: &str) -> Result<(), ArchiveError> {
-    let held = |component: &str| {
-        !component.ends_with(['.', ' '])
-            && !component.contains(|c: char| {
-                c < ' ' || matches!(c, '\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*')
-            })
-    };
-    if path.split('/').all(held) {
-        return Ok(());
-    }
-    Err(ArchiveError::UnsafeEntryPath {
-        entry_id,
-        reason: format!(
-            "a FAT or exFAT disk cannot hold the name {}; choose a folder on another disk",
-            Quoted(path)
-        ),
-    })
 }
 
 /// Check a path against the names that every supported system can hold.
@@ -2097,7 +2329,7 @@ fn promise_paths(
             ));
         }
         let path = rebased(&entry.path).ok_or_else(outside)?;
-        validate_local_path(entry.entry_id, &path, limits)?;
+        plan.rules.check(entry.entry_id, &path, limits)?;
         charge_plan(&mut plan_bytes, path.len(), limits)?;
         entry.path = path;
     }
@@ -2454,7 +2686,7 @@ fn preview_selected(
     started: Instant,
     unread_metadata: Vec<String>,
 ) -> Result<ExtractionPreview, ArchiveError> {
-    let layout = Layout::from(options);
+    let layout = Layout::at(destination, options);
     let plan = prepare_plan(snapshot, selection, limits, cancel, started, layout)?;
     check_choices(&plan, options)?;
     let mut stream_limits = limits.stream.clone();
@@ -2495,10 +2727,6 @@ fn preview_selected(
             )
         }
     };
-    check_volume_names(
-        &root,
-        plan.outputs.iter().map(|node| (node.entry, &*node.path)),
-    )?;
     let homes = StageHomes::new(&path);
     let walk = preflight(
         &plan,
@@ -2558,6 +2786,7 @@ fn preview_selected(
         created: walk.created,
         items: walk.items,
         blocked: walk.blocked,
+        changed_names: plan.changed_names,
         total_bytes: plan.total_bytes,
         metadata,
         metadata_policy: options.metadata_policy(snapshot),
@@ -2595,6 +2824,11 @@ fn check_choices(plan: &ExtractionPlan, options: &ExtractionOptions) -> Result<(
         .outputs
         .iter()
         .map(|node| (node.path.as_str(), node.directory))
+        .chain(
+            plan.changed_names
+                .iter()
+                .map(|name| (name.written.as_str(), name.directory)),
+        )
         .collect();
     for (path, choice) in &options.choices {
         match kinds.get(path.as_str()) {
@@ -2904,6 +3138,8 @@ enum PlannedFolder<'a> {
     /// A new folder on the same volume as this nearest existing ancestor.
     New(&'a str),
     Skipped,
+    /// Its new name waits for a choice.
+    Refused,
 }
 
 fn preview_parent<'a>(
@@ -2995,6 +3231,17 @@ fn preflight(
         unstaged: HashSet::new(),
     };
     let (root, source) = root;
+    let refused = refused_names(plan, options);
+    let refuse = |walk: &mut Walk, node: &OutputNode, reason| {
+        walk.blocked += 1;
+        walk.items.push(PreviewItem {
+            entry_id: node.entry,
+            path: node.path.clone(),
+            directory: node.directory,
+            existing: None,
+            action: OutputAction::Blocked { reason },
+        });
+    };
     let Some(source) = source else {
         #[cfg(unix)]
         {
@@ -3003,13 +3250,18 @@ fn preflight(
                     check_job(started, limits, cancel)
                 })?;
         }
-        walk.created = plan.outputs.len() as u64;
+        for node in &plan.outputs {
+            if let Some(&reason) = refused.get(&*node.path) {
+                refuse(&mut walk, node, reason);
+            }
+        }
+        walk.created = plan.outputs.len() as u64 - walk.blocked;
         return Ok(walk);
     };
     let mut reserved: HashSet<String> = plan
         .outputs
         .iter()
-        .map(|node| portable_collision_key(&node.path))
+        .map(|node| plan.rules.key(&node.path))
         .collect();
     let mut folders = HashMap::<&str, PlannedFolder<'_>>::new();
     let mut opened: Option<(String, Dir)> = None;
@@ -3034,14 +3286,22 @@ fn preflight(
         #[cfg(unix)]
         let pinned = node.directory && directory_needs_staging(options, snapshot, node.entry);
         let state = match parent_state {
-            PlannedFolder::Skipped => {
+            // The names in a folder that waits for a choice are listed
+            // with it.
+            PlannedFolder::Existing | PlannedFolder::New(_) | PlannedFolder::Refused
+                if refused.contains_key(&*node.path) =>
+            {
+                refuse(&mut walk, node, refused[&*node.path]);
+                PlannedFolder::Refused
+            }
+            PlannedFolder::Skipped | PlannedFolder::Refused => {
                 walk.items.push(item(
                     None,
                     OutputAction::Skip {
                         reason: SkipReason::InSkippedFolder,
                     },
                 ));
-                PlannedFolder::Skipped
+                parent_state
             }
             PlannedFolder::New(_volume_at) => {
                 #[cfg(unix)]
@@ -3073,7 +3333,7 @@ fn preflight(
                             .and_then(|id| snapshot.entry(id))
                             .map(|entry| entry.modified_time)
                             .unwrap_or_default();
-                        let choice = options.choice(&node.path, node.directory);
+                        let choice = options.choice(&node.path, node.directory, node.new_name);
                         let found = Some(existing.kind);
                         let decision = decide(choice, node.directory, &existing, time);
                         match guard_source(decision, directory, name, source)? {
@@ -3103,16 +3363,15 @@ fn preflight(
                                 }
                                 let candidate = keep_both_candidate(
                                     directory,
-                                    name,
+                                    (name, &plan.rules.to_number(name, node.directory)),
                                     node.directory,
                                     |candidate| {
-                                        !reserved.contains(&portable_collision_key(&join(
-                                            parent, candidate,
-                                        )))
+                                        !reserved
+                                            .contains(&plan.rules.key(&join(parent, candidate)))
                                     },
                                 )?;
                                 let written = join(parent, &candidate);
-                                reserved.insert(portable_collision_key(&written));
+                                reserved.insert(plan.rules.key(&written));
                                 walk.items
                                     .push(item(found, OutputAction::KeepBoth { written }));
                                 PlannedFolder::New(parent)
@@ -3318,8 +3577,15 @@ fn extract_selected<'s>(
     spool: Option<spool::Spool<'s>>,
     #[cfg(test)] hook: Option<TestHook<'_>>,
 ) -> Result<ExtractionReport, ArchiveError> {
-    let layout = Layout::from(options);
+    let layout = Layout::at(destination, options);
     let mut plan = prepare_plan(snapshot, selection, limits, cancel, started, layout)?;
+    // For an existing folder, what is there decides which outputs are left.
+    if let Some(error) = &plan.name_error
+        && options.placement == Placement::NewDirectory
+        && !refused_names(&plan, options).is_empty()
+    {
+        return Err(error.clone());
+    }
     #[cfg(target_os = "macos")]
     let mut reviewed_replacement = None;
     let promised_existing = if let Some((root, existing)) = promised {
@@ -3365,16 +3631,6 @@ fn extract_selected<'s>(
         }),
         Placement::NewDirectory => None,
     };
-    if let Some(root) = new_target
-        .as_ref()
-        .map(|target| &target.parent)
-        .or(existing.as_ref().map(|existing| &existing.dir))
-    {
-        check_volume_names(
-            root,
-            plan.outputs.iter().map(|node| (node.entry, &*node.path)),
-        )?;
-    }
     // A changed archive fails before destination creation, even for an empty ZIP.
     // Planning and destination validation already consumed part of this job's
     // deadline. Do not give a single long entry a second full timeout window.
@@ -3478,6 +3734,19 @@ fn extract_selected<'s>(
             &StageHomes::new(&existing.path),
         )?;
         if walk.blocked > 0 {
+            let by_name = |item: &PreviewItem| {
+                matches!(
+                    item.action,
+                    OutputAction::Blocked {
+                        reason: BlockReason::ChangedName | BlockReason::SameFolder
+                    }
+                )
+            };
+            if let Some(error) = &plan.name_error
+                && walk.items.iter().any(by_name)
+            {
+                return Err(error.clone());
+            }
             let paths = walk
                 .items
                 .iter()
@@ -3526,6 +3795,7 @@ fn extract_selected<'s>(
         directories_merged: 0,
         replaced: Vec::new(),
         kept_both: Vec::new(),
+        changed_names: Vec::new(),
         outputs: Vec::new(),
         skipped: plan.skipped.clone(),
         bytes_written: 0,
@@ -3698,6 +3968,7 @@ fn extract_selected<'s>(
         staging.close(&mut report.warnings);
     }
     report.apple_double = apple.finish(&plan, &report);
+    report.changed_names = written_names(&plan, &report);
     if left_out {
         report.download_mark = DownloadMarkOutcome::LeftOut;
     } else if mark.is_some() {
@@ -3725,6 +3996,42 @@ fn extract_selected<'s>(
         report.error = Some(error);
     }
     Ok(report)
+}
+
+/// The changed names of `plan` that were written, where Keep Both put them.
+fn written_names(plan: &ExtractionPlan, report: &ExtractionReport) -> Vec<ChangedName> {
+    if plan.changed_names.is_empty() {
+        return Vec::new();
+    }
+    let outputs: BTreeSet<&str> = report.outputs.iter().map(String::as_str).collect();
+    let renamed: HashMap<&str, &str> = report
+        .kept_both
+        .iter()
+        .map(|output| (&*output.path, &*output.written))
+        .collect();
+    plan.changed_names
+        .iter()
+        .filter_map(|name| {
+            // The innermost folder with another name holds all of its path.
+            let path = &name.written;
+            let ends = path.match_indices('/').map(|(end, _)| end);
+            let written = [path.len()]
+                .into_iter()
+                .chain(ends.rev())
+                .find_map(|end| Some(format!("{}{}", renamed.get(&path[..end])?, &path[end..])))
+                .unwrap_or_else(|| path.clone());
+            let inside = format!("{written}/");
+            let exists = outputs.contains(&*written)
+                || outputs
+                    .range(&*inside..)
+                    .next()
+                    .is_some_and(|output| output.starts_with(&inside));
+            exists.then(|| ChangedName {
+                written,
+                ..name.clone()
+            })
+        })
+        .collect()
 }
 
 /// What the outputs of one extraction share while it writes them.
@@ -3770,6 +4077,9 @@ enum FileData {
     /// hard link or copy.
     Written {
         file: File,
+        /// The size of the file that holds the data. A TAR records zero
+        /// for a hard link.
+        size: u64,
         /// The source's CRC32 was verified when it was written.
         verified: bool,
         /// The CRC32 the archive records for these bytes.
@@ -3930,7 +4240,6 @@ impl<'p> Output<'_, 'p> {
             bytes_written: 0,
             replacing: matches!(how, WriteKind::Replace { .. }),
         });
-        let size = archived.recorded_size().unwrap_or(archived.size);
         let mut applied_metadata: Option<AppliedMetadata> = None;
         let mut applied_apple_double = Vec::new();
         let copied = (|| -> Result<bool, ArchiveError> {
@@ -3971,6 +4280,7 @@ impl<'p> Output<'_, 'p> {
                     }
                     FileData::Written {
                         file: mut source,
+                        size,
                         verified,
                         crc32,
                     } => {
@@ -4507,7 +4817,11 @@ struct Placer<'a> {
     source: Option<ProtectedInputs>,
     /// Explicit folder entries by output path.
     owners: HashMap<&'a str, EntryId>,
-    /// Portable keys of every planned path and of every Keep Both name.
+    /// What the destination does with names.
+    rules: NameRules,
+    /// The planned paths whose last name is not the one in the archive.
+    new_names: HashSet<&'a str>,
+    /// Keys of every planned path and of every Keep Both name.
     reserved: HashSet<String>,
     /// Folders already placed: the actual path, or `None` when skipped.
     folders: HashMap<String, Option<String>>,
@@ -4580,10 +4894,17 @@ impl<'a> Placer<'a> {
                 .filter(|node| node.directory)
                 .filter_map(|node| Some((node.path.as_str(), node.entry?)))
                 .collect(),
+            rules: plan.rules,
+            new_names: plan
+                .outputs
+                .iter()
+                .filter(|node| node.new_name)
+                .map(|node| &*node.path)
+                .collect(),
             reserved: plan
                 .outputs
                 .iter()
-                .map(|node| portable_collision_key(&node.path))
+                .map(|node| plan.rules.key(&node.path))
                 .collect(),
             folders: HashMap::new(),
             created: HashSet::new(),
@@ -4592,6 +4913,12 @@ impl<'a> Placer<'a> {
             #[cfg(target_os = "macos")]
             reviewed_replacement: None,
         }
+    }
+
+    /// The choice for what exists at the path of the output `planned`.
+    fn choice(&self, planned: &str, directory: bool) -> ConflictChoice {
+        self.options
+            .choice(planned, directory, self.new_names.contains(planned))
     }
 
     fn keep_promised_ancestors(&mut self, next_path: &str) {
@@ -4716,7 +5043,7 @@ impl<'a> Placer<'a> {
                     Err(error) => return Err(error.into()),
                 }
             };
-            let choice = self.options.choice(planned, true);
+            let choice = self.choice(planned, true);
             return match decide(choice, true, &existing, ModifiedTime::default()) {
                 Decision::Merge => {
                     // Opening without following proves it is still a folder.
@@ -4864,7 +5191,7 @@ impl<'a> Placer<'a> {
                     Err(error) => return Err(error.into()),
                 }
             };
-            let choice = self.options.choice(planned, false);
+            let choice = self.choice(planned, false);
             let mut decision = decide(choice, false, &existing, time);
             if let Some(source) = &self.source {
                 decision = guard_source(decision, directory, name, source)?;
@@ -4988,7 +5315,7 @@ impl<'a> Placer<'a> {
                     Err(error) => return Err(error.into()),
                 }
             };
-            let choice = self.options.choice(planned, false);
+            let choice = self.choice(planned, false);
             let mut decision = decide(choice, false, &existing, time);
             if let Some(source) = &self.source {
                 decision = guard_source(decision, directory, name, source)?;
@@ -5037,12 +5364,10 @@ impl<'a> Placer<'a> {
         is_directory: bool,
         mut create: impl FnMut(&str) -> io::Result<T>,
     ) -> Result<(String, T), ArchiveError> {
+        let base = self.rules.to_number(name, is_directory);
         for number in 2..=MAX_KEEP_BOTH {
-            let candidate = keep_both_name(name, number, is_directory);
-            if candidate.len() > 255 {
-                break;
-            }
-            let key = portable_collision_key(&join(parent_actual, &candidate));
+            let candidate = keep_both_name(&base, number, is_directory);
+            let key = self.rules.key(&join(parent_actual, &candidate));
             if self.reserved.contains(&key) {
                 continue;
             }

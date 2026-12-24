@@ -205,7 +205,7 @@ fn one_conflict() -> ExtractionConflictForm {
         row: Box::new(|_| {
             Some(ExtractionConflictRow {
                 path: "guide.txt".into(),
-                existing: "File",
+                reason: "File exists",
                 allowed: vec![SKIP, REPLACE],
                 choice: Some(SKIP),
             })

@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## 0.27.0 - 2026-12-20
+
+### Added
+
+- Add `set_cancellation` to `XzWriterMt` and `LzipWriterMt` to stop the compression early, reported as
+  `EncoderCancelled`.
+
+### Fixed
+
+- Stop the workers of `XzWriterMt` and `LzipWriterMt` in the middle of a block or member when the writer is dropped or
+  fails, instead of finishing it first.
+
+## 0.26.1 - 2026-12-11
+
+### Fixed
+
+- Price the literal after a match against its match byte in the normal encoder mode. This improves the compression
+  ratio slightly. Thanks @lightrock (#154)
+
 ## 0.26.0 - 2026-11-25
 
 ### Added

@@ -18,7 +18,7 @@ const TAIL: u64 = 22 + u16::MAX as u64;
 /// What ArcForge opens, for a file it does not: a family for every format
 /// record that offers to list.
 const OPENED: &str = if EVERY_FORMAT {
-    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA and LZH archives, OLE compound files, MSI and MSM databases, NSIS and Inno Setup installers, PE resources, object files, Intel HEX records, UEFI firmware files, Quake PAK and WAD files, files attached to PDF documents, disk images, Windows images (WIM and ESD), saved mail and mailboxes, classic Mac files (BinHex, MacBinary and AppleSingle), DEB, RPM and macOS installer packages, and single compressed files."
+    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA and LZH archives, StuffIt archives, ARJ archives, CHM help files, OLE compound files, MSI and MSM databases, NSIS and Inno Setup installers, PE resources, object files, Intel HEX records, UEFI firmware files, Quake PAK and WAD files, files attached to PDF documents, disk images, Windows images (WIM and ESD), saved mail and mailboxes, classic Mac files (BinHex, MacBinary and AppleSingle), DEB, RPM and macOS installer packages, and single compressed files."
 } else {
     "ArcForge Unpacker Free opens ZIP archives and TAR archives compressed with gzip (.tar.gz and .tgz)."
 };
@@ -184,6 +184,9 @@ impl OpenFailure {
             Self::UnsupportedLayout {
                 layout: UnsupportedLayout::EncryptedZip,
             } => format!("“{name}” is encrypted."),
+            Self::UnsupportedLayout {
+                layout: UnsupportedLayout::ArjVolume,
+            } => format!("“{name}” is one volume of an ARJ archive in several files."),
             Self::Damaged { .. } | Self::BrokenArchive { .. } => {
                 format!("“{name}” is damaged.")
             }
@@ -253,6 +256,9 @@ impl OpenFailure {
             Self::UnsupportedLayout {
                 layout: UnsupportedLayout::EncryptedZip,
             } => "ArcForge Unpacker Free opens archives without a password only. Another application can ask for the password and open this one. The file was not changed.".into(),
+            Self::UnsupportedLayout {
+                layout: UnsupportedLayout::ArjVolume,
+            } => "The volumes, name.arj, name.a01, name.a02 and so on, hold one archive together, and a file can start in one and go on in the next. ArcForge does not join them yet, and does not list one alone as if it were the whole archive. The file was not changed.".into(),
             Self::ProviderUnavailable { reason, .. } => format!(
                 "{} The file itself was not judged.",
                 sentence(reason)
@@ -396,7 +402,8 @@ impl OpenFailure {
                 "tar" => Some("archive.tar"),
                 "LHA" => Some("archive.lzh"),
                 // XAR is also the macOS installer package, RPM a Linux
-                // package, ar a Debian package, ISO a disk image.
+                // package, ar a Debian package, ISO a disk image. The
+                // viewer of CHM files on Windows runs scripts from them.
                 _ => None,
             },
             _ => None,
@@ -534,8 +541,6 @@ fn diagnose(
     OpenDiagnosis { failure, technical }
 }
 
-/// The issues that own a recognized but unopened format, from the support
-/// records.
 /// The support record for a format `recognize` names.
 fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> {
     let id = match format {
@@ -581,6 +586,7 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "Apple Archive" => "aar",
         "CPIO" => "cpio",
         "ARJ" => "arj",
+        "CHM" => "chm",
         "LHA" => "lha",
         "lzip" => "lzip",
         "RPM" => "rpm",
@@ -600,6 +606,8 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "MacBinary" => "macbinary",
         "AppleSingle" => "applesingle",
         "AppleDouble" => "appledouble",
+        "StuffIt" => "stuffit",
+        "StuffIt X" => "stuffit-x",
         _ => return None,
     };
     super::support::format_record(id)
@@ -611,6 +619,8 @@ fn opened_here(format: &str) -> bool {
     EVERY_FORMAT && format_record(format).is_some_and(|record| record.provider.is_some())
 }
 
+/// The issues that own a recognized but unopened format, from the support
+/// records.
 fn planned_issues(format: &str) -> Option<String> {
     let record = format_record(format)?;
     let issues: Vec<_> = record
@@ -779,6 +789,21 @@ pub(super) fn program_kind(head: &[u8]) -> Option<&'static str> {
         .map(|&(_, kind)| kind)
 }
 
+/// Whether `head` starts with a member of LHA, LArc or PMarc. An edition
+/// without the reader still names the format. The five bytes of a method are
+/// enough for the first two; PMarc also needs the checksum of its header.
+fn lha_member(head: &[u8]) -> bool {
+    match head.get(2..7) {
+        Some([b'-', b'l', b'h', _, b'-'] | [b'-', b'l', b'z', b's' | b'4' | b'5', b'-']) => true,
+        Some([b'-', b'p', b'm', _, b'-']) => {
+            head.get(2..2 + usize::from(head[0])).is_some_and(|header| {
+                header.iter().fold(0u8, |sum, b| sum.wrapping_add(*b)) == head[1]
+            })
+        }
+        _ => false,
+    }
+}
+
 /// Recognize a file by its first bytes. Archives come first, so a ZIP
 /// container such as an EPUB or a Word document reads as a ZIP.
 fn recognize(head: &[u8]) -> Content {
@@ -816,6 +841,9 @@ fn recognize(head: &[u8]) -> Content {
         (b"070702", "CPIO"),
         (b"070707", "CPIO"),
         (b"\x60\xea", "ARJ"),
+        (b"StuffIt!", "StuffIt X"),
+        (b"StuffIt?", "StuffIt X"),
+        (b"ITSF", "CHM"),
         (b"LZIP", "lzip"),
         (b"\xed\xab\xee\xdb", "RPM"),
     ];
@@ -828,7 +856,7 @@ fn recognize(head: &[u8]) -> Content {
     if at(0x8001, b"CD001") {
         return Content::Archive("ISO disk image");
     }
-    if head.len() > 7 && at(2, b"-lh") && head[6] == b'-' {
+    if lha_member(head) {
         return Content::Archive("LHA");
     }
     let other = [
@@ -943,6 +971,22 @@ mod tests {
     }
 
     #[test]
+    fn a_member_of_lha_larc_or_pmarc_is_named() {
+        for (method, checked, lha) in [
+            (b"-lh5-", false, true),
+            (b"-lz5-", false, true),
+            (b"-lz9-", true, false),
+            (b"-pm2-", true, true),
+            (b"-pm2-", false, false),
+        ] {
+            let mut head = vec![method.len() as u8, u8::from(!checked)];
+            head[1] = method.iter().fold(head[1], |sum, b| sum.wrapping_add(*b));
+            head.extend_from_slice(method);
+            assert_eq!(lha_member(&head), lha, "{head:?}");
+        }
+    }
+
+    #[test]
     fn a_damaged_game_resource_file_is_not_called_unsupported() {
         for (header, format) in [
             (&b"PACK\x0c\0\0\0\x40\0\0\0"[..], "Quake PAK"),
@@ -994,7 +1038,10 @@ mod tests {
         );
         assert_eq!(
             failure(b"\x60\xea\x26\0rest", unrecognized()),
-            OpenFailure::UnsupportedFormat { format: "ARJ" }
+            OpenFailure::BrokenArchive {
+                format: "ARJ",
+                problem: "its ARJ header is not valid".into()
+            }
         );
         // An InstallShield cabinet is named, and is no Microsoft cabinet.
         assert_eq!(
@@ -1120,7 +1167,9 @@ mod tests {
     fn an_unsupported_format_is_told_every_family_arcforge_opens() {
         use crate::archive::stream::StreamFormat;
         use crate::archive::support::{RECORDS, SupportOperation};
-        let planned = OpenFailure::UnsupportedFormat { format: "ARJ" };
+        let planned = OpenFailure::UnsupportedFormat {
+            format: "InstallShield",
+        };
         let other = OpenFailure::UnsupportedFormat { format: "unknown" };
         assert_ne!(planned.explanation(), other.explanation());
         for record in RECORDS
@@ -1158,6 +1207,9 @@ mod tests {
                 "eml" | "mht" | "mbox" | "tnef" => "saved mail and mailboxes",
                 "binhex" | "macbinary" | "applesingle" | "appledouble" => "classic Mac files",
                 "lha" => "LHA and LZH archives",
+                "stuffit" => "StuffIt archives",
+                "arj" => "ARJ archives",
+                "chm" => "CHM help files",
                 id if StreamFormat::ALL.iter().any(|stream| stream.id() == id) => {
                     "single compressed files"
                 }

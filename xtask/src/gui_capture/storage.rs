@@ -123,6 +123,10 @@ impl Fixtures {
                 include_bytes!("../../../tests/fixtures/disk/apfs-snapshots.dmg").as_slice(),
             ),
             (
+                "New names.zip",
+                include_bytes!("../../../tests/fixtures/extraction-names.zip").as_slice(),
+            ),
+            (
                 "Resume.hqx",
                 include_bytes!("../../../tests/fixtures/mac-files/binhex.hqx").as_slice(),
             ),
@@ -201,6 +205,7 @@ impl Fixtures {
                 "Samples.sqfs": "tests/fixtures/disk/fragment.sqfs",
                 "Guides.cramfs": "tests/fixtures/disk/big.cramfs",
             },
+            "new_names_source": "tests/fixtures/extraction-names.zip",
             "wim_source": "tests/fixtures/wim/dism-lzx.wim.gz",
             "finder_zip_orphan": ORPHAN,
             "sha256": self.inputs,
@@ -259,7 +264,10 @@ fn finder_zip() -> Result<Vec<u8>> {
     for index in 0..archive.len() {
         writer.raw_copy_file(archive.by_index_raw(index)?)?;
     }
-    writer.raw_copy_file_rename(archive.by_name_raw(b"__MACOSX/Notes/._a.txt")?, ORPHAN)?;
+    writer.raw_copy_file_rename(
+        archive.get_raw_by_raw_name(b"__MACOSX/Notes/._a.txt")?,
+        ORPHAN,
+    )?;
     Ok(writer.finish()?.into_inner())
 }
 
@@ -505,6 +513,54 @@ pub(super) fn validate_compound(value: &Value, scene: &str) -> Result<()> {
         Ok(())
     } else {
         Err(format!("{scene} did not show the expected file, preview and media state").into())
+    }
+}
+
+/// Scene 162: which names of the archive the folder cannot use depends on
+/// the system. Each has its new name chosen, and nothing is written.
+pub(super) fn validate_new_names(value: &Value, os: &str) -> Result<()> {
+    let map = if os == "macos" {
+        "Field guide/Map.txt → Map 2.txt"
+    } else {
+        "Field guide/Map.txt → Map (2).txt"
+    };
+    let mut rows = vec![[map, "Name in use", "Use new name"]];
+    if os == "windows" {
+        rows.push([
+            "Field guide/What's new?.txt → What's new？.txt",
+            "Not allowed",
+            "Use new name",
+        ]);
+    }
+    if os != "linux" {
+        rows.push(["photos → Photos", "Same folder", "Merge"]);
+        rows.push([
+            if os == "macos" {
+                "Readme.txt → Readme 2.txt"
+            } else {
+                "Readme.txt → Readme (2).txt"
+            },
+            "Name in use",
+            "Use new name",
+        ]);
+    }
+    let view = &value["new_names"];
+    let mut listed: Vec<Value> = view["rows"].as_array().cloned().unwrap_or_default();
+    listed.sort_by_key(|row| row[0].as_str().map(str::to_owned));
+    let mut expected: Vec<Value> = rows.iter().map(|row| json!(row)).collect();
+    expected.sort_by_key(|row| row[0].as_str().map(str::to_owned));
+    if value["archive_open"] == true
+        && value["archive_name"] == "New names.zip"
+        && value["snapshot_id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+        && listed == expected
+        && view["chosen"] == rows.len()
+        && view["nothing_written"] == true
+    {
+        Ok(())
+    } else {
+        Err(format!("the list of new names differs from the expected one: {view}").into())
     }
 }
 
@@ -832,7 +888,7 @@ mod tests {
         assert_eq!(names.last().map(String::as_str), Some(ORPHAN));
         assert!(names.iter().any(|name| name == "__MACOSX/Notes/._a.txt"));
         let raw = |archive: &mut zip::ZipArchive<Cursor<Vec<u8>>>, name: &str| {
-            let mut file = archive.by_name_raw(name.as_bytes()).unwrap();
+            let mut file = archive.get_raw_by_raw_name(name.as_bytes()).unwrap();
             let crc = file.crc32();
             let mut stored = Vec::new();
             file.read_to_end(&mut stored).unwrap();

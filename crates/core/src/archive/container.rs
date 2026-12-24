@@ -51,11 +51,25 @@ pub fn codec_label(id: &str) -> Cow<'_, str> {
         "brotli" => "Brotli",
         "lzw" => "LZW",
         "ppmd" => "PPMd",
-        // LHA's methods (#76), as LHA names them.
+        // The methods of LHA, LArc and PMarc (#76, #998), as the programs
+        // name them. LHARK's own method has the name of LHA's -lh7-, and
+        // LArc's -lz4- is not the LZ4 of Apple Archive.
         "lh0" => "-lh0- (stored)",
+        "lh1" => "-lh1-",
+        "lh2" => "-lh2-",
+        "lh3" => "-lh3-",
+        "lh4" => "-lh4-",
         "lh5" => "-lh5-",
         "lh6" => "-lh6-",
         "lh7" => "-lh7-",
+        "lhx" => "-lhx-",
+        "lhark" => "-lh7- (LHARK)",
+        "lzs" => "-lzs-",
+        "larc-lz4" => "-lz4- (stored)",
+        "lz5" => "-lz5-",
+        "pm0" => "-pm0- (stored)",
+        "pm1" => "-pm1-",
+        "pm2" => "-pm2-",
         // Microsoft Cabinet's own methods (#86).
         "mszip" => "MSZIP",
         "lzx" => "LZX",

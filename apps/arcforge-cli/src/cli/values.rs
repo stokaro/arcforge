@@ -10,7 +10,7 @@ use arcforge_core::archive::rar::RarRecoveryVolumes;
 use arcforge_core::archive::tar::TarVariant;
 use arcforge_core::archive::{
     AppleDoubleChoice, ConflictChoice, ConversionFormat, EntryId, FilenameEncoding, FilterKind,
-    ListingFormat, NameCandidateId, UpdateMode, ZipSizeMode,
+    ListingFormat, NameCandidateId, NameChoice, UpdateMode, ZipSizeMode,
 };
 use arcforge_core::settings::ZipWriteProfile;
 use clap::builder::{OsStringValueParser, PossibleValue, PossibleValuesParser, TypedValueParser};
@@ -120,6 +120,20 @@ pub(super) fn folders() -> impl TypedValueParser<Value = ConflictChoice> {
         ConflictChoice::KeepBoth => "Write the folder under a new name",
         _ => unreachable!("a file's choice"),
     })
+}
+
+/// What to do with a name that the destination cannot use.
+pub(super) fn names() -> impl TypedValueParser<Value = NameChoice> {
+    words(vec![
+        (
+            word(NameChoice::Stop.name()).help("End before anything is written (default)"),
+            NameChoice::Stop,
+        ),
+        (
+            word(NameChoice::Change.name()).help("Write it under a new name"),
+            NameChoice::Change,
+        ),
+    ])
 }
 
 /// `PATH=ACTION` of `--choice`.

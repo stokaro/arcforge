@@ -182,7 +182,7 @@ impl super::ArchiveProvider for ZipProvider {
         };
         ProviderDescriptor {
             id: "zip-rs".into(),
-            version: "9.8.2".into(),
+            version: "9.10.1".into(),
             variants: vec![zip, zip64],
         }
     }
@@ -1641,13 +1641,6 @@ impl ArchiveSession for SourceState {
         )?))
     }
 
-    /// Some programs on Windows write one into a ZIP. A ZIP made on Unix (3)
-    /// or Darwin (19) has it as a part of the name.
-    fn backslash_may_separate(&self, id: EntryId) -> bool {
-        self.record(id)
-            .is_ok_and(|record| !matches!(record.raw.header[5], 3 | 19))
-    }
-
     /// A ZIP link stores its target as its data, which a save copies
     /// unchanged under the new name.
     fn edits_links(&self) -> bool {
@@ -1991,7 +1984,15 @@ fn build_entries(
             ArchiveError::InvalidArchive("uncompressed-size total overflow".into())
         })?;
         let mut warnings = Vec::new();
-        let kind = entry_kind(record);
+        let name = resolve_record_name(record, policy.choice_for(id));
+        // The bytes alone do not tell a folder from a file whose last
+        // character ends in 0x5c. The decoded name does.
+        let kind = match entry_kind(record) {
+            EntryKind::File if may_be_directory(record) && name.display.ends_with('/') => {
+                EntryKind::Directory
+            }
+            kind => kind,
+        };
         if kind == EntryKind::Symlink {
             warnings.push("Symbolic-link metadata; preview reads its stored payload without following a target.".into());
         }
@@ -2025,7 +2026,7 @@ fn build_entries(
             });
         entries.push(ArchiveEntry {
             id,
-            name: resolve_record_name(record, policy.choice_for(id)),
+            name,
             raw_name_hex: hex(&raw.name),
             raw_extra_hex: hex(&raw.extra),
             raw_comment_hex: hex(&raw.comment),
@@ -2046,7 +2047,7 @@ fn build_entries(
             } else {
                 None
             },
-            is_directory: is_directory(record),
+            is_directory: kind == EntryKind::Directory,
             encrypted: encrypted(record),
             local_header_offset: raw.local_offset,
             modified,
@@ -2255,6 +2256,15 @@ fn is_directory(record: &ProviderRecord) -> bool {
     entry_kind(record) == EntryKind::Directory
 }
 
+/// Whether a record that [`entry_kind`] takes for a file is a folder when
+/// its last byte turns out to be a separator: an empty one without a type.
+fn may_be_directory(record: &ProviderRecord) -> bool {
+    backslash_separates(record)
+        && record.raw.name.ends_with(b"\\")
+        && record.raw.size == 0
+        && raw_unix_mode(record).unwrap_or(0) & 0o170_000 == 0
+}
+
 fn raw_unix_mode(record: &ProviderRecord) -> Option<u32> {
     let mode = u32_at(&record.raw.header, 38) >> 16;
     (mode != 0).then_some(mode)
@@ -2266,7 +2276,12 @@ fn entry_kind(record: &ProviderRecord) -> EntryKind {
     if attributes & 0x0448 != 0 {
         return EntryKind::Special;
     }
-    let directory_hint = record.raw.name.ends_with(b"/") || attributes & 0x10 != 0;
+    let name = &record.raw.name;
+    // The second byte of a character in Shift JIS, GBK or Big5 can be 0x5c.
+    let separator = backslash_separates(record)
+        && name.ends_with(b"\\")
+        && (name.is_ascii() || record.raw.flags() & (1 << 11) != 0);
+    let directory_hint = name.ends_with(b"/") || separator || attributes & 0x10 != 0;
     let file_type = raw_unix_mode(record).unwrap_or(0) & 0o170_000;
     match file_type {
         0o100_000 if directory_hint => EntryKind::Special,
@@ -2481,8 +2496,15 @@ fn verify_local_evidence(
     Ok(())
 }
 
+/// Whether a backslash in the name separates folders. ZIP requires `/`, but
+/// some programs on Windows wrote a backslash, .NET before 4.6.1 among them.
+/// On Unix (3) and Darwin (19) it is a part of the name.
+fn backslash_separates(record: &ProviderRecord) -> bool {
+    !matches!(record.raw.header[5], 3 | 19)
+}
+
 fn resolve_record_name(record: &ProviderRecord, choice: FilenameChoice) -> super::NameResolution {
-    resolve_names(
+    let mut name = resolve_names(
         HeaderNameEvidence {
             raw: &record.raw.name,
             flags: record.raw.flags(),
@@ -2494,7 +2516,11 @@ fn resolve_record_name(record: &ProviderRecord, choice: FilenameChoice) -> super
             extra: &record.local.extra,
         }),
         choice,
-    )
+    );
+    if backslash_separates(record) {
+        name.separate_backslashes();
+    }
+    name
 }
 
 /// The hash of the directory and everything after it, with the archive's

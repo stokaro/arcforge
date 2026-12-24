@@ -149,7 +149,9 @@ pub(crate) const PAGES: &[Page] = &[
         more: " and conflict policies",
         detail: &[
             "Each file is checked against the checksum in the archive while it is written. When the command fails, files that are complete stay, and the report names the one that is not.",
-            "A name that would lead out of the folder, a link that points outside it, two entries for one path and special files are refused. Links in the folder you give are never followed.",
+            "A name that would lead out of the folder, a link that points outside it and special files are refused. Links in the folder you give are never followed.",
+            "Two entries with one name, or a name that the folder cannot hold, stop the command before anything is written. The error shows the new names, and --names change writes them. A TAR that goes into a new folder is written while it is read, so it stops at the first such name.",
+            "A file that already exists under one of the new names is never replaced by --if-exists. Name it with --choice.",
             "With --if-exists keep-newer the times in the archive are compared, and a file is kept when the archive does not say its time zone.",
         ],
         topics: &[

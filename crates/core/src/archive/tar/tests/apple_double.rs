@@ -761,7 +761,7 @@ fn other_names_with_a_trailing_dot_or_a_colon_follow_the_system() {
     if cfg!(windows) {
         let error = result.unwrap_err();
         assert!(
-            matches!(&error, ArchiveError::UnsafeEntryPath { reason, .. } if reason.contains("trailing dot")),
+            matches!(&error, ArchiveError::UnsafeEntryPath { reason, .. } if reason.contains("does not allow")),
             "{error:?}"
         );
         assert!(!folder.path("dotted").exists());
@@ -793,7 +793,7 @@ fn other_names_with_a_trailing_dot_or_a_colon_follow_the_system() {
     if cfg!(windows) {
         let error = result.unwrap_err();
         assert!(
-            matches!(&error, ArchiveError::UnsafeEntryPath { reason, .. } if reason.contains("reserved filename characters")),
+            matches!(&error, ArchiveError::UnsafeEntryPath { reason, .. } if reason.contains("does not allow")),
             "{error:?}"
         );
         assert!(!folder.path("colon").exists());

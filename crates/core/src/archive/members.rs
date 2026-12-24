@@ -1,0 +1,520 @@
+//! A session over files that a reader finds in one source and decodes one
+//! at a time, as the readers of ARJ and CHM do. The format says what its
+//! files are and decodes one; the limits, the cancellation, the previews,
+//! extraction and Test are here once.
+
+#[cfg(test)]
+pub(in crate::archive) mod test_support;
+
+use std::collections::HashMap;
+use std::fmt::{self, Write as _};
+use std::io::Write;
+use std::sync::Arc;
+use std::time::Instant;
+
+use super::derived::Output;
+use super::provider::BudgetReader;
+use super::registry::{ArchiveSession, EntryAccess};
+use super::source::ReadSource;
+use super::{
+    ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken, DownloadMark,
+    EntryId, EntryStream, FilenamePolicy, OpenPhase, OpenProgress, OpenProgressSink,
+    ProviderMetadataProperties, SkipReason, StreamLimits, StreamProgress, StreamTotals,
+    StreamedEntry,
+};
+
+/// The most a decoder gives its [`Decoded`] at once, so that a cancel is
+/// seen inside a large file.
+pub(in crate::archive) const CHUNK: usize = 64 * 1024;
+
+/// What a file takes to read.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::archive) struct Costs {
+    pub size: u64,
+    pub packed: u64,
+    /// The memory its decoder holds.
+    pub memory: u64,
+    /// The bytes decoded and dropped to reach it.
+    pub before: u64,
+}
+
+/// Where a decoder puts what it decodes.
+pub(in crate::archive) trait Decoded {
+    /// `count` more bytes were decoded only to reach the file.
+    fn pass(&mut self, count: u64) -> Result<(), ArchiveError>;
+    /// The next bytes of the file, at most [`CHUNK`].
+    fn take(&mut self, bytes: &[u8]) -> Result<(), ArchiveError>;
+}
+
+/// The files of one format, by entry ID.
+pub(in crate::archive) trait MemberFormat:
+    fmt::Debug + Send + Sync + 'static
+{
+    /// The format's name in messages.
+    const NAME: &'static str;
+    /// Whether each file has a checksum, which `decode` compares.
+    const CHECKSUMS: bool;
+    /// What a decoder keeps from one file to the next of the same pass.
+    type State: Default;
+
+    /// `None` when there is no such entry.
+    fn costs(&self, id: EntryId) -> Option<Costs>;
+    fn is_directory(&self, id: EntryId) -> bool;
+    /// Why ArcForge does not read this entry, by name. Damage is not one of
+    /// the reasons: `decode` reports it.
+    fn refusal(&self, id: EntryId) -> Option<&str>;
+    /// Give all of the entry's bytes to `output`, or fail. The size, and the
+    /// checksum of a format that has one, are compared here.
+    fn decode(
+        &self,
+        id: EntryId,
+        state: &mut Self::State,
+        reader: &mut BudgetReader,
+        output: &mut dyn Decoded,
+    ) -> Result<(), ArchiveError>;
+    fn properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties;
+    fn checks(&self) -> Vec<String>;
+    /// How many entries there are. Their IDs count from 0.
+    fn count(&self) -> usize;
+    /// An entry with its name read by `policy`.
+    fn entry(&self, id: EntryId, policy: &FilenamePolicy) -> Option<ArchiveEntry>;
+
+    /// Where the list of files ended early, and why.
+    fn damage(&self) -> Option<String> {
+        None
+    }
+    /// What the source holds that the list does not have.
+    fn unlisted(&self) -> Option<String> {
+        None
+    }
+}
+
+/// The entries of `format`, with their names read by `policy`.
+pub(in crate::archive) fn entries<F: MemberFormat>(
+    format: &F,
+    policy: &FilenamePolicy,
+    cancel: &CancellationToken,
+    progress: &OpenProgressSink,
+) -> Result<Vec<ArchiveEntry>, ArchiveError> {
+    let total = format.count() as u64;
+    let mut seen: HashMap<String, EntryId> = HashMap::new();
+    let mut entries = Vec::with_capacity(format.count());
+    for id in 0..total {
+        if id % 1024 == 0 {
+            cancel.check()?;
+            progress.report(OpenProgress::entries(OpenPhase::Listing, id, Some(total)));
+        }
+        let mut entry = format
+            .entry(id, policy)
+            .ok_or(ArchiveError::EntryNotFound(id))?;
+        if let Some(earlier) = seen.get(&entry.name.display) {
+            entry.warnings.push(format!(
+                "The name also occurs at entry {earlier}. Neither replaces the other: extracting both to one folder is refused, so extract them one at a time."
+            ));
+        } else {
+            seen.insert(entry.name.display.clone(), id);
+        }
+        entries.push(entry);
+    }
+    cancel.check()?;
+    progress.finish(OpenProgress::entries(
+        OpenPhase::Listing,
+        total,
+        Some(total),
+    ));
+    Ok(entries)
+}
+
+pub(in crate::archive) fn hex(bytes: &[u8]) -> String {
+    let mut text = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        let _ = write!(text, "{byte:02x}");
+    }
+    text
+}
+
+#[derive(Debug)]
+pub(in crate::archive) struct MemberSession<F> {
+    pub source: Arc<dyn ReadSource>,
+    pub format: F,
+    pub opened_read: u64,
+}
+
+impl<F: MemberFormat> MemberSession<F> {
+    fn costs(&self, id: EntryId) -> Result<Costs, ArchiveError> {
+        self.format.costs(id).ok_or(ArchiveError::EntryNotFound(id))
+    }
+}
+
+/// The bytes of a preview.
+struct Preview<'a> {
+    bytes: Vec<u8>,
+    passed: u64,
+    costs: Costs,
+    cancel: &'a CancellationToken,
+    progress: &'a OpenProgressSink,
+}
+
+impl Preview<'_> {
+    fn report(&self) -> Result<(), ArchiveError> {
+        self.cancel.check()?;
+        self.progress.report(
+            OpenProgress::bytes(
+                OpenPhase::Copying,
+                self.bytes.len() as u64,
+                Some(self.costs.size),
+            )
+            .decoded(
+                self.passed,
+                (self.costs.before > 0).then_some(self.costs.before),
+            ),
+        );
+        Ok(())
+    }
+}
+
+impl Decoded for Preview<'_> {
+    fn pass(&mut self, count: u64) -> Result<(), ArchiveError> {
+        self.passed = self.passed.saturating_add(count);
+        self.report()
+    }
+
+    fn take(&mut self, bytes: &[u8]) -> Result<(), ArchiveError> {
+        self.bytes
+            .try_reserve(bytes.len())
+            .map_err(|_| ArchiveError::LimitExceeded("preview memory".into()))?;
+        self.bytes.extend_from_slice(bytes);
+        self.report()
+    }
+}
+
+impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
+    fn metadata_properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
+        self.format.properties(entry)
+    }
+
+    fn bytes_read_opening(&self) -> Option<u64> {
+        Some(self.opened_read)
+    }
+
+    fn verify_metadata(
+        &self,
+        _limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        cancel.check()?;
+        self.source.check_unchanged()
+    }
+
+    fn check_entry(&self, access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
+        self.costs(id)?;
+        if let Some(reason) = self.format.refusal(id) {
+            return Err(ArchiveError::Unsupported(reason.to_owned()));
+        }
+        if access == EntryAccess::Preview && self.format.is_directory(id) {
+            return Err(ArchiveError::Unsupported(format!(
+                "Select a regular {} file to preview.",
+                F::NAME
+            )));
+        }
+        Ok(())
+    }
+
+    fn extraction_skip(&self, id: EntryId) -> Option<SkipReason> {
+        self.format.refusal(id).map(|_| SkipReason::NotRead)
+    }
+
+    fn copy_workspace(&self, id: EntryId) -> Result<u64, ArchiveError> {
+        Ok(self.costs(id)?.memory + CHUNK as u64)
+    }
+
+    fn preview_within(&self, id: EntryId, limits: &ArchiveLimits) -> bool {
+        self.costs(id).is_ok_and(|costs| {
+            costs.before <= limits.max_preview_bytes
+                && limits.decoder_memory.check(costs.memory).is_ok()
+        })
+    }
+
+    fn decoded_before(&self, id: EntryId) -> u64 {
+        self.costs(id).map_or(0, |costs| costs.before)
+    }
+
+    fn preview_checks_data(&self) -> bool {
+        F::CHECKSUMS
+    }
+
+    fn checks(&self) -> Vec<String> {
+        self.format.checks()
+    }
+
+    fn damage(&self) -> Option<String> {
+        self.format.damage()
+    }
+
+    fn extraction_damage(&self) -> Option<String> {
+        self.format.damage()
+    }
+
+    fn unlisted_part(&self) -> Option<String> {
+        self.format.damage().or_else(|| self.format.unlisted())
+    }
+
+    fn reinterpret(
+        &self,
+        policy: &FilenamePolicy,
+        cancel: &CancellationToken,
+        progress: &OpenProgressSink,
+    ) -> Result<Vec<ArchiveEntry>, ArchiveError> {
+        policy.validate().map_err(ArchiveError::Unsupported)?;
+        entries(&self.format, policy, cancel, progress)
+    }
+
+    fn preview(
+        &self,
+        entry: EntryId,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<u8>, ArchiveError> {
+        self.preview_with_progress(entry, policy, limits, cancel, &OpenProgressSink::default())
+    }
+
+    fn preview_with_progress(
+        &self,
+        entry: EntryId,
+        _policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        progress: &OpenProgressSink,
+    ) -> Result<Vec<u8>, ArchiveError> {
+        self.check_entry(EntryAccess::Preview, entry)?;
+        let costs = self.costs(entry)?;
+        if costs.size > limits.max_preview_bytes
+            || costs.packed > limits.max_preview_compressed_bytes
+        {
+            return Err(ArchiveError::LimitExceeded(format!(
+                "{} preview bytes",
+                F::NAME
+            )));
+        }
+        limits.decoder_memory.check(costs.memory)?;
+        self.verify_metadata(limits, cancel)?;
+        let mut reader = BudgetReader::over_source(Arc::clone(&self.source), None, limits, cancel);
+        let mut preview = Preview {
+            bytes: Vec::new(),
+            passed: 0,
+            costs,
+            cancel,
+            progress,
+        };
+        self.format
+            .decode(entry, &mut F::State::default(), &mut reader, &mut preview)?;
+        self.source.check_unchanged()?;
+        Ok(preview.bytes)
+    }
+
+    fn begin_stream<'a>(
+        &'a self,
+        _policy: &'a FilenamePolicy,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+    ) -> Result<ArchiveStream<'a>, ArchiveError> {
+        cancel.check()?;
+        self.source.check_unchanged()?;
+        let started = Instant::now();
+        let reads = ArchiveLimits {
+            max_read_bytes: limits.max_read_bytes,
+            operation_timeout: limits.operation_timeout,
+            ..ArchiveLimits::default()
+        };
+        Ok(Box::new(Members {
+            session: self,
+            reader: BudgetReader::over_source(Arc::clone(&self.source), None, &reads, cancel),
+            state: F::State::default(),
+            limits: limits.clone(),
+            cancel: cancel.clone(),
+            deadline: limits.deadline(started),
+            totals: StreamTotals::default(),
+            failure: None,
+            entry_error: false,
+        }))
+    }
+}
+
+/// One pass over the entries of a session.
+struct Members<'a, F: MemberFormat> {
+    session: &'a MemberSession<F>,
+    reader: BudgetReader,
+    state: F::State,
+    limits: StreamLimits,
+    cancel: CancellationToken,
+    deadline: Option<Instant>,
+    totals: StreamTotals,
+    /// What ended the pass.
+    failure: Option<ArchiveError>,
+    /// The failure is in one entry's own data, so the caller can go on with
+    /// the others.
+    entry_error: bool,
+}
+
+/// Output of one entry, with the bytes dropped on the way to it.
+struct Entry<'a> {
+    output: Output<'a>,
+    discarded: &'a mut u64,
+}
+
+impl Decoded for Entry<'_> {
+    fn pass(&mut self, count: u64) -> Result<(), ArchiveError> {
+        *self.discarded = self.discarded.saturating_add(count);
+        self.output.check()?;
+        self.output.send(&[], *self.discarded)
+    }
+
+    fn take(&mut self, bytes: &[u8]) -> Result<(), ArchiveError> {
+        self.output.send(bytes, *self.discarded)
+    }
+}
+
+impl<F: MemberFormat> Members<'_, F> {
+    fn check(&self) -> Result<(), ArchiveError> {
+        if let Some(error) = &self.failure {
+            return Err(error.clone());
+        }
+        self.reader.check()
+    }
+
+    /// Check one more entry of `costs` after `entries` entries of `total`
+    /// bytes, and return the new total.
+    fn allow(&self, costs: Costs, entries: u64, total: u64) -> Result<u64, ArchiveError> {
+        self.reader.check()?;
+        if entries >= self.limits.max_entries {
+            return Err(ArchiveError::LimitExceeded("streamed entry count".into()));
+        }
+        if costs.size > self.limits.max_entry_bytes {
+            return Err(ArchiveError::LimitExceeded(
+                "per-entry streamed output bytes".into(),
+            ));
+        }
+        self.limits.decoder_memory.check(costs.memory)?;
+        total
+            .checked_add(costs.size)
+            .filter(|&sum| sum <= self.limits.max_total_bytes)
+            .ok_or_else(|| ArchiveError::LimitExceeded("cumulative streamed output bytes".into()))
+    }
+
+    fn read(
+        &mut self,
+        id: EntryId,
+        sink: &mut dyn Write,
+        progress: &mut dyn FnMut(StreamProgress),
+    ) -> Result<StreamedEntry, ArchiveError> {
+        let costs = self.session.costs(id)?;
+        let base = self.totals.bytes_written;
+        self.allow(costs, self.totals.entries, base)?;
+        if let Some(reason) = self.session.format.refusal(id) {
+            return Err(ArchiveError::Unsupported(reason.to_owned()));
+        }
+        let mut written = 0;
+        let result = self.session.format.decode(
+            id,
+            &mut self.state,
+            &mut self.reader,
+            &mut Entry {
+                output: Output {
+                    entry: id,
+                    size: costs.size,
+                    base,
+                    written: &mut written,
+                    sink,
+                    progress,
+                    cancel: &self.cancel,
+                    deadline: self.deadline,
+                },
+                discarded: &mut self.totals.bytes_discarded,
+            },
+        );
+        self.totals.bytes_written = base.saturating_add(written);
+        result?;
+        // A format without checksums has nothing else to show that the
+        // source was replaced while it was read.
+        self.session.source.check_unchanged()?;
+        self.totals.entries += 1;
+        Ok(StreamedEntry {
+            entry_id: id,
+            bytes_written: written,
+            crc32_verified: F::CHECKSUMS,
+        })
+    }
+}
+
+impl<F: MemberFormat> EntryStream for Members<'_, F> {
+    fn preflight_entries(
+        &mut self,
+        entries: &mut dyn Iterator<Item = EntryId>,
+    ) -> Result<(), ArchiveError> {
+        let result: Result<(), ArchiveError> = (|| {
+            self.check()?;
+            self.session.source.check_unchanged()?;
+            let mut total = self.totals.bytes_written;
+            for (count, id) in (self.totals.entries..).zip(entries) {
+                total = self.allow(self.session.costs(id)?, count, total)?;
+            }
+            Ok(())
+        })();
+        if let Err(error) = &result {
+            self.failure = Some(error.clone());
+        }
+        result
+    }
+
+    fn copy_entry(
+        &mut self,
+        entry: EntryId,
+        sink: &mut dyn Write,
+        progress: &mut dyn FnMut(StreamProgress),
+    ) -> Result<StreamedEntry, ArchiveError> {
+        self.check()?;
+        let result = self.read(entry, sink, progress);
+        if let Err(error) = &result {
+            self.failure = Some(error.clone());
+            self.entry_error = matches!(
+                error,
+                ArchiveError::InvalidArchive(_) | ArchiveError::Unsupported(_)
+            );
+        }
+        result
+    }
+
+    fn resume_after_entry_error(&mut self) -> bool {
+        if !std::mem::take(&mut self.entry_error) {
+            return false;
+        }
+        // What the failed decoder kept is of no use to the next file.
+        self.state = F::State::default();
+        self.failure = None;
+        true
+    }
+
+    fn totals(&self) -> StreamTotals {
+        StreamTotals {
+            bytes_read: self.reader.bytes_read(),
+            ..self.totals
+        }
+    }
+
+    fn download_mark(&self) -> Result<Option<DownloadMark>, ArchiveError> {
+        if let Some(origin) = self.session.source.image_origin() {
+            return origin.mark();
+        }
+        if let Some(file) = self.session.source.host_window().transpose()? {
+            return Ok(DownloadMark::read(&file.file, &file.path)?);
+        }
+        Ok(None)
+    }
+
+    fn finish(self: Box<Self>) -> Result<StreamTotals, ArchiveError> {
+        self.check()?;
+        self.session.source.check_unchanged()?;
+        Ok(self.totals())
+    }
+}

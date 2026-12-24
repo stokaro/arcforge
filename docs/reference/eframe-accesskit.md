@@ -87,19 +87,18 @@ Plasma Wayland, with keyboard focus returning to the archive after Escape.
 ## Outline rows and panes on macOS
 
 A row of an `NSOutlineView` reports whether it is open, its level and its
-index. VoiceOver speaks them. accesskit_macos 0.27.2 passes none of the three
-on, and neither does 0.27.3, the newest release on 2026-12-11, whose source
-files are the same ([#715](https://github.com/stokaro/arcforge/issues/715)).
+index. VoiceOver speaks them. accesskit_macos 0.27.3, the newest release on
+2026-12-24, passes none of the three on ([#715](https://github.com/stokaro/arcforge/issues/715)).
 
 It also gives a pane the role `AXUnknown`. The VoiceOver cursor passes over
 such an element and everything inside, so it reached neither the archive list
 nor Files ([#717](https://github.com/stokaro/arcforge/issues/717)).
 
 The local copy under [vendor/accesskit_macos](../../vendor/accesskit_macos)
-comes from the [accesskit_macos 0.27.2 package](https://crates.io/crates/accesskit_macos/0.27.2)
-at upstream revision [`f3026222`](https://github.com/AccessKit/accesskit/tree/f3026222559c7f5f46d8f25cb7404de68eb149f0/adapters/macos).
+comes from the [accesskit_macos 0.27.3 package](https://crates.io/crates/accesskit_macos/0.27.3)
+at upstream revision [`6d0a5fef`](https://github.com/AccessKit/accesskit/tree/6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8/adapters/macos).
 The original registry package SHA-256 is
-`123828ceeec755b05255e3976cb0852993202de98a0626c97dd8d34246991f84`.
+`1b39619ee890fc2143aea1eb3463c27a7bbf345c8d26d3e95ccb7493f1fa70e8`.
 The crate is **MIT OR Apache-2.0**, and its accessibility abstraction derives
 from Chromium under a BSD license. The package holds no license files, so
 [LICENSE-MIT](../../vendor/accesskit_macos/LICENSE-MIT),

@@ -5,6 +5,7 @@
 mod baselines;
 mod cargo_env;
 mod crates_io;
+mod forks;
 mod gui_capture;
 mod layers;
 mod library;
@@ -27,12 +28,13 @@ const HELP: &str = "ArcForge workspace tooling
 Usage: cargo xtask <command> [options]
 
   check    Check formatting, skills, dependency layers, notices, baselines, the C header, Clippy, tests and builds
-  layers   Check workspace layering and headless core/CLI dependencies
+  layers   Check workspace layering, headless core/CLI dependencies and the versions published libraries ask for
   notices  Verify license notice snapshot hashes match the committed inputs
   baselines  Check release/tested-baselines.json and its generated docs page
   baselines-sync  Regenerate docs/verification/tested-baselines.md from release/tested-baselines.json
   library-header  Write crates/ffi/include/arcforge.h, the C library's header, with cbindgen
   rars-pin  Check the pinned rars commit against the stokaro/rars arcforge branch (needs Git and network)
+  forks    List the changed copies of other crates that are behind upstream (needs network)
   crates-io  Package the crates that can go to crates.io now and list what the others wait for (needs network)
   skills   Verify scoped agent skills and generated Claude entry points
   skills-sync  Update generated Claude entry points from canonical skills
@@ -159,6 +161,7 @@ fn execute() -> Result<()> {
             run(cargo(&root).args(["fmt", "--all", "--", "--check"]))?;
             skills::check(&root)?;
             layers::run(&root)?;
+            crates_io::check_requirements(&root)?;
             licensing::run(&root)?;
             notices::run(&root)?;
             baselines::check(&root)?;
@@ -181,13 +184,16 @@ fn execute() -> Result<()> {
             cargo_operation(&root, "test", &options)?;
             cargo_operation(&root, "build", &options)
         }
-        Some("layers") => layers::run(&root).and_then(|()| licensing::run(&root)),
+        Some("layers") => layers::run(&root)
+            .and_then(|()| crates_io::check_requirements(&root))
+            .and_then(|()| licensing::run(&root)),
         Some("notices") => notices::run(&root),
         Some("baselines") => baselines::check(&root),
         Some("baselines-sync") => baselines::sync(&root),
         Some("library-header") => library::write_header(&root),
         Some("rars-pin") => rars_pin::run(&root, options.directory.as_deref()),
         Some("crates-io") => crates_io::run(&root),
+        Some("forks") => forks::run(&root),
         Some("skills") => skills::check(&root),
         Some("skills-sync") => skills::sync(&root),
         Some(operation @ ("build" | "test")) => cargo_operation(&root, operation, &options),

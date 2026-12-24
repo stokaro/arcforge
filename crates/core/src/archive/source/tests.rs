@@ -24,6 +24,8 @@ static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 struct Folder(PathBuf);
 
 #[cfg(not(arcforge_variant = "unpacker-free"))]
+mod arj_chm;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 mod partitions;
 
 #[cfg(not(arcforge_variant = "unpacker-free"))]
@@ -32,6 +34,8 @@ mod filesystems;
 mod mac_files;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod mail;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod stuffit;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod udif;
 #[cfg(not(arcforge_variant = "unpacker-free"))]

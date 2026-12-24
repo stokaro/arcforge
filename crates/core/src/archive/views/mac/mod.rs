@@ -10,10 +10,13 @@
 mod apple;
 mod binhex;
 mod classic;
-mod macbinary;
+pub(in crate::archive) mod macbinary;
+pub(in crate::archive) mod stuffit;
 
 pub(in crate::archive::views) use binhex::Fork as BinHexFork;
-pub(in crate::archive::views) use classic::{EPOCH, code, local_time, mac_roman};
+pub(in crate::archive) use classic::mac_roman;
+pub(in crate::archive::views) use classic::{EPOCH, code, local_time};
+pub(in crate::archive::views) use stuffit::Fork as StuffItFork;
 
 use super::index::{Index, Piece, Span, bad};
 use crate::archive::registry::{
@@ -22,8 +25,8 @@ use crate::archive::registry::{
 use crate::archive::source::{HostFile, ReadSource};
 use crate::archive::zip_metadata::policy::EXTRACT_DEFAULT;
 use crate::archive::{
-    ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken,
-    FilenamePolicy, FormatCapabilities, FormatDetail, MetadataOperation, MetadataPolicy,
+    ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken, EntryId,
+    EntryKind, FilenamePolicy, FormatCapabilities, FormatDetail, MetadataOperation, MetadataPolicy,
     ModifiedTime, OpenProgressSink, ProviderDescriptor, apple_double,
 };
 use std::sync::Arc;
@@ -98,6 +101,9 @@ fn variant(prefix: &[u8]) -> Option<&'static str> {
 
 /// What `prefix` holds, for a diagnosis of a file that does not open.
 pub(in crate::archive) fn label(prefix: &[u8]) -> Option<&'static str> {
+    if stuffit::recognizes(prefix) {
+        return Some("StuffIt");
+    }
     variant(prefix).map(|format| match format {
         BINHEX => "BinHex",
         MACBINARY => "MacBinary",
@@ -247,7 +253,8 @@ impl Fork {
     }
 }
 
-/// The one file an envelope carries.
+/// A file as classic Mac OS had it: the one file of an envelope, or one of
+/// the files and folders of a StuffIt archive.
 #[derive(Default)]
 struct MacFile {
     /// The stored name's bytes, and the name they spell.
@@ -259,6 +266,8 @@ struct MacFile {
     resource: Option<Fork>,
     /// Extended attributes, by name, and where their values are.
     attributes: Vec<(String, Span)>,
+    /// A folder, which has Finder information and no forks.
+    directory: bool,
     /// An AppleDouble file, which has no data fork.
     only_metadata: bool,
     /// An AppleDouble file that is already what `._name` should be.
@@ -272,26 +281,9 @@ impl MacFile {
         self.details.push(FormatDetail::new(label, value.into()));
     }
 
-    /// What the inspector shows of the Finder information.
-    fn describe_finder_info(&mut self) {
-        let info = self.finder_info;
-        if let Some(kind) = code(&info[..4]) {
-            self.detail("File type", kind);
-        }
-        if let Some(creator) = code(&info[4..8]) {
-            self.detail("Creator", creator);
-        }
-        let flags = u16::from_be_bytes([info[8], info[9]]);
-        if flags != 0 {
-            self.detail("Finder flags", format!("0x{flags:04X}"));
-        }
-    }
-
-    /// Add the file, and `._name` when there is something for it. An
-    /// AppleDouble file gives only `._name`: an empty file under the name
-    /// could replace the one that has the data.
+    /// Add the file of an envelope. An AppleDouble file gives only `._name`:
+    /// an empty file under the name could replace the one that has the data.
     fn publish(mut self, ix: &mut Index<'_>, own_name: &str) -> Result<(), ArchiveError> {
-        self.describe_finder_info();
         let name = match self.name.take().filter(|name| usable(name)) {
             Some(name) => name,
             None => {
@@ -308,43 +300,57 @@ impl MacFile {
             ix.warnings.push(format!(
                 "This AppleDouble file holds only metadata. The data is in “{name}”, which belongs beside it."
             ));
-            return self.publish_metadata(ix, &name);
+            self.details.extend(finder_details(&self.finder_info));
+            return self.publish_metadata(ix, "", &name);
         }
+        self.publish_forks(ix, "", &name).map(|_| ())
+    }
+
+    /// Add the file or folder as `name`, and `._name` beside it when there is
+    /// something for it. `folder` is empty or ends with a slash.
+    fn publish_forks(
+        mut self,
+        ix: &mut Index<'_>,
+        folder: &str,
+        name: &str,
+    ) -> Result<EntryId, ArchiveError> {
+        self.details.extend(finder_details(&self.finder_info));
         let data = self.data.take().unwrap_or(Fork {
             size: 0,
             pieces: Vec::new(),
         });
         let id = ix.add(
-            name.clone(),
+            format!("{folder}{name}"),
             &self.raw_name,
             data.at(),
             data.pieces,
             std::mem::take(&mut self.details),
         )?;
+        let row = ix.row_mut(id);
+        if self.directory {
+            row.kind = EntryKind::Directory;
+            row.is_directory = true;
+        }
         if let Some((time, text)) = self.modified.take() {
-            let row = ix.row_mut(id);
             row.modified_time = time;
             row.modified = text;
         }
-        self.publish_metadata(ix, &name)
+        self.publish_metadata(ix, folder, name)?;
+        Ok(id)
     }
 
-    fn publish_metadata(mut self, ix: &mut Index<'_>, name: &str) -> Result<(), ArchiveError> {
+    fn publish_metadata(
+        mut self,
+        ix: &mut Index<'_>,
+        folder: &str,
+        name: &str,
+    ) -> Result<(), ArchiveError> {
         let resource = self.resource.take().filter(|fork| fork.size > 0);
-        let mut holds = Vec::new();
-        if self.finder_info != [0; 32] {
-            holds.push("Finder info".to_owned());
-        }
-        if let Some(fork) = &resource {
-            holds.push(format!("a {}-byte resource fork", fork.size));
-        }
-        if !self.attributes.is_empty() {
-            holds.push(format!("{} extended attributes", self.attributes.len()));
-        }
-        if holds.is_empty() && !self.only_metadata {
+        let size = resource.as_ref().map_or(0, |fork| fork.size);
+        let holds = sidecar_detail(&self.finder_info, size, self.attributes.len(), name);
+        if holds.is_none() && !self.only_metadata {
             return Ok(());
         }
-        let size = resource.as_ref().map_or(0, |fork| fork.size);
         let sizes: Vec<(&str, u64)> = self
             .attributes
             .iter()
@@ -375,13 +381,14 @@ impl MacFile {
         };
         // The file has the details, when there is one.
         let mut details = std::mem::take(&mut self.details);
-        if !holds.is_empty() {
-            details.push(FormatDetail::new(
-                "Mac metadata",
-                format!("The {} of {name}, as AppleDouble.", holds.join(", ")),
-            ));
-        }
-        let id = ix.add(format!("._{name}"), &self.raw_name, 0, pieces, details)?;
+        details.extend(holds);
+        let id = ix.add(
+            format!("{folder}._{name}"),
+            &self.raw_name,
+            0,
+            pieces,
+            details,
+        )?;
         if let Some((time, text)) = self.modified {
             let row = ix.row_mut(id);
             row.modified_time = time;
@@ -389,6 +396,48 @@ impl MacFile {
         }
         Ok(())
     }
+}
+
+/// What the inspector shows of the Finder information.
+pub(in crate::archive) fn finder_details(info: &[u8; 32]) -> Vec<FormatDetail> {
+    let mut details = Vec::new();
+    if let Some(kind) = code(&info[..4]) {
+        details.push(FormatDetail::new("File type", kind));
+    }
+    if let Some(creator) = code(&info[4..8]) {
+        details.push(FormatDetail::new("Creator", creator));
+    }
+    let flags = u16::from_be_bytes([info[8], info[9]]);
+    if flags != 0 {
+        details.push(FormatDetail::new("Finder flags", format!("0x{flags:04X}")));
+    }
+    details
+}
+
+/// What the `._name` item of a file holds, or `None` when the file has
+/// nothing for one.
+pub(in crate::archive) fn sidecar_detail(
+    finder_info: &[u8; 32],
+    resource: u64,
+    attributes: usize,
+    name: &str,
+) -> Option<FormatDetail> {
+    let mut holds = Vec::new();
+    if *finder_info != [0; 32] {
+        holds.push("Finder info".to_owned());
+    }
+    if resource > 0 {
+        holds.push(format!("a {resource}-byte resource fork"));
+    }
+    if attributes > 0 {
+        holds.push(format!("{attributes} extended attributes"));
+    }
+    (!holds.is_empty()).then(|| {
+        FormatDetail::new(
+            "Mac metadata",
+            format!("The {} of {name}, as AppleDouble.", holds.join(", ")),
+        )
+    })
 }
 
 /// Whether a stored name can be one path component.

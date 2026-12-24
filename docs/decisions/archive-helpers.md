@@ -20,24 +20,30 @@ host may have only a stream and no permission to create a copy or run a tool.
   window into its parent, or a lent stream. The reader retains the member
   offsets and headers. It never writes a TAR. The outer archive's usual
   rules still apply if a compressed parent must first supply a seekable entry.
-- The parser accepts levels 0 through 3. It reads stored files, LH5, LH6 and
-  LH7 with delharc 0.8.0 and handles the LHD marker for directories and
-  symbolic links. An unsupported method stops the open. MacBinary contents
-  stay intact. Self-extracting programs and writing LHA are outside this scope.
+- The parser accepts levels 0 through 3. It reads the methods of LHA, LArc and
+  PMarc with delharc 0.8.0 and handles the LHD marker for directories and
+  symbolic links. LHARK's own method has a decoder ported from
+  [lhasa](../reference/lhasa.md). A file in LH2, LH3 or an unknown method is
+  listed, and reading it names the method. A file of MacLHA is shown as its
+  data fork with a `._` item for the rest
+  ([#998](https://github.com/stokaro/arcforge/issues/998)). Self-extracting
+  programs and writing LHA are outside this scope. [LHA archives](../lha.md)
+  has the details.
 - Decode DOS and Windows names as CP932 by default. Resolve backslashes after
   decoding so the second byte of 表 stays in the character. Preserve the name
   bytes for inspection and apply the shared extraction checks to the path.
 - Opening checks every member's size and CRC-16. Test decodes the chosen
   members again. Each operation has its own read budget and cancellation
   token. A failed operation cannot finish as a verified stream.
-- Finder can offer ArcForge in Open With for `.lzh` and `.lha`. The app imports
-  the existing type as an alternate viewer. The Quick Look extension and
-  Explorer preview handler use the same reader and
+- Finder can offer ArcForge in Open With for `.lzh`, `.lha` and `.pma`. The
+  app imports the existing type as an alternate viewer. The Quick Look
+  extension and Explorer preview handler use the same reader and
   [preview cases](../../tests/fixtures/native-preview-corpus.json).
   ArcForge Unpacker Free leaves this dependency out.
 
 [Reader tests](../../crates/core/src/archive/lha/tests.rs) use the
-[libarchive fixtures](../../tests/fixtures/libarchive-lha/README.md).
+[libarchive fixtures](../../tests/fixtures/libarchive-lha/README.md) and the
+[lhasa fixtures](../../tests/fixtures/lhasa-lha/README.md).
 The [native previews](../../screenshots/lha-preview/README.md) show how the
 same names and damaged member appear in Quick Look and Explorer.
 The separate sandboxed Mac App Store installation check remains in
@@ -52,8 +58,7 @@ ArcForge reads its formats with its own Rust providers. A helper program
 covers a format that has no native provider yet and that a common tool
 already reads well. The first one is LHA (`.lzh`, `.lha`): old, still met in
 Japanese and Amiga software, and read by libarchive on every system
-ArcForge supports. ARJ stays pending; see
-[old archives and classic Mac files](../research/legacy-archives.md).
+ArcForge supports. ARJ has [a reader of its own](../arj.md).
 
 A helper never becomes a dependency of anything else. ZIP and every native
 format open without it. Where the program is missing, LHA is "unavailable

@@ -102,6 +102,11 @@ impl ArchiveWorkspace {
         if self.current.is_some() || self.recovery_alert().is_some() {
             return Ok(None);
         }
+        // The scene before left its list of new names open.
+        if self.extraction.open {
+            self.close_extraction_sheet();
+            return Ok(None);
+        }
         let guide = "Files/Field Notes/Docs/Guide.txt";
         let (archive, path) = match scene {
             Scene::CompoundStream => ("Notebook.cfb", "First/plain"),
@@ -608,7 +613,7 @@ impl ArchiveWorkspace {
         })))
     }
 
-    fn open_storage_fixture(
+    pub(super) fn open_storage_fixture(
         &mut self,
         fixture: &Path,
         context: &egui::Context,

@@ -559,7 +559,7 @@ mod tests {
     fn discovery_advertises_what_each_provider_does() {
         let report = diagnostics();
         assert!(report.ready_for_archive_operations);
-        assert_eq!(report.archive_provider_count, 15);
+        assert_eq!(report.archive_provider_count, 18);
         assert_eq!(
             report.supported_archive_formats,
             [
@@ -608,6 +608,7 @@ mod tests {
                 "macbinary",
                 "applesingle",
                 "appledouble",
+                "stuffit",
                 "mbr",
                 "gpt",
                 "apm",
@@ -638,7 +639,9 @@ mod tests {
                 "vmdk",
                 "qcow",
                 "qcow2",
-                "lha"
+                "lha",
+                "arj",
+                "chm"
             ]
         );
         assert_eq!(
@@ -727,6 +730,8 @@ mod tests {
                 "cab",
                 "wim",
                 "lha",
+                "arj",
+                "chm",
                 "pe",
                 "object-files",
                 "msi",
@@ -774,7 +779,8 @@ mod tests {
                 "binhex",
                 "macbinary",
                 "applesingle",
-                "appledouble"
+                "appledouble",
+                "stuffit"
             ]
         );
         assert_eq!(support.unavailable_here, 0);

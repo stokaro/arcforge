@@ -562,6 +562,17 @@ impl Diagnostics {
     }
 }
 
+impl NameResolution {
+    /// Read each backslash as the separator of folders, as Windows does.
+    /// This follows the decoding, because 0x5c can also be the second byte
+    /// of a character in Shift JIS, GBK or Big5.
+    pub(super) fn separate_backslashes(&mut self) {
+        if self.provenance != NameProvenance::EscapedBytes && self.display.contains('\\') {
+            self.display = self.display.replace('\\', "/");
+        }
+    }
+}
+
 struct CollectedNames {
     candidates: Vec<NameCandidate>,
     requested: Option<NameCandidateId>,

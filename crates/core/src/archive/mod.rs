@@ -3,11 +3,15 @@
 mod apple_double;
 mod apple_double_index;
 mod apple_double_inspect;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod arj;
 pub mod backends;
 #[cfg_attr(arcforge_variant = "unpacker-free", path = "cab/absent.rs")]
 pub mod cab;
 mod capabilities;
 mod checksums;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod chm;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod compound;
 #[cfg(test)]
@@ -42,6 +46,8 @@ mod lha;
 mod listing;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod mc_tree;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod members;
 pub mod memory;
 mod metadata_policy;
 mod names;
@@ -977,6 +983,9 @@ pub enum UnsupportedLayout {
     /// A ZIP with an encrypted entry, in the edition that opens no archive
     /// with a password.
     EncryptedZip,
+    /// One volume of an ARJ archive (name.arj, name.a01, …), which holds
+    /// some of its files and pieces of others (#994).
+    ArjVolume,
 }
 
 impl UnsupportedLayout {
@@ -987,6 +996,7 @@ impl UnsupportedLayout {
             Self::RarRecoveryVolume => "a RAR recovery volume",
             Self::EnclosedRarVolume => "one volume of a RAR volume set, inside another file",
             Self::EncryptedZip => "an encrypted ZIP archive",
+            Self::ArjVolume => "one volume of an ARJ archive (name.arj, name.a01, …)",
         }
     }
 }

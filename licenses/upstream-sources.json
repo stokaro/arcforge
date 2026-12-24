@@ -19,15 +19,25 @@
       "packages": [
         "accesskit@0.25.2",
         "accesskit_atspi_common@0.21.1",
-        "accesskit_consumer@0.39.2",
         "accesskit_ios@0.2.2",
-        "accesskit_macos@0.27.2",
         "accesskit_unix@0.24.1",
         "accesskit_windows@0.35.2"
       ],
       "path": "LICENSE-MIT",
       "file": "licenses/upstream/AccessKit-accesskit-f3026222559c-LICENSE-MIT",
       "source_url": "https://github.com/AccessKit/accesskit/blob/f3026222559c7f5f46d8f25cb7404de68eb149f0/LICENSE-MIT"
+    },
+    {
+      "repo": "AccessKit/accesskit",
+      "ref": "6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8",
+      "license": "MIT",
+      "packages": [
+        "accesskit_consumer@0.39.3",
+        "accesskit_macos@0.27.3"
+      ],
+      "path": "LICENSE-MIT",
+      "file": "licenses/upstream/AccessKit-accesskit-6d0a5fef47a2-LICENSE-MIT",
+      "source_url": "https://github.com/AccessKit/accesskit/blob/6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8/LICENSE-MIT"
     },
     {
       "repo": "madsmtm/objc2",

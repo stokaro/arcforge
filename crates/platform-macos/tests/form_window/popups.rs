@@ -155,6 +155,7 @@ fn conflict(mtm: MainThreadMarker) {
                 action: "Continue",
                 can_continue: false,
                 bulk: [false; 3],
+                new_names: false,
                 rows: ExtractionConflictRows {
                     serial: 17,
                     revision: 1,
@@ -162,7 +163,7 @@ fn conflict(mtm: MainThreadMarker) {
                     row: Box::new(|index| {
                         (index == 0).then(|| ExtractionConflictRow {
                             path: "Notes.txt".into(),
-                            existing: "File",
+                            reason: "File exists",
                             allowed: vec![KeepBoth, Skip],
                             choice: None,
                         })

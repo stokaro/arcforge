@@ -17,7 +17,7 @@ const READ_CHUNK: usize = 64 * 1024;
 pub(super) const PREFETCH_MAX: u64 = 64 * 1024;
 /// The metadata window is read in pieces this large, reporting after each.
 const FREEZE_PIECE: usize = 1024 * 1024;
-// zip 9.8.2 searches this much before the logical EOF while finding its EOCD.
+// zip 9.10.1 searches this much before the logical EOF while finding its EOCD.
 const DISCOVERY_TAIL: u64 = 22 + (1 << 16);
 /// A metadata window larger than this is copied to a private temporary
 /// file instead of memory. An open the user started has no size limit, so

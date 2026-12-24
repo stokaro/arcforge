@@ -53,12 +53,12 @@ use super::{
     EXTRACTED_MARK_NOT_KEPT, EntryId, EntryKind, EntryLink, ExtractionEntryMetadata,
     ExtractionLimits, ExtractionMetadataReport, ExtractionOptions, ExtractionPhase,
     ExtractionProgress, ExtractionReport, ExtractionStatus, IncompleteExtractionEntry, Marker,
-    NameState, PathNode, Placement, Root, SEQUESTERED_FOLDER, SkipReason, SkippedOutput,
-    SpaceGuard, StageHomes, Volume, add_output, check_fat_name, check_job, check_options, checking,
+    NameChoice, NameRules, NameState, PathNode, Placement, Root, SEQUESTERED_FOLDER, SkipReason,
+    SkippedOutput, SpaceGuard, StageHomes, Volume, add_output, check_job, check_options, checking,
     conflict_error, create_file_with_read, create_output_directory, directory_identity,
     flush_failed, folder_metadata, network_flush, open_path, open_search_directory, output_kind,
-    output_path, portable_collision_key, private_directory_builder,
-    require_absent_extraction_target, split_path, validated_apple_double_path,
+    output_path, private_directory_builder, require_absent_extraction_target, split_path,
+    validated_apple_double_path,
 };
 use crate::archive::AppleDoubleResult;
 
@@ -96,6 +96,8 @@ fn options_refuse(options: &ExtractionOptions) -> Option<&'static str> {
         Some("a flat extraction names its files from every entry")
     } else if options.skip_empty_folders {
         Some("leaving out empty folders needs every entry first")
+    } else if options.names == NameChoice::Change {
+        Some("a new name must not be one that a later entry has")
     } else if !options.choices.is_empty() {
         Some("choices for single paths belong to a reviewed plan")
     } else {
@@ -232,6 +234,7 @@ fn stream_tar(
         directories_merged: 0,
         replaced: Vec::new(),
         kept_both: Vec::new(),
+        changed_names: Vec::new(),
         outputs: Vec::new(),
         skipped: Vec::new(),
         bytes_written: 0,
@@ -274,7 +277,7 @@ fn stream_tar(
             root_dir: &root_dir,
             display_root: &display_root,
             volume: Volume::of(&root_dir, &display_root),
-            fat_names: network_flush::fat_names(&root_dir),
+            rules: NameRules::of(&root_dir),
             homes: &homes,
             marker: &mut marker,
             report: &mut report,
@@ -648,8 +651,8 @@ struct Writer<'w, 'm> {
     root_dir: &'w Dir,
     display_root: &'w Path,
     volume: Volume,
-    /// See [`network_flush::fat_names`].
-    fat_names: bool,
+    /// What the destination does with names.
+    rules: NameRules,
     homes: &'w StageHomes,
     marker: &'w mut Marker<'m>,
     report: &'w mut ExtractionReport,
@@ -777,13 +780,13 @@ impl Writer<'_, '_> {
     /// The node with exactly the spelling `path`.
     fn node(&self, path: &str) -> Option<&Node> {
         self.nodes
-            .get(&portable_collision_key(path))
+            .get(&self.rules.key(path))
             .filter(|node| node.path.spelling == path)
     }
 
     fn node_mut(&mut self, path: &str) -> Option<&mut Node> {
         self.nodes
-            .get_mut(&portable_collision_key(path))
+            .get_mut(&self.rules.key(path))
             .filter(|node| node.path.spelling == path)
     }
 
@@ -971,7 +974,7 @@ impl Writer<'_, '_> {
             self.item_arrived(entry.name.display.trim_end_matches('/'), Item::NotExtracted);
             return Ok(Flow::Continue);
         }
-        let path = output_path(&entry, self.limits)?;
+        let path = output_path(&entry, self.limits, self.rules, false)?;
         self.plan(&entry, &path)?;
         self.commit(entry.id)?;
         match entry.kind {
@@ -983,9 +986,6 @@ impl Writer<'_, '_> {
 
     /// Count an output and check it against the outputs before it.
     fn plan(&mut self, entry: &ArchiveEntry, path: &str) -> Result<(), ArchiveError> {
-        if self.fat_names {
-            check_fat_name(entry.id, path)?;
-        }
         self.total_bytes = self
             .total_bytes
             .checked_add(entry.size)
@@ -999,6 +999,7 @@ impl Writer<'_, '_> {
         add_output(
             &mut self.nodes,
             (path, entry.kind == EntryKind::Directory, entry.id),
+            self.rules,
             limits,
             &mut self.plan_bytes,
             || check_job(started, limits, cancel),
@@ -1010,7 +1011,7 @@ impl Writer<'_, '_> {
     /// Take back the plan of an entry that is not written after all. Its
     /// folders stay.
     fn unplan(&mut self, path: &str, size: u64) {
-        let key = portable_collision_key(path);
+        let key = self.rules.key(path);
         if self
             .nodes
             .get(&key)
@@ -1028,7 +1029,7 @@ impl Writer<'_, '_> {
     /// than a folder then collides with it, as in a plan. A later folder
     /// keeps an earlier empty one. Nothing is removed until [`Self::commit`].
     fn detach(&mut self, path: &str, folder: bool, by: EntryId) -> Option<Replaced> {
-        let key = portable_collision_key(path);
+        let key = self.rules.key(path);
         let found = self
             .nodes
             .get(&key)
@@ -1118,7 +1119,7 @@ impl Writer<'_, '_> {
             self.apple.counted.insert(earlier);
             *self.apple.describers.entry(describes.clone()).or_default() += 1;
         }
-        let key = portable_collision_key(&path);
+        let key = self.rules.key(&path);
         match was {
             Was::Folder => {
                 if let Some(node) = self.nodes.get_mut(&key) {
@@ -1450,7 +1451,7 @@ impl Writer<'_, '_> {
     ) -> Result<Flow, ArchiveError> {
         match found {
             Found::File => {
-                let path = output_path(&entry, self.limits)?;
+                let path = output_path(&entry, self.limits, self.rules, false)?;
                 self.plan(&entry, &path)?;
                 self.commit(entry.id)?;
                 self.link_now(&entry, &path, &name)?;
@@ -1463,7 +1464,7 @@ impl Writer<'_, '_> {
                 self.output(entry, Data::Bytes(Vec::new()))
             }
             Found::Later => {
-                let path = output_path(&entry, self.limits)?;
+                let path = output_path(&entry, self.limits, self.rules, false)?;
                 self.plan(&entry, &path)?;
                 self.commit(entry.id)?;
                 let (parent, _) = split_path(&path);
@@ -2000,7 +2001,7 @@ impl Writer<'_, '_> {
                 .push((entry.id, entry.name.display.clone(), describes));
             return self.output(entry, Data::Bytes(bytes));
         }
-        validated_apple_double_path(&entry, self.limits)?;
+        validated_apple_double_path(&entry, self.limits, false)?;
         self.commit(entry.id)?;
         if keep {
             // `._.` is never written: left out when it describes a folder
@@ -2290,7 +2291,7 @@ impl Writer<'_, '_> {
                 );
             } else {
                 // The path policy refuses the name.
-                output_path(&entry, self.limits)?;
+                output_path(&entry, self.limits, self.rules, false)?;
             }
         }
         // The members with metadata that Keep wrote, paired as a plan

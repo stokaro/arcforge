@@ -44,9 +44,17 @@ SHA-256.
                   applied to what they parse
   tnef            what Debian's tnef extracted, recorded with the fixture's
                   SHA-256 in tests/fixtures/mail/manifest.txt
+  arj             the files that arj packed, and what arj and 7-Zip extracted,
+                  recorded with the fixture's SHA-256 in
+                  tests/fixtures/arj/manifest.txt
+  chm             the files that chmcmd packed, and what 7-Zip extracted,
+                  recorded with the fixture's SHA-256 in
+                  tests/fixtures/chm/manifest.txt
   binhex, macbinary, applesingle, appledouble  what the tools of macOS
                   decoded, recorded with the fixture's SHA-256 in
                   tests/fixtures/mac-files/manifest.txt
+  stuffit         the forks that unar decoded, recorded with the fixture's
+                  SHA-256 in tests/fixtures/stuffit/manifest.txt
 
 Everything else in the manifest is written by hand and kept as it is.
 
@@ -483,13 +491,34 @@ def read_wim(fixture):
     return {"name": tool, "version": version}, rows
 
 
-def read_lha(fixture):
+def read_lhasa(fixture, data):
+    """What lhasa extracts from an archive of its tests, and the Finder
+    information of a MacLHA file in an AppleDouble file."""
+    lines = (ROOT / "tests/fixtures/lhasa-lha/manifest.txt").read_text(encoding="utf-8").splitlines()
+    assert f"file {fixture['name']} {sha256(data)}" in lines, fixture["id"]
+    entries = []
+    for line in lines:
+        kind, _, rest = line.partition(" ")
+        name, _, rest = rest.partition(" ")
+        if name != fixture["name"]:
+            continue
+        if kind == "folder":
+            entries.append(entry(rest, "directory"))
+        elif kind == "entry":
+            size, digest, path = rest.split(" ", 2)
+            entries.append({"path": path, "kind": "file", "size": int(size), "sha256": digest})
+    return {"name": "lhasa", "version": "0.6.0"}, entries
+
+
+def read_lha(fixture, data):
     """The members libarchive's own LHA test asserts for its header fixtures.
 
     test_read_format_lha.c (v3.7.4) checks these paths and kinds, the
     symlink targets, and the two files' contents byte for byte; the
     contents below are its file1[] and file2[] arrays.
     """
+    if fixture["source"].startswith("tests/fixtures/lhasa-lha/"):
+        return read_lhasa(fixture, data)
     if not fixture["source"].startswith("tests/fixtures/libarchive-lha/test_read_format_lha_"):
         raise SystemExit(f"{fixture['id']}: no reference members for {fixture['source']}")
     file1 = b"                          file 1 contents\n" + b"hello\n" * 3
@@ -999,6 +1028,20 @@ def read_mail(fixture, data, scratch):
     return {"name": "tnef", "version": version}, entries
 
 
+def read_recorded(fixture, data, folder, reader):
+    """What `reader` found in the fixture, as the manifest of its folder records."""
+    lines = (ROOT / "tests/fixtures" / folder / "manifest.txt").read_text(encoding="utf-8").splitlines()
+    assert f"file {fixture['name']} {sha256(data)}" in lines, fixture["id"]
+    entries = []
+    for line in lines:
+        fields = line.split(" ", 4)
+        if fields[:2] == ["folder", fixture["name"]]:
+            entries.append({"path": line.split(" ", 2)[2], "kind": "directory"})
+        if fields[:2] == ["entry", fixture["name"]]:
+            entries.append({"path": fields[4], "kind": "file", "size": int(fields[2]), "sha256": fields[3]})
+    return reader, entries
+
+
 def read_mac_file(fixture, data):
     """What binhex, macbinary, applesingle and ditto of macOS decoded when
     scripts/generate_mac_file_fixtures.py made the fixture."""
@@ -1010,6 +1053,25 @@ def read_mac_file(fixture, data):
         if fields[:2] == ["entry", fixture["name"]]:
             entries.append({"path": fields[4], "kind": "file", "size": int(fields[2]), "sha256": fields[3]})
     return {"name": "the tools of macOS", "version": lines[0].split()[-1]}, entries
+
+
+def read_stuffit(fixture, data):
+    """The forks that unar decoded, and each resource fork with the Finder
+    information in an AppleDouble file."""
+    lines = (ROOT / "tests/fixtures/stuffit/manifest.txt").read_text(encoding="utf-8").splitlines()
+    assert f"file {fixture['name']} {sha256(data)}" in lines, fixture["id"]
+    entries = []
+    for line in lines:
+        kind, _, rest = line.partition(" ")
+        name, _, rest = rest.partition(" ")
+        if name != fixture["name"]:
+            continue
+        if kind == "folder":
+            entries.append(entry(rest, "directory"))
+        elif kind == "entry":
+            size, digest, path = rest.split(" ", 2)
+            entries.append({"path": path, "kind": "file", "size": int(size), "sha256": digest})
+    return {"name": "unar", "version": "1.10.8"}, entries
 
 
 def read_aar(data):
@@ -1228,6 +1290,14 @@ def expectations(fixture, manifest, scratch):
         reader, entries = read_mail(fixture, data, scratch)
     elif format_id in ("binhex", "macbinary", "applesingle", "appledouble"):
         reader, entries = read_mac_file(fixture, data)
+    elif format_id == "stuffit":
+        reader, entries = read_stuffit(fixture, data)
+    elif format_id == "arj":
+        reader, entries = read_recorded(
+            fixture, data, "arj", {"name": "arj and 7-Zip", "version": "3.10.22 and 25.01"})
+    elif format_id == "chm":
+        reader, entries = read_recorded(
+            fixture, data, "chm", {"name": "7-Zip", "version": "26.06"})
     elif format_id == "aar":
         reader, entries = read_aar(data)
     elif format_id == "inno":
@@ -1254,7 +1324,7 @@ def expectations(fixture, manifest, scratch):
     elif format_id == "wim":
         reader, entries = read_wim(fixture)
     elif format_id == "lha":
-        reader, entries = read_lha(fixture)
+        reader, entries = read_lha(fixture, data)
     elif format_id in STREAMS:
         reader, entries = read_stream(fixture, data)
     else:

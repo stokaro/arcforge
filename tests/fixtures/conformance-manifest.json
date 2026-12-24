@@ -1368,6 +1368,95 @@
       "test": "unverified"
     },
     {
+      "id": "stuffit/deluxe-4.5",
+      "provider": "stuffit-rs",
+      "format": "stuffit",
+      "source": "tests/fixtures/stuffit/classic.sit",
+      "name": "classic.sit",
+      "creator": {"name": "StuffIt Deluxe for Mac OS 9", "version": "4.5"},
+      "input_sha256": "a0ef9c2f0a1f34be4cfd60da3b54af7fa16357544c009eb8241554670ec74755",
+      "expected_by": {"name": "unar", "version": "1.10.8"},
+      "entries": [
+        {"id": 0, "path": "Test Image", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 1, "path": "._Test Image", "kind": "file", "size": 9254, "sha256": "f3b4600fa000212add7e174e3dd9a6e2d6e596732b44ffa40629fa73f09bfe8b"},
+        {"id": 2, "path": "Test Text", "kind": "file", "size": 11, "sha256": "9734aef6d3788ba985e78f7b3785dc4817e770be92a4e5e57e64a92cc9c2fc25"},
+        {"id": 3, "path": "._Test Text", "kind": "file", "size": 452, "sha256": "5864b35791dbf8263a229305516b0761b0a9b412a1d5033ee4a785536e4d8a7f"},
+        {"id": 4, "path": "testfile.jpg", "kind": "file", "size": 220, "sha256": "e514232511df1a4f4221a75c27523518c3c62a2fe6470fa56e430364428eecd1"},
+        {"id": 5, "path": "._testfile.jpg", "kind": "file", "size": 120, "sha256": "6caf7653a54336d5aa32c7cdd6c3226b66eeb0eb3ac256edde2b956154b702d8"},
+        {"id": 6, "path": "testfile.PICT", "kind": "file", "size": 2694, "sha256": "318d71cd4d027c6bec6917af3ddc3b7df0ec8b07031045a9cdd9052b94c7782e"},
+        {"id": 7, "path": "._testfile.PICT", "kind": "file", "size": 44669, "sha256": "8daa100ec866ab40c2e03f8f8670ed9c89e73d09a3c1d961df7d9d0b8c73e8ce"},
+        {"id": 8, "path": "testfile.png", "kind": "file", "size": 87, "sha256": "fdda20984cc1591419ec4583e24e72e4dba39d0b96608253f853a2dfb238ad1a"},
+        {"id": 9, "path": "._testfile.png", "kind": "file", "size": 120, "sha256": "5b9b7d8906379b04ce3d9850a1c10dbdf008edd3d61f8e415ff6c50915065335"},
+        {"id": 10, "path": "testfile.txt", "kind": "file", "size": 12, "sha256": "b645efee0ed710034959eae942277a750d08687c30bcf0e9ec6ea7641527462f"},
+        {"id": 11, "path": "._testfile.txt", "kind": "file", "size": 452, "sha256": "b0a4b82ba5eacea63168e62b5513771d3c328deaee5cf6ef7d3199ddd5a6154c"}
+      ],
+      "test": "verified",
+      "transformed": {
+        "kind": "apple_double_metadata",
+        "members": [
+          {"member": "._Test Image", "describes": "Test Image"},
+          {"member": "._Test Text", "describes": "Test Text"},
+          {"member": "._testfile.jpg", "describes": "testfile.jpg"},
+          {"member": "._testfile.PICT", "describes": "testfile.PICT"},
+          {"member": "._testfile.png", "describes": "testfile.png"},
+          {"member": "._testfile.txt", "describes": "testfile.txt"}
+        ]
+      }
+    },
+    {
+      "id": "stuffit/deluxe-6.5.1",
+      "provider": "stuffit-rs",
+      "format": "stuffit",
+      "source": "tests/fixtures/stuffit/stuffit5.sit",
+      "name": "stuffit5.sit",
+      "creator": {"name": "StuffIt Deluxe for Mac OS 9", "version": "6.5.1"},
+      "input_sha256": "238f1e460cd7aa71fa21e31d06e741265df2cafb8151614488baee9af2e4990a",
+      "expected_by": {"name": "unar", "version": "1.10.8"},
+      "entries": [
+        {"id": 0, "path": "Test Image", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 1, "path": "._Test Image", "kind": "file", "size": 9254, "sha256": "f3b4600fa000212add7e174e3dd9a6e2d6e596732b44ffa40629fa73f09bfe8b"},
+        {"id": 2, "path": "Test Text", "kind": "file", "size": 11, "sha256": "9734aef6d3788ba985e78f7b3785dc4817e770be92a4e5e57e64a92cc9c2fc25"},
+        {"id": 3, "path": "._Test Text", "kind": "file", "size": 452, "sha256": "5864b35791dbf8263a229305516b0761b0a9b412a1d5033ee4a785536e4d8a7f"},
+        {"id": 4, "path": "testfile.jpg", "kind": "file", "size": 220, "sha256": "e514232511df1a4f4221a75c27523518c3c62a2fe6470fa56e430364428eecd1"},
+        {"id": 5, "path": "._testfile.jpg", "kind": "file", "size": 120, "sha256": "6caf7653a54336d5aa32c7cdd6c3226b66eeb0eb3ac256edde2b956154b702d8"},
+        {"id": 6, "path": "testfile.PICT", "kind": "file", "size": 2694, "sha256": "318d71cd4d027c6bec6917af3ddc3b7df0ec8b07031045a9cdd9052b94c7782e"},
+        {"id": 7, "path": "._testfile.PICT", "kind": "file", "size": 44669, "sha256": "8daa100ec866ab40c2e03f8f8670ed9c89e73d09a3c1d961df7d9d0b8c73e8ce"},
+        {"id": 8, "path": "testfile.png", "kind": "file", "size": 87, "sha256": "fdda20984cc1591419ec4583e24e72e4dba39d0b96608253f853a2dfb238ad1a"},
+        {"id": 9, "path": "._testfile.png", "kind": "file", "size": 120, "sha256": "5b9b7d8906379b04ce3d9850a1c10dbdf008edd3d61f8e415ff6c50915065335"},
+        {"id": 10, "path": "testfile.txt", "kind": "file", "size": 12, "sha256": "b645efee0ed710034959eae942277a750d08687c30bcf0e9ec6ea7641527462f"},
+        {"id": 11, "path": "._testfile.txt", "kind": "file", "size": 452, "sha256": "b0a4b82ba5eacea63168e62b5513771d3c328deaee5cf6ef7d3199ddd5a6154c"}
+      ],
+      "test": "verified",
+      "transformed": {
+        "kind": "apple_double_metadata",
+        "members": [
+          {"member": "._Test Image", "describes": "Test Image"},
+          {"member": "._Test Text", "describes": "Test Text"},
+          {"member": "._testfile.jpg", "describes": "testfile.jpg"},
+          {"member": "._testfile.PICT", "describes": "testfile.PICT"},
+          {"member": "._testfile.png", "describes": "testfile.png"},
+          {"member": "._testfile.txt", "describes": "testfile.txt"}
+        ]
+      }
+    },
+    {
+      "id": "stuffit/windows-7",
+      "provider": "stuffit-rs",
+      "format": "stuffit",
+      "source": "tests/fixtures/stuffit/stuffit5-windows.sit",
+      "name": "stuffit5-windows.sit",
+      "creator": {"name": "StuffIt for Windows", "version": "7"},
+      "input_sha256": "e58699b487bf3b7ce9b17f48ff59e426b050d64a82f98f23951d5101fa36b659",
+      "expected_by": {"name": "unar", "version": "1.10.8"},
+      "entries": [
+        {"id": 0, "path": "sources", "kind": "directory"},
+        {"id": 1, "path": "sources/testfile.jpg", "kind": "file", "size": 220, "sha256": "e514232511df1a4f4221a75c27523518c3c62a2fe6470fa56e430364428eecd1"},
+        {"id": 2, "path": "sources/testfile.png", "kind": "file", "size": 87, "sha256": "fdda20984cc1591419ec4583e24e72e4dba39d0b96608253f853a2dfb238ad1a"},
+        {"id": 3, "path": "sources/testfile.txt", "kind": "file", "size": 12, "sha256": "b2f51cd17b3cbe77f091f887d91110164a2cb5a5a9ebe828c44d655c83dca8eb"}
+      ],
+      "test": "verified"
+    },
+    {
       "id": "cab/stored",
       "provider": "cab-rs",
       "format": "cab",
@@ -2635,6 +2724,270 @@
         {"id": 5, "path": "file2", "kind": "file", "size": 78, "sha256": "60f47caf717b06cf21b3bbb7775e49269a1b5cd6b94bba62da29a2ecb048ccf2"}
       ],
       "test": "verified"
+    },
+    {
+      "id": "lha/lh1",
+      "provider": "lha-rs",
+      "format": "lha",
+      "source": "tests/fixtures/lhasa-lha/lh1.lzh",
+      "name": "lh1.lzh",
+      "creator": {"name": "lhasa test data", "version": "75ed835"},
+      "input_sha256": "3f31ac878c2b02ea9378c6e8a10bec88ebf5e4c0ff3923af51fda321d6ee9bba",
+      "expected_by": {"name": "lhasa", "version": "0.6.0"},
+      "entries": [{"id": 0, "path": "65536.BIN", "kind": "file", "size": 65536, "sha256": "de2f256064a0af797747c2b97505dc0b9f3df0de4f489eac731c23ae9ca9cc31"}],
+      "test": "verified"
+    },
+    {
+      "id": "lha/lh4",
+      "provider": "lha-rs",
+      "format": "lha",
+      "source": "tests/fixtures/lhasa-lha/lh4.lzh",
+      "name": "lh4.lzh",
+      "creator": {"name": "LhA for Amiga", "version": "1.22"},
+      "input_sha256": "287586d14f052cb1e128cc87f6277a3da6e88431369e65c815666a67718e065c",
+      "expected_by": {"name": "lhasa", "version": "0.6.0"},
+      "entries": [{"id": 0, "path": "gpl-2", "kind": "file", "size": 18092, "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643"}],
+      "test": "verified"
+    },
+    {
+      "id": "lha/lhx",
+      "provider": "lha-rs",
+      "format": "lha",
+      "source": "tests/fixtures/lhasa-lha/lhx.lzh",
+      "name": "lhx.lzh",
+      "creator": {"name": "UNLHA32.DLL", "version": "2.67a"},
+      "input_sha256": "c9ab661c5502714f9556be89617bddff237e0e21e72657dc019707aed9751d9b",
+      "expected_by": {"name": "lhasa", "version": "0.6.0"},
+      "entries": [{"id": 0, "path": "GPL-2", "kind": "file", "size": 18092, "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643"}],
+      "test": "verified"
+    },
+    {
+      "id": "lha/lhark",
+      "provider": "lha-rs",
+      "format": "lha",
+      "source": "tests/fixtures/lhasa-lha/lhark.lzh",
+      "name": "lhark.lzh",
+      "creator": {"name": "LHARK", "version": "0.4d"},
+      "input_sha256": "bc123c7d9b75e5d4eb2c41c8d561b29fb60e8f0a0fba1b7d9a3eaf7ed280a1fc",
+      "expected_by": {"name": "lhasa", "version": "0.6.0"},
+      "entries": [{"id": 0, "path": "GPL-2", "kind": "file", "size": 18092, "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643"}],
+      "test": "verified"
+    },
+    {
+      "id": "lha/lzs",
+      "provider": "lha-rs",
+      "format": "lha",
+      "source": "tests/fixtures/lhasa-lha/lzs.lzs",
+      "name": "lzs.lzs",
+      "creator": {"name": "lz5-to-lzs script of lhasa", "version": "75ed835"},
+      "input_sha256": "a7a0ff6acfef86a49300e4f0dcfbe7a61ba21d05b1585809e5a393ce5635c3b3",
+      "expected_by": {"name": "lhasa", "version": "0.6.0"},
+      "entries": [{"id": 0, "path": "GPL-2", "kind": "file", "size": 18092, "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643"}],
+      "test": "verified"
+    },
+    {
+      "id": "lha/lz4",
+      "provider": "lha-rs",
+      "format": "lha",
+      "source": "tests/fixtures/lhasa-lha/lz4.lzs",
+      "name": "lz4.lzs",
+      "creator": {"name": "LArc", "version": "3.33"},
+      "input_sha256": "3f12c72033c6502cfb4d486e4e39f6422ea6fd6fa8eab8cf3335c7fb869fb8c5",
+      "expected_by": {"name": "lhasa", "version": "0.6.0"},
+      "entries": [{"id": 0, "path": "SUBDIR/SUBDIR2/HELLO.TXT", "kind": "file", "size": 12, "sha256": "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447"}],
+      "test": "verified"
+    },
+    {
+      "id": "lha/lz5",
+      "provider": "lha-rs",
+      "format": "lha",
+      "source": "tests/fixtures/lhasa-lha/lz5.lzs",
+      "name": "lz5.lzs",
+      "creator": {"name": "lhasa test data for LArc 3.33", "version": "75ed835"},
+      "input_sha256": "3d1a8bb82174986a0e4581d83763f22c5bdae42f5a34eb4841bdafb2f14a6f3e",
+      "expected_by": {"name": "lhasa", "version": "0.6.0"},
+      "entries": [{"id": 0, "path": "initial.bin", "kind": "file", "size": 4234, "sha256": "9ca4f11d7f7f42b51c3052936eef90587feb718358813b21298c2cc5e30ff095"}],
+      "test": "verified"
+    },
+    {
+      "id": "lha/pm0",
+      "provider": "lha-rs",
+      "format": "lha",
+      "source": "tests/fixtures/lhasa-lha/pm0.pma",
+      "name": "pm0.pma",
+      "creator": {"name": "PMarc 2 for MSX-DOS", "version": "2"},
+      "input_sha256": "b9dc05a9dd49b19c02d5e08bf8eb7fca584d280ed0083eefcd45c6314e4003ad",
+      "expected_by": {"name": "lhasa", "version": "0.6.0"},
+      "entries": [{"id": 0, "path": "GPL-2.GZ", "kind": "file", "size": 6912, "sha256": "0cb1a4b3dbb909a803100a92240a61163d99dee10a8329876a6b7996bdc9a27b"}],
+      "test": "verified"
+    },
+    {
+      "id": "lha/pm1",
+      "provider": "lha-rs",
+      "format": "lha",
+      "source": "tests/fixtures/lhasa-lha/pm1.pma",
+      "name": "pm1.pma",
+      "creator": {"name": "PMarc", "version": "1.24"},
+      "input_sha256": "13dfdbd992c2fac4964b3028c646aa68eb7a4a941a4224c4837058c3771b6346",
+      "expected_by": {"name": "lhasa", "version": "0.6.0"},
+      "entries": [{"id": 0, "path": "COPYING.TXT", "kind": "file", "size": 25284, "sha256": "66875d5ccf1f362902a3a14fad934fcb69522cc2a2b4f5a84978fe2569c33e45"}],
+      "test": "verified"
+    },
+    {
+      "id": "lha/pm2",
+      "provider": "lha-rs",
+      "format": "lha",
+      "source": "tests/fixtures/lhasa-lha/comment.pma",
+      "name": "comment.pma",
+      "creator": {"name": "PMarc 2 for MSX-DOS", "version": "2"},
+      "input_sha256": "7e0875fcc3d331c6e483d2a1b5e640f797d021395780eba7aac7b6d9d5a34866",
+      "expected_by": {"name": "lhasa", "version": "0.6.0"},
+      "entries": [{"id": 0, "path": "HELLO.TXT", "kind": "file", "size": 128, "sha256": "481cc3b501c83a210c1840b9ec898a90c529de8fe3555c720656b620b56cea72"}],
+      "test": "verified"
+    },
+    {
+      "id": "lha/maclha-level0",
+      "provider": "lha-rs",
+      "format": "lha",
+      "source": "tests/fixtures/lhasa-lha/maclha-level0.lzh",
+      "name": "maclha-level0.lzh",
+      "creator": {"name": "MacLHA", "version": "2.24"},
+      "input_sha256": "6c61a8b2abc661abe9724f0ebff4f0dc594c3c3537aec0ddcd0dd3aad87bab65",
+      "expected_by": {"name": "lhasa", "version": "0.6.0"},
+      "entries": [
+        {"id": 0, "path": "gpl-2", "kind": "file", "size": 18092, "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643"},
+        {"id": 1, "path": "._gpl-2", "kind": "file", "size": 120, "sha256": "ac3e0f9e9ffc99f1ddc9c3a740bb8b332c03f20a48b4b579b15a64d83a4ef151"}
+      ],
+      "test": "verified",
+      "transformed": {"kind": "apple_double_metadata", "members": [{"member": "._gpl-2", "describes": "gpl-2"}]}
+    },
+    {
+      "id": "lha/maclha-level1",
+      "provider": "lha-rs",
+      "format": "lha",
+      "source": "tests/fixtures/lhasa-lha/maclha-level1.lzh",
+      "name": "maclha-level1.lzh",
+      "creator": {"name": "MacLHA", "version": "2.24"},
+      "input_sha256": "8472f224b045e73cc7a888e478c6aed94bcb1fd1d7f84d5848ebeba73e42a699",
+      "expected_by": {"name": "lhasa", "version": "0.6.0"},
+      "entries": [
+        {"id": 0, "path": "subdir/subdir2/hello.txt", "kind": "file", "size": 11, "sha256": "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"},
+        {"id": 1, "path": "subdir/subdir2/._hello.txt", "kind": "file", "size": 120, "sha256": "85e7133b1a8d94077064e2d5401d36dadbdfdc2532c2ccf201599ef37f375efe"}
+      ],
+      "test": "verified",
+      "transformed": {"kind": "apple_double_metadata", "members": [{"member": "subdir/subdir2/._hello.txt", "describes": "subdir/subdir2/hello.txt"}]}
+    },
+    {
+      "id": "lha/amiga-folder",
+      "provider": "lha-rs",
+      "format": "lha",
+      "source": "tests/fixtures/lhasa-lha/amiga-folder.lzh",
+      "name": "amiga-folder.lzh",
+      "creator": {"name": "LhA for Amiga", "version": "not recorded"},
+      "input_sha256": "6aa959e8cde1419925d3e85b95ff16b2963301df114fc8f2137c7af6b8f4f17a",
+      "expected_by": {"name": "lhasa", "version": "0.6.0"},
+      "entries": [
+        {"id": 0, "path": "MainDir/00_File.txt", "kind": "file", "size": 6, "sha256": "b81c5fd8c33901fa9d65e88d01fac74be043c7055eb5247d5d1663c3c46d4985"},
+        {"id": 1, "path": "MainDir/01_Dir/File01.txt", "kind": "file", "size": 6, "sha256": "b81c5fd8c33901fa9d65e88d01fac74be043c7055eb5247d5d1663c3c46d4985"},
+        {"id": 2, "path": "MainDir/02_EmptyDir", "kind": "directory"},
+        {"id": 3, "path": "MainDir/03_Dir/File01.txt", "kind": "file", "size": 6, "sha256": "b81c5fd8c33901fa9d65e88d01fac74be043c7055eb5247d5d1663c3c46d4985"},
+        {"id": 4, "path": "MainDir/04_File.txt", "kind": "file", "size": 6, "sha256": "b81c5fd8c33901fa9d65e88d01fac74be043c7055eb5247d5d1663c3c46d4985"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "lha/amiga-level2",
+      "provider": "lha-rs",
+      "format": "lha",
+      "source": "tests/fixtures/lhasa-lha/amiga-level2.lzh",
+      "name": "amiga-level2.lzh",
+      "creator": {"name": "LhA for Amiga", "version": "1.22"},
+      "input_sha256": "d2eaa27ed04a44ecc21801dee9c692b52c866632466549eb3368d2fa9e31fb2a",
+      "expected_by": {"name": "lhasa", "version": "0.6.0"},
+      "entries": [{"id": 0, "path": "subdir/subdir2/hello.txt", "kind": "file", "size": 12, "sha256": "a948904f2f0f479b8f8197694b30184b0d2ed1c1cd2a1ec0fb85d299a192a447"}],
+      "test": "verified"
+    },
+    {
+      "id": "arj/method1",
+      "provider": "arj-rs",
+      "format": "arj",
+      "source": "tests/fixtures/arj/method1.arj",
+      "name": "method1.arj",
+      "creator": {"name": "arj", "version": "3.10.22", "generator": "research/legacy-archives/make_archives.sh"},
+      "input_sha256": "fa5114ba58dd683e3afea1713cf52ec55911ff296df05680f51654cbffbd5130",
+      "expected_by": {"name": "arj and 7-Zip", "version": "3.10.22 and 25.01"},
+      "entries": [
+        {"id": 0, "path": "text.txt", "kind": "file", "size": 5631, "sha256": "05cd6342d22c3a57bcc2977728065fbba2baf0478c138e885210c408eaca22d3"},
+        {"id": 1, "path": "noise.bin", "kind": "file", "size": 2056, "sha256": "42853129740793ed5bd2a5476607bd649e99e3d409a253604d65adf9df7c0f65"},
+        {"id": 2, "path": "empty.dat", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "arj/method2",
+      "provider": "arj-rs",
+      "format": "arj",
+      "source": "tests/fixtures/arj/method2.arj",
+      "name": "method2.arj",
+      "creator": {"name": "arj", "version": "3.10.22", "generator": "research/legacy-archives/make_archives.sh"},
+      "input_sha256": "10ecc699b58323f670b111d0c5a5124b1153bb4892201b24c9946d6683249b8f",
+      "expected_by": {"name": "arj and 7-Zip", "version": "3.10.22 and 25.01"},
+      "entries": [
+        {"id": 0, "path": "text.txt", "kind": "file", "size": 5631, "sha256": "05cd6342d22c3a57bcc2977728065fbba2baf0478c138e885210c408eaca22d3"},
+        {"id": 1, "path": "noise.bin", "kind": "file", "size": 2056, "sha256": "42853129740793ed5bd2a5476607bd649e99e3d409a253604d65adf9df7c0f65"},
+        {"id": 2, "path": "empty.dat", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "arj/method3",
+      "provider": "arj-rs",
+      "format": "arj",
+      "source": "tests/fixtures/arj/method3.arj",
+      "name": "method3.arj",
+      "creator": {"name": "arj", "version": "3.10.22", "generator": "research/legacy-archives/make_archives.sh"},
+      "input_sha256": "0abc2033df904a0232d3f23c23d1734c2662bf3321613913d18448703fe7725e",
+      "expected_by": {"name": "arj and 7-Zip", "version": "3.10.22 and 25.01"},
+      "entries": [
+        {"id": 0, "path": "text.txt", "kind": "file", "size": 5631, "sha256": "05cd6342d22c3a57bcc2977728065fbba2baf0478c138e885210c408eaca22d3"},
+        {"id": 1, "path": "noise.bin", "kind": "file", "size": 2056, "sha256": "42853129740793ed5bd2a5476607bd649e99e3d409a253604d65adf9df7c0f65"},
+        {"id": 2, "path": "empty.dat", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "arj/method4",
+      "provider": "arj-rs",
+      "format": "arj",
+      "source": "tests/fixtures/arj/method4.arj",
+      "name": "method4.arj",
+      "creator": {"name": "arj", "version": "3.10.22", "generator": "research/legacy-archives/make_archives.sh"},
+      "input_sha256": "1a34f6e37ec2f367c0ccbbf08aadf3c2719816983b9cfb1f54a41812c7c457a2",
+      "expected_by": {"name": "arj and 7-Zip", "version": "3.10.22 and 25.01"},
+      "entries": [
+        {"id": 0, "path": "text.txt", "kind": "file", "size": 5631, "sha256": "05cd6342d22c3a57bcc2977728065fbba2baf0478c138e885210c408eaca22d3"},
+        {"id": 1, "path": "noise.bin", "kind": "file", "size": 2056, "sha256": "42853129740793ed5bd2a5476607bd649e99e3d409a253604d65adf9df7c0f65"},
+        {"id": 2, "path": "empty.dat", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "chm/pages",
+      "provider": "chm-rs",
+      "format": "chm",
+      "source": "tests/fixtures/chm/pages.chm",
+      "name": "pages.chm",
+      "creator": {"name": "chmcmd", "version": "3.2.2", "generator": "research/legacy-archives/make_archives.sh"},
+      "input_sha256": "8147d67f2a37859022c2d636cdae1bcb8d3a8a00e0470b6a58b25bd10aaf021f",
+      "expected_by": {"name": "7-Zip", "version": "26.06"},
+      "entries": [
+        {"id": 0, "path": "sub", "kind": "directory"},
+        {"id": 1, "path": "_#_README_#_", "kind": "file", "size": 136, "sha256": "febc8fc87eb016f5a57f483e5ac49c07cdfd9080dba42f6f3bb2c909f8857c26"},
+        {"id": 2, "path": "index.html", "kind": "file", "size": 64, "sha256": "14bbd28ba1d1cd92ec929b2fc455c760b184896f4f565cc9df175156ae57f68e"},
+        {"id": 3, "path": "sub/long.html", "kind": "file", "size": 89873, "sha256": "5781881e337fbd894e14a230815f1a3debcf42e8968347b79d3ffaf428d1f517"},
+        {"id": 4, "path": "noise.bin", "kind": "file", "size": 2056, "sha256": "42853129740793ed5bd2a5476607bd649e99e3d409a253604d65adf9df7c0f65"}
+      ],
+      "test": "unverified"
     }
   ],
   "negative": [
@@ -3516,6 +3869,78 @@
       "note": "Only the second byte split is present."
     },
     {
+      "id": "stuffit/deluxe-4.5/truncated",
+      "category": "truncated",
+      "from": "stuffit/deluxe-4.5",
+      "mutation": [{"truncate": 100}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The file ends inside the header of its first item."
+    },
+    {
+      "id": "stuffit/deluxe-4.5/corrupt_header",
+      "category": "corrupt_header",
+      "from": "stuffit/deluxe-4.5",
+      "mutation": [{"flip": {"offset": 60, "xor": 1}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "A byte of the first header changes, so its checksum no longer matches. Where the next item starts is not known."
+    },
+    {
+      "id": "stuffit/deluxe-4.5/wrong_password",
+      "category": "wrong_password",
+      "from": "stuffit/deluxe-4.5",
+      "source": "tests/fixtures/stuffit/classic-password.sit",
+      "source_sha256": "f70a103ee337e6103a30c2b4c0f1f69183d1584ccf9673a7471a0ffe9ea7d0e9",
+      "name": "classic-password.sit",
+      "password": "wrong",
+      "expect": {
+        "operation": "read_stream",
+        "error": "unsupported",
+        "fails": ["Test Text", "testfile.jpg", "testfile.PICT", "testfile.png", "testfile.txt", "._Test Image", "._Test Text", "._testfile.PICT", "._testfile.txt"]
+      },
+      "note": "The same files with a password. ArcForge does not decrypt StuffIt, so no password is right and each encrypted fork is named."
+    },
+    {
+      "id": "stuffit/deluxe-6.5.1/path_traversal",
+      "category": "path_traversal",
+      "from": "stuffit/deluxe-6.5.1",
+      "mutation": [{"replace": {"from": "testfile.jpg", "to": "../../../a.b", "count": 1}}],
+      "expect": {"operation": "list", "contained": true, "listed": 12},
+      "note": "A slash in the stored name is a colon, as macOS shows it. It never names a folder."
+    },
+    {
+      "id": "stuffit/deluxe-6.5.1/oversized_entry",
+      "category": "oversized_entry",
+      "from": "stuffit/deluxe-6.5.1",
+      "max_entry_bytes": 16,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "A fork unpacks to more than the output budget."
+    },
+    {
+      "id": "stuffit/deluxe-6.5.1/unsupported_method",
+      "category": "unsupported_method",
+      "from": "stuffit/deluxe-6.5.1",
+      "mutation": [{"set": {"offset": 696, "hex": "05"}}],
+      "expect": {"operation": "read_stream", "error": "unsupported", "fails": ["testfile.jpg"]},
+      "note": "The data fork of testfile.jpg claims method 5, LZAH, which ArcForge does not decode."
+    },
+    {
+      "id": "stuffit/deluxe-6.5.1/duplicate_name",
+      "category": "duplicate_name",
+      "from": "stuffit/deluxe-6.5.1",
+      "mutation": [{"set": {"offset": 707, "hex": "706e67"}}],
+      "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 12},
+      "note": "testfile.jpg is renamed testfile.png; both are listed."
+    },
+    {
+      "id": "stuffit/deluxe-6.5.1/missing_volume",
+      "category": "missing_volume",
+      "from": "stuffit/deluxe-6.5.1",
+      "name": "stuffit5.sit.002",
+      "mutation": [{"drop_first": 100}],
+      "expect": {"operation": "detect", "error": "missing_sidecar", "diagnosis": "missing_sidecar"},
+      "note": "Only the second byte split is present."
+    },
+    {
       "id": "eml/python/path_traversal",
       "category": "path_traversal",
       "from": "eml/python",
@@ -3616,9 +4041,9 @@
       "id": "lha/header0.lzh/unsupported_method",
       "category": "unsupported_method",
       "from": "lha/header0.lzh",
-      "mutation": [{"set": {"offset": 199, "hex": "2d6c68312d"}}, {"reseal": "lha"}],
-      "expect": {"operation": "detect", "error": "unsupported", "diagnosis": "other"},
-      "note": "file1 declares the unsupported -lh1- method with a valid header checksum."
+      "mutation": [{"set": {"offset": 199, "hex": "2d6c68322d"}}, {"reseal": "lha"}],
+      "expect": {"operation": "read_stream", "error": "unsupported", "fails": ["file1"]},
+      "note": "file1 declares the -lh2- method, which ArcForge does not decode, with a valid header checksum. The other members stay readable."
     },
     {
       "id": "lha/header0.lzh/duplicate_name",
@@ -3627,6 +4052,122 @@
       "mutation": [{"set": {"offset": 294, "hex": "66696c6531"}}, {"reseal": "lha"}],
       "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 6},
       "note": "file2 is renamed file1 with a valid header checksum; both are listed."
+    },
+    {
+      "id": "arj/method1/truncated",
+      "category": "truncated",
+      "from": "arj/method1",
+      "mutation": [{"truncate": 2000}],
+      "expect": {"operation": "test", "test": "damaged", "listed": 1},
+      "note": "Cut inside the data of the second file, so the list ends after the first."
+    },
+    {
+      "id": "arj/method1/corrupt_header",
+      "category": "corrupt_header",
+      "from": "arj/method1",
+      "mutation": [{"flip": {"offset": 38, "xor": 1}}],
+      "expect": {"operation": "detect", "error": "unsupported", "diagnosis": "broken_archive"},
+      "note": "A letter of the name in the main header is another one, so its CRC-32 is wrong."
+    },
+    {
+      "id": "arj/method1/wrong_password",
+      "category": "wrong_password",
+      "from": "arj/method1",
+      "source": "tests/fixtures/arj/garbled.arj",
+      "source_sha256": "aefe9e1f28d78aa95e77cd405681e1bb27f09257cc8846b9e8f15fe07d41bb7c",
+      "password": "wrong",
+      "expect": {"operation": "read_stream", "error": "unsupported", "listed": 1, "fails": ["text.txt"]},
+      "note": "A garbled file is refused by name, with a password as without one."
+    },
+    {
+      "id": "arj/method1/path_traversal",
+      "category": "path_traversal",
+      "from": "arj/method1",
+      "mutation": [{"set": {"offset": 107, "hex": "2e2e2f612e747874"}}, {"reseal": "arj"}],
+      "expect": {"operation": "raw_extract", "error": "unsafe_entry_path"},
+      "note": "text.txt is renamed ../a.txt with a valid header CRC-32."
+    },
+    {
+      "id": "arj/method1/oversized_entry",
+      "category": "oversized_entry",
+      "from": "arj/method1",
+      "max_entry_bytes": 10,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 10 bytes per entry."
+    },
+    {
+      "id": "arj/method1/unsupported_method",
+      "category": "unsupported_method",
+      "from": "arj/method1",
+      "mutation": [{"set": {"offset": 66, "hex": "09"}}, {"reseal": "arj"}],
+      "expect": {"operation": "read_stream", "error": "unsupported", "listed": 3, "fails": ["text.txt"]},
+      "note": "text.txt declares method 9 with a valid header CRC-32. The other files are read."
+    },
+    {
+      "id": "arj/method1/duplicate_name",
+      "category": "duplicate_name",
+      "from": "arj/method1",
+      "mutation": [{"set": {"offset": 3054, "hex": "6e6f6973652e62696e"}}, {"reseal": "arj"}],
+      "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 3},
+      "note": "empty.dat is renamed noise.bin with a valid header CRC-32; both are listed."
+    },
+    {
+      "id": "arj/method1/missing_volume",
+      "category": "missing_volume",
+      "from": "arj/method1",
+      "source": "tests/fixtures/arj/volume.arj",
+      "source_sha256": "bd6f998ef50f9fba646579a9d2d123a2893ca9822826197e413ccf566f0cb168",
+      "name": "volume.arj",
+      "expect": {"operation": "detect", "error": "unsupported_layout", "diagnosis": "unsupported_layout"},
+      "note": "The first volume of a set that ARJ wrote is refused by name. ArcForge does not join ARJ volumes."
+    },
+    {
+      "id": "chm/pages/truncated",
+      "category": "truncated",
+      "from": "chm/pages",
+      "mutation": [{"truncate": 23000}],
+      "expect": {"operation": "test", "test": "damaged", "listed": 5, "fails": ["sub/long.html", "noise.bin"]},
+      "note": "Cut inside the compressed data. Everything is listed. The end of sub/long.html and noise.bin are behind the cut."
+    },
+    {
+      "id": "chm/pages/corrupt_header",
+      "category": "corrupt_header",
+      "from": "chm/pages",
+      "mutation": [{"set": {"offset": 120, "hex": "58585858"}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The header of the directory has no signature."
+    },
+    {
+      "id": "chm/pages/path_traversal",
+      "category": "path_traversal",
+      "from": "chm/pages",
+      "mutation": [{"set": {"offset": 334, "hex": "2f2e2e2f73652e62696e"}}],
+      "expect": {"operation": "raw_extract", "error": "unsafe_entry_path"},
+      "note": "/noise.bin is renamed /../se.bin."
+    },
+    {
+      "id": "chm/pages/oversized_entry",
+      "category": "oversized_entry",
+      "from": "chm/pages",
+      "max_entry_bytes": 10,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 10 bytes per entry."
+    },
+    {
+      "id": "chm/pages/unsupported_method",
+      "category": "unsupported_method",
+      "from": "chm/pages",
+      "mutation": [{"set": {"offset": 8715, "hex": "09"}}],
+      "expect": {"operation": "read_stream", "error": "unsupported", "listed": 5, "fails": ["index.html", "sub/long.html", "noise.bin"]},
+      "note": "The compressed files declare version 9 of LZX. The stored file is read."
+    },
+    {
+      "id": "chm/pages/duplicate_name",
+      "category": "duplicate_name",
+      "from": "chm/pages",
+      "mutation": [{"set": {"offset": 257, "hex": "2f73616d652e62696e"}}, {"set": {"offset": 286, "hex": "2f73616d652e62696e"}}],
+      "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 7},
+      "note": "Two streams of the viewer are both renamed /same.bin; both are listed."
     }
   ],
   "not_applicable": [
@@ -3660,7 +4201,9 @@
     {"provider": "mac-files-rs", "category": "wrong_password", "reason": "BinHex, MacBinary, AppleSingle and AppleDouble have no encryption."},
     {"provider": "mac-files-rs", "category": "duplicate_name", "reason": "Each of these files holds one file."},
     {"provider": "lha-rs", "category": "wrong_password", "reason": "LHA has no encryption."},
-    {"provider": "lha-rs", "category": "missing_volume", "reason": "LHA has no volumes. ZIP, TAR and AR exercise shared numbered split detection."}
+    {"provider": "lha-rs", "category": "missing_volume", "reason": "LHA has no volumes. ZIP, TAR and AR exercise shared numbered split detection."},
+    {"provider": "chm-rs", "category": "wrong_password", "reason": "CHM has no encryption."},
+    {"provider": "chm-rs", "category": "missing_volume", "reason": "CHM has no volumes. ZIP, TAR and AR exercise shared numbered split detection."}
   ],
   "writes": [
     {"id": "zip/manifest-inputs/create", "provider": "zip-rs", "format": "zip", "operation": "create", "create": {"writer": "zip"}, "readers": ["python:zipfile"]},
