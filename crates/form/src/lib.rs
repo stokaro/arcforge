@@ -475,33 +475,28 @@ impl Table {
     }
 }
 
-/// A part of a text as the order compares it: a number by its value, and
-/// before other text.
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
-enum Part {
-    /// The number of digits without the zeros before them, and those digits.
-    Number(usize, String),
-    Text(String),
-}
+/// A character of a text as the order compares it, or a whole number: that
+/// has the place of a digit, then the count of its digits without the zeros
+/// before them, and those digits.
+type SortPart = (char, usize, String);
 
-/// `text` without case, cut into numbers and what is between them.
-fn sort_key(text: &str) -> Vec<Part> {
+/// `text` without case, where a number compares by its value.
+fn sort_key(text: &str) -> Vec<SortPart> {
     let text: String = text.chars().flat_map(char::to_lowercase).collect();
     let mut parts = Vec::new();
     let mut rest = text.as_str();
     while let Some(first) = rest.chars().next() {
-        let digits = first.is_ascii_digit();
-        let end = rest
-            .find(|character: char| character.is_ascii_digit() != digits)
+        let number = rest
+            .find(|character: char| !character.is_ascii_digit())
             .unwrap_or(rest.len());
-        let (part, after) = rest.split_at(end);
-        parts.push(if digits {
-            let value = part.trim_start_matches('0');
-            Part::Number(value.len(), value.to_owned())
+        if number == 0 {
+            parts.push((first, 0, String::new()));
+            rest = &rest[first.len_utf8()..];
         } else {
-            Part::Text(part.to_owned())
-        });
-        rest = after;
+            let value = rest[..number].trim_start_matches('0');
+            parts.push(('0', value.len(), value.to_owned()));
+            rest = &rest[number..];
+        }
     }
     parts
 }
@@ -708,6 +703,9 @@ mod tests {
             ["v002", "v3"],
             ["part 9", "part 99999999999999999999999"],
             ["ab", "abc"],
+            ["QCOW disk image", "QCOW2 disk image"],
+            ["file.txt", "file2.txt"],
+            ["file2", "files"],
         ] {
             assert_eq!(order(smaller), std::cmp::Ordering::Less, "{smaller:?}");
         }
