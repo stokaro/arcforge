@@ -1020,14 +1020,7 @@ fn open_interpretation(
     let mut uncharged = 0;
     // The count of the handle a provider keeps open, when it is one.
     let mut held = None;
-    let through_helper = reads_through_helper(provider);
     let opened = match chosen.route {
-        // A format a helper program reads is copied as a TAR first.
-        _ if through_helper => {
-            let (copy, opened) = open_through_helper(source, chosen, name, request)?;
-            origin = Some(copy);
-            opened
-        }
         Route::AfterProgram { .. } if source.lent() => {
             return Err(ArchiveError::Unsupported(format!(
                 "ArcForge reads a {} archive after a program from a file, not from a stream a preview host lends",
@@ -1301,10 +1294,6 @@ fn open_interpretation(
         )),
         None if source.lent() => Some(format!(
             "This {} archive was read from a stream a preview host lent. It is shown read-only.",
-            chosen.label
-        )),
-        None if through_helper => Some(format!(
-            "ArcForge reads this {} through libarchive's bsdtar and does not change it; extract its files to work with them.",
             chosen.label
         )),
         None if !saveable => Some(format!(
@@ -1598,152 +1587,6 @@ fn charge_attempt(
         (None, None) => one_pass,
     };
     budget.charge_read(read)
-}
-
-/// Whether `provider` reads its formats through a helper program.
-fn reads_through_helper(provider: &RegisteredProvider) -> bool {
-    #[cfg(not(arcforge_variant = "unpacker-free"))]
-    {
-        provider.descriptor.id == super::super::helper::PROVIDER
-    }
-    #[cfg(arcforge_variant = "unpacker-free")]
-    {
-        let _ = provider;
-        false
-    }
-}
-
-/// Open a format a helper program reads (#76): the program writes the
-/// archive's members as a TAR into a private copy, under the traversal's
-/// time, read and temporary-disk budget, and the TAR reader opens the copy.
-/// The copy keeps the source's download mark and is checked against the
-/// source whenever the copy is.
-#[cfg(not(arcforge_variant = "unpacker-free"))]
-fn open_through_helper(
-    source: &Arc<dyn ReadSource>,
-    chosen: &Interpretation,
-    name: &str,
-    request: &OpenRequest<'_>,
-) -> Result<(Arc<dyn ReadSource>, OpenedArchive), ArchiveError> {
-    use super::super::helper;
-    use super::super::registry::ArchiveProvider as _;
-    let budget = request.budget;
-    if !chosen.is_whole(source.len()) {
-        return Err(ArchiveError::Unsupported(format!(
-            "ArcForge reads an {} only when it is the whole file or entry",
-            chosen.label
-        )));
-    }
-    // A preview writes no private copy and runs no other program.
-    if source.lent() || request.spool_limit == Some(0) {
-        return Err(ArchiveError::Unsupported(format!(
-            "a preview does not show an {}, which libarchive's bsdtar reads into a private copy; open it in ArcForge",
-            chosen.label
-        )));
-    }
-    let program = helper::program()?;
-    let mut writer =
-        SpoolWriter::create(budget, &format!("{name}.tar"), None, request.spool_limit())?
-            .with_progress(&request.progress);
-    let mark = match source.host_window() {
-        Some(host) => {
-            let host = host?;
-            super::super::DownloadMark::read(&host.file, &host.path)?
-        }
-        None => match source.image_origin() {
-            Some(origin) => origin.mark()?,
-            None => None,
-        },
-    };
-    let mark_warning = keep_download_mark(mark, &writer);
-    #[cfg(windows)]
-    let file = helper_input(source, name, request)?;
-    let deadline = std::time::Instant::now().checked_add(budget.remaining_time());
-    helper::copy_checked(
-        &program,
-        || {
-            #[cfg(windows)]
-            {
-                Ok(helper::Input::<std::io::Empty>::File(file.rewound()?))
-            }
-            #[cfg(not(windows))]
-            {
-                Ok(helper::Input::Stream(SourceCursor::new(
-                    Arc::clone(source),
-                    budget,
-                )))
-            }
-        },
-        &mut writer,
-        &helper::Limits {
-            cancel: budget.cancellation(),
-            deadline,
-            time_limit: "traversal time",
-        },
-    )?;
-    source.check_unchanged()?;
-    let copy: Arc<dyn ReadSource> =
-        Arc::new(writer.finish(source.identity().clone(), Some(Arc::clone(source)))?);
-    let host = copy.host_window().ok_or_else(unrecognized)??;
-    let facts = helper::LhaFacts::read(
-        &mut SourceCursor::new(Arc::clone(source), budget),
-        source.len(),
-        usize::try_from(request.limits.max_entries).unwrap_or(usize::MAX),
-        &program,
-    );
-    let mut descriptor = super::super::tar::TarProvider.descriptor();
-    for variant in &mut descriptor.variants {
-        variant.keep_compiled();
-    }
-    let tar = RegisteredProvider {
-        descriptor,
-        adapter: Box::new(super::super::tar::TarCopy {
-            details: facts.details.clone(),
-        }),
-    };
-    let mut opened = open_whole(&tar, (host.path, host.file, copy.len()), None, request)?;
-    facts.describe(&mut opened.contents.entries);
-    opened.contents.compressed_size = source.len();
-    opened.format = chosen.format.clone();
-    opened.contents.warnings.extend(mark_warning);
-    Ok((copy, opened))
-}
-
-/// A private copy of the archive for the program to read as its standard
-/// input, which on Windows must be a file (see [`Input`]). It counts
-/// against the same temporary-disk budget and free-space reserve as the
-/// TAR, and is removed when the open ends.
-///
-/// [`Input`]: super::super::helper::Input
-#[cfg(windows)]
-fn helper_input(
-    source: &Arc<dyn ReadSource>,
-    name: &str,
-    request: &OpenRequest<'_>,
-) -> Result<super::Spool, ArchiveError> {
-    let mut writer = SpoolWriter::create(
-        request.budget,
-        name,
-        Some(source.len()),
-        request.spool_limit(),
-    )?
-    .with_progress(&request.progress);
-    std::io::copy(
-        &mut SourceCursor::new(Arc::clone(source), request.budget),
-        &mut writer,
-    )?;
-    source.check_unchanged()?;
-    writer.finish(source.identity().clone(), None)
-}
-
-#[cfg(arcforge_variant = "unpacker-free")]
-fn open_through_helper(
-    _source: &Arc<dyn ReadSource>,
-    _chosen: &Interpretation,
-    _name: &str,
-    _request: &OpenRequest<'_>,
-) -> Result<(Arc<dyn ReadSource>, OpenedArchive), ArchiveError> {
-    Err(unrecognized())
 }
 
 /// Copy only the chosen range. The caller set the writer's budget, time

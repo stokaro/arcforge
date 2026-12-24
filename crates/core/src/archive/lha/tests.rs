@@ -1,6 +1,7 @@
 //! Built-in LHA tests use unmodified archives from libarchive's suite, and
 //! from lhasa's for the older methods and MacLHA.
 
+mod libarchive;
 mod mac;
 mod methods;
 

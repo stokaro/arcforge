@@ -6609,7 +6609,7 @@ pub const RECORDS: &[FormatRecord] = &[
     ),
     pending(
         "helper-formats",
-        "User helper formats and WCX compatibility",
+        "Plugin formats and WCX compatibility",
         46,
         &["wcx", "observer"],
         &[114],

@@ -13,7 +13,7 @@ Schema `arcforge.format-support` version 1. The records cover every row of the f
 | experimental | Shipped behind a provider that lacks complete conformance evidence. Results are checked, but coverage is incomplete. |
 | planned | Not shipped. A linked issue owns the work. |
 | unsupported | Not offered, by decision or because the format has no such operation. The note says which, and a linked issue owns any future work. |
-| unavailable | Supported by a provider that is not present on this machine, such as an optional helper that is not installed. Only computed at run time. |
+| unavailable | Supported by a provider that does not work here: this build does not include it, or its codec failed its self-check. Only computed at run time. |
 
 Operations: detect, list, metadata, read_stream, raw_extract, transformed_export, test, create, rewrite, repair. Features: content_encryption, header_encryption, solid_streams, volumes, comments, metadata_preservation.
 
@@ -3220,7 +3220,7 @@ Each row is planned for every operation; the linked issues own the work and the 
 | Classic ARC (`arc`) | ACE/classic ARC/HA |  | #6 | Not FreeArc, which also uses .arc. Methods 2, 3, 4, 8 and 9 were read for comparison, with a crate that stays out of the product. See [old archives and classic Mac files](research/legacy-archives.md). |
 | HA (`ha`) | ACE/classic ARC/HA |  | #6 | Needs a reader written from a description, because the original is GPL. See [old archives and classic Mac files](research/legacy-archives.md). |
 | IMP, AIN, UC2, RK, LIMIT and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #6 | The known decoders have terms or origins that ArcForge cannot take, or none was found. An old .j archive is not a Java JAR. See [old archives and classic Mac files](research/legacy-archives.md). |
-| User helper formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
+| Plugin formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
 119 records cover 47 matrix rows; aliases and extensions are not counted as formats.
 

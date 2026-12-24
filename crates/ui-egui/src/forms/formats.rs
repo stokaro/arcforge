@@ -9,8 +9,7 @@ use std::sync::{Arc, mpsc};
 
 use arcforge_core::archive::escape_display;
 use arcforge_core::archive::support::{
-    Distribution, FormatReport, ProviderAvailability, SupportOperation, SupportReport,
-    support_report, support_report_known,
+    FormatReport, ProviderAvailability, SupportOperation, SupportReport, support_report,
 };
 use arcforge_core::{BuildVariant, EditionFeature};
 use arcforge_form::{Column, Control, Order, Row, Search, Table, TableRow};
@@ -28,18 +27,22 @@ enum Filter {
     Creates,
     Edits,
     OpenedByArcForge,
-    /// Only when a format has a provider the user installs.
-    NeedsHelper,
 }
 
 impl Filter {
+    const EVERY: [Self; 4] = [
+        Self::All,
+        Self::Creates,
+        Self::Edits,
+        Self::OpenedByArcForge,
+    ];
+
     fn title(self) -> &'static str {
         match self {
             Self::All => "All formats",
             Self::Creates => "Can create",
             Self::Edits => "Can edit",
             Self::OpenedByArcForge => "Opened by ArcForge",
-            Self::NeedsHelper => "Needs a helper",
         }
     }
 }
@@ -54,10 +57,6 @@ pub(in crate::forms) struct State {
     /// What the search field over the list says.
     search: String,
     report: Option<Arc<SupportReport>>,
-    /// Gives the full report, whose optional providers were checked on
-    /// another thread; until then `report` has what is known without
-    /// running them.
-    checked: Option<mpsc::Receiver<SupportReport>>,
     /// Gives the notice of a running change, or None when it worked.
     change: Option<mpsc::Receiver<Option<String>>>,
     /// How the last change of a default application went.
@@ -204,14 +203,10 @@ fn details(edition: BuildVariant, format: &FormatReport, report: &SupportReport)
     {
         let _ = write!(
             text,
-            "\nProvider: {} {}, {}, {}",
+            "\nProvider: {} {}, {}, part of ArcForge",
             provider.record.id,
             provider.record.version,
             provider.record.route.label(),
-            match provider.record.distribution {
-                Distribution::Bundled => "part of ArcForge",
-                Distribution::Optional => "installed separately",
-            }
         );
         match &provider.availability {
             ProviderAvailability::Available => {}
@@ -270,14 +265,6 @@ fn details(edition: BuildVariant, format: &FormatReport, report: &SupportReport)
 }
 
 impl ArchiveWorkspace {
-    #[cfg(test)]
-    pub(crate) fn checking_format_providers(&self) -> bool {
-        self.forms
-            .settings
-            .as_ref()
-            .is_some_and(|settings| settings.formats.checked.is_some())
-    }
-
     /// The default application for files with this extension, and whether it
     /// is ArcForge.
     fn default_application(
@@ -321,56 +308,17 @@ impl ArchiveWorkspace {
     ) -> Row {
         self.poll_default_change(state);
         let edition = self.edition();
-        if let Some(checked) = &state.checked
-            && let Ok(full) = checked.try_recv()
-        {
-            state.report = Some(Arc::new(full));
-            state.checked = None;
-        }
-        let report = if let Some(report) = &state.report {
-            report.clone()
-        } else {
-            // Checking a helper program runs it, which takes up to seconds;
-            // the pane shows what is known and takes the full report when
-            // the check ends.
-            let known = Arc::new(support_report_known());
-            state.report = Some(known.clone());
-            let (sender, receiver) = mpsc::channel();
-            let repaint = context.clone();
-            let started = std::thread::Builder::new()
-                .name("formats-report".into())
-                .spawn(move || {
-                    if sender.send(support_report()).is_ok() {
-                        repaint.request_repaint();
-                    }
-                });
-            if started.is_ok() {
-                state.checked = Some(receiver);
-            }
-            known
-        };
+        let report = state
+            .report
+            .get_or_insert_with(|| Arc::new(support_report()))
+            .clone();
         let change = self
             .open_with
             .as_ref()
             .map_or(DefaultChange::Unavailable, |open_with| {
                 open_with.provider.default_change()
             });
-        let needs_helper = |format: &FormatReport| {
-            report.providers.iter().any(|provider| {
-                Some(provider.record.id) == format.record.provider
-                    && provider.record.distribution == Distribution::Optional
-            })
-        };
-        let mut filters = vec![
-            Filter::All,
-            Filter::Creates,
-            Filter::Edits,
-            Filter::OpenedByArcForge,
-        ];
-        if report.formats.iter().any(needs_helper) {
-            filters.push(Filter::NeedsHelper);
-        }
-        let filter = state.filter.min(filters.len() - 1);
+        let filter = state.filter.min(Filter::EVERY.len() - 1);
         let mut rows = Vec::new();
         for (format, key) in report.formats.iter().zip(0_u32..) {
             // A planned format has nothing to show here.
@@ -382,12 +330,11 @@ impl ArchiveWorkspace {
             }
             let (application, opener) =
                 self.default_application(format.record.extensions.first(), context);
-            let passes = match filters[filter] {
+            let passes = match Filter::EVERY[filter] {
                 Filter::All => true,
                 Filter::Creates => can(edition, format, SupportOperation::Create),
                 Filter::Edits => can(edition, format, SupportOperation::Rewrite),
                 Filter::OpenedByArcForge => opener == Opener::ArcForge,
-                Filter::NeedsHelper => needs_helper(format),
             };
             if !passes {
                 continue;
@@ -428,7 +375,7 @@ impl ArchiveWorkspace {
                 hint: platform_case("Search Formats"),
                 text: state.search.clone(),
             }),
-            filters: filters.iter().map(|filter| filter.title().into()).collect(),
+            filters: Filter::EVERY.map(|filter| filter.title().into()).to_vec(),
             filter,
             empty: "No format matches.".into(),
             shows_detail: true,
@@ -482,7 +429,7 @@ impl ArchiveWorkspace {
                 .into()
             }),
             icon_choices: None,
-            keywords: &["type", "extension", "default application", "association", "helper"],
+            keywords: &["type", "extension", "default application", "association"],
             enabled: true,
             control: Control::Table(table),
         }

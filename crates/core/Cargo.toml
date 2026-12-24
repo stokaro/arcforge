@@ -75,7 +75,7 @@ cbc.workspace = true
 arcforge-sfx.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-rustix = { workspace = true, features = ["net", "process", "system"] }
+rustix = { workspace = true, features = ["process", "system"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix-linux-procfs = "0.1.1"

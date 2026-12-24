@@ -183,8 +183,6 @@ jobs:
       RUST_BACKTRACE: "1"
       TARGET: aarch64-apple-darwin
       RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
-      # Require the optional reference reader for comparison with the LHA provider.
-      ARCFORGE_REQUIRE_BSDTAR: "1"
       # The completion tests of afc fail, and do not skip, without these.
       ARCFORGE_REQUIRED_SHELLS: bash,zsh
     steps:
@@ -253,8 +251,6 @@ jobs:
       CARGO_TERM_COLOR: always
       RUST_BACKTRACE: "1"
       TARGET: ${{ matrix.target }}
-      # Compare against bsdtar on every reference host (#76).
-      ARCFORGE_REQUIRE_BSDTAR: "1"
       # The completion tests of afc fail, and do not skip, without these.
       # The Linux legs install zsh and fish.
       ARCFORGE_REQUIRED_SHELLS: ${{ endsWith(matrix.target, '-pc-windows-msvc') && 'pwsh,powershell' || endsWith(matrix.target, '-apple-darwin') && 'bash,zsh' || 'bash,zsh,fish' }}
@@ -293,8 +289,9 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get install -y zsh fish fuse3
       # The TAR interoperability tests read every archive ArcForge writes
-      # with GNU tar, bsdtar and Python's tarfile, and fail in CI when one
-      # is missing. GNU tar runs the compressors as programs.
+      # with GNU tar, bsdtar and Python's tarfile, and the LHA tests compare
+      # what bsdtar reads. They fail in CI when one is missing; Windows has
+      # bsdtar as tar.exe. GNU tar runs the compressors as programs.
       - name: Install the archive reference readers
         if: runner.os != 'Windows'
         run: |
@@ -396,12 +393,6 @@ jobs:
           esac
           "$unrar" | head -n 3 || true
           echo "ARCFORGE_UNRAR=$unrar" >> "$GITHUB_ENV"
-      # Check the built-in decoder alongside the independent libarchive
-      # adapter. Only the reference tests require the external executable.
-      - name: LHA tests and comparison with the system reader
-        run: |
-          if [[ "$RUNNER_OS" == "Windows" ]]; then "$SYSTEMROOT/System32/tar.exe" --version; else /usr/bin/bsdtar --version; fi
-          cargo test --locked --target "$TARGET" -p arcforge-core --lib -- archive::lha:: archive::helper::
       - name: RAR tests against official UnRAR
         if: matrix.target != 'aarch64-unknown-linux-gnu'
         run: cargo test --locked --target "$TARGET" -p arcforge-core --lib archive::rar

@@ -1237,7 +1237,7 @@ JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|mo
 | 10 | `test`, `hash` or `volumes check` found an entry or volume damaged, or a digest that differs; the report is on stdout |
 | 11 | `test` or `hash` found nothing damaged but could not check every entry, or `hash` left a path out of its list, or `extract` left out entries that ArcForge cannot read; the report is on stdout |
 | 12 | A limit stopped `test` or `hash` first; the report is on stdout |
-| 13 | A provider is unavailable on this computer. The message identifies the missing component and how to enable it. |
+| 13 | The reader of the format does not work on this computer, such as one whose codec failed its self-check. The message says which and why. |
 | 14 | The password is wrong: the archive's check value refused it, or the data it decrypted failed its checksum, which damage would also cause (`data.open_failure.evidence` is `check_value` or `checksum`). |
 | 15 | A password is needed and none was given: the archive's headers are encrypted, or the operation reads an encrypted entry. |
 | 16 | The file can be read in more than one way, or holds an archive that does not start it; choose with `--open-as`, or with `--inner ID=` for an inner archive (`interpretation_required`). |

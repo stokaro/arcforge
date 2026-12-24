@@ -16835,14 +16835,8 @@ fn show_unavailable_reasons(ui: &mut egui::Ui, document: &PreparedDocument) {
 }
 
 fn provider_implementation(provider: &str) -> Option<String> {
-    use arcforge_core::archive::support::{Distribution, provider_record};
-    let record = provider_record(provider)?;
-    let distribution = match record.distribution {
-        Distribution::Bundled => "bundled",
-        Distribution::Optional => "optional",
-    };
-    let route = record.route.label();
-    let mut text = format!("{route}, {distribution}");
+    let record = arcforge_core::archive::support::provider_record(provider)?;
+    let mut text = format!("{}, bundled", record.route.label());
     if let Some(first) = text.get_mut(..1) {
         first.make_ascii_uppercase();
     }

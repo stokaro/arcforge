@@ -39,8 +39,6 @@ pub mod folder_volume;
 mod free_space;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod games;
-#[cfg(not(arcforge_variant = "unpacker-free"))]
-pub mod helper;
 mod inputs;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod installers;
@@ -1040,9 +1038,9 @@ pub enum ArchiveError {
     /// A filter chose entries of an earlier state of the document: its names,
     /// its staged changes or the archive changed since.
     StaleSelection,
-    /// The format is supported by a provider that is not available on this
-    /// machine, such as an optional helper that is not installed. This is
-    /// not a statement about the input.
+    /// The format is supported by a provider that is not available here,
+    /// such as one whose codec failed its self-check. This is not a
+    /// statement about the input.
     ProviderUnavailable {
         provider: String,
         reason: String,
