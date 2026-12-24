@@ -726,6 +726,12 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/game-engines/rpatool3.rpa" => {
             include_bytes!("../../../tests/fixtures/game-engines/rpatool3.rpa")
         }
+        "tests/fixtures/game-engines/xp.rgssad" => {
+            include_bytes!("../../../tests/fixtures/game-engines/xp.rgssad")
+        }
+        "tests/fixtures/game-engines/ace.rgss3a" => {
+            include_bytes!("../../../tests/fixtures/game-engines/ace.rgss3a")
+        }
         "tests/fixtures/mac-files/binhex-no-rle.hqx" => {
             include_bytes!("../../../tests/fixtures/mac-files/binhex-no-rle.hqx")
         }

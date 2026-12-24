@@ -3397,6 +3397,40 @@
         {"id": 3, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"}
       ],
       "test": "unverified"
+    },
+    {
+      "id": "rpg-maker/rgssad1",
+      "provider": "engines-rs",
+      "format": "rpg-maker",
+      "source": "tests/fixtures/game-engines/xp.rgssad",
+      "name": "xp.rgssad",
+      "creator": {"name": "Python", "version": "3", "generator": "research/game-archives/make_fixtures.py"},
+      "input_sha256": "b787a6a4cf76f73aabea00896c3d6f39e1ffa4703a10964383fc122ff0ac5084",
+      "expected_by": {"name": "rpgmad-lib", "version": "8.1.0"},
+      "entries": [
+        {"id": 0, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 1, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
+    },
+    {
+      "id": "rpg-maker/rgssad3",
+      "provider": "engines-rs",
+      "format": "rpg-maker",
+      "source": "tests/fixtures/game-engines/ace.rgss3a",
+      "name": "ace.rgss3a",
+      "creator": {"name": "Python", "version": "3", "generator": "research/game-archives/make_fixtures.py"},
+      "input_sha256": "0347a126f3ef8ed794aabdf18e0f365cdc40374373bc6c7e87ad5d87b5a0ea06",
+      "expected_by": {"name": "rpgmad-lib", "version": "8.1.0"},
+      "entries": [
+        {"id": 0, "path": "text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 1, "path": "art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 2, "path": "sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 3, "path": "data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
     }
   ],
   "negative": [

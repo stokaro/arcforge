@@ -17,6 +17,7 @@ use crate::archive::{
 
 mod godot;
 mod renpy;
+mod rpgmaker;
 
 pub(in crate::archive) fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))

@@ -63,3 +63,22 @@ fn renpy_archives_list_test_and_extract() {
         extracts_as_recorded("game-engines", name);
     }
 }
+
+/// Archives of RPG Maker XP and VX Ace (#1030).
+#[test]
+fn rpg_maker_archives_list_test_and_extract() {
+    for (name, version) in [
+        ("xp.rgssad", "Archive version: 1"),
+        ("ace.rgss3a", "Archive version: 3"),
+    ] {
+        let path = sample(name);
+        let info = success(cli("info", &path, &["--json"]));
+        assert_eq!(info["data"]["format"], "rpg-maker", "{info}");
+        let text = output("info", &path);
+        assert!(text.contains(version), "{text}");
+        assert!(output("list", &path).contains("art/pixels.tga"));
+        let report = cli("test", &path, &[]);
+        assert_eq!(report.status.code(), Some(11), "{name}");
+        extracts_as_recorded("game-engines", name);
+    }
+}

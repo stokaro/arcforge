@@ -2,6 +2,7 @@
 # godot*.pck: written by the PCKPacker of Godot 3.6, 4.0, 4.4.1, 4.6 and 4.8 with research/game-archives/pack.gd.
 # renpy1.*, renpy2.rpa: written by research/game-archives/make_fixtures.py; Ren'Py 8.3.4 reads them.
 # renpy3.rpa: written by the archiver of Ren'Py 8.3.4. rpatool3.rpa: written by rpatool 74f26d5d.
+# xp.rgssad, ace.rgss3a: written by research/game-archives/make_fixtures.py; rpgmad-lib 8.1.0 reads them.
 file godot3.6.pck 11dd0642edbaa256aec5f588abc2085a04ee45b5fb72362f0e1c26d04f523dab
 file godot4.0.pck 64e7d53f09eb53d5a7cd6e0b7d64428fe11080b1b8622977039d1a8945741e7d
 file godot4.4.1.pck 1fa50cbf5c4fad6b8993951e0a13a6d410b8c1a104886dacd5cabdfc09b465ff
@@ -13,6 +14,8 @@ file renpy1.rpa 8d92612dd9cb1070ef18608612a2df10096475d05b8ba462e59db8c76832e2f2
 file renpy2.rpa c6b1392c80d5d13ea1218368d0a8a5e4ff5a69909cf80549e63b43c4b101e74f
 file renpy3.rpa ee88104556b1da484a00fedc478f08147533c3ad89cb011718a8e5dbd37b3e4a
 file rpatool3.rpa c8a86557bd503f8a4c4d3d62127d7a2fb788076710afd7826737071bb7f51bdc
+file xp.rgssad b787a6a4cf76f73aabea00896c3d6f39e1ffa4703a10964383fc122ff0ac5084
+file ace.rgss3a 0347a126f3ef8ed794aabdf18e0f365cdc40374373bc6c7e87ad5d87b5a0ea06
 entry godot3.6.pck 210 b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276 art/pixels.tga
 entry godot3.6.pck 5000 d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0 data/big.bin
 entry godot3.6.pck 444 6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766 sound/tone.wav
@@ -49,3 +52,11 @@ entry rpatool3.rpa 210 b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997
 entry rpatool3.rpa 5000 d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0 data/big.bin
 entry rpatool3.rpa 444 6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766 sound/tone.wav
 entry rpatool3.rpa 444 632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780 text/readme.txt
+entry xp.rgssad 444 632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780 text/readme.txt
+entry xp.rgssad 210 b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276 art/pixels.tga
+entry xp.rgssad 444 6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766 sound/tone.wav
+entry xp.rgssad 5000 d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0 data/big.bin
+entry ace.rgss3a 444 632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780 text/readme.txt
+entry ace.rgss3a 210 b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276 art/pixels.tga
+entry ace.rgss3a 444 6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766 sound/tone.wav
+entry ace.rgss3a 5000 d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0 data/big.bin

@@ -7,7 +7,9 @@ anything from them:
 - [Godot PCK](#godot-pck)
   ([#1028](https://github.com/stokaro/arcforge/issues/1028)),
 - [Ren'Py](#renpy) archives
-  ([#1029](https://github.com/stokaro/arcforge/issues/1029)).
+  ([#1029](https://github.com/stokaro/arcforge/issues/1029)),
+- [RPG Maker](#rpg-maker) XP, VX and VX Ace
+  ([#1030](https://github.com/stokaro/arcforge/issues/1030)).
 
 The desktop and the CLI use the same read-only `engines-rs` provider. It works
 the same on macOS, Windows and Linux. ArcForge does not register file types for
@@ -86,6 +88,31 @@ files in the folder `game`. ArcForge reads versions 1.0, 2.0 and 3.0.
 | 1.0 | A test file only, which Ren'Py 8.3.4 reads |
 | 2.0 | A test file only, which Ren'Py 8.3.4 reads |
 | 3.0 | Files that Ren'Py 8.3.4 and rpatool wrote, and the archive of a free game of 2011 |
+
+## RPG Maker
+
+Games made with RPG Maker XP, VX and VX Ace can have their pictures, sounds and
+data in one archive: `Game.rgssad`, `Game.rgss2a` or `Game.rgss3a`. ArcForge
+reads version 1, which XP and VX write, and version 3 of VX Ace. The files are
+masked with a key that is a constant of the format or is in the archive, so no
+key is needed.
+
+- **Names** of older games are in the encoding of the system that packed them,
+  often Shift JIS. Choose the filename encoding. ArcForge decodes a name before
+  it divides it into folders, because the second byte of a Japanese character
+  can look like a backslash.
+- **A damaged archive** of version 1 has no list of its files. If it is cut in
+  the last file, ArcForge lists the files up to there and says so. If it is cut
+  between two files, nothing in it shows that files are missing.
+- **Checks.** The format has no checksum. Only the length of each file is
+  compared, and Test says that nothing else was.
+- **Not read:** any other version. The message has its number.
+
+| Version | Checked with |
+| --- | --- |
+| 1 | A project exported by RPG Maker VX. Its archive has the same files as the project |
+| 3 | The same for RPG Maker VX Ace |
+| Names in Shift JIS | Test files only |
 
 ## Limits
 

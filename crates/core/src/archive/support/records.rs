@@ -2649,6 +2649,35 @@ const RENPY_FEATURES: &[FeatureRecord] = &[
     WITHOUT_FILE_METADATA,
 ];
 
+const RPG_MAKER_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "The format has no password. Its files are masked with a key that is in the file, and they are read.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "Names and sizes are masked with a constant or a key in the header, and they are read.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each file is stored on its own.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "The format has no volumes.",
+    ),
+    WITHOUT_COMMENTS,
+    WITHOUT_FILE_METADATA,
+];
+
 const CREATEINSTALL_FEATURES: &[FeatureRecord] = &[
     feature(
         F::ContentEncryption,
@@ -5459,14 +5488,29 @@ pub const RECORDS: &[FormatRecord] = &[
         pending: &[],
         boundary: "Versions 1.0, 2.0 and 3.0. The index is a Python pickle: ArcForge reads the plain data in it, refuses anything else and runs nothing. Versions that other programs made up, such as 3.2 and 4.0, are refused by name. ArcForge registers no file type. See [Game engine archives](game-engines.md#renpy).",
     },
-    pending(
-        "rpg-maker",
-        "RPG Maker archive",
-        42,
-        &["rgssad", "rgss2a", "rgss3a"],
-        &[6],
-        "Versions 1 and 3 were read in a prototype. See [game engine archives](research/game-archives.md).",
-    ),
+    FormatRecord {
+        id: "rpg-maker",
+        label: "RPG Maker archive",
+        matrix_row: MATRIX_ROWS[42],
+        further_matrix_rows: &[],
+        aliases: &["rgssad", "rgss2a", "rgss3a"],
+        extensions: &[],
+        provider: Some(ENGINE_PROVIDER),
+        operations: engine_operations!(
+            "The signature at the start of the file.",
+            "The files in their folders. Version 1 has no list, so ArcForge goes from file to file.",
+            "Sizes, and the version of the archive.",
+            "Files with the mask of the format taken off. An archive among them opens from a decoded copy.",
+            "Read each file and compare its length. The format has no checksum, so a file is reported as not checked.",
+        ),
+        features: RPG_MAKER_FEATURES,
+        codecs: &[package_codec(
+            "stored",
+            "Files under the mask of the format.",
+        )],
+        pending: &[],
+        boundary: "Version 1 of RPG Maker XP and VX, and version 3 of VX Ace. The keys are a constant of the format or in the file. Older names can be in Shift JIS: choose the filename encoding. ArcForge registers no file type. See [Game engine archives](game-engines.md#rpg-maker).",
+    },
     FormatRecord {
         id: "godot-pck",
         label: "Godot PCK",

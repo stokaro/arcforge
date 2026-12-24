@@ -346,6 +346,8 @@ gave the same files, byte for byte, as the other reader:
 | The same for `2d_pong` | `e10e410d98a4214e588821c836d49f99dd882087e06484410cce643020c3aee9` | 22 | GodotPckTool 2.3 |
 | The same for `gui_regex` | `ed8da6d6895c7281ffc682f0f9cc89dc6bcca30f3236b941d03aaaebc8b77821` | 10 | GodotPckTool 2.3 |
 | `game/data.rpa` of the free first act of Katawa Shoujo, [version 5 for Linux](https://cdn.fhs.sh/ks/bin/a1v5/) (2011) | `da702142ccdc9d3f704d854fcffb81d1980c5327adb56a8ca65bc96bdc344800` | 597 | the index as CPython's `pickle` reads it without any callable names |
+| `Game.rgss2a`, exported by RPG Maker VX, in [rgssad-rs](https://github.com/nathaniel-daniel/rgssad-rs) `test_data` at `2c0163f4` | `ef1449a96aaea94d1082486aadfd68c3e2692a4a0b4dd8578c3940483263b7cc` | 16 | the files of the project that was exported |
+| `Game.rgss3a`, exported by RPG Maker VX Ace, from the same place | `5aa6375ea59262ad4667d6c3267ec815e24d1d1394ab8339c80b46429c02561d` | 16 | the files of the project that was exported |
 
 **Not run:** any of this on Windows or on arm64 Linux; the Windows DLLs;
 HLLib's GCF and XZP readers (no sample); archives over 4 GiB; a commercial game's
@@ -369,7 +371,7 @@ case. "Check" is the independent reader and the real sample to run once and reco
 | 6. MPQ, the rest | Huffman, ADPCM and LZMA ported from StormLib with its notice; HET/BET-only tables, sector checksums; patch files refused by name | `v1-huffman.mpq`; first task: a fixture for each other part | StormLib |
 | 7. Godot PCK | Versions 1 to 4, alone and in a program. Encrypted, sparse and patch entries say what they are. Done: [Game engine archives](../game-engines.md#godot-pck) | all `godot*.pck`; a generated embedded one | Godot itself; one official demo export |
 | 8. Ren'Py RPA | 1.0, 2.0 and 3.0 with the fixed pickle subset; other versions refused by name. Done: [Game engine archives](../game-engines.md#renpy) | `v1.rpi`, `v2.rpa`, `v3.rpa`, `official.rpa`, `rpatool.rpa`, `bad-rpa-*` | Ren'Py 8.3.4; a free visual novel |
-| 9. RPG Maker | RGSSAD 1 and 3, Shift JIS names from the filename profile | `xp.rgssad`, `ace.rgss3a`; one with Japanese names | rpgmad-lib; a free game |
+| 9. RPG Maker | RGSSAD 1 and 3, Shift JIS names from the filename profile. Done: [Game engine archives](../game-engines.md#rpg-maker) | `xp.rgssad`, `ace.rgss3a`; one with Japanese names | rpgmad-lib; a free game |
 | 10. Unity bundles | UnityFS 6 to 9, UnityRaw and UnityWeb 1 to 3, `UnityWebData1.0`. Raw files only | all `unityfs-*`, `old.*`, `bad-unityfs-lz4` | UnityPy; UnityDataTools' files |
 | 11. Egosoft | X2/X3 and X4 catalogs, masked PCK, PBD, PBB | `x3.cat`, `x4.cat`, `masked.pck` | x3wcx's tests, x4pack; a free mod |
 | 12. Relic, old | Homeworld `RBF1.23` with LZSS, and SGA 2 | `homeworld.big`, `homeworld2.big`; a new one with LZSS | python-naabal, relic-tool-sga-v2; a free mod |

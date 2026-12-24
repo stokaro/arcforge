@@ -197,7 +197,8 @@ fn doctor_reports_supported_archive_operations() {
             "wise",
             "createinstall",
             "godot-pck",
-            "renpy"
+            "renpy",
+            "rpg-maker"
         ])
     );
 }
@@ -625,6 +626,7 @@ fn formats_doctor_and_commands_share_the_support_records() {
             "pdf",
             "quake-pak",
             "renpy",
+            "rpg-maker",
             "godot-pck",
             "binhex",
             "macbinary",

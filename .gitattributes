@@ -62,6 +62,7 @@ tests/fixtures/installers/*.sh binary
 # Keep the packages of game engines as their programs wrote them.
 tests/fixtures/game-engines/*.pck binary
 tests/fixtures/game-engines/*.rp[ai] binary
+tests/fixtures/game-engines/*.rgss* binary
 
 # Keep the libarchive LHA fixtures byte-identical to their uudecoded originals.
 tests/fixtures/libarchive-lha/*.lzh binary

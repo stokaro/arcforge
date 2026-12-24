@@ -1,5 +1,5 @@
 //! The packages of game engines whose files ArcForge can read without a key:
-//! Godot PCK (#1028) and Ren'Py RPA (#1029). They are only read, and nothing in them is run.
+//! Godot PCK (#1028), Ren'Py RPA (#1029) and RPG Maker (#1030). They are only read, and nothing in them is run.
 //! `docs/game-engines.md` records the choices and the limits.
 
 use std::fmt;
@@ -35,12 +35,14 @@ use super::{
 
 mod godot;
 mod renpy;
+mod rpgmaker;
 #[cfg(test)]
 pub(in crate::archive) mod tests;
 
 pub(crate) const PROVIDER: &str = "engines-rs";
 pub(crate) const GODOT: &str = "godot-pck";
 pub(crate) const RENPY: &str = "renpy";
+pub(crate) const RPG_MAKER: &str = "rpg-maker";
 
 const STORED: &str = "stored";
 
@@ -413,6 +415,11 @@ impl Opening<'_> {
             .report(OpenProgress::entries(OpenPhase::Reading, done, Some(total)));
     }
 
+    fn report_bytes(&self, done: u64, total: u64) {
+        self.progress
+            .report(OpenProgress::bytes(OpenPhase::Reading, done, Some(total)));
+    }
+
     /// Make the document. `facts` are the values that its format has besides
     /// the files and that change how they are read.
     fn finish<K: Kind>(
@@ -501,6 +508,8 @@ fn format_of(prefix: &[u8]) -> Option<&'static str> {
         Some(GODOT)
     } else if renpy::recognizes(prefix) {
         Some(RENPY)
+    } else if rpgmaker::recognizes(prefix) {
+        Some(RPG_MAKER)
     } else {
         None
     }
@@ -526,6 +535,7 @@ fn open(
     match named_format(name, &prefix) {
         Some(GODOT) => godot::open(opening, reader, 0, end),
         Some(RENPY) => renpy::open(opening, reader, name, beside),
+        Some(RPG_MAKER) => rpgmaker::open(opening, reader),
         _ => Err(ArchiveError::Unsupported(
             "The file is no archive of a game engine that ArcForge reads.".into(),
         )),
@@ -542,6 +552,7 @@ impl ArchiveProvider for EngineProvider {
             variants: vec![
                 variant(GODOT, "Godot PCK", "pck", &[STORED]),
                 variant(RENPY, "Ren'Py archive", "rpa", &[STORED]),
+                variant(RPG_MAKER, "RPG Maker archive", "rgssad", &[STORED]),
             ],
         }
     }

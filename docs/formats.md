@@ -2670,6 +2670,36 @@ Epic #6 row: Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity. Provider: `en
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Files as they are. |
 
+### RPG Maker archive (`rpg-maker`)
+
+Epic #6 row: Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity. Provider: `engines-rs`. Also: rgssad, rgss2a, rgss3a. Version 1 of RPG Maker XP and VX, and version 3 of VX Ace. The keys are a constant of the format or in the file. Older names can be in Shift JIS: choose the filename encoding. ArcForge registers no file type. See [Game engine archives](game-engines.md#rpg-maker).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The signature at the start of the file. |
+| list | partial |  | The files in their folders. Version 1 has no list, so ArcForge goes from file to file. |
+| metadata | partial |  | Sizes, and the version of the archive. |
+| read_stream | partial |  | Files with the mask of the format taken off. An archive among them opens from a decoded copy. |
+| raw_extract | partial |  | Copy the files as they are stored through the shared placement and collision policy. |
+| transformed_export | unsupported |  | Textures, sounds and models keep the form that the engine uses. |
+| test | partial |  | Read each file and compare its length. The format has no checksum, so a file is reported as not checked. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no password. Its files are masked with a key that is in the file, and they are read. |
+| header_encryption | unsupported |  | Names and sizes are masked with a constant or a key in the header, and they are read. |
+| solid_streams | unsupported |  | Each file is stored on its own. |
+| volumes | unsupported |  | The format has no volumes. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Extraction keeps the paths and the data, which is all that the format has. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Files under the mask of the format. |
+
 ### Godot PCK (`godot-pck`)
 
 Epic #6 row: Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity. Provider: `engines-rs`. Versions 1 to 4, alone or at the end of a program. Imported pictures and sounds keep the form that Godot uses. Encrypted files, sparse packages and the entries of a patch are named and not read. Egosoft's .pck is another format, and ArcForge registers no file type. See [Game engine archives](game-engines.md#godot-pck).
@@ -2881,7 +2911,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | Quake and Source maps (`source-map`) | Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP | bsp, vbsp | #6 | Lumps and the ZIP inside a Source map were read in a prototype. Compressed lumps have no sample. See [game engine archives](research/game-archives.md). |
 | Steam GCF, NCF and Xbox XZP (`steam-cache`) | Valve VPK/GCF/WAD/XZP/PAK/BSP/VBSP | gcf, ncf, xzp | #6 | No permissive description and no legal sample was found. See [game engine archives](research/game-archives.md). |
 | MPQ (MoPaQ) (`mpq`) | MPQ/MoPaQ/relevant SC2 variants | mopaq, sc2replay, sc2map, s2ma, w3x, w3m | #6 | Versions 1 to 4 with the classic tables and StarCraft II replays were read in a prototype; maps have no sample. Names come only from the list file. CASC is another format and is not covered. See [game engine archives](research/game-archives.md). |
-| RPG Maker archive (`rpg-maker`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity | rgssad, rgss2a, rgss3a | #6 | Versions 1 and 3 were read in a prototype. See [game engine archives](research/game-archives.md). |
 | Unity bundles (`unity`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity | unity3d | #6 | UnityFS 6 to 9, UnityRaw, UnityWeb and UnityWebData were read in a prototype, as raw files. Serialized files and converted textures, sounds and meshes are separate work. See [game engine archives](research/game-archives.md). |
 | Zanzarah PAK (`zanzarah`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity |  | #6 | Read in a prototype, on generated files only. See [game engine archives](research/game-archives.md). |
 | Wolf RPG archive (`wolfrpg`) | Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity | wolf | #6 | The key is in the game's engine, and no free sample was found. See [game engine archives](research/game-archives.md). |

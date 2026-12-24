@@ -117,6 +117,7 @@ fixture's `input_sha256`, `expected_by` and `entries`, and the
 | install4j, wise, createinstall | the files that `research/installers/make_fixtures.py` packed, recorded with the fixture's SHA-256 in `tests/fixtures/installers/manifest.txt` |
 | godot-pck | what GodotPckTool 2.3 extracted from packages that Godot wrote, recorded with the fixture's SHA-256 in `tests/fixtures/game-engines/manifest.txt` |
 | renpy | what Ren'Py 8.3.4 read from archives of its own archiver, of rpatool and of this repository, recorded with the fixture's SHA-256 in `tests/fixtures/game-engines/manifest.txt` |
+| rpg-maker | what rpgmad-lib 8.1.0 decoded, recorded with the fixture's SHA-256 in `tests/fixtures/game-engines/manifest.txt` |
 | installshield-z | what unshieldv3 extracted, recorded with the fixture's SHA-256 in `tests/fixtures/installshield/manifest.txt` |
 | binhex, macbinary, applesingle, appledouble | what macOS's `binhex`, `macbinary`, `applesingle` and `ditto` decoded, recorded with the fixture's SHA-256 in `tests/fixtures/mac-files/manifest.txt` |
 | lha | the contents that libarchive's own test asserts, and what lhasa 0.6.0 extracts, recorded with the fixture's SHA-256 in `tests/fixtures/lhasa-lha/manifest.txt` |
