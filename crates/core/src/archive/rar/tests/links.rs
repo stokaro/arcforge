@@ -480,12 +480,18 @@ fn no_entry_is_written_through_a_link() {
             assert!(!out.join("sub/f.txt").exists());
             continue;
         }
-        let error = result.unwrap_err();
-        assert!(
-            matches!(&error, ArchiveError::PathCollision { entries, .. } if entries == &[1, 2]),
-            "{path}: {error:?}"
-        );
-        assert!(!out.exists());
+        // The link has the name, and the folder that holds the file another.
+        let report = result.unwrap();
+        let [changed] = &report.changed_names[..] else {
+            panic!("{path}: {report:?}");
+        };
+        let folder = path.split_once('/').unwrap().0;
+        assert_eq!((&*changed.path, changed.directory), (folder, true));
+        assert_eq!(changed.written, format!("{folder} (1)"));
+        let written = out.join(&changed.written);
+        assert!(fs::symlink_metadata(&written).unwrap().is_dir());
+        assert_eq!(fs::read(written.join("f.txt")).unwrap(), b"through");
+        assert_eq!(fs::read_dir(out.join("sub")).unwrap().count(), 0);
     }
 }
 

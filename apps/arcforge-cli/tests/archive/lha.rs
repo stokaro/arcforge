@@ -73,7 +73,7 @@ fn every_method_of_lha_extracts() {
 
         let destination = fixture.0.join("kept");
         // Windows cannot hold a name with a dot at its end.
-        let options = ["--apple-double", "keep", "--names", "change"];
+        let options = ["--apple-double", "keep"];
         let report = success(extract(&archive, &destination, &options));
         let changed = report["data"]["report"]["changed_names"].as_array();
         for (_, size, digest, path) in items.iter().filter(|item| item.0 == name) {

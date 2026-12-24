@@ -29,7 +29,7 @@ use super::metadata::{Restored, restore_time, with_owner_write};
 use super::{
     AppleDoubleAction, AppleDoubleItem, AppleDoubleOutcome, AppleDoubleSkip, ArchiveError, EntryId,
     EntryStream, ExtractionPlan, ExtractionReport, Output, OutputAction, Placement, PreviewItem,
-    open_path, split_path,
+    RenamedOutput, open_path, renamed_outputs, split_path, written_path,
 };
 use crate::archive::AppleDoubleResult;
 
@@ -331,6 +331,7 @@ impl<'p> AppleDoubles<'p> {
         mut self,
         plan: &ExtractionPlan,
         report: &ExtractionReport,
+        renumbered: &[RenamedOutput],
     ) -> Vec<AppleDoubleOutcome> {
         let kept = plan
             .apple_double
@@ -348,12 +349,7 @@ impl<'p> AppleDoubles<'p> {
         } else {
             Default::default()
         };
-        let renamed = || {
-            report
-                .kept_both
-                .iter()
-                .map(|output| (output.path.as_str(), output.written.as_str()))
-        };
+        let renamed = renamed_outputs(report, renumbered);
         plan.apple_double
             .iter()
             .map(|item| {
@@ -371,8 +367,7 @@ impl<'p> AppleDoubles<'p> {
                         if done.contains(&item.entry_id) && !skipped.contains(&item.entry_id) =>
                     {
                         AppleDoubleResult::Kept {
-                            written: moved(written, renamed(), true)
-                                .unwrap_or_else(|| written.clone()),
+                            written: written_path(written, &renamed),
                         }
                     }
                     AppleDoubleAction::Keep { .. } => AppleDoubleResult::Skipped {

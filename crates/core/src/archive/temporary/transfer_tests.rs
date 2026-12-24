@@ -54,7 +54,7 @@ fn published(session: &Arc<Session>, text: &str, cut: bool) -> (Outgoing, Vec<Pa
     fs::write(items.join("Docs/a.txt"), b"alpha").unwrap();
     fs::write(items.join("Docs/sub/b.txt"), b"beta").unwrap();
     let paths = outgoing
-        .publish(&["Docs".to_owned(), "missing.txt".to_owned()])
+        .publish(&["Docs".to_owned(), "missing.txt".to_owned()], &[])
         .unwrap();
     (outgoing, paths)
 }
@@ -106,7 +106,7 @@ fn a_window_waits_for_the_items_and_asks_the_source_for_them() {
             std::thread::yield_now();
         }
         fs::create_dir_all(outgoing.items_path().join("Docs")).unwrap();
-        outgoing.publish(&["Docs".to_owned()]).unwrap();
+        outgoing.publish(&["Docs".to_owned()], &[]).unwrap();
         assert_eq!(
             waiting.join().unwrap().unwrap(),
             vec![outgoing.items_path().join("Docs")]
@@ -482,7 +482,7 @@ fn a_sensitive_transfer_is_imported_into_a_sensitive_folder() {
     .unwrap();
     fs::create_dir_all(outgoing.items_path()).unwrap();
     fs::write(outgoing.items_path().join("s.txt"), b"s").unwrap();
-    let paths = outgoing.publish(&["s.txt".to_owned()]).unwrap();
+    let paths = outgoing.publish(&["s.txt".to_owned()], &[]).unwrap();
     let imported = import(&target, &paths, &CancellationToken::new())
         .unwrap()
         .unwrap();
@@ -531,7 +531,7 @@ fn a_link_among_the_items_is_copied_as_a_link() {
     let items = outgoing.items_path();
     fs::create_dir_all(items.join("Docs")).unwrap();
     std::os::unix::fs::symlink("/etc/passwd", items.join("Docs/link")).unwrap();
-    let paths = outgoing.publish(&["Docs".to_owned()]).unwrap();
+    let paths = outgoing.publish(&["Docs".to_owned()], &[]).unwrap();
     let imported = import(&target, &paths, &CancellationToken::new())
         .unwrap()
         .unwrap();

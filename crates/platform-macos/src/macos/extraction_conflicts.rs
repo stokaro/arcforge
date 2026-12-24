@@ -50,7 +50,6 @@ impl ExtractionConflictChoice {
             Self::Replace => "Replace",
             Self::KeepNewer => "Replace if newer",
             Self::KeepBoth => "Keep both",
-            Self::NewName => "Use new name",
             Self::Skip => "Skip",
             Self::Merge => "Merge",
         }
@@ -264,12 +263,6 @@ impl ConflictSheet {
             .setHidden(!form.bulk.into_iter().any(|enabled| enabled));
         let mut left = BULK_LEFT;
         for (index, (button, choice)) in self.bulk.iter().zip(BULK).enumerate() {
-            let choice = match choice {
-                ExtractionConflictChoice::KeepBoth if form.new_names => {
-                    ExtractionConflictChoice::NewName
-                }
-                choice => choice,
-            };
             button.setHidden(!form.bulk[index]);
             button.setTitle(&NSString::from_str(choice.label()));
             if form.bulk[index] {

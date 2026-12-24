@@ -1,28 +1,35 @@
-//! The review of names that the destination cannot use (#990).
+//! The result of an extraction that changed names (#990, #1059).
 
 use std::path::Path;
 
+use arcforge_form::Control;
+
 use super::storage::STORAGE_FOLDER;
 use super::{ReadyScene, Scene};
-use crate::{ArchiveWorkspace, ExtractionScope, ExtractionState, NativeAlertAnswer};
+use crate::{ArchiveWorkspace, ExtractionScope, FormWindow, NativeAlertAnswer};
 
 const FIXTURE: &str = "New names.zip";
 
-/// Scene 162: the list with the new names, already chosen.
+/// Scene 162: Activity with the extraction selected, whose report lists the
+/// changed names.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReadyNewNames {
     pub snapshot_id: String,
     pub archive_name: String,
-    pub heading: String,
-    /// The path, the reason and the choice of each row.
-    pub rows: Vec<[String; 3]>,
-    pub chosen: usize,
-    pub nothing_written: bool,
+    /// The title of the window, and the columns of the selected row after
+    /// the time: the operation, the archive and the result.
+    pub title: String,
+    pub row: Vec<String>,
+    /// The lines of the report below the list.
+    pub report: Vec<String>,
+    /// The name of the new folder with the files.
+    pub folder: String,
 }
 
 impl ArchiveWorkspace {
-    /// Extract an archive into a new folder that cannot have all its names.
-    /// The list stays open; the next scene closes it.
+    /// Extract an archive in the background into a new folder that cannot
+    /// have all its names, then open Activity at that extraction. The window
+    /// stays open; the next scene closes it.
     pub(crate) fn prepare_new_names_capture(
         &mut self,
         context: &egui::Context,
@@ -45,48 +52,59 @@ impl ArchiveWorkspace {
             return self.open_storage_fixture(&fixture, context);
         };
         self.capture_open_failure_requested = false;
-        if !self.extraction.open {
-            self.review_extraction_parent(ExtractionScope::All, folder, false);
-            self.start_extraction(context);
-            self.answer_extraction_metadata(NativeAlertAnswer::Action(0), context);
-            if !self.extraction_active() {
-                return Err(format!("{name}: the extraction did not start"));
+        let entry = self
+            .activity
+            .entries()
+            .iter()
+            .rev()
+            .find(|(_, entry)| entry.source.as_ref() == Some(&fixture))
+            .map(|(key, entry)| (*key, entry.clone()));
+        let Some((key, entry)) = entry else {
+            if self.workspace_idle() {
+                self.review_extraction_parent(ExtractionScope::All, folder, false);
+                self.start_extraction(context);
+                self.answer_extraction_metadata(NativeAlertAnswer::Action(0), context);
+                if !self.detach_extraction() || self.operations.rows().is_empty() {
+                    return Err(format!("{name}: the extraction did not start"));
+                }
+            }
+            return Ok(None);
+        };
+        if !self.form_window_open(FormWindow::Activity) {
+            if self.workspace_idle() {
+                self.open_activity(Some(key));
             }
             return Ok(None);
         }
-        let attached = self.native_extraction_conflicts_attached;
-        let conflicts = match &self.extraction.state {
-            ExtractionState::Conflicts(conflicts) => conflicts,
-            ExtractionState::Editing | ExtractionState::Running { .. } => return Ok(None),
-            _ => return Err(format!("{name}: the extraction did not list the names")),
-        };
-        let view = conflicts.native_rows(0);
-        let rows = (0..view.count)
-            .filter_map(|index| view.row(index))
-            .map(|row| {
-                let choice = row.choice.map_or("", |choice| {
-                    crate::extraction_choice_label(choice, row.new_name)
-                });
-                [row.path, row.reason.into(), choice.into()]
+        let form = self
+            .form(FormWindow::Activity, context)
+            .ok_or("Activity has no form")?;
+        let table = form
+            .pages
+            .iter()
+            .flat_map(|page| &page.rows)
+            .find_map(|row| match &row.control {
+                Control::Table(table) => Some(table),
+                _ => None,
             })
-            .collect();
-        let chosen = conflicts.chosen();
-        let destination = self.extraction.target();
-        let heading = crate::extract_into::conflict_heading(
-            view.count,
-            conflicts.name_count(),
-            &crate::extract_into::folder_name(&destination),
-        );
-        if !attached && !self.extraction_sheet_settled(context) {
-            return Ok(None);
-        }
+            .ok_or("Activity does not show the operations")?;
+        let row = table
+            .selected
+            .map(|index| &table.rows[index])
+            .filter(|row| row.key == key)
+            .ok_or_else(|| format!("{name}: Activity does not show the extraction"))?;
         Ok(Some(ReadyScene::NewNames(ReadyNewNames {
             snapshot_id: document.snapshot.id.clone(),
             archive_name: crate::archive_label(&fixture),
-            heading,
-            rows,
-            chosen,
-            nothing_written: !destination.exists(),
+            title: form.title.clone(),
+            row: row.cells[1..].to_vec(),
+            report: row.detail.lines().map(str::to_owned).collect(),
+            folder: entry
+                .destination
+                .as_deref()
+                .and_then(Path::file_name)
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default(),
         })))
     }
 }

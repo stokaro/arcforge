@@ -189,7 +189,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("149-cram-file", None),
     ("150-wim-image", None),
     ("160-apfs-snapshots", None),
-    // The next scene closes the list of this one.
+    // The next scene closes the Activity window of this one.
     ("162-extract-new-names", None),
     ("161-mac-binhex", None),
     ("163-extract-unread-report", None),
@@ -1439,15 +1439,6 @@ fn capture(
                     )?
                     .clone();
                 }
-                if cfg!(windows) && *scene == "162-extract-new-names" {
-                    recorded["native_window"] = native_dialog::capture_windows_new_names(
-                        root,
-                        directory,
-                        scene,
-                        child.0.id(),
-                        &observed,
-                    )?;
-                }
                 let appkit_sheet = match *scene {
                     "19-filename-group-preview"
                     | "24-filename-conversion-preview"
@@ -1455,7 +1446,7 @@ fn capture(
                         Some(("native_filename_review", "filename-review"))
                     }
                     "35-extract-options" => Some(("native_extraction_form", "extraction-form")),
-                    "36-extract-conflicts" | "162-extract-new-names" => {
+                    "36-extract-conflicts" => {
                         Some(("native_extraction_conflicts", "extraction-conflicts"))
                     }
                     "112-extract-progress" | "127-extract-writing-progress" => {
@@ -1523,9 +1514,13 @@ fn capture(
                         &observed,
                     )?;
                 }
-                if *scene == choices::FORMATS_SCENE {
-                    let mut settings = if cfg!(target_os = "macos") {
-                        let window = observed["settings_window_id"]
+                if *scene == "162-extract-new-names" {
+                    recorded["extracted"] =
+                        storage::verify_new_names(&storage_directory, &observed)?;
+                }
+                if matches!(*scene, choices::FORMATS_SCENE | "162-extract-new-names") {
+                    let mut form = if cfg!(target_os = "macos") {
+                        let window = observed["form_window_id"]
                             .as_u64()
                             .and_then(|id| u32::try_from(id).ok());
                         capture_mac_window(
@@ -1537,22 +1532,25 @@ fn capture(
                             None,
                         )
                     } else if cfg!(windows) || native_workspace::isolated_x11() {
-                        choices::capture_settings(root, directory, child.0.id(), &observed)?
+                        choices::capture_form(root, directory, scene, child.0.id(), &observed)?
                     } else {
-                        json!({"status": "unavailable", "reason": "the Settings window needs scripts/run_linux_gui_capture.sh"})
+                        json!({"status": "unavailable", "reason": "the window needs scripts/run_linux_gui_capture.sh"})
                     };
                     if cfg!(target_os = "macos")
-                        && (settings["status"] != "captured"
-                            || settings["window_id"] != observed["settings_window_id"]
-                            || settings["process_id"].as_u64() != Some(u64::from(child.0.id())))
+                        && (form["status"] != "captured"
+                            || form["window_id"] != observed["form_window_id"]
+                            || form["process_id"].as_u64() != Some(u64::from(child.0.id())))
                     {
-                        return Err(format!(
-                            "the Settings window of {scene} was not captured: {settings}"
-                        )
-                        .into());
+                        return Err(
+                            format!("the window of {scene} was not captured: {form}").into()
+                        );
                     }
-                    settings["window_role"] = json!("settings");
-                    recorded["native_window"] = settings;
+                    form["window_role"] = json!(if *scene == choices::FORMATS_SCENE {
+                        "settings"
+                    } else {
+                        "activity"
+                    });
+                    recorded["native_window"] = form;
                 }
                 if expected_theme(scene) == "dark" {
                     recorded["client_mean_luma"] =
@@ -7234,7 +7232,6 @@ fn capture_mac_window(
                 scene,
                 "35-extract-options"
                     | "36-extract-conflicts"
-                    | "162-extract-new-names"
                     | "112-extract-progress"
                     | "127-extract-writing-progress"
             ) {

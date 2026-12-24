@@ -52,6 +52,12 @@ one volume of a set. Every provider answers eight categories: `truncated`,
 `missing_volume` (one file of a set, alone). A category that cannot arise for
 a provider is listed in `not_applicable` with the reason.
 
+An extraction gives a new name to the second of two entries with one path. A
+`duplicate_name` case asks for the strict one (`extract --names stop`), which
+must refuse and write nothing. The runner then extracts again without the
+option. That must not fail for the name, and when it completes, the report
+must have the new name.
+
 A negative case also says what must still work:
 
 - `fails` names the files that a `read_stream` or `test` case must fail.

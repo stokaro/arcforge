@@ -21,7 +21,8 @@ use unicode_normalization::UnicodeNormalization;
 use super::clock::local_zone;
 use super::editing::{effective_name, prefixes, rewrites_encrypted};
 use super::extraction::{
-    LinkRefusal, LinkTarget, portable_collision_key, validate_local_path, validate_portable_path,
+    LinkRefusal, LinkTarget, portable_collision_key, validate_archive_path, validate_local_path,
+    validate_portable_path,
 };
 use super::placement::{TIME_PRECISION, disk_is_newer, unix_seconds};
 use super::stamp::WriteCount;
@@ -565,6 +566,10 @@ impl From<&StreamLimits> for InputLimits {
         }
     }
 }
+
+/// The names in an archive of files and folders that have other names on the
+/// disk, because the disk cannot hold those, by their paths.
+pub type InputNames = BTreeMap<PathBuf, String>;
 
 pub struct InputRequest<'a> {
     /// Files and folders to add. Synchronize takes exactly one folder.
@@ -1411,10 +1416,45 @@ pub fn plan_inputs(
     plan_inputs_in(snapshot, edits, request, limits, &local_zone(), cancel)
 }
 
+/// [`plan_inputs`] for sources that were extracted from another archive to
+/// be added to this one. A source in `names` gets the name it has there,
+/// unless this archive cannot store it or another source has it.
+pub fn plan_named_inputs(
+    snapshot: &ArchiveSnapshot,
+    edits: ArchiveEdits<'_>,
+    request: &InputRequest<'_>,
+    names: &InputNames,
+    limits: &InputLimits,
+    cancel: &CancellationToken,
+) -> Result<InputPlan, ArchiveError> {
+    let zone = local_zone();
+    plan_with_names(
+        snapshot,
+        edits,
+        request,
+        (!names.is_empty()).then_some(names),
+        limits,
+        &zone,
+        cancel,
+    )
+}
+
 pub(super) fn plan_inputs_in(
     snapshot: &ArchiveSnapshot,
     edits: ArchiveEdits<'_>,
     request: &InputRequest<'_>,
+    limits: &InputLimits,
+    zone: &TimeZone,
+    cancel: &CancellationToken,
+) -> Result<InputPlan, ArchiveError> {
+    plan_with_names(snapshot, edits, request, None, limits, zone, cancel)
+}
+
+fn plan_with_names(
+    snapshot: &ArchiveSnapshot,
+    edits: ArchiveEdits<'_>,
+    request: &InputRequest<'_>,
+    names: Option<&InputNames>,
     limits: &InputLimits,
     zone: &TimeZone,
     cancel: &CancellationToken,
@@ -1430,6 +1470,8 @@ pub(super) fn plan_inputs_in(
     let index = Index::build(snapshot, edits, cancel)?;
     let mut planner = Planner::new(index, request.mode, zone, limits, cancel);
     planner.filter = request.filter;
+    let stored = StoredNames::of_archive(&snapshot.capabilities().format.id);
+    planner.names = names.map(|names| (names, stored));
     let destination = planner.destination(request.destination)?;
     snapshot.session.check_new_entries(&destination)?;
     if request.mode == UpdateMode::Synchronize {
@@ -1465,7 +1507,7 @@ pub(super) fn plan_inputs_in(
         .format
         .metadata_policy(MetadataOperation::Update);
     let mut plan = planner.finish(destination, policy)?;
-    plan.leave_out_names(StoredNames::of_archive(&snapshot.capabilities().format.id));
+    plan.leave_out_names(stored);
     check_entry_count(snapshot, edits, &plan, limits.max_archive_entries)?;
     for item in &mut plan.items {
         cancel.check()?;
@@ -2131,6 +2173,9 @@ struct Planner<'a> {
     filter: Option<&'a InputFilter>,
     /// The selected files and folders, for the filter.
     roots: Vec<PathBuf>,
+    /// The names of sources that come from another archive and have another
+    /// name on the disk, and the names that this archive can store.
+    names: Option<(&'a InputNames, StoredNames)>,
 }
 
 impl<'a> Planner<'a> {
@@ -2158,6 +2203,7 @@ impl<'a> Planner<'a> {
             store_links: false,
             filter: None,
             roots: Vec::new(),
+            names: None,
         }
     }
 
@@ -2265,7 +2311,7 @@ impl<'a> Planner<'a> {
                 path_reason(error)
             ))
         };
-        validate_local_path(0, requested, &self.path_limits).map_err(unusable)?;
+        validate_archive_path(0, requested, &self.path_limits).map_err(unusable)?;
         let mut resolved = String::new();
         let mut creating = false;
         for component in requested.split('/') {
@@ -2391,6 +2437,7 @@ impl<'a> Planner<'a> {
                 }
             }
         }
+        self.restore_names(parent, &mut named);
         // Two disk items with one archive name both stay out, whatever
         // order the file system lists them in.
         let mut uses = BTreeMap::<String, usize>::new();
@@ -2412,6 +2459,47 @@ impl<'a> Planner<'a> {
             )?;
         }
         Ok(())
+    }
+
+    /// Give the disk items `named` in `parent` the names they have in the
+    /// archive that they come from.
+    fn restore_names(&self, parent: &str, named: &mut [(String, OsString, PathBuf)]) {
+        let Some((names, stored)) = self.names else {
+            return;
+        };
+        let restored: Vec<Option<String>> = named
+            .iter()
+            .map(|(_, _, source)| {
+                let name = names.get(source)?;
+                let path = join(parent, name);
+                let usable = !name.contains('/')
+                    && validate_archive_path(0, &path, &self.path_limits).is_ok()
+                    && stored.problem(&path).is_none();
+                usable.then_some(path)
+            })
+            .collect();
+        let mut uses = BTreeMap::<String, usize>::new();
+        for (restored, (path, _, _)) in restored.iter().zip(&*named) {
+            let path = restored.as_ref().unwrap_or(path);
+            *uses.entry(portable_collision_key(path)).or_default() += 1;
+        }
+        for (restored, (path, _, _)) in restored.into_iter().zip(named) {
+            if let Some(restored) = restored
+                && uses[&portable_collision_key(&restored)] == 1
+            {
+                *path = restored;
+            }
+        }
+    }
+
+    /// Check `path` of a disk item. The name of one that comes from another
+    /// archive only has to fit into this one.
+    fn check_path(&self, path: &str) -> Result<(), ArchiveError> {
+        if self.names.is_some() {
+            validate_archive_path(0, path, &self.path_limits)
+        } else {
+            validate_local_path(0, path, &self.path_limits)
+        }
     }
 
     fn visit_named(
@@ -2459,7 +2547,7 @@ impl<'a> Planner<'a> {
             }
             return Ok(());
         }
-        if let Err(error) = validate_local_path(0, &path, &self.path_limits) {
+        if let Err(error) = self.check_path(&path) {
             let reason = path_reason(error);
             self.skip_with(path, source, &metadata, InputSkip::NotPortable { reason });
             return Ok(());
@@ -2651,7 +2739,7 @@ impl<'a> Planner<'a> {
         location: DiskLocation<'_>,
         metadata: &Metadata,
     ) {
-        if let Err(error) = validate_local_path(0, &path, &self.path_limits) {
+        if let Err(error) = self.check_path(&path) {
             let reason = path_reason(error);
             self.skip_link(path, source, metadata, InputSkip::NotPortable { reason });
             return;

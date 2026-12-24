@@ -102,9 +102,8 @@ impl ArchiveWorkspace {
         if self.current.is_some() || self.recovery_alert().is_some() {
             return Ok(None);
         }
-        // The scene before left its list of new names open.
-        if self.extraction.open {
-            self.close_extraction_sheet();
+        // The scene before left Activity open.
+        if self.close_every_form() {
             return Ok(None);
         }
         let guide = "Files/Field Notes/Docs/Guide.txt";

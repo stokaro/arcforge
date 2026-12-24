@@ -10,10 +10,10 @@ use std::time::{Duration, Instant};
 use crate::archive::registry::{builtin_registry, preview_entry};
 use crate::archive::{
     ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken,
-    EntryId, ExtractionLimits, ExtractionSelection, FilenamePolicy, InputLimits, InputRequest,
-    IntegrityMode, NewFolders, Renames, SaveTarget, SavedArchive, StagedFiles, StreamLimits,
-    TestReport, UpdateMode, Utf8Conversions, WorkProgressSink, plan_extraction, plan_inputs,
-    save_archive_with_progress, test_archive,
+    EntryId, ExtractionLimits, ExtractionOptions, ExtractionSelection, FilenamePolicy, InputLimits,
+    InputRequest, IntegrityMode, NameChoice, NewFolders, Renames, SaveTarget, SavedArchive,
+    StagedFiles, StreamLimits, TestReport, UpdateMode, Utf8Conversions, WorkProgressSink,
+    plan_extraction, plan_inputs, preview_extraction, save_archive_with_progress, test_archive,
 };
 
 static NO_UTF8: Utf8Conversions = Utf8Conversions::new();
@@ -138,6 +138,36 @@ pub(in crate::archive) fn extract_refusal(snapshot: &ArchiveSnapshot) -> Archive
         &CancellationToken::new(),
     )
     .unwrap_err()
+}
+
+/// Two entries of `snapshot` have one path. A strict extraction refuses
+/// them, and any other gives a new name to each that needs one.
+pub(in crate::archive) fn repeated_path_is_renamed(snapshot: &ArchiveSnapshot, written: &str) {
+    let plan = plan_extraction(
+        snapshot,
+        &ExtractionSelection::All,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let changed: Vec<&str> = plan.changed_names.iter().map(|n| &*n.written).collect();
+    assert_eq!(changed, [written]);
+    let strict = ExtractionOptions {
+        names: NameChoice::Stop,
+        ..ExtractionOptions::default()
+    };
+    let refused = preview_extraction(
+        snapshot,
+        &ExtractionSelection::All,
+        std::path::Path::new("not-created"),
+        &strict,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+    );
+    assert!(
+        matches!(refused, Err(ArchiveError::PathCollision { .. })),
+        "{refused:?}"
+    );
 }
 
 /// Copy one file to `output`.

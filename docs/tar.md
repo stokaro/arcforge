@@ -243,6 +243,17 @@ waits, up to 64 MiB of them, and is applied when the item is written; one
 whose item never comes is written as a file at the end, as the opened
 archive writes it.
 
+A member with a name that the folder cannot hold gets a
+[new name](zip-browser.md#names-the-destination-cannot-use) when it arrives.
+What comes later is not known, so the first member that wants a name gets
+it, and a later one gets a number, also when the name is its own:
+`a?.txt` followed by `a_.txt` becomes `a_.txt` and `a_ (1).txt` on Windows.
+A member that replaces an earlier one with its path takes the name of that
+one. The names given are a part of the table of output paths and count
+toward its memory limit. The opened archive uses the same rule when all of
+it goes into a new folder, so `--dry-run` and the desktop show and write
+the same names.
+
 Where the two extractions differ:
 
 - A refusal stops the extraction at the member it concerns, with the error

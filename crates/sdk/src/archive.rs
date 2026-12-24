@@ -178,18 +178,19 @@ pub struct ExtractOptions {
     pub into_existing: bool,
     /// What to do with a file whose path exists, in an existing folder.
     pub on_conflict: OnConflict,
-    /// Write an entry whose name the destination cannot use under a new name,
-    /// such as `a?.txt` on Windows. By default such a name fails the
-    /// extraction before anything is written.
-    pub change_names: bool,
+    /// Fail before anything is written when the destination cannot use the
+    /// name of an entry, such as `a?.txt` on Windows. By default the entry is
+    /// written under a new name, which [`ExtractSummary::changed_names`]
+    /// lists.
+    pub strict_names: bool,
     /// The entries to extract, with what they contain; all when `None`.
     pub entries: Option<Vec<EntryId>>,
 }
 
 impl ExtractOptions {
-    /// Set [`change_names`](Self::change_names).
-    pub fn changing_names(mut self) -> Self {
-        self.change_names = true;
+    /// Set [`strict_names`](Self::strict_names).
+    pub fn with_strict_names(mut self) -> Self {
+        self.strict_names = true;
         self
     }
 
@@ -205,6 +206,17 @@ impl ExtractOptions {
     }
 }
 
+/// An entry that was written under another name than in the archive.
+#[non_exhaustive]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ChangedName {
+    /// The path in the archive.
+    pub path: String,
+    /// The path below the destination. What is in a folder with a new name
+    /// is under that name and is not listed.
+    pub written: String,
+}
+
 /// The result of [`Archive::extract`].
 #[non_exhaustive]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -216,9 +228,9 @@ pub struct ExtractSummary {
     /// Outputs that were not written, such as files skipped because they
     /// existed.
     pub skipped: u64,
-    /// Entries written under a new name, with
-    /// [`ExtractOptions::change_names`].
-    pub changed_names: u64,
+    /// The entries that were written under a new name, because the
+    /// destination cannot use the one in the archive.
+    pub changed_names: Vec<ChangedName>,
     /// Every written entry's data matched its checksum.
     pub verified: bool,
     pub warnings: Vec<String>,
@@ -469,10 +481,10 @@ impl Archive {
                 Placement::NewDirectory
             },
             files,
-            names: if options.change_names {
-                NameChoice::Change
-            } else {
+            names: if options.strict_names {
                 NameChoice::Stop
+            } else {
+                NameChoice::Change
             },
             choices: BTreeMap::new(),
             ..ExtractionOptions::default()
@@ -506,7 +518,14 @@ impl Archive {
                 links_created: report.links_created,
                 bytes_written: report.bytes_written,
                 skipped: report.skipped.len() as u64,
-                changed_names: report.changed_names.len() as u64,
+                changed_names: report
+                    .changed_names
+                    .into_iter()
+                    .map(|name| ChangedName {
+                        path: name.path,
+                        written: name.written,
+                    })
+                    .collect(),
                 verified: report.crc32_verified,
                 warnings: report.warnings,
             }),

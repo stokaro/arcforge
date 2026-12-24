@@ -677,7 +677,7 @@ impl ArcforgeArchive {
 
     pub(crate) fn extract(
         &self,
-        job: &Job,
+        job: &ArcforgeJob,
         destination: &str,
         into_existing: bool,
         on_conflict: u32,
@@ -699,7 +699,16 @@ impl ArcforgeArchive {
         }
         let summary = self
             .archive
-            .extract(Path::new(destination), &options, job)?;
+            .extract(Path::new(destination), &options, &job.job())?;
+        let changed = summary.changed_names.iter();
+        let changed = changed.map(|name| {
+            format!(
+                "The folder cannot use the name of {:?}, so it was written as {:?}.",
+                name.path, name.written
+            )
+        });
+        let warnings = summary.warnings.iter().cloned().chain(changed);
+        job.set_warnings(&warnings.collect::<Vec<_>>());
         Ok(ArcforgeExtractResult {
             files_written: summary.files_written,
             directories_created: summary.directories_created,

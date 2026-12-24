@@ -111,14 +111,12 @@ pub(super) fn before_writing_notice(new_folder: bool) -> &'static str {
     }
 }
 
-pub(super) fn error_recovery(error: &ArchiveError, new_folder: bool, flatten: bool) -> String {
+pub(super) fn error_recovery(error: &ArchiveError) -> &'static str {
     match error {
-        ArchiveError::DestinationExists(_) => "Choose another name for the new folder.".to_owned(),
-        ArchiveError::PathCollision { .. } if flatten => format!(
-            "Leaving out the archive's folders gives two files the same name. Choose Keep both or Skip under “{}”, or keep the archive's folders.",
-            if new_folder { "If names repeat" } else { "If a file exists" }
-        ),
-        _ => "For a filename conflict or unresolved name, return to the archive and adjust Filename interpretation.".to_owned(),
+        ArchiveError::DestinationExists(_) => "Choose another name for the new folder.",
+        _ => {
+            "For a filename conflict or unresolved name, return to the archive and adjust Filename interpretation."
+        }
     }
 }
 
@@ -193,7 +191,7 @@ impl ArchiveWorkspace {
                     "{}\n\n{}\n{}",
                     native_path::archive_error(error),
                     before_writing_notice(new_folder),
-                    error_recovery(error, new_folder, self.extraction_defaults.flatten)
+                    error_recovery(error)
                 );
                 alert.actions.push(report_action("Edit Destination", 'E'));
             }

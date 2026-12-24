@@ -36,15 +36,16 @@ use arcforge_core::archive::{
     ExtractionLimits, ExtractionOptions, ExtractionPreview, ExtractionReport, ExtractionSelection,
     ExtractionStatus, FilenamePolicy, InputAction, InputFilter, InputLimits, InputPlan,
     InputRequest, IntegrityMode, InventoryError, ListingLimits, ListingRequest, ListingScope,
-    MemoryLimit, MetadataAction, MetadataPolicy, MetadataScope, NameProblem, NameState, NewFolders,
-    OpenRequest, OutputAction, PasswordChange, PasswordStatus, PlanSummary, Publication,
-    RenameTarget, RewriteMetadataPreview, SaveTarget, SidecarPolicy, SidecarReference, StagedFiles,
-    StreamLimits, StreamedExtraction, TraversalBudget, archive_properties, builtin_registry,
-    check_apple_double, container_listing, diagnose_open, entry_properties, escape_display,
-    escape_message, export_entry, export_listing_with_progress, extract_archive_streaming,
-    extract_archive_with, plan_copy, plan_inputs, plan_move, plan_new_folder, plan_rename,
-    preview_archive_rewrite, preview_entry, preview_extraction_with_progress,
-    scan_entries_with_progress, supports_zip_removal, write_archive_inventory,
+    MemoryLimit, MetadataAction, MetadataPolicy, MetadataScope, NameChoice, NameProblem, NameState,
+    NewFolders, OpenRequest, OutputAction, PasswordChange, PasswordStatus, PlanSummary,
+    Publication, RenameTarget, RewriteMetadataPreview, SaveTarget, SidecarPolicy, SidecarReference,
+    StagedFiles, StreamLimits, StreamedExtraction, TraversalBudget, archive_properties,
+    builtin_registry, check_apple_double, container_listing, diagnose_open, entry_properties,
+    escape_display, escape_message, export_entry, export_listing_with_progress,
+    extract_archive_streaming, extract_archive_with, plan_copy, plan_inputs, plan_move,
+    plan_new_folder, plan_rename, preview_archive_rewrite, preview_entry,
+    preview_extraction_with_progress, scan_entries_with_progress, supports_zip_removal,
+    write_archive_inventory,
 };
 use arcforge_core::{
     ArchiveOperation, Command as CoreCommand, CommandResult, diagnostics, execute,
@@ -1882,13 +1883,8 @@ fn preview_text(preview: &ExtractionPreview) -> String {
     } else {
         let _ = writeln!(
             text,
-            "Blocked: {}. Choose another action for them with --if-exists, --folders, {}or --choice PATH=ACTION.",
+            "Blocked: {}. Choose another action for them with --if-exists, --folders or --choice PATH=ACTION.",
             preview.blocked,
-            if preview.changed_names.is_empty() {
-                ""
-            } else {
-                "--names "
-            }
         );
     }
     text
@@ -1910,9 +1906,9 @@ fn changed_name_line(name: &ChangedName) -> String {
     )
 }
 
-/// How to extract an archive whose names stopped the extraction: the new
-/// names and the option that accepts them. A path that no name fixes, such
-/// as one that leaves the folder, has no such hint.
+/// What an extraction without `--names stop` would write, after that option
+/// ended this one. A path that no name fixes, such as one that leaves the
+/// folder, has no such hint.
 fn names_hint(
     snapshot: &ArchiveSnapshot,
     selection: &ExtractionSelection,
@@ -1921,11 +1917,18 @@ fn names_hint(
     cancel: &CancellationToken,
 ) -> Option<String> {
     const LISTED: usize = 10;
+    if options.names == NameChoice::Change {
+        return None;
+    }
+    let options = ExtractionOptions {
+        names: NameChoice::Change,
+        ..options.clone()
+    };
     let preview = preview_extraction_with_progress(
         snapshot,
         selection,
         destination,
-        options,
+        &options,
         limits,
         cancel,
         &mut |_| {},
@@ -1944,9 +1947,11 @@ fn names_hint(
         .checked_sub(LISTED)
         .filter(|&more| more > 0)
     {
-        text.push_str(&format!("And {more} more; --dry-run lists all of them.\n"));
+        text.push_str(&format!("And {more} more.\n"));
     }
-    text.push_str("Nothing was written. Add --names change to extract with the new names.\n");
+    text.push_str(
+        "Nothing was written. Without --names stop, the command extracts with the new names.\n",
+    );
     Some(text)
 }
 
@@ -1990,8 +1995,6 @@ fn block_reason(reason: arcforge_core::archive::BlockReason) -> &'static str {
         R::StageUnavailable => {
             "it cannot be replaced without a protected staging folder on this file system"
         }
-        R::ChangedName => "it needs a new name",
-        R::SameFolder => "the disk takes it for another folder of the archive",
     }
 }
 
@@ -2103,12 +2106,6 @@ fn extraction_report_output(
         }
     }
     text.push_str(&warning_lines(&report.warnings));
-    if matches!(
-        report.error,
-        Some(ArchiveError::UnsafeEntryPath { .. } | ArchiveError::PathCollision { .. })
-    ) {
-        text.push_str("Run the command with --dry-run and another --output to see whether --names change helps.\n");
-    }
     text.push_str("Created files remain in the destination; extraction did not complete.\n");
     Output { code, text }
 }

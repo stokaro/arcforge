@@ -283,18 +283,34 @@ fn names_windows_cannot_hold_are_listed_and_marked() {
         "{:?}",
         snapshot.entries[1].warnings
     );
-    // Extraction refuses two outputs with one name, and reserved names.
-    let result = super::super::super::extract_archive_with(
-        &snapshot,
-        &super::super::super::ExtractionSelection::All,
-        &folder.0.join("out"),
-        &super::super::super::ExtractionOptions::default(),
-        &super::super::super::ExtractionLimits::default(),
-        &CancellationToken::new(),
-        &mut |_| {},
-    );
-    assert!(result.is_err(), "{result:?}");
-    assert!(!folder.0.join("out").exists());
+    // A strict extraction refuses two outputs with one name, and any other
+    // writes all four files.
+    let out = folder.0.join("out");
+    let extract = |names| {
+        super::super::super::extract_archive_with(
+            &snapshot,
+            &super::super::super::ExtractionSelection::All,
+            &out,
+            &super::super::super::ExtractionOptions {
+                names,
+                ..Default::default()
+            },
+            &super::super::super::ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+    };
+    let refused = extract(super::super::super::NameChoice::Stop);
+    assert!(refused.is_err(), "{refused:?}");
+    assert!(!out.exists());
+    let report = extract(super::super::super::NameChoice::Change).unwrap();
+    assert_eq!(report.files_written, 4);
+    let mut contents: Vec<_> = std::fs::read_dir(&out)
+        .unwrap()
+        .map(|entry| std::fs::read(entry.unwrap().path()).unwrap())
+        .collect();
+    contents.sort();
+    assert_eq!(contents, [&b"four"[..], b"one", b"three", b"two"]);
 }
 
 /// A name that is no Unicode text is listed as bytes and not used as a path.

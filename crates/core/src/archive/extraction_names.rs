@@ -1,6 +1,8 @@
 //! The names an extraction writes: which ones the destination can hold,
 //! which ones it takes for the same file, and the new name for one that
-//! does not fit (#990).
+//! does not fit (#990). A name never keeps a file from being extracted
+//! (#1059): what the destination does not allow in it becomes `_`, and a
+//! name that is taken gets a number.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -11,8 +13,8 @@ use cap_std::fs::Dir;
 use serde::Serialize;
 use unicode_normalization::UnicodeNormalization;
 
-use super::super::folder_index::{shortened, windows_name};
-use super::super::placement::keep_both_name;
+use super::super::folder_index::{cut_before, shortened, windows_name};
+use super::super::placement::numbered_name;
 use super::{
     ArchiveError, EntryId, ExtractionLimits, Placement, Quoted, charge_plan, join,
     portable_collision_key, reserved_device_name, split_path, stage,
@@ -24,9 +26,11 @@ use super::{
 #[serde(rename_all = "snake_case")]
 pub enum NameChoice {
     /// Refuse to start.
-    #[default]
     Stop,
-    /// Write it under the new name that the preview lists.
+    /// Write it under a new name. `_` takes the place of a character that
+    /// the destination does not allow, and a name that is taken gets a
+    /// number: "report (1).txt". The report lists every such name.
+    #[default]
     Change,
 }
 
@@ -56,7 +60,8 @@ pub enum NameProblem {
     /// The name is longer than the destination allows.
     TooLong,
     /// Another output has this name, or one that the destination takes for
-    /// the same, such as `Readme` and `README`.
+    /// the same, such as `Readme` and `README`. Or something got this name
+    /// in the destination while the extraction was running.
     Taken,
     /// The destination takes the folder for another one. What is in both
     /// goes into that one.
@@ -77,6 +82,51 @@ pub struct ChangedName {
     pub written: String,
     pub directory: bool,
     pub problem: NameProblem,
+}
+
+/// Where an extraction wrote what has another name than in the archive.
+#[derive(Clone, Debug, Default)]
+pub struct WrittenNames {
+    /// The files, links and folders that have an entry.
+    entries: HashMap<EntryId, String>,
+    /// The folders, by their paths in the archive.
+    folders: HashMap<String, String>,
+}
+
+impl WrittenNames {
+    pub fn new(changed: &[ChangedName]) -> Self {
+        let mut names = Self::default();
+        for name in changed {
+            if let Some(id) = name.entry_id {
+                names.entries.insert(id, name.written.clone());
+            }
+            if name.directory {
+                names
+                    .folders
+                    .entry(name.path.clone())
+                    .or_insert_with(|| name.written.clone());
+            }
+        }
+        names
+    }
+
+    /// The path below the destination of `path`, which has no slash at its
+    /// end, in the archive. `entry` has that path, if any does.
+    pub fn of(&self, entry: Option<EntryId>, path: &str, directory: bool) -> String {
+        if let Some(written) = entry.and_then(|id| self.entries.get(&id)) {
+            return written.clone();
+        }
+        let mut end = Some(path.len()).filter(|_| directory);
+        loop {
+            if let Some(written) = end.and_then(|end| self.folders.get(&path[..end])) {
+                return format!("{written}{}", &path[end.unwrap_or_default()..]);
+            }
+            match path[..end.unwrap_or(path.len())].rfind('/') {
+                Some(slash) => end = Some(slash),
+                None => return path.to_owned(),
+            }
+        }
+    }
 }
 
 /// Which names a volume takes for the same file, the most names first.
@@ -116,6 +166,8 @@ enum Length {
     DecomposedUnits,
     /// UTF-16 units.
     Units,
+    /// Nothing: an archive holds names of any length.
+    Any,
 }
 
 /// What the destination does with names. A file is created only where none
@@ -149,6 +201,14 @@ impl Default for NameRules {
 }
 
 impl NameRules {
+    /// Names that only go into another archive. It holds each of them and
+    /// takes only equal ones for one.
+    pub(super) const IN_ARCHIVE: Self = Self {
+        same: Same::Exact,
+        held: Held::Unix,
+        length: Length::Any,
+    };
+
     /// The rules of the volume that `destination` is on, or will be. An
     /// error is left to the extraction, which opens the destination itself.
     pub(super) fn at(destination: &Path, placement: Placement) -> Self {
@@ -168,8 +228,16 @@ impl NameRules {
     }
 
     /// The rules of the volume of `folder`.
-    #[cfg(target_os = "macos")]
     pub(super) fn of(folder: &Dir) -> Self {
+        #[cfg(test)]
+        if let Some(rules) = test_rules::set_here() {
+            return rules;
+        }
+        Self::of_volume(folder)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn of_volume(folder: &Dir) -> Self {
         let kind = rustix::fs::fstatfs(folder)
             .map_or([0; 16], |volume| volume.f_fstypename.map(|ch| ch as u8));
         let is = |name: &[u8]| kind.starts_with(name) && kind[name.len()] == 0;
@@ -191,9 +259,8 @@ impl NameRules {
         }
     }
 
-    /// The rules of the volume of `folder`.
     #[cfg(target_os = "linux")]
-    pub(super) fn of(folder: &Dir) -> Self {
+    fn of_volume(folder: &Dir) -> Self {
         let kind = rustix::fs::fstatfs(folder).map_or(0, |volume| volume.f_type as u32);
         Self {
             same: if keeps_case(kind) && !folds_case(folder) {
@@ -210,9 +277,8 @@ impl NameRules {
         }
     }
 
-    /// The rules of the volume of `folder`.
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    pub(super) fn of(_folder: &Dir) -> Self {
+    fn of_volume(_folder: &Dir) -> Self {
         Self::default()
     }
 
@@ -303,12 +369,13 @@ impl NameRules {
         match self.length {
             Length::Units => name.len() <= 255 || name.encode_utf16().count() <= 255,
             Length::DecomposedUnits => decomposed(),
+            Length::Any => true,
             Length::Bytes => name.len() <= 255 && (self.held != Held::MacOs || decomposed()),
         }
     }
 
     /// Why the destination cannot hold `name`, one component of a path.
-    fn problem(self, name: &str) -> Option<NameProblem> {
+    pub(super) fn problem(self, name: &str) -> Option<NameProblem> {
         let allowed = match self.held {
             Held::Windows => {
                 !name.ends_with(['.', ' '])
@@ -356,7 +423,7 @@ impl NameRules {
     }
 
     /// `name` in a form that the destination can hold.
-    fn fitted(self, name: &str) -> String {
+    pub(super) fn fitted(self, name: &str) -> String {
         let name = match self.held {
             Held::Windows => windows_name(name, true),
             Held::MacOs | Held::Unix => name.to_owned(),
@@ -372,24 +439,31 @@ impl NameRules {
     /// The name to number for copies of `name`: `name`, or its beginning
     /// when there is no room for a number of seven digits.
     pub(super) fn to_number(self, name: &str, directory: bool) -> Cow<'_, str> {
-        let fits = |name: &str| self.fits(&keep_both_name(name, 1_000_000, directory));
+        let fits = |name: &str| self.fits(&numbered_name(name, 1_000_000, directory));
         if fits(name) {
             return Cow::Borrowed(name);
         }
         // The number stays at the end of the stem, so cut before it.
-        let mut stem = name.to_owned();
         let extension = match name.rfind('.') {
-            Some(dot) if !directory && dot > 0 && name.len() - dot < 64 => stem.split_off(dot),
-            _ => String::new(),
+            Some(dot) if !directory && dot > 0 && name.len() - dot < 64 => name.len() - dot,
+            _ => 0,
         };
-        while stem.pop().is_some() {
-            let cut = format!("{stem}{extension}");
-            if fits(&cut) {
-                return Cow::Owned(cut);
-            }
-        }
-        Cow::Borrowed(name)
+        Cow::Owned(cut_before(name, "", extension, fits))
     }
+}
+
+/// `name`, one component of a path in an archive, as this system can hold
+/// it: for a file or folder that is written outside an extraction, such as
+/// one that is dragged out, and for the name that a save dialog suggests. An
+/// extraction asks the volume that it writes to instead.
+pub fn local_file_name(name: &str) -> String {
+    NameRules::default().fitted(name)
+}
+
+/// Whether every disk of this system can hold `name`, so that an extraction
+/// writes it as it is unless another item has it.
+pub fn is_local_file_name(name: &str) -> bool {
+    NameRules::STRICTEST.problem(name).is_none()
 }
 
 fn reserved_on_windows(c: char) -> bool {
@@ -493,6 +567,58 @@ pub(super) fn check_not_a_stage(entry_id: EntryId, path: &str) -> Result<(), Arc
     Ok(())
 }
 
+/// The numbers that names have been given in an extraction.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Numbers {
+    /// The last number tried for a name, by the key of its path and a slash
+    /// for a folder, whose number is in another place. So many equal names
+    /// do not each start from one. Long names that have one beginning share
+    /// it.
+    last: HashMap<String, u32>,
+    /// The name that each path with a number was made from.
+    bases: HashMap<String, String>,
+}
+
+impl Numbers {
+    /// The next path for the name of `path` with a number that is `free`.
+    /// `parent` is the folder to write it into, which is not that of `path`
+    /// when the folder has another name on the disk.
+    pub(super) fn next(
+        &mut self,
+        rules: NameRules,
+        (path, parent): (&str, &str),
+        directory: bool,
+        mut free: impl FnMut(&str) -> Result<bool, ArchiveError>,
+    ) -> Result<String, ArchiveError> {
+        let base = match self.bases.get(path) {
+            Some(base) => base.clone(),
+            None => rules.to_number(split_path(path).1, directory).into_owned(),
+        };
+        let mut key = rules.key(&join(parent, &base));
+        if directory {
+            key.push('/');
+        }
+        let last = self.last.entry(key).or_default();
+        let numbered = loop {
+            *last = last
+                .checked_add(1)
+                .ok_or_else(|| ArchiveError::LimitExceeded("numbers for one name".into()))?;
+            let candidate = join(parent, &numbered_name(&base, *last, directory));
+            if free(&candidate)? {
+                break candidate;
+            }
+        };
+        self.bases.insert(numbered.clone(), base);
+        Ok(numbered)
+    }
+
+    /// What one path with a number takes here.
+    pub(super) fn size(path: &str) -> usize {
+        // The key of the name, and the path with the name it was made from.
+        path.len() * 3
+    }
+}
+
 /// A name that the plan has given to an output.
 struct Given {
     /// The last component of its path in the archive.
@@ -511,9 +637,7 @@ pub(super) struct Namer<'l> {
     /// Where each folder of the archive is written.
     folders: HashMap<String, String>,
     given: HashMap<String, Given>,
-    /// The last number tried for a name, so that many equal names do not
-    /// each start from two. Long names that have one beginning share it.
-    numbers: HashMap<String, u32>,
+    numbers: Numbers,
     changed: Vec<ChangedName>,
     /// The changed folders in `changed`, by their path in the archive.
     changed_folders: HashMap<String, usize>,
@@ -554,15 +678,16 @@ impl<'l> Namer<'l> {
             own,
             folders: HashMap::new(),
             given: HashMap::new(),
-            numbers: HashMap::new(),
+            numbers: Numbers::default(),
             changed: Vec::new(),
             changed_folders: HashMap::new(),
             changed_entries: HashMap::new(),
         })
     }
 
-    pub(super) fn into_changed(self) -> Vec<ChangedName> {
-        self.changed
+    /// The names that are not the archive's, and the numbers in them.
+    pub(super) fn into_changed(self) -> (Vec<ChangedName>, Numbers) {
+        (self.changed, self.numbers)
     }
 
     /// The path below the destination for the entry `id`, which is at `path`
@@ -655,22 +780,17 @@ impl<'l> Namer<'l> {
             written.clone_from(&given.written);
             problem = Some(NameProblem::SameFolder);
         } else {
-            let reserved = |name: &str| self.own.contains(&rules.key(&join(raw_parent, name)));
-            if self.given.contains_key(&key) || (problem.is_some() && reserved(&name)) {
-                let base = rules.to_number(&name, directory);
-                let last = self
+            let (own, given) = (&self.own, &self.given);
+            let reserved = |name: &str| own.contains(&rules.key(&join(raw_parent, name)));
+            if given.contains_key(&key) || (problem.is_some() && reserved(&name)) {
+                written = self
                     .numbers
-                    .entry(rules.key(&join(parent, &base)))
-                    .or_insert(1);
-                loop {
-                    *last += 1;
-                    let candidate = keep_both_name(&base, *last, directory);
-                    written = join(parent, &candidate);
-                    key = rules.key(&written);
-                    if !self.given.contains_key(&key) && !reserved(&candidate) {
-                        break;
-                    }
-                }
+                    .next(rules, (&written, parent), directory, |candidate| {
+                        Ok(!given.contains_key(&rules.key(candidate))
+                            && !reserved(split_path(candidate).1))
+                    })?;
+                key = rules.key(&written);
+                charge_plan(plan_bytes, Numbers::size(&written), self.limits)?;
                 problem.get_or_insert(NameProblem::Taken);
             }
             charge_plan(
@@ -700,6 +820,41 @@ impl<'l> Namer<'l> {
             });
         }
         Ok(written)
+    }
+}
+
+/// Makes every volume one with the rules of Windows for a test, so that the
+/// names of the three systems are tested on each.
+#[cfg(test)]
+pub(in crate::archive) mod test_rules {
+    use std::cell::Cell;
+
+    use super::{Held, Length, NameRules, Same};
+
+    thread_local! {
+        static RULES: Cell<Option<NameRules>> = const { Cell::new(None) };
+    }
+
+    /// The rules hold on this thread until this is dropped.
+    pub(in crate::archive) struct Guard(());
+
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            RULES.set(None);
+        }
+    }
+
+    pub(in crate::archive) fn windows() -> Guard {
+        RULES.set(Some(NameRules {
+            same: Same::Folded,
+            held: Held::Windows,
+            length: Length::Units,
+        }));
+        Guard(())
+    }
+
+    pub(super) fn set_here() -> Option<NameRules> {
+        RULES.get()
     }
 }
 
@@ -753,15 +908,15 @@ mod tests {
         for path in &written {
             rules.check(0, path, &limits).unwrap();
         }
-        (written, namer.into_changed())
+        (written, namer.into_changed().0)
     }
 
     fn numbered(name: &str) -> String {
-        keep_both_name(name, 2, false)
+        numbered_name(name, 1, false)
     }
 
     #[test]
-    fn windows_gets_visible_characters_in_place_of_those_it_does_not_allow() {
+    fn windows_gets_an_underscore_for_each_character_it_does_not_allow() {
         let (written, changed) = place(
             WINDOWS,
             &[
@@ -772,18 +927,26 @@ mod tests {
                 "Icon\r",
                 "c1\u{85}",
                 "plain.txt",
+                "COM¹",
+                "conin$.log",
+                "notes.txt:hidden",
+                "blank \t. ",
             ],
         );
         assert_eq!(
             written,
             [
-                "What's new？.txt",
+                "What's new_.txt",
                 "drivers/aux_.c",
-                "Album feat. Someone．．．/01.mp3",
-                "a＼b",
-                "Icon␍",
-                "c1\u{fffd}",
+                "Album feat. Someone___/01.mp3",
+                "a_b",
+                "Icon_",
+                "c1_",
                 "plain.txt",
+                "COM¹_",
+                "conin$_.log",
+                "notes.txt_hidden",
+                "blank ___",
             ]
         );
         // The folder is listed, not what is in it.
@@ -799,6 +962,10 @@ mod tests {
                 ("a\\b", Some(3), false),
                 ("Icon\r", Some(4), false),
                 ("c1\u{85}", Some(5), false),
+                ("COM¹", Some(7), false),
+                ("conin$.log", Some(8), false),
+                ("notes.txt:hidden", Some(9), false),
+                ("blank \t. ", Some(10), false),
             ]
         );
         assert!(
@@ -870,25 +1037,27 @@ mod tests {
     #[test]
     fn a_name_that_fits_is_kept_wherever_it_is_in_the_archive() {
         // Two names of the archive are what others would become.
-        let second = numbered("a？.txt");
-        let (written, changed) = place(WINDOWS, &["a?.txt", "a？.txt", &second]);
-        assert_eq!(written[1..], ["a？.txt".to_owned(), second.clone()]);
-        assert_eq!(written[0], keep_both_name("a？.txt", 3, false));
-        assert_eq!(changed.len(), 1);
-        // A changed folder does not get the files of another one.
-        let (written, _) = place(WINDOWS, &["d?/x", "d？/x"]);
+        let names = ["a?.txt", "a*.txt", "a_.txt", "a_ (1).txt", "A_.TXT"];
+        let (written, changed) = place(WINDOWS, &names);
         assert_eq!(
             written,
             [
-                format!("{}/x", keep_both_name("d？", 2, true)),
-                "d？/x".to_owned()
+                "a_ (2).txt",
+                "a_ (3).txt",
+                "a_.txt",
+                "a_ (1).txt",
+                "A_ (4).TXT"
             ]
         );
+        assert_eq!(changed.len(), 3);
+        // A changed folder does not get the files of another one.
+        let (written, _) = place(WINDOWS, &["d?/x", "d_/x", "d*/x", "d?/y"]);
+        assert_eq!(written, ["d_ (1)/x", "d_/x", "d_ (2)/x", "d_ (1)/y"]);
     }
 
     #[test]
     fn a_file_and_a_folder_of_one_name_are_both_written() {
-        let folder = keep_both_name("a", 2, true);
+        let folder = numbered_name("a", 1, true);
         let (written, changed) = place(LINUX, &["a", "a/b", "a/"]);
         assert_eq!(
             written,
@@ -922,10 +1091,16 @@ mod tests {
     #[test]
     fn many_equal_names_take_one_step_each() {
         let started = std::time::Instant::now();
-        let names = vec!["same.txt"; 20_000];
+        let names = vec!["same.txt"; 100_000];
         let (written, changed) = place(MAC, &names);
         assert_eq!(written.iter().collect::<HashSet<_>>().len(), names.len());
         assert_eq!(changed.len(), names.len() - 1);
+        assert_eq!(written[99_999], "same (99999).txt");
+        // Names as long as a path can be.
+        let long = format!("{}?.txt", "n".repeat(4000));
+        let names = vec![&*long; 20_000];
+        let (written, _) = place(WINDOWS, &names);
+        assert_eq!(written.iter().collect::<HashSet<_>>().len(), names.len());
         // Long names that are different until a number cuts them.
         let names: Vec<_> = (0..10_000)
             .map(|index| format!("{}{index:05}", "n".repeat(250)))
@@ -963,8 +1138,8 @@ mod tests {
 
     #[test]
     fn a_folder_that_another_one_is_merged_with_keeps_its_own_names() {
-        let second = keep_both_name("a", 2, false);
-        let third = keep_both_name("a", 3, false);
+        let second = numbered_name("a", 1, false);
+        let third = numbered_name("a", 2, false);
         let own = format!("Docs/{second}");
         let (written, changed) = place(MAC, &["Docs/a", "docs/a", &own]);
         assert_eq!(written, ["Docs/a".to_owned(), format!("Docs/{third}"), own]);
@@ -994,7 +1169,7 @@ mod tests {
         assert_eq!(written[1], numbered("a.txt"));
         assert_eq!(written[2], format!("._{}", written[1]));
         assert_eq!(written[3..], ["b.txt", "._b.txt"]);
-        let changed = namer.into_changed();
+        let (changed, _) = namer.into_changed();
         assert_eq!(changed.len(), 2);
         assert_eq!(changed[1].problem, NameProblem::GoesWith);
     }
@@ -1043,12 +1218,12 @@ mod tests {
             FAT.check(7, name, &limits).unwrap();
         }
         for (name, new) in [
-            ("What's new?.txt", "What's new？.txt"),
-            ("10:30", "10：30"),
-            ("a\\b", "a＼b"),
-            ("Icon\r", "Icon␍"),
-            ("end.", "end．"),
-            ("end /file", "end␠/file"),
+            ("What's new?.txt", "What's new_.txt"),
+            ("10:30", "10_30"),
+            ("a\\b", "a_b"),
+            ("Icon\r", "Icon_"),
+            ("end.", "end_"),
+            ("end /file", "end_/file"),
         ] {
             let error = FAT.check(7, name, &limits).unwrap_err().to_string();
             assert!(

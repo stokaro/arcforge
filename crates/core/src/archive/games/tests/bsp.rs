@@ -4,6 +4,7 @@ use super::*;
 use crate::archive::ArchiveError;
 use crate::archive::members::test_support::{
     cancel_inside, change_bytes, detail, entry, extract_refusal, opened, refused,
+    repeated_path_is_renamed,
 };
 
 const ENTITIES: &[u8] = b"{\n\"classname\" \"worldspawn\"\n}\n\0";
@@ -168,11 +169,7 @@ fn two_added_lumps_with_one_name_are_both_listed() {
     let (_folder, snapshot) = opened(&old(29, &[(0, ENTITIES)], &added(&rows, b"ab")));
     assert_eq!(read(&snapshot, 1).unwrap(), b"a");
     assert_eq!(read(&snapshot, 2).unwrap(), b"b");
-    let error = extract_refusal(&snapshot);
-    assert!(
-        matches!(error, ArchiveError::PathCollision { .. }),
-        "{error:?}"
-    );
+    repeated_path_is_renamed(&snapshot, "bspx/SAME (1).lmp");
 }
 
 /// The first four bytes are a small number, so the table has to agree.

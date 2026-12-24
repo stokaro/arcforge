@@ -355,23 +355,27 @@ fn extraction_into_an_existing_folder_follows_the_conflict_choice() {
 }
 
 #[test]
-fn a_name_the_folder_cannot_use_is_changed_only_on_request() {
+fn a_name_the_folder_cannot_use_is_changed_unless_names_are_strict() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("same.zip");
     fs::write(&path, stored_zip(&[("a.txt", b"one"), ("a.txt", b"two")])).unwrap();
     let job = Job::new();
     let archive = Archive::open(&path, &OpenOptions::default(), &job).unwrap();
     let output = directory.path().join("out");
-    let error = archive
-        .extract(&output, &ExtractOptions::default(), &job)
-        .unwrap_err();
+    let strict = ExtractOptions::default().with_strict_names();
+    let error = archive.extract(&output, &strict, &job).unwrap_err();
     assert_eq!(error.code(), ErrorCode::InvalidArgument, "{error:?}");
     assert!(!output.exists());
     let summary = archive
-        .extract(&output, &ExtractOptions::default().changing_names(), &job)
+        .extract(&output, &ExtractOptions::default(), &job)
         .unwrap();
-    assert_eq!((summary.files_written, summary.changed_names), (2, 1));
+    assert_eq!(summary.files_written, 2);
+    let [changed] = &summary.changed_names[..] else {
+        panic!("{summary:?}");
+    };
+    assert_eq!((&*changed.path, &*changed.written), ("a.txt", "a (1).txt"));
     assert_eq!(fs::read(output.join("a.txt")).unwrap(), b"one");
+    assert_eq!(fs::read(output.join("a (1).txt")).unwrap(), b"two");
     assert_eq!(fs::read_dir(&output).unwrap().count(), 2);
 }
 
