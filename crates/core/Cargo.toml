@@ -78,7 +78,7 @@ arcforge-sfx.workspace = true
 rustix = { workspace = true, features = ["net", "process", "system"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-rustix-linux-procfs = "=0.1.1"
+rustix-linux-procfs = "0.1.1"
 
 [lints]
 workspace = true

@@ -221,7 +221,7 @@ For ZIP creation, `arcforge-zip` 9.8.3+arcforge adds `EntryDeflater`,
 remains zip 9.8.2. Publish the fork before packaging the new core and
 CLI for crates.io. The earlier 9.8.2+arcforge release lacks these APIs.
 
-### Order, versions and commands
+### Order and versions
 
 All crates ArcForge publishes carry the workspace version, `0.x` until 1.0.
 The workspace dependencies on them name it exactly (`version =
@@ -251,6 +251,24 @@ Publish in this order, each after the crates it needs:
 3. `arcforge-sfx`.
 4. `arcforge-core`.
 5. `arcforge-cli`.
+
+### Versions of other crates
+
+`arcforge-platform-fs`, `arcforge-quantum`, `arcforge-sfx` and
+`arcforge-core` name the lowest version of each other project's crate that
+ArcForge is tested with, such as `rustix = "1.1.6"`, and never an exact one.
+Cargo builds one version of a crate for each compatible range. A program
+that needs rustix 1.1.7 therefore cannot use a library that asks for
+`=1.1.6`, and it would have to wait for a release of ArcForge for every fix
+in such a crate. `cargo xtask crates-io` and the tests of `xtask` refuse an
+exact version there.
+
+`Cargo.lock` fixes the versions of ArcForge's own builds, which all use
+`--locked`. The exact versions stay for ArcForge's crates and forks, which
+are released together, and for `arcforge-cli` and the desktop application,
+which nothing depends on.
+
+### Commands
 
 From a clean checkout of the release commit, with the owner's crates.io
 token:

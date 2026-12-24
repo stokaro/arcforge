@@ -37,6 +37,9 @@ pub const PUBLISHED: [&str; 5] = [
 /// from a Git commit (`arcforge-rars`) or from `vendor/`; a package that
 /// needs one names its crates.io version, published before it.
 const FORKS: [&str; 3] = ["arcforge-rars", "arcforge-lzma-rust2", "arcforge-zip"];
+/// The published crate that is a program. Nothing depends on it, so its exact
+/// versions bind no other project.
+const PROGRAM: &str = "arcforge-cli";
 /// Files every published crate carries.
 const REQUIRED_FILES: [&str; 3] = ["Cargo.toml", "LICENSE", "README.md"];
 /// crates.io refuses a larger `.crate` file.
@@ -200,8 +203,32 @@ fn publishable(package: &Value) -> bool {
         .is_none_or(|registries| !registries.is_empty())
 }
 
+/// The dependencies that a published library crate names with an exact
+/// version. Cargo builds one version of a crate for each compatible range, so
+/// such a requirement stops every program that needs a later one. ArcForge's
+/// own crates and its [`FORKS`] are released together and stay exact.
+fn exact_requirements(metadata: &Value) -> Result<Vec<String>> {
+    let mut found = Vec::new();
+    for name in PUBLISHED.into_iter().filter(|name| *name != PROGRAM) {
+        let package = package_named(metadata, name)?;
+        for dependency in package["dependencies"].as_array().into_iter().flatten() {
+            let of = dependency["name"].as_str().unwrap_or_default();
+            let requirement = dependency["req"].as_str().unwrap_or_default();
+            if requirement.starts_with('=')
+                && dependency["kind"].as_str() != Some("dev")
+                && !PUBLISHED.contains(&of)
+                && !FORKS.contains(&of)
+            {
+                found.push(format!("{of} {requirement} in {name}"));
+            }
+        }
+    }
+    Ok(found)
+}
+
 /// For each crate of [`PUBLISHED`], what it waits for, after checking that
-/// exactly those workspace crates can be published. `on_crates_io` says
+/// exactly those workspace crates can be published and that the libraries
+/// name no exact version of another project's crate. `on_crates_io` says
 /// whether crates.io has a version of one of the [`FORKS`].
 fn waits(
     metadata: &Value,
@@ -232,6 +259,15 @@ fn waits(
     if publishable_members != BTreeSet::from(PUBLISHED) {
         return Err(format!(
             "the workspace crates that can be published are {publishable_members:?}, not {PUBLISHED:?}; set publish = false in a crate that stays off crates.io, or add it to xtask/src/crates_io.rs and docs/development.md"
+        )
+        .into());
+    }
+
+    let exact = exact_requirements(metadata)?;
+    if !exact.is_empty() {
+        return Err(format!(
+            "a program that uses the library cannot take another version of a crate that the library names exactly: {}; name the lowest version instead (\"1.2.3\", not \"=1.2.3\"), as docs/development.md says",
+            exact.join(", ")
         )
         .into());
     }
@@ -520,6 +556,32 @@ mod tests {
         let metadata = workspace(vec![package("zip", None, None)], &[("zip", Some("dev"))]);
         let waits = waits(&metadata, Path::new("/w"), &mut absent).unwrap();
         assert!(waits["arcforge-core"].is_empty(), "{waits:?}");
+    }
+
+    #[test]
+    fn a_library_names_no_exact_version_of_another_projects_crate() {
+        let dependency = |name: &str, req: &str, kind: Option<&str>| json!({"name": name, "req": req, "kind": kind});
+        let mut metadata = workspace(Vec::new(), &[]);
+        let core = PUBLISHED
+            .iter()
+            .position(|name| *name == "arcforge-core")
+            .unwrap();
+        let program = PUBLISHED.iter().position(|name| *name == PROGRAM).unwrap();
+        metadata["packages"][program]["dependencies"] =
+            json!([dependency("clap", "=4.6.10", None)]);
+        metadata["packages"][core]["dependencies"] = json!([
+            dependency("arcforge-platform-fs", "=1.0.0", None),
+            dependency("arcforge-rars", "=0.13.3", None),
+            dependency("serde", "^1", None),
+            dependency("tempfile", "=3.27.0", Some("dev")),
+        ]);
+        waits(&metadata, Path::new("/w"), &mut absent).unwrap();
+
+        metadata["packages"][core]["dependencies"] = json!([dependency("rustix", "=1.1.6", None)]);
+        let error = waits(&metadata, Path::new("/w"), &mut absent)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("rustix =1.1.6 in arcforge-core"), "{error}");
     }
 
     #[test]
