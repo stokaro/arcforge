@@ -1804,7 +1804,7 @@ size. See the [independent verification](#verify-new-zip-creation).
 ZIP, TAR and 7z store every name that macOS and Linux can hold. Some formats
 cannot:
 
-- RAR and CAB read a backslash as the folder separator. So does ZIP, unless Unix or macOS made the entry (its "version made by" system is 3 or 19). An entry found by Scan for Entries has no such field, and its backslash separates folders too.
+- RAR and CAB read a backslash as the folder separator. So does ZIP, unless Unix or macOS made the entry (its "version made by" system is 3 or 19). An entry found by Scan for Entries has no such field, and its backslash separates folders too. A backslash and a slash together are one separator: install4j ends the folders of its macOS media with both.
 - WIM, and the program of a self-extracting 7z, take only the names that
   Windows allows.
 

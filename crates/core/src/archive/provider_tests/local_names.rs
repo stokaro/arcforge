@@ -273,6 +273,32 @@ fn the_system_that_made_a_zip_entry_decides_what_a_backslash_is() {
     }
 }
 
+/// install4j writes each folder of its macOS media with both separators.
+/// Together they are one, and do not make a part of the path without a name.
+#[test]
+fn a_folder_that_ends_with_both_separators_has_one() {
+    let entries = [
+        EntryFixture::stored(b"bin\\/", b""),
+        EntryFixture::stored(b"bin/tool", b"data"),
+        EntryFixture::stored(b"lib\\/deep\\/", b""),
+    ];
+    let file = TempArchive::new(&made_by(&entries, 0));
+    let snapshot = file.open();
+    let names: Vec<_> = snapshot
+        .entries
+        .iter()
+        .map(|entry| (entry.name.display.as_str(), entry.is_directory))
+        .collect();
+    assert_eq!(
+        names,
+        [("bin/", true), ("bin/tool", false), ("lib/deep/", true)]
+    );
+    let output = file.directory.join("out");
+    extract(&snapshot, &output).unwrap();
+    assert_eq!(fs::read(output.join("bin/tool")).unwrap(), b"data");
+    assert!(output.join("lib/deep").is_dir());
+}
+
 /// 0x5c is also the second byte of `表` in Shift JIS.
 #[test]
 fn a_backslash_byte_inside_a_character_is_no_separator() {

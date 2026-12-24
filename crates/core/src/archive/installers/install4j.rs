@@ -8,8 +8,7 @@ use std::sync::Arc;
 use lzma_rust2::LzmaReader;
 
 use super::{
-    Checked, Fields, Kind, LZMA, Member, Opening, STORED, Setup, Work, Written, invalid, rename,
-    zipped,
+    Checked, Fields, Kind, LZMA, Member, Opening, STORED, Setup, Work, Written, invalid, zipped,
 };
 use crate::archive::members::CHUNK;
 use crate::archive::program::Span;
@@ -355,7 +354,6 @@ impl Kind for Install4j {
     fn path(&self, member: &Member<Body>, name: &mut NameResolution) {
         if member.directory || member.own {
             name.separate_backslashes();
-            rename(name, |path| path.replace("//", "/"));
         }
     }
 
