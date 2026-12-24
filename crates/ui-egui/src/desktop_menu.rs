@@ -1742,6 +1742,11 @@ fn archive_menu(state: &ToolbarState) -> Vec<MenuEntry> {
             Command::PortableCleanup,
         ),
         submenu("Export Listing", state.can_export_listing, export.into()),
+        action(
+            "Export as EML…",
+            state.can_export_messages,
+            Command::ExportMessages,
+        ),
         MenuEntry::Separator,
         action(
             "Set Password…",

@@ -1,8 +1,8 @@
 # Outlook PST and OST, The Bat! TBB
 
 Research for [#110](https://github.com/stokaro/arcforge/issues/110), done on
-2026-12-18. Nothing here is a support claim: ArcForge does not open these files
-yet. The prototype and fixtures are in
+2026-12-18. Nothing here is a support claim. What ArcForge opens now is in
+[Outlook files](../outlook.md). The prototype and fixtures are in
 [research/mailboxes](../../research/mailboxes/README.md).
 
 ## Decision
@@ -99,8 +99,12 @@ section numbers in brackets. The specification covers ANSI and Unicode PST. The
 In the 4 KiB layout a block entry has two sizes, stored and inflated. When they
 differ the block is one zlib stream. The three files have 62 of 310, 586 of 1,009
 and 888 of 1,469 blocks compressed. The encoding byte is 0 in all three. Heap
-pages held up to 1,629 items. Whether a page with more than 2,047 items changes
-the heap ID is unknown: pending.
+pages held up to 1,629 items, and every heap had one page.
+
+A heap ID in this layout has 14 bits for the item and 13 for the page, not 11 and
+16. libpff documents that and XstReader reads it so. No sample has a heap of
+several pages, so the evidence is a generated store with 2,100 properties in two
+pages, which `pffexport` reads.
 
 The top folder of a PST is in store property 0x35E0. An OST has no such property.
 Its root has `Root - Public` and `Root - Mailbox`, and the mail is under
@@ -150,6 +154,20 @@ The prototype lists the folders under the top folder only. The whole tree has mo
 prototype 16 and 3. Production should show the rest in a folder of its own
 (`Other folders`) so that nothing is hidden.
 
+### RTF
+
+In the sample stores the recorded size and CRC-32 of every packed RTF stream are
+right. Thirteen stored (`MELA`) streams of `passwordprotectedPST.pst` have the size of
+the whole stream where [MS-OXRTFCP] wants the size of the RTF. Their RTF is
+complete, so ArcForge reads it; libpff 20180714 does not. The same version of libpff
+writes one zero byte after unpacked RTF.
+
+RTF that was made from HTML or from plain text holds the original ([MS-OXRTFEX]). 5
+messages of the samples have their HTML only there, and 377 messages in three of the
+OST files have their text only there. What ArcForge takes out was compared with
+RTFDE 0.1.2.2, a Python library: all 382 are the same, after line ends are written
+alike.
+
 ### Raw and rebuilt
 
 A PST or OST does not keep the message that was received. It keeps properties. A
@@ -163,13 +181,13 @@ production UI and CLI should name the two results differently.
 | `0001 Subject.eml` | **rebuilt**: a new message made from properties |
 
 A rebuilt EML loses the MIME structure, boundaries and transfer encodings of the
-original, so DKIM and S/MIME signatures over it no longer verify. When the store
-has no transport headers (sent mail, drafts), From, Subject and Date are made from
-properties. It does not carry categories, flags, named properties, reactions or
-links to files. The prototype also leaves out recipients when there are no
-transport headers: it does not read their table, and production must. The command
-prints the list. Label it "Rebuilt message" and do not list it by default beside
-the parts; make it an export action (`--as eml` in the CLI).
+original, so DKIM signatures over it no longer verify. S/MIME content is one
+attachment in the store ([MS-OXOSMIME]), so it can be the body of the new file, and
+its signature verifies. When the store has no transport headers (sent mail, drafts),
+From, Subject and Date are made from properties. It does not carry categories, flags,
+named properties, reactions or links to files. The prototype also leaves out
+recipients when there are no transport headers, because it does not read their
+table. The command prints the list.
 
 ### What was run
 
@@ -322,13 +340,15 @@ reading only. The GUI shows the folder tree and the CLI uses the same entries in
 2. **Browse and extract OST files.** Same view for version 23 and 36, with the
    mailbox's top folder. Depends on 1. Tests: `unicode-none.ost`, `4k-none.ost`, a
    wrong inflated size. Version 37, encoding 16 and ANSI OST give a clear message.
-3. **Export an Outlook message as a rebuilt EML.** An export action in the GUI and
-   the CLI, labeled as rebuilt, with the list of what was lost and the recipients
-   from the recipient table. Streams. Depends on 1. Tests: round trip with Python's
-   `email`.
-4. **Decompress the RTF body in PST and OST.** Reuse the streaming LZFu
-   decoder that [Mail](../mail.md) uses for winmail.dat.
-5. **Browse and extract The Bat! message bases.** `0001 Subject.eml` raw plus its
+3. **Export an Outlook message as a rebuilt EML.** Done, see
+   [Outlook files](../outlook.md#save-messages-as-eml): an export action in the app
+   and in `afc`, with the list of what is not in the file and the recipients from
+   the recipient table.
+4. **Decompress the RTF body in PST and OST.** Done with the streaming LZFu
+   decoder that [Mail](../mail.md) uses for winmail.dat. HTML and plain text are
+   taken out of RTF that was made from them.
+5. **Browse and extract The Bat! message bases.** Done, see [Mail](../mail.md).
+   `0001 Subject.eml` raw plus its
    parts, deleted flag and received time in Info. Uses the mbox listing. Tests:
    `messages.tbb`, the two damage cases, a generated base above 4 GB.
 6. **Collect missing mailbox samples.** ANSI PST from a real Outlook, a cyclic PST,

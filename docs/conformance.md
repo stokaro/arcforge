@@ -111,6 +111,7 @@ fixture's `input_sha256`, `expected_by` and `entries`, and the
 | zip-recovered | the entries of the fixture it is cut from |
 | eml, mht, mbox | CPython `email` and `mailbox` decode the parts; the script names them by the rules in [Mail](mail.md) |
 | tnef | what Debian's `tnef` 1.4.18 extracted, recorded with the fixture's SHA-256 in `tests/fixtures/mail/manifest.txt` |
+| tbb | the messages at the places that `TheBat::Read_TBB` 0.02 found, recorded in `tests/fixtures/thebat/manifest.txt`, with CPython `email` for their parts |
 | arj | the files that ARJ 3.10 packed, and what `arj` and 7-Zip extracted, recorded with the fixture's SHA-256 in `tests/fixtures/arj/manifest.txt` |
 | chm | the files that `chmcmd` packed, and what 7-Zip extracted, recorded with the fixture's SHA-256 in `tests/fixtures/chm/manifest.txt` |
 | installshield-cab | what unshield extracted, recorded with the fixture's SHA-256 in `tests/fixtures/installshield/manifest.txt` |
@@ -126,6 +127,7 @@ fixture's `input_sha256`, `expected_by` and `entries`, and the
 | mpq | what StormLib `d60b7e6` read, recorded with the fixture's SHA-256 in `tests/fixtures/game-engines/manifest.txt` |
 | unity | what UnityPy 1.25.4 unpacked, recorded with the fixture's SHA-256 in `tests/fixtures/game-engines/manifest.txt` |
 | asar | what `@electron/asar` 4.3.4 read, recorded with the fixture's SHA-256 in `tests/fixtures/asar/manifest.txt` |
+| pst, pst-ansi, ost, ost-2013 | what `pffexport` of libpff 20180714 extracted, recorded with the fixture's SHA-256 in `tests/fixtures/outlook/manifest.txt` |
 | installshield-z | what unshieldv3 extracted, recorded with the fixture's SHA-256 in `tests/fixtures/installshield/manifest.txt` |
 | binhex, macbinary, applesingle, appledouble | what macOS's `binhex`, `macbinary`, `applesingle` and `ditto` decoded, recorded with the fixture's SHA-256 in `tests/fixtures/mac-files/manifest.txt` |
 | lha | the contents that libarchive's own test asserts, and what lhasa 0.6.0 extracts, recorded with the fixture's SHA-256 in `tests/fixtures/lhasa-lha/manifest.txt` |

@@ -747,6 +747,9 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/mail/winmail.dat" => {
             include_bytes!("../../../tests/fixtures/mail/winmail.dat")
         }
+        "tests/fixtures/thebat/messages.tbb" => {
+            include_bytes!("../../../tests/fixtures/thebat/messages.tbb")
+        }
         "tests/fixtures/libarchive-lha/test_read_format_lha_header0.lzh" => {
             include_bytes!(
                 "../../../tests/fixtures/libarchive-lha/test_read_format_lha_header0.lzh"
@@ -766,6 +769,21 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         }
         "tests/fixtures/asar/v3.2.asar" => {
             include_bytes!("../../../tests/fixtures/asar/v3.2.asar")
+        }
+        "tests/fixtures/outlook/ansi-permute.pst" => {
+            include_bytes!("../../../tests/fixtures/outlook/ansi-permute.pst")
+        }
+        "tests/fixtures/outlook/large-pages.ost" => {
+            include_bytes!("../../../tests/fixtures/outlook/large-pages.ost")
+        }
+        "tests/fixtures/outlook/unicode-cyclic.pst" => {
+            include_bytes!("../../../tests/fixtures/outlook/unicode-cyclic.pst")
+        }
+        "tests/fixtures/outlook/unicode-permute.ost" => {
+            include_bytes!("../../../tests/fixtures/outlook/unicode-permute.ost")
+        }
+        "tests/fixtures/outlook/unicode-permute.pst" => {
+            include_bytes!("../../../tests/fixtures/outlook/unicode-permute.pst")
         }
         "tests/fixtures/game-engines/godot3.6.pck" => {
             include_bytes!("../../../tests/fixtures/game-engines/godot3.6.pck")

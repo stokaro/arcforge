@@ -249,8 +249,10 @@ pub fn export_entry_to_mc_temporary(
         entry,
         view_revision,
         EntryExportTarget::Mc(target),
+        None,
         limits,
         cancel,
+        &mut |_| {},
         warnings,
     )
 }

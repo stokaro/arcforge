@@ -157,6 +157,7 @@ and **Eject**, and with **Stop Reading** while a program waits for a file. See
 | Archive › Export Listing › Current View | Text… |  |
 | Archive › Export Listing › Selection | CSV… |  |
 | Archive › Export Listing › Selection | Text… |  |
+| Archive | Export as EML… |  |
 | Archive | Set Password… |  |
 | Archive | Forget Remembered Password |  |
 | Archive | Forget All Remembered Passwords… |  |
@@ -298,6 +299,7 @@ folders](automation.md#read-an-archive-as-a-folder-on-windows).
 | Archive › Export listing › Current view | Text… |  |
 | Archive › Export listing › Selection | CSV… |  |
 | Archive › Export listing › Selection | Text… |  |
+| Archive | Export as EML… |  |
 | Archive | Set password… |  |
 | Archive | Filename encoding… |  |
 | Archive | Convert filenames to UTF-8… |  |
@@ -437,6 +439,7 @@ for the requirements and limits.
 | Archive › Export Listing › Current View | Text… |  |
 | Archive › Export Listing › Selection | CSV… |  |
 | Archive › Export Listing › Selection | Text… |  |
+| Archive | Export as EML… |  |
 | Archive | Set Password… |  |
 | Archive | Filename Encoding… |  |
 | Archive | Convert Filenames to UTF-8… |  |

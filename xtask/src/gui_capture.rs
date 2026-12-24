@@ -194,6 +194,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("163-extract-unread-report", None),
     // Scene 95 takes the change of this one back.
     ("164-app-archive-change", None),
+    ("165-message-export-report", None),
     ("95-split-zip-info", None),
     ("98-appledouble-review", None),
     ("99-appledouble-report", None),
@@ -294,6 +295,7 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "158-memory-extracted"
             | "163-extract-unread-report"
             | "164-app-archive-change"
+            | "165-message-export-report"
             | "98-appledouble-review"
             | "99-appledouble-report"
             | "48-add-review"
@@ -1148,6 +1150,9 @@ fn capture(
             if matches!(*scene, "164-app-archive-change" | "95-split-zip-info") {
                 recorded["app_archive_sha256"] =
                     json!(storage::verify_app_archive(&storage_directory)?);
+            }
+            if *scene == "165-message-export-report" {
+                recorded["messages"] = storage::verify_messages(&storage_directory)?;
             }
             if *scene == workflows::DIRECT_ALERT_SCENE {
                 workflows::verify_unsaved(directory, &fixture_hash)?;
@@ -3964,7 +3969,7 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
         "108-memory-alert" | "156-memory-extract-cancel" | "157-memory-extract-alert" => {
             Some("Continue")
         }
-        "129-memory-test-completed" => Some("OK"),
+        "129-memory-test-completed" | "165-message-export-report" => Some("OK"),
         _ => None,
     };
     if memory_default.is_some_and(|expected| alert["default_button"] != expected) {
@@ -3999,7 +4004,8 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
         | "125-editor-extract-review"
         | "126-editor-extract-report"
         | "158-memory-extracted"
-        | "163-extract-unread-report" => "button 0",
+        | "163-extract-unread-report"
+        | "165-message-export-report" => "button 0",
         _ => return Ok(()),
     };
     if alert["answer"] != answer {
@@ -4040,6 +4046,9 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     }
     if scene == "164-app-archive-change" {
         return storage::validate_change_alert(value);
+    }
+    if scene == "165-message-export-report" {
+        return storage::validate_message_export(value);
     }
     if scene == "129-memory-test-completed" {
         return memory::validate_result(value, true);
@@ -7123,6 +7132,7 @@ fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
             | "129-memory-test-completed"
             | "156-memory-extract-cancel"
             | "157-memory-extract-alert"
+            | "165-message-export-report"
             | "46-test-damaged-alert"
             | "91-rebuild-volumes-check"
             | "92-repair-result"
@@ -7742,6 +7752,13 @@ mod tests {
         assert!(validate_sheet_buttons(&sheet("Cancel", "escape"), scene).is_ok());
         assert!(validate_sheet_buttons(&sheet("Save", "escape"), scene).is_err());
         assert!(validate_sheet_buttons(&sheet("Cancel", "button 0"), scene).is_err());
+
+        let scene = "165-message-export-report";
+        assert!(SCENES.contains(&(scene, None)));
+        assert!(alert_scene(scene));
+        assert_eq!(mac_sheet_flag(scene), Some("--sheet"));
+        assert!(validate_sheet_buttons(&sheet("OK", "button 0"), scene).is_ok());
+        assert!(validate_sheet_buttons(&sheet("Done", "button 0"), scene).is_err());
     }
 
     #[test]

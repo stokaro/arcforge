@@ -36,6 +36,7 @@ crates/core/src/archive/passphrase/eff_large_wordlist.txt -whitespace
 # Keep the mail fixtures byte for byte: CRLF lines and trailing spaces are
 # part of what the tests read.
 tests/fixtures/mail/** -text -whitespace
+tests/fixtures/thebat/*.tbb binary
 
 # Keep the Mac fixtures as the tools of macOS wrote them.
 tests/fixtures/mac-files/** -text -whitespace
@@ -72,6 +73,10 @@ tests/fixtures/game-engines/*.w3x binary
 tests/fixtures/game-engines/*.bundle binary
 tests/fixtures/game-engines/*.unity* binary
 tests/fixtures/game-engines/*.data binary
+
+# Keep the generated Outlook files byte for byte.
+tests/fixtures/outlook/*.pst binary
+tests/fixtures/outlook/*.ost binary
 
 # Keep the libarchive LHA fixtures byte-identical to their uudecoded originals.
 tests/fixtures/libarchive-lha/*.lzh binary

@@ -1116,7 +1116,8 @@ fn files_with_the_extension_of_a_listed_format_open() {
     ] {
         assert!(opens_extension(extension), "{extension}");
     }
-    // Game archives are shown, and only the system is not told of them.
+    // Game archives and the files of mail programs are shown, and only the
+    // system is not told of them.
     for (id, extensions) in SHARED_EXTENSIONS {
         let record = format_record(id).unwrap();
         assert!(record.extensions.is_empty(), "{id}");

@@ -369,6 +369,10 @@ pub struct ExtractionOptions {
     /// Write the output without the source's mark of a download. The system
     /// then does not check programs among the files before they run.
     pub leave_out_download_mark: bool,
+    /// Remove the new file that a failure or a cancel leaves unfinished. An
+    /// extraction keeps it, because its data can be of use. A document that
+    /// ArcForge makes, such as a mail file, is of no use in part.
+    pub remove_unfinished: bool,
 }
 
 impl Default for ExtractionOptions {
@@ -384,6 +388,7 @@ impl Default for ExtractionOptions {
             choices: BTreeMap::new(),
             apple_double: AppleDoubleChoice::default(),
             leave_out_download_mark: false,
+            remove_unfinished: false,
         }
     }
 }
@@ -615,8 +620,72 @@ pub fn export_entry(
         entry,
         view_revision,
         EntryExportTarget::New(destination),
+        None,
         limits,
         cancel,
+        &mut |_| {},
+        warnings,
+    )
+}
+
+/// The file that the user named in a save panel. The panel asks before it
+/// gives the name of a file that exists, and that file alone is replaced.
+#[derive(Debug)]
+pub struct ChosenFile {
+    path: PathBuf,
+    existing: Option<Handle>,
+}
+
+impl ChosenFile {
+    /// A file that must not exist yet.
+    pub fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            existing: None,
+        }
+    }
+
+    /// Look at what is there as soon as the panel closes.
+    pub fn after_panel(path: PathBuf) -> Result<Self, ArchiveError> {
+        let existing = match std::fs::symlink_metadata(&path) {
+            Ok(metadata) if metadata.is_file() => Some(Handle::from_path(&path)?),
+            Ok(_) => {
+                return Err(ArchiveError::InvalidDestination(
+                    "only a regular file can be replaced".into(),
+                ));
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error.into()),
+        };
+        Ok(Self { path, existing })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+/// [`export_entry`] to the file that a save panel gave, with progress.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn export_entry_to_chosen(
+    snapshot: &ArchiveSnapshot,
+    entry: EntryId,
+    view_revision: &str,
+    chosen: ChosenFile,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(StreamProgress),
+    warnings: &mut Vec<String>,
+) -> Result<StreamedEntry, ArchiveError> {
+    export_entry_to(
+        snapshot,
+        entry,
+        view_revision,
+        EntryExportTarget::New(&chosen.path),
+        chosen.existing,
+        limits,
+        cancel,
+        progress,
         warnings,
     )
 }
@@ -627,13 +696,17 @@ enum EntryExportTarget<'a> {
     Mc(McTemporaryOutput),
 }
 
+/// `replaces` is the file that a new one may take the name of.
+#[allow(clippy::too_many_arguments)]
 fn export_entry_to(
     snapshot: &ArchiveSnapshot,
     entry: EntryId,
     view_revision: &str,
     destination: EntryExportTarget<'_>,
+    replaces: Option<Handle>,
     limits: &StreamLimits,
     cancel: &CancellationToken,
+    progress: &mut dyn FnMut(StreamProgress),
     warnings: &mut Vec<String>,
 ) -> Result<StreamedEntry, ArchiveError> {
     let started = Instant::now();
@@ -668,10 +741,15 @@ fn export_entry_to(
                     "entry export requires a regular filename, not a Windows device name".into(),
                 ));
             }
-            match new_target.parent.symlink_metadata(&new_target.leaf) {
-                Ok(_) => return Err(new_target.exists_error()),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => return Err(error.into()),
+            if let Some(existing) = &replaces {
+                verify_named_file(&new_target.parent, Path::new(&new_target.leaf), existing)
+                    .map_err(|_| ArchiveError::DestinationChanged)?;
+            } else {
+                match new_target.parent.symlink_metadata(&new_target.leaf) {
+                    Ok(_) => return Err(new_target.exists_error()),
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error.into()),
+                }
             }
             &new_target
         }
@@ -702,7 +780,7 @@ fn export_entry_to(
             };
             free_space::check_needed(free_space::volume_space(&file), size)?;
         }
-        let copied = copy_export_payload(&mut *stream, member, recorded_size, &mut file)?;
+        let copied = copy_export_payload(&mut *stream, member, recorded_size, &mut file, progress)?;
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         if let EntryExportTarget::Mc(host) = &destination {
             use std::io::{Seek as _, SeekFrom};
@@ -741,7 +819,22 @@ fn export_entry_to(
         if started.elapsed() >= limits.operation_timeout {
             return Err(ArchiveError::LimitExceeded("entry export timeout".into()));
         }
-        let publication = publish_export(target, directory, leaf, &file);
+        let publication = if let Some(existing) = replaces {
+            verify_named_file(&target.parent, Path::new(&target.leaf), &existing)
+                .map_err(|_| ArchiveError::DestinationChanged)?;
+            // Windows does not replace a file that is open.
+            drop(existing);
+            #[cfg(windows)]
+            let renamed = match target.leaf.to_str() {
+                Some(name) => arcforge_platform_fs::replace_open_file(&file, &target.parent, name),
+                None => Err(io::Error::from(io::ErrorKind::InvalidFilename)),
+            };
+            #[cfg(not(windows))]
+            let renamed = directory.rename(leaf, &target.parent, &target.leaf);
+            renamed
+        } else {
+            publish_export(target, directory, leaf, &file)
+        };
         moved = publication.is_ok();
         let confirmed =
             verify_named_file(&target.parent, Path::new(&target.leaf), &expected).is_ok();
@@ -782,9 +875,10 @@ fn copy_export_payload(
     member: &ArchiveEntry,
     recorded_size: Option<u64>,
     file: &mut File,
+    progress: &mut dyn FnMut(StreamProgress),
 ) -> Result<StreamedEntry, ArchiveError> {
     let volume = file.try_clone()?;
-    let copied = stream.copy_entry(member.id, &mut SpaceGuard::new(file, volume), &mut |_| {})?;
+    let copied = stream.copy_entry(member.id, &mut SpaceGuard::new(file, volume), progress)?;
     // A check the entry records must have been verified. A provider whose
     // format has no checksum can still export the complete entry.
     if !copied.crc32_verified && !member.container.checksums.is_empty() {
@@ -866,7 +960,7 @@ pub fn export_unmarked_virtual_file(
     if let Some(size) = recorded_size {
         free_space::check_needed(free_space::volume_space(&file), size)?;
     }
-    let copied = copy_export_payload(&mut *stream, member, recorded_size, &mut file)?;
+    let copied = copy_export_payload(&mut *stream, member, recorded_size, &mut file, &mut |_| {})?;
     stream.finish()?;
     cancel.check()?;
     Ok((
@@ -4411,6 +4505,16 @@ impl<'p> Output<'_, 'p> {
             }
             Ok(verified)
         })();
+        let new = matches!(how, WriteKind::New | WriteKind::KeepBoth);
+        if copied.is_err() && new && self.options.remove_unfinished {
+            match remove_unfinished(&directory, &written, file) {
+                Ok(()) => self.report.incomplete = None,
+                Err(error) => self.report.warnings.push(format!(
+                    "Could not remove the unfinished file {output_path:?}: {error}"
+                )),
+            }
+            return copied;
+        }
         let verified = match how {
             WriteKind::Replace {
                 stage,
@@ -6452,6 +6556,14 @@ fn verify_named_file(directory: &Dir, name: impl AsRef<Path>, expected: &Handle)
         return Err(io::Error::other("another object now has its name"));
     }
     Ok(())
+}
+
+/// Remove a file that this job created and did not finish, if its name still
+/// has it.
+fn remove_unfinished(directory: &Dir, name: &str, file: File) -> io::Result<()> {
+    let ours = Handle::from_file(file.into_std())?;
+    verify_named_file(directory, name, &ours)?;
+    directory.remove_file(name)
 }
 
 /// Record the stream's progress. `local` bytes were copied without the

@@ -1567,6 +1567,14 @@ impl ArchiveWorkspace {
             shortcut(command_shift(), egui::Key::R, cfg!(target_os = "macos")),
             MenuCommand::Workspace(WorkspaceCommand::ExtractSelected),
         ));
+        if self.document_exports_messages() {
+            entries.push(item(
+                "Export as EML…",
+                state.can_export_messages,
+                None,
+                MenuCommand::Workspace(WorkspaceCommand::ExportMessages),
+            ));
+        }
         entries.push(MenuEntry::Separator);
         entries.push(item(
             "Rename…",

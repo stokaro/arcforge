@@ -777,8 +777,10 @@ fn alert_buttons(observed: &Value) -> Vec<String> {
     if let Some(actions) = observed["add_review"]["actions"].as_array() {
         return listed(actions, "Cancel");
     }
-    if let Some(actions) = observed["test_failure"]["actions"].as_array() {
-        return listed(actions, "OK");
+    for alert in ["test_failure", "message_export"] {
+        if let Some(actions) = observed[alert]["actions"].as_array() {
+            return listed(actions, "OK");
+        }
     }
     if let Some(actions) = observed["memory_alert"]["actions"].as_array() {
         return listed(actions, "Cancel");
@@ -829,6 +831,7 @@ fn alert_title(value: &Value, title: &str) -> bool {
                 || value["memory_extraction"]["question"] == title
                 || value["unread_report"]["question"] == title
                 || value["change_alert"]["question"] == title
+                || value["message_export"]["question"] == title
                 || value["editor_update"]["question"] == title
                 || value["editor_extraction"]["question"] == title
                 || value["temporary_alert"]["question"] == title

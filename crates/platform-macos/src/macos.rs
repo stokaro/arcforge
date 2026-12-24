@@ -482,6 +482,7 @@ enum Action {
     OpenAsFolder,
     ArchiveFolder,
     StopFolderRead,
+    ExportMessages,
 }
 
 /// The tags of the View > Sort By and View > Columns items for each
@@ -728,6 +729,7 @@ impl Action {
             118 => Self::InstallSpotlight,
             119 => Self::RemoveSpotlight,
             120 => Self::OpenAsFolder,
+            123 => Self::ExportMessages,
             tag if let Some((_, item)) = folder_item(tag) => match item {
                 crate::FolderItem::StopRead => Self::StopFolderRead,
                 _ => Self::ArchiveFolder,
@@ -805,6 +807,7 @@ impl Action {
             Self::ExportSelectionCsv | Self::ExportSelectionText => {
                 state.can_export_listing_selection
             }
+            Self::ExportMessages => state.can_export_messages,
             Self::Preview => state.can_preview,
             Self::BrowseImagesFullScreen => state.can_browse_images,
             Self::QuickLook => state.can_quick_look,
@@ -921,6 +924,7 @@ impl Action {
             Self::ExportArchiveText => Command::ExportArchiveText,
             Self::ExportViewText => Command::ExportViewText,
             Self::ExportSelectionText => Command::ExportSelectionText,
+            Self::ExportMessages => Command::ExportMessages,
             Self::Quit => Command::QuitApplication,
             Self::NewWindow => Command::NewWindow,
             Self::ExtractAll => Command::ExtractAll,
@@ -3329,6 +3333,7 @@ fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Ret
         add_submenu(&listing, title, &scope, mtm);
     }
     add_submenu(&archive, "Export Listing", &listing, mtm);
+    target.add_menu_item(&archive, "Export as EML…", "", Action::ExportMessages);
     archive.addItem(&NSMenuItem::separatorItem(mtm));
     // The password of the open archive's files (#77).
     target.add_menu_item(&archive, "Set Password…", "", Action::ArchivePassword);

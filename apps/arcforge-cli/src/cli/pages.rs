@@ -544,8 +544,8 @@ pub(crate) const PAGES: &[Page] = &[
     Page {
         path: "export",
         group: Group::Export,
-        about: "Write a listing or one entry to a new file",
-        outcome: "Write a listing or one verified entry to a new file.",
+        about: "Write a listing, one entry or messages to new files",
+        outcome: "Write a listing, one verified entry or messages of an Outlook file to new files.",
         usage: &["afc export <command>"],
         examples: &["afc export listing photos.zip -o photos.csv"],
         detail: &[
@@ -587,6 +587,30 @@ pub(crate) const PAGES: &[Page] = &[
         detail: &[
             "For programs that show an archive and copy files out of it. Get the ID and the revision from the same 'afc inventory' document: the revision is its view_revision. When the archive changed since, the revision differs and nothing is written.",
             "To copy files out by hand use extract.",
+        ],
+        topics: &["output", "nested", "limits"],
+    },
+    Page {
+        path: "export message",
+        group: Group::Export,
+        about: "Write messages of an Outlook file as EML",
+        outcome: "Write messages of an Outlook PST or OST file as EML files, which mail programs open.",
+        usage: &[
+            "afc export message <archive> [selection] -o <file> [options]",
+            "afc export message <archive> [selection] --directory <dir> [options]",
+        ],
+        examples: &[
+            "afc export message mail.pst --entry 7 -o plan.eml",
+            "afc export message mail.pst --include 'Inbox/**' --directory inbox",
+        ],
+        short: &["output", "directory", "entry", "include", "json"],
+        more: "",
+        detail: &[
+            "An Outlook file has the parts of a message and not the message as it was received. ArcForge rebuilds it, a header field of the file says so, and the report lists what it does not have.",
+            "Header fields that sign the original message, such as DKIM-Signature, do not verify. The content of an S/MIME message is written as the store has it, so a mail program can check or decrypt it.",
+            "Without a selection all messages are written. A folder stands for the messages in it and in its folders. A message is written whole, with its attachments: to get one part, use extract.",
+            "The code is 11 when something could not be read because the Outlook file is damaged. The report names it, and the rest is written.",
+            "In a mailbox or a base of The Bat! the messages are entries, as they were received: use extract.",
         ],
         topics: &["output", "nested", "limits"],
     },

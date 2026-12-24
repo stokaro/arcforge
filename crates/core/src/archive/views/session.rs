@@ -196,6 +196,9 @@ impl ArchiveSession for Session {
             super::mail::EML | super::mail::MHT | super::mail::MBOX => {
                 "Opening finds every part and the size it decodes to; reading checks that each part still decodes to that size. MIME has no checksums, and S/MIME or PGP signatures are not checked."
             }
+            super::mail::TBB => {
+                "Opening checks that each message ends where the next one starts, and finds every part and the size it decodes to; reading checks that each part still decodes to that size. The base has no checksums, and S/MIME or PGP signatures are not checked."
+            }
             super::mac::BINHEX => "Opening checks the header's CRC. Reading a fork checks its CRC.",
             super::mac::stuffit::FORMAT => {
                 "Opening checks the header of each file. Reading a fork checks its CRC."

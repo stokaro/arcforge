@@ -998,6 +998,8 @@ pub enum Command {
     ExportArchiveText,
     ExportViewText,
     ExportSelectionText,
+    /// Archive > Export as EML…: the selected messages of an Outlook file.
+    ExportMessages,
     ExtractAll,
     ExtractSelected,
     /// File > New Archive with Preset: a saved preset by its position in
@@ -1283,6 +1285,7 @@ pub struct State {
     pub can_convert_filenames: bool,
     pub can_export_listing: bool,
     pub can_export_listing_selection: bool,
+    pub can_export_messages: bool,
     pub can_open: bool,
     pub can_open_by_path: bool,
     pub recent_archives: Vec<(std::path::PathBuf, String)>,
@@ -1413,6 +1416,7 @@ impl Default for State {
             can_convert_filenames: false,
             can_export_listing: false,
             can_export_listing_selection: false,
+            can_export_messages: false,
             can_open: true,
             can_open_by_path: true,
             recent_archives: Vec::new(),

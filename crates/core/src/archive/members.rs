@@ -17,15 +17,16 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use super::derived::Output;
+use super::message_export::{MessageList, NO_STORE};
 use super::provider::BudgetReader;
 use super::registry::{ArchiveSession, EntryAccess, WrittenArchive, unavailable};
 use super::source::{HostFile, Parts, ReadSource, SourceWindow};
 use super::{
     ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream,
-    CancellationToken, ChangeWarning, DownloadMark, EntryId, EntryStream, FilenamePolicy,
-    OpenPhase, OpenProgress, OpenProgressSink, ProviderMetadataProperties, Publication,
-    ReviewRewrite, RewriteMetadataPreview, SkipReason, StreamLimits, StreamProgress, StreamTotals,
-    StreamedEntry, WorkProgressSink, ZipReplacementMetadata,
+    CancellationToken, ChangeWarning, DownloadMark, EntryId, EntryStream, ExtractionSelection,
+    FilenamePolicy, OpenPhase, OpenProgress, OpenProgressSink, ProviderMetadataProperties,
+    Publication, ReviewRewrite, RewriteMetadataPreview, SkipReason, StreamLimits, StreamProgress,
+    StreamTotals, StreamedEntry, WorkProgressSink, ZipReplacementMetadata,
 };
 
 /// The most a decoder gives its [`Decoded`] at once, so that a cancel is
@@ -63,6 +64,8 @@ pub(in crate::archive) trait MemberFormat:
     const NAME: &'static str;
     /// Whether each file has a checksum, which `decode` compares.
     const CHECKSUMS: bool;
+    /// See [`ArchiveSession::exports_messages`].
+    const MESSAGES: bool = false;
     /// What a decoder keeps from one file to the next of the same pass.
     type State: Default;
 
@@ -72,6 +75,11 @@ pub(in crate::archive) trait MemberFormat:
     /// Why ArcForge does not read this entry, by name. Damage is not one of
     /// the reasons: `decode` reports it.
     fn refusal(&self, id: EntryId) -> Option<&str>;
+    /// Whether the refusal of this entry is damage after all, which a format
+    /// can find while it lists the entries.
+    fn damaged(&self, _id: EntryId) -> bool {
+        false
+    }
     /// Give all of the entry's bytes to `output`, or fail. The size, and the
     /// checksum of a format that has one, are compared here.
     fn decode(
@@ -129,6 +137,20 @@ pub(in crate::archive) trait MemberFormat:
     /// What the source holds that the list does not have.
     fn unlisted(&self) -> Option<String> {
         None
+    }
+    /// See [`ArchiveSession::message_files`].
+    fn message_files(
+        &self,
+        _source: &Arc<dyn ReadSource>,
+        _selection: &ExtractionSelection,
+        _policy: &FilenamePolicy,
+        _cancel: &CancellationToken,
+    ) -> Result<MessageList, ArchiveError> {
+        Err(ArchiveError::Unsupported(NO_STORE.into()))
+    }
+    /// See [`ArchiveSession::has_messages`].
+    fn has_messages(&self, _entry: EntryId) -> bool {
+        false
     }
 }
 
@@ -221,6 +243,16 @@ pub(in crate::archive) struct MemberSession<F> {
 impl<F: MemberFormat> MemberSession<F> {
     fn costs(&self, id: EntryId) -> Result<Costs, ArchiveError> {
         self.format.costs(id).ok_or(ArchiveError::EntryNotFound(id))
+    }
+
+    fn allowed(&self, id: EntryId) -> Result<(), ArchiveError> {
+        match self.format.refusal(id) {
+            None => Ok(()),
+            Some(reason) if self.format.damaged(id) => {
+                Err(ArchiveError::InvalidArchive(reason.to_owned()))
+            }
+            Some(reason) => Err(ArchiveError::Unsupported(reason.to_owned())),
+        }
     }
 
     fn stream_reader(&self, limits: &StreamLimits, cancel: &CancellationToken) -> BudgetReader {
@@ -411,9 +443,7 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
 
     fn check_entry(&self, access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
         self.costs(id)?;
-        if let Some(reason) = self.format.refusal(id) {
-            return Err(ArchiveError::Unsupported(reason.to_owned()));
-        }
+        self.allowed(id)?;
         if access == EntryAccess::Preview && self.format.is_directory(id) {
             return Err(ArchiveError::Unsupported(format!(
                 "Select a regular {} file to preview.",
@@ -515,6 +545,24 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
 
     fn unlisted_part(&self) -> Option<String> {
         self.format.damage().or_else(|| self.format.unlisted())
+    }
+
+    fn message_files(
+        &self,
+        selection: &ExtractionSelection,
+        policy: &FilenamePolicy,
+        cancel: &CancellationToken,
+    ) -> Result<MessageList, ArchiveError> {
+        self.format
+            .message_files(&self.source, selection, policy, cancel)
+    }
+
+    fn exports_messages(&self) -> bool {
+        F::MESSAGES
+    }
+
+    fn has_messages(&self, entry: EntryId) -> bool {
+        self.format.has_messages(entry)
     }
 
     fn reinterpret(
@@ -673,9 +721,7 @@ impl<F: MemberFormat> Members<'_, F> {
         let costs = self.session.costs(id)?;
         let base = self.totals.bytes_written;
         self.allow(costs, self.totals.entries, base)?;
-        if let Some(reason) = self.session.format.refusal(id) {
-            return Err(ArchiveError::Unsupported(reason.to_owned()));
-        }
+        self.session.allowed(id)?;
         let total = self.limits.max_total_bytes.saturating_sub(base);
         let most = if total < self.limits.max_entry_bytes {
             (total, TOTAL_BYTES)

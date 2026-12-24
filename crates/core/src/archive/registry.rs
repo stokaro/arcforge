@@ -667,6 +667,31 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         None
     }
 
+    /// The messages in `selection` as mail files to write (#1043). Only a
+    /// format whose messages are no files themselves has them.
+    fn message_files(
+        &self,
+        _selection: &super::ExtractionSelection,
+        _policy: &FilenamePolicy,
+        _cancel: &CancellationToken,
+    ) -> Result<super::message_export::MessageList, ArchiveError> {
+        Err(ArchiveError::Unsupported(
+            super::message_export::NO_STORE.into(),
+        ))
+    }
+
+    /// Whether the archive is one whose messages [`Self::message_files`]
+    /// takes.
+    fn exports_messages(&self) -> bool {
+        false
+    }
+
+    /// Whether the entry is a message that [`Self::message_files`] takes, or
+    /// a folder with such messages.
+    fn has_messages(&self, _entry: EntryId) -> bool {
+        false
+    }
+
     /// Revalidate this exact source's metadata without requiring payload access.
     /// A listing-only provider can implement this without an extraction stream.
     fn verify_metadata(
@@ -1372,6 +1397,9 @@ impl ProviderRegistry {
             registry
                 .register(super::asar::AsarProvider)
                 .expect("the ASAR descriptor is valid");
+            registry
+                .register(super::outlook::OutlookProvider)
+                .expect("the Outlook descriptor is valid");
         }
         registry
     }

@@ -40,6 +40,7 @@ Names and metadata
 Export
   export listing        Write the listing to a CSV or text file
   export entry          Write one entry of an exact revision
+  export message        Write messages of an Outlook file as EML
   inventory             Write all entries as JSON for another program
 
 Recovery and parts
@@ -514,7 +515,7 @@ Examples
 Run 'afc cleanup --help' for all options.
 
 $ afc export -h
-Write a listing or one verified entry to a new file.
+Write a listing, one verified entry or messages of an Outlook file to new files.
 
 Usage
   afc export <command>
@@ -522,6 +523,7 @@ Usage
 Commands
   listing  Write the listing to a CSV or text file
   entry    Write one entry of an exact revision
+  message  Write messages of an Outlook file as EML
 
 Examples
   afc export listing photos.zip -o photos.csv
@@ -561,6 +563,25 @@ Examples
       --json                      Write one JSON document instead of text.
 
 Run 'afc export entry --help' for all options.
+
+$ afc export message -h
+Write messages of an Outlook PST or OST file as EML files, which mail programs open.
+
+Usage
+  afc export message <archive> [selection] -o <file> [options]
+  afc export message <archive> [selection] --directory <dir> [options]
+
+Examples
+  afc export message mail.pst --entry 7 -o plan.eml
+  afc export message mail.pst --include 'Inbox/**' --directory inbox
+
+  -o, --output <file>    Write the only selected message to this new file.
+      --directory <dir>  Write the messages into this existing folder.
+      --entry <id>       Export a message or a mail folder by ID from list. Repeat to select more.
+      --include <glob>   Select matching paths, e.g. '*.jpg'.
+      --json             Write one JSON document instead of text.
+
+Run 'afc export message --help' for all options.
 
 $ afc inventory -h
 Write a versioned JSON inventory of an archive to standard output.

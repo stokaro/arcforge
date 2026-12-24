@@ -24,9 +24,9 @@ use crate::cli::args::{
     EntryLimits, Inner, MemoryLimit, Names, OpenAs, Password, Save, WorkLimits, ZipLimits,
 };
 use crate::cli::commands::{
-    ChangePassword, Comment, Convert, Delete, Edit, ExportEntry, ExportListing, Extract, Hash,
-    Info, Inventory, List, Mkdir, NamesConvert, NamesExportProfile, NamesPreview, Open, Preview,
-    Rename, Scan, Test, Transfer, Update,
+    ChangePassword, Comment, Convert, Delete, Edit, ExportEntry, ExportListing, ExportMessage,
+    Extract, Hash, Info, Inventory, List, Mkdir, NamesConvert, NamesExportProfile, NamesPreview,
+    Open, Preview, Rename, Scan, Test, Transfer, Update,
 };
 use crate::cli::usage::{Reason, Usage};
 use crate::filter::{Filter, FilterArguments};
@@ -673,6 +673,26 @@ pub(crate) fn export_entry(export: ExportEntry) -> Result<ArchiveOptions, Usage>
     options.entries = vec![export.entry];
     options.view_revision = Some(export.view_revision);
     options.output = Some(export.output);
+    Ok(options)
+}
+
+pub(crate) fn export_message(export: ExportMessage) -> Result<ArchiveOptions, Usage> {
+    let mut options = ArchiveOptions::opening(
+        export.archive,
+        export.open,
+        export.entry_limits,
+        ZipLimits::default(),
+    )?;
+    options.json = export.json.json;
+    options.csv = export.csv.csv;
+    options.set_inner(export.inner)?;
+    options.set_entries(export.entry)?;
+    let list_affected = export.list_affected.list_affected;
+    options.filter = entry_filter(export.filter, list_affected, export.csv.csv)?.finish()?;
+    if export.directory.is_some() {
+        options.extraction.placement = Placement::ExistingDirectory;
+    }
+    options.output = export.output.or(export.directory);
     Ok(options)
 }
 

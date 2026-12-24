@@ -1282,6 +1282,17 @@ pub(super) enum Task {
         filter: String,
         folder: Option<String>,
     },
+    /// Find the messages in the selected entries and folders (#1043).
+    PrepareMessages {
+        document: Arc<PreparedDocument>,
+        selected: BTreeSet<EntryId>,
+        folders: BTreeSet<String>,
+    },
+    ExportMessages {
+        document: Arc<PreparedDocument>,
+        files: Arc<arcforge_core::archive::MessageFiles>,
+        target: super::message_export::Target,
+    },
     ExportListing {
         document: Arc<PreparedDocument>,
         request: ListingRequest,
@@ -1491,6 +1502,7 @@ impl Task {
                 paths.extend(after.iter().flat_map(FollowUp::paths));
             }
             Self::ExportListing { destination, .. } => paths.push(destination),
+            Self::ExportMessages { target, .. } => paths.push(target.path()),
             Self::Open { path, sidecars, .. } => {
                 paths.push(path);
                 paths.extend(sidecars.iter().map(|(_, path)| path.as_path()));
@@ -1525,6 +1537,7 @@ impl Task {
             Self::PlanCleanup { .. }
             | Self::Filenames(_)
             | Self::ListingDetails { .. }
+            | Self::PrepareMessages { .. }
             | Self::OpenNested { .. }
             | Self::Unlock { .. }
             | Self::Reinterpret { .. }
@@ -1611,6 +1624,8 @@ pub(super) enum Completed {
     TransferPrepared(Vec<PathBuf>),
     ListingDetails(Box<super::listing::PreparedListing>),
     ListingExported(ListingReport),
+    MessagesPrepared(Arc<arcforge_core::archive::MessageFiles>),
+    MessagesExported(Box<arcforge_core::archive::MessageExportReport>),
     Document {
         document: Arc<PreparedDocument>,
         rows: Vec<ViewRow>,
@@ -2344,6 +2359,7 @@ impl Worker {
                 | Task::Integrity { .. }
                 | Task::TestFile { .. }
                 | Task::Recovery(_)
+                | Task::ExportMessages { .. }
         ) || matches!(
             &request.task,
             Task::Filenames(task) if task.exclusive()
@@ -2820,6 +2836,33 @@ pub(super) fn execute(
         )
         .map(Box::new)
         .map(Completed::ListingDetails),
+        Task::PrepareMessages {
+            document,
+            selected,
+            folders,
+        } => super::message_export::prepare(
+            document,
+            selected.clone(),
+            folders.clone(),
+            &request.cancel,
+        )
+        .map(Completed::MessagesPrepared),
+        Task::ExportMessages {
+            document,
+            files,
+            target,
+        } => {
+            // What was written stays, however late a cancel arrives.
+            return super::message_export::write(
+                document,
+                files,
+                target,
+                &request.cancel,
+                progress,
+            )
+            .map(Box::new)
+            .map(Completed::MessagesExported);
+        }
         Task::ExportListing {
             document,
             request: listing,

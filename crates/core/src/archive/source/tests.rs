@@ -45,6 +45,8 @@ mod mac_files;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod mail;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
+mod outlook;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 mod stuffit;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod udif;

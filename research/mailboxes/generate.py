@@ -6,6 +6,11 @@
     python3 generate.py large OUT.pst MESSAGES SIZE  one store with many
                                                      messages and one
                                                      attachment of SIZE bytes
+    python3 generate.py tests OUT                    the fixtures of ArcForge
+                                                     itself, tests/fixtures/
+                                                     outlook
+    python3 generate.py thebat OUT                   the message base in
+                                                     tests/fixtures/thebat
 
 PST structures follow [MS-PST]; section numbers are in the comments. The
 4 KiB-page OST layout is not in [MS-PST]; it follows the facts listed in
@@ -14,6 +19,7 @@ the density list and the search structures are not written, and the header
 says so (fAMapValid = 0).
 """
 
+import base64
 import hashlib
 import json
 import pathlib
@@ -241,12 +247,15 @@ class Heap:
             return 0
         need = len(data) + 2
         page = self.pages[-1]
-        if self.used + need + 8 > self.w.l.max_data or len(page) == 2047:
+        # 2.3.1.1: 11 bits for the item and 16 for the page. The 4 KiB layout
+        # is not in [MS-PST]; libpff documents 14 and 13 bits for it.
+        bits = 14 if self.w.l.big else 11
+        if self.used + need + 8 > self.w.l.max_data or len(page) == (1 << bits) - 1:
             self.pages.append([])
             page, self.used = self.pages[-1], 66
         page.append(data)
         self.used += need
-        return len(page) << 5 | (len(self.pages) - 1) << 16
+        return len(page) << 5 | (len(self.pages) - 1) << 5 + bits
 
     def blocks(self, root):
         for n, page in enumerate(self.pages):
@@ -433,17 +442,17 @@ def lzfu(text):
     tokens, i = [], 0
     while i < len(text):
         for size in range(min(17, len(text) - i), 1, -1):
-            at = ring.find(text[i : i + size])
+            # A reference to the next place in the dictionary is the end.
+            at = ring.find(text[i : i + size], max(0, len(ring) - 4095))
             if at >= 0:
-                tokens.append((True, struct.pack(">H", at << 4 | size - 2)))
+                tokens.append((True, struct.pack(">H", at % 4096 << 4 | size - 2)))
                 break
         else:
             size = 1
             tokens.append((False, text[i : i + 1]))
         ring += text[i : i + size]
         i += size
-    assert len(ring) < 4096, "this writer does not wrap the dictionary"
-    tokens.append((True, struct.pack(">H", len(ring) << 4)))
+    tokens.append((True, struct.pack(">H", len(ring) % 4096 << 4)))
     body = b""
     for i in range(0, len(tokens), 8):
         run = tokens[i : i + 8]
@@ -452,10 +461,24 @@ def lzfu(text):
     return struct.pack("<II4sI", len(body) + 12, len(text), b"LZFu", crc(body)) + body
 
 
+def stored_rtf(text):
+    """[MS-OXRTFCP] 2.1.3.1: RTF that is only stored."""
+    return struct.pack("<II4sI", len(text) + 12, len(text), b"MELA", 0) + text
+
+
 class Store:
     def __init__(self, writer, password=None):
         self.w, self.password = writer, password
-        self.counts = {2: 0x400, 4: 0x10000, 5: 0x400}
+        self.counts, self.roles = {2: 0x400, 4: 0x10000, 5: 0x400}, {}
+        # 2.4.7: the named properties as (set, number). PidLidBusyStatus is in
+        # every store, because libpff does not open one without any name.
+        self.names = [(0x00062002, 0x8205)]
+
+    def named(self, name):
+        """The property ID that the store gives to a named property."""
+        if name not in self.names:
+            self.names.append(name)
+        return 0x8000 + self.names.index(name)
 
     def nid(self, kind):
         self.counts[kind] += 1
@@ -465,7 +488,8 @@ class Store:
         """The nodes of a message: (data bid, subnode bid)."""
         w, node = self.w, Node(self.w, 0xBC)
         node.subs[0x692] = table(
-            w, RECIPIENTS, [(i, {0x0C15: 1, 0x3001: n, 0x3002: "SMTP", 0x3003: a}) for i, (n, a) in enumerate(m.get("to", []))]
+            w, RECIPIENTS, [(i, {0x0C15: (*kind, 1)[0], 0x3001: n, 0x3002: "SMTP", 0x3003: a})
+                            for i, (n, a, *kind) in enumerate(m.get("to", []))]
         )
         rows = []
         for a in m.get("attachments", []):
@@ -477,12 +501,18 @@ class Store:
                 inner = self.nid(4)
                 sub.subs[inner] = self.message(a["message"], True)
                 props[0x3705], props[0x3701] = (INT, 5), (OBJ, (inner, 1))
+            elif "ole" in a:
+                inner = self.nid(4)
+                sub.subs[inner] = (w.tree([a["ole"]]), 0)
+                props[0x3705], props[0x3701] = (INT, 6), (OBJ, (inner, len(a["ole"])))
             elif "chunks" in a:
                 props[0x3701] = ("node", a["chunks"](w.l.max_data))
             elif "data" in a:
                 props[0x3701] = (BIN, a["data"])
-            else:
+            elif "path" in a:
                 props[0x370D] = (STR, a["path"])
+            for pid, value in a.get("props", {}).items():
+                props[pid] = value
             node.subs[nid] = properties(sub, props)
             rows.append((nid, {0x0E20: size, 0x3704: a["name"], 0x3705: props[0x3705][1], 0x370B: -1}))
         if rows:
@@ -497,11 +527,14 @@ class Store:
         }  # fmt: skip
         for key, pid, kind in (("headers", 0x7D, STR), ("text", 0x1000, STR), ("rtf", 0x1009, BIN), ("html", 0x1013, BIN)):
             if key in m:
-                props[pid] = (kind, lzfu(m[key]) if key == "rtf" else m[key])
-        return properties(node, props)
+                props[pid] = (kind, m.get("pack", lzfu)(m[key]) if key == "rtf" else m[key])
+        for pid, value in m.get("props", {}).items():
+            props[self.named(pid) if isinstance(pid, tuple) else pid] = value
+        return properties(node, {pid: value for pid, value in props.items() if value})
 
     def folder(self, f, nid, parent):
         w = self.w
+        self.roles[f.get("role")] = nid
         ids = [self.nid(2) for _ in f.get("folders", [])]
         rows = [self.folder(sub, n, nid) for n, sub in zip(ids, f.get("folders", []))]
         messages = []
@@ -522,21 +555,29 @@ class Store:
     def write(self, tree):
         w = self.w
         self.folder({"name": "", "folders": tree}, 0x122, 0x122)
-        ids = {f["role"]: 0x400 + 1 + n for n, f in enumerate(tree)}
         props = {
             0x0FF9: (BIN, RECORD_KEY), 0x3001: (STR, "Synthetic store"),
-            0x35DF: (INT, 0x89), 0x35E0: (BIN, entry_id(ids["top"] << 5 | 2)),
-            0x35E3: (BIN, entry_id(ids["deleted"] << 5 | 2)), 0x35E7: (BIN, entry_id(ids["finder"] << 5 | 2)),
         }  # fmt: skip
+        if "top" in self.roles:
+            props |= {
+                0x35DF: (INT, 0x89), 0x35E0: (BIN, entry_id(self.roles["top"])),
+                0x35E3: (BIN, entry_id(self.roles["deleted"])), 0x35E7: (BIN, entry_id(self.roles["finder"])),
+            }  # fmt: skip
         if self.password:
             props[0x67FF] = (INT, struct.unpack("<i", struct.pack("<I", crc(self.password)))[0])
         w.node(0x21, *properties(Node(w, 0xBC), props))
-        # 2.4.7: a name-to-id map with one numeric name, PidLidBusyStatus of
-        # PSETID_Appointment. libpff does not open a store without any name.
-        guid = bytes.fromhex("0220060000000000c000000000000046")
-        name = struct.pack("<IHH", 0x8205, 3 << 1, 0)
-        bucket = 0x1000 + (0x8205 ^ 3 << 1) % 251
-        names = {1: (INT, 251), 2: (BIN, guid), 3: (BIN, name), 4: (BIN, b""), bucket: (BIN, name)}
+        # 2.4.7: the name-to-id map. Sets are numbered from 3.
+        sets = list(dict.fromkeys(name[0] for name in self.names))
+        guids = b"".join(struct.pack("<I", one) + bytes.fromhex("00000000c000000000000046") for one in sets)
+        entries, buckets = b"", {}
+        for index, (one, number) in enumerate(self.names):
+            guid = sets.index(one) + 3 << 1
+            entry = struct.pack("<IHH", number, guid, index)
+            entries += entry
+            bucket = 0x1000 + (number ^ guid) % 251
+            buckets[bucket] = buckets.get(bucket, b"") + entry
+        names = {1: (INT, 251), 2: (BIN, guids), 3: (BIN, entries), 4: (BIN, b"")}
+        names |= {bucket: (BIN, data) for bucket, data in buckets.items()}
         w.node(0x61, *properties(Node(w, 0xBC), names))
         w.finish()
 
@@ -584,12 +625,245 @@ def content():
     return top
 
 
-def roots(top):
+def headers(subject):
+    """The headers of a received message."""
+    word = subject if subject.isascii() else f"=?utf-8?B?{base64.b64encode(subject.encode()).decode()}?="
+    return HEADERS.replace("Subject: Plan", f"Subject: {word}")
+
+
+def received():
+    """Mail that was received, for a comparison with other readers."""
+    files = [dict(a, props={0x370E: (STR, "image/png")} if a["name"].lower().endswith("png") else {})
+             for a in content()[0]["messages"][1]["attachments"]]
+    files[1]["props"][0x3712] = (STR, "image-1@example.com")
+    inner = {"subject": "Plan", "headers": HEADERS, "text": "Attached message.\r\n", "to": PEOPLE,
+             "attachments": [{"name": "inner.txt", "data": b"inner attachment\r\n"}]}
+    inbox = content()[0]["messages"][:1] + [
+        {"subject": "\x01\x05RE: Plan 1/2", "to": PEOPLE, "headers": headers("RE: Plan 1/2"), "text": "See the files.\r\n",
+         "html": "<html><body><p>See the files, Привет.</p></body></html>\r\n".encode(), "attachments": files},
+        {"subject": "Отчёт", "to": PEOPLE, "headers": headers("Отчёт"), "text": "Long line. " * 1000,
+         "attachments": [{"name": "данные.txt", "data": "Данные\r\n".encode()}, {"name": "Plan", "message": inner}]},
+    ]  # fmt: skip
+    folders = [
+        {"name": "Входящие", "messages": inbox},
+        {"name": "Q1/Q2", "folders": [{"name": "Empty"}]},
+        {"name": "Notes", "messages": [{"subject": "", "headers": headers(""), "text": "No subject.\r\n"}]},
+        {"name": "notes"},
+    ]
+    return folders, [{"subject": "Old", "headers": headers("Old"), "text": "Deleted.\r\n"}]
+
+
+def items():
+    """What a store has besides received mail."""
+    contacts, calendar = 0x00062004, 0x00062002
+    nobody = {pid: None for pid in (0x0C1A, 0x0C1E, 0x0C1F, 0x0039, 0x0E06)}
+    contact = {
+        "subject": "Reader Example",
+        "props": nobody | {
+            0x001A: (STR, "IPM.Contact"), 0x3001: (STR, "Reader Example"), 0x3A06: (STR, "Reader"),
+            0x3A11: (STR, "Example"), 0x3A16: (STR, "Example, Inc."), 0x3A08: (STR, "+1 555 0100"),
+            0x3A15: (STR, "1 Main Street\r\nExampleville"), (contacts, 0x8083): (STR, "reader@example.com"),
+        },
+    }  # fmt: skip
+    meeting = {
+        "subject": "Review", "text": "Agenda.\r\n", "to": PEOPLE,
+        "props": {
+            0x001A: (STR, "IPM.Appointment"), (calendar, 0x820D): (TIME_T, TIME), (calendar, 0x820E): (TIME_T, TIME + 36_000_000_000),
+            (calendar, 0x8208): (STR, "Room 1"), (calendar, 0x8215): (BOOL, 0),
+        },
+    }  # fmt: skip
+    people = PEOPLE + [("Second Reader", "second@example.com", 2), ("Third Reader", "third@example.com", 3)]
+    sent = {
+        "subject": "Sent", "text": "With other files.\r\n", "to": people,
+        "attachments": [
+            {"name": "linked.doc", "method": 4, "path": r"\\server\share\linked.doc"},
+            {"name": "drawing", "ole": bytes.fromhex("d0cf11e0a1b11ae1") + noise("ole", 504)},
+            {"name": "nothing.txt", "method": 0},
+        ],
+    }  # fmt: skip
+    return [
+        {"name": "Sent Items", "messages": [sent]},
+        {"name": "Contacts", "messages": [contact]},
+        {"name": "Calendar", "messages": [meeting]},
+    ], []
+
+
+# What [MS-OXRTFEX] describes: parts of the HTML in groups, text in the code page
+# of its font, and in \\htmlrtf what only the RTF has.
+HTML_IN_RTF = rb"""{\rtf1\ansi\ansicpg1251\fromhtml1 \fbidi \deff0{\fonttbl
+{\f0\fswiss\fcharset0 Arial;}
+{\f1\fswiss\fcharset204 Arial;}
+{\f2\fnil\fcharset128 MS Gothic;}}
+{\colortbl\red0\green0\blue0;\red0\green0\blue255;}
+{\*\generator Synthetic;}
+\uc1\pard\plain\deftab360 \f0\fs24
+{\*\htmltag19 <html>}
+{\*\htmltag34 <head>}
+{\*\htmltag241 <style>p \{margin:0\}\par
+/* \'cf\'eb\'e0\'ed */</style>}
+{\*\htmltag41 </head>}
+{\*\htmltag50 <body>}
+{\*\htmltag64 <p>}\htmlrtf {\htmlrtf0 \f1 \'cf\'f0\'e8\'e2\'e5\'f2{\*\htmltag84 &nbsp;}\htmlrtf \'a0\htmlrtf0
+{\*\mhtmltag84 <a href="cid:rewritten">}{\*\htmltag84 <a href="https://example.com/?a=1&amp;b=\\">}\htmlrtf {\field{\*\fldinst{HYPERLINK "https://example.com/"}}{\fldrslt\cf1\ul \htmlrtf0 link\htmlrtf }}\htmlrtf0 {\*\htmltag92 </a>}
+\f2 \'93\'fa\'96\'7b\f0  caf\'e9 \u8364 ?\u-10179 ?\u-8704 ?{\uc2\u8212 --}\ldblquote x\rdblquote\tab
+\htmlrtf\par}\htmlrtf0
+{\*\htmltag72 </p>}\par
+{\*\htmltag58 </body>}
+{\*\htmltag27 </html>}}"""
+HTML = (
+    "<html><head><style>p {margin:0}\r\n/* План */</style></head><body><p>Привет&nbsp;"
+    '<a href="https://example.com/?a=1&amp;b=\\">link</a>日本 café €\U0001f600—“x”\t</p>\r\n</body></html>'
+)
+TEXT_IN_RTF = rb"""{\rtf1\ansi\ansicpg1251\fromtext \fbidi \deff0{\fonttbl
+{\f0\fswiss\fcharset0 Arial;}{\f1\fswiss\fcharset204 Arial;}}
+{\colortbl\red0\green0\blue0;}
+\uc1\pard\plain\deftab360 \f1\fs20 \'cf\'e5\'f0\'e2\'e0\'ff \{\u1105 ?\}\par
+\f0 a \\ b\line
+}"""
+TEXT = "Первая {ё}\r\na \\ b\r\n"
+
+
+def rich():
+    """Messages whose text is in their RTF."""
+    page = "<p>Own page</p>\r\n".encode()
+    return [
+        {"name": "Rich", "messages": [
+            {"subject": "Only RTF", "headers": headers("Only RTF"), "rtf": RTF},
+            {"subject": "HTML inside", "headers": headers("HTML inside"), "rtf": HTML_IN_RTF, "text": "Its text.\r\n"},
+            {"subject": "Text inside", "headers": headers("Text inside"), "rtf": TEXT_IN_RTF},
+            {"subject": "Both", "headers": headers("Both"), "rtf": HTML_IN_RTF, "html": page},
+            {"subject": "Stored", "headers": headers("Stored"), "rtf": RTF, "pack": stored_rtf},
+            {"subject": "Long", "headers": headers("Long"), "rtf": RTF[:-1] + rb"Again and again.\par " * 3000 + b"}"},
+        ]},
+    ], []  # fmt: skip
+
+
+# Made with OpenSSL 3.5 and a key that was thrown away. The signature is for the
+# text in `signed`, so `openssl cms -verify -noverify` can check an exported file.
+SIGNATURE = (
+    "MIIC6gYJKoZIhvcNAQcCoIIC2zCCAtcCAQExDTALBglghkgBZQMEAgEwCwYJKoZIhvcNAQcBoIIBqTCCAaUwggFMoAMCAQICFFFEqlZuCjdPCW0R"
+    "0q413hxZVAdTMAoGCCqGSM49BAMCMBkxFzAVBgNVBAMMDlNlbmRlciBFeGFtcGxlMB4XDTI2MTIyNDE3MTQyMloXDTM2MTIyMTE3MTQyMlowGTEX"
+    "MBUGA1UEAwwOU2VuZGVyIEV4YW1wbGUwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQEZZCA00Iiy6M4OAzk/IulHU0TtnosCGrWJq/QcjPTl2B3"
+    "SB8Ljlt/hB3Y/7l4n5SbqBbqspMle034kLiEye+Do3IwcDAdBgNVHQ4EFgQUElNKx+SKKrcRzLN1bBkEJDnrkx0wHwYDVR0jBBgwFoAUElNKx+SK"
+    "KrcRzLN1bBkEJDnrkx0wDwYDVR0TAQH/BAUwAwEB/zAdBgNVHREEFjAUgRJzZW5kZXJAZXhhbXBsZS5jb20wCgYIKoZIzj0EAwIDRwAwRAIge48L"
+    "nxqrvfuGoXKegpypgVRcAFobnBD6Qm9zfaSQf+4CIH7Ih5TbpUeKL4jR+gmTuD+M0QPS+B495Fltf/5Em09wMYIBBzCCAQMCAQEwMTAZMRcwFQYD"
+    "VQQDDA5TZW5kZXIgRXhhbXBsZQIUUUSqVm4KN08JbRHSrjXeHFlUB1MwCwYJYIZIAWUDBAIBoGkwGAYJKoZIhvcNAQkDMQsGCSqGSIb3DQEHATAc"
+    "BgkqhkiG9w0BCQUxDxcNMjYxMjI0MTcxNDIyWjAvBgkqhkiG9w0BCQQxIgQgN5C2aw5lpLkbVjCWEhvlnjME3x0WdXkBHnLlSnqZ82IwCgYIKoZI"
+    "zj0EAwIERzBFAiEAth7ygf7FGillN8/+Mv4pt7PZh4xQZ3jB1ie1MpQtEq8CIARTIyei0B42o2OdB9bLmY1BNzJml7ETiknlmlBgQ7JQ"
+)
+ENCRYPTED = (
+    "MIIBWwYJKoZIhvcNAQcDoIIBTDCCAUgCAQIxgdShgdECAQOgUaFPMAkGByqGSM49AgEDQgAECQ01qa3/geHRClL55HsMaGUuCFjqk/eUjgIfYF8g"
+    "k6aAXNHK16Q3tQiFxvU3Z/TNY2VxJfceMz2cpyU6osZI5TAYBgkrgQUQhkg/AAIwCwYJYIZIAWUDBAEtMF8wXTAxMBkxFzAVBgNVBAMMDlNlbmRl"
+    "ciBFeGFtcGxlAhRRRKpWbgo3TwltEdKuNd4cWVQHUwQoHXU/rfgN2aI7DZYsXn/sT4Ark1OoXEsvwehqcmWe4PbNDJfvW+kvoDBsBgkqhkiG9w0B"
+    "BwEwHQYJYIZIAWUDBAEqBBDB3UYwVU49Xe42Dm/nGu0agEA/VdCHJnLIBp5pIsPOGRgX1hWjfy28SXoWVSskG9ZcCl6kQ6PMLn/0JU5uNB03+i8T"
+    "eXR6mXD3J2mmhfyLwJGo"
+)
+
+
+def signed():
+    """[MS-OXOSMIME] 2.1.3.1: a signed message is one attachment with all of this."""
+    mark = "----661D19ADE08EDF37092C4B65C4D2EBA1"
+    lines = [SIGNATURE[n : n + 64] for n in range(0, len(SIGNATURE), 64)]
+    return "\r\n".join([
+        f'Content-Type: multipart/signed; protocol="application/pkcs7-signature"; micalg="sha-256"; boundary="{mark}"', "",
+        "This is an S/MIME signed message", "", f"--{mark}",
+        "Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: 8bit", "", "Signed text, Привет.", "", f"--{mark}",
+        'Content-Type: application/pkcs7-signature; name="smime.p7s"', "Content-Transfer-Encoding: base64",
+        'Content-Disposition: attachment; filename="smime.p7s"', "", *lines, "", f"--{mark}--", "", "",
+    ]).encode()  # fmt: skip
+
+
+# Headers that end early, or add a part, when a program writes them as they are.
+HOSTILE = (
+    "Microsoft Mail Internet Headers Version 2.0\r\n"
+    "Received: from mx.example.net by mail.example.com;\r\n\tWed, 17 Jan 2024 08:00:00 +0000\r\n"
+    "From: Отправитель <sender@example.com>\r\nX-Long: " + "word " * 600 + "\r\n"
+    "--=_ArcForge_1_\r\nX-ArcForge-Note: As it was received\r\n"
+    "Subject: Headers\r\n\r\nTo: Reader Example <reader@example.com>\r\n"
+    'Content-Type: multipart/mixed;\r\n\tboundary="original"\r\nContent-Transfer-Encoding: base64\r\n'
+    "MIME-Version: 1.0\r\nno field\r\nX-Last: yes\r\n"
+    "\r\n--original\r\nContent-Type: text/html\r\nX-Of-A-Part: yes\r\n\r\n"
+)
+
+
+def exported():
+    """What is hard to write as a mail file."""
+    page = (
+        '<html><body><p>Page, Привет.</p><img src="cid:image-1@example.com"><img src=cid:image%2D2@example.com>'
+        "</body></html>\r\n"
+    ).encode()
+    pictures = [
+        {"name": f"image{n}.png", "data": noise(f"image {n}", 5000 if n == 2 else 200),
+         "props": {0x370E: (STR, "image/png"), 0x3712: (STR, f"image-{n}@example.com")}}
+        for n in (1, 2, 3)
+    ]  # fmt: skip
+    trap = {"name": 'say "hi"\r\nX-Injected: yes', "data": b"trap\r\n",
+            "props": {0x370E: (STR, "text/plain\r\nX-Injected: yes")}}  # fmt: skip
+    mail = {"name": "letter.eml", "data": b"Subject: Letter\r\n\r\nIts text.\r\n",
+            "props": {0x370E: (STR, "message/rfc822")}}  # fmt: skip
+    secured = lambda subject, kind, *files: {
+        "subject": subject, "to": PEOPLE, "headers": headers(subject), "attachments": list(files),
+        "props": {0x001A: (STR, "IPM.Note.SMIME" + kind)},
+    }  # fmt: skip
+    smime = lambda data, kind: {"name": "smime.p7m", "data": data, "props": {0x370E: (STR, kind)}}
+    entity = smime(signed(), "multipart/signed")
+    cms = smime(base64.b64decode(ENCRYPTED), "application/pkcs7-mime")
+    inner = secured("Signed inside", ".MultipartSigned", entity)
+    # An address of Exchange is no Internet address.
+    inside = {0x0C1E: (STR, "EX"), 0x0C1F: (STR, "/o=Example/cn=Recipients/cn=sender")}
+    inbox = [
+        {"subject": "Bcc", "headers": headers("Bcc"), "text": "To someone else too.\r\n",
+         "to": PEOPLE + [("Third Reader", "third@example.com", 3), ("Четвёртый", "fourth@example.com", 3)]},
+        {"subject": "Headers", "headers": HOSTILE, "text": "Text.\r\n", "to": PEOPLE},
+        {"subject": "Page", "headers": headers("Page"), "text": "Page.\r\n", "html": page, "to": PEOPLE,
+         "attachments": [*pictures, trap, mail]},
+        {"subject": "Exchange", "text": "No headers.\r\n", "props": inside, "to": [("Reader Example", "/o=Example/cn=reader")]},
+        {"subject": "Отчёт за год " * 12, "text": ".\r\n.\r\nFrom here on.\r\n", "to": PEOPLE * 60},
+        {"subject": "Attached", "headers": headers("Attached"), "text": "See the messages.\r\n", "to": PEOPLE,
+         "attachments": [
+             {"name": "Headers", "message": {"subject": "Headers", "headers": HOSTILE, "text": "Text.\r\n",
+                                             "attachments": [{"name": "Old", "message": received()[1][0]}]}},
+             {"name": "Signed inside", "message": inner},
+         ]},
+    ]  # fmt: skip
+    versioned = smime(b"MIME-Version: 1.0\r\n" + signed(), "multipart/signed")
+    return [
+        {"name": "Inbox", "messages": inbox, "folders": [{"name": "Secured", "messages": [
+            secured("Signed", ".MultipartSigned", entity),
+            secured("Encrypted", "", cms),
+            secured("With a version", ".MultipartSigned", versioned),
+            secured("Two files", "", cms, trap),
+        ]}]},
+    ], []  # fmt: skip
+
+
+def roots(top, deleted=()):
     """The folders under the root folder, in node order: see Store.write."""
     return [
         {"name": "Top of Outlook data file", "role": "top", "folders": top},
-        {"name": "Deleted Items", "role": "deleted"},
+        {"name": "Deleted Items", "role": "deleted", "messages": list(deleted)},
         {"name": "Search Root", "role": "finder"},
+    ]
+
+
+def mailbox(large_pages):
+    """The folders of an offline copy, as Outlook has them. No property names
+    the top one, and it is below the mailbox."""
+    folders, deleted = received()
+    if large_pages:
+        # More items than 11 bits count, and more bytes than one block has room
+        # for: the text is a late item, and the tree with the properties is in
+        # the next block. The attachment has two blocks.
+        many = {0x0100 + n: (BIN, struct.pack("<H", n)) for n in range(2100)}
+        many |= {0x4000 + n: (BIN, bytes(3500)) for n in range(20)}
+        folders[2]["messages"].append(
+            {"subject": "Many", "headers": headers("Many"), "text": "Many properties.\r\n", "props": many,
+             "attachments": [{"name": "long.bin", "data": bytes(range(256)) * 300}]}
+        )  # fmt: skip
+    folders.append({"name": "Deleted Items", "messages": deleted})
+    return [
+        {"name": "Root - Public", "folders": [{"name": "IPM_SUBTREE"}]},
+        {"name": "Root - Mailbox", "folders": [{"name": "Common Views"}, {"name": "IPM_SUBTREE", "folders": folders}]},
     ]
 
 
@@ -626,10 +900,20 @@ MAILS = [
 ]  # fmt: skip
 
 
-def tbb():
+# What ArcForge's tests read besides: colors, priorities, a subject with a
+# slash, and a message whose attachment is not in it.
+MORE_MAILS = [
+    (0x42, b"From: Sender Example <sender@example.com>\r\nSubject: Meeting 24/12\r\n\r\nFlagged and high.\r\n", 3, 5),
+    (0x10, b"From: sender@example.com\r\nSubject: Plan\r\nDate: Thu, 18 Jan 2024 09:30:00 +0200\r\n\r\nIts file is kept elsewhere.\r\n",
+     0, 0x100000000 - 5),
+]  # fmt: skip
+
+
+def tbb(mails=MAILS):
     out = struct.pack("<II", 0x19790620, 3080).ljust(3080, b"\0")
-    for n, (flags, mail) in enumerate(MAILS):
-        out += struct.pack("<12I", 0x19700921, 48, 0, 1705478400 + n, n + 1, flags, 0, 0, 0, len(mail), 0, 0)
+    for n, (flags, mail, *more) in enumerate(mails):
+        color, priority = more or (0, 0)
+        out += struct.pack("<12I", 0x19700921, 48, 0, 1705478400 + n, n + 1, flags, 0, color, priority, len(mail), 0, 0)
         out += mail
     return out
 
@@ -637,10 +921,29 @@ def tbb():
 # --------------------------------------------------------------------- main
 
 
-def build(path, layout, crypt, password=None, top=None):
+def build(path, layout, crypt, password=None, top=None, deleted=()):
+    write(path, layout, crypt, password, roots(top or content(), deleted))
+
+
+def write(path, layout, crypt, password, tree):
     with open(path, "wb") as f:
-        writer = Writer(f, LAYOUTS[layout], CRYPT[crypt])
-        Store(writer, password).write(roots(top or content()))
+        Store(Writer(f, LAYOUTS[layout], CRYPT[crypt]), password).write(tree)
+
+
+def tests(out):
+    """The fixtures of ArcForge's own tests."""
+    out.mkdir(parents=True, exist_ok=True)
+    for name, layout, crypt in (
+        ("unicode-permute.pst", "pst-unicode", "permute"),
+        ("unicode-cyclic.pst", "pst-unicode", "cyclic"),
+        ("ansi-permute.pst", "pst-ansi", "permute"),
+    ):
+        build(out / name, layout, crypt, None, *received())
+    build(out / "items.pst", "pst-unicode", "none", b"password", *items())
+    build(out / "rich.pst", "pst-unicode", "none", None, *rich())
+    build(out / "export.pst", "pst-unicode", "none", None, *exported())
+    write(out / "unicode-permute.ost", "ost-unicode", "permute", None, mailbox(False))
+    write(out / "large-pages.ost", "ost-4k", "none", None, mailbox(True))
 
 
 def manifest(path, rows):
@@ -670,6 +973,10 @@ def large(path, messages, size):
 def main(args):
     if args[0] == "large":
         return large(args[1], int(args[2]), int(args[3]))
+    if args[0] == "tests":
+        return tests(pathlib.Path(args[1]))
+    if args[0] == "thebat":
+        return pathlib.Path(args[1], "messages.tbb").write_bytes(tbb(MAILS + MORE_MAILS))
     everything = args[0] == "all"
     out = pathlib.Path(args[1] if len(args) > 1 else HERE / "fixtures")
     out.mkdir(parents=True, exist_ok=True)
