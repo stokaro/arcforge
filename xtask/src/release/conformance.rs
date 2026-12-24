@@ -93,7 +93,9 @@ pub(crate) struct Reference {
     /// Also listed and tested, but not written by the regular-file extraction case.
     unextracted: BTreeMap<String, &'static str>,
     pub check: Check,
-    /// Streams do not record their size; the listing shows none.
+    /// Whether the listing gives the size of every file. Streams do not record
+    /// it, and neither does an InstallShield program for its zlib streams. A
+    /// size that is listed has to be right in any case.
     pub sizes_listed: bool,
     /// A format the reference data cannot identify on its own.
     explicit: bool,
@@ -1114,7 +1116,7 @@ fn manifest_reference(fixture: &Value, source: &str, bytes: Vec<u8>) -> Result<R
         tree,
         unextracted,
         check,
-        sizes_listed: true,
+        sizes_listed: format != "installshield-setup",
         explicit: false,
     })
 }
@@ -1725,7 +1727,8 @@ fn check_listing(
         if entry["kind"] != kind {
             return Err(format!("{name}: listed kind {}, expected {kind}", entry["kind"]).into());
         }
-        if let Some(expected_size) = expected_size.filter(|_| sizes) {
+        let known = sizes || !entry["container"]["size"].is_null();
+        if let Some(expected_size) = expected_size.filter(|_| known) {
             let listed_size = if entry["link"]["type"] == "hard_link" {
                 // A hard-link header records no payload of its own.
                 entry["link"]["source"]
@@ -2572,5 +2575,27 @@ mod selection_tests {
         let mut expected = tree.clone();
         expected.remove("Links");
         assert_eq!(without_link_folders(&tree, &unextracted), expected);
+    }
+
+    /// Only a format that does not record sizes can list a file without one,
+    /// and a size that it lists has to be right.
+    #[test]
+    fn a_listed_size_is_right_or_not_recorded() {
+        let tree = Tree::from([("a.txt".to_owned(), Member::file(b"twelve bytes"))]);
+        let check = |size: Option<u64>, sizes_listed| {
+            let listing = serde_json::json!({"kind": "list", "data": {"entries": [{
+                "id": 0,
+                "kind": "file",
+                "name": {"display": "a.txt"},
+                "size": size.unwrap_or(0),
+                "container": {"size": size},
+            }]}});
+            check_listing(&listing, &tree, &BTreeMap::new(), sizes_listed).is_ok()
+        };
+        for sizes_listed in [true, false] {
+            assert!(check(Some(12), sizes_listed));
+            assert!(!check(Some(11), sizes_listed));
+            assert_eq!(check(None, sizes_listed), !sizes_listed);
+        }
     }
 }
