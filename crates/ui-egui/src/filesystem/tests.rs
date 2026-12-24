@@ -179,6 +179,33 @@ fn lists_supported_archives_and_compressed_streams() {
     assert_eq!(listing.supported_archive_count(), Some(6));
 }
 
+/// Packages and comics are archives under names of their own (#1053).
+#[test]
+fn lists_packages_and_comics_and_no_documents() {
+    let directory = TemporaryDirectory::new();
+    let packages = [
+        "app.apk", "app.apkm", "app.apks", "app.ipa", "app.xapk", "book.cbz", "lib.aar", "tool.JAR",
+    ];
+    let others = ["book.epub", "main.obb", "report.docx", "sheet.xlsx"];
+    for name in packages.iter().chain(&others) {
+        fs::write(directory.0.join(name), b"extension candidate").unwrap();
+    }
+    let show = Show {
+        not_archives: Arc::new(arcforge_core::settings::Settings::default().not_archives()),
+        ..Show::default()
+    };
+    let listing = scan_directory(
+        &directory.0,
+        7,
+        ScanLimits::default(),
+        show,
+        &AtomicBool::new(false),
+        &AtomicBool::new(false),
+        || fs::read_dir(&directory.0),
+    );
+    assert_eq!(labels(&listing), packages);
+}
+
 #[test]
 fn ordinary_files_do_not_use_the_files_sidebar_budget() {
     let directory = TemporaryDirectory::new();

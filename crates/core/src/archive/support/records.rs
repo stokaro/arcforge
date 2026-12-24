@@ -6,7 +6,7 @@
 use super::{
     CodecRecord, Dependency, Distribution, Evidence, FeatureRecord, FormatRecord, OperationRecord,
     PreviewHostRecord, PreviewHostSource, ProviderRecord, ProviderRoute, SupportFeature as F,
-    SupportOperation as O, SupportStatus as S,
+    SupportOperation as O, SupportStatus as S, ZIP_PACKAGES,
 };
 use crate::archive::arc::PROVIDER as ARC_PROVIDER;
 use crate::archive::arj::PROVIDER as ARJ_PROVIDER;
@@ -2983,9 +2983,11 @@ pub const RECORDS: &[FormatRecord] = &[
         matrix_row: MATRIX_ROWS[0],
         further_matrix_rows: &[MATRIX_ROWS[1], MATRIX_ROWS[2]],
         // Packages that are ZIP files. They open by their content with this
-        // provider; no extension of theirs is claimed.
+        // provider; no extension of theirs is claimed. See `PACKAGES` and
+        // `SHARED_EXTENSIONS`.
         aliases: &[
-            "z01", "jar", "war", "ear", "epub", "apk", "docx", "xlsx", "pptx", "cbz",
+            "z01", "jar", "war", "ear", "epub", "apk", "aab", "xapk", "apks", "apkm", "ipa",
+            "docx", "xlsx", "pptx", "cbz",
         ],
         extensions: &["zip"],
         provider: Some("zip-rs"),
@@ -6836,11 +6838,17 @@ const fn writes(note: &'static str) -> OperationRecord {
     offered(O::Create, S::Partial, STREAM_PROVIDER, note)
 }
 
-/// Extensions of game archives and of ARC by format. Other programs use most of them
-/// too, so ArcForge does not register them with the system: Finder, File
-/// Explorer and Linux file managers do not offer it for them. Its own Files
-/// list shows such files, and what they hold decides whether they open.
+/// Extensions of packages, comics, game archives and ARC by format. Other
+/// programs use most of them too, so ArcForge does not register them with the
+/// system: Finder, File Explorer and Linux file managers do not offer it for
+/// them. Its own Files list shows such files, and what they hold decides
+/// whether they open. An OBB file of an Android game can hold anything, so
+/// `.obb` is not here.
 pub(super) const SHARED_EXTENSIONS: &[(&str, &[&str])] = &[
+    ("zip", ZIP_PACKAGES),
+    ("rar", &["cbr"]),
+    ("7z", &["cb7"]),
+    ("tar-ustar", &["cbt"]),
     ("arc", &["arc", "ark"]),
     ("vpk", &["vpk"]),
     ("bsp", &["bsp"]),

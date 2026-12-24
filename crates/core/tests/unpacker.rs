@@ -222,6 +222,21 @@ fn stored_and_deflated_previews_check_the_payload_against_the_agreed_crc() {
     }
 }
 
+/// The Files list shows packages that are ZIP files (#1053). Comics in RAR,
+/// 7z and plain TAR are in formats that this edition does not open.
+#[test]
+fn packages_that_are_zip_files_are_shown() {
+    use arcforge_core::archive::support::opens_extension;
+    for extension in [
+        "zip", "xapk", "apks", "apkm", "apk", "aab", "aar", "jar", "war", "ear", "ipa", "cbz",
+    ] {
+        assert!(opens_extension(extension), "{extension}");
+    }
+    for extension in ["cbr", "cb7", "cbt", "docx", "epub", "obb"] {
+        assert!(!opens_extension(extension), "{extension}");
+    }
+}
+
 #[test]
 fn zip_and_tar_gz_open_list_and_extract_under_any_name() {
     let folder = Folder::new("open");

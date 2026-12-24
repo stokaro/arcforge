@@ -831,11 +831,30 @@ with exit code 15. It leaves the archive unchanged and skips the new prompt.
 
 #### Packages: JAR, APK, Office files, EPUB and comics
 
-JAR, WAR and EAR files, Android packages (APK), Office Open XML documents
-(DOCX, XLSX, PPTX), EPUB books and CBZ comics are ZIP files, and ArcForge
-opens, tests and extracts them as such. It does not check that a package is
-valid or its signature genuine. Before it writes anything, a save refuses a
-change that would make a signature invalid:
+JAR, WAR and EAR files, Android packages (APK, AAB, AAR), apps for iPhone and
+iPad (IPA), Office Open XML documents (DOCX, XLSX, PPTX), EPUB books and CBZ
+comics are ZIP files, and ArcForge opens, tests and extracts them as such. It
+does not install a package, and does not check that it is valid or its
+signature genuine.
+
+An XAPK, APKS or APKM file is a ZIP file too, with the APK files of one app and
+sometimes its data. An APK in it opens in the same window with a double-click,
+and in `afc` with `--inner`.
+
+The system offers ArcForge under Open With for APK, XAPK, APKS and APKM files
+([#1053](https://github.com/stokaro/arcforge/issues/1053)). ArcForge does not
+take them from a program that opens them now; **Settings > Formats** shows
+which one does and can choose ArcForge. The system does not offer ArcForge for
+JAR, WAR, EAR, AAB, AAR and IPA files and comics.
+
+The Files list shows packages and comics by their extension, and what a file
+holds decides whether it opens. Office documents and EPUB books are not in the
+list, as their own programs open them; **Settings > Files** has the list of
+such documents. An OBB file of an Android game can hold anything, so it is not
+in the Files list either. Open it with File > Open.
+
+Before ArcForge writes anything, a save refuses a change that would make a
+signature invalid:
 
 - A JAR, WAR, EAR or v1-signed APK with signature files in `META-INF`, an
   Office file with a package signature in `_xmlsignatures`, and an EPUB or
@@ -925,7 +944,7 @@ The search field finds a setting by its name, its explanation or a synonym, such
 
 #### Formats
 
-The page has a row per format with its extensions, what this build can do with it on this computer, and the application the system opens it with. The column says "Extract" for a format that can be browsed, extracted and tested, and names these only when one is missing. Select a row to read which provider does the work and its version, every operation with its limits, and the reason when a part is unavailable here. The [format page](formats.md) has the same records. Filters narrow the list to formats ArcForge can create, can edit, or opens by default.
+The page has a row per format, and one for Android packages, with its extensions, what this build can do with it on this computer, and the application the system opens it with. The column says "Extract" for a format that can be browsed, extracted and tested, and names these only when one is missing. Select a row to read which provider does the work and its version, every operation with its limits, and the reason when a part is unavailable here. The [format page](formats.md) has the same records. Filters narrow the list to formats ArcForge can create, can edit, or opens by default.
 
 - On macOS **Always Open with ArcForge** makes ArcForge the default application for the types of the selected format. macOS may ask you to confirm each one, and ArcForge must be in an application bundle. It needs macOS 12 or later.
 - On Linux the same button sets the default with `gio mime`, or with `xdg-mime` when `gio` is missing. It needs the installed desktop entry.

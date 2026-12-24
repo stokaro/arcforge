@@ -89,7 +89,9 @@ pub(crate) const CONTENT_TYPES: [&str; 31] = [
 ///   altogether: its `.as` is far more often ActionScript.
 /// - A disk image can hold a whole system. Quick Look and Spotlight would
 ///   read it whenever somebody selects or copies one.
-pub(crate) const OPEN_ONLY_TYPES: [&str; 8] = [
+/// - An Android package is a ZIP file under another name. The records of the
+///   previews go by format, and it is none.
+pub(crate) const OPEN_ONLY_TYPES: [&str; 10] = [
     "com.apple.macbinary-archive",
     "public.iso-image",
     "com.apple.disk-image-udif",
@@ -98,6 +100,17 @@ pub(crate) const OPEN_ONLY_TYPES: [&str; 8] = [
     "com.microsoft.vhdx-image",
     "org.virtualbox.vdi-image",
     "org.qemu.qcow2-image",
+    ANDROID_PACKAGE_TYPES[0],
+    ANDROID_PACKAGE_TYPES[1],
+];
+
+/// Android packages (#1053): APK, and the files with several APK in them
+/// (XAPK, APKS, APKM). macOS 27.3 declares neither. Other archive apps import
+/// the first under the same identifier. ArcForge's types do not conform to
+/// that of ZIP, so that nothing which opens or previews ZIP files takes them.
+pub(crate) const ANDROID_PACKAGE_TYPES: [&str; 2] = [
+    "com.android.package-archive",
+    "com.android.package-set-archive",
 ];
 
 /// Types macOS 27.2 does not declare: their extensions get a dynamic type,
@@ -109,7 +122,7 @@ pub(crate) const OPEN_ONLY_TYPES: [&str; 8] = [
 /// identifiers other apps declare. For WIM, VHDX, VDI and QCOW2 every app
 /// has its own.
 /// (identifier, description, extensions, MIME type)
-pub(crate) const IMPORTED_TYPES: [(&str, &str, &[&str], Option<&str>); 18] = [
+pub(crate) const IMPORTED_TYPES: [(&str, &str, &[&str], Option<&str>); 20] = [
     (
         "com.rarlab.rar-archive",
         "RAR Archive",
@@ -208,16 +221,30 @@ pub(crate) const IMPORTED_TYPES: [(&str, &str, &[&str], Option<&str>); 18] = [
         &["qcow2"],
         Some("application/x-qemu-disk"),
     ),
+    (
+        ANDROID_PACKAGE_TYPES[0],
+        "Android Package",
+        &["apk"],
+        Some("application/vnd.android.package-archive"),
+    ),
+    (
+        ANDROID_PACKAGE_TYPES[1],
+        "Android Package Set",
+        &["xapk", "apks", "apkm"],
+        None,
+    ),
 ];
 
-/// What ArcForge Unpacker Free opens: ZIP, and TAR in gzip, which macOS
-/// types `.tgz` and `.tar.gz` as. A `.gz` file without a TAR archive in it
-/// opens with a message that says so (#643).
-pub(crate) const UNPACKER_CONTENT_TYPES: [&str; 4] = [
+/// What ArcForge Unpacker Free opens: ZIP, also in an Android package, and
+/// TAR in gzip, which macOS types `.tgz` and `.tar.gz` as. A `.gz` file
+/// without a TAR archive in it opens with a message that says so (#643).
+pub(crate) const UNPACKER_CONTENT_TYPES: [&str; 6] = [
     "public.zip-archive",
     "com.pkware.zip-archive",
     "org.gnu.gnu-zip-tar-archive",
     "org.gnu.gnu-zip-archive",
+    ANDROID_PACKAGE_TYPES[0],
+    ANDROID_PACKAGE_TYPES[1],
 ];
 
 /// The app's `CFBundleDocumentTypes` entry: ArcForge opens every type it
@@ -241,22 +268,33 @@ pub(crate) fn document_types_plist(variant: Variant) -> String {
                 "CHM" | "HQX" | "MACBIN" => "File",
                 _ => "Archive",
             };
+            // An Android package has the icon of the ZIP file it is.
+            let name = IMPORTED_TYPES
+                .iter()
+                .find(|(imported, ..)| {
+                    *imported == uti && ANDROID_PACKAGE_TYPES.contains(imported)
+                })
+                .map_or_else(
+                    || format!("{name} {kind}"),
+                    |(_, description, ..)| (*description).to_owned(),
+                );
             format!(
-                "<dict><key>CFBundleTypeName</key><string>{name} {kind}</string><key>CFBundleTypeRole</key><string>{role}</string><key>LSHandlerRank</key><string>Alternate</string><key>CFBundleTypeIconFile</key><string>{icon}</string><key>LSItemContentTypes</key><array><string>{uti}</string></array></dict>"
+                "<dict><key>CFBundleTypeName</key><string>{name}</string><key>CFBundleTypeRole</key><string>{role}</string><key>LSHandlerRank</key><string>Alternate</string><key>CFBundleTypeIconFile</key><string>{icon}</string><key>LSItemContentTypes</key><array><string>{uti}</string></array></dict>"
             )
         })
         .collect();
     format!("<key>CFBundleDocumentTypes</key><array>{entries}</array>\n")
 }
 
-/// The app's `UTImportedTypeDeclarations` entry; none for ArcForge
-/// Unpacker Free, which opens only types macOS declares.
+/// The app's `UTImportedTypeDeclarations` entry, with only the types that
+/// the edition opens.
 pub(crate) fn imported_types_plist(variant: Variant) -> String {
-    if !variant.has_quick_look_extension() {
-        return String::new();
-    }
+    let opens = |identifier: &str| {
+        variant.has_quick_look_extension() || UNPACKER_CONTENT_TYPES.contains(&identifier)
+    };
     let declarations: String = IMPORTED_TYPES
         .iter()
+        .filter(|(identifier, ..)| opens(identifier))
         .map(|(identifier, description, extensions, mime)| {
             let extensions: String = extensions
                 .iter()
@@ -755,6 +793,53 @@ mod tests {
         assert!(!app.contains("UTExportedTypeDeclarations"));
     }
 
+    /// Open With offers ArcForge for these at the lowest rank, and neither
+    /// Quick Look nor Spotlight gets them (#1053).
+    #[test]
+    fn android_packages_are_offered_and_never_taken_over() {
+        for variant in [
+            Variant::Full,
+            Variant::Free,
+            Variant::AppStore,
+            Variant::UnpackerFree,
+        ] {
+            let app = crate::package::macos_bundle_info_plist(variant, "11.0");
+            for (uti, name, extensions) in [
+                (
+                    "com.android.package-archive",
+                    "Android Package",
+                    "<string>apk</string>",
+                ),
+                (
+                    "com.android.package-set-archive",
+                    "Android Package Set",
+                    "<string>xapk</string><string>apks</string><string>apkm</string>",
+                ),
+            ] {
+                let documents = app
+                    .split("<dict>")
+                    .filter(|entry| {
+                        entry.contains(&format!(
+                            "<key>LSItemContentTypes</key><array><string>{uti}</string></array>"
+                        ))
+                    })
+                    .collect::<Vec<_>>();
+                let [document] = documents[..] else {
+                    panic!("{uti} is there {} times", documents.len());
+                };
+                assert!(document.contains(&format!("<string>{name}</string>")));
+                assert!(
+                    document.contains("<key>LSHandlerRank</key><string>Alternate</string>"),
+                    "{document}"
+                );
+                assert!(app.contains(&format!(
+                    "<key>public.filename-extension</key><array>{extensions}</array>"
+                )));
+                assert!(!CONTENT_TYPES.contains(&uti), "{uti} has no preview");
+            }
+        }
+    }
+
     #[test]
     fn document_icons_cover_every_type_without_taking_a_default() {
         for variant in [
@@ -866,8 +951,8 @@ mod tests {
         Ok(())
     }
 
-    /// ArcForge Unpacker Free opens ZIP and TAR in gzip, as a viewer, and
-    /// declares no type of its own.
+    /// ArcForge Unpacker Free opens ZIP and TAR in gzip, as a viewer. Of the
+    /// types that macOS lacks it imports only those of Android packages.
     #[test]
     fn the_unpacker_declares_only_its_formats() -> Result<()> {
         let unpacker = Variant::UnpackerFree;
@@ -883,14 +968,20 @@ mod tests {
         ] {
             assert!(app.contains(required), "missing {required}");
         }
-        for absent in ["UTImportedTypeDeclarations", "rar", "7-zip", "Editor"] {
+        for absent in ["rar", "7-zip", "Editor"] {
             assert!(!app.contains(absent), "{absent}");
         }
-        assert!(
-            UNPACKER_CONTENT_TYPES
-                .iter()
-                .all(|content_type| CONTENT_TYPES.contains(content_type))
+        assert_eq!(
+            app.matches("<key>UTTypeIdentifier</key>").count(),
+            ANDROID_PACKAGE_TYPES.len()
         );
+        for content_type in UNPACKER_CONTENT_TYPES {
+            assert_ne!(
+                CONTENT_TYPES.contains(&content_type),
+                ANDROID_PACKAGE_TYPES.contains(&content_type),
+                "{content_type}"
+            );
+        }
         assert_eq!(
             bundle_files(unpacker),
             ["ArcForge Unpacker Free.app/Contents/_CodeSignature/CodeResources"]

@@ -50,7 +50,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 
 ### ZIP (`zip`)
 
-Epic #6 row: ZIP/ZIP64 Stored/Deflate/basic edits; Extended ZIP codecs/AES-256 read-create-rewrite/legacy encrypted input/comments; ZIP aliases JAR/WAR/EAR/EPUB/APK/OOXML/CBZ, CBR/CB7/CBT. Provider: `zip-rs`. Also: z01, jar, war, ear, epub, apk, docx, xlsx, pptx, cbz. A JAR, WAR, EAR, EPUB, APK, Office Open XML or CBZ file is read and saved as the ZIP it is. ArcForge does not check that the package is valid or its signature genuine; it refuses a change that would break a signature and keeps the `mimetype` entry of an EPUB or OpenDocument file first and stored.
+Epic #6 row: ZIP/ZIP64 Stored/Deflate/basic edits; Extended ZIP codecs/AES-256 read-create-rewrite/legacy encrypted input/comments; ZIP aliases JAR/WAR/EAR/EPUB/APK/OOXML/CBZ, CBR/CB7/CBT. Provider: `zip-rs`. Also: z01, jar, war, ear, epub, apk, aab, xapk, apks, apkm, ipa, docx, xlsx, pptx, cbz. A JAR, WAR, EAR, EPUB, APK, Office Open XML or CBZ file is read and saved as the ZIP it is. ArcForge does not check that the package is valid or its signature genuine; it refuses a change that would break a signature and keeps the `mimetype` entry of an EPUB or OpenDocument file first and stored.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -3257,6 +3257,29 @@ Each row is planned for every operation; the linked issues own the work and the 
 | User helper formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
 119 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+
+## Other extensions
+
+Files with these extensions often hold one of the formats above. ArcForge's own Files list shows them, and what a file holds decides whether it opens. The system offers ArcForge for some of them, and never makes it their default.
+
+| Format | Extensions | Offered by the system |
+| --- | --- | --- |
+| `zip` | apk, xapk, apks, apkm | yes |
+| `zip` | aab, aar, jar, war, ear, ipa, cbz | no |
+| `rar` | cbr | no |
+| `7z` | cb7 | no |
+| `tar-ustar` | cbt | no |
+| `arc` | arc, ark | no |
+| `vpk` | vpk | no |
+| `bsp` | bsp | no |
+| `freespace-vp` | vp | no |
+| `relic-sga` | sga | no |
+| `quake-pak` | wad | no |
+| `mpq` | mpq, w3x, w3m, sc2map, sc2replay | no |
+| `renpy` | rpa | no |
+| `rpg-maker` | rgssad, rgss2a, rgss3a | no |
+| `godot-pck` | pck | no |
+| `unity` | unity3d, assetbundle | no |
 
 ## Native preview hosts
 

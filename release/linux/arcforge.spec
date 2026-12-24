@@ -42,6 +42,7 @@ fi
 /usr/bin/arcforge-alert-gtk
 /usr/share/applications/org.stokaro.arcforge.desktop
 /usr/share/applications/org.stokaro.arcforge.folder.desktop
+/usr/share/mime/packages/org.stokaro.arcforge.xml
 %dir /usr/share/kio
 %dir /usr/share/kio/servicemenus
 %attr(0755,root,root) /usr/share/kio/servicemenus/org.stokaro.arcforge.compress.desktop

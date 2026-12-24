@@ -409,7 +409,7 @@ into `dist-unpacker-free/`. Its root folder has the notices, the documents and
   ArcForge Unpacker Free, the icon `ArcForgeUnpackerFree` from
   [`assets/brand/unpacker`](../assets/brand/unpacker), made by
   `python3 scripts/generate_app_icons.py --unpacker-only`, and the document types
-  ZIP and TAR in gzip as a viewer.
+  ZIP, TAR in gzip and Android packages as a viewer.
 - It is signed ad hoc with [Unpacker Free's sandbox entitlements](../release/app-store/ArcForgeUnpackerFree.entitlements).
 - Packaging and `verify-package --variant unpacker-free` fail when the
   application's dependency graph or executable has code of a package or module
@@ -430,9 +430,10 @@ bundle's architecture, and its Info.plist is written by the packager, with
 the macOS SDK it was linked against (`DTSDKName`, `DTSDKBuild`, from `xcrun
 --show-sdk-version` and `--show-sdk-build-version`). The
 application's Info.plist imports the content types macOS does not declare
-(RAR, Zstandard, Brotli, lzip, LZMA and zlib), so files with those
-suffixes get a type the extension can name. It declares the same types as
-document types at rank `Alternate`: ArcForge is offered in Finder's Open
+(such as RAR, Zstandard, Brotli and lzip), so files with those suffixes get
+a type the extension can name. Android packages (APK, XAPK, APKS, APKM) get
+types too, which only the application names: Quick Look and Spotlight do not
+read them. It declares the same types as document types at rank `Alternate`: ArcForge is offered in Finder's Open
 With menu and never displaces another app's default
 ([decision](decisions/macos-dmg.md#file-types-and-default-apps)). The [extension README](../crates/quicklook-macos/README.md)
 records the extension's contract.

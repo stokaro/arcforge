@@ -34,6 +34,18 @@ pub(crate) mod inputs;
 mod records;
 
 use records::SHARED_EXTENSIONS;
+
+/// Packages of apps and books of pictures that are ZIP files. Their own
+/// programs open them, so ArcForge does not register them with the system.
+const ZIP_PACKAGES: &[&str] = &["aab", "aar", "jar", "war", "ear", "ipa", "cbz"];
+
+/// See [`PackageRecord`].
+pub const PACKAGES: &[PackageRecord] = &[PackageRecord {
+    id: "android-packages",
+    label: "Android package",
+    format: "zip",
+    extensions: &["apk", "xapk", "apks", "apkm"],
+}];
 pub use records::{MATRIX_ROWS, MATRIX_SOURCE, PREVIEW_HOSTS, PROVIDERS, RECORDS};
 
 /// Schema identifier of the serialized inventory.
@@ -600,6 +612,22 @@ pub struct PreviewHostRecord {
     pub boundary: &'static str,
 }
 
+/// Files that hold an archive of `format` under another name, and that the
+/// system offers ArcForge for without making it their default. They are no
+/// format of their own: what they hold decides how they open. They are not
+/// among the extensions of the format, which previews go by.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct PackageRecord {
+    /// Stable identity.
+    pub id: &'static str,
+    /// What the system calls such a file.
+    pub label: &'static str,
+    /// The format record that opens them.
+    pub format: &'static str,
+    /// Without the dot.
+    pub extensions: &'static [&'static str],
+}
+
 /// The record of a format identity.
 pub fn format_record(id: &str) -> Option<&'static FormatRecord> {
     RECORDS.iter().find(|record| record.id == id)
@@ -610,9 +638,10 @@ pub fn provider_record(id: &str) -> Option<&'static ProviderRecord> {
 }
 
 /// Whether a file with this extension opens in this build: a format record
-/// claims the extension, case ignored, or shares it with other programs
-/// ([`SHARED_EXTENSIONS`]), and a provider present here lists it. The Files
-/// sidebar shows such files. Opening still goes by content.
+/// claims the extension, case ignored, shares it with other programs
+/// ([`SHARED_EXTENSIONS`]) or has packages with it ([`PACKAGES`]), and a
+/// provider present here lists it. The Files sidebar shows such files.
+/// Opening still goes by content.
 /// An optional provider counts as present until a check found it missing,
 /// since the sidebar asks while it draws.
 pub fn opens_extension(extension: &str) -> bool {
@@ -625,8 +654,14 @@ pub fn opens_extension(extension: &str) -> bool {
     RECORDS.iter().any(|record| {
         let shared = SHARED_EXTENSIONS
             .iter()
+            .copied()
+            .chain(
+                PACKAGES
+                    .iter()
+                    .map(|package| (package.format, package.extensions)),
+            )
             .filter(|(id, _)| *id == record.id)
-            .flat_map(|(_, extensions)| *extensions);
+            .flat_map(|(_, extensions)| extensions);
         record
             .extensions
             .iter()
@@ -780,6 +815,8 @@ pub struct SupportReport {
     pub statuses: Vec<StatusMeaning>,
     pub providers: Vec<ProviderReport>,
     pub formats: Vec<FormatReport>,
+    /// Files of other names that hold one of the formats.
+    pub packages: &'static [PackageRecord],
     /// Native preview host adapters (#13), by status.
     pub preview_hosts: &'static [PreviewHostRecord],
     /// The codec libraries and their self-checks here (`archive::backends`).
@@ -925,6 +962,7 @@ fn build_report(
             .collect(),
         providers,
         formats,
+        packages: PACKAGES,
         preview_hosts: PREVIEW_HOSTS,
         backends: backends.to_vec(),
     }
@@ -1723,6 +1761,25 @@ pub(crate) fn render_markdown_with(stale: &dyn Fn(&Evidence) -> bool) -> String 
         RECORDS.len(),
         MATRIX_ROWS.len()
     );
+    let _ = writeln!(
+        out,
+        "\n## Other extensions\n\nFiles with these extensions often hold one of the formats above. ArcForge's own Files list shows them, and what a file holds decides whether it opens. The system offers ArcForge for some of them, and never makes it their default.\n\n| Format | Extensions | Offered by the system |\n| --- | --- | --- |"
+    );
+    for (format, extensions, offered) in PACKAGES
+        .iter()
+        .map(|package| (package.format, package.extensions, "yes"))
+        .chain(
+            SHARED_EXTENSIONS
+                .iter()
+                .map(|(format, extensions)| (*format, *extensions, "no")),
+        )
+    {
+        let _ = writeln!(
+            out,
+            "| `{format}` | {} | {offered} |",
+            extensions.join(", ")
+        );
+    }
     let _ = writeln!(
         out,
         "\n## Native preview hosts\n\nExtensions of the system file browser that show an archive's hierarchy in its preview surface (#13). The [native preview hosts decision](decisions/native-preview-hosts.md) records their sources, budgets and isolation. [What has been checked](verification/native-previews.md) names the systems and formats that ran. A host lists only the formats named here; payload previews and navigating into an archive as a folder (#644) are separate capabilities.\n\n| Host | Status | Source | Targets | Formats | Issues | Boundary |\n| --- | --- | --- | --- | --- | --- | --- |"

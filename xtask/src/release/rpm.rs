@@ -138,12 +138,12 @@ mod tests {
     }
 
     #[test]
-    fn rpm_lists_every_installed_linux_desktop_file() {
+    fn rpm_lists_every_installed_linux_desktop_and_type_file() {
         let desktop_files =
             crate::package::application_icon_files("linux", crate::variant::Variant::Full)
                 .into_iter()
                 .map(|(_, destination)| destination)
-                .filter(|file| file.ends_with(".desktop"));
+                .filter(|file| file.ends_with(".desktop") || file.ends_with(".xml"));
         let (_, manifest) = SPEC.split_once("\n%files\n").unwrap();
         for path in desktop_files {
             let installed = format!("/usr/{path}");

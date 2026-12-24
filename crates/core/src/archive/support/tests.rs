@@ -1116,20 +1116,60 @@ fn files_with_the_extension_of_a_listed_format_open() {
     ] {
         assert!(opens_extension(extension), "{extension}");
     }
-    // Game archives are shown, and only the system is not told of them.
-    for (id, extensions) in SHARED_EXTENSIONS {
-        let record = format_record(id).unwrap();
-        assert!(record.extensions.is_empty(), "{id}");
-        for extension in *extensions {
-            assert!(opens_extension(extension), "{extension}");
-        }
-    }
     assert!(opens_extension("W3X"));
-    // Planned formats, other names of a format, and file types that are
-    // ZIP inside but are not offered as archives stay out.
-    for extension in ["hdr", "bin", "mdf", "docx", "jar", "rar5", "txt", ""] {
+    // Planned formats, other names of a format, documents that are ZIP
+    // inside, and OBB files, which can hold anything, stay out.
+    for extension in [
+        "hdr", "bin", "mdf", "docx", "epub", "obb", "rar5", "txt", "",
+    ] {
         assert!(!opens_extension(extension), "{extension}");
     }
+}
+
+/// Packages, comics and game archives are shown (#1053). The system is told
+/// only of those in `PACKAGES`.
+#[test]
+fn packages_and_shared_names_are_shown_and_not_among_the_extensions_of_a_format() {
+    for extension in [
+        "xapk", "apks", "apkm", "APK", "aab", "aar", "jar", "war", "ear", "ipa", "cbz", "cbr",
+        "cb7", "cbt",
+    ] {
+        assert!(opens_extension(extension), "{extension}");
+        assert!(
+            crate::settings::DEFAULT_NOT_ARCHIVES
+                .iter()
+                .all(|document| !document.eq_ignore_ascii_case(extension)),
+            "{extension}"
+        );
+    }
+    let packages = PACKAGES
+        .iter()
+        .map(|package| (package.format, package.extensions));
+    let mut names = BTreeSet::new();
+    for (id, extensions) in packages.chain(SHARED_EXTENSIONS.iter().copied()) {
+        let record = format_record(id).unwrap();
+        for extension in extensions {
+            assert!(opens_extension(extension), "{extension}");
+            assert!(names.insert(*extension), "{extension} is there twice");
+            assert!(!record.extensions.contains(extension), "{extension}");
+        }
+    }
+    for package in PACKAGES {
+        for extension in package.extensions {
+            assert!(
+                RECORDS
+                    .iter()
+                    .all(|record| !record.extensions.contains(extension)),
+                "{extension} belongs to a format"
+            );
+        }
+    }
+    let json = serde_json::to_value(support_report()).unwrap();
+    assert_eq!(json["packages"][0]["id"], "android-packages");
+    assert_eq!(
+        json["packages"][0]["extensions"],
+        serde_json::json!(["apk", "xapk", "apks", "apkm"])
+    );
 }
 
 #[test]
