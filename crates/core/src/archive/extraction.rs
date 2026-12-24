@@ -371,10 +371,12 @@ pub struct ExtractionOptions {
     /// Write the output without the source's mark of a download. The system
     /// then does not check programs among the files before they run.
     pub leave_out_download_mark: bool,
-    /// Remove the new file that a failure or a cancel leaves unfinished. An
-    /// extraction keeps it, because its data can be of use. A document that
-    /// ArcForge makes, such as a mail file, is of no use in part.
-    pub remove_unfinished: bool,
+    /// Give a file its name only when all of it is there. It is written under
+    /// a hidden name in its folder, and one that a failure or a cancel leaves
+    /// unfinished is removed. An extraction keeps such a file, because its
+    /// data can be of use. A document that ArcForge makes, such as a mail
+    /// file, is of no use in part.
+    pub whole_files: bool,
 }
 
 impl Default for ExtractionOptions {
@@ -390,7 +392,7 @@ impl Default for ExtractionOptions {
             choices: BTreeMap::new(),
             apple_double: AppleDoubleChoice::default(),
             leave_out_download_mark: false,
-            remove_unfinished: false,
+            whole_files: false,
         }
     }
 }
@@ -4388,7 +4390,8 @@ impl<'p> Output<'_, 'p> {
             return Ok(written);
         }
         let time = archived.modified_time;
-        let (mut file, written, how) = match self.placer.open_file(
+        #[cfg_attr(not(any(unix, windows)), allow(unused_mut))]
+        let (mut file, mut written, how) = match self.placer.open_file(
             &directory,
             &parent_actual,
             name,
@@ -4410,7 +4413,8 @@ impl<'p> Output<'_, 'p> {
             FileTarget::Write { file, name, how } => (file, name, how),
         };
         let on_disk = how.marked_path(&parent_actual, &written);
-        let output_path = join(&parent_actual, &written);
+        #[cfg_attr(not(any(unix, windows)), allow(unused_mut))]
+        let mut output_path = join(&parent_actual, &written);
         self.report.incomplete = Some(IncompleteExtractionEntry {
             entry_id: entry.entry_id,
             path: output_path.clone(),
@@ -4524,17 +4528,20 @@ impl<'p> Output<'_, 'p> {
             }
             Ok(verified)
         })();
-        let new = matches!(how, WriteKind::New | WriteKind::KeepBoth);
-        if copied.is_err() && new && self.options.remove_unfinished {
-            match remove_unfinished(&directory, &written, file) {
-                Ok(()) => self.report.incomplete = None,
-                Err(error) => self.report.warnings.push(format!(
-                    "Could not remove the unfinished file {output_path:?}: {error}"
-                )),
-            }
-            return copied;
-        }
         let verified = match how {
+            #[cfg(any(unix, windows))]
+            WriteKind::Whole { hidden } => {
+                self.report.incomplete = None;
+                let place = (&*directory, &*parent_actual, name);
+                let Some((verified, other)) =
+                    self.place_whole(entry, place, time, (&hidden, &file), copied)?
+                else {
+                    return Ok(false);
+                };
+                output_path = join(&parent_actual, &other);
+                written = other;
+                verified
+            }
             WriteKind::Replace {
                 stage,
                 choice,
@@ -4736,36 +4743,7 @@ impl Output<'_, '_> {
                 (staging.dir(), &staged.name, file),
             )
         })();
-        let written = match moved {
-            Ok(Moved::New) => name.to_owned(),
-            Ok(Moved::KeptBoth(written)) => {
-                self.report.kept_both.push(RenamedOutput {
-                    entry_id: Some(entry.entry_id),
-                    path: join(parent_actual, name),
-                    written: join(parent_actual, &written),
-                });
-                written
-            }
-            Ok(Moved::Replaced) => {
-                self.report.replaced.push(ReplacedOutput {
-                    entry_id: entry.entry_id,
-                    path: join(parent_actual, name),
-                });
-                name.to_owned()
-            }
-            Ok(Moved::Skip(reason)) => {
-                staging.discard(staged);
-                self.report.skipped.push(SkippedOutput {
-                    entry_id: Some(entry.entry_id),
-                    path: join(parent_actual, name),
-                    reason,
-                });
-                self.report.completed_entries.push(entry.entry_id);
-                self.apple
-                    .not_written(&entry.path, AppleDoubleSkip::NotWritten);
-                self.publish(None);
-                return Ok(Some(false));
-            }
+        let moved = match moved {
             Ok(Moved::Elsewhere) => {
                 // Nothing is visible yet. What was set on the staged file
                 // is set again on the copy.
@@ -4773,17 +4751,15 @@ impl Output<'_, '_> {
                 staging.put_back(entry.entry_id, staged);
                 return Ok(None);
             }
-            Ok(Moved::ChangedAfterRename) => {
-                self.report.warnings.push(format!(
-                    "Could not confirm the verified replacement at {:?} after renaming it.",
-                    join(parent_actual, name)
-                ));
-                return Err(ArchiveError::DestinationChanged);
-            }
+            Ok(moved) => moved,
             Err(error) => {
                 staging.discard(staged);
                 return Err(error);
             }
+        };
+        let Some(written) = self.record_move(entry, (parent_actual, name), moved)? else {
+            staging.discard(staged);
+            return Ok(Some(false));
         };
         let output_path = join(parent_actual, &written);
         self.crc32_verified &= verified;
@@ -4820,6 +4796,87 @@ impl Output<'_, '_> {
         self.report.completed_entries.push(entry.entry_id);
         self.publish(None);
         Ok(Some(true))
+    }
+
+    /// Give the file `hidden`, which was written beside its name, that name,
+    /// with the choices for what exists, or remove it when it is not complete.
+    /// Returns whether its data is verified and the name that it got, or
+    /// `None` when it was left out.
+    #[cfg(any(unix, windows))]
+    fn place_whole(
+        &mut self,
+        entry: &PlannedExtractionEntry,
+        (directory, parent_actual, name): (&Dir, &str, &str),
+        time: ModifiedTime,
+        (hidden, file): (&str, &File),
+        copied: Result<bool, ArchiveError>,
+    ) -> Result<Option<(bool, String)>, ArchiveError> {
+        let place = (parent_actual, name);
+        let placed = copied.and_then(|verified| {
+            let staged = (directory, hidden, file);
+            let moved = self
+                .placer
+                .move_file(directory, place, &entry.path, time, staged)?;
+            Ok((verified, moved))
+        });
+        if matches!(placed, Err(_) | Ok((_, Moved::Skip(_) | Moved::Elsewhere)))
+            && let Err(error) = remove_temporary(directory, hidden, file)
+        {
+            self.report.warnings.push(format!(
+                "Could not remove the unfinished file {:?}: {error}",
+                join(parent_actual, hidden)
+            ));
+        }
+        let (verified, moved) = placed?;
+        let written = self.record_move(entry, place, moved)?;
+        Ok(written.map(|written| (verified, written)))
+    }
+
+    /// Report where a complete file went. Returns the name that it got, or
+    /// `None` when it was left out.
+    #[cfg(any(unix, windows))]
+    fn record_move(
+        &mut self,
+        entry: &PlannedExtractionEntry,
+        (parent_actual, name): (&str, &str),
+        moved: Moved,
+    ) -> Result<Option<String>, ArchiveError> {
+        let path = join(parent_actual, name);
+        match moved {
+            Moved::New => {}
+            Moved::KeptBoth(written) => {
+                self.report.kept_both.push(RenamedOutput {
+                    entry_id: Some(entry.entry_id),
+                    path,
+                    written: join(parent_actual, &written),
+                });
+                return Ok(Some(written));
+            }
+            Moved::Replaced => self.report.replaced.push(ReplacedOutput {
+                entry_id: entry.entry_id,
+                path,
+            }),
+            Moved::Skip(reason) => {
+                self.report.skipped.push(SkippedOutput {
+                    entry_id: Some(entry.entry_id),
+                    path,
+                    reason,
+                });
+                self.report.completed_entries.push(entry.entry_id);
+                self.apple
+                    .not_written(&entry.path, AppleDoubleSkip::NotWritten);
+                self.publish(None);
+                return Ok(None);
+            }
+            Moved::ChangedAfterRename => {
+                self.report.warnings.push(format!(
+                    "Could not confirm the verified replacement at {path:?} after renaming it."
+                ));
+                return Err(ArchiveError::DestinationChanged);
+            }
+            Moved::Elsewhere => return Err(ArchiveError::DestinationChanged),
+        }
+        Ok(Some(name.to_owned()))
     }
 }
 
@@ -5046,6 +5103,11 @@ enum WriteKind {
         choice: ConflictChoice,
         time: ModifiedTime,
     },
+    /// Written beside its name, which it gets when it is complete.
+    #[cfg(any(unix, windows))]
+    Whole {
+        hidden: String,
+    },
 }
 
 impl WriteKind {
@@ -5056,6 +5118,8 @@ impl WriteKind {
     fn marked_path(&self, parent: &str, written: &str) -> Option<String> {
         match self {
             Self::Replace { stage, .. } => stage.relative_path(parent),
+            #[cfg(any(unix, windows))]
+            Self::Whole { hidden } => Some(join(parent, hidden)),
             Self::New | Self::KeepBoth => Some(join(parent, written)),
         }
     }
@@ -5330,6 +5394,15 @@ impl<'a> Placer<'a> {
         time: ModifiedTime,
         readable: bool,
     ) -> Result<FileTarget, ArchiveError> {
+        #[cfg(any(unix, windows))]
+        if self.options.whole_files {
+            let (hidden, file) = create_hidden_file(directory)?;
+            return Ok(FileTarget::Write {
+                file,
+                name: name.to_owned(),
+                how: WriteKind::Whole { hidden },
+            });
+        }
         #[cfg(target_os = "macos")]
         if let Some(reviewed) = &self.reviewed_replacement {
             if !parent_actual.is_empty() {
@@ -5464,14 +5537,14 @@ impl<'a> Placer<'a> {
             }
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             {
-                rustix::fs::renameat_with(
-                    stage,
-                    staged,
-                    directory,
-                    candidate,
-                    rustix::fs::RenameFlags::NOREPLACE,
-                )
-                .map_err(io::Error::from)
+                use crate::archive::post_action::lacks_exclusive_rename;
+                let flags = rustix::fs::RenameFlags::NOREPLACE;
+                match rustix::fs::renameat_with(stage, staged, directory, candidate, flags) {
+                    Err(error) if lacks_exclusive_rename(error) => {
+                        rename_over_empty(stage, staged, directory, candidate)
+                    }
+                    renamed => renamed.map_err(io::Error::from),
+                }
             }
         };
         #[cfg(windows)]
@@ -5572,6 +5645,56 @@ impl<'a> Placer<'a> {
             join(parent_actual, name)
         )))
     }
+}
+
+/// For a file system without an exclusive rename: take `name` in `directory`
+/// with an empty file, which fails when something has it, and rename over that
+/// one.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn rename_over_empty(stage: &Dir, staged: &str, directory: &Dir, name: &str) -> io::Result<()> {
+    let empty = create_file_with_read(directory, name, false)?;
+    stage.rename(staged, directory, name).inspect_err(|_| {
+        if empty.metadata().is_ok_and(|empty| empty.len() == 0) {
+            let _ = remove_temporary(directory, name, &empty);
+        }
+    })
+}
+
+/// A new file under a hidden name in `directory`, which gets its own name by
+/// a rename.
+#[cfg(any(unix, windows))]
+fn create_hidden_file(directory: &Dir) -> io::Result<(String, File)> {
+    for _ in 0..100 {
+        let name = random_stage_name(".arcforge-extract-", ".part")?;
+        match create_movable_file(directory, &name) {
+            Ok(file) => return Ok((name, file)),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::other("no free temporary name for a file"))
+}
+
+/// A new file that is renamed when it is complete.
+#[cfg(unix)]
+fn create_movable_file(directory: &Dir, name: &str) -> io::Result<File> {
+    create_file_with_read(directory, name, true)
+}
+
+/// A new file open for exclusive writing and renaming, as a replacement's
+/// copy is.
+#[cfg(windows)]
+fn create_movable_file(directory: &Dir, name: &str) -> io::Result<File> {
+    use cap_std::fs::OpenOptionsExt as _;
+    let mut options = OpenOptions::new();
+    options
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .follow(FollowSymlinks::No)
+        .access_mode(arcforge_platform_fs::STAGED_ACCESS)
+        .share_mode(arcforge_platform_fs::REPLACEMENT_SHARING);
+    directory.open_with(name, &options)
 }
 
 fn create_file_with_read(directory: &Dir, name: &str, readable: bool) -> io::Result<File> {
@@ -6575,14 +6698,6 @@ fn verify_named_file(directory: &Dir, name: impl AsRef<Path>, expected: &Handle)
         return Err(io::Error::other("another object now has its name"));
     }
     Ok(())
-}
-
-/// Remove a file that this job created and did not finish, if its name still
-/// has it.
-fn remove_unfinished(directory: &Dir, name: &str, file: File) -> io::Result<()> {
-    let ours = Handle::from_file(file.into_std())?;
-    verify_named_file(directory, name, &ours)?;
-    directory.remove_file(name)
 }
 
 /// Record the stream's progress. `local` bytes were copied without the

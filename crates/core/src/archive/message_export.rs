@@ -241,7 +241,7 @@ impl MessageFiles {
                 folders: ConflictChoice::Merge,
                 names: NameChoice::Change,
                 apple_double: AppleDoubleChoice::Keep,
-                remove_unfinished: true,
+                whole_files: true,
                 ..ExtractionOptions::default()
             },
             limits,

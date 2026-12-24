@@ -93,8 +93,12 @@ afc export message mail.pst --include 'Inbox/**' --directory inbox
 One message goes to the file that you name. For several, or for a folder of the
 store, you choose a folder. The folders of the store become folders in it, and
 the names follow the rules of an extraction. Nothing in that folder is replaced:
-a file whose name is taken gets another one. A message goes to a hidden file
-first, so Cancel leaves no unfinished one, and messages that are finished stay.
+a file whose name is taken gets another one.
+
+A message goes to a hidden file first and gets its name when it is complete. If
+you cancel an export into a folder, the finished messages stay and the hidden
+file is removed. If ArcForge is stopped from outside, a file that starts with
+`.arcforge-extract-` can stay in the folder, and you can delete it.
 
 In the save panel you can choose a file to replace, but not the Outlook file
 itself. ArcForge refuses that also through a link or another name of the file,

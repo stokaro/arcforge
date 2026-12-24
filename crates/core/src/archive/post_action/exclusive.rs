@@ -54,7 +54,7 @@ pub(super) fn rename(from: &Path, to: &Path, stamp: InputStamp) -> Result<(), Re
 
 /// Whether the file system has no rename that refuses an existing name.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn unsupported(error: rustix::io::Errno) -> bool {
+pub(in crate::archive) fn lacks_exclusive_rename(error: rustix::io::Errno) -> bool {
     use rustix::io::Errno;
     [Errno::INVAL, Errno::NOSYS, Errno::NOTSUP, Errno::OPNOTSUPP].contains(&error)
 }
@@ -67,7 +67,7 @@ fn rename_if_free(from: &Path, to: &Path, stamp: InputStamp) -> Result<(), Refus
         Ok(()) => Ok(()),
         Err(Errno::EXIST) => Err(Refusal::Taken),
         Err(Errno::XDEV) => Err(Refusal::OtherVolume),
-        Err(error) if unsupported(error) => rename_over_placeholder(from, to, stamp),
+        Err(error) if lacks_exclusive_rename(error) => rename_over_placeholder(from, to, stamp),
         Err(error) => Err(Refusal::Failed(error.into())),
     }
 }

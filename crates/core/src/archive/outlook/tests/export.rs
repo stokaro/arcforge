@@ -444,6 +444,11 @@ fn cancel_leaves_no_unfinished_file() {
         .write_into(&out, &ExtractionLimits::default(), &cancel, &mut |now| {
             if now.completed_entries == 1 && now.bytes_written > before {
                 assert!(now.bytes_written < before + size);
+                // What a killed export would leave: no name of a message.
+                let there = inside(&out.join("Входящие"));
+                assert_eq!(there.len(), 2, "{there:?}");
+                assert!(there[0].starts_with(".arcforge-extract-"), "{there:?}");
+                assert_eq!(there[1], "0001 Plan.eml");
                 cancel.cancel();
             }
         })
@@ -455,6 +460,38 @@ fn cancel_leaves_no_unfinished_file() {
     assert_eq!(report.bytes_written, before);
     assert_eq!(inside(&out), ["Входящие"]);
     assert_eq!(inside(&out.join("Входящие")), ["0001 Plan.eml"]);
+}
+
+/// Another program takes the name while the message is written.
+#[test]
+fn a_name_that_is_taken_during_the_export_is_not_replaced() {
+    let snapshot = direct("export.pst");
+    let folder = Folder::new();
+    let to = folder.write("in", b"").parent().unwrap().to_owned();
+    let files = files(&snapshot, &select(&snapshot, &["Inbox/0001 Bcc"]));
+    let name = files.paths().next().unwrap().to_owned();
+    let taken = to.join(&name);
+    let report = files
+        .write_into(
+            &to,
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |now| {
+                if now.bytes_written > 0 && !taken.exists() {
+                    std::fs::write(&taken, b"theirs").unwrap();
+                }
+            },
+        )
+        .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+    assert_eq!(std::fs::read(&taken).unwrap(), b"theirs");
+    let [file] = &report.files[..] else {
+        panic!("{report:?}");
+    };
+    assert_ne!(file.path, name);
+    let written = std::fs::read(to.join(&file.path)).unwrap();
+    assert_eq!(file.bytes_written, written.len() as u64);
+    assert_eq!(inside(&to).len(), 3, "{:?}", inside(&to));
 }
 
 #[test]
