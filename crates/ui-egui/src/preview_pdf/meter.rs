@@ -17,8 +17,10 @@ use hayro::hayro_interpret::{
     ImageDrawProps, InterpreterCache, InterpreterSettings, Paint, SoftMask, StrokeProps,
     interpret_page,
 };
-use hayro::hayro_syntax::limits::{check, exceed};
-use hayro::hayro_syntax::object::dict::keys::{COLORSPACE, FUNCTION_TYPE, MASK, SMASK};
+use hayro::hayro_syntax::limits::{check, data_size, exceed};
+use hayro::hayro_syntax::object::dict::keys::{
+    COLORSPACE, FUNCTION_TYPE, HEIGHT, MASK, SMASK, WIDTH,
+};
 use hayro::hayro_syntax::object::{Array, Name, Object, Stream};
 use hayro::hayro_syntax::page::Page;
 use hayro::kurbo::{Affine, BezPath, PathEl, Point, Rect, Vec2};
@@ -527,21 +529,23 @@ impl<'a> Device<'a> for Meter {
             return;
         }
 
-        // The renderer scales a picture down before it draws it, and not up.
         let (x, y) = x_y_advances(&props.transform);
         let (x, y) = (x.length(), y.length());
-        let size = if x < 1.0 || y < 1.0 {
-            (width * x + 1.0).min(32767.0) * (height * y + 1.0).min(32767.0)
-        } else {
-            width * height
-        };
+        let drawn = (width * x, height * y);
         let stream = match &image {
             Image::Stencil(stencil) => stencil.stream(),
             Image::Raster(raster) => raster.stream(),
         };
-        let has_mask = stream.dict().contains_key(SMASK) || stream.dict().contains_key(MASK);
-        self.picture(if has_mask { 2.0 * size } else { size });
-        if has_mask {
+        self.picture(kept((image.width(), image.height()), drawn, stream));
+        let dict = stream.dict();
+        if dict.contains_key(SMASK) || dict.contains_key(MASK) {
+            // The renderer keeps the mask in a picture of its own when it has another size.
+            let mask = [SMASK, MASK]
+                .iter()
+                .find_map(|key| dict.get::<Stream<'_>>(key));
+            let mask = mask.as_ref().unwrap_or(stream);
+            let side = |key| mask.dict().get::<u32>(key).unwrap_or(0);
+            self.picture(kept((side(WIDTH), side(HEIGHT)), drawn, mask));
             self.add(GROUP);
         }
         if let Some(code) = tint_code(stream) {
@@ -582,6 +586,18 @@ fn dashes(stroke: &StrokeProps, scale: f64, area: Area) -> f64 {
         return 0.0;
     }
     4.0 * area.length / period * stroke.dash_array.len() as f64
+}
+
+/// The pixels of the picture that the renderer keeps for an image that covers `drawn` pixels.
+fn kept(size: (u32, u32), drawn: (f64, f64), image: &Stream<'_>) -> f64 {
+    let (width, height) = data_size(image, size);
+    let (width, height) = (f64::from(width), f64::from(height));
+    // The renderer scales a picture down before it draws it, and not up.
+    if drawn.0 < width || drawn.1 < height {
+        (drawn.0 + 1.0).min(32767.0) * (drawn.1 + 1.0).min(32767.0)
+    } else {
+        width * height
+    }
 }
 
 /// The time to draw a pixel with this paint.

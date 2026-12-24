@@ -3,12 +3,13 @@
 //! The sizes always apply. [`watch`] adds a way to stop the work, and ends it when a document
 //! passes a limit that would otherwise cut its data short. This needs the `std` feature.
 
+use crate::filter::Filter;
 use crate::object::dict::Dict;
 use crate::object::dict::keys::{
     BITS_PER_COMPONENT, BITS_PER_COORDINATE, BITS_PER_FLAG, FUNCTION_TYPE, RANGE, SHADING_TYPE,
     SIZE,
 };
-use crate::object::stream::ImageDecodeParams;
+use crate::object::stream::{ImageData, ImageDecodeParams, Stream};
 use crate::object::{Array, Object, ObjectIdentifier};
 use crate::sync::FxHashSet;
 use alloc::boxed::Box;
@@ -119,6 +120,30 @@ pub(crate) fn image_fits(params: &ImageDecodeParams) -> bool {
 pub(crate) fn size_fits(width: u32, height: u32, components: u8) -> bool {
     let pixels = u64::from(width) * u64::from(height);
     pixels <= MAX_IMAGE_PIXELS && pixels.saturating_mul(u64::from(components)) <= MAX_STREAM as u64
+}
+
+/// The most pixels per side that the data of an image can have when its dictionary says `size`.
+///
+/// Some formats have the size in the data as well, and it can be a little larger.
+pub fn data_size(image: &Stream<'_>, size: (u32, u32)) -> (u32, u32) {
+    let has_size = matches!(
+        image.filters().last(),
+        Some(Filter::CcittFaxDecode | Filter::DctDecode | Filter::Jbig2Decode | Filter::JpxDecode)
+    );
+    if has_size {
+        (largest_side(size.0), largest_side(size.1))
+    } else {
+        size
+    }
+}
+
+fn largest_side(side: u32) -> u32 {
+    side.saturating_add(side / 8).saturating_add(16)
+}
+
+/// Whether the size in the data is one that [`data_size`] expects.
+pub(crate) fn is_expected_size(params: &ImageDecodeParams, data: &ImageData) -> bool {
+    data.width <= largest_side(params.width) && data.height <= largest_side(params.height)
 }
 
 /// The memory that the reader of a decoded stream needs for it, or `None` for a function or

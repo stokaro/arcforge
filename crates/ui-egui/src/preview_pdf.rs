@@ -691,6 +691,8 @@ mod tests {
         const TWICE: &str = "/Filter [/FlateDecode /FlateDecode]";
         const GROUP: &str = "/Type /XObject /Subtype /Form /BBox [0 0 400 400] \
                              /Group << /S /Transparency /CS /DeviceGray >>";
+        const IMAGE: &str = "/Type /XObject /Subtype /Image /ColorSpace /DeviceGray \
+                             /BitsPerComponent 8";
         const CELL: &str = "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 400 400] \
                             /XStep 0.1 /YStep 0.1 /Resources << >>";
         let spaces = deflated(&vec![b' '; (64 << 20) + 1]);
@@ -754,6 +756,20 @@ mod tests {
                     500,
                 ),
             ),
+            (
+                "masks that are larger than their image",
+                page_with_operators(
+                    &"q 400 0 0 400 0 0 cm /I Do Q ".repeat(300),
+                    "/XObject << /I 5 0 R >>",
+                    &[
+                        stream(&format!("{IMAGE} /Width 1 /Height 1 /SMask 6 0 R"), &[0]),
+                        stream(
+                            &format!("{IMAGE} /Width 1000 /Height 1000 {FLATE}"),
+                            &deflated(&vec![0; 1_000_000]),
+                        ),
+                    ],
+                ),
+            ),
         ];
         for (name, pdf) in cases {
             let error = render(pdf).expect_err(name);
@@ -761,15 +777,20 @@ mod tests {
         }
     }
 
+    fn jbig2_page(width: u32, height: u32) -> Vec<u8> {
+        let mut page = vec![0, 0, 0, 0, 48, 0, 1, 0, 0, 0, 19];
+        for field in [width, height, 0, 0] {
+            page.extend(field.to_be_bytes());
+        }
+        page.extend([0, 0, 0]);
+        page
+    }
+
     #[test]
     fn an_image_that_is_too_large_is_an_image_error() {
         let zeros = deflated(&vec![0; 4 << 20]);
         // The size in the data is larger than the one in the PDF.
-        let mut jbig2 = vec![0, 0, 0, 0, 48, 0, 1, 0, 0, 0, 19];
-        for field in [100_000_u32, 100_000, 0, 0] {
-            jbig2.extend(field.to_be_bytes());
-        }
-        jbig2.extend([0, 0, 0]);
+        let (jbig2, wide_jbig2) = (jbig2_page(100_000, 100_000), jbig2_page(4000, 100));
         // A header for 4096 x 4096 pixels, in tiles of one pixel.
         let mut jpeg_2000 = vec![0xFF, 0x4F, 0xFF, 0x51, 0, 41, 0, 0];
         for field in [4096_u32, 4096, 0, 0, 1, 1, 0, 0] {
@@ -796,6 +817,10 @@ mod tests {
             (
                 "/Width 100 /Height 100 /BitsPerComponent 1 /Filter /JBIG2Decode",
                 &jbig2,
+            ),
+            (
+                "/Width 100 /Height 100 /BitsPerComponent 1 /Filter /JBIG2Decode",
+                &wide_jbig2,
             ),
             (
                 "/Width 4096 /Height 4096 /BitsPerComponent 8 /Filter /JPXDecode",

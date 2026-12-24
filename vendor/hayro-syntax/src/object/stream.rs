@@ -231,6 +231,12 @@ impl<'a> Stream<'a> {
             data,
             image_data: None,
         });
+        if is_image
+            && let Some(data) = &result.image_data
+            && !limits::is_expected_size(image_params, data)
+        {
+            return Err(DecodeFailure::ImageDecode);
+        }
         if !is_image {
             let Some(memory) = limits::memory_for(&self.dict, result.data.len()) else {
                 limits::exceed();

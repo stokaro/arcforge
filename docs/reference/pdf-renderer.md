@@ -102,6 +102,10 @@ An image that cannot be decoded, or is over the limit, is left out of the page.
 If the page is then white, the preview reports the image error. A page that is
 blank by itself stays blank.
 
+CCITT, JBIG2, JPEG and JPEG 2000 data have a size of their own. It may be larger than
+the size in the document by an eighth and 16 pixels per side. The meter counts this
+larger size, because it does not decode images. Data that is larger still is refused.
+
 ### Large JPEG scans
 
 A JPEG over 2²⁴ pixels is decoded directly at a half, a quarter or an eighth of
