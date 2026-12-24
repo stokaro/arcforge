@@ -1864,6 +1864,28 @@ fn keep_moves_a_changed_copy_where_the_user_chose() {
     assert!(copy_folders(session.path()).is_empty());
 }
 
+/// The save panel can give the archive that the copy is from.
+#[test]
+fn keep_does_not_replace_the_archive() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("report.zip");
+    zip_with(&archive, &[("notes.txt", b"draft")]);
+    let bytes = fs::read(&archive).unwrap();
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let copy = copy_of(&session, &snapshot, 0);
+    fs::write(copy.path(), b"edited").unwrap();
+    let unkept = copy.keep_at(&archive).unwrap_err();
+    assert!(
+        matches!(&unkept.reason, RemoveFailure::Failed(reason) if reason.contains("read from this file")),
+        "{:?}",
+        unkept.reason
+    );
+    assert_eq!(fs::read(&archive).unwrap(), bytes);
+    assert_eq!(fs::read(unkept.copy.path()).unwrap(), b"edited");
+    unkept.copy.remove().unwrap();
+}
+
 /// Between two volumes the file is copied, and the copy of a downloaded file
 /// counts as downloaded too.
 #[cfg(target_os = "macos")]

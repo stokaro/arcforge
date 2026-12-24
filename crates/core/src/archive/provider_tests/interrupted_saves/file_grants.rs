@@ -180,7 +180,7 @@ fn export_and_rename(place: &Place) {
     assert_eq!(fs::read_to_string(&listing).unwrap(), text);
     for value in [b"first".as_slice(), b"second"] {
         let exported = place.archives().join("value.bin");
-        crate::archive::apple_double_inspect::write_value(&exported, value).unwrap();
+        crate::archive::apple_double_inspect::write_value(&snapshot, &exported, value).unwrap();
         assert_eq!(fs::read(&exported).unwrap(), value);
     }
     // A temporary copy that the user keeps on another volume.

@@ -19,6 +19,7 @@ use super::super::registry::{
     ArchiveContents, ArchivePlacement, OpenedArchive, ProviderRegistry, ProviderSource,
     RegisteredProvider, refuse_encrypted, snapshot_id, unrecognized, validate_entry_ids,
 };
+use super::super::source_files::SourceFiles;
 use super::super::{
     ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot,
     DecoderMemory, EntryId, EntryKind, FilenamePolicy, OpenPhase, OpenProgress, OpenProgressSink,
@@ -1123,6 +1124,9 @@ fn open_interpretation(
         None if source.lent() => (PathBuf::new(), name.to_owned()),
         None => (selected.to_owned(), selected.to_string_lossy().into_owned()),
     };
+    let outer = parent
+        .as_ref()
+        .map(|parent| SourceFiles::of(parent.snapshot));
     layers.push(SourceLayerInfo {
         entry: parent.map(|parent| parent.entry),
         interpretation: chosen.clone(),
@@ -1150,6 +1154,7 @@ fn open_interpretation(
             held,
             nested_copy_capabilities,
         )
+        .with_outer(outer)
         .with_uncharged_read(uncharged))
 }
 

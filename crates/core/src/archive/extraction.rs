@@ -11,6 +11,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::Instant;
 
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
@@ -38,6 +39,7 @@ use super::placement::{
     keep_both_candidate, keep_both_name, probe,
 };
 use super::provider::EXTRACTED_MARK_NOT_KEPT;
+use super::source_files::SourceFiles;
 use super::{
     AppleDoubleAction, AppleDoubleChoice, AppleDoubleContent, AppleDoubleItem, AppleDoubleOf,
     AppleDoubleOutcome, AppleDoubleSkip, ArchiveCapability, ArchiveEntry, ArchiveError,
@@ -633,7 +635,15 @@ pub fn export_entry(
 #[derive(Debug)]
 pub struct ChosenFile {
     path: PathBuf,
-    existing: Option<Handle>,
+    existing: Existing,
+}
+
+/// What had the name when the panel closed.
+#[derive(Debug)]
+enum Existing {
+    Nothing,
+    File(Handle),
+    Link,
 }
 
 impl ChosenFile {
@@ -641,20 +651,18 @@ impl ChosenFile {
     pub fn new(path: PathBuf) -> Self {
         Self {
             path,
-            existing: None,
+            existing: Existing::Nothing,
         }
     }
 
     /// Look at what is there as soon as the panel closes.
     pub fn after_panel(path: PathBuf) -> Result<Self, ArchiveError> {
         let existing = match std::fs::symlink_metadata(&path) {
-            Ok(metadata) if metadata.is_file() => Some(Handle::from_path(&path)?),
-            Ok(_) => {
-                return Err(ArchiveError::InvalidDestination(
-                    "only a regular file can be replaced".into(),
-                ));
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Ok(metadata) if metadata.is_file() => Existing::File(Handle::from_path(&path)?),
+            // The export says where it leads if that is the archive.
+            Ok(metadata) if metadata.is_symlink() => Existing::Link,
+            Ok(_) => return Err(not_a_file()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Existing::Nothing,
             Err(error) => return Err(error.into()),
         };
         Ok(Self { path, existing })
@@ -665,7 +673,12 @@ impl ChosenFile {
     }
 }
 
-/// [`export_entry`] to the file that a save panel gave, with progress.
+fn not_a_file() -> ArchiveError {
+    ArchiveError::InvalidDestination("only a regular file can be replaced".into())
+}
+
+/// [`export_entry`] to the file that a save panel gave, with progress. The
+/// file is never one that the archive is read from.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn export_entry_to_chosen(
     snapshot: &ArchiveSnapshot,
@@ -677,12 +690,23 @@ pub(super) fn export_entry_to_chosen(
     progress: &mut dyn FnMut(StreamProgress),
     warnings: &mut Vec<String>,
 ) -> Result<StreamedEntry, ArchiveError> {
+    let replaces = match chosen.existing {
+        Existing::Nothing => None,
+        Existing::File(file) => {
+            SourceFiles::of(snapshot).refuse(file.as_file())?;
+            Some(file)
+        }
+        Existing::Link => {
+            SourceFiles::of(snapshot).refuse_path(&chosen.path)?;
+            return Err(not_a_file());
+        }
+    };
     export_entry_to(
         snapshot,
         entry,
         view_revision,
         EntryExportTarget::New(&chosen.path),
-        chosen.existing,
+        replaces,
         limits,
         cancel,
         progress,
@@ -3074,34 +3098,29 @@ fn source_identity(snapshot: &ArchiveSnapshot) -> Result<Handle, ArchiveError> {
     super::source::identity_at(snapshot.path()).map_err(|_| ArchiveError::SourceChanged)
 }
 
-/// Keep the opened archive pinned. For shared files reuse the identities
-/// recorded at open, without opening a descriptor per archive member.
+/// Keep the opened archive pinned. Its other files, and those of the archives
+/// that it is in, are looked up when there is a file to replace.
 struct ProtectedInputs {
     archive: Handle,
-    shared: HashSet<super::source::FileKey>,
+    files: SourceFiles,
+    keys: OnceLock<HashSet<super::source::FileKey>>,
 }
 
 impl ProtectedInputs {
     fn new(snapshot: &ArchiveSnapshot) -> Result<Self, ArchiveError> {
-        let shared = snapshot
-            .session
-            .shared_inputs()
-            .into_iter()
-            .flat_map(|parts| parts.files())
-            .map(|part| part.key())
-            .collect();
         Ok(Self {
             archive: source_identity(snapshot)?,
-            shared,
+            files: SourceFiles::of(snapshot).without(snapshot.path()),
+            keys: OnceLock::new(),
         })
     }
 
     fn contains(&self, file: &Handle) -> Result<bool, ArchiveError> {
-        Ok(*file == self.archive
-            || (!self.shared.is_empty()
-                && self
-                    .shared
-                    .contains(&super::source::FileKey::of(file.as_file())?)))
+        if *file == self.archive {
+            return Ok(true);
+        }
+        let keys = self.keys.get_or_init(|| self.files.keys());
+        Ok(!keys.is_empty() && keys.contains(&super::source::FileKey::of(file.as_file())?))
     }
 }
 

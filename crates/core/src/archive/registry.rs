@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+use super::source_files::SourceFiles;
 use super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError,
     ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken, CommentChoice,
@@ -2196,6 +2197,15 @@ fn prepare_archive_save(
     } else {
         std::env::current_dir()?.join(destination)
     };
+    if publication == Publication::ReplaceExisting {
+        let mut files = SourceFiles::of(snapshot);
+        // A save can replace the file that was opened, and the provider takes
+        // it for that. The other files are still needed after it.
+        if !(snapshot.location.as_ref()).is_some_and(super::source::SourceLocation::is_nested) {
+            files = files.without(snapshot.path());
+        }
+        files.refuse_path(&destination)?;
+    }
     // Save through a symbolic link replaces the file it names and keeps the
     // link. The provider still confirms that file is the opened source.
     if publication == Publication::ReplaceSource

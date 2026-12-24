@@ -96,6 +96,10 @@ the names follow the rules of an extraction. Nothing in that folder is replaced:
 a file whose name is taken gets another one. A message goes to a hidden file
 first, so Cancel leaves no unfinished one, and messages that are finished stay.
 
+In the save panel you can choose a file to replace, but not the Outlook file
+itself. ArcForge refuses that also through a link or another name of the file,
+and for every part of an archive that the Outlook file is in.
+
 The store does not have the message as it was received, only its parts. The new
 file is built from them, and it says so in a header field:
 
