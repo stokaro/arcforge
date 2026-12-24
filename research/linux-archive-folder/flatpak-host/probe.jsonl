@@ -1,0 +1,48 @@
+{"desktop": "GNOME", "case": "test Flatpak"}
+{"step": "caller", "fields": ["ProcessFD", "ProcessID", "UnixGroupIDs", "UnixUserID"], "exe": "/usr/bin/xdg-dbus-proxy", "comm": "xdg-dbus-proxy", "app": "com.stokaro.ArcForge", "instance": true, "bus_policy": {"com.stokaro.arcforgefolders1": "talk"}}
+{"desktop": "GNOME", "case": "without the permission"}
+{"step": "hello", "reply": {"error": "org.freedesktop.DBus.Error.ServiceUnknown", "message": "GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: org.freedesktop.DBus.Error.ServiceUnknown"}, "seconds": 0.0}
+{"desktop": "GNOME", "case": "another Flatpak"}
+{"step": "caller", "fields": ["ProcessFD", "ProcessID", "UnixGroupIDs", "UnixUserID"], "exe": "/usr/bin/xdg-dbus-proxy", "comm": "xdg-dbus-proxy", "app": "com.example.OtherArchiver", "instance": true, "bus_policy": {"com.stokaro.arcforgefolders1": "talk"}}
+{"desktop": "GNOME", "case": "host program"}
+{"step": "caller", "fields": ["ProcessFD", "ProcessID", "UnixGroupIDs", "UnixUserID"], "exe": "/usr/bin/python3.14", "comm": "python3", "app": null, "instance": false, "bus_policy": null}
+{"desktop": "GNOME", "case": "host program with a forged file"}
+{"step": "caller", "fields": ["ProcessFD", "ProcessID", "UnixGroupIDs", "UnixUserID"], "exe": "/usr/bin/python3.14", "comm": "python3", "app": "com.stokaro.ArcForge", "instance": true, "bus_policy": null}
+{"desktop": "GNOME", "case": "written, time restored"}
+{"step": "watch", "descriptor": {"dev": 103, "ino": 6671314783376794417, "size": 516, "mtime": 1798089362319751754, "ctime": 1798089363448991961, "links": 1, "mode": "0o100444"}, "host": {"dev": 55, "ino": 274867139, "size": 516, "mtime": 1798089362319751754, "ctime": 1798089363448991961, "links": 1, "mode": "0o100644"}}
+{"desktop": "GNOME", "case": "truncated"}
+{"step": "watch", "descriptor": {"dev": 103, "ino": 16774159332391133494, "size": 100, "mtime": 1798089366652004483, "ctime": 1798089366652004483, "links": 1, "mode": "0o100444"}, "host": {"dev": 55, "ino": 274867144, "size": 100, "mtime": 1798089366652004483, "ctime": 1798089366652004483, "links": 1, "mode": "0o100644"}}
+{"desktop": "GNOME", "case": "replaced"}
+{"step": "watch", "descriptor": {"dev": 103, "ino": 14773037969268913790, "size": 516, "mtime": 1798089368762588651, "ctime": 1798089369890017142, "links": 0, "mode": "0o100444"}, "host": {"dev": 55, "ino": 274867154, "size": 3, "mtime": 1798089369884017119, "ctime": 1798089369890017142, "links": 1, "mode": "0o100644"}}
+{"desktop": "GNOME", "case": "moved"}
+{"step": "watch", "descriptor": {"dev": 103, "ino": 5874098508593491403, "size": 516, "mtime": 1798089371993745242, "ctime": 1798089373092029661, "links": 1, "mode": "0o100444"}, "host": "No such file or directory"}
+{"desktop": "GNOME", "case": "deleted"}
+{"step": "watch", "descriptor": {"dev": 103, "ino": 10937874312712341415, "size": 516, "mtime": 1798089375189116443, "ctime": 1798089376340042359, "links": 0, "mode": "0o100444"}, "host": "No such file or directory"}
+{"desktop": "GNOME", "case": "permission revoked"}
+{"step": "watch", "info": "GDBus.Error:org.freedesktop.portal.Error.InvalidArgument: Invalid ID passed"}
+{"desktop": "GNOME", "case": "document portal restarted"}
+{"step": "watch", "descriptor": "Transport endpoint is not connected", "data": "Transport endpoint is not connected"}
+{"desktop": "KDE", "case": "test Flatpak"}
+{"step": "caller", "fields": ["ProcessFD", "ProcessID", "UnixGroupIDs", "UnixUserID"], "exe": "/usr/bin/xdg-dbus-proxy", "comm": "xdg-dbus-proxy", "app": "com.stokaro.ArcForge", "instance": true, "bus_policy": {"com.stokaro.arcforgefolders1": "talk"}}
+{"desktop": "KDE", "case": "without the permission"}
+{"step": "hello", "reply": {"error": "org.freedesktop.DBus.Error.ServiceUnknown", "message": "GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: org.freedesktop.DBus.Error.ServiceUnknown"}, "seconds": 0.0}
+{"desktop": "KDE", "case": "another Flatpak"}
+{"step": "caller", "fields": ["ProcessFD", "ProcessID", "UnixGroupIDs", "UnixUserID"], "exe": "/usr/bin/xdg-dbus-proxy", "comm": "xdg-dbus-proxy", "app": "com.example.OtherArchiver", "instance": true, "bus_policy": {"com.stokaro.arcforgefolders1": "talk"}}
+{"desktop": "KDE", "case": "host program"}
+{"step": "caller", "fields": ["ProcessFD", "ProcessID", "UnixGroupIDs", "UnixUserID"], "exe": "/usr/bin/python3.14", "comm": "python3", "app": null, "instance": false, "bus_policy": null}
+{"desktop": "KDE", "case": "host program with a forged file"}
+{"step": "caller", "fields": ["ProcessFD", "ProcessID", "UnixGroupIDs", "UnixUserID"], "exe": "/usr/bin/python3.14", "comm": "python3", "app": "com.stokaro.ArcForge", "instance": true, "bus_policy": null}
+{"desktop": "KDE", "case": "written, time restored"}
+{"step": "watch", "descriptor": {"dev": 104, "ino": 9347043225095882254, "size": 516, "mtime": 1798089386159080748, "ctime": 1798089387342088219, "links": 1, "mode": "0o100444"}, "host": {"dev": 55, "ino": 274867180, "size": 516, "mtime": 1798089386159080748, "ctime": 1798089387342088219, "links": 1, "mode": "0o100644"}}
+{"desktop": "KDE", "case": "truncated"}
+{"step": "watch", "descriptor": {"dev": 104, "ino": 4712181707727592928, "size": 100, "mtime": 1798089390612109280, "ctime": 1798089390612109280, "links": 1, "mode": "0o100444"}, "host": {"dev": 55, "ino": 274867185, "size": 100, "mtime": 1798089390612109280, "ctime": 1798089390612109280, "links": 1, "mode": "0o100644"}}
+{"desktop": "KDE", "case": "replaced"}
+{"step": "watch", "descriptor": {"dev": 104, "ino": 14370548744022946031, "size": 516, "mtime": 1798089392712346557, "ctime": 1798089393897130437, "links": 0, "mode": "0o100444"}, "host": {"dev": 55, "ino": 274867193, "size": 3, "mtime": 1798089393895130424, "ctime": 1798089393897130437, "links": 1, "mode": "0o100644"}}
+{"desktop": "KDE", "case": "moved"}
+{"step": "watch", "descriptor": {"dev": 104, "ino": 15030169110449908613, "size": 516, "mtime": 1798089396005524099, "ctime": 1798089397165151485, "links": 1, "mode": "0o100444"}, "host": "No such file or directory"}
+{"desktop": "KDE", "case": "deleted"}
+{"step": "watch", "descriptor": {"dev": 104, "ino": 12600642139429626791, "size": 516, "mtime": 1798089399268852075, "ctime": 1798089400439172571, "links": 0, "mode": "0o100444"}, "host": "No such file or directory"}
+{"desktop": "KDE", "case": "permission revoked"}
+{"step": "watch", "info": "GDBus.Error:org.freedesktop.portal.Error.InvalidArgument: Invalid ID passed"}
+{"desktop": "KDE", "case": "document portal restarted"}
+{"step": "watch", "descriptor": "Transport endpoint is not connected", "data": "Transport endpoint is not connected"}
