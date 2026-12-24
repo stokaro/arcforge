@@ -205,7 +205,10 @@ fn entry_export_publication_cannot_overwrite_a_late_destination() {
 
     let (directory, leaf) = stage.location(&target.parent);
     let error = publish_export(&target, directory, leaf, &file).unwrap_err();
-    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    assert!(
+        matches!(error, ArchiveError::DestinationExists(_)),
+        "{error:?}"
+    );
     let mut warnings = Vec::new();
     finish_replacement_stage(&stage, &target.parent, &file, true, &mut warnings);
     drop(file);
@@ -1574,6 +1577,9 @@ mod placement;
 #[cfg(unix)]
 #[path = "extraction_tests/stage_homes.rs"]
 mod stage_homes;
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[path = "extraction_tests/without_owners.rs"]
+mod without_owners;
 
 #[test]
 fn metadata_order_keeps_each_folder_together_and_archive_order_among_siblings() {

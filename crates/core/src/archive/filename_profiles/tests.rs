@@ -653,6 +653,49 @@ fn staged_profile_path_replacement_is_rejected_even_with_identical_bytes() {
     staging_tamper_is_rejected(true);
 }
 
+/// FAT and exFAT have no hard links, and on macOS no rename either that
+/// refuses an existing name (#1058).
+#[test]
+fn a_profile_is_published_where_the_file_system_has_no_hard_links() {
+    use crate::archive::provider::test_file_system::{self, Lacks};
+
+    for lacks in [
+        Lacks::Nothing,
+        Lacks::HardLinks,
+        Lacks::HardLinksAndExclusiveRename,
+    ] {
+        let _lacking = test_file_system::lack(lacks);
+        let fixture = Fixture::new();
+        let destination = fixture.root.join("explicit.json");
+        let target = DestinationParent::open(&destination, "test profile output").unwrap();
+        let write = |before_publish: &dyn Fn()| {
+            atomic_write(
+                &target,
+                b"profile",
+                None,
+                false,
+                &CancellationToken::new(),
+                before_publish,
+            )
+        };
+        assert_eq!(
+            write(&|| fs::write(&destination, b"someone else's file").unwrap()),
+            Err(FilenameProfileError::Exists),
+            "{lacks:?}"
+        );
+        assert_eq!(
+            fs::read(&destination).unwrap(),
+            b"someone else's file",
+            "{lacks:?}"
+        );
+        fs::remove_file(&destination).unwrap();
+        write(&|| {}).unwrap_or_else(|error| panic!("{lacks:?}: {error}"));
+        assert_eq!(fs::read(&destination).unwrap(), b"profile", "{lacks:?}");
+        // The archive and the profile, and no staged file.
+        assert_eq!(fs::read_dir(&fixture.root).unwrap().count(), 2, "{lacks:?}");
+    }
+}
+
 fn staging_tamper_is_rejected(replace_stage: bool) {
     for replace_store in [false, true] {
         let fixture = Fixture::new();

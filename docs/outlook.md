@@ -95,6 +95,8 @@ store, you choose a folder. The folders of the store become folders in it, and
 the names follow the rules of an extraction. Nothing in that folder is replaced:
 a file whose name is taken gets another one.
 
+You can also save to a USB drive with FAT or exFAT and to a network folder.
+
 A message goes to a hidden file first and gets its name when it is complete. If
 you cancel an export into a folder, the finished messages stay and the hidden
 file is removed. If ArcForge is stopped from outside, a file that starts with
