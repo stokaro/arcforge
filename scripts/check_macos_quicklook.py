@@ -1247,6 +1247,12 @@ OPEN_WITH = [
     "Japanese Names.lzh", "Damaged Member.lha", "Old Backup.arj", "Sources.sit", "Resume.hqx",
     "Drivers.cab", "Backup.wim",
 ]
+# Open With goes by the suffix. Quick Look leaves these files alone, except
+# for the help file, and they need no contents here.
+OPEN_WITH_BY_SUFFIX = [
+    "firmware.bin", "Manual.chm", "Installer.dmg", "Disc.iso", "Windows.vhd", "Windows.vhdx",
+    "Linux.vmdk", "Linux.vdi", "Linux.qcow2",
+]
 
 
 def open_with_files(probe: Path, paths: list[Path]) -> dict:
@@ -1449,11 +1455,9 @@ def check(options, source: Path, output: Path) -> dict:
             probe = scratch / "file-handlers"
             run("xcrun", "swiftc", ROOT / "scripts/macos_install_probe.swift", "-o", probe, timeout=600)
             offered = [shared / name for name in OPEN_WITH]
-            # Any file with this suffix has the MacBinary type, which Open With
-            # offers and Quick Look leaves alone.
-            firmware = scratch / "firmware.bin"
-            firmware.write_bytes(b"not MacBinary")
-            offered.append(firmware)
+            for name in OPEN_WITH_BY_SUFFIX:
+                (scratch / name).write_bytes(b"only the suffix counts")
+                offered.append(scratch / name)
             old_handlers = open_with_files(probe, offered)
         before = corpus.digests(fixtures)
         helper = build_helper(scratch)
