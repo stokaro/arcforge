@@ -92,7 +92,7 @@ pub const MATRIX_ROWS: &[&str] = &[
 const ZIP_DEPENDENCIES: &[Dependency] = &[
     Dependency {
         name: "arcforge-zip",
-        version: "9.8.3+arcforge",
+        version: "9.10.1+arcforge",
         features: &[
             "aes-crypto",
             "deflate-flate2-zlib-rs",
@@ -136,7 +136,7 @@ const ZIP_DEPENDENCIES: &[Dependency] = &[
     },
     Dependency {
         name: "arcforge-lzma-rust2",
-        version: "0.26.1+arcforge",
+        version: "0.27.0+arcforge",
         features: &["std", "xz"],
     },
     Dependency {
@@ -181,7 +181,7 @@ const ZIP_DEPENDENCIES: &[Dependency] = &[
 pub const PROVIDERS: &[ProviderRecord] = &[
     ProviderRecord {
         id: "zip-rs",
-        version: "9.8.2",
+        version: "9.10.1",
         route: ProviderRoute::NativeRust,
         distribution: Distribution::Bundled,
         dependencies: ZIP_DEPENDENCIES,
@@ -282,7 +282,7 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         distribution: Distribution::Bundled,
         dependencies: &[Dependency {
             name: "arcforge-lzma-rust2",
-            version: "0.26.1+arcforge",
+            version: "0.27.0+arcforge",
             features: &["std", "xz"],
         }],
         targets: SIX_TARGETS,
@@ -387,7 +387,7 @@ pub const PROVIDERS: &[ProviderRecord] = &[
             },
             Dependency {
                 name: "arcforge-lzma-rust2",
-                version: "0.26.1+arcforge",
+                version: "0.27.0+arcforge",
                 features: &["std", "encoder", "lzip", "xz"],
             },
             Dependency {
@@ -607,7 +607,7 @@ const STREAM_DEPENDENCIES: &[Dependency] = &[
     },
     Dependency {
         name: "arcforge-lzma-rust2",
-        version: "0.26.1+arcforge",
+        version: "0.27.0+arcforge",
         features: &["std", "encoder", "lzip", "xz"],
     },
     Dependency {

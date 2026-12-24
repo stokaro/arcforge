@@ -2259,7 +2259,7 @@ fn redirected_zip64_locator_cannot_allocate_an_unchecked_extensible_sector() {
         let alternate_directory_offset = fixture.data_offsets[0];
         let alternate_end_offset = alternate_directory_offset + directory.len();
         let record_size = (locator_offset - alternate_end_offset - 12) as u64;
-        // The alternative passes zip 9.8.2's physical length, disk and minimum
+        // The alternative passes zip 9.10.1's physical length, disk and minimum
         // directory-size checks BEFORE read_extensible_data_sector allocates.
         assert!(record_size - 44 > 64 * 1024);
         assert_eq!(

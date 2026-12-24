@@ -2,6 +2,7 @@
 
 use crate::result::DateTimeRangeError;
 use core::fmt;
+use core::num::NonZero;
 
 /// Representation of a moment in time.
 ///
@@ -22,7 +23,9 @@ use core::fmt;
 /// for details.
 #[derive(Clone, Copy, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct DateTime {
-    datepart: u16,
+    /// The `datepart` is non zero because the day should be at least 1 and month should be be
+    /// between 1 and 12.
+    datepart: NonZero<u16>,
     timepart: u16,
 }
 
@@ -53,7 +56,8 @@ impl arbitrary::Arbitrary<'_> for DateTime {
         let year: u16 = u.int_in_range(1980..=2107)?;
         let month: u16 = u.int_in_range(1..=12)?;
         let day: u16 = u.int_in_range(1..=31)?;
-        let datepart = day | (month << 5) | ((year - 1980) << 9);
+        // SAFETY: `datepart` never becomes zero.
+        let datepart = unsafe { NonZero::new_unchecked(day | (month << 5) | ((year - 1980) << 9)) };
         let hour: u16 = u.int_in_range(0..=23)?;
         let minute: u16 = u.int_in_range(0..=59)?;
         let second: u16 = u.int_in_range(0..=MAX_DOS_SECONDS)?;
@@ -101,38 +105,53 @@ impl TryFrom<DateTime> for chrono::NaiveDateTime {
     }
 }
 
-#[cfg(feature = "jiff-02")]
-impl TryFrom<jiff::civil::DateTime> for DateTime {
-    type Error = DateTimeRangeError;
+// Both jiff dependencies are named `jiff` on docs.rs, so rustdoc links both sets of impls to the
+// same jiff version. The doc comments below link to the right version explicitly.
+macro_rules! impl_jiff_conversions {
+    ($feature:literal, $jiff:ident, $ver:literal) => {
+        #[doc = concat!("Converts jiff ", $ver, ".x [`civil::DateTime`][dt] into a [`DateTime`].")]
+        #[doc = ""]
+        #[doc = concat!("[dt]: https://docs.rs/jiff/", $ver, "/jiff/civil/struct.DateTime.html")]
+        #[cfg(feature = $feature)]
+        impl TryFrom<$jiff::civil::DateTime> for DateTime {
+            type Error = DateTimeRangeError;
 
-    fn try_from(value: jiff::civil::DateTime) -> Result<Self, Self::Error> {
-        Self::from_date_and_time(
-            value.year().try_into()?,
-            value.month() as u8,
-            value.day() as u8,
-            value.hour() as u8,
-            value.minute() as u8,
-            value.second() as u8,
-        )
-    }
+            fn try_from(value: $jiff::civil::DateTime) -> Result<Self, Self::Error> {
+                Self::from_date_and_time(
+                    value.year().try_into()?,
+                    value.month() as u8,
+                    value.day() as u8,
+                    value.hour() as u8,
+                    value.minute() as u8,
+                    value.second() as u8,
+                )
+            }
+        }
+
+        #[doc = concat!("Converts a [`DateTime`] to a jiff ", $ver, ".x [`civil::DateTime`][dt].")]
+        #[doc = ""]
+        #[doc = concat!("[dt]: https://docs.rs/jiff/", $ver, "/jiff/civil/struct.DateTime.html")]
+        #[cfg(feature = $feature)]
+        impl TryFrom<DateTime> for $jiff::civil::DateTime {
+            type Error = $jiff::Error;
+
+            fn try_from(value: DateTime) -> Result<Self, Self::Error> {
+                Self::new(
+                    value.year() as i16,
+                    value.month() as i8,
+                    value.day() as i8,
+                    value.hour() as i8,
+                    value.minute() as i8,
+                    value.second() as i8,
+                    0,
+                )
+            }
+        }
+    };
 }
 
-#[cfg(feature = "jiff-02")]
-impl TryFrom<DateTime> for jiff::civil::DateTime {
-    type Error = jiff::Error;
-
-    fn try_from(value: DateTime) -> Result<Self, Self::Error> {
-        Self::new(
-            value.year() as i16,
-            value.month() as i8,
-            value.day() as i8,
-            value.hour() as i8,
-            value.minute() as i8,
-            value.second() as i8,
-            0,
-        )
-    }
-}
+impl_jiff_conversions!("jiff-02", jiff_02, "0.2");
+impl_jiff_conversions!("jiff-1", jiff, "1");
 
 impl TryFrom<(u16, u16)> for DateTime {
     type Error = DateTimeRangeError;
@@ -176,7 +195,7 @@ impl fmt::Display for DateTime {
 impl DateTime {
     /// Constructs a default datetime of 1980-01-01 00:00:00.
     pub const DEFAULT: Self = DateTime {
-        datepart: 0b0000_0000_0010_0001,
+        datepart: NonZero::new(0b0000_0000_0010_0001).unwrap(),
         timepart: 0,
     };
 
@@ -237,6 +256,8 @@ impl DateTime {
     /// The caller must ensure the date and time are valid.
     #[must_use]
     pub const unsafe fn from_msdos_unchecked(datepart: u16, timepart: u16) -> DateTime {
+        // SAFETY: this is guaranteed to be safe by the caller.
+        let datepart = unsafe { NonZero::new_unchecked(datepart) };
         DateTime { datepart, timepart }
     }
 
@@ -299,7 +320,12 @@ impl DateTime {
             if day > max_day {
                 return Err(DateTimeRangeError);
             }
-            let datepart = u16::from(day) | (u16::from(month) << 5) | ((year - 1980) << 9);
+            // SAFETY: checked to be valid as DOS/ZIP timestamp.
+            let datepart = unsafe {
+                NonZero::new_unchecked(
+                    u16::from(day) | (u16::from(month) << 5) | ((year - 1980) << 9),
+                )
+            };
             let timepart =
                 (u16::from(second) >> 1) | (u16::from(minute) << 5) | (u16::from(hour) << 11);
             Ok(DateTime { datepart, timepart })
@@ -311,7 +337,7 @@ impl DateTime {
     /// Indicates whether this date and time can be written to a zip archive.
     #[must_use]
     pub fn is_valid(&self) -> bool {
-        Self::try_from_msdos(self.datepart, self.timepart).is_ok()
+        Self::try_from_msdos(self.datepart(), self.timepart).is_ok()
     }
 
     /// Gets the time portion of this datetime in the msdos representation
@@ -323,13 +349,13 @@ impl DateTime {
     /// Gets the date portion of this datetime in the msdos representation
     #[must_use]
     pub const fn datepart(&self) -> u16 {
-        self.datepart
+        self.datepart.get()
     }
 
     /// Get the year. There is no epoch, i.e. 2018 will be returned as 2018.
     #[must_use]
     pub const fn year(&self) -> u16 {
-        (self.datepart >> 9) + 1980
+        (self.datepart() >> 9) + 1980
     }
 
     /// Get the month, where 1 = january and 12 = december
@@ -339,7 +365,7 @@ impl DateTime {
     /// When read from a zip file, this may not be a reasonable value
     #[must_use]
     pub const fn month(&self) -> u8 {
-        ((self.datepart & 0b0000_0001_1110_0000) >> 5) as u8
+        ((self.datepart() & 0b0000_0001_1110_0000) >> 5) as u8
     }
 
     /// Get the day
@@ -349,7 +375,7 @@ impl DateTime {
     /// When read from a zip file, this may not be a reasonable value
     #[must_use]
     pub const fn day(&self) -> u8 {
-        (self.datepart & 0b0000_0000_0001_1111) as u8
+        (self.datepart() & 0b0000_0000_0001_1111) as u8
     }
 
     /// Get the hour
@@ -601,9 +627,9 @@ mod tests {
         use super::DateTime;
         use time::PrimitiveDateTime;
 
-        // 1980-00-00 00:00:00
+        // 1980-00-01 00:00:00
         assert!(
-            PrimitiveDateTime::try_from(unsafe { DateTime::from_msdos_unchecked(0x0000, 0x0000) })
+            PrimitiveDateTime::try_from(unsafe { DateTime::from_msdos_unchecked(0x0001, 0x0000) })
                 .is_err()
         );
 
@@ -614,75 +640,92 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "jiff-02")]
-    #[test]
-    fn datetime_try_from_civil_datetime() {
-        use jiff::civil;
+    macro_rules! jiff_tests {
+        ($feature:literal, $mod:ident, $jiff:ident) => {
+            #[cfg(feature = $feature)]
+            mod $mod {
+                #[test]
+                fn datetime_try_from_civil_datetime() {
+                    use $jiff::civil;
 
-        use super::DateTime;
+                    use crate::DateTime;
 
-        // 2018-11-17 10:38:30
-        let dt = DateTime::try_from(civil::datetime(2018, 11, 17, 10, 38, 30, 0)).unwrap();
-        assert_eq!(dt.year(), 2018);
-        assert_eq!(dt.month(), 11);
-        assert_eq!(dt.day(), 17);
-        assert_eq!(dt.hour(), 10);
-        assert_eq!(dt.minute(), 38);
-        assert_eq!(dt.second(), 30);
+                    // 2018-11-17 10:38:30
+                    let dt =
+                        DateTime::try_from(civil::datetime(2018, 11, 17, 10, 38, 30, 0)).unwrap();
+                    assert_eq!(dt.year(), 2018);
+                    assert_eq!(dt.month(), 11);
+                    assert_eq!(dt.day(), 17);
+                    assert_eq!(dt.hour(), 10);
+                    assert_eq!(dt.minute(), 38);
+                    assert_eq!(dt.second(), 30);
+                }
+
+                #[test]
+                fn datetime_try_from_civil_datetime_bounds() {
+                    use $jiff::civil;
+
+                    use crate::DateTime;
+
+                    // 1979-12-31 23:59:59
+                    assert!(
+                        DateTime::try_from(civil::datetime(1979, 12, 31, 23, 59, 59, 0)).is_err()
+                    );
+
+                    // 1980-01-01 00:00:00
+                    assert!(DateTime::try_from(civil::datetime(1980, 1, 1, 0, 0, 0, 0)).is_ok());
+
+                    // 2107-12-31 23:59:59
+                    assert!(
+                        DateTime::try_from(civil::datetime(2107, 12, 31, 23, 59, 59, 0)).is_ok()
+                    );
+
+                    // 2108-01-01 00:00:00
+                    assert!(DateTime::try_from(civil::datetime(2108, 1, 1, 0, 0, 0, 0)).is_err());
+                }
+
+                #[test]
+                fn civil_datetime_try_from_datetime() {
+                    use $jiff::civil;
+
+                    use crate::DateTime;
+
+                    // 2018-11-17 10:38:30 UTC
+                    let dt = civil::DateTime::try_from(
+                        DateTime::try_from_msdos(0x4D71, 0x54CF).unwrap(),
+                    )
+                    .unwrap();
+                    assert_eq!(dt, civil::datetime(2018, 11, 17, 10, 38, 30, 0));
+                }
+
+                #[test]
+                fn civil_datetime_try_from_datetime_bounds() {
+                    use $jiff::civil;
+
+                    use crate::DateTime;
+
+                    // 1980-00-01 00:00:00
+                    assert!(
+                        civil::DateTime::try_from(unsafe {
+                            DateTime::from_msdos_unchecked(0x0001, 0x0000)
+                        })
+                        .is_err()
+                    );
+
+                    // 2107-15-31 31:63:62
+                    assert!(
+                        civil::DateTime::try_from(unsafe {
+                            DateTime::from_msdos_unchecked(0xFFFF, 0xFFFF)
+                        })
+                        .is_err()
+                    );
+                }
+            }
+        };
     }
 
-    #[cfg(feature = "jiff-02")]
-    #[test]
-    fn datetime_try_from_civil_datetime_bounds() {
-        use jiff::civil;
-
-        use super::DateTime;
-
-        // 1979-12-31 23:59:59
-        assert!(DateTime::try_from(civil::datetime(1979, 12, 31, 23, 59, 59, 0)).is_err());
-
-        // 1980-01-01 00:00:00
-        assert!(DateTime::try_from(civil::datetime(1980, 1, 1, 0, 0, 0, 0)).is_ok());
-
-        // 2107-12-31 23:59:59
-        assert!(DateTime::try_from(civil::datetime(2107, 12, 31, 23, 59, 59, 0)).is_ok());
-
-        // 2108-01-01 00:00:00
-        assert!(DateTime::try_from(civil::datetime(2108, 1, 1, 0, 0, 0, 0)).is_err());
-    }
-
-    #[cfg(feature = "jiff-02")]
-    #[test]
-    fn civil_datetime_try_from_datetime() {
-        use jiff::civil;
-
-        use super::DateTime;
-
-        // 2018-11-17 10:38:30 UTC
-        let dt =
-            civil::DateTime::try_from(DateTime::try_from_msdos(0x4D71, 0x54CF).unwrap()).unwrap();
-        assert_eq!(dt, civil::datetime(2018, 11, 17, 10, 38, 30, 0));
-    }
-
-    #[cfg(feature = "jiff-02")]
-    #[test]
-    fn civil_datetime_try_from_datetime_bounds() {
-        use jiff::civil;
-
-        use super::DateTime;
-
-        // 1980-00-00 00:00:00
-        assert!(
-            civil::DateTime::try_from(unsafe { DateTime::from_msdos_unchecked(0x0000, 0x0000) })
-                .is_err()
-        );
-
-        // 2107-15-31 31:63:62
-        assert!(
-            civil::DateTime::try_from(unsafe { DateTime::from_msdos_unchecked(0xFFFF, 0xFFFF) })
-                .is_err()
-        );
-    }
+    jiff_tests!("jiff-02", jiff_02_tests, jiff_02);
+    jiff_tests!("jiff-1", jiff_1_tests, jiff);
 
     #[test]
     fn time_conversion() {
@@ -717,10 +760,10 @@ mod tests {
         assert_eq!(dt.minute(), 63);
         assert_eq!(dt.second(), 62);
 
-        let dt = unsafe { DateTime::from_msdos_unchecked(0x0000, 0x0000) };
+        let dt = unsafe { DateTime::from_msdos_unchecked(0x0001, 0x0000) };
         assert_eq!(dt.year(), 1980);
         assert_eq!(dt.month(), 0);
-        assert_eq!(dt.day(), 0);
+        assert_eq!(dt.day(), 1);
         assert_eq!(dt.hour(), 0);
         assert_eq!(dt.minute(), 0);
         assert_eq!(dt.second(), 0);

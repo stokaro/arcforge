@@ -264,7 +264,10 @@ fn finder_zip() -> Result<Vec<u8>> {
     for index in 0..archive.len() {
         writer.raw_copy_file(archive.by_index_raw(index)?)?;
     }
-    writer.raw_copy_file_rename(archive.by_name_raw(b"__MACOSX/Notes/._a.txt")?, ORPHAN)?;
+    writer.raw_copy_file_rename(
+        archive.get_raw_by_raw_name(b"__MACOSX/Notes/._a.txt")?,
+        ORPHAN,
+    )?;
     Ok(writer.finish()?.into_inner())
 }
 
@@ -885,7 +888,7 @@ mod tests {
         assert_eq!(names.last().map(String::as_str), Some(ORPHAN));
         assert!(names.iter().any(|name| name == "__MACOSX/Notes/._a.txt"));
         let raw = |archive: &mut zip::ZipArchive<Cursor<Vec<u8>>>, name: &str| {
-            let mut file = archive.by_name_raw(name.as_bytes()).unwrap();
+            let mut file = archive.get_raw_by_raw_name(name.as_bytes()).unwrap();
             let crc = file.crc32();
             let mut stored = Vec::new();
             file.read_to_end(&mut stored).unwrap();

@@ -239,7 +239,7 @@ fn published_version(name: &str, version: &str) -> Result<Option<String>> {
 }
 
 /// The bytes at `url`, or `None` where the server has nothing there.
-fn download(url: &str) -> Result<Option<Vec<u8>>> {
+pub(crate) fn download(url: &str) -> Result<Option<Vec<u8>>> {
     let output = Command::new("curl")
         .args(["--silent", "--show-error", "--location"])
         .args(["--write-out", "\n%{http_code}", url])
@@ -365,7 +365,7 @@ fn changed_files(
 }
 
 /// A crate's file in the crates.io index, by the index's layout.
-fn index_path(name: &str) -> String {
+pub(crate) fn index_path(name: &str) -> String {
     let name = name.to_ascii_lowercase();
     match name.len() {
         1 => format!("1/{name}"),

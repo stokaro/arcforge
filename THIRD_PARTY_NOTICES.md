@@ -96,8 +96,8 @@ the license texts of both.
 ## XZ decoder source
 
 [`vendor/lzma-rust2`](vendor/lzma-rust2/) contains the library source from
-[`lzma-rust2` 0.26.0](https://crates.io/crates/lzma-rust2/0.26.0), published
-from [upstream commit `3913b242`](https://github.com/hasenbanck/lzma-rust2/tree/3913b2421ca9f933eb7550ee802375e55dbd05ff).
+[`lzma-rust2` 0.27.0](https://crates.io/crates/lzma-rust2/0.27.0), published
+from [upstream commit `c573964a`](https://github.com/hasenbanck/lzma-rust2/tree/c573964a5cb31f9414a97ccacf21915932969fe4).
 ArcForge adds `XzStream::set_dictionary_limit` in
 [`src/xz/reader.rs`](vendor/lzma-rust2/src/xz/reader.rs). The caller can cap
 each block's LZMA2 dictionary before decoding, and the memory check uses
@@ -125,8 +125,8 @@ The [upstream Apache-2.0 license](vendor/lzma-rust2/LICENSE) is unchanged.
 ## ZIP writer source
 
 [`vendor/zip`](vendor/zip/) contains the library source from
-[`zip` 9.8.2](https://crates.io/crates/zip/9.8.2), published from
-[upstream commit `37a9a815`](https://github.com/zip-rs/zip2/tree/37a9a8156893c7bce8ac3bf5c3c7cf264f7242ba).
+[`zip` 9.10.1](https://crates.io/crates/zip/9.10.1), published from
+[upstream commit `2751e6df`](https://github.com/zip-rs/zip2/tree/2751e6df15df32d56d545951ce9a8333bbe2510c).
 ArcForge adds the `deflate-miniz-oxide` feature to its `Cargo.toml` and
 [`src/write/miniz_deflate.rs`](vendor/zip/src/write/miniz_deflate.rs), and
 routes a Deflated entry whose level is negative to that writer in
@@ -331,8 +331,8 @@ device also takes files dropped on the archive window under Wayland; the
 [source inventory](docs/reference/smithay-clipboard.md) records the exact
 release and the changes.
 
-ArcForge also carries a local copy of accesskit_macos 0.27.2 from
-[upstream commit `f3026222`](https://github.com/AccessKit/accesskit/tree/f3026222559c7f5f46d8f25cb7404de68eb149f0/adapters/macos),
+ArcForge also carries a local copy of accesskit_macos 0.27.3 from
+[upstream commit `6d0a5fef`](https://github.com/AccessKit/accesskit/tree/6d0a5fef47a2b4a4395b8689eb6db9d35874f7f8/adapters/macos),
 under the [MIT](vendor/accesskit_macos/LICENSE-MIT) or
 [Apache-2.0](vendor/accesskit_macos/LICENSE-APACHE) terms, with the
 [Chromium BSD terms](vendor/accesskit_macos/LICENSE.chromium) for the parts

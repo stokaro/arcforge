@@ -43,9 +43,9 @@ dependencies = [
 
 [[package]]
 name = "accesskit_consumer"
-version = "0.39.2"
+version = "0.39.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f3da8f27636015191b2264ee1df681503170a632cafd832fdc1edfdd4e3a2fd3"
+checksum = "d3c24cf7f7bebc256ccf27aa3a1e41a3bac8c3ceb8f6a6a61ec987f9f0fca43d"
 dependencies = [
  "accesskit",
  "hashbrown 0.17.2",
@@ -67,7 +67,7 @@ dependencies = [
 
 [[package]]
 name = "accesskit_macos"
-version = "0.27.2"
+version = "0.27.3"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
@@ -397,7 +397,7 @@ version = "0.2.0-dev"
 
 [[package]]
 name = "arcforge-lzma-rust2"
-version = "0.26.1+arcforge"
+version = "0.27.0+arcforge"
 dependencies = [
  "sha2 0.11.3",
 ]
@@ -617,7 +617,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-zip"
-version = "9.8.3+arcforge"
+version = "9.10.1+arcforge"
 dependencies = [
  "aes",
  "constant_time_eq 0.6.2",

@@ -182,7 +182,7 @@ impl super::ArchiveProvider for ZipProvider {
         };
         ProviderDescriptor {
             id: "zip-rs".into(),
-            version: "9.8.2".into(),
+            version: "9.10.1".into(),
             variants: vec![zip, zip64],
         }
     }

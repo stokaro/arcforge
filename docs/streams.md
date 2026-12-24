@@ -7,13 +7,13 @@ ArcForge opens a file compressed on its own as a document with one file. The for
 | gzip | flate2 1.1.11 (zlib-rs); miniz_oxide 0.9.1 writes level 1 | `1F 8B 08` | CRC-32 and ISIZE per member | levels 1–9, default 6 |
 | zlib | flate2 1.1.11 (zlib-rs); miniz_oxide 0.9.1 writes level 1 | `.zz` name and a valid header | Adler-32 | levels 1–9, default 6 |
 | bzip2 | bzip2 0.6.1 (libbz2-rs-sys) | `BZh1`–`BZh9` | block and stream CRCs | levels 1–9, default 9 |
-| XZ | lzma-rust2 0.26.0 | XZ stream header | each stream's check type, and every index record | presets 0–6, default 6, CRC64 |
-| LZMA | lzma-rust2 0.26.0 | `.lzma` name and a valid header | none | read only |
+| XZ | lzma-rust2 0.27.0 | XZ stream header | each stream's check type, and every index record | presets 0–6, default 6, CRC64 |
+| LZMA | lzma-rust2 0.27.0 | `.lzma` name and a valid header | none | read only |
 | Zstandard | ruzstd 0.9.1; zstd-codec 0.10.2 writes levels 2 and 3 | frame or skippable-frame magic | content checksum when present, and the recorded content size | levels 1–3, default 1 |
 | Brotli | brotli 9.1.3 | `.br` name and a first byte that is not the large-window code | none | levels 0–11, default 9 |
-| lzip | lzma-rust2 0.26.0 | `LZIP`; version 1 is decoded, another is unsupported | CRC-32, data size, member size | presets 0–6, default 6 |
+| lzip | lzma-rust2 0.27.0 | `LZIP`; version 1 is decoded, another is unsupported | CRC-32, data size, member size | presets 0–6, default 6 |
 | Raw Deflate | flate2 1.1.11 | explicit `deflate-raw` | none | read only |
-| Raw LZMA2 | lzma-rust2 0.26.0 | explicit `lzma2-raw` | none | read only |
+| Raw LZMA2 | lzma-rust2 0.27.0 | explicit `lzma2-raw` | none | read only |
 | compress | ArcForge's own LZW decoder | `1F 9D` | none | read only |
 
 lzma-rust2 is built without its `optimization` feature, so it contains no unsafe code. The LZW decoder follows the classic `compress` 4.2 decoder that ncompress keeps.

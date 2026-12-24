@@ -619,6 +619,8 @@ fn opened_here(format: &str) -> bool {
     EVERY_FORMAT && format_record(format).is_some_and(|record| record.provider.is_some())
 }
 
+/// The issues that own a recognized but unopened format, from the support
+/// records.
 fn planned_issues(format: &str) -> Option<String> {
     let record = format_record(format)?;
     let issues: Vec<_> = record

@@ -54,7 +54,7 @@ const fn provider(
 pub const PROVIDERS: &[ProviderRecord] = &[
     provider(
         "zip-rs",
-        "9.8.2",
+        "9.10.1",
         DEFLATE,
         "registered: opening a file whose first bytes are a ZIP signature",
     ),
