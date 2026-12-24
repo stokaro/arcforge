@@ -1,3 +1,4 @@
+use super::scan::ReducedScan;
 use crate::limits::{size_fits, stop_flag};
 use crate::object::Dict;
 use crate::object::Stream;
@@ -7,7 +8,7 @@ use alloc::borrow::Cow;
 use alloc::vec::Vec;
 use core::sync::atomic::Ordering;
 
-/// ArcForge: for the page and the symbols of an image of `limits::MAX_IMAGE_PIXELS`.
+/// ArcForge: for the page and the symbols of a scan of `limits::MAX_SCAN_PIXELS`.
 const MEMORY_LIMIT: usize = 128 << 20;
 
 pub(crate) fn decode(
@@ -31,7 +32,14 @@ pub(crate) fn decode(
         .ok()?;
     let page = hayro_jbig2::Page::new_embedded(data, globals.as_ref(), &settings).ok()?;
     if !size_fits(page.width(), page.height(), 1) {
-        return None;
+        if image_params.is_indexed {
+            return None;
+        }
+        let mut scan = ReducedScan::new(page.width(), page.height(), 0xFF)?;
+        for row in page.decode().ok()?.rows() {
+            scan.bits(row);
+        }
+        return Some(scan.finish());
     }
     let bitmap = page.decode().ok()?;
 

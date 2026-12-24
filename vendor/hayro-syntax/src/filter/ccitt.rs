@@ -1,3 +1,4 @@
+use super::scan::ReducedScan;
 use crate::limits::{MAX_IMAGE_PIXELS, size_fits, stop_flag};
 use crate::object::Dict;
 use crate::object::dict::keys::{
@@ -25,7 +26,8 @@ pub(crate) fn decode(
         params.get::<u32>(ROWS).unwrap_or(0)
     };
     let output_len = (columns as usize).checked_mul(rows as usize)?;
-    if !size_fits(columns, rows.max(1), 1) {
+    let is_large = !size_fits(columns, rows.max(1), 1);
+    if is_large && (rows == 0 || image_params.is_indexed) {
         return None;
     }
 
@@ -55,6 +57,35 @@ pub(crate) fn decode(
     } else {
         0xFF
     };
+
+    if is_large {
+        struct ReducingDecoder {
+            scan: ReducedScan,
+            columns: u32,
+            has_rows: bool,
+        }
+
+        impl Decoder for ReducingDecoder {
+            fn push_row(&mut self, changes: &[u32]) {
+                for (start, end) in black_spans(changes, self.columns) {
+                    self.scan.black(start, end);
+                }
+                self.scan.end_row();
+                self.has_rows = true;
+            }
+        }
+
+        let mut decoder = ReducingDecoder {
+            scan: ReducedScan::new(columns, rows, white)?,
+            columns,
+            has_rows: false,
+        };
+        let result = hayro_ccitt::decode(data, &mut decoder, &settings);
+        if result.is_err() && !decoder.has_rows {
+            return None;
+        }
+        return Some(decoder.scan.finish());
+    }
 
     // Expand to 8 bpc unless indexed, for easier RGBA8 conversion.
     let (decoded, bpc, decoded_rows) = if image_params.is_indexed {

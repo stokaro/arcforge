@@ -777,6 +777,20 @@ mod tests {
         }
     }
 
+    /// The data of a fax where the first 2432 pixels of each row are black.
+    fn fax(height: u32) -> Vec<u8> {
+        // No white pixels, 2432 + 0 black ones, and the end of the row as in the row before it.
+        let first = concat!("001", "00110101", "000000011101", "0000110111", "1");
+        let bits = first.to_owned() + &"111".repeat(height as usize - 1);
+        bits.as_bytes()
+            .chunks(8)
+            .map(|bits| {
+                let bits = std::str::from_utf8(bits).unwrap();
+                u8::from_str_radix(&format!("{bits:0<8}"), 2).unwrap()
+            })
+            .collect()
+    }
+
     fn jbig2_page(width: u32, height: u32) -> Vec<u8> {
         let mut page = vec![0, 0, 0, 0, 48, 0, 1, 0, 0, 0, 19];
         for field in [width, height, 0, 0] {
@@ -784,6 +798,43 @@ mod tests {
         }
         page.extend([0, 0, 0]);
         page
+    }
+
+    #[test]
+    fn a_scan_with_600_dots_per_inch_is_drawn() {
+        for (width, height) in [(4960, 7016), (5100, 6600), (7016, 9921)] {
+            let fax = fax(height);
+            // The same data, as a region of the page.
+            let mut jbig2 = jbig2_page(width, height);
+            jbig2.extend([0, 0, 0, 1, 38, 0, 1]);
+            jbig2.extend((fax.len() as u32 + 18).to_be_bytes());
+            for field in [width, height, 0, 0] {
+                jbig2.extend(field.to_be_bytes());
+            }
+            jbig2.extend([0, 1]);
+            jbig2.extend(&fax);
+
+            let ccitt = format!("/CCITTFaxDecode /DecodeParms << /K -1 /Columns {width} >>");
+            for (filter, data) in [(ccitt.as_str(), &fax), ("/JBIG2Decode", &jbig2)] {
+                for (kind, left, right) in [
+                    ("/ColorSpace /DeviceGray", 0, 255),
+                    ("/ColorSpace /DeviceGray /Decode [1 0]", 255, 0),
+                    ("/ImageMask true", 0, 255),
+                ] {
+                    let entries = format!(
+                        "/Width {width} /Height {height} /BitsPerComponent 1 {kind} /Filter {filter}"
+                    );
+                    let raster = render(page_with_image(&entries, data, 1)).unwrap();
+                    let row = &raster.pixels()[400 * 800..][..800];
+                    let edge = (2432 * 800 / width) as usize;
+                    assert!(
+                        row[..edge - 1].iter().all(|pixel| pixel.r() == left)
+                            && row[edge + 2..].iter().all(|pixel| pixel.r() == right),
+                        "{entries}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
@@ -813,6 +864,11 @@ mod tests {
                 "/Width 4096 /Height 4096 /BitsPerComponent 1 /Filter /CCITTFaxDecode \
                  /DecodeParms << /K -1 /Columns 4294967295 >>",
                 &zeros,
+            ),
+            (
+                "/Width 16384 /Height 8193 /BitsPerComponent 1 /Filter /CCITTFaxDecode \
+                 /DecodeParms << /K -1 /Columns 16384 >>",
+                &fax(8193),
             ),
             (
                 "/Width 100 /Height 100 /BitsPerComponent 1 /Filter /JBIG2Decode",

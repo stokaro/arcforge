@@ -194,8 +194,15 @@ impl<'a> Stream<'a> {
         let count = filters_and_params.filters.len();
         if is_image
             && !limits::image_fits(image_params)
-            && !(filters_and_params.filters.last() == Some(&Filter::DctDecode)
-                && image_params.num_components.is_none_or(|count| count <= 3))
+            && !match filters_and_params.filters.last() {
+                Some(Filter::DctDecode) => {
+                    image_params.num_components.is_none_or(|count| count <= 3)
+                }
+                Some(Filter::CcittFaxDecode | Filter::Jbig2Decode) => {
+                    limits::scan_fits(image_params)
+                }
+                _ => false,
+            }
         {
             return Err(DecodeFailure::ImageDecode);
         }

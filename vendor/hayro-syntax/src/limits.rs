@@ -24,6 +24,9 @@ pub const MAX_PAGES: usize = 10_000;
 pub const MAX_STREAM: usize = 64 << 20;
 /// The most pixels of an image, in the document as well as decoded.
 pub const MAX_IMAGE_PIXELS: u64 = 1 << 24;
+/// The most pixels of a scan with one bit for each, which are 16 MiB. It is decoded to an image
+/// of at most [`MAX_IMAGE_PIXELS`].
+pub const MAX_SCAN_PIXELS: u64 = 1 << 27;
 /// The most entries that one cross-reference table or object stream may bring.
 pub(crate) const MAX_OBJECTS: usize = 1 << 22;
 /// The most memory for the object streams that a document keeps until it is closed.
@@ -114,6 +117,13 @@ pub(crate) fn image_fits(params: &ImageDecodeParams) -> bool {
     let bits = u64::from(params.width) * u64::from(components) * u64::from(params.bpc.unwrap_or(1));
     size_fits(params.width, params.height, components)
         && bits.div_ceil(8).saturating_mul(u64::from(params.height)) <= MAX_STREAM as u64
+}
+
+/// Whether an image that a decoder for scans reads can have the size in its dictionary.
+pub(crate) fn scan_fits(params: &ImageDecodeParams) -> bool {
+    !params.is_indexed
+        && params.num_components.is_none_or(|count| count == 1)
+        && u64::from(params.width) * u64::from(params.height) <= MAX_SCAN_PIXELS
 }
 
 /// Whether an image of this size may be decoded to one byte for each component.
