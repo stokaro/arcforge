@@ -19,6 +19,7 @@ No version has been released yet. Development bundles contain the following.
 - Export the archive listing as CSV or text.
 - A large TAR opens faster: its list no longer formats each name as hexadecimal twice, a byte at a time. `afc list` of a TAR with 39,522 entries took 0.27 s instead of 0.49 s on a Linux laptop (#872).
 - Open an entry in its default application, or with another application from Open With, through a temporary copy that keeps the download mark.
+- More file types that run code when they are opened, such as Windows help (`.chm`, `.hlp`), `.jnlp`, `.msp`, `.xll` and macOS `.tool` files, are not handed from an archive to their default app, as programs and scripts already were not. Preview or extract them instead (#1001).
 - Temporary copies live in a private folder per session. A decrypted copy of an encrypted entry is removed when its archive closes, and every copy when ArcForge quits; a copy changed in another app is asked about first, with Keep… or Delete. After a crash, the next start offers to recover changed copies or discard them, and never names decrypted files.
 - Favorites leave out hidden files as the platform's file manager does; View > Show Hidden Files lists them.
 - A file that does not open says why, from its content: empty, not an archive (naming a PDF, an image or other kinds), an incomplete download, a format ArcForge does not read yet, or a damaged archive. The alert offers only what can work for that case, such as Open in Default App or Show in Finder.

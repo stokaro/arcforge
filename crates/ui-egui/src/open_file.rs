@@ -170,36 +170,50 @@ pub(super) fn opens_as_program(path: &Path) -> bool {
             | "application"
             | "appref-ms"
             | "bat"
+            | "chm"
             | "cmd"
             | "com"
             | "command"
             | "cpl"
             | "desktop"
+            | "diagcab"
             | "exe"
+            | "gadget"
+            | "hlp"
             | "hta"
             | "inetloc"
             | "jar"
+            | "jnlp"
             | "js"
             | "jse"
             | "lnk"
             | "msc"
             | "msi"
+            | "msp"
             | "pif"
             | "ps1"
             | "py"
             | "pyw"
+            | "pyz"
+            | "pyzw"
             | "reg"
             | "scf"
             | "scr"
+            | "settingcontent-ms"
             | "sh"
             | "terminal"
+            | "tool"
             | "url"
             | "vbe"
             | "vbs"
             | "webloc"
             | "website"
+            | "ws"
+            | "wsc"
             | "wsf"
             | "wsh"
+            | "xbap"
+            | "xll"
     )
 }
 
@@ -245,5 +259,40 @@ fn dispatch(path: &std::ffi::OsStr) -> std::io::Result<()> {
         Err(io::Error::other(format!(
             "{launcher} returned {status}. Check the file association"
         )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The Windows help viewer runs the scripts of a help file, and the
+    /// others start a program or a script as well (#1001).
+    #[test]
+    fn file_types_that_run_code_are_not_opened_from_an_archive() {
+        for name in [
+            "Setup.EXE",
+            "build.sh",
+            "Manual.chm",
+            "Old manual.hlp",
+            "Launch.jnlp",
+            "Fix.msp",
+            "Tool.pyz",
+            "Panel.settingcontent-ms",
+            "Install.tool",
+            "Addin.xll",
+        ] {
+            assert!(opens_as_program(Path::new(name)), "{name}");
+            assert!(refuse_programs(Path::new(name)).is_err(), "{name}");
+        }
+        for name in [
+            "chm",
+            "Notes.txt",
+            "Manual.chm.pdf",
+            "Page.html",
+            "Data.zip",
+        ] {
+            assert!(!opens_as_program(Path::new(name)), "{name}");
+        }
     }
 }

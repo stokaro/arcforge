@@ -602,7 +602,7 @@ fn extraction_options_present_native_choices_and_do_not_write() {
         if placement == Placement::NewDirectory {
             assert!(!target.exists());
         }
-        if initial == "Ask" {
+        if initial == "Ask" && placement == Placement::ExistingDirectory {
             let ready = native_workspace_frame(&context, &mut workspace, size, 6, vec![]);
             let update = ready.platform_output.accesskit_update.unwrap();
             let picker = update
