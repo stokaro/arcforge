@@ -128,7 +128,6 @@ fn filename_capture_sequence_reaches_preview_cancel_reset_remember_and_keyboard_
 fn filtered_workspace_capture_restores_the_outline_before_compacting() {
     use crate::native_capture::{ReadyScene, Scene};
 
-    let _memory = hold_capture_memory();
     let fixture = Fixture::new(b"unused.txt");
     let bytes = stored_zip_entries(&[
         (b"Documents/", b""),
@@ -6282,7 +6281,7 @@ fn agreed_memory_belongs_to_one_document() {
 }
 
 /// The capture-only memory source is one for the process: a test that sets
-/// it, or ends a capture and so resets it, holds this while it runs.
+/// it, or runs the capture scenes that do, holds this while it runs.
 #[cfg(feature = "native-capture")]
 pub(super) fn hold_capture_memory() -> impl Drop {
     struct Restore {

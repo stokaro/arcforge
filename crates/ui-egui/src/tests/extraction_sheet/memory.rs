@@ -304,6 +304,24 @@ fn retry_detached(occupy_slot: bool) {
     assert!(!workspace.extraction.open);
 }
 
+/// The memory source is one for the process. A capture of other scenes that
+/// runs beside a test about memory must not take its value away.
+#[cfg(feature = "native-capture")]
+#[test]
+fn a_capture_resets_only_the_memory_it_set() {
+    use arcforge_core::archive::memory::{available_memory, capture_memory};
+    let _memory = hold_capture_memory();
+    let mut workspace = ArchiveWorkspace::default();
+    capture_memory::set(Some(4321));
+    workspace.finish_native_capture().unwrap();
+    assert_eq!(available_memory(), Some(4321));
+
+    workspace.set_capture_memory(1234);
+    assert_eq!(available_memory(), Some(1234));
+    workspace.finish_native_capture().unwrap();
+    assert_ne!(available_memory(), Some(1234));
+}
+
 /// Exercise the capture driver with a presenter whose answer stays
 /// pending until the client has recorded the real workspace state.
 #[cfg(feature = "native-capture")]
