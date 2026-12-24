@@ -15,6 +15,10 @@ use super::{
     validate_filename_workflow, validate_listing_state,
 };
 
+/// The headings of an extraction report.
+const EXTRACTION_COMPLETE: &str = "Extraction complete";
+const EXTRACTION_UNREAD: &str = "Some files were not extracted";
+
 /// What scripts/capture_windows_dialog.ps1 reports for the review that it changed.
 const KEEP_BOTH: &str = "Keep both (verified native selection)";
 /// And for the review that opens with a new name chosen in each row.
@@ -391,10 +395,14 @@ fn capture_checked(
         _ => None,
     };
     let extract_metadata = matches!(scene, "98-appledouble-review" | "125-editor-extract-review");
-    let extraction_report = matches!(
-        scene,
-        "99-appledouble-report" | "126-editor-extract-report" | "158-memory-extracted"
-    );
+    // What the report's heading must say, by the name the observers use.
+    let extraction_report = match scene {
+        "99-appledouble-report" | "126-editor-extract-report" | "158-memory-extracted" => {
+            Some(("complete", EXTRACTION_COMPLETE))
+        }
+        "163-extract-unread-report" => Some(("unread", EXTRACTION_UNREAD)),
+        _ => None,
+    };
     let buttons = alert_buttons(observed);
     let role = if password {
         "password-prompt"
@@ -506,12 +514,14 @@ fn capture_checked(
         } else {
             "--extract-with-metadata"
         });
-    } else if extraction_report {
-        command.arg(if cfg!(windows) {
-            "-ExtractionReport"
-        } else {
-            "--extraction-report"
-        });
+    } else if let Some((report, _)) = extraction_report {
+        command
+            .arg(if cfg!(windows) {
+                "-ExtractionReport"
+            } else {
+                "--extraction-report"
+            })
+            .arg(report);
     } else if cfg!(windows) && scene == "64-write-limits" {
         // The Windows helper checks the sentence-case buttons (#502).
         command.arg("-WriteLimits");
@@ -587,11 +597,17 @@ fn capture_checked(
     }
     // The Windows report's Done action is checked together with its button
     // evidence in validate_report.
-    if extraction_report
+    if extraction_report.is_some()
         && cfg!(target_os = "linux")
         && report["cancellation"]["method"] != "GTK Done"
     {
         return Err("the observer did not dismiss the extraction report with Done".into());
+    }
+    if let Some((_, heading)) = extraction_report
+        && cfg!(windows)
+        && report["extraction_report_heading"] != heading
+    {
+        return Err(format!("the observer did not find the report “{heading}”").into());
     }
     report["png"] = json!(format!("{stem}.png"));
     report["sha256"] = json!(file_sha256(&png)?);
@@ -742,7 +758,7 @@ fn alert_buttons(observed: &Value) -> Vec<String> {
     if let Some(actions) = observed["appledouble_review"]["actions"].as_array() {
         return listed(actions, "Cancel");
     }
-    for report in ["appledouble_report", "memory_extraction"] {
+    for report in ["appledouble_report", "memory_extraction", "unread_report"] {
         if let Some(actions) = observed[report]["actions"].as_array() {
             return listed(actions, "Done");
         }
@@ -808,6 +824,7 @@ fn alert_title(value: &Value, title: &str) -> bool {
                 || value["appledouble_review"]["question"] == title
                 || value["appledouble_report"]["question"] == title
                 || value["memory_extraction"]["question"] == title
+                || value["unread_report"]["question"] == title
                 || value["editor_update"]["question"] == title
                 || value["editor_extraction"]["question"] == title
                 || value["temporary_alert"]["question"] == title
@@ -847,7 +864,10 @@ fn windows_alert_buttons(value: &Value, buttons: &[String], ids: &[u64]) -> bool
         }
     };
     let heading_verified = if report {
-        value["extraction_report_heading"] == "Extraction complete"
+        // The caller knows which of the two its scene shows.
+        [EXTRACTION_COMPLETE, EXTRACTION_UNREAD]
+            .iter()
+            .any(|heading| value["extraction_report_heading"] == *heading)
     } else {
         !direct
             || !missing
@@ -1410,6 +1430,18 @@ mod tests {
         alert["button_automation_ids"] = json!(["", ""]);
         alert["cancellation"]["method"] = json!("UI Automation Invoke (verified Done button)");
         assert!(validate(&alert).is_ok());
+
+        let mut unread = alert.clone();
+        unread["extraction_report_heading"] = json!("Some files were not extracted");
+        assert!(validate(&unread).is_ok());
+        for heading in [EXTRACTION_COMPLETE, EXTRACTION_UNREAD] {
+            for observer in [
+                include_str!("../../../scripts/capture_windows_dialog.ps1"),
+                include_str!("../../../scripts/capture_linux_dialog.py"),
+            ] {
+                assert!(observer.contains(heading), "{heading}");
+            }
+        }
 
         let mut partial = alert.clone();
         partial["button_ids"] = json!([0, 2]);

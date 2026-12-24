@@ -1128,6 +1128,77 @@ fn the_new_names_scene_lists_what_this_system_cannot_write() {
     }
 }
 
+/// The scene of the native captures with a file of the archive missing.
+#[cfg(feature = "native-capture")]
+#[test]
+fn the_unread_report_scene_names_the_missing_file() {
+    use crate::native_capture::{ReadyScene, Scene};
+    use std::time::{Duration, Instant};
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"unused.txt");
+    let folder = fixture
+        .directory
+        .join("Storage scene fixtures/Missing VPK file");
+    fs::create_dir_all(&folder).unwrap();
+    let samples = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../research/game-archives/fixtures");
+    for (sample, name) in [
+        ("v1_dir.vpk", "Field kit_dir.vpk"),
+        ("v1_000.vpk", "Field kit_000.vpk"),
+    ] {
+        fs::copy(samples.join(sample), folder.join(name)).unwrap();
+    }
+    let saved = fixture.directory.join("saved.zip");
+    let mut workspace = opened_workspace(&fixture, &context);
+    let answers = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let presenter = answers.clone();
+    workspace.set_native_alerts(Box::new(move |_, _| {
+        crate::answer_from_callback(|callback| {
+            assert!(presenter.borrow_mut().replace(callback).is_none());
+            Ok(())
+        })
+    }));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut pass = 0;
+    let report = loop {
+        pass += 1;
+        let size = egui::vec2(1280.0, 800.0);
+        finish_job(&mut workspace);
+        workspace.service_native_picker(&NoNativeParent, &context);
+        native_workspace_frame(&context, &mut workspace, size, pass, vec![]);
+        match workspace.prepare_native_capture(Scene::ExtractUnreadReport, &context, &saved) {
+            Ok(Some(ReadyScene::UnreadReport(report))) => break report,
+            Ok(Some(other)) => panic!("unexpected scene {other:?}"),
+            Ok(None) => assert!(Instant::now() < deadline, "{}", workspace.status),
+            Err(error) => panic!("{error}"),
+        }
+    };
+    assert_eq!((report.files_written, report.unread), (2, 2));
+    assert_eq!(report.alert.question, "Some files were not extracted");
+    assert_eq!(report.alert.kind, "warning");
+    assert_eq!(report.alert.default_button, "Done");
+    let detail = &report.alert.detail;
+    for text in [
+        "2 files could not be read and were left out",
+        "“Field kit_001.vpk”, which is missing",
+    ] {
+        assert!(detail.contains(text), "{detail}");
+    }
+    assert!(!detail.contains("skipped"), "{detail}");
+    assert!(
+        report.status.ends_with("2 files could not be read"),
+        "{}",
+        report.status
+    );
+    let output = folder.join("Field kit_dir");
+    assert!(output.join("text/readme.txt").is_file());
+    assert!(!output.join("data").exists());
+
+    answers.borrow_mut().take().unwrap()(NativeAlertAnswer::Cancel);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(!workspace.extraction.open);
+}
+
 /// The new name does not hide that something else has it already.
 #[test]
 fn an_existing_item_at_a_new_name_is_asked_about_next() {
@@ -2226,6 +2297,44 @@ fn completed_extraction_opens_an_owned_native_report_with_its_destination() {
     );
     assert_eq!(alert.default_label(), "Done");
     assert!(!workspace.workspace_idle());
+}
+
+/// An extraction that left out what cannot be read is not called complete
+/// (#1035).
+#[test]
+fn the_report_says_how_many_files_could_not_be_read() {
+    use arcforge_core::archive::{SkipReason, SkippedOutput};
+    let mut report = extraction_report(ExtractionStatus::Completed);
+    assert_eq!(
+        crate::extraction_report::heading(&report),
+        "Extraction complete"
+    );
+    let skipped = |entry, reason| SkippedOutput {
+        entry_id: Some(entry),
+        path: format!("{entry}.bin"),
+        reason,
+    };
+    report.skipped = vec![skipped(1, SkipReason::Chosen)];
+    assert_eq!(
+        crate::extraction_report::heading(&report),
+        "Extraction complete"
+    );
+
+    report.skipped.push(skipped(2, SkipReason::NotRead));
+    assert_eq!(
+        crate::extraction_report::heading(&report),
+        "Some files were not extracted"
+    );
+    let lines = crate::extraction_report::counts_lines(&report);
+    assert!(
+        lines.contains(&"1 file could not be read and was left out".to_owned()),
+        "{lines:?}"
+    );
+    assert!(lines.contains(&"1 skipped".to_owned()), "{lines:?}");
+    assert_eq!(
+        crate::extraction_job::report_status(&report),
+        "Extracted 1 file · 16 bytes · 1 file could not be read"
+    );
 }
 
 /// A solid RAR in `fixture` whose `._` member comes after a large file,

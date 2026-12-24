@@ -1109,6 +1109,7 @@ impl Session {
                     | Scene::EditorExtractReview
                     | Scene::EditorExtractReport
                     | Scene::MemoryExtracted
+                    | Scene::ExtractUnreadReport
                     | Scene::TestFailure => AlertAnswer::Button(0),
                     Scene::MemoryExtractCancel => AlertAnswer::Escape,
                     Scene::MemoryOpenAlert
@@ -2312,6 +2313,21 @@ fn scene_metadata(
                 "rows": view.rows,
                 "chosen": view.chosen,
                 "nothing_written": view.nothing_written,
+            });
+        }
+        ReadyScene::UnreadReport(report) => {
+            value["archive_open"] = json!(true);
+            value["archive_name"] = json!(report.archive_name);
+            value["snapshot_id"] = json!(report.snapshot_id);
+            value["workspace_status"] = json!(report.status);
+            value["unread_report"] = json!({
+                "files_written": report.files_written,
+                "unread": report.unread,
+                "question": report.alert.question,
+                "detail": report.alert.detail,
+                "actions": report.alert.actions,
+                "kind": report.alert.kind,
+                "default_button": report.alert.default_button,
             });
         }
         ReadyScene::OpenFailure(failure) => {

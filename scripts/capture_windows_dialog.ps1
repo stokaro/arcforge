@@ -13,7 +13,7 @@ Use standard|Use large archives|Cancel in sentence case; the helper cancels it.
 With -Kind extraction-options, verify the identified form, exercise
 new-folder validation, restore the original placement, and choose Continue.
 With -ConfirmExtraction, capture and confirm the resulting owned TaskDialog.
-With -ExtractionReport, verify the owned report's choices and close it with Done.
+With -ExtractionReport, verify the owned report's heading and choices and close it with Done.
 With -Kind extraction-conflicts, choose Keep both through the selected row's
 native combo box, verify Extract stays disabled, and leave the review open.
 With -NewNames as well, verify that each row has a new name chosen and that
@@ -55,7 +55,8 @@ param(
     [string]$MemoryAction,
     [switch]$WriteLimits,
     [switch]$ExtractWithMetadata,
-    [switch]$ExtractionReport,
+    [ValidateSet('complete', 'unread')]
+    [string]$ExtractionReport,
     [switch]$MacMetadata,
     [switch]$ConfirmExtraction,
     [switch]$ContinueInBackground,
@@ -354,11 +355,11 @@ namespace ArcForge.Capture
         private static bool ExtractionConflicts = false;
         private static bool NewNames = false;
         private static bool ExtractionProgress = false;
-        private static bool ExtractionReport = false;
+        // The heading the extraction report must have, or null.
+        private static string ExtractionReport = null;
         private static string ActionLabel = null;
         private static bool TurnOnDirectMode = false;
         private const string DirectModeQuestion = "Turn on Direct Mode for \u201cworkspace-direct.zip\u201d?";
-        private const string ExtractionComplete = "Extraction complete";
         private static bool ContinueInBackground = false;
         private const int ExtractionBackgroundId = 107;
         private static bool CustomExtractionDialog => ExtractionOptions || ExtractionConflicts || ExtractionProgress;
@@ -389,11 +390,11 @@ namespace ArcForge.Capture
             var seen = new List<string>();
             var others = new List<AutomationElement>();
             AutomationElement root = AutomationElement.FromHandle(window);
-            if (ExtractionReport && root.FindFirst(TreeScope.Descendants, new AndCondition(
-                new PropertyCondition(AutomationElement.NameProperty, ExtractionComplete),
+            if (ExtractionReport != null && root.FindFirst(TreeScope.Descendants, new AndCondition(
+                new PropertyCondition(AutomationElement.NameProperty, ExtractionReport),
                 new PropertyCondition(AutomationElement.ProcessIdProperty, checked((int)appProcessId)),
                 new PropertyCondition(AutomationElement.IsOffscreenProperty, false))) == null)
-                throw new InvalidOperationException("The owned extraction report does not say " + ExtractionComplete + ".");
+                throw new InvalidOperationException("The owned extraction report does not say " + ExtractionReport + ".");
             AutomationElementCollection buttons = root.FindAll(TreeScope.Descendants,
                 new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
             foreach (AutomationElement button in buttons)
@@ -1052,7 +1053,7 @@ namespace ArcForge.Capture
         public static DialogCaptureResult Capture(uint appProcessId, string title, string output, bool alert,
             string[] alertLabels, bool waitForExpiry, bool openPanel, string openPath, string actionLabel,
             bool passwordPrompt, bool extractionOptions, bool extractionConflicts, bool extractionProgress,
-            bool continueInBackground, bool extractionReport, bool turnOnDirectMode, bool newNames, ulong expectedWindow, ulong expectedOwner)
+            bool continueInBackground, string extractionReport, bool turnOnDirectMode, bool newNames, ulong expectedWindow, ulong expectedOwner)
         {
             if (waitForExpiry && !alert)
                 throw new ArgumentException("Expiry observation requires a native alert.");
@@ -1064,7 +1065,7 @@ namespace ArcForge.Capture
             ExtractionConflicts = extractionConflicts;
             NewNames = newNames;
             ExtractionProgress = extractionProgress;
-            ExtractionReport = extractionReport;
+            ExtractionReport = String.IsNullOrEmpty(extractionReport) ? null : extractionReport;
             ActionLabel = actionLabel;
             TurnOnDirectMode = turnOnDirectMode;
             ContinueInBackground = continueInBackground;
@@ -1276,7 +1277,7 @@ namespace ArcForge.Capture
                         SelectedFixture = String.IsNullOrEmpty(openPath) ? null : Path.GetFileName(openPath),
                         ButtonLabels = dialog.ButtonLabels, ButtonIds = dialog.ButtonIds,
                         ButtonAutomationIds = dialog.ButtonAutomationIds,
-                        ExtractionReportHeading = ExtractionReport ? ExtractionComplete : null,
+                        ExtractionReportHeading = ExtractionReport,
                         DirectModeHeading = TurnOnDirectMode && dialog.InvokableChoice != null ? DirectModeQuestion : null,
                         PasswordFieldVerified = dialog.PasswordField,
                         OwnerDisabledDuringReview = ownerDisabled,
@@ -1293,13 +1294,18 @@ namespace ArcForge.Capture
     }
 }
 '@
+    $ReportHeading = switch ($ExtractionReport) {
+        'complete' { 'Extraction complete' }
+        'unread' { 'Some files were not extracted' }
+        default { '' }
+    }
     [Console]::Error.WriteLine('Native capture stage: compiling helper')
     Add-Type -TypeDefinition $CaptureSource -ReferencedAssemblies $CompilationReferences
     [Console]::Error.WriteLine('Native capture stage: helper compiled')
     $Captured = [ArcForge.Capture.WindowsNativeDialog]::Capture($AppProcessId, $Title, $CapturePath,
         ($Kind -eq 'message-box' -or $ExtractionOptions -or $ExtractionConflicts -or $ExtractionProgress), $AlertLabels, [bool]$WaitForExpiry,
         $Kind -eq 'open-panel', $OpenPath, $ActionLabel, [bool]$PasswordPrompt, [bool]$ExtractionOptions, [bool]$ExtractionConflicts,
-        [bool]$ExtractionProgress, [bool]$ContinueInBackground, [bool]$ExtractionReport, [bool]$TurnOnDirectMode, [bool]$NewNames, $ExpectedWindow, $ExpectedOwner)
+        [bool]$ExtractionProgress, [bool]$ContinueInBackground, $ReportHeading, [bool]$TurnOnDirectMode, [bool]$NewNames, $ExpectedWindow, $ExpectedOwner)
     $Evidence = [ordered]@{
         status = 'captured'
         os = 'windows'

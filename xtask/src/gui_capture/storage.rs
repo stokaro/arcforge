@@ -23,6 +23,19 @@ const LAST: &str = "Field.zip";
 const TAR: &str = "Notes from macOS.tar.gz";
 const EXTRACTION_FOLDER: &str = "Extracted Notes";
 const FINDER_ZIP: &str = "Notes from Finder.zip";
+/// A VPK without its second numbered file, and what of it can be extracted.
+const UNREAD: &str = "Missing VPK file";
+const UNREAD_FILES: [(&str, &[u8]); 2] = [
+    (
+        "Field kit_dir.vpk",
+        include_bytes!("../../../research/game-archives/fixtures/v1_dir.vpk"),
+    ),
+    (
+        "Field kit_000.vpk",
+        include_bytes!("../../../research/game-archives/fixtures/v1_000.vpk"),
+    ),
+];
+const UNREAD_OUTPUT: &str = "Field kit_dir";
 /// The AppleDouble file the harness adds to the ditto ZIP: a copy of
 /// `__MACOSX/Notes/._a.txt` for an item the archive does not hold.
 const ORPHAN: &str = "__MACOSX/Notes/._lonely.txt";
@@ -182,6 +195,13 @@ impl Fixtures {
             inputs.insert(name.into(), file_sha256(&path)?);
         }
         fs::create_dir(directory.join(EXTRACTION_FOLDER))?;
+        fs::create_dir(directory.join(UNREAD))?;
+        for (name, bytes) in UNREAD_FILES {
+            let relative = format!("{UNREAD}/{name}");
+            let path = directory.join(&relative);
+            fs::write(&path, bytes)?;
+            inputs.insert(relative, file_sha256(&path)?);
+        }
         Ok(Self { inputs })
     }
 
@@ -206,6 +226,7 @@ impl Fixtures {
                 "Guides.cramfs": "tests/fixtures/disk/big.cramfs",
             },
             "new_names_source": "tests/fixtures/extraction-names.zip",
+            "missing_vpk_file_source": "research/game-archives/fixtures/v1_dir.vpk",
             "wim_source": "tests/fixtures/wim/dism-lzx.wim.gz",
             "finder_zip_orphan": ORPHAN,
             "sha256": self.inputs,
@@ -235,6 +256,7 @@ impl Fixtures {
         ] {
             require_names(&directory.join(folder), names)?;
         }
+        verify_unread_output(directory)?;
         let target = directory.join(EXTRACTION_FOLDER);
         require_names(&target, &["Notes"])?;
         let notes = target.join("Notes");
@@ -269,6 +291,59 @@ fn finder_zip() -> Result<Vec<u8>> {
         ORPHAN,
     )?;
     Ok(writer.finish()?.into_inner())
+}
+
+/// The two files of the VPK's first numbered file are written, and nothing
+/// stands in for the two of the missing one.
+pub(super) fn verify_unread_output(directory: &Path) -> Result<Value> {
+    let folder = directory.join(UNREAD);
+    require_names(
+        &folder,
+        &[UNREAD_OUTPUT, UNREAD_FILES[1].0, UNREAD_FILES[0].0],
+    )?;
+    let output = folder.join(UNREAD_OUTPUT);
+    require_names(&output, &["sound", "text"])?;
+    let mut written = BTreeMap::new();
+    for (parent, name) in [("sound", "tone.wav"), ("text", "readme.txt")] {
+        require_names(&output.join(parent), &[name])?;
+        let file = output.join(parent).join(name);
+        if fs::metadata(&file)?.len() != 444 {
+            return Err(format!("{parent}/{name} was not extracted whole").into());
+        }
+        written.insert(format!("{parent}/{name}"), file_sha256(&file)?);
+    }
+    Ok(json!(written))
+}
+
+/// Scene 163: the report warns, counts the files without data and names
+/// the numbered file that is missing.
+pub(super) fn validate_unread_report(value: &Value) -> Result<()> {
+    let report = &value["unread_report"];
+    let copy = super::os_case(value["os"].as_str().unwrap_or_default(), "Copy Destination");
+    if value["archive_open"] == true
+        && value["archive_name"] == UNREAD_FILES[0].0
+        && value["snapshot_id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+        && report["question"] == "Some files were not extracted"
+        && report["kind"] == "warning"
+        && report["actions"] == json!([copy])
+        && report["default_button"] == "Done"
+        && report["files_written"] == 2
+        && report["unread"] == 2
+        && report["detail"].as_str().is_some_and(|detail| {
+            detail.contains(UNREAD_OUTPUT)
+                && detail.contains("2 files could not be read and were left out")
+                && detail.contains("“Field kit_001.vpk”, which is missing")
+        })
+        && value["workspace_status"]
+            .as_str()
+            .is_some_and(|status| status.ends_with("2 files could not be read"))
+    {
+        Ok(())
+    } else {
+        Err(format!("the report does not say which files are missing: {value}").into())
+    }
 }
 
 pub(super) fn require_names(directory: &Path, names: &[&str]) -> Result<()> {
@@ -1097,5 +1172,56 @@ mod tests {
         assert!(validate_split_zip_failure(&ready, "97-split-zip-damaged").is_err());
         ready["open_failure"]["actions"] = json!(["Open file location"]);
         assert!(validate_split_zip_failure(&ready, "97-split-zip-damaged").is_ok());
+    }
+    /// The report must warn and name the file that is not there, and what
+    /// it leaves out must not be on disk.
+    #[test]
+    fn the_unread_report_must_name_the_missing_file() {
+        let good = json!({
+            "os": "macos",
+            "archive_open": true,
+            "archive_name": "Field kit_dir.vpk",
+            "snapshot_id": "vpk",
+            "workspace_status": "Extracted 2 files · 888 B · 2 files could not be read",
+            "unread_report": {
+                "question": "Some files were not extracted",
+                "kind": "warning",
+                "actions": ["Copy Destination"],
+                "default_button": "Done",
+                "files_written": 2,
+                "unread": 2,
+                "detail": "Missing VPK file/Field kit_dir\n2 files could not be read and were left out\n“data/big.bin” is in “Field kit_001.vpk”, which is missing.",
+            },
+        });
+        validate_unread_report(&good).unwrap();
+        for (key, value) in [
+            ("question", json!("Extraction complete")),
+            ("kind", json!("information")),
+            ("unread", json!(0)),
+            ("detail", json!("Field kit_dir")),
+        ] {
+            let mut wrong = good.clone();
+            wrong["unread_report"][key] = value;
+            assert!(validate_unread_report(&wrong).is_err(), "{key}");
+        }
+
+        let directory =
+            std::env::temp_dir().join(format!("arcforge-unread-report-{}", std::process::id()));
+        let folder = directory.join(UNREAD);
+        let output = folder.join(UNREAD_OUTPUT);
+        for parent in ["sound", "text"] {
+            fs::create_dir_all(output.join(parent)).unwrap();
+        }
+        for (name, bytes) in UNREAD_FILES {
+            fs::write(folder.join(name), bytes).unwrap();
+        }
+        fs::write(output.join("sound/tone.wav"), [0; 444]).unwrap();
+        fs::write(output.join("text/readme.txt"), [0; 10]).unwrap();
+        assert!(verify_unread_output(&directory).is_err());
+        fs::write(output.join("text/readme.txt"), [0; 444]).unwrap();
+        verify_unread_output(&directory).unwrap();
+        fs::create_dir(output.join("data")).unwrap();
+        assert!(verify_unread_output(&directory).is_err());
+        fs::remove_dir_all(directory).unwrap();
     }
 }
