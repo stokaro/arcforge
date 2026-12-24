@@ -299,7 +299,9 @@ stops a bomb, Cancel inside one large file, and the byte-change test.
    streams, from its specification. Methods 0, 1, 2, 3, 13, 15; others refused
    by name. Fixtures `stuffit/`, plus old archives for 1, 2 and 3.
 3. **Open ARJ archives.** Port of unretro. Methods 0 to 4, comments, DOS names
-   with a choice of encoding. Fixtures `arj/`.
+   with a choice of encoding. Fixtures `arj/`. Done: [ARJ archives](../arj.md).
+   Passwords, volumes and self-extracting files stay open in slice 7, and
+   chapters are listed without being separated.
 4. **Open CHM files.** chm-rs as a dependency, pinned, or its parser ported.
    Fixture `chm/`.
 5. **Read every LHA method without a helper.** delharc with `lhx` and

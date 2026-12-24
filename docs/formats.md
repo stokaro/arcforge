@@ -37,6 +37,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `rars` | 0.13.3+arcforge | native Rust | bundled | `arcforge-rars 0.13.3+arcforge` (default), `crc32fast 1.5.6`, `blake2s_simd 1.0.5`, `aes 0.9.4`, `hmac 0.13.0`, `sha1 0.11.0`, `sha2 0.11.3`, `chardetng 1.0.0`, `encoding_rs 0.8.44`, `rayon 1.12.0` | all six release targets | registered: opening a file whose first bytes are a RAR signature, or a program with a RAR archive in its first 8 MiB that no other provider claims |
 | `sevenz-rust2` | 0.30.0 | native Rust | bundled | `sevenz-rust2 0.30.0` (compress, aes256), `lzma-rust2 0.27.0` (std, optimization), `arcforge-lzma-rust2 0.26.0+arcforge` (std, encoder, lzip, xz), `crc32fast 1.5.6` | all six release targets | registered: opening a file whose first bytes are the 7z signature |
 | `lha-rs` | 0.2.0-dev | native Rust | bundled | `delharc 0.8.0` (std, no-unsafe-assertions) | all six release targets | registered: LHA and LZH member headers at the start of the supplied file or archive entry |
+| `arj-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6` | all six release targets | registered: an ARJ main header with the right size and CRC-32 at the start of the supplied file or archive entry |
 
 ## Shipped formats
 
@@ -987,7 +988,7 @@ Epic #6 row: WIM/split WIM/ESD/solid variants; Numbered raw byte splits/native Z
 
 ### LHA archive (`lha`)
 
-Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `lha-rs`. LHA and LZH use the bundled [in-process reader](decisions/archive-helpers.md). ARJ is a separate pending record.
+Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `lha-rs`. LHA and LZH use the bundled [in-process reader](decisions/archive-helpers.md).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -1017,6 +1018,40 @@ Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `lha-rs`. LHA and LZH use the bundle
 | lh5 | partial | unsupported |  | LZHUFF with an 8 KiB window, decoded by delharc. |
 | lh6 | partial | unsupported |  | LZHUFF with a 32 KiB window, decoded by delharc. |
 | lh7 | partial | unsupported |  | LZHUFF with a 64 KiB window, decoded by delharc. |
+
+### ARJ (`arj`)
+
+Epic #6 row: LHA/LZH/ARJ/CHM/HXS. Provider: `arj-rs`. Archives in one file. Encrypted files, volumes, chapters and self-extracting programs are listed as open work in the [research](research/legacy-archives.md). See [ARJ archives](arj.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | A main header at the start of the file whose size and CRC-32 are right. Self-extracting programs are not recognized. |
+| list | partial |  | Files and folders from their headers, each compared with its CRC-32. Names have no recorded encoding, so the user can choose one. A list that ends at damage says so. The files of all chapters are in one list. |
+| metadata | partial |  | Sizes, methods, CRC-32, times, DOS attributes or Unix permissions, the host system, the version of ARJ and the comments. Extended headers are counted and not read. |
+| read_stream | partial |  | Methods 0 to 4, one file at a time, each compared with its size and CRC-32. A text file keeps its line ends as stored. |
+| raw_extract | partial |  | Files and folders through the shared placement and collision policy. A file that is not read is left out and reported. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
+| test | partial |  | Read each selected file and compare its size and CRC-32. An archive cut off or damaged after its last listed file is reported as damaged. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | A garbled (encrypted) file is listed and refused by name. The other files of the archive are read. |
+| header_encryption | unsupported |  | ARJ headers are never encrypted. |
+| solid_streams | unsupported |  | Each file is compressed on its own. |
+| volumes | unsupported |  | An archive in volumes (.arj, .a01) is refused by name, from any of its files. |
+| comments | unsupported |  | The comments of the archive and of its files are shown, as text when they are ASCII or UTF-8 and as bytes otherwise. They cannot be edited. |
+| metadata_preservation | partial |  | Modification times and safe permissions from Unix programs can be restored, as for TAR. DOS times have no time zone and are shown. DOS attributes are shown. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Method 0. |
+| arj1 | partial | unsupported |  | Method 1, Huffman codes. |
+| arj2 | partial | unsupported |  | Method 2, Huffman codes. |
+| arj3 | partial | unsupported |  | Method 3, Huffman codes. |
+| arj4 | partial | unsupported |  | Method 4, without Huffman codes. |
 
 ### Windows program resources (`pe`)
 
@@ -2498,7 +2533,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 
 | Format | Epic #6 row | Aliases | Issues | Boundary |
 | --- | --- | --- | --- | --- |
-| ARJ (`arj`) | LHA/LZH/ARJ/CHM/HXS | arj | #6 | Methods 0 to 4 were read in a prototype. Passwords, GOST encryption and volumes are separate work. See [old archives and classic Mac files](research/legacy-archives.md). |
 | Compiled HTML Help (`chm`) | LHA/LZH/ARJ/CHM/HXS |  | #6 | Read in a prototype. HXS is another container. See [old archives and classic Mac files](research/legacy-archives.md). |
 | Microsoft Help 2 (`hxs`) | LHA/LZH/ARJ/CHM/HXS |  | #6 | No sample with a clear license was found, so nothing was read. See [old archives and classic Mac files](research/legacy-archives.md). |
 | InstallShield (`installshield`) | InstallShield CAB/HDR/old .Z/EXE wrappers | hdr, inx | #6 | Cabinet sets that start with ISc(, the .Z archive of InstallShield 3 (not Unix compress) and five launcher layouts were read in a prototype, without a helper program. A compiled setup script cannot be turned back into its source. See [installers](research/installers.md). |
@@ -2546,4 +2580,4 @@ Extensions of the system file browser that show an archive's hierarchy in its pr
 | Host | Status | Source | Targets | Formats | Issues | Boundary |
 | --- | --- | --- | --- | --- | --- | --- |
 | Quick Look extension (`quicklook`) | partial | path | x86_64-apple-darwin, aarch64-apple-darwin | zip, 7z, tar-ustar, gzip, zlib, bzip2, xz, lzma-alone, zstd, brotli, lzip, compress, rar, cpio, xar, deb, rpm, pkg, lha |  | Read only, in the extension's sandbox: the previewed file alone is readable, so the other volumes of a multi-volume archive are not. |
-| Explorer preview handler (`explorer-preview`) | partial | stream | x86_64-pc-windows-msvc, aarch64-pc-windows-msvc | zip, 7z, tar-ustar, gzip, zlib, bzip2, xz, lzma-alone, zstd, brotli, lzip, compress, rar, ar, cpio, aar, xar, deb, rpm, pkg, cab, wim, lha, msi, iso9660, cue, nrg, mds, isz, raw-disk, vdi, vhd, vhdx, vmdk, qcow, qcow2, dmg, fat, ntfs, ext2, ext3, ext4, hfs, hfsplus, hfsx, apfs, cramfs, squashfs, exfat, ihex, uefi, ole-cfb, eml, mht, mbox, tnef, binhex, macbinary |  | Read only, at low integrity: ZIP is read in place; other formats are copied privately up to 256 MiB, and a larger stream shows the limit. |
+| Explorer preview handler (`explorer-preview`) | partial | stream | x86_64-pc-windows-msvc, aarch64-pc-windows-msvc | zip, 7z, tar-ustar, gzip, zlib, bzip2, xz, lzma-alone, zstd, brotli, lzip, compress, rar, ar, cpio, aar, xar, deb, rpm, pkg, cab, wim, lha, arj, msi, iso9660, cue, nrg, mds, isz, raw-disk, vdi, vhd, vhdx, vmdk, qcow, qcow2, dmg, fat, ntfs, ext2, ext3, ext4, hfs, hfsplus, hfsx, apfs, cramfs, squashfs, exfat, ihex, uefi, ole-cfb, eml, mht, mbox, tnef, binhex, macbinary |  | Read only, at low integrity: ZIP is read in place; other formats are copied privately up to 256 MiB, and a larger stream shows the limit. |

@@ -2190,6 +2190,9 @@ mod mail;
 #[path = "archive/mac_files.rs"]
 mod mac_files;
 
+#[path = "archive/arj_chm.rs"]
+mod arj_chm;
+
 #[path = "archive/apple_double.rs"]
 mod apple_double;
 

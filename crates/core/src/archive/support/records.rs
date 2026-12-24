@@ -8,6 +8,7 @@ use super::{
     PreviewHostRecord, PreviewHostSource, ProviderRecord, ProviderRoute, SupportFeature as F,
     SupportOperation as O, SupportStatus as S,
 };
+use crate::archive::arj::PROVIDER as ARJ_PROVIDER;
 use crate::archive::cab::CAB_PROVIDER;
 use crate::archive::compound::PROVIDER as COMPOUND_PROVIDER;
 use crate::archive::lha::PROVIDER as LHA_PROVIDER;
@@ -384,6 +385,19 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         }],
         targets: SIX_TARGETS,
         entry_point: "registered: LHA and LZH member headers at the start of the supplied file or archive entry",
+    },
+    ProviderRecord {
+        id: ARJ_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: &[Dependency {
+            name: "crc32fast",
+            version: "1.5.6",
+            features: &[],
+        }],
+        targets: SIX_TARGETS,
+        entry_point: "registered: an ARJ main header with the right size and CRC-32 at the start of the supplied file or archive entry",
     },
 ];
 
@@ -2134,6 +2148,45 @@ const LHA_FEATURES: &[FeatureRecord] = &[
     ),
 ];
 
+const ARJ_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "A garbled (encrypted) file is listed and refused by name. The other files of the archive are read.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "ARJ headers are never encrypted.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each file is compressed on its own.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "An archive in volumes (.arj, .a01) is refused by name, from any of its files.",
+    ),
+    feature(
+        F::Comments,
+        S::Unsupported,
+        &[],
+        "The comments of the archive and of its files are shown, as text when they are ASCII or UTF-8 and as bytes otherwise. They cannot be edited.",
+    ),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Modification times and safe permissions from Unix programs can be restored, as for TAR. DOS times have no time zone and are shown. DOS attributes are shown.",
+    ),
+];
+
 const OBJECT_FEATURES: &[FeatureRecord] = &[
     feature(
         F::ContentEncryption,
@@ -3226,16 +3279,69 @@ pub const RECORDS: &[FormatRecord] = &[
             package_codec("lh7", "LZHUFF with a 64 KiB window, decoded by delharc."),
         ],
         pending: &[],
-        boundary: "LHA and LZH use the bundled [in-process reader](decisions/archive-helpers.md). ARJ is a separate pending record.",
+        boundary: "LHA and LZH use the bundled [in-process reader](decisions/archive-helpers.md).",
     },
-    pending(
-        "arj",
-        "ARJ",
-        11,
-        &["arj"],
-        &[6],
-        "Methods 0 to 4 were read in a prototype. Passwords, GOST encryption and volumes are separate work. See [old archives and classic Mac files](research/legacy-archives.md).",
-    ),
+    FormatRecord {
+        id: "arj",
+        label: "ARJ",
+        matrix_row: MATRIX_ROWS[11],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &["arj"],
+        provider: Some(ARJ_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                ARJ_PROVIDER,
+                "A main header at the start of the file whose size and CRC-32 are right. Self-extracting programs are not recognized.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                ARJ_PROVIDER,
+                "Files and folders from their headers, each compared with its CRC-32. Names have no recorded encoding, so the user can choose one. A list that ends at damage says so. The files of all chapters are in one list.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                ARJ_PROVIDER,
+                "Sizes, methods, CRC-32, times, DOS attributes or Unix permissions, the host system, the version of ARJ and the comments. Extended headers are counted and not read.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                ARJ_PROVIDER,
+                "Methods 0 to 4, one file at a time, each compared with its size and CRC-32. A text file keeps its line ends as stored.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                ARJ_PROVIDER,
+                "Files and folders through the shared placement and collision policy. A file that is not read is left out and reported.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                ARJ_PROVIDER,
+                "Read each selected file and compare its size and CRC-32. An archive cut off or damaged after its last listed file is reported as damaged.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: ARJ_FEATURES,
+        codecs: &[
+            package_codec("stored", "Method 0."),
+            package_codec("arj1", "Method 1, Huffman codes."),
+            package_codec("arj2", "Method 2, Huffman codes."),
+            package_codec("arj3", "Method 3, Huffman codes."),
+            package_codec("arj4", "Method 4, without Huffman codes."),
+        ],
+        pending: &[],
+        boundary: "Archives in one file. Encrypted files, volumes, chapters and self-extracting programs are listed as open work in the [research](research/legacy-archives.md). See [ARJ archives](arj.md).",
+    },
     pending(
         "chm",
         "Compiled HTML Help",
@@ -4773,6 +4879,7 @@ pub const PREVIEW_HOSTS: &[PreviewHostRecord] = &[
             "cab",
             "wim",
             "lha",
+            "arj",
             "msi",
             "iso9660",
             "cue",

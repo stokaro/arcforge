@@ -58,3 +58,4 @@
 156 tnef mail 724a97 tnef
 157 binhex mail 5f5a9c hqx hcx
 158 macbinary mail 3f7d58 macbin
+159 arj bundle 6d5a1f arj

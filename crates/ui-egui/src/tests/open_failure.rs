@@ -507,16 +507,13 @@ fn each_case_offers_only_the_actions_that_can_work() {
         [FailureAction::OpenInDefaultApp.label(), reveal]
     );
 
-    let (_fixture, _, alert) = failed_open(b"\x60\xea\x26\0more", desktop(), &context);
+    let (_fixture, _, alert) = failed_open(b"ISc(\x04\x02\0\x01more", desktop(), &context);
     let alert = alert.unwrap();
     assert_eq!(
         alert.question,
-        "“fixture.zip” is an ARJ archive, which ArcForge cannot open yet."
+        "“fixture.zip” is an InstallShield archive, which ArcForge cannot open yet."
     );
-    assert_eq!(
-        labels(&alert),
-        [FailureAction::OpenInDefaultApp.label(), reveal]
-    );
+    assert_eq!(labels(&alert), [reveal]);
 
     // A RAR that ArcForge reads but this file breaks: Repair… writes a
     // repaired copy from a recovery record found in its bytes (#83), and

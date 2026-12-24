@@ -258,6 +258,16 @@ wimlib code by Eric Biggers, who permitted the port under the MIT license on
 takes nothing newer than that crate. The
 [reuse inventory](docs/burnout-wim-reuse.md) lists the files and changes.
 
+## unretro ARJ decoders
+
+The decoders of ARJ methods 1 to 4, in `crates/core/src/archive/arj/decode.rs`,
+and the header layout in `format.rs` beside it are ported from the published
+crate [`unretro` 0.3.0](https://crates.io/crates/unretro/0.3.0), SHA-256
+`b5b8d5d167956e07702ea6bc1ff0aea9cd9b9d428d2558ee5abb502b9bcf6442`. ArcForge
+selects **MIT** from the upstream MIT OR Apache-2.0 choice; copyright (c) 2025
+Rickard L, [full notice](licenses/unretro-MIT.txt). The
+[reuse inventory](docs/reference/unretro-reuse.md) lists the files and changes.
+
 ## libarchive LHA test archives
 
 The LHA tests read seven archives from libarchive's test suite, uudecoded
