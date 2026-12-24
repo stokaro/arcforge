@@ -3344,6 +3344,28 @@
         {"id": 1, "path": "40-pakfile.zip", "kind": "file", "size": 3363, "sha256": "c50651ecded8604255d238d148e33a9d1533cb2501c0b73b02b0143b5982f7aa"}
       ],
       "test": "unverified"
+    },
+    {
+      "id": "freespace-vp/version-2",
+      "provider": "game-archives-rs",
+      "format": "freespace-vp",
+      "source": "research/game-archives/fixtures/sample.vp",
+      "name": "sample.vp",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/game-archives/make_fixtures.py"},
+      "input_sha256": "2b20bdfc9ad31ea7887c2d16312b62bbdb4c437d4dbd0f29079c83c4e5e22eaa",
+      "expected_by": {"name": "vp (daftmugi)", "version": "8712319"},
+      "entries": [
+        {"id": 0, "path": "data", "kind": "directory"},
+        {"id": 1, "path": "data/text", "kind": "directory"},
+        {"id": 2, "path": "data/text/readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 3, "path": "data/art", "kind": "directory"},
+        {"id": 4, "path": "data/art/pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 5, "path": "data/sound", "kind": "directory"},
+        {"id": 6, "path": "data/sound/tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 7, "path": "data/data", "kind": "directory"},
+        {"id": 8, "path": "data/data/big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
     }
   ],
   "negative": [

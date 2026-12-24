@@ -15,8 +15,9 @@ SHA-256.
   ole-cfb         7-Zip for the storage directory and streams
   pe, object-files  7-Zip and the original LLVM bitmap and section inputs
   bsp             the lumps that struct and lzma of Python read by the table
-  quake-pak, vpk  synthetic inputs, independently read back by vgio and by
-                  the vpk package of Python
+  quake-pak, vpk, freespace-vp
+                  synthetic inputs, independently read back by the programs
+                  that GAME_READERS names
   pdf                stored attachments checked with Poppler pdfdetach
   ihex, uefi        7-Zip payloads and physical records from the data-only examples
   mbr, gpt, apm, raw-disk  fixed sector ranges reported by sfdisk and mmls
@@ -838,13 +839,17 @@ def read_optical(fixture):
 def read_game(fixture):
     """The known inputs to make_fixtures.py, in directory order, also read
     back with the program that GAME_READERS names. WAD2 stores only a stem and
-    a lump type."""
+    a lump type. A VP has a row for each folder, below one that it names
+    `data`."""
     root = ROOT / "research" / "game-archives" / "fixtures" / "inputs"
     wad = fixture["id"] == "quake-pak/wad2"
-    files = []
+    top = "data/" if fixture["format"] == "freespace-vp" else ""
+    files = [entry(top.rstrip("/"), "directory")] if top else []
     for path in ("text/readme.txt", "art/pixels.tga", "sound/tone.wav", "data/big.bin"):
         source = root / path
-        name = f"{source.stem}.40.lmp" if wad else path
+        name = f"{source.stem}.40.lmp" if wad else top + path
+        if fixture["format"] in GAME_FOLDERS:
+            files.append(entry(name.rsplit("/", 1)[0], "directory"))
         files.append(entry(name, "file", source.read_bytes()))
     name, version = GAME_READERS[fixture["format"]]
     return {"name": name, "version": version}, files
@@ -880,7 +885,10 @@ def read_map(fixture):
 GAME_READERS = {
     "quake-pak": ("vgio", "1.3.0"),
     "vpk": ("vpk (Python)", "1.4.0"),
+    "freespace-vp": ("vp (daftmugi)", "8712319"),
 }
+# Those that list folders as well.
+GAME_FOLDERS = {"freespace-vp"}
 
 
 def read_disc(fixture):

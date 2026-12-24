@@ -97,3 +97,36 @@ fn the_zip_inside_a_compressed_source_map_opens() {
         assert_eq!(read_entry(&doc, entry(&doc, name)).unwrap(), input(name));
     }
 }
+
+/// A VP inside a ZIP, and an archive inside the VP.
+#[test]
+fn a_vp_opens_inside_a_zip_and_a_zip_inside_a_vp() {
+    let folder = Folder::new();
+    let path = folder.write("outer.zip", &zip(&[("mod/a.vp", &fixture("sample.vp"))]));
+    let traversal = budget();
+    let parent = open(&path, &traversal, None).unwrap();
+    let doc = nested(&parent, entry(&parent, "mod/a.vp"), &traversal, None).unwrap();
+    assert_eq!(doc.capabilities.format.id, "freespace-vp");
+    let name = "data/text/readme.txt";
+    assert_eq!(
+        read_entry(&doc, entry(&doc, name)).unwrap(),
+        input("text/readme.txt")
+    );
+
+    // A list of one file, which is a ZIP.
+    let inner = zip(&[("a.txt", b"inside")]);
+    let mut vp = b"VPVP\x02\0\0\0".to_vec();
+    vp.extend((16 + inner.len() as u32).to_le_bytes());
+    vp.extend(1_u32.to_le_bytes());
+    vp.extend(&inner);
+    vp.extend(16_u32.to_le_bytes());
+    vp.extend((inner.len() as u32).to_le_bytes());
+    vp.extend(b"inner.zip".iter().chain(&[0; 27]));
+    let path = folder.write("outer.vp", &vp);
+    let traversal = budget();
+    let parent = open(&path, &traversal, None).unwrap();
+    let decoded = traversal.remaining_decoded();
+    let doc = nested(&parent, entry(&parent, "inner.zip"), &traversal, None).unwrap();
+    assert_eq!(traversal.remaining_decoded(), decoded);
+    assert_eq!(read_entry(&doc, entry(&doc, "a.txt")).unwrap(), b"inside");
+}

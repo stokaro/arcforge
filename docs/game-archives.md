@@ -6,7 +6,9 @@ without another program:
 - [Valve VPK](#valve-vpk) of the Source and Source 2 engines
   ([#1023](https://github.com/stokaro/arcforge/issues/1023));
 - [maps of Quake, GoldSrc and Source](#maps-of-quake-goldsrc-and-source)
-  ([#1024](https://github.com/stokaro/arcforge/issues/1024)).
+  ([#1024](https://github.com/stokaro/arcforge/issues/1024));
+- [VP archives of FreeSpace](#freespace-vp)
+  ([#1025](https://github.com/stokaro/arcforge/issues/1025)).
 
 The desktop and the CLI use the same read-only `game-archives-rs` provider. It
 works the same on macOS, Windows and Linux. The contents of a file decide its
@@ -100,6 +102,34 @@ was compared with what Python's `struct` and `lzma` read by the table. The lumps
 of the Source maps, except the game lump, were also compared with `srctools`
 2.7.0, and the entities of the Quake maps with `vgio` 1.3.0. The
 [research files](../research/game-archives/README.md) list the hashes of the maps.
+
+## FreeSpace VP
+
+FreeSpace, FreeSpace 2 and FreeSpace Open keep their files in VP archives
+(`.vp`).
+
+- **Files** are listed in their folders with their dates, which are in UTC. The
+  dates are shown and not restored. Names have no recorded encoding. An empty
+  file cannot be stored in this format: a row without data is a folder.
+- **Damage.** When a row of the list is damaged, the files before it are shown,
+  with a warning.
+- **Checks.** The format has no checksum. Reading a file compares only its size,
+  and Test says so.
+- **Not read:** files that FreeSpace Open compressed (often in `.vpc` files),
+  because no description of that form was found that can be used here. They are
+  listed, and their details name the reason. The other files can be read. Versions
+  other than 2 are refused by name.
+
+| Version | Checked with |
+| --- | --- |
+| 2 | Six real archives with 4,224 files, and test files |
+| 2, with compressed files | A test file only, whose compressed file is refused |
+
+The real archives are packages of the MediaVPs and of FreeSpace Port from
+[Nebula](https://fsnebula.org), the mod library of FreeSpace Open. All files were
+compared with what Python's `struct` reads by the list. Four of the archives were
+also compared with [vp](https://github.com/daftmugi/vp) at `8712319`. The
+[research files](../research/game-archives/README.md) list their hashes.
 
 ## Limits
 

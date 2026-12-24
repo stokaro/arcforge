@@ -649,7 +649,8 @@ mod tests {
                 "wise",
                 "createinstall",
                 "vpk",
-                "bsp"
+                "bsp",
+                "freespace-vp"
             ]
         );
         assert_eq!(
@@ -789,6 +790,7 @@ mod tests {
                 "mbox",
                 "tnef",
                 "pdf",
+                "freespace-vp",
                 "vpk",
                 "quake-pak",
                 "bsp",

@@ -59,6 +59,8 @@ pub(super) enum Codec {
         properties: u8,
         window: u32,
     },
+    /// One that ArcForge does not read, with the ID that is shown for it.
+    Unread(&'static str),
 }
 
 impl Codec {
@@ -67,13 +69,14 @@ impl Codec {
         match self {
             Self::Stored => super::STORED,
             Self::Lzma { .. } => super::LZMA,
+            Self::Unread(id) => id,
         }
     }
 
     /// The memory that its decoder holds.
     fn memory(self) -> u64 {
         match self {
-            Self::Stored => 0,
+            Self::Stored | Self::Unread(_) => 0,
             Self::Lzma { properties, window } => lzma_memory(window.into(), lzma_lc_lp(properties)),
         }
     }
@@ -268,6 +271,11 @@ impl MemberFormat for Table {
                             .map_err(|error| output.damaged(error))?;
                     decoder.set_relaxed_end_condition(false);
                     output.copy(&mut decoder)?;
+                }
+                Codec::Unread(id) => {
+                    return Err(ArchiveError::Unsupported(format!(
+                        "ArcForge does not read files that are packed with {id}"
+                    )));
                 }
             }
         }

@@ -140,3 +140,17 @@ the test files of [bsp_tool](https://github.com/snake-biscuits/bsp_tool)
 | `map.bsp` | `79928562dda5f4a01621260ef283ff9d903dd84d5690975dd5c73fc31822f70c` |
 | `map_nozip.bsp` | `1099fb69a94821b6ac3e081214b2ef473ccd8d75bdbc55fc057fec73d16536cd` |
 | `surf_fruits.bsp` | `40feda69a2e333d71516b30c413c78002ef1d8517fd6ddea49cae196257e1968` |
+
+Packages of FreeSpace Open mods from [Nebula](https://fsnebula.org): the
+MediaVPs 5.0.3 (`mv_animglows`, `mv_effects_3`, `mv_root`) and 3.6.10
+(`MV_Core.7z`), and FreeSpace Port 3.7.3 (`UTF-8.7z`). `vp` 8712319 read
+`3610_Patch`, `MV_Core`, `MV_Root` and `a-utf-8`:
+
+| File | SHA-256 |
+| --- | --- |
+| `MV_AnimGlows.vp` | `e91bfc0418725dfa816981f5be20def1b6487080dd022ed30e30eba1491850c0` |
+| `MV_Effects_3.vp` | `7f11adf1b5d168bcf94d9962818d76ae41019cf673cc2a27ac1c3d37d8160f02` |
+| `MV_Root.vp` | `bb3295c8d5114ea4b7a2d6b1c1d8e6f5f91dd422b0bd9e0af7c9d4cf1c779526` |
+| `MV_Core.vp` | `3c274f72275034740672624f59046b48ebfbbf7adb450909d44cb062e544fe28` |
+| `3610_Patch.vp` | `67ce918d5575e80affb6e602e0d21659859759178e9388aa95e840c68e1c3993` |
+| `a-utf-8.vp` | `88b267838a1d47eee9eedc5068b33a13880b893098c859b18d695387d81a683a` |

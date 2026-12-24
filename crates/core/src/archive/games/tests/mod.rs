@@ -9,6 +9,7 @@ use crate::archive::members::test_support::{Folder, names, open_with, read, test
 use crate::archive::{ArchiveLimits, ArchiveSnapshot, EntryVerdict, TestOutcome};
 
 mod bsp;
+mod vp;
 mod vpk;
 
 /// The files that the generator packs, in its order.
@@ -41,6 +42,10 @@ fn direct(name: &str) -> ArchiveSnapshot {
 
 /// The files of `snapshot` are the inputs, whatever their order.
 fn holds_the_inputs(snapshot: &ArchiveSnapshot) {
+    holds_the_inputs_in(snapshot, "");
+}
+
+fn holds_the_inputs_in(snapshot: &ArchiveSnapshot, folder: &str) {
     let mut found: Vec<(String, Vec<u8>)> = snapshot
         .entries
         .iter()
@@ -54,7 +59,7 @@ fn holds_the_inputs(snapshot: &ArchiveSnapshot) {
         .map(|&(name, hash)| {
             let bytes = input(name);
             assert!(format!("{:x}", Sha256::digest(&bytes)).starts_with(hash));
-            (name.to_owned(), bytes)
+            (format!("{folder}{name}"), bytes)
         })
         .collect();
     expected.sort();

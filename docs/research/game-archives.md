@@ -3,8 +3,8 @@
 Research for [#112](https://github.com/stokaro/arcforge/issues/112),
 2026-12-18. Programs and fixtures: [research/game-archives](../../research/game-archives/README.md).
 The original results below describe the prototypes. ArcForge now reads
-stored Quake PAK files, uncompressed WAD2 and WAD3 lumps, Valve VPK, and the
-maps of Quake, GoldSrc and Source. See
+stored Quake PAK files, uncompressed WAD2 and WAD3 lumps, Valve VPK, the maps
+of Quake, GoldSrc and Source, and FreeSpace VP 2. See
 [format support](../formats.md) and [Game archives](../game-archives.md) for
 the current limits.
 

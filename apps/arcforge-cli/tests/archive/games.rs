@@ -108,3 +108,27 @@ fn maps_list_their_lumps_and_open_the_zip_inside() {
     let listed = output("list", &sample("goldsrc.bsp"));
     assert!(listed.contains("00-entities.txt"), "{listed}");
 }
+
+/// FreeSpace VP with its folders and dates (#1025).
+#[test]
+fn vp_archives_list_test_and_extract_with_folders_and_dates() {
+    let path = sample("sample.vp");
+    let info = success(cli("info", &path, &["--json"]));
+    assert_eq!(info["data"]["format"], "freespace-vp", "{info}");
+    let listed = success(cli("list", &path, &["--json"])).to_string();
+    assert!(listed.contains("data/text/readme.txt"), "{listed}");
+    assert!(listed.contains("2000-01-01 00:00:00"), "{listed}");
+    let tested = cli("test", &path, &[]);
+    assert_eq!(tested.status.code(), Some(11));
+    assert!(String::from_utf8_lossy(&tested.stdout).contains("no checksum"));
+
+    let fixture = Fixture::new();
+    let destination = fixture.0.join("out");
+    success(extract(&path, &destination, &[]));
+    holds_the_inputs(&destination.join("data"));
+
+    let damaged = cli("list", &sample("bad-vp-offset.vp"), &[]);
+    assert!(!damaged.status.success());
+    let text = String::from_utf8_lossy(&damaged.stderr).into_owned();
+    assert!(text.contains("invalid VP archive"), "{text}");
+}

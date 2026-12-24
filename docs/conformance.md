@@ -116,7 +116,7 @@ fixture's `input_sha256`, `expected_by` and `entries`, and the
 | installshield-setup | the files that `research/installers/make_fixtures.py` packed, recorded with the fixture's SHA-256 in `tests/fixtures/installshield/manifest.txt` |
 | install4j, wise, createinstall | the files that `research/installers/make_fixtures.py` packed, recorded with the fixture's SHA-256 in `tests/fixtures/installers/manifest.txt` |
 | bsp | the lumps that CPython's `struct` and `lzma` read by the table of the map |
-| quake-pak, vpk | the inputs of `research/game-archives/make_fixtures.py`, which vgio 1.3.0 and the Python package `vpk` 1.4.0 read back |
+| quake-pak, vpk, freespace-vp | the inputs of `research/game-archives/make_fixtures.py`, which vgio 1.3.0, the Python package `vpk` 1.4.0 and [vp](https://github.com/daftmugi/vp) `8712319` read back |
 | installshield-z | what unshieldv3 extracted, recorded with the fixture's SHA-256 in `tests/fixtures/installshield/manifest.txt` |
 | binhex, macbinary, applesingle, appledouble | what macOS's `binhex`, `macbinary`, `applesingle` and `ditto` decoded, recorded with the fixture's SHA-256 in `tests/fixtures/mac-files/manifest.txt` |
 | lha | the contents that libarchive's own test asserts, and what lhasa 0.6.0 extracts, recorded with the fixture's SHA-256 in `tests/fixtures/lhasa-lha/manifest.txt` |

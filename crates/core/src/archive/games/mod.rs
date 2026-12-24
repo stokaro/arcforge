@@ -1,5 +1,5 @@
-//! Archives that games keep their files in: Valve VPK (#1023), and the maps
-//! of Quake, GoldSrc and Source (#1024).
+//! Archives that games keep their files in: Valve VPK (#1023), the maps of
+//! Quake, GoldSrc and Source (#1024), and FreeSpace VP (#1025).
 //! `docs/game-archives.md` records the choices and the limits. Quake PAK and
 //! WAD files are views, in `views/game.rs`.
 
@@ -22,6 +22,7 @@ mod bsp;
 mod table;
 #[cfg(test)]
 pub(in crate::archive) mod tests;
+mod vp;
 mod vpk;
 
 use table::Opening;
@@ -29,6 +30,7 @@ use table::Opening;
 pub(crate) const PROVIDER: &str = "game-archives-rs";
 pub(crate) const VPK: &str = "vpk";
 pub(crate) const BSP: &str = "bsp";
+pub(crate) const VP: &str = "freespace-vp";
 
 /// The support record IDs of the compression methods.
 const STORED: &str = "stored";
@@ -36,7 +38,7 @@ const LZMA: &str = "lzma";
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
-    "Extract files with filesystem defaults. The archive records no times or attributes for them.",
+    "Extract files with filesystem defaults. A time that the archive records is shown and not restored.",
     &[EXTRACT_DEFAULT],
 );
 
@@ -50,6 +52,8 @@ fn format_of(prefix: &[u8]) -> Option<&'static str> {
         Some(VPK)
     } else if bsp::recognizes(prefix) {
         Some(BSP)
+    } else if vp::recognizes(prefix) {
+        Some(VP)
     } else {
         None
     }
@@ -82,6 +86,7 @@ fn open(opening: Opening<'_>) -> Result<OpenedArchive, ArchiveError> {
     match format_of(&prefix) {
         Some(VPK) => vpk::open(opening),
         Some(BSP) => bsp::open(opening, &prefix),
+        Some(VP) => vp::open(opening),
         _ => Err(unsupported("This is not a game archive.")),
     }
 }
@@ -127,6 +132,7 @@ impl ArchiveProvider for GameProvider {
                     ..variant(VPK, "Valve VPK", "vpk", &[STORED])
                 },
                 variant(BSP, "Quake or Source map", "bsp", &[STORED, LZMA]),
+                variant(VP, "FreeSpace VP", "vp", &[STORED]),
             ],
         }
     }

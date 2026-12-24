@@ -622,6 +622,9 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "research/game-archives/fixtures/source-lzma.bsp" => {
             include_bytes!("../../../research/game-archives/fixtures/source-lzma.bsp")
         }
+        "research/game-archives/fixtures/sample.vp" => {
+            include_bytes!("../../../research/game-archives/fixtures/sample.vp")
+        }
         "research/documents-debug-media/fixtures/stored-files.pdf" => {
             include_bytes!("../../../research/documents-debug-media/fixtures/stored-files.pdf")
         }

@@ -197,7 +197,8 @@ fn doctor_reports_supported_archive_operations() {
             "wise",
             "createinstall",
             "vpk",
-            "bsp"
+            "bsp",
+            "freespace-vp"
         ])
     );
 }
@@ -623,6 +624,7 @@ fn formats_doctor_and_commands_share_the_support_records() {
             "mbox",
             "tnef",
             "pdf",
+            "freespace-vp",
             "vpk",
             "quake-pak",
             "bsp",
