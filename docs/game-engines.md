@@ -187,7 +187,7 @@ UnityRaw and UnityWeb 1 to 3, and UnityWebData 1.0.
   `level0` and `….resS`. Each can hold many objects. ArcForge does not list the
   objects and does not turn them into pictures, sounds or models.
 - **Compression.** The files of a bundle are one row of data, which is packed in
-  blocks with LZ4 or LZMA or not at all. With LZ4, ArcForge unpacks only the
+  blocks with LZ4, LZMA or Zstandard, or not at all. ArcForge unpacks only the
   blocks of the file that you want. With LZMA there is usually one block for
   everything, so a file at its end needs all data before it. Extract All unpacks
   that block once. The packed size of a file is not shown, because the files
@@ -197,13 +197,14 @@ UnityRaw and UnityWeb 1 to 3, and UnityWebData 1.0.
 - **A bundle that is cut short** opens with a warning, and the files before the
   cut can be read.
 - **Checks.** The format has no checksum. Only the length of each file is
-  compared, and Test says that nothing else was.
+  compared, and Test says that nothing else was. A block with Zstandard can have
+  a checksum of its own. It is compared when the end of the block is read, but
+  the file of Unity that was checked has none.
 - **Not read:**
   - Bundles with the encryption of Unity China. The key is not in the bundle, and
     the message says so.
-  - Blocks with LZHAM or with Zstandard, which test files of the newest Unity
-    have. The files in such blocks are listed and named, and the others can be
-    read.
+  - Blocks with LZHAM. The files in such blocks are listed and named, and the
+    others can be read.
   - UnityRaw and UnityWeb later than version 3.
 
 | Version | Checked with |
@@ -214,7 +215,7 @@ UnityRaw and UnityWeb 1 to 3, and UnityWebData 1.0.
 | UnityFS 9 (beta of Unity 7000) | One set of scenes that Unity built with LZ4 and with LZMA. Both give the same files. UnityPy does not read this version |
 | UnityRaw and UnityWeb 1 to 3 | Test files only, which UnityPy reads |
 | UnityWebData 1.0 | A web build with 6 files, and the bundle in it |
-| Zstandard | A file of Unity, which is refused |
+| Zstandard | A bundle of version 8 from Unity's own tests, with one block, and a file that UnityPy wrote with the library of Zstandard |
 | LZHAM, Unity China | Test files only, which are refused |
 
 ## Limits

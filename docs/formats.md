@@ -43,7 +43,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `installshield-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `md-5 0.11.0` | all six release targets | registered: the signature of an InstallShield cabinet or of an InstallShield 3 archive at the start of the supplied file or archive entry |
 | `installers-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz), `crc32fast 1.5.6` | all six release targets | registered: the header of an install4j, Wise or CreateInstall installer after a Windows program, or the lengths that an install4j shell script states |
 | `game-archives-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `lzma-rust2 0.27.0` (std, optimization), `md-5 0.11.0`, `crc32fast 1.5.6` | all six release targets | registered: the signature of a Valve VPK, a Source map, a FreeSpace VP, a Homeworld BIG, a Relic SGA or a packed file of an X game at the start of the supplied file or archive entry, or the whole index of a Quake map, a Zanzarah PAK or a catalog of an X game |
-| `engines-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `md-5 0.11.0`, `flate2 1.1.11` (zlib-rs, runtime_detection), `bzip2 0.6.1` (default), `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz) | all six release targets | registered: the signature of a game archive at the start of the supplied file or archive entry, or of a Godot PCK at the end of a program |
+| `engines-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `md-5 0.11.0`, `flate2 1.1.11` (zlib-rs, runtime_detection), `bzip2 0.6.1` (default), `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz), `ruzstd 0.9.1` (std, hash) | all six release targets | registered: the signature of a game archive at the start of the supplied file or archive entry, or of a Godot PCK at the end of a program |
 
 ## Shipped formats
 
@@ -2978,7 +2978,7 @@ Epic #6 row: Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity. Provider: `en
 
 ### Unity bundle (`unity`)
 
-Epic #6 row: Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity. Provider: `engines-rs`. Also: unity3d, assetbundle, unityraw, unityweb. UnityFS 6 to 9, UnityRaw and UnityWeb 1 to 3, and UnityWebData 1.0. The files are Unity's own: ArcForge does not list the objects in them and does not convert pictures, sounds and models. LZHAM and Zstandard blocks and the encryption of Unity China are refused by name. ArcForge registers no file type. See [Game engine archives](game-engines.md#unity).
+Epic #6 row: Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity. Provider: `engines-rs`. Also: unity3d, assetbundle, unityraw, unityweb. UnityFS 6 to 9, UnityRaw and UnityWeb 1 to 3, and UnityWebData 1.0. The files are Unity's own: ArcForge does not list the objects in them and does not convert pictures, sounds and models. LZHAM blocks and the encryption of Unity China are refused by name. ArcForge registers no file type. See [Game engine archives](game-engines.md#unity).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -3007,6 +3007,7 @@ Epic #6 row: Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity. Provider: `en
 | stored | partial | unsupported |  | Blocks as they are. |
 | lz4 | partial | unsupported |  | Blocks of LZ4 and LZ4HC, 128 KiB each in the files of Unity. |
 | lzma | partial | unsupported |  | One block for all files in the bundles of Unity. |
+| zstd | partial | unsupported |  | Blocks of Zstandard, in test files of the newest Unity. |
 
 ### Zanzarah PAK (`zanzarah`)
 

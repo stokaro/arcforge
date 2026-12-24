@@ -8,7 +8,7 @@ use lzma_rust2::{LzmaOptions, LzmaWriter};
 use super::*;
 use crate::archive::StreamLimits;
 
-const BUNDLES: [(&str, &str, &str, &str); 11] = [
+const BUNDLES: [(&str, &str, &str, &str); 12] = [
     ("unityfs-stored.bundle", "UnityFS 6", "2018.4.0f1", "Stored"),
     ("unityfs-lz4.bundle", "UnityFS 6", "2018.4.0f1", "LZ4"),
     ("unityfs-lzma.bundle", "UnityFS 6", "2018.4.0f1", "LZMA"),
@@ -20,6 +20,7 @@ const BUNDLES: [(&str, &str, &str, &str); 11] = [
     ),
     ("unityfs-v7.bundle", "UnityFS 7", "2020.3.48f1", "LZMA"),
     ("unityfs-v8.bundle", "UnityFS 8", "2022.3.10f1", "LZ4"),
+    ("unityfs-zstd.bundle", "UnityFS 8", "", "Stored, Zstandard"),
     ("unityfs-v9.bundle", "UnityFS 9", "7000.0.0b2", "LZ4"),
     ("old.unityraw", "UnityRaw 3", "4.7.2f1", "Stored"),
     ("old.unity3d", "UnityWeb 3", "4.7.2f1", "LZMA"),
@@ -31,6 +32,9 @@ const BUNDLES: [(&str, &str, &str, &str); 11] = [
 const STORED: u16 = 0;
 const LZMA: u16 = 1;
 const LZ4: u16 = 3;
+const ZSTD: u16 = 5;
+/// The checksum of `right` in the frame that `zstd --check` writes.
+const CHECKSUM: u32 = 0xbeb3_3e92;
 
 /// A block with its flags, its unpacked size and its packed data.
 struct Block {
@@ -56,6 +60,9 @@ fn block(flags: u16, data: &[u8]) -> Block {
             packed.drain(5..13);
             packed
         }
+        ZSTD => {
+            ruzstd::encoding::compress_to_vec(data, ruzstd::encoding::CompressionLevel::Fastest)
+        }
         _ => data.to_vec(),
     };
     Block {
@@ -63,6 +70,18 @@ fn block(flags: u16, data: &[u8]) -> Block {
         size: data.len() as u32,
         data: packed,
     }
+}
+
+/// A Zstandard frame with this header and one part, which is not compressed.
+fn zstd_frame(header: &[u8], data: &[u8]) -> Vec<u8> {
+    let part = (data.len() as u32) << 3 | 1;
+    [
+        &[0x28, 0xb5, 0x2f, 0xfd],
+        header,
+        &part.to_le_bytes()[..3],
+        data,
+    ]
+    .concat()
 }
 
 fn list(blocks: &[Block], files: &[(&[u8], u64, u64)]) -> Vec<u8> {
@@ -188,12 +207,22 @@ fn a_file_without_compression_can_be_read_in_place() {
 
 /// The other blocks are damaged, so the file can only be read without them.
 #[test]
-fn one_file_with_lz4_does_not_need_the_blocks_of_the_others() {
+fn one_file_does_not_need_the_blocks_of_the_others() {
+    // A reference to data before the start of the block, and a part of a kind
+    // that does not exist.
+    let lz4 = vec![0x0f, 0xff, 0xff, 0x00];
+    let mut zstd = zstd_frame(&[0, 0x20], b"");
+    zstd[6] = 7;
+    for (flags, name, damaged) in [(LZ4, "LZ4", lz4), (ZSTD, "Zstandard", zstd)] {
+        one_file_is_read_alone(flags, name, &damaged);
+    }
+}
+
+fn one_file_is_read_alone(flags: u16, method: &str, damaged: &[u8]) {
     let data = noise(30_000);
-    let mut blocks: Vec<_> = data.chunks(10_000).map(|part| block(LZ4, part)).collect();
+    let mut blocks: Vec<_> = data.chunks(10_000).map(|part| block(flags, part)).collect();
     for at in [0, 2] {
-        // A reference to data before the start of the block.
-        blocks[at].data = vec![0x0f, 0xff, 0xff, 0x00];
+        blocks[at].data = damaged.to_vec();
     }
     let files: [(&[u8], u64, u64); 3] = [
         (b"first", 0, 10_000),
@@ -207,17 +236,24 @@ fn one_file_with_lz4_does_not_need_the_blocks_of_the_others() {
     for name in ["first", "last"] {
         assert!(matches!(
             verdict(&report, &snapshot, name),
-            EntryVerdict::Damaged { reason } if reason.contains("LZ4")
+            EntryVerdict::Damaged { reason } if reason.contains(method)
         ));
     }
 }
 
-/// All files are in one block, and only the start of it is unpacked for one
-/// file.
+/// All files are in one block, and with LZMA only the start of it is unpacked
+/// for one file. The decoder of Zstandard first fills its window, which is as
+/// large as the block here.
 #[test]
-fn one_pass_unpacks_a_block_with_lzma_once() {
+fn one_pass_unpacks_a_large_block_once() {
+    for flags in [LZMA, ZSTD] {
+        one_pass_unpacks_once(flags);
+    }
+}
+
+fn one_pass_unpacks_once(flags: u16) {
     let data = noise(400_000);
-    let blocks = [block(LZMA, &data)];
+    let blocks = [block(flags, &data)];
     let packed = blocks[0].data.len() as u64;
     // Their order in the list is not the order of their data.
     let files: [(&[u8], u64, u64); 4] = [
@@ -246,7 +282,12 @@ fn one_pass_unpacks_a_block_with_lzma_once() {
     let (bytes, totals) = pass(&[second]);
     assert_eq!(bytes, &data[100_000..200_000]);
     assert_eq!(totals.bytes_discarded, 100_000);
-    assert!(totals.bytes_read < packed * 3 / 4, "{totals:?}");
+    let most = if flags == ZSTD {
+        packed
+    } else {
+        packed * 3 / 4
+    };
+    assert!(totals.bytes_read <= most, "{totals:?}");
 
     let (bytes, totals) = pass(&[0, 1, 3]);
     assert_eq!(
@@ -263,25 +304,26 @@ fn one_pass_unpacks_a_block_with_lzma_once() {
 
 #[test]
 fn a_file_over_blocks_with_several_methods_is_read() {
-    let data = noise(9000);
+    let data = noise(9900);
     let blocks = [
         block(STORED, &data[..1000]),
         block(LZ4, &data[1000..4000]),
         block(STORED, b""),
         block(LZMA, &data[4000..8000]),
-        block(LZ4, &data[8000..]),
+        block(LZ4, &data[8000..9000]),
+        block(ZSTD, &data[9000..]),
     ];
     let (_folder, snapshot) = opened(&bundle(
         &blocks,
-        &[(b"all", 0, 9000), (b"part", 3999, 4002), (b"empty", 8, 0)],
+        &[(b"all", 0, 9900), (b"part", 3999, 5002), (b"empty", 8, 0)],
     ));
     assert_eq!(names(&snapshot), ["all", "empty", "part"]);
     assert_eq!(read(&snapshot, 0).unwrap(), data);
     assert_eq!(read(&snapshot, 1).unwrap(), b"");
-    assert_eq!(read(&snapshot, 2).unwrap(), &data[3999..8001]);
+    assert_eq!(read(&snapshot, 2).unwrap(), &data[3999..9001]);
     assert_eq!(
         detail(&snapshot, None, "Compression").unwrap(),
-        "LZ4, LZMA, Stored"
+        "LZ4, LZMA, Stored, Zstandard"
     );
 }
 
@@ -289,7 +331,6 @@ fn a_file_over_blocks_with_several_methods_is_read() {
 fn methods_that_are_not_read_are_named_and_the_other_files_are_read() {
     for (flags, name, encrypted) in [
         (4, "LZHAM", false),
-        (5, "Zstandard", false),
         (9, "method 9", false),
         (0x103, "encryption of Unity China", true),
     ] {
@@ -431,6 +472,7 @@ fn a_bundle_that_is_cut_short_keeps_its_first_files() {
         ("unityfs-stored.bundle", 4),
         ("unityfs-lz4.bundle", 0),
         ("unityfs-lzma.bundle", 4),
+        ("unityfs-zstd.bundle", 0),
         ("old.unity3d", 3),
         ("web.data", 2),
     ] {
@@ -536,6 +578,102 @@ fn hostile_sizes_do_not_decide_what_is_allocated() {
     assert!(invalid_with(&error, "two sizes"), "{error:?}");
 }
 
+/// What the size of a block, the header of its frame and the data in it say
+/// must agree.
+#[test]
+fn a_block_with_zstandard_must_have_its_recorded_size() {
+    let open = |size: u32, data: Vec<u8>| {
+        let block = Block {
+            flags: ZSTD,
+            size,
+            data,
+        };
+        let files: [(&[u8], u64, u64); 1] = [(b"a", 0, size.into())];
+        let (_folder, snapshot) = opened(&bundle(&[block], &files));
+        read(&snapshot, 0)
+    };
+    // With a window, with the size, and with both.
+    let headers: [&[u8]; 3] = [&[0, 0x20], &[0x20, 5], &[0x80, 0x20, 5, 0, 0, 0]];
+    for header in headers {
+        let frame = zstd_frame(header, b"right");
+        assert_eq!(open(5, frame.clone()).unwrap(), b"right", "{header:x?}");
+        for size in [4, 6] {
+            let error = open(size, frame.clone()).unwrap_err();
+            assert!(
+                invalid_with(&error, "recorded size"),
+                "{header:x?} {size}: {error:?}"
+            );
+        }
+        for length in 1..frame.len() {
+            let error = open(5, frame[..length].to_vec()).unwrap_err();
+            assert!(
+                invalid_with(&error, "Zstandard is cut short"),
+                "{header:x?} {length}: {error:?}"
+            );
+        }
+        let error = open(5, Vec::new()).unwrap_err();
+        assert!(invalid_with(&error, "Zstandard is damaged"), "{error:?}");
+    }
+    // The frame says that it has another size than the data has.
+    let error = open(5, zstd_frame(&[0x20, 6], b"right")).unwrap_err();
+    assert!(invalid_with(&error, "recorded size"), "{error:?}");
+    // A frame that needs a dictionary, which a bundle does not have.
+    let error = open(5, zstd_frame(&[1, 0x20, 7], b"right")).unwrap_err();
+    assert!(invalid_with(&error, "Zstandard"), "{error:?}");
+}
+
+/// Unity does not write a checksum into its blocks. One that is there is
+/// compared when the end of the block is read.
+#[test]
+fn a_checksum_of_a_block_with_zstandard_is_compared() {
+    for (checksum, whole) in [(CHECKSUM, true), (CHECKSUM ^ 1, false)] {
+        let mut data = zstd_frame(&[0x24, 5], b"right");
+        data.extend(checksum.to_le_bytes());
+        let block = Block {
+            flags: ZSTD,
+            size: 5,
+            data,
+        };
+        let (_folder, snapshot) = opened(&bundle(&[block], &[(b"a", 0, 3), (b"b", 3, 2)]));
+        assert_eq!(read(&snapshot, 0).unwrap(), b"rig");
+        match read(&snapshot, 1) {
+            Ok(bytes) => assert!(whole && bytes == b"ht"),
+            Err(error) => assert!(!whole && invalid_with(&error, "checksum"), "{error:?}"),
+        }
+    }
+}
+
+/// A window of 2 GiB for 5 bytes takes no more memory than they need, and one
+/// for a block that is so large takes too much.
+#[test]
+fn the_window_of_zstandard_is_no_larger_than_the_block() {
+    let block = |size: u32, data: &[u8]| Block {
+        flags: ZSTD,
+        size,
+        data: zstd_frame(&[0, 0xa8], data),
+    };
+    let blocks = [
+        block(5, b"small"),
+        block(1 << 30, &vec![0; 32 << 10]),
+        // Less data than anything of this size can have.
+        block(u32::MAX, b"small"),
+    ];
+    let (_folder, snapshot) = opened(&bundle(&blocks[..1], &[(b"small", 0, 5)]));
+    assert_eq!(read(&snapshot, 0).unwrap(), b"small");
+    let files: [(&[u8], u64, u64); 1] = [(b"large", 0, 5)];
+    let (_folder, snapshot) = opened(&bundle(&blocks[1..2], &files));
+    let error = read(&snapshot, 0).unwrap_err();
+    assert!(
+        matches!(error, ArchiveError::MemoryNeeded { needed, .. } if (1 << 30..3 << 30).contains(&needed)),
+        "{error:?}"
+    );
+    let blocks = [block(5, b"small"), block(u32::MAX, b"small")];
+    let (_folder, snapshot) = opened(&bundle(&blocks, &[(b"small", 0, 5), (b"large", 5, 5)]));
+    assert_eq!(read(&snapshot, 0).unwrap(), b"small");
+    let error = read(&snapshot, 1).unwrap_err();
+    assert!(invalid_with(&error, "Zstandard"), "{error:?}");
+}
+
 /// In version 9 each block has its place, which can be anywhere.
 #[test]
 fn a_block_of_version_9_with_a_wrong_place_is_refused() {
@@ -624,9 +762,14 @@ fn dangerous_and_repeated_names_in_a_bundle() {
 #[test]
 fn cancel_stops_inside_a_large_file_of_a_bundle() {
     let data = noise(3 << 20);
-    for flags in [STORED, LZ4, LZMA] {
+    for (flags, size) in [
         // As Unity does: blocks of 128 KiB, and one for all data with LZMA.
-        let size = if flags == LZMA { data.len() } else { 128 << 10 };
+        (STORED, 128 << 10),
+        (LZ4, 128 << 10),
+        (LZMA, data.len()),
+        (ZSTD, 128 << 10),
+        (ZSTD, data.len()),
+    ] {
         let blocks: Vec<_> = data.chunks(size).map(|part| block(flags, part)).collect();
         let files: [(&[u8], u64, u64); 1] = [(b"large", 0, data.len() as u64)];
         let (_folder, snapshot) = opened(&bundle(&blocks, &files));

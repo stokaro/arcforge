@@ -4128,6 +4128,24 @@
       "test": "unverified"
     },
     {
+      "id": "unity/zstd",
+      "provider": "engines-rs",
+      "format": "unity",
+      "source": "tests/fixtures/game-engines/unityfs-zstd.bundle",
+      "name": "unityfs-zstd.bundle",
+      "creator": {"name": "UnityPy and zstandard", "version": "1.25.4 and 0.26.0", "generator": "research/game-archives/make_unity.py"},
+      "input_sha256": "d7dbd907416b0b0b94492d16b720bff37b7797e443ce5e4006ef10056936fdb8",
+      "expected_by": {"name": "UnityPy", "version": "1.25.4"},
+      "entries": [
+        {"id": 0, "path": "CAB-zero", "kind": "file", "size": 64, "sha256": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"},
+        {"id": 1, "path": "CAB-text_readme.txt", "kind": "file", "size": 444, "sha256": "632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780"},
+        {"id": 2, "path": "CAB-art_pixels.tga", "kind": "file", "size": 210, "sha256": "b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276"},
+        {"id": 3, "path": "CAB-sound_tone.wav", "kind": "file", "size": 444, "sha256": "6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766"},
+        {"id": 4, "path": "CAB-data_big.bin", "kind": "file", "size": 5000, "sha256": "d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0"}
+      ],
+      "test": "unverified"
+    },
+    {
       "id": "unity/raw",
       "provider": "engines-rs",
       "format": "unity",

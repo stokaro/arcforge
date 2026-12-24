@@ -9,6 +9,7 @@
 # unityfs-*.bundle, old*, web.data: written by research/game-archives/make_fixtures.py and make_unity.py. UnityPy
 # 1.25.4 reads all of them except unityfs-v9.bundle, and list_unity.py printed the entries. Version 9 has the
 # files of unityfs-lz4.bundle.
+# UnityPy has no Zstandard. For unityfs-zstd.bundle it used zstandard 0.26.0, the library of Zstandard itself.
 file godot3.6.pck 11dd0642edbaa256aec5f588abc2085a04ee45b5fb72362f0e1c26d04f523dab
 file godot4.0.pck 64e7d53f09eb53d5a7cd6e0b7d64428fe11080b1b8622977039d1a8945741e7d
 file godot4.4.1.pck 1fa50cbf5c4fad6b8993951e0a13a6d410b8c1a104886dacd5cabdfc09b465ff
@@ -52,6 +53,7 @@ file old.unity3d 9ad0377a61c89d38aea9b949dc6ca262b15dd818f6e6f715623ce0fe7d28ea4
 file unityfs-v6-aligned.bundle 05478601ef55c6078b7d578fb3971cb8cab43c103c21f035b723ead216598ffa
 file unityfs-v7.bundle f77a08fd0673760301951e6754fe4cddd87b85c6164edfe8e63bad21c55d0e48
 file unityfs-v8.bundle dc4f445533783c1d8ca51719440ba15d8b4ba53d4bc6f2351e9eb02a36650516
+file unityfs-zstd.bundle d7dbd907416b0b0b94492d16b720bff37b7797e443ce5e4006ef10056936fdb8
 file old-levels.unity3d d2a89fb3b1ee53834acfbe9d7d5cbdd76b289fc7ee9c860ed29a68e297ef367d
 file web.data 31a2240eb0fb2abdd0fc0d35b643167a2e3f08396dc193e6842631755e072a3d
 entry godot3.6.pck 210 b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276 art/pixels.tga
@@ -238,6 +240,11 @@ entry unityfs-v8.bundle 444 632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d7
 entry unityfs-v8.bundle 210 b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276 CAB-art_pixels.tga
 entry unityfs-v8.bundle 444 6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766 CAB-sound_tone.wav
 entry unityfs-v8.bundle 5000 d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0 CAB-data_big.bin
+entry unityfs-zstd.bundle 64 f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b CAB-zero
+entry unityfs-zstd.bundle 444 632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780 CAB-text_readme.txt
+entry unityfs-zstd.bundle 210 b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276 CAB-art_pixels.tga
+entry unityfs-zstd.bundle 444 6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766 CAB-sound_tone.wav
+entry unityfs-zstd.bundle 5000 d71fbf4425b511c041908b8f44c408d968ded03fcdc72a41f6cb9cc9e9a186e0 CAB-data_big.bin
 entry old-levels.unity3d 444 632763b3d08c4229b88b87f27ce0f8ad3d1a8e3a4d843007f2d73e6c7022d780 readme.txt
 entry old-levels.unity3d 210 b233d0d7dca967bfe44a8c24c3103c5e4e517f2e8cf871900fa97c997d8c8276 pixels.tga
 entry old-levels.unity3d 444 6daf7385f32a01f69ebeb62f422f8c1143f7ac4b72a10999ac86d7573d454766 tone.wav

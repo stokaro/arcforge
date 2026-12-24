@@ -869,6 +869,9 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/game-engines/unityfs-v8.bundle" => {
             include_bytes!("../../../tests/fixtures/game-engines/unityfs-v8.bundle")
         }
+        "tests/fixtures/game-engines/unityfs-zstd.bundle" => {
+            include_bytes!("../../../tests/fixtures/game-engines/unityfs-zstd.bundle")
+        }
         "tests/fixtures/game-engines/old.unityraw" => {
             include_bytes!("../../../tests/fixtures/game-engines/old.unityraw")
         }
