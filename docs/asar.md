@@ -8,7 +8,8 @@ such as scripts, pages and pictures, in an `.asar` archive. On macOS it is
 from it. You can also change the files and save the archive, but read about
 [the check that an app can have](#the-app-can-refuse-a-changed-archive) first.
 The desktop and the CLI use the same `asar-rs` provider. It works the same on
-macOS, Windows and Linux.
+macOS, Windows and Linux. The format itself is in a library of its own,
+[`arcforge-asar`](../crates/asar/README.md), which other programs can use.
 
 ArcForge does not register the file type, for three reasons:
 
@@ -23,7 +24,9 @@ Open the file from ArcForge's own Files list, with **File > Open**, by dropping
 it on the window, or in the CLI.
 
 An ASAR archive has no signature. A file is one when the four lengths at its
-start fit each other and a JSON object follows, whatever its name.
+start fit each other and a JSON object follows, whatever its name. The list can
+have less or more padding after it than the asar program writes, because
+Electron does not check that either. A save writes the usual padding.
 
 ## What is listed
 
@@ -71,8 +74,10 @@ nothing was compared.
 A file with a checksum that is not SHA-256 is read, and its details name the
 algorithm.
 
-- If the list is cut or damaged, the archive does not open. The message says
-  where the list is wrong.
+- If the list is cut or is no list of files in JSON, the archive does not open.
+  The message says where the list is wrong.
+- If the list does not say how large a file is or where its data is, only this
+  file is damaged. Its details say why, and the others can be read.
 - If the end of the data is missing, everything is listed with a warning, and
   the files whose data is there can be read.
 - Bytes that belong to no file are reported.
@@ -80,6 +85,23 @@ algorithm.
 
 The checksum of the list itself is not in the archive. The app can have it, and
 ArcForge does not look for it.
+
+### Lists that other programs write
+
+`@electron/asar` always writes the size of a file as a number and the place of
+its data as text. ArcForge reads more than that:
+
+| In the list | What ArcForge does |
+| --- | --- |
+| A size as text or as `3.0`, a place as a number | Reads the file. A save keeps the field as it is, and writes a place that changes as text |
+| `null` for `unpacked` or `executable` | The same as no field |
+| An empty file without a place | An empty file |
+| No size, no place, or one that is not a whole number | The file is damaged, and the archive is read-only |
+| A name twice in the same folder | Shows the last one, as JavaScript and Electron use only that. A warning says that there are others, and the archive is read-only |
+| A name that is not Unicode, for example half of a surrogate pair, which JavaScript writes for some names of Windows | Shows “�” in place of what is not Unicode, with a warning. Extraction uses that name too. The archive is read-only |
+
+Electron is stricter. It finds no file in the archive whose size is text or
+`3.0`, or whose place is a number or missing.
 
 ## Edit and save
 
@@ -122,9 +144,11 @@ These changes are refused with a reason, before anything is written:
 - Copying a file inside the archive.
 - A comment or a password. The format has neither.
 
-An archive stays read-only, and the window says why, when it is inside another
-archive or a larger file, when the end of its data is missing, or when its list
-has a name that ArcForge could not write again.
+An archive stays read-only, and the window and `afc` say why, when it is inside
+another archive or a larger file, when the end of its data is missing, or when
+its list has something that ArcForge could not write again: a damaged entry, a
+name twice in the same folder, an empty name or one with a separator, or text
+that is not Unicode.
 
 **Save As** writes only the archive. It does not copy the `.unpacked` folder. If
 the list names files that are there, copy the folder too, and give it the name
@@ -179,10 +203,15 @@ An update of the app replaces the archive, and your changes with it.
 `research/asar/make_fixtures.mjs` packs a small folder with three versions of
 the asar program and records what `@electron/asar` 4.3.4 reads from the
 archives. The tests compare every file with that record. Damaged and hostile
-lists are built in `crates/core/src/archive/asar/tests.rs`, and one test changes
-each byte of an archive. The tests of saving are in
-`crates/core/src/archive/asar/tests/rewrite.rs`. The conformance suite reads a
-changed archive with Python's `json` and SHA-256.
+lists are built in `crates/asar/tests` for the format and in
+`crates/core/src/archive/asar/tests.rs` for what ArcForge makes of them, and one
+test in each changes each byte of an archive. The tests of saving are in
+`crates/asar/tests/change.rs` and `crates/core/src/archive/asar/tests/rewrite.rs`.
+The conformance suite reads a changed archive with Python's `json` and SHA-256.
+
+The fuzz target `crates/asar/fuzz` opens any bytes, reads every file, changes the
+archive and compares what was kept. It ran 52 million times in 15 minutes with
+6 processes on 24 December 2026 and found nothing.
 
 | Archive | Checked with |
 | --- | --- |

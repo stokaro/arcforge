@@ -1,8 +1,12 @@
 //! ASAR archives of Electron apps (#1039): a list of files in JSON, and their
-//! data as it is. `docs/asar.md` records the choices and the limits.
+//! data as it is. The crate `arcforge-asar` reads and writes the format. Here
+//! is what ArcForge does with it. `docs/asar.md` records the choices and the
+//! limits.
 
-use std::fmt;
+use std::ops::ControlFlow;
 use std::sync::Arc;
+
+use arcforge_asar::{Error, Limit, Progress};
 
 use super::registry::{ArchivePlacement, ArchiveProvider, OpenedArchive, ProviderSource};
 use super::source::{
@@ -10,19 +14,17 @@ use super::source::{
 };
 use super::zip_metadata::policy::{EXTRACT_DEFAULT, EXTRACT_SHARED};
 use super::{
-    ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken,
+    ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken, EntryId,
     FilenamePolicy, FormatCapabilities, MetadataOperation, MetadataPolicy, OpenProgressSink,
     ProviderDescriptor,
 };
 
 use rewrite::{REWRITE_POLICY, UPDATE_POLICY};
 
-mod list;
 mod read;
 mod rewrite;
 #[cfg(test)]
 mod tests;
-mod tree;
 
 pub(crate) const PROVIDER: &str = "asar-rs";
 pub(crate) const FORMAT: &str = "asar";
@@ -35,13 +37,51 @@ const POLICY: MetadataPolicy = MetadataPolicy::new(
     &[EXTRACT_DEFAULT, EXTRACT_SHARED],
 );
 
-fn invalid(problem: impl fmt::Display) -> ArchiveError {
-    ArchiveError::InvalidArchive(format!("invalid ASAR archive: {problem}"))
+/// What an error of the format's crate is here. Its texts are for users, but
+/// they do not name ArcForge.
+fn failed(error: Error) -> ArchiveError {
+    let text = error.to_string();
+    match error {
+        // It can hold an error of the reader or of an input.
+        Error::Io(error) => error.into(),
+        Error::Invalid(_) => ArchiveError::InvalidArchive(text),
+        Error::Limit(limit) => ArchiveError::LimitExceeded(match limit {
+            Limit::ListBytes => "ASAR list bytes".into(),
+            Limit::Entries => "ASAR entry count".into(),
+            Limit::Memory => "memory for the ASAR list".into(),
+            Limit::DataBytes => "ASAR data bytes".into(),
+            _ => text,
+        }),
+        Error::Canceled => ArchiveError::Cancelled,
+        Error::Changed => ArchiveError::SourceChanged,
+        Error::NoEntry(index) => ArchiveError::EntryNotFound(index as EntryId),
+        Error::Unreadable(problem) => ArchiveError::Unsupported(format!(
+            "ArcForge could not read the archive after this change: {problem}"
+        )),
+        Error::Verification(what) => ArchiveError::InvalidArchive(format!(
+            "the staged ASAR archive failed verification ({what})"
+        )),
+        _ => ArchiveError::Unsupported(text),
+    }
 }
 
-/// Whether a file that starts with `prefix` is an ASAR archive.
-pub(super) fn recognizes(prefix: &[u8]) -> bool {
-    list::frame(prefix).is_some()
+/// A callback that only ends the work when the user cancels it.
+fn until_canceled(cancel: &CancellationToken) -> impl FnMut(Progress) -> ControlFlow<()> + '_ {
+    |_| {
+        if cancel.is_cancelled() {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    }
+}
+
+/// Why the list of an archive cannot have the names of `path`.
+pub(super) fn name_problem(path: &str) -> Option<String> {
+    let path = path.strip_suffix('/').unwrap_or(path);
+    path.split('/')
+        .find_map(|name| arcforge_asar::check_name(name).err())
+        .map(|problem| problem.to_string())
 }
 
 pub(crate) struct AsarProvider;
@@ -84,7 +124,7 @@ impl ArchiveProvider for AsarProvider {
     }
 
     fn recognizes(&self, prefix: &[u8]) -> bool {
-        recognizes(prefix)
+        arcforge_asar::Header::recognizes(prefix)
     }
 
     fn needs_sidecars(&self, _format: &str) -> bool {

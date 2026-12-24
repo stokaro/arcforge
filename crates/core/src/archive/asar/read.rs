@@ -1,15 +1,15 @@
 //! The files of an ASAR archive: from its list when it opens, and their data
 //! from the archive or from the folder beside it later.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::io::{Read as _, Seek as _, SeekFrom};
 use std::sync::Arc;
 
+use arcforge_asar::{Checksum, Data, Entry, Header, Kind, Limits, relative_target};
 use sha2::{Digest as _, Sha256};
 
-use super::list::{self, Checksum, Kind, LENGTHS, Node, Sha256Sums};
 use super::rewrite::EDITING;
-use super::{FORMAT, NAME, STORED, invalid};
+use super::{FORMAT, NAME, STORED, failed, until_canceled};
 use crate::archive::derived;
 use crate::archive::members::{
     CHUNK, Costs, Decoded, MemberEdits, MemberFormat, MemberSession, entries, hex,
@@ -27,35 +27,29 @@ use crate::archive::{
     ProviderMetadataProperties,
 };
 
-/// Where the data of a file is.
+/// A file whose data is not in the archive but beside it.
 #[derive(Debug)]
-pub(super) enum Place {
-    /// In the archive, or what is wrong with the place that the list gives.
-    Inside(Result<u64, &'static str>),
-    /// In a file of its own beside the archive: where it starts in the
-    /// source, and its length.
-    Beside { at: u64, length: u64 },
-    /// Beside the archive, and why it is not read.
+enum Unpacked {
+    /// Where it starts in the source, and its length.
+    Found { at: u64, length: u64 },
+    /// Why it is not read.
     Refused(String),
-    /// A folder or a link has no data.
-    None,
 }
 
 #[derive(Debug)]
 pub(super) struct Archive {
-    pub(super) nodes: Vec<Node>,
-    pub(super) places: Vec<Place>,
+    pub(super) list: arcforge_asar::Archive,
     /// The length of the list.
-    pub(super) list: u32,
-    pub(super) data_at: u64,
-    /// The folder with the files that are not in the archive.
+    list_bytes: usize,
+    /// The files that are not in the archive, by the index of their entry.
+    unpacked: HashMap<usize, Unpacked>,
+    /// The folder with these files.
     pub(super) folder: String,
     pub(super) facts: Facts,
     /// The archive and the files beside it, when it has some.
     set: Option<Arc<SetSource>>,
     beside: Option<Arc<Parts>>,
     pub(super) own: Option<Own>,
-    pub(super) unpacked: Unpacked,
 }
 
 /// The file that is the whole archive. Without one there is nothing that a
@@ -63,39 +57,7 @@ pub(super) struct Archive {
 #[derive(Debug)]
 pub(super) struct Own {
     pub file: Arc<HostFile>,
-    /// The SHA-256 of the list that was read.
-    pub list: [u8; 32],
     pub revision: String,
-}
-
-/// What lies beside the archive and is not changed with it.
-#[derive(Debug, Default)]
-pub(super) struct Unpacked {
-    /// The paths of the folders that the list marks.
-    pub folders: HashSet<String>,
-    /// For each entry, whether it or something in it is beside the archive.
-    pub holds: Vec<bool>,
-}
-
-impl Unpacked {
-    fn of(nodes: &[Node]) -> Self {
-        let mut unpacked = Self {
-            folders: HashSet::new(),
-            holds: vec![false; nodes.len()],
-        };
-        for (index, node) in nodes.iter().enumerate().filter(|(_, node)| node.unpacked) {
-            if node.kind == Kind::Folder {
-                unpacked.folders.insert(list::path(nodes, index).join("/"));
-                continue;
-            }
-            let mut at = Some(index);
-            while let Some(index) = at.filter(|&index| !unpacked.holds[index]) {
-                unpacked.holds[index] = true;
-                at = nodes[index].parent.map(|parent| parent as usize);
-            }
-        }
-        unpacked
-    }
 }
 
 /// What Info and Test say of the whole archive.
@@ -109,7 +71,9 @@ pub(super) struct Facts {
     /// Files whose data another file has too.
     shared: usize,
     /// Files whose data goes on past the end of the archive.
-    pub cut: usize,
+    cut: usize,
+    /// Entries of which the list does not say where their data is.
+    damaged: usize,
     /// Bytes that belong to no file.
     unlisted: u64,
 }
@@ -163,51 +127,32 @@ pub(super) fn read(
     let mut reader =
         BudgetReader::over_source(Arc::clone(&source), Some(meter.clone()), limits, cancel);
     let length = source.len();
-    let mut lengths = [0; LENGTHS + 1];
-    if length < lengths.len() as u64 {
-        return Err(invalid("it ends before its list"));
-    }
-    reader.read_exact(&mut lengths)?;
-    let frame = list::frame(&lengths)
-        .ok_or_else(|| invalid("the lengths at its start do not fit each other"))?;
-    if frame.data_at > length {
-        return Err(invalid("it ends inside its list"));
-    }
-    if u64::from(frame.list) > limits.max_metadata_bytes {
-        return Err(ArchiveError::LimitExceeded("ASAR list bytes".into()));
-    }
-    let mut json = Vec::new();
-    json.try_reserve_exact(frame.list as usize)
-        .map_err(|_| ArchiveError::LimitExceeded("memory for the ASAR list".into()))?;
-    json.resize(frame.list as usize, 0);
-    reader.seek(SeekFrom::Start(LENGTHS as u64))?;
-    for chunk in json.chunks_mut(CHUNK) {
-        reader.read_exact(chunk)?;
-    }
-    let nodes = list::parse(&json, limits, cancel)?;
+    let list_limits = Limits::none()
+        .with_max_list_bytes(limits.max_metadata_bytes)
+        .with_max_entries(limits.max_entries);
+    let header = Header::read(&mut reader, &list_limits).map_err(failed)?;
+    let list = arcforge_asar::Archive::from_header(&header, &list_limits, until_canceled(cancel))
+        .map_err(failed)?;
     let mut hash = Sha256::new();
     hash.update(b"ArcForge ASAR v1");
     hash.update(length.to_le_bytes());
-    hash.update(&json);
-    let own = own.map(|file| Own {
-        file,
-        list: Sha256::digest(&json).into(),
-        revision: String::new(),
-    });
-    drop(json);
+    // The checksum of the list stands for the list.
+    hash.update(list.header_sha256());
 
     let mut archive = Archive {
-        places: Vec::with_capacity(nodes.len()),
-        unpacked: Unpacked::of(&nodes),
-        own,
-        nodes,
-        list: frame.list,
-        data_at: frame.data_at,
+        list,
+        list_bytes: header.json().len(),
+        unpacked: HashMap::new(),
         folder: format!("{name}.unpacked"),
         facts: Facts::default(),
         set: None,
         beside: None,
+        own: own.map(|file| Own {
+            file,
+            revision: String::new(),
+        }),
     };
+    drop(header);
     let source = archive.find(source, beside, &mut hash, cancel, progress)?;
     archive.facts = archive.count(length);
     let entries = entries(&archive, policy, cancel, progress)?;
@@ -269,32 +214,23 @@ impl Archive {
     ) -> Result<Arc<dyn ReadSource>, ArchiveError> {
         let mut set = SetSource::with_companions(&archive)?;
         set.push(Arc::clone(&archive))?;
-        let total = self.nodes.len() as u64;
-        for index in 0..self.nodes.len() {
+        let total = self.list.entries().len();
+        for index in 0..total {
             if index % 256 == 0 {
                 cancel.check()?;
                 progress.report(OpenProgress::entries(
                     OpenPhase::Reading,
                     index as u64,
-                    Some(total),
+                    Some(total as u64),
                 ));
             }
-            let place = match self.nodes[index].kind {
-                Kind::Folder | Kind::Link { .. } => Place::None,
-                Kind::File {
-                    size,
-                    offset: Some(offset),
-                    ..
-                } => Place::Inside(self.inside(offset, size, archive.len())),
-                Kind::File { offset: None, .. } => {
-                    let place = self.beside(index, &beside, &mut set)?;
-                    if let Place::Beside { length, .. } = place {
-                        hash.update(length.to_le_bytes());
-                    }
-                    place
+            if self.list.data(index) == Some(Data::Unpacked) {
+                let place = self.look_beside(index, &beside, &mut set)?;
+                if let Unpacked::Found { length, .. } = place {
+                    hash.update(length.to_le_bytes());
                 }
-            };
-            self.places.push(place);
+                self.unpacked.insert(index, place);
+            }
         }
         if set.count() == 1 {
             return Ok(archive);
@@ -305,35 +241,29 @@ impl Archive {
         Ok(set)
     }
 
-    fn inside(&self, offset: u64, size: u64, length: u64) -> Result<u64, &'static str> {
-        self.data_at
-            .checked_add(offset)
-            .filter(|at| at.checked_add(size).is_some_and(|end| end <= length))
-            .ok_or("the data of the file goes on past the end of the archive")
-    }
-
     /// Open the file that the list says is not in the archive. Its path in
     /// the folder is its path in the list. The resolver follows no link on
     /// the way, so the file is in that folder.
-    fn beside(
+    fn look_beside(
         &self,
         index: usize,
         beside: &Beside<'_>,
         set: &mut SetSource,
-    ) -> Result<Place, ArchiveError> {
+    ) -> Result<Unpacked, ArchiveError> {
         let folder = &self.folder;
         let refused =
-            |reason: &str| Place::Refused(format!("the file is not in the archive: {reason}"));
+            |reason: &str| Unpacked::Refused(format!("the file is not in the archive: {reason}"));
         let Beside::Folder { access, parts, .. } = beside else {
             return Ok(refused(&format!(
                 "the folder “{folder}” beside the archive has it. ArcForge looks there only when the archive is a file of its own"
             )));
         };
-        let names = list::path(&self.nodes, index);
-        let path = std::iter::once(folder.as_str())
-            .chain(names)
-            .map(str::to_owned)
+        let mut path: Vec<String> = self
+            .lineage(index)
+            .map(|entry| entry.name().to_owned())
             .collect();
+        path.push(folder.clone());
+        path.reverse();
         let found = parts.resolve(
             SidecarKind::Loose,
             SidecarReference::Below(path),
@@ -344,7 +274,7 @@ impl Archive {
             Ok(file) => {
                 let file: Arc<dyn ReadSource> = Arc::new(PartSource::new(Arc::clone(parts), file));
                 let length = file.len();
-                Ok(Place::Beside {
+                Ok(Unpacked::Found {
                     at: set.push(file)?,
                     length,
                 })
@@ -359,24 +289,32 @@ impl Archive {
         }
     }
 
+    /// An entry, the folder that it is in, the folder of that, and so on.
+    fn lineage(&self, index: usize) -> impl Iterator<Item = &Entry> {
+        let entries = self.list.entries();
+        std::iter::successors(entries.get(index), |entry| entries.get(entry.parent()?))
+    }
+
     fn count(&self, length: u64) -> Facts {
         let mut facts = Facts::default();
         let mut data = Vec::new();
-        for (index, node) in self.nodes.iter().enumerate() {
-            let Kind::File { size, .. } = node.kind else {
+        for (index, entry) in self.list.entries().iter().enumerate() {
+            if !matches!(entry.kind(), Kind::File(_)) {
                 continue;
-            };
+            }
             facts.files += 1;
-            facts.checked += usize::from(self.sums(index).is_some());
-            match self.places[index] {
-                Place::Inside(Ok(at)) if size > 0 => data.push((at, at + size)),
-                Place::Inside(Err(_)) => facts.cut += 1,
-                Place::Beside { .. } => facts.beside += 1,
-                Place::Refused(_) => {
+            facts.checked += usize::from(self.is_checked(index));
+            match (self.list.data(index), self.unpacked.get(&index)) {
+                (_, Some(place)) => {
                     facts.beside += 1;
-                    facts.refused += 1;
+                    facts.refused += usize::from(matches!(place, Unpacked::Refused(_)));
                 }
-                Place::Inside(Ok(_)) | Place::None => {}
+                (Some(Data::Inside(place)), _) if !place.is_empty() => {
+                    data.push((place.start, place.end));
+                }
+                (Some(Data::Cut), _) => facts.cut += 1,
+                (Some(Data::Invalid(_)), _) => facts.damaged += 1,
+                _ => {}
             }
         }
         data.sort_unstable();
@@ -385,7 +323,12 @@ impl Archive {
             .map(<[_]>::len)
             .filter(|&count| count > 1)
             .sum();
-        let mut end = self.data_at;
+        // The data of a damaged entry, or of one that is not shown, would
+        // look as if no file had it.
+        if facts.damaged > 0 || self.is_repeated() {
+            return facts;
+        }
+        let mut end = self.list.data_start();
         for (from, to) in data {
             facts.unlisted += from.saturating_sub(end);
             end = end.max(to);
@@ -397,6 +340,14 @@ impl Archive {
         facts
     }
 
+    /// Whether the list has a name twice in one folder.
+    fn is_repeated(&self) -> bool {
+        self.list
+            .entries()
+            .iter()
+            .any(|entry| entry.overridden() > 0)
+    }
+
     fn warnings(&self) -> Vec<String> {
         let mut warnings = Vec::new();
         if let Some(damage) = self.damage() {
@@ -404,6 +355,18 @@ impl Archive {
         }
         if let Some(unlisted) = self.unlisted() {
             warnings.push(format!("The file has {unlisted}."));
+        }
+        if self.is_repeated() {
+            warnings.push(
+                "The list has a name more than once in the same folder. Programs use only the last of these entries, so ArcForge shows only that one."
+                    .into(),
+            );
+        }
+        if self.list.entries().iter().any(is_not_unicode) {
+            warnings.push(
+                "The list has names that are not Unicode. “\u{fffd}” stands for what cannot be shown in them."
+                    .into(),
+            );
         }
         let folder = &self.folder;
         match self.facts.refused {
@@ -418,175 +381,45 @@ impl Archive {
         warnings
     }
 
-    /// The length of the file that is the archive, without those beside it.
-    pub(super) fn length(&self) -> u64 {
-        self.own.as_ref().map_or(0, |own| own.file.len())
-    }
-
-    fn node(&self, id: EntryId) -> Option<(usize, &Node)> {
+    fn node(&self, id: EntryId) -> Option<(usize, &Entry)> {
         let index = usize::try_from(id).ok()?;
-        Some((index, self.nodes.get(index)?))
+        Some((index, self.list.entries().get(index)?))
     }
 
     /// The size that the file has now. A program that signs the app can
     /// change a file beside the archive after the list was written.
     fn size(&self, index: usize) -> u64 {
-        match (&self.nodes[index].kind, &self.places[index]) {
-            (_, Place::Beside { length, .. }) => *length,
-            (Kind::File { size, .. }, _) => *size,
+        match (self.unpacked.get(&index), self.list.entries()[index].kind()) {
+            (Some(Unpacked::Found { length, .. }), _) => *length,
+            (_, Kind::File(file)) => file.size,
             _ => 0,
         }
     }
 
     /// Whether a file beside the archive no longer has the size in the list.
     fn resized(&self, index: usize) -> Option<(u64, u64)> {
-        match (&self.nodes[index].kind, &self.places[index]) {
-            (Kind::File { size, .. }, Place::Beside { length, .. }) if size != length => {
-                Some((*size, *length))
+        match self.list.entries()[index].kind() {
+            Kind::File(file) => {
+                let found = self.size(index);
+                (file.size != found).then_some((file.size, found))
             }
             _ => None,
         }
     }
 
-    /// The checksums that reading the file compares.
-    pub(super) fn sums(&self, index: usize) -> Option<&Sha256Sums> {
-        match &self.nodes[index].kind {
-            Kind::File {
-                checksum: Checksum::Sha256(sums),
-                ..
-            } if self.resized(index).is_none() => Some(sums),
-            _ => None,
-        }
-    }
-
-    /// What a link leads to, from the folder that it is in, as a system
-    /// writes it. The list has it from the top of the archive.
-    fn target(&self, index: usize, link: &str) -> String {
-        target_from(&list::path(&self.nodes, index).join("/"), link)
+    /// Whether reading the file compares a checksum.
+    fn is_checked(&self, index: usize) -> bool {
+        matches!(
+            self.list.entries()[index].kind(),
+            Kind::File(file) if matches!(file.checksum, Checksum::Sha256(_))
+        ) && self.resized(index).is_none()
     }
 }
 
-/// What `link`, a path from the top of the archive, is for a link at `path`.
-pub(super) fn target_from(path: &str, link: &str) -> String {
-    let mut folder: Vec<&str> = path.split('/').collect();
-    folder.pop();
-    relative(&folder, link)
-}
-
-/// `link`, a path from the top of the archive, from inside `folder`. An
-/// archive made on Windows has backslashes in it. No name can have one there.
-pub(super) fn relative(folder: &[&str], link: &str) -> String {
-    if link.starts_with(['/', '\\']) {
-        return link.to_owned();
-    }
-    let mut names: Vec<&str> = Vec::new();
-    let mut above = 0;
-    for name in link.split(['/', '\\']) {
-        match name {
-            "" | "." => {}
-            ".." if names.pop().is_none() => above += 1,
-            ".." => {}
-            name => names.push(name),
-        }
-    }
-    let same = if above == 0 {
-        folder
-            .iter()
-            .zip(&names)
-            .take_while(|(left, right)| left == right)
-            .count()
-    } else {
-        0
-    };
-    let mut path = vec![".."; folder.len() - same + above];
-    path.extend(&names[same..]);
-    if path.is_empty() {
-        return ".".into();
-    }
-    path.join("/")
-}
-
-/// Compares a file with its SHA-256 and with those of its blocks, which
-/// Electron reads one at a time.
-pub(super) struct Checking<'a> {
-    sums: &'a Sha256Sums,
-    whole: Sha256,
-    /// The block being read, its hash, and what is left of it. `None` when
-    /// the file has one block, whose checksum is that of the file.
-    block: Option<(usize, Sha256, u64)>,
-}
-
-impl<'a> Checking<'a> {
-    pub fn new(sums: &'a Sha256Sums, size: u64) -> Result<Self, ArchiveError> {
-        let needed = if sums.block == 0 {
-            0
-        } else {
-            size.div_ceil(sums.block).max(1)
-        };
-        // Older versions of the asar program add an empty block when the
-        // size is a multiple of a block.
-        let empty = Sha256::digest([]);
-        let more = sums.blocks.len() as u64 == needed + 1
-            && size > 0
-            && size.is_multiple_of(sums.block)
-            && sums.blocks.last().is_some_and(|last| empty[..] == last[..]);
-        if !sums.blocks.is_empty() && sums.blocks.len() as u64 != needed && !more {
-            return Err(invalid(
-                "a file has more or fewer checksums than blocks of data",
-            ));
-        }
-        if needed == 1 && sums.blocks.first().is_some_and(|only| *only != sums.whole) {
-            return Err(invalid("the two SHA-256 of a file are not the same"));
-        }
-        Ok(Self {
-            sums,
-            whole: Sha256::new(),
-            block: (needed > 1 && !sums.blocks.is_empty()).then(|| (0, Sha256::new(), sums.block)),
-        })
-    }
-
-    pub fn update(&mut self, mut bytes: &[u8]) -> Result<(), ArchiveError> {
-        self.whole.update(bytes);
-        while let Some((_, hash, left)) = &mut self.block
-            && !bytes.is_empty()
-        {
-            let count = (*left).min(bytes.len() as u64) as usize;
-            hash.update(&bytes[..count]);
-            *left -= count as u64;
-            bytes = &bytes[count..];
-            if *left == 0 {
-                self.end_block()?;
-            }
-        }
-        Ok(())
-    }
-
-    fn end_block(&mut self) -> Result<(), ArchiveError> {
-        if let Some((index, hash, left)) = &mut self.block {
-            let found = std::mem::take(hash).finalize();
-            if self.sums.blocks.get(*index).map(|sum| &sum[..]) != Some(&found[..]) {
-                return Err(invalid(format_args!(
-                    "the SHA-256 of block {} of a file does not match",
-                    *index + 1
-                )));
-            }
-            *index += 1;
-            *left = self.sums.block;
-        }
-        Ok(())
-    }
-
-    pub fn finish(mut self) -> Result<(), ArchiveError> {
-        if let Some((_, _, left)) = &self.block
-            && *left < self.sums.block
-        {
-            self.end_block()?;
-        }
-        if self.whole.finalize()[..] != self.sums.whole[..] {
-            return Err(invalid("the SHA-256 of a file does not match"));
-        }
-        Ok(())
-    }
+/// Whether the list has half of a surrogate pair in the name, or bytes that
+/// are not UTF-8.
+fn is_not_unicode(entry: &Entry) -> bool {
+    entry.raw_name() != entry.name().as_bytes()
 }
 
 impl MemberFormat for Archive {
@@ -606,34 +439,29 @@ impl MemberFormat for Archive {
 
     fn is_directory(&self, id: EntryId) -> bool {
         self.node(id)
-            .is_some_and(|(_, node)| node.kind == Kind::Folder)
+            .is_some_and(|(_, entry)| *entry.kind() == Kind::Folder)
     }
 
     fn refusal(&self, id: EntryId) -> Option<&str> {
-        match &self.places[self.node(id)?.0] {
-            Place::Refused(reason) => Some(reason),
-            _ => None,
+        match self.unpacked.get(&self.node(id)?.0)? {
+            Unpacked::Refused(reason) => Some(reason),
+            Unpacked::Found { .. } => None,
         }
     }
 
     /// A folder and a link have no data that a checksum could be missing for.
     fn checked(&self, id: EntryId) -> bool {
-        self.node(id).is_some_and(|(index, node)| {
-            !matches!(node.kind, Kind::File { .. }) || self.sums(index).is_some()
+        self.node(id).is_some_and(|(index, entry)| {
+            !matches!(entry.kind(), Kind::File(_)) || self.is_checked(index)
         })
     }
 
     fn window(&self, id: EntryId) -> Option<SourceWindow> {
-        let (index, node) = self.node(id)?;
-        match (&node.kind, &self.places[index]) {
-            (
-                Kind::File {
-                    size,
-                    checksum: Checksum::None,
-                    ..
-                },
-                Place::Inside(Ok(at)),
-            ) => SourceWindow::new(*at, *size).ok(),
+        let (index, entry) = self.node(id)?;
+        match (entry.kind(), self.list.data(index)?) {
+            (Kind::File(file), Data::Inside(place)) if file.checksum == Checksum::None => {
+                SourceWindow::new(place.start, file.size).ok()
+            }
             _ => None,
         }
     }
@@ -645,8 +473,11 @@ impl MemberFormat for Archive {
             return source.check_unchanged();
         };
         set.check_file_at(0)?;
-        match self.node(id).map(|(index, _)| &self.places[index]) {
-            Some(Place::Beside { at, length }) if *length > 0 => set.check_file_at(*at),
+        match self
+            .node(id)
+            .and_then(|(index, _)| self.unpacked.get(&index))
+        {
+            Some(Unpacked::Found { at, length }) if *length > 0 => set.check_file_at(*at),
             _ => Ok(()),
         }
     }
@@ -658,40 +489,30 @@ impl MemberFormat for Archive {
         reader: &mut BudgetReader,
         output: &mut dyn Decoded,
     ) -> Result<(), ArchiveError> {
-        let (index, node) = self.node(id).ok_or(ArchiveError::EntryNotFound(id))?;
+        let (index, entry) = self.node(id).ok_or(ArchiveError::EntryNotFound(id))?;
         reader.check()?;
-        let Kind::File { checksum, .. } = &node.kind else {
+        if !matches!(entry.kind(), Kind::File(_)) {
             return Ok(());
-        };
-        let at = match &self.places[index] {
-            Place::Inside(Ok(at)) | Place::Beside { at, .. } => *at,
-            Place::Inside(Err(problem)) => return Err(invalid(problem)),
-            Place::Refused(reason) => return Err(ArchiveError::Unsupported(reason.clone())),
-            Place::None => return Ok(()),
-        };
-        if let Checksum::Invalid(problem) = checksum {
-            return Err(invalid(format_args!(
-                "the list is wrong for a file: {problem}"
-            )));
         }
-        let size = self.size(index);
-        let mut checking = self
-            .sums(index)
-            .map(|sums| Checking::new(sums, size))
-            .transpose()?;
-        reader.seek(SeekFrom::Start(at))?;
-        let mut chunk = vec![0; CHUNK];
-        let mut left = size;
-        while left > 0 {
-            let part = &mut chunk[..left.min(CHUNK as u64) as usize];
-            reader.read_exact(part)?;
-            if let Some(checking) = &mut checking {
-                checking.update(part)?;
+        let mut file = match self.unpacked.get(&index) {
+            None => self.list.read(index, reader),
+            Some(Unpacked::Found { at, length }) => {
+                reader.seek(SeekFrom::Start(*at))?;
+                self.list.read_unpacked(index, reader, *length)
             }
-            output.take(part)?;
-            left -= part.len() as u64;
+            Some(Unpacked::Refused(reason)) => {
+                return Err(ArchiveError::Unsupported(reason.clone()));
+            }
         }
-        checking.map_or(Ok(()), Checking::finish)
+        .map_err(failed)?;
+        let mut chunk = vec![0; CHUNK];
+        loop {
+            match file.read(&mut chunk) {
+                Ok(0) => return Ok(()),
+                Ok(count) => output.take(&chunk[..count])?,
+                Err(error) => return Err(failed(error.into())),
+            }
+        }
     }
 
     fn properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
@@ -700,7 +521,7 @@ impl MemberFormat for Archive {
         match entry {
             None => {
                 let facts = &self.facts;
-                detail("Length of the list", format!("{} bytes", self.list));
+                detail("Length of the list", format!("{} bytes", self.list_bytes));
                 if facts.shared > 0 {
                     detail("Files with shared data", facts.shared.to_string());
                 }
@@ -714,29 +535,27 @@ impl MemberFormat for Archive {
                 detail("Checks", self.checks().join(" "));
             }
             Some(id) => {
-                if let Some((index, node)) = self.node(id) {
-                    match &node.kind {
-                        Kind::Link { target, .. } => {
-                            detail("Link in the archive", target.to_string());
+                if let Some((_, entry)) = self.node(id) {
+                    match entry.kind() {
+                        Kind::Link(link) => {
+                            detail("Link in the archive", link.target.clone());
                         }
-                        Kind::File { checksum, .. } => {
-                            match &self.places[index] {
-                                Place::Beside { .. } | Place::Refused(_) => detail(
-                                    "Data",
-                                    format!("Beside the archive, in “{}”", self.folder),
-                                ),
-                                _ => detail("Data", "In the archive".into()),
+                        Kind::File(file) => {
+                            if entry.is_unpacked() {
+                                detail("Data", format!("Beside the archive, in “{}”", self.folder));
+                            } else {
+                                detail("Data", "In the archive".into());
                             }
-                            if let Checksum::Sha256(sums) = checksum
+                            if let Checksum::Sha256(sums) = &file.checksum
                                 && sums.blocks.len() > 1
                             {
                                 detail(
                                     "Blocks with a SHA-256",
-                                    format!("{} of {} bytes", sums.blocks.len(), sums.block),
+                                    format!("{} of {} bytes", sums.blocks.len(), sums.block_size),
                                 );
                             }
                         }
-                        Kind::Folder => {}
+                        _ => {}
                     }
                 }
             }
@@ -764,87 +583,118 @@ impl MemberFormat for Archive {
     }
 
     fn count(&self) -> usize {
-        self.nodes.len()
+        self.list.entries().len()
     }
 
     fn entry(&self, id: EntryId, policy: &FilenamePolicy) -> Option<ArchiveEntry> {
-        let (index, node) = self.node(id)?;
-        let folder = node.kind == Kind::Folder;
-        let at = match self.places[index] {
-            Place::Inside(Ok(at)) => at,
+        let (index, listed) = self.node(id)?;
+        let folder = *listed.kind() == Kind::Folder;
+        let data = self.list.data(index)?;
+        let at = match &data {
+            Data::Inside(place) => place.start,
             _ => 0,
         };
+        let path = self.list.path(index)?;
+        let mut shown = path.clone();
+        if folder {
+            shown.push('/');
+        }
         let mut entry = derived::entry(
             id,
-            String::new(),
-            hex(node.name.as_bytes()),
+            shown,
+            hex(listed.raw_name()),
             self.size(index),
             folder,
             at,
         );
-        let mut path = list::path(&self.nodes, index).join("/");
-        if folder {
-            path.push('/');
+        // JSON is UTF-8. A name that is not Unicode has been made readable,
+        // and there is nothing that a choice of the user could improve.
+        if !self.lineage(index).any(is_not_unicode) {
+            entry.name = part::resolve(entry.name.display.as_bytes(), true, policy.choice_for(id));
         }
-        // JSON is UTF-8.
-        entry.name = part::resolve(path.as_bytes(), true, policy.choice_for(id));
-        match &node.kind {
-            Kind::Folder => entry.container.codec = None,
-            Kind::Link { target, below } => {
+        if is_not_unicode(listed) {
+            entry.warnings.push(
+                "The name in the list is not Unicode. “\u{fffd}” stands for what cannot be shown."
+                    .into(),
+            );
+        }
+        match listed.overridden() {
+            0 => {}
+            1 => entry.warnings.push(
+                "The list has another entry with this name before this one. No program uses it, so it is not shown."
+                    .into(),
+            ),
+            more => entry.warnings.push(format!(
+                "The list has {more} more entries with this name before this one. No program uses them, so they are not shown."
+            )),
+        }
+        match listed.kind() {
+            Kind::Link(link) => {
                 entry.kind = EntryKind::Symlink;
                 entry.container.codec = None;
                 entry.link = Some(EntryLink::Symbolic {
-                    target: Some(self.target(index, target)),
+                    target: Some(relative_target(&path, &link.target)),
                     directory: None,
                     junction: false,
                 });
-                if *below > 0 {
+                if link.hidden > 0 {
                     entry.warnings.push(format!(
-                        "The list also has entries below this link ({below}). Electron does not use them: it looks where the link leads to."
+                        "The list also has entries below this link ({}). Electron does not use them: it looks where the link leads to.",
+                        link.hidden
                     ));
                 }
             }
-            Kind::File {
-                executable,
-                checksum,
-                ..
-            } => {
+            Kind::File(file) => {
                 entry.container.codec = Some(STORED.into());
-                if *executable {
+                if file.executable {
                     entry.unix_mode = Some(0o100_755);
                     entry.posix_permissions = Some(0o755);
                 }
-                match checksum {
+                match &file.checksum {
                     Checksum::Sha256(sums) => entry
                         .container
                         .checksums
-                        .push(EntryChecksum::sha256(&sums.whole)),
+                        .push(EntryChecksum::sha256(&sums.file)),
                     Checksum::Other(algorithm) => entry.warnings.push(format!(
                         "The list has a checksum of the file by “{algorithm}”, which ArcForge does not compare."
                     )),
-                    Checksum::None | Checksum::Invalid(_) => {}
+                    _ => {}
                 }
             }
+            _ => entry.container.codec = None,
         }
         if let Some((listed, found)) = self.resized(index) {
             entry.warnings.push(format!(
                 "The file beside the archive has {found} bytes and the list says {listed}. Signing an app changes its programs like this. The SHA-256 in the list is of the old file, so it is not compared."
             ));
         }
-        match &self.places[index] {
-            Place::Refused(reason) => entry.warnings.push(format!("Not read: {reason}.")),
-            Place::Inside(Err(problem)) => entry.warnings.push(format!("Damaged: {problem}.")),
+        if let Some(Unpacked::Refused(reason)) = self.unpacked.get(&index) {
+            entry.warnings.push(format!("Not read: {reason}."));
+        }
+        match data {
+            Data::Cut => entry
+                .warnings
+                .push("Damaged: the data of the file goes on past the end of the archive.".into()),
+            Data::Invalid(problem) => entry.warnings.push(format!("Damaged: {problem}.")),
             _ => {}
         }
         Some(entry)
     }
 
     fn damage(&self) -> Option<String> {
-        match self.facts.cut {
-            0 => None,
-            1 => Some("it ends before the end of 1 file in its list".into()),
-            cut => Some(format!("it ends before the end of {cut} files in its list")),
+        let Facts { cut, damaged, .. } = self.facts;
+        let mut damage = Vec::new();
+        match cut {
+            0 => {}
+            1 => damage.push("it ends before the end of 1 file in its list".into()),
+            cut => damage.push(format!("it ends before the end of {cut} files in its list")),
         }
+        match damaged {
+            0 => {}
+            1 => damage.push("1 entry of its list is damaged".into()),
+            damaged => damage.push(format!("{damaged} entries of its list are damaged")),
+        }
+        (!damage.is_empty()).then(|| damage.join(", and "))
     }
 
     fn unlisted(&self) -> Option<String> {

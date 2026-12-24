@@ -1,19 +1,19 @@
 //! Archives that three versions of `@electron/asar` wrote, and archives built
-//! here for what those programs do not write: damaged and hostile lists.
+//! here for what those programs do not write: damaged and hostile lists. The
+//! crate `arcforge-asar` has more tests of the format itself.
 
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest as _, Sha256};
 
-use super::read::relative;
-use super::recognizes;
 use crate::archive::members::test_support::{
     Folder, cancel_inside, change_bytes, detail, entry, extract_refusal, names, open_with, opened,
     read, refused, test,
 };
 use crate::archive::{
     ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryKind, EntryLink,
-    FilenamePolicy, TestOutcome,
+    ExtractionLimits, ExtractionSelection, ExtractionStatus, FilenamePolicy, TestOutcome,
+    extract_archive,
 };
 
 mod rewrite;
@@ -142,19 +142,6 @@ fn links_lead_where_electron_looks() {
         detail(&snapshot, Some(id), "Link in the archive").as_deref(),
         Some("lib/greet.js")
     );
-    for (folder, link, expected) in [
-        (&[][..], "a/b", "a/b"),
-        (&["a"], "a", "."),
-        (&["a", "b"], "a/c", "../c"),
-        (&["a", "b"], "a", ".."),
-        (&["a"], "b\\c", "../b/c"),
-        (&["a"], "a/./x/../c", "c"),
-        (&["a"], "../x", "../../x"),
-        (&["a"], "/etc", "/etc"),
-        (&["a"], "\\\\host\\share", "\\\\host\\share"),
-    ] {
-        assert_eq!(relative(folder, link), expected, "{folder:?} {link}");
-    }
 }
 
 /// Version 3.0 lists the files of the folder that a link leads to once more.
@@ -359,25 +346,150 @@ fn names_and_links_that_lead_out_of_the_destination_are_not_extracted() {
     assert_eq!(target(&snapshot, "l"), "../../etc/passwd");
 }
 
-/// JSON allows one name twice. Electron takes the last, and extraction asks.
+/// JSON allows one name twice. JavaScript and Electron take the last.
 #[test]
-fn a_name_that_is_there_twice_is_listed_twice() {
+fn the_last_of_two_entries_with_one_name_is_shown() {
     let bytes = top(
-        r#""a":{"size":1,"offset":"0"},"a":{"size":1,"offset":"1"}"#,
-        b"xy",
+        r#""a":{"size":1,"offset":"0"},"b":{"size":1,"offset":"0"},"a":{"size":1,"offset":"1"},"b":{"size":1,"offset":"2"},"b":{"size":1,"offset":"1"},"c":{"size":1,"offset":"0"}"#,
+        b"xyz",
     );
     let (_folder, snapshot) = opened(&bytes);
-    assert_eq!(names(&snapshot), ["a", "a"]);
-    let contents: Vec<Vec<u8>> = snapshot
-        .entries
-        .iter()
-        .map(|entry| read(&snapshot, entry.id).unwrap())
-        .collect();
-    assert_eq!(contents, [b"x", b"y"]);
-    assert!(matches!(
-        extract_refusal(&snapshot),
-        ArchiveError::PathCollision { .. }
-    ));
+    assert_eq!(names(&snapshot), ["a", "b", "c"]);
+    assert_eq!(read(&snapshot, 0).unwrap(), b"y");
+    assert_eq!(read(&snapshot, 1).unwrap(), b"y");
+    assert_eq!(
+        snapshot.warnings,
+        [
+            "The list has a name more than once in the same folder. Programs use only the last of these entries, so ArcForge shows only that one."
+        ]
+    );
+    let [a, b, c] = [0, 1, 2].map(|index: usize| &snapshot.entries[index].warnings);
+    assert_eq!(
+        *a,
+        [
+            "The list has another entry with this name before this one. No program uses it, so it is not shown."
+        ]
+    );
+    assert_eq!(
+        *b,
+        [
+            "The list has 2 more entries with this name before this one. No program uses them, so they are not shown."
+        ]
+    );
+    assert!(c.is_empty(), "{c:?}");
+    assert_eq!(test(&snapshot).outcome, TestOutcome::Unverified);
+}
+
+/// JavaScript writes half of a surrogate pair into the list for some names
+/// of Windows. What cannot be shown is replaced, and the rest works.
+#[test]
+fn a_name_that_is_not_unicode_is_shown_and_can_be_extracted() {
+    let bytes = top(
+        r#""x\ud800y":{"files":{"a":{"size":1,"offset":"0"}}},"b":{"size":1,"offset":"0"}"#,
+        b"b",
+    );
+    let (folder, snapshot) = opened(&bytes);
+    assert_eq!(names(&snapshot), ["x\u{fffd}y/", "x\u{fffd}y/a", "b"]);
+    assert_eq!(
+        snapshot.warnings,
+        [
+            "The list has names that are not Unicode. “\u{fffd}” stands for what cannot be shown in them."
+        ]
+    );
+    let [outer, inner, other] = [0, 1, 2].map(|index: usize| &snapshot.entries[index]);
+    assert_eq!(
+        outer.warnings,
+        ["The name in the list is not Unicode. “\u{fffd}” stands for what cannot be shown."]
+    );
+    assert_eq!(outer.raw_name_hex, "78eda08079");
+    assert!(inner.warnings.is_empty() && other.warnings.is_empty());
+    let out = folder.write("out", b"").with_file_name("extracted");
+    let report = extract_archive(
+        &snapshot,
+        &ExtractionSelection::All,
+        &out,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+    assert_eq!(std::fs::read(out.join("x\u{fffd}y/a")).unwrap(), b"b");
+
+    let mut bytes = top(r#""abc":{"size":1,"offset":"0"}"#, b"b");
+    let at = bytes.windows(3).position(|name| name == b"abc").unwrap();
+    bytes[at + 1] = 0xff;
+    let (_folder, snapshot) = opened(&bytes);
+    assert_eq!(names(&snapshot), ["a\u{fffd}c"]);
+    assert_eq!(read(&snapshot, 0).unwrap(), b"b");
+}
+
+/// One entry that says nothing about its data does not take the others with
+/// it.
+#[test]
+fn a_damaged_entry_is_named_and_the_others_are_read() {
+    let good = r#""b":{"size":1,"offset":"0"}"#;
+    for (fields, reason) in [
+        ("", "does not say what size"),
+        (r#""size":1"#, "does not say where the data"),
+        (r#""size":-1,"offset":"0""#, "the size of the file"),
+        (r#""size":1,"offset":"-1""#, "the place of the data"),
+    ] {
+        let (_folder, snapshot) = opened(&top(&format!(r#""a":{{{fields}}},{good}"#), b"b"));
+        assert_eq!(names(&snapshot), ["a", "b"]);
+        assert_eq!(
+            snapshot.warnings,
+            ["The archive is damaged: 1 entry of its list is damaged."],
+            "{fields}"
+        );
+        let warning = &entry(&snapshot, "a").warnings[0];
+        assert!(warning.starts_with("Damaged: "), "{warning}");
+        assert!(warning.contains(reason), "{fields}: {warning}");
+        let error = read(&snapshot, 0).unwrap_err();
+        assert!(
+            matches!(error, ArchiveError::InvalidArchive(_)),
+            "{error:?}"
+        );
+        assert!(message(&error).contains(reason), "{fields}: {error}");
+        assert_eq!(read(&snapshot, 1).unwrap(), b"b");
+        let report = test(&snapshot);
+        assert_eq!(report.outcome, TestOutcome::Damaged, "{report:?}");
+    }
+    let both = top(
+        &format!(r#""a":{{}},"c":{{}},"d":{{"size":9,"offset":"0"}},{good}"#),
+        b"b",
+    );
+    let (_folder, snapshot) = opened(&both);
+    assert_eq!(
+        snapshot.warnings,
+        [
+            "The archive is damaged: it ends before the end of 1 file in its list, and 2 entries of its list are damaged."
+        ]
+    );
+}
+
+/// Other programs write lists that `@electron/asar` does not.
+#[test]
+fn unusual_lists_are_read() {
+    let usual = top(
+        r#""a":{"size":"1","offset":0,"unpacked":null,"executable":null},"b":{"size":1.0,"offset":1.0},"c":{"size":0}"#,
+        b"",
+    );
+    let list = u32::from_le_bytes(usual[12..16].try_into().unwrap());
+    // No padding, and more of it than usual.
+    for padding in [0, 1, 9] {
+        let mut bytes = usual[..16 + list as usize].to_vec();
+        bytes[4..8].copy_from_slice(&(list + padding + 8).to_le_bytes());
+        bytes[8..12].copy_from_slice(&(list + padding + 4).to_le_bytes());
+        bytes.extend(std::iter::repeat_n(0, padding as usize));
+        bytes.extend(b"xy");
+        let (_folder, snapshot) = opened(&bytes);
+        assert_eq!(names(&snapshot), ["a", "b", "c"]);
+        assert_eq!(snapshot.warnings, Vec::<String>::new());
+        for (id, contents) in [(0, &b"x"[..]), (1, b"y"), (2, b"")] {
+            assert_eq!(read(&snapshot, id).unwrap(), contents, "{padding} {id}");
+        }
+    }
 }
 
 #[test]
@@ -509,24 +621,6 @@ fn a_list_that_is_no_list_is_refused_with_its_reason() {
     for (list, expected) in [
         (r#"{"files":[]}"#, "the files of a folder"),
         (r#"{"files":{"a":5}}"#, "a file, a folder or a link"),
-        (r#"{"files":{"a":{}}}"#, "“a” is no file, folder or link"),
-        (r#"{"files":{"a":{"size":1}}}"#, "“a” is no file"),
-        (r#"{"files":{"a":{"offset":"1"}}}"#, "“a” is no file"),
-        (
-            r#"{"files":{"a":{"size":-1,"offset":"0"}}}"#,
-            "invalid value",
-        ),
-        (
-            r#"{"files":{"a":{"size":1.5,"offset":"0"}}}"#,
-            "invalid type",
-        ),
-        (r#"{"files":{"a":{"size":1,"offset":"-1"}}}"#, "in quotes"),
-        (r#"{"files":{"a":{"size":1,"offset":"+1"}}}"#, "in quotes"),
-        (r#"{"files":{"a":{"size":1,"offset":0}}}"#, "in quotes"),
-        (
-            r#"{"files":{"a":{"size":1,"offset":"18446744073709551616"}}}"#,
-            "in quotes",
-        ),
         (r#"{"files":{"a":{"link":1}}}"#, "invalid type"),
         (r#"{"files":{},"files":{}}"#, "two lists of files"),
         (r#"{"other":{}}"#, "the list has no files"),
@@ -536,9 +630,6 @@ fn a_list_that_is_no_list_is_refused_with_its_reason() {
         let error = message(&refused(&asar(list, b"data")));
         assert!(error.contains(expected), "{list}: {error}");
     }
-    let mut bytes = top(r#""a":{"files":{}}"#, b"");
-    bytes[25] = 0xff;
-    assert!(matches!(refused(&bytes), ArchiveError::InvalidArchive(_)));
 }
 
 /// Fields that a later version adds do not stop the reader.
@@ -608,23 +699,6 @@ fn bytes_that_no_file_has_are_reported() {
         "{:?}",
         snapshot.warnings
     );
-}
-
-/// The lengths at the start have to fit each other, so other files that start
-/// with a 4 are left to other readers.
-#[test]
-fn only_an_archive_is_recognized() {
-    let whole = top("", b"");
-    assert!(recognizes(&whole));
-    assert!(!recognizes(&whole[..16]));
-    for at in [0, 4, 8, 12] {
-        let mut bytes = whole.clone();
-        bytes[at] ^= 0x10;
-        assert!(!recognizes(&bytes), "{at}");
-    }
-    let mut bytes = whole;
-    bytes[16] = b'[';
-    assert!(!recognizes(&bytes));
 }
 
 #[test]

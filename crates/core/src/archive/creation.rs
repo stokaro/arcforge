@@ -83,6 +83,7 @@ pub enum StoredNames {
     Windows,
     /// The names that a JSON list of files can hold and the programs that
     /// read it find again.
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
     Listed,
 }
 
@@ -92,6 +93,7 @@ impl StoredNames {
         match id {
             "rar" | "cab" => Self::WithoutBackslash,
             "wim" => Self::Windows,
+            #[cfg(not(arcforge_variant = "unpacker-free"))]
             "asar" => Self::Listed,
             _ => Self::Any,
         }
@@ -104,20 +106,8 @@ impl StoredNames {
             Self::WithoutBackslash => path
                 .contains('\\')
                 .then(|| "the format reads a backslash as a folder separator".into()),
-            Self::Listed => {
-                let path = path.strip_suffix('/').unwrap_or(path);
-                path.split('/').find_map(|name| match name {
-                    "" => Some("a name is empty".into()),
-                    "." | ".." => Some(format!("“{name}” is not the name of a file")),
-                    "__proto__" => Some(
-                        "JavaScript gives “__proto__” a meaning of its own, so programs would not find the file".into(),
-                    ),
-                    name if name.contains('\\') => Some(
-                        "programs on Windows read a backslash as a folder separator".into(),
-                    ),
-                    _ => None,
-                })
-            }
+            #[cfg(not(arcforge_variant = "unpacker-free"))]
+            Self::Listed => super::asar::name_problem(path),
             Self::Windows => {
                 let path = path.strip_suffix('/').unwrap_or(path);
                 let limits = super::ExtractionLimits::default();

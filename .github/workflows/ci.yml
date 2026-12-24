@@ -1559,6 +1559,15 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: crates-io
+      # A crate with a version of its own is compared with the commit of its
+      # release tag, which the checkout above does not have.
+      - name: Fetch the release tags of crates with their own version
+        run: |
+          # A shallow fetch that matches no tag is an error for Git.
+          tags="$(git ls-remote origin 'refs/tags/arcforge-*')"
+          if [ -n "$tags" ]; then
+            git fetch --depth 1 origin 'refs/tags/arcforge-*:refs/tags/arcforge-*'
+          fi
       - name: Package the crates that can be published, list what the others wait for
         run: cargo xtask crates-io
   stream-interop:

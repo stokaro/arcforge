@@ -220,3 +220,83 @@ fn a_file_beside_an_asar_archive_is_not_changed() {
     assert_eq!(fs::read(&path).unwrap(), before);
     assert!(native.join("addon.node").exists());
 }
+
+/// An ASAR archive with this list. Its length is a multiple of 4.
+fn built(folder: &Fixture, list: &str, data: &[u8]) -> PathBuf {
+    let list = format!("{list}{}", " ".repeat(list.len().wrapping_neg() % 4));
+    let length = u32::try_from(list.len()).unwrap();
+    let words = [4, length + 8, length + 4, length].map(u32::to_le_bytes);
+    let path = folder.0.join("built.asar");
+    fs::write(
+        &path,
+        [words.as_flattened(), list.as_bytes(), data].concat(),
+    )
+    .unwrap();
+    path
+}
+
+/// A wrong entry, a name twice and a name that is not Unicode do not close
+/// the archive. The rest can be read, and a change says why it is refused.
+#[test]
+fn an_asar_archive_with_a_wrong_entry_is_read_and_not_changed() {
+    let good = r#""b":{"size":1,"offset":"0"}"#;
+    for (entry, shown, warning, reason, tested) in [
+        (
+            r#""a":{"size":1}"#,
+            "a",
+            "Damaged: the list does not say where the data of the file is.",
+            "an entry of its list is damaged, and a save could not keep what belongs to it",
+            10,
+        ),
+        (
+            r#""a":{"files":{}},"a":{"size":1,"offset":"0"}"#,
+            "a",
+            "The list has another entry with this name before this one.",
+            "its list has a name more than once in the same folder",
+            11,
+        ),
+        (
+            r#""a\ud800":{"size":1,"offset":"0"}"#,
+            "a\u{fffd}",
+            "The name in the list is not Unicode.",
+            "its list has text that is not Unicode",
+            11,
+        ),
+    ] {
+        let fixture = Fixture::new();
+        let path = built(
+            &fixture,
+            &format!(r#"{{"files":{{{entry},{good}}}}}"#),
+            b"b",
+        );
+        let before = fs::read(&path).unwrap();
+        let listed = success(cli("list", &path, &["--json"]));
+        let entries = listed["data"]["entries"].as_array().unwrap();
+        let paths: Vec<_> = entries
+            .iter()
+            .map(|entry| entry["name"]["display"].as_str().unwrap())
+            .collect();
+        assert_eq!(paths, [shown, "b"], "{listed}");
+        let told = entries[0]["warnings"][0].as_str().unwrap();
+        assert!(told.starts_with(warning), "{told}");
+        let text = String::from_utf8(cli("info", &path, &[]).stdout).unwrap();
+        let read_only =
+            format!("Direct Mode: not available: This ASAR archive cannot be edited: {reason}");
+        assert!(text.contains(&read_only), "{text}");
+        assert_eq!(
+            cli("test", &path, &[]).status.code(),
+            Some(tested),
+            "{entry}"
+        );
+        let id = entry_id(&path, "b");
+        let one = fixture.0.join("one");
+        success(extract(&path, &one, &["--entry", &id]));
+        assert_eq!(fs::read(one.join("b")).unwrap(), b"b");
+
+        let refused = cli("delete", &path, &["--entry", &id, "--in-place"]);
+        assert_eq!(refused.status.code(), Some(4));
+        let error = String::from_utf8(refused.stderr).unwrap();
+        assert!(error.contains(reason), "{error}");
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+}

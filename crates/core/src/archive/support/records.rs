@@ -721,8 +721,8 @@ const ENGINE_DEPENDENCIES: &[Dependency] = &[
     },
 ];
 
-/// The reader is in ArcForge (docs/asar.md). These read the list and compare
-/// the files, as `Cargo.lock` pins them.
+/// The reader is ArcForge's own crate `arcforge-asar` (docs/asar.md). It reads
+/// the list and compares the files with these, as `Cargo.lock` pins them.
 const ASAR_DEPENDENCIES: &[Dependency] = &[
     Dependency {
         name: "serde_json",

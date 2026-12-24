@@ -8,8 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::super::rewrite::{self, EDITING, Kept};
-use super::super::tree::Tree;
+use super::super::rewrite::{self, EDITING};
 use super::{asar, fixture, integrity, message, open, target, top};
 use crate::archive::members::test_support::{
     Change, Folder, changes_to, entry, names, opened, read, test,
@@ -66,11 +65,6 @@ fn rename_refusal(snapshot: &ArchiveSnapshot, name: &str, basename: &str) -> Str
         )
         .unwrap_err(),
     )
-}
-
-/// The list after it was taken apart and put together again.
-fn split_and_join(json: &str) -> String {
-    Tree::read(json, &CancellationToken::new()).unwrap().write()
 }
 
 /// A copy of the fixture with files beside it.
@@ -687,6 +681,15 @@ fn archives_that_a_save_could_not_keep_say_why_they_are_not_edited() {
             "a folder separator",
         ),
         (top(r#""":{"size":1,"offset":"0"}"#, b"a"), "is empty"),
+        (top(r#""a":{}"#, b""), "an entry of its list is damaged"),
+        (
+            top(r#""a":{"files":{}},"a":{"files":{}}"#, b""),
+            "a name more than once in the same folder",
+        ),
+        (
+            top(r#""\ud800":{"files":{}}"#, b""),
+            "text that is not Unicode",
+        ),
     ] {
         let (_folder, snapshot) = opened(&bytes);
         for capability in EDITING {
@@ -749,44 +752,4 @@ fn the_warning_names_the_archive() {
         warning.notice,
         "“app.asar” belongs to an app. The app or the system can compare it with a stored checksum or signature. If the app no longer opens, put the original file back."
     );
-}
-
-#[test]
-fn a_list_that_is_not_changed_stays_as_it_is() {
-    for name in ["app.asar", "v3.2.asar", "v3.0.asar", "unpacked.asar"] {
-        let list = stored(&fixture(name)).0;
-        assert_eq!(split_and_join(&list), list, "{name}");
-    }
-    assert_eq!(
-        split_and_join(
-            "\n{ \"files\" : {\t\"a\\\"}\" :{\"size\":1 ,\"x\" : [ {\"y\":\"]\"} ]} , \"b\":{ \"files\":{ } } } , \"z\":-1.5e3 }\r\n"
-        ),
-        r#"{"files":{"a\"}":{"size":1,"x":[ {"y":"]"} ]},"b":{"files":{}}},"z":-1.5e3}"#
-    );
-}
-
-#[test]
-fn data_moves_together_when_a_part_is_left_out() {
-    // Two files are gone, and a third shares the end of one of them.
-    let kept = Kept::new(20, vec![(2, 6), (5, 9), (12, 14)], vec![(8, 12), (0, 2)]);
-    assert_eq!(kept.parts, [((0, 2), 0), ((8, 12), 2), ((14, 20), 6)]);
-    assert_eq!(kept.length, 12);
-    for (old, new) in [
-        (0, 0),
-        (1, 1),
-        (2, 2),
-        (4, 2),
-        (8, 2),
-        (11, 5),
-        (12, 6),
-        (13, 6),
-        (14, 6),
-        (20, 12),
-        (99, 12),
-    ] {
-        assert_eq!(kept.place(old), new, "{old}");
-    }
-    let nothing = Kept::new(5, vec![(0, 5)], Vec::new());
-    assert_eq!((nothing.parts.len(), nothing.length), (0, 0));
-    assert_eq!(nothing.place(3), 0);
 }

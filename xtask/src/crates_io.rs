@@ -13,7 +13,9 @@
 //! ([`FORKS`]) are published under ArcForge's prefix; a crate that needs one
 //! waits only until crates.io has its version. A version stays as it was
 //! published, so a fork that changed since needs a new one: the command
-//! compares its files with the published package. Packaging and those checks
+//! compares its files with the published package. The same goes for a crate
+//! with a version of its own ([`OWN_VERSION`]), which is compared with the
+//! commit that its release tag names. Packaging and the checks of the forks
 //! read crates.io, so the command needs network access and is not part of
 //! `cargo xtask check`. That one, and `cargo xtask layers`, run
 //! [`check_requirements`], which reads only the manifests.
@@ -30,13 +32,21 @@ use crate::Result;
 
 /// The crates published on crates.io, in the order of publication: each
 /// comes after the workspace crates it depends on.
-pub const PUBLISHED: [&str; 5] = [
+pub const PUBLISHED: [&str; 6] = [
     "arcforge-platform-fs",
     "arcforge-quantum",
+    "arcforge-asar",
     "arcforge-sfx",
     "arcforge-core",
     "arcforge-cli",
 ];
+/// The crates among [`PUBLISHED`] with a version of their own: they are for
+/// any program and are released when they change. The others have the version
+/// of the workspace and are released together. Such a crate names its version
+/// in its own manifest, describes it in its `CHANGELOG.md`, and is asked for
+/// with a normal requirement (`version = "0.1.0"`). [`check_requirements`]
+/// says what is missing.
+const OWN_VERSION: [&str; 1] = ["arcforge-asar"];
 /// ArcForge's builds of other projects' crates. The workspace builds them
 /// from a Git commit (`arcforge-rars`) or from `vendor/`; a package that
 /// needs one names its crates.io version, published before it.
@@ -45,6 +55,8 @@ const FORKS: [&str; 3] = ["arcforge-rars", "arcforge-lzma-rust2", "arcforge-zip"
 const REQUIRED_FILES: [&str; 3] = ["Cargo.toml", "LICENSE", "README.md"];
 /// crates.io refuses a larger `.crate` file.
 const MAX_CRATE_BYTES: u64 = 10 * 1024 * 1024;
+/// What a crate with a version of its own carries as well.
+const CHANGELOG: &str = "CHANGELOG.md";
 const CRATES_IO: &str = "registry+https://github.com/rust-lang/crates.io-index";
 
 /// What keeps a published crate off crates.io.
@@ -75,6 +87,7 @@ pub fn run(root: &Path) -> Result<()> {
         )
         .into());
     }
+    let compared = check_releases(root, &metadata)?;
     let waits = waits(&metadata, root, &mut |name, version| {
         Ok(published_version(name, version)?.is_some())
     })?;
@@ -87,28 +100,11 @@ pub fn run(root: &Path) -> Result<()> {
             .as_str()
             .ok_or("metadata has no target directory")?,
     );
-    let version = |name: &str| -> Result<String> {
-        package_named(&metadata, name)?["version"]
-            .as_str()
-            .map(str::to_owned)
-            .ok_or_else(|| format!("{name} has no version").into())
-    };
-
     // The files of every published crate, the waiting ones included.
     for name in PUBLISHED {
-        let output = crate::cargo(root)
-            .args(["package", "--list", "--locked", "--allow-dirty", "-p", name])
-            .output()?;
-        if !output.status.success() {
-            return Err(format!(
-                "cargo package --list -p {name} failed: {}",
-                String::from_utf8_lossy(&output.stderr).trim_end()
-            )
-            .into());
-        }
-        let listed = String::from_utf8_lossy(&output.stdout);
-        let files: BTreeSet<&str> = listed.lines().map(str::trim).collect();
-        for required in REQUIRED_FILES {
+        let files = packaged_files(root, name)?;
+        let changelog = OWN_VERSION.contains(&name).then_some(CHANGELOG);
+        for required in REQUIRED_FILES.into_iter().chain(changelog) {
             if !files.contains(required) {
                 return Err(format!("the package of {name} leaves out {required}").into());
             }
@@ -126,7 +122,7 @@ pub fn run(root: &Path) -> Result<()> {
         for name in &ready {
             let file = target
                 .join("package")
-                .join(format!("{name}-{}.crate", version(name)?));
+                .join(format!("{name}-{}.crate", version(&metadata, name)?));
             let bytes = fs::metadata(&file)
                 .map_err(|error| format!("{}: {error}", file.display()))?
                 .len();
@@ -155,14 +151,162 @@ pub fn run(root: &Path) -> Result<()> {
         );
         println!("  {name}: waits for {}", reasons.join(", "));
     }
+    for line in compared {
+        println!("{line}");
+    }
     Ok(())
+}
+
+fn version<'a>(metadata: &'a Value, name: &str) -> Result<&'a str> {
+    package_named(metadata, name)?["version"]
+        .as_str()
+        .ok_or_else(|| format!("{name} has no version").into())
+}
+
+/// The files that the package of a workspace crate would have.
+fn packaged_files(root: &Path, name: &str) -> Result<BTreeSet<String>> {
+    let output = crate::cargo(root)
+        .args(["package", "--list", "--locked", "--allow-dirty", "-p", name])
+        .output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "cargo package --list -p {name} failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim_end()
+        )
+        .into());
+    }
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(|file| file.trim().replace('\\', "/"))
+        .collect())
+}
+
+/// The tag of the commit that a crate with a version of its own is published
+/// from.
+fn release_tag(name: &str, version: &str) -> String {
+    format!("{name}-v{version}")
+}
+
+/// Refuses a crate of [`OWN_VERSION`] that changed since the release of its
+/// version. Returns a line for each that says what it was compared with.
+fn check_releases(root: &Path, metadata: &Value) -> Result<Vec<String>> {
+    let mut lines = Vec::new();
+    let mut changed = Vec::new();
+    for name in OWN_VERSION {
+        let version = version(metadata, name)?;
+        let manifest = package_named(metadata, name)?["manifest_path"]
+            .as_str()
+            .ok_or_else(|| format!("{name} has no manifest path"))?;
+        let folder = Path::new(manifest)
+            .parent()
+            .ok_or("the manifest has no folder")?;
+        let tag = release_tag(name, version);
+        match changed_since(folder, &tag, &packaged_files(root, name)?)? {
+            None => lines.push(format!(
+                "{name} {version}: this clone has no tag {tag}, so it was not checked whether the crate changed since a release"
+            )),
+            Some(files) if files.is_empty() => {
+                lines.push(format!("{name} {version}: the same as at its tag {tag}"));
+            }
+            Some(files) => changed.push(format!("  {name} {version}: {}", files.join(", "))),
+        }
+    }
+    if changed.is_empty() {
+        return Ok(lines);
+    }
+    Err(format!(
+        "a crate with a version of its own changed since the tag of that version; raise the version in its Cargo.toml, in the root Cargo.toml and in its {CHANGELOG} (docs/development.md#a-crate-with-its-own-version):\n{}",
+        changed.join("\n")
+    )
+    .into())
+}
+
+/// The files of the crate in `folder` that would be another in its package
+/// than at `tag`, or `None` if the clone does not have the tag. `packaged` is
+/// what the package has now. What the manifest takes from the workspace is not
+/// compared, since a new compiler for ArcForge is no change of the crate.
+fn changed_since(
+    folder: &Path,
+    tag: &str,
+    packaged: &BTreeSet<String>,
+) -> Result<Option<Vec<String>>> {
+    let git = |args: &[&str]| -> Result<Option<String>> {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(folder)
+            .args(["-c", "core.quotePath=false"])
+            .args(args)
+            .output()?;
+        Ok(output
+            .status
+            .success()
+            .then(|| String::from_utf8_lossy(&output.stdout).into_owned()))
+    };
+    let commit = format!("refs/tags/{tag}^{{commit}}");
+    if git(&["rev-parse", "--verify", "--quiet", &commit])?.is_none() {
+        return Ok(None);
+    }
+    let files = |listed: Option<String>| -> Result<BTreeSet<String>> {
+        Ok(listed
+            .ok_or_else(|| format!("git cannot compare {} with {tag}", folder.display()))?
+            .lines()
+            .map(str::to_owned)
+            .collect())
+    };
+    // Both print paths from the folder on.
+    let released = files(git(&["ls-tree", "-r", "--name-only", &commit, "."])?)?;
+    let differing = files(git(&[
+        "diff",
+        "--name-only",
+        "--no-renames",
+        "--relative",
+        &commit,
+        "--",
+        ".",
+    ])?)?;
+    let now = packaged
+        .iter()
+        .filter(|file| !GENERATED_FILES.contains(&file.as_str()) || *file == "Cargo.toml")
+        .filter(|file| *file != "Cargo.toml.orig")
+        .filter(|file| differing.contains(*file) || !released.contains(*file));
+    // A file that is gone is a change unless the package never had it.
+    let excluded = excluded(&fs::read_to_string(folder.join("Cargo.toml"))?)?;
+    let gone = released
+        .iter()
+        .filter(|file| !folder.join(file).exists())
+        .filter(|file| {
+            !excluded
+                .iter()
+                .any(|path| Path::new(file).starts_with(path))
+        });
+    Ok(Some(
+        now.chain(gone)
+            .cloned()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect(),
+    ))
+}
+
+/// The files and folders that a manifest leaves out of the package. An array
+/// of texts on one line is the same in TOML and JSON.
+fn excluded(manifest: &str) -> Result<Vec<String>> {
+    let Some(list) = manifest
+        .lines()
+        .find_map(|line| line.strip_prefix("exclude = "))
+    else {
+        return Ok(Vec::new());
+    };
+    serde_json::from_str(list)
+        .map_err(|error| format!("write `exclude = [\"...\"]` on one line: {error}").into())
 }
 
 /// The published libraries among [`PUBLISHED`]. Another program builds them
 /// next to its own dependencies; `arcforge-cli` is built by itself.
-const LIBRARIES: [&str; 4] = [
+const LIBRARIES: [&str; 5] = [
     "arcforge-platform-fs",
     "arcforge-quantum",
+    "arcforge-asar",
     "arcforge-sfx",
     "arcforge-core",
 ];
@@ -170,9 +314,25 @@ const LIBRARIES: [&str; 4] = [
 /// Refuses a published library that asks for one exact version of another
 /// project's crate, or sets an upper bound of its own. Cargo builds one version
 /// of a crate for each compatible range, so such a library cannot be added to
-/// a program that already uses a later one (#992).
+/// a program that already uses a later one (#992). Also refuses a published
+/// crate whose version is neither the one of the workspace nor described as
+/// its own.
 pub fn check_requirements(root: &Path) -> Result<()> {
-    let narrow = narrow_requirements(&crate::metadata(root, false)?)?;
+    let metadata = crate::metadata(root, false)?;
+    let wrong = wrong_versions(&metadata, &mut |name| {
+        let manifest = package_named(&metadata, name)?["manifest_path"]
+            .as_str()
+            .ok_or_else(|| format!("{name} has no manifest path"))?;
+        Ok(fs::read_to_string(Path::new(manifest).with_file_name(CHANGELOG)).unwrap_or_default())
+    })?;
+    if !wrong.is_empty() {
+        return Err(format!(
+            "the versions of the published crates do not fit docs/development.md#publishing-on-cratesio:\n{}",
+            wrong.join("\n")
+        )
+        .into());
+    }
+    let narrow = narrow_requirements(&metadata)?;
     if narrow.is_empty() {
         println!("The published libraries accept later compatible versions of other crates.");
         return Ok(());
@@ -184,10 +344,57 @@ pub fn check_requirements(root: &Path) -> Result<()> {
     .into())
 }
 
+/// What is wrong with the versions of the published crates. `changelog` gives
+/// the text of a crate's `CHANGELOG.md`.
+fn wrong_versions(
+    metadata: &Value,
+    changelog: &mut dyn FnMut(&str) -> Result<String>,
+) -> Result<Vec<String>> {
+    let shared = version(metadata, "arcforge-core")?;
+    let mut wrong = Vec::new();
+    for name in PUBLISHED {
+        let version = version(metadata, name)?;
+        if !OWN_VERSION.contains(&name) {
+            if version != shared {
+                wrong.push(format!(
+                    "{name} has version {version} and the workspace {shared}; take version.workspace, or add the crate to OWN_VERSION in xtask/src/crates_io.rs"
+                ));
+            }
+            continue;
+        }
+        if version.contains('-') {
+            wrong.push(format!(
+                "{name} {version}: a normal requirement does not match a pre-release"
+            ));
+        }
+        let heading = format!("## {version}");
+        if !changelog(name)?
+            .lines()
+            .any(|line| line == heading || line.starts_with(&format!("{heading} ")))
+        {
+            wrong.push(format!("{name}: its {CHANGELOG} has no “{heading}”"));
+        }
+        // ArcForge is tested with this version only. A package that asks for
+        // an earlier one could be built with one that lacks what it needs.
+        for package in metadata["packages"].as_array().into_iter().flatten() {
+            for dependency in package["dependencies"].as_array().into_iter().flatten() {
+                let requirement = dependency["req"].as_str().unwrap_or_default();
+                if dependency["name"] == name && requirement != format!("^{version}") {
+                    let user = package["name"].as_str().unwrap_or_default();
+                    wrong.push(format!(
+                        "{user} asks for {name} {requirement}; write version = \"{version}\""
+                    ));
+                }
+            }
+        }
+    }
+    Ok(wrong)
+}
+
 /// The requirements that are not "this version or a later compatible one".
 /// ArcForge's own crates and its builds of other crates are released
-/// together and name each other exactly; development dependencies do not
-/// reach a crate's users.
+/// together and name each other exactly, except those with a version of their
+/// own; development dependencies do not reach a crate's users.
 fn narrow_requirements(metadata: &Value) -> Result<BTreeSet<String>> {
     let mut narrow = BTreeSet::new();
     for library in LIBRARIES {
@@ -202,7 +409,7 @@ fn narrow_requirements(metadata: &Value) -> Result<BTreeSet<String>> {
                 .as_str()
                 .ok_or_else(|| format!("{name} has no version requirement"))?;
             if dependency["kind"].as_str() == Some("dev")
-                || PUBLISHED.contains(&name)
+                || (PUBLISHED.contains(&name) && !OWN_VERSION.contains(&name))
                 || FORKS.contains(&name)
                 || (requirement.starts_with('^') && !requirement.contains(','))
             {
@@ -574,6 +781,7 @@ mod tests {
         let metadata = manifests(json!([
             {"name": "rustix", "req": "^1.1.6", "kind": null},
             {"name": "arcforge-platform-fs", "req": "=0.2.0-dev", "kind": null},
+            {"name": "arcforge-asar", "req": "^0.1.0", "kind": null},
             {"name": "arcforge-zip", "req": "=9.8.3", "kind": null},
             {"name": "tempfile", "req": "=3.27.0", "kind": "dev"},
         ]));
@@ -587,10 +795,12 @@ mod tests {
             {"name": "libc", "req": "~0.2.191", "kind": "build"},
             {"name": "jiff", "req": "^1.0.3, <1.2", "kind": null},
             {"name": "sha2", "req": "^0.10", "kind": null},
+            {"name": "arcforge-asar", "req": "=0.1.0", "kind": null},
         ]));
         assert_eq!(
             narrow_requirements(&metadata).unwrap(),
             BTreeSet::from([
+                "arcforge-core: arcforge-asar =0.1.0".to_owned(),
                 "arcforge-core: jiff ^1.0.3, <1.2".to_owned(),
                 "arcforge-core: libc ~0.2.191".to_owned(),
                 "arcforge-core: rustix =1.1.6".to_owned(),
@@ -621,6 +831,7 @@ mod tests {
         let mut core = vec![
             ("arcforge-platform-fs", None),
             ("arcforge-quantum", None),
+            ("arcforge-asar", None),
             ("arcforge-sfx", None),
             ("serde", None),
         ];
@@ -633,6 +844,7 @@ mod tests {
             "resolve": {"nodes": [
                 node("arcforge-platform-fs", &[("serde", None)]),
                 node("arcforge-quantum", &[]),
+                node("arcforge-asar", &[("serde", None)]),
                 node("arcforge-sfx", &[]),
                 node("arcforge-core", &core),
                 node("arcforge-cli", &[("arcforge-core", None), ("arcforge-sfx", Some("dev"))]),
@@ -776,6 +988,119 @@ mod tests {
             changed_files(&published, &changed),
             ["Cargo.toml", "src/lib.rs", "src/new.rs", "src/old.rs"]
         );
+    }
+
+    #[test]
+    fn a_crate_has_the_shared_version_or_describes_its_own() {
+        let crates = |asar: &str, quantum: &str| {
+            json!({"packages": PUBLISHED.map(|name| json!({
+                "name": name,
+                "version": match name {
+                    "arcforge-asar" => asar,
+                    "arcforge-quantum" => quantum,
+                    _ => "0.2.0-dev",
+                },
+            }))})
+        };
+        let check = |metadata: &Value, changelog: &str| {
+            wrong_versions(metadata, &mut |_| Ok(changelog.to_owned())).unwrap()
+        };
+        let good = crates("0.1.0", "0.2.0-dev");
+        for heading in ["## 0.1.0", "## 0.1.0 (2026-12-24)"] {
+            assert!(check(&good, &format!("# Changes\n\n{heading}\n")).is_empty());
+        }
+        let wrong = check(&good, "## 0.1.0-rc.1\n## 0.1.01\n");
+        assert_eq!(wrong, ["arcforge-asar: its CHANGELOG.md has no “## 0.1.0”"]);
+        let wrong = check(&crates("0.1.1-dev", "0.3.0"), "## 0.1.1-dev");
+        assert_eq!(wrong.len(), 2, "{wrong:?}");
+        assert!(wrong[0].contains("arcforge-quantum has version 0.3.0"));
+        assert!(wrong[1].contains("does not match a pre-release"));
+        let mut old = good.clone();
+        old["packages"][4]["dependencies"] = json!([{"name": "arcforge-asar", "req": "=0.1.0"}]);
+        assert_eq!(
+            check(&old, "## 0.1.0"),
+            ["arcforge-core asks for arcforge-asar =0.1.0; write version = \"0.1.0\""]
+        );
+    }
+
+    /// A release is a tag. The files that the package leaves out can change
+    /// without a new version.
+    #[test]
+    fn a_crate_that_changed_since_its_tag_is_named_with_its_files() {
+        let root =
+            std::env::temp_dir().join(format!("arcforge-own-version-{}", std::process::id()));
+        let folder = root.join("crates/one");
+        let write = |path: &str, text: &str| {
+            let path = folder.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        };
+        let git = |args: &[&str]| {
+            let output = Command::new("git")
+                .arg("-C")
+                .arg(&root)
+                .args(["-c", "user.name=test", "-c", "user.email=test@example.org"])
+                .args(["-c", "commit.gpgSign=false", "-c", "tag.gpgSign=false"])
+                .args(["-c", "core.autocrlf=false"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+        };
+        let exclude = "exclude = [\"fuzz\", \"tests/fixtures.rs\"]\n";
+        write("Cargo.toml", exclude);
+        for path in [
+            "src/lib.rs",
+            "src/old.rs",
+            "fuzz/target.rs",
+            "tests/fixtures.rs",
+        ] {
+            write(path, "one\n");
+        }
+        git(&["init", "--quiet"]);
+        git(&["add", "."]);
+        git(&["commit", "--quiet", "-m", "release"]);
+        let tag = release_tag("one", "1.0.0");
+        assert_eq!(tag, "one-v1.0.0");
+        let changed = |files: &[&str]| {
+            let generated = [
+                ".cargo_vcs_info.json",
+                "Cargo.lock",
+                "Cargo.toml",
+                "Cargo.toml.orig",
+            ];
+            let packaged = files.iter().chain(&generated).map(|&file| file.to_owned());
+            changed_since(&folder, &tag, &packaged.collect()).unwrap()
+        };
+        let before = ["src/lib.rs", "src/old.rs"];
+        assert_eq!(changed(&before), None);
+        git(&["tag", "-m", "one", &tag]);
+        assert_eq!(changed(&before), Some(Vec::new()));
+
+        // Another crate, and what is not in the package.
+        fs::write(root.join("other"), "new").unwrap();
+        write("fuzz/target.rs", "two\n");
+        fs::remove_file(folder.join("tests/fixtures.rs")).unwrap();
+        assert_eq!(changed(&before), Some(Vec::new()));
+
+        write("src/lib.rs", "two\n");
+        write("src/new.rs", "one\n");
+        fs::remove_file(folder.join("src/old.rs")).unwrap();
+        let names = ["src/lib.rs", "src/new.rs", "src/old.rs"].map(str::to_owned);
+        assert_eq!(
+            changed(&names.each_ref().map(|name| &**name)[..2]),
+            Some(names.to_vec())
+        );
+        // The same after a commit, and with a changed manifest.
+        write("Cargo.toml", &format!("# new\n{exclude}"));
+        git(&["add", "."]);
+        git(&["commit", "--quiet", "-m", "change"]);
+        let files = changed(&["src/lib.rs", "src/new.rs"]).unwrap();
+        assert_eq!(
+            files,
+            ["Cargo.toml", "src/lib.rs", "src/new.rs", "src/old.rs"]
+        );
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -5972,9 +5972,9 @@
       "id": "asar/app/duplicate_name",
       "category": "duplicate_name",
       "from": "asar/app",
-      "mutation": [{"replace": {"from": "\"empty.txt\":", "to": "\"greet.js\" :", "count": 1}}],
+      "mutation": [{"replace": {"from": "\"package.json\":", "to": "\"lib/greet.js\":", "count": 1}}],
       "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 20},
-      "note": "lib/empty.txt is renamed lib/greet.js; both are listed."
+      "note": "package.json is renamed lib/greet.js, which is also the path of a file in the folder lib; both are listed. A name twice in one folder is no collision, because only the last entry is shown."
     },
     {
       "id": "asar/app/missing_volume",

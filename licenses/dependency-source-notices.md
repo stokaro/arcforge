@@ -456,6 +456,18 @@ SHA-256: `f35468024534e0f4f16bb94cd0e88c87fbd1314f919c2645a07d350fb77b40c0`.
 
 [Full notice](#notice-f35468024534e0f4f16bb94cd0e88c87fbd1314f919c2645a07d350fb77b40c0).
 
+## arcforge-asar@0.1.0
+
+Declared license: `MIT`.
+
+Upstream: <https://github.com/stokaro/arcforge>.
+
+### Packaged source: repository LICENSE
+
+SHA-256: `2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739`.
+
+[Full notice](#notice-2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739).
+
 ## arcforge-cli@0.2.0-dev
 
 Declared license: `MIT`.

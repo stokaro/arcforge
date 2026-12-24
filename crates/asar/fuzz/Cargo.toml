@@ -1,0 +1,29 @@
+# The fuzz target of the ASAR reader and writer (#1039), a workspace of its
+# own:
+#
+#     cargo +nightly fuzz run read_and_change
+#
+# from crates/asar. See docs/asar.md for the runs recorded.
+
+[package]
+name = "arcforge-asar-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+arcforge-asar = { path = ".." }
+libfuzzer-sys = "0.4"
+
+[[bin]]
+name = "read_and_change"
+path = "fuzz_targets/read_and_change.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
+members = ["."]

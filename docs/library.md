@@ -45,6 +45,9 @@ workspace, on every release target. `arcforge-core` and `afc` are prepared
 for crates.io; [publishing](development.md#publishing-on-cratesio) says what
 they wait for.
 
+For ASAR archives alone there is a small crate that needs none of this,
+[`arcforge-asar`](../crates/asar/README.md).
+
 ```rust,no_run
 use arcforge_sdk::{Archive, ExtractOptions, Job, Limits, OpenOptions};
 
