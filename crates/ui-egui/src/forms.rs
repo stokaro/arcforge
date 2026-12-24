@@ -396,7 +396,7 @@ impl ArchiveWorkspace {
             // The window is gone already.
             self.forms.shown[window as usize] = None;
         } else {
-            if matches!(event, FormEvent::Edit { .. }) {
+            if event.is_text() {
                 self.forms.edits[window as usize] += 1;
             }
             match window {

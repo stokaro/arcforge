@@ -256,22 +256,53 @@ reason when one of its strips or tiles takes more than 96 MiB, and, above
 the limit, when it keeps its colors in separate planes or has samples of
 other sizes than 8 or 16 bits (1 bit for black and white).
 
-A single click selects a row and loads the built-in preview. Double-click a file in the archive to open it in the app associated with its file type. A file named as an archive ArcForge reads opens in the same window instead (see [Archives inside the archive](#archives-inside-the-archive)), unless a preferred editor is chosen for its extension. Choose **Preferred Editor** in a file's row menu to use a listed app for that filename extension in ArcForge. **System Default** clears the choice. **Open in Default App** can still open a file once with the system association. Double-click an Outline folder to enter it.
+A single click selects a row and loads the built-in preview. Double-click a file in the archive to open it in the app associated with its file type. A plain archive, such as a `.zip` or `.7z` file, opens in the same window instead, and ArcForge asks about a file of another app that is an archive as well (see [Archives inside the archive](#archives-inside-the-archive)), unless a preferred editor is chosen for its extension. An encrypted file asks for the archive's password first. Choose **Preferred Editor** in a file's row menu to use a listed app for that filename extension in ArcForge. **System Default** clears the choice. **Open in Default App** can still open a file once with the system association. Double-click an Outline folder to enter it.
 
 ### Archives inside the archive
 
 An archive stored in the open archive opens in the same window, as one
 more level of its navigation (#54; the
 [decision record](decisions/nested-archives.md) gives the evidence).
-Double-click a file named as an archive ArcForge reads, such as
-`inner.zip` or `data.tar.gz`, choose **Go > Open** (Command-Down on macOS,
-Enter on Windows and Linux), or choose **Open Archive** (**Open archive**
-on Windows) at the top of its row menu. Any other file keeps its
-double-click: it goes to the default app or the preferred editor, and its
-row menu offers **Open as Archive** after Open With, for an archive under
+Double-click a plain archive, such as `inner.zip` or `data.tar.gz`, choose
+**Go > Open** (Command-Down on macOS, Enter on Windows and Linux), or choose
+**Open Archive** (**Open archive** on Windows) at the top of its row menu.
+Any other file goes to the default app or the preferred editor, and its row
+menu offers **Open as Archive** after Open With, for an archive under
 another name or inside other content. A preferred editor chosen for an
 archive's extension keeps the double-click too, and Open Archive moves
-below Open in Default App.
+below Open in Default App. Go > Open does what a double-click does.
+
+**Files that are an archive as well (#1057).** An Android app, a comic or a
+disk image belongs to another app, and its contents are an archive that
+ArcForge reads. A double-click on such a file asks "How do you want to open
+“game.xapk”?" in the system's alert:
+
+- **Open as Archive** shows its files in this window. Return chooses it.
+- **Open in** the app, by its name, gives that app a temporary copy. When
+  the system does not tell the name, the button is **Open in Default App**.
+- **Cancel**, or Escape, opens nothing and removes the copy.
+
+ArcForge asks each time and remembers nothing. No app starts before the
+answer. The contents decide, not the name: ArcForge looks at the temporary
+copy that the app would get anyway, and a file that is no archive opens in
+its app without a question. There is no question for
+
+- plain archives: ZIP, 7z, RAR, TAR and its compressed forms, single
+  compressed files such as `.gz` and `.xz`, LHA, ARJ, StuffIt, cabinets, WIM,
+  `cpio`, `ar`, XAR and Apple Archive files. They open in the window
+- types listed under **Not archives** in Settings, and types with a
+  preferred editor. They open in their app
+- old Office documents and other compound files, programs and libraries, and
+  a single compressed file under another name, such as `.svgz`. ArcForge can
+  list their parts, but they are not archives. They open in their app
+- a file that no other app opens, or whose app is ArcForge. It opens in the
+  window
+- a file in an archive with staged changes. An archive inside opens from the
+  saved file only, so the file goes to its app
+
+Files that run code when they are opened, such as `.exe`, are not given to
+another app, as before. The commands of the row menu say what they do and do
+not ask.
 
 The entry's content decides how it opens. For a [disk partition](disk-images.md),
 ArcForge can inspect the selected range directly, including a supported
@@ -927,6 +958,12 @@ The search field finds a setting by its name, its explanation or a synonym, such
 
 The page has a row per format with its extensions, what this build can do with it on this computer, and the application the system opens it with. The column says "Extract" for a format that can be browsed, extracted and tested, and names these only when one is missing. Select a row to read which provider does the work and its version, every operation with its limits, and the reason when a part is unavailable here. The [format page](formats.md) has the same records. Filters narrow the list to formats ArcForge can create, can edit, or opens by default.
 
+Click a column title to sort the list by that column. A second click turns the order around, and the title shows the direction. The order ignores case, compares the numbers in a name by their value, and puts formats without a value in that column last both ways. For example, a format without an extension is last under Extensions, and one without an application is last under Opens With. Until you click a title, common formats come first.
+
+**Search Formats**, the field over the list, finds text in every column, in all the extensions of a format, also those that the column has no room for, and in its other names. `.xz` and `xz` find the same formats. Several words must all match. The search works together with the filters. The arrow keys move through the found formats while you type, and Escape clears the search. A selected format stays selected when the order changes. When a search or a filter hides it, its details go away, and they come back with it. The order and the search stay while you look at another page, until you close Settings.
+
+The column titles and the search field work with the keyboard. On Windows and Linux, Tab goes from the search field and the filters to the titles, the Left and Right arrow keys choose a title on Windows, and Space or Return sorts by it. On macOS, VoiceOver and Full Keyboard Access press the titles.
+
 - On macOS **Always Open with ArcForge** makes ArcForge the default application for the types of the selected format. macOS may ask you to confirm each one, and ArcForge must be in an application bundle. It needs macOS 12 or later.
 - On Linux the same button sets the default with `gio mime`, or with `xdg-mime` when `gio` is missing. It needs the installed desktop entry.
 - Windows does not let an application change this. The button opens ArcForge's page in the Default apps settings of Windows, where you choose.
@@ -1231,7 +1268,7 @@ JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|mo
 | 10 | `test`, `hash` or `volumes check` found an entry or volume damaged, or a digest that differs; the report is on stdout |
 | 11 | `test` or `hash` found nothing damaged but could not check every entry, or `hash` left a path out of its list, or `extract` left out entries that ArcForge cannot read; the report is on stdout |
 | 12 | A limit stopped `test` or `hash` first; the report is on stdout |
-| 13 | A provider is unavailable on this computer. The message identifies the missing component and how to enable it. |
+| 13 | The reader of the format does not work on this computer, such as one whose codec failed its self-check. The message says which and why. |
 | 14 | The password is wrong: the archive's check value refused it, or the data it decrypted failed its checksum, which damage would also cause (`data.open_failure.evidence` is `check_value` or `checksum`). |
 | 15 | A password is needed and none was given: the archive's headers are encrypted, or the operation reads an encrypted entry. |
 | 16 | The file can be read in more than one way, or holds an archive that does not start it; choose with `--open-as`, or with `--inner ID=` for an inner archive (`interpretation_required`). |

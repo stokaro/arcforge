@@ -13,6 +13,7 @@ use crate::{Options, Result};
 
 #[path = "../../tests/support/native_capture_time.rs"]
 mod capture_time;
+mod choices;
 #[path = "../../tests/support/many_entries.rs"]
 mod many_entries;
 mod memory;
@@ -225,6 +226,11 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("117-nested-archive-return", None),
     ("130-nested-child-staged", None),
     ("131-nested-parent-saved", None),
+    // Scene 166 opens Settings in front of scene 131's archive (#1055), and
+    // scene 167 closes it and opens a ZIP with an Android app (#1057).
+    (choices::FORMATS_SCENE, None),
+    (choices::CHOICE_SCENE, None),
+    // Scene 119 opens the demo ZIP, and scene 150 keeps it.
     ("119-archive-conversion-review", None),
     // The rendered Markdown preview (#330), Direct Mode (#102) and Collect
     // Mode (#103). Their macOS frames come from runs of the packaged app.
@@ -282,6 +288,7 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "64-write-limits"
             | "100-macos-metadata-choice"
             | "119-archive-conversion-review"
+            | choices::CHOICE_SCENE
             | "151-direct-mode-alert"
             | "154-archive-from-collection"
             | "82-open-as-alert"
@@ -1516,6 +1523,37 @@ fn capture(
                         &observed,
                     )?;
                 }
+                if *scene == choices::FORMATS_SCENE {
+                    let mut settings = if cfg!(target_os = "macos") {
+                        let window = observed["settings_window_id"]
+                            .as_u64()
+                            .and_then(|id| u32::try_from(id).ok());
+                        capture_mac_window(
+                            &mac_helper,
+                            directory,
+                            scene,
+                            child.0.id(),
+                            window,
+                            None,
+                        )
+                    } else if cfg!(windows) || native_workspace::isolated_x11() {
+                        choices::capture_settings(root, directory, child.0.id(), &observed)?
+                    } else {
+                        json!({"status": "unavailable", "reason": "the Settings window needs scripts/run_linux_gui_capture.sh"})
+                    };
+                    if cfg!(target_os = "macos")
+                        && (settings["status"] != "captured"
+                            || settings["window_id"] != observed["settings_window_id"]
+                            || settings["process_id"].as_u64() != Some(u64::from(child.0.id())))
+                    {
+                        return Err(format!(
+                            "the Settings window of {scene} was not captured: {settings}"
+                        )
+                        .into());
+                    }
+                    settings["window_role"] = json!("settings");
+                    recorded["native_window"] = settings;
+                }
                 if expected_theme(scene) == "dark" {
                     recorded["client_mean_luma"] =
                         json!(dark_luma(&png, &format!("the {scene} client image"))?);
@@ -2053,6 +2091,7 @@ fn capture(
                     verify_editor_save(root, directory, &editor_archive)?;
                 // Add this only now so it cannot change the earlier Files captures.
                 evidence["nested_archive_fixture"] = nested::write_fixture(directory)?;
+                evidence["open_choice_fixture"] = choices::write_fixture(directory)?;
             }
             if matches!(
                 *scene,
@@ -2094,6 +2133,10 @@ fn capture(
                 nested::verify_fixture(directory, &evidence["nested_archive_fixture"])?;
                 evidence["nested_save_back"] =
                     nested::verify_saved_copies(directory, *scene == "131-nested-parent-saved")?;
+            }
+            if *scene == choices::CHOICE_SCENE {
+                choices::verify_fixture(directory, &evidence["open_choice_fixture"])?;
+                recorded["archive_unchanged"] = json!(true);
             }
             if *scene == "104-appledouble-orphan" {
                 // Add this only now so it cannot change the earlier Files captures.
@@ -2197,6 +2240,8 @@ fn capture(
     evidence["decoded_status_fixture"]["unchanged_after_capture"] = json!(true);
     nested::verify_fixture(directory, &evidence["nested_archive_fixture"])?;
     evidence["nested_archive_fixture"]["unchanged_after_capture"] = json!(true);
+    choices::verify_fixture(directory, &evidence["open_choice_fixture"])?;
+    evidence["open_choice_fixture"]["unchanged_after_capture"] = json!(true);
     verify_volume_fixtures(directory, &volume_hashes, Some(&repair_source_hash))?;
     evidence["volume_set_fixture"]["unchanged_after_capture"] = json!(true);
     evidence["recovery_set_fixture"]["unchanged_and_missing_volume_not_rebuilt"] = json!(true);
@@ -3269,6 +3314,8 @@ fn validate_scene(
         validate_list_preparation_state(value)?;
     } else if nested::SCENES.contains(&scene) {
         nested::validate_state(value, scene, None)?;
+    } else if scene == choices::FORMATS_SCENE {
+        choices::validate_formats(value)?;
     } else if scene == "85-volume-set-info" {
         validate_volume_set_info_state(value)?;
     } else if matches!(
@@ -3945,6 +3992,9 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
         )
         .into());
     }
+    if scene == choices::CHOICE_SCENE && alert["default_button"] != "Open as Archive" {
+        return Err("the question must default to Open as Archive".into());
+    }
     if scene == "110-editor-update" && alert["default_button"] != "Update" {
         return Err("the editor sheet must default to Update".into());
     }
@@ -3986,15 +4036,16 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
             "escape"
         }
         // AppKit puts Cancel after the first action of the recovery steps,
-        // of the check, of the reviews of scenes 94 and 155 and of the
-        // macOS metadata choice, so button 1 cancels: nothing is written
-        // and the choice stays.
+        // of the check, of the reviews of scenes 94 and 155, of the macOS
+        // metadata choice and of the question of scene 167, so button 1
+        // cancels: nothing is written, no app opens and the choice stays.
         "89-new-rar-recovery-record"
         | "90-new-rar-recovery-volumes"
         | "91-rebuild-volumes-check"
         | "94-separate-streams-review"
         | "155-created-links-review"
-        | "100-macos-metadata-choice" => "button 1",
+        | "100-macos-metadata-choice"
+        | choices::CHOICE_SCENE => "button 1",
         // The reports and AppleDouble review put their default first.
         "92-repair-result"
         | "98-appledouble-review"
@@ -4082,6 +4133,9 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     }
     if scene == workflows::COLLECTION_ARCHIVE_SCENE {
         return workflows::validate_collect(value, true);
+    }
+    if scene == choices::CHOICE_SCENE {
+        return choices::validate_choice(value);
     }
     if scene == "119-archive-conversion-review" {
         let review = &value["conversion_review"];
@@ -7108,6 +7162,7 @@ fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
             | "99-appledouble-report"
             | "100-macos-metadata-choice"
             | "119-archive-conversion-review"
+            | choices::CHOICE_SCENE
             | "122-editor-add-review"
             | "125-editor-extract-review"
             | "126-editor-extract-report"

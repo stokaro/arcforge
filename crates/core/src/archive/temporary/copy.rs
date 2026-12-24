@@ -777,6 +777,51 @@ impl TemporaryCopy {
         self.details.record.entry
     }
 
+    /// Whether this is the copy of `entry` as `snapshot` has it.
+    pub(in crate::archive) fn is_copy_of(
+        &self,
+        snapshot: &ArchiveSnapshot,
+        entry: EntryId,
+    ) -> bool {
+        self.entry() == entry
+            && self.source() == snapshot.path()
+            && self.source_revision() == snapshot.metadata_revision
+    }
+
+    /// The download mark the copy carries, from its archive.
+    pub(in crate::archive) fn download_mark(&self) -> Option<&DownloadMark> {
+        self.details.download_mark.as_ref()
+    }
+
+    /// Write the copy's bytes to `output` and check that they are the ones
+    /// that were extracted. Returns their count.
+    pub(in crate::archive) fn copy_to(
+        &self,
+        output: &mut dyn io::Write,
+    ) -> Result<u64, ArchiveError> {
+        let mut file = editor::open_regular_at(&*self.session.dir()?, &self.payload())?;
+        let mut hash = Sha256::new();
+        let mut buffer = vec![0; 256 * 1024];
+        let mut total = 0_u64;
+        loop {
+            let count = file.read(&mut buffer)?;
+            if count == 0 {
+                break;
+            }
+            hash.update(&buffer[..count]);
+            output.write_all(&buffer[..count])?;
+            total += count as u64;
+        }
+        let written = &self.details.record.written;
+        let digest = Some(hex(&hash.finalize()));
+        if total != written.size || (written.sha256.is_some() && digest != written.sha256) {
+            return Err(ArchiveError::Io(
+                "the temporary copy changed after it was written".into(),
+            ));
+        }
+        Ok(total)
+    }
+
     /// The size when it was written.
     pub fn size(&self) -> u64 {
         self.details.record.written.size

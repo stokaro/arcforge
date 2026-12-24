@@ -17,6 +17,9 @@ pub(super) enum OpenTarget {
     DefaultApp,
     /// Use the preferred application for the file type, or the system default.
     PreferredEditor,
+    /// As a double-click: the preferred application or the system default,
+    /// unless the file is an archive, which is asked about (#1057).
+    DoubleClick,
     Application(super::open_with::Application),
     /// The platform's application chooser: Open With > Other….
     Chooser,
@@ -25,6 +28,8 @@ pub(super) enum OpenTarget {
 /// How the worker hands the copy over.
 pub(super) enum Handoff {
     DefaultApp,
+    /// The default app, unless a look at the copy finds an archive.
+    Look(super::open_choice::Look),
     PreferredEditor(Arc<dyn super::open_with::Applications>, String),
     Application(
         std::sync::Arc<dyn super::open_with::Applications>,
@@ -44,7 +49,7 @@ impl Handoff {
     /// Give the copy at `path` to its application.
     pub fn run(&self, path: &Path, cancel: &CancellationToken) -> Result<OpenedIn, ArchiveError> {
         match self {
-            Self::DefaultApp => handoff(path).map(|()| OpenedIn::Default),
+            Self::DefaultApp | Self::Look(_) => handoff(path).map(|()| OpenedIn::Default),
             Self::PreferredEditor(applications, id) => {
                 check_cancel(cancel)?;
                 let filename = path.file_name().unwrap_or_default().to_string_lossy();
@@ -226,12 +231,39 @@ pub(super) fn open_location(target: &std::ffi::OsStr) -> std::io::Result<()> {
     dispatch(target)
 }
 
-#[cfg(target_os = "windows")]
+/// A test never starts a program of the machine it runs on: what the system
+/// would open is kept instead.
+#[cfg(test)]
+fn dispatch(path: &std::ffi::OsStr) -> std::io::Result<()> {
+    let path = Path::new(path);
+    let bytes = std::fs::read(path).unwrap_or_default();
+    let name = path.file_name().unwrap_or_default().to_owned();
+    SYSTEM_OPENED.lock().unwrap().push((name, bytes));
+    Ok(())
+}
+
+#[cfg(test)]
+static SYSTEM_OPENED: std::sync::Mutex<Vec<(std::ffi::OsString, Vec<u8>)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// The bytes of each file called `name` that the system was asked to open.
+/// Tests run in parallel, so each uses a name of its own.
+#[cfg(test)]
+pub(super) fn system_opened(name: &str) -> Vec<Vec<u8>> {
+    let opened = SYSTEM_OPENED.lock().unwrap();
+    opened
+        .iter()
+        .filter(|(opened, _)| opened == name)
+        .map(|(_, bytes)| bytes.clone())
+        .collect()
+}
+
+#[cfg(all(target_os = "windows", not(test)))]
 fn dispatch(path: &std::ffi::OsStr) -> std::io::Result<()> {
     open::that_detached(path)
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", test)))]
 fn dispatch(path: &std::ffi::OsStr) -> std::io::Result<()> {
     use std::io;
     use std::process::{Command, Stdio};

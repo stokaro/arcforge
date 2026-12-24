@@ -168,10 +168,10 @@ self-extracting programs, 2 LHARK files, 10 MacLHA files (lhasa removes the
 MacBinary header), 1 over this harness's 64 MiB limit, and 8 damaged, hostile
 or odd files where the two tools differ in what they write.
 
-The helper has a gap today: it converts a MacLHA member to a MacBinary file
-and says nothing about it. bsdtar 3.7.4 gave 18,304 bytes for a file whose
-data fork has 18,092. It also refuses `-lh1-`, `-lh4-`, `-lzs-` and `-lz5-`
-and does not recognize PMarc files.
+The `bsdtar` helper of that time had a gap: it converted a MacLHA member to a
+MacBinary file and said nothing about it. bsdtar 3.7.4 gave 18,304 bytes for a
+file whose data fork has 18,092. It also refused `-lh1-`, `-lh4-`, `-lzs-` and
+`-lz5-` and did not recognize PMarc files.
 
 ### ARJ
 
@@ -216,8 +216,9 @@ another the code.
 
 ## Helper programs
 
-Reachable only through [archive helpers](../decisions/archive-helpers.md)
-(#76) or plugins (#114). None was run on Windows, on macOS or on arm64 for
+ArcForge runs no other program for a format. That
+[decision is closed](../decisions/archive-helpers.md), and the table is only a
+record of what was looked at. None was run on Windows, on macOS or on arm64 for
 this report. Debian 13 builds all of them for x86_64 and arm64. "Where" lists
 Debian and Homebrew, the two package sources that were checked.
 
@@ -230,7 +231,7 @@ Debian and Homebrew, the two package sources that were checked.
 | arc 5.21q, nomarch 1.4 | Classic ARC | Debian only | GPL-2.0 | `arc x FILE` | Comparison only |
 | DOS and Windows programs for IMP, AIN, RK, LIMIT, UC2, `.j` | Their own format | 16 or 32-bit x86 | Closed, or limited terms | Emulator | Not run. No safe or portable route on six systems |
 
-No helper is proposed for the first six slices.
+No helper was proposed for the first six slices.
 
 ## What was run
 

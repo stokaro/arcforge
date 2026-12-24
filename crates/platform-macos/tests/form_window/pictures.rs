@@ -44,6 +44,14 @@ pub(crate) fn write(mtm: MainThreadMarker, directory: &Path) {
         let mut formats = forms::settings();
         formats.page = 2;
         save(formats, "formats", &|_| {});
+        let mut sorted = forms::sortable();
+        let table = forms::table(&mut sorted, forms::FORMATS);
+        table.order = Some(arcforge_form::Order {
+            column: 1,
+            descending: true,
+        });
+        table.search.as_mut().expect("its search field").text = "ar".into();
+        save(sorted, "formats-sorted", &|_| {});
         let mut extracting = forms::settings();
         extracting.page = 1;
         save(extracting, "extracting", &|_| {});

@@ -479,6 +479,18 @@ pub(super) fn needed_for(document: &PreparedDocument, id: EntryId) -> bool {
     needed(document, document.entry(id).into_iter())
 }
 
+/// Whether the file `id` can be copied out of the archive. A password that
+/// is still missing is asked for when the copy starts.
+pub(super) fn check_file(document: &PreparedDocument, id: EntryId) -> Result<(), ArchiveError> {
+    match document
+        .snapshot
+        .check_entry(super::EntryAccess::Extract, id)
+    {
+        Err(ArchiveError::PasswordRequired { .. }) if needed_for(document, id) => Ok(()),
+        checked => checked,
+    }
+}
+
 impl Purpose {
     fn request(
         &self,

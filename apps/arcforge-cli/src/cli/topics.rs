@@ -310,7 +310,10 @@ pub(crate) const TOPICS: &[Topic] = &[
                     "test, hash or extract worked, but could not read or check everything",
                 ),
                 ("12", "A limit stopped test or hash"),
-                ("13", "A program that the format needs is not installed"),
+                (
+                    "13",
+                    "The reader of the format does not work on this computer",
+                ),
                 ("14", "The password is wrong"),
                 ("15", "A password is needed and none was given"),
                 (

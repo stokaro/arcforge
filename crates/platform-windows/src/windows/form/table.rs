@@ -1,25 +1,30 @@
-//! A table of a form window: a list view with its filter, the selected row's
-//! full text and its buttons.
+//! A table of a form window: a list view with its search field and filter,
+//! the selected row's full text and its buttons.
+//!
+//! The list view reports a click on a column title and draws the mark of the
+//! order in it. `arcforge_form` compares the rows.
 
 use std::cell::{Cell, RefCell};
 
-use arcforge_form::{Table, TableRow};
+use arcforge_form::{Order, Table, TableRow};
 use windows_sys::Win32::Foundation::{LPARAM, RECT};
+use windows_sys::Win32::UI::Accessibility::NotifyWinEvent;
 use windows_sys::Win32::UI::Controls::{
     CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDRF_DODEFAULT, CDRF_NOTIFYITEMDRAW, EM_GETFIRSTVISIBLELINE,
-    EM_GETLINECOUNT, EM_GETRECT, EM_LINESCROLL, LVCF_FMT, LVCF_TEXT, LVCFMT_LEFT, LVCOLUMNW,
+    EM_GETLINECOUNT, EM_GETRECT, EM_LINESCROLL, EM_SETCUEBANNER, HDF_SORTDOWN, HDF_SORTUP,
+    HDI_FORMAT, HDITEMW, HDM_GETITEMW, HDM_SETITEMW, LVCF_FMT, LVCF_TEXT, LVCFMT_LEFT, LVCOLUMNW,
     LVHITTESTINFO, LVHT_ONITEMSTATEICON, LVIR_BOUNDS, LVIS_FOCUSED, LVIS_SELECTED,
     LVIS_STATEIMAGEMASK, LVITEMW, LVM_DELETEALLITEMS, LVM_DELETEITEM, LVM_ENSUREVISIBLE,
     LVM_GETCOUNTPERPAGE, LVM_GETHEADER, LVM_GETITEMRECT, LVM_GETTOPINDEX, LVM_INSERTCOLUMNW,
-    LVM_SCROLL, LVM_SETCOLUMNWIDTH, LVM_SETITEMTEXTW, LVM_SUBITEMHITTEST, LVN_ITEMCHANGED,
-    LVN_ITEMCHANGING, LVNI_FOCUSED, LVNI_SELECTED, LVS_EX_CHECKBOXES, LVS_NOCOLUMNHEADER,
-    LVS_NOSORTHEADER, NM_CUSTOMDRAW, NM_DBLCLK, NMHDR, NMITEMACTIVATE, NMLISTVIEW, NMLVCUSTOMDRAW,
-    ShowScrollBar,
+    LVM_SCROLL, LVM_SETCOLUMNWIDTH, LVM_SETITEMTEXTW, LVM_SUBITEMHITTEST, LVN_COLUMNCLICK,
+    LVN_ITEMCHANGED, LVN_ITEMCHANGING, LVNI_FOCUSED, LVNI_SELECTED, LVS_EX_CHECKBOXES,
+    LVS_NOCOLUMNHEADER, LVS_NOSORTHEADER, NM_CUSTOMDRAW, NM_DBLCLK, NMHDR, NMITEMACTIVATE,
+    NMLISTVIEW, NMLVCUSTOMDRAW, ShowScrollBar,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BS_MULTILINE, CBS_DROPDOWNLIST, ES_AUTOVSCROLL, ES_MULTILINE, ES_READONLY, GetSystemMetrics,
-    SB_VERT, SM_CYBORDER, WS_CLIPSIBLINGS, WS_EX_CLIENTEDGE, WS_GROUP, WS_TABSTOP, WS_VISIBLE,
-    WS_VSCROLL,
+    BS_MULTILINE, CBS_DROPDOWNLIST, CHILDID_SELF, ES_AUTOHSCROLL, ES_AUTOVSCROLL, ES_MULTILINE,
+    ES_READONLY, EVENT_OBJECT_NAMECHANGE, GetSystemMetrics, OBJID_CLIENT, SB_VERT, SM_CYBORDER,
+    WS_CLIPSIBLINGS, WS_EX_CLIENTEDGE, WS_GROUP, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 
 use super::controls::{BUTTON, Builder, COMBO, Control, EDIT, Ruler, STATIC, wide};
@@ -48,6 +53,10 @@ impl Item {
 }
 
 pub(super) struct TableControls {
+    /// The table's own search field, if it has one.
+    pub(super) search: Control,
+    /// The text in it that the workspace knows, or has been told.
+    pub(super) searched: RefCell<String>,
     /// The drop-down list of filters, if the table has filters.
     pub(super) filter: Control,
     /// What an empty list says, over the list.
@@ -67,6 +76,13 @@ pub(super) struct TableControls {
     shares: Vec<u8>,
     fitted: Cell<i32>,
     checkable: bool,
+    sortable: bool,
+    /// The order of the rows, and those that the user has asked for since.
+    pub(super) order: RefCell<Echo<Option<Order>>>,
+    /// The order that the column titles show.
+    marked: Cell<Option<Order>>,
+    /// What a screen reader calls the list, without its order.
+    name: String,
     /// The row whose text `detail` shows.
     detail_of: Cell<Option<u32>>,
 }
@@ -83,6 +99,8 @@ pub(super) enum Notice {
     },
     /// A double click on a row.
     Opened,
+    /// A click on the title of a column.
+    Titled(usize),
 }
 
 impl TableControls {
@@ -96,6 +114,14 @@ impl TableControls {
         texts: &RowTexts,
         accept: Option<u16>,
     ) -> Self {
+        let mut search = Control::NONE;
+        if let Some(own) = &table.search {
+            // A screen reader names the field after the label before it.
+            pane.add(STATIC, &own.hint, SS_NOPREFIX, 0);
+            let style = WS_VISIBLE | WS_TABSTOP | WS_GROUP | ES_AUTOHSCROLL as u32;
+            search = pane.add(EDIT, &own.text, style, WS_EX_CLIENTEDGE);
+            search.send_text(EM_SETCUEBANNER, 1, &own.hint);
+        }
         let mut filter = Control::NONE;
         if !table.filters.is_empty() {
             let parent = match frame {
@@ -116,7 +142,8 @@ impl TableControls {
         pane.add(STATIC, name, SS_NOPREFIX, 0);
         let untitled = matches!(table.columns.as_slice(), [only] if only.title.is_empty());
         let header = if untitled { LVS_NOCOLUMNHEADER } else { 0 };
-        let style = WS_VISIBLE | WS_CLIPSIBLINGS | LVS_NOSORTHEADER | header;
+        let plain = if table.sortable { 0 } else { LVS_NOSORTHEADER };
+        let style = WS_VISIBLE | WS_CLIPSIBLINGS | plain | header;
         let boxes = if table.checkable {
             LVS_EX_CHECKBOXES
         } else {
@@ -160,7 +187,10 @@ impl TableControls {
                 (button.key, control)
             })
             .collect();
+        let searched = table.search.as_ref().map(|own| own.text.clone());
         Self {
+            search,
+            searched: RefCell::new(searched.unwrap_or_default()),
             filter,
             empty,
             list,
@@ -174,12 +204,35 @@ impl TableControls {
             shares: table.columns.iter().map(|column| column.width).collect(),
             fitted: Cell::new(0),
             checkable: table.checkable,
+            sortable: table.sortable,
+            order: RefCell::new(Echo::new(table.order)),
+            marked: Cell::new(None),
+            name: name.into(),
             detail_of: Cell::new(None),
         }
     }
 
+    /// Take the hint and the text of the table's own search field. `answered`
+    /// is false for a form that is older than a text the user typed.
+    pub(super) fn sync_search(&self, table: &Table, enabled: bool, answered: bool) {
+        let Some(own) = &table.search else {
+            return;
+        };
+        if self.search.previous().set_text(&own.hint) {
+            self.search.send_text(EM_SETCUEBANNER, 1, &own.hint);
+        }
+        if answered && *self.searched.borrow() != own.text {
+            self.searched.replace(own.text.clone());
+            if self.search.set_text(&own.text) && self.search.has_focus() {
+                self.search.select([u32::MAX; 2]);
+            }
+        }
+        enable(self.search, enabled, self.list);
+    }
+
     /// Take the values of a new form. True when the texts of controls around
-    /// the list changed, which may move them. `query` narrows the list.
+    /// the list changed, which may move them. `query` is the text of the
+    /// window's search field.
     pub(super) fn sync(
         &self,
         table: &Table,
@@ -203,6 +256,7 @@ impl TableControls {
             enable(self.filter, enabled, self.list);
         }
         enable(self.list, enabled, Control::NONE);
+        self.order.borrow_mut().receive(table.order);
         self.fill(table, query);
         self.center_empty(ruler);
         self.show_detail(table, ruler);
@@ -215,8 +269,12 @@ impl TableControls {
         moves
     }
 
-    /// Show the rows that match `query`, touching only those that changed.
+    /// Show the rows that match `query`, or the text in the table's own search
+    /// field, touching only those that changed.
     pub(super) fn fill(&self, table: &Table, query: &str) {
+        let own = self.search.exists().then(|| self.search.text());
+        let query = own.as_deref().unwrap_or(query);
+        let sorted = self.show_order(table);
         let visible: Vec<&TableRow> = table
             .matching(query)
             .into_iter()
@@ -242,7 +300,9 @@ impl TableControls {
             self.replace(&mut items, &visible);
             // Rows that arrive above the ones the user reads do not push them
             // away. A list at its top stays there and shows the new ones.
+            // A new order starts at its top.
             if top > 0
+                && !sorted
                 && let Some(now) = items.iter().position(|item| Some(item.key) == top_key)
             {
                 self.scroll_to(now);
@@ -251,7 +311,7 @@ impl TableControls {
         }
         self.items.replace(items);
         let wanted = *self.selection.borrow().latest();
-        self.select(wanted, wanted != selected || (in_view && !same));
+        self.select(wanted, sorted || wanted != selected || (in_view && !same));
         self.fit();
         let message = if !visible.is_empty() {
             String::new()
@@ -262,6 +322,56 @@ impl TableControls {
         };
         self.empty.set_text(&message);
         self.empty.show(!message.is_empty());
+    }
+
+    /// Mark the order of `table` in the column titles. True when it is a new
+    /// one.
+    fn show_order(&self, table: &Table) -> bool {
+        if !self.sortable || self.marked.replace(table.order) == table.order {
+            return false;
+        }
+        let titles = self.titles();
+        for column in 0..self.shares.len() {
+            let mut title = HDITEMW {
+                mask: HDI_FORMAT,
+                ..HDITEMW::default()
+            };
+            titles.send_struct(HDM_GETITEMW, column, &mut title);
+            title.fmt &= !(HDF_SORTUP | HDF_SORTDOWN);
+            if let Some(order) = table.order.filter(|order| order.column == column) {
+                title.fmt |= if order.descending {
+                    HDF_SORTDOWN
+                } else {
+                    HDF_SORTUP
+                };
+            }
+            titles.send_struct(HDM_SETITEMW, column, &mut title);
+        }
+        // The mark is only a picture, so the name of the list says it too.
+        let name = match table.order_name() {
+            Some(order) => format!("{}, {order}", self.name),
+            None => self.name.clone(),
+        };
+        self.list.previous().set_text(&name);
+        // SAFETY: Tells screen readers about a control of this thread.
+        unsafe {
+            NotifyWinEvent(
+                EVENT_OBJECT_NAMECHANGE,
+                self.list.0,
+                OBJID_CLIENT,
+                CHILDID_SELF as i32,
+            )
+        };
+        true
+    }
+
+    /// The titles of the columns, when a click on them sorts the list.
+    pub(super) fn titles(&self) -> Control {
+        if self.sortable {
+            Control(self.list.send(LVM_GETHEADER, 0, 0) as _)
+        } else {
+            Control::NONE
+        }
     }
 
     fn replace(&self, items: &mut Vec<Item>, rows: &[&TableRow]) {
@@ -548,6 +658,10 @@ impl TableControls {
                 } else {
                     Notice::Opened
                 }
+            }
+            LVN_COLUMNCLICK if self.sortable => {
+                let click = unsafe { *(lparam as *const NMLISTVIEW) };
+                usize::try_from(click.iSubItem).map_or(Notice::Nothing, Notice::Titled)
             }
             LVN_ITEMCHANGING | LVN_ITEMCHANGED if !quiet => {
                 let change = unsafe { *(lparam as *const NMLISTVIEW) };

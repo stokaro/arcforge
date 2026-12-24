@@ -20,7 +20,7 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect,
-    NSString,
+    NSSortDescriptor, NSString,
 };
 
 use super::page::{self, Shown};
@@ -97,8 +97,8 @@ define_class!(
     unsafe impl NSControlTextEditingDelegate for FormHost {
         #[unsafe(method(controlTextDidChange:))]
         fn text_changed(&self, notification: &NSNotification) {
-            if self.is_search(notification) {
-                self.search_changed();
+            if let Some(field) = searched(notification) {
+                self.search_typed(&field);
             } else if !self.ivars().quiet.get() {
                 self.text_typed(notification);
             }
@@ -106,7 +106,8 @@ define_class!(
 
         #[unsafe(method(controlTextDidEndEditing:))]
         fn text_ended(&self, notification: &NSNotification) {
-            if self.is_search(notification) || self.ivars().quiet.get() {
+            if searched(notification).is_some() || self.ivars().quiet.get() {
+                self.release_soon();
                 return;
             }
             let field = notification
@@ -133,7 +134,7 @@ define_class!(
     // SAFETY: The search field delegate adds only optional callbacks.
     unsafe impl NSSearchFieldDelegate for FormHost {}
 
-    // SAFETY: The signature matches pinned NSTableViewDataSource.
+    // SAFETY: The signatures match pinned NSTableViewDataSource.
     unsafe impl NSTableViewDataSource for FormHost {
         #[unsafe(method(numberOfRowsInTableView:))]
         fn row_count(&self, table: &NSTableView) -> isize {
@@ -143,6 +144,17 @@ define_class!(
                 self.with_pane(table.tag(), TablePane::row_count).unwrap_or(0)
             };
             rows as isize
+        }
+
+        /// The user clicked a column title, and AppKit marked the new order.
+        #[unsafe(method(tableView:sortDescriptorsDidChange:))]
+        fn order_changed(&self, table: &NSTableView, _old: &NSArray<NSSortDescriptor>) {
+            if self.ivars().quiet.get() {
+                return;
+            }
+            if let Some(event) = self.with_pane(table.tag(), TablePane::sorted).flatten() {
+                self.notify(event);
+            }
         }
     }
 
@@ -268,8 +280,8 @@ define_class!(
         // SAFETY: The search field sends this when its clear button empties
         // it, and while the user types.
         #[unsafe(method(formSearch:))]
-        fn search(&self, _sender: &NSSearchField) {
-            self.search_changed();
+        fn search(&self, sender: &NSSearchField) {
+            self.search_typed(sender);
         }
 
         // SAFETY: Sent by performSelector:withObject:afterDelay: in `later`
@@ -429,7 +441,7 @@ impl FormHost {
     /// the current event.
     fn notify(&self, event: FormEvent) {
         let _ = Retained::autorelease_ptr(self.retain());
-        if matches!(event, FormEvent::Edit { .. }) {
+        if event.is_text() {
             let sent = &self.ivars().sent_edits;
             sent.set(sent.get() + 1);
         }
@@ -548,7 +560,7 @@ impl FormHost {
             match self.shown() {
                 Some(shown) if shown.fits(place, &page, &form) => {
                     let focus = shown.focus(self.window());
-                    if shown.apply(self, &page, &form, table_query, self.is_answered()) {
+                    if shown.apply(&page, &form, table_query, self.is_answered()) {
                         root.content.setNeedsLayout(true);
                     }
                     self.keep_focus(&shown, focus.map(|focus| focus.identifier));
@@ -618,7 +630,7 @@ impl FormHost {
         let search = root.search.as_deref().filter(|_| root.kind == Kind::Table);
         let shown = Rc::new(Shown::new(self, place, page, form, search, &root.document));
         self.ivars().shown.replace(Some(shown.clone()));
-        shown.apply(self, page, form, query, true);
+        shown.apply(page, form, query, true);
         self.lay_out_content();
         let clip = root.scroll.contentView();
         let top = NSPoint::new(0.0, -root.scroll.contentInsets().top);
@@ -635,13 +647,50 @@ impl FormHost {
         }
     }
 
-    fn is_search(&self, notification: &NSNotification) -> bool {
-        notification
-            .object()
-            .is_some_and(|object| object.downcast_ref::<NSSearchField>().is_some())
+    /// The user changed the text of a search field: the window's, or the one
+    /// of a table on the page.
+    fn search_typed(&self, field: &NSSearchField) {
+        let tag = field.tag();
+        let own = self.with_pane(tag, |pane| {
+            pane.own_field()
+                .is_some_and(|own| std::ptr::eq::<NSSearchField>(own, field))
+        });
+        if own != Some(true) {
+            self.search_changed();
+            return;
+        }
+        if self.ivars().quiet.get() {
+            return;
+        }
+        let form = self.form();
+        let row = u16::try_from(tag).ok().and_then(|key| form.row(key));
+        let event = row.and_then(|row| {
+            self.quietly(|| self.with_pane(tag, |pane| pane.typed(row)))
+                .flatten()
+        });
+        if let Some(event) = event {
+            self.notify(event);
+        }
+        self.release_soon();
     }
 
-    /// The user changed the text of the search field.
+    /// Empty the search field of a table on the page. False when none has a
+    /// text.
+    fn clear_table_search(&self) -> bool {
+        let field = self.shown().and_then(|shown| {
+            shown
+                .panes()
+                .filter(|pane| pane.own_query().is_some_and(|query| !query.is_empty()))
+                .find_map(|pane| pane.own_field().map(Message::retain))
+        });
+        if let Some(field) = &field {
+            field.setStringValue(&text(""));
+            self.search_typed(field);
+        }
+        field.is_some()
+    }
+
+    /// The user changed the text of the window's search field.
     fn search_changed(&self) {
         let Some(root) = self.root() else {
             return;
@@ -685,10 +734,10 @@ impl FormHost {
 
     /// Escape: clear the search, or close the window.
     pub(super) fn cancel(&self) {
-        if self.query().is_empty() {
-            self.window().performClose(None);
-        } else {
+        if !self.query().is_empty() {
             self.clear_search();
+        } else if !self.clear_table_search() {
+            self.window().performClose(None);
         }
     }
 
@@ -777,13 +826,17 @@ impl FormHost {
             self.cancel();
             return true;
         }
-        let kind = self.root().map(|root| root.kind);
-        if kind != Some(Kind::Table) {
-            return false;
-        }
         // The arrow keys move through the rows the search leaves.
+        let kind = self.root().map(|root| root.kind);
         let shown = self.shown();
-        let Some(pane) = shown.as_ref().and_then(|shown| shown.panes().next()) else {
+        let Some(pane) = shown.as_ref().and_then(|shown| {
+            shown.panes().find(|pane| {
+                kind == Some(Kind::Table)
+                    || pane
+                        .own_field()
+                        .is_some_and(|own| std::ptr::eq::<NSControl>(&***own, control))
+            })
+        }) else {
             return false;
         };
         if command == sel!(moveDown:) {
@@ -796,4 +849,9 @@ impl FormHost {
             command == sel!(insertNewline:) && self.accept_row(tag_of(pane.key))
         }
     }
+}
+
+/// The search field that `notification` is about.
+fn searched(notification: &NSNotification) -> Option<Retained<NSSearchField>> {
+    notification.object()?.downcast::<NSSearchField>().ok()
 }

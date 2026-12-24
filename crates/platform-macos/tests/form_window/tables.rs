@@ -2,15 +2,15 @@
 
 use std::sync::atomic::{AtomicIsize, Ordering};
 
-use arcforge_form::{Control, Form, FormEvent};
+use arcforge_form::{Control, Form, FormEvent, Order};
 use objc2::rc::Retained;
 use objc2::runtime::Sel;
 use objc2::{MainThreadMarker, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSApplication, NSButton, NSControlStateValueOn, NSSegmentedControl,
-    NSTableCellView, NSTableView, NSTextField, NSTextView,
+    NSAccessibility, NSApplication, NSButton, NSControlStateValueOn, NSSearchField,
+    NSSegmentedControl, NSTableCellView, NSTableView, NSTextField, NSTextView,
 };
-use objc2_foundation::{NSPoint, NSRange, NSSize, NSString};
+use objc2_foundation::{NSArray, NSObject, NSPoint, NSRange, NSSize, NSString};
 
 use super::Test;
 use super::drive::{Driven, address, send, wait};
@@ -59,6 +59,18 @@ pub(crate) const TESTS: &[Test] = &[
         a_button_gets_the_keyboard_back,
     ),
     ("an_empty_table_says_so", an_empty_table_says_so),
+    (
+        "a_column_title_sorts_the_rows",
+        a_column_title_sorts_the_rows,
+    ),
+    (
+        "a_table_on_a_page_has_its_own_search",
+        a_table_has_its_own_search,
+    ),
+    (
+        "a_new_search_field_keeps_the_text",
+        a_new_search_field_keeps_the_text,
+    ),
 ];
 
 const ACTIVITY_TABLE: &str = "row.30";
@@ -508,5 +520,181 @@ fn an_empty_table_says_so(_: MainThreadMarker) {
     driven.search("nothing");
     assert!(says("No item matches “nothing”."));
     assert_eq!(driven.view::<NSTableView>(ACTIVITY_TABLE).numberOfRows(), 0);
+    assert_eq!(driven.events(), []);
+}
+
+/// Press the title of a column as VoiceOver does. AppKit handles a click in
+/// the same way.
+fn press_title(table: &NSTableView, column: usize) {
+    let header = table.headerView().expect("the titles");
+    let press = NSString::from_str("AXPress");
+    // SAFETY: The titles are accessibility elements of the header. They
+    // answer the action methods of the NSAccessibility informal protocol.
+    unsafe {
+        let titles: Retained<NSArray<NSObject>> = objc2::msg_send![&*header, accessibilityChildren];
+        let title = titles.objectAtIndex(column);
+        let actions: Retained<NSArray<NSString>> =
+            objc2::msg_send![&*title, accessibilityActionNames];
+        assert!(actions.containsObject(&press), "{actions:?}");
+        let _: () = objc2::msg_send![&*title, accessibilityPerformAction: &*press];
+    }
+}
+
+fn names(table: &NSTableView) -> Vec<String> {
+    (0..table.numberOfRows())
+        .map(|row| cell(table, 0, row).stringValue().to_string())
+        .collect()
+}
+
+fn a_column_title_sorts_the_rows(_: MainThreadMarker) {
+    let driven = Driven::new(forms::sortable());
+    let table = driven.view::<NSTableView>(FORMATS_TABLE);
+    let first = names(&table);
+    assert_eq!(first[..3], ["ZIP", "7-Zip", "RAR"], "the form's order");
+    // AppKit draws the mark of its first sort descriptor.
+    let marked = |column: usize| {
+        let first = table.sortDescriptors().firstObject();
+        let key = first.and_then(|first| first.key());
+        key.is_some_and(|key| key.to_string() == column.to_string())
+    };
+    assert!(![0, 1, 2].into_iter().any(marked));
+
+    for descending in [false, true] {
+        press_title(&table, 1);
+        let order = Order {
+            column: 1,
+            descending,
+        };
+        let event = FormEvent::Sort {
+            row: FORMATS,
+            order,
+        };
+        assert_eq!(driven.events(), [event]);
+        let mut form = forms::sortable();
+        forms::table(&mut form, FORMATS).order = Some(order);
+        driven.update(form);
+        let sorted = names(&table);
+        let ends = [sorted[0].as_str(), sorted[7].as_str()];
+        if descending {
+            assert_eq!(ends, ["ZIP", "7-Zip"]);
+        } else {
+            assert_eq!(ends, ["7-Zip", "ZIP"]);
+        }
+        let selected = usize::try_from(table.selectedRow()).expect("a selected row");
+        assert_eq!(sorted[selected], "RAR", "the selection moves with its row");
+        let detail = driven.view::<NSTextView>(&format!("{FORMATS_TABLE}.detail"));
+        assert!(detail.string().to_string().starts_with("RAR"));
+        assert!(marked(1) && !marked(0), "the title shows the order");
+        assert_eq!(driven.events(), [], "an update is not a click");
+    }
+
+    // The workspace can sort too, and return to the first order.
+    let mut form = forms::sortable();
+    forms::table(&mut form, FORMATS).order = Some(Order {
+        column: 0,
+        descending: false,
+    });
+    driven.update(form);
+    assert!(marked(0) && !marked(1));
+    driven.update(forms::sortable());
+    assert_eq!(names(&table), first);
+    assert!(![0, 1, 2].into_iter().any(marked));
+    assert_eq!(driven.events(), []);
+}
+
+fn a_table_has_its_own_search(_: MainThreadMarker) {
+    let driven = Driven::new(forms::sortable());
+    let table = driven.view::<NSTableView>(FORMATS_TABLE);
+    let name = format!("{FORMATS_TABLE}.search");
+    let field = driven.view::<NSSearchField>(&name);
+    let hint = |text: Option<Retained<NSString>>| text.map(|text| text.to_string());
+    assert_eq!(
+        hint(field.placeholderString()).as_deref(),
+        Some("Search Formats")
+    );
+    assert_eq!(
+        hint(field.accessibilityLabel()).as_deref(),
+        Some("Search Formats")
+    );
+    let found = |text: &str| FormEvent::Search {
+        row: FORMATS,
+        text: text.into(),
+    };
+
+    driven.focus(&name);
+    driven.type_text(".rar");
+    assert_eq!(driven.events(), [found(".rar")], "reported once");
+    assert_eq!(names(&table), ["RAR"], "before the workspace answers");
+    assert_eq!(table.selectedRow(), 0);
+    driven.type_text("x");
+    assert_eq!(driven.events(), [found(".rarx")]);
+    assert_eq!(table.numberOfRows(), 0);
+    let detail = driven.view::<NSTextView>(&format!("{FORMATS_TABLE}.detail"));
+    assert_eq!(detail.string().to_string(), "", "the row is hidden");
+
+    // A form from before the text does not take it back.
+    let mut form = forms::sortable();
+    forms::table(&mut form, FORMATS)
+        .search
+        .as_mut()
+        .unwrap()
+        .text = ".rar".into();
+    driven.answer(form.clone(), 1);
+    assert_eq!(driven.value(&name), ".rarx");
+    forms::table(&mut form, FORMATS)
+        .search
+        .as_mut()
+        .unwrap()
+        .text = ".rarx".into();
+    forms::table(&mut form, FORMATS).selected = None;
+    driven.answer(form.clone(), 2);
+    assert_eq!(driven.value(&name), ".rarx");
+
+    // The arrow keys move through the found rows, and Escape ends the search
+    // before it closes the window.
+    driven.command(sel!(selectAll:));
+    let editor = driven.editor();
+    editor.setSelectedRange(NSRange::new(0, 5));
+    driven.type_text("archive utility");
+    assert_eq!(driven.events(), [found("archive utility")]);
+    assert_eq!(names(&table), ["TAR with gzip", "CPIO"]);
+    driven.command(sel!(moveDown:));
+    let event = FormEvent::Select {
+        row: FORMATS,
+        item: Some(103),
+    };
+    assert_eq!(driven.events(), [event]);
+    driven.command(sel!(cancelOperation:));
+    assert_eq!(driven.events(), [found("")]);
+    assert_eq!(driven.value(&name), "");
+    assert_eq!(table.numberOfRows(), 8);
+    driven.command(sel!(cancelOperation:));
+    assert_eq!(driven.events(), [FormEvent::Closed]);
+}
+
+/// New views for the same page keep the search, its text and the keyboard.
+fn a_new_search_field_keeps_the_text(_: MainThreadMarker) {
+    let driven = Driven::new(forms::sortable());
+    let name = format!("{FORMATS_TABLE}.search");
+    driven.focus(&name);
+    driven.type_text("tar");
+    driven.events();
+    let mut form = forms::sortable();
+    forms::table(&mut form, FORMATS).buttons.pop();
+    driven.answer(form.clone(), 0);
+    assert_eq!(
+        driven.value(&name),
+        "tar",
+        "the form is older than the text"
+    );
+    assert_eq!(driven.editor().selectedRange(), NSRange::new(3, 0));
+    let table = driven.view::<NSTableView>(FORMATS_TABLE);
+    forms::table(&mut form, FORMATS)
+        .search
+        .as_mut()
+        .unwrap()
+        .text = "tar".into();
+    driven.answer(form, 1);
+    assert_eq!(names(&table), ["TAR with gzip", "TAR with Zstandard"]);
     assert_eq!(driven.events(), []);
 }

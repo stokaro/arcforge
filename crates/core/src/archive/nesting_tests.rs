@@ -1,7 +1,8 @@
 //! Tests for the levels of nested archives a window shows (#54).
 
 use super::nesting::{
-    FolderHistory, HISTORY_STEPS, Levels, NameOrdinal, NestedEntry, Step, named_as_archive,
+    FolderHistory, HISTORY_STEPS, Levels, NameOrdinal, NestedEntry, PLAIN_ARCHIVES, Step,
+    named_as_archive, plain_archive_name,
 };
 
 /// The only entry with its name.
@@ -209,6 +210,60 @@ fn an_archive_is_named_by_the_extension_of_a_format_this_build_opens() {
     }
     for name in ["docs/readme.txt", "zip", "inner.zip/", "cover.png"] {
         assert!(!named_as_archive(name), "{name}");
+    }
+}
+
+/// Only names of formats that are nothing but archives open without a
+/// question (#1057). A name that another program may own is not one, whether
+/// or not this build lists it as an archive.
+#[test]
+fn a_plain_archive_name_is_not_the_name_of_an_app_a_disk_or_a_book() {
+    for name in [
+        "docs/inner.zip",
+        "a/b.RAR",
+        "data.tar.gz",
+        "data.TGZ",
+        "set.7z",
+        "log.xz",
+        "old.LZH",
+    ] {
+        assert!(plain_archive_name(name), "{name}");
+    }
+    for name in [
+        "game.apk",
+        "game.xapk",
+        "game.apks",
+        "game.apkm",
+        "app.aab",
+        "App.ipa",
+        "tool.jar",
+        "book.cbz",
+        "book.cbr",
+        "book.epub",
+        "report.docx",
+        "disk.iso",
+        "disk.dmg",
+        "setup.msi",
+        "tool.deb",
+        "tool.rpm",
+        "App.pkg",
+        "letter.eml",
+        "help.chm",
+        "notes.txt",
+        "zip",
+        "inner.zip/",
+    ] {
+        assert!(!plain_archive_name(name), "{name}");
+    }
+}
+
+/// The list names no format that this build does not open.
+#[test]
+fn every_plain_archive_name_is_one_this_build_opens() {
+    for extension in PLAIN_ARCHIVES {
+        let name = format!("file.{extension}");
+        assert!(named_as_archive(&name), "{name}");
+        assert!(plain_archive_name(&name.to_uppercase()), "{name}");
     }
 }
 

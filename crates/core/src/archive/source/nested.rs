@@ -19,6 +19,7 @@ use super::super::registry::{
     ArchiveContents, ArchivePlacement, OpenedArchive, ProviderRegistry, ProviderSource,
     RegisteredProvider, refuse_encrypted, snapshot_id, unrecognized, validate_entry_ids,
 };
+use super::super::temporary::TemporaryCopy;
 use super::super::{
     ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot,
     DecoderMemory, EntryId, EntryKind, FilenamePolicy, OpenPhase, OpenProgress, OpenProgressSink,
@@ -27,8 +28,8 @@ use super::super::{
 use super::detect::{Confidence, Route};
 use super::{
     Detection, FileKey, HostFile, Interpretation, ReadMeter, ReadSource, SidecarAccess,
-    SidecarPolicy, SidecarResolver, SourceCursor, SourceLayer, SourceSlice, SpoolWriter,
-    TraversalBudget, TraversalLimits, detect,
+    SidecarPolicy, SidecarResolver, SourceCursor, SourceIdentity, SourceLayer, SourceSlice,
+    SpoolWriter, TraversalBudget, TraversalLimits, detect,
 };
 
 /// What to open and under which budget.
@@ -54,6 +55,11 @@ pub struct OpenRequest<'a> {
     /// to for the parent and opens the child with the child's own. The
     /// same as `limits` when `None`.
     pub copy_memory: Option<DecoderMemory>,
+    /// A copy of the entry that [`open_nested`] opens, made before for
+    /// another program: the private copy is written from it, and the entry
+    /// is not decoded again. A copy of another entry or another revision is
+    /// not used.
+    pub copied: Option<&'a TemporaryCopy>,
     /// Where the provider reports how far the open of the chosen
     /// interpretation has come.
     pub progress: OpenProgressSink,
@@ -88,6 +94,7 @@ impl<'a> OpenRequest<'a> {
             password: None,
             spool_limit: None,
             copy_memory: None,
+            copied: None,
             progress: OpenProgressSink::default(),
             sidecars: None,
             default_limits: false,
@@ -788,14 +795,7 @@ fn open_interpretation(
     let mut uncharged = 0;
     // The count of the handle a provider keeps open, when it is one.
     let mut held = None;
-    let through_helper = reads_through_helper(provider);
     let opened = match chosen.route {
-        // A format a helper program reads is copied as a TAR first.
-        _ if through_helper => {
-            let (copy, opened) = open_through_helper(source, chosen, name, request)?;
-            origin = Some(copy);
-            opened
-        }
         Route::AfterProgram { .. } if source.lent() => {
             return Err(ArchiveError::Unsupported(format!(
                 "ArcForge reads a {} archive after a program from a file, not from a stream a preview host lends",
@@ -1069,10 +1069,6 @@ fn open_interpretation(
         )),
         None if source.lent() => Some(format!(
             "This {} archive was read from a stream a preview host lent. It is shown read-only.",
-            chosen.label
-        )),
-        None if through_helper => Some(format!(
-            "ArcForge reads this {} through libarchive's bsdtar and does not change it; extract its files to work with them.",
             chosen.label
         )),
         None if !saveable => Some(format!(
@@ -1368,152 +1364,6 @@ fn charge_attempt(
     budget.charge_read(read)
 }
 
-/// Whether `provider` reads its formats through a helper program.
-fn reads_through_helper(provider: &RegisteredProvider) -> bool {
-    #[cfg(not(arcforge_variant = "unpacker-free"))]
-    {
-        provider.descriptor.id == super::super::helper::PROVIDER
-    }
-    #[cfg(arcforge_variant = "unpacker-free")]
-    {
-        let _ = provider;
-        false
-    }
-}
-
-/// Open a format a helper program reads (#76): the program writes the
-/// archive's members as a TAR into a private copy, under the traversal's
-/// time, read and temporary-disk budget, and the TAR reader opens the copy.
-/// The copy keeps the source's download mark and is checked against the
-/// source whenever the copy is.
-#[cfg(not(arcforge_variant = "unpacker-free"))]
-fn open_through_helper(
-    source: &Arc<dyn ReadSource>,
-    chosen: &Interpretation,
-    name: &str,
-    request: &OpenRequest<'_>,
-) -> Result<(Arc<dyn ReadSource>, OpenedArchive), ArchiveError> {
-    use super::super::helper;
-    use super::super::registry::ArchiveProvider as _;
-    let budget = request.budget;
-    if !chosen.is_whole(source.len()) {
-        return Err(ArchiveError::Unsupported(format!(
-            "ArcForge reads an {} only when it is the whole file or entry",
-            chosen.label
-        )));
-    }
-    // A preview writes no private copy and runs no other program.
-    if source.lent() || request.spool_limit == Some(0) {
-        return Err(ArchiveError::Unsupported(format!(
-            "a preview does not show an {}, which libarchive's bsdtar reads into a private copy; open it in ArcForge",
-            chosen.label
-        )));
-    }
-    let program = helper::program()?;
-    let mut writer =
-        SpoolWriter::create(budget, &format!("{name}.tar"), None, request.spool_limit())?
-            .with_progress(&request.progress);
-    let mark = match source.host_window() {
-        Some(host) => {
-            let host = host?;
-            super::super::DownloadMark::read(&host.file, &host.path)?
-        }
-        None => match source.image_origin() {
-            Some(origin) => origin.mark()?,
-            None => None,
-        },
-    };
-    let mark_warning = keep_download_mark(mark, &writer);
-    #[cfg(windows)]
-    let file = helper_input(source, name, request)?;
-    let deadline = std::time::Instant::now().checked_add(budget.remaining_time());
-    helper::copy_checked(
-        &program,
-        || {
-            #[cfg(windows)]
-            {
-                Ok(helper::Input::<std::io::Empty>::File(file.rewound()?))
-            }
-            #[cfg(not(windows))]
-            {
-                Ok(helper::Input::Stream(SourceCursor::new(
-                    Arc::clone(source),
-                    budget,
-                )))
-            }
-        },
-        &mut writer,
-        &helper::Limits {
-            cancel: budget.cancellation(),
-            deadline,
-            time_limit: "traversal time",
-        },
-    )?;
-    source.check_unchanged()?;
-    let copy: Arc<dyn ReadSource> =
-        Arc::new(writer.finish(source.identity().clone(), Some(Arc::clone(source)))?);
-    let host = copy.host_window().ok_or_else(unrecognized)??;
-    let facts = helper::LhaFacts::read(
-        &mut SourceCursor::new(Arc::clone(source), budget),
-        source.len(),
-        usize::try_from(request.limits.max_entries).unwrap_or(usize::MAX),
-        &program,
-    );
-    let mut descriptor = super::super::tar::TarProvider.descriptor();
-    for variant in &mut descriptor.variants {
-        variant.keep_compiled();
-    }
-    let tar = RegisteredProvider {
-        descriptor,
-        adapter: Box::new(super::super::tar::TarCopy {
-            details: facts.details.clone(),
-        }),
-    };
-    let mut opened = open_whole(&tar, (host.path, host.file, copy.len()), None, request)?;
-    facts.describe(&mut opened.contents.entries);
-    opened.contents.compressed_size = source.len();
-    opened.format = chosen.format.clone();
-    opened.contents.warnings.extend(mark_warning);
-    Ok((copy, opened))
-}
-
-/// A private copy of the archive for the program to read as its standard
-/// input, which on Windows must be a file (see [`Input`]). It counts
-/// against the same temporary-disk budget and free-space reserve as the
-/// TAR, and is removed when the open ends.
-///
-/// [`Input`]: super::super::helper::Input
-#[cfg(windows)]
-fn helper_input(
-    source: &Arc<dyn ReadSource>,
-    name: &str,
-    request: &OpenRequest<'_>,
-) -> Result<super::Spool, ArchiveError> {
-    let mut writer = SpoolWriter::create(
-        request.budget,
-        name,
-        Some(source.len()),
-        request.spool_limit(),
-    )?
-    .with_progress(&request.progress);
-    std::io::copy(
-        &mut SourceCursor::new(Arc::clone(source), request.budget),
-        &mut writer,
-    )?;
-    source.check_unchanged()?;
-    writer.finish(source.identity().clone(), None)
-}
-
-#[cfg(arcforge_variant = "unpacker-free")]
-fn open_through_helper(
-    _source: &Arc<dyn ReadSource>,
-    _chosen: &Interpretation,
-    _name: &str,
-    _request: &OpenRequest<'_>,
-) -> Result<(Arc<dyn ReadSource>, OpenedArchive), ArchiveError> {
-    Err(unrecognized())
-}
-
 /// Copy only the chosen range. The caller set the writer's budget, time
 /// and download mark before the first byte was written.
 fn spool_window(
@@ -1709,6 +1559,18 @@ fn entry_source(
         // stream's output limit includes the space reserved for this copy.
         let limit = request.spool_limit();
         let expected = record.container.size;
+        // A parent that keeps its source can tell that it did not change
+        // since the copy was made.
+        let copied = request
+            .copied
+            .filter(|copy| parent.origin.is_some() && copy.is_copy_of(parent, entry));
+        if let Some(copy) = copied {
+            let mut writer = SpoolWriter::create(budget, &name, Some(copy.size()), limit)?
+                .with_progress(&request.progress);
+            let warning = keep_download_mark(copy.download_mark().cloned(), &writer);
+            budget.charge_read(copy.copy_to(&mut writer)?)?;
+            return finish_copy(writer, &name, identity, backing).map(|spool| (spool, warning));
+        }
         let _workspace = budget.reserve_memory(parent.session.copy_workspace(entry)?)?;
         let mut writer = SpoolWriter::create(budget, &name, expected, limit)?;
         // The parent's decoders copy the entry, with the memory the request
@@ -1743,17 +1605,29 @@ fn entry_source(
         budget.charge_read(read)?;
         budget.charge_decoded(used.bytes_discarded)?;
         finished?;
-        backing.check_unchanged()?;
-        let spool = writer.finish(identity, Some(backing))?;
-        // Cycle protection: an entry whose bytes are an archive it is inside
-        // would open inside itself forever.
-        if base.repeats_copy(spool.len(), spool.crc32()) {
-            return Err(ArchiveError::InvalidArchive(format!(
-                "“{name}” holds the same bytes as an archive it is inside, so opening it would repeat that archive without end"
-            )));
-        }
-        Ok((Arc::new(spool), warning))
+        finish_copy(writer, &name, identity, backing).map(|spool| (spool, warning))
     }
+}
+
+/// The private copy of the entry `name`, once its bytes are written and the
+/// file `backing` it came from is still the same.
+fn finish_copy(
+    writer: SpoolWriter,
+    name: &str,
+    identity: SourceIdentity,
+    backing: Arc<dyn ReadSource>,
+) -> Result<Arc<dyn ReadSource>, ArchiveError> {
+    backing.check_unchanged()?;
+    let enclosing = backing.identity().clone();
+    let spool = writer.finish(identity, Some(backing))?;
+    // Cycle protection: an entry whose bytes are an archive it is inside
+    // would open inside itself forever.
+    if enclosing.repeats_copy(spool.len(), spool.crc32()) {
+        return Err(ArchiveError::InvalidArchive(format!(
+            "“{name}” holds the same bytes as an archive it is inside, so opening it would repeat that archive without end"
+        )));
+    }
+    Ok(Arc::new(spool))
 }
 
 /// The files beside an archive that is inside another one: the other files

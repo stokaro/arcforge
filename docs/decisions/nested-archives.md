@@ -414,6 +414,8 @@ open, after the platforms' guidelines and ArcForge's existing navigation.
   Open Archive in its row menu, turned off,
   rather than losing it; an entry that needs the archive's password
   stays on, and the password is asked first.
+  Since #1057 the contents decide for a double-click on a file of another
+  app; see [Files of another app](#files-of-another-app-1057).
 - **Open as Archive, not Open As.** File > Open As… already means another
   reading of the open file, so the row menu's command names what it does.
   In a child, File > Open As… and the menu of the Info card offer the
@@ -499,6 +501,39 @@ open, after the platforms' guidelines and ArcForge's existing navigation.
   now checks the backing source first, as streams and previews do.
 - **Go > Open** replaces Open Folder on macOS, Windows and Linux, as
   recorded above.
+
+## Files of another app (#1057)
+
+Decided on 2026-12-24. A double-click on an Android app or a disk image
+inside an archive either gave the file to its app or opened it in the
+window, by its name alone. Both are right for some users, so ArcForge asks.
+
+- **The contents decide.** The worker makes the temporary copy that the app
+  would get and runs the detection of an open on it. This replaces the
+  first-bytes peek that the first slice left out: a peek at a ZIP does not
+  tell a document from an archive, and the copy is needed for most answers.
+  An open as an archive reads that copy and does not decode the entry
+  again. For a moment both copies are on the disk.
+- **A list of plain archives, not the list of formats.** The formats that
+  ArcForge opens include disk images, packages and mail, which other apps
+  own. `nesting::PLAIN_ARCHIVES` names the types that are only archives.
+  They open in the window at once.
+- **Ask each time.** The alert has no check box and nothing is stored. The
+  choice for a type already exists: **Not archives** in Settings and the
+  preferred editor.
+- **Parts are not an archive.** An old Word document, a library or one
+  compressed file has parts that ArcForge can list. The question would come
+  up for files that nobody calls an archive, so they go to their app, and
+  open in the window only when no app takes them.
+- **Name the app.** The button has the name of the system's default app for
+  the file, or of the first app the system recommends when it marks none.
+  When the system cannot list its apps, the button is Open in Default App.
+  An empty list, or ArcForge as the default, leaves nothing to ask.
+- **Return opens the archive.** That answer starts no other program. Escape
+  is Cancel, which removes the copy.
+- **Nothing for files that run code.** ArcForge refuses to give them to
+  another app, so there is no choice. A `.msi` or `.chm` file opens in the
+  window as before, and an `.exe` file is refused as before.
 
 ## Saving verified child copies
 

@@ -146,7 +146,7 @@ the next call with the job. In Rust they are `CreateSummary::warnings` and
 | `INSUFFICIENT_SPACE` (12) | The destination disk would fall under its free-space reserve |
 | `MEMORY_NEEDED` (13) | A decoder needs more memory than the limit allows |
 | `CHECKSUM_MISMATCH` (14) | Data does not match its checksum |
-| `PROVIDER_UNAVAILABLE` (15) | The format's provider is not available on this machine, such as a helper that is not installed |
+| `PROVIDER_UNAVAILABLE` (15) | The format's provider does not work here, such as one whose codec failed its self-check |
 | `MISSING_PART` (16) | A volume of a multi-part archive is missing |
 | `OTHER` (99), `INTERNAL` (100) | Anything else; `INTERNAL` is a bug in the library |
 

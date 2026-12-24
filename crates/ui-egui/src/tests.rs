@@ -3303,7 +3303,8 @@ fn desktop_go_menu_opens_the_selected_folder_and_ascends_one_level() {
     );
     workspace.select_row_key(&RowKey::Entry(0), Modifiers::NONE, &context);
     finish_job(&mut workspace);
-    assert!(!go_item(&workspace, "Open").0);
+    // A file opens as with a double-click (#1057).
+    assert!(go_item(&workspace, "Open").0);
     let (enabled, shortcut, _) = go_item(&workspace, "Enclosing Folder");
     assert!(enabled);
     assert_eq!(
@@ -12954,6 +12955,7 @@ mod layout;
 mod message_export;
 mod native_paths;
 mod nested_archives;
+mod open_choice;
 mod open_failure;
 mod open_with;
 mod operations;

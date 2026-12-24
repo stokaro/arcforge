@@ -965,6 +965,17 @@ mod tests {
         assert_eq!(applications_for("Makefile", None), Ok(Vec::new()));
     }
 
+    /// An archive with such a name opens in the window without a question
+    /// (#1057), so the shell must not name a program that nobody chose.
+    #[cfg(windows)]
+    #[test]
+    fn the_shell_has_no_application_for_an_extension_that_nothing_registers() {
+        assert_eq!(
+            applications_for("backup.arcforge-no-such-type", None),
+            Ok(Vec::new())
+        );
+    }
+
     #[test]
     fn a_submenu_numbers_its_items_after_itself_and_keys_its_own_level() {
         let items = [

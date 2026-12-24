@@ -58,7 +58,7 @@ pub enum OpenFailure {
     /// Not a fault of the file.
     Changed,
     /// A provider for the format exists but is not available here, such
-    /// as an optional helper that is not installed. Not a fault of the file.
+    /// as one whose codec failed its self-check. Not a fault of the file.
     ProviderUnavailable { provider: String, reason: String },
     /// The provider rejected the given password: its check value did, or
     /// the decrypted headers failed their checksum, which a damaged

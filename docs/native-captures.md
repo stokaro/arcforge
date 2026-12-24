@@ -583,6 +583,36 @@ macOS, "README - Copy.txt" on Windows, "README (copy).txt" on Linux). The
 validator requires that one staged copy, selected and drawn in the list with
 the added-item marker.
 
+## List of formats and the question before an open
+
+Scene **166** follows scene 131 on every system and opens Settings > Formats
+in front of its archive (#1055). The harness gives the workspace the events
+that this window reports: the text `image` in Search Formats, the first
+column sorted from the last name to the first, and the first row selected,
+which shows its details. The readiness record holds the title of the window,
+the text, the order and the names in the order of the rows. It waits until
+the system has said which application opens each of them. The validator
+requires at least six names with that word, in falling order.
+`166-sorted-formats-native-window.png` is the Settings window, not the
+archive window. macOS captures the AppKit window by the number that the
+application reports. On Windows the workspace observer gets the handle of
+the dialog and requires that handle, its process, class and title in the
+foreground. On Linux the X11 observer finds the window by its process and
+title, on the isolated desktop only. The scene sends no key or mouse input.
+The tests of the native windows press the column titles and type in the
+field.
+
+Scene **167** closes Settings and opens `Phone backup.zip`, which the
+harness writes after scene 111. The ZIP has a text file and `Weather.xapk`,
+a ZIP as Android stores make them. Go > Open on that file asks how to open
+it (#1057). The runners have no application for `.xapk` files, so this
+scene supplies one named App Player in place of the system's list, and the
+record says so. That stand-in opens nothing. The observer captures the
+platform's alert and answers Cancel. The validator requires the names of the
+file and of the application, what each button does, Open as Archive as the
+default, and an unchanged ZIP. Scene 119, which comes next, has the system's
+own list of applications again and opens the demo ZIP.
+
 ## Archive conversion review
 
 Scene **119** opens the commented `workspace-demo.zip` and dispatches

@@ -8,6 +8,7 @@ use std::path::Path;
 
 mod alerts;
 mod change_alert;
+mod choices;
 mod extraction_form;
 mod extraction_names;
 mod extraction_progress;
@@ -29,6 +30,8 @@ mod temporary;
 mod workflows;
 
 pub use change_alert::ReadyChangeAlert;
+pub(crate) use choices::SetAside;
+pub use choices::{ReadyFormats, ReadyOpenChoice};
 pub(super) use extraction_form::EarlierForms;
 pub use extraction_names::ReadyNewNames;
 pub(super) use extraction_progress::{DestinationCheck, ProgressCapture};
@@ -388,6 +391,10 @@ pub enum Scene {
     AppleDoubleOrphan,
     /// A native review of a ZIP with comments going to PAX TAR.
     ConversionReview,
+    /// Settings with the list of formats searched and sorted (#1055).
+    SortedFormats,
+    /// How to open a file that is an archive of another app (#1057).
+    OpenChoice,
     /// `Documents/Release-notes.md` in its rendered view (#330).
     RenderedMarkdown,
     /// The alert before Direct Mode turns on for a copy of the demo
@@ -572,6 +579,8 @@ impl Scene {
         Self::NestedReturn,
         Self::NestedStaged,
         Self::NestedParentSaved,
+        Self::SortedFormats,
+        Self::OpenChoice,
         Self::ConversionReview,
         // The macOS frames of these come from runs of the packaged app.
         #[cfg(not(target_os = "macos"))]
@@ -742,6 +751,8 @@ impl Scene {
             Self::NestedStaged => "130-nested-child-staged",
             Self::NestedParentSaved => "131-nested-parent-saved",
             Self::ConversionReview => "119-archive-conversion-review",
+            Self::SortedFormats => "166-sorted-formats",
+            Self::OpenChoice => "167-open-choice",
             Self::RenderedMarkdown => "150-rendered-markdown",
             Self::DirectModeAlert => "151-direct-mode-alert",
             Self::DirectModeRename => "152-direct-mode-rename",
@@ -819,6 +830,7 @@ impl Scene {
                 | Self::WriteLimits
                 | Self::MacMetadata
                 | Self::ConversionReview
+                | Self::OpenChoice
                 | Self::DirectModeAlert
                 | Self::ArchiveFromCollection
                 | Self::AddReview
@@ -949,6 +961,10 @@ pub enum ReadyScene {
         snapshot_id: String,
         alert: ReadyInputAlert,
     },
+    /// Scene 166: the list of formats in Settings.
+    Formats(ReadyFormats),
+    /// Scene 167: how to open an archive of another app.
+    OpenChoice(ReadyOpenChoice),
     Add(ReadyAdd),
     AddPicker(ReadyAdd),
     SaveReview(ReadySaveReview),
@@ -1653,6 +1669,7 @@ impl ArchiveWorkspace {
             .or_else(|| self.capture_write_limits_alert())
             .or_else(|| self.capture_mac_metadata_alert())
             .or_else(|| self.capture_conversion_alert())
+            .or_else(|| self.capture_open_choice_alert())
             .or_else(|| self.temporary.shown_editor_alert(self.appearance))
             .or_else(|| self.capture_reset_settings_alert())
             .or_else(|| self.recovery_alert())
@@ -2082,7 +2099,7 @@ impl ArchiveWorkspace {
         self.release_status_hold(None);
         self.cancel_preparation_hold();
         self.release_nested_hold();
-        if !self.capture_temporary_closed(None)? {
+        if !self.capture_open_choice_closed(None) || !self.capture_temporary_closed(None)? {
             return Ok(false);
         }
         // A programmatic viewport close skips the workspace's close-request
@@ -2152,6 +2169,7 @@ impl ArchiveWorkspace {
             || !self.capture_temporary_closed(Some(scene))?
             || !self.capture_memory_closed(scene, context)
             || !self.capture_operations_stopped(scene)
+            || !self.capture_open_choice_closed(Some(scene))
         {
             return Ok(None);
         }
@@ -2186,6 +2204,8 @@ impl ArchiveWorkspace {
             }
             Scene::ListPreparation => return self.prepare_list_capture(context, saved_copy),
             Scene::ConversionReview => return self.prepare_conversion_capture(context, saved_copy),
+            Scene::SortedFormats => return self.prepare_formats_capture(context),
+            Scene::OpenChoice => return self.prepare_open_choice_capture(context, saved_copy),
             Scene::DirectModeAlert | Scene::DirectModeRename => {
                 return self.prepare_direct_mode_capture(scene, context, saved_copy);
             }

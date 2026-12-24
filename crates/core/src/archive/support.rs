@@ -91,7 +91,7 @@ impl SupportStatus {
                 "Not offered, by decision or because the format has no such operation. The note says which, and a linked issue owns any future work."
             }
             Self::Unavailable => {
-                "Supported by a provider that is not present on this machine, such as an optional helper that is not installed. Only computed at run time."
+                "Supported by a provider that does not work here: this build does not include it, or its codec failed its self-check. Only computed at run time."
             }
         }
     }
@@ -227,8 +227,6 @@ pub enum ProviderRoute {
     NativeRust,
     /// A C or C++ library behind a narrow adapter.
     Ffi,
-    /// A separate helper process behind a bounded worker contract.
-    Worker,
 }
 
 impl ProviderRoute {
@@ -236,19 +234,18 @@ impl ProviderRoute {
         match self {
             Self::NativeRust => "native Rust",
             Self::Ffi => "native library (FFI)",
-            Self::Worker => "helper process",
         }
     }
 }
 
-/// Whether a provider ships with ArcForge.
+/// How a provider reaches the user. Every provider is part of ArcForge: no
+/// format depends on a program that the user installs. Reports keep the
+/// field, so their schema stays the same.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Distribution {
     /// Compiled into or packaged with every build for its targets.
     Bundled,
-    /// Installed by the user; its presence is checked at run time.
-    Optional,
 }
 
 /// A crate a provider uses, with the exact version and enabled features
@@ -613,13 +610,11 @@ pub fn provider_record(id: &str) -> Option<&'static ProviderRecord> {
 /// claims the extension, case ignored, or shares it with other programs
 /// ([`SHARED_EXTENSIONS`]), and a provider present here lists it. The Files
 /// sidebar shows such files. Opening still goes by content.
-/// An optional provider counts as present until a check found it missing,
-/// since the sidebar asks while it draws.
 pub fn opens_extension(extension: &str) -> bool {
     let availability = |id: &str| {
         provider_record(id).map_or_else(
             || ProviderAvailability::Missing(format!("{id} has no provider record")),
-            ProviderRecord::known_availability,
+            ProviderRecord::availability,
         )
     };
     RECORDS.iter().any(|record| {
@@ -639,14 +634,9 @@ pub fn opens_extension(extension: &str) -> bool {
 }
 
 /// Whether a preview host, such as Quick Look or File Explorer's preview
-/// pane, reads this format: its provider is part of ArcForge. A preview
-/// writes no private copy and runs no other program, so a format read
-/// through an optional helper is left to the application.
+/// pane, reads this format: it has a provider.
 pub fn read_by_preview_hosts(record: &FormatRecord) -> bool {
-    record
-        .provider
-        .and_then(provider_record)
-        .is_some_and(|provider| provider.distribution == Distribution::Bundled)
+    record.provider.and_then(provider_record).is_some()
 }
 
 /// [`opens_extension`] for a whole file name. A build that opens a gzip
@@ -665,38 +655,16 @@ pub fn opens_name(name: &OsStr) -> bool {
                 .is_some_and(|inner| inner.eq_ignore_ascii_case(OsStr::new("tar"))))
 }
 
-/// Whether a provider can run on this machine.
+/// Whether a provider works on this machine.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(tag = "state", content = "reason", rename_all = "snake_case")]
 pub enum ProviderAvailability {
     Available,
-    /// An optional provider that is missing, with what is missing.
+    /// It cannot run, with the reason, such as a codec that failed its
+    /// self-check.
     Missing(String),
-    /// A bundled provider that this build's target does not include.
+    /// This build's target does not include it.
     NotBuilt,
-}
-
-/// Probe for an optional provider. Returns why it is missing, or `None`
-/// when it is present.
-pub type ProviderProbe = fn(&ProviderRecord) -> Option<String>;
-
-/// Check an optional provider here: the libarchive helper (#76) runs its
-/// program's checks, once while the program stays the same.
-fn optional_probe(record: &ProviderRecord) -> Option<String> {
-    #[cfg(not(arcforge_variant = "unpacker-free"))]
-    if record.id == super::helper::PROVIDER {
-        return super::helper::missing_reason();
-    }
-    Some(format!("{} is not installed", record.id))
-}
-
-/// [`optional_probe`] without running anything: what is known already.
-fn known_probe(record: &ProviderRecord) -> Option<String> {
-    #[cfg(not(arcforge_variant = "unpacker-free"))]
-    if record.id == super::helper::PROVIDER {
-        return super::helper::known_missing_reason();
-    }
-    optional_probe(record)
 }
 
 fn current_target() -> Option<&'static str> {
@@ -725,29 +693,14 @@ impl FormatRecord {
 
 impl ProviderRecord {
     pub fn availability(&self) -> ProviderAvailability {
-        self.availability_with(optional_probe, current_target())
+        self.availability_on(current_target())
     }
 
-    /// [`Self::availability`] as far as it is known without running an
-    /// optional provider's checks, for callers that must not wait.
-    pub fn known_availability(&self) -> ProviderAvailability {
-        self.availability_with(known_probe, current_target())
-    }
-
-    pub fn availability_with(
-        &self,
-        probe: ProviderProbe,
-        target: Option<&str>,
-    ) -> ProviderAvailability {
-        match self.distribution {
-            Distribution::Bundled if target.is_none_or(|target| self.targets.contains(&target)) => {
-                ProviderAvailability::Available
-            }
-            Distribution::Bundled => ProviderAvailability::NotBuilt,
-            Distribution::Optional => match probe(self) {
-                None => ProviderAvailability::Available,
-                Some(reason) => ProviderAvailability::Missing(reason),
-            },
+    fn availability_on(&self, target: Option<&str>) -> ProviderAvailability {
+        if target.is_none_or(|target| self.targets.contains(&target)) {
+            ProviderAvailability::Available
+        } else {
+            ProviderAvailability::NotBuilt
         }
     }
 }
@@ -828,33 +781,16 @@ pub fn support_report() -> SupportReport {
     support_report_with(crate::archive::backends::backend_status())
 }
 
-/// [`support_report`] as far as it is known without running an optional
-/// provider's checks, such as the helper program's: for an interface
-/// thread, which builds the full report on another thread.
-pub fn support_report_known() -> SupportReport {
-    build_report(
-        crate::archive::backends::backend_status(),
-        ProviderRecord::known_availability,
-    )
-}
-
 /// [`support_report`] with the given backend statuses. A record whose
 /// every offered codec failed cannot run here, like one whose provider is
 /// missing; a record with another codec left reports the failed ones.
 pub fn support_report_with(backends: &[crate::archive::backends::BackendStatus]) -> SupportReport {
-    build_report(backends, ProviderRecord::availability)
-}
-
-fn build_report(
-    backends: &[crate::archive::backends::BackendStatus],
-    availability_of: fn(&ProviderRecord) -> ProviderAvailability,
-) -> SupportReport {
     use crate::archive::backends::codec_failure;
     let providers: Vec<_> = PROVIDERS
         .iter()
         .map(|record| ProviderReport {
             record,
-            availability: availability_of(record),
+            availability: record.availability(),
         })
         .collect();
     let provider_availability = |id: &str| {
@@ -1194,10 +1130,9 @@ pub fn validate(
         }
     }
     for provider in providers {
-        if provider.distribution == Distribution::Bundled
-            && records
-                .iter()
-                .any(|record| record.provider == Some(provider.id))
+        if records
+            .iter()
+            .any(|record| record.provider == Some(provider.id))
             && !descriptors
                 .iter()
                 .any(|descriptor| descriptor.id == provider.id)
@@ -1209,11 +1144,10 @@ pub fn validate(
         }
     }
     for record in records {
-        let bundled = record
+        let known = record
             .provider
-            .and_then(|id| providers.iter().find(|provider| provider.id == id))
-            .is_some_and(|provider| provider.distribution == Distribution::Bundled);
-        if let Some(provider) = record.provider.filter(|_| bundled)
+            .filter(|id| providers.iter().any(|provider| provider.id == *id));
+        if let Some(provider) = known
             && !descriptors.iter().any(|descriptor| {
                 descriptor.id == provider
                     && descriptor
@@ -1679,7 +1613,6 @@ pub(crate) fn render_markdown_with(stale: &dyn Fn(&Evidence) -> bool) -> String 
             provider.route.label(),
             match provider.distribution {
                 Distribution::Bundled => "bundled",
-                Distribution::Optional => "optional",
             },
             if dependencies.is_empty() {
                 "none".to_owned()

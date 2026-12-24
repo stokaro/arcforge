@@ -115,6 +115,15 @@ impl Drop for FormWindow {
     }
 }
 
+impl FormWindow {
+    /// The number of the window in the window server, for a capture of it.
+    pub fn window_number(&self) -> Option<u32> {
+        u32::try_from(self.window().windowNumber())
+            .ok()
+            .filter(|number| *number != 0)
+    }
+}
+
 impl HasWindowHandle for FormWindow {
     fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
         let view = self

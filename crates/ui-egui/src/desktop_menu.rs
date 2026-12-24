@@ -106,7 +106,7 @@ const GO_ITEMS: [(&str, egui::KeyboardShortcut, Command); 4] = [
         Command::GoForward,
     ),
     (
-        // A folder, or an archive inside the archive (#54).
+        // A folder, or a file as a double-click opens it (#54, #1057).
         "Open",
         egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::Enter),
         Command::OpenSelectedFolder,

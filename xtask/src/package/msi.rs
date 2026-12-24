@@ -46,9 +46,6 @@ pub(crate) struct Association {
     /// command has a smaller scope than the general Extract action.
     pub open_as_folder: bool,
     pub test: bool,
-    /// Whether File Explorer's preview pane reads it: a format an optional
-    /// helper program reads is left out, since a preview runs none.
-    pub preview: bool,
 }
 
 /// The type names of formats that are packages of software rather than
@@ -69,16 +66,6 @@ pub(crate) fn associations(formats: &Value) -> Result<Vec<Association>> {
     let rows = formats["data"]["formats"]
         .as_array()
         .ok_or("afc formats --json has no data.formats")?;
-    let bundled: BTreeSet<&str> = formats["data"]["providers"]
-        .as_array()
-        .map(|providers| {
-            providers
-                .iter()
-                .filter(|provider| provider["distribution"] == "bundled")
-                .filter_map(|provider| provider["id"].as_str())
-                .collect()
-        })
-        .unwrap_or_default();
     let mut associations = Vec::new();
     let mut seen = BTreeSet::new();
     for row in rows {
@@ -159,9 +146,6 @@ pub(crate) fn associations(formats: &Value) -> Result<Vec<Association>> {
                     "zip" | "zip64" | "7z" | "tar-ustar" | "tar-gnu" | "tar-pax"
                 ),
             test: ships("test"),
-            preview: row["provider"]
-                .as_str()
-                .is_some_and(|provider| bundled.contains(provider)),
         });
     }
     if associations.is_empty() {
@@ -723,8 +707,6 @@ mod tests {
         json!({"kind": "formats", "data": {"formats": formats}})
     }
 
-    /// A format an optional helper program reads opens with ArcForge and is
-    /// left out of the preview pane, which runs no other program (#76).
     #[test]
     fn package_requires_the_installers_logical_executables() {
         let listing = json!({
@@ -756,35 +738,10 @@ mod tests {
         lha["provider"] = json!("lha-rs");
         let listed = associations(&json!({"data": {
             "formats":[lha],
-            "providers":[{"id":"lha-rs","distribution":"bundled"}],
         }}))?;
         let source = super::super::explorer_preview::source(&listed);
         assert!(source.contains("PreviewUser_lzh"), "{source}");
         assert!(source.contains("PreviewUser_lha"), "{source}");
-        Ok(())
-    }
-
-    #[test]
-    fn a_format_read_through_a_helper_is_not_previewed() -> Result<()> {
-        let mut zip = format("zip", "ZIP", &["zip"], "verified");
-        zip["provider"] = json!("zip-rs");
-        let mut lha = format("lha", "LHA", &["lzh"], "partial");
-        lha["provider"] = json!("libarchive-helper");
-        let listed = associations(&json!({"data": {
-            "formats": [zip, lha],
-            "providers": [
-                {"id": "zip-rs", "distribution": "bundled"},
-                {"id": "libarchive-helper", "distribution": "optional"},
-            ],
-        }}))?;
-        let previewed: Vec<(&str, bool)> = listed
-            .iter()
-            .map(|association| (association.prog_id.as_str(), association.preview))
-            .collect();
-        assert_eq!(previewed, [("ArcForge.zip", true), ("ArcForge.lha", false)]);
-        let fragment = super::super::explorer_preview::source(&listed);
-        assert!(fragment.contains("PreviewUser_zip"), "{fragment}");
-        assert!(!fragment.contains("lzh"), "{fragment}");
         Ok(())
     }
 
@@ -904,7 +861,6 @@ mod tests {
                 extract: true,
                 open_as_folder: true,
                 test: true,
-                preview: true,
             },
             Association {
                 prog_id: "ArcForge.tarustar".into(),
@@ -913,7 +869,6 @@ mod tests {
                 extract: true,
                 open_as_folder: true,
                 test: false,
-                preview: true,
             },
         ])
         .unwrap();
@@ -1037,7 +992,6 @@ mod tests {
             extract: false,
             open_as_folder: false,
             test: false,
-            preview: true,
         }])
         .unwrap();
         for (extension, id, upper) in [("Z", "z", "Z"), ("taz", "taz", "TAZ")] {
