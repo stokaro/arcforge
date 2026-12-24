@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.85"
 name = "arcforge-lzma-rust2"
-version = "0.26.0+arcforge"
+version = "0.26.1+arcforge"
 build = false
 exclude = ["/tests/data", "/Cargo.toml.orig"]
 autolib = false

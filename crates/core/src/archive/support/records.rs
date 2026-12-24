@@ -134,7 +134,7 @@ const ZIP_DEPENDENCIES: &[Dependency] = &[
     },
     Dependency {
         name: "arcforge-lzma-rust2",
-        version: "0.26.0+arcforge",
+        version: "0.26.1+arcforge",
         features: &["std", "xz"],
     },
     Dependency {
@@ -280,7 +280,7 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         distribution: Distribution::Bundled,
         dependencies: &[Dependency {
             name: "arcforge-lzma-rust2",
-            version: "0.26.0+arcforge",
+            version: "0.26.1+arcforge",
             features: &["std", "xz"],
         }],
         targets: SIX_TARGETS,
@@ -385,7 +385,7 @@ pub const PROVIDERS: &[ProviderRecord] = &[
             },
             Dependency {
                 name: "arcforge-lzma-rust2",
-                version: "0.26.0+arcforge",
+                version: "0.26.1+arcforge",
                 features: &["std", "encoder", "lzip", "xz"],
             },
             Dependency {
@@ -579,7 +579,7 @@ const STREAM_DEPENDENCIES: &[Dependency] = &[
     },
     Dependency {
         name: "arcforge-lzma-rust2",
-        version: "0.26.0+arcforge",
+        version: "0.26.1+arcforge",
         features: &["std", "encoder", "lzip", "xz"],
     },
     Dependency {

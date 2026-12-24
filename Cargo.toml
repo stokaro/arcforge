@@ -85,7 +85,7 @@ ferrosys-lzfse = "0.9.0"
 lz4_flex = { version = "0.14.2", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }
 # Without "optimization", lzma-rust2 forbids unsafe code.
 # Bound XZ dictionaries by the largest block window the indexes and headers describe.
-lzma-rust2 = { package = "arcforge-lzma-rust2", path = "vendor/lzma-rust2", version = "=0.26.0", default-features = false, features = ["std", "encoder", "lzip", "xz"] }
+lzma-rust2 = { package = "arcforge-lzma-rust2", path = "vendor/lzma-rust2", version = "=0.26.1", default-features = false, features = ["std", "encoder", "lzip", "xz"] }
 ruzstd = { version = "0.9.1", default-features = false, features = ["std", "hash"] }
 # The Zstandard encoder (#380): pure Rust, no unsafe code and no dependencies,
 # with frames that depend only on the input, the level and the settings.

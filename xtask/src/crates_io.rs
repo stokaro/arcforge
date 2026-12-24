@@ -11,13 +11,16 @@
 //! each published crate, packages and verifies the crates that have none, and
 //! lists the files of the others. ArcForge's builds of other projects' crates
 //! ([`FORKS`]) are published under ArcForge's prefix; a crate that needs one
-//! waits only until crates.io has its version. Packaging and that check read
-//! the crates.io index, so the command needs network access and is not part
-//! of `cargo xtask check`. That one, and `cargo xtask layers`, run
+//! waits only until crates.io has its version. A version stays as it was
+//! published, so a fork that changed since needs a new one: the command
+//! compares its files with the published package. Packaging and those checks
+//! read crates.io, so the command needs network access and is not part of
+//! `cargo xtask check`. That one, and `cargo xtask layers`, run
 //! [`check_requirements`], which reads only the manifests.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -61,7 +64,20 @@ impl Waits {
 
 pub fn run(root: &Path) -> Result<()> {
     let metadata = crate::metadata(root, true)?;
-    let waits = waits(&metadata, root, &mut on_crates_io)?;
+    let mut changed = Vec::new();
+    for name in FORKS {
+        changed.extend(changed_fork(root, package_named(&metadata, name)?)?);
+    }
+    if !changed.is_empty() {
+        return Err(format!(
+            "crates.io keeps a version as it was published, so a changed fork needs a new version (docs/development.md#publishing-on-cratesio):\n{}",
+            changed.join("\n")
+        )
+        .into());
+    }
+    let waits = waits(&metadata, root, &mut |name, version| {
+        Ok(published_version(name, version)?.is_some())
+    })?;
     let ready: Vec<&str> = PUBLISHED
         .into_iter()
         .filter(|name| waits[*name].is_empty())
@@ -207,36 +223,145 @@ fn package_named<'a>(metadata: &'a Value, name: &str) -> Result<&'a Value> {
         .ok_or_else(|| format!("no package {name}").into())
 }
 
-/// Whether crates.io has `version` of `name`, from its sparse index. Two
-/// versions that differ only after `+` are one version there.
-fn on_crates_io(name: &str, version: &str) -> Result<bool> {
-    let url = format!("https://index.crates.io/{}", index_path(name));
+/// The version of `name` on crates.io that `version` would be, from its
+/// sparse index. Two versions that differ only after `+` are one there.
+fn published_version(name: &str, version: &str) -> Result<Option<String>> {
+    let Some(index) = download(&format!("https://index.crates.io/{}", index_path(name)))? else {
+        return Ok(None);
+    };
+    let number = |version: &str| version.split('+').next().unwrap_or_default().to_owned();
+    let wanted = number(version);
+    Ok(String::from_utf8_lossy(&index)
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter_map(|entry| entry["vers"].as_str().map(str::to_owned))
+        .find(|published| number(published) == wanted))
+}
+
+/// The bytes at `url`, or `None` where the server has nothing there.
+fn download(url: &str) -> Result<Option<Vec<u8>>> {
     let output = Command::new("curl")
         .args(["--silent", "--show-error", "--location"])
-        .args(["--write-out", "\n%{http_code}", &url])
+        .args(["--write-out", "\n%{http_code}", url])
         .output()
         .map_err(|error| format!("curl {url}: {error}"))?;
-    let text = String::from_utf8_lossy(&output.stdout);
-    let (body, status) = text.rsplit_once('\n').unwrap_or(("", &text));
-    match (output.status.success(), status.trim()) {
-        (true, "404") => Ok(false),
-        (true, "200") => {
-            let wanted = version.split('+').next().unwrap_or(version);
-            Ok(body.lines().filter(|line| !line.is_empty()).any(|line| {
-                serde_json::from_str::<Value>(line).is_ok_and(|entry| {
-                    entry["vers"]
-                        .as_str()
-                        .is_some_and(|vers| vers.split('+').next() == Some(wanted))
-                })
-            }))
-        }
+    let mut bytes = output.stdout;
+    let end = bytes.iter().rposition(|&byte| byte == b'\n').unwrap_or(0);
+    let status = String::from_utf8_lossy(&bytes[end..]).trim().to_owned();
+    bytes.truncate(end);
+    match (output.status.success(), &*status) {
+        (true, "404") => Ok(None),
+        (true, "200") => Ok(Some(bytes)),
         _ => Err(format!(
-            "reading {url} failed: HTTP {}, {}",
-            status.trim(),
+            "reading {url} failed: HTTP {status}, {}",
             String::from_utf8_lossy(&output.stderr).trim_end()
         )
         .into()),
     }
+}
+
+/// How the fork `package` differs from the one that crates.io has under its
+/// version, if it has one.
+fn changed_fork(root: &Path, package: &Value) -> Result<Option<String>> {
+    let name = package["name"].as_str().ok_or("package has no name")?;
+    let version = package["version"]
+        .as_str()
+        .ok_or("package has no version")?;
+    let Some(published) = published_version(name, version)? else {
+        return Ok(None);
+    };
+    let url = format!(
+        "https://static.crates.io/crates/{name}/{name}-{}.crate",
+        published.replace('+', "%2B")
+    );
+    let bytes = download(&url)?.ok_or_else(|| format!("{url} is missing"))?;
+    let files = crate_files(&bytes)?;
+    // A Git dependency is what its commit is.
+    if let Some(source) = package["source"].as_str() {
+        let commit = source.rsplit_once('#').map_or("", |(_, commit)| commit);
+        let built = published_commit(&files);
+        return Ok((built.as_deref() != Some(commit)).then(|| {
+            format!(
+                "  {name} {published}: published from commit {}, not {commit}",
+                built.as_deref().unwrap_or("unknown")
+            )
+        }));
+    }
+    let manifest = Path::new(
+        package["manifest_path"]
+            .as_str()
+            .ok_or("no manifest path")?,
+    );
+    let folder = manifest.parent().ok_or("the manifest has no folder")?;
+    let output = crate::cargo(root)
+        .args(["package", "--list", "--allow-dirty", "--manifest-path"])
+        .arg(manifest)
+        .output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "cargo package --list for {name} failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim_end()
+        )
+        .into());
+    }
+    let mut ours = BTreeMap::new();
+    for file in String::from_utf8_lossy(&output.stdout).lines() {
+        if !GENERATED_FILES.contains(&file) {
+            let on_disk = if file == "Cargo.toml.orig" {
+                "Cargo.toml"
+            } else {
+                file
+            };
+            ours.insert(file.to_owned(), fs::read(folder.join(on_disk))?);
+        }
+    }
+    let changed = changed_files(&files, &ours);
+    Ok((!changed.is_empty()).then(|| format!("  {name} {published}: {}", changed.join(", "))))
+}
+
+/// What Cargo writes into a package. `Cargo.toml.orig` is the crate's own
+/// manifest.
+const GENERATED_FILES: [&str; 3] = ["Cargo.toml", "Cargo.lock", ".cargo_vcs_info.json"];
+
+/// The files of a `.crate` by their path in the crate.
+fn crate_files(bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>> {
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(bytes));
+    let mut files = BTreeMap::new();
+    for entry in archive.entries()? {
+        let mut entry = entry?;
+        let path = entry.path()?.to_string_lossy().replace('\\', "/");
+        // All of them are in one folder, `name-version`.
+        if let Some((_, path)) = path.split_once('/') {
+            let mut data = Vec::new();
+            entry.read_to_end(&mut data)?;
+            files.insert(path.to_owned(), data);
+        }
+    }
+    Ok(files)
+}
+
+/// The commit that a package was made from.
+fn published_commit(files: &BTreeMap<String, Vec<u8>>) -> Option<String> {
+    let info: Value = serde_json::from_slice(files.get(".cargo_vcs_info.json")?).ok()?;
+    Some(info["git"]["sha1"].as_str()?.to_owned())
+}
+
+/// The files that only one of the two packages has or that differ, without
+/// those that Cargo writes.
+fn changed_files(
+    published: &BTreeMap<String, Vec<u8>>,
+    ours: &BTreeMap<String, Vec<u8>>,
+) -> Vec<String> {
+    let names: BTreeSet<&String> = published.keys().chain(ours.keys()).collect();
+    names
+        .into_iter()
+        .filter(|name| !GENERATED_FILES.contains(&name.as_str()))
+        .filter(|name| published.get(*name) != ours.get(*name))
+        .map(|name| match &**name {
+            "Cargo.toml.orig" => "Cargo.toml".to_owned(),
+            name => name.to_owned(),
+        })
+        .collect()
 }
 
 /// A crate's file in the crates.io index, by the index's layout.
@@ -597,6 +722,59 @@ mod tests {
                 .dependencies
                 .contains("arcforge-rars 1.0.0 (https://github.com/stokaro/rars?rev=abc)"),
             "{found:?}"
+        );
+    }
+
+    #[test]
+    fn a_fork_that_changed_since_its_publication_is_named_with_its_files() {
+        let package = |files: &[(&str, &str)]| {
+            let mut writer = tar::Builder::new(flate2::write::GzEncoder::new(
+                Vec::new(),
+                flate2::Compression::fast(),
+            ));
+            for (path, data) in files {
+                let mut header = tar::Header::new_gnu();
+                header.set_size(data.len() as u64);
+                header.set_mode(0o644);
+                writer
+                    .append_data(&mut header, format!("fork-1.0.0/{path}"), data.as_bytes())
+                    .unwrap();
+            }
+            writer.into_inner().unwrap().finish().unwrap()
+        };
+        let published = crate_files(&package(&[
+            (
+                ".cargo_vcs_info.json",
+                r#"{"git": {"sha1": "abc"}, "path_in_vcs": ""}"#,
+            ),
+            ("Cargo.lock", "generated"),
+            ("Cargo.toml", "generated"),
+            ("Cargo.toml.orig", "[package]"),
+            ("src/lib.rs", "one"),
+            ("src/old.rs", "gone"),
+        ]))
+        .unwrap();
+        assert_eq!(published_commit(&published).as_deref(), Some("abc"));
+        let ours = |files: &[(&str, &str)]| -> BTreeMap<String, Vec<u8>> {
+            files
+                .iter()
+                .map(|(name, data)| ((*name).to_owned(), data.as_bytes().to_vec()))
+                .collect()
+        };
+        let same = ours(&[
+            ("Cargo.toml.orig", "[package]"),
+            ("src/lib.rs", "one"),
+            ("src/old.rs", "gone"),
+        ]);
+        assert!(changed_files(&published, &same).is_empty());
+        let changed = ours(&[
+            ("Cargo.toml.orig", "[package] # new"),
+            ("src/lib.rs", "two"),
+            ("src/new.rs", "added"),
+        ]);
+        assert_eq!(
+            changed_files(&published, &changed),
+            ["Cargo.toml", "src/lib.rs", "src/new.rs", "src/old.rs"]
         );
     }
 

@@ -185,7 +185,7 @@ accesskit_macos, smithay-clipboard, the PDF renderer) are not reached.
 | --- | --- | --- | --- | --- | --- |
 | `arcforge-rars` 0.13.3+arcforge | Git, `arcforge` branch of stokaro/rars | rars 0.13.3 | Apache-2.0 | The fork's modifications ([inventory](reference/rars.md)) | core, CLI |
 | `arcforge-zip` 9.8.3+arcforge | `vendor/zip` | zip 9.8.2 | MIT | `deflate-miniz-oxide`, `write::miniz_oxide_level` and bounded `EntryDeflater` workers ([notices](../THIRD_PARTY_NOTICES.md#zip-writer-source)) | core, CLI |
-| `arcforge-lzma-rust2` 0.26.0+arcforge | `vendor/lzma-rust2` | lzma-rust2 0.26.0 | Apache-2.0 | `XzStream::set_dictionary_limit`, a start at a later block, and inline length decoding on ARM64 ([notices](../THIRD_PARTY_NOTICES.md#xz-decoder-source)) | core, CLI |
+| `arcforge-lzma-rust2` 0.26.1+arcforge | `vendor/lzma-rust2` | lzma-rust2 0.26.0 | Apache-2.0 | `XzStream::set_dictionary_limit`, a start at a later block, and inline length decoding on ARM64 ([notices](../THIRD_PARTY_NOTICES.md#xz-decoder-source)) | core, CLI |
 
 The workspace dependency keeps its key and names the package, so the code
 still says `rars`, `zip` and `lzma_rust2`:
@@ -215,11 +215,20 @@ A fork change made after a version is published needs a new version
 number: crates.io treats two versions that differ only after `+` as one.
 The fork then takes the next patch version with `+arcforge`, and the
 records and `RARS_VERSION` in `crates/core/src/archive/rar/mod.rs` follow.
+`cargo xtask crates-io` compares each fork with the package that crates.io
+has under its version and names the files that differ, or the commit for
+`arcforge-rars`.
 
 For ZIP creation, `arcforge-zip` 9.8.3+arcforge adds `EntryDeflater`,
 `DeflatedEntry` and `ZipWriter::write_deflated`. The upstream baseline
 remains zip 9.8.2. Publish the fork before packaging the new core and
 CLI for crates.io. The earlier 9.8.2+arcforge release lacks these APIs.
+
+`arcforge-lzma-rust2` 0.26.1+arcforge adds `XzStream::resume`,
+`set_stop_between_blocks` and `between_blocks`, which the core uses to start
+at a later block, and keeps enough history for an LZMA2 chunk when the
+dictionary is smaller than the chunk. The upstream baseline remains
+lzma-rust2 0.26.0, and the published 0.26.0+arcforge lacks these changes.
 
 ### Order and versions
 
