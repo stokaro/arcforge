@@ -3092,6 +3092,7 @@ impl ExistingTarget {
             )));
         }
         let file = file.into_std();
+        #[cfg(unix)]
         let std_metadata = file.metadata()?;
         let stamp = SourceStamp::of(&file)?;
         let identity = Handle::from_file(file)?;

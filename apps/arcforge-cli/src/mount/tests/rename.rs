@@ -97,7 +97,7 @@ fn a_running_read_holds_up_neither_a_move_nor_the_end_of_the_mount() {
 
 #[test]
 fn a_move_with_an_ambiguous_source_cannot_refresh_an_open_file() {
-    for event in ["delete", "changed", "aliased", "renamed link", "replaced"] {
+    for event in ["delete", "changed", "aliased", "replaced"] {
         let tmp = private();
         let archive = fixture(tmp.path(), CreateCompression::Deflate { level: 6 });
         let token = CancellationToken::new();
@@ -121,10 +121,6 @@ fn a_move_with_an_ambiguous_source_cannot_refresh_an_open_file() {
                 fs::hard_link(&archive, tmp.path().join("alias")).unwrap();
                 fs::rename(&archive, &later).unwrap();
             }
-            "renamed link" => {
-                fs::rename(&archive, &later).unwrap();
-                symlink(&later, &archive).unwrap();
-            }
             "replaced" => {
                 fs::copy(&archive, &later).unwrap();
                 fs::rename(&later, &archive).unwrap();
@@ -138,6 +134,30 @@ fn a_move_with_an_ambiguous_source_cannot_refresh_an_open_file() {
         );
         assert_eq!(volume.lookup(dir, "a.txt".as_ref()), Err(Errno::ESTALE));
     }
+}
+
+/// A link left at the old path leads to the file that was opened, and its data
+/// is the same. There is nothing to refresh.
+#[test]
+fn a_moved_source_with_a_link_at_its_old_path_goes_on() {
+    let tmp = private();
+    let archive = fixture(tmp.path(), CreateCompression::Deflate { level: 6 });
+    let token = CancellationToken::new();
+    let volume = Volume::open(&archive, &token).unwrap();
+    let dir = volume.lookup(INodeNo(1), "docs".as_ref()).unwrap();
+    let node = volume.lookup(dir, "a.txt".as_ref()).unwrap();
+    let file = volume.open_file(node, &token).unwrap();
+    assert_eq!(volume.read(&file, 0, 1, &token).unwrap(), b"x");
+    let later = tmp.path().join("new.zip");
+    fs::rename(&archive, &later).unwrap();
+    symlink(&later, &archive).unwrap();
+    assert_eq!(volume.read(&file, 1, 7, &token).unwrap(), b"xxxxxxx");
+    assert_eq!(volume.lookup(dir, "a.txt".as_ref()), Ok(node));
+    // The link now leads to another file.
+    fs::copy(&later, tmp.path().join("copy.zip")).unwrap();
+    fs::remove_file(&archive).unwrap();
+    symlink(tmp.path().join("copy.zip"), &archive).unwrap();
+    assert_eq!(volume.lookup(dir, "a.txt".as_ref()), Err(Errno::ESTALE));
 }
 
 #[test]

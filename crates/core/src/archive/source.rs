@@ -55,7 +55,7 @@ pub use nested::{
     LayerEntry, NestedOpenFailure, OpenRequest, SPLIT_CHOICE, SPLIT_PREFIX, Siblings,
     SourceLayerInfo, SourceLocation, open_nested, open_nested_diagnosed,
 };
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(test)]
 pub(in crate::archive) use nested::{OpenHookGuard, on_open_for_tests};
 pub(in crate::archive) use nested::{open_detected, open_host};
 pub use parts::{
