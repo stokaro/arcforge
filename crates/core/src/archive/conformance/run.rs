@@ -20,8 +20,8 @@ use crate::archive::{
     ExtractionSelection, FilenamePolicy, InputLimits, IntegrityMode, InventoryError,
     NO_STAGED_FILES, NewArchiveEncryption, Renames, SaveTarget, StreamLimits, Utf8Conversions,
     archive_properties, create_archive_encrypted, diagnose_open, entry_properties, export_entry,
-    extract_archive_with, open_archive_with_password, plan_new_archive_inputs, preview_entry,
-    save_archive, scan_entries, test_archive, write_archive_inventory,
+    extract_archive_with, message_files, open_archive_with_password, plan_new_archive_inputs,
+    preview_entry, save_archive, scan_entries, test_archive, write_archive_inventory,
 };
 
 use crate::archive::support::inputs::case_definition;
@@ -1181,6 +1181,49 @@ fn decoded_problems(
     problems
 }
 
+/// An export gives each message the file that an independent reader checked,
+/// and its report names the folder that the file was built from.
+fn mail_problems(
+    transformed: &super::manifest::Transformed,
+    snapshot: &ArchiveSnapshot,
+    scratch: &Scratch,
+) -> Vec<String> {
+    let cancel = CancellationToken::new();
+    let destination = scratch.path("messages");
+    fs::create_dir(&destination).unwrap();
+    let limits = ExtractionLimits::default();
+    let report = match message_files(snapshot, &ExtractionSelection::All, &cancel)
+        .and_then(|files| files.write_into(&destination, &limits, &cancel, &mut |_| {}))
+    {
+        Ok(report) => report,
+        Err(error) => return vec![format!("export of messages: {error}")],
+    };
+    let mut problems = Vec::new();
+    if let Some(error) = &report.error {
+        problems.push(format!("export of messages: {error}"));
+    }
+    for pair in &transformed.members {
+        let file = report.files.iter().find(|file| file.path == pair.describes);
+        let folder = snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == pair.member);
+        match (file, folder) {
+            (Some(file), Some(folder)) if file.entry_id == folder.id => {}
+            _ => problems.push(format!(
+                "{} is not reported as built from {}",
+                pair.describes, pair.member
+            )),
+        }
+        let expected = pair.sha256.as_deref().expect("a mail file has a digest");
+        match fs::read(destination.join(&pair.describes)).map(|bytes| sha256(&bytes)) {
+            Ok(digest) if digest == expected => {}
+            found => problems.push(format!("{} has SHA-256 {found:?}", pair.describes)),
+        }
+    }
+    problems
+}
+
 /// AppleDouble is checked by what it produced and where that came
 /// from, never by the member's hash: the `._` member must not be written,
 /// the item it describes must keep its own bytes, and the report must name
@@ -1197,6 +1240,9 @@ fn transformed_problems(
     }
     if transformed.kind == "resource_bitmap" {
         return bitmap_problems(transformed, snapshot, scratch);
+    }
+    if transformed.kind == "mail_message" {
+        return mail_problems(transformed, snapshot, scratch);
     }
     if transformed.kind != "apple_double_metadata" {
         return vec![format!("unknown transform {}", transformed.kind)];

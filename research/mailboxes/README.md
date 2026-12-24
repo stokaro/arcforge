@@ -76,7 +76,8 @@ hashes of the files with that list. The signed messages in `export.pst` have a
 real signature:
 
 ```sh
-python3 -I parse_eml.py --record afc ../../tests/fixtures/outlook/*.?st > ../../tests/fixtures/outlook/eml.txt
+# Without hostile.pst, whose damaged messages have no files.
+python3 -I parse_eml.py --record afc ../../tests/fixtures/outlook/[!h]*.?st > ../../tests/fixtures/outlook/eml.txt
 afc export message ../../tests/fixtures/outlook/export.pst --directory OUT
 openssl cms -verify -noverify -in "OUT/Inbox/Secured/0001 Signed.eml"
 ```

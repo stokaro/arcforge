@@ -177,8 +177,13 @@ fn edits_of_real_archives_keep_the_other_files() {
         wanted.remove(&first);
         wanted.insert("Привет.txt".into(), data.clone());
         assert_eq!(files(&saved.snapshot), wanted, "{name}");
-        // JSON has to escape this name, which a file on Windows cannot have.
-        let escaped = "Привет \"1\".txt";
+        // JSON has to escape this name. No file on Windows can have such a
+        // name, and a rename to it is refused there.
+        let escaped = if cfg!(windows) {
+            "Привет 1.txt"
+        } else {
+            "Привет \"1\".txt"
+        };
         let saved = replace(&changes_to(&saved.snapshot).rename("Привет.txt", escaped)).unwrap();
         wanted.remove("Привет.txt");
         wanted.insert(escaped.into(), data);

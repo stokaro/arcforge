@@ -90,6 +90,19 @@ pub(in crate::archive) trait MemberFormat:
         output: &mut dyn Decoded,
     ) -> Result<(), ArchiveError>;
     fn properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties;
+    /// The state for a pass whose names are read by `policy`, for a format
+    /// with files that have text in the encoding of the names.
+    fn state(&self, _policy: &FilenamePolicy) -> Self::State {
+        Self::State::default()
+    }
+    /// [`properties`](Self::properties) with their text read by `policy`.
+    fn properties_by(
+        &self,
+        entry: Option<EntryId>,
+        _policy: &FilenamePolicy,
+    ) -> ProviderMetadataProperties {
+        self.properties(entry)
+    }
     fn checks(&self) -> Vec<String>;
     /// How many entries there are. Their IDs count from 0.
     fn count(&self) -> usize;
@@ -428,6 +441,14 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
         self.format.properties(entry)
     }
 
+    fn metadata_properties_by(
+        &self,
+        entry: Option<EntryId>,
+        policy: &FilenamePolicy,
+    ) -> ProviderMetadataProperties {
+        self.format.properties_by(entry, policy)
+    }
+
     fn bytes_read_opening(&self) -> Option<u64> {
         Some(self.opened_read)
     }
@@ -588,7 +609,7 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
     fn preview_with_progress(
         &self,
         entry: EntryId,
-        _policy: &FilenamePolicy,
+        policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
         progress: &OpenProgressSink,
@@ -616,15 +637,19 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
             cancel,
             progress,
         };
-        self.format
-            .decode(entry, &mut F::State::default(), &mut reader, &mut preview)?;
+        self.format.decode(
+            entry,
+            &mut self.format.state(policy),
+            &mut reader,
+            &mut preview,
+        )?;
         self.source.check_unchanged()?;
         Ok(preview.bytes)
     }
 
     fn begin_stream<'a>(
         &'a self,
-        _policy: &'a FilenamePolicy,
+        policy: &'a FilenamePolicy,
         limits: &StreamLimits,
         cancel: &CancellationToken,
     ) -> Result<ArchiveStream<'a>, ArchiveError> {
@@ -634,7 +659,8 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
         Ok(Box::new(Members {
             session: self,
             reader: self.stream_reader(limits, cancel),
-            state: F::State::default(),
+            state: self.format.state(policy),
+            policy,
             limits: limits.clone(),
             cancel: cancel.clone(),
             deadline: limits.deadline(started),
@@ -650,6 +676,7 @@ struct Members<'a, F: MemberFormat> {
     session: &'a MemberSession<F>,
     reader: BudgetReader,
     state: F::State,
+    policy: &'a FilenamePolicy,
     limits: StreamLimits,
     cancel: CancellationToken,
     deadline: Option<Instant>,
@@ -807,7 +834,7 @@ impl<F: MemberFormat> EntryStream for Members<'_, F> {
             return false;
         }
         // What the failed decoder kept is of no use to the next file.
-        self.state = F::State::default();
+        self.state = self.session.format.state(self.policy);
         self.failure = None;
         true
     }

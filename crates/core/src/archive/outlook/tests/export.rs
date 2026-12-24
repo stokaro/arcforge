@@ -4,18 +4,20 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
-use super::damage::Patch;
+use super::damage::{Patch, lose};
 use super::*;
 use crate::archive::{
     ChosenFile, ExtractionLimits, ExtractionSelection, ExtractionStatus, MessageExportReport,
     MessageFiles, message_files,
 };
 
-const STORES: [&str; 8] = [
+const STORES: [&str; 10] = [
     "ansi-permute.pst",
     "export.pst",
+    "gaps.pst",
     "items.pst",
     "large-pages.ost",
+    "pages.pst",
     "rich.pst",
     "unicode-cyclic.pst",
     "unicode-permute.ost",
@@ -93,6 +95,8 @@ fn stored(snapshot: &ArchiveSnapshot, message: &str) -> Vec<Vec<u8>> {
                     "Headers.txt" | "Properties.txt" | "linked.doc" | "nothing.txt"
                 )
                 && (last != "Message.rtf" || rtf_only)
+                // It is next to an encrypted content, and the report says so.
+                && !name.contains("0007 Encrypted/Message.")
         })
         .map(|(entry, _)| read(snapshot, entry.id).unwrap())
         .collect()
@@ -144,6 +148,7 @@ fn another_reader_finds_every_part_with_the_bytes_of_the_store() {
             let expected = match name {
                 _ if signed || attached => 2,
                 "items.pst" if path.contains("Sent") => 1,
+                "gaps.pst" if path.contains("Header only") => 1,
                 _ => 0,
             };
             assert_eq!(made, expected, "{path} of {name}");
@@ -248,6 +253,40 @@ fn a_damaged_part_is_left_out_and_named() {
         let pictures = page.matches("Content-Type: image/png").count();
         assert_eq!(pictures, 2, "{page}");
         assert!(page.contains("filename=\"Not in this file.txt\""), "{page}");
+    }
+}
+
+/// The store has no headers for the message, so its fields are made of these.
+#[test]
+fn a_damaged_field_of_a_message_is_named_and_makes_the_export_incomplete() {
+    for (tag, kind, label, field) in [
+        (tag::SUBJECT, 0x1f, "Subject", "Subject:"),
+        (tag::SENDER_NAME, 0x1f, "Sender", "\"Sender Example\""),
+        (tag::SENDER_ADDRESS, 0x1f, "Sender", "<sender@example.com>"),
+        (tag::SENT, 0x40, "Time sent", ""),
+    ] {
+        let mut patch = Patch::of("gaps.pst");
+        let node = patch.message_at("Inbox", 7);
+        lose(&mut patch, node, tag, kind);
+        let (_folder, snapshot) = patch.open();
+        let (report, found) = exported(&snapshot, &ExtractionSelection::All);
+        assert_eq!(report.status, ExtractionStatus::Completed);
+        assert!(report.incomplete());
+        let damaged: Vec<_> = report
+            .files
+            .iter()
+            .filter(|file| !file.damaged.is_empty())
+            .collect();
+        assert_eq!(damaged.len(), 1, "{label}");
+        let reasons = &damaged[0].damaged[..];
+        assert!(
+            matches!(reasons, [one] if one.starts_with(&format!("{label}: ")) && one.contains("no item")),
+            "{reasons:?}"
+        );
+        let text = String::from_utf8_lossy(&found[&damaged[0].path]);
+        let (header, _) = text.split_once("\r\n\r\n").unwrap();
+        assert!(field.is_empty() || !header.contains(field), "{header}");
+        assert!(header.contains("reader@example.com"), "{header}");
     }
 }
 
@@ -405,6 +444,11 @@ fn cancel_leaves_no_unfinished_file() {
         .write_into(&out, &ExtractionLimits::default(), &cancel, &mut |now| {
             if now.completed_entries == 1 && now.bytes_written > before {
                 assert!(now.bytes_written < before + size);
+                // What a killed export would leave: no name of a message.
+                let there = inside(&out.join("Входящие"));
+                assert_eq!(there.len(), 2, "{there:?}");
+                assert!(there[0].starts_with(".arcforge-extract-"), "{there:?}");
+                assert_eq!(there[1], "0001 Plan.eml");
                 cancel.cancel();
             }
         })
@@ -416,6 +460,38 @@ fn cancel_leaves_no_unfinished_file() {
     assert_eq!(report.bytes_written, before);
     assert_eq!(inside(&out), ["Входящие"]);
     assert_eq!(inside(&out.join("Входящие")), ["0001 Plan.eml"]);
+}
+
+/// Another program takes the name while the message is written.
+#[test]
+fn a_name_that_is_taken_during_the_export_is_not_replaced() {
+    let snapshot = direct("export.pst");
+    let folder = Folder::new();
+    let to = folder.write("in", b"").parent().unwrap().to_owned();
+    let files = files(&snapshot, &select(&snapshot, &["Inbox/0001 Bcc"]));
+    let name = files.paths().next().unwrap().to_owned();
+    let taken = to.join(&name);
+    let report = files
+        .write_into(
+            &to,
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |now| {
+                if now.bytes_written > 0 && !taken.exists() {
+                    std::fs::write(&taken, b"theirs").unwrap();
+                }
+            },
+        )
+        .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+    assert_eq!(std::fs::read(&taken).unwrap(), b"theirs");
+    let [file] = &report.files[..] else {
+        panic!("{report:?}");
+    };
+    assert_ne!(file.path, name);
+    let written = std::fs::read(to.join(&file.path)).unwrap();
+    assert_eq!(file.bytes_written, written.len() as u64);
+    assert_eq!(inside(&to).len(), 3, "{:?}", inside(&to));
 }
 
 #[test]

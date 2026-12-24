@@ -162,7 +162,7 @@ fn a_mail_folder_goes_into_a_folder_and_activity_lists_what_is_missing() {
     for text in [
         "not the message as it was received",
         "Inbox/0004 Exchange.eml: The store has no headers for it.",
-        "Inbox/0002 Headers.eml: Headers.txt: 2 lines are no header fields",
+        "Inbox/0002 Headers.eml: Headers.txt: 1 line is no header field",
     ] {
         assert!(all.contains(text), "{text:?} in {all}");
     }

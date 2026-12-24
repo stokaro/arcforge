@@ -78,7 +78,7 @@ impl ExtractionDefaults {
             names: NameChoice::Stop,
             choices: BTreeMap::new(),
             leave_out_download_mark: false,
-            remove_unfinished: false,
+            whole_files: false,
         }
     }
 }

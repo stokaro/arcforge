@@ -4390,7 +4390,14 @@
           "sha256": "9e34efaed3deeebf050317b4684f50ecedcfdb061d23967338791104e5806d4e"
         }
       ],
-      "test": "verified"
+      "test": "verified",
+      "transformed": {
+        "kind": "mail_message",
+        "members": [
+          {"member": "Входящие/0001 Plan", "describes": "Входящие/0001 Plan.eml", "sha256": "0faf8491bf922cb0059ab2d3fa3c52eff7a5bce963449b3d26d9366555242eea"},
+          {"member": "Входящие/0002 RE_ Plan 1_2", "describes": "Входящие/0002 RE_ Plan 1_2.eml", "sha256": "ef4e6ce243767f6a4d396f02558edb9956738ab6d5edd53becda901f4ff9290b"}
+        ]
+      }
     },
     {
       "id": "pst/unicode-cyclic",
@@ -4446,7 +4453,14 @@
           "sha256": "9e34efaed3deeebf050317b4684f50ecedcfdb061d23967338791104e5806d4e"
         }
       ],
-      "test": "verified"
+      "test": "verified",
+      "transformed": {
+        "kind": "mail_message",
+        "members": [
+          {"member": "Входящие/0001 Plan", "describes": "Входящие/0001 Plan.eml", "sha256": "0faf8491bf922cb0059ab2d3fa3c52eff7a5bce963449b3d26d9366555242eea"},
+          {"member": "Входящие/0002 RE_ Plan 1_2", "describes": "Входящие/0002 RE_ Plan 1_2.eml", "sha256": "ef4e6ce243767f6a4d396f02558edb9956738ab6d5edd53becda901f4ff9290b"}
+        ]
+      }
     },
     {
       "id": "pst-ansi/permute",
@@ -4502,7 +4516,14 @@
           "sha256": "9e34efaed3deeebf050317b4684f50ecedcfdb061d23967338791104e5806d4e"
         }
       ],
-      "test": "verified"
+      "test": "verified",
+      "transformed": {
+        "kind": "mail_message",
+        "members": [
+          {"member": "Входящие/0001 Plan", "describes": "Входящие/0001 Plan.eml", "sha256": "0faf8491bf922cb0059ab2d3fa3c52eff7a5bce963449b3d26d9366555242eea"},
+          {"member": "Входящие/0002 RE_ Plan 1_2", "describes": "Входящие/0002 RE_ Plan 1_2.eml", "sha256": "ef4e6ce243767f6a4d396f02558edb9956738ab6d5edd53becda901f4ff9290b"}
+        ]
+      }
     },
     {
       "id": "ost/permute",
@@ -4545,7 +4566,14 @@
         {"id": 28, "path": "Deleted Items/0001 Old/Headers.txt", "kind": "file", "size": 328, "sha256": "73488b556877b93ee62f2270a6f45db8f055b8aae81744785f5d3e699281f04f"},
         {"id": 29, "path": "Deleted Items/0001 Old/Message.txt", "kind": "file", "size": 10, "sha256": "9e34efaed3deeebf050317b4684f50ecedcfdb061d23967338791104e5806d4e"}
       ],
-      "test": "verified"
+      "test": "verified",
+      "transformed": {
+        "kind": "mail_message",
+        "members": [
+          {"member": "Входящие/0001 Plan", "describes": "Входящие/0001 Plan.eml", "sha256": "0faf8491bf922cb0059ab2d3fa3c52eff7a5bce963449b3d26d9366555242eea"},
+          {"member": "Входящие/0002 RE_ Plan 1_2", "describes": "Входящие/0002 RE_ Plan 1_2.eml", "sha256": "ef4e6ce243767f6a4d396f02558edb9956738ab6d5edd53becda901f4ff9290b"}
+        ]
+      }
     },
     {
       "id": "ost-2013/large-pages",
@@ -4592,7 +4620,14 @@
         {"id": 32, "path": "Deleted Items/0001 Old/Headers.txt", "kind": "file", "size": 328, "sha256": "73488b556877b93ee62f2270a6f45db8f055b8aae81744785f5d3e699281f04f"},
         {"id": 33, "path": "Deleted Items/0001 Old/Message.txt", "kind": "file", "size": 10, "sha256": "9e34efaed3deeebf050317b4684f50ecedcfdb061d23967338791104e5806d4e"}
       ],
-      "test": "verified"
+      "test": "verified",
+      "transformed": {
+        "kind": "mail_message",
+        "members": [
+          {"member": "Входящие/0001 Plan", "describes": "Входящие/0001 Plan.eml", "sha256": "0faf8491bf922cb0059ab2d3fa3c52eff7a5bce963449b3d26d9366555242eea"},
+          {"member": "Входящие/0002 RE_ Plan 1_2", "describes": "Входящие/0002 RE_ Plan 1_2.eml", "sha256": "ef4e6ce243767f6a4d396f02558edb9956738ab6d5edd53becda901f4ff9290b"}
+        ]
+      }
     }
   ],
   "negative": [

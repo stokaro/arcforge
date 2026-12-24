@@ -4,18 +4,17 @@ use std::sync::Arc;
 
 use sha2::{Digest as _, Sha256};
 
+use super::charset::{Basis, Charset, Reader, Reading};
 use super::database::{Cache, Database, Layout, WORKSPACE};
 use super::rtf::{self, Origin};
-use super::store::{Attachment, Body, Content, Item, Message, Name, Store};
-use super::text::Named;
+use super::store::{Attachment, Body, Content, Doubt, Item, Message, Store, detail_name, sender};
+use super::text::Texts;
 use super::{LZFU, NAME, STORED, ZLIB};
 use crate::archive::members::{CHUNK, Costs, Decoded, MemberFormat, hex};
 use crate::archive::message_export::MessageList;
-use crate::archive::names::{FilenameEncoding, decode};
 use crate::archive::provider::BudgetReader;
 use crate::archive::source::ReadSource;
 use crate::archive::tar::part;
-use crate::archive::views::mail::{numbered, title_name};
 use crate::archive::{
     ArchiveEntry, ArchiveError, CancellationToken, EntryFacts, EntryId, ExtractionSelection,
     FilenameChoice, FilenamePolicy, FormatDetail, NameProvenance, NameResolution, NameState,
@@ -26,11 +25,34 @@ use crate::archive::{
 pub(super) const PASSWORD: &str =
     "This file has an Outlook password. Its contents are not encrypted.";
 
+/// What to say of a message whose attachments the store does not have.
+pub(super) const WITHOUT_FILES: &str = "The store says that this message has attachments, and they are not in the file. A mail program can keep only a part of a message.";
+
 /// What one pass over the store keeps from file to file.
 #[derive(Debug, Default)]
 pub(super) struct Pass {
     pub cache: Cache,
-    pub named: Named,
+    pub texts: Texts,
+    /// How the user reads the names, and the text without an encoding.
+    pub policy: FilenamePolicy,
+}
+
+impl Pass {
+    pub fn new(policy: &FilenamePolicy) -> Self {
+        Self {
+            policy: policy.clone(),
+            ..Self::default()
+        }
+    }
+}
+
+/// What to say of text that was read by a guess.
+pub(super) fn guess_note(charset: Charset, basis: Basis) -> String {
+    format!(
+        "Letters that are not ASCII are read as {}, {}.",
+        charset.name(),
+        basis.reason()
+    )
 }
 
 fn checks() -> Vec<String> {
@@ -87,7 +109,16 @@ impl Store {
             .join("/")
     }
 
+    /// How text without an encoding is read, with what the user chose.
+    pub fn reading(&self, choice: FilenameChoice) -> Reading {
+        Reading {
+            chosen: choice.encoding,
+            common: self.common,
+        }
+    }
+
     pub fn resolve(&self, item: &Item, choice: FilenameChoice) -> NameResolution {
+        let reading = self.reading(choice);
         let mut resolution = NameResolution {
             display: String::new(),
             encoding: None,
@@ -101,53 +132,30 @@ impl Store {
             if index > 0 {
                 resolution.display.push('/');
             }
-            match &item.name.raw {
-                Some(raw) if !raw.is_ascii() => {
-                    let text = self.folder_name(&item.name, raw, choice, &mut resolution);
-                    resolution.display.push_str(&text);
-                }
-                _ => resolution.display.push_str(&item.name.text),
+            let (name, how) = item.name.read(reading);
+            resolution.display.push_str(&name);
+            let Some((charset, basis)) = how else {
+                continue;
+            };
+            resolution.encoding = charset.choice();
+            if !basis.is_guess() {
+                resolution.provenance = NameProvenance::UserFallback;
+                continue;
+            }
+            resolution.provenance = NameProvenance::DetectedEncoding;
+            // The other messages of a store are no bad witness.
+            if basis != Basis::Common {
+                resolution.state = NameState::Provisional;
+            }
+            if resolution.diagnostics.is_empty() {
+                resolution.diagnostics.push(format!(
+                    "The store does not record the encoding of this name. It is read as {}, {}.",
+                    charset.name(),
+                    basis.reason()
+                ));
             }
         }
         resolution
-    }
-
-    /// The name of a folder that has no encoding: in the one that the user
-    /// chose, or in the one that the messages name.
-    fn folder_name(
-        &self,
-        name: &Name,
-        raw: &[u8],
-        choice: FilenameChoice,
-        resolution: &mut NameResolution,
-    ) -> String {
-        let chosen = choice
-            .encoding
-            .and_then(|encoding| Some((encoding, title_name(&decode(raw, encoding)?)?)));
-        match chosen {
-            Some((encoding, text)) => {
-                resolution.encoding = Some(encoding);
-                resolution.provenance = NameProvenance::UserFallback;
-                numbered(&text, name.copy)
-            }
-            None => {
-                resolution.encoding = known_encoding(self.names);
-                resolution.provenance = NameProvenance::DetectedEncoding;
-                let reason = if self.names_known {
-                    "the one that most of its messages name"
-                } else {
-                    resolution.state = NameState::Provisional;
-                    "a guess, because no message names one"
-                };
-                if resolution.diagnostics.is_empty() {
-                    resolution.diagnostics.push(format!(
-                        "The store does not record the encoding of folder names. This one is read as {}, {reason}.",
-                        self.names.name()
-                    ));
-                }
-                name.text.clone()
-            }
-        }
     }
 
     /// What changes when the store or its list does.
@@ -161,8 +169,9 @@ impl Store {
             hash.update(item.parent.unwrap_or(u32::MAX).to_le_bytes());
             hash.update(item.id.to_le_bytes());
             hash.update(item.size.unwrap_or(u64::MAX).to_le_bytes());
-            hash.update((item.name.text.len() as u64).to_le_bytes());
-            hash.update(&item.name.text);
+            hash.update((item.name.raw().len() as u64).to_le_bytes());
+            hash.update(item.name.raw());
+            hash.update(item.name.copy().to_le_bytes());
             hash.update([match item.content {
                 Content::Folder { .. } => 0,
                 Content::Message(_) => 1,
@@ -173,7 +182,7 @@ impl Store {
         format!("{:x}", hash.finalize())
     }
 
-    fn details(&self) -> Vec<FormatDetail> {
+    fn details(&self, reading: Reading) -> Vec<FormatDetail> {
         let header = &self.header;
         let kind = if header.offline {
             "Offline copy of a mailbox (OST)"
@@ -189,7 +198,8 @@ impl Store {
             FormatDetail::new("Items", self.messages.to_string()),
         ];
         if !self.name.is_empty() {
-            details.insert(0, FormatDetail::new("Name", self.name.clone()));
+            let name = self.name.read(reading).0.into_owned();
+            details.insert(0, FormatDetail::new("Name", name));
         }
         if self.password {
             details.push(FormatDetail::new("Password", PASSWORD.into()));
@@ -216,14 +226,6 @@ fn layout_name(layout: Layout) -> &'static str {
     }
 }
 
-fn known_encoding(encoding: &'static encoding_rs::Encoding) -> Option<FilenameEncoding> {
-    FilenameEncoding::ALL.iter().copied().find(|known| {
-        !matches!(known, FilenameEncoding::Cp437 | FilenameEncoding::Cp850)
-            && encoding_rs::Encoding::for_label(known.codec().canonical_name.as_bytes())
-                == Some(encoding)
-    })
-}
-
 fn time(seconds: Option<i64>) -> String {
     seconds
         .and_then(part::utc_text)
@@ -237,24 +239,32 @@ fn add(details: &mut Vec<FormatDetail>, label: &'static str, value: &str) {
     }
 }
 
-fn message_details(details: &mut Vec<FormatDetail>, message: &Message) {
-    add(details, "From", &message.from);
-    add(details, "To", &message.to);
-    add(details, "Cc", &message.cc);
-    add(details, "Subject", &message.subject);
+fn message_details(details: &mut Vec<FormatDetail>, message: &Message, reading: Reading) {
+    let [name, address] = &message.from;
+    let from = sender(&name.read(reading).0, &address.read(reading).0);
+    add(details, "From", &from);
+    add(details, "To", &message.to.read(reading).0);
+    add(details, "Cc", &message.cc.read(reading).0);
+    add(details, "Subject", message.subject.read(reading).0.trim());
     add(details, "Sent", &time(message.sent));
     add(details, "Received", &time(message.received));
-    add(details, "Item class", &message.class);
+    add(details, "Item class", &message.class.read(reading).0);
 }
 
-fn file_details(details: &mut Vec<FormatDetail>, body: Body, about: Option<&Attachment>) {
+fn file_details(
+    details: &mut Vec<FormatDetail>,
+    body: Body,
+    about: Option<&Attachment>,
+    doubt: Doubt,
+    reading: Reading,
+) {
     if let Some(about) = about {
-        add(details, "Content type", &about.media_type);
-        add(details, "Content-ID", &about.content_id);
+        add(details, "Content type", &about.media_type.read(reading).0);
+        add(details, "Content-ID", &about.content_id.read(reading).0);
     }
     match body {
         Body::Stored(_) | Body::Rtf(_) => {}
-        Body::Original(_, origin) => {
+        Body::Original { origin, .. } => {
             let contents = match origin {
                 Origin::Html => {
                     "The HTML that Outlook made the RTF of this message from. The store has it only inside the RTF."
@@ -266,11 +276,22 @@ fn file_details(details: &mut Vec<FormatDetail>, body: Body, about: Option<&Atta
             add(details, "Contents", contents);
             add(details, "Written as", "UTF-8");
         }
-        Body::Text { encoding, .. } => {
-            add(details, "Stored text", encoding.name());
+        Body::Text { .. } => {
+            add(details, "Stored text", "UTF-16LE");
             add(details, "Written as", "UTF-8");
         }
-        Body::Properties(_) => add(
+        Body::Ansi(_, page) => {
+            let (charset, basis) = reading.charset(page);
+            let stored = match (basis, doubt) {
+                (Basis::Store, _) => charset.name().into(),
+                (_, Doubt::None) => "ASCII".into(),
+                (Basis::User, _) => format!("{} (as you chose)", charset.name()),
+                _ => format!("{} (a guess)", charset.name()),
+            };
+            add(details, "Stored text", &stored);
+            add(details, "Written as", "UTF-8");
+        }
+        Body::Properties(..) => add(
             details,
             "Contents",
             "A list that ArcForge makes of the properties of the item. The store has no transport headers for it.",
@@ -329,8 +350,9 @@ impl MemberFormat for Arc<Store> {
             cache: &mut state.cache,
             reader,
         };
+        state.texts.reader = Reader::new(self.reading(state.policy.choice_for(id)));
         let mut written = 0;
-        body.write(&mut db, &mut state.named, &mut |bytes| {
+        body.write(&mut db, &mut state.texts, &mut |bytes| {
             for part in bytes.chunks(CHUNK) {
                 output.take(part)?;
             }
@@ -345,19 +367,34 @@ impl MemberFormat for Arc<Store> {
         Ok(())
     }
 
+    fn state(&self, policy: &FilenamePolicy) -> Pass {
+        Pass::new(policy)
+    }
+
     fn properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
+        self.properties_by(entry, &FilenamePolicy::default())
+    }
+
+    fn properties_by(
+        &self,
+        entry: Option<EntryId>,
+        policy: &FilenamePolicy,
+    ) -> ProviderMetadataProperties {
         let mut details = Vec::new();
+        let choice = entry.map_or(policy.archive, |id| policy.choice_for(id));
+        let reading = self.reading(choice);
         match entry.map(|id| self.item(id)) {
-            None => details = self.details(),
+            None => details = self.details(reading),
             Some(None) => {}
             Some(Some(item)) => {
                 match &item.content {
                     Content::Folder { messages } => {
                         details.push(FormatDetail::new("Items", messages.to_string()));
                     }
-                    Content::Message(message) => message_details(&mut details, message),
+                    Content::Message(message) => message_details(&mut details, message, reading),
                     Content::File(body, about) => {
-                        file_details(&mut details, *body, about.as_deref());
+                        let about = about.as_deref();
+                        file_details(&mut details, *body, about, item.doubt, reading);
                     }
                     Content::Unread { reason, .. } => add(&mut details, "Not read", reason),
                 }
@@ -383,10 +420,8 @@ impl MemberFormat for Arc<Store> {
 
     fn entry(&self, id: EntryId, policy: &FilenamePolicy) -> Option<ArchiveEntry> {
         let item = self.item(id)?;
-        let raw = match &item.name.raw {
-            Some(raw) => hex(raw),
-            None => hex(item.name.text.as_bytes()),
-        };
+        let choice = policy.choice_for(id);
+        let raw = hex(item.name.raw());
         let mut entry = derived::entry(
             id,
             String::new(),
@@ -395,7 +430,7 @@ impl MemberFormat for Arc<Store> {
             self.is_directory(id),
             0,
         );
-        entry.name = self.resolve(item, policy.choice_for(id));
+        entry.name = self.resolve(item, choice);
         entry.compressed_size = item.stored.unwrap_or(0);
         entry.container = EntryFacts {
             size: item.size,
@@ -407,8 +442,24 @@ impl MemberFormat for Arc<Store> {
             entry.modified_time.utc_seconds = Some(seconds);
             entry.modified = entry.modified_time.in_zone(&jiff::tz::TimeZone::UTC);
         }
-        if let Content::Unread { reason, .. } = &item.content {
-            entry.warnings.push(reason.clone());
+        match &item.content {
+            Content::Unread { reason, .. } => entry.warnings.push(reason.clone()),
+            Content::Message(message) if message.without_files => {
+                entry.warnings.push(WITHOUT_FILES.into());
+            }
+            _ => {}
+        }
+        for (id, problem) in &item.problems {
+            entry.warnings.push(format!(
+                "{} is not shown, because the store is damaged: {problem}.",
+                detail_name(*id)
+            ));
+        }
+        if let Some((charset, basis)) = item.guess(self.reading(choice)) {
+            entry.warnings.push(format!(
+                "The store does not record the encoding of the text here. {}",
+                guess_note(charset, basis)
+            ));
         }
         Some(entry)
     }
@@ -456,7 +507,7 @@ fn codec(item: &Item) -> Option<&'static str> {
             (Some(_), Some(_)) => Some(ZLIB),
             _ => None,
         },
-        Content::File(Body::Text { .. }, _) => Some(STORED),
+        Content::File(Body::Text { .. } | Body::Ansi(..), _) => Some(STORED),
         Content::File(Body::Rtf(rtf), _) if rtf.stream.packed => Some(LZFU),
         Content::File(Body::Rtf(_), _) => Some(STORED),
         _ => None,

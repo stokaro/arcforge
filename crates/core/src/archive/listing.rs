@@ -181,7 +181,9 @@ pub fn entry_properties(snapshot: &ArchiveSnapshot, entry: &ArchiveEntry) -> Ent
         })
         .err()
         .map(|error| error.to_string());
-    let details = snapshot.session.metadata_properties(Some(entry.id));
+    let details = snapshot
+        .session
+        .metadata_properties_by(Some(entry.id), &snapshot.policy);
     EntryProperties {
         id: entry.id,
         path: entry.name.display.clone(),
@@ -256,7 +258,9 @@ pub fn archive_properties(
         return Err(ArchiveError::EntryNotFound(*id));
     }
     let capabilities = snapshot.capabilities();
-    let details = snapshot.session.metadata_properties(None);
+    let details = snapshot
+        .session
+        .metadata_properties_by(None, &snapshot.policy);
     Ok(ArchiveProperties {
         snapshot_id: snapshot.id.clone(),
         metadata_revision: snapshot.metadata_revision.clone(),

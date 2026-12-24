@@ -112,6 +112,7 @@ mod rewrite_metadata;
 #[cfg_attr(arcforge_variant = "unpacker-free", path = "sevenz/absent.rs")]
 pub mod sevenz;
 pub mod source;
+mod source_files;
 mod split_join;
 mod stamp;
 pub mod stream;
@@ -387,6 +388,8 @@ struct Origin {
     /// copy of a split's parts under an open's default limits (#84);
     /// `opened_read` includes them.
     uncharged_read: u64,
+    /// The files that the archives this one is inside are read from.
+    outer: Option<Arc<source_files::SourceFiles>>,
 }
 
 fn check_origin(origin: Option<&Origin>) -> Result<(), ArchiveError> {
@@ -449,7 +452,16 @@ impl ArchiveSnapshot {
             _held: held.map(Arc::new),
             opened_read: None,
             uncharged_read: 0,
+            outer: None,
         });
+        self
+    }
+
+    /// Record the files of the archives that this one is inside.
+    fn with_outer(mut self, outer: Option<source_files::SourceFiles>) -> Self {
+        if let Some(origin) = &mut self.origin {
+            origin.outer = outer.map(Arc::new);
+        }
         self
     }
 

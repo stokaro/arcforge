@@ -175,15 +175,46 @@ fn messages_around_a_damaged_record_are_read() {
     let doc = opened(&dir, &bytes);
     let reason = damage(&doc, &format!("Unreadable data at {}", last - HEADER));
     assert!(reason.contains(&format!("{} bytes", HEADER + size)));
-    // The size of the file's header is only there to skip it.
-    for start in [7, u32::MAX] {
+}
+
+#[test]
+fn messages_that_the_header_of_a_base_passes_over_are_found() {
+    let dir = Folder::new();
+    let whole = opened(&dir, &base());
+    let messages = recorded();
+    let (second, last) = (messages[1].0 - HEADER, messages[5].0);
+    // Too small, inside of a message, at a later one, after the last one, at
+    // the end and beyond it.
+    let end = base().len();
+    let wrong = [
+        0,
+        7,
+        START + 100,
+        second,
+        last,
+        end - 1,
+        end,
+        end + 1,
+        u32::MAX as usize,
+    ];
+    for start in wrong {
         let mut bytes = base();
-        put(&mut bytes, 4, start);
+        put(&mut bytes, 4, start as u32);
         let doc = opened(&dir, &bytes);
-        let reason = damage(&doc, "Unreadable data at 8");
-        assert!(reason.contains(&format!("{} bytes", START - 8)), "{reason}");
+        assert_eq!(paths(&doc), paths(&whole), "{start}");
         assert_eq!(fact(&doc, "Messages").as_deref(), Some("6"));
+        let warning = format!("start at byte {start}, and there is one at byte {START}");
+        let shown = &doc.warnings;
+        assert!(shown.iter().any(|one| one.contains(&warning)), "{shown:?}");
     }
+    // A header that is larger than the usual one, without a message in it.
+    let mut bytes = base();
+    bytes.splice(START..START, [0xff; 100]);
+    put(&mut bytes, 4, START as u32 + 100);
+    let doc = opened(&dir, &bytes);
+    assert_eq!(paths(&doc), paths(&whole));
+    let none = |doc: &ArchiveSnapshot| doc.warnings.iter().all(|one| !one.contains("header"));
+    assert!(none(&doc) && none(&whole));
 }
 
 #[test]

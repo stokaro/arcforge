@@ -2267,9 +2267,9 @@ const MAIL_FEATURES: &[FeatureRecord] = &[
     ),
 ];
 
-/// The operations of the layouts of an Outlook store. Only the names of
-/// folders in the ANSI layout have no encoding, so the note on the list
-/// differs. A macro for the same reason as `stream!`.
+/// The operations of the layouts of an Outlook store. The names of folders in
+/// the ANSI layout have no encoding, so the note on the list differs. A macro
+/// for the same reason as `stream!`.
 macro_rules! outlook_operations {
     ($list:literal) => {
         &[
@@ -2284,7 +2284,7 @@ macro_rules! outlook_operations {
                 O::Metadata,
                 S::Partial,
                 OUTLOOK_PROVIDER,
-                "Sender, recipients, subject, times and class of an item, type and Content-ID of an attachment, and the layout, encoding and password of the file.",
+                "Sender, recipients, subject, times and class of an item, type and Content-ID of an attachment, and the layout, encoding and password of the file. The user can choose how text without a recorded encoding is read.",
             ),
             offered(
                 O::ReadStream,
@@ -2298,11 +2298,11 @@ macro_rules! outlook_operations {
                 OUTLOOK_PROVIDER,
                 "Write HTML and attachments as stored, RTF unpacked, text as UTF-8, and the properties of contacts, meetings and drafts as a text file. HTML or text that the store has only inside the RTF is taken out of it.",
             ),
-            not_offered(
+            offered(
                 O::TransformedExport,
-                S::Unsupported,
-                &[],
-                "A message is a folder of its parts. Saving it as one EML file is not offered yet.",
+                S::Partial,
+                OUTLOOK_PROVIDER,
+                "Build an EML file of a message from its headers, texts and attachments. It is not the message as it was received.",
             ),
             offered(
                 O::Test,

@@ -5,11 +5,9 @@
 
 use std::collections::HashMap;
 
-use encoding_rs::{CoderResult, Encoding, WINDOWS_1252};
-
+use super::charset::{Charset, Decoder};
 use super::database::{Each, Result, damaged};
 use super::store::tag;
-use crate::archive::code_page;
 
 /// Tokens that are read to find what an RTF was made from.
 const FIRST_TOKENS: usize = 10;
@@ -65,6 +63,16 @@ pub(super) fn origin(start: &[u8]) -> Option<Origin> {
     None
 }
 
+/// The code page that an RTF with this start names for its 8-bit text.
+pub(super) fn page(start: &[u8]) -> Option<Charset> {
+    const WORD: &[u8] = b"\\ansicpg";
+    let at = start.windows(WORD.len()).position(|word| word == WORD)?;
+    let number = &start[at + WORD.len()..];
+    let end = number.iter().position(|byte| !byte.is_ascii_digit())?;
+    let number = std::str::from_utf8(&number[..end]).ok()?;
+    Charset::of_page(number.parse().ok()?)
+}
+
 /// Where the text of a group goes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Destination {
@@ -114,9 +122,14 @@ pub(super) struct Original {
     around: Vec<Group>,
     /// The outermost group has ended.
     ended: bool,
-    /// The encoding of the document, and those of its fonts.
-    ansi: &'static Encoding,
-    fonts: HashMap<i32, &'static Encoding>,
+    /// The encoding of the document, whether the document names it, and the
+    /// encodings of its fonts.
+    ansi: Charset,
+    named: bool,
+    /// Whether a byte that is not ASCII was read in an encoding that the
+    /// document does not name.
+    guessed: bool,
+    fonts: HashMap<i32, Charset>,
     first_font: Option<i32>,
     /// The font that the font table describes.
     described: i32,
@@ -126,13 +139,13 @@ pub(super) struct Original {
     high: Option<u32>,
     /// Bytes in the encoding `with`, which can end inside a character.
     run: Vec<u8>,
-    with: Option<encoding_rs::Decoder>,
+    with: Option<(Charset, Decoder)>,
     text: String,
 }
 
 /// The encoding of `\fcharset`.
-fn of_charset(charset: i64) -> Option<&'static Encoding> {
-    code_page::encoding(match charset {
+fn of_charset(charset: i64) -> Option<Charset> {
+    Charset::of_page(match charset {
         0 => 1252,
         77 => 10000,
         128 => 932,
@@ -195,7 +208,9 @@ fn is_hidden_group(word: &[u8]) -> bool {
 }
 
 impl Original {
-    pub fn new(origin: Origin) -> Self {
+    /// `ansi` is the encoding of 8-bit text when the RTF names none that such
+    /// text can have.
+    pub fn new(origin: Origin, ansi: Charset) -> Self {
         Self {
             origin,
             lexer: Lexer::Text,
@@ -211,7 +226,9 @@ impl Original {
             },
             around: Vec::new(),
             ended: false,
-            ansi: WINDOWS_1252,
+            ansi,
+            named: false,
+            guessed: false,
             fonts: HashMap::new(),
             first_font: None,
             described: 0,
@@ -237,13 +254,15 @@ impl Original {
         Ok(())
     }
 
-    pub fn finish(mut self, each: Each<'_>) -> Result<()> {
+    /// Says whether some text was read in the encoding of [`new`](Self::new).
+    pub fn finish(mut self, each: Each<'_>) -> Result<bool> {
         if matches!(self.lexer, Lexer::Word | Lexer::Number) {
             self.control();
         }
         self.end_run();
         self.lone_half();
-        self.write(each)
+        self.write(each)?;
+        Ok(self.guessed)
     }
 
     fn write(&mut self, each: Each<'_>) -> Result<()> {
@@ -375,17 +394,15 @@ impl Original {
         if self.is_skipped() || !self.is_shown() {
             return;
         }
-        let encoding = match (self.group.destination, self.group.font) {
-            (Destination::Body, Some(font)) => *self.fonts.get(&font).unwrap_or(&self.ansi),
-            _ => self.ansi,
+        let font = match (self.group.destination, self.group.font) {
+            (Destination::Body, Some(font)) => self.fonts.get(&font).copied(),
+            _ => None,
         };
-        if self
-            .with
-            .as_ref()
-            .is_none_or(|with| with.encoding() != encoding)
-        {
+        self.guessed |= !byte.is_ascii() && font.is_none() && !self.named;
+        let charset = font.unwrap_or(self.ansi);
+        if self.with.as_ref().is_none_or(|with| with.0 != charset) {
             self.end_run();
-            self.with = Some(encoding.new_decoder_without_bom_handling());
+            self.with = Some((charset, charset.decoder()));
         }
         self.lone_half();
         self.run.push(byte);
@@ -412,16 +429,10 @@ impl Original {
     }
 
     fn decode(&mut self, last: bool) {
-        let Some(with) = &mut self.with else { return };
-        let mut rest = self.run.as_slice();
-        loop {
-            self.text.reserve(rest.len().max(16) * 3);
-            let (result, read, _) = with.decode_to_string(rest, &mut self.text, last);
-            rest = &rest[read..];
-            if result == CoderResult::InputEmpty {
-                break;
-            }
-        }
+        let Some((_, with)) = &mut self.with else {
+            return;
+        };
+        with.feed(&self.run, last, &mut self.text);
         self.run.clear();
     }
 
@@ -502,8 +513,9 @@ impl Original {
             word if is_hidden_group(word) => group.destination = Destination::Nowhere,
             b"ansicpg" => {
                 let page = number.and_then(|number| u32::try_from(number).ok());
-                if let Some(encoding) = page.and_then(code_page::encoding) {
-                    self.ansi = encoding;
+                if let Some(charset) = page.and_then(Charset::of_page) {
+                    self.ansi = charset;
+                    self.named = true;
                 }
             }
             b"deff" => self.first_font = small,
@@ -513,16 +525,16 @@ impl Original {
             }
             b"f" => group.font = small,
             b"fcharset" | b"cpg" if group.destination == Destination::Fonts => {
-                let encoding = match word {
+                let charset = match word {
                     b"cpg" => number
                         .and_then(|number| u32::try_from(number).ok())
-                        .and_then(code_page::encoding),
+                        .and_then(Charset::of_page),
                     _ => number.and_then(of_charset),
                 };
-                if let Some(encoding) = encoding
+                if let Some(charset) = charset
                     && self.fonts.len() < MAX_FONTS
                 {
-                    self.fonts.insert(self.described, encoding);
+                    self.fonts.insert(self.described, charset);
                 }
             }
             b"uc" => group.fallback = number.and_then(|n| u32::try_from(n).ok()).unwrap_or(1),

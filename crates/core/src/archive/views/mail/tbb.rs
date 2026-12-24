@@ -116,10 +116,17 @@ enum Found {
     Lost(Span),
 }
 
-/// The place of the next record from `at` on.
-fn next_record(ix: &mut Index<'_>, mut at: u64, end: u64) -> Result<Option<u64>, ArchiveError> {
-    while end - at >= HEADER {
-        let len = STEP.min(end - at);
+/// The place of the next record from `at` on that starts before `until`.
+fn next_record(
+    ix: &mut Index<'_>,
+    mut at: u64,
+    until: u64,
+    end: u64,
+) -> Result<Option<u64>, ArchiveError> {
+    let until = until.min(end.saturating_sub(HEADER - 1));
+    while at < until {
+        // The word of the last record can end after `until`.
+        let len = STEP.min(until - at + RECORD.len() as u64 - 1);
         let mut places = Vec::new();
         ix.visit_payload(Span { at, len }, |bytes| {
             let words = bytes.windows(RECORD.len()).enumerate();
@@ -133,7 +140,7 @@ fn next_record(ix: &mut Index<'_>, mut at: u64, end: u64) -> Result<Option<u64>,
                 return Ok(Some(place));
             }
         }
-        at += len - (RECORD.len() as u64 - 1).min(len - 1);
+        at += len - (RECORD.len() as u64 - 1);
     }
     Ok(None)
 }
@@ -142,12 +149,23 @@ fn find(ix: &mut Index<'_>, whole: Span) -> Result<Vec<Found>, ArchiveError> {
     let end = whole.end();
     let start = le32(&ix.read(whole.part(0, 8)?)?, 4);
     let mut found = Vec::new();
-    // The size of the header is only there to skip it.
-    let mut at = if (8..=end).contains(&start) { start } else { 8 };
+    // The size of the header is only there to skip it. When it is wrong, the
+    // messages before the place that it names would not be missed.
+    let sound = (8..=end).contains(&start);
+    let mut at = match next_record(ix, 8, if sound { start } else { end }, end)? {
+        Some(first) => {
+            ix.warnings.push(format!(
+                "The header of the base is damaged: it says that the messages start at byte {start}, and there is one at byte {first}. They are read from there."
+            ));
+            first
+        }
+        None if sound => start,
+        None => 8,
+    };
     while at < end {
         ix.check_count(found.len() as u64)?;
         let Some(record) = Record::at(ix, at, end)? else {
-            let next = next_record(ix, at + 1, end)?.unwrap_or(end);
+            let next = next_record(ix, at + 1, end, end)?.unwrap_or(end);
             found.push(Found::Lost(Span { at, len: next - at }));
             at = next;
             continue;
@@ -158,7 +176,7 @@ fn find(ix: &mut Index<'_>, whole: Span) -> Result<Vec<Found>, ArchiveError> {
         let next = body + len;
         if next != end && (next > end || Record::at(ix, next, end)?.is_none()) {
             // Either the size is wrong, or what follows is damaged.
-            let place = next_record(ix, body, end)?.unwrap_or(end);
+            let place = next_record(ix, body, end, end)?.unwrap_or(end);
             if place < next {
                 len = place - body;
             } else {

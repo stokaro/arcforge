@@ -27,7 +27,7 @@ use crate::archive::{
 };
 use header::{Headers, parameters};
 use mime::{Content, End, Entity, Parser, Stop, media_type, transfer_name};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 pub(in crate::archive) const PROVIDER: &str = "mail-rs";
@@ -224,7 +224,7 @@ impl ArchiveProvider for MailProvider {
             .ok_or_else(|| bad("not a message, mailbox or TNEF stream"))?;
         let mut layout = Layout {
             ix: &mut ix,
-            used: HashSet::new(),
+            names: Names::default(),
             mht: format == MHT,
         };
         match format {
@@ -237,11 +237,10 @@ impl ArchiveProvider for MailProvider {
     }
 }
 
-/// Where entries go: the index, and the paths taken so far, in lower case
-/// so that names differing only in case get numbers too.
+/// Where entries go: the index, and the paths taken so far.
 pub(super) struct Layout<'p, 'a> {
     pub ix: &'p mut Index<'a>,
-    used: HashSet<String>,
+    names: Names,
     mht: bool,
 }
 
@@ -249,28 +248,70 @@ impl Layout<'_, '_> {
     /// A path in `folder` for `name` that no other entry has, numbered
     /// `name (2).ext` and on as the Finder and mail apps number copies.
     pub fn unique(&mut self, folder: &str, name: &str) -> String {
-        let path = |name: &str| {
-            if folder.is_empty() {
-                name.to_owned()
-            } else {
-                format!("{folder}/{name}")
-            }
+        let folder = if folder.is_empty() {
+            String::new()
+        } else {
+            format!("{folder}/")
         };
-        let (name, _) = unique(name, |name| self.used.insert(path(name).to_lowercase()));
-        path(&name)
+        let (name, _) = self.names.take(&folder, name);
+        folder + &name
     }
 }
 
-/// `name`, or the first `name (2).ext` and on that `free` takes, and its
-/// number.
-pub(in crate::archive) fn unique(name: &str, mut free: impl FnMut(&str) -> bool) -> (String, u32) {
-    let mut copy = 1;
-    loop {
-        let candidate = numbered(name, copy);
-        if free(&candidate) {
-            return (candidate, copy);
+/// The paths that are taken, in lower case, so that names that differ only in
+/// case get numbers too.
+#[derive(Debug, Default)]
+pub(in crate::archive) struct Names {
+    taken: HashSet<String>,
+    /// Where to look for the next free number of a path that is taken. A
+    /// message can have tens of thousands of files with one name.
+    next: HashMap<String, u32>,
+}
+
+impl Names {
+    /// Take `path`, or the first `path (2)` and on that is free and has a
+    /// free `.eml` next to it.
+    fn take_folder(&mut self, path: &str) -> String {
+        // The slash keeps this apart from the count of a file with the name.
+        let next = self.next.entry(path.to_lowercase() + "/").or_insert(1);
+        loop {
+            let copy = *next;
+            *next += 1;
+            let folder = match copy {
+                1 => path.to_owned(),
+                copy => format!("{path} ({copy})"),
+            };
+            let key = folder.to_lowercase();
+            if !self.taken.contains(&format!("{key}.eml")) && self.taken.insert(key) {
+                return folder;
+            }
         }
-        copy += 1;
+    }
+
+    /// Take `path`, whether it is free or not.
+    pub fn reserve(&mut self, path: &str) {
+        self.taken.insert(path.to_lowercase());
+    }
+
+    /// Take `name`, or the first `name (2).ext` and on that is free, in
+    /// `folder`, which is empty or ends with a slash. Gives the name and its
+    /// number.
+    pub fn take(&mut self, folder: &str, name: &str) -> (String, u32) {
+        let path = |name: &str| format!("{folder}{name}").to_lowercase();
+        let first = path(name);
+        if !self.taken.contains(&first) {
+            self.taken.insert(first);
+            return (name.to_owned(), 1);
+        }
+        let next = self.next.entry(first).or_insert(2);
+        loop {
+            let copy = *next;
+            *next += 1;
+            let candidate = numbered(name, copy);
+            if self.taken.insert(path(&candidate)) {
+                return (candidate, copy);
+            }
+        }
     }
 }
 
@@ -722,25 +763,12 @@ impl Layout<'_, '_> {
     /// A folder in `parent` named `stem` that no entry takes, with
     /// `stem.eml` beside it free too.
     fn folder_for(&mut self, parent: &str, stem: &str) -> String {
-        let mut copy = 1;
-        loop {
-            let name = if copy == 1 {
-                stem.to_owned()
-            } else {
-                format!("{stem} ({copy})")
-            };
-            let folder = if parent.is_empty() {
-                name.clone()
-            } else {
-                format!("{parent}/{name}")
-            };
-            let file = format!("{folder}.eml").to_lowercase();
-            if !self.used.contains(&folder.to_lowercase()) && !self.used.contains(&file) {
-                self.used.insert(folder.to_lowercase());
-                return folder;
-            }
-            copy += 1;
-        }
+        let path = if parent.is_empty() {
+            stem.to_owned()
+        } else {
+            format!("{parent}/{stem}")
+        };
+        self.names.take_folder(&path)
     }
 }
 
@@ -828,4 +856,28 @@ fn mailbox(layout: &mut Layout<'_, '_>, whole: Span) -> Result<(), ArchiveError>
         layout.listed(&stem, span, Some(entity), details, &[], None)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn many_equal_names_get_the_next_number_and_not_a_search_for_it() {
+        let mut names = Names::default();
+        // Someone's file has the name that a number would make.
+        assert_eq!(names.take("a/", "File (3).txt").1, 1);
+        assert_eq!(names.take("a/", "file.txt"), ("file.txt".into(), 1));
+        assert_eq!(names.take("a/", "File.txt"), ("File (2).txt".into(), 2));
+        assert_eq!(names.take("a/", "FILE.txt"), ("FILE (4).txt".into(), 4));
+        assert_eq!(names.take("b/", "File.txt").1, 1);
+        // Counting from 2 for each of them would take hours.
+        for number in 5..300_000 {
+            assert_eq!(names.take("a/", "file.txt").1, number);
+        }
+        // A message and its folder have one number.
+        names.reserve("c/Mail (2).eml");
+        assert_eq!(names.take_folder("c/Mail"), "c/Mail");
+        assert_eq!(names.take_folder("c/mail"), "c/mail (3)");
+    }
 }

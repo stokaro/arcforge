@@ -116,6 +116,7 @@ impl ArchiveSnapshot {
                     _held: None,
                     opened_read: None,
                     uncharged_read: 0,
+                    outer: None,
                 }
             }
         };

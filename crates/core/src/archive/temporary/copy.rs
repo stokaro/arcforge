@@ -17,6 +17,7 @@ use crate::archive::destination::DestinationParent;
 use crate::archive::extraction::plan_with_apple_double;
 use crate::archive::folder::{ReplacementFolder, has_files_only, not_granted};
 use crate::archive::provider::{CarriedMark, copy_download_mark};
+use crate::archive::source_files::SourceFiles;
 use crate::archive::{
     AppleDoubleChoice, ArchiveCapability, ArchiveError, ArchiveSnapshot, CancellationToken,
     DecoderMemory, DownloadMark, DownloadMarkOutcome, EntryId, EntryKind, ExtractionLimits,
@@ -265,6 +266,8 @@ struct Details {
     relative: PathBuf,
     path: PathBuf,
     source: PathBuf,
+    /// The files that the archive is read from.
+    source_files: SourceFiles,
     can_replace: bool,
     record: CopyRecord,
     download_mark: Option<DownloadMark>,
@@ -434,6 +437,7 @@ impl Session {
                                         path: self.path().join(&directory).join(&relative),
                                         relative,
                                         source: snapshot.path().to_path_buf(),
+                                        source_files: SourceFiles::of(snapshot),
                                         can_replace: snapshot
                                             .require(ArchiveCapability::AddFiles)
                                             .is_ok(),
@@ -957,9 +961,16 @@ impl TemporaryCopy {
     }
 
     /// Move the copy to `destination`, which the user chose in the save
-    /// panel, replacing a file there. Across volumes the file is copied
-    /// next to the destination, flushed and renamed into place. Blocking.
+    /// panel, replacing a file there, but none that the archive is read
+    /// from. Across volumes the file is copied next to the destination,
+    /// flushed and renamed into place. Blocking.
     pub fn keep_at(mut self, destination: &Path) -> Result<PathBuf, Unkept> {
+        if let Err(error) = self.details.source_files.refuse_path(destination) {
+            return Err(Unkept {
+                reason: RemoveFailure::Failed(error.to_string()),
+                copy: self,
+            });
+        }
         let moved = CarriedMark::at(&self.details.path).and_then(|mark| {
             match std::fs::rename(&self.details.path, destination) {
                 Err(error) if private::cross_device(&error) => {

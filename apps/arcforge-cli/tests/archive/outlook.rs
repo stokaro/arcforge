@@ -216,6 +216,43 @@ fn an_export_from_a_damaged_store_says_what_is_missing() {
     assert!(text.ends_with(last), "{text}");
 }
 
+/// The store has 8-bit text without its code page.
+#[test]
+fn text_without_an_encoding_is_named_as_a_guess_and_can_be_chosen() {
+    let fixture = Fixture::new();
+    let store = sample("pages.pst");
+    let shown = |output: Output| String::from_utf8_lossy(&output.stdout).into_owned();
+    let list = shown(cli("list", &store, &[]));
+    assert!(list.contains("\tProvisional\tInbox/0001 Ïëàí\n"), "{list}");
+    let encoding = ["--filename-encoding", "windows-1251"];
+    let list = shown(cli("list", &store, &encoding));
+    assert!(list.contains("\tResolved\tInbox/0001 План\n"), "{list}");
+
+    let export = |folder: &str, more: &[&str]| {
+        let out = fixture.0.join(folder);
+        fs::create_dir(&out).unwrap();
+        let to = ["--directory", out.to_str().unwrap()];
+        let output = cli("export message", &store, &[&to[..], more].concat());
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        shown(output)
+    };
+    let note = "\n  Message.txt: the store does not record the encoding. Letters that are not ASCII are read as windows-1252, a guess, because no message names one.\n";
+    let text = export("guessed", &[]);
+    assert!(text.contains(note), "{text}");
+    let text = export("chosen", &encoding);
+    assert!(!text.contains("a guess"), "{text}");
+    let mail = fs::read_to_string(fixture.0.join("chosen/Inbox/0001 План.eml")).unwrap();
+    // "Привет." and a line end, as UTF-8 in base64.
+    assert!(mail.contains("\r\n0J/RgNC40LLQtdGCLg0K\r\n"), "{mail}");
+
+    let out = fixture.0.join("files");
+    let to = ["-o", out.to_str().unwrap()];
+    let output = cli("extract", &store, &[&to[..], &encoding].concat());
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let text = fs::read_to_string(out.join("Inbox/0001 План/Message.txt")).unwrap();
+    assert_eq!(text, "Привет.\r\n");
+}
+
 fn extracted(fixture: &Fixture, name: &str) -> Vec<u8> {
     let out = fixture.0.join("whole");
     let output = cli(

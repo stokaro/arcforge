@@ -105,7 +105,7 @@ impl Job {
             choices: BTreeMap::new(),
             apple_double: AppleDoubleChoice::default(),
             leave_out_download_mark: false,
-            remove_unfinished: false,
+            whole_files: false,
         };
         let result = extract_archive_with(
             snapshot,

@@ -74,14 +74,13 @@ file export.pst c327b5da4b2783f991dc8dc3fc5dc0cc8dd86dbc7d6bd5c78c3367efb3c37751
   X-ArcForge-Note: Rebuilt from an Outlook file. This is not the message as it was received.
   fields 11
   text/plain base64 charset=utf-8 22 e42b1ce0eb67517037d68fa1700e984eefa020d4037f022d97ed38c8ef540f2e
-file export.pst 7d5f7a0ed94b008161ffd622ac3a7368d7874ade9bade0eeb3fe84b93f9d5172 Inbox/0002 Headers.eml
+file export.pst f16e345d533bd95f00c9e75ada14bf32d24a12b49f39538bb0a8535e63f92319 Inbox/0002 Headers.eml
   From: Отправитель <sender@example.com>
   To: Reader Example <reader@example.com>
   Subject: Headers
   Date: Wed, 17 Jan 2024 21:20:00 +0000
   X-ArcForge-Note: Rebuilt from an Outlook file. This is not the message as it was received.
-  X-Last: yes
-  fields 11
+  fields 10
   text/plain base64 charset=utf-8 7 19fbdea9c52834153c3796f0e7d717985ed584b4b1780c1c196b7b6558fead7e
 file export.pst 304d5deb43efbb20548a980bc02f158540bb13ab51840a96df22a54eea68ffa6 Inbox/0003 Page.eml
   From: Sender Example <sender@example.com>
@@ -117,7 +116,7 @@ file export.pst 02dbe3ad24637869438900d6b600329b07c2464c7c1494a8d7471a018d2d6f97
   X-ArcForge-Note: Rebuilt from an Outlook file. This is not the message as it was received.
   fields 8
   text/plain base64 charset=utf-8 21 4b59dd37eda98a3884b1a97e79bb65b1697268b123cb8f3833b12e3fca2ccfdf
-file export.pst eed4320f747f0c7c243a83807f8293cc9303ce3d02fc1c5a61478cbee15356b1 Inbox/0006 Attached.eml
+file export.pst 16df259962ef1499d33736249aaaeae0faca98bcbab654fe5dc1a1c218fd9ffc Inbox/0006 Attached.eml
   From: Sender Example <sender@example.com>
   To: Reader Example <reader@example.com>
   Subject: Attached
@@ -129,12 +128,10 @@ file export.pst eed4320f747f0c7c243a83807f8293cc9303ce3d02fc1c5a61478cbee15356b1
     text/plain base64 charset=utf-8 19 d45976b62740654cc34939e65d76f4c643ec83c15b8c95541e693a9b6f3e4458
     message/rfc822 8bit name=Headers.eml
       From: Отправитель <sender@example.com>
-      To: Reader Example <reader@example.com>
       Subject: Headers
       Date: Wed, 17 Jan 2024 21:20:00 +0000
       X-ArcForge-Note: Rebuilt from an Outlook file. This is not the message as it was received.
-      X-Last: yes
-      fields 10
+      fields 8
       multipart/mixed -
         text/plain base64 charset=utf-8 7 19fbdea9c52834153c3796f0e7d717985ed584b4b1780c1c196b7b6558fead7e
         message/rfc822 7bit name=Old.eml
@@ -199,6 +196,94 @@ file export.pst 5c7af400acea52d3363cbaa6c3a8e422b087e55815f84a90b7b5ebd345cef365
   multipart/mixed -
     application/pkcs7-mime base64 name=smime.p7m 351 6d428e74ed3a21f361799a67dc57ce9cbff618245785b76482b6de1b73135dad
     application/octet-stream base64 name=say "hi"  X-Injected: yes 6 f38da2deb7165e823597ceeb736c5d1b38b38297714c3b42929ee451ff371c2b
+file gaps.pst dd5003c243aa30b5b55fd647ff1dc1f093b33473d65f2757bce1e7f4ca28be4f Inbox/0001 Empty text.eml
+  From: Sender Example <sender@example.com>
+  To: Reader Example <reader@example.com>
+  Subject: Empty text
+  Date: Wed, 17 Jan 2024 08:00:00 +0000
+  Message-ID: <plan-1@example.com>
+  X-ArcForge-Note: Rebuilt from an Outlook file. This is not the message as it was received.
+  fields 10
+  text/plain base64 charset=utf-8 11 31840bcc3d53ae7de578cfa04bed8340943d825fbb26cb7bff0468c3c56ac2f4
+file gaps.pst 463ef0f155f78de2fd34bf0e8bc24de445b53f3a98b092f9a85b8043b6679760 Inbox/0002 Zero text.eml
+  From: Sender Example <sender@example.com>
+  To: Reader Example <reader@example.com>
+  Subject: Zero text
+  Date: Wed, 17 Jan 2024 08:00:00 +0000
+  Message-ID: <plan-1@example.com>
+  X-ArcForge-Note: Rebuilt from an Outlook file. This is not the message as it was received.
+  fields 10
+  text/plain base64 charset=utf-8 11 31840bcc3d53ae7de578cfa04bed8340943d825fbb26cb7bff0468c3c56ac2f4
+file gaps.pst 935382b1c04b7eaffd0b18f5b3a3af28992f8bf50d0050c45b415411da9d30c6 Inbox/0003 Empty page.eml
+  From: Sender Example <sender@example.com>
+  To: Reader Example <reader@example.com>
+  Subject: Empty page
+  Date: Wed, 17 Jan 2024 08:00:00 +0000
+  Message-ID: <plan-1@example.com>
+  X-ArcForge-Note: Rebuilt from an Outlook file. This is not the message as it was received.
+  fields 10
+  text/html base64 charset=utf-8 18 f8f6e203df30da2ec3f16aec5d5c6d7e76b7dc120e36bf75488d7fb5a6a42575
+file gaps.pst d9435f3ae1b2d133c25b4de2e7618882af76b287b61b273c407c988f256323e5 Inbox/0004 Own RTF.eml
+  From: Sender Example <sender@example.com>
+  To: Reader Example <reader@example.com>
+  Subject: Own RTF
+  Date: Wed, 17 Jan 2024 08:00:00 +0000
+  Message-ID: <plan-1@example.com>
+  X-ArcForge-Note: Rebuilt from an Outlook file. This is not the message as it was received.
+  fields 11
+  application/rtf base64 name=Message.rtf 89 882d5f92f66bcc076bff375dcdb236a5d20c8e643be185639211e3ba7b07c3f6
+file gaps.pst 6b6764165cda8816dec0a663e76c592ddf87ea02d38aea6b186bd13fbbf6b715 Inbox/0005 Header only.eml
+  From: Sender Example <sender@example.com>
+  To: Reader Example <reader@example.com>
+  Subject: Header only
+  Date: Wed, 17 Jan 2024 08:00:00 +0000
+  Message-ID: <plan-1@example.com>
+  X-ArcForge-Note: Rebuilt from an Outlook file. This is not the message as it was received.
+  fields 11
+  text/plain base64 name=Not in this file.txt charset=utf-8 211 13ce9bc27ced4f5e1703f886bc33dcbe8f743d42cd1049ca4a8e119d3f61aaad
+file gaps.pst 3f8caff9126ace14b7d299bc81a787dba199dc8b9bee3dab3458402c1d0c78f7 Inbox/0006 Wide page.eml
+  From: Sender Example <sender@example.com>
+  To: Reader Example <reader@example.com>
+  Subject: Wide page
+  Date: Wed, 17 Jan 2024 08:00:00 +0000
+  Message-ID: <plan-1@example.com>
+  X-ArcForge-Note: Rebuilt from an Outlook file. This is not the message as it was received.
+  fields 10
+  text/html base64 charset=utf-8 18 601b57bebc3987a717475ac3d1c4d2bd9b0d0fce3cf65fd891b500a18d2b4f86
+file gaps.pst 4a5d00786d0d8f8fac79bc4a721d174f498ed67eaff636251a594b3ccbe4ac55 Inbox/0007 Encrypted.eml
+  From: Sender Example <sender@example.com>
+  To: Reader Example <reader@example.com>
+  Subject: Encrypted
+  Date: Wed, 17 Jan 2024 08:00:00 +0000
+  Message-ID: <plan-1@example.com>
+  X-ArcForge-Note: Rebuilt from an Outlook file. This is not the message as it was received.
+  fields 11
+  application/pkcs7-mime base64 name=smime.p7m 351 6d428e74ed3a21f361799a67dc57ce9cbff618245785b76482b6de1b73135dad
+file gaps.pst ba0c69c29ec18831fbc24d02fea7c0d15748b4967e03953b1dc05d30ce8144a3 Inbox/0008 Organizer.eml
+  From: Sender Example <sender@example.com>
+  To: Reader Example <reader@example.com>
+  Subject: Organizer
+  Date: Wed, 17 Jan 2024 21:20:00 +0000
+  X-ArcForge-Note: Rebuilt from an Outlook file. This is not the message as it was received.
+  fields 8
+  text/plain base64 charset=utf-8 7 19fbdea9c52834153c3796f0e7d717985ed584b4b1780c1c196b7b6558fead7e
+file gaps.pst f80a3e844059f50b0edecc6dc2f3556ca6e01050f3dbb68a75552443ed0593a1 Inbox/0009 No sender.eml
+  From: Organizer:;
+  To: Reader Example <reader@example.com>
+  Subject: No sender
+  Date: Wed, 17 Jan 2024 21:20:00 +0000
+  X-ArcForge-Note: Rebuilt from an Outlook file. This is not the message as it was received.
+  fields 8
+  text/plain base64 charset=utf-8 7 19fbdea9c52834153c3796f0e7d717985ed584b4b1780c1c196b7b6558fead7e
+file gaps.pst 661f671c24a436b0d890609d4f153071e878ed467cb8a212c00d686e00c05231 Inbox/0010 Two headers.eml
+  From: Sender Example <sender@example.com>
+  To: Reader Example <reader@example.com>
+  Subject: Two headers
+  Date: Wed, 17 Jan 2024 21:20:00 +0000
+  Message-ID: <outer@example.com>
+  X-ArcForge-Note: Rebuilt from an Outlook file. This is not the message as it was received.
+  fields 9
+  text/plain base64 charset=utf-8 7 19fbdea9c52834153c3796f0e7d717985ed584b4b1780c1c196b7b6558fead7e
 file items.pst 054f4300068b422e9a8f95dc338bb0797d950f2262b1298f6e07f11444db8bc3 Calendar/0001 Review.eml
   From: Sender Example <sender@example.com>
   To: Reader Example <reader@example.com>
@@ -300,6 +385,48 @@ file large-pages.ost 1fad45b36fd50d4929fab8eb15a5d3a5b159c5ea15c0683bce41b44d34e
       multipart/mixed -
         text/plain base64 charset=utf-8 19 32bc7bbca6dcd15226e05e915b7af6b1d07cf049b50179f13bc3a0c83a40d9ba
         application/octet-stream base64 name=inner.txt 18 f60f103f8458532962133607bb27a059cdb0d2c8190805d201cc7e8fdc582fbe
+file pages.pst 4cb9ece36c3589bd9ffd402f6799b15047f2be2f814102819ed94b126af9779f Inbox/0001 Ïëàí.eml
+  From: Sender Example <sender@example.com>
+  To: Èâàí <ivan@example.com>
+  Subject: Ïëàí
+  Date: Wed, 17 Jan 2024 21:20:00 +0000
+  X-ArcForge-Note: Rebuilt from an Outlook file. This is not the message as it was received.
+  fields 7
+  multipart/mixed -
+    text/plain base64 charset=utf-8 15 2dc4476fd75968fb98bde0f5307969737f1d00f937c7b6fd5ba7df7da196d924
+    application/octet-stream base64 name=äàííûå.txt 6 dfa40b427fe0a9437c7e7e1f9c0f740dbc4f1b18fffdde9d1e7309290026f1fc
+    message/rfc822 7bit name=Âíóòðè.eml
+      From: Sender Example <sender@example.com>
+      To: Èâàí <ivan@example.com>
+      Subject: Âíóòðè
+      Date: Wed, 17 Jan 2024 21:20:00 +0000
+      X-ArcForge-Note: Rebuilt from an Outlook file. This is not the message as it was received.
+      fields 8
+      text/plain base64 charset=utf-8 9 7d6815d594202ccd669d51fc30d1d778378abf7f89d0270db04feced4274866b
+file pages.pst 85dd6d7ee4afd3cce7c1a3a0c29668bd8d0a3546c704aff568fbb9f5aa387daa Inbox/0002 План.eml
+  From: Sender Example <sender@example.com>
+  To: Иван <ivan@example.com>
+  Subject: План
+  Date: Wed, 17 Jan 2024 21:20:00 +0000
+  X-ArcForge-Note: Rebuilt from an Outlook file. This is not the message as it was received.
+  fields 8
+  text/plain base64 charset=utf-8 15 9eb3d9ec3bda9019dab084b5b7b88265c13e32bc4a6114bb964033c56d82e008
+file pages.pst f9f648b47a2ef472893782f838cb3613588cb915d8ac6fe3f7be7d157c7c9b8e Inbox/0003 Plan.eml
+  From: Sender Example <sender@example.com>
+  To: Èâàí <ivan@example.com>
+  Subject: Plan
+  Date: Wed, 17 Jan 2024 21:20:00 +0000
+  X-ArcForge-Note: Rebuilt from an Outlook file. This is not the message as it was received.
+  fields 8
+  text/plain base64 charset=utf-8 9615 b1cf0faa2a653d67b1ee57a2a3f56fece2166133f7c40403b51cfd2a3cd5c81c
+file pages.pst 67d56615556852119abca388a697241106f4360ee349fb8950b6fb0d2386bf42 Inbox/0004 Plan.eml
+  From: Sender Example <sender@example.com>
+  To: Reader Example <reader@example.com>
+  Subject: Plan
+  Date: Wed, 17 Jan 2024 21:20:00 +0000
+  X-ArcForge-Note: Rebuilt from an Outlook file. This is not the message as it was received.
+  fields 8
+  text/plain base64 charset=utf-8 7 19fbdea9c52834153c3796f0e7d717985ed584b4b1780c1c196b7b6558fead7e
 file rich.pst ec6b267aa7dd18ac4bdff43be84e6ec50504adf9b76d587a8fb419d240b37f1a Rich/0001 Only RTF.eml
   From: Sender Example <sender@example.com>
   To: Reader Example <reader@example.com>

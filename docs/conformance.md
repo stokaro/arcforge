@@ -199,6 +199,10 @@ The [firmware examples](firmware-files.md) connect each converted HEX range
 to the source lines and each LZMA child to the original section and offset
 in the decoded stream. Both original and decoded exports must also match
 the expected bytes.
+The Outlook cases (`pst/unicode-permute` and the other layouts) export the
+messages as EML files. Each file must have the bytes that Python's `email`
+package read (`tests/fixtures/outlook/eml.txt` has what it found), and the
+report must name the folder of the message that the file was built from.
 The harness requires a transformed fixture for each format offering
 `transformed_export`.
 
