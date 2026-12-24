@@ -79,7 +79,9 @@ fn arj_encrypted_files_and_volumes_say_what_they_are() {
         .as_str()
         .unwrap();
     assert!(warning.contains("encrypted (garbled)"), "{warning}");
-    let report = success(extract(&garbled, &fixture.0.join("out"), &[]));
+    let extracted = extract(&garbled, &fixture.0.join("out"), &[]);
+    assert_eq!(extracted.status.code(), Some(11));
+    let report: Value = serde_json::from_slice(&extracted.stdout).unwrap();
     let skipped = &report["data"]["report"]["skipped"][0];
     assert_eq!(skipped["path"], "text.txt", "{report}");
     assert_eq!(skipped["reason"], "not_read", "{report}");

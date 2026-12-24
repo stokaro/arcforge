@@ -6156,7 +6156,8 @@ What the exit code of afc means.
   9              The archive is damaged. --scan-entries may list it
   10             test, hash or volumes check found damage, or a digest in the
                  list of hash --check differs
-  11             test or hash found no damage but could not check everything
+  11             test, hash or extract worked, but could not read or check
+                 everything
   12             A limit stopped test or hash
   13             A program that the format needs is not installed
   14             The password is wrong

@@ -272,10 +272,26 @@ fn dispatch(command: Command, stdout: &mut dyn Write) -> Output {
         return refused;
     }
     let output = archive_operation(operation, options, stdout);
-    match after {
+    let output = match after {
         Some(after) => after.finish(output),
         None => output,
+    };
+    // An extraction that left out what it cannot read has a result, which
+    // belongs on stdout as that of any other extraction.
+    if operation == ArchiveOperation::Extract && output.code == integrity::UNVERIFIED {
+        let text = if style::quiet() && !envelope::json_requested() {
+            Output {
+                code: post_actions::EXIT_CODE,
+                ..output
+            }
+            .quiet()
+            .text
+        } else {
+            output.text
+        };
+        return integrity::emit(stdout, &text, integrity::UNVERIFIED, String::new());
     }
+    output
 }
 
 fn version(json: bool) -> Output {

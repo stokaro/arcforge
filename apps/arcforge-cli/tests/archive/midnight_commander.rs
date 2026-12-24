@@ -134,7 +134,7 @@ fn mc_extract_counts_an_archive_with_unread_files_as_failed() {
     );
     assert_eq!(result.status.code(), Some(4));
     let report = String::from_utf8_lossy(&result.stderr);
-    assert!(report.contains("and 1 could not be read"), "{report}");
+    assert!(report.contains("and 2 could not be read"), "{report}");
     assert!(report.contains("0 succeeded, 1 failed"), "{report}");
     assert!(target.join("v1_dir/text/readme.txt").is_file());
 }

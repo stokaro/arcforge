@@ -35,7 +35,7 @@ const UNREAD_FILES: [(&str, &[u8]); 2] = [
         include_bytes!("../../../research/game-archives/fixtures/v1_000.vpk"),
     ),
 ];
-const UNREAD_OUTPUT: &str = "Field kit_dir";
+const UNREAD_OUTPUT: &str = "Field kit_dir-extracted";
 /// The AppleDouble file the harness adds to the ditto ZIP: a copy of
 /// `__MACOSX/Notes/._a.txt` for an item the archive does not hold.
 const ORPHAN: &str = "__MACOSX/Notes/._lonely.txt";
@@ -256,7 +256,6 @@ impl Fixtures {
         ] {
             require_names(&directory.join(folder), names)?;
         }
-        verify_unread_output(directory)?;
         let target = directory.join(EXTRACTION_FOLDER);
         require_names(&target, &["Notes"])?;
         let notes = target.join("Notes");
@@ -299,7 +298,7 @@ pub(super) fn verify_unread_output(directory: &Path) -> Result<Value> {
     let folder = directory.join(UNREAD);
     require_names(
         &folder,
-        &[UNREAD_OUTPUT, UNREAD_FILES[1].0, UNREAD_FILES[0].0],
+        &[UNREAD_FILES[1].0, UNREAD_OUTPUT, UNREAD_FILES[0].0],
     )?;
     let output = folder.join(UNREAD_OUTPUT);
     require_names(&output, &["sound", "text"])?;
@@ -1190,7 +1189,7 @@ mod tests {
                 "default_button": "Done",
                 "files_written": 2,
                 "unread": 2,
-                "detail": "Missing VPK file/Field kit_dir\n2 files could not be read and were left out\n“data/big.bin” is in “Field kit_001.vpk”, which is missing.",
+                "detail": "Missing VPK file/Field kit_dir-extracted\n2 files could not be read and were left out\n“data/big.bin” is in “Field kit_001.vpk”, which is missing.",
             },
         });
         validate_unread_report(&good).unwrap();

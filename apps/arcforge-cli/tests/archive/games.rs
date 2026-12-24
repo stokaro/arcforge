@@ -84,10 +84,21 @@ fn a_missing_numbered_file_of_a_vpk_is_named_and_the_rest_is_extracted() {
     assert_eq!(extracted.status.code(), Some(11));
     let text = String::from_utf8(extracted.stdout).unwrap();
     assert!(
-        text.contains("Extraction finished without 1 entry that ArcForge cannot read."),
+        text.contains("Extraction finished without 2 entries that ArcForge cannot read."),
         "{text}"
     );
     assert!(!text.contains("Data verified for all"), "{text}");
+    assert!(extracted.stderr.is_empty());
+    let quiet = fixture.0.join("quiet");
+    let extracted = cli(
+        "extract",
+        &path,
+        &["--output", quiet.to_str().unwrap(), "--quiet"],
+    );
+    assert_eq!(extracted.status.code(), Some(11));
+    let text = String::from_utf8(extracted.stdout).unwrap();
+    assert!(text.starts_with("Warning: "), "{text}");
+    assert_eq!(text.lines().count(), 1, "{text}");
 
     // The file is read after it is put there.
     fs::copy(sample("v1_001.vpk"), fixture.0.join("v1_001.vpk")).unwrap();

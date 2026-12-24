@@ -1132,7 +1132,7 @@ fn the_new_names_scene_lists_what_this_system_cannot_write() {
 #[cfg(feature = "native-capture")]
 #[test]
 fn the_unread_report_scene_names_the_missing_file() {
-    use crate::native_capture::{ReadyScene, Scene};
+    use crate::native_capture::ReadyScene;
     use std::time::{Duration, Instant};
     let context = egui::Context::default();
     let fixture = Fixture::new(b"unused.txt");
@@ -1166,7 +1166,7 @@ fn the_unread_report_scene_names_the_missing_file() {
         finish_job(&mut workspace);
         workspace.service_native_picker(&NoNativeParent, &context);
         native_workspace_frame(&context, &mut workspace, size, pass, vec![]);
-        match workspace.prepare_native_capture(Scene::ExtractUnreadReport, &context, &saved) {
+        match workspace.prepare_unread_report_capture(&context, &saved) {
             Ok(Some(ReadyScene::UnreadReport(report))) => break report,
             Ok(Some(other)) => panic!("unexpected scene {other:?}"),
             Ok(None) => assert!(Instant::now() < deadline, "{}", workspace.status),
@@ -1190,7 +1190,7 @@ fn the_unread_report_scene_names_the_missing_file() {
         "{}",
         report.status
     );
-    let output = folder.join("Field kit_dir");
+    let output = folder.join("Field kit_dir-extracted");
     assert!(output.join("text/readme.txt").is_file());
     assert!(!output.join("data").exists());
 
@@ -2333,7 +2333,7 @@ fn the_report_says_how_many_files_could_not_be_read() {
     assert!(lines.contains(&"1 skipped".to_owned()), "{lines:?}");
     assert_eq!(
         crate::extraction_job::report_status(&report),
-        "Extracted 1 file · 16 bytes · 1 file could not be read"
+        "Extracted 1 file · 16 B · 1 file could not be read"
     );
 }
 

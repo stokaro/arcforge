@@ -117,6 +117,7 @@ fn a_file_in_a_method_that_is_not_read_is_named_and_the_others_extract() {
 
     let destination = fixture.0.join("out");
     let output = extract(&archive, &destination, &[]);
+    assert_eq!(output.status.code(), Some(11));
     let text = String::from_utf8_lossy(&output.stdout).into_owned();
     assert_eq!(fs::read(destination.join("good.txt")).unwrap(), b"good");
     assert!(!destination.join("other.txt").exists());

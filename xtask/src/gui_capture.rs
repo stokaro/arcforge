@@ -2193,6 +2193,7 @@ fn capture(
     }
     evidence["tar_fixture"]["unchanged_after_capture"] = json!(true);
     storage_fixtures.verify_after_capture(&storage_directory)?;
+    storage::verify_unread_output(&storage_directory)?;
     memory::verify_unchanged(&storage_directory, &evidence["memory_fixture"])?;
     evidence["memory_fixture"]["unchanged_after_capture"] = json!(true);
     evidence["memory_fixture"]["extraction"] = memory::verify_extraction(&storage_directory, true)?;

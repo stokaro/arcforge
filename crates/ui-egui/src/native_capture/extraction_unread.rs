@@ -31,7 +31,10 @@ impl ArchiveWorkspace {
         saved_copy: &Path,
     ) -> Result<Option<ReadyScene>, String> {
         let name = Scene::ExtractUnreadReport.name();
-        if let Some(error) = &self.error {
+        // Once the report is there, the bar has its warnings.
+        if let Some(error) = &self.error
+            && !self.extraction.open
+        {
             return Err(format!("{name}: {error}"));
         }
         if self.current.is_some() || self.transition.is_some() {
