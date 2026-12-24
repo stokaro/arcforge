@@ -272,3 +272,6 @@ pub const RECORDS: &[FormatRecord] = &[
 ];
 
 pub const PREVIEW_HOSTS: &[PreviewHostRecord] = &[];
+
+/// None: what other programs name so is not a format of this build.
+pub(super) const SHARED_EXTENSIONS: &[(&str, &[&str])] = &[];
