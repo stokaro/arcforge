@@ -7,7 +7,7 @@
 //! line under each on the right. A list takes the keyboard as one control,
 //! and its rows are reached with the arrow keys.
 
-use arcforge_form::{Control, Form, FormEvent, Page, Row, Search, Table};
+use arcforge_form::{Control, Form, FormEvent, Order, Page, Row, Search, Table};
 use egui::accesskit::{Action, Live, Role, SortDirection};
 
 use super::{FormHost, FormWindow};
@@ -931,10 +931,10 @@ fn table_list(
     let mut scroll = egui::ScrollArea::vertical()
         .id_salt(("form-list-rows", window, row.key))
         .auto_shrink([false, false]);
-    // Keep the row the arrow keys chose on screen.
+    // Keep the row the arrow keys chose on screen, also in a new order.
     let reveal = ui.data_mut(|data| {
-        let last = data.get_temp::<Option<u32>>(id.with("selected"));
-        let now = table.selection().map(|row| row.key);
+        let last = data.get_temp::<(Option<u32>, Option<Order>)>(id.with("selected"));
+        let now = (table.selection().map(|row| row.key), table.order);
         data.insert_temp(id.with("selected"), now);
         (last != Some(now)).then_some(place).flatten()
     });

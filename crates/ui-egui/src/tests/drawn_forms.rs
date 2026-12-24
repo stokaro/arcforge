@@ -743,3 +743,43 @@ fn the_list_of_formats_is_sorted_and_searched_from_the_keyboard() {
     drawn.press(Key::Escape, Modifiers::NONE);
     assert!(!drawn.workspace.form_window_open(FormWindow::Settings));
 }
+
+/// A new order can move the selected row far away. The list scrolls to it,
+/// as the lists of macOS and Windows do.
+#[test]
+fn a_new_order_keeps_the_selected_row_on_the_screen() {
+    let mut drawn = Drawn::open(WorkspaceCommand::OpenSettings);
+    drawn
+        .workspace
+        .open_settings(Some(crate::SettingsPage::Formats));
+    drawn.frame(Vec::new());
+    // On Linux a tab of the window has the name of the list as well.
+    drawn.focus_on(&platform_case("Search Formats"));
+    drawn.frame(Vec::new());
+    drawn.press(Key::ArrowDown, Modifiers::NONE);
+    assert_eq!(drawn.focus(), "Formats");
+    drawn.press(Key::End, Modifiers::NONE);
+    let table = drawn.table();
+    let chosen = table.selection().expect("End selects a row").cells.clone();
+    let title = table.columns[0].title.clone();
+    // Only the rows on the screen are in the tree.
+    let on_screen = |drawn: &mut Drawn| {
+        let tree = drawn.frame(Vec::new());
+        tree.nodes.iter().any(|(_, node)| {
+            node.role() == egui::accesskit::Role::ListBoxOption
+                && node.is_selected() == Some(true)
+                && node
+                    .label()
+                    .is_some_and(|label| label.starts_with(&chosen[0]))
+        })
+    };
+    assert!(on_screen(&mut drawn), "{chosen:?}");
+    for _ in 0..2 {
+        drawn.focus_on(&title);
+        drawn.press(Key::Space, Modifiers::NONE);
+        let table = drawn.table();
+        let order = table.order.expect("the rows are sorted");
+        assert_eq!(table.selection().unwrap().cells, chosen);
+        assert!(on_screen(&mut drawn), "{chosen:?} with {order:?}");
+    }
+}
