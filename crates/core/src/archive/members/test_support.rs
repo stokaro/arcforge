@@ -30,6 +30,10 @@ impl Folder {
         Self(path)
     }
 
+    pub(in crate::archive) fn path(&self) -> &Path {
+        &self.0
+    }
+
     pub(in crate::archive) fn write(&self, name: &str, bytes: &[u8]) -> PathBuf {
         let path = self.0.join(name);
         std::fs::write(&path, bytes).unwrap();

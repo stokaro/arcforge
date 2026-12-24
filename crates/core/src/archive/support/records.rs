@@ -2412,9 +2412,9 @@ const ARJ_FEATURES: &[FeatureRecord] = &[
     ),
     feature(
         F::Volumes,
-        S::Unsupported,
+        S::Partial,
         &[],
-        "An archive in volumes (.arj, .a01) is refused by name, from any of its files.",
+        "Sets named .arj, .a01 to .a99, then .100, opened from any volume. A split file is joined, and each part is compared with its CRC-32. A volume that is missing or of another set is named, and the files that do not need it are read. Volumes are not written.",
     ),
     feature(
         F::Comments,
@@ -4033,7 +4033,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Metadata,
                 S::Partial,
                 ARJ_PROVIDER,
-                "Sizes, methods, CRC-32, times, DOS attributes or Unix permissions, the host system, the version of ARJ and the comments. Extended headers are counted and not read.",
+                "Sizes, methods, CRC-32, times, DOS attributes or Unix permissions, the host system, the version of ARJ, the volumes and the comments. Extended headers are counted and not read.",
             ),
             offered(
                 O::ReadStream,
@@ -4067,7 +4067,7 @@ pub const RECORDS: &[FormatRecord] = &[
             package_codec("arj4", "Method 4, without Huffman codes."),
         ],
         pending: &[],
-        boundary: "Archives in one file. Files encrypted with GOST, volumes, chapters and self-extracting programs are listed as open work in the [research](research/legacy-archives.md). See [ARJ archives](arj.md).",
+        boundary: "Archives in one file or in volumes. Files encrypted with GOST, chapters and self-extracting programs are listed as open work in the [research](research/legacy-archives.md). See [ARJ archives](arj.md).",
     },
     FormatRecord {
         id: "chm",

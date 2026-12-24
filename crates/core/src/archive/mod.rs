@@ -997,9 +997,6 @@ pub enum UnsupportedLayout {
     /// A ZIP with an encrypted entry, in the edition that opens no archive
     /// with a password.
     EncryptedZip,
-    /// One volume of an ARJ archive (name.arj, name.a01, …), which holds
-    /// some of its files and pieces of others (#994).
-    ArjVolume,
     /// One volume of an InstallShield 3 archive that was split over several
     /// disks (#1018).
     #[serde(rename = "installshield_volume")]
@@ -1014,7 +1011,6 @@ impl UnsupportedLayout {
             Self::RarRecoveryVolume => "a RAR recovery volume",
             Self::EnclosedRarVolume => "one volume of a RAR volume set, inside another file",
             Self::EncryptedZip => "an encrypted ZIP archive",
-            Self::ArjVolume => "one volume of an ARJ archive (name.arj, name.a01, …)",
             Self::InstallShieldVolume => "one volume of an InstallShield 3 archive",
         }
     }

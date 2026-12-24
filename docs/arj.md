@@ -44,6 +44,31 @@ more, and the header is checked when the archive opens.
   wrote the archive and that a file needs. Extended headers are counted and
   skipped.
 
+## Volumes
+
+ARJ can write an archive in several files: `name.arj`, `name.a01` to
+`name.a99`, then `name.100` and so on
+([#1050](https://github.com/stokaro/arcforge/issues/1050)). Open any of them,
+and ArcForge finds the others beside it, in a folder or in another archive.
+The case of the names does not matter. The set opens as one archive: Info
+names the volumes, and for a file the volumes that it is in.
+
+- ARJ packs each part of a split file on its own and stores a CRC-32 for each
+  part. ArcForge compares each one and says which volume a damaged part is in.
+  There is no checksum of the whole file. The one that ArcForge shows is
+  computed from those of the parts.
+- A volume says whether another one follows, and not to which set it belongs.
+  When a file is split, its name, date and position have to match in the next
+  volume. If they do not, the volume is named as one of another set and left
+  out. Volumes that end with a whole file are told apart by their names alone.
+- When a volume is missing, a warning names it. The files in the other
+  volumes are listed. A file with a part in the missing volume cannot be read,
+  and its size is not known. If no file is whole, ArcForge asks for the
+  missing volume; `afc` takes it with `--sidecar NAME=PATH`.
+- Test does not call a set complete while a volume is missing.
+- A preview in Quick Look or the Explorer preview pane can see only one file,
+  so it shows the files of that volume and says so.
+
 ## What is not read
 
 - **Files encrypted with GOST**, which later versions of ARJ offer beside
@@ -52,9 +77,6 @@ more, and the header is checked when the archive opens.
   to test a reader with.
 - **Passwords with letters outside ASCII** can fail. ArcForge uses them as
   UTF-8, and old programs used the code page of their system.
-- **Archives in volumes** (`name.arj`, `name.a01`, `name.a02` and so on). A
-  volume does not open, and the message says what it is. One volume listed
-  alone would look like a complete archive while files are missing or cut.
 - **Files that need more** than ArcForge knows: an unknown method or type, or
   a version of ARJ above 11. Each is refused by name and the others are read.
 - **Chapters.** An archive with chapters opens, and a warning says that the
@@ -63,7 +85,7 @@ more, and the header is checked when the archive opens.
 - The **security envelope** at the end of an archive is named and not
   checked. Recovery data (ARJ-PROTECT) is not used.
 
-Volumes and self-extracting programs are open work in the
+Self-extracting programs are open work in the
 [research](research/legacy-archives.md#follow-up-work). ArcForge does not
 create or change ARJ archives.
 
@@ -91,11 +113,14 @@ it has ends with an error where the data ends.
 `tests/fixtures/arj` holds archives that ARJ 3.10.22 of Debian wrote from
 data that `research/legacy-archives/make_archives.sh` makes. Its manifest has
 the checksums of the archives and of the files in them. They equal what `arj`
-and 7-Zip 25.01 extract; `garbled.arj` was compared with `arj` alone, because
-7-Zip takes no password for ARJ. The conformance tests hold ArcForge to the
-same list. Archives with hostile names, wrong lengths and other methods are built
-in `crates/core/src/archive/arj/tests.rs`, and one test changes single bytes
-of each fixture.
+and 7-Zip 25.01 extract; `garbled.arj` and the sets in volumes were compared
+with `arj` alone, because 7-Zip takes no password for ARJ and does not join
+volumes. `parts.arj` has three volumes, and `locked.arj` has three with a
+password. The conformance tests hold ArcForge to the same list. Archives with
+hostile names, wrong lengths and other methods are built in
+`crates/core/src/archive/arj/tests.rs`, and sets with 104 volumes, with parts
+that do not fit and with foreign volumes in `tests/volumes.rs` beside it. One
+test changes single bytes of each fixture.
 
 The decoders are ported from the crate unretro 0.3.0; the
 [inventory](reference/unretro.md) lists the changes.

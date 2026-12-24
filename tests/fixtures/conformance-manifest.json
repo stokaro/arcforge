@@ -2985,6 +2985,48 @@
       "test": "verified"
     },
     {
+      "id": "arj/volumes",
+      "provider": "arj-rs",
+      "format": "arj",
+      "source": "tests/fixtures/arj/parts.arj",
+      "name": "parts.arj",
+      "sidecars": [
+        {"source": "tests/fixtures/arj/parts.a01", "name": "parts.a01", "sha256": "737830ec7ff6f4dc511918e69936b524fe2a41f4f383f9761619f0300876b5ec"},
+        {"source": "tests/fixtures/arj/parts.a02", "name": "parts.a02", "sha256": "d2fa6f686ce481155af529e9acc42a1f3b39ccbfd51199136c457d6c71660100"}
+      ],
+      "creator": {"name": "arj", "version": "3.10.22", "generator": "research/legacy-archives/make_archives.sh"},
+      "input_sha256": "15e392798cb3569f26e5c1f13c18628b78acb3b138bf132e55320aab060900fa",
+      "expected_by": {"name": "arj", "version": "3.10.22"},
+      "entries": [
+        {"id": 0, "path": "text.txt", "kind": "file", "size": 5631, "sha256": "05cd6342d22c3a57bcc2977728065fbba2baf0478c138e885210c408eaca22d3"},
+        {"id": 1, "path": "large.bin", "kind": "file", "size": 24000, "sha256": "d77cc2c4fdca52dfde73e100d320b0421c2f994f6b23ca8fe71bcb1aa3fc794e"},
+        {"id": 2, "path": "noise.bin", "kind": "file", "size": 2056, "sha256": "42853129740793ed5bd2a5476607bd649e99e3d409a253604d65adf9df7c0f65"},
+        {"id": 3, "path": "empty.dat", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "arj/garbled-volumes",
+      "provider": "arj-rs",
+      "format": "arj",
+      "source": "tests/fixtures/arj/locked.arj",
+      "name": "locked.arj",
+      "password": "secret",
+      "sidecars": [
+        {"source": "tests/fixtures/arj/locked.a01", "name": "locked.a01", "sha256": "9a3940bedec49455cd333457bc09a4836352401677b71b82f8d77dacd9e33e0e"},
+        {"source": "tests/fixtures/arj/locked.a02", "name": "locked.a02", "sha256": "c33b0eb86478c5e53affd3dffaf5a24cc44b370b92b3cea129453a77430443dd"}
+      ],
+      "creator": {"name": "arj", "version": "3.10.22", "generator": "research/legacy-archives/make_archives.sh"},
+      "input_sha256": "423b0611f6c3af05dc9484a820d51e0b9c8db7bb332c5a04d62a03e41392c4dc",
+      "expected_by": {"name": "arj", "version": "3.10.22"},
+      "entries": [
+        {"id": 0, "path": "noise.bin", "kind": "file", "size": 2056, "sha256": "42853129740793ed5bd2a5476607bd649e99e3d409a253604d65adf9df7c0f65"},
+        {"id": 1, "path": "three.txt", "kind": "file", "size": 16893, "sha256": "21a09b4d273d1c26badeef2b379e31889b3cd022119467684063b958fe6c460d"},
+        {"id": 2, "path": "large.bin", "kind": "file", "size": 24000, "sha256": "d77cc2c4fdca52dfde73e100d320b0421c2f994f6b23ca8fe71bcb1aa3fc794e"}
+      ],
+      "test": "verified"
+    },
+    {
       "id": "arc/stored",
       "provider": "arc-rs",
       "format": "arc",
@@ -5483,8 +5525,8 @@
       "source": "tests/fixtures/arj/volume.arj",
       "source_sha256": "bd6f998ef50f9fba646579a9d2d123a2893ca9822826197e413ccf566f0cb168",
       "name": "volume.arj",
-      "expect": {"operation": "detect", "error": "unsupported_layout", "diagnosis": "unsupported_layout"},
-      "note": "The first volume of a set that ARJ wrote is refused by name. ArcForge does not join ARJ volumes."
+      "expect": {"operation": "detect", "error": "missing_sidecar", "diagnosis": "missing_sidecar"},
+      "note": "The first volume of a set that ARJ wrote, without volume.a01 beside it. Its only file goes on there."
     },
     {
       "id": "arc/crunched/truncated",

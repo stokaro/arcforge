@@ -696,6 +696,24 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/arj/method4.arj" => {
             include_bytes!("../../../tests/fixtures/arj/method4.arj")
         }
+        "tests/fixtures/arj/locked.arj" => {
+            include_bytes!("../../../tests/fixtures/arj/locked.arj")
+        }
+        "tests/fixtures/arj/locked.a01" => {
+            include_bytes!("../../../tests/fixtures/arj/locked.a01")
+        }
+        "tests/fixtures/arj/locked.a02" => {
+            include_bytes!("../../../tests/fixtures/arj/locked.a02")
+        }
+        "tests/fixtures/arj/parts.arj" => {
+            include_bytes!("../../../tests/fixtures/arj/parts.arj")
+        }
+        "tests/fixtures/arj/parts.a01" => {
+            include_bytes!("../../../tests/fixtures/arj/parts.a01")
+        }
+        "tests/fixtures/arj/parts.a02" => {
+            include_bytes!("../../../tests/fixtures/arj/parts.a02")
+        }
         "tests/fixtures/chm/pages.chm" => {
             include_bytes!("../../../tests/fixtures/chm/pages.chm")
         }

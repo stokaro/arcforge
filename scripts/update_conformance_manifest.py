@@ -1371,10 +1371,10 @@ def expectations(fixture, manifest, scratch):
     elif format_id == "stuffit":
         reader, entries = read_stuffit(fixture, data)
     elif format_id == "arj":
-        # 7-Zip takes no password for ARJ.
+        # 7-Zip takes no password for ARJ and does not join volumes.
         reader, entries = read_recorded(
             fixture, data, "arj", {"name": "arj", "version": "3.10.22"}
-            if fixture["name"] == "garbled.arj"
+            if fixture["name"].startswith(("garbled.", "parts.", "locked."))
             else {"name": "arj and 7-Zip", "version": "3.10.22 and 25.01"})
     elif format_id == "arc":
         # arc stops at a file that it squeezed itself.

@@ -12,6 +12,7 @@ use super::format::{
     Body, FLAG_GARBLED, FLAG_PATHSYM, FLAG_VOLUME, HOST_MSDOS, HOST_OS2, Header, Headers, Next,
     TYPE_BINARY, TYPE_CHAPTER_LABEL, TYPE_DIRECTORY, TYPE_MAIN, TYPE_TEXT, TYPE_VOLUME_LABEL,
 };
+use super::set::{self, Set};
 use super::{FORMAT, METHODS, decode, invalid};
 use crate::archive::derived::dos_time;
 use crate::archive::members::keys::{Protection, Xor};
@@ -21,12 +22,12 @@ use crate::archive::members::{
 };
 use crate::archive::provider::BudgetReader;
 use crate::archive::registry::{ArchiveContents, OpenedArchive};
-use crate::archive::source::{ReadMeter, ReadSource};
+use crate::archive::source::{Beside, ReadMeter, ReadSource, SetSource};
 use crate::archive::tar::part;
 use crate::archive::{
     ArchiveEntry, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken, EntryChecksum,
     EntryFacts, EntryId, EntryKind, FilenamePolicy, FormatDetail, ModifiedTime, OpenPhase,
-    OpenProgress, OpenProgressSink, ProviderMetadataProperties, UnsupportedLayout,
+    OpenProgress, OpenProgressSink, ProviderMetadataProperties,
 };
 
 /// The newest version of ARJ a file may need. ARJ 3.10, whose files the
@@ -37,14 +38,36 @@ const NEWEST_VERSION: u8 = 11;
 /// GOST 28147-89.
 const GARBLED_VERSION: u8 = 1;
 
+/// What one volume has of a file, or all of it. Each part is packed on its
+/// own and has its own CRC-32.
+#[derive(Clone, Debug)]
+struct Part {
+    /// Where its data starts.
+    at: u64,
+    method: u8,
+    garbled: bool,
+    password_modifier: u8,
+    packed: u32,
+    size: u32,
+    crc: u32,
+    /// The volume it is in, when the archive has several.
+    volume: Option<String>,
+}
+
 #[derive(Debug)]
 pub(super) struct File {
     at: u64,
-    data_at: u64,
+    /// The header of its first part.
     body: Body,
     extended: u32,
+    parts: Vec<Part>,
+    /// Whether the last part is not the end of the file.
+    goes_on: bool,
     /// Why ArcForge does not read it.
     refusal: Option<String>,
+    /// Which part of a split file was not found.
+    pub start_missing: Option<String>,
+    pub end_missing: Option<String>,
 }
 
 impl File {
@@ -53,13 +76,87 @@ impl File {
     }
 
     fn is_encrypted(&self) -> bool {
-        self.body.flags() & FLAG_GARBLED != 0 && self.body.packed() > 0
+        self.parts.iter().any(|part| part.garbled)
     }
 
     fn method(&self) -> Option<&'static str> {
         (!self.is_directory())
             .then(|| METHODS.get(usize::from(self.body.method())).copied())
             .flatten()
+    }
+
+    fn size(&self) -> u64 {
+        self.parts.iter().map(|part| u64::from(part.size)).sum()
+    }
+
+    fn packed(&self) -> u64 {
+        self.parts.iter().map(|part| u64::from(part.packed)).sum()
+    }
+
+    fn is_complete(&self) -> bool {
+        self.start_missing.is_none() && self.end_missing.is_none()
+    }
+
+    fn refusal(&self) -> Option<&str> {
+        self.refusal
+            .as_deref()
+            .or(self.start_missing.as_deref())
+            .or(self.end_missing.as_deref())
+    }
+
+    /// The CRC-32 of the whole file, from those of its parts.
+    fn crc(&self) -> u32 {
+        let mut whole = crc32fast::Hasher::new();
+        for part in &self.parts {
+            whole.combine(&crc32fast::Hasher::new_with_initial_len(
+                part.crc,
+                part.size.into(),
+            ));
+        }
+        whole.finalize()
+    }
+
+    pub fn shown(&self) -> String {
+        plain(&self.body.name)
+    }
+
+    /// Whether the volume before has the start of the file.
+    pub fn continues(&self) -> bool {
+        self.body.start_position() != 0
+    }
+
+    /// Whether the next volume has more of the file.
+    pub fn goes_on(&self) -> bool {
+        self.goes_on
+    }
+
+    /// Whether `next`, the first file of the next volume, is the rest of
+    /// this one.
+    pub fn goes_on_in(&self, next: &Self) -> bool {
+        let end = u64::from(self.body.start_position()) + self.size();
+        self.goes_on
+            && self.body.name == next.body.name
+            && self.body.time() == next.body.time()
+            && self.body.file_type() == next.body.file_type()
+            && end == u64::from(next.body.start_position())
+    }
+
+    pub fn append(&mut self, next: Self) {
+        self.parts.extend(next.parts);
+        self.goes_on = next.goes_on;
+        self.end_missing = None;
+        if self.refusal.is_none() {
+            self.refusal = next.refusal;
+        }
+    }
+
+    /// The volume `name` starts at `start` in the source of the set.
+    pub fn move_to(&mut self, start: u64, name: &str) {
+        self.at += start;
+        for part in &mut self.parts {
+            part.at += start;
+            part.volume = Some(name.to_owned());
+        }
     }
 }
 
@@ -93,35 +190,67 @@ fn refusal(body: &Body, encryption: u8) -> Option<String> {
     None
 }
 
+/// What one file of an archive says: all of it, or one volume.
 #[derive(Debug)]
-pub(super) struct Archive {
-    main: Body,
-    files: Vec<File>,
+pub(super) struct Listed {
+    pub main: Body,
+    pub files: Vec<File>,
     /// The labels of volumes and chapters, which are no files.
     volume_labels: Vec<Vec<u8>>,
     chapter_labels: Vec<Vec<u8>>,
     /// Where the end mark ends, and how many bytes come after it.
     after: Option<(u64, u64)>,
-    damage: Option<String>,
+    pub damage: Option<String>,
+    revision: [u8; 32],
+}
+
+/// The archive, whose files can be in several volumes.
+#[derive(Debug)]
+pub(super) struct Archive {
+    files: Vec<File>,
+    /// What each volume says, with its name when the archive has several.
+    /// There is at least one.
+    volumes: Vec<(Option<String>, Listed)>,
+    /// What is wrong with other volumes of the set.
+    problems: Vec<String>,
 }
 
 /// A name for a message or a fact, which no filename policy reaches.
-fn plain(raw: &[u8]) -> String {
+pub(super) fn plain(raw: &[u8]) -> String {
     part::resolve(raw, false, Default::default()).display
 }
 
-/// Volumes hold pieces of one archive. One of them alone would list whole
-/// files and pieces as if they were all of it.
-fn volumes() -> ArchiveError {
-    ArchiveError::UnsupportedLayout(UnsupportedLayout::ArjVolume)
+/// What the volumes of one open share: the limits count for all of them.
+pub(super) struct Opening<'a> {
+    meter: &'a ReadMeter,
+    limits: &'a ArchiveLimits,
+    pub cancel: &'a CancellationToken,
+    progress: &'a OpenProgressSink,
+    records: u64,
+    metadata: u64,
+    bytes_read: u64,
+    /// The volume that is read, from 1, and how many were found.
+    volume: u64,
+    pub volumes: Option<u64>,
 }
 
-impl Archive {
-    fn read(
-        reader: &mut BudgetReader,
-        limits: &ArchiveLimits,
-        progress: &OpenProgressSink,
-    ) -> Result<(Self, String), ArchiveError> {
+impl Opening<'_> {
+    /// Read the headers of an archive or of one volume.
+    pub fn list(&mut self, source: &Arc<dyn ReadSource>) -> Result<Listed, ArchiveError> {
+        source.check_unchanged()?;
+        let mut reader = BudgetReader::over_source(
+            Arc::clone(source),
+            Some(self.meter.clone()),
+            self.limits,
+            self.cancel,
+        );
+        self.volume += 1;
+        let listed = self.read(&mut reader);
+        self.bytes_read += reader.bytes_read();
+        listed
+    }
+
+    fn read(&mut self, reader: &mut BudgetReader) -> Result<Listed, ArchiveError> {
         let length = reader.len();
         let mut hash = Sha256::new();
         hash.update(b"ArcForge ARJ v1");
@@ -132,9 +261,6 @@ impl Archive {
             Next::Header(_) | Next::End(_) => return Err(invalid("it has no main header")),
             Next::Damaged(problem) => return Err(invalid(format!("the main header {problem}"))),
         };
-        if main.body.flags() & FLAG_VOLUME != 0 {
-            return Err(volumes());
-        }
         if main.body.needs_version() > NEWEST_VERSION {
             return Err(ArchiveError::Unsupported(format!(
                 "the archive needs version {} of ARJ, and ArcForge reads up to version {NEWEST_VERSION}",
@@ -142,16 +268,15 @@ impl Archive {
             )));
         }
         let encryption = main.body.encryption_version();
-        let mut archive = Self {
+        let mut listed = Listed {
             main: main.body,
             files: Vec::new(),
             volume_labels: Vec::new(),
             chapter_labels: Vec::new(),
             after: None,
             damage: None,
+            revision: [0; 32],
         };
-        let mut metadata = 0_u64;
-        let mut records = 0_u64;
         let mut at = main.end;
         loop {
             let Header {
@@ -162,87 +287,78 @@ impl Archive {
             } = match headers.read(at)? {
                 Next::Header(header) => header,
                 Next::End(end) => {
-                    archive.after = (end < length).then(|| (end, length - end));
+                    listed.after = (end < length).then(|| (end, length - end));
                     break;
                 }
                 Next::Damaged(_) if at >= length => {
-                    archive.damage = Some(format!(
+                    listed.damage = Some(format!(
                         "the archive ends at byte {length} without its end mark, so its end can be missing"
                     ));
                     break;
                 }
                 Next::Damaged(problem) => {
-                    archive.damage = Some(format!(
+                    listed.damage = Some(format!(
                         "the header at byte {at} {problem}, and nothing after it is listed"
                     ));
                     break;
                 }
             };
-            if body.flags() & FLAG_VOLUME != 0 || body.start_position() != 0 {
-                return Err(volumes());
-            }
-            records += 1;
-            if records > limits.max_entries {
+            self.records += 1;
+            if self.records > self.limits.max_entries {
                 return Err(ArchiveError::LimitExceeded("ARJ entry count".into()));
             }
-            metadata += 160 + (body.name.len() + body.comment.len()) as u64;
-            if metadata > limits.max_metadata_bytes {
+            self.metadata += 240 + (body.name.len() + body.comment.len()) as u64;
+            if self.metadata > self.limits.max_metadata_bytes {
                 return Err(ArchiveError::LimitExceeded("ARJ header bytes".into()));
             }
             let packed = u64::from(body.packed());
             let Some(next) = end.checked_add(packed).filter(|&next| next <= length) else {
-                archive.damage = Some(format!(
+                listed.damage = Some(format!(
                     "the data of “{}” at byte {end} goes on past the end of the archive, and nothing from there on is listed",
                     plain(&body.name)
                 ));
                 break;
             };
             match body.file_type() {
-                TYPE_VOLUME_LABEL => archive.volume_labels.push(body.name),
-                TYPE_CHAPTER_LABEL => archive.chapter_labels.push(body.name),
-                _ => archive.files.push(File {
+                TYPE_VOLUME_LABEL => listed.volume_labels.push(body.name),
+                TYPE_CHAPTER_LABEL => listed.chapter_labels.push(body.name),
+                _ => listed.files.push(File {
                     at: header_at,
-                    data_at: end,
                     refusal: refusal(&body, encryption),
+                    parts: vec![Part {
+                        at: end,
+                        method: body.method(),
+                        garbled: body.flags() & FLAG_GARBLED != 0 && body.packed() > 0,
+                        password_modifier: body.password_modifier(),
+                        packed: body.packed(),
+                        size: body.size(),
+                        crc: body.crc(),
+                        volume: None,
+                    }],
+                    goes_on: body.flags() & FLAG_VOLUME != 0,
+                    start_missing: None,
+                    end_missing: None,
                     body,
                     extended,
                 }),
             }
             at = next;
-            progress.report(OpenProgress {
-                entries: records,
+            self.progress.report(OpenProgress {
+                entries: self.records,
+                volume: self.volumes.map_or(0, |_| self.volume),
+                total_volumes: self.volumes.filter(|&found| found >= self.volume),
                 ..OpenProgress::bytes(OpenPhase::Reading, at, Some(length))
             });
         }
-        let revision = format!("{:x}", headers.hash.finalize());
-        Ok((archive, revision))
+        listed.revision = headers.hash.finalize().into();
+        Ok(listed)
     }
+}
 
-    fn file(&self, id: EntryId) -> Option<&File> {
-        usize::try_from(id).ok().and_then(|id| self.files.get(id))
-    }
-
-    /// Decode a file from `packed`, which gives its data without encryption.
-    fn unpack(
-        file: &File,
-        packed: &mut dyn Read,
-        output: &mut dyn Decoded,
-    ) -> Result<(), ArchiveError> {
-        let mut crc = crc32fast::Hasher::new();
-        decode::unpack(
-            file.body.method(),
-            packed,
-            u64::from(file.body.packed()),
-            u64::from(file.body.size()),
-            &mut |bytes| {
-                crc.update(bytes);
-                output.take(bytes)
-            },
-        )?;
-        if crc.finalize() != file.body.crc() {
-            return Err(invalid("a file does not match its CRC-32"));
-        }
-        Ok(())
+impl Listed {
+    /// Whether another volume follows this one.
+    pub fn more(&self) -> bool {
+        self.main.flags() & FLAG_VOLUME != 0
     }
 
     /// The security envelope that follows the end mark, when what is there
@@ -257,13 +373,90 @@ impl Archive {
         self.main.last_chapter() != 0 || !self.chapter_labels.is_empty()
     }
 
+    fn unlisted(&self) -> Option<String> {
+        let (at, count) = self.after?;
+        self.security_envelope().is_none().then(|| {
+            format!("{count} bytes after the archive ends at {at}, which are no part of it")
+        })
+    }
+}
+
+/// `what`, with the volume it is about when the archive has several.
+fn about(volume: Option<&String>, what: &str) -> String {
+    match volume {
+        Some(name) => format!("“{name}”: {what}"),
+        None => what.to_owned(),
+    }
+}
+
+impl Archive {
+    fn one(mut listed: Listed) -> Self {
+        Self {
+            files: std::mem::take(&mut listed.files),
+            volumes: vec![(None, listed)],
+            problems: Vec::new(),
+        }
+    }
+
+    fn main(&self) -> &Body {
+        &self.volumes[0].1.main
+    }
+
+    fn file(&self, id: EntryId) -> Option<&File> {
+        usize::try_from(id).ok().and_then(|id| self.files.get(id))
+    }
+
+    /// Decode a part from `packed`, which gives its data without encryption.
+    fn unpack(
+        part: &Part,
+        packed: &mut dyn Read,
+        output: &mut dyn Decoded,
+    ) -> Result<(), ArchiveError> {
+        let mut crc = crc32fast::Hasher::new();
+        decode::unpack(
+            part.method,
+            packed,
+            u64::from(part.packed),
+            u64::from(part.size),
+            &mut |bytes| {
+                crc.update(bytes);
+                output.take(bytes)
+            },
+        )?;
+        if crc.finalize() != part.crc {
+            return Err(invalid(match &part.volume {
+                Some(name) => format!("the part of a file in “{name}” does not match its CRC-32"),
+                None => "a file does not match its CRC-32".into(),
+            }));
+        }
+        Ok(())
+    }
+
+    /// Something that each volume can have.
+    fn each<'a, T>(
+        &'a self,
+        get: impl Fn(&'a Listed) -> Option<T> + 'a,
+    ) -> impl Iterator<Item = (Option<&'a String>, T)> {
+        self.volumes
+            .iter()
+            .filter_map(move |(name, listed)| Some((name.as_ref(), get(listed)?)))
+    }
+
+    fn has_chapters(&self) -> bool {
+        self.volumes.iter().any(|(_, listed)| listed.has_chapters())
+    }
+
     fn warnings(&self) -> Vec<String> {
         let mut warnings = Vec::new();
-        if let Some(damage) = &self.damage {
-            warnings.push(format!("The archive is damaged: {damage}."));
+        for (name, damage) in self.each(|listed| listed.damage.as_deref()) {
+            warnings.push(format!("The archive is damaged: {}.", about(name, damage)));
         }
-        if let Some(unlisted) = self.unlisted() {
-            warnings.push(format!("The file has {unlisted}."));
+        warnings.extend(self.problems.iter().cloned());
+        for (name, unlisted) in self.each(Listed::unlisted) {
+            warnings.push(match name {
+                Some(name) => format!("“{name}” has {unlisted}."),
+                None => format!("The file has {unlisted}."),
+            });
         }
         if self.has_chapters() {
             warnings.push(
@@ -275,23 +468,30 @@ impl Archive {
     }
 
     fn facts(&self) -> Vec<FormatDetail> {
+        let main = self.main();
         let mut facts = Vec::new();
         let mut fact = |label, value: String| {
             if !value.is_empty() {
                 facts.push(FormatDetail::new(label, value));
             }
         };
-        fact("Original name", plain(&self.main.name));
+        let volumes: Vec<&str> = self
+            .volumes
+            .iter()
+            .filter_map(|(name, _)| name.as_deref())
+            .collect();
+        fact("Volumes", volumes.join(", "));
+        fact("Original name", plain(&main.name));
         fact(
             "Written by ARJ version",
-            self.main.archiver_version().to_string(),
+            main.archiver_version().to_string(),
         );
-        fact("Host system", host(self.main.host()));
+        fact("Host system", host(main.host()));
         for (label, time) in [
-            ("Created", self.main.time()),
-            ("Changed", self.main.archive_modified()),
+            ("Created", main.time()),
+            ("Changed", main.archive_modified()),
         ] {
-            fact(label, time_of(&self.main, time).2.unwrap_or_default());
+            fact(label, time_of(main, time).2.unwrap_or_default());
         }
         let methods: BTreeSet<&str> = self.files.iter().filter_map(File::method).collect();
         fact(
@@ -301,29 +501,27 @@ impl Archive {
         let encrypted = self.files.iter().filter(|file| file.is_encrypted()).count();
         if encrypted > 0 {
             fact("Encrypted files", encrypted.to_string());
-            fact(
-                "Encryption version",
-                self.main.encryption_version().to_string(),
-            );
+            fact("Encryption version", main.encryption_version().to_string());
         }
-        if self.main.last_chapter() != 0 {
-            fact("Last chapter", self.main.last_chapter().to_string());
+        if main.last_chapter() != 0 {
+            fact("Last chapter", main.last_chapter().to_string());
         }
-        if let Some(length) = self.security_envelope() {
+        for (name, length) in self.each(Listed::security_envelope) {
             fact(
                 "ARJ security envelope",
-                format!("{length} bytes, not checked"),
+                about(name, &format!("{length} bytes, not checked")),
             );
         }
+        let labels = |labels: fn(&Listed) -> &Vec<Vec<u8>>| -> Vec<String> {
+            let all = self.volumes.iter().flat_map(|(_, listed)| labels(listed));
+            all.map(|name| plain(name)).collect()
+        };
         for (label, names) in [
-            ("Volume labels", &self.volume_labels),
-            ("Chapters", &self.chapter_labels),
+            ("Volume labels", labels(|listed| &listed.volume_labels)),
+            ("Chapters", labels(|listed| &listed.chapter_labels)),
         ] {
             if !names.is_empty() {
-                facts.push(FormatDetail::list(
-                    label,
-                    names.iter().map(|name| plain(name)).collect(),
-                ));
+                facts.push(FormatDetail::list(label, names));
             }
         }
         facts.push(FormatDetail::new("Checks", self.checks().join(" ")));
@@ -400,8 +598,7 @@ fn entry(file: &File, id: EntryId, policy: &FilenamePolicy) -> ArchiveEntry {
     } else {
         EntryKind::File
     };
-    let size = u64::from(body.size());
-    let packed = u64::from(body.packed());
+    let (size, packed, crc) = (file.size(), file.packed(), file.crc());
     ArchiveEntry {
         id,
         raw_name_hex: hex(&body.name),
@@ -414,7 +611,7 @@ fn entry(file: &File, id: EntryId, policy: &FilenamePolicy) -> ArchiveEntry {
         compressed_size: packed,
         size,
         compression_method: 0,
-        crc32: body.crc(),
+        crc32: crc,
         kind,
         unix_mode: permissions.map(|mode| mode | if directory { 0o040_000 } else { 0o100_000 }),
         posix_permissions: permissions,
@@ -427,15 +624,16 @@ fn entry(file: &File, id: EntryId, policy: &FilenamePolicy) -> ArchiveEntry {
             dos_seconds,
         },
         warnings: file
-            .refusal
+            .refusal()
             .iter()
             .map(|reason| format!("Not read: {reason}."))
             .collect(),
         container: EntryFacts {
-            size: Some(size),
+            // The size of a part is not that of the file.
+            size: file.is_complete().then_some(size),
             packed_size: Some(packed),
-            checksums: (!directory)
-                .then(|| EntryChecksum::crc32(body.crc()))
+            checksums: (!directory && file.is_complete())
+                .then(|| EntryChecksum::crc32(crc))
                 .into_iter()
                 .collect(),
             codec: file.method().map(Into::into),
@@ -453,11 +651,11 @@ impl MemberFormat for Archive {
 
     fn costs(&self, id: EntryId) -> Option<Costs> {
         let file = self.file(id)?;
-        let packed = file.is_directory() || file.body.method() == 0;
+        let stored = file.is_directory() || file.parts.iter().all(|part| part.method == 0);
         Some(Costs {
-            size: Some(u64::from(file.body.size())),
-            packed: u64::from(file.body.packed()),
-            memory: if packed { 0 } else { (WINDOW + CHUNK) as u64 },
+            size: file.is_complete().then(|| file.size()),
+            packed: file.packed(),
+            memory: if stored { 0 } else { (WINDOW + CHUNK) as u64 },
             before: 0,
         })
     }
@@ -467,7 +665,7 @@ impl MemberFormat for Archive {
     }
 
     fn refusal(&self, id: EntryId) -> Option<&str> {
-        self.file(id)?.refusal.as_deref()
+        self.file(id)?.refusal()
     }
 
     fn decode(
@@ -482,19 +680,23 @@ impl MemberFormat for Archive {
         if file.is_directory() {
             return Ok(());
         }
-        reader.seek(SeekFrom::Start(file.data_at))?;
-        Self::unpack(file, reader, output)
+        for part in &file.parts {
+            reader.seek(SeekFrom::Start(part.at))?;
+            Self::unpack(part, reader, output)?;
+        }
+        Ok(())
     }
 
     fn protection(&self, id: EntryId) -> Protection {
         match self.file(id) {
-            Some(file) if file.is_encrypted() && file.refusal.is_none() => Protection::Encrypted,
+            Some(file) if file.is_encrypted() && file.refusal().is_none() => Protection::Encrypted,
             _ => Protection::None,
         }
     }
 
     /// ARJ garbles the packed data: each byte of the password, plus one byte
-    /// that the header has, is combined with it by XOR.
+    /// that the header has, is combined with it by XOR. Each part of a file
+    /// starts with the first byte of the password.
     fn decrypt(
         &self,
         id: EntryId,
@@ -505,27 +707,35 @@ impl MemberFormat for Archive {
     ) -> Result<(), ArchiveError> {
         let file = self.file(id).ok_or(ArchiveError::EntryNotFound(id))?;
         reader.check()?;
-        reader.seek(SeekFrom::Start(file.data_at))?;
-        let modifier = file.body.password_modifier();
-        let key = password
-            .expose()
-            .iter()
-            .map(|byte| byte.wrapping_add(modifier))
-            .collect::<Vec<_>>();
-        Self::unpack(file, &mut Xor::new(reader, Zeroizing::new(key)), output)
+        for part in &file.parts {
+            reader.seek(SeekFrom::Start(part.at))?;
+            if !part.garbled {
+                Self::unpack(part, reader, output)?;
+                continue;
+            }
+            let key = password
+                .expose()
+                .iter()
+                .map(|byte| byte.wrapping_add(part.password_modifier))
+                .collect::<Vec<_>>();
+            Self::unpack(part, &mut Xor::new(reader, Zeroizing::new(key)), output)?;
+        }
+        Ok(())
     }
 
     fn properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
         let file = entry.and_then(|id| self.file(id));
         let (decoded_comment, comment_encoding) =
-            comment(&file.map_or(&self.main, |file| &file.body).comment);
+            comment(&file.map_or(self.main(), |file| &file.body).comment);
         let format_details = match file {
             None => self.facts(),
             Some(file) => details(file),
         };
         ProviderMetadataProperties {
             header_encrypted: entry.is_none().then_some(false),
-            volume_count: entry.is_none().then_some(1),
+            volume_count: entry
+                .is_none()
+                .then(|| u32::try_from(self.volumes.len()).unwrap_or(u32::MAX)),
             decoded_comment,
             comment_encoding,
             format_details,
@@ -548,14 +758,23 @@ impl MemberFormat for Archive {
     }
 
     fn damage(&self) -> Option<String> {
-        self.damage.clone()
+        let damage = self
+            .each(|listed| listed.damage.as_deref())
+            .map(|(name, damage)| about(name, damage));
+        // The last one says what the others mean for the list.
+        let problems = self.problems.iter().rev().skip(1).rev();
+        let all: Vec<String> = damage
+            .chain(problems.map(|problem| problem.trim_end_matches('.').to_owned()))
+            .collect();
+        (!all.is_empty()).then(|| all.join("; "))
     }
 
     fn unlisted(&self) -> Option<String> {
-        let (at, count) = self.after?;
-        self.security_envelope().is_none().then(|| {
-            format!("{count} bytes after the archive ends at {at}, which are no part of it")
-        })
+        let all: Vec<String> = self
+            .each(Listed::unlisted)
+            .map(|(name, unlisted)| about(name, &unlisted))
+            .collect();
+        (!all.is_empty()).then(|| all.join("; "))
     }
 }
 
@@ -587,14 +806,25 @@ fn details(file: &File) -> Vec<FormatDetail> {
         detail("Attributes", attributes(body.access_mode()));
     }
     detail("Needs ARJ version", body.needs_version().to_string());
+    let volumes: Vec<&str> = file
+        .parts
+        .iter()
+        .filter_map(|part| part.volume.as_deref())
+        .collect();
+    detail("Volumes", volumes.join(", "));
     if file.extended > 0 {
         detail("Extended headers", format!("{}, not read", file.extended));
     }
     details
 }
 
+/// Open the archive in `source`, which is named `name`, or the set that it
+/// is a volume of.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn open(
     source: Arc<dyn ReadSource>,
+    name: &str,
+    mut beside: Beside<'_>,
     meter: &ReadMeter,
     policy: &FilenamePolicy,
     limits: &ArchiveLimits,
@@ -603,10 +833,58 @@ pub(super) fn open(
     progress: &OpenProgressSink,
 ) -> Result<OpenedArchive, ArchiveError> {
     cancel.check()?;
-    source.check_unchanged()?;
-    let mut reader =
-        BudgetReader::over_source(Arc::clone(&source), Some(meter.clone()), limits, cancel);
-    let (archive, metadata_revision) = Archive::read(&mut reader, limits, progress)?;
+    let mut opening = Opening {
+        meter,
+        limits,
+        cancel,
+        progress,
+        records: 0,
+        metadata: 0,
+        bytes_read: 0,
+        volume: 0,
+        volumes: None,
+    };
+    let listed = opening.list(&source)?;
+    let (source, archive) = match set::place(name, &listed) {
+        None => (source, Archive::one(listed)),
+        Some(place) => {
+            let selected = Arc::clone(&source);
+            let set = Set::read(place, name, listed, source, &mut beside, &mut opening)?;
+            let joined = set.join()?;
+            // With nothing to show, a missing volume can still be asked for.
+            if let Some(missing) = joined.missing
+                && beside.asks()
+                && !joined.files.iter().any(File::is_complete)
+            {
+                return Err(missing);
+            }
+            let mut source = SetSource::new(&selected)?;
+            for volume in joined.sources {
+                source.push(volume)?;
+            }
+            let volumes = joined.volumes.into_iter();
+            let archive = Archive {
+                files: joined.files,
+                volumes: volumes.map(|(name, listed)| (Some(name), listed)).collect(),
+                problems: joined.warnings,
+            };
+            (Arc::new(source) as Arc<dyn ReadSource>, archive)
+        }
+    };
+    let metadata_revision = match archive.volumes.as_slice() {
+        [(None, listed)] => hex(&listed.revision),
+        volumes => {
+            let mut hash = Sha256::new();
+            hash.update(b"ArcForge ARJ set v1");
+            for (name, listed) in volumes {
+                let name = name.as_deref().unwrap_or_default();
+                hash.update((name.len() as u64).to_le_bytes());
+                hash.update(name);
+                hash.update(listed.revision);
+            }
+            format!("{:x}", hash.finalize())
+        }
+    };
     let entries = entries(&archive, policy, cancel, progress)?;
     source.check_unchanged()?;
     let uncompressed_size = entries
@@ -616,7 +894,7 @@ pub(super) fn open(
         entries,
         compressed_size: source.len(),
         uncompressed_size,
-        comment_hex: hex(&archive.main.comment),
+        comment_hex: hex(&archive.main().comment),
         warnings: archive.warnings(),
     };
     Ok(OpenedArchive {
@@ -625,7 +903,7 @@ pub(super) fn open(
         contents,
         disabled: Vec::new(),
         session: Arc::new(
-            MemberSession::new(source, archive, reader.bytes_read()).with_password(password),
+            MemberSession::new(source, archive, opening.bytes_read).with_password(password),
         ),
     })
 }

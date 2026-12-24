@@ -185,9 +185,6 @@ impl OpenFailure {
                 layout: UnsupportedLayout::EncryptedZip,
             } => format!("“{name}” is encrypted."),
             Self::UnsupportedLayout {
-                layout: UnsupportedLayout::ArjVolume,
-            } => format!("“{name}” is one volume of an ARJ archive in several files."),
-            Self::UnsupportedLayout {
                 layout: UnsupportedLayout::InstallShieldVolume,
             } => format!("“{name}” is one volume of an InstallShield 3 archive in several files."),
             Self::Damaged { .. } | Self::BrokenArchive { .. } => {
@@ -259,9 +256,6 @@ impl OpenFailure {
             Self::UnsupportedLayout {
                 layout: UnsupportedLayout::EncryptedZip,
             } => "ArcForge Unpacker Free opens archives without a password only. Another application can ask for the password and open this one. The file was not changed.".into(),
-            Self::UnsupportedLayout {
-                layout: UnsupportedLayout::ArjVolume,
-            } => "The volumes, name.arj, name.a01, name.a02 and so on, hold one archive together, and a file can start in one and go on in the next. ArcForge does not join them yet, and does not list one alone as if it were the whole archive. The file was not changed.".into(),
             Self::UnsupportedLayout {
                 layout: UnsupportedLayout::InstallShieldVolume,
             } => "The volumes were written for one disk each and hold one archive together, and a file can start in one and go on in the next. ArcForge does not join them yet, and does not list one alone as if it were the whole archive. The file was not changed.".into(),

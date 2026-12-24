@@ -793,7 +793,6 @@ fn preview_hierarchy_empty_loading_and_unavailable_states_never_invent_totals() 
         UnsupportedLayout::SplitZip,
         UnsupportedLayout::RarRecoveryVolume,
         UnsupportedLayout::EnclosedRarVolume,
-        UnsupportedLayout::ArjVolume,
         UnsupportedLayout::InstallShieldVolume,
     ] {
         assert_eq!(

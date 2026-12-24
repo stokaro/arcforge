@@ -145,17 +145,58 @@ fn arj_and_arc_files_with_a_password_need_the_right_one() {
     }
 }
 
+/// A set (#1050) opens from any of its volumes, and a missing one is named.
 #[test]
-fn arj_volumes_say_what_they_are() {
-    for name in ["volume.arj", "volume.a01"] {
-        let failed = cli("list", &old_fixture("arj", name), &[]);
-        assert!(!failed.status.success());
-        let text = String::from_utf8(failed.stderr).unwrap();
-        assert!(
-            text.contains("is one volume of an ARJ archive in several files."),
-            "{text}"
-        );
+fn arj_volumes_open_as_one_archive() {
+    let names = ["parts.arj", "parts.a01", "parts.a02"];
+    for name in names {
+        let path = old_fixture("arj", name);
+        let listed = success(cli("list", &path, &["--json"]));
+        assert_eq!(listed["data"]["entries"].as_array().unwrap().len(), 4);
+        let tested = success(cli("test", &path, &["--json"]));
+        assert_eq!(tested["data"]["report"]["verified"], 4, "{tested}");
+        let fixture = Fixture::new();
+        let destination = fixture.0.join("out");
+        success(extract(&path, &destination, &[]));
+        for (size, digest, file) in recorded("arj", "parts.arj") {
+            let bytes = fs::read(destination.join(&file)).unwrap();
+            assert_eq!((bytes.len() as u64, sha256(&bytes)), (size, digest));
+        }
     }
+
+    // Without the second volume, the files that are whole are read.
+    let fixture = Fixture::new();
+    for name in ["parts.arj", "parts.a02"] {
+        fs::copy(old_fixture("arj", name), fixture.0.join(name)).unwrap();
+    }
+    let path = fixture.0.join("parts.arj");
+    let listed = success(cli("list", &path, &["--json"])).to_string();
+    assert!(listed.contains("“parts.a01” is missing"), "{listed}");
+    let shown = cli("preview", &path, &["--entry", "0"]);
+    assert!(shown.status.success(), "{shown:?}");
+    let tested = cli("test", &path, &[]);
+    assert_eq!(tested.status.code(), Some(10), "{tested:?}");
+    let text = String::from_utf8_lossy(&tested.stdout).into_owned();
+    assert!(text.contains("Damaged: “parts.a01” is missing."), "{text}");
+    // It can be somewhere else.
+    let other = Fixture::new();
+    let moved = other.0.join("second");
+    fs::copy(old_fixture("arj", "parts.a01"), &moved).unwrap();
+    let given = format!("parts.a01={}", moved.display());
+    let tested = success(cli("test", &path, &["--json", "--sidecar", &given]));
+    assert_eq!(tested["data"]["report"]["verified"], 4, "{tested}");
+
+    // With no whole file, the missing volume is asked for.
+    let path = fixture.0.join("volume.arj");
+    fs::copy(old_fixture("arj", "volume.arj"), &path).unwrap();
+    let refused = cli("list", &path, &["--json"]);
+    assert!(!refused.status.success());
+    let text = String::from_utf8_lossy(&refused.stdout).into_owned()
+        + &String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        text.contains("\"missing_sidecar\"") && text.contains("volume.a01"),
+        "{text}"
+    );
 }
 
 #[test]

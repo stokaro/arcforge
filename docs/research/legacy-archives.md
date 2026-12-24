@@ -48,7 +48,7 @@ Offsets are decimal from the start of the file.
 | ARJ methods 0 to 4 | `60 EA` at 0 and the header CRC-32 | unretro 0.3.0, MIT OR Apache-2.0 | `method1.arj` to `method4.arj`, plus method 0, equal the input, arj and 7-Zip | prototype works | Slice 3 |
 | ARJ garbled (standard) | flag in the file header | unarc-rs 0.8.1 for comparison | `garbled.arj`: unretro refuses it by name; unarc-rs and arj read it with the password | prototype works | Passwords and volumes |
 | ARJ GOST encryption | encryption version in the main header | none | arj 3.10.22 crashed while writing one | no fixture | Find a legal sample, then a reader for GOST 28147 |
-| ARJ volumes `.a01` | volume flags | arj helper reads them | `volume.arj` with `volume.a01`: unretro refuses by name, arj joins them | candidate not run | Passwords and volumes |
+| ARJ volumes `.a01` | volume flags | arj helper reads them | `volume.arj` with `volume.a01`: unretro refuses by name, arj joins them | candidate not run | Passwords and volumes: done, with sets of three volumes that arj wrote |
 | ARJ chapters, comments, self-extracting | main header | none run | none | no fixture | Slice 3 shows comments; the rest stays listed |
 | CHM | `ITSF`, 3 at 4 | chm-rs 0.3.0, Apache-2.0 OR LGPL-2.1-or-later | `pages.chm` equals the input, CHMLib and 7-Zip | prototype works | Slice 4 |
 | HXS (Help 2) | `ITOLITLS` at 0 | own parser with `lzxd`; 7-Zip 25.01 lists it as supported | none found with a clear license | no fixture | Follow-up 8 |
@@ -324,7 +324,7 @@ stops a bomb, Cancel inside one large file, and the byte-change test.
 7. **Passwords, volumes and self-extracting files** for ARJ, ARC, StuffIt and
    LHA. Native. Passwords are never passed on a command line. Fixtures
    `garbled.*`, `volume.*`, `classic-password.sit`. Done: passwords of ARJ and
-   ARC. Not done: ARJ files encrypted with GOST, for which there is no fixture,
+   ARC, and volumes of ARJ. Not done: ARJ files encrypted with GOST, for which there is no fixture,
    and passwords of StuffIt, for which no usable description was found.
 8. **Open HXS help files.** Own `ITOLITLS` parser with `lzxd`. First step: one
    sample with a clear license; compare with 7-Zip.

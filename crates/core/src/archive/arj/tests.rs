@@ -22,8 +22,9 @@ use crate::archive::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot,
     CancellationToken, DecoderMemory, EntryKind, FilenameChoice, FilenameEncoding, FilenamePolicy,
     OpenProgressSink, PasswordEvidence, PasswordStatus, StreamLimits, TestOutcome,
-    UnsupportedLayout,
 };
+
+mod volumes;
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -33,6 +34,7 @@ fn fixture(name: &str) -> PathBuf {
 
 const GARBLED: u8 = 0x01;
 const VOLUME: u8 = 0x04;
+const CONTINUED: u8 = 0x08;
 const PATHSYM: u8 = 0x10;
 
 /// A header with its CRC-32, and `extended` headers after it.
@@ -70,6 +72,8 @@ struct Member<'a> {
     size: u32,
     crc: u32,
     mode: u16,
+    /// Where this part starts in a file that is split.
+    start: u32,
     packed: &'a [u8],
     extended: Vec<&'a [u8]>,
 }
@@ -93,6 +97,7 @@ impl<'a> Member<'a> {
             size: u32::try_from(plain.len()).unwrap(),
             crc: crc32fast::hash(plain),
             mode: 0,
+            start: 0,
             packed,
             extended: Vec::new(),
         }
@@ -123,16 +128,21 @@ impl<'a> Member<'a> {
         fixed[16..20].copy_from_slice(&self.size.to_le_bytes());
         fixed[20..24].copy_from_slice(&self.crc.to_le_bytes());
         fixed[26..28].copy_from_slice(&self.mode.to_le_bytes());
+        fixed[30..34].copy_from_slice(&self.start.to_le_bytes());
         header(&fixed, self.name, self.comment, &self.extended)
     }
 }
 
 fn main_header(flags: u8, comment: &[u8]) -> Vec<u8> {
+    main_named(b"TEST.ARJ", flags, comment)
+}
+
+fn main_named(name: &[u8], flags: u8, comment: &[u8]) -> Vec<u8> {
     let mut fixed = [0_u8; 34];
     fixed[..7].copy_from_slice(&[34, 11, 1, 0, flags, 0, 2]);
     // 24 December 2026, 13:14:16.
     fixed[8..12].copy_from_slice(&0x5d98_69c8_u32.to_le_bytes());
-    header(&fixed, b"TEST.ARJ", comment, &[])
+    header(&fixed, name, comment, &[])
 }
 
 const END: [u8; 4] = [0x60, 0xea, 0, 0];
@@ -524,34 +534,6 @@ fn arj_files_encrypted_with_gost_are_named_and_others_are_read() {
         assert_eq!(read(&mixed, 1).unwrap(), b"open");
         assert!(mixed.session.extraction_skip(0).is_some());
         assert!(mixed.session.extraction_skip(1).is_none());
-    }
-}
-
-#[test]
-fn arj_volumes_are_refused_by_name() {
-    for name in ["volume.arj", "volume.a01"] {
-        let error = open_with(&fixture(name), &ArchiveLimits::default()).unwrap_err();
-        assert!(
-            matches!(
-                error,
-                ArchiveError::UnsupportedLayout(UnsupportedLayout::ArjVolume)
-            ),
-            "{name}: {error:?}"
-        );
-    }
-    // A set can also be told by a file alone.
-    let continued = Member {
-        flags: VOLUME,
-        ..Member::stored(b"PART", b"1")
-    };
-    for bytes in [
-        archive_with(main_header(VOLUME, b""), &[]),
-        archive(&[continued]),
-    ] {
-        assert!(matches!(
-            refused(&bytes),
-            ArchiveError::UnsupportedLayout(UnsupportedLayout::ArjVolume)
-        ));
     }
 }
 

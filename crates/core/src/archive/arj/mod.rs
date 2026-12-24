@@ -1,13 +1,18 @@
 //! ARJ archives (#994): the files of methods 0 to 4, each decoded on its
 //! own. Names have no recorded encoding, so the user can choose one. A
 //! garbled file is read with its password; one that GOST encrypts is refused
-//! by name, and so is an archive in volumes. `docs/arj.md` records the
-//! choices and the limits.
+//! by name. An archive in volumes opens from any of them (#1050).
+//! `docs/arj.md` records the choices and the limits.
 
 use std::sync::Arc;
 
-use super::registry::{ArchiveProvider, OpenedArchive, ProviderSource, SignatureRank};
-use super::source::{HostFile, ReadMeter, ReadSource, SourceSlice, SourceWindow};
+use super::registry::{
+    ArchivePlacement, ArchiveProvider, OpenedArchive, ProviderSource, SignatureRank,
+};
+use super::source::{
+    Beside, HostFile, ReadMeter, ReadSource, Siblings, SidecarAccess, SourceSlice, SourceWindow,
+    name_of,
+};
 use super::zip_metadata::policy::EXTRACT_DEFAULT;
 use super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken,
@@ -18,6 +23,7 @@ use super::{
 mod decode;
 mod format;
 mod listing;
+mod set;
 #[cfg(test)]
 pub(in crate::archive) mod tests;
 
@@ -62,7 +68,7 @@ impl ArchiveProvider for ArjProvider {
                 write_encryption: Vec::new(),
                 encrypted_content: true,
                 encrypted_headers: false,
-                multi_disk: false,
+                multi_disk: true,
                 solid_streams: false,
                 metadata_policies: vec![POLICY],
                 write: false,
@@ -86,6 +92,13 @@ impl ArchiveProvider for ArjProvider {
 
     fn recognized_format(&self, _name: &str, _prefix: &[u8]) -> Option<String> {
         Some(FORMAT.into())
+    }
+
+    fn needs_sidecars(&self, _format: &str) -> bool {
+        true
+    }
+    fn reads_siblings(&self) -> bool {
+        true
     }
 
     fn reads_windows(&self) -> bool {
@@ -174,6 +187,70 @@ impl ArchiveProvider for ArjProvider {
         password: Option<&ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
-        listing::open(source, meter, policy, limits, cancel, password, progress)
+        let name = name_of(&*source);
+        listing::open(
+            source,
+            &name,
+            Beside::Alone,
+            meter,
+            policy,
+            limits,
+            cancel,
+            password,
+            progress,
+        )
+    }
+
+    fn open_with_siblings(
+        &self,
+        source: Arc<dyn ReadSource>,
+        siblings: &Siblings<'_>,
+        meter: &ReadMeter,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<OpenedArchive, ArchiveError> {
+        listing::open(
+            source,
+            siblings.name(),
+            Beside::Archive(siblings),
+            meter,
+            policy,
+            limits,
+            cancel,
+            password,
+            progress,
+        )
+    }
+
+    fn open_with_sidecars(
+        &self,
+        source: ProviderSource,
+        _placement: ArchivePlacement,
+        sidecars: Option<&SidecarAccess>,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<Option<OpenedArchive>, ArchiveError> {
+        cancel.check()?;
+        let Some(access) = sidecars else {
+            return self
+                .open_with_progress(source, policy, limits, cancel, password, progress)
+                .map(Some);
+        };
+        let ProviderSource { path, file, meter } = source;
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let (source, beside) = Beside::selected(&path, file, access)?;
+        listing::open(
+            source, &name, beside, &meter, policy, limits, cancel, password, progress,
+        )
+        .map(Some)
     }
 }

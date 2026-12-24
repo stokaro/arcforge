@@ -278,6 +278,7 @@ pub trait ArchiveProvider: Send + Sync {
         _policy: &FilenamePolicy,
         _limits: &ArchiveLimits,
         _cancel: &CancellationToken,
+        _password: Option<&ArchivePassword>,
         _progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
         Err(unrecognized())

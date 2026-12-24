@@ -45,7 +45,7 @@ tests/fixtures/stuffit/** -text -whitespace
 
 # Keep the ARJ fixtures as ARJ wrote them.
 tests/fixtures/arj/*.arj binary
-tests/fixtures/arj/*.a01 binary
+tests/fixtures/arj/*.a0? binary
 
 # Keep the ARC fixtures as arc and the script wrote them.
 tests/fixtures/arc/*.arc binary
