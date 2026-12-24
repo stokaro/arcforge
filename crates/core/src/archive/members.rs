@@ -5,6 +5,7 @@
 
 pub(in crate::archive) mod fields;
 pub(in crate::archive) mod forward;
+pub(in crate::archive) mod held;
 #[cfg(test)]
 pub(in crate::archive) mod test_support;
 pub(in crate::archive) mod window;
@@ -169,6 +170,18 @@ pub(in crate::archive) fn hex(bytes: &[u8]) -> String {
         let _ = write!(text, "{byte:02x}");
     }
     text
+}
+
+/// A comment as text when its bytes say what they are. Another encoding is
+/// left to the bytes in Info, as for ZIP.
+pub(in crate::archive) fn comment(raw: &[u8]) -> (Option<String>, Option<&'static str>) {
+    match std::str::from_utf8(raw) {
+        Ok("") | Err(_) => (None, None),
+        Ok(text) => (
+            Some(text.to_owned()),
+            Some(if raw.is_ascii() { "ascii" } else { "utf-8" }),
+        ),
+    }
 }
 
 #[derive(Debug)]

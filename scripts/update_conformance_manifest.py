@@ -51,6 +51,9 @@ SHA-256.
   arj             the files that arj packed, and what arj and 7-Zip extracted,
                   recorded with the fixture's SHA-256 in
                   tests/fixtures/arj/manifest.txt
+  arc             the files that arc or make_old_arc.py packed, and what arc
+                  and nomarch extracted, recorded with the fixture's SHA-256 in
+                  tests/fixtures/arc/manifest.txt
   chm             the files that chmcmd packed, and what 7-Zip extracted,
                   recorded with the fixture's SHA-256 in
                   tests/fixtures/chm/manifest.txt
@@ -1370,6 +1373,11 @@ def expectations(fixture, manifest, scratch):
     elif format_id == "arj":
         reader, entries = read_recorded(
             fixture, data, "arj", {"name": "arj and 7-Zip", "version": "3.10.22 and 25.01"})
+    elif format_id == "arc":
+        # arc stops at a file that it squeezed itself.
+        reader, entries = read_recorded(
+            fixture, data, "arc", {"name": "nomarch", "version": "1.4"}
+            if fixture["name"] == "crunched.arc" else {"name": "arc", "version": "5.21q"})
     elif format_id == "chm":
         reader, entries = read_recorded(
             fixture, data, "chm", {"name": "7-Zip", "version": "26.06"})

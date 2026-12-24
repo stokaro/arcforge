@@ -35,7 +35,7 @@ use super::ArchiveError;
 mod decode;
 mod encode;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
-mod lzw;
+pub(super) mod lzw;
 mod provider;
 #[cfg(test)]
 mod tests;

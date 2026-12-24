@@ -1,11 +1,13 @@
-//! What the tests of the ARJ and CHM readers share.
+//! What the tests of the readers of old archives share.
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use crate::archive::registry::{builtin_registry, preview_entry};
+use crate::archive::registry::{ArchiveProvider, builtin_registry, preview_entry};
+use crate::archive::source::{HostFile, ReadMeter, ReadSource};
 use crate::archive::{
     ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryId,
     ExtractionLimits, ExtractionSelection, FilenamePolicy, IntegrityMode, StreamLimits, TestReport,
@@ -227,4 +229,58 @@ pub(in crate::archive) fn change_bytes(
         }
     }
     opened
+}
+
+/// Every file of the repository's fixtures.
+fn fixture_files() -> Vec<PathBuf> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut folders = vec![
+        root.join("tests/fixtures"),
+        root.join("research/legacy-archives/fixtures"),
+    ];
+    let mut files = Vec::new();
+    while let Some(folder) = folders.pop() {
+        for item in std::fs::read_dir(&folder).unwrap() {
+            let path = item.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else {
+                files.push(path);
+            }
+        }
+    }
+    files
+}
+
+/// A format with a weak signature takes no fixture but those that end with
+/// one of `extensions`.
+pub(in crate::archive) fn not_recognized_in_fixtures(
+    provider: &dyn ArchiveProvider,
+    extensions: &[&str],
+) {
+    let mut others = 0;
+    for path in fixture_files() {
+        let extension = path.extension().and_then(|extension| extension.to_str());
+        if extension.is_some_and(|extension| extensions.contains(&extension)) {
+            continue;
+        }
+        let bytes = std::fs::read(&path).unwrap();
+        let prefix = &bytes[..bytes.len().min(512)];
+        let file = std::fs::File::open(&path).unwrap();
+        let source = HostFile::from_open(path.clone(), file, None, true).unwrap();
+        let found = provider
+            .recognizes_index(
+                "file",
+                prefix,
+                &(Arc::new(source) as Arc<dyn ReadSource>),
+                &ReadMeter::default(),
+                &ArchiveLimits::default(),
+                &CancellationToken::new(),
+            )
+            .unwrap();
+        assert_eq!(found, None, "{}", path.display());
+        assert!(!provider.recognizes(prefix), "{}", path.display());
+        others += 1;
+    }
+    assert!(others > 100, "only {others} fixtures");
 }

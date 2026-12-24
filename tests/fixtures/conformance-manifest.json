@@ -2972,6 +2972,119 @@
       "test": "verified"
     },
     {
+      "id": "arc/stored",
+      "provider": "arc-rs",
+      "format": "arc",
+      "source": "tests/fixtures/arc/stored.arc",
+      "name": "stored.arc",
+      "creator": {"name": "arc", "version": "5.21q", "generator": "research/legacy-archives/make_arc.sh"},
+      "input_sha256": "25d08d248d3686ebc5b0ae907ff2e99f80eedf0f7b5281e50e8c7518b2bddf0d",
+      "expected_by": {"name": "arc", "version": "5.21q"},
+      "entries": [
+        {"id": 0, "path": "empty.dat", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 1, "path": "text.txt", "kind": "file", "size": 5631, "sha256": "05cd6342d22c3a57bcc2977728065fbba2baf0478c138e885210c408eaca22d3"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "arc/crunched",
+      "provider": "arc-rs",
+      "format": "arc",
+      "source": "tests/fixtures/arc/crunched.arc",
+      "name": "crunched.arc",
+      "creator": {"name": "arc", "version": "5.21q", "generator": "research/legacy-archives/make_arc.sh"},
+      "input_sha256": "44d78a3f138250a9b01df700fd62d32d90557d99d43571d0462cdf505a1fca10",
+      "expected_by": {"name": "nomarch", "version": "1.4"},
+      "entries": [
+        {"id": 0, "path": "empty.dat", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 1, "path": "mixed.txt", "kind": "file", "size": 61912, "sha256": "d32c38223e006c1977f554d66282e5883390cf18eb8b8e2c8cfd7e0a0a29187d"},
+        {"id": 2, "path": "noise.bin", "kind": "file", "size": 2056, "sha256": "3f8a4d5005428209fa3d03975b9cc89798af8e6961f560bde5ca72472d2d8ae0"},
+        {"id": 3, "path": "runs.bin", "kind": "file", "size": 4250, "sha256": "15a0f1ddf6c1059a6ca0d52cbfd060412df784da2e279255e9056e89e32c65f4"},
+        {"id": 4, "path": "skew.bin", "kind": "file", "size": 3000, "sha256": "2e60acf9fe8bf57b44f7a3d42f2f70dafd4cbd05be04bc9379223939f38c0fb3"},
+        {"id": 5, "path": "text.txt", "kind": "file", "size": 5631, "sha256": "05cd6342d22c3a57bcc2977728065fbba2baf0478c138e885210c408eaca22d3"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "arc/squashed",
+      "provider": "arc-rs",
+      "format": "arc",
+      "source": "tests/fixtures/arc/squashed.arc",
+      "name": "squashed.arc",
+      "creator": {"name": "arc", "version": "5.21q", "generator": "research/legacy-archives/make_arc.sh"},
+      "input_sha256": "c1559df9ac9f27df90a3ff0e4fcea7737ad798bf0b4d2f82f5c6fc737259407d",
+      "expected_by": {"name": "arc", "version": "5.21q"},
+      "entries": [
+        {"id": 0, "path": "mixed.txt", "kind": "file", "size": 61912, "sha256": "d32c38223e006c1977f554d66282e5883390cf18eb8b8e2c8cfd7e0a0a29187d"},
+        {"id": 1, "path": "text.txt", "kind": "file", "size": 5631, "sha256": "05cd6342d22c3a57bcc2977728065fbba2baf0478c138e885210c408eaca22d3"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "arc/method1",
+      "provider": "arc-rs",
+      "format": "arc",
+      "source": "tests/fixtures/arc/method1.arc",
+      "name": "method1.arc",
+      "creator": {"name": "make_old_arc.py", "version": "1", "generator": "research/legacy-archives/make_arc.sh"},
+      "input_sha256": "031c4a4898f4e5de372a8faddf4f5310648a5d9818bf099217c80f0f5b3e9db2",
+      "expected_by": {"name": "arc", "version": "5.21q"},
+      "entries": [
+        {"id": 0, "path": "text.txt", "kind": "file", "size": 5631, "sha256": "05cd6342d22c3a57bcc2977728065fbba2baf0478c138e885210c408eaca22d3"},
+        {"id": 1, "path": "noise.bin", "kind": "file", "size": 2056, "sha256": "3f8a4d5005428209fa3d03975b9cc89798af8e6961f560bde5ca72472d2d8ae0"},
+        {"id": 2, "path": "mixed.txt", "kind": "file", "size": 61912, "sha256": "d32c38223e006c1977f554d66282e5883390cf18eb8b8e2c8cfd7e0a0a29187d"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "arc/method5",
+      "provider": "arc-rs",
+      "format": "arc",
+      "source": "tests/fixtures/arc/method5.arc",
+      "name": "method5.arc",
+      "creator": {"name": "make_old_arc.py", "version": "1", "generator": "research/legacy-archives/make_arc.sh"},
+      "input_sha256": "cd47bbec9e484a641334218848a51e61476f2090c8b1f7e5a7e525de5afc17a5",
+      "expected_by": {"name": "arc", "version": "5.21q"},
+      "entries": [
+        {"id": 0, "path": "text.txt", "kind": "file", "size": 5631, "sha256": "05cd6342d22c3a57bcc2977728065fbba2baf0478c138e885210c408eaca22d3"},
+        {"id": 1, "path": "noise.bin", "kind": "file", "size": 2056, "sha256": "3f8a4d5005428209fa3d03975b9cc89798af8e6961f560bde5ca72472d2d8ae0"},
+        {"id": 2, "path": "mixed.txt", "kind": "file", "size": 61912, "sha256": "d32c38223e006c1977f554d66282e5883390cf18eb8b8e2c8cfd7e0a0a29187d"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "arc/method6",
+      "provider": "arc-rs",
+      "format": "arc",
+      "source": "tests/fixtures/arc/method6.arc",
+      "name": "method6.arc",
+      "creator": {"name": "make_old_arc.py", "version": "1", "generator": "research/legacy-archives/make_arc.sh"},
+      "input_sha256": "322d6680ceecaa4cf5faa3a7f18f0a708655d6d480122cb8276e9e7b8307a490",
+      "expected_by": {"name": "arc", "version": "5.21q"},
+      "entries": [
+        {"id": 0, "path": "text.txt", "kind": "file", "size": 5631, "sha256": "05cd6342d22c3a57bcc2977728065fbba2baf0478c138e885210c408eaca22d3"},
+        {"id": 1, "path": "noise.bin", "kind": "file", "size": 2056, "sha256": "3f8a4d5005428209fa3d03975b9cc89798af8e6961f560bde5ca72472d2d8ae0"},
+        {"id": 2, "path": "mixed.txt", "kind": "file", "size": 61912, "sha256": "d32c38223e006c1977f554d66282e5883390cf18eb8b8e2c8cfd7e0a0a29187d"}
+      ],
+      "test": "verified"
+    },
+    {
+      "id": "arc/method7",
+      "provider": "arc-rs",
+      "format": "arc",
+      "source": "tests/fixtures/arc/method7.arc",
+      "name": "method7.arc",
+      "creator": {"name": "make_old_arc.py", "version": "1", "generator": "research/legacy-archives/make_arc.sh"},
+      "input_sha256": "75f4e3dffd8ab08b673acae07afae80f6f8d1591d2368e14503fd19053468bf2",
+      "expected_by": {"name": "arc", "version": "5.21q"},
+      "entries": [
+        {"id": 0, "path": "text.txt", "kind": "file", "size": 5631, "sha256": "05cd6342d22c3a57bcc2977728065fbba2baf0478c138e885210c408eaca22d3"},
+        {"id": 1, "path": "noise.bin", "kind": "file", "size": 2056, "sha256": "3f8a4d5005428209fa3d03975b9cc89798af8e6961f560bde5ca72472d2d8ae0"},
+        {"id": 2, "path": "mixed.txt", "kind": "file", "size": 61912, "sha256": "d32c38223e006c1977f554d66282e5883390cf18eb8b8e2c8cfd7e0a0a29187d"}
+      ],
+      "test": "verified"
+    },
+    {
       "id": "chm/pages",
       "provider": "chm-rs",
       "format": "chm",
@@ -5345,6 +5458,65 @@
       "note": "The first volume of a set that ARJ wrote is refused by name. ArcForge does not join ARJ volumes."
     },
     {
+      "id": "arc/crunched/truncated",
+      "category": "truncated",
+      "from": "arc/crunched",
+      "mutation": [{"truncate": 20600}],
+      "expect": {"operation": "test", "test": "damaged", "listed": 2},
+      "note": "Cut inside the data of the third file, so the list ends after the second."
+    },
+    {
+      "id": "arc/crunched/corrupt_header",
+      "category": "corrupt_header",
+      "from": "arc/crunched",
+      "mutation": [{"set": {"offset": 0, "hex": "1b"}}],
+      "expect": {"operation": "detect", "error": "unsupported", "diagnosis": "not_archive"},
+      "note": "The mark that starts the first header is another byte. ARC has no checksum over a header and no other signature."
+    },
+    {
+      "id": "arc/crunched/path_traversal",
+      "category": "path_traversal",
+      "from": "arc/crunched",
+      "mutation": [{"set": {"offset": 31, "hex": "2e2e2f612e74787400"}}],
+      "expect": {"operation": "raw_extract", "error": "unsafe_entry_path"},
+      "note": "mixed.txt is renamed ../a.txt."
+    },
+    {
+      "id": "arc/crunched/oversized_entry",
+      "category": "oversized_entry",
+      "from": "arc/crunched",
+      "max_entry_bytes": 10,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 10 bytes per entry."
+    },
+    {
+      "id": "arc/crunched/unsupported_method",
+      "category": "unsupported_method",
+      "from": "arc/crunched",
+      "mutation": [{"set": {"offset": 30, "hex": "0a"}}],
+      "expect": {"operation": "read_stream", "error": "unsupported", "listed": 6, "fails": ["mixed.txt"]},
+      "note": "mixed.txt declares method 10, Crushed of PAK. The other files are read."
+    },
+    {
+      "id": "arc/crunched/duplicate_name",
+      "category": "duplicate_name",
+      "from": "arc/crunched",
+      "mutation": [{"set": {"offset": 20500, "hex": "6d697865642e747874"}}],
+      "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 6},
+      "note": "noise.bin is renamed mixed.txt; both are listed."
+    },
+    {
+      "id": "arc/crunched/wrong_password",
+      "category": "wrong_password",
+      "from": "arc/crunched",
+      "source": "tests/fixtures/arc/garbled.arc",
+      "source_sha256": "2d82c0bdb632dc9bf1cf1b08084a12d366e37062bf7233c0be7b1059e48d877a",
+      "name": "garbled.arc",
+      "password": "wrong",
+      "expect": {"operation": "read_stream", "error": "invalid_archive", "listed": 2, "fails": ["mixed.txt"]},
+      "note": "The format does not say that mixed.txt has a password, so it fails its CRC-16."
+    },
+    {
       "id": "chm/pages/truncated",
       "category": "truncated",
       "from": "chm/pages",
@@ -5870,6 +6042,7 @@
     {"provider": "mac-files-rs", "category": "duplicate_name", "reason": "Each of these files holds one file."},
     {"provider": "lha-rs", "category": "wrong_password", "reason": "LHA has no encryption."},
     {"provider": "lha-rs", "category": "missing_volume", "reason": "LHA has no volumes. ZIP, TAR and AR exercise shared numbered split detection."},
+    {"provider": "arc-rs", "category": "missing_volume", "reason": "ARC has no volumes. ZIP, TAR and AR exercise shared numbered split detection."},
     {"provider": "chm-rs", "category": "wrong_password", "reason": "CHM has no encryption."},
     {"provider": "chm-rs", "category": "missing_volume", "reason": "CHM has no volumes. ZIP, TAR and AR exercise shared numbered split detection."},
     {"provider": "installshield-rs", "category": "wrong_password", "reason": "No password is known in the InstallShield files that ArcForge reads."},

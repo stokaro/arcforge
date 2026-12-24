@@ -111,6 +111,7 @@ fixture's `input_sha256`, `expected_by` and `entries`, and the
 | eml, mht, mbox | CPython `email` and `mailbox` decode the parts; the script names them by the rules in [Mail](mail.md) |
 | tnef | what Debian's `tnef` 1.4.18 extracted, recorded with the fixture's SHA-256 in `tests/fixtures/mail/manifest.txt` |
 | arj | the files that ARJ 3.10 packed, and what `arj` and 7-Zip extracted, recorded with the fixture's SHA-256 in `tests/fixtures/arj/manifest.txt` |
+| arc | the files that arc 5.21q and `research/legacy-archives/make_old_arc.py` packed, and what arc and nomarch extracted, recorded with the fixture's SHA-256 in `tests/fixtures/arc/manifest.txt` |
 | chm | the files that `chmcmd` packed, and what 7-Zip extracted, recorded with the fixture's SHA-256 in `tests/fixtures/chm/manifest.txt` |
 | installshield-cab | what unshield extracted, recorded with the fixture's SHA-256 in `tests/fixtures/installshield/manifest.txt` |
 | installshield-setup | the files that `research/installers/make_fixtures.py` packed, recorded with the fixture's SHA-256 in `tests/fixtures/installshield/manifest.txt` |

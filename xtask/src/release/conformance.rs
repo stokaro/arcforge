@@ -657,6 +657,30 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "research/documents-debug-media/fixtures/stored-files.pdf" => {
             include_bytes!("../../../research/documents-debug-media/fixtures/stored-files.pdf")
         }
+        "tests/fixtures/arc/crunched.arc" => {
+            include_bytes!("../../../tests/fixtures/arc/crunched.arc")
+        }
+        "tests/fixtures/arc/squashed.arc" => {
+            include_bytes!("../../../tests/fixtures/arc/squashed.arc")
+        }
+        "tests/fixtures/arc/stored.arc" => {
+            include_bytes!("../../../tests/fixtures/arc/stored.arc")
+        }
+        "tests/fixtures/arc/method1.arc" => {
+            include_bytes!("../../../tests/fixtures/arc/method1.arc")
+        }
+        "tests/fixtures/arc/method5.arc" => {
+            include_bytes!("../../../tests/fixtures/arc/method5.arc")
+        }
+        "tests/fixtures/arc/method6.arc" => {
+            include_bytes!("../../../tests/fixtures/arc/method6.arc")
+        }
+        "tests/fixtures/arc/method7.arc" => {
+            include_bytes!("../../../tests/fixtures/arc/method7.arc")
+        }
+        "tests/fixtures/arc/garbled.arc" => {
+            include_bytes!("../../../tests/fixtures/arc/garbled.arc")
+        }
         "tests/fixtures/arj/method1.arj" => {
             include_bytes!("../../../tests/fixtures/arj/method1.arj")
         }
@@ -1214,6 +1238,7 @@ fn manifest_reference(fixture: &Value, source: &str, bytes: Vec<u8>) -> Result<R
         "installers-rs" => "installers-rs",
         "game-archives-rs" => "game-archives-rs",
         "engines-rs" => "engines-rs",
+        "arc-rs" => "arc-rs",
         provider => return Err(format!("{source}: unexpected provider {provider}").into()),
     };
     let check = match field("test")? {
@@ -1378,6 +1403,7 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
                     | "installers-rs"
                     | "game-archives-rs"
                     | "engines-rs"
+                    | "arc-rs"
             )
         ) || matches!(row["format"].as_str(), Some("nsis" | "inno" | "aar"))
     }) {

@@ -4,6 +4,8 @@ mod apple_double;
 mod apple_double_index;
 mod apple_double_inspect;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
+mod arc;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 mod arj;
 pub mod backends;
 #[cfg_attr(arcforge_variant = "unpacker-free", path = "cab/absent.rs")]

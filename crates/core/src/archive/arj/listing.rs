@@ -14,7 +14,9 @@ use super::format::{
 use super::{FORMAT, METHODS, decode, invalid};
 use crate::archive::derived::dos_time;
 use crate::archive::members::window::WINDOW;
-use crate::archive::members::{CHUNK, Costs, Decoded, MemberFormat, MemberSession, entries, hex};
+use crate::archive::members::{
+    CHUNK, Costs, Decoded, MemberFormat, MemberSession, comment, entries, hex,
+};
 use crate::archive::provider::BudgetReader;
 use crate::archive::registry::{ArchiveContents, OpenedArchive};
 use crate::archive::source::{ReadMeter, ReadSource};
@@ -408,18 +410,6 @@ fn entry(file: &File, id: EntryId, policy: &FilenamePolicy) -> ArchiveEntry {
         },
         link: None,
         name,
-    }
-}
-
-/// A comment as text when its bytes say what they are. Another encoding is
-/// left to the bytes in Info, as for ZIP.
-fn comment(raw: &[u8]) -> (Option<String>, Option<&'static str>) {
-    match std::str::from_utf8(raw) {
-        Ok("") | Err(_) => (None, None),
-        Ok(text) => (
-            Some(text.to_owned()),
-            Some(if raw.is_ascii() { "ascii" } else { "utf-8" }),
-        ),
     }
 }
 

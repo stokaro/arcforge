@@ -282,6 +282,15 @@ selects **MIT** from the upstream MIT OR Apache-2.0 choice; copyright (c) 2025
 Rickard L, [full notice](licenses/unretro-MIT.txt). The
 [reuse inventory](docs/reference/unretro.md) lists the files and changes.
 
+## deark ARC layout and decoders
+
+The layout of classic ARC archives in `crates/core/src/archive/arc/format.rs`
+and the decoders of methods 3 to 6 in `decode.rs` beside it follow
+[deark](https://github.com/jsummers/deark), revision
+[`316a2c52a3c54ec7fc81a211f2ffd376329026c0`](https://github.com/jsummers/deark/tree/316a2c52a3c54ec7fc81a211f2ffd376329026c0).
+Copyright (C) 2016-2026 Jason Summers, [full notice](licenses/deark-MIT.txt).
+The [reuse inventory](docs/reference/deark.md) lists the files and changes.
+
 ## chm-rs CHM parser
 
 The headers, the directory and the compressed section of CHM files, in

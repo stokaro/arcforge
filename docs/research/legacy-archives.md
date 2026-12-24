@@ -318,7 +318,9 @@ stops a bomb, Cancel inside one large file, and the byte-change test.
    slice 7. No archive of MacLHA with a resource fork had a license
    for the tests, so those are built there.
 6. **Open classic ARC archives.** Own reader, deark as source with its notice.
-   Methods 1 to 9. Fixtures `arc/`, plus new ones for 1 and 3 to 7.
+   Methods 1 to 9. Fixtures `arc/`, plus new ones for 1 and 3 to 7. Done:
+   [ARC archives](../arc.md). Open: no archive of an old program with method
+   1, 5, 6 or 7 was found, so those were made here and read by arc.
 7. **Passwords, volumes and self-extracting files** for ARJ, ARC, StuffIt and
    LHA. Native. Passwords are never passed on a command line. Fixtures
    `garbled.*`, `volume.*`, `classic-password.sit`.

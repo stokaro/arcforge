@@ -8,6 +8,7 @@ use super::{
     PreviewHostRecord, PreviewHostSource, ProviderRecord, ProviderRoute, SupportFeature as F,
     SupportOperation as O, SupportStatus as S,
 };
+use crate::archive::arc::PROVIDER as ARC_PROVIDER;
 use crate::archive::arj::PROVIDER as ARJ_PROVIDER;
 use crate::archive::cab::CAB_PROVIDER;
 use crate::archive::chm::PROVIDER as CHM_PROVIDER;
@@ -411,15 +412,7 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         dependencies: &[Dependency {
             name: "delharc",
             version: "0.8.0",
-            features: &[
-                "std",
-                "no-unsafe-assertions",
-                "lh1",
-                "lhx",
-                "lz",
-                "pm",
-                "extend",
-            ],
+            features: DELHARC_FEATURES,
         }],
         targets: SIX_TARGETS,
         entry_point: "registered: LHA, LArc and PMarc member headers at the start of the supplied file or archive entry",
@@ -486,6 +479,29 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         targets: SIX_TARGETS,
         entry_point: "registered: the signature of a game archive at the start of the supplied file or archive entry, or of a Godot PCK at the end of a program",
     },
+    ProviderRecord {
+        id: ARC_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: &[Dependency {
+            name: "delharc",
+            version: "0.8.0",
+            features: DELHARC_FEATURES,
+        }],
+        targets: SIX_TARGETS,
+        entry_point: "registered: an ARC header at the start of the supplied file or archive entry, and the start of another one where its file ends; or the first header alone in a file named .arc, .ark or .pak",
+    },
+];
+
+const DELHARC_FEATURES: &[&str] = &[
+    "std",
+    "no-unsafe-assertions",
+    "lh1",
+    "lhx",
+    "lz",
+    "pm",
+    "extend",
 ];
 
 /// The parsers are ArcForge's own (docs/packages.md). These read the XML of
@@ -2411,6 +2427,45 @@ const ARJ_FEATURES: &[FeatureRecord] = &[
         S::Partial,
         &[],
         "Modification times and safe permissions from Unix programs can be restored, as for TAR. DOS times have no time zone and are shown. DOS attributes are shown.",
+    ),
+];
+
+const ARC_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "The archive does not say which files have a password. Such a file fails its CRC-16, and the message says that it is damaged or has a password.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "ARC headers are never encrypted.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each file is compressed on its own.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "An ARC archive is one file.",
+    ),
+    feature(
+        F::Comments,
+        S::Unsupported,
+        &[],
+        "The comments that PKPAK and PAK add are shown, as text when they are ASCII or UTF-8 and as bytes otherwise. They cannot be edited.",
+    ),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Extraction keeps the paths and the data. DOS times have no time zone and are shown. The format has no attributes.",
     ),
 ];
 
@@ -6583,14 +6638,70 @@ pub const RECORDS: &[FormatRecord] = &[
         &[6],
         "Read for comparison, with a crate that stays out of the product. Volumes, passwords and self-extracting files are separate work. See [old archives and classic Mac files](research/legacy-archives.md).",
     ),
-    pending(
-        "arc",
-        "Classic ARC",
-        44,
-        &[],
-        &[6],
-        "Not FreeArc, which also uses .arc. Methods 2, 3, 4, 8 and 9 were read for comparison, with a crate that stays out of the product. See [old archives and classic Mac files](research/legacy-archives.md).",
-    ),
+    FormatRecord {
+        id: "arc",
+        label: "ARC",
+        matrix_row: MATRIX_ROWS[44],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &[],
+        provider: Some(ARC_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                ARC_PROVIDER,
+                "A header at the start of the file, and the start of another one, or the end of the file, where its data ends. In a file named .arc, .ark or .pak the first header is enough. FreeArc uses .arc as well and is not taken for ARC.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                ARC_PROVIDER,
+                "Files from their headers, which have no checksum. Names have no recorded encoding, so the user can choose one. The folders of PAK and of ARC 6 are read. A list that ends at damage says so.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                ARC_PROVIDER,
+                "Sizes, methods, CRC-16, times and the comments of PKPAK and PAK. The records that ARC 6 and later add are counted and not read.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                ARC_PROVIDER,
+                "Methods 1 to 9, one file at a time, each compared with its size and CRC-16. Methods 10 and 11 of PAK are named and not read.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                ARC_PROVIDER,
+                "Files and folders through the shared placement and collision policy. A file that is not read is left out and reported.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                ARC_PROVIDER,
+                "Read each selected file and compare its size and CRC-16. An archive cut off or damaged after its last listed file is reported as damaged.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: ARC_FEATURES,
+        codecs: &[
+            package_codec("stored", "Methods 1 and 2."),
+            package_codec("packed", "Method 3, runs of one byte."),
+            package_codec("squeezed", "Method 4, runs and Huffman codes."),
+            package_codec(
+                "crunched",
+                "Methods 5 to 8, LZW; all but method 5 with runs. Methods 5, 6 and 7 were checked with archives that ArcForge's own script made and arc 5.21 read.",
+            ),
+            package_codec("squashed", "Method 9, LZW with codes of up to 13 bits."),
+        ],
+        pending: &[],
+        boundary: "Archives of ARC, PKARC, PKPAK and PAK. Not FreeArc, and not the variants Spark and ArcMac. Methods 10 and 11 are named and not read. ArcForge does not register .arc with the system, as other programs use it too. See [ARC archives](arc.md).",
+    },
     pending(
         "ha",
         "HA",
@@ -6725,11 +6836,12 @@ const fn writes(note: &'static str) -> OperationRecord {
     offered(O::Create, S::Partial, STREAM_PROVIDER, note)
 }
 
-/// Extensions of game archives by format. Other programs use most of them
+/// Extensions of game archives and of ARC by format. Other programs use most of them
 /// too, so ArcForge does not register them with the system: Finder, File
 /// Explorer and Linux file managers do not offer it for them. Its own Files
 /// list shows such files, and what they hold decides whether they open.
 pub(super) const SHARED_EXTENSIONS: &[(&str, &[&str])] = &[
+    ("arc", &["arc", "ark"]),
     ("vpk", &["vpk"]),
     ("bsp", &["bsp"]),
     ("freespace-vp", &["vp"]),

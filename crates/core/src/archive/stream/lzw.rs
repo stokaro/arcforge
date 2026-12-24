@@ -19,7 +19,7 @@ const CLEAR: u32 = 256;
 const MAX_BITS: u32 = 16;
 const OUTPUT_CHUNK: usize = 64 * 1024;
 
-pub(super) enum Failure {
+pub(in crate::archive) enum Failure {
     /// Decoding stopped for a reason that already has a typed result.
     Stop(StreamFailure),
     /// Reading the input failed; the input knows why.
@@ -109,11 +109,25 @@ pub(super) fn decode<R: BufRead>(
             StreamFailure::damaged("the file does not start with a compress signature").into(),
         );
     }
-    let max_bits = u32::from(header[2] & 0x1f);
-    let block_mode = header[2] & 0x80 != 0;
     if header[2] & 0x60 != 0 {
         return Err(StreamFailure::damaged("the compress header sets reserved flags").into());
     }
+    decode_codes(
+        input,
+        u32::from(header[2] & 0x1f),
+        header[2] & 0x80 != 0,
+        write,
+    )
+}
+
+/// Decode codes of up to `max_bits` bits without the header before them, as
+/// ARC keeps them. `block_mode` reserves code 256 to clear the table.
+pub(in crate::archive) fn decode_codes<R: BufRead>(
+    input: &mut R,
+    max_bits: u32,
+    block_mode: bool,
+    write: &mut dyn FnMut(&[u8]) -> Result<(), StreamFailure>,
+) -> Result<u64, Failure> {
     if !(9..=MAX_BITS).contains(&max_bits) {
         return Err(StreamFailure::Unsupported {
             detail: format!(
