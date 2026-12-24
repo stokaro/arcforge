@@ -8,7 +8,6 @@
 //! its set, inside another archive or joined end to end, is still refused
 //! as one, and neither ZIP64 nor concatenation is taken for one.
 
-#[cfg(target_os = "macos")]
 use super::*;
 use std::io::Read as _;
 

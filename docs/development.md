@@ -184,7 +184,7 @@ accesskit_macos, smithay-clipboard, hayro-syntax) are not reached.
 
 | Package | Built from | Upstream | License | What upstream's crate lacks | Needed by |
 | --- | --- | --- | --- | --- | --- |
-| `arcforge-rars` 0.13.3+arcforge | Git, `arcforge` branch of stokaro/rars | rars 0.13.3 | Apache-2.0 | The fork's modifications ([inventory](reference/rars.md)) | core, CLI |
+| `arcforge-rars` 0.13.6+arcforge | Git, `arcforge` branch of stokaro/rars | rars 0.13.6 | Apache-2.0 | The fork's modifications ([inventory](reference/rars.md)) | core, CLI |
 | `arcforge-zip` 9.10.1+arcforge | `vendor/zip` | zip 9.10.1 | MIT | `deflate-miniz-oxide`, `write::miniz_oxide_level` and bounded `EntryDeflater` workers ([notices](../THIRD_PARTY_NOTICES.md#zip-writer-source)) | core, CLI |
 | `arcforge-lzma-rust2` 0.27.0+arcforge | `vendor/lzma-rust2` | lzma-rust2 0.27.0 | Apache-2.0 | `XzStream::set_dictionary_limit`, a start at a later block, and inline length decoding on ARM64 ([notices](../THIRD_PARTY_NOTICES.md#xz-decoder-source)) | core, CLI |
 

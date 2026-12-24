@@ -279,7 +279,7 @@ mod tests {
         assert_eq!(manifest_revision(&manifest).unwrap(), REV);
         // Renamed for crates.io, with the version the published crate has.
         let renamed = format!(
-            "rars = {{ package = \"arcforge-rars\", version = \"=0.13.3\", git = \"https://github.com/stokaro/rars\", rev = \"{REV}\" }}\n"
+            "rars = {{ package = \"arcforge-rars\", version = \"=0.13.6\", git = \"https://github.com/stokaro/rars\", rev = \"{REV}\" }}\n"
         );
         assert_eq!(manifest_revision(&renamed).unwrap(), REV);
         for (manifest, problem) in [
