@@ -2651,7 +2651,7 @@ impl<'a> StagingZip<'a> {
     ) -> Result<(), ArchiveError> {
         let staged = self.open_file()?;
         let stamp = SourceStamp::of(&staged)?;
-        if Handle::from_file(staged)? != *identity || stamp != *expected_stamp {
+        if Handle::from_file(staged)? != *identity || !stamp.same_data(expected_stamp) {
             return Err(ArchiveError::DestinationChanged);
         }
         Ok(())
@@ -2666,7 +2666,7 @@ impl<'a> StagingZip<'a> {
         let file = open_regular_nofollow_with_write(&self.directory, Path::new(STAGED_FILE), true)?;
         let stamp = SourceStamp::of(&file)?;
         let handle = Handle::from_file(file)?;
-        if handle != *identity || stamp != *expected_stamp {
+        if handle != *identity || !stamp.same_data(expected_stamp) {
             return Err(ArchiveError::DestinationChanged);
         }
         Ok(handle)
@@ -3093,6 +3093,7 @@ impl ExistingTarget {
         }
         let file = file.into_std();
         let std_metadata = file.metadata()?;
+        let stamp = SourceStamp::of(&file)?;
         let identity = Handle::from_file(file)?;
         let is_source = identity == *source;
         if publication == Publication::ReplaceSource && !is_source {
@@ -3106,7 +3107,7 @@ impl ExistingTarget {
             mode: std::os::unix::fs::MetadataExt::mode(&std_metadata),
             #[cfg(unix)]
             gid: std::os::unix::fs::MetadataExt::gid(&std_metadata),
-            stamp: SourceStamp::from_metadata(std_metadata)?,
+            stamp,
             is_source,
         })
     }
@@ -3182,8 +3183,8 @@ impl ExistingTarget {
         target.verify_parent()?;
         let current =
             open_regular_nofollow(&target.parent, &target.leaf).map_err(|_| self.changed())?;
-        let stamp = SourceStamp::from_metadata(current.metadata()?).map_err(|_| self.changed())?;
-        if stamp != self.stamp || Handle::from_file(current)? != self.identity {
+        let stamp = SourceStamp::of(&current).map_err(|_| self.changed())?;
+        if !stamp.same_data(&self.stamp) || Handle::from_file(current)? != self.identity {
             return Err(self.changed());
         }
         Ok(())

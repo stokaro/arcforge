@@ -1095,207 +1095,93 @@ fn a_same_size_rewrite_with_the_old_modification_time_is_a_change() {
     assert_eq!(host.check_unchanged(), Err(ArchiveError::SourceChanged));
 }
 
-/// Launch Services' record of an open is the only change of status taken
-/// as no change of the file: a last-used date written since the stamp,
-/// within a second of the open's start on either side and at most a
-/// second before the new change time, with the length and modification
-/// time unchanged. A change of permissions is a change on every system.
-#[test]
-fn only_launch_services_record_of_the_open_is_no_change_of_the_file() {
-    use crate::archive::provider::{SourceStamp, launch_services_opened, now_nanos};
-    let folder = Folder::new();
-    // Stamp a new file in an open that started now, run `change`, and say
-    // whether the new stamp is the record of that open.
-    let case = |name: &str, change: &dyn Fn(&Path)| {
-        let path = folder.write(name, b"AAAA");
-        let file = open_regular(&path).unwrap();
-        let opened = now_nanos().unwrap();
-        let kept = SourceStamp::of(&file).unwrap();
-        change(&path);
-        let current = SourceStamp::of(&file).unwrap();
-        assert_ne!(current, kept, "{name}");
-        launch_services_opened(&file, &[opened], &kept, &current)
-    };
-    assert!(!case("permissions.bin", &touch_status));
-    assert_eq!(case("recorded.bin", &record_open), RECORDS_OPENS);
-    // A record that came before the stamp is not one of a later change.
-    let path = folder.write("earlier record.bin", b"AAAA");
-    record_open(&path);
-    let file = open_regular(&path).unwrap();
-    let kept = SourceStamp::of(&file).unwrap();
-    touch_status(&path);
-    let current = SourceStamp::of(&file).unwrap();
-    let now = now_nanos().unwrap();
-    assert!(!launch_services_opened(&file, &[now], &kept, &current));
-    #[cfg(target_os = "macos")]
-    {
-        use std::time::SystemTime;
-        let attribute = |name: &'static str, value: &'static [u8]| {
-            move |path: &Path| {
-                std::thread::sleep(Duration::from_millis(20));
-                rustix::fs::lsetxattr(path, name, value, rustix::fs::XattrFlags::empty()).unwrap();
-            }
-        };
-        assert!(!case(
-            "another attribute.bin",
-            &attribute("com.example.arcforge-test", b"mark")
-        ));
-        let old = |path: &Path| record_open_at(path, SystemTime::now() - Duration::from_secs(60));
-        assert!(!case("old date.bin", &old));
-        // Recorded, then the file grew.
-        assert!(!case("longer.bin", &|path| {
-            record_open(path);
-            fs::OpenOptions::new()
-                .append(true)
-                .open(path)
-                .unwrap()
-                .write_all(b"B")
-                .unwrap();
-        }));
-        // A date later than the write that set the new change time.
-        let future = |path: &Path| {
-            std::thread::sleep(Duration::from_millis(20));
-            record_open_at(path, SystemTime::now() + Duration::from_millis(300));
-        };
-        assert!(!case("future date.bin", &future));
-        // Values that are not a timespec of 16 bytes with nanoseconds below
-        // a second, under the attribute's own name.
-        let fresh = |nanos: i64| {
-            let since = SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap();
-            let mut value = i64::try_from(since.as_secs())
-                .unwrap()
-                .to_ne_bytes()
-                .to_vec();
-            value.extend_from_slice(&nanos.to_ne_bytes());
-            value
-        };
-        let date = "com.apple.lastuseddate#PS";
-        for (name, value) in [
-            ("eight bytes.bin", fresh(0)[..8].to_vec()),
-            ("seventeen bytes.bin", [fresh(0), vec![0]].concat()),
-            ("twenty-four bytes.bin", [fresh(0), vec![0; 8]].concat()),
-            ("a second of nanoseconds.bin", fresh(1_000_000_000)),
-            ("more nanoseconds.bin", fresh(i64::MAX)),
-            ("negative nanoseconds.bin", fresh(-1)),
-        ] {
-            let value: &'static [u8] = Vec::leak(value);
-            assert!(!case(name, &attribute(date, value)), "{name}");
-        }
-        // A date new for the stamp but three seconds before the new change
-        // time.
-        let path = folder.write("late write.bin", b"AAAA");
-        let file = open_regular(&path).unwrap();
-        let ten_seconds = 10_000_000_000;
-        let three_seconds = 3_000_000_000;
-        let kept = SourceStamp::of(&file).unwrap().changed_earlier(ten_seconds);
-        let now = now_nanos().unwrap();
-        record_open_at(&path, SystemTime::now() - Duration::from_secs(3));
-        let current = SourceStamp::of(&file).unwrap();
-        assert!(!launch_services_opened(
-            &file,
-            &[now - three_seconds],
-            &kept,
-            &current
-        ));
-        // A date near the write, for an open that started then, is a record
-        // of it.
-        record_open(&path);
-        let current = SourceStamp::of(&file).unwrap();
-        let now = now_nanos().unwrap();
-        assert!(launch_services_opened(&file, &[now], &kept, &current));
-        // Not of an open that started more than a second earlier, such as
-        // another application's open long after ArcForge's.
-        let earlier = now - 1_500_000_000;
-        assert!(!launch_services_opened(&file, &[earlier], &kept, &current));
-        assert!(!launch_services_opened(
-            &file,
-            &[now - ten_seconds],
-            &kept,
-            &current
-        ));
-        // Nor of one that started more than a second later.
-        assert!(!launch_services_opened(
-            &file,
-            &[now + 1_500_000_000],
-            &kept,
-            &current
-        ));
-        // Of either of two opens, when it is near one of them.
-        assert!(launch_services_opened(
-            &file,
-            &[now - ten_seconds, now],
-            &kept,
-            &current
-        ));
-        // And not without an open.
-        assert!(!launch_services_opened(&file, &[], &kept, &current));
-    }
+/// Write `bytes` at `offset` of the file at `path` and put its modification
+/// time back, as a writer that hides its change does.
+fn rewrite_quietly(path: &Path, offset: u64, bytes: &[u8]) {
+    std::thread::sleep(Duration::from_millis(20));
+    let modified = fs::metadata(path).unwrap().modified().unwrap();
+    let mut file = fs::OpenOptions::new().write(true).open(path).unwrap();
+    file.seek(SeekFrom::Start(offset)).unwrap();
+    file.write_all(bytes).unwrap();
+    file.set_modified(modified).unwrap();
 }
 
-/// The attribute is a `struct timespec`: exactly 16 bytes, 64-bit seconds
-/// and then nanoseconds below a second, in the machine's byte order.
+/// A change of the permissions, of an attribute or of a hard link leaves the
+/// data alone, and an open file stays the same file (#1054). A write is a
+/// change, also with the old modification time put back and after such a
+/// change of status.
 #[test]
-fn a_last_used_date_is_a_timespec_of_sixteen_bytes() {
-    use crate::archive::provider::timespec_nanos;
-    let value = |seconds: i64, nanos: i64| [seconds.to_ne_bytes(), nanos.to_ne_bytes()].concat();
-    assert_eq!(
-        timespec_nanos(&value(1_796_751_381, 267_639_041)),
-        Some(1_796_751_381_267_639_041)
-    );
-    assert_eq!(timespec_nanos(&value(0, 999_999_999)), Some(999_999_999));
-    for nanos in [1_000_000_000, i64::MAX, -1] {
+fn a_status_change_is_no_change_of_an_open_file() {
+    let folder = Folder::new();
+    for (how, change) in status_changes() {
+        let path = folder.write("kept.bin", b"AAAA");
+        let host = HostFile::open_selected(&path).unwrap();
+        change(&path);
+        assert_eq!(host.check_unchanged(), Ok(()), "{how}");
+        change(&path);
+        assert_eq!(host.check_unchanged(), Ok(()), "{how}, again");
+        rewrite_quietly(&path, 1, b"B");
+        change(&path);
         assert_eq!(
-            timespec_nanos(&value(1_796_751_381, nanos)),
-            None,
-            "{nanos}"
+            host.check_unchanged(),
+            Err(ArchiveError::SourceChanged),
+            "{how}, then a write"
         );
     }
-    let sixteen = value(1_796_751_381, 0);
-    for length in [0, 8, 15] {
-        assert_eq!(timespec_nanos(&sixteen[..length]), None, "{length}");
-    }
-    for extra in [1, 8] {
-        let longer = [sixteen.clone(), vec![0; extra]].concat();
-        assert_eq!(timespec_nanos(&longer), None, "{}", 16 + extra);
-    }
 }
 
-/// A stamp kept outside an open, such as by a file opened again after the
-/// open returned, takes no record of Launch Services: on macOS the record
-/// is a change of it too.
+/// Where the volume counts writes, the count finds a write anywhere in the
+/// file. Elsewhere the ends of the file are compared, which is where an
+/// archive has its header and its list.
 #[test]
-fn a_host_file_opened_after_the_open_takes_no_record() {
+fn a_quiet_write_is_found_by_the_count_of_writes_or_at_the_ends() {
     let folder = Folder::new();
-    let path = folder.write("later.zip", &zip(&[("a.txt", b"first")]));
-    let budget = budget();
-    let snapshot = open(&path, &budget, None).unwrap();
-    let host = HostFile::open_selected(&path).unwrap();
-    record_open(&path);
-    assert_eq!(host.check_unchanged(), Err(ArchiveError::SourceChanged));
-    drop(snapshot);
+    let length = 200_000;
+    for offset in [0, 100_000, length - 1] {
+        let path = folder.write("large.bin", &vec![b'A'; length as usize]);
+        let host = HostFile::open_selected(&path).unwrap();
+        let counted = SourceStamp::of(&open_regular(&path).unwrap())
+            .unwrap()
+            .has_write_count();
+        assert!(counted || !cfg!(target_os = "macos"), "APFS counts writes");
+        rewrite_quietly(&path, offset, b"B");
+        let found = host.check_unchanged() == Err(ArchiveError::SourceChanged);
+        assert_eq!(found, counted || offset != 100_000, "{offset}");
+    }
 }
 
-/// A nested archive keeps working when Launch Services records the open
-/// on the file it is read from just after the open, and still notices
-/// that file being replaced. Elsewhere a change of status is a change.
+/// While a program has a file mapped for writing, macOS gives no count, and
+/// the times decide.
+#[cfg(target_os = "macos")]
 #[test]
-fn launch_services_record_just_after_the_open_keeps_nested_snapshots() {
+fn a_count_of_another_file_or_none_says_nothing() {
+    use crate::archive::stamp::WriteCount;
+    let folder = Folder::new();
+    let count = |name: &str| WriteCount::of(&open_regular(&folder.write(name, b"AAAA")).unwrap());
+    let (first, second) = (count("first.bin"), count("second.bin"));
+    assert!(first.is_some() && second.is_some());
+    assert_eq!(WriteCount::unwritten(first, first), Some(true));
+    assert_eq!(WriteCount::unwritten(first, second), None);
+    assert_eq!(WriteCount::unwritten(first, None), None);
+    assert_eq!(WriteCount::unwritten(None, None), None);
+}
+
+/// A nested archive keeps working when the status of the file it is read
+/// from changes, and still notices that file being replaced.
+#[test]
+fn a_status_change_keeps_nested_snapshots() {
     let folder = Folder::new();
     let inner = zip(&[("deep.txt", b"deep")]);
     let path = folder.write("outer.zip", &zip(&[("inner.zip", &inner)]));
     let budget = budget();
     let parent = open(&path, &budget, None).unwrap();
     let child = nested(&parent, 0, &budget, None).unwrap();
-    record_open(&path);
-    if !RECORDS_OPENS {
-        assert_eq!(child.check_backing(), Err(ArchiveError::SourceChanged));
-        return;
+    for (how, change) in status_changes() {
+        change(&path);
+        assert_eq!(child.check_backing(), Ok(()), "{how}");
+        assert_eq!(read_entry(&child, 0).unwrap(), b"deep", "{how}");
+        assert_eq!(read_entry(&parent, 0).unwrap(), inner, "{how}");
     }
-    child.check_backing().unwrap();
-    assert_eq!(read_entry(&child, 0).unwrap(), b"deep");
-    assert_eq!(read_entry(&parent, 0).unwrap(), inner);
     replace(
         &path,
         &zip(&[("inner.zip", &zip(&[("deep.txt", b"DEEP")]))]),
@@ -1309,12 +1195,11 @@ fn on_open_of(
     name: &'static str,
     nth: usize,
     change: impl Fn(&Path) + 'static,
-) -> (Arc<AtomicUsize>, super::nested::OpenStepGuard) {
+) -> (Arc<AtomicUsize>, OpenHookGuard) {
     let opens = Arc::new(AtomicUsize::new(0));
     let seen = Arc::clone(&opens);
-    let guard = super::nested::on_open_step_for_tests(move |step| {
-        if let super::nested::OpenStep::Opened(path) = step
-            && path.file_name() == Some(std::ffi::OsStr::new(name))
+    let guard = on_open_for_tests(move |path| {
+        if path.file_name() == Some(std::ffi::OsStr::new(name))
             && seen.fetch_add(1, Ordering::SeqCst) + 1 == nth
         {
             change(path);
@@ -1332,79 +1217,31 @@ fn open_plainly(path: &Path, cancel: &CancellationToken) -> Result<ArchiveSnapsh
     )
 }
 
-/// macOS stamps a file it hands to an application with the date it was
-/// last opened, an extended attribute, which moves the change time while
-/// ArcForge may already be reading the file. The open starts again from
-/// the file as it is then, and the snapshot holds the file's stamp after
-/// the change.
-#[cfg(target_os = "macos")]
+/// The system may write an attribute of a file just as ArcForge reads it.
+/// The open goes on, reads the file once, and the snapshot holds.
 #[test]
-fn a_file_launch_services_records_while_it_opens_is_read_again() {
-    let folder = Folder::new();
-    let path = folder.write("opened.zip", &zip(&[("a.txt", b"first")]));
-    let (opens, guard) = on_open_of("opened.zip", 1, record_open);
-    let opened = open_plainly(&path, &CancellationToken::new());
-    drop(guard);
-    let snapshot = opened.unwrap();
-    assert_eq!(opens.load(Ordering::SeqCst), 2);
-    assert_eq!(snapshot.entries.len(), 1);
-    assert_eq!(
-        snapshot
-            .session
-            .verify_metadata(&ArchiveLimits::default(), &CancellationToken::new()),
-        Ok(())
-    );
-}
-
-/// A change of status while a file opens that is not Launch Services'
-/// record of the open, such as of its permissions, fails the open at once,
-/// as a change.
-#[test]
-fn a_status_change_while_a_file_opens_fails_at_once() {
-    let folder = Folder::new();
-    let path = folder.write("chmod.zip", &zip(&[("a.txt", b"first")]));
-    let (opens, guard) = on_open_of("chmod.zip", 1, touch_status);
-    let opened = open_plainly(&path, &CancellationToken::new());
-    drop(guard);
-    let error = opened.map(|snapshot| snapshot.entries.len()).unwrap_err();
-    assert_eq!(error, ArchiveError::SourceChanged);
-    assert_eq!(opens.load(Ordering::SeqCst), 1);
-    assert_eq!(
-        crate::archive::diagnose_open(&path, &error).failure,
-        crate::archive::OpenFailure::Changed
-    );
-}
-
-/// A file Launch Services records on every reading is not opened: the
-/// last attempt fails as a single one would.
-#[cfg(target_os = "macos")]
-#[test]
-fn a_file_recorded_on_every_reading_fails_with_source_changed() {
-    let folder = Folder::new();
-    let path = folder.write("changing.zip", &zip(&[("a.txt", b"first")]));
-    let opens = Arc::new(AtomicUsize::new(0));
-    let seen = Arc::clone(&opens);
-    let guard = super::nested::on_open_step_for_tests(move |step| {
-        if let super::nested::OpenStep::Opened(opened) = step {
-            seen.fetch_add(1, Ordering::SeqCst);
-            record_open(opened);
-        }
-    });
-    let opened = open_plainly(&path, &CancellationToken::new());
-    drop(guard);
-    let error = opened.unwrap_err();
-    assert_eq!(error, ArchiveError::SourceChanged);
-    assert_eq!(opens.load(Ordering::SeqCst), 3);
-    // Said as a change, not as damage.
-    assert_eq!(
-        crate::archive::diagnose_open(&path, &error).failure,
-        crate::archive::OpenFailure::Changed
-    );
+fn a_status_change_while_a_file_opens_does_not_stop_it() {
+    for (how, change) in status_changes() {
+        let folder = Folder::new();
+        let path = folder.write("opened.zip", &zip(&[("a.txt", b"first")]));
+        let (opens, guard) = on_open_of("opened.zip", 1, change);
+        let opened = open_plainly(&path, &CancellationToken::new());
+        drop(guard);
+        let snapshot = opened.unwrap_or_else(|error| panic!("{how}: {error:?}"));
+        assert_eq!(opens.load(Ordering::SeqCst), 1, "{how}");
+        assert_eq!(snapshot.entries.len(), 1, "{how}");
+        assert_eq!(
+            snapshot
+                .session
+                .verify_metadata(&ArchiveLimits::default(), &CancellationToken::new()),
+            Ok(()),
+            "{how}"
+        );
+    }
 }
 
 /// A file whose bytes, length, modification time or identity change while
-/// it opens fails at once with `SourceChanged`, as it did before the open
-/// read again on a change of status: the same bytes written in place, a
+/// it opens fails with `SourceChanged`: the same bytes written in place, a
 /// longer file, and a copy with the old modification time renamed over it.
 /// Windows may refuse to write a file, or to rename over it, while another
 /// handle reads it, so this runs on Unix.
@@ -1460,35 +1297,6 @@ fn a_file_rewritten_or_replaced_while_it_opens_fails_at_once() {
         );
         assert_eq!(opens.load(Ordering::SeqCst), 1, "{how}");
     }
-}
-
-/// Cancel, when it comes while an attempt fails on Launch Services' record
-/// of the open, is honored before the file is read again.
-#[cfg(target_os = "macos")]
-#[test]
-fn a_cancel_between_attempts_stops_the_open_at_once() {
-    let folder = Folder::new();
-    let path = folder.write("cancelled.zip", &zip(&[("a.txt", b"first")]));
-    let cancel = CancellationToken::new();
-    let opens = Arc::new(AtomicUsize::new(0));
-    let guard = {
-        let (seen, cancel) = (Arc::clone(&opens), cancel.clone());
-        super::nested::on_open_step_for_tests(move |step| match step {
-            super::nested::OpenStep::Opened(opened) => {
-                if seen.fetch_add(1, Ordering::SeqCst) == 0 {
-                    record_open(opened);
-                }
-            }
-            super::nested::OpenStep::Changed => cancel.cancel(),
-        })
-    };
-    let opened = open_plainly(&path, &cancel);
-    drop(guard);
-    assert_eq!(
-        opened.map(|snapshot| snapshot.entries.len()),
-        Err(ArchiveError::Cancelled)
-    );
-    assert_eq!(opens.load(Ordering::SeqCst), 1);
 }
 
 // Spools.
@@ -4096,7 +3904,7 @@ fn a_fifo_chosen_as_the_archive_is_never_waited_on() {
     assert!(split.is_err());
     let path = fifo.clone();
     let stamp = within_seconds("the stamp", move || {
-        crate::archive::provider::SourceStamp::of_path(&path)
+        crate::archive::stamp::SourceStamp::of_path(&path)
     });
     assert!(stamp.is_err());
     let path = fifo.clone();

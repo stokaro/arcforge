@@ -38,7 +38,7 @@ use cap_std::fs::{Dir, OpenOptions};
 use serde::Serialize;
 
 use super::super::ArchiveError;
-use super::super::provider::{OpenedAt, SourceStamp, launch_services_opened};
+use super::super::stamp::{Evidence, SourceStamp};
 use super::{HostFile, ReadSource, TraversalBudget};
 
 /// What a sidecar file is to the archive that needs it.
@@ -266,25 +266,19 @@ pub struct SidecarRequest<'a> {
     pub expect: Option<SidecarSeal>,
 }
 
-/// A resolved file's identity and its length, modification and change
-/// times, to require that a later resolution finds it unchanged, and when
-/// the open that resolved it started, once it has returned.
+/// A resolved file's identity and what tells whether its data changed, to
+/// require that a later resolution finds it unchanged.
 #[derive(Clone, Debug)]
 pub struct SidecarSeal {
     key: FileKey,
-    stamp: SourceStamp,
-    opened: OpenedAt,
+    evidence: Evidence,
 }
 
 impl SidecarSeal {
-    /// Whether `found`, the seal of the open `file`, is this file
-    /// unchanged: the same identity and stamp, or a stamp that differs only
-    /// by Launch Services' record of the open that sealed it
-    /// ([`launch_services_opened`]).
+    /// Whether `found`, the seal of the open `file`, is this file with the
+    /// same data ([`Evidence::admits`]).
     fn admits(&self, found: &Self, file: &std::fs::File) -> bool {
-        self.key == found.key
-            && (self.stamp == found.stamp
-                || launch_services_opened(file, &self.opened.starts(), &self.stamp, &found.stamp))
+        self.key == found.key && self.evidence.admits(file, found.evidence.stamp())
     }
 }
 
@@ -749,8 +743,7 @@ impl SidecarResolver {
         }
         let seal = SidecarSeal {
             key,
-            stamp: SourceStamp::of(&file)?,
-            opened: OpenedAt::watched(),
+            evidence: Evidence::of(&file, SourceStamp::of(&file)?),
         };
         if request
             .expect

@@ -1,6 +1,7 @@
 //! Darwin filesystem operations. This module has no AppKit dependencies.
 
 use std::ffi::{c_int, c_long, c_uint, c_void};
+use std::num::NonZeroU32;
 use std::os::fd::{AsFd, AsRawFd};
 use std::os::macos::fs::MetadataExt;
 use std::ptr::{self, NonNull};
@@ -129,6 +130,73 @@ pub fn volume_uuid(file: &impl AsFd) -> io::Result<[u8; 16]> {
         ));
     }
     Ok(result.uuid)
+}
+
+/// How many times data was written to `file`, as its volume counts it.
+///
+/// Darwin documents that an equal count of the same file means identical
+/// data. The count moves with every write, also through a memory map and when
+/// a program puts the old modification time back, and not with permissions,
+/// extended attributes, tags, names or hard links.
+///
+/// `None` when the volume keeps no count, such as exFAT, NTFS or a network
+/// share, and while a program has the file mapped for writing, when Darwin
+/// answers zero.
+pub fn data_write_count(file: &impl AsFd) -> io::Result<Option<NonZeroU32>> {
+    #[repr(C)]
+    struct Attributes {
+        group_count: u16,
+        reserved: u16,
+        common: u32,
+        volume: u32,
+        directory: u32,
+        file: u32,
+        fork: u32,
+    }
+    // The set of returned attributes comes first, then the count.
+    #[repr(C)]
+    struct WriteCount {
+        length: u32,
+        returned: [u32; 5],
+        count: u32,
+    }
+
+    // Darwin sys/attr.h.
+    const FSOPT_ATTR_CMN_EXTENDED: c_uint = 0x0000_0020;
+    const ATTR_CMN_GEN_COUNT: u32 = 0x0008_0000;
+    const ATTR_CMN_RETURNED_ATTRS: u32 = 0x8000_0000;
+    let mut attributes = Attributes {
+        group_count: 5,
+        reserved: 0,
+        common: ATTR_CMN_GEN_COUNT | ATTR_CMN_RETURNED_ATTRS,
+        volume: 0,
+        directory: 0,
+        file: 0,
+        fork: 0,
+    };
+    let mut result = WriteCount {
+        length: 0,
+        returned: [0; 5],
+        count: 0,
+    };
+    let size = size_of::<WriteCount>();
+    // SAFETY: The descriptor is borrowed for the call. The aligned buffers
+    // have the Darwin attribute list layout and room for the returned length,
+    // one attribute set and one count. The kernel cannot write beyond the
+    // passed size.
+    status(unsafe {
+        fgetattrlist(
+            file.as_fd().as_raw_fd(),
+            (&raw mut attributes).cast(),
+            (&raw mut result).cast(),
+            size,
+            FSOPT_ATTR_CMN_EXTENDED,
+        )
+    })?;
+    if result.length as usize != size || result.returned[0] & ATTR_CMN_GEN_COUNT == 0 {
+        return Ok(None);
+    }
+    Ok(NonZeroU32::new(result.count))
 }
 
 /// Whether the item `metadata` is of cannot be removed or renamed, or a

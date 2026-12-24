@@ -24,6 +24,7 @@ use super::extraction::{
     LinkRefusal, LinkTarget, portable_collision_key, validate_local_path, validate_portable_path,
 };
 use super::placement::{TIME_PRECISION, disk_is_newer, unix_seconds};
+use super::stamp::WriteCount;
 use super::zip_metadata::EntryTime;
 use super::zip_metadata::policy::CREATE_POLICY;
 use super::{
@@ -109,6 +110,9 @@ pub(super) struct InputStamp {
     modified: Option<SystemTime>,
     identity: InputIdentity,
     pub(super) change_time: Option<(i64, i64)>,
+    /// How often the file was written, for a stamp of an open file on a
+    /// volume that counts writes.
+    pub(super) written: Option<WriteCount>,
 }
 
 // Ordinary Add/Create/Save compares the reviewed ZIP input. The change
@@ -129,7 +133,17 @@ impl InputStamp {
             modified: modified_time(metadata),
             identity,
             change_time,
+            written: None,
         }
+    }
+
+    /// Whether the open file has the data it had at `earlier`. A change of
+    /// its attributes alone, which macOS makes on its own, is none where the
+    /// volume counts writes; elsewhere the change time has to be the same.
+    pub(super) fn unwritten_since(&self, earlier: &Self) -> bool {
+        self == earlier
+            && WriteCount::unwritten(earlier.written, self.written)
+                .unwrap_or(self.change_time == earlier.change_time)
     }
 
     #[cfg(not(windows))]
@@ -158,8 +172,9 @@ impl InputStamp {
         ));
         #[cfg(not(windows))]
         {
-            let _ = file;
-            Ok(Self::from_stat(metadata))
+            let mut stamp = Self::from_stat(metadata);
+            stamp.written = WriteCount::of(file);
+            Ok(stamp)
         }
     }
 
@@ -338,7 +353,9 @@ impl StagedInput {
         entry: EntryId,
         sha256: [u8; 32],
     ) -> Result<Self, ArchiveError> {
-        let (metadata, stamp) = InputStamp::read_path(&source)?;
+        let file = super::source::open_for_reading(&source, false)?;
+        let metadata = file.metadata().map(Metadata::from_just_metadata)?;
+        let stamp = InputStamp::from_file(&file, &metadata)?;
         if !metadata.is_file() || stamp.change_time.is_none() {
             return Err(ArchiveError::InputUnavailable {
                 path: source.to_string_lossy().into_owned(),
@@ -364,8 +381,7 @@ impl StagedInput {
     }
 
     pub(super) fn matches_reviewed_file(&self, stamp: InputStamp) -> bool {
-        self.stamp == stamp
-            && (!self.is_saved_child() || self.stamp.change_time == stamp.change_time)
+        self.stamp == stamp && (!self.is_saved_child() || stamp.unwritten_since(&self.stamp))
     }
 
     pub(super) fn check_replacement_target(
