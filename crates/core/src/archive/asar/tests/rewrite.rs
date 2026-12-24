@@ -176,10 +176,17 @@ fn edits_of_real_archives_keep_the_other_files() {
             .name
             .display
             .clone();
-        let added = folder.write("Привет \"1\".txt", "Привет".as_bytes());
+        let added = folder.write("Привет.txt", "Привет".as_bytes());
         let saved = replace(&changes_to(&snapshot).remove(&first).add(&[added], "")).unwrap();
+        let data = "Привет".as_bytes().to_vec();
         wanted.remove(&first);
-        wanted.insert("Привет \"1\".txt".into(), "Привет".as_bytes().to_vec());
+        wanted.insert("Привет.txt".into(), data.clone());
+        assert_eq!(files(&saved.snapshot), wanted, "{name}");
+        // JSON has to escape this name, which a file on Windows cannot have.
+        let escaped = "Привет \"1\".txt";
+        let saved = replace(&changes_to(&saved.snapshot).rename("Привет.txt", escaped)).unwrap();
+        wanted.remove("Привет.txt");
+        wanted.insert(escaped.into(), data);
         assert_eq!(files(&saved.snapshot), wanted, "{name}");
         assert_eq!(files(&open(&path)), wanted, "{name}");
         let links = |snapshot: &ArchiveSnapshot| -> Vec<_> {

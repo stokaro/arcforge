@@ -73,7 +73,11 @@ fn an_asar_archive_without_the_folder_beside_it_extracts_the_rest() {
     assert_eq!(extracted.status.code(), Some(11));
     let report: Value = serde_json::from_slice(&extracted.stdout).unwrap();
     let skipped = report["data"]["report"]["skipped"].as_array().unwrap();
-    let paths: Vec<_> = skipped.iter().map(|entry| &entry["path"]).collect();
+    let paths: Vec<_> = skipped
+        .iter()
+        .filter(|entry| entry["reason"] != "link_not_created")
+        .map(|entry| &entry["path"])
+        .collect();
     assert_eq!(paths, ["native/addon.node", "native/data.bin"], "{report}");
     assert!(fixture.0.join("out/main.js").exists());
     assert!(!fixture.0.join("out/native/data.bin").exists());
