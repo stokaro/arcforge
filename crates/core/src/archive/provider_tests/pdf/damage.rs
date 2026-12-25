@@ -324,6 +324,92 @@ fn an_object_stream_that_needs_itself_ends() {
     with_small_stack(check);
 }
 
+#[test]
+fn names_that_are_damaged_are_told() {
+    let script = "<< /S /JavaScript /JS (app.alert\\(1\\)) >>";
+    let mut pdf = one("/Filter /FlateDecode", &deflate(b"hello"));
+    pdf.object(7, script).stream(8, "/Type /Metadata", b"<x/>");
+    let whole = pdf.done();
+    let (_file, doc) = open(&whole);
+    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+    for (name, change) in [
+        ("/Filter ", "/Filtfr "),
+        ("/Filter ", "/Filter\""),
+        ("/Names ", "/Namds "),
+        ("/Names ", "/Names0"),
+        ("/EmbeddedFiles ", "/EmbeddedFilds "),
+        ("/Metadata", "/Metadatb"),
+        ("/Root 1", "/Root 4"),
+    ] {
+        let data = replaced(&whole, name, change);
+        let (_file, doc) = open(&data);
+        assert!(!doc.warnings.is_empty(), "{change}");
+        let tested = support::test(&doc);
+        let is_told = tested.archive_damage.is_some() || !tested.warnings.is_empty();
+        assert!(is_told, "{change}");
+    }
+    // A name that only starts like a known one is another one.
+    let other = "<< /Widths [1] /TypeOf /Font /Filters (a) >>";
+    let (_file, doc) = open(&one("", b"hello").object(7, other).done());
+    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+
+    let (_file, doc) = open(&replaced(&whole, "/Root 1", "/Root 7"));
+    only_warns(&doc, "names object 7 as the catalog, which it is not");
+    assert_eq!(bytes(&doc, "a.bin"), b"hello");
+
+    let without = |from: &str, to: &str, text: &str| {
+        let (_file, doc) = open(&replaced(&whole, from, to));
+        let found = doc.warnings.iter().any(|note| note.contains(text));
+        assert!(found, "{to}: {:?}", doc.warnings);
+    };
+    without("/EF ", "/EG ", "the data of 1 file that nothing names");
+    without(
+        "/JS ",
+        "/JT ",
+        "1 object of the PDF names a script that is not there",
+    );
+    without("\n%%EOF\n", "", "The mark at the end of the PDF is missing");
+}
+
+#[test]
+fn a_length_that_leaves_spaces_out_is_told() {
+    let whole = one("", b"hello\n").done();
+    let (_file, doc) = open(&replaced(&whole, "/Length 6", "/Length 5"));
+    assert_eq!(bytes(&doc, "a.bin"), b"hello");
+    let warnings = &entry(&doc, "a.bin").warnings;
+    assert!(
+        warnings[0].contains("can state a wrong length"),
+        "{warnings:?}"
+    );
+}
+
+#[test]
+fn objects_that_the_table_has_no_place_for() {
+    // The writer of macOS does this in each document with a structure.
+    let mut pdf = one("", b"hello");
+    pdf.object(7, "<< /Type /StructTreeRoot /ParentTree 8 0 R >>");
+    pdf.rows.push((8, 0));
+    pdf.rows.push((9, 0));
+    let (_file, doc) = open(&pdf.done());
+    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+
+    let mut pdf = one("", b"hello");
+    pdf.object(7, "<< /Type /Annot /FS 8 0 R >>");
+    pdf.rows.push((8, 0));
+    let (_file, doc) = open(&pdf.done());
+    only_warns(&doc, "has no place for 1 object that the document uses");
+}
+
+#[test]
+fn the_parts_of_a_form_are_no_lost_files() {
+    let mut pdf = one("", b"hello");
+    pdf.object(7, "<< /XFA [(template) 8 0 R (datasets) 9 0 R] >>")
+        .stream(8, "/Type /EmbeddedFile", b"<a/>")
+        .stream(9, "/Type /EmbeddedFile", b"<b/>");
+    let (_file, doc) = open(&pdf.done());
+    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+}
+
 /// A reader that takes them one after the other would read the file many
 /// times, and pass the limit of what it reads.
 #[test]
@@ -543,7 +629,7 @@ fn a_table_that_is_lost_does_not_hide_its_objects() {
         ("/Prev/", "no place for the table under Prev"),
         // Without the place too.
         ("/Prew/", "wrong for"),
-        ("/Prev-", "wrong for"),
+        ("/Prev-", "nothing under the unknown key"),
     ] {
         let mut data = whole.clone();
         data[prev..prev + 6].copy_from_slice(name.as_bytes());

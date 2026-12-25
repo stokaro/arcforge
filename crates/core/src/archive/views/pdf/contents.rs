@@ -10,9 +10,11 @@ use std::rc::Rc;
 use sha2::{Digest, Sha256};
 
 use super::super::mail::{self, Names};
-use super::document::{Content, Document, Ending, Found, ImageCodec, Object, Use, tolerate};
+use super::document::{
+    Content, Document, Ending, Found, ImageCodec, Object, Use, is_catalog, tolerate,
+};
 use super::filters::Packed;
-use super::syntax::{Dict, NO_DICT, NULL, Value, text};
+use super::syntax::{Dict, NO_DICT, NULL, Value, is_damaged, quoted, text};
 use crate::archive::members::hex;
 use crate::archive::{
     ArchiveError, ArchiveLimits, FormatDetail, ModifiedTime, OpenPhase, OpenProgress,
@@ -198,6 +200,16 @@ struct Finder {
     /// document names.
     absent: BTreeMap<u32, String>,
     wanted: HashSet<u32>,
+    /// The streams of attachments. A record has to name each of them.
+    embedded: Vec<u32>,
+    /// The streams with what pages show.
+    page_contents: HashSet<u32>,
+    /// The streams that a form is made of. They are embedded files too.
+    form_parts: HashSet<u32>,
+    /// How many records name more than one stream, one for each system.
+    with_several: usize,
+    /// Objects with an action for a script that has none.
+    without_script: HashSet<u32>,
 }
 
 /// The parts of the document that could not be read. The first ones are
@@ -215,7 +227,11 @@ impl Faults {
 
     fn add(&mut self, fault: impl FnOnce() -> String) {
         if self.named.len() < Self::NAMED {
-            self.named.push(fault());
+            // The same record can be read twice.
+            let fault = fault();
+            if !self.named.contains(&fault) {
+                self.named.push(fault);
+            }
         } else {
             self.more += 1;
         }
@@ -230,6 +246,31 @@ impl Faults {
         } else if !document.is_in_partial(number) {
             self.add(|| format!("{} cannot be read ({reason})", document.describe(number)));
         }
+    }
+
+    /// Note a key that can be one of `keys`, with a damaged letter.
+    fn key(
+        &mut self,
+        document: &Document,
+        number: u32,
+        dict: &Dict,
+        key: &[u8],
+        keys: &[&'static str],
+    ) {
+        if let Some(known) = dict.damaged_key(key, keys) {
+            self.near(document, number, key, known);
+        }
+    }
+
+    /// Note a name that can be a damaged `known`.
+    fn near(&mut self, document: &Document, number: u32, name: &[u8], known: &str) {
+        self.add(|| {
+            format!(
+                "{} has the unknown name “{}”, which can be a damaged “{known}”",
+                document.describe(number),
+                quoted(name)
+            )
+        });
     }
 
     fn text(self) -> Option<String> {
@@ -301,6 +342,49 @@ impl Tree {
 
 /// What the number of an object takes in a set.
 const SEEN: u64 = 16;
+
+/// The names of the keys that lead to files, or say how to read them.
+const KEYS: [&str; 22] = [
+    "Names",
+    "Kids",
+    "Pages",
+    "EmbeddedFiles",
+    "JavaScript",
+    "Metadata",
+    "Resources",
+    "XObject",
+    "Filter",
+    "DecodeParms",
+    "SMask",
+    "Sound",
+    "OnInstantiate",
+    "Predictor",
+    "Colors",
+    "Columns",
+    "BitsPerComponent",
+    "EarlyChange",
+    "Width",
+    "Height",
+    "ColorSpace",
+    "JBIG2Globals",
+];
+/// The names of the keys that say what is in a stream.
+const KIND_KEYS: [&str; 2] = ["Type", "Subtype"];
+/// The kinds of streams that become entries, and the keys that have them.
+const KINDS: [(&str, &[&str]); 2] = [
+    ("Type", &["Metadata", "EmbeddedFile", "Sound"]),
+    ("Subtype", &["Image"]),
+];
+/// The types of streams. One of them is not another one.
+const TYPES: [&str; 7] = [
+    "EmbeddedFile",
+    "Metadata",
+    "XObject",
+    "Sound",
+    "3D",
+    "ObjStm",
+    "XRef",
+];
 
 const ATTACHMENT_LIST: &str = "the list of attachments";
 const PAGE_NOTE: &str = "a note on a page";
@@ -395,21 +479,43 @@ impl Finder {
     /// Read the lists of attachments and scripts, which have names.
     fn name_trees(&mut self, document: &mut Document) -> Result<(), ArchiveError> {
         let root = document.root()?;
-        if root.dict().is_none() {
+        if !root.dict().is_some_and(is_catalog) {
             self.faults
                 .add(|| "the document has no catalog, which names its files".into());
+        }
+        let metadata = root.dict().and_then(|root| root.get("Metadata"));
+        if let Some(metadata) = metadata.and_then(Value::reference)
+            && let Some(object) = tolerate(document.load(metadata.0))?
+        {
+            let catalog = document.root_place().map_or(metadata.0, |root| root.0);
+            self.check_type(document, catalog, &object, "metadata", "Metadata");
         }
         let place = root.dict().and_then(|root| root.get("Names"));
         let names = document.resolve(place.unwrap_or(&NULL))?;
         let names = names.dict().unwrap_or(&NO_DICT);
-        for key in ["EmbeddedFiles", "JavaScript"] {
+        // Some programs give them a type of their own.
+        let others = ["Catalog", "Pages", "Page", "Filespec", "Annot"];
+        if others.iter().any(|other| names.is("Type", other)) {
+            self.faults
+                .add(|| "the catalog has another object in the place of its names".into());
+        }
+        for (key, list) in [
+            ("EmbeddedFiles", ATTACHMENT_LIST),
+            ("JavaScript", "the list of scripts"),
+        ] {
             let mut tree = Tree::default();
             tree.push(document, names.get(key).unwrap_or(&NULL))?;
             while let Some(place) = tree.next(document)? {
                 let node = document.resolve(&place)?;
                 let Some(node) = node.dict() else {
+                    if *node != Value::Null {
+                        (self.faults).add(|| format!("a part of {list} is something else"));
+                    }
                     continue;
                 };
+                if !(node.has("Kids") || node.has("Names")) && node.iter().next().is_some() {
+                    self.faults.add(|| format!("a part of {list} has no names"));
+                }
                 if let Some(kids) = node.get("Kids") {
                     tree.add(document, kids)?;
                 }
@@ -418,7 +524,15 @@ impl Finder {
                     continue;
                 }
                 let pairs = document.resolve(pairs)?;
-                let pairs = pairs.array().unwrap_or_default().as_chunks::<2>().0;
+                let (pairs, rest) = match &*pairs {
+                    Value::Array(pairs) => pairs.as_chunks::<2>(),
+                    Value::Null => (&[][..], &[][..]),
+                    other => (&[][..], std::slice::from_ref(other)),
+                };
+                if !rest.is_empty() {
+                    self.faults
+                        .add(|| format!("{list} has a name without a value"));
+                }
                 for pairs in pairs.chunks(AHEAD) {
                     document.budget.cancel.check()?;
                     let _kept = document.load_ahead(pairs.iter().flatten())?;
@@ -448,6 +562,9 @@ impl Finder {
         let dict = value.dict();
         if list == "JavaScript" {
             if let Some(dict) = dict {
+                if !dict.has("JS") {
+                    self.lacks_script(document, object.unwrap_or_default())?;
+                }
                 self.named_actions.extend(object);
                 self.script(document, dict, object.unwrap_or_default(), label)?;
             }
@@ -471,8 +588,8 @@ impl Finder {
     ) -> Result<(), ArchiveError> {
         if let (Some(dict), true) = (object.dict(), object.data.is_some()) {
             let list = if dict.is("Type", "EmbeddedFile") {
-                // A file specification names it, or it is no longer a part of
-                // the document.
+                document.budget.take(SEEN)?;
+                self.embedded.push(number);
                 None
             } else if dict.is("Subtype", "Image") {
                 Some(&mut self.images)
@@ -492,6 +609,16 @@ impl Finder {
             if let Some(list) = list {
                 list.push(number);
                 self.found(document, 0)?;
+            }
+            for (key, _) in dict.iter() {
+                self.faults.key(document, number, dict, key, &KIND_KEYS);
+            }
+            for (key, kinds) in KINDS {
+                if let Some(name) = dict.get(key).and_then(Value::name)
+                    && let Some(known) = kinds.iter().find(|kind| is_damaged(name, kind))
+                {
+                    self.faults.near(document, number, name, known);
+                }
             }
         }
         self.visit(document, &object.value, number, true)
@@ -513,8 +640,14 @@ impl Finder {
             }
             Value::Dict(dict) => {
                 self.dict(document, dict, number, top)?;
+                // The writer of macOS names objects here that it does not
+                // write.
+                let is_structure = dict.is("Type", "StructTreeRoot");
                 for (_, value) in dict.iter() {
-                    self.visit(document, value, number, false)?;
+                    let named = value.reference().filter(|_| is_structure);
+                    if !named.is_some_and(|(named, _)| document.is_nowhere(named)) {
+                        self.visit(document, value, number, false)?;
+                    }
                 }
             }
             Value::Reference((named, _)) => {
@@ -535,6 +668,9 @@ impl Finder {
         number: u32,
         top: bool,
     ) -> Result<(), ArchiveError> {
+        for (key, _) in dict.iter() {
+            self.faults.key(document, number, dict, key, &KEYS);
+        }
         // Usage rights have a list of names under the same key.
         let is_record = match dict.get("EF") {
             None => false,
@@ -548,6 +684,9 @@ impl Finder {
             self.outside_file(document, dict)?;
         }
         let is_script = dict.has("JS");
+        if !is_script && dict.is("S", "JavaScript") {
+            self.lacks_script(document, number)?;
+        }
         if (is_script || dict.has("OnInstantiate"))
             && !(top && self.named_actions.contains(&number))
         {
@@ -593,6 +732,23 @@ impl Finder {
                 _ => {}
             }
         }
+        if let Some(parts) = dict.get("Contents") {
+            // The text of a note on a page has the same key.
+            let parts = parts.array().unwrap_or(std::slice::from_ref(parts));
+            for part in parts.iter().filter_map(Value::reference) {
+                document.budget.take(SEEN)?;
+                self.page_contents.insert(part.0);
+            }
+        }
+        if let Some(form) = dict.get("XFA") {
+            // A list has the name of each part before it.
+            let parts = document.resolve(form)?;
+            let parts = parts.array().unwrap_or(std::slice::from_ref(form));
+            for part in parts.iter().filter_map(Value::reference) {
+                document.budget.take(SEEN)?;
+                self.form_parts.insert(part.0);
+            }
+        }
         if dict.is("Subtype", "FileAttachment")
             && let Some(file) = dict.get("FS").and_then(Value::reference)
             && let Some(file) = document.current(file)?
@@ -621,6 +777,13 @@ impl Finder {
             && let Some(sound) = document.current(sound)?
             && !self.sounds.contains(&sound)
         {
+            if let Some(stream) = tolerate(document.load(sound))? {
+                self.check_type(document, number, &stream, "sound", "Sound");
+                if !dict_of(Some(&stream)).has("R") {
+                    self.faults
+                        .add(|| format!("{} is a sound without a rate", document.describe(sound)));
+                }
+            }
             self.found(document, 0)?;
             self.sounds.insert(sound);
         }
@@ -721,7 +884,21 @@ impl Finder {
             }
             return Ok(());
         }
+        if numbers.len() > 1 {
+            self.with_several += 1;
+        }
         for stream in numbers {
+            if let Some(number) = stream
+                && let Some(stream) = tolerate(document.load(number))?
+            {
+                self.check_type(
+                    document,
+                    object.unwrap_or(number),
+                    &stream,
+                    "file",
+                    TYPES[0],
+                );
+            }
             let known = stream.and_then(|stream| self.by_stream.get(&stream).copied());
             let index = match known {
                 Some(index) => index,
@@ -776,12 +953,42 @@ impl Finder {
         Ok(())
     }
 
+    /// Check that a stream is not known as something else than what the object
+    /// `number` says.
+    fn check_type(
+        &mut self,
+        document: &Document,
+        number: u32,
+        stream: &Object,
+        what: &str,
+        own: &str,
+    ) {
+        let kind = stream.dict().and_then(|dict| dict.get("Type"));
+        if let Some(kind) = kind.and_then(Value::name)
+            && kind != own.as_bytes()
+            && TYPES.iter().any(|known| known.as_bytes() == kind)
+        {
+            self.faults.add(|| {
+                format!(
+                    "the {what} that {} names is something else",
+                    document.describe(number)
+                )
+            });
+        }
+    }
+
+    fn lacks_script(&mut self, document: &mut Document, number: u32) -> Result<(), ArchiveError> {
+        document.budget.take(SEEN)?;
+        self.without_script.insert(number);
+        Ok(())
+    }
+
     /// The script of an action, or of a model.
     fn script(
         &mut self,
         document: &mut Document,
         dict: &Dict,
-        object: u32,
+        number: u32,
         label: Option<&[u8]>,
     ) -> Result<(), ArchiveError> {
         for key in ["JS", "OnInstantiate"] {
@@ -807,15 +1014,17 @@ impl Finder {
                     Some(reference) => document.follow(reference)?.map(Found::There),
                     None => Some(Found::Here(value)),
                 };
-                let Some(found) = found else {
-                    continue;
-                };
+                let found = found.unwrap_or(Found::Here(&NULL));
                 match &found {
                     Found::There(object) if object.data.is_some() => {
+                        self.check_type(document, number, object, "script", "");
                         code = Some(Code::Stream(object.key.0));
                     }
                     found => {
                         let Some(string) = found.string() else {
+                            if key == "JS" {
+                                self.lacks_script(document, number)?;
+                            }
                             continue;
                         };
                         // A byte can become a character of three bytes.
@@ -861,7 +1070,7 @@ impl Finder {
             self.scripts.push(Script {
                 code,
                 label: label.map(<[u8]>::to_vec),
-                object,
+                object: number,
                 uses: 1,
             });
         }
@@ -881,6 +1090,21 @@ impl Finder {
                 self.attachments[*index].places.insert(place);
             }
         }
+        let files = self.by_stream.keys().chain(self.script_streams.keys());
+        let files = files.filter(|number| self.page_contents.contains(number));
+        for number in files.copied().collect::<BTreeSet<_>>() {
+            self.faults.add(|| {
+                format!(
+                    "{} is what a page shows, and a file too",
+                    document.describe(number)
+                )
+            });
+        }
+        let unnamed = self.embedded.iter();
+        let unnamed = unnamed
+            .filter(|number| !self.by_stream.contains_key(number))
+            .filter(|number| !self.form_parts.contains(number))
+            .count();
         let mut list = List::default();
         for attachment in std::mem::take(&mut self.attachments) {
             // The record of a file that an update removed can stay in the
@@ -965,10 +1189,7 @@ impl Finder {
         if document.mended > 0 {
             notes.push(format!(
                 "The cross-reference table of the PDF is wrong for {}. ArcForge found {} in the file.",
-                match document.mended {
-                    1 => "1 object".to_owned(),
-                    count => format!("{count} objects"),
-                },
+                count_of(document.mended, "object"),
                 if document.mended == 1 { "it" } else { "them" }
             ));
         }
@@ -976,10 +1197,48 @@ impl Finder {
             let count = self.absent.len();
             notes.push(format!(
                 "The cross-reference table of the PDF has {} that {} not there, and nothing in the document uses {}.",
-                if count == 1 { "1 object".to_owned() } else { format!("{count} objects") },
+                count_of(count, "object"),
                 if count == 1 { "is" } else { "are" },
                 if count == 1 { "it" } else { "them" },
             ));
+        }
+        if unnamed > 0 {
+            notes.push(format!(
+                "The PDF has the data of {} that nothing names, so {} not listed. A change of the document can have removed {}.",
+                count_of(unnamed, "file"),
+                if unnamed == 1 { "it is" } else { "they are" },
+                if unnamed == 1 { "it" } else { "them" },
+            ));
+        }
+        let count = self.wanted.iter();
+        let count = count.filter(|number| document.is_nowhere(**number)).count();
+        if count > 0 {
+            notes.push(format!(
+                "The cross-reference table of the PDF has no place for {} that the document uses, so files can be missing.",
+                count_of(count, "object"),
+            ));
+        }
+        let count = self.without_script.len();
+        if count > 0 {
+            notes.push(format!(
+                "{} of the PDF {} a script that is not there.",
+                count_of(count, "object"),
+                if count == 1 { "names" } else { "name" },
+            ));
+        }
+        if self.with_several > 0 {
+            let count = self.with_several;
+            notes.push(format!(
+                "{} of the PDF {} several files for one name. ArcForge lists all of them.",
+                count_of(count, "record"),
+                if count == 1 { "has" } else { "have" },
+            ));
+        }
+        if document.cut.is_none() && document.is_unmarked {
+            notes.push(
+                "The mark at the end of the PDF is missing. The end of the file can be cut off."
+                    .into(),
+            );
         }
         if let Some((at, count)) = document.after {
             notes.push(format!(
@@ -993,6 +1252,14 @@ impl Finder {
             warning,
             notes,
         })
+    }
+}
+
+/// The number of things, in words.
+fn count_of(count: usize, what: &str) -> String {
+    match count {
+        1 => format!("1 {what}"),
+        count => format!("{count} {what}s"),
     }
 }
 
@@ -1101,6 +1368,12 @@ impl List {
                     warnings.push(format!(
                         "The document {length} for this file. ArcForge reads it up to the mark at its end."
                     ));
+                }
+                if content.is_loose && content.packed.is_stored() {
+                    warnings.push(
+                        "The document can state a wrong length for this file. More than the end of a line is between it and the mark at its end."
+                            .into(),
+                    );
                 }
                 let codec = codec(&content);
                 let size = content.packed.is_stored().then_some(content.packed.length);
@@ -1215,6 +1488,10 @@ impl List {
         let modified = modified.string().and_then(date);
 
         let item = self.stream(document, path, raw, read, details)?;
+        if recorded.is_empty() {
+            item.warnings
+                .push("The document has no name for this file.".into());
+        }
         if let Some((time, text)) = modified {
             (item.modified_time, item.modified) = (time, Some(text));
         }
