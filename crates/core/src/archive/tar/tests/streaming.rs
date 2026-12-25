@@ -7,6 +7,7 @@ use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
 use super::super::super::apple_double::build;
+use super::super::super::extraction::test_names;
 use super::super::super::free_space::test_space;
 use super::super::super::source::{OpenRequest, TraversalBudget, TraversalLimits};
 use super::super::super::{
@@ -208,6 +209,18 @@ fn same_tree(
         "{name}: {streamed:?}"
     );
     assert_eq!(streamed.report.status, indexed.status, "{name}");
+    // The names are the same on a disk that can have second names, where the
+    // extraction looks at what is there.
+    let second = folder.path("second");
+    {
+        let _names = test_names::second(&["SECOND~1"]);
+        self::streamed(&path, &second, options).unwrap();
+    }
+    assert_eq!(
+        items(&second, options.preserve_metadata),
+        items(&index, options.preserve_metadata),
+        "{name} on a disk with second names"
+    );
     // The revision is the one an open of the same file has.
     assert_eq!(
         streamed.metadata_revision,
