@@ -404,6 +404,9 @@ pub(super) enum Resume {
     Job(arcforge_core::jobs::JobId),
     /// Cut or copied rows can be extracted for other apps (#55).
     Transfer,
+    /// The item of this name was dragged out (#1065). Only the user can
+    /// drag it again.
+    Drag(String),
 }
 
 /// The password prompt, from the request to the worker taking the answer.
@@ -1293,6 +1296,9 @@ impl ArchiveWorkspace {
             }
             Resume::Job(id) => self.resume_operation(id),
             Resume::Transfer => self.transfer_unlocked(context),
+            Resume::Drag(_) => {
+                self.status = "The memory is allowed. Drag again what was not copied.".into();
+            }
         }
     }
 

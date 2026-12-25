@@ -2272,10 +2272,16 @@ stays unchanged.
 
 Drop onto an app the same way: onto its window, onto its icon in the Dock on macOS, or onto any window on Windows that takes files. The app gets a copy in the recovery folder (see [Temporary copies and recovery](#temporary-copies-and-recovery)), written as Open in Default App writes it and recorded as dragged out, so it stays when the archive closes or ArcForge quits, and a change to it is asked about. A Linux file manager that takes only a file list gets such a copy too, and copies it; the file manager's copy is the user's own file.
 
+A file that you drag out takes the memory that you allowed for the
+archive. A drag cannot wait for an answer. If a file needs more memory
+than is available, it is not copied, and ArcForge asks once the drag has
+ended. Choose **Allow** and drag the file again. If several files of one
+drag need more memory, ArcForge asks once.
+
 On macOS, each item offers Finder a file promise. Files can also go to an
 app or the Dock if they have known sizes, contain no links and total at most
 128 MiB. The work to reach each file in a solid archive or compressed TAR
-counts toward that limit.
+counts toward that limit. The memory that a file needs does not.
 
 For up to 32 small files, ArcForge starts preparing copies in the background
 as you drag inside the window. Selecting rows or browsing with the arrow keys

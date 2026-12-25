@@ -411,6 +411,8 @@ For drag-out to an app, an ordinary editor copy from a writable archive carries 
 
 Copies for an app come from one plan in the workspace, `AppCopyPlan`, on every platform: it reserves session folder numbers and names the paths, and its write step makes the copies there and checks that they landed where they were named. `AppCopies::hand_off` records them as dragged out and gives them to the workspace, which watches them.
 
+Every copy and extraction of a drag takes the decoder memory agreed for the document (`PreparedDocument::decoder_memory`). A host hands an error back as text when the drop has ended, so a refusal for memory is kept in the shared state of the drag (`MemoryRefusal`) and found by its message. The workspace then asks with the memory alert, once for each drag and about the largest need. An answer changes only the agreement: the user drags the item again. A canceled or refused drag asks nothing.
+
 On macOS the source offers Finder an `NSFilePromiseProvider` for every
 item. An app can also take a `public.file-url` for each file when the whole
 selection qualifies. Files need recorded sizes, no links and a total of

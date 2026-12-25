@@ -76,6 +76,13 @@ checked before anything is allocated for it:
   the failure. The [native replay](../native-captures.md) checks both
   answers against the bytes in the destination. The [desktop and CLI results](../../screenshots/workspace-acceptance/replays.md)
   record the same stream on five packaged targets (#921).
+- A drag out of the window takes the memory agreed for the document too
+  ([#1065](https://github.com/stokaro/arcforge/issues/1065)). The system
+  holds the pointer during a drag, so no alert can ask then. An item that
+  needs more is not copied, and the desktop asks after the drag, with
+  Allow and Cancel. Allow only keeps the agreement, and the user drags the
+  item again. One drag asks once. Where the desktop cannot ask, the
+  message names the item and Extract, which asks for the same memory.
 - Where a part's need could not be read before the work, as in a stream
   whose structure the walk cannot follow, that part is checked when it
   starts. If the work has written something by then, the desktop does

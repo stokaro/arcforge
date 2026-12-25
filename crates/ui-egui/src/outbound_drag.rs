@@ -21,7 +21,7 @@ use arcforge_core::archive::{
 };
 
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
-use arcforge_core::archive::ArchiveLimits;
+use arcforge_core::archive::{ArchiveLimits, DecoderMemory, MemoryLimit};
 #[cfg(target_os = "macos")]
 use arcforge_core::archive::{
     ReviewedPromiseReplacement, extract_reviewed_promise, portable_collision_key,
@@ -276,6 +276,14 @@ struct Progress {
     #[cfg(target_os = "macos")]
     reviewed_drop_files: BTreeMap<std::path::PathBuf, ReviewedPromiseReplacement>,
     drop_status: Option<&'static str>,
+    /// Items that need more memory than their decoder may take. The hosts
+    /// hand errors back as text, so the message finds its refusal once the
+    /// drop has failed with it.
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+    memory_refusals: Vec<MemoryRefusal>,
+    /// The window has asked about memory for this drag.
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+    asked_memory: bool,
     /// Why a file URL read during the drag could not be written. Reported
     /// only if the drop went to an app: Finder may still take the promise.
     #[cfg(target_os = "macos")]
@@ -321,6 +329,59 @@ impl Progress {
                 mark: arcforge_core::archive::DownloadMarkOutcome::Absent,
             });
         }
+    }
+}
+
+/// A dropped item that was not copied for want of memory.
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+pub(crate) struct MemoryRefusal {
+    pub document: Arc<PreparedDocument>,
+    pub name: String,
+    pub needed: u64,
+    pub limit: MemoryLimit,
+    pub message: String,
+}
+
+/// The dragged item that an error is about.
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+struct DraggedItem<'a> {
+    name: &'a str,
+    document: &'a Arc<PreparedDocument>,
+    progress: &'a Mutex<Progress>,
+}
+
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+impl DraggedItem<'_> {
+    /// What to say about `error`. A drag cannot wait for an answer, so a
+    /// need for more memory is kept for a question after the drag.
+    fn error(&self, error: &ArchiveError) -> String {
+        let ArchiveError::MemoryNeeded { needed, limit } = *error else {
+            return drop_error(error);
+        };
+        let message = crate::memory_prompt::drop_message(self.name, needed, limit);
+        if let Ok(mut progress) = self.progress.lock() {
+            progress.memory_refusals.push(MemoryRefusal {
+                document: Arc::clone(self.document),
+                name: self.name.to_owned(),
+                needed,
+                limit,
+                message: message.clone(),
+            });
+        }
+        message
+    }
+
+    /// How the extraction of the item ended.
+    fn outcome(&self, report: arcforge_core::archive::ExtractionReport) -> PromiseOutcome {
+        let refused = report
+            .error
+            .clone()
+            .filter(|error| matches!(error, ArchiveError::MemoryNeeded { .. }));
+        let mut outcome = promise_outcome(report);
+        if let Some(error) = refused {
+            outcome.delivery = Err(self.error(&error));
+        }
+        outcome
     }
 }
 
@@ -500,9 +561,9 @@ impl ArchiveWorkspace {
                     });
                 }
             }
-            if to_app && !open_errors.is_empty() {
+            for error in open_errors.into_iter().filter(|_| to_app) {
                 progress.results.push(PromiseOutcome {
-                    delivery: Err(open_errors.join("\n")),
+                    delivery: Err(error),
                     warning: None,
                 });
             }
@@ -750,10 +811,15 @@ impl ArchiveWorkspace {
             };
             let cancelled = matches!(&result, Err(ArchiveError::Cancelled))
                 || matches!(&result, Ok(report) if report.status == ExtractionStatus::Cancelled);
+            let item = DraggedItem {
+                name: &items[index].name,
+                document: &document,
+                progress: &state,
+            };
             let mut outcome = match result {
-                Ok(report) => promise_outcome(report),
+                Ok(report) => item.outcome(report),
                 Err(error) => PromiseOutcome {
-                    delivery: Err(drop_error(&error)),
+                    delivery: Err(item.error(&error)),
                     warning: None,
                 },
             };
@@ -827,9 +893,15 @@ impl ArchiveWorkspace {
         let for_descriptors = Arc::clone(&document);
         let descriptor_selections = selections.clone();
         let description_cancel = work.cancel.clone();
+        let description_state = work.state.clone();
         let describe = move || {
-            describe_windows_drag(for_descriptors, &descriptor_selections, &description_cancel)
-                .map_err(|error| drop_error(&error))
+            describe_windows_drag(
+                for_descriptors,
+                &descriptor_selections,
+                &description_cancel,
+                description_state,
+            )
+            .map_err(|error| drop_error(&error))
         };
         let stop = work.cancel.clone();
         let cancel = work.cancel.clone();
@@ -857,7 +929,7 @@ impl ArchiveWorkspace {
                     }
                     repaint.request_repaint();
                 },
-                &warnings,
+                (&warnings, &progress),
             )
         };
         let stopped = work.cancel.clone();
@@ -1141,6 +1213,8 @@ impl ArchiveWorkspace {
     }
 
     pub(crate) fn update_archive_drag(&mut self) {
+        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+        let mut questions = Vec::new();
         for work in &self.archive_drags {
             let Ok(mut progress) = work.state.lock() else {
                 continue;
@@ -1149,9 +1223,21 @@ impl ArchiveWorkspace {
             for copy in std::mem::take(&mut progress.handed_off) {
                 self.temporary.adopt(copy, true);
             }
+            #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+            let mut refused = Vec::new();
             for outcome in std::mem::take(&mut progress.results) {
-                let error = outcome.delivery.err();
+                let mut error = outcome.delivery.err();
                 progress.failed |= error.is_some();
+                // The question about memory takes the place of the message.
+                #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+                if let Some(index) = progress
+                    .memory_refusals
+                    .iter()
+                    .position(|refusal| Some(&refusal.message) == error.as_ref())
+                {
+                    refused.push(progress.memory_refusals.swap_remove(index));
+                    error = None;
+                }
                 #[cfg(any(target_os = "macos", windows))]
                 let to_app = progress.to_app;
                 #[cfg(target_os = "linux")]
@@ -1186,6 +1272,19 @@ impl ArchiveWorkspace {
             {
                 self.status = message.into();
             }
+            // One question for each drag, about the largest need.
+            #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+            {
+                refused.sort_by_key(|refusal| std::cmp::Reverse(refusal.needed));
+                questions.extend(refused.into_iter().map(|refusal| {
+                    let first = !std::mem::replace(&mut progress.asked_memory, true);
+                    (refusal, first)
+                }));
+            }
+        }
+        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+        for (refusal, first) in questions {
+            self.ask_memory_for_drop(refusal, first);
         }
         self.archive_drags.retain(|work| {
             #[cfg(target_os = "macos")]
@@ -1245,11 +1344,14 @@ impl ArchiveWorkspace {
 /// size the archive records and that hold at most [`APP_DRAG_LIMIT`] bytes
 /// together. A link, whose data is another entry's, is left out, and so is
 /// a file whose reading decodes more than that first, as the files before
-/// it in a solid archive or a compressed TAR.
+/// it in a solid archive or a compressed TAR. Memory leaves out nothing: a
+/// copy that needs more than its decoder may take is asked about after the
+/// drag.
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 fn offers_apps(document: &PreparedDocument, selections: &[(String, Selection)]) -> bool {
     let limits = ArchiveLimits {
         max_preview_bytes: APP_DRAG_LIMIT,
+        decoder_memory: DecoderMemory::Allowed(u64::MAX),
         ..ArchiveLimits::default()
     };
     within_app_limit(selections.iter().map(|(_, selection)| {
@@ -1539,6 +1641,10 @@ impl AppCopyPlan {
             progress,
             repaint,
         } = self;
+        let copy_options = CopyOptions {
+            decoder_memory: Some(document.decoder_memory()),
+            ..copy_options
+        };
         let staging = selections
             .iter()
             .any(|(_, selection)| selection.directory)
@@ -1574,7 +1680,14 @@ impl AppCopyPlan {
                         copy_options,
                         &cancel,
                     )
-                    .map_err(|error| drop_error(&error))?,
+                    .map_err(|error| {
+                        DraggedItem {
+                            name,
+                            document: &document,
+                            progress: &progress,
+                        }
+                        .error(&error)
+                    })?,
                 );
                 files.push((reserved, entry));
             }
@@ -1602,6 +1715,11 @@ impl AppCopyPlan {
                     }
                     return Ok(None);
                 }
+                let item = DraggedItem {
+                    name,
+                    document: &document,
+                    progress: &progress,
+                };
                 if selection.directory {
                     let staging = staging
                         .as_ref()
@@ -1624,8 +1742,8 @@ impl AppCopyPlan {
                         Ok(report) if report.status == ExtractionStatus::Cancelled => {
                             return Ok(None);
                         }
-                        Err(error) => return Err(drop_error(&error)),
-                        Ok(report) => promise_outcome(report),
+                        Err(error) => return Err(item.error(&error)),
+                        Ok(report) => item.outcome(report),
                     };
                     outcome.delivery?;
                     warnings.extend(outcome.warning);
@@ -1644,7 +1762,7 @@ impl AppCopyPlan {
                     ) {
                         Ok(copy) => copy,
                         Err(ArchiveError::Cancelled) => return Ok(None),
-                        Err(error) => return Err(drop_error(&error)),
+                        Err(error) => return Err(item.error(&error)),
                     };
                     paths.push(copy.path().to_owned());
                     copies.push(copy);
@@ -1782,6 +1900,7 @@ fn describe_windows_drag(
     document: Arc<PreparedDocument>,
     selections: &[(String, Selection)],
     cancel: &CancellationToken,
+    progress: Arc<Mutex<Progress>>,
 ) -> Result<Vec<WindowsVirtualFile>, ArchiveError> {
     use arcforge_core::archive::{
         ExtractionSelection, begin_stream, export_unmarked_virtual_file, plan_extraction_paths,
@@ -1825,24 +1944,33 @@ fn describe_windows_drag(
     let size = entry.recorded_size();
     let modified_utc = entry.modified_time.utc_seconds;
     let cancel = cancel.clone();
+    let item_name = name.clone();
     Ok(vec![WindowsVirtualFile {
         name: name.clone(),
         size,
         modified_utc,
         contents: Some(Box::new(move || {
-            export_unmarked_virtual_file(&document.snapshot, id, &limits.stream, &cancel)
-                .map_err(|error| drop_error(&error))
+            export_unmarked_virtual_file(&document.snapshot, id, &limits.stream, &cancel).map_err(
+                |error| {
+                    DraggedItem {
+                        name: &item_name,
+                        document: &document,
+                        progress: &progress,
+                    }
+                    .error(&error)
+                },
+            )
         })),
     }])
 }
 
 #[cfg(windows)]
 fn stage_for_explorer(
-    document: &PreparedDocument,
+    document: &Arc<PreparedDocument>,
     selections: &[(String, Selection)],
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(ExtractionProgress),
-    warnings: &Mutex<Vec<String>>,
+    (warnings, state): (&Mutex<Vec<String>>, &Mutex<Progress>),
 ) -> Result<WindowsArchiveDrop, String> {
     use arcforge_core::archive::DownloadMarkOutcome;
     use arcforge_core::archive::temporary::{Sensitivity, process_session};
@@ -1870,7 +1998,12 @@ fn stage_for_explorer(
             .create_dir(&slot)
             .map_err(|error| error.to_string())?;
         let path = staging.path().join(slot).join(name);
-        let outcome = write_promise(document, selection, &path, cancel, progress)?;
+        let item = DraggedItem {
+            name,
+            document,
+            progress: state,
+        };
+        let outcome = write_promise(&item, selection, &path, cancel, progress)?;
         outcome.delivery?;
         if outcome.mark == DownloadMarkOutcome::NotStored {
             return Err("The temporary volume could not keep the archive's download mark".into());
@@ -1890,15 +2023,15 @@ fn stage_for_explorer(
 
 #[cfg(windows)]
 fn write_promise(
-    document: &PreparedDocument,
+    item: &DraggedItem,
     selection: &Selection,
     destination: &Path,
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(ExtractionProgress),
 ) -> Result<PromiseOutcome, String> {
-    extract_promise(document, selection, destination, cancel, progress)
-        .map(promise_outcome)
-        .map_err(|error| drop_error(&error))
+    extract_promise(item.document, selection, destination, cancel, progress)
+        .map(|report| item.outcome(report))
+        .map_err(|error| item.error(&error))
 }
 
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]

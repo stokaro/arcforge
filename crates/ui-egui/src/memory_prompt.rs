@@ -23,6 +23,10 @@
 //! wrote, as any failed extraction does, rather than asking: the alert's
 //! promise that nothing was written would not hold.
 //!
+//! A drag out of the window cannot wait for an answer (#1065). A file that
+//! needs more fails, and the alert asks once the drag has ended: Allow keeps
+//! the agreement with the document, and the user drags the file again.
+//!
 //! One alert asks at a time. Operations run beside the window (#46), so a
 //! second question can come while one is on screen: it waits for its turn
 //! rather than replacing it, and its work waits with it.
@@ -89,29 +93,86 @@ pub(super) fn alert(
     limit: MemoryLimit,
     appearance: arcforge_core::settings::Appearance,
 ) -> NativeAlert {
+    question(
+        needed,
+        format!("{} Nothing has been written yet.", reason(needed, limit)),
+        AlertAction {
+            label: "Continue".into(),
+            access_key: 'C',
+        },
+        appearance,
+    )
+}
+
+/// The question about the item `name`, which was dragged out.
+fn drop_alert(
+    name: &str,
+    needed: u64,
+    limit: MemoryLimit,
+    appearance: arcforge_core::settings::Appearance,
+) -> NativeAlert {
+    question(
+        needed,
+        format!(
+            "{} was not copied. {} After you allow it, drag again what was not copied.",
+            item_label(name),
+            reason(needed, limit)
+        ),
+        AlertAction {
+            label: "Allow".into(),
+            access_key: 'A',
+        },
+        appearance,
+    )
+}
+
+/// Why the item `name` was not copied, and how to allow the memory where
+/// nothing asks.
+pub(super) fn drop_message(name: &str, needed: u64, limit: MemoryLimit) -> String {
+    format!(
+        "{} was not copied: {}. Use Extract to allow it, then drag the item again.",
+        item_label(name),
+        ArchiveError::MemoryNeeded { needed, limit }
+    )
+}
+
+fn item_label(name: &str) -> String {
+    format!(
+        "“{}”",
+        super::native_path::bounded_label(&escape_display(name))
+    )
+}
+
+/// Why decoding needs the user's word.
+fn reason(needed: u64, limit: MemoryLimit) -> String {
     let (need, bound) = memory_labels(needed, limit.bytes());
-    let detail = match limit {
+    match limit {
         MemoryLimit::Unasked { .. } => format!(
-            "Decoding this archive needs {need} of memory for its dictionary. Like RAR, ArcForge takes more than {bound} for a dictionary only when you allow it. Nothing has been written yet."
+            "Decoding this archive needs {need} of memory for its dictionary. Like RAR, ArcForge takes more than {bound} for a dictionary only when you allow it."
         ),
         MemoryLimit::Unmeasured { .. } => format!(
-            "Decoding this archive needs {} of memory for its dictionary, window or header, and ArcForge could not measure the memory available. ArcForge can go on; the computer may then move memory to disk and slow down. Nothing has been written yet.",
+            "Decoding this archive needs {} of memory for its dictionary, window or header, and ArcForge could not measure the memory available. ArcForge can go on; the computer may then move memory to disk and slow down.",
             memory_label(needed)
         ),
         MemoryLimit::Available { .. }
         | MemoryLimit::Allowed { .. }
         | MemoryLimit::Background { .. } => format!(
-            "Decoding this archive needs {need} of memory for its dictionary, window or header, and {bound} is available now. ArcForge can go on; the computer may then move memory to disk and slow down. Nothing has been written yet."
+            "Decoding this archive needs {need} of memory for its dictionary, window or header, and {bound} is available now. ArcForge can go on; the computer may then move memory to disk and slow down."
         ),
-    };
+    }
+}
+
+fn question(
+    needed: u64,
+    detail: String,
+    action: AlertAction,
+    appearance: arcforge_core::settings::Appearance,
+) -> NativeAlert {
     NativeAlert {
         question: format!("Allow ArcForge to use {} of memory?", memory_label(needed)),
         detail,
         details: None,
-        actions: vec![AlertAction {
-            label: "Continue".into(),
-            access_key: 'C',
-        }],
+        actions: vec![action],
         loses_data: false,
         destructive: None,
         document_close: false,
@@ -122,7 +183,68 @@ pub(super) fn alert(
     }
 }
 
+impl MemoryPrompt {
+    fn alert(&self, appearance: arcforge_core::settings::Appearance) -> NativeAlert {
+        match &self.resume {
+            Resume::Drag(name) => drop_alert(name, self.needed, self.limit, appearance),
+            _ => alert(self.needed, self.limit, appearance),
+        }
+    }
+}
+
 impl ArchiveWorkspace {
+    /// Ask about a dropped item that was not copied for want of memory, or
+    /// report it. A question that is still open covers a smaller need, and
+    /// only the `first` refusal of a drag asks.
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+    pub(super) fn ask_memory_for_drop(
+        &mut self,
+        refusal: super::moving::outbound::MemoryRefusal,
+        first: bool,
+    ) {
+        let covered = self
+            .memory_prompt
+            .iter()
+            .chain(&self.memory_questions)
+            .any(|prompt| {
+                matches!(prompt.resume, Resume::Drag(_))
+                    && Arc::ptr_eq(&prompt.document, &refusal.document)
+                    && prompt.needed >= refusal.needed
+            });
+        if covered {
+            return;
+        }
+        let open = self
+            .document
+            .as_ref()
+            .is_some_and(|document| Arc::ptr_eq(document, &refusal.document));
+        let agreed = refusal
+            .document
+            .agreed_memory()
+            .is_some_and(|agreed| agreed >= refusal.needed);
+        if first && open && !agreed && refusal.limit.asks() {
+            self.ask_memory_for(
+                refusal.document,
+                refusal.needed,
+                refusal.limit,
+                Resume::Drag(refusal.name),
+            );
+        } else {
+            self.add_error(&refusal.message);
+        }
+    }
+
+    /// Show `message` after an error that is already shown.
+    fn add_error(&mut self, message: &str) {
+        match &mut self.error {
+            Some(error) => {
+                error.push('\n');
+                error.push_str(message);
+            }
+            None => self.error = Some(message.to_owned()),
+        }
+    }
+
     /// Ask whether the work that stopped for `needed` bytes of memory, past
     /// `limit`, may take them, then repeat it with `resume`.
     pub(super) fn ask_memory(&mut self, needed: u64, limit: MemoryLimit, resume: Resume) {
@@ -185,12 +307,15 @@ impl ArchiveWorkspace {
             .memory_prompt
             .as_ref()
             .filter(|prompt| prompt.alert.is_some())?;
-        Some(alert(prompt.needed, prompt.limit, self.appearance))
+        Some(prompt.alert(self.appearance))
     }
 
     /// A lost document or a failed alert gives us no user decision. Record
     /// the decoder's original refusal in Activity. Only Cancel means canceled.
     fn fail_unanswered_memory_job(&mut self, prompt: &MemoryPrompt) {
+        if let Resume::Drag(name) = &prompt.resume {
+            self.add_error(&drop_message(name, prompt.needed, prompt.limit));
+        }
         if !prompt.ended
             && let Resume::Job(id) = prompt.resume
         {
@@ -238,12 +363,13 @@ impl ArchiveWorkspace {
             return;
         }
         if prompt.alert.is_none() {
-            let alert = alert(prompt.needed, prompt.limit, self.appearance);
+            let alert = prompt.alert(self.appearance);
             let Some(future) = present_alert(&mut self.native_alerts, alert, parent) else {
+                let dragged = matches!(prompt.resume, Resume::Drag(_));
                 if let Some(prompt) = self.memory_prompt.take() {
                     self.fail_unanswered_memory_job(&prompt);
                 }
-                self.error = Some("Could not ask whether ArcForge may use more memory.".into());
+                self.could_not_ask_memory(dragged, "");
                 return;
             };
             prompt.alert = Some((
@@ -269,25 +395,40 @@ impl ArchiveWorkspace {
                 // The agreement belongs to this document: its edits keep
                 // it, and the next file opened starts without it.
                 prompt.document.agree_memory(Some(prompt.needed));
-                self.error = None;
+                // Other items of a drag can have failed for other reasons.
+                if !matches!(prompt.resume, Resume::Drag(_)) {
+                    self.error = None;
+                }
                 self.resume(&prompt.document, prompt.resume, context);
             }
             NativeAlertAnswer::Unavailable(reason) => {
                 self.fail_unanswered_memory_job(&prompt);
-                self.error = Some(escape_display(&format!(
-                    "Could not ask whether ArcForge may use more memory. {reason}"
-                )));
+                let dragged = matches!(prompt.resume, Resume::Drag(_));
+                self.could_not_ask_memory(dragged, &reason);
             }
             NativeAlertAnswer::Action(_) | NativeAlertAnswer::Cancel => {
                 if let Resume::Job(id) = prompt.resume {
                     self.drop_operation(id);
                 }
+                let what = match &prompt.resume {
+                    Resume::Drag(name) => format!("{} was not copied", item_label(name)),
+                    _ => "Nothing was written".into(),
+                };
                 self.status = format!(
-                    "Nothing was written: decoding needs {} of memory.",
+                    "{what}: decoding needs {} of memory.",
                     memory_label(prompt.needed)
                 );
             }
         }
+    }
+
+    /// After a drag the messages about its other items stay.
+    fn could_not_ask_memory(&mut self, dragged: bool, reason: &str) {
+        let message = format!("Could not ask whether ArcForge may use more memory. {reason}");
+        if !dragged {
+            self.error = None;
+        }
+        self.add_error(escape_display(&message).trim_end());
     }
 }
 

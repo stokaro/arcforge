@@ -168,7 +168,7 @@ fn encrypted_fixture() -> Fixture {
 
 /// The workspace with `fixture` open, a temporary root of its own, and the
 /// password prompt answering "password".
-fn workspace_for(fixture: &Fixture, context: &egui::Context) -> ArchiveWorkspace {
+pub(super) fn workspace_for(fixture: &Fixture, context: &egui::Context) -> ArchiveWorkspace {
     let mut workspace = ArchiveWorkspace::default();
     workspace
         .temporary
@@ -2573,7 +2573,7 @@ fn filename_choices_inside_an_encrypted_archive_are_not_remembered() {
 /// Hold a native drag of the archive's first row, as dragging the row out
 /// of the window does.
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
-fn drag_first_row(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
+pub(super) fn drag_first_row(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
     workspace.set_native_archive_drag_attached(true);
     let payload = workspace.drag_payload(&RowKey::Entry(0), 0).unwrap();
     egui::DragAndDrop::set_payload(context, payload);
