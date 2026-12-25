@@ -176,8 +176,11 @@ impl Object {
 pub(super) enum Ending {
     /// The end mark is where the length says.
     Stated,
-    /// The length is wrong, and the data goes up to the first end mark.
+    /// The length is wrong or missing, and the data goes up to its end mark.
     Found,
+    /// The same, but the end mark can be a part of the data, as in a PDF
+    /// that is stored in this one.
+    Unsure,
     /// There is no end mark.
     Missing,
 }
@@ -218,6 +221,25 @@ pub(super) struct Content {
     pub ending: Ending,
     /// The length that the document states.
     pub stated: Option<u64>,
+}
+
+impl Content {
+    /// Why data that nothing else checks can be cut or too long.
+    pub fn doubt(&self) -> Option<String> {
+        if !self.packed.filters.is_empty() {
+            return None;
+        }
+        match (self.ending, self.stated) {
+            (Ending::Stated, _) => None,
+            (Ending::Missing, _) => Some("the end of its data is missing".into()),
+            (Ending::Unsure, _) => Some("the document does not say where its data ends".into()),
+            (Ending::Found, Some(stated)) if stated > self.packed.length => Some(format!(
+                "the document gives its data {stated} bytes, and only {} are there",
+                self.packed.length
+            )),
+            (Ending::Found, _) => None,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -309,12 +331,24 @@ enum Kind {
 struct Scan {
     objects: Vec<Scanned>,
     trailers: Vec<(u64, Dict)>,
-    /// Streams whose length is another object, and where their data starts.
-    lengths: Vec<(u64, u32)>,
-    /// The last encryption record.
-    encryption: Option<u32>,
-    /// A stream that goes on after the end of the file.
-    overrun: Option<(u32, u64)>,
+    /// Streams whose length is another object: where the data starts, the
+    /// object with the length, and the stream.
+    lengths: Vec<(u64, u32, Scanned)>,
+    /// The encryption records, and where they are.
+    encryption: Vec<(u64, u32)>,
+    /// Streams that go on after the end of the file.
+    overrun: Vec<Overrun>,
+    /// Where the last object ends.
+    end: u64,
+}
+
+/// A stream that goes on after the end of the file, if its length is right.
+#[derive(Clone, Copy)]
+struct Overrun {
+    number: u32,
+    at: u64,
+    /// The objects after its start are in its data.
+    has_objects: bool,
 }
 
 /// What comes after the last table of the document.
@@ -344,6 +378,8 @@ pub(super) struct Document {
     unknown: Vec<Reference>,
     /// The offsets of the document count from here.
     base: u64,
+    /// Where the last `startxref` of the file is.
+    mark: Option<u64>,
     pub crypt: Option<Crypt>,
     /// `None` while the document needs a password for some of its data.
     pub key: Option<FileKey>,
@@ -406,6 +442,7 @@ impl Document {
             direct_root: None,
             unknown: Vec::new(),
             base: 0,
+            mark: None,
             crypt: None,
             key: None,
             encrypt_object: None,
@@ -457,7 +494,7 @@ impl Document {
         let mut encryption = None;
         if let Some(scan) = &scan {
             encryption = document.enter_scan(scan)?;
-            document.find_cut(header, start.is_some(), scan)?;
+            document.find_cut(header, scan)?;
         }
         document.order()?;
         document.set_crypt(password, encryption)?;
@@ -573,6 +610,7 @@ impl Document {
         let Some(mut at) = found else {
             return Ok(None);
         };
+        self.mark = Some(at - mark.len() as u64);
         let start = tolerate(self.token(&mut at, |cursor| cursor.count()))?;
         match self.rest(at)? {
             Rest::Nothing => {}
@@ -1388,6 +1426,9 @@ impl Document {
             Err(error) => return Err(error),
         }
         let whole = damage.is_none();
+        if damage.is_none() {
+            damage = content.doubt();
+        }
         let mut objects = Vec::new();
         let mut header = Cursor::new(data.get(..first).unwrap_or(&data), first <= data.len());
         for index in 0..count {
@@ -1562,6 +1603,14 @@ impl Document {
             .any(|bytes| bytes == MARK))
     }
 
+    /// Whether an object ends at `at`, which is after its value.
+    fn ends_object(&mut self, at: u64) -> Result<bool, ArchiveError> {
+        let mut bytes = [0; 2 * HEADER];
+        let count = self.source.peek(at, &mut bytes)?;
+        let after = after_value(&Cursor::new(&bytes[..count], true), false);
+        Ok(matches!(after, Ok(After::End)))
+    }
+
     /// Where the data of the stream `object` is, and the length that the
     /// document states.
     #[allow(clippy::type_complexity)]
@@ -1580,12 +1629,21 @@ impl Document {
         let bound = self.end_of(at)?;
         let mark = b"endstream";
         let mut from = at;
+        let mut ending = Ending::Found;
         while from < bound {
             let window = self.source.window(from, 4096)?;
             let size = usize::try_from(bound - from).unwrap_or(usize::MAX);
             let window = &window[..window.len().min(size)];
-            if let Some(found) = window.windows(mark.len()).position(|bytes| bytes == mark) {
+            let found = window.windows(mark.len()).position(|bytes| bytes == mark);
+            // An object in the data has an end mark of its own.
+            if next_mark(&window[..found.unwrap_or(window.len())]).is_some() {
+                ending = Ending::Unsure;
+            }
+            if let Some(found) = found {
                 let mut end = from + found as u64;
+                if !self.ends_object(end + mark.len() as u64)? {
+                    ending = Ending::Unsure;
+                }
                 let before = end.saturating_sub(2).max(at);
                 let mut line = [0; 2];
                 let count = self
@@ -1596,12 +1654,12 @@ impl Document {
                     [.., b'\r' | b'\n'] => 1,
                     _ => 0,
                 };
-                return Ok((at, end - at, Ending::Found, stated));
+                return Ok((at, end - at, ending, stated));
             }
             if window.len() as u64 >= bound - from {
                 break;
             }
-            from += (window.len() - (mark.len() - 1)) as u64;
+            from += (window.len() - OVERLAP) as u64;
         }
         Ok((at, bound.saturating_sub(at), Ending::Missing, stated))
     }
@@ -2021,6 +2079,7 @@ impl Document {
                             found.kind = Kind::Broken;
                         }
                     }
+                    scan.end = at;
                     scan.objects.push(found);
                 }
                 Some(Mark::Trailer { after }) => {
@@ -2038,6 +2097,7 @@ impl Document {
                 None => at += size.saturating_sub(OVERLAP).max(1) as u64,
             }
         }
+        scan.end = scan.end.min(length);
         self.drop_inner(&mut scan)?;
         if scan
             .trailers
@@ -2127,7 +2187,8 @@ impl Document {
             found.kind = Kind::Catalog;
         }
         if is_encryption(dict) {
-            scan.encryption = Some(found.number);
+            self.budget.take(NUMBER)?;
+            scan.encryption.push((found.at, found.number));
         }
         let Some(data) = object.data else {
             return Ok(());
@@ -2137,26 +2198,108 @@ impl Document {
         } else if dict.is("Type", "XRef") {
             self.note_trailer(found.at, dict, scan)?;
         }
-        match dict.get("Length") {
-            Some(Value::Reference((number, _))) => {
+        if let Some(Value::Reference((number, _))) = dict.get("Length") {
+            self.budget.take(TABLE_ROW)?;
+            scan.lengths.push((data, *number, *found));
+            return Ok(());
+        }
+        let length = dict.get("Length").and_then(Value::integer);
+        let end = length.and_then(|length| data.checked_add_signed(length));
+        if let Some(end) = end.filter(|end| *end >= data) {
+            if self.ends_at(data, end)? {
+                *at = end;
+                return Ok(());
+            }
+            if self.is_cut_before(end)? {
                 self.budget.take(TABLE_ROW)?;
-                scan.lengths.push((data, *number));
+                scan.overrun.push(Overrun {
+                    number: found.number,
+                    at: found.at,
+                    has_objects: self.has_objects(data)?,
+                });
             }
-            Some(length) => {
-                let end = length
-                    .integer()
-                    .and_then(|length| data.checked_add_signed(length).filter(|end| *end >= data));
-                if let Some(end) = end {
-                    if self.ends_at(data, end)? {
-                        *at = end;
-                    } else if end > self.len() {
-                        scan.overrun = Some((found.number, found.at));
-                    }
-                }
+        }
+        if let Some(end) = self.inner_end(data)? {
+            *at = end;
+            if end == self.len() {
+                self.note_open(found, scan)?;
             }
-            None => {}
         }
         Ok(())
+    }
+
+    /// Note a stream that has a PDF without an end.
+    fn note_open(&mut self, found: &Scanned, scan: &mut Scan) -> Result<(), ArchiveError> {
+        self.budget.take(TABLE_ROW)?;
+        scan.overrun.push(Overrun {
+            number: found.number,
+            at: found.at,
+            has_objects: true,
+        });
+        Ok(())
+    }
+
+    /// Whether the file ends before the mark for the end of the data that
+    /// ends at `end`.
+    fn is_cut_before(&mut self, end: u64) -> Result<bool, ArchiveError> {
+        if end >= self.len() {
+            return Ok(true);
+        }
+        let mut bytes = [0; HEADER];
+        let count = self.source.peek(end, &mut bytes)?;
+        let rest = bytes[..count].trim_ascii_start();
+        Ok(count < HEADER && b"endstream".starts_with(rest))
+    }
+
+    /// Whether the header of an object comes before the next end mark.
+    fn has_objects(&mut self, data: u64) -> Result<bool, ArchiveError> {
+        let length = self.len();
+        let mut at = data;
+        while at < length {
+            let window = self.source.window(at, 4096)?;
+            let mark = b"endstream";
+            let end = window.windows(mark.len()).position(|bytes| bytes == mark);
+            if next_mark(&window[..end.unwrap_or(window.len())]).is_some() {
+                return Ok(true);
+            }
+            if end.is_some() || at + window.len() as u64 >= length {
+                break;
+            }
+            at += (window.len() - OVERLAP) as u64;
+        }
+        Ok(false)
+    }
+
+    /// Where a PDF ends that is the data of a stream without a length that
+    /// is right: at the first end mark that comes after the end of a PDF, or
+    /// at the end of the file. `None` when the data is no PDF.
+    fn inner_end(&mut self, data: u64) -> Result<Option<u64>, ArchiveError> {
+        const END: &[u8] = b"%%EOF";
+        let mut start = [0; 1024];
+        let count = self.source.peek(data, &mut start)?;
+        if !start[..count].windows(5).any(|bytes| bytes == b"%PDF-") {
+            return Ok(None);
+        }
+        let length = self.len();
+        let mut at = data;
+        while at < length {
+            let window = self.source.window(at, 4096)?;
+            let size = window.len();
+            let mut from = 0;
+            while let Some(found) = window[from..].windows(END.len()).position(|it| it == END) {
+                from += found + END.len();
+                let rest = &window[from..];
+                let spaces = rest.iter().take_while(|&&byte| is_space(byte)).count();
+                if rest[spaces..].starts_with(b"endstream") {
+                    return Ok(Some(at + from as u64));
+                }
+            }
+            if at + size as u64 >= length {
+                break;
+            }
+            at += (size - OVERLAP) as u64;
+        }
+        Ok(Some(length))
     }
 
     /// Leave out what was found in the data of a stream whose length is in
@@ -2166,7 +2309,7 @@ impl Document {
         self.budget
             .take((scan.lengths.len() + scan.objects.len()) as u64 * TABLE_ROW)?;
         let mut places: HashMap<u32, Vec<u64>> = HashMap::new();
-        for (_, number) in &scan.lengths {
+        for (_, number, _) in &scan.lengths {
             places.entry(*number).or_default();
         }
         for found in &scan.objects {
@@ -2175,10 +2318,11 @@ impl Document {
             }
         }
         let mut inner: Vec<(u64, u64)> = Vec::new();
-        for &(data, number) in &scan.lengths {
+        for (data, number, stream) in std::mem::take(&mut scan.lengths) {
             if inner.last().is_some_and(|&(_, end)| data < end) {
                 continue;
             }
+            let mut found = None;
             // The newest object of the number that gives the right length.
             for &at in places.get(&number).into_iter().flatten().rev().take(4) {
                 let held = self.budget.held();
@@ -2191,9 +2335,19 @@ impl Document {
                 if let Some(end) = end
                     && self.ends_at(data, end)?
                 {
-                    inner.push((data, end));
+                    found = Some(end);
                     break;
                 }
+            }
+            if found.is_none() {
+                found = self.inner_end(data)?;
+                if found == Some(self.len()) {
+                    self.note_open(&stream, scan)?;
+                }
+            }
+            if let Some(end) = found {
+                inner.push((data, end));
+                scan.end = scan.end.max(end);
             }
         }
         let is_inner = |at: u64| {
@@ -2202,6 +2356,8 @@ impl Document {
         };
         scan.objects.retain(|found| !is_inner(found.at));
         scan.trailers.retain(|(at, _)| !is_inner(*at));
+        scan.encryption.retain(|(at, _)| !is_inner(*at));
+        scan.overrun.retain(|stream| !is_inner(stream.at));
         self.budget.back_to(held);
         Ok(())
     }
@@ -2242,18 +2398,32 @@ impl Document {
             let root = Value::Reference((found.number, found.generation));
             self.trailer.push(("Root", root));
         }
-        Ok(scan.encryption)
+        Ok(scan.encryption.last().map(|&(_, number)| number))
     }
 
     /// See whether the end of a document without a table is missing.
-    fn find_cut(&mut self, header: u64, has_end: bool, scan: &Scan) -> Result<(), ArchiveError> {
-        if self.cut.is_some() {
+    fn find_cut(&mut self, header: u64, scan: &Scan) -> Result<(), ArchiveError> {
+        if let Some(open) = scan.overrun.iter().find(|stream| stream.has_objects) {
+            self.after = None;
+            self.cut = Some(open.reason());
             return Ok(());
         }
         // A trailer after all objects says that all of them are there.
         let last = scan.objects.last().map(|found| found.at);
         let trailer = scan.trailers.last().map(|(at, _)| *at);
-        if !has_end && last > trailer {
+        let is_whole = trailer > last;
+        // The mark can be the one of a PDF that is stored in this one.
+        let has_end = self.mark.is_some_and(|mark| mark >= scan.end);
+        if !has_end {
+            self.after = None;
+            if is_whole {
+                self.cut = None;
+            }
+        }
+        if self.cut.is_some() {
+            return Ok(());
+        }
+        if !has_end && !is_whole {
             self.cut = Some(
                 "the end of the document is missing, so files that come after it are not listed"
                     .into(),
@@ -2262,13 +2432,9 @@ impl Document {
         }
         let left = self.len().saturating_sub(header);
         // One with objects or a trailer after it only has a wrong length.
-        let overrun = scan
-            .overrun
-            .filter(|&(_, at)| last == Some(at) && trailer <= Some(at));
-        if let Some((number, at)) = overrun {
-            self.cut = Some(format!(
-                "the data of object {number} at byte {at} goes on after the end of the file, so files can be missing"
-            ));
+        let mut overrun = scan.overrun.iter();
+        if let Some(open) = overrun.find(|open| last == Some(open.at) && !is_whole) {
+            self.cut = Some(open.reason());
         } else if let Some(length) = self.linear_length(scan)?
             && length > left
         {
@@ -2344,6 +2510,15 @@ impl Document {
         }
         self.budget.give_back(held);
         Ok(())
+    }
+}
+
+impl Overrun {
+    fn reason(&self) -> String {
+        let Self { number, at, .. } = self;
+        format!(
+            "the data of object {number} at byte {at} goes on after the end of the file, so files can be missing"
+        )
     }
 }
 

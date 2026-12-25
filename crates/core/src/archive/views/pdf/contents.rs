@@ -1003,14 +1003,6 @@ fn dict_of(object: Option<&Rc<Object>>) -> &Dict {
     object.and_then(|object| object.dict()).unwrap_or(&NO_DICT)
 }
 
-/// Why a file that is stored as it is has less data than its length says.
-fn missing_bytes(content: &Content) -> Option<String> {
-    let stated = content.stated?;
-    let found = content.packed.length;
-    (content.ending == Ending::Found && content.packed.filters.is_empty() && stated > found)
-        .then(|| format!("the document gives its data {stated} bytes, and only {found} are there"))
-}
-
 /// Read what the stream object `number` says about its data.
 fn stream(document: &mut Document, number: u32, purpose: Use) -> Result<Read, ArchiveError> {
     let mut object = None;
@@ -1023,12 +1015,6 @@ fn stream(document: &mut Document, number: u32, purpose: Use) -> Result<Read, Ar
         Err(error) => Err(error),
     };
     let content = match result {
-        Ok(content) if content.ending == Ending::Missing && content.packed.filters.is_empty() => {
-            Err(Unread {
-                reason: "the end of its data is missing".into(),
-                damaged: true,
-            })
-        }
         Ok(content) => Ok(content),
         Err(ArchiveError::InvalidArchive(reason)) => Err(Unread {
             reason,
@@ -1083,15 +1069,18 @@ impl List {
         let at = object.and_then(|object| object.data).unwrap_or_default();
         let (data, codec, unread) = match read.content {
             Ok(content) => {
-                let missing = missing_bytes(&content).map(|reason| Unread {
+                let missing = content.doubt().map(|reason| Unread {
                     reason,
                     damaged: true,
                 });
                 if content.ending != Ending::Stated {
-                    warnings.push(
-                        "The document states a wrong length for this file. ArcForge reads it up to the mark at its end."
-                            .into(),
-                    );
+                    let length = match content.stated {
+                        Some(_) => "states a wrong length",
+                        None => "states no length",
+                    };
+                    warnings.push(format!(
+                        "The document {length} for this file. ArcForge reads it up to the mark at its end."
+                    ));
                 }
                 let codec = codec(&content);
                 let size = content.packed.is_stored().then_some(content.packed.length);

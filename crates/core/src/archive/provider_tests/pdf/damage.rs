@@ -747,6 +747,103 @@ fn a_length_that_is_too_large_gives_no_other_bytes() {
     extracted(&doc);
 }
 
+/// A document that stores another one, with the file `in.txt`, as its first
+/// or its last object.
+fn with_inner(entries: &str, is_first: bool) -> (Vec<u8>, Vec<u8>) {
+    let mut inner = Pdf::new();
+    inner
+        .object(
+            1,
+            "<< /Names << /EmbeddedFiles << /Names [(in.txt) 2 0 R] >> >> >>",
+        )
+        .object(2, "<< /F (in.txt) /EF << /F 3 0 R >> >>")
+        .stream(3, "/Type /EmbeddedFile", b"text of the inner file");
+    let inner = inner.done();
+    let mut pdf = Pdf::new();
+    if is_first {
+        pdf.stream(5, &format!("/Type /EmbeddedFile {entries}"), &inner);
+    }
+    pdf.object(
+        1,
+        "<< /Names << /EmbeddedFiles << /Names [(a) 4 0 R (b) 6 0 R] >> >> >>",
+    )
+    .object(4, "<< /F (a.pdf) /EF << /F 5 0 R >> >>")
+    .object(6, "<< /F (b.bin) /EF << /F 7 0 R >> >>")
+    .stream(7, "/Type /EmbeddedFile", b"other");
+    if !is_first {
+        pdf.stream(5, &format!("/Type /EmbeddedFile {entries}"), &inner);
+    }
+    (pdf.done(), inner)
+}
+
+#[test]
+fn a_cut_after_a_stored_pdf_is_damage() {
+    for is_first in [true, false] {
+        let (whole, inner) = with_inner("", is_first);
+        let (_file, doc) = open(&whole);
+        assert_eq!(bytes(&doc, "a.pdf"), inner);
+        let start = position(&whole, "%PDF-");
+        let end = start + inner.len();
+        // In the last mark of the inner document, after it, and in the end
+        // mark of the stream.
+        for length in [end - 9, end - 1, end, end + 1, end + 6] {
+            let file = TempArchive::new(&whole[..length]);
+            let doc = match open_with(&file, &ArchiveLimits::default(), None) {
+                Ok(doc) => doc,
+                Err(error) => {
+                    assert!(is_first, "{length}: {error}");
+                    continue;
+                }
+            };
+            assert!(
+                !names(&doc).contains(&"in.txt"),
+                "{length}: {:?}",
+                names(&doc)
+            );
+            let damage = support::test(&doc).archive_damage.unwrap_or_default();
+            assert!(
+                damage.contains("the data of object 5"),
+                "{length}: {damage}"
+            );
+        }
+    }
+}
+
+#[test]
+fn data_without_a_length_ends_where_that_is_certain() {
+    // The only end mark is the right one.
+    let data = one("", b"hello, world").done();
+    for key in ["/Lengti", "/Xength"] {
+        let (_file, doc) = open(&replaced(&data, "/Length", key));
+        assert_eq!(bytes(&doc, "a.bin"), b"hello, world");
+        let warnings = &entry(&doc, "a.bin").warnings;
+        assert!(warnings[0].contains("states no length"), "{warnings:?}");
+        extracted(&doc);
+    }
+    // A stored document has end marks too, and a text can have the word.
+    let (whole, inner) = with_inner("", true);
+    let length = format!("/Length {}", inner.len());
+    let mut wrong = length.clone();
+    wrong.replace_range(
+        8..9,
+        if wrong[8..].starts_with('2') {
+            "1"
+        } else {
+            "2"
+        },
+    );
+    for change in [length.replace("Length", "Lengti"), wrong] {
+        let (_file, doc) = open(&replaced(&whole, &length, &change));
+        assert_eq!(names(&doc), ["a.pdf", "b.bin"], "{change}");
+        support::leaves_out(&doc, &[entry(&doc, "a.pdf").id]);
+    }
+    let text = b"the word endstream in a text";
+    let data = one("", text).done();
+    let (_file, doc) = open(&replaced(&data, "/Length", "/Lengti"));
+    let error = support::read(&doc, entry(&doc, "a.bin").id).unwrap_err();
+    assert!(error.to_string().contains("where its data ends"), "{error}");
+}
+
 #[test]
 fn a_record_without_data_is_one_entry() {
     for record in [
