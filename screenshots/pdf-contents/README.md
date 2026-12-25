@@ -15,8 +15,8 @@ scripts, metadata, images and media in the document
 ![The files of the document](aarch64-unknown-linux-gnu/02-list.png)
 
 The list was reached with a pointer click on the button. On macOS and Windows,
-the same action uses the alert sheet and the TaskDialog of the platform. Their
-buttons are covered by unit tests only.
+the same action uses the alert sheet and the TaskDialog of the platform. CI
+captures them as [scene 169](../../docs/native-captures.md).
 
 ## How to repeat it
 
