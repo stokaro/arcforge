@@ -822,7 +822,7 @@ fn cancellation_stops_a_stream() {
     assert_eq!(error, ArchiveError::Cancelled);
 }
 
-fn read_vint(bytes: &[u8], at: &mut usize) -> u64 {
+pub(super) fn read_vint(bytes: &[u8], at: &mut usize) -> u64 {
     let mut value = 0u64;
     let mut shift = 0;
     loop {
