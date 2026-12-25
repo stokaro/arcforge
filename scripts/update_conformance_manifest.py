@@ -129,8 +129,8 @@ from xml.etree import ElementTree
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "tests" / "fixtures" / "conformance-manifest.json"
 PACKAGES = {"ar", "cpio", "xar", "deb", "rpm", "pkg"}
-STREAMS = {"gzip", "zlib", "bzip2", "xz", "lzma-alone", "zstd", "brotli", "lzip", "compress",
-           "deflate-raw", "lzma2-raw"}
+STREAMS = {"gzip", "zlib", "bzip2", "xz", "lzma-alone", "zstd", "brotli", "lzip", "lz4",
+           "compress", "deflate-raw", "lzma2-raw"}
 
 
 def sha256(data):

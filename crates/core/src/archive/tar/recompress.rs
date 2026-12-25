@@ -87,7 +87,7 @@ impl StreamPlan {
 fn members(format: StreamFormat) -> &'static str {
     match format {
         StreamFormat::Gzip | StreamFormat::Lzip => "members",
-        StreamFormat::Zstd => "frames",
+        StreamFormat::Zstd | StreamFormat::Lz4 => "frames",
         _ => "streams",
     }
 }
@@ -208,6 +208,7 @@ pub(super) fn written_header(format: StreamFormat, level: u32, kept: &KeptHeader
         },
         StreamFormat::Brotli
         | StreamFormat::LzmaAlone
+        | StreamFormat::Lz4
         | StreamFormat::Compress
         | StreamFormat::DeflateRaw
         | StreamFormat::Lzma2Raw => StreamHeader::default(),

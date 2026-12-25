@@ -1,6 +1,6 @@
 //! Single-file compressed streams (#80).
 //!
-//! A gzip, zlib, bzip2, XZ, LZMA, lzip, Zstandard, Brotli or Unix compress
+//! A gzip, zlib, bzip2, XZ, LZMA, lzip, Zstandard, LZ4, Brotli or Unix compress
 //! file holds one payload and no directory. [`StreamProvider`] opens it as a
 //! document with one file entry. The entry's name comes from the file's own
 //! name without the format's suffix, as `gzip -d` names its output; a name
@@ -41,6 +41,8 @@ mod provider;
 #[cfg(test)]
 mod tests;
 
+#[cfg(all(test, not(arcforge_variant = "unpacker-free")))]
+pub(super) use decode::lz4_tests;
 pub use decode::{DecodeBudget, Decoded, StreamFacts, decode, read_facts};
 pub(super) use decode::{
     GzipFields, Point, Points, StreamHeader, XzWindows, declared_memory, decode_part, decode_with,
@@ -74,6 +76,7 @@ pub enum StreamFormat {
     Zstd,
     Brotli,
     Lzip,
+    Lz4,
     Compress,
     DeflateRaw,
     Lzma2Raw,
@@ -82,7 +85,7 @@ pub enum StreamFormat {
 impl StreamFormat {
     /// The formats this build decodes.
     #[cfg(not(arcforge_variant = "unpacker-free"))]
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Gzip,
         Self::Zlib,
         Self::Bzip2,
@@ -91,6 +94,7 @@ impl StreamFormat {
         Self::Zstd,
         Self::Brotli,
         Self::Lzip,
+        Self::Lz4,
         Self::Compress,
         Self::DeflateRaw,
         Self::Lzma2Raw,
@@ -108,6 +112,7 @@ impl StreamFormat {
             Self::Zstd => "zstd",
             Self::Brotli => "brotli",
             Self::Lzip => "lzip",
+            Self::Lz4 => "lz4",
             Self::Compress => "compress",
             Self::DeflateRaw => "deflate-raw",
             Self::Lzma2Raw => "lzma2-raw",
@@ -124,6 +129,7 @@ impl StreamFormat {
             Self::Zstd => "Zstandard stream",
             Self::Brotli => "Brotli stream",
             Self::Lzip => "LZIP stream",
+            Self::Lz4 => "LZ4 stream",
             Self::Compress => "Unix compress (.Z) stream",
             Self::DeflateRaw => "Raw Deflate stream",
             Self::Lzma2Raw => "Raw LZMA2 stream",
@@ -141,6 +147,7 @@ impl StreamFormat {
             Self::Zstd => "Zstandard",
             Self::Brotli => "Brotli",
             Self::Lzip => "lzip",
+            Self::Lz4 => "LZ4",
             Self::Compress => "compress",
             Self::DeflateRaw => "Raw Deflate",
             Self::Lzma2Raw => "Raw LZMA2",
@@ -158,6 +165,7 @@ impl StreamFormat {
             Self::Zstd => "zst",
             Self::Brotli => "br",
             Self::Lzip => "lz",
+            Self::Lz4 => "lz4",
             Self::Compress => "Z",
             Self::DeflateRaw => "deflate",
             Self::Lzma2Raw => "lzma2",
@@ -176,6 +184,7 @@ impl StreamFormat {
             Self::Zstd => &["zst", "zstd"],
             Self::Brotli => &["br"],
             Self::Lzip => &["lz"],
+            Self::Lz4 => &["lz4"],
             Self::Compress => &["z"],
             Self::DeflateRaw => &["deflate"],
             Self::Lzma2Raw => &["lzma2"],
@@ -189,6 +198,7 @@ impl StreamFormat {
             Self::Bzip2 => &["tbz", "tbz2", "tb2"],
             Self::Xz => &["txz"],
             Self::Zstd => &["tzst"],
+            Self::Lz4 => &["tlz4"],
             Self::Compress => &["taz"],
             Self::Zlib
             | Self::LzmaAlone
@@ -217,13 +227,14 @@ impl StreamFormat {
             Self::LzmaAlone | Self::Lzip => "lzma",
             Self::Zstd => "zstd",
             Self::Brotli => "brotli",
+            Self::Lz4 => "lz4",
             Self::Compress => "lzw",
         }
     }
 
     /// Whether this build writes the format.
     pub const fn writes(self) -> bool {
-        !self.explicit_only() && !matches!(self, Self::LzmaAlone | Self::Compress)
+        !self.explicit_only() && !matches!(self, Self::LzmaAlone | Self::Lz4 | Self::Compress)
     }
 
     /// The suffix can name a decoded payload, but cannot select a raw decoder.
@@ -248,12 +259,46 @@ impl StreamFormat {
             [0xfd, b'7', b'z', b'X', b'Z', 0x00, ..] => Some(Self::Xz),
             [b'L', b'Z', b'I', b'P', ..] => Some(Self::Lzip),
             [0x28, 0xb5, 0x2f, 0xfd, ..] => Some(Self::Zstd),
-            // A skippable frame (0x184D2A50 to 0x184D2A5F) can start a file.
-            [0x50..=0x5f, 0x2a, 0x4d, 0x18, ..] => Some(Self::Zstd),
+            [0x04, 0x22, 0x4d, 0x18, ..] => Some(Self::Lz4),
+            [0x02, 0x21, 0x4c, 0x18, rest @ ..] => {
+                decode::lz4_legacy_start(rest).then_some(Self::Lz4)
+            }
+            // A skippable frame (0x184D2A50 to 0x184D2A5F) can start a file of
+            // either format. The frame after it says which.
+            [0x50..=0x5f, 0x2a, 0x4d, 0x18, ..] => Self::after_skippable(prefix)
+                .and_then(Self::from_signature)
+                .filter(|format| *format == Self::Lz4)
+                .or(Some(Self::Zstd)),
             [0x1f, 0x9d, ..] => Some(Self::Compress),
             _ => None,
         };
         format.filter(|format| Self::ALL.contains(format))
+    }
+
+    /// What follows the skippable frames that start `prefix`, or `None` when
+    /// `prefix` ends before them.
+    fn after_skippable(mut prefix: &[u8]) -> Option<&[u8]> {
+        while let [0x50..=0x5f, 0x2a, 0x4d, 0x18, rest @ ..] = prefix {
+            let (size, rest) = rest.split_first_chunk()?;
+            prefix = rest.get(usize::try_from(u32::from_le_bytes(*size)).ok()?..)?;
+        }
+        (prefix.len() >= 4).then_some(prefix)
+    }
+
+    /// The format of a file with this name and start: by its signature, or
+    /// by its name where the format has none. A name also decides between
+    /// Zstandard and LZ4 when `prefix` holds only a skippable frame, which
+    /// both can start with.
+    pub(crate) fn detect(name: &str, prefix: &[u8]) -> Option<Self> {
+        let format = Self::from_signature(prefix).or_else(|| Self::from_name(name, prefix));
+        let undecided = format == Some(Self::Zstd) && Self::after_skippable(prefix).is_none();
+        if undecided
+            && let Some((_, suffix)) = name.rsplit_once('.')
+            && Self::of_suffix(suffix) == Some(Self::Lz4)
+        {
+            return Some(Self::Lz4);
+        }
+        format
     }
 
     /// A format without a signature, chosen by the file's suffix, when

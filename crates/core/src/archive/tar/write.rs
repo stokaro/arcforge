@@ -100,6 +100,7 @@ impl TarWriteOptions {
                 StreamFormat::Zstd => "tar.zst",
                 StreamFormat::Brotli => "tar.br",
                 StreamFormat::Lzip => "tar.lz",
+                StreamFormat::Lz4 => "tar.lz4",
                 StreamFormat::Compress => "tar.Z",
                 StreamFormat::DeflateRaw => "tar.deflate",
                 StreamFormat::Lzma2Raw => "tar.lzma2",

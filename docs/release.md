@@ -430,7 +430,7 @@ bundle's architecture, and its Info.plist is written by the packager, with
 the macOS SDK it was linked against (`DTSDKName`, `DTSDKBuild`, from `xcrun
 --show-sdk-version` and `--show-sdk-build-version`). The
 application's Info.plist imports the content types macOS does not declare
-(such as RAR, Zstandard, Brotli and lzip), so files with those suffixes get
+(such as RAR, Zstandard, LZ4 and lzip), so files with those suffixes get
 a type the extension can name. Android packages (APK, XAPK, APKS, APKM) get
 types too, which Quick Look previews and Spotlight does not read. It declares
 the same types as document types at rank `Alternate`: ArcForge is offered in
@@ -596,8 +596,8 @@ The installed Linux desktop entry offers ArcForge in **Open With** for:
 
 - archives: ZIP, 7z, RAR, TAR and compressed TAR, CAB, WIM, LHA, CPIO, XAR
   and `ar`;
-- single compressed files: gzip, bzip2, XZ, Zstandard, Brotli, lzip, LZMA,
-  zlib and compress;
+- single compressed files: gzip, bzip2, XZ, Zstandard, LZ4, Brotli, lzip,
+  LZMA, zlib and compress;
 - DEB and RPM packages, ISO discs and DMG disk images.
 
 The entry leaves out readable types that mainly belong to another kind of

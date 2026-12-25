@@ -893,9 +893,14 @@ const STREAM_DEPENDENCIES: &[Dependency] = &[
         features: &["std"],
     },
     Dependency {
+        name: "lz4_flex",
+        version: "0.14.2",
+        features: &["std", "safe-encode", "safe-decode", "checked-decode"],
+    },
+    Dependency {
         name: "twox-hash",
         version: "2.1.5",
-        features: &[],
+        features: &["xxhash32"],
     },
     Dependency {
         name: "brotli",
@@ -1540,6 +1545,7 @@ macro_rules! tar {
                 tar_codec("lzma", S::Partial, "lzip around the TAR; .tar.lzma is read only."),
                 tar_codec("zstd", S::Partial, "Zstandard around the TAR, at its stream levels. A save writes level 1, and its review names a window that changes."),
                 tar_codec("brotli", S::Partial, "Brotli around the TAR, at its stream levels."),
+                tar_codec("lz4", S::Unsupported, "LZ4 around the TAR is read only."),
                 tar_codec("lzw", S::Unsupported, "Unix compress around the TAR is read only."),
             ],
             pending: &[],
@@ -3566,7 +3572,9 @@ pub const RECORDS: &[FormatRecord] = &[
         TarVariant::Ustar,
         // CBT comics are TAR files.
         &["ustar", "v7 tar", "cbt"],
-        &["tar", "tgz", "tbz", "tbz2", "tb2", "txz", "tzst", "taz"],
+        &[
+            "tar", "tgz", "tbz", "tbz2", "tb2", "txz", "tzst", "tlz4", "taz"
+        ],
         "A USTAR or Seventh Edition header with a valid checksum, raw or as the first 512 decoded bytes of a compressed stream.",
         TAR_CREATE_USTAR,
         TAR_REWRITE_USTAR,
@@ -3663,6 +3671,15 @@ pub const RECORDS: &[FormatRecord] = &[
         "Dictionary size, and the decompressed size from the trailer of every member.",
         "Decodes every member and checks its CRC-32, data size and member size.",
         writes("One file at presets 0 to 6, default 6, as one member."),
+        NO_COMMENTS,
+    ),
+    stream!(
+        StreamFormat::Lz4,
+        &["lz4"],
+        "Signature 04 22 4D 18, or 02 21 4C 18 of the legacy frame that lz4 -l and Linux kernels have. Skippable frames can stand before it.",
+        "Block size and checks of the first frame. The size is unknown until the stream is read, because a file can hold several frames.",
+        "Decodes every frame and checks its header, block and content checksums and its content size. Without a content checksum in each frame the test is reported unverified. A legacy frame has no check and no end mark, so a file cut after a whole block of 8 MiB reads as a shorter one.",
+        READ_ONLY_LZ4,
         NO_COMMENTS,
     ),
     stream!(
@@ -3842,6 +3859,7 @@ pub const RECORDS: &[FormatRecord] = &[
             package_codec("lzma", "lzip or .lzma around the CPIO."),
             package_codec("zstd", "Zstandard around the CPIO."),
             package_codec("brotli", "Brotli around the CPIO, with a .br name."),
+            package_codec("lz4", "LZ4 around the CPIO, as in the images that start Linux."),
             package_codec("lzw", "Unix compress around the CPIO."),
         ],
         boundary: "One archive. Archives one after another in a file, as in a Linux initramfs, list the first, with a warning.",
@@ -7317,6 +7335,12 @@ const READ_ONLY_RAW: OperationRecord = not_offered(
     &[],
     "Read only. Use gzip or XZ to write a stream with a header and a check value.",
 );
+const READ_ONLY_LZ4: OperationRecord = not_offered(
+    O::Create,
+    S::Unsupported,
+    &[],
+    "Read only: writing LZ4 is not implemented. Zstandard, which ArcForge writes, makes smaller files.",
+);
 const READ_ONLY_COMPRESS: OperationRecord = not_offered(
     O::Create,
     S::Unsupported,
@@ -7391,6 +7415,7 @@ pub const PREVIEW_HOSTS: &[PreviewHostRecord] = &[
             "zstd",
             "brotli",
             "lzip",
+            "lz4",
             "compress",
             "rar",
             "cpio",
@@ -7429,6 +7454,7 @@ pub const PREVIEW_HOSTS: &[PreviewHostRecord] = &[
             "zstd",
             "brotli",
             "lzip",
+            "lz4",
             "compress",
             "rar",
             "ar",

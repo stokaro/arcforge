@@ -2,6 +2,8 @@
 //! the reference tools open, list, test, hash and extract as one file, and
 //! `create --format` writes a stream that decodes to the selected file.
 
+use sha2::{Digest, Sha256};
+
 use super::*;
 
 const CORPUS: &str = include_str!("../../../../tests/fixtures/stream-corpus.txt");
@@ -187,6 +189,78 @@ fn a_brotli_file_opens_by_its_suffix_and_a_zlib_dictionary_is_refused() {
     );
     let failure = archive_failure(extract(&zlib, &fixture.0.join("out"), &[]));
     assert_eq!(failure["data"]["error"]["kind"], "unsupported", "{failure}");
+}
+
+/// LZ4 frames that the reference tool wrote (#1082). Only a checksum of the
+/// content makes a test say verified, and a dictionary cannot be given.
+#[test]
+fn lz4_frames_list_test_and_extract_and_name_what_is_missing() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("notes.txt.lz4");
+    let (size, sha) = payload("text");
+    for (name, checked) in [
+        ("lz4/checksums.lz4", true),
+        ("lz4/skippable.lz4", true),
+        ("lz4/block-checks.lz4", false),
+        ("lz4/legacy.lz4", false),
+    ] {
+        fs::write(&path, corpus(name)).unwrap();
+        let info = success(cli("info", &path, &["--json"]));
+        assert_eq!(info["data"]["capabilities"]["id"], "lz4", "{name}");
+        assert_eq!(info["data"]["capabilities"]["label"], "LZ4 stream");
+        let list = cli("list", &path, &[]);
+        let text = String::from_utf8(list.stdout).unwrap();
+        let row: Vec<_> = text.lines().last().unwrap().split('\t').collect();
+        assert_eq!((row[1], row[3]), ("?", "lz4"), "{name}");
+        let tested = cli("test", &path, &["--json"]);
+        assert_eq!(tested.status.code(), Some(if checked { 0 } else { 11 }));
+        let tested: Value = serde_json::from_slice(&tested.stdout).unwrap();
+        let outcome = if checked { "verified" } else { "unverified" };
+        assert_eq!(tested["data"]["report"]["outcome"], outcome, "{name}");
+        let output = fixture.0.join(name.replace('/', "-"));
+        let report = success(extract(&path, &output, &[]));
+        assert_eq!(report["data"]["report"]["status"], "completed");
+        assert_eq!(report["data"]["report"]["crc32_verified"], checked);
+        let written = fs::read(output.join("notes.txt")).unwrap();
+        assert_eq!(written.len() as u64, size);
+        assert_eq!(format!("{:x}", Sha256::digest(&written)), sha);
+    }
+
+    // A cut file and a wrong checksum are damage, and no file is kept.
+    let whole = corpus("lz4/checksums.lz4");
+    let mut wrong = whole.clone();
+    *wrong.last_mut().unwrap() ^= 1;
+    for (bytes, reason) in [
+        (&whole[..whole.len() - 1], "ends before its last member"),
+        (&wrong[..], "LZ4 content checksum"),
+    ] {
+        fs::write(&path, bytes).unwrap();
+        let tested = cli("test", &path, &["--json"]);
+        assert_eq!(tested.status.code(), Some(10));
+        let tested: Value = serde_json::from_slice(&tested.stdout).unwrap();
+        let entry = &tested["data"]["report"]["entries"][0];
+        assert_eq!(entry["result"], "damaged", "{entry}");
+        assert!(
+            entry["reason"].as_str().unwrap().contains(reason),
+            "{entry}"
+        );
+        let output = fixture.0.join(reason);
+        assert_eq!(extract(&path, &output, &[]).status.code(), Some(11));
+        assert!(!output.join("notes.txt").exists());
+    }
+
+    // The frame does not name its dictionary, and the damage it would
+    // otherwise be cannot be told from it.
+    fs::write(&path, corpus("lz4/dictionary.lz4")).unwrap();
+    let tested = cli("test", &path, &["--json"]);
+    assert_eq!(tested.status.code(), Some(11));
+    let tested: Value = serde_json::from_slice(&tested.stdout).unwrap();
+    let entry = &tested["data"]["report"]["entries"][0];
+    assert_eq!(entry["result"], "unsupported", "{entry}");
+    assert!(
+        entry["reason"].as_str().unwrap().contains("dictionary"),
+        "{entry}"
+    );
 }
 
 /// A Zstandard frame that names a dictionary exits 18 with the name to give
@@ -452,6 +526,7 @@ fn create_refuses_stream_options_it_cannot_honor_before_writing() {
             vec!["--format", "compress"],
             "brotli or lzip, not 'compress'",
         ),
+        (vec!["--format", "lz4"], "brotli or lzip, not 'lz4'"),
         (
             vec!["--format", "unknown"],
             "'--format' takes zip, cab, wim, 7z",
@@ -472,12 +547,13 @@ fn create_refuses_stream_options_it_cannot_honor_before_writing() {
         );
     }
     // The name alone asks for a format that is only read.
-    let only_read = create(&fixture.0.join("out.Z"), &[&input], &[]);
-    assert_eq!(only_read.status.code(), Some(2));
-    assert!(
-        String::from_utf8_lossy(&only_read.stderr)
-            .contains("ArcForge reads compress and does not write it")
-    );
+    for (name, format) in [("out.Z", "compress"), ("out.lz4", "lz4")] {
+        let only_read = create(&fixture.0.join(name), &[&input], &[]);
+        assert_eq!(only_read.status.code(), Some(2));
+        let said = String::from_utf8_lossy(&only_read.stderr);
+        let message = format!("ArcForge reads {format} and does not write it");
+        assert!(said.contains(&message), "{said}");
+    }
     // A compressed TAR is not written per input.
     let separate = create_each(
         fixture.0.to_str().unwrap(),

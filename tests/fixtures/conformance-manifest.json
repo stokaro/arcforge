@@ -589,6 +589,18 @@
       "test": "verified"
     },
     {
+      "id": "lz4/checksums.lz4",
+      "provider": "stream-rs",
+      "format": "lz4",
+      "source": "tests/fixtures/stream-corpus.txt#lz4/checksums.lz4",
+      "name": "checksums.lz4",
+      "creator": {"name": "lz4", "version": "1.10.0", "generator": "scripts/generate_stream_fixtures.py"},
+      "input_sha256": "e3c69200e81e02d27a134164f9144f6892a67930db052e24498e54723dec0272",
+      "expected_by": {"name": "corpus payload table", "version": "tests/fixtures/stream-corpus.txt"},
+      "entries": [{"id": 0, "path": "checksums", "kind": "file", "size": 10440, "sha256": "5603597045091c8f91c7bad965f73d35071d94d358c83fd4e19247fb6f9df079"}],
+      "test": "verified"
+    },
+    {
       "id": "deflate-raw/text.deflate",
       "provider": "stream-rs",
       "format": "deflate-raw",

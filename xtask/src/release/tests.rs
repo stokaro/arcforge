@@ -1641,6 +1641,7 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
         "zstd",
         "brotli",
         "lzip",
+        "lz4",
         "compress",
         "deflate-raw",
         "lzma2-raw",

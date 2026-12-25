@@ -2,7 +2,7 @@
 # Keep group numbers stable. The installer uses negative resource identifiers.
 101 zip zip bd450a zip
 102 7z seven 1f2937 7z
-103 tar-ustar bundle b85b08 tar tgz tbz tbz2 tb2 txz tzst taz
+103 tar-ustar bundle b85b08 tar tgz tbz tbz2 tb2 txz tzst tlz4 taz
 104 gzip press 087665 gz
 105 zlib press 6f418d zz
 106 bzip2 press 2754a4 bz2 bz
@@ -61,3 +61,4 @@
 159 stuffit bundle 2f6b8a sit
 160 arj bundle 6d5a1f arj
 161 chm library 2f6f73 chm
+162 lz4 bolt 4f7a1f lz4

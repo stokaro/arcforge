@@ -266,10 +266,10 @@ fn a_plain_archive_name_is_not_the_name_of_an_app_a_disk_or_a_book() {
 fn a_plain_archive_name_is_one_this_build_opens() {
     for extension in [
         "zip", "7z", "rar", "tar", "tgz", "taz", "tbz", "tbz2", "tb2", "txz", "tzst", "gz", "z",
-        "zz", "bz2", "bz", "xz", "lzma", "zst", "zstd", "br", "lz", "lzh", "lha", "lzs", "pma",
-        "arj", "a01", "a99", "arc", "ark", "ace", "c00", "sit", "sea", "hqx", "hcx", "cab", "wim",
-        "swm", "esd", "a", "cpio", "cpgz", "aar", "yaa", "xar", "asar", "vpk", "mpq", "rpa",
-        "rgss3a",
+        "zz", "bz2", "bz", "xz", "lzma", "zst", "zstd", "br", "lz", "lz4", "tlz4", "lzh", "lha",
+        "lzs", "pma", "arj", "a01", "a99", "arc", "ark", "ace", "c00", "sit", "sea", "hqx", "hcx",
+        "cab", "wim", "swm", "esd", "a", "cpio", "cpgz", "aar", "yaa", "xar", "asar", "vpk", "mpq",
+        "rpa", "rgss3a",
     ] {
         let name = format!("file.{extension}");
         assert!(named_as_archive(&name), "{name}");
