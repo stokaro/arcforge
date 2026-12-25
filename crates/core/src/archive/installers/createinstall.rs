@@ -195,6 +195,9 @@ pub(super) struct State {
     window: Vec<u8>,
     /// The file after the ones in the window.
     next: Option<usize>,
+    /// A file that does not decode, and the first one of its chain. The
+    /// files after it in the chain refer to its data.
+    damaged: Option<(usize, usize)>,
 }
 
 struct Block {
@@ -342,18 +345,31 @@ impl Kind for CreateInstall {
                 chain.unwrap_or(index)
             }
         };
-        for before in &setup.members[start..index] {
-            setup
-                .kind
-                .unpack(before, &mut state.window, reader, &mut |bytes| {
-                    output.pass(bytes.len() as u64)
-                })?;
+        let first = member.body.chain.unwrap_or(index);
+        if let Some((chain, damaged)) = state.damaged
+            && chain == first
+            && damaged < index
+        {
+            return Err(invalid(NAME, "a file that it refers to is damaged"));
         }
-        setup
-            .kind
-            .unpack(member, &mut state.window, reader, &mut |bytes| {
-                output.take(bytes)
-            })?;
+        for at in start..=index {
+            let unpacked = setup.kind.unpack(
+                &setup.members[at],
+                &mut state.window,
+                reader,
+                &mut |bytes| {
+                    if at == index {
+                        output.take(bytes)
+                    } else {
+                        output.pass(bytes.len() as u64)
+                    }
+                },
+            );
+            if matches!(unpacked, Err(ArchiveError::InvalidArchive(_))) {
+                state.damaged = Some((first, at));
+            }
+            unpacked?;
+        }
         state.next = Some(index + 1);
         Ok(())
     }

@@ -15,9 +15,9 @@ use super::super::source::{
 use super::super::{
     ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken,
     ExtractionLimits, ExtractionSelection, ExtractionStatus, FilenamePolicy, IntegrityMode,
-    OpenFailure, StreamLimits, TestReport, UnsupportedLayout, archive_properties, begin_stream,
-    builtin_registry, diagnose_open, entry_properties, extract_archive, open_archive_with_password,
-    preview_entry, test_archive,
+    OpenFailure, SkipReason, StreamLimits, TestReport, UnsupportedLayout, archive_properties,
+    begin_stream, builtin_registry, diagnose_open, entry_properties, extract_archive,
+    open_archive_with_password, preview_entry, test_archive,
 };
 use super::tests::{Scratch, fixture, hex_files, names, open, sha256};
 
@@ -844,10 +844,9 @@ fn a_volume_of_a_set_with_the_same_names_and_sizes_fails_before_decoding() {
 
 /// When a volume of another set repeats every fact of the member it
 /// continues, only the data can tell, and the CRC fails. Extraction then
-/// keeps the bytes it wrote as a file it reports incomplete, never as a
-/// completed one, as for a damaged single archive.
+/// leaves the file out, as for a damaged single archive.
 #[test]
-fn a_member_whose_volumes_differ_only_in_data_is_reported_incomplete() {
+fn a_member_whose_volumes_differ_only_in_data_is_left_out() {
     let scratch = Scratch::new();
     let volumes = one_member_set(
         &scratch.0.join("set.rar"),
@@ -877,12 +876,16 @@ fn a_member_whose_volumes_differ_only_in_data_is_reported_incomplete() {
         &mut |_| {},
     )
     .expect("a report of what was written");
-    assert_eq!(report.status, ExtractionStatus::Failed, "{report:?}");
-    assert!(report.completed_entries.is_empty(), "{report:?}");
-    assert_eq!(report.files_written, 0, "{report:?}");
-    let incomplete = report.incomplete.as_ref().expect("an incomplete entry");
-    assert_eq!(incomplete.path, "big.bin");
-    assert!(!report.crc32_verified);
+    assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+    assert_eq!(
+        (report.files_written, report.unread()),
+        (0, 1),
+        "{report:?}"
+    );
+    assert_eq!(report.skipped[0].path, "big.bin");
+    assert_eq!(report.skipped[0].reason, SkipReason::Damaged);
+    assert!(report.incomplete.is_none() && !report.crc32_verified);
+    assert!(!destination.join("big.bin").exists());
 }
 
 #[test]

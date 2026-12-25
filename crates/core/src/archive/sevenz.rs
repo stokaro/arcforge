@@ -602,19 +602,7 @@ fn header_error(error: sevenz_rust2::Error) -> ArchiveError {
 }
 
 fn decoder_error(error: io::Error) -> ArchiveError {
-    let damage = match error.kind() {
-        io::ErrorKind::InvalidInput => true,
-        // The LZMA decoder says so about data that breaks its rules. A
-        // refusal of ArcForge or an error of the system stays what it is.
-        io::ErrorKind::Other => {
-            error.raw_os_error().is_none()
-                && !error
-                    .get_ref()
-                    .is_some_and(|inner| inner.is::<ArchiveError>())
-        }
-        _ => false,
-    };
-    if damage {
+    if super::refused_by_decoder(&error) {
         invalid(&error.to_string())
     } else {
         error.into()

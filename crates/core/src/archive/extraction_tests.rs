@@ -688,7 +688,7 @@ fn existing_destination_symlink_is_not_followed_or_replaced() {
 }
 
 #[test]
-fn crc_failure_retains_verified_files_and_reports_the_incomplete_file() {
+fn a_file_with_a_wrong_crc_is_left_out_and_the_others_are_kept() {
     let fixture = Fixture::new(&[
         Entry::file("good", b"good"),
         Entry {
@@ -699,17 +699,17 @@ fn crc_failure_retains_verified_files_and_reports_the_incomplete_file() {
     ]);
     let source = fs::read(fixture.archive()).unwrap();
     let report = fixture.extract(ExtractionSelection::All).unwrap();
-    assert_eq!(report.status, ExtractionStatus::Failed);
-    assert_eq!(report.completed_entries, [0]);
-    assert_eq!(report.files_written, 1);
-    let partial = report.incomplete.unwrap();
-    assert_eq!(partial.entry_id, 1);
-    assert_eq!(
-        partial.bytes_written,
-        fs::metadata(fixture.output().join("broken")).unwrap().len()
-    );
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    assert_eq!((report.files_written, report.unread()), (2, 1));
+    assert_eq!(report.bytes_written, 9);
+    assert!(report.incomplete.is_none());
+    assert!(matches!(
+        report.damage.as_deref(),
+        Some(ArchiveError::InvalidArchive(_))
+    ));
     assert_eq!(fs::read(fixture.output().join("good")).unwrap(), b"good");
-    assert!(!fixture.output().join("later").exists());
+    assert_eq!(fs::read(fixture.output().join("later")).unwrap(), b"later");
+    assert!(!fixture.output().join("broken").exists());
     assert_eq!(fs::read(fixture.archive()).unwrap(), source);
 }
 

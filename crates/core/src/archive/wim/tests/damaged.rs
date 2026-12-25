@@ -7,6 +7,7 @@ use super::super::super::{
 };
 use super::build::{Item, blob, dentry, finish, metadata, one_image, sha1, wim};
 use super::fixtures::{Folder, entry, fixture, found, inside, open, open_within, test, tree};
+use crate::archive::members::test_support::leaves_out_what_a_test_finds;
 
 const XML: &str = "<WIM><IMAGE INDEX=\"1\"></IMAGE></WIM>";
 
@@ -131,6 +132,7 @@ fn a_damaged_solid_chunk_fails_the_files_in_it() {
         .find(|entry| entry.name.ends_with("Привет.txt"))
         .unwrap();
     assert!(hello.verdict.verified(), "{hello:?}");
+    leaves_out_what_a_test_finds(&snapshot);
 }
 
 /// A file whose data the image does not store is listed and fails to read.

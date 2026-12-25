@@ -9,6 +9,7 @@ use std::path::Path;
 
 use rars::{ArchiveVersion, Builder};
 
+use super::super::members::test_support::leaves_out;
 use super::super::{
     ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken, EntryAccess,
     EntryVerdict, ExtractionLimits, ExtractionSelection, ExtractionStatus, FilenamePolicy,
@@ -336,6 +337,7 @@ fn a_rar5_file_with_a_right_password_and_damaged_data_is_reported_as_damage() {
         test(&snapshot).entries[0].verdict,
         EntryVerdict::Damaged { .. }
     ));
+    leaves_out(&snapshot, &[0]);
 }
 
 #[test]

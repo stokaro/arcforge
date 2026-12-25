@@ -13,7 +13,8 @@ use arcforge_core::archive::{
     CancellationToken, ConflictChoice, ConversionConsent, ConversionFeature, ConversionFormat,
     ConversionOptions, EntryId, ExtractionLimits, ExtractionOptions, ExtractionProgress,
     ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice, FilenameEncoding,
-    FilenamePolicy, NameChoice, Placement, extract_archive_with, open_archive, prepare_conversion,
+    FilenamePolicy, NameChoice, Placement, SkipReason, extract_archive_with, open_archive,
+    prepare_conversion,
 };
 use arcforge_core::{
     ArchiveOperation, COMMANDS, Command, CommandError, VERSION, diagnostics, execute,
@@ -210,20 +211,10 @@ fn verify_complete(job: &Job, expected: &[EntryId]) {
 }
 
 fn verify_partial(job: &Job, destination: &Path, expected: &[u8]) -> Result<(), Box<dyn Error>> {
-    let report = match &job.terminal {
-        Terminal::Cancelled(report) if job.id == "cancel" => {
-            assert_eq!(report.error, Some(ArchiveError::Cancelled));
-            report
-        }
-        Terminal::Failed(report) if job.id == "corrupt" => {
-            assert!(matches!(
-                report.error,
-                Some(ArchiveError::InvalidArchive(_))
-            ));
-            report
-        }
-        terminal => panic!("expected a partial outcome: {terminal:?}"),
+    let Terminal::Cancelled(report) = &job.terminal else {
+        panic!("expected a partial outcome: {:?}", job.terminal);
     };
+    assert_eq!(report.error, Some(ArchiveError::Cancelled));
     assert_eq!(report.completed_entries, [0]);
     assert_eq!(report.files_written, 1);
     assert_eq!(fs::read(destination.join("first.txt"))?, b"first");
@@ -231,14 +222,26 @@ fn verify_partial(job: &Job, destination: &Path, expected: &[u8]) -> Result<(), 
     assert_eq!(partial.entry_id, 1);
     assert_eq!(partial.path, "payload.bin");
     let bytes = fs::read(destination.join(&partial.path))?;
-    assert!(!bytes.is_empty());
-    if job.id == "cancel" {
-        assert!(bytes.len() < expected.len());
-    }
+    assert!(!bytes.is_empty() && bytes.len() < expected.len());
     assert_eq!(bytes, expected[..bytes.len()]);
     assert_eq!(partial.bytes_written, bytes.len() as u64);
     assert_eq!(report.bytes_written, 5 + partial.bytes_written);
     assert!(!destination.join("later.txt").exists());
+    Ok(())
+}
+
+/// The damaged file is left out, and the files before and after it are not.
+fn verify_damaged(job: &Job, destination: &Path) -> Result<(), Box<dyn Error>> {
+    let Terminal::Completed(report) = &job.terminal else {
+        panic!("expected completion: {:?}", job.terminal);
+    };
+    assert_eq!((report.files_written, report.unread()), (2, 1));
+    assert_eq!(report.skipped[0].entry_id, Some(1));
+    assert_eq!(report.skipped[0].reason, SkipReason::Damaged);
+    assert!(report.incomplete.is_none() && !report.crc32_verified);
+    assert_eq!(fs::read(destination.join("first.txt"))?, b"first");
+    assert!(!destination.join("payload.bin").exists());
+    assert!(destination.join("later.txt").exists());
     Ok(())
 }
 
@@ -352,10 +355,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let good = open(streaming)?;
     let bad = open(corrupt)?;
-    for (id, snapshot, cancel, expected) in [
-        ("cancel", &good, Some(6), b'x'),
-        ("corrupt", &bad, None, b'y'),
-    ] {
+    for (id, snapshot, cancel) in [("cancel", &good, Some(6)), ("corrupt", &bad, None)] {
         let destination = output.join(id);
         let job = Job::run(
             id,
@@ -369,7 +369,11 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
             },
         );
-        verify_partial(&job, &destination, &vec![expected; 100_000])?;
+        if cancel.is_some() {
+            verify_partial(&job, &destination, &vec![b'x'; 100_000])?;
+        } else {
+            verify_damaged(&job, &destination)?;
+        }
         job.publish()?;
     }
 

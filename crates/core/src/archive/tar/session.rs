@@ -1251,6 +1251,7 @@ impl EntryStream for TarEntries<'_> {
     fn finish(mut self: Box<Self>) -> Result<StreamTotals, ArchiveError> {
         self.check()?;
         if let Some((_, error)) = &self.damage {
+            self.session.reopen()?;
             return Err(error.clone());
         }
         if let Reader::Pipe { pipe, .. } = &self.reader {

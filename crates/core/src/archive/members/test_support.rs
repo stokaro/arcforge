@@ -1,5 +1,6 @@
 //! What the tests of the readers of old archives share.
 
+use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -141,6 +142,27 @@ pub(in crate::archive) fn extract_refusal(snapshot: &ArchiveSnapshot) -> Archive
     .unwrap_err()
 }
 
+/// What the files of `snapshot` hold, without the damaged ones.
+fn contents(snapshot: &ArchiveSnapshot) -> HashMap<EntryId, Vec<u8>> {
+    let policy = FilenamePolicy::default();
+    let limits = StreamLimits::user_started();
+    let mut stream = snapshot
+        .session
+        .begin_stream(&policy, &limits, &CancellationToken::new())
+        .unwrap();
+    let mut contents = HashMap::new();
+    let files = (snapshot.entries.iter()).filter(|entry| entry.kind == EntryKind::File);
+    for entry in files {
+        let mut data = Vec::new();
+        if stream.copy_entry(entry.id, &mut data, &mut |_| {}).is_ok() {
+            contents.insert(entry.id, data);
+        } else {
+            assert!(stream.resume_after_entry_error());
+        }
+    }
+    contents
+}
+
 /// Extracts all of `snapshot`, whose entries `damaged` cannot be read because
 /// their data is damaged, and checks that only they are missing.
 pub(in crate::archive) fn leaves_out(
@@ -173,6 +195,7 @@ pub(in crate::archive) fn leaves_out(
         .collect();
     assert_eq!(skipped, expected, "{:?}", report.warnings);
     assert_eq!(report.unread(), damaged.len() as u64);
+    let contents = contents(snapshot);
     let mut bytes = 0;
     for entry in &snapshot.entries {
         let path = output.join(&entry.name.display);
@@ -180,7 +203,7 @@ pub(in crate::archive) fn leaves_out(
             assert!(!path.exists(), "{path:?} is damaged");
         } else if entry.kind == EntryKind::File {
             let data = std::fs::read(&path).unwrap();
-            assert_eq!(data, read(snapshot, entry.id).unwrap(), "{path:?}");
+            assert_eq!(Some(&data), contents.get(&entry.id), "{path:?}");
             bytes += data.len() as u64;
         } else if entry.is_directory {
             assert!(path.is_dir(), "{path:?}");
@@ -200,6 +223,47 @@ pub(in crate::archive) fn leaves_out(
         assert!(found, "{:?}", report.warnings);
     }
     report
+}
+
+/// Extracts all of `snapshot` and checks that it leaves out the files that a
+/// test finds damaged, and no others.
+pub(in crate::archive) fn leaves_out_what_a_test_finds(
+    snapshot: &ArchiveSnapshot,
+) -> ExtractionReport {
+    let tested = test(snapshot);
+    let damaged: Vec<_> = (tested.entries.iter())
+        .filter(|entry| entry.verdict.damaged())
+        .map(|entry| entry.entry_id)
+        .collect();
+    assert!(!damaged.is_empty(), "{tested:?}");
+    leaves_out(snapshot, &damaged)
+}
+
+/// Reads all files of `snapshot`, an archive of `length` bytes with damaged
+/// solid data, in one pass. The damaged data must not be read again for each
+/// file after it. Returns how many files are damaged.
+pub(in crate::archive) fn reads_damage_once(snapshot: &ArchiveSnapshot, length: usize) -> usize {
+    let policy = FilenamePolicy::default();
+    let limits = StreamLimits::user_started();
+    let mut stream = snapshot
+        .session
+        .begin_stream(&policy, &limits, &CancellationToken::new())
+        .unwrap();
+    let mut damaged = 0;
+    for entry in snapshot.entries.iter().filter(|entry| !entry.is_directory) {
+        let result = stream.copy_entry(entry.id, &mut io::sink(), &mut |_| {});
+        if let Err(error) = result {
+            assert!(
+                matches!(error, ArchiveError::InvalidArchive(_)),
+                "{error:?}"
+            );
+            assert!(stream.resume_after_entry_error());
+            damaged += 1;
+        }
+    }
+    let read = stream.totals().bytes_read;
+    assert!(read <= 3 * length as u64, "{read} bytes of {length}");
+    damaged
 }
 
 /// Copy one file to `output`.

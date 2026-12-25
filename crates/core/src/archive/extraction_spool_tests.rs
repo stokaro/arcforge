@@ -1657,7 +1657,8 @@ fn a_damaged_entry_in_the_read_is_extracted_as_before() {
         );
         let expected = extract(&snapshot, &separate, &options);
         let (report, expected) = (report.unwrap(), expected.unwrap());
-        assert_ne!(report.status, ExtractionStatus::Completed, "{name}");
+        assert_eq!(report.status, ExtractionStatus::Completed, "{name}");
+        assert!(report.damage.is_some(), "{name}");
         assert_eq!(tree(&output), tree(&separate), "{name}");
         assert_eq!(summary(&report), summary(&expected), "{name}");
     }

@@ -3990,7 +3990,7 @@ fn extract_selected<'s>(
         };
         check_job(started, limits, cancel)?;
         publish_progress(progress, &plan, &report, ExtractionPhase::Finalizing, None);
-        stream.finish()?;
+        damaged.end(stream.finish())?;
         root.verify(identity.as_ref())?;
         finish_directory_metadata(
             &mut pending_directories,
@@ -4007,7 +4007,7 @@ fn extract_selected<'s>(
         report.crc32_verified = crc32_verified;
         Ok(())
     })();
-    let operation = operation.and(damaged.finish(&mut report));
+    let operation = damaged.finish(operation, &mut report);
     report.warnings.extend(placer.homes.take_warnings());
     if let Some(staging) = &staging {
         staging.close(&mut report.warnings);

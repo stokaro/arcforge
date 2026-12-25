@@ -139,6 +139,9 @@ pub(super) struct Decoding<'c> {
     output: Vec<u8>,
     /// The solid resource and chunk that `output` holds.
     held: Option<(usize, u64)>,
+    /// The solid chunk that did not decode last, and why. Many files can be
+    /// in it.
+    damaged: Option<(usize, u64, ArchiveError)>,
 }
 
 impl<'c> Decoding<'c> {
@@ -150,6 +153,7 @@ impl<'c> Decoding<'c> {
             input: Vec::new(),
             output: Vec::new(),
             held: None,
+            damaged: None,
         }
     }
 
@@ -414,6 +418,11 @@ impl<'c> Decoding<'c> {
         index: u64,
     ) -> Result<&[u8], ArchiveError> {
         if !self.holds(id, index) {
+            if let Some((resource, chunk, error)) = &self.damaged
+                && (*resource, *chunk) == (id, index)
+            {
+                return Err(error.clone());
+            }
             self.held = None;
             let bad =
                 |what: String| fault(file, solid.at, format!("is damaged: chunk {index} {what}"));
@@ -426,8 +435,13 @@ impl<'c> Decoding<'c> {
             let read = self.read(file, from, &mut input);
             self.input = input;
             read?;
-            self.decode(solid.codec, solid.chunk, solid.chunk_size(index))
-                .map_err(|error| error.of(bad))?;
+            let decoded = self
+                .decode(solid.codec, solid.chunk, solid.chunk_size(index))
+                .map_err(|error| error.of(bad));
+            if let Err(error @ ArchiveError::InvalidArchive(_)) = &decoded {
+                self.damaged = Some((id, index, error.clone()));
+            }
+            decoded?;
             self.held = Some((id, index));
         }
         Ok(&self.output)

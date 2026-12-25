@@ -1191,7 +1191,7 @@ impl Entries<'_> {
                 return Err(if layout.encrypted {
                     wrong_password(id)
                 } else {
-                    unsupported("entry follows damage in its solid block")
+                    unsupported("the entry comes after damaged data in its solid block")
                 });
             }
             // 7z keeps no check value for a password: an encrypted block

@@ -14,6 +14,7 @@ use super::super::bytes::{CabinetFile, MemoryBytes};
 use super::super::format::Cabinet;
 use super::build::{FileSpec, build, file, spec};
 use super::fixtures::{Folder, fixture, fixtures, open};
+use crate::archive::members::test_support::{leaves_out_what_a_test_finds, reads_damage_once};
 
 /// Why a test failed the entry, if it did.
 fn failure(verdict: &EntryVerdict) -> Option<&str> {
@@ -198,7 +199,22 @@ fn a_wrong_checksum_fails_the_block_and_names_the_cabinet() {
         for entry in &report.entries[..first_damaged] {
             assert!(failure(&entry.verdict).is_none(), "{name}: {entry:?}");
         }
+        leaves_out_what_a_test_finds(&snapshot);
     }
+}
+
+/// Files after the damage in a folder fail without decoding it again.
+#[test]
+fn a_damaged_folder_is_read_once() {
+    let folder = Folder::new();
+    let names: Vec<String> = (0..400).map(|n| format!("{n}.bin")).collect();
+    let files = names.iter().map(|name| file(name, &[7; 1_000])).collect();
+    // The data is stored, whatever the method says, so nothing decodes.
+    let mut cabinet = spec(files);
+    cabinet.method = 1;
+    let bytes = build(&cabinet);
+    let snapshot = open_bytes(&folder, &bytes).unwrap();
+    assert_eq!(reads_damage_once(&snapshot, bytes.len()), 400);
 }
 
 /// Blocks without a checksum read, and their files are reported

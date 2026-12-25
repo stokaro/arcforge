@@ -1495,6 +1495,23 @@ impl fmt::Display for ArchiveError {
 
 impl std::error::Error for ArchiveError {}
 
+/// Whether a decoder refused the data, which is then damaged. The LZMA decoder
+/// reports data that breaks its rules as an error of no kind. A refusal of
+/// ArcForge that comes through the decoder, or an error of the system, stays
+/// what it is.
+fn refused_by_decoder(error: &std::io::Error) -> bool {
+    match error.kind() {
+        std::io::ErrorKind::InvalidInput | std::io::ErrorKind::InvalidData => true,
+        std::io::ErrorKind::Other => {
+            error.raw_os_error().is_none()
+                && !error
+                    .get_ref()
+                    .is_some_and(|inner| inner.is::<ArchiveError>())
+        }
+        _ => false,
+    }
+}
+
 impl From<std::io::Error> for ArchiveError {
     fn from(error: std::io::Error) -> Self {
         if let Some(typed) = error

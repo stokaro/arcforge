@@ -10,8 +10,8 @@ use sha2::{Digest, Sha256};
 
 use super::format::{Contents, Section, read as read_contents, recognizes};
 use crate::archive::members::test_support::{
-    cancel_inside, change_bytes, copy, detail, entry, extract_refusal, names, open_with, opened,
-    read, refused, test,
+    cancel_inside, change_bytes, copy, detail, entry, extract_refusal,
+    leaves_out_what_a_test_finds, names, open_with, opened, read, refused, test,
 };
 use crate::archive::provider::BudgetReader;
 use crate::archive::registry::{open_archive_for_preview, preview_entry};
@@ -618,6 +618,7 @@ fn chm_damaged_lzx_data_is_an_error_of_its_files() {
         // This file is after the next start of the decoder.
         let noise = read(&snapshot, entry(&snapshot, "noise.bin").id).unwrap();
         assert_eq!(noise.len(), 2056, "{fill:#x}");
+        leaves_out_what_a_test_finds(&snapshot);
     }
 }
 

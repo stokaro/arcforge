@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 
 use crate::archive::members::test_support::{
-    Folder, cancel_inside, change_bytes, detail, entry, extract_refusal, names, open_with, opened,
-    read, refused, test,
+    Folder, cancel_inside, change_bytes, detail, entry, extract_refusal,
+    leaves_out_what_a_test_finds, names, open_with, opened, read, reads_damage_once, refused, test,
 };
 use crate::archive::registry::builtin_registry;
 use crate::archive::{

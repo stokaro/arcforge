@@ -42,6 +42,9 @@ pub(super) struct Compression {
 #[derive(Default)]
 pub(super) struct Frames {
     last: Option<(u64, Box<lzxd::Lzxd>)>,
+    /// A frame that did not decode, and why. The frames after it, up to the
+    /// next start of the decoder, need it.
+    damage: Option<(u64, ArchiveError)>,
     bytes: Vec<u8>,
     packed: Vec<u8>,
 }
@@ -196,18 +199,28 @@ impl Compression {
         if matches!(&frames.last, Some((last, _)) if *last == number) {
             return Ok(());
         }
+        if let Some((damaged, error)) = &frames.damage
+            && *damaged <= number
+            && damaged / self.reset_every == number / self.reset_every
+        {
+            return Err(error.clone());
+        }
         let size = usize::try_from(self.span - number * FRAME as u64)
             .unwrap_or(FRAME)
             .min(FRAME);
         let result = self.decode(frames, reader, number, FRAME, output);
-        match result {
+        let result = match result {
             // Most programs fill the last frame up. Some write it shorter,
             // which only a decoder that expects that length accepts.
             Err(ArchiveError::InvalidArchive(_)) if size < FRAME => {
                 self.decode(frames, reader, number, size, output)
             }
             result => result,
+        };
+        if let Err(error @ ArchiveError::InvalidArchive(_)) = &result {
+            frames.damage = Some((number, error.clone()));
         }
+        result
     }
 
     /// Decode on to frame `number`, the last of them to `size` bytes, from

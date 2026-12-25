@@ -31,7 +31,7 @@ only the path-free metrics artifact for each target.
 | Supported capabilities and two inventories | The provider's real capability lists and separate archive snapshots, including raw name evidence |
 | Duplicate record and non-ASCII path | Both route through native argv and explicit UTF-8 fallback. Duplicate ID 1 writes `second` even though ID 0 has the same name. The other archive writes only `é.txt`. CLI output matches typed output |
 | Cancellation during a real write | The first entry survives; 16,384 bytes of the next 100,000-byte entry remain, and the third entry is absent. The terminal report identifies the incomplete entry and size |
-| CRC failure | The first entry survives; the corrupt entry's 100,000 bytes are retained as incomplete. The third entry is absent, and the terminal result is failed |
+| CRC failure | The damaged second entry is left out and named with the reason `damaged`. The first and the third entry are written, and the terminal result is completed |
 | Client disconnects after first write | One nonblocking progress slot loses its reader during extraction. Delivery fails without blocking. The independent terminal observer receives a completed result and verified bytes |
 | Rejected requests | Changed source identity, existing destination, entry-size limit and already expired deadline preserve the original inputs and create no new destination |
 | ZIP-to-PAX-TAR conversion | Discovery lists conversion as implemented and a call without arguments returns usage with exit 2. Typed and CLI reviews agree on the providers, entry IDs and effects. Both refuse to publish before comment loss is approved. Python tarfile verifies the two completed archives member by member |

@@ -93,7 +93,7 @@ The decoder enforces these budgets while it reads, and checks cancellation betwe
 
 Opening reads a few KiB of headers. For XZ it also walks back from the end of the file through each stream's footer, index and header to sum the recorded sizes, and for lzip through each member's trailer. Both walks spend the read budget, stop at the deadline or a cancel, and give up after 4,096 streams or members, or on an index over 1 MiB, leaving the size unknown; decoding still reads every stream. A gzip header is read whole, as RFC 1952 sets no limit on its name or comment: a long one counts in the open's progress and stops at Cancel. Info shows the first 1,024 bytes of the name and the comment, followed by `…` when there is more; the file keeps them whole, and a `.tar.gz` save copies them whole.
 
-An extraction stopped by a budget, damage or cancellation keeps the partial file and names it in the report's `incomplete` entry, as for any provider ([extraction outcomes](architecture.md#extraction-placement-and-partial-outcomes)).
+An extraction stopped by a budget or cancellation keeps the partial file and names it in the report's `incomplete` entry, as for any provider ([extraction outcomes](architecture.md#extraction-placement-and-partial-outcomes)). When the data is damaged, no file is kept: the report names it as damaged, and `afc extract` ends with exit code 11 ([damaged files](zip-browser.md#damaged-files)).
 
 ## Writing
 

@@ -177,7 +177,7 @@ fn a_flat_extraction_needs_no_folders_and_renamed_outputs_count() {
 }
 
 #[test]
-fn nothing_runs_after_an_extraction_that_failed_or_was_cancelled() {
+fn a_damaged_file_or_a_cancel_keeps_the_archive() {
     for what in ["damaged", "cancelled"] {
         let folder = Folder::new();
         let host = FakeHost::new(&folder);
@@ -215,9 +215,17 @@ fn nothing_runs_after_an_extraction_that_failed_or_was_cancelled() {
             },
         )
         .unwrap();
-        assert!(extraction.error.is_some(), "{what}");
         let mut actions = prepared.after_extraction(&snapshot, &extraction);
         let report = run(&mut actions, &host);
+        assert_eq!(census(&folder.at("in")), before, "{what}");
+        if what == "damaged" {
+            assert_eq!(extraction.unread(), 1);
+            let (reason, detail) = kept(&report, &path);
+            assert_eq!(reason, KeptReason::Incomplete);
+            assert!(detail.contains("is damaged"), "{detail}");
+            continue;
+        }
+        assert!(extraction.error.is_some());
         assert!(
             report
                 .steps
@@ -226,7 +234,6 @@ fn nothing_runs_after_an_extraction_that_failed_or_was_cancelled() {
             "{report:?}"
         );
         assert_eq!(actions.retryable(), []);
-        assert_eq!(census(&folder.at("in")), before, "{what}");
         assert!(host.revealed.borrow().is_empty() && host.notices.borrow().is_empty());
     }
 }

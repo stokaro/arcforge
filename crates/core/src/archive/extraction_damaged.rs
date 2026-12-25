@@ -10,14 +10,11 @@ use std::collections::{HashMap, HashSet};
 
 use cap_std::fs::{Dir, File};
 
-use super::super::{AppleDoubleSkip, ArchiveError, EntryId, EntryStream};
+use super::super::{AppleDoubleSkip, ArchiveError, EntryId, EntryStream, StreamTotals};
 use super::{
     ExtractionReport, Output, PlannedExtractionEntry, SkipReason, SkippedOutput, WriteKind,
     finish_replacement_stage,
 };
-
-/// The formats whose damaged files are left out.
-const FORMATS: [&str; 4] = ["ace", "arc", "arj", "lha"];
 
 /// How many reasons a report gives. An archive can lack thousands of files, so
 /// after these the rest are only counted.
@@ -85,12 +82,14 @@ pub(super) struct Damaged {
     locked: Option<ArchiveError>,
     /// Whether the data of any file was right.
     pub(super) read: bool,
+    /// The archive is damaged from some point on.
+    cut: bool,
 }
 
 /// What is wrong, without the name of the format in front.
 fn problem(error: &ArchiveError) -> String {
     let (problem, end) = match error {
-        ArchiveError::InvalidArchive(problem) => (problem, ""),
+        ArchiveError::InvalidArchive(problem) | ArchiveError::Unsupported(problem) => (problem, ""),
         ArchiveError::DamagedOrEncrypted { problem, .. } => {
             (problem, ", or it has a password that was not given")
         }
@@ -109,11 +108,37 @@ impl Damaged {
         entries.iter().any(|id| self.entries.contains(id))
     }
 
-    /// Say in `report` why files are missing. When every file could have a
-    /// password that was not given, the extraction fails with that instead.
-    pub(super) fn finish(self, report: &mut ExtractionReport) -> Result<(), ArchiveError> {
+    /// What the end of the stream means for the extraction. A stream that is
+    /// damaged from some point on says so again there.
+    pub(super) fn end(
+        &mut self,
+        end: Result<StreamTotals, ArchiveError>,
+    ) -> Result<(), ArchiveError> {
+        match end {
+            Err(ArchiveError::InvalidArchive(_)) if !self.entries.is_empty() => {
+                self.cut = true;
+                Ok(())
+            }
+            end => end.map(drop),
+        }
+    }
+
+    /// Say in `report` why files are missing, after `operation`. When every
+    /// file could have a password that was not given, the extraction fails
+    /// with that instead.
+    pub(super) fn finish(
+        self,
+        operation: Result<(), ArchiveError>,
+        report: &mut ExtractionReport,
+    ) -> Result<(), ArchiveError> {
+        if self.cut || matches!(operation, Err(ArchiveError::InvalidArchive(_))) {
+            report
+                .warnings
+                .push("The archive could not be read to the end.".into());
+        }
         if let Some(locked) = self.locked
             && !self.read
+            && operation.is_ok()
         {
             report
                 .skipped
@@ -129,7 +154,7 @@ impl Damaged {
             "are damaged and were left out",
             "Test the archive to see them.",
         ));
-        Ok(())
+        operation
     }
 }
 
@@ -151,11 +176,14 @@ impl Output<'_, '_> {
     /// Whether the extraction goes on without the entry that `stream` could
     /// not read because of `error`.
     pub(super) fn goes_on_after(&self, stream: &mut dyn EntryStream, error: &ArchiveError) -> bool {
-        matches!(
-            error,
-            ArchiveError::InvalidArchive(_) | ArchiveError::DamagedOrEncrypted { .. }
-        ) && FORMATS.contains(&self.snapshot.capabilities().format.id.as_str())
-            && stream.resume_after_entry_error()
+        let damaged = match error {
+            ArchiveError::InvalidArchive(_) | ArchiveError::DamagedOrEncrypted { .. } => true,
+            // Every planned entry can be read, so this one is after the
+            // damage in its solid block.
+            ArchiveError::Unsupported(_) => !self.damaged.entries.is_empty(),
+            _ => false,
+        };
+        damaged && stream.resume_after_entry_error()
     }
 
     /// Report the damaged entry `id`, whose output is `path`. `before` is what

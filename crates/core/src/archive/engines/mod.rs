@@ -31,7 +31,7 @@ use super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchivePassword,
     CancellationToken, EntryChecksum, EntryId, FilenamePolicy, FormatCapabilities, FormatDetail,
     MetadataOperation, MetadataPolicy, NameProvenance, NameResolution, OpenPhase, OpenProgress,
-    OpenProgressSink, ProviderDescriptor, ProviderMetadataProperties,
+    OpenProgressSink, ProviderDescriptor, ProviderMetadataProperties, refused_by_decoder,
 };
 
 mod godot;
@@ -283,12 +283,12 @@ impl<'a> Checked<'a> {
 }
 
 fn damaged(name: &str, error: io::Error) -> ArchiveError {
-    match error.kind() {
-        io::ErrorKind::InvalidInput | io::ErrorKind::InvalidData => {
-            invalid(name, "the compressed data of a file is damaged")
-        }
-        io::ErrorKind::UnexpectedEof => invalid(name, "the data of a file is cut short"),
-        _ => error.into(),
+    if error.kind() == io::ErrorKind::UnexpectedEof {
+        invalid(name, "the data of a file is cut short")
+    } else if refused_by_decoder(&error) {
+        invalid(name, "the compressed data of a file is damaged")
+    } else {
+        error.into()
     }
 }
 

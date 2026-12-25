@@ -83,6 +83,25 @@ fn corrupt_member_fails_test_and_leaves_independent_member_verifiable() {
     assert_eq!(report["data"]["report"]["outcome"], "damaged");
     assert_eq!(entries[3]["result"], "damaged");
     assert_eq!(entries[4]["result"], "verified");
+
+    // An extraction leaves the damaged file out.
+    let out = fixture.0.join("out");
+    let output = cli(
+        "extract",
+        &path,
+        &["--output", out.to_str().unwrap(), "--json"],
+    );
+    assert_eq!(output.status.code(), Some(11), "{output:?}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let report = &report["data"]["report"];
+    let skipped = report["skipped"].as_array().unwrap();
+    assert_eq!(skipped.len(), 1, "{report}");
+    assert_eq!(skipped[0]["entry_id"], 3, "{report}");
+    assert_eq!(skipped[0]["reason"], "damaged", "{report}");
+    assert_eq!(report["error"], Value::Null, "{report}");
+    assert!(!out.join(skipped[0]["path"].as_str().unwrap()).exists());
+    let good = entries[4]["name"].as_str().unwrap();
+    assert!(out.join(good).is_file(), "{good}");
     assert_eq!(fs::read(path).unwrap(), bytes);
 }
 

@@ -1030,6 +1030,14 @@ impl EntryStream for StreamEntries<'_> {
         self.poison(result)
     }
 
+    fn resume_after_entry_error(&mut self) -> bool {
+        if !matches!(self.failure, Some(ArchiveError::InvalidArchive(_))) {
+            return false;
+        }
+        self.failure = None;
+        true
+    }
+
     fn totals(&self) -> StreamTotals {
         self.totals
     }

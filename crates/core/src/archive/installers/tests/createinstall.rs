@@ -3,7 +3,8 @@
 use super::*;
 use crate::archive::installers::lzge::tests::{Token, encode};
 use crate::archive::members::test_support::{
-    Folder, cancel_inside, change_bytes, copy, detail, entry, extract_refusal, opened, refused,
+    Folder, cancel_inside, change_bytes, copy, detail, entry, extract_refusal, leaves_out, opened,
+    reads_damage_once, refused,
 };
 use crate::archive::{ArchiveError, CancellationToken, FilenamePolicy, StreamLimits};
 
@@ -225,6 +226,32 @@ fn files_that_share_a_solid_block_are_read_in_any_order() {
         stream.copy_entry(id, &mut output, &mut |_| {}).unwrap();
         assert_eq!(output, contents[id as usize], "{id}");
     }
+}
+
+/// The files after a damaged one refer to its data, up to the file that starts
+/// a window of its own.
+#[test]
+fn files_that_refer_to_a_damaged_one_are_left_out() {
+    let noise: Vec<u8> = (0..60_000_u32).map(|n| ((n * n) >> 7) as u8).collect();
+    let tokens: Vec<_> = noise.iter().copied().map(Token::Byte).collect();
+    let mut files = vec![Packed {
+        blocks: vec![(0x91, encode(&tokens, noise.len()))],
+        ..stored("first.bin", &noise)
+    }];
+    let mut before = noise.len();
+    for n in 0..40 {
+        files.push(Packed {
+            blocks: vec![(0x90, again(before, 1_000, before))],
+            ..stored(&format!("{n}.bin"), &noise[..1_000])
+        });
+        before += 1_000;
+    }
+    files.push(stored("last.txt", b"last"));
+    files[1].blocks[0].1 = vec![0xff; 3];
+    let bytes = setup(files);
+    let (_folder, snapshot) = opened(&bytes);
+    assert_eq!(reads_damage_once(&snapshot, bytes.len()), 40);
+    leaves_out(&snapshot, &(1..=40).collect::<Vec<_>>());
 }
 
 /// The window keeps the solid size when the next block does not fit.

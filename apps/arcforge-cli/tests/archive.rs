@@ -111,6 +111,14 @@ fn extract(archive: &Path, destination: &Path, args: &[&str]) -> Output {
         .expect("run extraction without a display")
 }
 
+/// The report of an extraction that left out files (exit code 11).
+fn left_out(output: Output) -> Value {
+    assert_eq!(output.status.code(), Some(11), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    let value: Value = serde_json::from_slice(&output.stdout).expect("structured report");
+    value["data"]["report"].clone()
+}
+
 fn archive_failure(output: Output) -> Value {
     assert_eq!(output.status.code(), Some(4));
     assert!(output.stdout.is_empty());
@@ -1451,7 +1459,7 @@ fn extraction_requires_resolved_names_and_current_revision_before_creating_outpu
 }
 
 #[test]
-fn crc_failure_returns_nonzero_json_and_retains_incomplete_output() {
+fn a_file_with_a_wrong_crc_is_left_out_and_the_exit_code_says_so() {
     let fixture = Fixture::new();
     let mut bytes = fs::read(fixture.path()).unwrap();
     let offset = bytes
@@ -1461,19 +1469,18 @@ fn crc_failure_returns_nonzero_json_and_retains_incomplete_output() {
     bytes[offset] ^= 1;
     fs::write(fixture.path(), &bytes).unwrap();
     let destination = fixture.0.join("retained");
-    let failure = archive_failure(extract(&fixture.path(), &destination, &[]));
-    assert_eq!(failure["data"]["error"]["kind"], "invalid_archive");
-    let report = &failure["data"]["extraction"];
-    assert_eq!(report["status"], "failed");
+    let report = left_out(extract(&fixture.path(), &destination, &[]));
+    assert_eq!(report["status"], "completed");
     assert_eq!(report["destination_created"], true);
-    assert_eq!(report["completed_entries"], json!([]));
-    assert_eq!(report["incomplete"]["entry_id"], 0);
-    assert_eq!(report["incomplete"]["path"], "hello.txt");
-    let retained_bytes = fs::metadata(destination.join("hello.txt")).unwrap().len();
-    assert!(retained_bytes > 0);
-    assert_eq!(report["bytes_written"], retained_bytes);
-    assert_eq!(report["incomplete"]["bytes_written"], retained_bytes);
-    assert!(!destination.join("folder").exists());
+    assert_eq!(
+        report["skipped"],
+        json!([{"entry_id": 0, "path": "hello.txt", "reason": "damaged"}])
+    );
+    assert!(report["incomplete"].is_null() && report["error"].is_null());
+    assert_eq!(report["files_written"], 1);
+    let written = fs::read(destination.join("folder").join("Привет.txt")).unwrap();
+    assert_eq!(report["bytes_written"], written.len());
+    assert!(!destination.join("hello.txt").exists());
     assert_eq!(fs::read(fixture.path()).unwrap(), bytes);
 }
 

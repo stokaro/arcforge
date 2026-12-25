@@ -243,7 +243,7 @@ fn a_wrong_sum_fails_the_one_file() {
         "{:?}",
         report.entries[1]
     );
-    // Extraction stops at the damaged file and says that it is incomplete.
+    // Extraction leaves the damaged file out.
     let output = folder.0.join("out");
     let report = extract_archive(
         &snapshot,
@@ -254,9 +254,11 @@ fn a_wrong_sum_fails_the_one_file() {
         &mut |_| {},
     )
     .unwrap();
-    assert!(report.error.is_some());
-    assert_eq!(report.incomplete.unwrap().path, "bad");
-    assert!(output.join("good").exists() && !output.join("after").exists());
+    assert!(report.error.is_none() && report.incomplete.is_none());
+    assert_eq!((report.unread(), report.files_written), (1, 2));
+    assert_eq!(report.skipped[0].path, "bad");
+    assert!(output.join("good").exists() && output.join("after").exists());
+    assert!(!output.join("bad").exists());
 }
 
 #[test]

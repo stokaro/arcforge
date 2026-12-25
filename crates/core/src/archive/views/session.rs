@@ -311,6 +311,7 @@ impl ArchiveSession for Session {
             started,
             totals: StreamTotals::default(),
             failed: None,
+            entry_error: false,
         }))
     }
 }
@@ -322,6 +323,8 @@ struct Reader<'a> {
     started: Instant,
     totals: StreamTotals,
     failed: Option<ArchiveError>,
+    /// The last failure is in the data of one entry.
+    entry_error: bool,
 }
 impl Reader<'_> {
     fn check(&self) -> Result<(), ArchiveError> {
@@ -550,10 +553,21 @@ impl EntryStream for Reader<'_> {
         progress: &mut dyn FnMut(StreamProgress),
     ) -> Result<StreamedEntry, ArchiveError> {
         let result = self.copy(entry, sink, progress);
+        self.entry_error = matches!(
+            result,
+            Err(ArchiveError::InvalidArchive(_) | ArchiveError::Unsupported(_))
+        );
         if let Err(e) = &result {
             self.failed = Some(e.clone());
         }
         result
+    }
+    fn resume_after_entry_error(&mut self) -> bool {
+        if !std::mem::take(&mut self.entry_error) {
+            return false;
+        }
+        self.failed = None;
+        true
     }
     fn totals(&self) -> StreamTotals {
         self.totals

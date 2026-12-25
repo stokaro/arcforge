@@ -305,6 +305,57 @@ fn a_hard_link_or_copy_without_its_source_is_written_from_the_archive() {
     assert!(report.warnings[0].contains("not as a hard link"));
 }
 
+/// A hard link and a copy have the data of a file, so they are missing with it.
+#[test]
+fn links_and_copies_of_a_damaged_file_are_left_out() {
+    let scratch = Scratch::new();
+    let mut bytes = fs::read(fixture("rar50/flat_links.rar")).unwrap();
+    let at = bytes
+        .windows(7)
+        .position(|part| part == b"target\n")
+        .unwrap();
+    bytes[at] ^= 1;
+    let path = scratch.0.join("damaged.rar");
+    fs::write(&path, bytes).unwrap();
+    let snapshot = open(&path).unwrap();
+    let damaged = |report: &ExtractionReport| -> BTreeSet<String> {
+        assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+        (report.skipped.iter())
+            .filter(|skipped| skipped.reason == SkipReason::Damaged)
+            .map(|skipped| skipped.path.clone())
+            .collect()
+    };
+    let out = scratch.0.join("out");
+    let report = extract_with(
+        &snapshot,
+        ExtractionSelection::All,
+        &out,
+        &ExtractionOptions::default(),
+    )
+    .unwrap();
+    let source = snapshot.entries.iter().find_map(|entry| match entry.link {
+        Some(EntryLink::HardLink { source }) => snapshot.entry(source),
+        _ => None,
+    });
+    let source = source.unwrap().name.display.clone();
+    let expected = BTreeSet::from(["b/copy.txt".into(), "b/hard.txt".into(), source]);
+    assert_eq!(damaged(&report), expected);
+    for name in &expected {
+        assert!(fs::symlink_metadata(out.join(name)).is_err(), "{name}");
+    }
+    // Without the file they are written from the archive, which fails too.
+    let out = scratch.0.join("alone");
+    let report = extract_with(
+        &snapshot,
+        ExtractionSelection::ExactEntries(vec![2, 3]),
+        &out,
+        &ExtractionOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(damaged(&report).len(), 2);
+    assert!(entries_in(&out.join("b")).is_empty());
+}
+
 #[test]
 fn wild_links_and_hard_links_extract_as_rar_wrote_them() {
     let scratch = Scratch::new();
