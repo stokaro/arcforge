@@ -187,6 +187,11 @@ pub(in crate::archive) trait MemberFormat:
     fn unlisted(&self) -> Option<String> {
         None
     }
+    /// What a test and an extraction say of an archive that is not as it
+    /// should be and lacks nothing, as sentences.
+    fn notes(&self) -> Vec<String> {
+        Vec::new()
+    }
     /// See [`ArchiveSession::message_files`].
     fn message_files(
         &self,
@@ -848,6 +853,10 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
 
     fn unlisted_part(&self) -> Option<String> {
         self.format.damage().or_else(|| self.format.unlisted())
+    }
+
+    fn found_while_reading(&self) -> Vec<String> {
+        self.format.notes()
     }
 
     fn message_files(

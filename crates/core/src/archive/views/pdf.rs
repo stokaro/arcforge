@@ -48,7 +48,10 @@ struct Files {
     crypt: Option<Crypt>,
     /// The key of a document that opens without a password.
     key: Option<FileKey>,
+    /// What of the document could not be read.
     damage: Option<String>,
+    /// What else is wrong with the document, as sentences.
+    notes: Vec<String>,
 }
 
 /// The password of a pass and the key that it gives.
@@ -309,6 +312,14 @@ impl MemberFormat for Files {
     fn damage(&self) -> Option<String> {
         self.damage.clone()
     }
+
+    fn unlisted(&self) -> Option<String> {
+        Some("the pages of the document are not listed".into())
+    }
+
+    fn notes(&self) -> Vec<String> {
+        self.notes.clone()
+    }
 }
 
 pub(super) fn open(
@@ -330,9 +341,6 @@ pub(super) fn open(
         item.hash(&mut hash);
     }
     let bytes_read = document.bytes_read();
-    let damage = document.is_cut().then(|| {
-        "the end of the document is missing, so files that come after it are not listed".into()
-    });
     let crypt = document.crypt.take();
     // The key of a password goes with the password, which the session can
     // forget.
@@ -347,7 +355,9 @@ pub(super) fn open(
         facts: contents.facts,
         crypt,
         key,
-        damage,
+        damage: contents.damage,
+        // Test and Extract tell the damage on their own.
+        notes: contents.notes.clone(),
     };
     let entries = entries(&files, policy, cancel, progress)?;
     source.check_unchanged()?;
@@ -362,7 +372,7 @@ pub(super) fn open(
             compressed_size: source.len(),
             uncompressed_size,
             comment_hex: String::new(),
-            warnings: contents.warnings,
+            warnings: contents.warning.into_iter().chain(contents.notes).collect(),
         },
         disabled: Vec::new(),
         session: Arc::new(MemberSession::new(source, files, bytes_read).with_password(password)),
