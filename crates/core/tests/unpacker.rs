@@ -491,8 +491,8 @@ fn every_operation_that_writes_refuses() {
 }
 
 /// The shared extraction checks hold in this edition too: no entry writes
-/// outside the destination, a link that leads out is not made, and two
-/// entries for one path are refused before anything is written.
+/// outside the destination, a link that leads out is not made, and of two
+/// entries for one path the second gets a number.
 #[test]
 fn unsafe_paths_links_and_collisions_never_touch_outside_files() {
     let folder = Folder::new("unsafe");
@@ -563,19 +563,26 @@ fn unsafe_paths_links_and_collisions_never_touch_outside_files() {
     let case = zip(&[("Read.txt", b"1"), ("read.txt", b"2")]);
     let snapshot = open(&folder.write("case.zip", &case)).unwrap();
     let destination = folder.0.join("case-out");
-    let result = extract_archive(
+    let report = extract_archive(
         &snapshot,
         &ExtractionSelection::All,
         &destination,
         &ExtractionLimits::default(),
         &CancellationToken::new(),
         &mut |_| {},
-    );
-    assert!(
-        matches!(result, Err(ArchiveError::PathCollision { .. })),
-        "{result:?}"
-    );
-    assert!(!destination.exists());
+    )
+    .unwrap();
+    // On a disk that tells upper from lower case both keep their names.
+    let second = match &*report.changed_names {
+        [] => "read.txt",
+        [changed] => {
+            assert_eq!(changed.written, "read (1).txt");
+            &*changed.written
+        }
+        more => panic!("{more:?}"),
+    };
+    assert_eq!(fs::read(destination.join("Read.txt")).unwrap(), b"1");
+    assert_eq!(fs::read(destination.join(second)).unwrap(), b"2");
 }
 
 /// A file that is already there stops the extraction unless the user chose

@@ -562,6 +562,7 @@ fn chosen(paths: Vec<PathBuf>, format: Option<usize>) -> Option<Chosen> {
 mod tests {
     use super::*;
     use std::os::unix::ffi::OsStrExt;
+    use std::time::{Duration, Instant};
 
     #[test]
     fn terminal_portal_dismissal_and_invalid_selection_never_call_the_fallback() {
