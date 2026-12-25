@@ -3,12 +3,13 @@
 //! received, so each one is rebuilt, and [`RebuiltMessage`] says what the new
 //! file does not have.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::Serialize;
 
+use super::extraction::damaged::{names_damaged, problem};
 use super::extraction::{ChosenFile, export_entry_to_chosen};
 use super::inventory::current_view_revision;
 use super::registry::{ArchiveContents, ArchiveSession};
@@ -73,14 +74,20 @@ impl RebuiltMessage {
     }
 }
 
-/// What the files that were written do not have, by their number.
+/// What the files that were written do not have, by their number, or why a
+/// message could not be written.
 #[derive(Debug, Default)]
-pub(in crate::archive) struct RebuildLog(Mutex<BTreeMap<EntryId, RebuiltMessage>>);
+pub(in crate::archive) struct RebuildLog(Mutex<BTreeMap<EntryId, Result<RebuiltMessage, String>>>);
 
 impl RebuildLog {
-    pub fn add(&self, file: EntryId, message: RebuiltMessage) {
+    pub fn add(&self, file: EntryId, message: Result<RebuiltMessage, &ArchiveError>) {
         let mut log = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        log.insert(file, message);
+        log.insert(file, message.map_err(problem));
+    }
+
+    fn take(&self, file: EntryId) -> Option<Result<RebuiltMessage, String>> {
+        let mut log = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        log.remove(&file)
     }
 }
 
@@ -211,10 +218,9 @@ impl MessageFiles {
 
     /// The files that were written, with the path that each has.
     fn written<'a>(&self, files: impl Iterator<Item = (EntryId, &'a str)>) -> Vec<RebuiltMessage> {
-        let mut log = self.log.0.lock().unwrap_or_else(PoisonError::into_inner);
         files
             .filter_map(|(id, path)| {
-                let mut file = log.remove(&id)?;
+                let mut file = self.log.take(id)?.ok()?;
                 file.path = path.into();
                 Some(file)
             })
@@ -248,22 +254,31 @@ impl MessageFiles {
             cancel,
             progress,
         )?;
-        let unread = report
-            .skipped
-            .iter()
-            .filter(|output| output.reason == SkipReason::NotRead)
-            .map(|output| UnreadMessage {
+        let mut left_out = HashSet::new();
+        let mut unread = Vec::new();
+        for output in &report.skipped {
+            let (Some(id), SkipReason::NotRead | SkipReason::Damaged) =
+                (output.entry_id, output.reason)
+            else {
+                continue;
+            };
+            left_out.insert(id);
+            let reason = match self.list.session.unread_reason(id) {
+                Some(reason) => reason.into_owned(),
+                None => {
+                    let problem = self.log.take(id).and_then(Result::err);
+                    problem.unwrap_or_else(|| "its data is damaged".into())
+                }
+            };
+            unread.push(UnreadMessage {
                 path: output.path.clone(),
-                reason: output
-                    .entry_id
-                    .and_then(|id| self.list.session.unread_reason(id))
-                    .unwrap_or_default()
-                    .into(),
-            })
-            .collect();
-        // Every entry is a file, and none is skipped after the plan, so the
-        // two lists have the same order.
+                reason,
+            });
+        }
+        // Every entry is a file, and only those that could not be read are left
+        // out after the plan, so the two lists have the same order without them.
         let done = report.completed_entries.iter().copied();
+        let done = done.filter(|id| !left_out.contains(id));
         let files = self.written(done.zip(report.outputs.iter().map(String::as_str)));
         Ok(MessageExportReport {
             bytes_written: files.iter().map(|file| file.bytes_written).sum(),
@@ -274,7 +289,12 @@ impl MessageFiles {
             unread,
             parts_left_out: self.parts,
             error: report.error,
-            warnings: report.warnings,
+            // The damaged messages are named with their reasons above.
+            warnings: report
+                .warnings
+                .into_iter()
+                .filter(|warning| !names_damaged(warning))
+                .collect(),
         })
     }
 
@@ -317,5 +337,76 @@ impl MessageFiles {
             warnings,
             destination,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::archive::extraction::damaged_tests::open;
+    use crate::archive::members::test_support::Folder;
+
+    /// The list is an LHA archive here: only the order of its files matters.
+    #[test]
+    fn a_damaged_message_has_no_file_and_the_others_keep_their_notes() {
+        let folder = Folder::new();
+        let list = open(
+            &folder,
+            &[
+                ("1.eml", b"one", false),
+                ("2.eml", b"two", true),
+                ("3.eml", b"three", true),
+                ("4.eml", b"four", false),
+            ],
+        );
+        let log = Arc::new(RebuildLog::default());
+        for id in [0, 1, 3] {
+            log.add(
+                id,
+                Ok(RebuiltMessage {
+                    entry_id: id,
+                    path: String::new(),
+                    bytes_written: id,
+                    kind: None,
+                    made_headers: false,
+                    missing: Vec::new(),
+                    guessed: Vec::new(),
+                    damaged: Vec::new(),
+                }),
+            );
+        }
+        let reason = ArchiveError::InvalidArchive("invalid Outlook archive: a lost block".into());
+        log.add(2, Err(&reason));
+        let files = MessageFiles {
+            list,
+            log,
+            parts: 0,
+            name: None,
+        };
+        let output = folder.path().join("mail");
+        std::fs::create_dir(&output).unwrap();
+        let report = files
+            .write_into(
+                &output,
+                &ExtractionLimits::default(),
+                &CancellationToken::new(),
+                &mut |_| {},
+            )
+            .unwrap();
+        assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+        assert!(report.incomplete());
+        let written: Vec<_> = (report.files.iter())
+            .map(|file| (file.entry_id, &*file.path))
+            .collect();
+        assert_eq!(written, [(0, "1.eml"), (3, "4.eml")]);
+        let unread: Vec<_> = (report.unread.iter())
+            .map(|message| (&*message.path, &*message.reason))
+            .collect();
+        assert_eq!(
+            unread,
+            [("2.eml", "its data is damaged"), ("3.eml", "a lost block")]
+        );
+        assert_eq!(report.warnings, [""; 0]);
+        assert_eq!(std::fs::read_dir(&output).unwrap().count(), 2);
     }
 }

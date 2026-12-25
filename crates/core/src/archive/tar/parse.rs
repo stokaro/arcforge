@@ -23,6 +23,7 @@
 use crc32fast::Hasher;
 use serde::{Deserialize, Serialize};
 
+use super::super::stream::is_padding;
 use super::super::{ArchiveError, apple_double};
 use super::header::{
     self, BLOCK, BLOCK_BYTES, Block, HeaderFormat, NumberError, bytes, field, padded, text,
@@ -285,6 +286,8 @@ pub(super) enum End {
     Marker,
     /// One zero block, then the end of the data or more zero bytes.
     SingleBlock,
+    /// Fewer bytes than a block, all of them padding.
+    Padding,
     /// The data ended at a header boundary without a zero block.
     Missing,
 }
@@ -769,20 +772,21 @@ impl Walker {
         Ok(())
     }
 
-    /// Read a block, adding it to `crc`. `None` at the end of the data;
+    /// Read a block, adding it to `crc`. Without one, how the data ends;
     /// an error when it ends inside a block.
     fn block(
         input: &mut dyn TarInput,
         crc: &mut Hasher,
         start: u64,
-    ) -> Result<Option<Block>, ArchiveError> {
+    ) -> Result<Result<Block, End>, ArchiveError> {
         let mut block = [0; BLOCK_BYTES];
         match input.read_full(&mut block)? {
-            0 => Ok(None),
+            0 => Ok(Err(End::Missing)),
             BLOCK_BYTES => {
                 crc.update(&block);
-                Ok(Some(block))
+                Ok(Ok(block))
             }
+            read if block[..read].iter().all(|&byte| is_padding(byte)) => Ok(Err(End::Padding)),
             _ => Err(truncated(start)),
         }
     }
@@ -833,12 +837,13 @@ impl Walker {
         let mut long_link: Option<Vec<u8>> = None;
         loop {
             let offset = input.position();
-            let Some(block) = Self::block(input, &mut crc, start)? else {
-                if offset != start {
-                    return Err(truncated(start));
+            let block = match Self::block(input, &mut crc, start)? {
+                Ok(block) => block,
+                Err(_) if offset != start => return Err(truncated(start)),
+                Err(end) => {
+                    self.finish(end, start);
+                    return Ok(None);
                 }
-                self.finish(End::Missing, start);
-                return Ok(None);
             };
             if header::is_zero(&block) {
                 if offset != start {
@@ -1286,7 +1291,7 @@ impl Walker {
                     &self.maps,
                 )? && block[field::GNU_IS_EXTENDED] != 0;
                 while more {
-                    let Some(extension) = Self::block(input, crc, start)? else {
+                    let Ok(extension) = Self::block(input, crc, start)? else {
                         return Err(truncated(start));
                     };
                     self.charge(BLOCK)?;
@@ -1618,6 +1623,9 @@ pub(super) struct Listing {
     pub has_pax_comments: bool,
     /// The archive is damaged after its complete members.
     pub damage: Option<Damage>,
+    /// Whether the data of the complete members can be wrong too, because the
+    /// compressed stream around them is damaged.
+    pub doubt: bool,
 }
 
 /// The bytes of an AppleDouble header the listing reads first.
@@ -1820,5 +1828,6 @@ pub(super) fn list(
         trailing_data: walker.trailing_data,
         has_pax_comments: walker.has_pax_comments,
         damage,
+        doubt: false,
     })
 }

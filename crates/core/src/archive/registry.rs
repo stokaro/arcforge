@@ -1,5 +1,6 @@
 //! Provider selection and operation dispatch shared by the frontend entry points.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::fmt::{self, Write as _};
 use std::fs::{self, File};
@@ -293,6 +294,7 @@ pub trait ArchiveProvider: Send + Sync {
         _policy: &FilenamePolicy,
         _limits: &ArchiveLimits,
         _cancel: &CancellationToken,
+        _password: Option<&ArchivePassword>,
         _progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
         Err(unrecognized())
@@ -814,6 +816,17 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         RecoveryData::default()
     }
 
+    /// Whether an entry without a mark of encryption did not decode without
+    /// a password, so that the user can be asked for one before it is read
+    /// again.
+    fn may_need_password(&self, _entry: EntryId) -> bool {
+        false
+    }
+
+    /// The user was asked for such a password. The next read of the entry
+    /// goes on without one if none was given.
+    fn password_was_asked(&self) {}
+
     /// Drop a password that reading an entry has shown to be wrong, so the
     /// next read asks again. A password that opened encrypted headers is
     /// right and stays.
@@ -1064,10 +1077,25 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Ok((None, 0))
     }
 
-    /// The warning of an extraction of every listed entry when the listing
-    /// ended at damage after them: where the archive is damaged and why.
+    /// Whether the damage can have changed the data of listed entries without
+    /// a check of their own, as a wrong checksum of the stream around a TAR
+    /// does: which of them are wrong is not known.
+    fn contents_in_doubt(&self) -> bool {
+        false
+    }
+
+    /// What an extraction says about [`Self::damage`], because the list can
+    /// lack entries that the archive has: where it is damaged and why.
     fn extraction_damage(&self) -> Option<String> {
-        None
+        self.damage().map(|damage| {
+            let damage = damage.trim_end_matches('.');
+            let doubt = if self.contents_in_doubt() {
+                " The contents of extracted files can be wrong."
+            } else {
+                ""
+            };
+            format!("The archive is damaged: {damage}.{doubt}")
+        })
     }
 
     /// What the file holds, or held, that the listing does not have, as a
@@ -1083,10 +1111,18 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         None
     }
 
+    /// What reading the entries found besides them that the user should know,
+    /// as sentences: data behind a compressed stream, which nothing sees
+    /// before the stream is decoded. Asked once the reading is done.
+    fn found_while_reading(&self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// Why `entry` cannot be read, as a clause, such as the numbered file
-    /// that a VPK lacks. The report of an extraction gives it with the
-    /// first of the entries that it left out for this.
-    fn unread_reason(&self, _entry: EntryId) -> Option<&str> {
+    /// that a VPK lacks, or a method that ArcForge does not read. An
+    /// extraction leaves the entry out, and its report gives the reason with
+    /// the first of the entries that have it.
+    fn unread_reason(&self, _entry: EntryId) -> Option<Cow<'_, str>> {
         None
     }
 
@@ -1326,6 +1362,13 @@ pub trait EntryStream {
         false
     }
 
+    /// Whether the last entry was read to the end of a solid block in which
+    /// data before it is damaged. It has a checksum of its own, but its
+    /// success does not confirm an earlier entry that has none.
+    fn block_is_damaged(&self) -> bool {
+        false
+    }
+
     fn totals(&self) -> StreamTotals;
 
     /// The source's "downloaded from the internet" mark, read from the open
@@ -1458,6 +1501,12 @@ impl ProviderRegistry {
             registry
                 .register(super::outlook::OutlookProvider)
                 .expect("the Outlook descriptor is valid");
+            registry
+                .register(super::arc::ArcProvider)
+                .expect("the ARC descriptor is valid");
+            registry
+                .register(super::ace::AceProvider)
+                .expect("the ACE descriptor is valid");
         }
         registry
     }
@@ -2441,6 +2490,19 @@ impl ArchiveSnapshot {
     /// needs its record, Archive > Rebuild Volumes a volume set.
     pub fn recovery_data(&self) -> RecoveryData {
         self.session.recovery_data()
+    }
+
+    /// Whether `entry` failed to decode in a format that does not mark
+    /// encrypted entries, so that a password may be missing.
+    pub fn may_need_password(&self, entry: EntryId) -> bool {
+        self.session.may_need_password(entry)
+    }
+
+    /// The user was asked for the password that [`Self::may_need_password`]
+    /// suggests. Without one the entry is read as it is, until it fails
+    /// again.
+    pub fn password_was_asked(&self) {
+        self.session.password_was_asked();
     }
 
     /// Forget a password that an entry read has shown to be wrong; see

@@ -1735,11 +1735,13 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
         "pst-ansi",
         "ost",
         "ost-2013",
+        "arc",
+        "ace",
     ];
     let doctor = json!({"schema_version":2,"kind":"doctor", "data": {
         "application":{"name":"ArcForge","version":VERSION,"stage":SMOKE_STAGE},
         "ready_for_archive_operations":true,
-        "archive_provider_count":24,
+        "archive_provider_count":26,
         "supported_archive_formats":formats,
         "providers":[{
             "operations":["list","info","preview","reinterpret_names","convert_filenames","create",
@@ -1832,7 +1834,7 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
             "name":"arj-rs",
             "operations":["list","info","preview","reinterpret_names","extract","test","hash"],
             "write":false,
-            "encrypted_content":false,
+            "encrypted_content":true,
         }, {
             "name":"chm-rs",
             "operations":["list","info","preview","extract","test","hash"],
@@ -1868,6 +1870,16 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
             "operations":["list","info","preview","reinterpret_names","extract","test","hash"],
             "write":false,
             "encrypted_content":false,
+        }, {
+            "name":"arc-rs",
+            "operations":["list","info","preview","reinterpret_names","extract","test","hash"],
+            "write":false,
+            "encrypted_content":true,
+        }, {
+            "name":"ace-rs",
+            "operations":["list","info","preview","reinterpret_names","extract","test","hash"],
+            "write":false,
+            "encrypted_content":true,
         }],
     }});
     validate_smoke_output(2, &serde_json::to_vec(&doctor)?)?;

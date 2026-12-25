@@ -1245,7 +1245,7 @@ def reselect(fixtures: Path, output: Path, helper: Path | None, options, version
 # Files of the shared corpus whose types few other apps offer to open.
 OPEN_WITH = [
     "Japanese Names.lzh", "Damaged Member.lha", "Old Backup.arj", "Sources.sit", "Resume.hqx",
-    "Drivers.cab", "Backup.wim",
+    "Drivers.cab", "Backup.wim", "Weather.apk", "Weather.xapk",
 ]
 # Open With goes by the suffix. Quick Look leaves these files alone, except
 # for the help file, and they need no contents here.

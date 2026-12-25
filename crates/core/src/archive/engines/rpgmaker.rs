@@ -41,6 +41,8 @@ impl Key {
 #[derive(Debug)]
 struct Rgss {
     version: u8,
+    /// Why there can be more files than the list has.
+    cut: Option<String>,
 }
 
 impl Kind for Rgss {
@@ -96,6 +98,10 @@ impl Kind for Rgss {
         vec![FormatDetail::new("Archive version", engine.into())]
     }
 
+    fn damage(&self) -> Option<String> {
+        self.cut.clone()
+    }
+
     fn checks(&self) -> Vec<String> {
         vec!["The format has no checksum for the files, so only their lengths are compared.".into()]
     }
@@ -110,9 +116,9 @@ pub(super) fn open(
     fields.skip(HEAD - 1)?;
     let version = fields.u8()?;
     let mut list = List::new(opening.limits);
-    let mut warnings = Vec::new();
+    let mut cut = None;
     match version {
-        1 => warnings.extend(walk(&opening, &mut fields, &mut list)?),
+        1 => cut = walk(&opening, &mut fields, &mut list)?,
         3 => table(&opening, &mut fields, &mut list)?,
         _ => {
             return Err(unsupported(
@@ -131,9 +137,12 @@ pub(super) fn open(
         .collect();
     opening.finish(
         Archive {
-            kind: Rgss { version },
+            warnings: cut
+                .iter()
+                .map(|reason| format!("The archive is damaged: {reason}."))
+                .collect(),
+            kind: Rgss { version, cut },
             members: list.members,
-            warnings,
         },
         &facts,
         read,
@@ -156,7 +165,7 @@ fn member(name: Vec<u8>, at: u64, size: u32, key: u32) -> Member<Key> {
 
 /// The files of version 1. It has no table: the name and the size of a file
 /// are before its data, all masked by one running key, so the archive is
-/// walked and the data is skipped. Returns a warning if it ends early.
+/// walked and the data is skipped. Returns the reason if it ends early.
 fn walk(
     opening: &Opening<'_>,
     fields: &mut Fields<'_>,
@@ -186,7 +195,7 @@ fn walk(
             // The files before this one are whole. This one is reported as
             // damaged when it is read.
             return Ok(Some(
-                "The archive ends inside its last file, so there can be files that are not listed."
+                "the file ends inside its last entry, so there can be files that are not listed"
                     .into(),
             ));
         }

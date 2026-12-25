@@ -1,8 +1,8 @@
 //! Tests for the levels of nested archives a window shows (#54).
 
 use super::nesting::{
-    FolderHistory, HISTORY_STEPS, Levels, NameOrdinal, NestedEntry, PLAIN_ARCHIVES, Step,
-    named_as_archive, plain_archive_name,
+    FolderHistory, HISTORY_STEPS, Levels, NameOrdinal, NestedEntry, Step, named_as_archive,
+    plain_archive_name,
 };
 
 /// The only entry with its name.
@@ -240,6 +240,11 @@ fn a_plain_archive_name_is_not_the_name_of_an_app_a_disk_or_a_book() {
         "book.cbz",
         "book.cbr",
         "book.epub",
+        "map.w3x",
+        "game.pck",
+        "mail.pst",
+        "disk.e01",
+        "part.001",
         "report.docx",
         "disk.iso",
         "disk.dmg",
@@ -257,10 +262,15 @@ fn a_plain_archive_name_is_not_the_name_of_an_app_a_disk_or_a_book() {
     }
 }
 
-/// The list names no format that this build does not open.
 #[test]
-fn every_plain_archive_name_is_one_this_build_opens() {
-    for extension in PLAIN_ARCHIVES {
+fn a_plain_archive_name_is_one_this_build_opens() {
+    for extension in [
+        "zip", "7z", "rar", "tar", "tgz", "taz", "tbz", "tbz2", "tb2", "txz", "tzst", "gz", "z",
+        "zz", "bz2", "bz", "xz", "lzma", "zst", "zstd", "br", "lz", "lzh", "lha", "lzs", "pma",
+        "arj", "a01", "a99", "arc", "ark", "ace", "c00", "sit", "sea", "hqx", "hcx", "cab", "wim",
+        "swm", "esd", "a", "cpio", "cpgz", "aar", "yaa", "xar", "asar", "vpk", "mpq", "rpa",
+        "rgss3a",
+    ] {
         let name = format!("file.{extension}");
         assert!(named_as_archive(&name), "{name}");
         assert!(plain_archive_name(&name.to_uppercase()), "{name}");

@@ -38,6 +38,20 @@ cat text.txt text.txt text.txt > three.txt
 touch -d '2001-02-03 04:05:06' three.txt
 arj a -y -i -m0 -v12000 "$output/volume.arj" three.txt >/dev/null
 
+# Three volumes, of which the last two start with the rest of a file, and two
+# volumes with a password.
+python3 - <<'P'
+state = 54321
+def draw():
+    global state
+    state = (state * 1103515245 + 12345) & 0x7FFFFFFF
+    return state >> 16
+open("large.bin", "wb").write(bytes(draw() & 255 for _ in range(24000)))
+P
+touch -d '2001-02-03 04:05:06' large.bin
+arj a -y -i -m1 -v12000 "$output/parts.arj" text.txt large.bin noise.bin empty.dat >/dev/null
+arj a -y -i -m1 -gsecret -v12000 "$output/locked.arj" noise.bin three.txt large.bin >/dev/null
+
 arc aw "$output/crunched.arc" text.txt noise.bin empty.dat >/dev/null
 arc asw "$output/stored.arc" text.txt >/dev/null
 arc aqw "$output/squashed.arc" text.txt noise.bin >/dev/null

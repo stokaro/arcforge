@@ -9,11 +9,13 @@
 //! its own job, through `open_nested`; this module says where each command
 //! leads and what a level that is left leaves behind for Forward.
 
+use std::ffi::OsStr;
 use std::path::Path;
 use std::sync::Arc;
 
 use super::registry::save_archive_sealed;
 use super::source::{Confidence, Detection, Interpretation, SourceLayer};
+use super::support::{opens_name, plain_archive_extension, volume_extension};
 use super::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits, ArchiveSnapshot,
     CancellationToken, EntryAccess, EntryId, EntryKind, ReviewRewrite, SavedArchive, StagedFiles,
@@ -589,8 +591,8 @@ impl<S> Levels<S> {
 pub enum NestedOffer {
     /// The entry's name belongs to a format this build opens: the row
     /// menu's Open Archive opens it in the window, and so do a double-click
-    /// and Go > Open for a plain archive ([`PLAIN_ARCHIVES`]). Its content
-    /// still decides how it is read.
+    /// and Go > Open for a plain archive ([`plain_archive_name`]). Its
+    /// content still decides how it is read.
     ByName,
     /// A file whose name belongs to no format this build opens: Open as
     /// Archive tries its content. A double-click hands it to the default
@@ -647,39 +649,24 @@ pub fn nested_offer(snapshot: &ArchiveSnapshot, entry: EntryId) -> NestedOffer {
 /// A folder's path, which ends with `/`, names no archive.
 pub fn named_as_archive(name: &str) -> bool {
     !name.ends_with('/')
-        && Path::new(name)
-            .file_name()
-            .is_some_and(super::support::opens_name)
+        && Path::new(name).file_name().is_some_and(|name| {
+            opens_name(name)
+                || Path::new(name)
+                    .extension()
+                    .and_then(OsStr::to_str)
+                    .is_some_and(volume_extension)
+        })
 }
 
-/// The extensions of formats that are nothing but archives. A double-click
-/// on such a file in an archive opens it in the window without a question
-/// (#1057). A file with any other name may belong to another program, also
-/// when this build lists the name as an archive: an Android app, a comic, a
-/// disk image, a package or a mail message. Its contents decide then, and
-/// the user is asked.
-pub const PLAIN_ARCHIVES: &[&str] = &[
-    "zip", "7z", "rar", // the common ones
-    "tar", "tgz", "taz", "tbz", "tbz2", "tb2", "txz", "tzst", // TAR
-    "gz", "z", "zz", "bz2", "bz", "xz", "lzma", "zst", "zstd", "br", "lz", // one stream
-    "lzh", "lha", "lzs", "pma", "arj", "sit", "hqx", "hcx", // older ones
-    "cab", "wim", "swm", "esd", // Windows
-    "a", "cpio", "cpgz", "aar", "yaa", "xar", // Unix and macOS
-];
-
 /// Whether `name`, a file's path in an archive, is the name of an archive
-/// and of nothing else: [`PLAIN_ARCHIVES`] has its extension, and this
-/// build opens it.
+/// and of nothing else ([`plain_archive_extension`]), and this build opens it.
+/// Otherwise the contents decide, and the user is asked (#1057).
 pub fn plain_archive_name(name: &str) -> bool {
     named_as_archive(name)
         && Path::new(name)
             .extension()
             .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| {
-                PLAIN_ARCHIVES
-                    .iter()
-                    .any(|plain| plain.eq_ignore_ascii_case(extension))
-            })
+            .is_some_and(plain_archive_extension)
 }
 
 /// Whether `entry` is a disk, a partition, a volume, a snapshot or a track

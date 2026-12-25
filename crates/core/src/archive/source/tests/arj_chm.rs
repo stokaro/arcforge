@@ -60,6 +60,57 @@ fn an_arj_archive_opens_inside_a_zip_and_a_zip_inside_it() {
     assert_eq!(read_entry(&doc, entry(&doc, "deep.txt")).unwrap(), b"deep");
 }
 
+/// The volumes of a set (#1050) are found beside each other in the archive
+/// around them, and a set with a password gets it.
+#[test]
+fn an_arj_set_opens_inside_a_zip_from_any_volume() {
+    let folder = Folder::new();
+    let read = |name: &str| fixture(&format!("arj/{name}"));
+    let path = folder.write(
+        "outer.zip",
+        &zip(&[
+            ("parts.a01", b"another file with this name"),
+            ("disks/PARTS.ARJ", &read("parts.arj")),
+            ("disks/parts.a01", &read("parts.a01")),
+            ("disks/parts.a02", &read("parts.a02")),
+            ("locked.arj", &read("locked.arj")),
+            ("locked.a01", &read("locked.a01")),
+            ("locked.a02", &read("locked.a02")),
+            ("alone/parts.a02", &read("parts.a02")),
+        ]),
+    );
+    let traversal = budget();
+    let parent = open(&path, &traversal, None).unwrap();
+    for name in ["disks/PARTS.ARJ", "disks/parts.a01", "disks/parts.a02"] {
+        let doc = nested(&parent, entry(&parent, name), &traversal, None).unwrap();
+        assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+        // No file of the folder is a part of it.
+        assert_eq!(doc.source_files(), Vec::<PathBuf>::new());
+        let large = read_entry(&doc, entry(&doc, "large.bin")).unwrap();
+        assert_eq!(large.len(), 24_000, "{name}");
+    }
+    let doc = nested(&parent, entry(&parent, "alone/parts.a02"), &traversal, None).unwrap();
+    assert!(
+        doc.warnings[0].contains("“parts.arj” and “parts.a01” are missing"),
+        "{:?}",
+        doc.warnings
+    );
+    assert!(read_entry(&doc, entry(&doc, "noise.bin")).is_ok());
+    assert!(read_entry(&doc, entry(&doc, "large.bin")).is_err());
+
+    let password = ArchivePassword::new("secret".into()).unwrap();
+    let inner = entry(&parent, "locked.a01");
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::default();
+    let mut request = OpenRequest::new(&policy, &limits, &traversal);
+    request.password = Some(&password);
+    let doc = builtin_registry()
+        .open_nested(&parent, inner, &request)
+        .unwrap();
+    let large = read_entry(&doc, entry(&doc, "large.bin")).unwrap();
+    assert_eq!(large.len(), 24_000);
+}
+
 /// The signature of ARJ is two bytes, so only a checked header counts.
 #[test]
 fn two_bytes_of_arj_do_not_take_a_file_from_another_format() {

@@ -6,12 +6,14 @@
 //! Most members are one entry. MacLHA packs a file as MacBinary, so that
 //! member gives the data fork and, beside it, `._name` with the rest.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use delharc::CompressionMethod;
 
-use super::registry::{ArchiveProvider, OpenedArchive, ProviderSource};
-use super::source::{HostFile, ReadMeter, ReadSource, SourceSlice, SourceWindow};
+use super::provider::BudgetReader;
+use super::registry::{ArchivePlacement, ArchiveProvider, OpenedArchive, ProviderSource};
+use super::self_extracting::{self, Format};
+use super::source::{HostFile, ReadMeter, ReadSource, SidecarAccess, SourceSlice, SourceWindow};
 use super::zip_metadata::policy::EXTRACT_DEFAULT;
 use super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken,
@@ -34,6 +36,12 @@ pub(crate) const FORMAT: &str = "lha";
 pub(crate) const METHODS: [&str; 14] = [
     "lh0", "lh1", "lh4", "lh5", "lh6", "lh7", "lhx", "lhark", "lzs", "larc-lz4", "lz5", "pm0",
     "pm1", "pm2",
+];
+
+/// What is compared when.
+const CHECKS: [&str; 2] = [
+    "Opening compares each header with its checksum, when it has one.",
+    "Reading a file compares it with its CRC-16.",
 ];
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
@@ -105,6 +113,77 @@ fn level_2_checksum(prefix: &[u8]) -> bool {
     false
 }
 
+/// Where the member after the one in `header` starts, from the start of this
+/// one. `None` for a level that is not known.
+fn next_member(header: &[u8]) -> Option<u64> {
+    let field = |at: usize, count: usize| {
+        let bytes = header.get(at..at + count)?;
+        Some(
+            bytes
+                .iter()
+                .rev()
+                .fold(0_u64, |value, &byte| value << 8 | u64::from(byte)),
+        )
+    };
+    let size = match header.get(20)? {
+        0 | 1 => u64::from(header[0]) + 2,
+        2 => field(0, 2)?,
+        3 => field(24, 4)?,
+        _ => return None,
+    };
+    Some(size + field(7, 4)?)
+}
+
+/// Where the next member starts after one whose header names a method and does
+/// not match its checksum, from the start of this one.
+pub(super) fn after_damaged(bytes: &[u8]) -> Option<u64> {
+    let named = matches!(
+        bytes.get(2..7),
+        Some([b'-', b'l' | b'p', b'h' | b'z' | b'm', _, b'-'])
+    );
+    named.then(|| next_member(bytes)).flatten()
+}
+
+/// Where the archive ends whose first bytes are `bytes`, which are at `at`
+/// after a program, or `None` when none starts there. If the program ends
+/// there (`sure`), one file and the start of what follows are enough.
+pub(super) fn archive_end(
+    reader: &mut BudgetReader,
+    at: u64,
+    bytes: &[u8],
+    sure: bool,
+) -> Result<Option<u64>, ArchiveError> {
+    let mut held = [0; 512];
+    let mut header = bytes;
+    let mut at = at;
+    // No more than this many headers are followed.
+    for file in 0..1000 {
+        if !recognizes(header) {
+            // The mark at the end is a byte 0, and some programs leave it out.
+            let end = match header.first() {
+                None => Some(at),
+                Some(0) => Some(at + 1),
+                Some(_) => None,
+            };
+            return Ok(end.filter(|_| file > 0));
+        }
+        if sure && file > 0 {
+            break;
+        }
+        let next = next_member(header).and_then(|next| at.checked_add(next));
+        let Some((next, left)) =
+            next.and_then(|next| Some((next, reader.len().checked_sub(next)?)))
+        else {
+            return Ok(None);
+        };
+        at = next;
+        let count = left.min(held.len() as u64) as usize;
+        reader.read_at(at, &mut held[..count])?;
+        header = &held[..count];
+    }
+    Ok(Some(at))
+}
+
 pub(crate) struct LhaProvider;
 
 impl ArchiveProvider for LhaProvider {
@@ -144,6 +223,33 @@ impl ArchiveProvider for LhaProvider {
 
     fn recognized_format(&self, _name: &str, _prefix: &[u8]) -> Option<String> {
         Some(FORMAT.into())
+    }
+
+    fn open_with_sidecars(
+        &self,
+        source: ProviderSource,
+        placement: ArchivePlacement,
+        _sidecars: Option<&SidecarAccess>,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
+        progress: &OpenProgressSink,
+    ) -> Result<Option<OpenedArchive>, ArchiveError> {
+        let ArchivePlacement::AfterProgram { start } = placement else {
+            return self
+                .open_with_progress(source, policy, limits, cancel, password, progress)
+                .map(Some);
+        };
+        cancel.check()?;
+        let meter = source.meter.clone();
+        let host = Arc::new(HostFile::from_open(source.path, source.file, None, true)?);
+        let found = self_extracting::archive(host, Format::Lha, start, &meter, limits, cancel)?;
+        found
+            .map(|(archive, start)| {
+                listing::open(archive, start, &meter, policy, limits, cancel, progress)
+            })
+            .transpose()
     }
 
     fn reads_windows(&self) -> bool {
@@ -187,6 +293,7 @@ impl ArchiveProvider for LhaProvider {
         let host = HostFile::from_open(source.path, source.file, None, true)?;
         listing::open(
             Arc::new(host),
+            0,
             &source.meter,
             policy,
             limits,
@@ -209,7 +316,7 @@ impl ArchiveProvider for LhaProvider {
         cancel.check()?;
         let host = HostFile::from_open(source.path, source.file, None, true)?;
         let slice = SourceSlice::new(Arc::new(host), window.start(), window.len())?;
-        listing::open(Arc::new(slice), meter, policy, limits, cancel, progress)
+        listing::open(Arc::new(slice), 0, meter, policy, limits, cancel, progress)
     }
 
     fn open_lent(
@@ -222,7 +329,7 @@ impl ArchiveProvider for LhaProvider {
         _password: Option<&ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
-        listing::open(source, meter, policy, limits, cancel, progress)
+        listing::open(source, 0, meter, policy, limits, cancel, progress)
     }
 }
 
@@ -234,6 +341,8 @@ struct Session {
     items: Vec<Item>,
     opened_read: u64,
     details: Vec<super::FormatDetail>,
+    /// Where the list ended early, and why.
+    damage: Option<String>,
 }
 
 /// One header and the packed data after it.
@@ -249,6 +358,10 @@ struct Member {
     level: u8,
     mode: Option<u32>,
     owner: Option<(u16, u16)>,
+    /// What is wrong with the header, so that there is nothing to decode.
+    problem: Option<&'static str>,
+    /// What reading an `-lh7-` member has shown about its method.
+    settled: OnceLock<Codec>,
 }
 
 /// What it takes to get a member's data.
@@ -257,7 +370,8 @@ enum Codec {
     /// A folder or a link: there is no data.
     Nothing,
     Known(CompressionMethod),
-    /// The method LHARK writes as `-lh7-`.
+    /// The method LHARK writes as `-lh7-`. Until the data is read, a mark in
+    /// the header is all that tells the two apart.
     Lhark,
     NotRead,
 }
@@ -302,7 +416,18 @@ impl Codec {
         })
     }
 
-    /// What the decoder keeps of the data it has written.
+    /// The method that has the same name in a header.
+    fn namesake(self) -> Option<Self> {
+        const LH7: Codec = Codec::Known(CompressionMethod::Lh7);
+        match self {
+            LH7 => Some(Self::Lhark),
+            Self::Lhark => Some(LH7),
+            _ => None,
+        }
+    }
+
+    /// What the decoder keeps of the data it has written. The two methods
+    /// with one name have the same window.
     fn window(self) -> u64 {
         use CompressionMethod as M;
         const KIB: u64 = 1024;

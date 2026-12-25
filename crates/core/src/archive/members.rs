@@ -5,10 +5,14 @@
 
 pub(in crate::archive) mod fields;
 pub(in crate::archive) mod forward;
+pub(in crate::archive) mod held;
+pub(in crate::archive) mod keys;
 #[cfg(test)]
 pub(in crate::archive) mod test_support;
+pub(in crate::archive) mod volumes;
 pub(in crate::archive) mod window;
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt::{self, Write as _};
 use std::io::Write;
@@ -20,14 +24,17 @@ use super::derived::Output;
 use super::message_export::{MessageList, NO_STORE};
 use super::provider::BudgetReader;
 use super::registry::{ArchiveSession, EntryAccess, WrittenArchive, unavailable};
+use super::self_extracting;
 use super::source::{HostFile, Parts, ReadSource, SourceWindow};
 use super::{
-    ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream,
-    CancellationToken, ChangeWarning, DownloadMark, EntryId, EntryStream, ExtractionSelection,
-    FilenamePolicy, OpenPhase, OpenProgress, OpenProgressSink, ProviderMetadataProperties,
-    Publication, ReviewRewrite, RewriteMetadataPreview, SkipReason, StreamLimits, StreamProgress,
-    StreamTotals, StreamedEntry, WorkProgressSink, ZipReplacementMetadata,
+    ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits, ArchivePassword,
+    ArchiveStream, CancellationToken, ChangeWarning, DownloadMark, EntryId, EntryStream,
+    ExtractionSelection, FilenamePolicy, FormatDetail, OpenPhase, OpenProgress, OpenProgressSink,
+    PasswordStatus, ProviderMetadataProperties, Publication, ReviewRewrite, RewriteMetadataPreview,
+    SkipReason, StreamLimits, StreamProgress, StreamTotals, StreamedEntry, WorkProgressSink,
+    ZipReplacementMetadata,
 };
+use keys::{Keys, Protection, wrong};
 
 /// The most a decoder gives its [`Decoded`] at once, so that a cancel is
 /// seen inside a large file.
@@ -66,7 +73,11 @@ pub(in crate::archive) trait MemberFormat:
     const CHECKSUMS: bool;
     /// See [`ArchiveSession::exports_messages`].
     const MESSAGES: bool = false;
+    /// Whether ArcForge reads files that have a password.
+    const PASSWORDS: bool = false;
     /// What a decoder keeps from one file to the next of the same pass.
+    /// `decode` takes out what it goes on from, and puts it back only when
+    /// the next file can use it, also after damage: the pass can go on then.
     type State: Default;
 
     /// `None` when there is no such entry.
@@ -89,6 +100,22 @@ pub(in crate::archive) trait MemberFormat:
         reader: &mut BudgetReader,
         output: &mut dyn Decoded,
     ) -> Result<(), ArchiveError>;
+    /// What the archive says about a password of this file. A file that
+    /// [`Self::refusal`] names has none here.
+    fn protection(&self, _id: EntryId) -> Protection {
+        Protection::None
+    }
+    /// [`Self::decode`] of a file that has this password.
+    fn decrypt(
+        &self,
+        id: EntryId,
+        _password: &ArchivePassword,
+        state: &mut Self::State,
+        reader: &mut BudgetReader,
+        output: &mut dyn Decoded,
+    ) -> Result<(), ArchiveError> {
+        self.decode(id, state, reader, output)
+    }
     fn properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties;
     /// The state for a pass whose names are read by `policy`, for a format
     /// with files that have text in the encoding of the names.
@@ -246,14 +273,158 @@ pub(in crate::archive) fn hex(bytes: &[u8]) -> String {
     text
 }
 
+/// A comment as text when its bytes say what they are. Another encoding is
+/// left to the bytes in Info, as for ZIP.
+pub(in crate::archive) fn comment(raw: &[u8]) -> (Option<String>, Option<&'static str>) {
+    match std::str::from_utf8(raw) {
+        Ok("") | Err(_) => (None, None),
+        Ok(text) => (
+            Some(text.to_owned()),
+            Some(if raw.is_ascii() { "ascii" } else { "utf-8" }),
+        ),
+    }
+}
+
 #[derive(Debug)]
 pub(in crate::archive) struct MemberSession<F> {
     pub source: Arc<dyn ReadSource>,
     pub format: F,
-    pub opened_read: u64,
+    opened_read: u64,
+    keys: Keys,
+    /// Where the archive starts in its file.
+    start: u64,
+}
+
+/// Counts what is decoded and gives nothing out.
+struct Probe<'a>(&'a mut dyn Decoded);
+
+impl Decoded for Probe<'_> {
+    fn pass(&mut self, count: u64) -> Result<(), ArchiveError> {
+        self.0.pass(count)
+    }
+
+    fn take(&mut self, bytes: &[u8]) -> Result<(), ArchiveError> {
+        self.0.pass(bytes.len() as u64)
+    }
+}
+
+/// A check that a job can cancel, with no output.
+struct Check<'a>(&'a CancellationToken);
+
+impl Decoded for Check<'_> {
+    fn pass(&mut self, _count: u64) -> Result<(), ArchiveError> {
+        self.0.check()
+    }
+
+    fn take(&mut self, _bytes: &[u8]) -> Result<(), ArchiveError> {
+        self.0.check()
+    }
 }
 
 impl<F: MemberFormat> MemberSession<F> {
+    /// `opened_read` is what opening read of the source.
+    pub fn new(source: Arc<dyn ReadSource>, format: F, opened_read: u64) -> Self {
+        Self {
+            source,
+            format,
+            opened_read,
+            keys: Keys::default(),
+            start: 0,
+        }
+    }
+
+    /// The archive starts at `start` in its file, after a program when that
+    /// is not 0.
+    pub fn after_program(mut self, start: u64) -> Self {
+        self.start = start;
+        self
+    }
+
+    /// Take the password that the user gave with the archive.
+    pub fn with_password(mut self, password: Option<&ArchivePassword>) -> Self {
+        if F::PASSWORDS {
+            let strongest = (0..self.format.count() as u64)
+                .map(|id| self.format.protection(id))
+                .max()
+                .unwrap_or_default();
+            self.keys = Keys::new(strongest, password);
+        }
+        self
+    }
+
+    /// Give all of an entry's bytes to `output`, with the password when it
+    /// needs one.
+    fn decode(
+        &self,
+        id: EntryId,
+        state: &mut F::State,
+        reader: &mut BudgetReader,
+        output: &mut dyn Decoded,
+    ) -> Result<(), ArchiveError> {
+        let password = self.keys.given();
+        match (self.format.protection(id), password) {
+            (Protection::None, _) => self.format.decode(id, state, reader, output),
+            (Protection::Encrypted, None) => {
+                Err(ArchiveError::PasswordRequired { entry_id: Some(id) })
+            }
+            (Protection::Encrypted, Some(password)) => {
+                self.decrypt(id, &password, state, reader, output)
+            }
+            (Protection::Unmarked, None) => {
+                self.format
+                    .decode(id, state, reader, output)
+                    .map_err(|error| match error {
+                        ArchiveError::InvalidArchive(problem) => self.keys.suspect(id, problem),
+                        error => error,
+                    })
+            }
+            (Protection::Unmarked, Some(password)) => {
+                // Nothing says whether the password is for this file. What
+                // it gives is compared with the checksum before any of it
+                // goes out, so a wrong password gives no data.
+                let probe = self.format.decrypt(
+                    id,
+                    &password,
+                    &mut F::State::default(),
+                    reader,
+                    &mut Probe(output),
+                );
+                match probe {
+                    Ok(()) => self.decrypt(id, &password, state, reader, output),
+                    Err(ArchiveError::InvalidArchive(_)) => self
+                        .format
+                        .decode(id, state, reader, output)
+                        .map_err(wrong(id)),
+                    Err(error) => Err(error),
+                }
+            }
+        }
+    }
+
+    fn decrypt(
+        &self,
+        id: EntryId,
+        password: &ArchivePassword,
+        state: &mut F::State,
+        reader: &mut BudgetReader,
+        output: &mut dyn Decoded,
+    ) -> Result<(), ArchiveError> {
+        self.format
+            .decrypt(id, password, state, reader, output)
+            .map_err(wrong(id))?;
+        if self.costs(id)?.packed > 0 {
+            self.keys.prove(password);
+        }
+        Ok(())
+    }
+
+    /// A file with a password that is quick to read.
+    fn smallest_encrypted(&self) -> Option<EntryId> {
+        (0..self.format.count() as u64)
+            .filter(|&id| self.format.protection(id) == Protection::Encrypted)
+            .min_by_key(|&id| self.format.costs(id).map_or(u64::MAX, |costs| costs.packed))
+    }
+
     fn costs(&self, id: EntryId) -> Result<Costs, ArchiveError> {
         self.format.costs(id).ok_or(ArchiveError::EntryNotFound(id))
     }
@@ -266,6 +437,24 @@ impl<F: MemberFormat> MemberSession<F> {
             }
             Some(reason) => Err(ArchiveError::Unsupported(reason.to_owned())),
         }
+    }
+
+    /// `properties`, and for the archive what the session knows about it:
+    /// the program in front of it and the password.
+    fn with_facts(
+        &self,
+        entry: Option<EntryId>,
+        mut properties: ProviderMetadataProperties,
+    ) -> ProviderMetadataProperties {
+        if entry.is_none() {
+            let details = self_extracting::details(self.start);
+            properties.format_details.splice(0..0, details);
+            if let Some(summary) = self.keys.status().summary(false) {
+                let password = FormatDetail::new("Password", summary.to_owned());
+                properties.format_details.push(password);
+            }
+        }
+        properties
     }
 
     fn stream_reader(&self, limits: &StreamLimits, cancel: &CancellationToken) -> BudgetReader {
@@ -438,7 +627,72 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
     }
 
     fn metadata_properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
-        self.format.properties(entry)
+        self.with_facts(entry, self.format.properties(entry))
+    }
+
+    fn unlock(
+        &self,
+        password: &ArchivePassword,
+        _entry: Option<EntryId>,
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        if !self.keys.takes_one() {
+            return Err(ArchiveError::Unsupported(format!(
+                "ArcForge has no use for a password in this {} archive",
+                F::NAME
+            )));
+        }
+        cancel.check()?;
+        // The format has no value to check it with. Reading a file does.
+        self.keys.give(password);
+        Ok(())
+    }
+
+    fn unlock_for_extraction(
+        &self,
+        password: &ArchivePassword,
+        entry: Option<EntryId>,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        let encrypted = |id: &EntryId| self.format.protection(*id) == Protection::Encrypted;
+        if let Some(id) = entry
+            .filter(encrypted)
+            .or_else(|| self.smallest_encrypted())
+        {
+            limits.decoder_memory.check(self.costs(id)?.memory)?;
+            let mut reader = self.stream_reader(limits, cancel);
+            self.format
+                .decrypt(
+                    id,
+                    password,
+                    &mut F::State::default(),
+                    &mut reader,
+                    &mut Check(cancel),
+                )
+                .map_err(wrong(id))?;
+        }
+        self.unlock(password, entry, cancel)
+    }
+
+    fn password_status(&self) -> PasswordStatus {
+        self.keys.status()
+    }
+
+    fn may_need_password(&self, id: EntryId) -> bool {
+        self.keys.suspects(id)
+    }
+
+    fn password_was_asked(&self) {
+        self.keys.clear_suspects();
+    }
+
+    fn forget_password(&self) {
+        self.keys.forget();
+    }
+
+    fn password_for_reopen(&self) -> Option<ArchivePassword> {
+        self.keys.given()
     }
 
     fn metadata_properties_by(
@@ -446,7 +700,7 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
         entry: Option<EntryId>,
         policy: &FilenamePolicy,
     ) -> ProviderMetadataProperties {
-        self.format.properties_by(entry, policy)
+        self.with_facts(entry, self.format.properties_by(entry, policy))
     }
 
     fn bytes_read_opening(&self) -> Option<u64> {
@@ -471,6 +725,9 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
                 F::NAME
             )));
         }
+        if self.format.protection(id) == Protection::Encrypted && self.keys.given().is_none() {
+            return Err(ArchiveError::PasswordRequired { entry_id: Some(id) });
+        }
         Ok(())
     }
 
@@ -478,8 +735,8 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
         self.format.refusal(id).map(|_| SkipReason::NotRead)
     }
 
-    fn unread_reason(&self, id: EntryId) -> Option<&str> {
-        self.format.refusal(id)
+    fn unread_reason(&self, id: EntryId) -> Option<Cow<'_, str>> {
+        self.format.refusal(id).map(Cow::Borrowed)
     }
 
     fn copy_workspace(&self, id: EntryId) -> Result<u64, ArchiveError> {
@@ -519,9 +776,16 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
             return Ok(None);
         };
         // An archive after a program is only found in a file of its own.
-        let mut start = [0; 2];
+        let mut start = [0; 16];
         let read = self.source.read_at(window.start(), &mut start)?;
-        let program = start[..read] == *b"MZ";
+        let start = &start[..read];
+        let named = || {
+            let entry = self.format.entry(id, &FilenamePolicy::default());
+            entry.is_some_and(|entry| {
+                self_extracting::old_program(&entry.name.display, start).is_some()
+            })
+        };
+        let program = start.starts_with(b"MZ") || named();
         Ok(Some(window).filter(|window| !program && window.len() < self.source.len()))
     }
 
@@ -558,10 +822,6 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
         let mut reader = self.stream_reader(limits, cancel);
         let damage = self.format.verify_rest(&mut reader, read)?;
         Ok((damage, reader.bytes_read()))
-    }
-
-    fn extraction_damage(&self) -> Option<String> {
-        self.format.damage()
     }
 
     fn unlisted_part(&self) -> Option<String> {
@@ -637,7 +897,7 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
             cancel,
             progress,
         };
-        self.format.decode(
+        self.decode(
             entry,
             &mut self.format.state(policy),
             &mut reader,
@@ -660,7 +920,6 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
             session: self,
             reader: self.stream_reader(limits, cancel),
             state: self.format.state(policy),
-            policy,
             limits: limits.clone(),
             cancel: cancel.clone(),
             deadline: limits.deadline(started),
@@ -676,7 +935,6 @@ struct Members<'a, F: MemberFormat> {
     session: &'a MemberSession<F>,
     reader: BudgetReader,
     state: F::State,
-    policy: &'a FilenamePolicy,
     limits: StreamLimits,
     cancel: CancellationToken,
     deadline: Option<Instant>,
@@ -756,7 +1014,7 @@ impl<F: MemberFormat> Members<'_, F> {
             (self.limits.max_entry_bytes, ENTRY_BYTES)
         };
         let mut written = 0;
-        let result = self.session.format.decode(
+        let result = self.session.decode(
             id,
             &mut self.state,
             &mut self.reader,
@@ -800,8 +1058,12 @@ impl<F: MemberFormat> EntryStream for Members<'_, F> {
             self.check()?;
             self.session.source.check_unchanged()?;
             let mut total = self.totals.bytes_written;
+            let locked = self.session.keys.given().is_none();
             for (count, id) in (self.totals.entries..).zip(entries) {
                 total = self.allow(self.session.costs(id)?, count, total)?;
+                if locked && self.session.format.protection(id) == Protection::Encrypted {
+                    return Err(ArchiveError::PasswordRequired { entry_id: Some(id) });
+                }
             }
             Ok(())
         })();
@@ -823,7 +1085,11 @@ impl<F: MemberFormat> EntryStream for Members<'_, F> {
             self.failure = Some(error.clone());
             self.entry_error = matches!(
                 error,
-                ArchiveError::InvalidArchive(_) | ArchiveError::Unsupported(_)
+                ArchiveError::InvalidArchive(_)
+                    | ArchiveError::Unsupported(_)
+                    | ArchiveError::DamagedOrEncrypted { .. }
+                    | ArchiveError::PasswordRequired { .. }
+                    | ArchiveError::WrongPassword { .. }
             );
         }
         result
@@ -833,8 +1099,6 @@ impl<F: MemberFormat> EntryStream for Members<'_, F> {
         if !std::mem::take(&mut self.entry_error) {
             return false;
         }
-        // What the failed decoder kept is of no use to the next file.
-        self.state = self.session.format.state(self.policy);
         self.failure = None;
         true
     }

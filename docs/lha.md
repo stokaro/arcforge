@@ -33,9 +33,11 @@ names the method. The other files stay usable. The same is true for a method
 that ArcForge does not know.
 
 **LHARK** has its own method and calls it `-lh7-`, the name of another method
-of LHA. Nothing in the header tells them apart for sure. ArcForge decodes the
-file as one, and when the CRC-16 does not match, as the other. Info shows
-`-lh7- (LHARK)` for such an archive.
+of LHA. Nothing in the header tells them apart for sure. The list takes a file
+for one of LHARK when the header has level 1 and a space for the system, as
+LHARK writes it, and Info shows `-lh7- (LHARK)` then. When the file is read,
+its data decides: ArcForge decodes the start in both ways, and all of it when
+both work, and compares the CRC-16.
 
 ## What is listed
 
@@ -83,16 +85,45 @@ shows the CRC-16 under **Packed as** and not as the checksum of a fork.
 - A path that starts with a separator loses it, with a warning. LHMelt and
   Tascal LHa write such paths.
 
+## Self-extracting archives
+
+A program with an LHA archive after it opens as the archive. Nothing in the
+program is run. ArcForge reads the programs of DOS, Windows, CP/M, the Amiga,
+the Atari ST and the X68000. Info shows **Self-extracting** and **Archive
+starts at**. How the archive is found is in
+[archives after a program](zip-browser.md#archives-after-a-program).
+
+The 15 self-extracting files among lhasa's tests open, and so do those of LHA
+2.13, LArc 3.33 and ZOO 2.10. lhasa 0.4.0 unpacks the same files, except for
+two that Explzh wrote and that it cannot open. The file in those two has the
+SHA-256 that it has in the others. The programs have no clear license, so they
+are not in the repository, and the tests put the archives of the fixtures
+after programs that are built there.
+
 ## Damage
 
-- Opening an archive decodes every file and checks its length and its CRC-16.
-  An archive with a damaged file does not open.
-- **Test** decodes the chosen files again.
+- Opening an archive reads the headers only, so a large one opens fast
+  ([#1061](https://github.com/stokaro/arcforge/issues/1061)). The checksums
+  that the headers have are compared. Of a file that MacLHA may have packed,
+  the first 128 bytes are decoded, which tell whether it has two forks.
+- A file is decoded when it is read, tested or extracted, and its length and
+  its CRC-16 are compared then. A damaged file does not stop the others: an
+  extraction [leaves it out](zip-browser.md#damaged-files).
+- A header that is damaged, or data that goes on past the end of the archive,
+  ends the list there. A warning gives the place and the reason. What comes
+  before it can be read. The archive does not open when its first header is
+  damaged.
+- A zero byte in place of a header ends an archive. When whole headers follow it,
+  within 1 MiB, a warning gives the place of the first one, and the archive counts
+  as not read to its end ([#1071](https://github.com/stokaro/arcforge/issues/1071)).
+  Padding of `00` or `1A` bytes after the last file is no damage.
+- An entry whose header contradicts itself is listed as damaged, such as a
+  folder with data, or a link without a target. A link that is packed as a file
+  is shown as that file, with a warning.
 - A file that is not read is listed without a check, and **Test** says so.
 
 ## Limits
 
-- Self-extracting programs are not opened.
 - ArcForge does not create LHA archives.
 - Reading a file takes as much memory as the window of its method, at most
   512 KiB for `-lhx-`, and less than 100 KiB more.

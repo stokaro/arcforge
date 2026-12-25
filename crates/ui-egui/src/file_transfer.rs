@@ -312,7 +312,11 @@ impl ArchiveWorkspace {
         }
         let snapshot = &document.snapshot;
         let private_names = snapshot.names_encrypted() || snapshot.inside_encrypted_layer();
-        let sensitive = snapshot.password_status() != PasswordStatus::NotNeeded || private_names;
+        let encrypted = !matches!(
+            snapshot.password_status(),
+            PasswordStatus::NotNeeded | PasswordStatus::Unmarked
+        );
+        let sensitive = encrypted || private_names;
         self.transfers.next += 1;
         let id = self.transfers.next;
         let stop = Arc::new(AtomicBool::new(false));

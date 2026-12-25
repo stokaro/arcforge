@@ -47,6 +47,15 @@ impl DiskNames {
         self.made.extend(key_of(file));
     }
 
+    /// The extraction removes the open file `file`, which it made.
+    pub(super) fn forget_file(&mut self, file: &File) {
+        if !self.made.is_empty()
+            && let Some(key) = key_of(file)
+        {
+            self.made.remove(&key);
+        }
+    }
+
     /// The extraction made the item `name` in `directory`.
     pub(super) fn made_at(&mut self, directory: &Dir, name: &str) {
         self.made.extend(key_at(directory, name));

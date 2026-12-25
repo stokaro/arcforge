@@ -1002,6 +1002,64 @@ fn formats_come_from_the_support_records_and_the_default_application_from_the_sy
     }
 }
 
+/// APK, XAPK, APKS and APKM files open as the ZIP in them (#1053).
+#[test]
+fn android_packages_have_a_row_and_can_always_open_with_arcforge() {
+    let context = egui::Context::default();
+    let mut workspace = hosted(FormHost::Modeless);
+    let changed = Arc::new(Mutex::new(Vec::new()));
+    workspace.set_applications(Arc::new(FakeApplications {
+        changed: changed.clone(),
+        refused: &[],
+    }));
+    workspace.open_settings(Some(crate::SettingsPage::Formats));
+    let formats = settled_formats(&mut workspace, &context);
+    let rows = &table(&formats).rows;
+    let position = rows
+        .iter()
+        .position(|row| row.cells[0] == "Android package")
+        .expect("its row");
+    assert_eq!(rows[position - 1].cells[0], "ZIP");
+    let packages = &rows[position];
+    assert_eq!(packages.cells[1], ".apk, .xapk, .apks, .apkm");
+    assert!(
+        packages.cells[2].starts_with("Extract, edit"),
+        "{}",
+        packages.cells[2]
+    );
+    let select = FormEvent::Select {
+        row: formats.key,
+        item: Some(packages.key),
+    };
+    workspace.apply_form_event(SETTINGS, select, &context);
+    let formats = settled_formats(&mut workspace, &context);
+    let detail = &table(&formats).selection().unwrap().detail;
+    assert!(
+        detail.contains("does not install packages or check their signatures"),
+        "{detail}"
+    );
+    press_button(
+        &mut workspace,
+        SETTINGS,
+        &formats,
+        "Always Open with ArcForge",
+        &context,
+    );
+    let formats = settled_formats(&mut workspace, &context);
+    assert_eq!(
+        *changed.lock().unwrap(),
+        [
+            "archive.apk",
+            "archive.xapk",
+            "archive.apks",
+            "archive.apkm"
+        ]
+    );
+    let formats = table(&formats);
+    assert_eq!(formats.selection().unwrap().cells[3], "ArcForge");
+    assert!(!formats.buttons[0].enabled);
+}
+
 /// The names of the formats on screen, in their order.
 fn names(row: &Row) -> Vec<String> {
     let table = table(row);

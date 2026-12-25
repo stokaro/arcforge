@@ -31,7 +31,7 @@ use super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchivePassword,
     CancellationToken, EntryChecksum, EntryId, FilenamePolicy, FormatCapabilities, FormatDetail,
     MetadataOperation, MetadataPolicy, NameProvenance, NameResolution, OpenPhase, OpenProgress,
-    OpenProgressSink, ProviderDescriptor, ProviderMetadataProperties,
+    OpenProgressSink, ProviderDescriptor, ProviderMetadataProperties, refused_by_decoder,
 };
 
 mod godot;
@@ -143,6 +143,10 @@ trait Kind: fmt::Debug + Send + Sync + Sized + 'static {
     fn checks(&self) -> Vec<String>;
     /// What the source holds besides the files, as a clause.
     fn unlisted(&self) -> Option<String> {
+        None
+    }
+    /// What is wrong with the archive besides its files, as a clause.
+    fn damage(&self) -> Option<String> {
         None
     }
 }
@@ -283,12 +287,12 @@ impl<'a> Checked<'a> {
 }
 
 fn damaged(name: &str, error: io::Error) -> ArchiveError {
-    match error.kind() {
-        io::ErrorKind::InvalidInput | io::ErrorKind::InvalidData => {
-            invalid(name, "the compressed data of a file is damaged")
-        }
-        io::ErrorKind::UnexpectedEof => invalid(name, "the data of a file is cut short"),
-        _ => error.into(),
+    if error.kind() == io::ErrorKind::UnexpectedEof {
+        invalid(name, "the data of a file is cut short")
+    } else if refused_by_decoder(&error) {
+        invalid(name, "the compressed data of a file is damaged")
+    } else {
+        error.into()
     }
 }
 
@@ -397,6 +401,10 @@ impl<K: Kind> MemberFormat for Archive<K> {
     fn unlisted(&self) -> Option<String> {
         self.kind.unlisted()
     }
+
+    fn damage(&self) -> Option<String> {
+        self.kind.damage()
+    }
 }
 
 /// Replace what `change` finds in a name that could be read as text.
@@ -489,11 +497,7 @@ impl Opening<'_> {
                 warnings: archive.warnings.clone(),
             },
             disabled: Vec::new(),
-            session: Arc::new(MemberSession {
-                source: self.source,
-                format: archive,
-                opened_read,
-            }),
+            session: Arc::new(MemberSession::new(self.source, archive, opened_read)),
         })
     }
 }
@@ -794,6 +798,7 @@ impl ArchiveProvider for EngineProvider {
         policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
+        _password: Option<&ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
         let opening = Opening {

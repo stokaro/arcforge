@@ -354,6 +354,37 @@ fn extraction_into_an_existing_folder_follows_the_conflict_choice() {
     assert_eq!(fs::read(output.join("input/readme.txt")).unwrap(), b"mine");
 }
 
+/// The files before the cut are extracted, and the summary says that the
+/// archive can have more.
+#[test]
+fn an_archive_that_ends_too_early_is_extracted_and_said_to_be_damaged() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = sample(directory.path(), Format::Tar);
+    let extract = |name: &str| {
+        Archive::open(&path, &OpenOptions::default(), &Job::new())
+            .unwrap()
+            .extract(
+                directory.path().join(name),
+                &ExtractOptions::default(),
+                &Job::new(),
+            )
+            .unwrap()
+    };
+    assert_eq!(extract("whole").archive_damage, None);
+
+    let mut bytes = fs::read(&path).unwrap();
+    let last = b"hello from";
+    let at = bytes.windows(last.len()).position(|part| part == last);
+    bytes.truncate(at.unwrap() + last.len());
+    fs::write(&path, bytes).unwrap();
+    let summary = extract("cut");
+    assert_eq!((summary.files_written, summary.unread), (1, 0));
+    assert!(!summary.verified);
+    let damage = summary.archive_damage.unwrap();
+    assert!(damage.starts_with("The archive is damaged at byte "));
+    assert_eq!(summary.warnings, [damage]);
+}
+
 #[test]
 fn a_name_the_folder_cannot_use_is_changed_unless_names_are_strict() {
     let directory = tempfile::tempdir().unwrap();

@@ -7,8 +7,8 @@ use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use md5::{Digest, Md5};
 
 use super::{CHUNK, Decoded};
-use crate::archive::ArchiveError;
 use crate::archive::provider::BudgetReader;
+use crate::archive::{ArchiveError, refused_by_decoder};
 
 /// What a reader reads, for its messages: the name of the format, and what
 /// a file of it is, as "Wise" and "installer".
@@ -222,12 +222,13 @@ impl<'a> Checked<'a> {
 
     /// Decoders report data that is not valid in several ways.
     pub fn damaged(&self, error: io::Error) -> ArchiveError {
-        match error.kind() {
-            io::ErrorKind::InvalidInput | io::ErrorKind::InvalidData => self
-                .subject
-                .invalid("the compressed data of a file is damaged"),
-            io::ErrorKind::UnexpectedEof => self.subject.invalid("the data of a file is cut short"),
-            _ => error.into(),
+        if error.kind() == io::ErrorKind::UnexpectedEof {
+            self.subject.invalid("the data of a file is cut short")
+        } else if refused_by_decoder(&error) {
+            self.subject
+                .invalid("the compressed data of a file is damaged")
+        } else {
+            error.into()
         }
     }
 

@@ -412,6 +412,8 @@ impl Session {
         );
         let failure = match outcome {
             Err(error) => Some(error),
+            // The copy is one file. If it is damaged, there is none.
+            Ok(report) if report.damage.is_some() => report.damage.map(|error| *error),
             Ok(report) => match report.status {
                 ExtractionStatus::Completed => {
                     let relative = Path::new(PAYLOAD_DIR).join(&archive_path);

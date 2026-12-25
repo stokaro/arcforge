@@ -18,7 +18,7 @@ const TAIL: u64 = 22 + u16::MAX as u64;
 /// What ArcForge opens, for a file it does not: a family for every format
 /// record that offers to list.
 const OPENED: &str = if EVERY_FORMAT {
-    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA and LZH archives, StuffIt archives, ARJ archives, CHM help files, InstallShield cabinets, InstallShield 3 archives, OLE compound files, MSI and MSM databases, NSIS, Inno Setup, InstallShield, install4j, Wise and CreateInstall installers, PE resources, object files, Intel HEX records, UEFI firmware files, Quake PAK and WAD files, Valve VPK, FreeSpace VP, Homeworld BIG, Relic SGA and Zanzarah PAK archives, Egosoft X catalogs and packed files, maps of Quake and Source games, MPQ archives, Unity bundles, Godot PCK files, Ren'Py archives, RPG Maker archives, ASAR archives of Electron apps, files attached to PDF documents, disk images, Windows images (WIM and ESD), saved mail and mailboxes, Outlook PST and OST files, classic Mac files (BinHex, MacBinary and AppleSingle), DEB, RPM and macOS installer packages, and single compressed files."
+    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA and LZH archives, StuffIt archives, ARJ, ARC and ACE archives, CHM help files, InstallShield cabinets, InstallShield 3 archives, OLE compound files, MSI and MSM databases, NSIS, Inno Setup, InstallShield, install4j, Wise and CreateInstall installers, PE resources, object files, Intel HEX records, UEFI firmware files, Quake PAK and WAD files, Valve VPK, FreeSpace VP, Homeworld BIG, Relic SGA and Zanzarah PAK archives, Egosoft X catalogs and packed files, maps of Quake and Source games, MPQ archives, Unity bundles, Godot PCK files, Ren'Py archives, RPG Maker archives, ASAR archives of Electron apps, files attached to PDF documents, disk images, Windows images (WIM and ESD), saved mail and mailboxes, Outlook PST and OST files, classic Mac files (BinHex, MacBinary and AppleSingle), DEB, RPM and macOS installer packages, and single compressed files."
 } else {
     "ArcForge Unpacker Free opens ZIP archives and TAR archives compressed with gzip (.tar.gz and .tgz)."
 };
@@ -185,9 +185,6 @@ impl OpenFailure {
                 layout: UnsupportedLayout::EncryptedZip,
             } => format!("“{name}” is encrypted."),
             Self::UnsupportedLayout {
-                layout: UnsupportedLayout::ArjVolume,
-            } => format!("“{name}” is one volume of an ARJ archive in several files."),
-            Self::UnsupportedLayout {
                 layout: UnsupportedLayout::InstallShieldVolume,
             } => format!("“{name}” is one volume of an InstallShield 3 archive in several files."),
             Self::Damaged { .. } | Self::BrokenArchive { .. } => {
@@ -259,9 +256,6 @@ impl OpenFailure {
             Self::UnsupportedLayout {
                 layout: UnsupportedLayout::EncryptedZip,
             } => "ArcForge Unpacker Free opens archives without a password only. Another application can ask for the password and open this one. The file was not changed.".into(),
-            Self::UnsupportedLayout {
-                layout: UnsupportedLayout::ArjVolume,
-            } => "The volumes, name.arj, name.a01, name.a02 and so on, hold one archive together, and a file can start in one and go on in the next. ArcForge does not join them yet, and does not list one alone as if it were the whole archive. The file was not changed.".into(),
             Self::UnsupportedLayout {
                 layout: UnsupportedLayout::InstallShieldVolume,
             } => "The volumes were written for one disk each and hold one archive together, and a file can start in one and go on in the next. ArcForge does not join them yet, and does not list one alone as if it were the whole archive. The file was not changed.".into(),
@@ -404,6 +398,7 @@ impl OpenFailure {
                 "Microsoft Cabinet" => Some("archive.cab"),
                 "Windows Imaging" => Some("archive.wim"),
                 "ARJ" => Some("archive.arj"),
+                "ACE" => Some("archive.ace"),
                 "lzip" => Some("archive.lz"),
                 "tar" => Some("archive.tar"),
                 "LHA" => Some("archive.lzh"),
@@ -604,6 +599,7 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "Apple Archive" => "aar",
         "CPIO" => "cpio",
         "ARJ" => "arj",
+        "ACE" => "ace",
         "CHM" => "chm",
         "LHA" => "lha",
         "lzip" => "lzip",
@@ -893,6 +889,7 @@ fn recognize(head: &[u8]) -> Content {
         (b"070702", "CPIO"),
         (b"070707", "CPIO"),
         (b"\x60\xea", "ARJ"),
+        (b"ArC\x01", "FreeArc"),
         (b"StuffIt!", "StuffIt X"),
         (b"StuffIt?", "StuffIt X"),
         (b"ITSF", "CHM"),
@@ -913,6 +910,9 @@ fn recognize(head: &[u8]) -> Content {
     }
     if at(0x8001, b"CD001") {
         return Content::Archive("ISO disk image");
+    }
+    if at(7, b"**ACE**") {
+        return Content::Archive("ACE");
     }
     if lha_member(head) {
         return Content::Archive("LHA");
@@ -1109,6 +1109,13 @@ mod tests {
                 problem: "its ARJ header is not valid".into()
             }
         );
+        assert_eq!(
+            failure(b"\x26\x8f\x1b\0\0\0\x81**ACE**rest", unrecognized()),
+            OpenFailure::BrokenArchive {
+                format: "ACE",
+                problem: "its ACE header is not valid".into()
+            }
+        );
         // An InstallShield cabinet is named, and is no Microsoft cabinet.
         assert_eq!(
             failure(b"ISc(\x04\x02\0\x01rest", unrecognized()),
@@ -1122,6 +1129,11 @@ mod tests {
             OpenFailure::UnsupportedFormat {
                 format: "StuffIt X"
             }
+        );
+        // It has the extension of ARC, which ArcForge opens.
+        assert_eq!(
+            failure(b"ArC\x01rest", unrecognized()),
+            OpenFailure::UnsupportedFormat { format: "FreeArc" }
         );
         let planned = OpenFailure::UnsupportedFormat {
             format: "StuffIt X",
@@ -1296,7 +1308,9 @@ mod tests {
                 "binhex" | "macbinary" | "applesingle" | "appledouble" => "classic Mac files",
                 "lha" => "LHA and LZH archives",
                 "stuffit" => "StuffIt archives",
-                "arj" => "ARJ archives",
+                "arj" => "ARJ",
+                "arc" => "ARC",
+                "ace" => "ACE archives",
                 "chm" => "CHM help files",
                 "installshield-cab" => "InstallShield cabinets",
                 "installshield-z" => "InstallShield 3 archives",

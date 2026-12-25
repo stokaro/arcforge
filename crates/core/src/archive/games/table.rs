@@ -584,11 +584,11 @@ impl Opening<'_> {
                 warnings,
             },
             disabled: Vec::new(),
-            session: Arc::new(MemberSession {
+            session: Arc::new(MemberSession::new(
                 source,
-                opened_read: self.meter.total() - self.before,
-                format: table,
-            }),
+                table,
+                self.meter.total() - self.before,
+            )),
         })
     }
 }

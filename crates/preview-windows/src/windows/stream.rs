@@ -150,11 +150,8 @@ fn read(
         }
     };
     let (name, length) = stream_facts(&stream);
-    // Only ZIP is read in place; the core copies other formats first.
     source.length = length;
-    source.in_place = name
-        .rsplit_once('.')
-        .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("zip"));
+    source.in_place = Source::read_in_place(&name);
     let path = Path::new(&name);
     if path.extension().is_some()
         && let Some(outcome) = excluded_native_preview(path, ticket, &not_archives())

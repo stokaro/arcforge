@@ -837,7 +837,7 @@ fn replace_keeps_the_old_file_until_the_new_copy_is_complete() {
 }
 
 #[test]
-fn a_failed_replacement_leaves_the_old_file_and_no_partial_copy() {
+fn a_damaged_replacement_leaves_the_old_file_and_no_partial_copy() {
     let fixture = Fixture::new(&[
         Entry::file("good.txt", b"good"),
         Entry {
@@ -849,15 +849,10 @@ fn a_failed_replacement_leaves_the_old_file_and_no_partial_copy() {
     let report = fixture
         .extract_with(&options(ConflictChoice::Replace, ConflictChoice::Merge))
         .unwrap();
-    assert_eq!(report.status, ExtractionStatus::Failed);
-    assert!(matches!(
-        report.error,
-        Some(ArchiveError::InvalidArchive(_))
-    ));
-    let incomplete = report.incomplete.expect("the entry being replaced");
-    assert!(incomplete.replacing);
-    assert_eq!(incomplete.path, "a.txt");
-    assert!(report.replaced.is_empty());
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    assert_eq!(report.unread(), 1);
+    assert_eq!(report.skipped[0].path, "a.txt");
+    assert!(report.incomplete.is_none() && report.replaced.is_empty());
     assert_eq!(fs::read(existing).unwrap(), b"old");
     assert_eq!(
         fs::read(fixture.output().join("good.txt")).unwrap(),

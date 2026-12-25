@@ -124,8 +124,9 @@ fn an_archive_that_ends_early_keeps_what_is_whole() {
     // In the data of the last file.
     let (_folder, snapshot) = opened(&whole[..whole.len() - 1]);
     assert_eq!(names(&snapshot), ["a.txt", "b.txt"]);
-    assert!(snapshot.warnings[0].contains("ends inside its last file"));
+    assert!(snapshot.warnings[0].contains("ends inside its last entry"));
     let report = test(&snapshot);
+    assert!(report.archive_damage.is_some(), "{report:?}");
     assert!(matches!(
         verdict(&report, &snapshot, "b.txt"),
         EntryVerdict::Damaged { .. }

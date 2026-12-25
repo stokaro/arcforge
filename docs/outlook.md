@@ -140,7 +140,8 @@ match any more. What else a message lacks is named in the report of `afc` and in
 link, is also named in the file itself, in the attachment
 `Not in this file.txt`. If something could not be read because the store is
 damaged, such as an attachment, the subject or a sender, the app shows an alert,
-and `afc` ends with exit code 11.
+and `afc` ends with exit code 11. A message of which nothing can be read gets no
+file. The alert and the report name it, and the other messages are exported.
 
 The messages of a mailbox or of a base of The Bat! need no export. Each one is
 listed as the file that was received: extract it.
@@ -199,7 +200,8 @@ whole message, so a test cannot say that nothing is missing.
   with the reason. The others can be read. `afc extract` then ends with exit
   code 11.
 - A damaged detail of a message, such as its subject, its sender or its time, is
-  named in a warning on the message. The rest of the message can be read.
+  named in a warning on the message. The rest of the message can be read. Test
+  reports the store as damaged, and `afc extract` ends with exit code 11.
 - A folder in itself, a message attached to itself and an index that leads back
   to itself are named and end there. A list that has one block twice, or more
   records than its bytes have room for, is refused.

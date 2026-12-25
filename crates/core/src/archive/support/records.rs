@@ -5,9 +5,11 @@
 
 use super::{
     CodecRecord, Dependency, Distribution, Evidence, FeatureRecord, FormatRecord, OperationRecord,
-    PreviewHostRecord, PreviewHostSource, ProviderRecord, ProviderRoute, SupportFeature as F,
-    SupportOperation as O, SupportStatus as S,
+    PreviewHostRecord, PreviewHostSource, ProviderRecord, ProviderRoute, SharedExtensions,
+    SupportFeature as F, SupportOperation as O, SupportStatus as S, ZIP_PACKAGES, owned,
 };
+use crate::archive::ace::PROVIDER as ACE_PROVIDER;
+use crate::archive::arc::PROVIDER as ARC_PROVIDER;
 use crate::archive::arj::PROVIDER as ARJ_PROVIDER;
 use crate::archive::asar::PROVIDER as ASAR_PROVIDER;
 use crate::archive::cab::CAB_PROVIDER;
@@ -413,15 +415,7 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         dependencies: &[Dependency {
             name: "delharc",
             version: "0.8.0",
-            features: &[
-                "std",
-                "no-unsafe-assertions",
-                "lh1",
-                "lhx",
-                "lz",
-                "pm",
-                "extend",
-            ],
+            features: DELHARC_FEATURES,
         }],
         targets: SIX_TARGETS,
         entry_point: "registered: LHA, LArc and PMarc member headers at the start of the supplied file or archive entry",
@@ -527,6 +521,42 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         targets: SIX_TARGETS,
         entry_point: "registered: the signature of an Outlook file at the start of the supplied file or archive entry",
     },
+    ProviderRecord {
+        id: ARC_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: &[Dependency {
+            name: "delharc",
+            version: "0.8.0",
+            features: DELHARC_FEATURES,
+        }],
+        targets: SIX_TARGETS,
+        entry_point: "registered: an ARC header at the start of the supplied file or archive entry, and the start of another one where its file ends; or the first header alone in a file named .arc, .ark or .pak",
+    },
+    ProviderRecord {
+        id: ACE_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: &[Dependency {
+            name: "crc32fast",
+            version: "1.5.6",
+            features: &[],
+        }],
+        targets: SIX_TARGETS,
+        entry_point: "registered: an ACE main header at the start of the supplied file or archive entry, or after the program of a self-extracting archive",
+    },
+];
+
+const DELHARC_FEATURES: &[&str] = &[
+    "std",
+    "no-unsafe-assertions",
+    "lh1",
+    "lhx",
+    "lz",
+    "pm",
+    "extend",
 ];
 
 /// The parsers are ArcForge's own (docs/packages.md). These read the XML of
@@ -757,7 +787,7 @@ const ENGINE_DEPENDENCIES: &[Dependency] = &[
 const ASAR_DEPENDENCIES: &[Dependency] = &[
     Dependency {
         name: "serde_json",
-        version: "1.0.154",
+        version: "1.0.157",
         features: &["default"],
     },
     Dependency {
@@ -2523,9 +2553,9 @@ const CHM_FEATURES: &[FeatureRecord] = &[
 const ARJ_FEATURES: &[FeatureRecord] = &[
     feature(
         F::ContentEncryption,
-        S::Unsupported,
+        S::Partial,
         &[],
-        "A garbled (encrypted) file is listed and refused by name. The other files of the archive are read.",
+        "A garbled (encrypted) file is read with the password given once for the session. ARJ has no value to check a password with, so a wrong one shows as a file that does not match its CRC-32. A file encrypted with GOST is named and not read.",
     ),
     feature(
         F::HeaderEncryption,
@@ -2541,9 +2571,9 @@ const ARJ_FEATURES: &[FeatureRecord] = &[
     ),
     feature(
         F::Volumes,
-        S::Unsupported,
+        S::Partial,
         &[],
-        "An archive in volumes (.arj, .a01) is refused by name, from any of its files.",
+        "Sets named .arj, .a01 to .a99, then .100, opened from any volume. A split file is joined, and each part is compared with its CRC-32. A volume that is missing or of another set is named, and the files that do not need it are read. Volumes are not written.",
     ),
     feature(
         F::Comments,
@@ -2556,6 +2586,84 @@ const ARJ_FEATURES: &[FeatureRecord] = &[
         S::Partial,
         &[],
         "Modification times and safe permissions from Unix programs can be restored, as for TAR. DOS times have no time zone and are shown. DOS attributes are shown.",
+    ),
+];
+
+const ACE_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Partial,
+        &[],
+        "A file with a password is read with the one given once for the session. ACE has no value to check a password with, so a wrong one shows as a file that does not match its CRC-32.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "ACE headers are never encrypted.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Partial,
+        &[],
+        "Read. When a file in front is damaged, the later ones are still tried, and the CRC-32 of each says whether it is right.",
+    ),
+    feature(
+        F::Volumes,
+        S::Partial,
+        &[],
+        "Sets named .ace, .c00 to .c99, then .100, opened from any volume. A volume that is missing or of another set is named, and the files that do not need it are read. Volumes are not written.",
+    ),
+    feature(
+        F::Comments,
+        S::Unsupported,
+        &[],
+        "The comments of the archive and of its files are shown, as text when they are ASCII or UTF-8 and as bytes otherwise. They cannot be edited.",
+    ),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Extraction keeps the paths and the data. Times have no time zone and are shown. DOS attributes are shown.",
+    ),
+];
+
+const ARC_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Partial,
+        &[],
+        "The archive does not say which files have a password. A file that does not match its CRC-16 is reported as damaged or with a password, and the password can be given then or when the archive opens.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "ARC headers are never encrypted.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each file is compressed on its own.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "An ARC archive is one file.",
+    ),
+    feature(
+        F::Comments,
+        S::Unsupported,
+        &[],
+        "The comments that PKPAK and PAK add are shown, as text when they are ASCII or UTF-8 and as bytes otherwise. They cannot be edited.",
+    ),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Extraction keeps the paths and the data. DOS times have no time zone and are shown. The format has no attributes.",
     ),
 ];
 
@@ -3107,9 +3215,11 @@ pub const RECORDS: &[FormatRecord] = &[
         matrix_row: MATRIX_ROWS[0],
         further_matrix_rows: &[MATRIX_ROWS[1], MATRIX_ROWS[2]],
         // Packages that are ZIP files. They open by their content with this
-        // provider; no extension of theirs is claimed.
+        // provider; no extension of theirs is claimed. See `PACKAGES` and
+        // `SHARED_EXTENSIONS`.
         aliases: &[
-            "z01", "jar", "war", "ear", "epub", "apk", "docx", "xlsx", "pptx", "cbz",
+            "z01", "jar", "war", "ear", "epub", "apk", "aab", "xapk", "apks", "apkm", "ipa",
+            "docx", "xlsx", "pptx", "cbz",
         ],
         extensions: &["zip"],
         provider: Some("zip-rs"),
@@ -4051,7 +4161,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Detect,
                 S::Partial,
                 LHA_PROVIDER,
-                "Member headers of LHA, LArc and PMarc at the start of the file, levels 0 through 3. PMarc and unknown methods need a matching header checksum. Self-extracting programs are not recognized.",
+                "Member headers of LHA, LArc and PMarc at the start of the file, levels 0 through 3. PMarc and unknown methods need a matching header checksum. A self-extracting program opens like the archive in it.",
             ),
             offered(
                 O::List,
@@ -4095,7 +4205,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Repair,
                 S::Unsupported,
                 &[],
-                "A damaged LHA archive does not open.",
+                "Damaged files are not repaired. The others can be read.",
             ),
         ],
         features: LHA_FEATURES,
@@ -4128,7 +4238,7 @@ pub const RECORDS: &[FormatRecord] = &[
             package_codec("pm2", "PMarc 2, with an 8 KiB window, decoded by delharc."),
         ],
         pending: &[],
-        boundary: "Archives of LHA, LArc, PMarc, LHARK and MacLHA. Methods `-lh2-`, `-lh3-` and unknown ones are named and not read. Self-extracting programs are not read. See [LHA archives](lha.md).",
+        boundary: "Archives of LHA, LArc, PMarc, LHARK and MacLHA. Methods `-lh2-`, `-lh3-` and unknown ones are named and not read. See [LHA archives](lha.md).",
     },
     FormatRecord {
         id: "arj",
@@ -4143,7 +4253,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Detect,
                 S::Partial,
                 ARJ_PROVIDER,
-                "A main header at the start of the file whose size and CRC-32 are right. Self-extracting programs are not recognized.",
+                "A main header whose size and CRC-32 are right, at the start of the file or after the program of a self-extracting archive.",
             ),
             offered(
                 O::List,
@@ -4155,7 +4265,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Metadata,
                 S::Partial,
                 ARJ_PROVIDER,
-                "Sizes, methods, CRC-32, times, DOS attributes or Unix permissions, the host system, the version of ARJ and the comments. Extended headers are counted and not read.",
+                "Sizes, methods, CRC-32, times, DOS attributes or Unix permissions, the host system, the version of ARJ, the volumes and the comments. Extended headers are counted and not read.",
             ),
             offered(
                 O::ReadStream,
@@ -4189,7 +4299,7 @@ pub const RECORDS: &[FormatRecord] = &[
             package_codec("arj4", "Method 4, without Huffman codes."),
         ],
         pending: &[],
-        boundary: "Archives in one file. Encrypted files, volumes, chapters and self-extracting programs are listed as open work in the [research](research/legacy-archives.md). See [ARJ archives](arj.md).",
+        boundary: "Archives in one file, in volumes or after a program. Files encrypted with GOST and chapters are listed as open work in the [research](research/legacy-archives.md). See [ARJ archives](arj.md).",
     },
     FormatRecord {
         id: "chm",
@@ -6778,7 +6888,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Detect,
                 S::Partial,
                 STUFFIT_PROVIDER,
-                "Both signatures of StuffIt 1.5 to 4.5, or the text at the start of StuffIt 5 to 7. Self-extracting programs are not recognized.",
+                "Both signatures of StuffIt 1.5 to 4.5, or the text at the start of StuffIt 5 to 7. A self-extracting `.sea` file starts with them too. A program for Windows is not searched.",
             ),
             offered(
                 O::List,
@@ -6875,7 +6985,7 @@ pub const RECORDS: &[FormatRecord] = &[
             package_codec("Arsenic", "Method 15, in blocks of up to 16 MiB."),
         ],
         pending: &[],
-        boundary: "StuffIt 1.5 to 4.5 and StuffIt 5 to 7, on their own, in an envelope such as BinHex, or in another archive. Methods 5, 6 and 8, passwords, segments and self-extracting programs are not read. See [StuffIt archives](stuffit.md).",
+        boundary: "StuffIt 1.5 to 4.5 and StuffIt 5 to 7, on their own, in an envelope such as BinHex, or in another archive. Methods 5, 6 and 8, passwords, segments and self-extracting programs for Windows are not read. See [StuffIt archives](stuffit.md).",
     },
     pending(
         "stuffit-x",
@@ -6885,22 +6995,137 @@ pub const RECORDS: &[FormatRecord] = &[
         &[6],
         "No open program that was tried reads the archives made on a Mac. See [old archives and classic Mac files](research/legacy-archives.md).",
     ),
-    pending(
-        "ace",
-        "ACE",
-        44,
-        &[],
-        &[6],
-        "Read for comparison, with a crate that stays out of the product. Volumes, passwords and self-extracting files are separate work. See [old archives and classic Mac files](research/legacy-archives.md).",
-    ),
-    pending(
-        "arc",
-        "Classic ARC",
-        44,
-        &[],
-        &[6],
-        "Not FreeArc, which also uses .arc. Methods 2, 3, 4, 8 and 9 were read for comparison, with a crate that stays out of the product. See [old archives and classic Mac files](research/legacy-archives.md).",
-    ),
+    FormatRecord {
+        id: "ace",
+        label: "ACE",
+        matrix_row: MATRIX_ROWS[44],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &[],
+        provider: Some(ACE_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                ACE_PROVIDER,
+                "A main header with its signature and a CRC that is right, at the start of the file or after the program of a self-extracting archive.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                ACE_PROVIDER,
+                "Files and folders from their headers, each compared with its CRC. Names have no recorded encoding, so the user can choose one. A list that ends at damage says so.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                ACE_PROVIDER,
+                "Sizes, methods, CRC-32, times, DOS attributes, the host system, the version of ACE, the volumes and the comments. Windows access rights and recovery records are named and not used.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                ACE_PROVIDER,
+                "Files of ACE 1 and 2, each compared with its size and CRC-32. The dictionary is at most 4 MiB. A file of a solid archive decodes the ones before it.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                ACE_PROVIDER,
+                "Files and folders through the shared placement and collision policy. A name with a drive, a leading separator or `..` is refused.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                ACE_PROVIDER,
+                "Read each selected file and compare its size and CRC-32. An archive cut off or damaged after its last listed file is reported as damaged.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(
+                O::Repair,
+                S::Unsupported,
+                &[],
+                "Recovery records are named and not used.",
+            ),
+        ],
+        features: ACE_FEATURES,
+        codecs: &[
+            package_codec("stored", "Method 0."),
+            package_codec("ace1", "Method 1, matches with Huffman codes."),
+            package_codec(
+                "ace2",
+                "Method 2, which adds blocks for differences, programs, sound and pictures.",
+            ),
+        ],
+        pending: &[],
+        boundary: "Archives of ACE 1 and 2 in one file, in volumes or after a program. ArcForge does not register .ace with the system, as a train simulator uses it for pictures. See [ACE archives](ace.md).",
+    },
+    FormatRecord {
+        id: "arc",
+        label: "ARC",
+        matrix_row: MATRIX_ROWS[44],
+        further_matrix_rows: &[],
+        aliases: &[],
+        extensions: &[],
+        provider: Some(ARC_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                ARC_PROVIDER,
+                "A header at the start of the file, and the start of another one, or the end of the file, where its data ends. In a file named .arc, .ark or .pak the first header is enough. The archive can be after the program of a self-extracting one. FreeArc uses .arc as well and is not taken for ARC.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                ARC_PROVIDER,
+                "Files from their headers, which have no checksum. Names have no recorded encoding, so the user can choose one. The folders of PAK and of ARC 6 are read. A list that ends at damage says so.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                ARC_PROVIDER,
+                "Sizes, methods, CRC-16, times and the comments of PKPAK and PAK. The records that ARC 6 and later add are counted and not read.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                ARC_PROVIDER,
+                "Methods 1 to 9, one file at a time, each compared with its size and CRC-16. Methods 10 and 11 of PAK are named and not read.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                ARC_PROVIDER,
+                "Files and folders through the shared placement and collision policy. A file that is not read is left out and reported.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                ARC_PROVIDER,
+                "Read each selected file and compare its size and CRC-16. An archive cut off or damaged after its last listed file is reported as damaged.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: ARC_FEATURES,
+        codecs: &[
+            package_codec("stored", "Methods 1 and 2."),
+            package_codec("packed", "Method 3, runs of one byte."),
+            package_codec("squeezed", "Method 4, runs and Huffman codes."),
+            package_codec(
+                "crunched",
+                "Methods 5 to 8, LZW; all but method 5 with runs. Methods 5, 6 and 7 were checked with archives that ArcForge's own script made and arc 5.21 read.",
+            ),
+            package_codec("squashed", "Method 9, LZW with codes of up to 13 bits."),
+        ],
+        pending: &[],
+        boundary: "Archives of ARC, PKARC, PKPAK and PAK. Not FreeArc, and not the variants Spark and ArcMac. Methods 10 and 11 are named and not read. ArcForge does not register .arc with the system, as other programs use it too. See [ARC archives](arc.md).",
+    },
     pending(
         "ha",
         "HA",
@@ -7038,25 +7263,43 @@ const fn writes(note: &'static str) -> OperationRecord {
 /// Extensions by format that ArcForge does not register with the system:
 /// Finder, File Explorer and Linux file managers do not offer it for them. Its
 /// own Files list shows such files, and what they hold decides whether they
-/// open. Other programs own most of those of games and of mail programs. An
-/// `.asar` file is a part of an installed app that a change can stop, so a
-/// double-click should not open an editor for it.
-pub(super) const SHARED_EXTENSIONS: &[(&str, &[&str])] = &[
-    ("vpk", &["vpk"]),
-    ("bsp", &["bsp"]),
-    ("freespace-vp", &["vp"]),
-    ("relic-sga", &["sga"]),
-    ("quake-pak", &["wad"]),
-    ("mpq", &["mpq", "w3x", "w3m", "sc2map", "sc2replay"]),
-    ("renpy", &["rpa"]),
-    ("rpg-maker", &["rgssad", "rgss2a", "rgss3a"]),
-    ("godot-pck", &["pck"]),
-    ("unity", &["unity3d", "assetbundle"]),
-    ("asar", &["asar"]),
-    ("pst", &["pst"]),
-    ("ost", &["ost"]),
-    ("tbb", &["tbb"]),
+/// open. Other programs own most of those of comics, of games and of mail
+/// programs. An `.asar` file is a part of an installed app that a change can
+/// stop, so a double-click should not open an editor for it. An OBB file of an
+/// Android game can hold anything, so `.obb` is not here.
+pub(super) const SHARED_EXTENSIONS: &[SharedExtensions] = &[
+    owned("zip", ZIP_PACKAGES),
+    owned("rar", &["cbr"]),
+    owned("7z", &["cb7"]),
+    owned("tar-ustar", &["cbt"]),
+    not_owned("arc", &["arc", "ark"]),
+    not_owned("ace", &["ace"]),
+    not_owned("stuffit", &["sea"]),
+    not_owned("vpk", &["vpk"]),
+    owned("bsp", &["bsp"]),
+    owned("freespace-vp", &["vp"]),
+    owned("relic-sga", &["sga"]),
+    owned("quake-pak", &["wad"]),
+    not_owned("mpq", &["mpq"]),
+    owned("mpq", &["w3x", "w3m", "sc2map", "sc2replay"]),
+    not_owned("renpy", &["rpa"]),
+    not_owned("rpg-maker", &["rgssad", "rgss2a", "rgss3a"]),
+    owned("godot-pck", &["pck"]),
+    owned("unity", &["unity3d", "assetbundle"]),
+    not_owned("asar", &["asar"]),
+    owned("pst", &["pst"]),
+    owned("ost", &["ost"]),
+    owned("tbb", &["tbb"]),
 ];
+
+/// Names of archives that no other program normally opens.
+const fn not_owned(format: &'static str, extensions: &'static [&'static str]) -> SharedExtensions {
+    SharedExtensions {
+        format,
+        extensions,
+        owned: false,
+    }
+}
 
 /// The native preview host adapters of epic #13. What has been checked of
 /// them, and on which systems, is in docs/verification/native-previews.md.

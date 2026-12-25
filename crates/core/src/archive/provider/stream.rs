@@ -8,7 +8,7 @@ use super::super::{
 use super::io::BudgetReader;
 use super::{
     ProviderRecord, SourceState, check_session_handle, entry_kind, open_source_reader,
-    validate_descriptor, validate_local, validate_policy, verify_source,
+    validate_descriptor, validate_local, validate_local_place, validate_policy, verify_source,
 };
 
 mod deflate;
@@ -126,20 +126,14 @@ impl ZipStream<'_> {
             // Extraction reads a selected link's target with `verify_entry`.
             check_streamable(record, true)?;
             source.check_password_given(record, entry_id)?;
-            let local = validate_local(
+            validate_local_place(
                 &mut self.reader,
                 record,
                 source.footer.directory_offset,
                 Some(self.policy.choice_for(entry_id)),
             )?;
-            if record.raw.flags() & 8 != 0 {
-                validate_descriptor(
-                    &mut self.reader,
-                    record,
-                    local.data_end,
-                    source.footer.directory_offset,
-                )?;
-            }
+            // What the local header and the data descriptor say about the
+            // data concerns one entry. Its read checks them, and fails alone.
         }
         check_session_handle(&mut self.reader, source)?;
         self.check()

@@ -347,10 +347,6 @@ pub(super) fn open(
             warnings,
         },
         disabled: Vec::new(),
-        session: Arc::new(MemberSession {
-            source,
-            opened_read,
-            format: setup,
-        }),
+        session: Arc::new(MemberSession::new(source, setup, opened_read)),
     }))
 }

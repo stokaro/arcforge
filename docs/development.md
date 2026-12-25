@@ -221,15 +221,18 @@ has under its version and names the files that differ, or the commit for
 `arcforge-rars`.
 
 For ZIP creation, `arcforge-zip` 9.10.1+arcforge adds `EntryDeflater`,
-`DeflatedEntry` and `ZipWriter::write_deflated`. Publish the fork before
-packaging the new core and CLI for crates.io. The published 9.8.2+arcforge
-lacks these APIs.
+`DeflatedEntry` and `ZipWriter::write_deflated`. 9.8.2+arcforge lacks these
+APIs.
 
 `arcforge-lzma-rust2` 0.27.0+arcforge adds `XzStream::resume`,
 `set_stop_between_blocks` and `between_blocks`, which the core uses to start
 at a later block, and keeps enough history for an LZMA2 chunk when the
-dictionary is smaller than the chunk. The published 0.26.0+arcforge lacks
-these changes.
+dictionary is smaller than the chunk. 0.26.0+arcforge lacks these changes.
+
+All three were published on 2026-12-25, before the 0.2.0 crates. Until a new
+fork version is on crates.io, `cargo xtask crates-io` says that the core and the
+CLI wait for it, so run it again after the forks are published and before the
+first crate of ArcForge.
 
 ### Keeping forks current
 
@@ -263,7 +266,7 @@ commit must not be slower or pack larger than the one before.
 All crates ArcForge publishes carry the workspace version, `0.x` until 1.0,
 except `arcforge-asar`, which has [its own](#a-crate-with-its-own-version).
 The workspace dependencies on them name it exactly (`version =
-"=0.2.0-dev"`), so they are released together, and Cargo refuses a build
+"=0.3.0-dev"`), so they are released together, and Cargo refuses a build
 in which one of those versions differs from the crate's own. A version on
 crates.io is permanent; a fix is a new version.
 
@@ -776,7 +779,7 @@ command failed. For example, the Quick Look check as CI runs it:
 ```sh
 cargo xtask package --target aarch64-apple-darwin
 python3 scripts/macos_test_vm.py run 26 --screenshot \
-  --put dist/arcforge-0.2.0-dev-aarch64-apple-darwin.zip --put scripts \
+  --put dist/arcforge-0.3.0-dev-aarch64-apple-darwin.zip --put scripts \
   --put tests/fixtures/native-preview.hex:tests/fixtures --get out -- \
   'ditto -x -k arcforge-[0-9]*.zip bundle && GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
      python3 -B scripts/check_macos_quicklook.py \

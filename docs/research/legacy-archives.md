@@ -20,7 +20,8 @@ This report describes the prototypes on that date. Check
 5. LHA through delharc 0.8.0 in place of the bsdtar helper.
 6. Classic ARC, with a reader of our own.
 
-**Later:** passwords and volumes of these formats, ACE, HA, HXS and StuffIt X.
+**Later:** passwords and volumes of these formats, HA, HXS and StuffIt X. ACE
+is done.
 
 **Not now, and not impossible:** UC2, old JAR `.j`, IMP, AIN, RK and LIMIT.
 The existing decoders have terms or origins ArcForge cannot take, or no
@@ -44,12 +45,12 @@ Offsets are decimal from the start of the file.
 | PMarc `-pm0-`, `-pm1-`, `-pm2-` | same | delharc | `pm2.pma` and 8 more equal lhasa | prototype works | Slice 5: done |
 | LHARK, which stores its own method as `-lh7-` | same as `-lh7-`; lhasa tells them apart | lhasa, ISC, as source for a port | `lhark-lh7.lzh`: delharc, unretro and bsdtar fail, lhasa reads it | candidate not run | Slice 5: done with a [port of lhasa](../reference/lhasa.md) |
 | LHA from MacLHA | The member is a MacBinary file. Levels 1 and 2 also have the OS byte `m`; level 0 has none | delharc, then the envelope reader | `maclha.lzh` gives name and data fork | prototype works | Slice 5: done |
-| LHA self-extracting | search the program for a header | delharc, given the offset | 13 programs in lhasa's tests; delharc alone does not find the header | candidate not run | Slice 7 |
+| LHA self-extracting | search the program for a header | delharc, given the offset | 13 programs in lhasa's tests; delharc alone does not find the header | candidate not run | Slice 7: done |
 | ARJ methods 0 to 4 | `60 EA` at 0 and the header CRC-32 | unretro 0.3.0, MIT OR Apache-2.0 | `method1.arj` to `method4.arj`, plus method 0, equal the input, arj and 7-Zip | prototype works | Slice 3 |
 | ARJ garbled (standard) | flag in the file header | unarc-rs 0.8.1 for comparison | `garbled.arj`: unretro refuses it by name; unarc-rs and arj read it with the password | prototype works | Passwords and volumes |
 | ARJ GOST encryption | encryption version in the main header | none | arj 3.10.22 crashed while writing one | no fixture | Find a legal sample, then a reader for GOST 28147 |
-| ARJ volumes `.a01` | volume flags | arj helper reads them | `volume.arj` with `volume.a01`: unretro refuses by name, arj joins them | candidate not run | Passwords and volumes |
-| ARJ chapters, comments, self-extracting | main header | none run | none | no fixture | Slice 3 shows comments; the rest stays listed |
+| ARJ volumes `.a01` | volume flags | arj helper reads them | `volume.arj` with `volume.a01`: unretro refuses by name, arj joins them | candidate not run | Passwords and volumes: done, with sets of three volumes that arj wrote |
+| ARJ chapters, comments, self-extracting | main header | none run | none | no fixture | Slice 3 shows comments; slice 7 opens self-extracting files; chapters stay listed |
 | CHM | `ITSF`, 3 at 4 | chm-rs 0.3.0, Apache-2.0 OR LGPL-2.1-or-later | `pages.chm` equals the input, CHMLib and 7-Zip | prototype works | Slice 4 |
 | HXS (Help 2) | `ITOLITLS` at 0 | own parser with `lzxd`; 7-Zip 25.01 lists it as supported | none found with a clear license | no fixture | Follow-up 8 |
 | StuffIt 1.5 to 4.5 | one of the `SIT!` signatures and `rLau` at 10 | unretro 0.3.0, MIT OR Apache-2.0 | `classic.sit` (methods 0 and 13) equals unar, both forks | prototype works | Slice 2 |
@@ -57,15 +58,15 @@ Offsets are decimal from the start of the file.
 | StuffIt methods 5, 6, 8 | method byte | deark (MIT-style) for 5 and 6; none for 8 | none | no fixture | Refuse by name in slice 2 |
 | StuffIt 5 (versions 5 to 7) | `StuffIt (c)1997-` | unretro | `stuffit5.sit` (0 and 15) equals unar. `stuffit5-windows.sit` is refused: first entry at 100, the crate asks for 114. With that constant changed in a scratch copy it equals unar | prototype works | Slice 2 takes 100 |
 | StuffIt passwords | flag on each fork | unar 1.10.8 helper, LGPL | 6.5.1 Mac and 7 Windows: unar's output equals the plain archive. 4.5 and 7 Mac: unar fails | candidate not run | Passwords and volumes |
-| StuffIt segments, self-extracting `.sea` | resource fork, or search | none run | none here | no fixture | Follow-up 7 |
+| StuffIt segments, self-extracting `.sea` | resource fork, or search | none run | none here | no fixture | Follow-up 7: `.sea` done, whose data fork is the archive. Segments stay open |
 | StuffIt X `.sitx` | `StuffIt!` or `StuffIt?` at 0 | none permissive; unar and newtua-core are LGPL | "Compatible" files from Windows 2009 and 2010: unar reads all. Default Windows files: one of three members fails (method 7). StuffIt 7 for Mac: unar and newtua-core both fail to open all 6. The 8 encrypted Windows files fail | infeasible with any known open reader for Mac files | Follow-up 9 |
 | BinHex 4.0 `.hqx` | the line `(This file must be converted with BinHex` | ours | `binhex.hqx`, `binhex-no-rle.hqx` equal the input and unar | prototype works | Slice 1 |
 | MacBinary I, II, III | no signature in I; CRC at 124 in II and III; `mBIN` at 102 in III | ours | four files equal the input and unar | prototype works | Slice 1 |
 | AppleSingle | `00 05 16 00` | ours | `applesingle.as` equals the input and unar | prototype works | Slice 1 |
 | AppleDouble, standalone | `00 05 16 07` | ours; the product's parser for `._name` members | `appledouble.ad` equals the input and unar | prototype works | Slice 1 |
 | Resource fork as a file of its own | none | resource-fork 0.3.10 (MIT OR Apache-2.0) lists the resources | none | candidate not run | Keep as bytes; browsing resources is separate work |
-| ACE 1 and 2 | `**ACE**` at 7, header CRC | port of acefile (BSD-2-Clause) or of unarc-rs's ACE module, derived from it | unarc-rs's `license1.ace`, `license2.ace` (its tests) equal the known text and unace 2.5 | prototype works | Follow-up 10 |
-| ACE volumes, passwords, self-extracting | flags; search the program | same | unace 2.5 read one 3-volume set | candidate not run | Follow-up 10 |
+| ACE 1 and 2 | `**ACE**` at 7, header CRC | port of acefile (BSD-2-Clause) or of unarc-rs's ACE module, derived from it | unarc-rs's `license1.ace`, `license2.ace` (its tests) equal the known text and unace 2.5 | prototype works | Follow-up 10, done |
+| ACE volumes, passwords, self-extracting | flags; search the program | same | unace 2.5 read one 3-volume set | candidate not run | Follow-up 10, done |
 | Classic ARC, methods 1 to 9 | `1A` and a method at 0. Short and common, so the first header must check out | own reader; deark's `arc` module (MIT-style) as source | `stored.arc`, `crunched.arc`, `squashed.arc` equal the input, arc 5.21q and nomarch, through unarc-rs. Its own `cpm.arc` (methods 3 and 4) gives the files stored beside it. Methods 1, 5, 6 and 7 have no fixture | prototype works | Slice 6 |
 | PAK, ARC methods 10 and 11 | same | none: unarc-rs took its tables from PAK.EXE by disassembly | unarc-rs's fixtures equal the known text | infeasible from that source | Refuse by name; clean description first |
 | ARC password | none: a wrong password only fails the CRC | own reader; XOR with the password in upper case | `garbled.arc` with `SECRET` equals the input | prototype works | Passwords and volumes |
@@ -196,7 +197,8 @@ is an assumption until a sample is found.
 ARC: a header of 25 bytes for method 1 and 29 for the others, CRC-16 of the
 unpacked data, end mark `1A 00`. ACE: the format is described in TECHNOTE.DOC
 of the ACE 1.2b package; the dictionary size comes from the header and must be
-limited before allocation. HA: ASC is
+limited before allocation. That size is not needed: matches refer back at most
+4 MiB. HA: ASC is
 arithmetic coding over LZ, HSC a finite-context model. A format description
 ships with the GPL source, so one person should write the specification and
 another the code.
@@ -301,11 +303,10 @@ stops a bomb, Cancel inside one large file, and the byte-change test.
    method 14 as well: [StuffIt archives](../stuffit.md). Open: no archive that
    StuffIt wrote with method 1, 2, 3 or 14 was found, so those were checked
    only with streams made for the tests, and where an archive comment is
-   stored is not known. Passwords, segments and `.sea` are slice 7.
+   stored is not known. Passwords and segments stay open in slice 7.
 3. **Open ARJ archives.** Port of unretro. Methods 0 to 4, comments, DOS names
    with a choice of encoding. Fixtures `arj/`. Done: [ARJ archives](../arj.md).
-   Passwords, volumes and self-extracting files stay open in slice 7, and
-   chapters are listed without being separated.
+   Chapters are listed without being separated.
 4. **Open CHM files.** chm-rs as a dependency, pinned, or its parser ported.
    Fixture `chm/`. Done with a port: [CHM help files](../chm.md). HXS stays
    open in slice 8. A file written by HTML Help Workshop and one of version 2
@@ -315,22 +316,29 @@ stops a bomb, Cancel inside one large file, and the byte-change test.
    Test and the Mac App Store. Splits MacLHA members into forks, refuses
    LHARK by name. Keep the helper until all its tests pass natively. Done, with
    LHARK as well: [LHA archives](../lha.md). Open: `-lh2-` and `-lh3-`, which
-   neither delharc nor lhasa decodes, and self-extracting programs, which are
-   slice 7. No archive of MacLHA with a resource fork had a license
+   neither delharc nor lhasa decodes. No archive of MacLHA with a resource fork had a license
    for the tests, so those are built there.
 6. **Open classic ARC archives.** Own reader, deark as source with its notice.
-   Methods 1 to 9. Fixtures `arc/`, plus new ones for 1 and 3 to 7.
+   Methods 1 to 9. Fixtures `arc/`, plus new ones for 1 and 3 to 7. Done:
+   [ARC archives](../arc.md). Open: no archive of an old program with method
+   1, 5, 6 or 7 was found, so those were made here and read by arc.
 7. **Passwords, volumes and self-extracting files** for ARJ, ARC, StuffIt and
    LHA. Native. Passwords are never passed on a command line. Fixtures
-   `garbled.*`, `volume.*`, `classic-password.sit`.
+   `garbled.*`, `volume.*`, `classic-password.sit`. Done: passwords of ARJ and
+   ARC, volumes of ARJ, and self-extracting files of ARJ, LHA, ARC and
+   StuffIt. Not done: ARJ files encrypted with GOST, for which there is no
+   fixture, passwords of StuffIt, for which no usable description was found,
+   and self-extracting programs of StuffIt for Windows.
 8. **Open HXS help files.** Own `ITOLITLS` parser with `lzxd`. First step: one
    sample with a clear license; compare with 7-Zip.
 9. **Decide on StuffIt X.** Experiment: describe the catalog of
    `mac.sitx` (record types 63 and 23 stop both open readers) from the files
    alone. Until then the app names the format and says that it cannot read it.
 10. **Open ACE archives.** Port of acefile (BSD-2-Clause) with a dictionary
-    limit. Fixtures: newly made archives need the old ACE program, so ask
-    unarc-rs's author or use its MIT-licensed test files with notice.
+    limit. Done: [ACE archives](../ace.md), with passwords, volumes and
+    self-extracting programs. `make_ace.py` writes the fixtures, and ACE 2.0 in
+    an emulator read them. unarc-rs's files were only compared, as their origin
+    is not stated.
 11. **Open HA archives.** Clean-room specification, then a native reader.
 12. **Open UC2, old JAR, IMP, AIN, RK and LIMIT**, one at a time.
     Owner decisions of 2026-12-19:

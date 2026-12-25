@@ -21,7 +21,7 @@ fn the_shared_corpus_shows_its_rows_summary_and_states() {
         let source = Source {
             length: Some(length),
             copy_limit: arcforge_core::archive::LENT_COPY_BYTES,
-            in_place: name.ends_with(".zip"),
+            in_place: Source::read_in_place(name),
         };
         let limits = PreviewLimits::default();
         let (model, diagnostic) = model_of_named(name, case.bytes, length, &limits);

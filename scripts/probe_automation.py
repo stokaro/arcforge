@@ -194,13 +194,16 @@ def main():
         "duplicate": "completed",
         "unicode": "completed",
         "cancel": "cancelled",
-        "corrupt": "failed",
+        "corrupt": "completed",
         "client_disconnected": "completed",
         "source_changed": "rejected",
         "destination_exists": "rejected",
         "limit_exceeded": "rejected",
         "deadline_exceeded": "rejected",
     }
+    assert [
+        (item["entry_id"], item["reason"]) for item in jobs["corrupt"]["terminal"]["detail"]["skipped"]
+    ] == [(1, "damaged")]
     # A second reader can build a job view from exactly the same terminal record.
     assert all(set(job["terminal"]) == {"state", "detail"} for job in jobs.values())
     baseline(cli, sources, directory / "cli")
@@ -226,7 +229,7 @@ def main():
         "cli_bytes": cli.stat().st_size,
         "probe_bytes": probe.stat().st_size,
         "cancelled_output_bytes": jobs["cancel"]["terminal"]["detail"]["incomplete"]["bytes_written"],
-        "corrupt_output_bytes": jobs["corrupt"]["terminal"]["detail"]["incomplete"]["bytes_written"],
+        "corrupt_output_bytes": jobs["corrupt"]["terminal"]["detail"]["bytes_written"],
     }
     if args.rss:
         run, measurements = capture_rss()

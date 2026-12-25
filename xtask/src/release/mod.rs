@@ -1145,12 +1145,22 @@ pub(crate) fn run_bounded(
     name: &str,
     command: &mut Command,
 ) -> Result<(ExitStatus, Vec<u8>, Vec<u8>)> {
+    run_bounded_with(directory, name, command, Stdio::null())
+}
+
+/// [`run_bounded`] with something to read.
+pub(crate) fn run_bounded_with(
+    directory: &Path,
+    name: &str,
+    command: &mut Command,
+    input: Stdio,
+) -> Result<(ExitStatus, Vec<u8>, Vec<u8>)> {
     let stdout_path = directory.join(format!("{name}.stdout"));
     let stderr_path = directory.join(format!("{name}.stderr"));
     let description = format!("{:?} {:?}", command.get_program(), command.get_args());
     let mut child = command
         .current_dir(directory)
-        .stdin(Stdio::null())
+        .stdin(input)
         .stdout(File::create(&stdout_path)?)
         .stderr(File::create(&stderr_path)?)
         .spawn()?;
@@ -1447,7 +1457,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["application"]["version"] != VERSION
                 || value["data"]["application"]["stage"] != SMOKE_STAGE
                 || value["data"]["ready_for_archive_operations"] != true
-                || value["data"]["archive_provider_count"] != 24
+                || value["data"]["archive_provider_count"] != 26
                 || value["data"]["supported_archive_formats"]
                     != json!([
                         "zip",
@@ -1479,7 +1489,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                         "inno",
                         "cab",
                         "wim",
-                        "ole-cfb", "msi", "pe", "object-files", "ihex", "uefi", "quake-pak", "pdf", "eml", "mht", "mbox", "tnef", "tbb", "binhex", "macbinary", "applesingle", "appledouble", "stuffit", "mbr", "gpt", "apm", "raw-disk", "fat", "exfat", "ntfs", "ext2", "ext3", "ext4", "hfs", "hfsplus", "hfsx", "apfs", "apfs-snapshots", "dmg", "cramfs", "squashfs", "iso9660", "udf", "cue", "nrg", "mds", "isz", "vdi", "vhd", "vhdx", "vmdk", "qcow", "qcow2", "lha", "arj", "chm", "installshield-cab", "installshield-z", "installshield-setup", "install4j", "wise", "createinstall", "vpk", "bsp", "freespace-vp", "homeworld-big", "relic-sga", "zanzarah", "egosoft-cat", "egosoft-pck", "godot-pck", "renpy", "rpg-maker", "mpq", "unity", "asar", "pst", "pst-ansi", "ost", "ost-2013"
+                        "ole-cfb", "msi", "pe", "object-files", "ihex", "uefi", "quake-pak", "pdf", "eml", "mht", "mbox", "tnef", "tbb", "binhex", "macbinary", "applesingle", "appledouble", "stuffit", "mbr", "gpt", "apm", "raw-disk", "fat", "exfat", "ntfs", "ext2", "ext3", "ext4", "hfs", "hfsplus", "hfsx", "apfs", "apfs-snapshots", "dmg", "cramfs", "squashfs", "iso9660", "udf", "cue", "nrg", "mds", "isz", "vdi", "vhd", "vhdx", "vmdk", "qcow", "qcow2", "lha", "arj", "chm", "installshield-cab", "installshield-z", "installshield-setup", "install4j", "wise", "createinstall", "vpk", "bsp", "freespace-vp", "homeworld-big", "relic-sga", "zanzarah", "egosoft-cat", "egosoft-pck", "godot-pck", "renpy", "rpg-maker", "mpq", "unity", "asar", "pst", "pst-ansi", "ost", "ost-2013", "arc", "ace"
                     ])
                 || value["data"]["providers"][0]["operations"]
                     != json!([
@@ -1648,7 +1658,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["providers"][16]["operations"]
                     != json!(["list", "info", "preview", "reinterpret_names", "extract", "test", "hash"])
                 || value["data"]["providers"][16]["write"] != false
-                || value["data"]["providers"][16]["encrypted_content"] != false
+                || value["data"]["providers"][16]["encrypted_content"] != true
                 || value["data"]["providers"][17]["name"] != "chm-rs"
                 || value["data"]["providers"][17]["operations"]
                     != json!(["list", "info", "preview", "extract", "test", "hash"])
@@ -1686,7 +1696,17 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["providers"][23]["operations"]
                     != json!(["list", "info", "preview", "reinterpret_names", "extract", "test", "hash"])
                 || value["data"]["providers"][23]["write"] != false
-                || value["data"]["providers"][23]["encrypted_content"] != false)
+                || value["data"]["providers"][23]["encrypted_content"] != false
+                || value["data"]["providers"][24]["name"] != "arc-rs"
+                || value["data"]["providers"][24]["operations"]
+                    != json!(["list", "info", "preview", "reinterpret_names", "extract", "test", "hash"])
+                || value["data"]["providers"][24]["write"] != false
+                || value["data"]["providers"][24]["encrypted_content"] != true
+                || value["data"]["providers"][25]["name"] != "ace-rs"
+                || value["data"]["providers"][25]["operations"]
+                    != json!(["list", "info", "preview", "reinterpret_names", "extract", "test", "hash"])
+                || value["data"]["providers"][25]["write"] != false
+                || value["data"]["providers"][25]["encrypted_content"] != true)
         {
             return Err("unpacked CLI violated the archive capability contract".into());
         } else if matches!(index, 4 | 10) {

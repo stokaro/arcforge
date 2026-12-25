@@ -517,10 +517,6 @@ pub(super) fn open(
         metadata_revision,
         contents,
         disabled: Vec::new(),
-        session: Arc::new(MemberSession {
-            source,
-            opened_read: reader.bytes_read(),
-            format: archive,
-        }),
+        session: Arc::new(MemberSession::new(source, archive, reader.bytes_read())),
     })
 }

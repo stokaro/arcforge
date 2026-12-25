@@ -420,3 +420,150 @@ fn a_list_from_a_pipe_is_checked() {
         "hello.txt: OK\nfolder/Привет.txt: FAILED\n"
     );
 }
+
+/// An archive that was not read to its end (#1066). What was read is
+/// extracted, and the exit code says that it can be less than all. A list
+/// is given with its warning.
+#[test]
+fn an_archive_that_ends_too_early_has_an_exit_code_of_its_own() {
+    let fixture = Fixture::new();
+    let folder = fixture.0.join("in");
+    fs::create_dir_all(folder.join("notes")).unwrap();
+    // Noise, so that half of the archive has the first files.
+    let mut state = 0x2545_f491_4f6c_dd1d_u64;
+    let mut noise = || -> Vec<u8> {
+        std::iter::repeat_with(|| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state as u8
+        })
+        .take(40_000)
+        .collect()
+    };
+    for name in ["a.bin", "b.bin", "c.bin", "d.bin"] {
+        fs::write(folder.join("notes").join(name), noise()).unwrap();
+    }
+    for format in ["tar.gz", "tar"] {
+        let archive = fixture.0.join(format!("whole.{format}"));
+        let created = Command::new(env!("CARGO_BIN_EXE_afc"))
+            .arg("create")
+            .args([&archive, &folder.join("notes")])
+            .output()
+            .unwrap();
+        assert!(created.status.success(), "{created:?}");
+        let bytes = fs::read(&archive).unwrap();
+        let cut = fixture.0.join(format!("cut.{format}"));
+        fs::write(&cut, &bytes[..bytes.len() * 3 / 5]).unwrap();
+
+        for command in ["list", "info"] {
+            let shown = cli(command, &cut, &[]);
+            assert_eq!(shown.status.code(), Some(0), "{command}: {shown:?}");
+            let text = [shown.stdout, shown.stderr].concat();
+            let text = String::from_utf8_lossy(&text);
+            assert!(text.contains("damaged at byte"), "{command}: {text}");
+        }
+        let tested = cli("test", &cut, &[]);
+        assert_eq!(tested.status.code(), Some(10), "{tested:?}");
+
+        // In one pass, and with a filter, which needs the list first.
+        for (name, args) in [("all", &[][..]), ("some", &["--exclude", "*/b.bin"][..])] {
+            let output = fixture.0.join(format!("{name}-{format}"));
+            let report = left_out(extract(&cut, &output, args));
+            assert_eq!(report["status"], "completed", "{name}: {report}");
+            assert_eq!(report["skipped"], serde_json::json!([]), "{name}");
+            let damage = report["archive_damage"].as_str().unwrap();
+            assert!(damage.starts_with("The archive is damaged at byte "));
+            assert_eq!(report["warnings"], serde_json::json!([damage]), "{name}");
+            let whole = fs::read(folder.join("notes/a.bin")).unwrap();
+            assert_eq!(fs::read(output.join("notes/a.bin")).unwrap(), whole);
+            assert!(!output.join("notes/d.bin").exists(), "{name}");
+            assert_eq!(output.join("notes/b.bin").exists(), name == "all");
+        }
+        let output = fixture.0.join(format!("text-{format}"));
+        let extracted = cli("extract", &cut, &["--output", output.to_str().unwrap()]);
+        assert_eq!(extracted.status.code(), Some(11), "{extracted:?}");
+        let text = String::from_utf8_lossy(&extracted.stdout).into_owned();
+        assert!(
+            text.contains(
+                "Extraction finished, but the archive is damaged, so entries may be missing."
+            ),
+            "{text}"
+        );
+        assert!(extracted.stderr.is_empty(), "{extracted:?}");
+
+        // A file that was chosen by its number is all that was asked for.
+        let listed = success(cli("list", &cut, &["--json"]));
+        let entries = listed["data"]["entries"].as_array().unwrap();
+        let file = entries
+            .iter()
+            .find(|entry| entry["is_directory"] == false)
+            .unwrap();
+        let output = fixture.0.join(format!("one-{format}"));
+        let id = file["id"].to_string();
+        success(extract(&cut, &output, &["--entry", &id]));
+    }
+    // Other programs end a TAR without its two empty blocks.
+    let bytes = fs::read(fixture.0.join("whole.tar")).unwrap();
+    let end = bytes.iter().rposition(|&byte| byte != 0).unwrap() + 1;
+    let open = fixture.0.join("open.tar");
+    fs::write(&open, &bytes[..end.next_multiple_of(512)]).unwrap();
+    success(extract(&open, &fixture.0.join("open"), &[]));
+    // Not damaged. A TAR has no checksums, so nothing confirms its data.
+    assert_eq!(cli("test", &open, &[]).status.code(), Some(11));
+
+    // The checksum of the stream is wrong, so any file can have wrong bytes.
+    let mut bytes = fs::read(fixture.0.join("whole.tar.gz")).unwrap();
+    let checksum = bytes.len() - 8;
+    bytes[checksum] ^= 1;
+    let doubt = fixture.0.join("doubt.tar.gz");
+    fs::write(&doubt, &bytes).unwrap();
+    for (name, args) in [("d", &[][..]), ("e", &["--exclude", "*/b.bin"][..])] {
+        let output = fixture.0.join(name);
+        let report = left_out(extract(&doubt, &output, args));
+        assert_eq!(report["contents_in_doubt"], true, "{report}");
+        assert!(output.join("notes/d.bin").exists());
+    }
+    let output = fixture.0.join("doubt");
+    let extracted = cli("extract", &doubt, &["--output", output.to_str().unwrap()]);
+    assert_eq!(extracted.status.code(), Some(11), "{extracted:?}");
+    let text = String::from_utf8_lossy(&extracted.stdout).into_owned();
+    assert!(
+        text.contains("the contents of the extracted files can be wrong."),
+        "{text}"
+    );
+}
+
+/// Zeros at the end of a compressed file are padding. Other data is left out
+/// with a warning, as gzip does (#1071).
+#[test]
+fn data_behind_a_compressed_file_is_a_warning() {
+    let fixture = Fixture::new();
+    let source = fixture.0.join("notes.txt");
+    fs::write(&source, "Some notes.\n").unwrap();
+    let packed = fixture.0.join("notes.txt.gz");
+    let created = Command::new(env!("CARGO_BIN_EXE_afc"))
+        .arg("create")
+        .args([&packed, &source])
+        .output()
+        .unwrap();
+    assert!(created.status.success(), "{created:?}");
+    let bytes = fs::read(&packed).unwrap();
+    for (name, tail, warned) in [("zeros", &[0; 512][..], false), ("text", b"text", true)] {
+        fs::write(&packed, [&bytes[..], tail].concat()).unwrap();
+        let tested = cli("test", &packed, &[]);
+        assert_eq!(tested.status.code(), Some(0), "{name}: {tested:?}");
+        let text = String::from_utf8_lossy(&tested.stdout).into_owned();
+        let place = format!("follows it at byte {}. It was left out.", bytes.len());
+        assert_eq!(text.contains(&place), warned, "{name}: {text}");
+        let tested = success(cli("test", &packed, &["--json"]));
+        let warnings = &tested["data"]["report"]["warnings"];
+        assert_eq!(warnings.is_array(), warned, "{tested}");
+        let output = fixture.0.join(name);
+        success(extract(&packed, &output, &[]));
+        assert_eq!(
+            fs::read(output.join("notes.txt")).unwrap(),
+            b"Some notes.\n"
+        );
+    }
+}

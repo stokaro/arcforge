@@ -35,6 +35,8 @@ The `explicit` entry point passes the fixture's format through Open As.
 These cases exercise listing and reading without claiming automatic detection.
 `unwritten` lists members an
 extraction never writes under their own name, with the documented rule.
+`password` is the password of a fixture that has one. The packaged checks
+give it to `afc` on standard input.
 `sidecars` lists the files a fixture names and needs beside it, such as the
 BIN file of a CUE sheet: each has a source, the name it is written under
 and its SHA-256, and a sidecar whose bytes differ fails the fixture. A
@@ -119,6 +121,8 @@ fixture's `input_sha256`, `expected_by` and `entries`, and the
 | tnef | what Debian's `tnef` 1.4.18 extracted, recorded with the fixture's SHA-256 in `tests/fixtures/mail/manifest.txt` |
 | tbb | the messages at the places that `TheBat::Read_TBB` 0.02 found, recorded in `tests/fixtures/thebat/manifest.txt`, with CPython `email` for their parts |
 | arj | the files that ARJ 3.10 packed, and what `arj` and 7-Zip extracted, recorded with the fixture's SHA-256 in `tests/fixtures/arj/manifest.txt` |
+| arc | the files that arc 5.21q and `research/legacy-archives/make_old_arc.py` packed, and what arc and nomarch extracted, recorded with the fixture's SHA-256 in `tests/fixtures/arc/manifest.txt` |
+| ace | the files that ACE 2.0 and acefile unpacked from archives of `research/legacy-archives/make_ace.py`, recorded with the fixture's SHA-256 in `tests/fixtures/ace/manifest.txt` |
 | chm | the files that `chmcmd` packed, and what 7-Zip extracted, recorded with the fixture's SHA-256 in `tests/fixtures/chm/manifest.txt` |
 | installshield-cab | what unshield extracted, recorded with the fixture's SHA-256 in `tests/fixtures/installshield/manifest.txt` |
 | installshield-setup | the files that `research/installers/make_fixtures.py` packed, recorded with the fixture's SHA-256 in `tests/fixtures/installshield/manifest.txt` |

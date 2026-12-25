@@ -6,9 +6,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use super::{Folder, direct, fixture, open_bytes, preview};
+use crate::archive::members::test_support::test;
 use crate::archive::registry::builtin_registry;
 use crate::archive::{
     ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryKind, EntryLink, FilenamePolicy,
+    TestOutcome,
 };
 
 /// libarchive gives names in UTF-8 only under such a locale on Linux.
@@ -148,7 +150,9 @@ fn lha_damage_that_libarchive_finds_is_found_here_too() {
         std::fs::write(&path, &bytes).unwrap();
         let output = run(&program, &["-x", "-O", "-P", "-f"], &path);
         assert_eq!(!output.status.success(), damaged, "{case}: {output:?}");
-        let ours = open_bytes(&folder, &bytes);
-        assert_eq!(ours.is_err(), damaged, "{case}: {:?}", ours.err());
+        // Opening reads the headers, and a test the data.
+        let ours = open_bytes(&folder, &bytes).map(|snapshot| test(&snapshot).outcome);
+        let found = !matches!(ours, Ok(TestOutcome::Verified));
+        assert_eq!(found, damaged, "{case}: {ours:?}");
     }
 }

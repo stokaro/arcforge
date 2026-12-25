@@ -409,7 +409,7 @@ into `dist-unpacker-free/`. Its root folder has the notices, the documents and
   ArcForge Unpacker Free, the icon `ArcForgeUnpackerFree` from
   [`assets/brand/unpacker`](../assets/brand/unpacker), made by
   `python3 scripts/generate_app_icons.py --unpacker-only`, and the document types
-  ZIP and TAR in gzip as a viewer.
+  ZIP, TAR in gzip and Android packages as a viewer.
 - It is signed ad hoc with [Unpacker Free's sandbox entitlements](../release/app-store/ArcForgeUnpackerFree.entitlements).
 - Packaging and `verify-package --variant unpacker-free` fail when the
   application's dependency graph or executable has code of a package or module
@@ -430,10 +430,11 @@ bundle's architecture, and its Info.plist is written by the packager, with
 the macOS SDK it was linked against (`DTSDKName`, `DTSDKBuild`, from `xcrun
 --show-sdk-version` and `--show-sdk-build-version`). The
 application's Info.plist imports the content types macOS does not declare
-(RAR, Zstandard, Brotli, lzip, LZMA and zlib), so files with those
-suffixes get a type the extension can name. It declares the same types as
-document types at rank `Alternate`: ArcForge is offered in Finder's Open
-With menu and never displaces another app's default
+(such as RAR, Zstandard, Brotli and lzip), so files with those suffixes get
+a type the extension can name. Android packages (APK, XAPK, APKS, APKM) get
+types too, which Quick Look previews and Spotlight does not read. It declares
+the same types as document types at rank `Alternate`: ArcForge is offered in
+Finder's Open With menu and never displaces another app's default
 ([decision](decisions/macos-dmg.md#file-types-and-default-apps)). The [extension README](../crates/quicklook-macos/README.md)
 records the extension's contract.
 
@@ -1002,9 +1003,9 @@ msiexec /x arcforge-0.1.0-x86_64-pc-windows-msvc.msi                          # 
 | Registry | HKCU | HKLM |
 | PATH, with `ADD_CLI_TO_PATH=1` | user PATH | system PATH |
 
-The registry entries are ArcForge's ProgID for every readable format, an
-`OpenWithProgids` value for each extension that has no default program, the
-name, icon and types under
+The registry entries are ArcForge's ProgID for every readable format and one
+for Android packages, an `OpenWithProgids` value for each extension that has
+no default program, the name, icon and types under
 `Applications\arcforge.exe` (without an open command: Windows uses that key
 for a portable copy too), `App Paths`, `Software\Stokaro\ArcForge` with its
 `Capabilities`, the `RegisteredApplications` value, and the Explorer preview

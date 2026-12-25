@@ -118,7 +118,8 @@ pub struct TestReport {
     pub stopped: Option<String>,
     /// Damage after the last entry the archive lists, such as a truncated
     /// TAR: the entries before it can be read, the archive is damaged.
-    /// Reported for a test of the whole archive.
+    /// Reported for a test of the whole archive, and when the end of the data
+    /// that was read is damaged and no tested entry is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub archive_damage: Option<String>,
     /// What the test compared and what it did not, in sentences, where the
@@ -126,6 +127,10 @@ pub struct TestReport {
     /// signatures are not.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub checks: Vec<String>,
+    /// What the test found that is no damage, as sentences: data behind a
+    /// compressed stream.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
     pub entries: Vec<TestedEntry>,
 }
 
@@ -278,7 +283,11 @@ pub fn test_archive(
             Err(Stop::Fatal(error)) => return Err(error),
         }
     }
-    let (bytes_read, final_limit) = run.finish(stopped.is_some())?;
+    let End {
+        read: bytes_read,
+        limit: final_limit,
+        damage: end,
+    } = run.finish(stopped.is_some())?;
     if stopped.is_none() {
         stopped = final_limit.map(|limit| format!("{limit} (checking the file again)"));
     }
@@ -300,7 +309,9 @@ pub fn test_archive(
     let archive_damage = whole_archive
         .then(|| snapshot.session.damage())
         .flatten()
-        .or(rest);
+        .or(rest)
+        // The entries say it when any is damaged.
+        .or(end.filter(|_| damaged == 0));
     let outcome = if damaged > 0 || archive_damage.is_some() {
         TestOutcome::Damaged
     } else if stopped.is_some() {
@@ -325,6 +336,7 @@ pub fn test_archive(
         stopped,
         archive_damage,
         checks: snapshot.session.checks(),
+        warnings: snapshot.session.found_while_reading(),
         entries,
     })
 }
@@ -335,6 +347,17 @@ enum Stop {
     Limit(String),
     /// Cancelled, or the file changed: the test fails.
     Fatal(ArchiveError),
+}
+
+/// What the check after the last entry found.
+#[derive(Default)]
+struct End {
+    /// The bytes read in all.
+    read: u64,
+    /// The limit that kept the check from running.
+    limit: Option<String>,
+    /// What is wrong with the stream of the entries.
+    damage: Option<String>,
 }
 
 /// A test in progress: the provider's current stream and what the earlier
@@ -526,11 +549,12 @@ impl<'a> TestRun<'a> {
     }
 
     /// Check the source once more, through a stream, before reporting.
-    /// Returns the bytes read in all, and the limit that kept the check
-    /// from running, if one did. After the test's own limits stopped it,
-    /// or stop the check, the check has the allowance of opening an
-    /// archive, so a limit never turns what was found into an error.
-    fn finish(mut self, stopped: bool) -> Result<(u64, Option<String>), ArchiveError> {
+    /// After the test's own limits stopped it, or stop the check, the check
+    /// has the allowance of opening an archive, so a limit never turns what
+    /// was found into an error. Neither does damage that the stream of the
+    /// entries reports again at its end.
+    fn finish(mut self, stopped: bool) -> Result<End, ArchiveError> {
+        let mut damage = None;
         if !stopped {
             let checked = match self.stream.take() {
                 Some(stream) => {
@@ -550,9 +574,18 @@ impl<'a> TestRun<'a> {
                 }
             };
             match checked {
-                Ok(totals) => return Ok((self.read.saturating_add(totals.bytes_read), None)),
+                Ok(totals) => {
+                    return Ok(End {
+                        read: self.read.saturating_add(totals.bytes_read),
+                        ..End::default()
+                    });
+                }
                 Err((ArchiveError::LimitExceeded(_), totals)) => {
                     self.read = self.read.saturating_add(totals.bytes_read);
+                }
+                Err((ArchiveError::InvalidArchive(reason), totals)) => {
+                    self.read = self.read.saturating_add(totals.bytes_read);
+                    damage = Some(reason);
                 }
                 Err((error, _)) => return Err(error),
             }
@@ -575,8 +608,16 @@ impl<'a> TestRun<'a> {
                 stream.finish().map(|totals| totals.bytes_read.max(read))
             });
         match checked {
-            Ok(read) => Ok((self.read.saturating_add(read), None)),
-            Err(ArchiveError::LimitExceeded(limit)) => Ok((self.read, Some(limit))),
+            Ok(read) => Ok(End {
+                read: self.read.saturating_add(read),
+                limit: None,
+                damage,
+            }),
+            Err(ArchiveError::LimitExceeded(limit)) => Ok(End {
+                read: self.read,
+                limit: Some(limit),
+                damage,
+            }),
             Err(error) => Err(error),
         }
     }
@@ -597,6 +638,9 @@ fn verdict(error: ArchiveError) -> Result<EntryVerdict, Stop> {
         ArchiveError::WrongPassword { evidence, .. } => EntryVerdict::WrongPassword { evidence },
         ArchiveError::Unsupported(reason) => EntryVerdict::Unsupported { reason },
         ArchiveError::InvalidArchive(reason) => EntryVerdict::Damaged { reason },
+        ArchiveError::DamagedOrEncrypted { problem, .. } => EntryVerdict::Damaged {
+            reason: format!("it is damaged, or it has a password that was not given: {problem}"),
+        },
         ArchiveError::Io(reason) => EntryVerdict::Unreadable { reason },
         other => EntryVerdict::Unreadable {
             reason: other.to_string(),

@@ -875,6 +875,7 @@ fn open_interpretation(
                         request.policy,
                         &granted,
                         budget.cancellation(),
+                        request.password,
                         &request.progress,
                     );
                     charge_attempt(

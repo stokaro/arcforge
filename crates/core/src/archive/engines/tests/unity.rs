@@ -241,6 +241,35 @@ fn one_file_is_read_alone(flags: u16, method: &str, damaged: &[u8]) {
     }
 }
 
+/// The files after damage in a block fail without unpacking it again.
+#[test]
+fn a_damaged_block_is_read_once() {
+    let data = noise(400_000);
+    let names: Vec<String> = (0..100).map(|n| format!("{n:02}")).collect();
+    let files: Vec<(&[u8], u64, u64)> = (0..100)
+        .map(|n| (names[n].as_bytes(), n as u64 * 4_000, 4_000))
+        .collect();
+    for (flags, cut) in [(LZMA, true), (LZMA, false), (ZSTD, true)] {
+        let mut damaged = block(flags, &data);
+        if cut {
+            let length = damaged.data.len() / 2;
+            damaged.data.truncate(length);
+        } else {
+            // The data then refers to bytes before its start.
+            damaged.data[20..200].fill(0x55);
+        }
+        let bytes = bundle(&[damaged], &files);
+        let (_folder, snapshot) = opened(&bytes);
+        let count = reads_damage_once(&snapshot, bytes.len());
+        // The decoder of Zstandard reads the whole block at first.
+        assert!(count >= if cut { 40 } else { 90 }, "{flags:#x}: {count}");
+        assert_eq!(
+            leaves_out_what_a_test_finds(&snapshot).unread(),
+            count as u64
+        );
+    }
+}
+
 /// All files are in one block, and with LZMA only the start of it is unpacked
 /// for one file. The decoder of Zstandard first fills its window, which is as
 /// large as the block here.

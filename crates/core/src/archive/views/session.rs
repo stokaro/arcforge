@@ -24,7 +24,21 @@ pub(super) struct Session {
     pub read: u64,
     pub items: Vec<Item>,
     pub info: Vec<FormatDetail>,
+    /// See [`super::index::Index::damage`].
+    pub damage: Option<String>,
+    /// See [`super::index::Index::doubt`].
+    pub doubt: bool,
 }
+
+/// A sentence as a clause, to follow a colon.
+fn clause(sentence: &str) -> String {
+    let text = sentence.trim_end_matches('.');
+    match text.strip_prefix("The ") {
+        Some(rest) => format!("the {rest}"),
+        None => text.to_owned(),
+    }
+}
+
 fn not_read(reason: &str, damaged: bool) -> ArchiveError {
     if damaged {
         ArchiveError::InvalidArchive(reason.into())
@@ -145,9 +159,17 @@ impl ArchiveSession for Session {
         let slice = SourceSlice::new(Arc::clone(&self.source), span.at, span.len)?;
         Ok(Some(Arc::new(slice.with_identity(identity))))
     }
+    fn damage(&self) -> Option<String> {
+        self.damage.as_deref().map(clause)
+    }
+    fn contents_in_doubt(&self) -> bool {
+        self.doubt
+    }
     fn unlisted_part(&self) -> Option<String> {
-        (self.format != super::disk::RAW)
-            .then(|| "the exported views do not contain the whole original file".into())
+        self.damage().or_else(|| {
+            (self.format != super::disk::RAW)
+                .then(|| "the exported views do not contain the whole original file".into())
+        })
     }
     fn source_length(&self) -> Option<u64> {
         Some(self.input.len())
@@ -338,6 +360,7 @@ impl ArchiveSession for Session {
             started,
             totals: StreamTotals::default(),
             failed: None,
+            entry_error: false,
         }))
     }
 }
@@ -349,6 +372,8 @@ struct Reader<'a> {
     started: Instant,
     totals: StreamTotals,
     failed: Option<ArchiveError>,
+    /// The last failure is in the data of one entry.
+    entry_error: bool,
 }
 impl Reader<'_> {
     fn check(&self) -> Result<(), ArchiveError> {
@@ -577,10 +602,21 @@ impl EntryStream for Reader<'_> {
         progress: &mut dyn FnMut(StreamProgress),
     ) -> Result<StreamedEntry, ArchiveError> {
         let result = self.copy(entry, sink, progress);
+        self.entry_error = matches!(
+            result,
+            Err(ArchiveError::InvalidArchive(_) | ArchiveError::Unsupported(_))
+        );
         if let Err(e) = &result {
             self.failed = Some(e.clone());
         }
         result
+    }
+    fn resume_after_entry_error(&mut self) -> bool {
+        if !std::mem::take(&mut self.entry_error) {
+            return false;
+        }
+        self.failed = None;
+        true
     }
     fn totals(&self) -> StreamTotals {
         self.totals

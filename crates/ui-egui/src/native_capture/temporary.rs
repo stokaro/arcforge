@@ -410,6 +410,9 @@ impl ArchiveWorkspace {
         }
         if scene == Scene::EditorExtractReview {
             if !self.extraction.open {
+                if !self.starts_capture_extraction(scene) {
+                    return Ok(None);
+                }
                 let parent = saved_copy
                     .parent()
                     .ok_or("editor ZIP has no capture folder")?;

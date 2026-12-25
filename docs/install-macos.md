@@ -216,7 +216,9 @@ An action never replaces anything. If the archive or folder already exists,
 it stops and says so, unless **Keep Both** is on, which adds a number to the
 new name. An extraction is complete or not there at all; turn on **Keep
 Partial Result** to keep the files that could be extracted from a damaged
-archive. Either way the shortcut stops and names what is missing.
+archive, from one that ends too early, or from one with files that ArcForge
+cannot read. Either way the shortcut stops and says what is wrong and which
+files are missing.
 
 The actions cannot ask questions while a shortcut runs, so some work stays in
 the app:

@@ -1466,7 +1466,7 @@ fn a_mounted_read_leaves_room_for_the_volume_reserve_before_a_speculative_copy()
 
 // Exercise a common solid layout. The folder has a checksum over both
 // substreams and the individual substreams have no checksums of their own.
-fn protected_block(password: &str, checksum: Option<u32>) -> TempArchive {
+pub(super) fn protected_block(password: &str, checksum: Option<u32>) -> TempArchive {
     use sevenz_rust2::{
         ArchiveEntry, ArchiveWriter, EncoderConfiguration, EncoderMethod, SourceReader,
         encoder_options::AesEncoderOptions,

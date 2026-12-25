@@ -1082,7 +1082,14 @@ fn the_new_names_scene_shows_what_this_system_cannot_write() {
         let size = egui::vec2(1280.0, 800.0);
         native_workspace_frame(&context, &mut workspace, size, pass, vec![]);
         finish_job(&mut workspace);
-        match workspace.prepare_new_names_capture(&context, &saved) {
+        let mut observed = workspace.prepare_new_names_capture(&context, &saved);
+        // A slow computer draws more frames before the extraction is over.
+        for _ in 0..3 {
+            if matches!(observed, Ok(None)) {
+                observed = workspace.prepare_new_names_capture(&context, &saved);
+            }
+        }
+        match observed {
             Ok(Some(ReadyScene::NewNames(view))) => break view,
             Ok(Some(other)) => panic!("unexpected scene {other:?}"),
             Ok(None) => assert!(Instant::now() < deadline, "{}", workspace.status),
@@ -1119,11 +1126,12 @@ fn the_new_names_scene_shows_what_this_system_cannot_write() {
     );
 }
 
-/// The scene of the native captures with a file of the archive missing.
+/// The scenes of the native captures with a file of the archive missing, and
+/// with a damaged file in an archive that ends too early.
 #[cfg(feature = "native-capture")]
 #[test]
-fn the_unread_report_scene_names_the_missing_file() {
-    use crate::native_capture::ReadyScene;
+fn the_unread_report_scenes_name_what_is_missing() {
+    use crate::native_capture::{ReadyScene, Scene};
     use std::time::{Duration, Instant};
     let context = egui::Context::default();
     let fixture = Fixture::new(b"unused.txt");
@@ -1139,6 +1147,13 @@ fn the_unread_report_scene_names_the_missing_file() {
     ] {
         fs::copy(samples.join(sample), folder.join(name)).unwrap();
     }
+    let damaged = folder.with_file_name("Damaged archive");
+    fs::create_dir(&damaged).unwrap();
+    let sample = samples.join("../../../tests/fixtures/arj/method1.arj");
+    let mut bytes = fs::read(sample).unwrap();
+    bytes.truncate(3_030);
+    bytes[2_000] ^= 1;
+    fs::write(damaged.join("Field notes.arj"), bytes).unwrap();
     let saved = fixture.directory.join("saved.zip");
     let mut workspace = opened_workspace(&fixture, &context);
     let answers = std::rc::Rc::new(std::cell::RefCell::new(None));
@@ -1149,41 +1164,74 @@ fn the_unread_report_scene_names_the_missing_file() {
             Ok(())
         })
     }));
-    let deadline = Instant::now() + Duration::from_secs(20);
     let mut pass = 0;
-    let report = loop {
-        pass += 1;
-        let size = egui::vec2(1280.0, 800.0);
-        finish_job(&mut workspace);
-        workspace.service_native_picker(&NoNativeParent, &context);
-        native_workspace_frame(&context, &mut workspace, size, pass, vec![]);
-        match workspace.prepare_unread_report_capture(&context, &saved) {
-            Ok(Some(ReadyScene::UnreadReport(report))) => break report,
-            Ok(Some(other)) => panic!("unexpected scene {other:?}"),
-            Ok(None) => assert!(Instant::now() < deadline, "{}", workspace.status),
-            Err(error) => panic!("{error}"),
+    let mut report = |workspace: &mut ArchiveWorkspace, scene| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            pass += 1;
+            let size = egui::vec2(1280.0, 800.0);
+            finish_job(workspace);
+            workspace.service_native_picker(&NoNativeParent, &context);
+            native_workspace_frame(&context, workspace, size, pass, vec![]);
+            match workspace.prepare_unread_report_capture(scene, &context, &saved) {
+                Ok(Some(ReadyScene::UnreadReport(report))) => break report,
+                Ok(Some(other)) => panic!("unexpected scene {other:?}"),
+                Ok(None) => assert!(Instant::now() < deadline, "{}", workspace.status),
+                Err(error) => panic!("{error}"),
+            }
         }
     };
-    assert_eq!((report.files_written, report.unread), (2, 2));
+    let missing = report(&mut workspace, Scene::ExtractUnreadReport);
+    {
+        let report = missing;
+        assert_eq!((report.files_written, report.unread), (2, 2));
+        assert_eq!(report.alert.question, "Some files were not extracted");
+        assert_eq!(report.alert.kind, "warning");
+        assert_eq!(report.alert.default_button, "Done");
+        let detail = &report.alert.detail;
+        for text in [
+            "2 files could not be read and were left out",
+            "“Field kit_001.vpk”, which is missing",
+            "2 of 4 planned entries completed",
+        ] {
+            assert!(detail.contains(text), "{detail}");
+        }
+        assert!(!detail.contains("skipped"), "{detail}");
+        assert!(
+            report.status.ends_with("2 files could not be read"),
+            "{}",
+            report.status
+        );
+        let output = folder.join("Field kit_dir-extracted");
+        assert!(output.join("text/readme.txt").is_file());
+        assert!(!output.join("data").exists());
+    }
+    answers.borrow_mut().take().unwrap()(NativeAlertAnswer::Cancel);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(!workspace.extraction.open);
+
+    let report = report(&mut workspace, Scene::ExtractDamagedReport);
+    assert_eq!((report.files_written, report.unread), (1, 1));
     assert_eq!(report.alert.question, "Some files were not extracted");
     assert_eq!(report.alert.kind, "warning");
-    assert_eq!(report.alert.default_button, "Done");
     let detail = &report.alert.detail;
     for text in [
-        "2 files could not be read and were left out",
-        "“Field kit_001.vpk”, which is missing",
+        "1 file could not be read and was left out",
+        "“noise.bin” is damaged and was left out: ",
+        "The archive is damaged: ",
+        "1 of 2 planned entries completed",
     ] {
         assert!(detail.contains(text), "{detail}");
     }
-    assert!(!detail.contains("skipped"), "{detail}");
     assert!(
-        report.status.ends_with("2 files could not be read"),
+        report.status.contains("1 file could not be read"),
         "{}",
         report.status
     );
-    let output = folder.join("Field kit_dir-extracted");
-    assert!(output.join("text/readme.txt").is_file());
-    assert!(!output.join("data").exists());
+    let output = damaged.join("Field notes-extracted");
+    let files = fs::read_dir(&output).unwrap();
+    let files: Vec<_> = files.map(|file| file.unwrap().file_name()).collect();
+    assert_eq!(files, ["text.txt"]);
 
     answers.borrow_mut().take().unwrap()(NativeAlertAnswer::Cancel);
     workspace.service_native_picker(&NoNativeParent, &context);
@@ -2308,6 +2356,57 @@ fn the_report_says_how_many_files_could_not_be_read() {
         crate::extraction_job::report_status(&report),
         "Extracted 1 file · 16 B · 1 file could not be read"
     );
+}
+
+/// Everything in the list of a damaged archive was extracted, and the list
+/// can lack files (#1066).
+#[test]
+fn the_report_of_a_damaged_archive_says_that_files_may_be_missing() {
+    let mut report = extraction_report(ExtractionStatus::Completed);
+    let damage = "The archive is damaged at byte 512: the file ends here.";
+    report.archive_damage = Some(damage.into());
+    report.warnings = vec![damage.into()];
+    assert_eq!(
+        crate::extraction_report::heading(&report),
+        "Some files may be missing"
+    );
+    assert_eq!(
+        crate::extraction_job::report_status(&report),
+        "Extracted 1 file · 16 B · The archive is damaged, so files may be missing"
+    );
+
+    // The checksum of the whole is wrong, and every file is there.
+    let mut doubtful = report.clone();
+    doubtful.contents_in_doubt = true;
+    assert_eq!(
+        crate::extraction_report::heading(&doubtful),
+        "Some files may be damaged"
+    );
+    assert_eq!(
+        crate::extraction_job::report_status(&doubtful),
+        "Extracted 1 file · 16 B · The archive is damaged, so files may be wrong"
+    );
+
+    let fixture = archive(&[(b"Note.txt", b"Archive contents")]);
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.extraction.destination = folder(&fixture);
+    let alerts = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let shown = alerts.clone();
+    workspace.set_native_alerts(Box::new(move |alert, _| {
+        shown.borrow_mut().push(alert);
+        crate::answer_from_callback(|_| Ok(()))
+    }));
+    workspace.extraction.open = true;
+    workspace.extraction.state = ExtractionState::Finished(Ok(Box::new(report)));
+    workspace.service_native_picker(&NoNativeParent, &context);
+    let alerts = alerts.borrow();
+    let [alert] = alerts.as_slice() else {
+        panic!("{} alerts", alerts.len());
+    };
+    assert_eq!(alert.question, "Some files may be missing");
+    assert_eq!(alert.kind, crate::AlertKind::Warning);
+    assert_eq!(alert.detail.matches(damage).count(), 1, "{}", alert.detail);
 }
 
 /// A solid RAR in `fixture` whose `._` member comes after a large file,

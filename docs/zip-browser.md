@@ -299,8 +299,11 @@ no app gets the file; an archive in it still opens in the window.
 There is no question for
 
 - plain archives: ZIP, 7z, RAR, TAR and its compressed forms, single
-  compressed files such as `.gz` and `.xz`, LHA, ARJ, StuffIt, cabinets, WIM,
-  `cpio`, `ar`, XAR and Apple Archive files. They open in the window
+  compressed files such as `.gz` and `.xz`, LHA, ARJ, ARC, ACE, StuffIt,
+  cabinets, WIM, `cpio`, `ar`, XAR and Apple Archive files, also with the names
+  of ARJ and ACE volumes, such as `.a01` and `.c00`. They open in the window
+- archives of games and programs that no other app opens: ASAR, `.vpk`, `.mpq`,
+  `.rpa` and the RGSSAD files of RPG Maker. They open in the window
 - types listed under **Not archives** in Settings, and types with a
   preferred editor. They open in their app
 - old Office documents and other compound files, programs and libraries, and
@@ -575,7 +578,7 @@ When a file does not open, ArcForge reads its first and last bytes to say why, w
 | A file that changed while ArcForge read it, such as one another application is still writing | “Download.zip” changed while ArcForge was reading it. | Show in Finder |
 | An archive that does not start the file, such as a ZIP appended to an image, or more than one way to read it | “Cover.png” has an archive inside it. | Open as ZIP, Open as RAR (one button per interpretation), then Open in Default App for an image or other known content, or Show in Finder |
 | A file the archive needs beside it, such as its next volume, is missing or was refused | “set.part1.rar” needs its volume 2, which is missing. | Choose File… (Choose file… on Windows), Show in Finder |
-| A layout of several files that ArcForge recognizes and does not read from where it is: a file of a split ZIP that cannot be read with its set (inside another archive, or named otherwise than its set names it, #491), a RAR recovery volume (.rev, #83), one volume of a RAR set inside another file, or one volume of an ARJ (#994) or InstallShield 3 (#1018) archive | “Notes.bin” is part of a split ZIP archive, which ArcForge opens only from its own files in a folder. | Show in Finder |
+| A layout of several files that ArcForge recognizes and does not read from where it is: a file of a split ZIP that cannot be read with its set (inside another archive, or named otherwise than its set names it, #491), a RAR recovery volume (.rev, #83), one volume of a RAR set inside another file, or one volume of an InstallShield 3 archive (#1018) | “Notes.bin” is part of a split ZIP archive, which ArcForge opens only from its own files in a folder. | Show in Finder |
 | A split ZIP whose files are out of order, a copy of one another or cut short | “Notes.z01” is damaged. | Show in Finder |
 
 Choose File… opens the platform's open panel in the archive's folder, titled with the name the archive needs. The chosen file is allowed for that name only, and the archive opens again on a background thread with every file chosen so far for it. The chosen file is used for the name before any file beside the archive, so the right file chosen from elsewhere wins over a wrong one with the name. A chosen file that is not the part the archive needs, such as another volume or a part of the wrong length, is refused as a choice: the alert says so and offers Choose File… again, and the choice is forgotten. An open that fails for another reason than a missing or refused part, a password or a choice of reading forgets the chosen files too, so a wrong choice can be made again. Once the archive is open, a part read again is opened where it was found, the chosen file or the one beside the archive, and must still be that file unchanged; a file put under its name since does not take its place. Cancelling the panel leaves the window empty. A file that the resolver refused because choosing it would answer the question, such as a link, offers the same action; a name with a folder, an absolute path or a cycle does not. An archive whose headers are encrypted asks for its password again after a file is chosen. The CLI names a file the same way with `--sidecar NAME=PATH`, which may be repeated. The name is kept as the file system has it, from the error to the chosen file: on Linux a name that is not UTF-8 shows with a replacement character, and the file chosen for it, or given with `--sidecar` with the name's own bytes, is used for the name itself.
@@ -604,6 +607,26 @@ candidate counts only when its start header and next header match their
 CRCs. The program stays the file's default view; the archive is an Open As
 choice (`--open-as 7z@OFFSET`), read-only, and Info shows **Self-extracting**
 and **Archive starts at** ([7z archives](sevenz.md#self-extracting-archives-for-windows)).
+
+<a id="archives-after-a-program"></a>
+A program can carry an [ARJ](arj.md), [LHA](lha.md), [ARC](arc.md) or
+[ACE](ace.md) archive. It opens as the archive, and the view of a Windows
+program stays under **Open As**. One search serves the four formats, and it
+runs nothing:
+
+- The headers of a DOS, Windows, OS/2 or Linux program say where it ends. The
+  archive has to start there or in the 4 KiB after it.
+- Programs of CP/M, the Amiga, the Atari ST and the X68000, and DOS programs
+  without a header, do not say it. Their first 64 KiB are searched, and only
+  if nothing else in the file is recognized. A DOS or CP/M program without a
+  header also needs a name that ends in `.com` or `.exe`.
+- ARJ and ACE count when the CRC of the main header is right. LHA and ARC count
+  when one header leads to the next. Where the program does not end right
+  before the archive, the headers must lead to the end of the archive.
+- When a ZIP, 7z, RAR, CAB, TAR, `cpio` or `ar` archive starts first, the search
+  ends. An old archive stored in it is not taken for the one after the program.
+- When an installer that ArcForge reads starts first, the file opens as that
+  installer.
 
 <a id="open-as"></a>
 **Open as ZIP** and **Open as RAR** open the file as that interpretation, as the CLI's `--open-as` does (see [Archives inside files](#archives-inside-files)). The alert has one button per interpretation and names each in its text with its byte offset; two of the same format also carry the offset in the button (**Open as ZIP at Byte 4,096**; sentence case on Windows). The Windows task dialog, ArcForge's GTK alert and zenity show any number of buttons; on KDE the alert comes from the GTK helper, since kdialog has room for two and no technical detail. On macOS the alert is ArcForge's own NSAlert sheet, which shows any number of buttons. An image with an archive appended also offers **Open in Default App**, which opens it in the image's application. The archive opens read-only, and the Info tab shows **Opened as**, **Can also open as** and, for an archive inside another, **Inside** with the nesting path, followed by the reason saving is off. A program with exactly one ZIP archive after it opens without the question, read-only, with the same rows; a self-extracting RAR opens as before.
@@ -797,8 +820,8 @@ The four outcomes stay apart, in the window and in the CLI:
 - **Unsupported encryption**: exit code 4 and `unsupported`.
 - **Damage**: an AES file whose authentication code does not match, with a
   password its check accepted, is damaged, as is an AE-1 file whose CRC-32
-  then fails. Test reports it as damaged (exit 10), and extraction stops
-  with the partial-output report it gives for any damaged file.
+  then fails. Test reports it as damaged (exit 10), and extraction
+  [leaves it out](#damaged-files), as any damaged file.
 
 No preview, test or hash reports a file as verified before its
 authentication code (AES) or its CRC-32 (ZipCrypto, AE-1) was checked at
@@ -875,11 +898,33 @@ with exit code 15. It leaves the archive unchanged and skips the new prompt.
 
 #### Packages: JAR, APK, Office files, EPUB and comics
 
-JAR, WAR and EAR files, Android packages (APK), Office Open XML documents
-(DOCX, XLSX, PPTX), EPUB books and CBZ comics are ZIP files, and ArcForge
-opens, tests and extracts them as such. It does not check that a package is
-valid or its signature genuine. Before it writes anything, a save refuses a
-change that would make a signature invalid:
+JAR, WAR and EAR files, Android packages (APK, AAB, AAR), apps for iPhone and
+iPad (IPA), Office Open XML documents (DOCX, XLSX, PPTX), EPUB books and CBZ
+comics are ZIP files, and ArcForge opens, tests and extracts them as such. It
+does not install a package, and does not check that it is valid or its
+signature genuine.
+
+An XAPK, APKS or APKM file is a ZIP file too, with the APK files of one app and
+sometimes its data. An APK in it opens in the same window with a double-click,
+and in `afc` with `--inner`.
+
+The system offers ArcForge under Open With for APK, XAPK, APKS and APKM files
+([#1053](https://github.com/stokaro/arcforge/issues/1053)), and the preview pane
+of File Explorer and Quick Look on macOS list what is in them, as for a ZIP
+file. ArcForge does not take them from a program that opens them now;
+**Settings > Formats** shows which one does and can choose ArcForge. On Linux, XAPK, APKS and APKM files
+have no type of their own: the desktop finds out that they are ZIP files, and
+the program for ZIP files opens them. The system does not offer ArcForge for
+JAR, WAR, EAR, AAB, AAR and IPA files and comics.
+
+The Files list shows packages and comics by their extension, and what a file
+holds decides whether it opens. Office documents and EPUB books are not in the
+list, as their own programs open them; **Settings > Files** has the list of
+such documents. An OBB file of an Android game can hold anything, so it is not
+in the Files list either. Open it with File > Open.
+
+Before ArcForge writes anything, a save refuses a change that would make a
+signature invalid:
 
 - A JAR, WAR, EAR or v1-signed APK with signature files in `META-INF`, an
   Office file with a package signature in `_xmlsignatures`, and an EPUB or
@@ -969,7 +1014,7 @@ The search field finds a setting by its name, its explanation or a synonym, such
 
 #### Formats
 
-The page has a row per format with its extensions, what this build can do with it on this computer, and the application the system opens it with. The column says "Extract" for a format that can be browsed, extracted and tested, and names these only when one is missing. Select a row to read which provider does the work and its version, every operation with its limits, and the reason when a part is unavailable here. The [format page](formats.md) has the same records. Filters narrow the list to formats ArcForge can create, can edit, or opens by default.
+The page has a row per format, and one for Android packages, with its extensions, what this build can do with it on this computer, and the application the system opens it with. The column says "Extract" for a format that can be browsed, extracted and tested, and names these only when one is missing. Select a row to read which provider does the work and its version, every operation with its limits, and the reason when a part is unavailable here. The [format page](formats.md) has the same records. Filters narrow the list to formats ArcForge can create, can edit, or opens by default.
 
 Click a column title to sort the list by that column. A second click turns the order around, and the title shows the direction. The order ignores case, compares the numbers in a name by their value, and puts formats without a value in that column last both ways. For example, a format without an extension is last under Extensions, and one without an application is last under Opens With. Until you click a title, common formats come first.
 
@@ -1219,7 +1264,7 @@ afc list mixed.zip --metadata-revision REVISION --entry-name 3=local-unicode:0 -
 
 `--entry-encoding` sets a fallback for that ordinal; `--recover-entry` overrides declarations explicitly. `--entry-name ID=CANDIDATE` selects one validated representation from that entry’s `name.candidates` list, preserving its provenance. All three require `--metadata-revision`. A changed revision fails without success output. A representation choice cannot be combined with an entry encoding/recovery choice for the same ID. Repeated conflicting options, unknown codecs, invalid IDs, and recovery without a concrete codec are errors. A syntactically valid but absent/invalid candidate remains unresolved; it never silently falls back. `--metadata-revision` may also guard list, info, preview, extract, delete, rename, move, new-folder, test, hash and export-listing requests. IDs without a revision select the archive as opened by the current invocation.
 
-When an archive does not open, the CLI reports the same case as the desktop alert with its own exit code, and JSON errors add `data.open_failure` with `kind` (`empty`, `not_archive`, `incomplete`, `unsupported_format`, `unsupported_layout`, `damaged`, `broken_archive`, `unreadable`, `changed`, `provider_unavailable`, `wrong_password`, `password_required`, `interpretation_required`, `missing_sidecar`, `sidecar_denied` or `other`), the detected `content` or `format` where known, the `layout` not read (`split_zip`, `rar_recovery_volume`, `enclosed_rar_volume`, `arj_volume` or `installshield_volume`), the `interpretations` to choose from, the `sidecar_kind`, `reference`, `searched` folders, `reason` and `selectable` of a missing or refused file, with `native_reference`, the name's bytes as the file system has them (`encoding` and `hex`, as the inventory's `native_path`), so a script can pass back a name that is not UTF-8, and the `technical` reason. The text names the file to give with `--sidecar NAME=PATH`; a name with anything but letters, digits and `._+-,@%:/` is shown quoted for a POSIX shell, as `$'…'` with `\xNN` for a byte that is not UTF-8 or not printable, so it can be pasted back as the same bytes. On Windows a `NAME=PATH` with a space or a character that cmd or PowerShell treats specially is shown in double quotes as a whole, because PowerShell splits `"NAME"=PATH` after the closing quote. `--scan-entries` makes `list`, `info`, `preview`, `extract`, `test` and `hash` read the entries from their local headers, as Scan for Entries does; its snapshot reports the format `zip-recovered` and supports nothing else.
+When an archive does not open, the CLI reports the same case as the desktop alert with its own exit code, and JSON errors add `data.open_failure` with `kind` (`empty`, `not_archive`, `incomplete`, `unsupported_format`, `unsupported_layout`, `damaged`, `broken_archive`, `unreadable`, `changed`, `provider_unavailable`, `wrong_password`, `password_required`, `interpretation_required`, `missing_sidecar`, `sidecar_denied` or `other`), the detected `content` or `format` where known, the `layout` not read (`split_zip`, `rar_recovery_volume`, `enclosed_rar_volume` or `installshield_volume`), the `interpretations` to choose from, the `sidecar_kind`, `reference`, `searched` folders, `reason` and `selectable` of a missing or refused file, with `native_reference`, the name's bytes as the file system has them (`encoding` and `hex`, as the inventory's `native_path`), so a script can pass back a name that is not UTF-8, and the `technical` reason. The text names the file to give with `--sidecar NAME=PATH`; a name with anything but letters, digits and `._+-,@%:/` is shown quoted for a POSIX shell, as `$'…'` with `\xNN` for a byte that is not UTF-8 or not printable, so it can be pasted back as the same bytes. On Windows a `NAME=PATH` with a space or a character that cmd or PowerShell treats specially is shown in double quotes as a whole, because PowerShell splits `"NAME"=PATH` after the closing quote. `--scan-entries` makes `list`, `info`, `preview`, `extract`, `test` and `hash` read the entries from their local headers, as Scan for Entries does; its snapshot reports the format `zip-recovered` and supports nothing else.
 
 ```sh
 afc list Download.zip
@@ -1283,7 +1328,7 @@ JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|mo
 | 8 | A ZIP whose end record is missing (incomplete) |
 | 9 | A ZIP whose directory cannot be used (damaged), or an archive in another format this build reads whose headers cannot be (`broken_archive`) |
 | 10 | `test`, `hash` or `volumes check` found an entry or volume damaged, or a digest that differs; the report is on stdout |
-| 11 | `test` or `hash` found nothing damaged but could not check every entry, or `hash` left a path out of its list, or `extract` left out entries that ArcForge cannot read; the report is on stdout |
+| 11 | `test` or `hash` found nothing damaged but could not check every entry, or `hash` left a path out of its list, or `extract` left out entries that are damaged or that ArcForge cannot read, or could not read the archive to its end; the report is on stdout |
 | 12 | A limit stopped `test` or `hash` first; the report is on stdout |
 | 13 | The reader of the format does not work on this computer, such as one whose codec failed its self-check. The message says which and why. |
 | 14 | The password is wrong: the archive's check value refused it, or the data it decrypted failed its checksum, which damage would also cause (`data.open_failure.evidence` is `check_value` or `checksum`). |
@@ -2979,9 +3024,85 @@ Opening an entry in the default app uses the same extraction, so the temporary c
 
 An error returned **before destination creation** means this invocation created no destination. Once creation succeeds, return an `ExtractionReport` for every normal outcome: `completed`, `failed`, or `cancelled`. It records the destination, planned/completed entry IDs, written files/directories/bytes, merged folders, replaced, kept-both and skipped outputs, the error, any incomplete file's entry/path/actual accepted bytes, the download mark outcome and warnings. `incomplete` describes only a new file actually created by this job; a racing existing leaf is not claimed as our partial file. For a replacement it has `replacing: true`: the existing file is unchanged, and the partial copy was removed unless a warning says it could not be.
 
-Completed and partial output remains in the destination after cancellation, CRC/I/O error, or a detected source/destination change. Files replaced before the failure stay replaced; the file being replaced keeps its old content. An export of messages from an Outlook file is the exception: it removes the one new file that it did not finish, because a part of a message is of no use ([Outlook files](outlook.md#save-messages-as-eml)). No automatic recursive cleanup or whole-tree rollback is performed. A retry with `--output` needs another new directory; with `--into`, the outputs written so far are existing paths for the next run. The report is an observation of the job's work, not a guarantee that another process cannot subsequently alter the files. Abrupt process termination or power failure may prevent a report and requires inspection of the destination; whole-tree crash durability is not promised. On a local disk new files are left to the operating system to write back, as other archivers do; only a file that replaces an existing one is flushed before the rename, so a crash cannot leave an empty file in place of the original. On a network volume every file is flushed before it counts, so a write error the server reports late fails that entry.
+Completed and partial output remains in the destination after cancellation, an I/O error, or a detected source/destination change. A [damaged file](#damaged-files) is left out and does not stop the extraction. Files replaced before the failure stay replaced; the file being replaced keeps its old content. An export of messages from an Outlook file is the exception: it removes the one new file that it did not finish, because a part of a message is of no use ([Outlook files](outlook.md#save-messages-as-eml)). No automatic recursive cleanup or whole-tree rollback is performed. A retry with `--output` needs another new directory; with `--into`, the outputs written so far are existing paths for the next run. The report is an observation of the job's work, not a guarantee that another process cannot subsequently alter the files. Abrupt process termination or power failure may prevent a report and requires inspection of the destination; whole-tree crash durability is not promised. On a local disk new files are left to the operating system to write back, as other archivers do; only a file that replaces an existing one is flushed before the rename, so a crash cannot leave an empty file in place of the original. On a network volume every file is flushed before it counts, so a write error the server reports late fails that entry.
 
 The desktop offers cooperative Cancel, shows actual progress, and retains the exclusive extraction ticket until the final result. A late cancel preserves the completed outcome. The core checks cancellation during reads and writes and between entries. In `afc` the first Ctrl+C, SIGTERM or SIGHUP (on Windows also Ctrl+Break and closing the console window) stops a standalone archive command the same way: nothing is published, the stage is removed, and the command reports `cancelled`. It then ends the way the signal would have: on Unix by the signal, which a shell reports as 130 for Ctrl+C, 143 for SIGTERM and 129 for SIGHUP, and on Windows with exit code 130. The command waits for that report however long the operation takes to stop. A second signal, or after SIGHUP or the console closing a command that has not stopped within two seconds, makes the handler remove the private copies and the session folder and end the process at once; the stage the operation was writing can then stay beside the destination, and no terminal JSON report is written ([work over an opened archive](#work-over-an-opened-archive), [command-line contract](automation.md#stopping-a-command)). The [Midnight Commander F2 action](reference/midnight-commander-f2.md) supports cooperative Ctrl+C and saves its own batch report. OS-blocked filesystem calls can delay cooperative cancellation.
+
+### Damaged files
+
+One damaged file does not stop an extraction
+([#1062](https://github.com/stokaro/arcforge/issues/1062)). A file whose checksum
+or size is wrong, or whose data does not decode, is left out, and the others are
+extracted. Its unfinished copy is removed, and a file that it was to replace
+stays as it was. A hard link to a damaged file is left out too. A folder whose
+own record is damaged is created. This also holds for a file that is split between
+the volumes of a RAR set.
+
+A ZIP file has a header in front of each entry that repeats what the directory
+says of it. When the two disagree about the method, the time, the CRC-32, the sizes
+or the encryption, the entry is damaged and left out. When they disagree about the
+name, or when the data of two entries overlap, nothing is extracted, because it
+is not known which file belongs where.
+
+In a solid RAR or ACE archive and in a solid 7z block, the files after a damaged
+one are decoded with what is there, and the checksum of each says whether it is
+right ([#1067](https://github.com/stokaro/arcforge/issues/1067)). When the data
+of a 7z block or a CAB folder does not decode any more, the files after that
+place cannot be read, so they are left out too, and other blocks are extracted.
+So is a file in a damaged 7z block that has no checksum of its own. When everything after the damage is lost, as in
+a compressed TAR, a warning says that the archive could not be read to the end.
+
+A file in a method that ArcForge does not read is left out in the same way, with
+the reason `not_read` ([#1070](https://github.com/stokaro/arcforge/issues/1070)).
+ArcForge knows most of them from the list, and `afc extract --dry-run` names them
+too. In an MPQ archive the method is in the data, so the extraction finds it on
+its way.
+
+The report is `completed`, and each damaged entry is in `skipped` with the reason
+`damaged`. The text counts the entries that are complete, such as `1 of 2`. In
+JSON, `completed_entries` has every planned entry that is done, also one that was
+skipped or left out. The warnings give the reasons, each once with the first file that has
+it. The desktop shows the alert that it has for files that could not be read, and
+`afc extract` ends with exit code 11. A post-action does not move or delete an
+archive after that.
+
+**An archive that was not read to its end (#1066).** A download that stopped, or
+a damaged header in the middle, can leave entries that the list does not have.
+The entries before that place are extracted, and the report names the place in
+`archive_damage` and in a warning. The alert is **Some files may be missing**,
+and `afc extract` ends with exit code 11. This holds for all of an archive, a
+folder and a filter such as `--exclude`; entries that you chose one by one are
+all there. `afc test` reports the archive as damaged (exit code 10). `afc list`
+and `afc info` show what can be read, with the warning, and end with exit code 0.
+A TAR without the two empty blocks at its end is complete, as `tar` reads it.
+
+**A checksum of the whole.** The checksum of a compressed stream covers all of its
+data, so when that of a `.tar.gz` or `.tar.zst` is wrong, any file in it can have
+wrong bytes. The files are extracted, also one that you chose by itself, and the
+report says that their contents can be wrong, with `contents_in_doubt` in JSON. The
+alert is **Some files may be damaged**.
+
+**Padding at the end (#1071).** Some programs and media fill the end of a file
+with `00` or `1A` bytes. Such bytes behind a complete archive or stream are no
+damage. Other bytes behind a compressed stream are left out with a warning, and
+its data is extracted. A ZIP archive with anything behind it is still refused.
+
+A wrong or missing password, a missing volume, an error of the disk, a full
+disk, a limit and Cancel still stop the extraction. 7z, RAR 4 and ZipCrypto
+cannot tell a wrong password from damage, so an encrypted file that fails there
+stops the extraction with the password error. With ZipCrypto and 7z this ends when
+the password has opened another file. The blocks of a 7z archive can have
+different passwords, so for damage in another block the message says that too. An
+AES file in a ZIP has a value that checks the password. When that value is wrong,
+the file can have a password of its own, so the extraction stops even if other
+files could be read.
+
+An extraction of one file for another purpose, such as opening it in its default
+application or copying it to another archive, fails when that file is damaged.
+Dragging or copying rows to another application fails too when one of the files
+cannot be read, and the message names it, because the rest would look like all of
+them. A folder of an archive that was not read to its end is not passed on either;
+use Extract for it. A file that you chose by itself is.
 
 ### What follows an extraction or a save
 

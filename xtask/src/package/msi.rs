@@ -39,6 +39,8 @@ pub(crate) fn architecture(target: &str) -> Result<&'static str> {
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) struct Association {
     pub prog_id: String,
+    /// The format whose document icon its files have.
+    pub icon: String,
     pub type_name: String,
     pub extensions: Vec<String>,
     pub extract: bool,
@@ -46,6 +48,9 @@ pub(crate) struct Association {
     /// command has a smaller scope than the general Extract action.
     pub open_as_folder: bool,
     pub test: bool,
+    /// Whether File Explorer's preview pane shows its files with ArcForge. A
+    /// package of an app is left to the programs for it.
+    pub preview: bool,
 }
 
 /// The type names of formats that are packages of software rather than
@@ -137,6 +142,7 @@ pub(crate) fn associations(formats: &Value) -> Result<Vec<Association>> {
         }
         associations.push(Association {
             prog_id,
+            icon: id.to_owned(),
             type_name,
             extensions,
             extract: ships("raw_extract"),
@@ -146,12 +152,80 @@ pub(crate) fn associations(formats: &Value) -> Result<Vec<Association>> {
                     "zip" | "zip64" | "7z" | "tar-ustar" | "tar-gnu" | "tar-pax"
                 ),
             test: ships("test"),
+            preview: true,
         });
+    }
+    for package in formats["data"]["packages"].as_array().into_iter().flatten() {
+        let association = package_association(package, &associations)?;
+        for extension in &association.extensions {
+            if !seen.insert(extension.to_ascii_lowercase()) {
+                return Err(format!("extension .{extension} belongs to two formats").into());
+            }
+        }
+        associations.push(association);
     }
     if associations.is_empty() {
         return Err("afc lists no readable format".into());
     }
     Ok(associations)
+}
+
+/// A ProgID for files that hold an archive under another name, such as an
+/// XAPK (#1053). They get the actions, the icon and the preview of the format
+/// in them.
+fn package_association(package: &Value, formats: &[Association]) -> Result<Association> {
+    let text = |name: &str| {
+        package[name]
+            .as_str()
+            .filter(|text| {
+                !text.is_empty()
+                    && text
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || " -".contains(c))
+            })
+            .ok_or_else(|| format!("a package has no plain {name}: {package}"))
+    };
+    let format = text("format")?;
+    let holds = formats
+        .iter()
+        .find(|association| association.icon == format)
+        .ok_or_else(|| format!("no readable format {format} for a package"))?;
+    let id: String = text("id")?
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect();
+    let extensions = package["extensions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|extension| {
+            extension
+                .as_str()
+                .filter(|text| {
+                    (1..=16).contains(&text.len())
+                        && text.chars().all(|c| c.is_ascii_alphanumeric())
+                })
+                .map(str::to_owned)
+                .ok_or_else(|| format!("a package has an invalid extension: {package}"))
+        })
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let prog_id = format!("ArcForge.{id}");
+    if prog_id.len() > 39
+        || extensions.is_empty()
+        || formats.iter().any(|known| known.prog_id == prog_id)
+    {
+        return Err(format!("a package gives no ProgID of its own: {package}").into());
+    }
+    Ok(Association {
+        prog_id,
+        icon: format.to_owned(),
+        type_name: text("label")?.to_owned(),
+        extensions,
+        extract: holds.extract,
+        open_as_folder: holds.open_as_folder,
+        test: holds.test,
+        preview: holds.preview,
+    })
 }
 
 /// The WiX fragment that registers ArcForge for Open with, Default Apps
@@ -187,7 +261,7 @@ pub(crate) fn associations_source(associations: &[Association]) -> Result<String
     );
     for association in associations {
         let prog_id = &association.prog_id;
-        let resource = super::icons::windows_resource(prog_id)
+        let resource = super::icons::windows_resource(&association.icon)
             .ok_or_else(|| format!("no document icon for {prog_id}"))?;
         let suffix = resource
             .checked_sub(100)
@@ -851,24 +925,74 @@ mod tests {
         assert!(associations(&json!({"data": {}})).is_err());
     }
 
+    /// An XAPK is a ZIP file under a name of its own (#1053).
+    #[test]
+    fn packages_have_a_type_of_their_own_with_the_actions_of_their_format() -> Result<()> {
+        let mut zip = format("zip", "ZIP", &["zip"], "verified");
+        zip["operations"].as_array_mut().unwrap().extend([
+            json!({"operation": "raw_extract", "status": "verified"}),
+            json!({"operation": "test", "status": "verified"}),
+        ]);
+        let mut formats = listing(vec![zip]);
+        let package = |id: &str, format: &str, extensions: &[&str]| json!({"id": id, "label": "Android package", "format": format, "extensions": extensions});
+        formats["data"]["packages"] = json!([package("android-packages", "zip", &["apk", "xapk"])]);
+        let associations = associations(&formats)?;
+        assert_eq!(associations.len(), 2);
+        let android = &associations[1];
+        assert_eq!(android.prog_id, "ArcForge.androidpackages");
+        assert_eq!(android.type_name, "Android package");
+        assert!(android.extract && android.open_as_folder && android.test && android.preview);
+        let previews = super::super::explorer_preview::source(&associations);
+        for extension in ["zip", "apk", "xapk"] {
+            for scope in ["User", "Machine"] {
+                let id = format!("Preview{scope}_{extension}\"");
+                assert!(previews.contains(&id), "missing {id}\n{previews}");
+            }
+        }
+        let source = associations_source(&associations)?;
+        for expected in [
+            r#"Key="Software\Classes\.apk\OpenWithProgids" Name="ArcForge.androidpackages""#,
+            r#"Key="FileAssociations" Name=".xapk" Type="string" Value="ArcForge.androidpackages""#,
+            r#"<RegistryValue Type="string" Value="Android package" />"#,
+            r#"SystemFileAssociations\.apk\shell\ArcForge.Extract"#,
+        ] {
+            assert!(source.contains(expected), "missing {expected}\n{source}");
+        }
+        for wrong in [
+            package("android-packages", "7z", &["xapk"]),
+            package("android-packages", "zip", &["zip"]),
+            package("android-packages", "zip", &["x.k"]),
+            package("android-packages", "zip", &[]),
+            package("zip", "zip", &["xapk"]),
+        ] {
+            formats["data"]["packages"] = json!([wrong.clone()]);
+            assert!(super::associations(&formats).is_err(), "{wrong}");
+        }
+        Ok(())
+    }
+
     #[test]
     fn the_association_fragment_offers_open_with_and_never_takes_the_default() {
         let source = associations_source(&[
             Association {
                 prog_id: "ArcForge.zip".into(),
+                icon: "zip".into(),
                 type_name: "ZIP archive".into(),
                 extensions: vec!["zip".into()],
                 extract: true,
                 open_as_folder: true,
                 test: true,
+                preview: true,
             },
             Association {
                 prog_id: "ArcForge.tarustar".into(),
+                icon: "tar-ustar".into(),
                 type_name: "TAR (USTAR) archive".into(),
                 extensions: vec!["tar".into(), "tgz".into()],
                 extract: true,
                 open_as_folder: true,
                 test: false,
+                preview: true,
             },
         ])
         .unwrap();
@@ -987,11 +1111,13 @@ mod tests {
     fn a_type_with_a_default_keeps_its_open_with_list() {
         let source = associations_source(&[Association {
             prog_id: "ArcForge.compress".into(),
+            icon: "compress".into(),
             type_name: "compress compressed file".into(),
             extensions: vec!["Z".into(), "taz".into()],
             extract: false,
             open_as_folder: false,
             test: false,
+            preview: true,
         }])
         .unwrap();
         for (extension, id, upper) in [("Z", "z", "Z"), ("taz", "taz", "TAZ")] {

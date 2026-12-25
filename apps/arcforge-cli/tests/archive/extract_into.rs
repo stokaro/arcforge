@@ -43,7 +43,7 @@ fn names(directory: &Path) -> Vec<String> {
 }
 
 #[test]
-fn a_failed_extraction_reports_retained_files_and_preserves_a_failed_replacement() {
+fn a_damaged_file_is_left_out_and_does_not_replace_the_one_that_is_there() {
     let fixture = Fixture::new();
     let first = fixture.0.join("01-good.txt");
     let broken = fixture.0.join("02-damaged.txt");
@@ -52,7 +52,8 @@ fn a_failed_extraction_reports_retained_files_and_preserves_a_failed_replacement
     let damaged = b"damaged fixture content";
     fs::write(&first, good).unwrap();
     fs::write(&broken, damaged).unwrap();
-    fs::write(&later, b"last member").unwrap();
+    let last = b"last member";
+    fs::write(&later, last).unwrap();
 
     let archive = fixture.0.join("partial.zip");
     success(
@@ -75,10 +76,10 @@ fn a_failed_extraction_reports_retained_files_and_preserves_a_failed_replacement
         let destination = fixture.0.join(if replace { "existing" } else { "new" });
         let previous = b"old content to keep";
         let damaged_path = destination.join("02-damaged.txt");
-        let failure = if replace {
+        let report = if replace {
             fs::create_dir(&destination).unwrap();
             fs::write(&damaged_path, previous).unwrap();
-            archive_failure(extract_with(
+            left_out(extract_with(
                 &archive,
                 &[
                     "--json",
@@ -89,35 +90,28 @@ fn a_failed_extraction_reports_retained_files_and_preserves_a_failed_replacement
                 ],
             ))
         } else {
-            archive_failure(extract(&archive, &destination, &[]))
+            left_out(extract(&archive, &destination, &[]))
         };
-        let report = &failure["data"]["extraction"];
-        assert_eq!(report["status"], "failed");
+        assert_eq!(report["status"], "completed");
         assert_eq!(report["destination_created"], !replace);
-        assert_eq!(report["completed_entries"], json!([0]));
-        assert_eq!(report["files_written"], 1);
+        assert_eq!(report["files_written"], 2);
         assert_eq!(report["entries_planned"], 3);
-        assert_eq!(report["bytes_written"], good.len() + damaged.len());
+        assert_eq!(report["bytes_written"], good.len() + last.len());
         assert_eq!(report["crc32_verified"], false);
-        assert_eq!(report["error"]["kind"], "invalid_archive");
         assert_eq!(report["replaced"], json!([]));
         assert_eq!(
-            report["incomplete"],
-            json!({
-                "entry_id": 1,
-                "path": "02-damaged.txt",
-                "bytes_written": damaged.len(),
-                "replacing": replace,
-            })
+            report["skipped"],
+            json!([{"entry_id": 1, "path": "02-damaged.txt", "reason": "damaged"}])
         );
-        let expected = if replace {
-            previous.as_slice()
-        } else {
-            b"Damaged fixture content"
-        };
-        assert_eq!(fs::read(damaged_path).unwrap(), expected);
+        assert!(report["error"].is_null() && report["incomplete"].is_null());
         assert_eq!(fs::read(destination.join("01-good.txt")).unwrap(), good);
-        assert_eq!(names(&destination), ["01-good.txt", "02-damaged.txt"]);
+        assert_eq!(fs::read(destination.join("03-later.txt")).unwrap(), last);
+        if replace {
+            assert_eq!(fs::read(damaged_path).unwrap(), previous);
+            assert_eq!(names(&destination).len(), 3);
+        } else {
+            assert_eq!(names(&destination), ["01-good.txt", "03-later.txt"]);
+        }
         assert_eq!(fs::read(&archive).unwrap(), source);
     }
 }

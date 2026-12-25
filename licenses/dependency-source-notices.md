@@ -468,7 +468,7 @@ SHA-256: `2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739`.
 
 [Full notice](#notice-2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739).
 
-## arcforge-cli@0.2.0-dev
+## arcforge-cli@0.3.0-dev
 
 Declared license: `MIT`.
 
@@ -480,7 +480,7 @@ SHA-256: `2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739`.
 
 [Full notice](#notice-2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739).
 
-## arcforge-core@0.2.0-dev
+## arcforge-core@0.3.0-dev
 
 Declared license: `MIT`.
 
@@ -504,7 +504,7 @@ SHA-256: `43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1`.
 
 [Full notice](#notice-43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1).
 
-## arcforge-platform-fs@0.2.0-dev
+## arcforge-platform-fs@0.3.0-dev
 
 Declared license: `MIT`.
 
@@ -516,7 +516,7 @@ SHA-256: `2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739`.
 
 [Full notice](#notice-2ef7dd28b9197c6bd7d5beb6706c56ac863514d53908ae4675f59f61d3927739).
 
-## arcforge-quantum@0.2.0-dev
+## arcforge-quantum@0.3.0-dev
 
 Declared license: `MIT`.
 
@@ -546,7 +546,7 @@ SHA-256: `d629548705e34c4f5c6c21bed3226c47c608ac99342098695a7177d96811e17b`.
 
 [Full notice](#notice-d629548705e34c4f5c6c21bed3226c47c608ac99342098695a7177d96811e17b).
 
-## arcforge-sfx@0.2.0-dev
+## arcforge-sfx@0.3.0-dev
 
 Declared license: `MIT`.
 
@@ -6686,7 +6686,7 @@ SHA-256: `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`.
 
 [Full notice](#notice-23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3).
 
-## pin-project-lite@0.2.18
+## pin-project-lite@0.2.19
 
 Declared license: `Apache-2.0 OR MIT`.
 
@@ -7766,7 +7766,7 @@ SHA-256: `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`.
 
 [Full notice](#notice-23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3).
 
-## serde@1.0.229
+## serde@1.0.230
 
 Declared license: `MIT OR Apache-2.0`.
 
@@ -7786,7 +7786,7 @@ SHA-256: `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`.
 
 [Full notice](#notice-23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3).
 
-## serde_core@1.0.229
+## serde_core@1.0.230
 
 Declared license: `MIT OR Apache-2.0`.
 
@@ -7806,7 +7806,7 @@ SHA-256: `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`.
 
 [Full notice](#notice-23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3).
 
-## serde_derive@1.0.229
+## serde_derive@1.0.230
 
 Declared license: `MIT OR Apache-2.0`.
 
@@ -7826,7 +7826,7 @@ SHA-256: `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`.
 
 [Full notice](#notice-23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3).
 
-## serde_json@1.0.154
+## serde_json@1.0.157
 
 Declared license: `MIT OR Apache-2.0`.
 

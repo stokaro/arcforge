@@ -379,8 +379,10 @@ typedef struct {
   uint64_t directories_created;
   uint64_t links_created;
   uint64_t bytes_written;
+  // Outputs that were not written, such as damaged entries.
   uint64_t skipped;
-  // Every written entry's data matched its checksum.
+  // Every entry's data matched its checksum. False when a damaged one was
+  // left out, or when the archive is damaged and can hold more entries.
   bool verified;
 } arcforge_extract_result;
 

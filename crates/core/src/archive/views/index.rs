@@ -196,6 +196,12 @@ pub(super) struct Index<'a> {
     total: u64,
     pub info: Vec<FormatDetail>,
     pub warnings: Vec<String>,
+    /// The first damage of the file itself, as a sentence that names no entry
+    /// or an entry that is listed all the same: see [`Self::damaged`].
+    pub damage: Option<String>,
+    /// Whether the damage can have changed what a listed entry holds, with
+    /// nothing that says so when the entry is read.
+    pub doubt: bool,
     /// Bytes that were read ahead, and where they are: see
     /// [`Self::read_in_order`].
     ahead: Option<(u64, Vec<u8>)>,
@@ -243,8 +249,17 @@ impl<'a> Index<'a> {
             total: 0,
             info: Vec::new(),
             warnings: Vec::new(),
+            damage: None,
+            doubt: false,
             ahead: None,
         }
+    }
+
+    /// Say that the file is damaged, so that the list lacks something. A test
+    /// and an extraction of all of it then do not pass as whole.
+    pub fn damaged(&mut self, sentence: String) {
+        self.damage.get_or_insert_with(|| sentence.clone());
+        self.warnings.push(sentence);
     }
 
     /// Read payloads ahead from now on, for a source of many small records
@@ -461,6 +476,21 @@ impl<'a> Index<'a> {
             visit(&mut ix.read_span(span)?);
             Ok(())
         })
+    }
+
+    /// Whether `span` holds zeros only.
+    pub fn is_empty_space(&mut self, span: Span) -> Result<bool, ArchiveError> {
+        const PART: u64 = 64 * 1024;
+        let mut at = 0;
+        while at < span.len {
+            let length = (span.len - at).min(PART);
+            let bytes = self.read_span(span.part(at, length)?)?;
+            if bytes.iter().any(|&byte| byte != 0) {
+                return Ok(false);
+            }
+            at += length;
+        }
+        Ok(true)
     }
 
     fn read_span(&mut self, span: Span) -> Result<Vec<u8>, ArchiveError> {
@@ -693,6 +723,11 @@ impl<'a> Index<'a> {
         Ok(id)
     }
 
+    /// The length of the bytes that are read.
+    pub fn source_len(&self) -> u64 {
+        self.source.len()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
@@ -758,6 +793,8 @@ impl<'a> Index<'a> {
                 read: self.meter.total(),
                 items: self.items,
                 info: self.info,
+                damage: self.damage,
+                doubt: self.doubt,
             }),
         })
     }

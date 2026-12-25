@@ -418,6 +418,10 @@ impl MemberFormat for Arc<Store> {
         self.items.len()
     }
 
+    fn damage(&self) -> Option<String> {
+        self.damage.clone()
+    }
+
     fn entry(&self, id: EntryId, policy: &FilenamePolicy) -> Option<ArchiveEntry> {
         let item = self.item(id)?;
         let choice = policy.choice_for(id);

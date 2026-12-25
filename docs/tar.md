@@ -277,8 +277,13 @@ Where the two extractions differ:
   as [a damaged archive](#damaged-archives). Damage after a complete
   member, such as a truncated download or a damaged gzip trailer, ends
   both extractions as `completed` with the members before it, and both
-  reports carry the same warning, which names the place and the reason.
-  The opened archive warns this way when it extracts every entry.
+  reports carry the same warning, which names the place and the reason,
+  also in `archive_damage`. `afc extract` then ends with exit code 11
+  (#1066). The opened archive also warns when it extracts a folder or what
+  a filter takes, and not for members chosen one by one.
+- A wrong checksum at the end of the compressed stream puts all members in
+  doubt. The opened archive says so for every selection, also for members
+  chosen one by one.
 - A later member with the same path as an earlier one replaces it when it
   starts. When the archive is damaged inside the later member's data,
   neither is left, where the opened archive writes the earlier one.
@@ -305,9 +310,15 @@ A TAR damaged after its first member, such as a truncated download, opens
 with the members before the damage, as GNU tar and bsdtar list them, and a
 warning that names the place and the reason. Editing is turned off, because
 a save would lose what follows. Test reports the damage for the whole
-archive and fails it; the members before the damage are tested as usual,
-and extraction writes them, with a warning about the damage when it
-extracts every entry. Damage in the first header leaves nothing that
+archive and fails it; the members before the damage are tested as usual.
+Extraction writes them, and its report says that
+[more can be missing](zip-browser.md#damaged-files): the alert in the app
+is **Some files may be missing**, and `afc extract` ends with exit code 11,
+as GNU tar and bsdtar end with an error. When the checksum of the compressed
+stream is wrong, any member can have wrong bytes, and the report says so. A TAR
+without its two empty blocks is complete, and so is one that ends with less than
+a block of `00` or `1A` bytes ([#1071](https://github.com/stokaro/arcforge/issues/1071)).
+Damage in the first header leaves nothing that
 says the file is a TAR: a raw file does not open, and a compressed stream
 opens as one compressed file, with a warning.
 

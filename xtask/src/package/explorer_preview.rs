@@ -40,6 +40,7 @@ pub(crate) fn source(associations: &[Association]) -> String {
     let mut components = String::new();
     let mut extensions: Vec<&String> = associations
         .iter()
+        .filter(|association| association.preview)
         .flat_map(|association| &association.extensions)
         .collect();
     extensions.sort();
@@ -105,19 +106,23 @@ mod tests {
         source(&[
             Association {
                 prog_id: "ArcForge.zip".into(),
+                icon: "zip".into(),
                 type_name: "ZIP archive".into(),
                 extensions: vec!["zip".into()],
                 extract: true,
                 open_as_folder: true,
                 test: true,
+                preview: true,
             },
             Association {
                 prog_id: "ArcForge.7z".into(),
+                icon: "7z".into(),
                 type_name: "7z archive".into(),
                 extensions: vec!["7z".into()],
                 extract: true,
                 open_as_folder: true,
                 test: true,
+                preview: true,
             },
         ])
     }

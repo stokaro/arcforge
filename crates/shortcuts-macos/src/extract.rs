@@ -17,7 +17,7 @@ use arcforge_core::archive::preset::{
 };
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveSnapshot, ExtractionLimits, ExtractionPhase, ExtractionReport,
-    ExtractionSelection, ExtractionStatus, Placement, StreamLimits, escape_display,
+    ExtractionSelection, ExtractionStatus, Placement, SkipReason, StreamLimits, escape_display,
     extract_archive_with,
 };
 
@@ -169,7 +169,7 @@ pub(crate) fn run(request: &ExtractRequest, job: &Job) -> Result<Outcome, Failur
     };
     match report.status {
         // A cancel that comes after the work finished leaves the result.
-        ExtractionStatus::Completed => {
+        ExtractionStatus::Completed if report.is_whole() => {
             let published = stage.publish(&staged, &request.folder, &name, request.if_exists)?;
             let mut message = format!(
                 "Extracted {} and {} into “{}” ({} bytes).",
@@ -196,35 +196,42 @@ pub(crate) fn run(request: &ExtractRequest, job: &Job) -> Result<Outcome, Failur
             Ok(Outcome::completed(message, vec![published]))
         }
         ExtractionStatus::Cancelled => Err(stage.discard(Failure::new("canceled", "Canceled."))),
-        ExtractionStatus::Failed => {
-            let cause = report.error.clone().map_or_else(
-                || Failure::new("other", "The extraction failed."),
-                Failure::from,
-            );
+        ExtractionStatus::Completed | ExtractionStatus::Failed => {
+            let cause = (report.error.clone())
+                .or_else(|| report.unread_file())
+                .map(Failure::from)
+                .or_else(|| {
+                    let damage = report.archive_damage.as_ref()?;
+                    Some(Failure::new("invalid_archive", damage.clone()))
+                })
+                .unwrap_or_else(|| Failure::new("other", "The extraction failed."));
             let (missing, missing_count) = missing(&snapshot, &report);
             let wrote = report.files_written + report.links_created + report.directories_created;
             if !request.keep_partial || wrote == 0 {
                 let mut failure = stage.discard(cause);
-                failure.message = format!(
-                    "{} Nothing was kept; {} of the archive were not extracted.",
-                    failure.message,
-                    count(
-                        usize::try_from(missing_count).unwrap_or(usize::MAX),
-                        "item",
-                        "items"
+                failure.message = if missing_count == 0 {
+                    format!("{} Nothing was kept.", failure.message)
+                } else {
+                    format!(
+                        "{} Nothing was kept; {} of the archive were not extracted.",
+                        failure.message,
+                        count(
+                            usize::try_from(missing_count).unwrap_or(usize::MAX),
+                            "item",
+                            "items"
+                        )
                     )
-                );
+                };
                 return Err(failure);
             }
             // Only complete files are kept.
             let half_written = remove_incomplete(&staged, &report);
             let published = stage.publish(&staged, &request.folder, &name, request.if_exists)?;
-            Ok(Outcome {
-                status: Status::Partial,
-                message: format!(
-                    "{} The rest is in “{}”; {} missing: {}{}.{}",
-                    cause.message,
-                    escape_display(&published.file_name().unwrap_or_default().to_string_lossy()),
+            let lacks = if missing_count == 0 {
+                String::new()
+            } else {
+                format!(
+                    "; {} missing: {}{}",
                     count(
                         usize::try_from(missing_count).unwrap_or(usize::MAX),
                         "item is",
@@ -236,6 +243,14 @@ pub(crate) fn run(request: &ExtractRequest, job: &Job) -> Result<Outcome, Failur
                     } else {
                         ""
                     },
+                )
+            };
+            Ok(Outcome {
+                status: Status::Partial,
+                message: format!(
+                    "{} The rest is in “{}”{lacks}.{}",
+                    cause.message,
+                    escape_display(&published.file_name().unwrap_or_default().to_string_lossy()),
                     half_written.map_or_else(String::new, |path| format!(
                         " “{}” is incomplete and could not be removed.",
                         escape_display(&path)
@@ -268,19 +283,29 @@ fn remove_incomplete(root: &Path, report: &ExtractionReport) -> Option<String> {
     (!removed).then(|| entry.path.clone())
 }
 
-/// The entries a failed extraction did not finish, in the archive's order:
-/// at most [`LISTED`] names, and how many there are.
+fn is_unread(reason: SkipReason) -> bool {
+    matches!(reason, SkipReason::Damaged | SkipReason::NotRead)
+}
+
+/// The entries that could not be read or that a failed extraction did not
+/// finish, in the archive's order: at most [`LISTED`] names, and how many
+/// there are.
 fn missing(snapshot: &ArchiveSnapshot, report: &ExtractionReport) -> (Vec<String>, u64) {
+    let of = |unread: bool| -> BTreeSet<_> {
+        report
+            .skipped
+            .iter()
+            .filter(|skipped| is_unread(skipped.reason) == unread)
+            .filter_map(|skipped| skipped.entry_id)
+            .collect()
+    };
+    let (unread, left_out) = (of(true), of(false));
     let done: BTreeSet<_> = report.completed_entries.iter().copied().collect();
-    let left_out: BTreeSet<_> = report
-        .skipped
-        .iter()
-        .filter_map(|skipped| skipped.entry_id)
-        .collect();
     let mut names = Vec::new();
     let mut total = 0u64;
     for entry in &snapshot.entries {
-        if done.contains(&entry.id) || left_out.contains(&entry.id) {
+        let finished = done.contains(&entry.id) || left_out.contains(&entry.id);
+        if finished && !unread.contains(&entry.id) {
             continue;
         }
         total += 1;

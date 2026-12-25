@@ -464,7 +464,17 @@ impl<'p> Output<'_, 'p> {
                 continue;
             }
             let mut sink = Limited(Vec::new());
-            let read = stream.copy_entry(id, &mut sink, &mut |_| {})?;
+            let before = stream.totals().bytes_written;
+            let read = match stream.copy_entry(id, &mut sink, &mut |_| {}) {
+                Ok(read) => read,
+                Err(error) if self.goes_on_after(stream, &error) => {
+                    self.left_out(stream, (id, item.path.clone()), before, &error);
+                    self.apple
+                        .skipped(id, describes, AppleDoubleSkip::Malformed);
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
             // The stream counts these bytes as written; no file holds them.
             self.link_bytes = self.link_bytes.saturating_add(read.bytes_written);
             let bytes = sink.0;

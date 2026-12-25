@@ -242,6 +242,9 @@ fn stream_tar(
         changed_names: Vec::new(),
         outputs: Vec::new(),
         skipped: Vec::new(),
+        damage: None,
+        archive_damage: None,
+        contents_in_doubt: false,
         bytes_written: 0,
         crc32_verified: false,
         incomplete: None,
@@ -356,9 +359,12 @@ fn stream_tar(
     }
     // As an extraction from the opened archive reports it.
     if operation.is_ok()
-        && let Some((offset, reason)) = ended.as_ref().and_then(|ended| ended.damage.as_ref())
+        && let Some(ended) = &ended
+        && let Some((offset, reason)) = &ended.damage
     {
-        report.warnings.push(damage_warning(*offset, reason));
+        report.archive_damage = Some(damage_warning(*offset, reason, ended.doubt));
+        report.contents_in_doubt = ended.doubt;
+        report.warnings.extend(report.archive_damage.clone());
     }
     ledger.settle(&mut report);
     if let Err(error) = operation {
@@ -1052,6 +1058,8 @@ impl Writer<'_, '_> {
                 // The damaged member is no entry, as a listing leaves it out.
                 self.uncount(id, &path);
                 self.restore();
+                // Nor are the folders that only it needed.
+                self.unused_folders = true;
             }
             Err(_) => self.restore(),
         }

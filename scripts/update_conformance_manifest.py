@@ -53,6 +53,12 @@ SHA-256.
   arj             the files that arj packed, and what arj and 7-Zip extracted,
                   recorded with the fixture's SHA-256 in
                   tests/fixtures/arj/manifest.txt
+  arc             the files that arc or make_old_arc.py packed, and what arc
+                  and nomarch extracted, recorded with the fixture's SHA-256 in
+                  tests/fixtures/arc/manifest.txt
+  ace             the files that ACE 2.0 and acefile unpacked from archives of
+                  make_ace.py, recorded with the fixture's SHA-256 in
+                  tests/fixtures/ace/manifest.txt
   chm             the files that chmcmd packed, and what 7-Zip extracted,
                   recorded with the fixture's SHA-256 in
                   tests/fixtures/chm/manifest.txt
@@ -1389,8 +1395,18 @@ def expectations(fixture, manifest, scratch):
     elif format_id == "stuffit":
         reader, entries = read_stuffit(fixture, data)
     elif format_id == "arj":
+        # 7-Zip takes no password for ARJ and does not join volumes.
         reader, entries = read_recorded(
-            fixture, data, "arj", {"name": "arj and 7-Zip", "version": "3.10.22 and 25.01"})
+            fixture, data, "arj", {"name": "arj", "version": "3.10.22"}
+            if fixture["name"].startswith(("garbled.", "parts.", "locked."))
+            else {"name": "arj and 7-Zip", "version": "3.10.22 and 25.01"})
+    elif format_id == "arc":
+        # arc stops at a file that it squeezed itself.
+        reader, entries = read_recorded(
+            fixture, data, "arc", {"name": "nomarch", "version": "1.4"}
+            if fixture["name"] == "crunched.arc" else {"name": "arc", "version": "5.21q"})
+    elif format_id == "ace":
+        reader, entries = read_recorded(fixture, data, "ace", {"name": "ACE", "version": "2.0"})
     elif format_id == "chm":
         reader, entries = read_recorded(
             fixture, data, "chm", {"name": "7-Zip", "version": "26.06"})

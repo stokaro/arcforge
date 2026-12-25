@@ -1,10 +1,12 @@
 //! Byte-preserving export, preview and hashing share the same chain walk.
 use super::super::derived::Output;
+use std::borrow::Cow;
 use std::fs::File;
 use std::io::Write;
 use std::ops::Range;
 use std::time::Instant;
 
+use super::super::extraction::damaged::unread;
 use super::super::registry::{ArchiveSession, EntryAccess};
 use super::super::source::ReadSource;
 use super::super::{
@@ -192,6 +194,10 @@ impl ArchiveSession for CompoundSession {
         self.body(id).map(|_| ())
     }
 
+    fn unread_reason(&self, id: EntryId) -> Option<Cow<'_, str>> {
+        self.body(id).err().as_ref().and_then(unread)
+    }
+
     fn preview_within(&self, id: EntryId, limits: &ArchiveLimits) -> bool {
         self.body(id).is_ok_and(|body| {
             if body.size() > limits.max_preview_bytes {
@@ -277,7 +283,9 @@ impl ArchiveSession for CompoundSession {
             started,
             totals: StreamTotals::default(),
             failed: None,
+            entry_error: false,
             folder: None,
+            damage: None,
         }))
     }
 }
@@ -289,7 +297,12 @@ struct Reader<'a> {
     started: Instant,
     totals: StreamTotals,
     failed: Option<ArchiveError>,
+    /// The last failure is in the data of one entry.
+    entry_error: bool,
     folder: Option<ActiveFolder<'a>>,
+    /// Where the data of a cabinet's folder stopped decoding, and why. The
+    /// files after it fail at once instead of decoding the folder again.
+    damage: Option<(&'a CabinetSet, usize, u64, ArchiveError)>,
 }
 
 /// The same cursor is used to cost a selection without decoding it and to
@@ -438,6 +451,13 @@ impl<'a> Reader<'a> {
             let folder = record.folder;
             let offset = u64::from(record.record.offset);
             let cursor = cursor.expect("cabinet budget sets its range");
+            if let Some((damaged, number, at, error)) = &self.damage
+                && std::ptr::eq(*damaged, set)
+                && *number == folder
+                && cursor.output_end > *at
+            {
+                return Err(error.clone());
+            }
             if !reuse {
                 self.folder = None;
                 let base = self.totals.bytes_read;
@@ -482,6 +502,12 @@ impl<'a> Reader<'a> {
                 });
             self.totals.bytes_read = active.base + reader.bytes_read();
             self.totals.bytes_discarded = discarded.get();
+            if let Err(error @ ArchiveError::InvalidArchive(_)) = &result {
+                if solid {
+                    self.damage = Some((set, folder, reader.position(), error.clone()));
+                }
+                self.folder = None;
+            }
             result
         } else {
             self.folder = None;
@@ -541,10 +567,21 @@ impl EntryStream for Reader<'_> {
         progress: &mut dyn FnMut(StreamProgress),
     ) -> Result<StreamedEntry, ArchiveError> {
         let result = self.copy(entry, sink, progress);
+        self.entry_error = matches!(
+            result,
+            Err(ArchiveError::InvalidArchive(_) | ArchiveError::Unsupported(_))
+        );
         if let Err(e) = &result {
             self.failed = Some(e.clone());
         }
         result
+    }
+    fn resume_after_entry_error(&mut self) -> bool {
+        if !std::mem::take(&mut self.entry_error) {
+            return false;
+        }
+        self.failed = None;
+        true
     }
     fn totals(&self) -> StreamTotals {
         self.totals

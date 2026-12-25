@@ -149,6 +149,37 @@ fn inner_opens_an_entry_read_only_and_reports_its_nesting_path() {
     assert_eq!(fs::read(&outer).unwrap(), original);
 }
 
+/// An XAPK is a ZIP file with APK files, which are ZIP files too (#1053).
+#[test]
+fn a_package_inside_an_android_package_opens_tests_and_extracts() {
+    let fixture = Fixture::new();
+    let inner = create_zip(
+        &fixture.0,
+        "base.apk",
+        &[("classes.dex", b"dex\n035\0 code\n")],
+    );
+    let outer = create_zip(
+        &fixture.0,
+        "demo.xapk",
+        &[
+            ("manifest.json", b"{}\n"),
+            ("base.apk", &fs::read(inner).unwrap()),
+        ],
+    );
+    let listing = success(cli("list", &outer, &["--json"]));
+    let id = entry_id(&listing, "base.apk").to_string();
+    let inside = success(cli("list", &outer, &["--inner", &id, "--json"]));
+    entry_id(&inside, "classes.dex");
+    let tested = cli("test", &outer, &["--inner", &id]);
+    assert!(tested.status.success(), "{tested:?}");
+    let destination = fixture.0.join("out");
+    success(extract(&outer, &destination, &["--inner", &id]));
+    assert_eq!(
+        fs::read(destination.join("classes.dex")).unwrap(),
+        b"dex\n035\0 code\n"
+    );
+}
+
 #[test]
 fn the_spool_limit_and_usage_errors_are_reported_before_reading() {
     let fixture = Fixture::new();
@@ -1359,7 +1390,7 @@ impl Bits {
     }
 }
 
-fn crc32(bytes: &[u8]) -> u32 {
+pub(super) fn crc32(bytes: &[u8]) -> u32 {
     let mut crc = !0_u32;
     for &byte in bytes {
         crc ^= u32::from(byte);

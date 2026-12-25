@@ -22,7 +22,7 @@ use same_file::Handle;
 
 use super::super::registry::{ArchiveSession, EntryAccess, WrittenArchive};
 use super::super::stream::{
-    DecodeBudget, Decoded, Point, Points, StreamFacts, StreamFailure, StreamFormat, declared_memory,
+    DecodeBudget, Decoded, Point, Points, StreamFacts, StreamFormat, declared_memory,
 };
 use super::super::{
     AppleDoubleContent, ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits,
@@ -281,6 +281,7 @@ impl TarSession {
                 }
                 (None, End::Marker) => "Two zero blocks".into(),
                 (None, End::SingleBlock) => "One zero block".into(),
+                (None, End::Padding) => "A few bytes of padding".into(),
                 (None, End::Missing) => "Missing".into(),
             },
         );
@@ -656,7 +657,11 @@ impl ArchiveSession for TarSession {
         self.listing
             .damage
             .as_ref()
-            .map(|damage| super::damage_warning(damage.offset, &damage.reason))
+            .map(|damage| super::damage_warning(damage.offset, &damage.reason, self.listing.doubt))
+    }
+
+    fn contents_in_doubt(&self) -> bool {
+        self.listing.doubt
     }
 
     fn unlisted_part(&self) -> Option<String> {
@@ -1236,6 +1241,7 @@ impl EntryStream for TarEntries<'_> {
     fn finish(mut self: Box<Self>) -> Result<StreamTotals, ArchiveError> {
         self.check()?;
         if let Some((_, error)) = &self.damage {
+            self.session.reopen()?;
             return Err(error.clone());
         }
         if let Reader::Pipe { pipe, .. } = &self.reader {
@@ -1259,7 +1265,7 @@ impl EntryStream for TarEntries<'_> {
                 && (self.claimed || at_end)
             {
                 match pipe.finish()? {
-                    Ok(_) | Err(StreamFailure::TrailingData { .. }) => {}
+                    Ok(_) => {}
                     Err(failure) => return Err(failure.into()),
                 }
             }

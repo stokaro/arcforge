@@ -147,6 +147,9 @@ pub enum SkipReason {
     /// The archive lists the member but its data cannot be read. The
     /// entry warning describes the unsupported format or representation.
     NotRead,
+    /// The data of the member is damaged. A file or link is not written, and
+    /// a folder is created without its record. A warning gives the reason.
+    Damaged,
     /// A hard link whose file is not in the archive, or names a folder or
     /// a device.
     LinkUnresolved,

@@ -172,6 +172,9 @@ impl Running {
                 warnings.clone_from(&report.warnings);
                 (
                     match report.status {
+                        ExtractionStatus::Completed if !report.is_whole() => {
+                            ActivityOutcome::Warnings
+                        }
                         ExtractionStatus::Completed => ActivityOutcome::Completed,
                         ExtractionStatus::Cancelled => ActivityOutcome::Canceled,
                         ExtractionStatus::Failed => ActivityOutcome::Failed,
@@ -356,6 +359,7 @@ impl Running {
         lines.extend(report.stopped.iter().cloned());
         lines.extend(report.archive_damage.iter().cloned());
         lines.extend(report.checks.iter().cloned());
+        lines.extend(report.warnings.iter().cloned());
         if self.secret_names {
             return lines;
         }
@@ -423,6 +427,7 @@ fn skip_reason(reason: SkipReason) -> &'static str {
         SkipReason::SpecialFile => "devices and FIFOs are not created",
         SkipReason::UnknownType => "the entry type has no file to create",
         SkipReason::NotRead => "the entry could not be read. See its details for the reason",
+        SkipReason::Damaged => "the data is damaged",
         SkipReason::LinkUnresolved => "the hard link names no file in the archive",
         SkipReason::Superseded => "a later entry has the same path",
         SkipReason::MacMetadataFolder => "it held only macOS metadata",

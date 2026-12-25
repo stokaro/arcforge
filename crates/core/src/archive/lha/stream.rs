@@ -92,41 +92,32 @@ impl<'a> Decoder<'a> {
 }
 
 fn cut_off() -> ArchiveError {
-    invalid("the packed data of a member ends before the member does")
+    invalid("the packed data of a file ends before the file does")
 }
 
-/// Decode a whole member and check its size and CRC-16. `consume` gets the
-/// data before that check, so what it does with it has to wait for the result.
-pub(super) fn decode(
+/// Decode the first `count` bytes of a member as `codec`, and return their
+/// CRC-16.
+fn decode_as(
     reader: &mut BudgetReader,
     member: &Member,
+    codec: Codec,
+    count: u64,
     mut consume: impl FnMut(&BudgetReader, &[u8]) -> Result<(), ArchiveError>,
-) -> Result<(), ArchiveError> {
-    reader.check()?;
-    if member.codec == Codec::Nothing {
-        return if member.crc == 0 {
-            Ok(())
-        } else {
-            Err(invalid("nonzero CRC-16 on a directory"))
-        };
-    }
-    if let Some(reason) = member.unread() {
-        return Err(ArchiveError::Unsupported(reason));
-    }
+) -> Result<u16, ArchiveError> {
     reader.seek(SeekFrom::Start(member.start))?;
     // Place the boundary below buffering, so prefetches cannot read a
     // second member or charge its bytes to the first.
     let input = Input {
         packed: BufReader::new(reader.by_ref().take(member.packed)),
-        ends: (member.codec == Codec::Known(CompressionMethod::Pm1)).then_some(PM1_ZERO_READS),
+        ends: (codec == Codec::Known(CompressionMethod::Pm1)).then_some(PM1_ZERO_READS),
     };
-    let mut decoder = match member.codec {
+    let mut decoder = match codec {
         Codec::Known(method) => Decoder::Known(DecoderAny::new_from_compression(method, input)),
         _ => Decoder::Lhark(Lhark::new(input)),
     };
     let mut crc = Crc16::default();
-    let mut chunk = vec![0; CHUNK];
-    let mut left = member.size;
+    let mut chunk = vec![0; count.min(CHUNK as u64) as usize];
+    let mut left = count;
     while left > 0 {
         decoder.input().budget().check()?;
         let count = left.min(CHUNK as u64);
@@ -138,8 +129,92 @@ pub(super) fn decode(
         consume(budget, part)?;
         left -= count;
     }
-    if crc.sum16() != member.crc {
-        return Err(invalid("member CRC-16 mismatch"));
+    Ok(crc.sum16())
+}
+
+/// The first `count` bytes of a member, or none when they do not decode as
+/// `codec`.
+pub(super) fn first_bytes(
+    reader: &mut BudgetReader,
+    member: &Member,
+    codec: Codec,
+    count: usize,
+) -> Result<Vec<u8>, ArchiveError> {
+    let mut first = Vec::with_capacity(count);
+    let decoded = decode_as(reader, member, codec, count as u64, |_, part| {
+        first.extend_from_slice(part);
+        Ok(())
+    });
+    match decoded {
+        Err(ArchiveError::InvalidArchive(_)) => Ok(Vec::new()),
+        decoded => decoded.map(|_| first),
+    }
+}
+
+/// Find the method of a member.
+///
+/// LHARK wrote its own method under the name of LHA's `-lh7-`, and only the
+/// data tells them apart. The other method usually fails in the tables at the
+/// start. When both decode the start, the CRC-16 of the whole file decides.
+/// `pass` is told how many bytes were decoded for this.
+fn settle(
+    reader: &mut BudgetReader,
+    member: &Member,
+    pass: &mut impl FnMut(&BudgetReader, u64) -> Result<(), ArchiveError>,
+) -> Result<Codec, ArchiveError> {
+    let first = member.codec;
+    let Some(second) = first.namesake() else {
+        return Ok(first);
+    };
+    if let Some(&codec) = member.settled.get() {
+        return Ok(codec);
+    }
+    let start = member.size.min(CHUNK as u64);
+    let mut fits = |codec, count| {
+        let decoded = decode_as(reader, member, codec, count, |budget, part| {
+            pass(budget, part.len() as u64)
+        });
+        match decoded {
+            Err(ArchiveError::InvalidArchive(_)) => Ok(false),
+            decoded => decoded.map(|crc| count < member.size || crc == member.crc),
+        }
+    };
+    let is_first = fits(first, start)?
+        && (start == member.size || !fits(second, start)? || fits(first, member.size)?);
+    let codec = if is_first || !fits(second, start)? {
+        first
+    } else {
+        second
+    };
+    Ok(*member.settled.get_or_init(|| codec))
+}
+
+/// Decode a whole member and check its size and CRC-16. `consume` gets the
+/// data before that check, so what it does with it has to wait for the
+/// result, and how many bytes were decoded besides.
+fn decode(
+    reader: &mut BudgetReader,
+    member: &Member,
+    mut consume: impl FnMut(&BudgetReader, &[u8], u64) -> Result<(), ArchiveError>,
+) -> Result<(), ArchiveError> {
+    reader.check()?;
+    if let Some(problem) = member.problem {
+        return Err(invalid(problem));
+    }
+    if member.codec == Codec::Nothing {
+        return Ok(());
+    }
+    if let Some(reason) = member.unread() {
+        return Err(ArchiveError::Unsupported(reason));
+    }
+    let codec = settle(reader, member, &mut |budget, count| {
+        consume(budget, &[], count)
+    })?;
+    let crc = decode_as(reader, member, codec, member.size, |budget, part| {
+        consume(budget, part, 0)
+    })?;
+    if crc != member.crc {
+        return Err(invalid("a file does not match its CRC-16"));
     }
     reader.check()
 }
@@ -153,12 +228,16 @@ fn read_item(
     item: &Item,
     mut consume: impl FnMut(&BudgetReader, &[u8], u64) -> Result<(), ArchiveError>,
 ) -> Result<(), ArchiveError> {
-    if !item.head.is_empty() {
-        consume(reader, &item.head, 0)?;
-    }
+    let mut head = item.head.as_slice();
     let end = item.at + item.size;
     let mut at = 0;
-    decode(reader, member, |budget, part| {
+    decode(reader, member, |budget, part, others| {
+        if part.is_empty() {
+            return consume(budget, &[], others);
+        }
+        if !head.is_empty() {
+            consume(budget, std::mem::take(&mut head), 0)?;
+        }
         let start = at;
         at += part.len() as u64;
         // Both ends lie in this part, whose length is a usize.
@@ -208,6 +287,14 @@ impl ArchiveSession for Session {
             format_details: details,
             ..Default::default()
         }
+    }
+
+    fn checks(&self) -> Vec<String> {
+        super::CHECKS.map(str::to_owned).to_vec()
+    }
+
+    fn damage(&self) -> Option<String> {
+        self.damage.clone()
     }
 
     fn bytes_read_opening(&self) -> Option<u64> {
@@ -317,6 +404,7 @@ impl ArchiveSession for Session {
             limits: limits.clone(),
             totals: StreamTotals::default(),
             failed: false,
+            entry_error: false,
         }))
     }
 }
@@ -327,6 +415,9 @@ struct Entries<'a> {
     limits: StreamLimits,
     totals: StreamTotals,
     failed: bool,
+    /// The failure is in one entry's own data, so the caller can go on with
+    /// the others.
+    entry_error: bool,
 }
 
 impl Entries<'_> {
@@ -343,6 +434,7 @@ impl Entries<'_> {
     fn start_operation(&mut self) -> Result<(), ArchiveError> {
         let checked = self.check();
         self.failed = true;
+        self.entry_error = false;
         checked
     }
 
@@ -393,7 +485,7 @@ impl EntryStream for Entries<'_> {
         let (item, m) = self.session.item(id)?;
         let start = self.totals.bytes_written;
         self.allow((item, m), self.totals.entries, start)?;
-        read_item(&mut self.reader, m, item, |budget, mut part, others| {
+        let read = read_item(&mut self.reader, m, item, |budget, mut part, others| {
             if others > 0 {
                 self.totals.bytes_discarded += others;
                 progress(StreamProgress {
@@ -423,7 +515,12 @@ impl EntryStream for Entries<'_> {
                 });
             }
             Ok(())
-        })?;
+        });
+        self.entry_error = matches!(
+            read,
+            Err(ArchiveError::InvalidArchive(_) | ArchiveError::Unsupported(_))
+        );
+        read?;
         self.session.source.check_unchanged()?;
         self.totals.entries += 1;
         self.failed = false;
@@ -432,6 +529,14 @@ impl EntryStream for Entries<'_> {
             bytes_written: item.len(),
             crc32_verified: true,
         })
+    }
+
+    fn resume_after_entry_error(&mut self) -> bool {
+        if !std::mem::take(&mut self.entry_error) {
+            return false;
+        }
+        self.failed = false;
+        true
     }
 
     fn totals(&self) -> StreamTotals {

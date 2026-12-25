@@ -82,6 +82,7 @@ pub(super) fn check_whole(
             (Some(SkipReason::Layout | SkipReason::MacMetadataFolder), _) if entry.is_directory => {
                 return None;
             }
+            (Some(SkipReason::Damaged), _) => "is damaged",
             (Some(_), _) => "was skipped",
             (None, Some(AppleDoubleResult::Applied { not_applied, .. }))
                 if not_applied.iter().all(|left| is_system_managed(&left.name)) =>

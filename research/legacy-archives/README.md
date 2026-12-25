@@ -37,6 +37,10 @@ The tests compare with the generators' own input or with another reader.
 | `lha` | [lhasa](https://github.com/fragglet/lhasa) `test/archives` at 75ed83559f23e9538e0045c62f53f77ab03d03d6: `larc333/initial.lzs`, `generated/lzs/lzs.lzs`, `lengths/lh1-64k.lzh`, `lha_amiga_122/lh4.lzh`, `pmarc2/pm2.pma`, `unlha32/h2_lhx.lzh` (here `lhx.lzh`), `lhark04d/lh7.lzh` (`lhark-lh7.lzh`), `maclha_224/l1_subdir.lzh` (`maclha.lzh`), `regression/dotdot.lzh`, `regression/truncated.lzh` | ISC, below. Several hold the text of the GNU GPL version 2, which may be copied verbatim. |
 | `stuffit` | [stuffit-test-files](https://github.com/ssokolow/stuffit-test-files) `build` at b523c64337867aee5cc07ad3a6bbfc8e06e4b3c0: `stuffit45_dlx.mac9.sit` (`classic.sit`), the same with `.password` and `.hqx`, `stuffit651_dlx.mac9.sit` (`stuffit5.sit`), `stuffit7.win.sit` (`stuffit5-windows.sit`), `stuffit7_dlx.mac9.sitx` (`mac.sitx`), `stuffit_deluxe_2010.win.backcompat.sitx` (`windows.sitx`). The password is `password`. | public domain contents, made by its author to be redistributed |
 
+`make_arc.sh` with `make_old_arc.py`, and `make_ace.py`, write the ARC and ACE
+fixtures of the product in `tests/fixtures`. `make_ace.py` needs a copy of
+[acefile](../../docs/reference/acefile.md).
+
 The lhasa files are covered by this notice:
 
 > Copyright (c) 2011-2025, Simon Howard

@@ -6,10 +6,13 @@ use flate2::{Compression, write::ZlibEncoder};
 use md5::{Digest as _, Md5};
 
 use super::*;
-use crate::archive::StreamLimits;
 use crate::archive::engines::mpq::crypt::{Cipher, Purpose, encrypt, hash};
 use crate::archive::installers::tests::program;
 use crate::archive::members::test_support::copy;
+use crate::archive::{
+    ExtractionLimits, ExtractionSelection, ExtractionStatus, SkipReason, StreamLimits,
+    extract_archive,
+};
 
 const EXISTS: u32 = 0x8000_0000;
 const COMPRESSED: u32 = 0x200;
@@ -622,6 +625,39 @@ fn a_method_that_is_not_read_is_named_for_its_file() {
         assert!(unsupported_with(&error, reason), "{reason}: {error:?}");
     }
     assert_eq!(read(&snapshot, 4).unwrap(), b"read");
+
+    // The method is in the data, so an extraction finds it on its way (#1067).
+    let folder = Folder::new();
+    let output = folder.path().join("out");
+    let limits = ExtractionLimits::default();
+    let cancel = CancellationToken::new();
+    let all = ExtractionSelection::All;
+    let report = extract_archive(&snapshot, &all, &output, &limits, &cancel, &mut |_| {}).unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+    // The list of the names is a file too.
+    assert_eq!((report.files_written, report.unread()), (2, 4));
+    assert!(
+        report
+            .skipped
+            .iter()
+            .all(|file| file.reason == SkipReason::NotRead)
+    );
+    assert_eq!(std::fs::read(output.join("good")).unwrap(), b"read");
+    assert_eq!(std::fs::read_dir(&output).unwrap().count(), 2);
+    for (name, reason) in [
+        ("other", "unknown compression method 0x04"),
+        ("several", "unknown compression method 0x06"),
+        ("none", "unknown compression method 0x00"),
+        ("patch.dbc", "patch of World of Warcraft"),
+    ] {
+        let start = format!("“{name}” cannot be extracted: ");
+        let said = |note: &&String| note.starts_with(&start) && note.contains(reason);
+        assert_eq!(report.warnings.iter().filter(said).count(), 1, "{report:?}");
+    }
+    assert!(unsupported_with(
+        &report.unread_file().unwrap(),
+        "cannot be extracted: "
+    ));
 }
 
 /// The version of the archive decides what 0x12 is.

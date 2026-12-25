@@ -198,6 +198,15 @@ as in the app hold through both interfaces:
 - Extraction never writes outside its destination; an entry that would leave it
   fails the call with `UNSAFE_PATH` before any file is written.
 - A new folder must not exist; an existing one follows the conflict choice.
+- An entry whose data is damaged is left out, and the others are extracted.
+  `skipped` counts it, `verified` is false, and in Rust
+  `ExtractSummary::unread` counts such entries and `warnings` gives the
+  reasons.
+- An archive that ends too early, or has a damaged header, can hold more than
+  its list shows. The listed entries are extracted, `verified` is false, a
+  warning names the place, and in Rust `ExtractSummary::archive_damage` has it.
+  When the checksum of a whole compressed stream is wrong, the text says that the
+  contents of the extracted files can be wrong.
 - An entry whose name the destination cannot hold, or that another entry has
   already there, gets a
   [new name](zip-browser.md#names-the-destination-cannot-use).

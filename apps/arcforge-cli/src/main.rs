@@ -1,3 +1,4 @@
+mod archive_warnings;
 mod cli;
 mod conversion;
 mod create;
@@ -37,15 +38,14 @@ use arcforge_core::archive::{
     ExtractionStatus, FilenamePolicy, InputAction, InputFilter, InputLimits, InputPlan,
     InputRequest, IntegrityMode, InventoryError, ListingLimits, ListingRequest, ListingScope,
     MemoryLimit, MetadataAction, MetadataPolicy, MetadataScope, NameChoice, NameProblem, NameState,
-    NewFolders, OpenRequest, OutputAction, PasswordChange, PasswordStatus, PlanSummary,
-    Publication, RenameTarget, RewriteMetadataPreview, SaveTarget, SidecarPolicy, SidecarReference,
-    StagedFiles, StreamLimits, StreamedExtraction, TraversalBudget, archive_properties,
-    builtin_registry, check_apple_double, container_listing, diagnose_open, entry_properties,
-    escape_display, escape_message, export_entry, export_listing_with_progress,
-    extract_archive_streaming, extract_archive_with, plan_copy, plan_inputs, plan_move,
-    plan_new_folder, plan_rename, preview_archive_rewrite, preview_entry,
-    preview_extraction_with_progress, scan_entries_with_progress, supports_zip_removal,
-    write_archive_inventory,
+    NewFolders, OpenRequest, OutputAction, PasswordChange, PlanSummary, Publication, RenameTarget,
+    RewriteMetadataPreview, SaveTarget, SidecarPolicy, SidecarReference, StagedFiles, StreamLimits,
+    StreamedExtraction, TraversalBudget, archive_properties, builtin_registry, check_apple_double,
+    container_listing, diagnose_open, entry_properties, escape_display, escape_message,
+    export_entry, export_listing_with_progress, extract_archive_streaming, extract_archive_with,
+    plan_copy, plan_inputs, plan_move, plan_new_folder, plan_rename, preview_archive_rewrite,
+    preview_entry, preview_extraction_with_progress, scan_entries_with_progress,
+    supports_zip_removal, write_archive_inventory,
 };
 use arcforge_core::{
     ArchiveOperation, Command as CoreCommand, CommandResult, diagnostics, execute,
@@ -771,7 +771,8 @@ fn archive_operation(
         }
         affected = Some(found);
     }
-    match operation {
+    let warnings = archive_warnings::of(operation, &options, &snapshot);
+    let output = match operation {
         ArchiveOperation::FilenamePreview => {
             filename_commands::preview(snapshot, &options, &cancel)
         }
@@ -1151,6 +1152,7 @@ fn archive_operation(
             stdout,
         ),
         ArchiveOperation::Extract => {
+            options.extraction.selected_by_rule = affected.is_some();
             let selection = selection(&mut options, affected.is_some());
             let destination = options
                 .output
@@ -1439,7 +1441,8 @@ fn archive_operation(
         ArchiveOperation::Create | ArchiveOperation::PortableCleanup => {
             unreachable!("{} has its own path", operation.name())
         }
-    }
+    };
+    archive_warnings::after(output, &warnings, stdout)
 }
 
 /// Save the archive with a new password for every file, or without one.
@@ -1694,7 +1697,7 @@ fn streamed_names_required(
         text: format!(
             "{}The entries before that name were extracted into {destination}, which stays. Remove that folder or choose another --output, then run the command again with the choice.\nRetained output: {destination}\nCompleted entries: {}\nFiles written: {}\n",
             refusal.text,
-            report.completed_entries.len(),
+            report.finished().0,
             report.files_written,
         ),
     }
@@ -1982,6 +1985,7 @@ fn skip_reason(reason: arcforge_core::archive::SkipReason) -> &'static str {
         R::Superseded => "a later entry has the same path",
         R::MacMetadataFolder => "it held only macOS metadata, which is applied or left out",
         R::NotRead => "the entry could not be read. See its details for the reason",
+        R::Damaged => "the data is damaged",
     }
 }
 
@@ -2007,14 +2011,37 @@ fn extraction_report_output(
 ) -> Output {
     if report.status == ExtractionStatus::Completed {
         let unread = report.unread();
-        let code = if unread > 0 { integrity::UNVERIFIED } else { 0 };
-        let ending = match unread {
+        let code = if report.is_whole() {
+            0
+        } else {
+            integrity::UNVERIFIED
+        };
+        let mut ending = match unread {
+            0 if report.contents_in_doubt => {
+                "Extraction finished, but the archive is damaged, so the contents of the extracted files can be wrong."
+                    .to_owned()
+            }
+            0 if report.archive_damage.is_some() => {
+                "Extraction finished, but the archive is damaged, so entries may be missing."
+                    .to_owned()
+            }
             0 if report.crc32_verified && report.files_written > 0 => {
                 "Extraction completed. Data verified for all extracted files.".to_owned()
             }
             0 => "Extraction completed.".to_owned(),
             1 => "Extraction finished without 1 entry that ArcForge cannot read.".to_owned(),
             _ => format!("Extraction finished without {unread} entries that ArcForge cannot read."),
+        };
+        if unread > 0 && report.contents_in_doubt {
+            ending.push_str(
+                " The archive is damaged, so the contents of the extracted files can be wrong.",
+            );
+        } else if unread > 0 && report.archive_damage.is_some() {
+            ending.push_str(" The archive is damaged, so more entries may be missing.");
+        }
+        let completed = match report.finished() {
+            (finished, planned) if finished == planned => finished.to_string(),
+            (finished, planned) => format!("{finished} of {planned}"),
         };
         return if json {
             let mut document = serde_json::json!({"kind":"extract","data":{
@@ -2035,7 +2062,7 @@ fn extraction_report_output(
                     snapshot_id,
                     metadata_revision,
                     escape_display(&report.destination),
-                    report.completed_entries.len(),
+                    completed,
                     report.files_written,
                     links_line(&report),
                     report.directories_created,
@@ -2074,12 +2101,13 @@ fn extraction_report_output(
         .as_ref()
         .map(ToString::to_string)
         .unwrap_or_else(|| "operation did not complete".into());
+    let (finished, planned) = report.finished();
     let mut text = format!(
         "error: extraction {status}: {}\nRetained output: {}\nCompleted entries: {} of {}\nFiles written: {}\n{}Directories created: {}\nBytes written: {}\n",
         escape_display(&reason),
         escape_display(&report.destination),
-        report.completed_entries.len(),
-        report.entries_planned,
+        finished,
+        planned,
         report.files_written,
         links_line(&report),
         report.directories_created,
@@ -2613,7 +2641,7 @@ fn open_with_password(
         || !options.inner.is_empty();
     if uses_password
         && let Some(id) = stored
-        && snapshot.password_status() == PasswordStatus::Missing
+        && snapshot.password_status().takes_password()
         && let Some(password) = preset::system_password(id)
     {
         match snapshot.unlock(&password, None, cancel) {
@@ -2626,7 +2654,7 @@ fn open_with_password(
             Err(error) => return Err(archive_error(error, options.json)),
         }
     }
-    if terminal && uses_password && snapshot.password_status() == PasswordStatus::Missing {
+    if terminal && uses_password && snapshot.password_status().takes_password() {
         let mut wrong = None;
         while attempts < password::TERMINAL_ATTEMPTS {
             attempts += 1;
@@ -2738,7 +2766,7 @@ fn open_inner(
         let reads_data = index + 1 < options.inner.len()
             || reads_entry_data(operation)
             || conversion::opens_encrypted_payload(operation, options);
-        if terminal && reads_data && child.password_status() == PasswordStatus::Missing {
+        if terminal && reads_data && child.password_status().takes_password() {
             let mut wrong = None;
             let mut tries = 0;
             loop {
@@ -3075,6 +3103,10 @@ fn error_hint(error: &ArchiveError) -> Option<String> {
     match error {
         ArchiveError::PasswordRequired { .. } => Some(
             "Give the password with --ask-password, or with --password-stdin in a script.\n"
+                .into(),
+        ),
+        ArchiveError::DamagedOrEncrypted { .. } => Some(
+            "If the file has a password, give it with --ask-password, or with --password-stdin in a script.\n"
                 .into(),
         ),
         ArchiveError::OutputConflicts { .. } => Some(
@@ -3489,6 +3521,9 @@ mod tests {
                 changed_names: Vec::new(),
                 outputs: Vec::new(),
                 skipped: Vec::new(),
+                damage: None,
+                archive_damage: None,
+                contents_in_doubt: false,
                 bytes_written: 23,
                 crc32_verified: false,
                 incomplete: Some(IncompleteExtractionEntry {
@@ -3541,6 +3576,9 @@ mod tests {
             changed_names: Vec::new(),
             outputs: Vec::new(),
             skipped: Vec::new(),
+            damage: None,
+            archive_damage: None,
+            contents_in_doubt: false,
             bytes_written: 11,
             crc32_verified: false,
             incomplete: Some(IncompleteExtractionEntry {
@@ -3587,6 +3625,9 @@ mod tests {
             changed_names: Vec::new(),
             outputs: Vec::new(),
             skipped: Vec::new(),
+            damage: None,
+            archive_damage: None,
+            contents_in_doubt: false,
             bytes_written: 4,
             crc32_verified: true,
             incomplete: None,

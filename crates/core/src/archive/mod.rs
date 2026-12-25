@@ -1,8 +1,12 @@
 //! Archive snapshots and operations shared by the GUI and standalone CLI.
 
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod ace;
 mod apple_double;
 mod apple_double_index;
 mod apple_double_inspect;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod arc;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod arj;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
@@ -111,6 +115,8 @@ mod recovery;
 mod registry;
 mod relocation;
 mod rewrite_metadata;
+#[cfg_attr(arcforge_variant = "unpacker-free", path = "self_extracting/absent.rs")]
+mod self_extracting;
 #[cfg_attr(arcforge_variant = "unpacker-free", path = "sevenz/absent.rs")]
 pub mod sevenz;
 pub mod source;
@@ -435,6 +441,15 @@ impl ArchiveSnapshot {
             origin: None,
             apple_double_state: apple_double_index::AppleDoubleState::default(),
         }
+    }
+
+    /// The warnings about this archive: all but the notes that every archive
+    /// of its format has.
+    pub fn own_warnings(&self) -> impl Iterator<Item = &str> {
+        self.warnings
+            .iter()
+            .map(String::as_str)
+            .filter(|warning| !provider::ZIP_NOTES.contains(warning))
     }
 
     /// This snapshot read from `origin` at `location`.
@@ -995,9 +1010,6 @@ pub enum UnsupportedLayout {
     /// A ZIP with an encrypted entry, in the edition that opens no archive
     /// with a password.
     EncryptedZip,
-    /// One volume of an ARJ archive (name.arj, name.a01, …), which holds
-    /// some of its files and pieces of others (#994).
-    ArjVolume,
     /// One volume of an InstallShield 3 archive that was split over several
     /// disks (#1018).
     #[serde(rename = "installshield_volume")]
@@ -1012,7 +1024,6 @@ impl UnsupportedLayout {
             Self::RarRecoveryVolume => "a RAR recovery volume",
             Self::EnclosedRarVolume => "one volume of a RAR volume set, inside another file",
             Self::EncryptedZip => "an encrypted ZIP archive",
-            Self::ArjVolume => "one volume of an ARJ archive (name.arj, name.a01, …)",
             Self::InstallShieldVolume => "one volume of an InstallShield 3 archive",
         }
     }
@@ -1059,6 +1070,13 @@ pub enum ArchiveError {
     /// archive's headers are encrypted, so nothing can be listed without one.
     PasswordRequired {
         entry_id: Option<EntryId>,
+    },
+    /// The entry does not decode to its checksum, and its format does not
+    /// say which files are encrypted. It is damaged, or it has a password
+    /// that was not given. `problem` is what went wrong without one.
+    DamagedOrEncrypted {
+        entry_id: EntryId,
+        problem: String,
     },
     HashMismatch {
         entry_id: EntryId,
@@ -1257,6 +1275,10 @@ impl fmt::Display for ArchiveError {
             Self::PasswordRequired { entry_id: Some(id) } => {
                 write!(f, "entry {id} is encrypted and needs a password")
             }
+            Self::DamagedOrEncrypted { entry_id, problem } => write!(
+                f,
+                "entry {entry_id} is damaged or has a password, which this format does not mark: {problem}"
+            ),
             Self::PasswordRequired { entry_id: None } => {
                 f.write_str("the archive's headers are encrypted and need a password")
             }
@@ -1472,6 +1494,23 @@ impl fmt::Display for ArchiveError {
 }
 
 impl std::error::Error for ArchiveError {}
+
+/// Whether a decoder refused the data, which is then damaged. The LZMA decoder
+/// reports data that breaks its rules as an error of no kind. A refusal of
+/// ArcForge that comes through the decoder, or an error of the system, stays
+/// what it is.
+fn refused_by_decoder(error: &std::io::Error) -> bool {
+    match error.kind() {
+        std::io::ErrorKind::InvalidInput | std::io::ErrorKind::InvalidData => true,
+        std::io::ErrorKind::Other => {
+            error.raw_os_error().is_none()
+                && !error
+                    .get_ref()
+                    .is_some_and(|inner| inner.is::<ArchiveError>())
+        }
+        _ => false,
+    }
+}
 
 impl From<std::io::Error> for ArchiveError {
     fn from(error: std::io::Error) -> Self {

@@ -206,6 +206,11 @@ fn manifest_inputs_are_pinned_and_well_formed() {
                 case.id
             ),
         }
+        assert!(
+            expect.changed.is_empty() || expect.operation == "read_stream",
+            "{}: only read_stream reads files that the case changes",
+            case.id
+        );
         assert_eq!(
             expect.contained && expect.operation == "raw_extract",
             !expect.written.is_empty(),

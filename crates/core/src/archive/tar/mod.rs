@@ -184,6 +184,15 @@ pub(super) const LINKS_AND_SPECIAL_FILES: MetadataRule = MetadataRule {
     description: "Create a symbolic link whose target stays inside the destination, after the files. Refuse an absolute or escaping target and write nothing in its place. Link a hard link to its file from the same extraction, or write it as a copy. Devices and FIFOs are never created: extraction skips each one and reports it.",
 };
 
+/// Whether a TAR starts with these bytes.
+pub(in crate::archive) fn starts(bytes: &[u8]) -> bool {
+    // A search asks this at every byte, so the text of the checksum is first.
+    bytes
+        .get(148..154)
+        .is_some_and(|sum| sum.iter().any(|byte| matches!(byte, b'0'..=b'7')))
+        && header::looks_like_header(bytes)
+}
+
 /// AppleDouble members (`._name` beside `name`) carry macOS metadata.
 /// The extraction's choice decides what happens to them: macOS applies
 /// them by default, and every system can keep them as `._` files or leave
@@ -226,9 +235,14 @@ pub(super) const TAR_EXTRACT_WITH_METADATA_POLICY: MetadataPolicy = MetadataPoli
 /// The warning of an extraction of every member before damage at
 /// `offset`, the same whether the TAR was opened first or extracted as it
 /// was read.
-pub(in crate::archive) fn damage_warning(offset: u64, reason: &str) -> String {
+pub(in crate::archive) fn damage_warning(offset: u64, reason: &str, doubt: bool) -> String {
+    let but = if doubt {
+        ", but their contents can be wrong"
+    } else {
+        ""
+    };
     format!(
-        "The archive is damaged at byte {offset}: {reason}. The entries before it were extracted."
+        "The archive is damaged at byte {offset}: {reason}. The entries before it were extracted{but}."
     )
 }
 
@@ -514,14 +528,14 @@ pub(super) fn open(
             )?;
             let mut listing = parse::list(&mut input, walk, true, &mut report)?;
             let result = input.finish()?;
+            listing.doubt = matches!(&result, Err(failure) if failure.leaves_doubt());
             #[cfg(test)]
             if tests::late::SPOIL.take() {
                 points.spoil();
             }
             let tar_bytes = input.position();
             let (decoded, trailing) = match result {
-                Ok(decoded) => (Some(decoded), None),
-                Err(StreamFailure::TrailingData { offset }) => (None, Some(offset)),
+                Ok(decoded) => (Some(decoded), decoded.trailing.map(Some)),
                 // The members read before damage in the stream are listed,
                 // as tar lists them; nothing before the first one says the
                 // file holds a TAR.
@@ -701,6 +715,11 @@ fn finish_open(
         (None, End::Marker) => {}
         (None, End::SingleBlock) => warnings.push(
             "The archive ends with one zero block instead of two. Every member before it was read."
+                .into(),
+        ),
+        (None, End::Padding) => warnings.push(
+            "The archive ends with a few bytes of padding instead of an end marker. Every member \
+             before them was read."
                 .into(),
         ),
         (None, End::Missing) => {

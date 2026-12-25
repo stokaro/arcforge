@@ -1107,21 +1107,111 @@ fn files_with_the_extension_of_a_listed_format_open() {
     ] {
         assert!(opens_extension(extension), "{extension}");
     }
-    // Game archives and the files of mail programs are shown, and only the
-    // system is not told of them.
-    for (id, extensions) in SHARED_EXTENSIONS {
-        let record = format_record(id).unwrap();
-        assert!(record.extensions.is_empty(), "{id}");
-        for extension in *extensions {
-            assert!(opens_extension(extension), "{extension}");
-        }
-    }
     assert!(opens_extension("W3X"));
-    // Planned formats, other names of a format, and file types that are
-    // ZIP inside but are not offered as archives stay out.
-    for extension in ["hdr", "bin", "mdf", "docx", "jar", "rar5", "txt", ""] {
+    // Planned formats, other names of a format, documents that are ZIP
+    // inside, and OBB files, which can hold anything, stay out.
+    for extension in [
+        "hdr", "bin", "mdf", "docx", "epub", "obb", "rar5", "txt", "",
+    ] {
         assert!(!opens_extension(extension), "{extension}");
     }
+}
+
+/// Packages, comics and game archives are shown (#1053). The system is told
+/// only of those in `PACKAGES`.
+#[test]
+fn packages_and_shared_names_are_shown_and_not_among_the_extensions_of_a_format() {
+    for extension in [
+        "xapk", "apks", "apkm", "APK", "aab", "aar", "jar", "war", "ear", "ipa", "cbz", "cbr",
+        "cb7", "cbt",
+    ] {
+        assert!(opens_extension(extension), "{extension}");
+        assert!(
+            crate::settings::DEFAULT_NOT_ARCHIVES
+                .iter()
+                .all(|document| !document.eq_ignore_ascii_case(extension)),
+            "{extension}"
+        );
+    }
+    let packages = PACKAGES
+        .iter()
+        .map(|package| (package.format, package.extensions));
+    let mut names = BTreeSet::new();
+    let shared = (SHARED_EXTENSIONS.iter()).map(|shared| (shared.format, shared.extensions));
+    for (id, extensions) in packages.chain(shared) {
+        let record = format_record(id).unwrap();
+        for extension in extensions {
+            assert!(opens_extension(extension), "{extension}");
+            assert!(names.insert(*extension), "{extension} is there twice");
+            assert!(!record.extensions.contains(extension), "{extension}");
+        }
+    }
+    for package in PACKAGES {
+        for extension in package.extensions {
+            assert!(
+                RECORDS
+                    .iter()
+                    .all(|record| !record.extensions.contains(extension)),
+                "{extension} belongs to a format"
+            );
+        }
+    }
+    let json = serde_json::to_value(support_report()).unwrap();
+    assert_eq!(json["packages"][0]["id"], "android-packages");
+    assert_eq!(
+        json["packages"][0]["extensions"],
+        serde_json::json!(["apk", "xapk", "apks", "apkm"])
+    );
+}
+
+/// Only names that no other program normally opens are plain archives, and
+/// each of them opens in this build.
+#[test]
+fn a_name_is_a_plain_archive_or_the_one_of_another_program() {
+    for id in PLAIN_FORMATS {
+        let record = format_record(id).unwrap_or_else(|| panic!("{id} has a record"));
+        for extension in record.extensions {
+            assert!(plain_archive_extension(extension), "{extension}");
+        }
+    }
+    for shared in SHARED_EXTENSIONS {
+        for extension in shared.extensions {
+            // Apple Archive files and the libraries of Android have one name.
+            let plain = !shared.owned || *extension == "aar";
+            assert_eq!(plain_archive_extension(extension), plain, "{extension}");
+        }
+    }
+    for package in PACKAGES {
+        for extension in package.extensions {
+            assert!(!plain_archive_extension(extension), "{extension}");
+        }
+    }
+}
+
+#[test]
+fn a_volume_is_named_as_its_format_names_it() {
+    use crate::archive::{ace, arj, members::volumes::SetName};
+    for (format, scheme) in [("arj", &arj::NAMES), ("ace", &ace::NAMES)] {
+        let (_, letter) = (VOLUME_LETTERS.iter())
+            .find(|(id, _)| *id == format)
+            .expect("its volumes open");
+        assert_eq!(*letter, scheme.letter, "{format}");
+        for digits in 0..100 {
+            let extension = format!("{letter}{digits:02}");
+            let number = SetName::parse(scheme, &format!("set.{extension}"));
+            assert_eq!(
+                volume_extension(&extension),
+                number.is_some_and(|(_, number)| number > 0),
+                "{extension}"
+            );
+        }
+    }
+    for other in [
+        "a1", "a001", "b01", "e01", "r00", "z01", "001", "100", "a", "",
+    ] {
+        assert!(!volume_extension(other), "{other}");
+    }
+    assert!(plain_archive_extension("A01") && plain_archive_extension("c00"));
 }
 
 #[test]

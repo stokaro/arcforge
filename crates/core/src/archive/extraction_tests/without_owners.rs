@@ -19,10 +19,10 @@ const OLD: &[u8] = b"the user's own file";
 
 /// On this thread no volume keeps owners, until the value drops. Windows
 /// never asks: it always stages beside the target.
-struct WithoutOwners;
+pub(in crate::archive::extraction) struct WithoutOwners;
 
 impl WithoutOwners {
-    fn everywhere() -> Self {
+    pub(in crate::archive::extraction) fn everywhere() -> Self {
         #[cfg(unix)]
         stage::TEST_WITHOUT_OWNERS.with(|slot| slot.set(true));
         Self

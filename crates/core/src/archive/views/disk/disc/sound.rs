@@ -96,7 +96,7 @@ fn chunks(
 /// Whole sample frames, with a warning for a file that ends early.
 fn whole(ix: &mut Index<'_>, name: &str, body: Span, declared: u64) -> Result<Span, ArchiveError> {
     if declared > body.len {
-        ix.warnings.push(format!(
+        ix.damaged(format!(
             "“{name}” ends before its sound does. The last track is shorter."
         ));
     }

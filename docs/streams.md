@@ -64,13 +64,15 @@ Preview, Hash, Test and Extract decode the whole stream from its start. Concaten
 | Result | Meaning | Reported as |
 | --- | --- | --- |
 | Truncated | The input ended inside a header, member, frame or trailer. A file that ends inside its signature is truncated too. | invalid archive |
-| Trailing data | Bytes follow the last complete member, with their offset where it is known. Only XZ stream padding, in groups of four zero bytes, is accepted; any other count of zero bytes after XZ, and zero bytes after gzip data, are trailing data. | invalid archive |
+| Trailing data | Bytes follow the data of a raw Deflate, LZMA or LZMA2 file. Nothing in such a file names its format, so they say that the choice was wrong. | invalid archive |
 | Check mismatch | A named check failed: gzip CRC-32 or ISIZE, zlib Adler-32, lzip CRC-32, data size or member size, a Zstandard content checksum or frame content size, an XZ check, or an XZ index record that does not match its block. libbzip2 reports a CRC mismatch like other damage. | invalid archive |
 | Damaged | The data does not decode. | invalid archive |
 | Needs dictionary | A zlib stream with a preset dictionary (its Adler-32 is named), or a Zstandard frame whose dictionary was not chosen ([#380](https://github.com/stokaro/arcforge/issues/380)), with its ID. | unsupported |
 | Unsupported | A valid feature the decoder does not handle, such as compress codes wider than 16 bits, an XZ filter lzma-rust2 does not implement, or an lzip version other than 1. | unsupported |
 | Limit | A budget below was reached. | limit exceeded |
 | Canceled, source changed, I/O | As for every provider. | the matching error |
+
+Bytes behind a complete stream do not make it damaged ([#1071](https://github.com/stokaro/arcforge/issues/1071)). `00` and `1A` bytes up to the end of the file are padding and are not mentioned. Any other data is left out, and a warning gives its place, as `gzip` and `bzip2` do. Test then still says verified, because the checks of the format covered all that the stream holds. XZ defines its own padding, in groups of four zero bytes; any other count is mentioned as other data. The start of another member that is cut off is damage. A file with the name of another format that ArcForge opens, such as a cut `.dmg` that begins with a bzip2 stream, is not a compressed file with other data behind it: Test reports it as damaged, and the extraction writes what the stream holds and says that the rest is missing. A `.tar.gz` and the compressed parts of packages follow the same rule.
 
 Test reports an entry as verified only when a check in the format covered all of its data. A raw Deflate, raw LZMA2, Brotli, LZMA or compress file, an XZ file with any stream of check type None and a Zstandard file with any frame without a content checksum decode cleanly but test as unverified, and Hash labels the digest as unconfirmed. Both commands exit with code 11 for these entries. A truncated compress file reads as a shorter one, because the format records no size. An `.lzma` header that declares the size may also be followed by an end marker, as liblzma accepts.
 
@@ -93,7 +95,7 @@ The decoder enforces these budgets while it reads, and checks cancellation betwe
 
 Opening reads a few KiB of headers. For XZ it also walks back from the end of the file through each stream's footer, index and header to sum the recorded sizes, and for lzip through each member's trailer. Both walks spend the read budget, stop at the deadline or a cancel, and give up after 4,096 streams or members, or on an index over 1 MiB, leaving the size unknown; decoding still reads every stream. A gzip header is read whole, as RFC 1952 sets no limit on its name or comment: a long one counts in the open's progress and stops at Cancel. Info shows the first 1,024 bytes of the name and the comment, followed by `…` when there is more; the file keeps them whole, and a `.tar.gz` save copies them whole.
 
-An extraction stopped by a budget, damage or cancellation keeps the partial file and names it in the report's `incomplete` entry, as for any provider ([extraction outcomes](architecture.md#extraction-placement-and-partial-outcomes)).
+An extraction stopped by a budget or cancellation keeps the partial file and names it in the report's `incomplete` entry, as for any provider ([extraction outcomes](architecture.md#extraction-placement-and-partial-outcomes)). When the data is damaged, no file is kept: the report names it as damaged, and `afc extract` ends with exit code 11 ([damaged files](zip-browser.md#damaged-files)).
 
 ## Writing
 

@@ -485,8 +485,8 @@ either name. The RAR provider's record in
 drift. The root line also has `version = "=0.13.6"`: the workspace
 builds the pinned commit, and a package of `arcforge-core` names the
 published crate, which must hold the same source. A new pin that changes the library needs a new release of
-`arcforge-rars` before ArcForge publishes again: `0.13.6+arcforge` at
-`d3391c91` is not published yet.
+`arcforge-rars` before ArcForge publishes again. `0.13.6+arcforge` was
+published from `d3391c91` on 2026-12-25.
 
 ## Modifications
 

@@ -545,6 +545,14 @@ impl Layout<'_, '_> {
         };
         match &entity.content {
             Content::Multipart { parts } => {
+                // A mailbox can have messages that their writer left so. Only
+                // the end of the file says that the rest is missing.
+                if entity.cut && self.ix.source_len().saturating_sub(entity.end) <= 2 {
+                    self.ix.damage.get_or_insert_with(|| {
+                        "The file ends inside a message, so files can be cut short or missing."
+                            .into()
+                    });
+                }
                 for problem in &entity.problems {
                     let at = if number.is_empty() {
                         "The message".to_owned()

@@ -10,7 +10,6 @@ use super::invalid;
 use crate::archive::ArchiveError;
 use crate::archive::members::CHUNK;
 use crate::archive::members::window::{Sink, Window};
-use crate::archive::provider::BudgetReader;
 
 /// A problem in the data, carried in an `io::Error` as the errors of the
 /// reader are. It keeps the results of the inner loops small.
@@ -41,7 +40,7 @@ const BAD_DISTANCE: &str = "a file refers to data before its start";
 /// Bits from the most significant end of each byte of the next `packed`
 /// bytes of the source.
 struct BitReader<'a> {
-    reader: &'a mut BudgetReader,
+    reader: &'a mut dyn Read,
     /// Bytes of the file not read from the source yet.
     unread: u64,
     held: Vec<u8>,
@@ -53,7 +52,7 @@ struct BitReader<'a> {
 }
 
 impl<'a> BitReader<'a> {
-    fn new(reader: &'a mut BudgetReader, packed: u64) -> Self {
+    fn new(reader: &'a mut dyn Read, packed: u64) -> Self {
         Self {
             reader,
             unread: packed,
@@ -353,7 +352,7 @@ fn decode_fastest(bits: &mut BitReader<'_>, output: &mut Window<'_>) -> io::Resu
 /// `reader`.
 pub(super) fn unpack(
     method: u8,
-    reader: &mut BudgetReader,
+    reader: &mut dyn Read,
     packed: u64,
     size: u64,
     sink: Sink<'_>,

@@ -792,9 +792,20 @@ impl<'p> Output<'_, 'p> {
             junction,
         }) = &archived.link
         {
+            let before = stream.totals().bytes_written;
             let text = match target {
                 Some(text) => Ok(text.clone()),
-                None => self.read_target(stream, archived)?,
+                None => match self.read_target(stream, archived) {
+                    Ok(text) => text,
+                    Err(error) if self.goes_on_after(stream, &error) => {
+                        let path = join(&parent_actual, name);
+                        self.left_out(stream, (entry.entry_id, path), before, &error);
+                        self.done_without(entry);
+                        self.links.finish(entry.entry_id);
+                        return Ok(());
+                    }
+                    Err(error) => return Err(error),
+                },
             };
             let depth = parent.split('/').filter(|c| !c.is_empty()).count();
             let checked = text.and_then(|text| {
@@ -1081,6 +1092,14 @@ impl<'p> Output<'_, 'p> {
             .map(|source| source.name.display.clone())
             .unwrap_or_default();
         let Some((_, written)) = self.links.written_source(chain) else {
+            // Its data is that of a file which was damaged. A solid archive
+            // would be decoded again to find the same damage.
+            if let Some(error) = self.damaged.of_link(chain, &source) {
+                let given = stream.totals().bytes_written;
+                self.left_out(stream, (id, path), given, &error);
+                self.done_without(entry);
+                return Ok(());
+            }
             // The source is not written: the provider reads its data from
             // the archive.
             let reason = if chain.iter().any(|id| self.links.unidentified.contains(id)) {

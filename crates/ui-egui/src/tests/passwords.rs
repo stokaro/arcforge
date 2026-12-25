@@ -14,10 +14,14 @@ const SENTINEL: &str = "sentinel-5d1c-Пароль";
 
 /// A copy of a rars fixture under `name` in an isolated directory.
 pub(super) fn rar_copy(fixture: &str, name: &str) -> Fixture {
+    fixture_copy(&format!("rars/{fixture}"), name)
+}
+
+fn fixture_copy(fixture: &str, name: &str) -> Fixture {
     let mut copy = Fixture::new(b"unused.txt");
     fs::remove_file(&copy.path).unwrap();
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/fixtures/rars")
+        .join("../../tests/fixtures")
         .join(fixture);
     copy.path = copy.directory.join(name);
     fs::copy(source, &copy.path).unwrap();
@@ -388,6 +392,85 @@ fn a_wrong_rar4_password_is_forgotten_so_the_next_read_asks_again() {
         workspace.error
     );
     // The file decrypted with it and matched its checksum.
+    assert_eq!(document.snapshot.password_status(), PasswordStatus::Checked);
+}
+
+/// ARC does not mark a file with a password, so nothing asks before a file
+/// failed. Then the preview offers the prompt, and the next command asks.
+#[test]
+fn an_arc_file_that_does_not_decode_can_be_given_a_password() {
+    let fixture = fixture_copy("arc/garbled.arc", "old.arc");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let asked = prompt_answers(&mut workspace, &[None, Some("wrong"), Some("Secret")]);
+    workspace.set_native_alerts(Box::new(|_, _| {
+        Box::pin(std::future::ready(NativeAlertAnswer::Cancel))
+    }));
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    let document = workspace.document.clone().expect("the archive opened");
+    let needed = || crate::password_prompt::needed_for(&document, 0);
+    assert_eq!(
+        document.snapshot.password_status(),
+        PasswordStatus::Unmarked
+    );
+    assert!(!needed());
+
+    // The preview says what is wrong, without a prompt.
+    workspace.selected = Some(0);
+    workspace.preview_selected(&context);
+    settle(&mut workspace, &context);
+    assert!(asked.lock().unwrap().is_empty());
+    assert!(workspace.preview.is_none());
+    assert!(needed());
+    // Drawing the window does not ask either.
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        egui::vec2(1280.0, 800.0),
+        2,
+        vec![],
+    );
+    assert!(asked.lock().unwrap().is_empty());
+
+    // A canceled prompt lets the next command read the file as it is.
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    settle(&mut workspace, &context);
+    {
+        let asked = asked.lock().unwrap();
+        assert_eq!(asked.len(), 1, "{asked:?}");
+        assert!(asked[0].detail.contains("damaged"), "{asked:?}");
+    }
+    assert!(!needed());
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    settle(&mut workspace, &context);
+    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert!(needed(), "the test found the file again");
+
+    workspace.ask_password(
+        crate::password_prompt::Purpose::Unlock {
+            document: document.clone(),
+            entry: Some(0),
+            resume: crate::password_prompt::Resume::Preview(0),
+        },
+        None,
+    );
+    settle(&mut workspace, &context);
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), 3, "{asked:?}");
+    assert_eq!(
+        asked[2].detail,
+        Retry::Wrong(PasswordEvidence::Checksum).text()
+    );
+    assert!(
+        workspace
+            .preview
+            .as_ref()
+            .is_some_and(|preview| preview.preview.entry_id == 0),
+        "{:?} {:?}",
+        workspace.status,
+        workspace.error
+    );
     assert_eq!(document.snapshot.password_status(), PasswordStatus::Checked);
 }
 

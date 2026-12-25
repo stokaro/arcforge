@@ -3,11 +3,10 @@
 //! `docs/reference/unretro.md`. That reader takes a file held in
 //! memory; this one reads it in small pieces, within the limits of an open.
 
-use std::io::{Read, Seek, SeekFrom};
-
 use sha2::{Digest, Sha256};
 
 use crate::archive::ArchiveError;
+use crate::archive::members::held::Held;
 use crate::archive::provider::BudgetReader;
 
 pub(super) const HEADER_ID: [u8; 2] = [0x60, 0xEA];
@@ -97,6 +96,10 @@ impl Body {
     pub fn file_type(&self) -> u8 {
         self.fixed[6]
     }
+    /// What is added to each byte of the password of a garbled file.
+    pub fn password_modifier(&self) -> u8 {
+        self.fixed[7]
+    }
     /// The time of the file, or when the archive was made: the raw field,
     /// see [`Self::unix_times`].
     pub fn time(&self) -> u32 {
@@ -168,7 +171,8 @@ pub(super) enum Start {
     No,
 }
 
-/// Look for a main header in the first bytes of a file.
+/// Look for a main header in the first bytes of a file, or of what is after
+/// a program.
 pub(super) fn start(prefix: &[u8]) -> Start {
     if prefix.len() < 4 + MIN_FIRST_HEADER || prefix[..2] != HEADER_ID {
         return Start::No;
@@ -210,61 +214,24 @@ pub(super) enum Next {
     Damaged(&'static str),
 }
 
-/// Reads headers one after another. Small files lie close together, so one
-/// read serves several headers.
+/// Reads headers one after another.
 pub(super) struct Headers<'a> {
-    pub reader: &'a mut BudgetReader,
+    held: Held<'a>,
     /// Every header read goes into the fingerprint of the archive.
     pub hash: Sha256,
-    held: Vec<u8>,
-    held_at: u64,
 }
-
-const HELD: usize = 4096;
 
 impl<'a> Headers<'a> {
     pub fn new(reader: &'a mut BudgetReader, hash: Sha256) -> Self {
         Self {
-            reader,
+            held: Held::new(reader),
             hash,
-            held: Vec::new(),
-            held_at: 0,
         }
-    }
-
-    /// The `count` bytes at `at`, or `None` when the source ends before.
-    /// `count` is at most [`HELD`].
-    fn bytes(&mut self, at: u64, count: usize) -> Result<Option<&[u8]>, ArchiveError> {
-        let left = self.reader.len().saturating_sub(at);
-        if left < count as u64 {
-            return Ok(None);
-        }
-        let within = |held_at: u64, held: usize| {
-            at.checked_sub(held_at)
-                .and_then(|skip| usize::try_from(skip).ok())
-                .filter(|skip| skip.checked_add(count).is_some_and(|end| end <= held))
-        };
-        let skip = match within(self.held_at, self.held.len()) {
-            Some(skip) => skip,
-            None => {
-                let length = usize::try_from(left).unwrap_or(HELD).min(HELD).max(count);
-                self.held.clear();
-                self.held.resize(length, 0);
-                self.held_at = at;
-                self.reader.seek(SeekFrom::Start(at))?;
-                if let Err(error) = self.reader.read_exact(&mut self.held) {
-                    self.held.clear();
-                    return Err(error.into());
-                }
-                0
-            }
-        };
-        Ok(Some(&self.held[skip..skip + count]))
     }
 
     pub fn read(&mut self, at: u64) -> Result<Next, ArchiveError> {
-        self.reader.check()?;
-        let Some(head) = self.bytes(at, 4)? else {
+        self.held.reader.check()?;
+        let Some(head) = self.held.bytes(at, 4)? else {
             return Ok(Next::Damaged("is cut short"));
         };
         if head[..2] != HEADER_ID {
@@ -277,7 +244,7 @@ impl<'a> Headers<'a> {
         if size > MAX_BASIC_HEADER {
             return Ok(Next::Damaged("is larger than the format allows"));
         }
-        let Some(basic) = self.bytes(at, size + AROUND)? else {
+        let Some(basic) = self.held.bytes(at, size + AROUND)? else {
             return Ok(Next::Damaged("is cut short"));
         };
         let body = &basic[4..4 + size];
@@ -294,8 +261,8 @@ impl<'a> Headers<'a> {
         let mut end = at + (size + AROUND) as u64;
         let mut extended = 0;
         loop {
-            self.reader.check()?;
-            let Some(length) = self.bytes(end, 2)? else {
+            self.held.reader.check()?;
+            let Some(length) = self.held.bytes(end, 2)? else {
                 return Ok(Next::Damaged("is cut short"));
             };
             let length = le16(length, 0);

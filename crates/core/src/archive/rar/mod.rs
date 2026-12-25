@@ -32,6 +32,7 @@ mod levels;
 #[cfg(test)]
 mod levels_tests;
 mod options;
+mod padding;
 #[cfg(test)]
 mod password_tests;
 mod recovery;
@@ -71,6 +72,7 @@ pub use reports::{
 };
 pub use volumes::first_volume_of;
 
+use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -85,11 +87,11 @@ use same_file::Handle;
 use rars::filename::LegacyNameEncoding;
 use rars::{
     Archive, ArchiveFamily, ArchiveMember, ArchiveMemberDetail, ArchiveMemberHash,
-    ArchiveReadOptions, ArchiveReader, ErrorKind, KeyCache, KeyDerivationProgress,
-    ReadCancellation,
+    ArchiveReadOptions, ErrorKind, KeyCache, KeyDerivationProgress, ReadCancellation,
 };
 use sha2::{Digest, Sha256};
 
+use super::extraction::damaged::unread;
 use super::metadata_policy::{MetadataOperation, MetadataPolicy};
 use super::registry::{
     ArchiveContents, ArchivePlacement, ArchiveProvider, ArchiveSession, OpenedArchive,
@@ -367,13 +369,7 @@ const SCAN_CHUNK: u64 = 64 * 1024;
 const SCAN_REPORTED: u64 = 1 << 20;
 
 /// The archive rars reads from `file` when it starts at `start`, the bytes
-/// before it hidden.
-///
-/// The headers are read without the password first. Only when they are
-/// encrypted, and a password was given, are they read again with it: rars
-/// checks every encrypted file's password check value while it parses with
-/// a password, so a password given for the files alone would otherwise
-/// refuse the whole archive when one file has another password.
+/// before it hidden and padding after it left out: see [`padding::parse`].
 ///
 /// `progress` receives how far into the archive the headers have been read.
 fn parse_at(
@@ -396,14 +392,7 @@ fn parse_at(
         position: None,
         progress: reporter.clone(),
     };
-    let mut plain = options;
-    plain.password = None;
-    let result = match ArchiveReader::read_reader_with_options(source(), plain) {
-        Err(error) if error.kind() == ErrorKind::PasswordRequired && options.password.is_some() => {
-            ArchiveReader::read_reader_with_options(source(), options)
-        }
-        result => result,
-    };
+    let result = padding::parse(source, options);
     // rars keeps the reader for later reads of the archive's data.
     reporter.stop();
     result
@@ -2499,7 +2488,7 @@ impl ArchiveSession for RarSession {
         self.volumes.as_ref().map(|set| set.total_length())
     }
 
-    fn unlisted_part(&self) -> Option<String> {
+    fn damage(&self) -> Option<String> {
         let archives = self
             .volumes
             .as_ref()
@@ -2510,14 +2499,17 @@ impl ArchiveSession for RarSession {
         {
             return Some("the archive ends before its last header".into());
         }
-        if archives
+        archives
             .iter()
             .any(|archive| !archive.header_damage().is_empty())
-        {
-            return Some("the archive has damaged headers".into());
-        }
-        (self.volumes.is_none() && self.facts.volume)
-            .then(|| "the file is one volume of a set that was not read".into())
+            .then(|| "the archive has damaged headers".into())
+    }
+
+    fn unlisted_part(&self) -> Option<String> {
+        self.damage().or_else(|| {
+            (self.volumes.is_none() && self.facts.volume)
+                .then(|| "the file is one volume of a set that was not read".into())
+        })
     }
 
     fn volume_files(&self) -> Vec<PathBuf> {
@@ -2627,6 +2619,15 @@ impl ArchiveSession for RarSession {
                 _ => self.data_member(id).map(|_| ()),
             },
         }
+    }
+
+    /// A window that is larger than any RAR reads. A file that continues in a
+    /// volume that is not there is no such file: the set has to be complete.
+    fn unread_reason(&self, id: EntryId) -> Option<Cow<'_, str>> {
+        let index = usize::try_from(id).ok()?;
+        let member = self.members.get((*self.data.get(index)?)?)?;
+        let dictionary = dictionary_bytes(member).filter(|&size| size > DICTIONARY_MAX)?;
+        unread(&dictionary_past_max(dictionary))
     }
 
     fn unlock(

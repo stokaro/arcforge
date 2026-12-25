@@ -493,6 +493,9 @@ pub(super) struct State {
     unpacked: Option<(usize, Vec<u8>)>,
     /// The block with LZMA or Zstandard that is being unpacked.
     stream: Option<Stream>,
+    /// Where a block with LZMA or Zstandard is damaged, and why. What comes
+    /// after it cannot be unpacked.
+    damage: Option<(usize, u64, ArchiveError)>,
 }
 
 #[derive(Debug, Default)]
@@ -573,6 +576,12 @@ impl Unity {
         reader: &mut BudgetReader,
         output: &mut Checked<'_>,
     ) -> Result<(), ArchiveError> {
+        if let Some((damaged, at, error)) = &state.damage
+            && *damaged == index
+            && to > *at
+        {
+            return Err(error.clone());
+        }
         // Go on from the file before, or start again.
         let mut stream = match state.stream.take() {
             Some(stream) if stream.block == index && stream.at <= from => stream,
@@ -583,10 +592,15 @@ impl Unity {
             let pass = stream.at < from;
             let left = if pass { from } else { to } - stream.at;
             let part = &mut chunk[..left.min(CHUNK as u64) as usize];
-            let count = stream.next(part, reader)?;
-            if count == 0 {
-                return Err(invalid(NAME, "a block is shorter than its recorded size"));
+            let at = stream.at;
+            let count = match stream.next(part, reader) {
+                Ok(0) => Err(invalid(NAME, "a block is shorter than its recorded size")),
+                count => count,
+            };
+            if let Err(error @ ArchiveError::InvalidArchive(_)) = &count {
+                state.damage = Some((index, at, error.clone()));
             }
+            let count = count?;
             if pass {
                 output.pass(count as u64)?;
             } else {

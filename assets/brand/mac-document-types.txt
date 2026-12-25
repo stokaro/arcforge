@@ -1,5 +1,7 @@
 zip public.zip-archive
 zip com.pkware.zip-archive
+zip com.android.package-archive
+zip com.android.package-set-archive
 7z org.7-zip.7-zip-archive
 tar public.tar-archive
 gz org.gnu.gnu-zip-archive

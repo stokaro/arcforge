@@ -120,6 +120,8 @@ pub(in crate::archive) struct Ended {
     /// Where the archive is damaged and why, when it is: after the last
     /// complete member, or in the compressed stream's own check.
     pub damage: Option<(u64, String)>,
+    /// Whether the data of the complete members can be wrong too.
+    pub doubt: bool,
     /// Bytes read from the file.
     pub bytes_read: u64,
     /// Bytes of the TAR passed: the decoded bytes of a compressed TAR.
@@ -411,17 +413,19 @@ impl TarStream {
     /// be as it was when the pass started.
     pub(in crate::archive) fn finish(mut self) -> Result<Ended, ArchiveError> {
         let mut damage = self.damage.take();
-        if let Input::Pipe(pipe) = &mut self.input
-            && damage.is_none()
-        {
-            match pipe.finish()? {
-                Ok(_) | Err(StreamFailure::TrailingData { .. }) => {}
+        let mut doubt = false;
+        if let Input::Pipe(pipe) = &mut self.input {
+            let result = pipe.finish()?;
+            doubt = matches!(&result, Err(failure) if failure.leaves_doubt());
+            match result {
+                Ok(_) => {}
                 Err(
                     failure @ (StreamFailure::Truncated
                     | StreamFailure::CheckMismatch { .. }
                     | StreamFailure::Damaged { .. }),
                 ) if !self.complete.is_empty() => {
-                    damage = Some((self.walker.end_offset, failure.to_string()));
+                    // The damage that ended the pass is the one to name.
+                    damage.get_or_insert_with(|| (self.walker.end_offset, failure.to_string()));
                 }
                 Err(failure) => return Err(failure.into()),
             }
@@ -461,6 +465,7 @@ impl TarStream {
         Ok(Ended {
             metadata_revision: hex(&revision.finalize()),
             damage,
+            doubt,
             bytes_read: self.head.len() as u64 + self.facts_read + self.input.bytes_read(),
             tar_bytes: self.input.position(),
         })

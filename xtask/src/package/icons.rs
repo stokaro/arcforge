@@ -36,24 +36,16 @@ pub(super) fn mac_documents(variant: Variant) -> impl Iterator<Item = (&'static 
 
 /// Negative indexes refer to stable RT_GROUP_ICON resource IDs. Aliases of
 /// a ProgID share its format's picture, even after an installer upgrade.
-pub(super) fn windows_resource(prog_id: &str) -> Option<u16> {
-    let name = prog_id.strip_prefix("ArcForge.")?;
+pub(super) fn windows_resource(format_id: &str) -> Option<u16> {
     GROUPS
         .lines()
         .filter(|row| !row.starts_with('#'))
         .find_map(|row| {
             let mut fields = row.split_ascii_whitespace();
             let number = fields.next()?;
-            let format = fields.next()?;
-            if format
-                .chars()
-                .filter(char::is_ascii_alphanumeric)
-                .eq(name.chars())
-            {
-                number.parse().ok()
-            } else {
-                None
-            }
+            (fields.next()? == format_id)
+                .then(|| number.parse().ok())
+                .flatten()
         })
 }
 

@@ -2,9 +2,9 @@
 //! pair of big-endian sizes. Raw chunks have equal sizes. pbzx typically
 //! carries XZ, while the other tags select an Apple codec or zlib.
 
+use super::super::super::stream::decode;
 use super::{
-    DecodeBudget, Decoded, Read, StreamFailure, StreamFormat, Write, copy, decode, read_failure,
-    stop,
+    DecodeBudget, Decoded, Read, StreamFailure, StreamFormat, Write, copy, read_failure, stop,
 };
 use std::io;
 use std::sync::{
@@ -150,6 +150,7 @@ impl Reader {
             members: 0,
             checked: true,
             skipped: 0,
+            trailing: None,
         };
         loop {
             time(budget)?;

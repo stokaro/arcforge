@@ -73,7 +73,12 @@ the `post-actions` plan an `--after-*` option shows before the work, and
 `note`, a sentence for a person while the command goes on. A progress line is
 drawn only when standard error is a terminal. Without `--json` the result is
 text for people, which may change between versions; use `--json` or `--csv`
-in a script. `inventory` writes its own versioned document (see
+in a script. The text and CSV output of `info`, `list` and `test` is followed
+by the warnings about the archive, such as a missing volume, on standard
+error: each one once, on a line that starts with `Warning: `, and after ten of
+them a count of the others. They do not change the exit status, and `--quiet`
+keeps them. With `--json` standard error has no such lines: `info` and `list`
+give the warnings in `data.warnings`. `inventory` writes its own versioned document (see
 [the inventory](zip-browser.md#inventory-for-external-adapters)), `hash`
 without `--json` a `sha256sum` list, and `list --csv` CSV.
 
@@ -109,7 +114,7 @@ uses the new command names from the same table. Exit codes kept their meaning.
 | 3 | Not used since version 2. It was a planned command, which is now an unknown command, 2 |
 | 4 | The archive work failed |
 | 5 to 9, 13 to 18 | The archive did not open, each status for its own reason ([CLI use](zip-browser.md#cli-use)) |
-| 10, 11, 12 | `test`, `hash` and `volumes check` found damage, could not check everything, or met a limit; the report is on standard output. 11 also comes from `extract`: it finished, but left out entries that ArcForge cannot read. `report.skipped` names them with the reason `not_read` |
+| 10, 11, 12 | `test`, `hash` and `volumes check` found damage, could not check everything, or met a limit; the report is on standard output. 11 also comes from `extract`: it finished, but left out entries that are damaged or that ArcForge cannot read, or could not read the archive to its end. `report.skipped` names the entries with the reason `damaged` or `not_read`, `report.completed_entries` has every planned entry that is done, also one that was left out, `report.archive_damage` says where the archive ends too early, `report.contents_in_doubt` that the checksum of the whole is wrong, so any extracted file can have wrong bytes, and `report.warnings` has all reasons. `test` has `warnings` for what it found and does not count as damage, such as other data behind a compressed stream |
 | 19 | The archive work succeeded and an `--after-*` action was not done ([post-actions](post-actions.md)) |
 | 130, 143, 129 | Ctrl+C, SIGTERM or SIGHUP stopped the command; on Windows Ctrl+C, Ctrl+Break and closing the console give 130 |
 

@@ -4,6 +4,9 @@ The first pair of names is `漢字.txt` and `表.txt`. The CP932 bytes for
 `表` are `95 5C`. The second byte is part of the name. Both files appear in the root
 and total 12 bytes. In the second fixture the member CRC is wrong. The
 preview explains the damage and does not present an empty archive.
+Since [#1061](https://github.com/stokaro/arcforge/issues/1061) opening
+does not read the members, so the preview lists both files of the second
+fixture. The right column shows the state before that.
 
 | Host and packaged target | Japanese Names.lzh | Damaged Member.lha |
 | --- | --- | --- |

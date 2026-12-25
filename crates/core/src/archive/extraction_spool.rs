@@ -903,6 +903,10 @@ impl EntryStream for Spooled<'_> {
         self.inner.resume_after_entry_error()
     }
 
+    fn block_is_damaged(&self) -> bool {
+        self.inner.block_is_damaged()
+    }
+
     fn totals(&self) -> StreamTotals {
         let totals = self.inner.totals();
         StreamTotals {

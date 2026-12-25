@@ -541,8 +541,9 @@ window, by its name alone. Both are right for some users, so ArcForge asks.
   the file it came from or warns that it cannot.
 - **A list of plain archives, not the list of formats.** The formats that
   ArcForge opens include disk images, packages and mail, which other apps
-  own. `nesting::PLAIN_ARCHIVES` names the types that are only archives.
-  They open in the window at once.
+  own. The format records of `support` mark the types that are only
+  archives, and the same records make the list of formats. These types open
+  in the window at once.
 - **Ask each time.** The alert has no check box and nothing is stored. The
   choice for a type already exists: **Not archives** in Settings and the
   preferred editor.

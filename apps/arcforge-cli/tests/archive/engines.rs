@@ -104,6 +104,29 @@ fn mpq_archives_list_test_and_extract() {
         assert_eq!(report.status.code(), Some(tested), "{name}");
         extracts_as_recorded("game-engines", name);
     }
+    // A method that nobody knows, which only the data of the file has (#1067).
+    let fixture = Fixture::new();
+    let mut bytes = fs::read(sample("v2-bzip2.mpq")).unwrap();
+    assert_eq!(bytes[52..56], *b"\x10BZh");
+    bytes[52] = 4;
+    let path = fixture.0.join("other method.mpq");
+    fs::write(&path, bytes).unwrap();
+    let output = fixture.0.join("out");
+    let report = left_out(extract(&path, &output, &[]));
+    assert_eq!(report["status"], "completed", "{report}");
+    let skipped = report["skipped"].as_array().unwrap();
+    assert_eq!(skipped.len(), 1, "{report}");
+    assert_eq!(skipped[0]["reason"], "not_read");
+    let missing = skipped[0]["path"].as_str().unwrap();
+    assert!(!output.join(missing).exists());
+    assert!(report["files_written"].as_u64().unwrap() > 1, "{report}");
+    let note = report["warnings"][0].as_str().unwrap();
+    assert!(
+        note.starts_with(&format!("“{missing}” cannot be extracted: "))
+            && note.contains("unknown compression method 0x04"),
+        "{note}"
+    );
+
     // A file that cannot be read does not stop the others.
     let report = cli("test", &sample("v1-encrypted-nolist.mpq"), &["--json"]);
     let text = String::from_utf8_lossy(&report.stdout).into_owned();

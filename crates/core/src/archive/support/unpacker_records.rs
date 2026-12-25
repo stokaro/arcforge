@@ -4,8 +4,8 @@
 
 use super::{
     CodecRecord, Dependency, Distribution, FeatureRecord, FormatRecord, OperationRecord,
-    PreviewHostRecord, ProviderRecord, ProviderRoute, SupportFeature as F, SupportOperation as O,
-    SupportStatus as S,
+    PreviewHostRecord, ProviderRecord, ProviderRoute, SharedExtensions, SupportFeature as F,
+    SupportOperation as O, SupportStatus as S, ZIP_PACKAGES, owned,
 };
 use crate::archive::stream::{STREAM_PROVIDER, StreamFormat};
 use crate::archive::tar::{TAR_PROVIDER, TarVariant};
@@ -273,5 +273,6 @@ pub const RECORDS: &[FormatRecord] = &[
 
 pub const PREVIEW_HOSTS: &[PreviewHostRecord] = &[];
 
-/// None: what other programs name so is not a format of this build.
-pub(super) const SHARED_EXTENSIONS: &[(&str, &[&str])] = &[];
+/// Packages that are ZIP files. CBR, CB7 and CBT comics are in formats that
+/// this build does not open.
+pub(super) const SHARED_EXTENSIONS: &[SharedExtensions] = &[owned("zip", ZIP_PACKAGES)];

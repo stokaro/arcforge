@@ -56,6 +56,12 @@ pub(super) fn list(
             return Ok(());
         }
         if record.iter().all(|&byte| byte == 0) {
+            if !ix.is_empty_space(whole.part(at, end - at)?)? {
+                listing.incomplete(format!(
+                    "The header at byte {at} is empty. ArcForge cannot find what comes after it."
+                ));
+                return Ok(());
+            }
             break;
         }
         // The other flags of a method do not change what the record is.

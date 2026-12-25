@@ -56,9 +56,8 @@ fn sevenz_bytes() -> Vec<u8> {
 }
 
 /// What a damaged split of `base` does from each of its parts: it does
-/// not open, or it opens and Test finds the damage, and extraction stops
-/// at the first entry whose data fails its check, reporting that entry as
-/// incomplete and completing none after it.
+/// not open, or it opens and Test finds the damage, and extraction leaves
+/// out the same files.
 fn refused(base: &str, damage: &str, owner: &TempArchive, parts: &[PathBuf]) {
     for part in parts {
         let label = format!("{base} {damage} from {}", part.display());
@@ -90,18 +89,13 @@ fn refused(base: &str, damage: &str, owner: &TempArchive, parts: &[PathBuf]) {
             &mut |_| {},
         )
         .unwrap();
-        assert_eq!(extracted.status, ExtractionStatus::Failed, "{label}");
-        let incomplete = extracted
-            .incomplete
-            .clone()
-            .expect("the damaged entry is named");
-        assert!(
-            extracted
-                .completed_entries
-                .iter()
-                .all(|&id| id < incomplete.entry_id),
-            "{label}: {extracted:?}"
-        );
+        assert_eq!(extracted.status, ExtractionStatus::Completed, "{label}");
+        let found: Vec<_> = report
+            .problems()
+            .map(|entry| Some(entry.entry_id))
+            .collect();
+        let left_out: Vec<_> = extracted.skipped.iter().map(|file| file.entry_id).collect();
+        assert_eq!(left_out, found, "{label}: {extracted:?}");
     }
 }
 

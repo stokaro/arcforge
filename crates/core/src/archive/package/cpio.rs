@@ -518,21 +518,23 @@ pub(super) fn finish_part(
     };
     let finished = input.finish(&opening.file)?;
     let mut covered = match finished.decoded {
-        Ok(decoded) => decoded.checked,
-        Err(StreamFailure::TrailingData { .. }) => {
-            contents.warnings.push(format!(
-                "Data that is not part of the compressed {what} follows it."
-            ));
-            contents
-                .unlisted
-                .get_or_insert_with(|| format!("data that is no part of the {what} follows it"));
-            false
+        Ok(decoded) => {
+            if decoded.trailing.is_some() {
+                contents.warnings.push(format!(
+                    "Data that is not part of the compressed {what} follows it."
+                ));
+                contents.unlisted.get_or_insert_with(|| {
+                    format!("data that is no part of the {what} follows it")
+                });
+            }
+            decoded.checked
         }
         Err(
             failure @ (StreamFailure::Truncated
             | StreamFailure::CheckMismatch { .. }
             | StreamFailure::Damaged { .. }),
         ) if listed => {
+            contents.doubt |= failure.leaves_doubt();
             // The listing may have met the same failure already.
             if contents.damage.is_none() {
                 contents.damaged(format!("the {what} is damaged: {failure}"));
@@ -549,6 +551,7 @@ pub(super) fn finish_part(
                 contents.fact(d.field, format!("{label}, matches"));
             } else {
                 contents.fact(d.field, format!("{label}, does not match"));
+                contents.doubt = true;
                 contents.damaged(format!("the {what} does not match its {label} digest"));
             }
         }

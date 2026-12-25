@@ -6,6 +6,7 @@
 //! order of the listing, and a member before the current position starts the
 //! decode again.
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 use std::fs::File;
 use std::io::{Read, Write};
@@ -15,8 +16,9 @@ use std::time::{Instant, SystemTime};
 
 use same_file::Handle;
 
+use super::super::extraction::damaged::unread;
 use super::super::registry::{ArchiveSession, EntryAccess};
-use super::super::stream::{DecodeBudget, StreamFailure, StreamFormat, XzWindows, declared_memory};
+use super::super::stream::{DecodeBudget, StreamFormat, XzWindows, declared_memory};
 use super::super::tar::input::{ReadBudget, TarInput};
 use super::super::tar::part::TarPart;
 use super::super::{
@@ -432,14 +434,9 @@ impl Pass<'_> {
         {
             let finished = decoded.finish(&self.file)?;
             let failure = match finished.decoded {
-                Ok(_) | Err(StreamFailure::TrailingData { .. }) => {
-                    finished.digests.iter().any(|d| !d.matches).then(|| {
-                        ArchiveError::InvalidArchive(format!(
-                            "{} does not match its digest",
-                            part.name
-                        ))
-                    })
-                }
+                Ok(_) => finished.digests.iter().any(|d| !d.matches).then(|| {
+                    ArchiveError::InvalidArchive(format!("{} does not match its digest", part.name))
+                }),
                 Err(failure) => Some(failure.into()),
             };
             match failure {
@@ -672,6 +669,10 @@ impl ArchiveSession for PackageSession {
         self.contents.damage.clone()
     }
 
+    fn contents_in_doubt(&self) -> bool {
+        self.contents.doubt
+    }
+
     fn unlisted_part(&self) -> Option<String> {
         self.damage().or_else(|| self.contents.unlisted.clone())
     }
@@ -703,6 +704,10 @@ impl ArchiveSession for PackageSession {
         _cancel: &CancellationToken,
     ) -> Result<(), ArchiveError> {
         self.reopen().map(drop)
+    }
+
+    fn unread_reason(&self, id: EntryId) -> Option<Cow<'_, str>> {
+        self.data(id).err().as_ref().and_then(unread)
     }
 
     fn check_entry(&self, _access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {

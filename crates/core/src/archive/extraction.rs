@@ -64,6 +64,8 @@ mod metadata;
 
 #[path = "extraction_apple_double.rs"]
 mod apple_double;
+#[path = "extraction_damaged.rs"]
+pub(in crate::archive) mod damaged;
 #[path = "extraction_links.rs"]
 mod links;
 // Creation applies extraction's rule to the links it stores.
@@ -290,7 +292,9 @@ pub struct ExtractionReport {
     pub status: ExtractionStatus,
     pub entries_planned: u64,
     /// Planned entries that are done: written, or skipped because of what
-    /// exists. Entries that the layout leaves out are only in `skipped`.
+    /// exists or because they are damaged. Entries that the layout leaves out
+    /// are only in `skipped`. A text uses [`Self::finished`], which does not
+    /// count those that could not be read.
     pub completed_entries: Vec<EntryId>,
     /// Files written, including replacements and Keep Both copies.
     pub files_written: u64,
@@ -316,6 +320,22 @@ pub struct ExtractionReport {
     pub outputs: Vec<String>,
     /// Outputs that were not written, and why.
     pub skipped: Vec<SkippedOutput>,
+    /// What is wrong with the first entry that was left out while it was
+    /// read, for a caller that needs every entry: a damaged one if there is
+    /// one, or else one in a method that ArcForge does not read. The warnings
+    /// have the reasons for all of them.
+    #[serde(skip)]
+    pub damage: Option<Box<ArchiveError>>,
+    /// Where the archive itself is damaged, as a sentence that the warnings
+    /// have too, when it can hold more of what was asked for than its list
+    /// shows. What the list shows was extracted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub archive_damage: Option<String>,
+    /// The data of the files that were written can be wrong, and nothing says
+    /// which of them are: the damage is in the compressed stream around them,
+    /// which has the only checksum. `archive_damage` has the reason.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub contents_in_doubt: bool,
     pub bytes_written: u64,
     /// The complete operation verified data for every entry it wrote.
     /// Skipped entries are not read. The JSON field name is historical.
@@ -337,13 +357,43 @@ pub struct ExtractionReport {
 }
 
 impl ExtractionReport {
-    /// How many entries were left out because their data cannot be read.
-    /// The extraction finished, but it is not a full one.
+    /// How many entries were left out because their data is damaged or
+    /// cannot be read. The extraction finished, but it is not a full one.
     pub fn unread(&self) -> u64 {
         self.skipped
             .iter()
-            .filter(|output| output.reason == SkipReason::NotRead)
+            .filter(|output| matches!(output.reason, SkipReason::Damaged | SkipReason::NotRead))
             .count() as u64
+    }
+
+    /// How many entries are complete, and how many there were to extract, for
+    /// a text. An entry that could not be read is one of those to extract and
+    /// is not complete, also when it was left out before the start.
+    pub fn finished(&self) -> (u64, u64) {
+        let unread: HashSet<EntryId> = self
+            .skipped
+            .iter()
+            .filter(|output| matches!(output.reason, SkipReason::Damaged | SkipReason::NotRead))
+            .filter_map(|output| output.entry_id)
+            .collect();
+        let handled = self
+            .completed_entries
+            .iter()
+            .filter(|id| unread.contains(id))
+            .count() as u64;
+        (
+            self.completed_entries.len() as u64 - handled,
+            self.entries_planned + (unread.len() as u64 - handled),
+        )
+    }
+
+    /// Whether the extraction finished with everything that was asked for:
+    /// no file was left out because it could not be read, and the archive was
+    /// read to its end.
+    pub fn is_whole(&self) -> bool {
+        self.status == ExtractionStatus::Completed
+            && self.unread() == 0
+            && self.archive_damage.is_none()
     }
 }
 
@@ -397,6 +447,11 @@ pub struct ExtractionOptions {
     /// data can be of use. A document that ArcForge makes, such as a mail
     /// file, is of no use in part.
     pub whole_files: bool,
+    /// The entries of an [`ExtractionSelection::ExactEntries`] are what a
+    /// filter or a folder took from the list. When the archive is damaged,
+    /// its list can lack some of them, and the report says so. It does not
+    /// for entries that were chosen one by one.
+    pub selected_by_rule: bool,
 }
 
 impl Default for ExtractionOptions {
@@ -413,11 +468,28 @@ impl Default for ExtractionOptions {
             apple_double: AppleDoubleChoice::default(),
             leave_out_download_mark: false,
             whole_files: false,
+            selected_by_rule: false,
         }
     }
 }
 
 impl ExtractionOptions {
+    /// Whether entries that a damaged archive's list lacks could belong to
+    /// `selection`.
+    fn may_lack_entries(
+        &self,
+        snapshot: &ArchiveSnapshot,
+        selection: &ExtractionSelection,
+    ) -> bool {
+        match selection {
+            ExtractionSelection::All => true,
+            ExtractionSelection::Entries(ids) => ids
+                .iter()
+                .any(|&id| snapshot.entry(id).is_some_and(|entry| entry.is_directory)),
+            ExtractionSelection::ExactEntries(_) => self.selected_by_rule,
+        }
+    }
+
     pub fn metadata_policy(&self, snapshot: &ArchiveSnapshot) -> Option<MetadataPolicy> {
         snapshot
             .capabilities()
@@ -1503,13 +1575,20 @@ fn build_plan(
         // passes the path policy like any other, except for the trailing
         // dot of `._.`, the name for a folder's own metadata, which is
         // never written. Keep writes a member whatever its bytes hold, so
-        // a member it has not read is kept by its name.
+        // a member it has not read is kept by its name. A damaged member that
+        // is to be left out is left out by its name too: it is no loss.
         if let Some(of) = snapshot.apple_double(id).or_else(|| {
-            (layout.apple_double == AppleDoubleChoice::Keep)
-                .then(|| snapshot.apple_double_member(id))
-                .flatten()
-                .filter(|member| {
-                    member.content == AppleDoubleContent::NotRead && !folder_metadata(&member.path)
+            snapshot
+                .apple_double_member(id)
+                .filter(|member| match layout.apple_double {
+                    AppleDoubleChoice::Keep => {
+                        member.content == AppleDoubleContent::NotRead
+                            && !folder_metadata(&member.path)
+                    }
+                    AppleDoubleChoice::Skip => {
+                        matches!(member.content, AppleDoubleContent::Unreadable { .. })
+                    }
+                    _ => false,
                 })
                 .and_then(|member| member.named_association())
         }) {
@@ -1531,6 +1610,14 @@ fn build_plan(
         }
         match snapshot.check_entry(EntryAccess::Extract, id) {
             Err(ArchiveError::PasswordRequired { .. }) if layout.defer_password => {}
+            Err(_) if snapshot.session.unread_reason(id).is_some() => {
+                plan.skipped.push(SkippedOutput {
+                    entry_id: Some(id),
+                    path: entry.name.display.clone(),
+                    reason: SkipReason::NotRead,
+                });
+                continue;
+            }
             result => result?,
         }
         let mut path = output_path(entry, limits, layout.rules, change_names)?;
@@ -3014,9 +3101,9 @@ pub enum ReviewAnswer {
 pub enum Reviewed {
     /// Nothing was held: the review to show, as [`preview_extraction`]
     /// returns it. Extracting after it starts a new extraction.
-    Preview(ExtractionPreview),
+    Preview(Box<ExtractionPreview>),
     /// The extraction ran, after any review.
-    Extracted(ExtractionReport),
+    Extracted(Box<ExtractionReport>),
 }
 
 /// Extract as [`extract_archive_with`] does, or with [`ReviewPoint::Always`]
@@ -3079,6 +3166,7 @@ pub fn extract_archive_reviewed(
                 started,
                 warnings,
             )
+            .map(Box::new)
             .map(Reviewed::Preview),
             ReviewPoint::OnConflicts => extract_selected(
                 snapshot,
@@ -3092,6 +3180,7 @@ pub fn extract_archive_reviewed(
                 #[cfg(test)]
                 None,
             )
+            .map(Box::new)
             .map(Reviewed::Extracted),
         };
     };
@@ -3131,6 +3220,7 @@ pub fn extract_archive_reviewed(
                     cancel,
                     progress,
                 )
+                .map(Box::new)
                 .map(Reviewed::Preview)
             } else {
                 extract_archive_with(
@@ -3142,6 +3232,7 @@ pub fn extract_archive_reviewed(
                     cancel,
                     progress,
                 )
+                .map(Box::new)
                 .map(Reviewed::Extracted)
             };
         }
@@ -3160,6 +3251,7 @@ pub fn extract_archive_reviewed(
         #[cfg(test)]
         None,
     )
+    .map(Box::new)
     .map(Reviewed::Extracted)
 }
 
@@ -3230,13 +3322,9 @@ fn extraction_notes<'a>(
         .chain(unread_notes(snapshot, plan))
 }
 
-/// Why entries of `plan` were left out because they cannot be read: each
-/// reason once, with the first entry that has it. An archive can lack
-/// thousands of files, so after some reasons the rest are only counted.
+/// Why entries of `plan` were left out because they cannot be read.
 fn unread_notes(snapshot: &ArchiveSnapshot, plan: &ExtractionPlan) -> Vec<String> {
-    const REASONS: usize = 10;
-    let mut found: Vec<(&str, &str, u64)> = Vec::new();
-    let mut places: HashMap<&str, usize> = HashMap::new();
+    let mut reasons = damaged::Reasons::default();
     for output in &plan.skipped {
         let Some(id) = output
             .entry_id
@@ -3244,38 +3332,15 @@ fn unread_notes(snapshot: &ArchiveSnapshot, plan: &ExtractionPlan) -> Vec<String
         else {
             continue;
         };
-        let Some(reason) = snapshot.session.unread_reason(id) else {
-            continue;
-        };
-        let place = *places.entry(reason).or_insert_with(|| {
-            found.push((reason, &output.path, 0));
-            found.len() - 1
-        });
-        found[place].2 += 1;
+        if let Some(reason) = snapshot.session.unread_reason(id) {
+            reasons.add(&reason, &output.path);
+        }
     }
-    let mut notes: Vec<String> = found
-        .iter()
-        .take(REASONS)
-        .map(|(reason, path, count)| {
-            // Some reasons are a clause and others whole sentences.
-            let end = if reason.ends_with('.') { "" } else { "." };
-            let note = format!("“{path}” cannot be extracted: {reason}{end}");
-            match count - 1 {
-                0 => note,
-                1 => format!("{note} The same is true of 1 more file."),
-                more => format!("{note} The same is true of {more} more files."),
-            }
-        })
-        .collect();
-    let rest = found.get(REASONS..).unwrap_or_default();
-    if !rest.is_empty() {
-        let files: u64 = rest.iter().map(|(_, _, count)| count).sum();
-        notes.push(format!(
-            "{files} more files cannot be extracted for {} other reasons. Their details say why.",
-            rest.len()
-        ));
-    }
-    notes
+    reasons.notes(
+        damaged::NOT_READ,
+        damaged::NOT_READ,
+        "Their details say why.",
+    )
 }
 
 /// What extracting `selection`, whose members are read, into `destination`
@@ -4362,6 +4427,9 @@ fn extract_selected<'s>(
         changed_names: Vec::new(),
         outputs: Vec::new(),
         skipped: plan.skipped.clone(),
+        damage: None,
+        archive_damage: None,
+        contents_in_doubt: false,
         bytes_written: 0,
         crc32_verified: false,
         incomplete: None,
@@ -4377,6 +4445,7 @@ fn extract_selected<'s>(
         apple_double: Vec::new(),
     };
     let mut apple = apple_double::AppleDoubles::new(&plan, matches!(root, Root::New(_)));
+    let mut damaged = damaged::Damaged::default();
     let mut placer = Placer::new(
         &plan,
         options,
@@ -4426,6 +4495,7 @@ fn extract_selected<'s>(
                 placer: &mut placer,
                 marker: &mut marker,
                 apple: &mut apple,
+                damaged: &mut damaged,
                 progress: &mut *progress,
                 crc32_verified: true,
                 local_bytes: 0,
@@ -4510,7 +4580,7 @@ fn extract_selected<'s>(
         };
         check_job(started, limits, cancel)?;
         publish_progress(progress, &plan, &report, ExtractionPhase::Finalizing, None);
-        stream.finish()?;
+        damaged.end(stream.finish())?;
         root.verify(identity.as_ref())?;
         finish_directory_metadata(
             &mut pending_directories,
@@ -4527,6 +4597,7 @@ fn extract_selected<'s>(
         report.crc32_verified = crc32_verified;
         Ok(())
     })();
+    let operation = damaged.finish(operation, &mut report);
     report.warnings.extend(placer.homes.take_warnings());
     if let Some(staging) = &staging {
         staging.close(&mut report.warnings);
@@ -4544,12 +4615,18 @@ fn extract_selected<'s>(
         };
     }
     // Every listed entry was extracted, and the archive is damaged after
-    // them: a TAR extracted as it is read says the same.
-    if operation.is_ok()
-        && *selection == ExtractionSelection::All
-        && let Some(warning) = snapshot.session.extraction_damage()
-    {
-        report.warnings.push(warning);
+    // them: a TAR extracted as it is read says the same. Files that can be
+    // wrong are named for any selection.
+    let doubt = snapshot.session.contents_in_doubt();
+    if operation.is_ok() {
+        report
+            .warnings
+            .extend(snapshot.session.found_while_reading());
+    }
+    if operation.is_ok() && (doubt || options.may_lack_entries(snapshot, selection)) {
+        report.archive_damage = snapshot.session.extraction_damage();
+        report.contents_in_doubt = doubt;
+        report.warnings.extend(report.archive_damage.clone());
     }
     if let Err(error) = operation {
         report.status = if error == ArchiveError::Cancelled {
@@ -4639,14 +4716,16 @@ struct Output<'j, 'p> {
     marker: &'j mut Marker<'p>,
     /// The AppleDouble members to apply, read as the archive stores them.
     apple: &'j mut apple_double::AppleDoubles<'p>,
+    /// The entries left out because their data is damaged.
+    damaged: &'j mut damaged::Damaged,
     progress: &'j mut dyn FnMut(ExtractionProgress),
     /// Every entry written so far was checked against a recorded checksum.
     crc32_verified: bool,
     /// Bytes copied from files this extraction wrote, which the stream
     /// does not count.
     local_bytes: u64,
-    /// Link targets and AppleDouble members the stream read, which it
-    /// counts but no file holds.
+    /// Link targets, AppleDouble members and the data of damaged files
+    /// that the stream read, which it counts but no file holds.
     link_bytes: u64,
     links: links::Links<'p>,
     /// The destination's volume. On a network volume each file is flushed
@@ -4735,9 +4814,17 @@ impl<'p> Output<'_, 'p> {
             let mut update = |value: StreamProgress| {
                 update_progress(self.progress, self.plan, self.report, value, (local, link))
             };
-            let verified = stream
-                .copy_entry(entry.entry_id, &mut io::sink(), &mut update)?
-                .crc32_verified;
+            let before = stream.totals().bytes_written;
+            let verified = match stream.copy_entry(entry.entry_id, &mut io::sink(), &mut update) {
+                Ok(read) => read.crc32_verified,
+                // The folder stays, as files can be written into it.
+                Err(error) if self.goes_on_after(stream, &error) => {
+                    let id = entry.entry_id;
+                    self.left_out(stream, (id, actual.clone()), before, &error);
+                    false
+                }
+                Err(error) => return Err(error),
+            };
             self.crc32_verified &= verified;
             if let Some((id, directory)) = self.placer.new_explicit_directory.take() {
                 debug_assert_eq!(id, entry.entry_id);
@@ -4836,6 +4923,7 @@ impl<'p> Output<'_, 'p> {
         });
         let mut applied_metadata: Option<AppliedMetadata> = None;
         let mut applied_apple_double = Vec::new();
+        let before = stream.totals().bytes_written;
         let copied = (|| -> Result<bool, ArchiveError> {
             // Marked before any byte is written, so a payload never
             // exists without the mark when the destination can store it.
@@ -4941,6 +5029,14 @@ impl<'p> Output<'_, 'p> {
             }
             Ok(verified)
         })();
+        let copied = match copied {
+            Err(error) if self.goes_on_after(stream, &error) => {
+                let place = (&*directory, &*written, output_path);
+                self.leave_out_file(stream, entry, place, (file, how), before, error)?;
+                return Ok(false);
+            }
+            copied => copied,
+        };
         let verified = match how {
             #[cfg(any(unix, windows))]
             WriteKind::Whole { hidden } => {
@@ -5090,6 +5186,7 @@ impl<'p> Output<'_, 'p> {
                 join(&parent_actual, &written)
             ));
         }
+        self.damaged.read |= entry.size > 0;
         self.report.files_written += 1;
         self.report.outputs.push(output_path);
         self.report.completed_entries.push(entry.entry_id);
@@ -7309,6 +7406,9 @@ impl Marker<'_> {
     }
 }
 
+#[cfg(test)]
+#[path = "extraction_damaged_tests.rs"]
+pub(in crate::archive) mod damaged_tests;
 #[cfg(test)]
 #[path = "extraction_tests.rs"]
 mod tests;

@@ -56,6 +56,43 @@ pub(super) fn spec(files: Vec<FileSpec>) -> Spec {
     }
 }
 
+/// A cabinet with a folder of its own for each file, whose data is stored
+/// whatever the method of the folder is.
+pub(super) fn build_folders(files: &[(FileSpec, u16)]) -> Vec<u8> {
+    let files_at = 36 + 8 * files.len();
+    let mut records = Vec::new();
+    for (index, (file, _)) in files.iter().enumerate() {
+        records.extend_from_slice(&(file.data.len() as u32).to_le_bytes());
+        records.extend_from_slice(&[0; 4]);
+        records.extend_from_slice(&(index as u16).to_le_bytes());
+        records.extend_from_slice(&[0x8b, 0x5d, 0x45, 0x9e, 0x20, 0]);
+        records.extend_from_slice(&file.name);
+        records.push(0);
+    }
+    let (mut folders, mut blocks) = (Vec::new(), Vec::new());
+    for (file, method) in files {
+        let start = files_at + records.len() + blocks.len();
+        folders.extend_from_slice(&(start as u32).to_le_bytes());
+        folders.extend_from_slice(&1_u16.to_le_bytes());
+        folders.extend_from_slice(&method.to_le_bytes());
+        let size = (file.data.len() as u16).to_le_bytes();
+        let sizes = [size, size].concat();
+        blocks.extend_from_slice(&checksum(&sizes, checksum(&file.data, 0)).to_le_bytes());
+        blocks.extend_from_slice(&sizes);
+        blocks.extend_from_slice(&file.data);
+    }
+    let length = (files_at + records.len() + blocks.len()) as u32;
+    let count = (files.len() as u16).to_le_bytes();
+    let mut out = b"MSCF\0\0\0\0".to_vec();
+    out.extend_from_slice(&length.to_le_bytes());
+    out.extend_from_slice(&[0; 4]);
+    out.extend_from_slice(&(files_at as u32).to_le_bytes());
+    out.extend_from_slice(&[0, 0, 0, 0, 3, 1]);
+    out.extend_from_slice(&[count, count].concat());
+    out.extend_from_slice(&[0; 6]);
+    [out, folders, records, blocks].concat()
+}
+
 fn name_field(name: Option<&str>, out: &mut Vec<u8>) {
     if let Some(name) = name {
         out.extend_from_slice(name.as_bytes());

@@ -406,6 +406,9 @@ impl ArchiveWorkspace {
             )));
         }
         if !self.extraction.open {
+            if !self.starts_capture_extraction(scene) {
+                return Ok(None);
+            }
             let destination = saved_copy
                 .with_file_name(STORAGE_FOLDER)
                 .join(EXTRACTION_FOLDER);
@@ -613,6 +616,13 @@ impl ArchiveWorkspace {
         })))
     }
 
+    /// Whether `scene` has yet to start its extraction: true once for an open
+    /// archive. The window does not say it: one in the background leaves the
+    /// window idle, and one that ended leaves no sheet.
+    pub(super) fn starts_capture_extraction(&mut self, scene: Scene) -> bool {
+        self.capture_extraction_started.replace(scene) != Some(scene)
+    }
+
     pub(super) fn open_storage_fixture(
         &mut self,
         fixture: &Path,
@@ -626,6 +636,7 @@ impl ArchiveWorkspace {
             ));
         }
         self.capture_open_failure_requested = true;
+        self.capture_extraction_started = None;
         self.open(fixture.to_path_buf(), context);
         Ok(None)
     }

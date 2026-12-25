@@ -70,19 +70,40 @@ kept or left out. Dates and comments are shown and not written.
   names the fork and the reason. The other fork can still be extracted.
 - An archive that is cut off lists the files up to there and has a warning. A
   file that is cut off keeps its place in the list, and the fork that is
-  complete stays readable.
+  complete stays readable. Test reports the archive as damaged, and an extraction
+  says that [files may be missing](zip-browser.md#damaged-files). The same holds
+  for the damaged headers and links below.
 - StuffIt 1.5 to 4.5: after a damaged header it is not known where the next
-  item starts. The items before it are listed, with a warning.
+  item starts. The items before it are listed, with a warning. A header of zeros
+  with more data behind it is damaged too, and not the end of the archive.
 - StuffIt 5: entries lead to each other by their place in the file. A link that
   leads back, to no entry, or into another entry ends the list of that folder
   with a warning. An entry whose header does not match its checksum is listed
   with a warning.
 
+## Self-extracting archives
+
+A `.sea` file is a program of the classic Mac OS. Its code is in the resource
+fork, and its data fork is the archive. So it opens like a `.sit` file, on its
+own or in [BinHex or MacBinary](mac-files.md). Nothing in it is run.
+
+Three files of the time were checked, all in MacBinary: SuperClock and
+LightWayText 2.1.2, which StuffIt 1.5 to 4.5 wrote, and one of StuffIt 5. Every
+fork in them matches its checksum. They are not in the repository, as their
+license is not clear. Other programs wrote `.sea` files too: those of Compact
+Pro and DiskDoubler do not open.
+
 ## Limits
 
 - **Passwords.** Encrypted forks are listed. Opening one says that it is
-  encrypted. ArcForge does not ask for the password.
-- Archives in several segments and self-extracting `.sea` programs do not open.
+  encrypted, and ArcForge does not ask for the password. No description of the
+  encryption was found that ArcForge can use: a post in a forum says how
+  StuffIt 5 turns the password into a key, and not what the key is used for.
+  `unar` reads some of these archives, but its license (LGPL) does not allow
+  its code here.
+- Archives in several segments do not open.
+- A self-extracting `.exe` that StuffIt for Windows wrote is not searched for
+  its archive. None was at hand.
 - StuffIt X (`.sitx`) is another format. ArcForge names it and does not open
   it. The [research](research/legacy-archives.md) says why.
 - The comment of an archive is not shown. Where it is stored is not known.

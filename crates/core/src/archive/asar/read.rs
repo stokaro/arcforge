@@ -173,11 +173,7 @@ pub(super) fn read(
             warnings: archive.warnings(),
         },
         revision,
-        MemberSession {
-            source,
-            format: archive,
-            opened_read: reader.bytes_read(),
-        },
+        MemberSession::new(source, archive, reader.bytes_read()),
     ))
 }
 

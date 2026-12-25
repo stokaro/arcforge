@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use sha2::{Digest, Sha256};
 
 use super::super::clock::local_zone;
+use super::super::members::test_support::{leaves_out, leaves_out_what_a_test_finds};
 use super::super::memory::test_memory;
 use super::super::{
     ArchiveCapability, ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken,
@@ -642,6 +643,7 @@ fn a_damaged_member_fails_the_test_and_the_others_still_pass() {
         report.entries[2].verdict,
         EntryVerdict::Damaged { .. }
     ));
+    leaves_out(&snapshot, &[2]);
 }
 
 /// Replace the stored CRC32 of the RAR 4 file whose data has `crc`, and
@@ -715,6 +717,7 @@ fn one_damaged_file_in_a_solid_archive_fails_alone() {
     assert_eq!(problems, ["Solid/part-2.txt"], "{:?}", report.entries);
     assert_eq!(report.damaged, 1);
     assert_eq!(report.verified, snapshot.entries.len() - 1);
+    leaves_out_what_a_test_finds(&snapshot);
 }
 
 #[test]

@@ -34,6 +34,7 @@ mod conversion;
 mod copies;
 mod created_links;
 mod creation;
+mod damaged_extraction;
 mod decoded_cache;
 mod direct_mode;
 mod editions;
@@ -65,6 +66,7 @@ mod nsis;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod object_views;
 mod open_stages;
+mod padding;
 mod portable_cleanup;
 mod positioned;
 mod private_folders;

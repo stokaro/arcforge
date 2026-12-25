@@ -12,8 +12,11 @@ use super::super::super::{
 };
 use super::super::bytes::{CabinetFile, MemoryBytes};
 use super::super::format::Cabinet;
-use super::build::{FileSpec, build, file, spec};
+use super::build::{FileSpec, build, build_folders, file, spec};
 use super::fixtures::{Folder, fixture, fixtures, open};
+use crate::archive::members::test_support::{
+    leaves_out, leaves_out_what_a_test_finds, leaves_unread, reads_damage_once,
+};
 
 /// Why a test failed the entry, if it did.
 fn failure(verdict: &EntryVerdict) -> Option<&str> {
@@ -61,6 +64,22 @@ fn exercise(folder: &Folder, bytes: &[u8]) {
         );
         let _ = snapshot.session.metadata_properties(Some(entry.id));
     }
+}
+
+/// Each folder has a method (#1070).
+#[test]
+fn a_folder_with_a_method_that_is_not_known_is_left_out_alone() {
+    let folder = Folder::new();
+    let cabinet = |method| {
+        build_folders(&[
+            (file("a.txt", b"first"), 0),
+            (file("b.txt", b"second"), method),
+            (file("c.txt", b"third"), 0),
+        ])
+    };
+    leaves_out(&open_bytes(&folder, &cabinet(0)).unwrap(), &[]);
+    let snapshot = open_bytes(&folder, &cabinet(7)).unwrap();
+    leaves_unread(&snapshot, 1, "method");
 }
 
 /// A small generator, so that a failure repeats.
@@ -198,7 +217,22 @@ fn a_wrong_checksum_fails_the_block_and_names_the_cabinet() {
         for entry in &report.entries[..first_damaged] {
             assert!(failure(&entry.verdict).is_none(), "{name}: {entry:?}");
         }
+        leaves_out_what_a_test_finds(&snapshot);
     }
+}
+
+/// Files after the damage in a folder fail without decoding it again.
+#[test]
+fn a_damaged_folder_is_read_once() {
+    let folder = Folder::new();
+    let names: Vec<String> = (0..400).map(|n| format!("{n}.bin")).collect();
+    let files = names.iter().map(|name| file(name, &[7; 1_000])).collect();
+    // The data is stored, whatever the method says, so nothing decodes.
+    let mut cabinet = spec(files);
+    cabinet.method = 1;
+    let bytes = build(&cabinet);
+    let snapshot = open_bytes(&folder, &bytes).unwrap();
+    assert_eq!(reads_damage_once(&snapshot, bytes.len()), 400);
 }
 
 /// Blocks without a checksum read, and their files are reported

@@ -21,32 +21,30 @@ depend on the disk:
 
 The fixture contains test text only.
 
-## Earlier pictures
+## Source and capture
 
-The PNGs in this folder show the list of new names that ArcForge had before
-#1059. The list is gone. The next run of the
-[capture procedure](../../docs/native-captures.md) records Activity in scene
-162, and its pictures replace these.
+[Run 51736157831](https://github.com/stokaro/arcforge/actions/runs/51736157831) recorded scene 162 at `d8dc723ce`. The
+[capture procedure](../../docs/native-captures.md) uses the pinned toolchain
+and a debug build of the desktop application. All three PNGs are the original
+files, in light appearance at 1×.
 
-[Run 51508932393](https://github.com/stokaro/arcforge/actions/runs/51508932393)
-recorded them at `a0d0b829b`, with the pinned toolchain and a debug build of
-the desktop application. All three are the original files, in light appearance
-at 1×.
+I checked the number of new names in the result and the list at the end of the
+report against the table above.
 
-### macOS 26, Apple silicon
+## macOS 26, Apple silicon
 
-`aarch64-apple-darwin`, 1280 × 800. An AppKit sheet over the archive window.
+`aarch64-apple-darwin`, 720 × 508. The Activity window with an AppKit table.
 
-![The former list on macOS 26](aarch64-apple-darwin/01-new-names.png)
+![The new names in Activity on macOS 26](aarch64-apple-darwin/01-new-names.png)
 
-### Windows Server 2025, x64
+## Windows Server 2025, x64
 
-`x86_64-pc-windows-msvc`, 678 × 512. The Win32 dialog with its native frame.
+`x86_64-pc-windows-msvc`, 825 × 557. The Activity dialog with a Win32 list view.
 
-![The former list on Windows Server 2025](x86_64-pc-windows-msvc/01-new-names.png)
+![The new names in Activity on Windows Server 2025](x86_64-pc-windows-msvc/01-new-names.png)
 
-### Ubuntu 24.04, x64
+## Ubuntu 24.04, x64
 
-`x86_64-unknown-linux-gnu`, 1280 × 800 client area on Xvfb with Openbox and Mesa. The framebuffer excludes the window manager's title bar and frame.
+`x86_64-unknown-linux-gnu`, 862 × 625. The Activity window that ArcForge draws. The framebuffer includes the title bar of Openbox.
 
-![The former list on Ubuntu 24.04](x86_64-unknown-linux-gnu/01-new-names.png)
+![The new names in Activity on Ubuntu 24.04](x86_64-unknown-linux-gnu/01-new-names.png)

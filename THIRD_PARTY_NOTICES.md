@@ -282,6 +282,25 @@ selects **MIT** from the upstream MIT OR Apache-2.0 choice; copyright (c) 2025
 Rickard L, [full notice](licenses/unretro-MIT.txt). The
 [reuse inventory](docs/reference/unretro.md) lists the files and changes.
 
+## deark ARC layout and decoders
+
+The layout of classic ARC archives in `crates/core/src/archive/arc/format.rs`
+and the decoders of methods 3 to 6 in `decode.rs` beside it follow
+[deark](https://github.com/jsummers/deark), revision
+[`316a2c52a3c54ec7fc81a211f2ffd376329026c0`](https://github.com/jsummers/deark/tree/316a2c52a3c54ec7fc81a211f2ffd376329026c0).
+Copyright (C) 2016-2026 Jason Summers, [full notice](licenses/deark-MIT.txt).
+The [reuse inventory](docs/reference/deark.md) lists the files and changes.
+
+## acefile ACE decoder
+
+The layout of ACE archives, their decoders and their cipher in
+`crates/core/src/archive/ace` are ported from
+[acefile](https://github.com/droe/acefile), revision
+[`11ed076ae19e8228148731cfbc05f019a395b3b9`](https://github.com/droe/acefile/tree/11ed076ae19e8228148731cfbc05f019a395b3b9).
+Copyright (c) 2017-2026 Daniel Roethlisberger and contributors, BSD-2-Clause,
+[full notice](licenses/acefile-BSD-2-Clause.txt). The
+[reuse inventory](docs/reference/acefile.md) lists the files and changes.
+
 ## chm-rs CHM parser
 
 The headers, the directory and the compressed section of CHM files, in

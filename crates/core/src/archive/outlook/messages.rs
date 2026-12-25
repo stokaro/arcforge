@@ -155,11 +155,7 @@ pub(super) fn list(
     };
     Ok(MessageList {
         entries: entries(&format, policy, cancel, &OpenProgressSink::default())?,
-        session: Arc::new(MemberSession {
-            source: Arc::clone(source),
-            format,
-            opened_read: 0,
-        }),
+        session: Arc::new(MemberSession::new(Arc::clone(source), format, 0)),
         log,
         parts,
         name,
@@ -261,10 +257,17 @@ impl MemberFormat for Messages {
         // The files of a message are read as the message is.
         let choice = self.policy.choice_for(file.item as EntryId);
         state.texts.reader = Reader::new(self.store.reading(choice));
-        let notes = Rebuild::new(&self.store, db, &mut state.texts, &mut write).run(file.item)?;
+        let rebuilt = Rebuild::new(&self.store, db, &mut state.texts, &mut write).run(file.item);
+        let notes = match rebuilt {
+            Ok(notes) => notes,
+            Err(error) => {
+                self.log.add(id, Err(&error));
+                return Err(error);
+            }
+        };
         self.log.add(
             id,
-            RebuiltMessage {
+            Ok(RebuiltMessage {
                 entry_id: file.item as EntryId,
                 path: file.path.clone(),
                 bytes_written: size,
@@ -273,7 +276,7 @@ impl MemberFormat for Messages {
                 missing: notes.missing,
                 guessed: notes.guessed,
                 damaged: notes.damaged,
-            },
+            }),
         );
         Ok(())
     }

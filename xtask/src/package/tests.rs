@@ -682,14 +682,20 @@ fn document_icons_follow_the_linux_launcher_and_include_fixed_sizes() {
         .lines()
         .find_map(|line| line.strip_prefix("MimeType="))
         .unwrap();
+    // APK has a type on Linux. XAPK, APKS and APKM are ZIP files there: with
+    // a type that only ArcForge names, it would become their default.
+    assert!(types.contains(";application/vnd.android.package-archive;"));
+    assert!(!types.contains("android-package-set"));
     let files = application_icon_files("linux", Variant::Full);
     let exists = |suffix: &str| files.iter().any(|(_, path)| path.ends_with(suffix));
+    assert!(!files.iter().any(|(_, path)| path.contains("share/mime")));
     assert!(exists(
         "share/applications/org.stokaro.arcforge.folder.desktop"
     ));
     // Packages and disc images mainly belong to other programs, so they keep
     // the icon that the desktop has for them.
     let desktop_icons = [
+        "application/vnd.android.package-archive",
         "application/vnd.debian.binary-package",
         "application/x-rpm",
         "application/x-source-rpm",

@@ -60,7 +60,9 @@ impl ArchiveWorkspace {
             .find(|(_, entry)| entry.source.as_ref() == Some(&fixture))
             .map(|(key, entry)| (*key, entry.clone()));
         let Some((key, entry)) = entry else {
-            if self.workspace_idle() {
+            // It gets its entry when it is over, and it runs in the
+            // background, where the window stays idle.
+            if self.workspace_idle() && self.starts_capture_extraction(Scene::ExtractNewNames) {
                 self.review_extraction_parent(ExtractionScope::All, folder, false);
                 self.start_extraction(context);
                 self.answer_extraction_metadata(NativeAlertAnswer::Action(0), context);

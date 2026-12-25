@@ -259,11 +259,7 @@ impl ArchiveProvider for OutlookProvider {
                 warnings,
             },
             disabled,
-            session: Arc::new(MemberSession {
-                source,
-                format: store,
-                opened_read,
-            }),
+            session: Arc::new(MemberSession::new(source, store, opened_read)),
         })
     }
 }

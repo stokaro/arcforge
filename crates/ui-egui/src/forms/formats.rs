@@ -9,7 +9,8 @@ use std::sync::{Arc, mpsc};
 
 use arcforge_core::archive::escape_display;
 use arcforge_core::archive::support::{
-    FormatReport, ProviderAvailability, SupportOperation, SupportReport, support_report,
+    FormatReport, PackageRecord, ProviderAvailability, SupportOperation, SupportReport,
+    support_report,
 };
 use arcforge_core::{BuildVariant, EditionFeature};
 use arcforge_form::{Column, Control, Order, Row, Search, Table, TableRow};
@@ -20,6 +21,9 @@ use crate::new_archive::platform_case;
 use crate::open_with::{Applications, BASE_ICON_PIXELS, DefaultChange, Listing};
 
 pub(super) const MAKE_DEFAULT: u16 = 1;
+
+/// The rows of packages count from here, those of formats from 0.
+const PACKAGE_ROWS: u32 = 1 << 16;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Filter {
@@ -100,6 +104,53 @@ fn left_out(edition: BuildVariant, format: &FormatReport, operation: SupportOper
         && !edition.writes(format.record.id)
 }
 
+/// One row: a format, or files of another name that hold it.
+#[derive(Clone, Copy)]
+struct Listed<'a> {
+    key: u32,
+    format: &'a FormatReport,
+    package: Option<&'static PackageRecord>,
+}
+
+impl<'a> Listed<'a> {
+    fn all(report: &'a SupportReport) -> impl Iterator<Item = Self> {
+        report.formats.iter().zip(0..).flat_map(|(format, key)| {
+            let packages = report
+                .packages
+                .iter()
+                .zip(PACKAGE_ROWS..)
+                .filter(|(package, _)| package.format == format.record.id)
+                .map(move |(package, key)| Self {
+                    key,
+                    format,
+                    package: Some(package),
+                });
+            std::iter::once(Self {
+                key,
+                format,
+                package: None,
+            })
+            .chain(packages)
+        })
+    }
+
+    fn label(self) -> &'static str {
+        self.package
+            .map_or(self.format.record.label, |package| package.label)
+    }
+
+    fn extensions(self) -> &'static [&'static str] {
+        self.package
+            .map_or(self.format.record.extensions, |package| package.extensions)
+    }
+
+    /// New Archive makes archives of a format and no packages.
+    fn can(self, edition: BuildVariant, operation: SupportOperation) -> bool {
+        can(edition, self.format, operation)
+            && !(self.package.is_some() && operation == SupportOperation::Create)
+    }
+}
+
 fn can(edition: BuildVariant, format: &FormatReport, operation: SupportOperation) -> bool {
     format.record.status(operation).offered()
         && !left_out(edition, format, operation)
@@ -157,16 +208,16 @@ fn change_notice(provider: &dyn Applications, names: &[String], reason: &str) ->
 /// "Extract, create, edit", or why the format is unavailable here. A format
 /// that can be extracted can nearly always be browsed and tested too, so the
 /// column names those two only when one is missing; the details have them all.
-fn abilities(edition: BuildVariant, format: &FormatReport) -> String {
+fn abilities(edition: BuildVariant, listed: Listed<'_>) -> String {
     let (reading, writing) = OPERATIONS.split_at(3);
     let reads = reading
         .iter()
-        .all(|(operation, _)| can(edition, format, *operation));
+        .all(|(operation, _)| listed.can(edition, *operation));
     let reading = if reads { &reading[1..2] } else { reading };
     let names: Vec<&str> = reading
         .iter()
         .chain(writing)
-        .filter(|(operation, _)| can(edition, format, *operation))
+        .filter(|(operation, _)| listed.can(edition, *operation))
         .map(|(_, name)| *name)
         .collect();
     let mut text = names.join(", ");
@@ -174,7 +225,7 @@ fn abilities(edition: BuildVariant, format: &FormatReport) -> String {
         first.make_ascii_uppercase();
     }
     if text.is_empty() {
-        return format.unavailable_here.first().map_or_else(
+        return listed.format.unavailable_here.first().map_or_else(
             || "Unavailable".into(),
             |missing| format!("Unavailable: {}", missing.reason),
         );
@@ -182,10 +233,9 @@ fn abilities(edition: BuildVariant, format: &FormatReport) -> String {
     text
 }
 
-fn extensions(format: &FormatReport) -> String {
-    format
-        .record
-        .extensions
+fn extensions(listed: Listed<'_>) -> String {
+    listed
+        .extensions()
         .iter()
         .map(|extension| format!(".{extension}"))
         .collect::<Vec<_>>()
@@ -193,8 +243,16 @@ fn extensions(format: &FormatReport) -> String {
 }
 
 /// The provider, every operation and its limits, for the text field.
-fn details(edition: BuildVariant, format: &FormatReport, report: &SupportReport) -> String {
+fn details(edition: BuildVariant, listed: Listed<'_>, report: &SupportReport) -> String {
+    let format = listed.format;
     let record = format.record;
+    if listed.package.is_some() {
+        return format!(
+            "{}\nArcForge opens it as the {} archive in it. It does not install packages or check their signatures.",
+            listed.label(),
+            record.label
+        );
+    }
     let mut text = record.label.to_owned();
     if let Some(provider) = report
         .providers
@@ -320,7 +378,8 @@ impl ArchiveWorkspace {
             });
         let filter = state.filter.min(Filter::EVERY.len() - 1);
         let mut rows = Vec::new();
-        for (format, key) in report.formats.iter().zip(0_u32..) {
+        for listed in Listed::all(&report) {
+            let Listed { key, format, .. } = listed;
             // A planned format has nothing to show here.
             if !OPERATIONS
                 .iter()
@@ -329,11 +388,11 @@ impl ArchiveWorkspace {
                 continue;
             }
             let (application, opener) =
-                self.default_application(format.record.extensions.first(), context);
+                self.default_application(listed.extensions().first(), context);
             let passes = match Filter::EVERY[filter] {
                 Filter::All => true,
-                Filter::Creates => can(edition, format, SupportOperation::Create),
-                Filter::Edits => can(edition, format, SupportOperation::Rewrite),
+                Filter::Creates => listed.can(edition, SupportOperation::Create),
+                Filter::Edits => listed.can(edition, SupportOperation::Rewrite),
                 Filter::OpenedByArcForge => opener == Opener::ArcForge,
             };
             if !passes {
@@ -343,14 +402,14 @@ impl ArchiveWorkspace {
             rows.push(TableRow {
                 key,
                 cells: vec![
-                    format.record.label.into(),
-                    extensions(format),
-                    abilities(edition, format),
+                    listed.label().into(),
+                    extensions(listed),
+                    abilities(edition, listed),
                     application,
                 ],
                 checked: false,
                 detail: if selected {
-                    details(edition, format, &report)
+                    details(edition, listed, &report)
                 } else {
                     String::new()
                 },
@@ -388,8 +447,8 @@ impl ArchiveWorkspace {
         });
         let extensions = table
             .selection()
-            .and_then(|row| report.formats.get(row.key as usize))
-            .map_or(&[][..], |format| format.record.extensions);
+            .and_then(|row| Listed::all(&report).find(|listed| listed.key == row.key))
+            .map_or(&[][..], Listed::extensions);
         let can_change = state.change.is_none() && !extensions.is_empty();
         table.buttons = match change {
             DefaultChange::Unavailable => Vec::new(),
@@ -472,9 +531,11 @@ impl ArchiveWorkspace {
         };
         let formats = &mut state.formats;
         let Some(names) = item
-            .and_then(|item| formats.report.as_ref()?.formats.get(item as usize))
-            .map(|format| {
-                let names = format.record.extensions.iter();
+            .and_then(|item| {
+                Listed::all(formats.report.as_ref()?).find(|listed| listed.key == item)
+            })
+            .map(|listed| {
+                let names = listed.extensions().iter();
                 names
                     .map(|extension| format!("archive.{extension}"))
                     .collect::<Vec<_>>()

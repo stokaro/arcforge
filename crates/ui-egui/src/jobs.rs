@@ -3816,6 +3816,12 @@ struct ExtractionJob<'a> {
 }
 
 impl ExtractionJob<'_> {
+    /// Whether the entries come from the list by a rule, so that they are
+    /// not all when a damaged archive's list lacks some.
+    fn takes_by_rule(&self) -> bool {
+        self.filter.is_some() || takes_folders(self.document, self.selection, self.folders)
+    }
+
     /// Extract, or review first at `point`. A review that holds the decoder of
     /// a solid archive is answered through the workspace while this job waits.
     fn run(
@@ -3831,6 +3837,10 @@ impl ExtractionJob<'_> {
             after,
             ..
         } = *self;
+        let options = &ExtractionOptions {
+            selected_by_rule: self.takes_by_rule(),
+            ..options.clone()
+        };
         let selection = exact_selection(document, self.selection, self.folders, &request.cancel)?;
         let (selection, undecided) = filtered_selection(document, selection, self.filter, request)?;
         let actions = after
@@ -3869,7 +3879,7 @@ impl ExtractionJob<'_> {
             checkpoint.record_worker_cancellation();
         }
         result.map(|outcome| match outcome {
-            Reviewed::Preview(preview) => Completed::ExtractionPreview(Box::new(preview)),
+            Reviewed::Preview(preview) => Completed::ExtractionPreview(preview),
             Reviewed::Extracted(mut report) => {
                 if let (Some(after), Some(actions)) = (after, actions)
                     && report.status == ExtractionStatus::Completed
@@ -3883,7 +3893,7 @@ impl ExtractionJob<'_> {
                         super::filter_selection::many(undecided, "entry was", "entries were")
                     ));
                 }
-                Completed::Extraction(report)
+                Completed::Extraction(*report)
             }
         })
     }
@@ -3927,6 +3937,22 @@ fn transfer_sources(
     ))
 }
 
+/// Whether a selection takes a folder with all that is in it, or everything.
+fn takes_folders(
+    document: &PreparedDocument,
+    selection: &ExtractionSelection,
+    folders: &BTreeSet<String>,
+) -> bool {
+    let folder = |id: &EntryId| document.entry(*id).is_some_and(|entry| entry.is_directory);
+    !folders.is_empty()
+        || match selection {
+            ExtractionSelection::All => true,
+            ExtractionSelection::Entries(ids) | ExtractionSelection::ExactEntries(ids) => {
+                ids.iter().any(folder)
+            }
+        }
+}
+
 /// Extract the rows of a transfer into its folder and record them there,
 /// or record why they could not be.
 fn prepare_transfer(
@@ -3939,6 +3965,7 @@ fn prepare_transfer(
     progress: &ReportProgress,
 ) -> Result<Completed, ArchiveError> {
     outgoing.retry();
+    let selected_by_rule = takes_folders(document, selection, folders);
     let extracted =
         exact_selection(document, selection, folders, &request.cancel).and_then(|selection| {
             // A new folder has nothing in the way. A name that the disk
@@ -3948,6 +3975,7 @@ fn prepare_transfer(
                 preserve_metadata: true,
                 files: arcforge_core::archive::ConflictChoice::KeepBoth,
                 folders: arcforge_core::archive::ConflictChoice::Merge,
+                selected_by_rule,
                 ..ExtractionOptions::default()
             };
             arcforge_core::archive::extract_archive_with(
@@ -3961,7 +3989,7 @@ fn prepare_transfer(
             )
         });
     let error = match extracted {
-        Ok(report) if report.status == ExtractionStatus::Completed => {
+        Ok(report) if report.is_whole() => {
             let written = written_items(document, items, &report.changed_names);
             return match outgoing.publish(&written, &report.changed_names) {
                 Ok(paths) => Ok(Completed::TransferPrepared(paths, report.changed_names)),
@@ -3973,8 +4001,12 @@ fn prepare_transfer(
             };
         }
         Ok(report) if report.status == ExtractionStatus::Cancelled => ArchiveError::Cancelled,
+        // A transfer that lacks a file would look like a whole one.
         Ok(report) => report
             .error
+            .clone()
+            .or_else(|| report.unread_file())
+            .or_else(|| damaged_transfer(&report))
             .unwrap_or_else(|| ArchiveError::Io("the items could not be extracted".into())),
         Err(error) => error,
     };
@@ -3984,6 +4016,20 @@ fn prepare_transfer(
         error.to_string()
     });
     Err(error)
+}
+
+/// Why rows of a damaged archive are not passed on, though each of them could
+/// be read: nothing beside them in the other application would say it.
+fn damaged_transfer(report: &ExtractionReport) -> Option<ArchiveError> {
+    report.archive_damage.as_ref()?;
+    let problem = if report.contents_in_doubt {
+        "files may be wrong. Use Extract to get them all the same"
+    } else {
+        "files may be missing. Use Extract to get those that can be read"
+    };
+    Some(ArchiveError::InvalidArchive(format!(
+        "it is damaged, so {problem}"
+    )))
 }
 
 /// The paths on the disk of `items`, archive paths. Two entries can have one

@@ -191,6 +191,8 @@ pub(super) struct Entity {
     pub content: Content,
     /// What was wrong with it, for its details.
     pub problems: Vec<String>,
+    /// Whether the text ended before the last delimiter of a multipart.
+    pub cut: bool,
 }
 
 #[derive(Debug)]
@@ -446,6 +448,7 @@ impl<'p, 'a> Parser<'p, 'a> {
                     headers,
                     content,
                     problems,
+                    cut: false,
                 },
                 end,
             ));
@@ -485,6 +488,7 @@ impl<'p, 'a> Parser<'p, 'a> {
                             inner: Box::new(inner),
                         },
                         problems,
+                        cut: false,
                     },
                     end,
                 ));
@@ -523,6 +527,7 @@ impl<'p, 'a> Parser<'p, 'a> {
                     decoded,
                 },
                 problems,
+                cut: false,
             },
             end,
         ))
@@ -545,6 +550,7 @@ impl<'p, 'a> Parser<'p, 'a> {
         let (preamble, _, mut ended, _) = self.body(position, stops, None)?;
         let mut end = preamble.end();
         let mut parts = Vec::new();
+        let mut cut = false;
         let digest = kind == "multipart/digest";
         let ended = loop {
             match ended {
@@ -574,6 +580,7 @@ impl<'p, 'a> Parser<'p, 'a> {
                 }
                 other => {
                     stops.pop();
+                    cut = matches!(other, End::Eof);
                     problems.push(if parts.is_empty() {
                         "the multipart has no parts".into()
                     } else {
@@ -593,6 +600,7 @@ impl<'p, 'a> Parser<'p, 'a> {
                 headers,
                 content: Content::Multipart { parts },
                 problems,
+                cut,
             },
             ended,
         ))

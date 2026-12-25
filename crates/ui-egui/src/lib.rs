@@ -1227,6 +1227,9 @@ pub struct ArchiveWorkspace {
     /// Scene 45 has opened its cut-off fixture.
     #[cfg(feature = "native-capture")]
     capture_open_failure_requested: bool,
+    /// The scene that has started its extraction.
+    #[cfg(feature = "native-capture")]
+    capture_extraction_started: Option<native_capture::Scene>,
     /// Scene 46 has started its test.
     #[cfg(feature = "native-capture")]
     capture_test_requested: bool,
@@ -1736,6 +1739,8 @@ impl ArchiveWorkspace {
             recovery: recovery::RecoveryState::default(),
             #[cfg(feature = "native-capture")]
             capture_open_failure_requested: false,
+            #[cfg(feature = "native-capture")]
+            capture_extraction_started: None,
             #[cfg(feature = "native-capture")]
             capture_test_requested: false,
             #[cfg(feature = "native-capture")]
@@ -5943,7 +5948,7 @@ impl ArchiveWorkspace {
         if !load.permits(record)
             || !load.permits_archive(&document.snapshot, entry)
             // An encrypted entry waits for Enter Password in the preview.
-            || password_prompt::needed_for(&document, entry)
+            || password_prompt::locked(&document, entry)
             || ((self.uses_inspector_tabs() || matches!(load, jobs::PreviewLoad::OnDemand))
                 && document
                     .snapshot
@@ -13068,15 +13073,24 @@ impl ArchiveWorkspace {
             ui.weak("Choose Preview to locate it. The rest of the archive stays open.");
             return;
         }
+        let (label, hint) = match error {
+            ArchiveError::PasswordRequired { entry_id: Some(_) } => (
+                "This file is encrypted.",
+                "Enter the archive's password to preview, open, or extract it.",
+            ),
+            ArchiveError::DamagedOrEncrypted { .. } => (
+                "This file is damaged or has a password.",
+                "The archive does not say which. If the file has a password, enter it to preview, open, or extract the file.",
+            ),
+            _ => ("", ""),
+        };
         // Without a native prompt there is nothing to offer here.
-        if !matches!(error, ArchiveError::PasswordRequired { entry_id: Some(_) })
-            || self.native_passwords.is_none()
-        {
+        if label.is_empty() || self.native_passwords.is_none() {
             ui.weak(native_path::archive_error(error));
             return;
         }
-        ui.label("This file is encrypted.");
-        ui.weak("Enter the archive's password to preview, open, or extract it.");
+        ui.label(label);
+        ui.weak(hint);
         let label = if cfg!(target_os = "windows") {
             "Enter password…"
         } else {

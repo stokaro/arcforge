@@ -346,7 +346,9 @@ fn capture_checked(
         "99-appledouble-report" | "126-editor-extract-report" | "158-memory-extracted" => {
             Some(("complete", EXTRACTION_COMPLETE))
         }
-        "163-extract-unread-report" => Some(("unread", EXTRACTION_UNREAD)),
+        "163-extract-unread-report" | "168-extract-damaged-report" => {
+            Some(("unread", EXTRACTION_UNREAD))
+        }
         _ => None,
     };
     let buttons = alert_buttons(observed);
