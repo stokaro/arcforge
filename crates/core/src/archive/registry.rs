@@ -1341,6 +1341,13 @@ pub trait EntryStream {
         false
     }
 
+    /// Whether the last entry was read to the end of a solid block in which
+    /// data before it is damaged. It has a checksum of its own, but its
+    /// success does not confirm an earlier entry that has none.
+    fn block_is_damaged(&self) -> bool {
+        false
+    }
+
     fn totals(&self) -> StreamTotals;
 
     /// The source's "downloaded from the internet" mark, read from the open

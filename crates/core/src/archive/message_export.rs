@@ -257,25 +257,26 @@ impl MessageFiles {
         let mut left_out = HashSet::new();
         let mut unread = Vec::new();
         for output in &report.skipped {
-            let reason = match (output.reason, output.entry_id) {
-                (SkipReason::NotRead, Some(id)) => {
-                    let reason = self.list.session.unread_reason(id);
-                    reason.unwrap_or_default().to_owned()
-                }
-                (SkipReason::Damaged, Some(id)) => {
-                    left_out.insert(id);
+            let (Some(id), SkipReason::NotRead | SkipReason::Damaged) =
+                (output.entry_id, output.reason)
+            else {
+                continue;
+            };
+            left_out.insert(id);
+            let reason = match self.list.session.unread_reason(id) {
+                Some(reason) => reason.to_owned(),
+                None => {
                     let problem = self.log.take(id).and_then(Result::err);
                     problem.unwrap_or_else(|| "its data is damaged".into())
                 }
-                _ => continue,
             };
             unread.push(UnreadMessage {
                 path: output.path.clone(),
                 reason,
             });
         }
-        // Every entry is a file, and only damaged ones are left out after the
-        // plan, so the two lists have the same order without them.
+        // Every entry is a file, and only those that could not be read are left
+        // out after the plan, so the two lists have the same order without them.
         let done = report.completed_entries.iter().copied();
         let done = done.filter(|id| !left_out.contains(id));
         let files = self.written(done.zip(report.outputs.iter().map(String::as_str)));

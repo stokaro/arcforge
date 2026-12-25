@@ -1094,12 +1094,8 @@ impl<'p> Output<'_, 'p> {
         let Some((_, written)) = self.links.written_source(chain) else {
             // Its data is that of a file which was damaged. A solid archive
             // would be decoded again to find the same damage.
-            if self.damaged.has_any(chain) {
+            if let Some(error) = self.damaged.of_link(chain, &source) {
                 let given = stream.totals().bytes_written;
-                let error = ArchiveError::InvalidArchive(format!(
-                    "it has the data of {}, which is damaged",
-                    Quoted(&source)
-                ));
                 self.left_out(stream, (id, path), given, &error);
                 self.done_without(entry);
                 return Ok(());

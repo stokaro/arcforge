@@ -319,9 +319,10 @@ pub struct ExtractionReport {
     pub outputs: Vec<String>,
     /// Outputs that were not written, and why.
     pub skipped: Vec<SkippedOutput>,
-    /// What is wrong with the first entry that is left out as
-    /// [`SkipReason::Damaged`], for a caller that needs every entry. The
-    /// warnings have the reasons for all of them.
+    /// What is wrong with the first entry that was left out while it was
+    /// read, for a caller that needs every entry: a damaged one if there is
+    /// one, or else one in a method that ArcForge does not read. The warnings
+    /// have the reasons for all of them.
     #[serde(skip)]
     pub damage: Option<Box<ArchiveError>>,
     /// Where the archive itself is damaged, as a sentence that the warnings
@@ -3294,8 +3295,8 @@ fn unread_notes(snapshot: &ArchiveSnapshot, plan: &ExtractionPlan) -> Vec<String
         }
     }
     reasons.notes(
-        "cannot be extracted",
-        "cannot be extracted",
+        damaged::NOT_READ,
+        damaged::NOT_READ,
         "Their details say why.",
     )
 }

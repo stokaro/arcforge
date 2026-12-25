@@ -3036,11 +3036,17 @@ extracted. Its unfinished copy is removed, and a file that it was to replace
 stays as it was. A hard link to a damaged file is left out too. A folder whose
 own record is damaged is created.
 
-In a solid 7z block or a CAB folder, the files after the damage cannot be read
-either, so they are left out too, and other blocks are extracted. In a solid RAR
-or ACE archive the later files are decoded with what is there, and the checksum
-of each says whether it is right. When everything after the damage is lost, as in
+In a solid RAR or ACE archive and in a solid 7z block, the files after a damaged
+one are decoded with what is there, and the checksum of each says whether it is
+right ([#1067](https://github.com/stokaro/arcforge/issues/1067)). When the data
+of a 7z block or a CAB folder does not decode any more, the files after that
+place cannot be read, so they are left out too, and other blocks are extracted.
+So is a file in a damaged 7z block that has no checksum of its own. When everything after the damage is lost, as in
 a compressed TAR, a warning says that the archive could not be read to the end.
+
+A file in a method that ArcForge does not read is left out in the same way, with
+the reason `not_read`. ArcForge knows most of them from the list. In an MPQ
+archive the method is in the data, so the extraction finds it on its way.
 
 The report is `completed`, and each damaged entry is in `skipped` with the reason
 `damaged`. The warnings give the reasons, each once with the first file that has

@@ -2,23 +2,30 @@
 //! others (#1061, #1062). It removes the unfinished copy, and a file that the
 //! copy was to replace stays as it was.
 //!
-//! Only damage of the data does that: a wrong checksum, a wrong size, or data
-//! that does not decode. A wrong password, a missing volume, an error of the
-//! disk, a limit and Cancel stop the extraction.
+//! Damage of the data does that: a wrong checksum, a wrong size, or data that
+//! does not decode. So does a method that ArcForge does not read and that is
+//! only found in the data (#1067). A wrong password, a missing volume, an
+//! error of the disk, a limit and Cancel stop the extraction.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use cap_std::fs::{Dir, File};
 
 use super::super::{AppleDoubleSkip, ArchiveError, EntryId, EntryStream, StreamTotals};
 use super::{
-    ExtractionReport, Output, Placer, PlannedExtractionEntry, SkipReason, SkippedOutput, WriteKind,
-    finish_replacement_stage, remove_temporary,
+    ExtractionReport, Output, Placer, PlannedExtractionEntry, Quoted, SkipReason, SkippedOutput,
+    WriteKind, finish_replacement_stage, remove_temporary,
 };
 
 /// How many reasons a report gives. An archive can lack thousands of files, so
 /// after these the rest are only counted.
 const REASONS: usize = 10;
+
+/// What a format says about an entry that it cannot read because of damage to
+/// the data before it. The entry is then damaged as well, although the error
+/// is not about its own data.
+pub(in crate::archive) const AFTER_DAMAGE: &str =
+    "the entry comes after damaged data in its solid block";
 
 /// Why files are missing: each reason once, with the first file that has it.
 #[derive(Default)]
@@ -31,6 +38,10 @@ pub(super) struct Reasons {
 }
 
 impl Reasons {
+    fn is_empty(&self) -> bool {
+        self.found.is_empty()
+    }
+
     pub(super) fn add(&mut self, reason: &str, path: &str) {
         if let Some(&place) = self.places.get(reason) {
             self.found[place].2 += 1;
@@ -72,11 +83,14 @@ impl Reasons {
     }
 }
 
-/// The entries that an extraction left out because of damage.
+/// The entries that an extraction left out while it read them.
 #[derive(Default)]
 pub(super) struct Damaged {
-    entries: HashSet<EntryId>,
+    entries: HashMap<EntryId, SkipReason>,
+    /// What is damaged.
     reasons: Reasons,
+    /// What is in a method that ArcForge does not read.
+    unread: Reasons,
     /// The first file that has a password that was not given, if it is not
     /// damaged.
     locked: Option<ArchiveError>,
@@ -91,6 +105,9 @@ const LEFT_OUT: (&str, &str) = (
     "is damaged and was left out",
     "are damaged and were left out",
 );
+
+/// What follows the path of a file that ArcForge cannot read.
+pub(super) const NOT_READ: &str = "cannot be extracted";
 
 /// Whether a warning of an extraction is about files left out for damage.
 pub(in crate::archive) fn names_damaged(warning: &str) -> bool {
@@ -117,9 +134,21 @@ pub(in crate::archive) fn problem(error: &ArchiveError) -> String {
 }
 
 impl Damaged {
-    /// Whether an entry that a hard link or copy names was left out.
-    pub(super) fn has_any(&self, entries: &[EntryId]) -> bool {
-        entries.iter().any(|id| self.entries.contains(id))
+    /// Whether an entry that a hard link or copy names was left out. The link
+    /// is then left out for the same kind of reason.
+    pub(super) fn of_link(&self, entries: &[EntryId], source: &str) -> Option<ArchiveError> {
+        let reason = entries.iter().find_map(|id| self.entries.get(id))?;
+        let source = Quoted(source);
+        Some(match reason {
+            SkipReason::NotRead => {
+                let reason = format!("it has the data of {source}, which cannot be extracted");
+                ArchiveError::Unsupported(reason)
+            }
+            _ => {
+                let reason = format!("it has the data of {source}, which is damaged");
+                ArchiveError::InvalidArchive(reason)
+            }
+        })
     }
 
     /// What the end of the stream means for the extraction. A stream that is
@@ -154,19 +183,21 @@ impl Damaged {
             && !self.read
             && operation.is_ok()
         {
-            report
-                .skipped
-                .retain(|output| output.reason != SkipReason::Damaged);
+            report.skipped.retain(|output| {
+                let read = output.entry_id;
+                output.reason != SkipReason::Damaged
+                    && !read.is_some_and(|id| self.entries.contains_key(&id))
+            });
             report
                 .completed_entries
-                .retain(|id| !self.entries.contains(id));
+                .retain(|id| !self.entries.contains_key(id));
             report.damage = None;
             return Err(locked);
         }
         let (one, many) = LEFT_OUT;
-        report
-            .warnings
-            .extend(self.reasons.notes(one, many, SEE_TEST));
+        let damaged = self.reasons.notes(one, many, SEE_TEST);
+        let unread = self.unread.notes(NOT_READ, NOT_READ, SEE_TEST);
+        report.warnings.extend(damaged.into_iter().chain(unread));
         operation
     }
 }
@@ -191,12 +222,10 @@ impl ExtractionReport {
         }
         let path = first(SkipReason::NotRead)?;
         // The warnings have each reason with the first file that has it.
-        let named = format!("“{path}” ");
+        let named = format!("“{path}” {NOT_READ}");
         let reason = self.warnings.iter().find(|text| text.starts_with(&named));
-        Some(ArchiveError::Unsupported(reason.map_or_else(
-            || format!("{named}cannot be extracted"),
-            |reason| reason.trim_end_matches('.').to_owned(),
-        )))
+        let reason = reason.map_or(&*named, |reason| reason.trim_end_matches('.'));
+        Some(ArchiveError::Unsupported(reason.to_owned()))
     }
 }
 
@@ -229,18 +258,18 @@ impl Output<'_, '_> {
     /// Whether the extraction goes on without the entry that `stream` could
     /// not read because of `error`.
     pub(super) fn goes_on_after(&self, stream: &mut dyn EntryStream, error: &ArchiveError) -> bool {
-        let damaged = match error {
-            ArchiveError::InvalidArchive(_) | ArchiveError::DamagedOrEncrypted { .. } => true,
-            // Every planned entry can be read, so this one is after the
-            // damage in its solid block.
-            ArchiveError::Unsupported(_) => !self.damaged.entries.is_empty(),
-            _ => false,
-        };
-        damaged && stream.resume_after_entry_error()
+        let of_the_file = matches!(
+            error,
+            ArchiveError::InvalidArchive(_)
+                | ArchiveError::DamagedOrEncrypted { .. }
+                | ArchiveError::Unsupported(_)
+        );
+        of_the_file && stream.resume_after_entry_error()
     }
 
-    /// Report the damaged entry `id`, whose output is `path`. `before` is what
-    /// the stream had given before it.
+    /// Report the entry `id`, which the stream could not read because of
+    /// `error`. Its output is `path`, and `before` is what the stream had
+    /// given before it.
     pub(super) fn left_out(
         &mut self,
         stream: &dyn EntryStream,
@@ -258,15 +287,26 @@ impl Output<'_, '_> {
         if matches!(error, ArchiveError::DamagedOrEncrypted { .. }) {
             self.damaged.locked.get_or_insert_with(|| error.clone());
         }
-        self.report
-            .damage
-            .get_or_insert_with(|| Box::new(error.clone()));
-        self.damaged.entries.insert(id);
-        self.damaged.reasons.add(&problem(error), &path);
+        let reason = match error {
+            ArchiveError::Unsupported(problem) if !problem.contains(AFTER_DAMAGE) => {
+                SkipReason::NotRead
+            }
+            _ => SkipReason::Damaged,
+        };
+        let reasons = match reason {
+            SkipReason::NotRead => &mut self.damaged.unread,
+            _ => &mut self.damaged.reasons,
+        };
+        // Damage says more about the archive than an unknown method.
+        if self.report.damage.is_none() || reason == SkipReason::Damaged && reasons.is_empty() {
+            self.report.damage = Some(Box::new(error.clone()));
+        }
+        reasons.add(&problem(error), &path);
+        self.damaged.entries.insert(id, reason);
         self.report.skipped.push(SkippedOutput {
             entry_id: Some(id),
             path,
-            reason: SkipReason::Damaged,
+            reason,
         });
     }
 
@@ -295,7 +335,7 @@ impl Output<'_, '_> {
         };
         if let Err(problem) = removed {
             self.report.warnings.push(format!(
-                "Could not remove the unfinished copy of a damaged file at {path:?}: {problem}"
+                "Could not remove the unfinished copy of a file that could not be read at {path:?}: {problem}"
             ));
             return Err(error);
         }
