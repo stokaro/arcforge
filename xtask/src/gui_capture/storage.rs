@@ -799,7 +799,8 @@ pub(super) fn validate_new_names(value: &Value, os: &str) -> Result<()> {
 }
 
 /// Scene 162: every file of the archive is in the new folder, under the name
-/// that the report has.
+/// that the report has. The folder is removed then: GitHub refuses an artifact
+/// with a `?` in a name, as macOS and Linux keep it.
 pub(super) fn verify_new_names(directory: &Path, observed: &Value) -> Result<Value> {
     let folder = observed["new_names"]["folder"]
         .as_str()
@@ -838,6 +839,7 @@ pub(super) fn verify_new_names(directory: &Path, observed: &Value) -> Result<Val
         }
         written.insert(format!("{parent}/{name}"), file_sha256(&file)?);
     }
+    fs::remove_dir_all(&output)?;
     Ok(json!(written))
 }
 
@@ -1540,12 +1542,17 @@ mod tests {
             fs::write(file, text).unwrap();
         }
         let observed = json!({"os": "windows", "new_names": {"folder": "New names"}});
+        let map = output.join("Field guide/Map.txt");
+        fs::write(&map, "The new map.\n").unwrap();
+        assert!(verify_new_names(&directory, &observed).is_err());
+        fs::write(&map, "The old map.\n").unwrap();
+        let more = output.join("Field guide/More.txt");
+        fs::write(&more, "").unwrap();
+        assert!(verify_new_names(&directory, &observed).is_err());
+        fs::remove_file(more).unwrap();
         let written = verify_new_names(&directory, &observed).unwrap();
         assert_eq!(written.as_object().unwrap().len(), 7);
-        fs::write(output.join("Field guide/Map.txt"), "The new map.\n").unwrap();
-        assert!(verify_new_names(&directory, &observed).is_err());
-        fs::remove_file(output.join("Field guide/Map (1).txt")).unwrap();
-        assert!(verify_new_names(&directory, &observed).is_err());
+        assert!(!output.exists());
         fs::remove_dir_all(directory).unwrap();
     }
 
