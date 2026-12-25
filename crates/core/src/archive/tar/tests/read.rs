@@ -640,25 +640,22 @@ fn unsafe_paths_and_links_never_touch_outside_files() {
                 && skipped.reason == SkipReason::LinkTargetOutside)
     );
     assert_eq!(fs::read(output.join("safe.txt")).unwrap(), b"ok");
-    // Case and normalization collisions are warned at open. The shared
-    // planner refuses them where the two names are one file.
+    // Case and normalization collisions are warned at open. The second one
+    // gets a number where the two names are one file.
     let mut raw = Raw::default();
     raw.file(Magic::Ustar, "Read.txt", b"1")
         .file(Magic::Ustar, "read.txt", b"2");
     let snapshot = open(&folder.write("case.tar", &raw.end())).unwrap();
     assert!(!snapshot.entries[1].warnings.is_empty());
     let output = folder.path("case");
-    let result = extract_all(&snapshot, &output);
-    if one_file(output.parent().unwrap(), "Read.txt", "read.txt") {
-        assert!(
-            matches!(result, Err(ArchiveError::PathCollision { .. })),
-            "{result:?}"
-        );
+    extract_all(&snapshot, &output).unwrap();
+    let second = if one_file(output.parent().unwrap(), "Read.txt", "read.txt") {
+        "read (1).txt"
     } else {
-        result.unwrap();
-        assert_eq!(fs::read(output.join("Read.txt")).unwrap(), b"1");
-        assert_eq!(fs::read(output.join("read.txt")).unwrap(), b"2");
-    }
+        "read.txt"
+    };
+    assert_eq!(fs::read(output.join("Read.txt")).unwrap(), b"1");
+    assert_eq!(fs::read(output.join(second)).unwrap(), b"2");
 }
 
 #[test]

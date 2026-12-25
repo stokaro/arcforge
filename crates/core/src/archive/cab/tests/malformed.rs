@@ -379,7 +379,7 @@ fn files_past_their_folder_are_listed_and_refused() {
 }
 
 /// Names that leave the destination and drive names are listed with `/` for
-/// `\` and never written. Windows device names are refused on Windows.
+/// `\` and never written. Windows device names get another name on Windows.
 #[test]
 fn names_that_leave_the_destination_are_listed_and_never_written() {
     let folder = Folder::new();
@@ -388,13 +388,7 @@ fn names_that_leave_the_destination_are_listed_and_never_written() {
         "\\absolute",
         "a\\..\\..\\escape",
         "C:\\escape",
-    ]
-    .into_iter()
-    .chain(
-        ["con.txt", "docs\\NUL", "aux\\x.txt"]
-            .into_iter()
-            .filter(|_| cfg!(windows)),
-    ) {
+    ] {
         let snapshot = open_bytes(&folder, &build(&spec(vec![file(name, b"x")]))).unwrap();
         assert_eq!(snapshot.entries[0].name.display, name.replace('\\', "/"));
         let output = folder.0.join("out");
@@ -411,7 +405,28 @@ fn names_that_leave_the_destination_are_listed_and_never_written() {
             "{name}: {result:?}"
         );
         assert!(!folder.0.join("escape").exists());
-        let _ = std::fs::remove_dir_all(&output);
+        assert!(!output.exists());
+    }
+    #[cfg(windows)]
+    for (name, written) in [
+        ("con.txt", "con_.txt"),
+        ("docs\\NUL", "docs/NUL_"),
+        ("aux\\x.txt", "aux_/x.txt"),
+    ] {
+        let snapshot = open_bytes(&folder, &build(&spec(vec![file(name, b"x")]))).unwrap();
+        let output = folder.0.join("out");
+        let report = extract_archive(
+            &snapshot,
+            &ExtractionSelection::All,
+            &output,
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(report.changed_names.len(), 1, "{name}: {report:?}");
+        assert_eq!(std::fs::read(output.join(written)).unwrap(), b"x");
+        std::fs::remove_dir_all(&output).unwrap();
     }
 }
 

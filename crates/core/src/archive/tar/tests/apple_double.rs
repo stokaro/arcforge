@@ -736,9 +736,18 @@ fn members_that_hold_more_than_metadata_are_ordinary_files() {
     assert!(!folder.path("root").exists());
 }
 
+/// The name of the only item in `folder`.
+fn only_name(folder: &Path) -> String {
+    let items: Vec<_> = fs::read_dir(folder).unwrap().collect();
+    let [Ok(item)] = &items[..] else {
+        panic!("one item: {items:?}");
+    };
+    item.file_name().into_string().unwrap()
+}
+
 /// Only the trailing dot of `._.` is accepted on every system, as the name
-/// of a folder's metadata. Windows refuses any other such name before
-/// anything is written. macOS and Linux write it.
+/// of a folder's metadata. Any other such name becomes another one on
+/// Windows. macOS and Linux write it.
 #[test]
 fn other_names_with_a_trailing_dot_or_a_colon_follow_the_system() {
     let folder = Folder::new();
@@ -758,17 +767,9 @@ fn other_names_with_a_trailing_dot_or_a_colon_follow_the_system() {
         &folder.path("dotted"),
         &ExtractionOptions::default(),
     );
-    if cfg!(windows) {
-        let error = result.unwrap_err();
-        assert!(
-            matches!(&error, ArchiveError::UnsafeEntryPath { reason, .. } if reason.contains("does not allow")),
-            "{error:?}"
-        );
-        assert!(!folder.path("dotted").exists());
-    } else {
-        result.unwrap();
-        assert!(folder.path("dotted/a.").exists());
-    }
+    result.unwrap();
+    let written = if cfg!(windows) { "a_" } else { "a." };
+    assert_eq!(only_name(&folder.path("dotted")), written);
 
     let colon = Raw::default()
         .file(
@@ -790,17 +791,13 @@ fn other_names_with_a_trailing_dot_or_a_colon_follow_the_system() {
         &folder.path("colon"),
         &ExtractionOptions::default(),
     );
-    if cfg!(windows) {
-        let error = result.unwrap_err();
-        assert!(
-            matches!(&error, ArchiveError::UnsafeEntryPath { reason, .. } if reason.contains("does not allow")),
-            "{error:?}"
-        );
-        assert!(!folder.path("colon").exists());
+    result.unwrap();
+    let written = if cfg!(windows) {
+        "bad_name"
     } else {
-        result.unwrap();
-        assert!(folder.path("colon/bad:name").exists());
-    }
+        "bad:name"
+    };
+    assert_eq!(only_name(&folder.path("colon")), written);
 
     // `._.` below a folder that is not in the archive is no metadata, and
     // its trailing dot is refused as before.
