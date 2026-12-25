@@ -274,12 +274,7 @@ pub(super) fn open(opening: &Opening<'_>, start: u64) -> Result<Contents, Archiv
     }
     let end = archive_end - 4;
     verify(opening, end)?;
-    if archive_end != opening.length {
-        if super::installer::certificate_trailer(opening, archive_end)? {
-            return Err(unsupported("a trailing PE certificate table"));
-        }
-        return Err(bad("unexpected trailing data"));
-    }
+    let signed = super::installer::signature(opening, archive_end, bad)?;
     opening.member()?;
     opening.charge(size)?;
     opening.limits.decoder_memory.check(size)?;
@@ -353,6 +348,7 @@ pub(super) fn open(opening: &Opening<'_>, start: u64) -> Result<Contents, Archiv
         "Reconstructed from literal file records under $INSTDIR",
     );
     contents.checks.push("The installer CRC32 from byte 512, every data block and all file references passed. Files have no individual checksum.".into());
+    super::installer::describe_signature(&mut contents, signed);
     contents.unlisted = Some(
         "the original setup program and its installer framing are outside the file list".into(),
     );

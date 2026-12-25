@@ -22,6 +22,31 @@ program itself. For MSI or MSM databases, see [Windows Installer](compound-stora
 For setups made with InstallShield, see [InstallShield files](installshield.md#setup-programs),
 and for the ones of install4j, Wise and CreateInstall, see [their page](setup-programs.md).
 
+## Signed installers
+
+A signed NSIS or Inno Setup installer lists the same files as the unsigned
+one. Signing adds a certificate table at the end of the program and gives its
+offset and size in the security directory of the PE header. The data of the
+installer ends there, apart from zeros up to a multiple of eight bytes. A
+table that overlaps the data, ends outside the file or has other bytes around
+it is an error.
+
+**Info** says whether there is a signature. ArcForge does not check it, so
+neither opening nor testing says who signed the program.
+
+The samples `signed-lzma.bin` and `signed-stored-32.bin` of
+[NSIS](../tests/fixtures/nsis/) and `signed-zip.bin` and `signed-lzma2.bin` of
+[Inno Setup](../tests/fixtures/inno/) are the unsigned ones after
+osslsigncode 2.9 with a certificate made for them. Its key was not kept.
+
+```sh
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+  -keyout key.pem -out cert.pem -days 36500 -subj "/CN=ArcForge test files" \
+  -addext "extendedKeyUsage=codeSigning"
+osslsigncode sign -h sha256 -certs cert.pem -key key.pem \
+  -in lzma.bin -out signed-lzma.bin
+```
+
 ## NSIS
 
 The bundled `package-rs` reader recognizes a Unicode NSIS 3 first header at
@@ -37,9 +62,8 @@ There is no individual file checksum or signature check.
   under `$INSTDIR`. Two destinations can refer to the same block.
 - The accepted records are literal output directories under `$INSTDIR`,
   literal files and returns. Dynamic paths, other instructions, custom layouts,
-  uninstallers, missing CRCs and trailing PE certificate tables are outside
-  this subset. A broken installer reports an error. Choose the program
-  explicitly to inspect its resources.
+  uninstallers and missing CRCs are outside this subset. A broken installer
+  reports an error. Choose the program explicitly to inspect its resources.
 - A solid block has to decode the prefix before a selected file. Opening
   walks the block once and keeps the index. Reading an earlier member can
   restart the decoder. The read, output, memory, time and cancellation limits
@@ -119,10 +143,9 @@ An ordinary PE without a supported loader may still open as a program.
 - The supported index is Unicode 6.0.0 as written by compiler 6.0.5. Other
   versions and layouts are unverified. Conditional files, compiled scripts,
   dynamic paths, additional setup sections, instruction filters, multiple
-  external volumes, uninstaller records and trailing PE certificate tables
-  are outside this subset. A password prompt and an encrypted payload
-  are distinct unsupported cases. ArcForge never requests or tests a
-  password for these installers.
+  external volumes and uninstaller records are outside this subset. A
+  password prompt and an encrypted payload are distinct unsupported cases.
+  ArcForge never requests or tests a password for these installers.
 
 ### Inno Setup evidence
 
@@ -164,12 +187,12 @@ Run `make-inno.ps1` there and transfer `examples` as data. The
 point. It keeps the file records and payloads, removes the runtime, artwork,
 language data and helper libraries, and writes new table checksums.
 `plain-table.bin` uses uncompressed tables for regression tests.
-Two Windows builds reproduced all eleven checked-in files. No output
+Two Windows builds reproduced all eleven unsigned files. No output
 program needs to run.
 
 ```sh
 python3 research/installer-fixtures/inno.py examples out
-diff -rq tests/fixtures/inno out
+diff -rq -x 'signed-*' tests/fixtures/inno out
 cargo test --locked --all-features -p arcforge-core --lib -- provider_tests::inno::
 ```
 

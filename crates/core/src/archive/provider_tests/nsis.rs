@@ -158,6 +158,8 @@ fn files_match_the_originals_and_the_static_header_stays_separate() {
         reference!("solid-zlib.bin"),
         reference!("lzma.bin"),
         reference!("solid-lzma.bin"),
+        reference!("signed-lzma.bin"),
+        reference!("signed-stored-32.bin"),
     ] {
         let file = TempArchive::new(data);
         let doc = read(&file, &Default::default()).unwrap();
@@ -335,6 +337,79 @@ fn incomplete_layouts_and_damaged_streams_do_not_fall_back_to_the_program() {
             result.as_ref().err()
         );
     }
+}
+
+/// Where the PE header gives the offset and the size of the certificate
+/// table.
+fn certificate_field(program: &[u8]) -> usize {
+    let number = |at: usize| u32::from_le_bytes(program[at..at + 4].try_into().unwrap());
+    let optional = number(60) as usize + 24;
+    let wide = program[optional..optional + 2] == [0x0b, 2];
+    optional + if wide { 112 } else { 96 } + 4 * 8
+}
+
+/// A signed installer says so in Info. A certificate table that does not
+/// lie between the data of the installer and the end of the file, or that
+/// has other bytes around it, is an error (#1081).
+pub(super) fn check_signed(signed: &[u8], unsigned: &[u8]) {
+    let open = |bytes: &[u8]| read(&TempArchive::new(bytes), &Default::default());
+    let fact = |bytes: &[u8]| {
+        let doc = open(bytes).unwrap();
+        let facts = doc.session.metadata_properties(None).format_details;
+        let signature = |fact: &&FormatDetail| fact.label == "Authenticode signature";
+        facts.iter().find(signature).unwrap().value.clone()
+    };
+    let field = certificate_field(signed);
+    let number = |at: usize| u32::from_le_bytes(signed[at..at + 4].try_into().unwrap());
+    let (at, size) = (number(field), number(field + 4));
+    assert_eq!((at + size) as usize, signed.len());
+    assert!((unsigned.len()..unsigned.len() + 8).contains(&(at as usize)));
+    assert_eq!(fact(unsigned), "None");
+    assert_eq!(
+        fact(signed),
+        format!("Present, not checked ({size} bytes after the installer data)")
+    );
+
+    let table = |source: &[u8], at: u32, size: u32| {
+        let mut bytes = source.to_vec();
+        bytes[field..field + 4].copy_from_slice(&at.to_le_bytes());
+        bytes[field + 4..field + 8].copy_from_slice(&size.to_le_bytes());
+        bytes
+    };
+    let mut wrong = vec![
+        ("overlaps the data", table(signed, at - 8, size + 8)),
+        ("starts in the program", table(signed, 512, size)),
+        ("ends outside the file", table(signed, at, size + 8)),
+        ("ends far outside the file", table(signed, at, u32::MAX)),
+        ("starts too late", table(signed, at + 8, size - 8)),
+        ("ends too early", table(signed, at, size - 8)),
+        ("is not named", table(signed, 0, 0)),
+        ("has bytes behind it", [signed, &[0; 8]].concat()),
+        ("is cut", signed[..signed.len() - 8].to_vec()),
+        ("is missing", table(unsigned, at, size)),
+    ];
+    if at as usize > unsigned.len() {
+        let mut bytes = signed.to_vec();
+        bytes[at as usize - 1] = 1;
+        wrong.push(("has other bytes before it", bytes));
+    }
+    for (case, bytes) in wrong {
+        let result = open(&bytes);
+        assert!(
+            matches!(result, Err(ArchiveError::InvalidArchive(_))),
+            "{case}: {:?}",
+            result.as_ref().err()
+        );
+    }
+}
+
+#[test]
+fn a_signed_installer_ends_where_its_certificate_table_starts() {
+    check_signed(reference!("signed-lzma.bin"), reference!("lzma.bin"));
+    check_signed(
+        reference!("signed-stored-32.bin"),
+        reference!("stored-32.bin"),
+    );
 }
 
 #[test]
@@ -595,29 +670,6 @@ fn cancellation_after_the_decoder_made_progress_stops_the_listing() {
         );
         assert!(matches!(result, Err(ArchiveError::Cancelled)));
     }
-}
-
-#[test]
-fn a_declared_certificate_table_is_a_distinct_layout_not_a_broken_crc() {
-    let mut source = reference!("stored.bin").to_vec();
-    let end = source.len().next_multiple_of(8);
-    source.resize(end, 0);
-    // Data-directory entry 4 of the PE32+ fixture. Only the envelope is represented.
-    let table = 120 + 24 + 112 + 4 * 8;
-    source[table..table + 4].copy_from_slice(&(end as u32).to_le_bytes());
-    source[table + 4..table + 8].copy_from_slice(&16u32.to_le_bytes());
-    source.extend_from_slice(&[16, 0, 0, 0, 0, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-    let result = read(&TempArchive::new(&source), &Default::default());
-    assert!(
-        matches!(&result,Err(ArchiveError::Unsupported(reason)) if reason.contains("certificate")),
-        "{:?}",
-        result.as_ref().err()
-    );
-    source.push(1);
-    assert!(matches!(
-        read(&TempArchive::new(&source), &Default::default()),
-        Err(ArchiveError::InvalidArchive(_))
-    ));
 }
 
 #[test]
