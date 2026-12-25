@@ -4,7 +4,7 @@
 //! order. Nothing is run, and no address is opened.
 
 use std::cell::Cell;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use sha2::{Digest, Sha256};
@@ -188,6 +188,10 @@ struct Finder {
     script_objects: HashMap<u32, Option<usize>>,
     associated_lists: HashSet<u32>,
     faults: Faults,
+    /// Objects that are nowhere in the file, why, and which of them the
+    /// document names.
+    absent: BTreeMap<u32, String>,
+    wanted: HashSet<u32>,
 }
 
 /// The parts of the document that could not be read. The first ones are
@@ -339,10 +343,30 @@ impl Finder {
                     }
                     finder.object(document, number, &object)?;
                 }
+                Err(ArchiveError::InvalidArchive(reason)) if document.absent.contains(&number) => {
+                    finder.absent.insert(number, reason);
+                }
                 Err(ArchiveError::InvalidArchive(reason) | ArchiveError::Unsupported(reason)) => {
                     finder.faults.object(document, number, &reason);
                 }
                 Err(error) => return Err(error),
+            }
+        }
+        let root = document.root()?;
+        if document.root_place().is_none() {
+            finder.visit(document, &root, 0, false)?;
+        }
+        // The table has a row for them. That is damage only when the document
+        // names one.
+        finder
+            .wanted
+            .extend(document.root_place().map(|root| root.0));
+        let absent = std::mem::take(&mut finder.absent);
+        for (number, reason) in absent {
+            if finder.wanted.contains(&number) {
+                finder.faults.object(document, number, &reason);
+            } else {
+                finder.absent.insert(number, reason);
             }
         }
         Ok(finder)
@@ -371,16 +395,11 @@ impl Finder {
         }
         let place = root.dict().and_then(|root| root.get("Names"));
         let names = document.resolve(place.unwrap_or(&NULL))?;
-        self.missing(document, place, "the lists of attachments and scripts")?;
         let names = names.dict().unwrap_or(&NO_DICT);
-        for (key, what) in [
-            ("EmbeddedFiles", "the list of attachments"),
-            ("JavaScript", "the list of scripts"),
-        ] {
+        for key in ["EmbeddedFiles", "JavaScript"] {
             let mut tree = Tree::default();
             tree.push(document, names.get(key).unwrap_or(&NULL))?;
             while let Some(place) = tree.next(document)? {
-                self.missing(document, Some(&place), what)?;
                 let node = document.resolve(&place)?;
                 let Some(node) = node.dict() else {
                     continue;
@@ -403,25 +422,6 @@ impl Finder {
         Ok(())
     }
 
-    /// Note that the document names an object with a part of its lists, and
-    /// does not have it.
-    fn missing(
-        &mut self,
-        document: &mut Document,
-        place: Option<&Value>,
-        what: &str,
-    ) -> Result<(), ArchiveError> {
-        if let Some(Value::Reference(reference)) = place
-            && !document.has(reference.0)
-        {
-            document.look_for(reference.0)?;
-            let number = reference.0;
-            self.faults
-                .add(|| format!("object {number}, which has {what} or a part of it, is missing"));
-        }
-        Ok(())
-    }
-
     /// Read one pair of a list with names.
     fn named(
         &mut self,
@@ -431,10 +431,7 @@ impl Finder {
         value: &Value,
     ) -> Result<(), ArchiveError> {
         let object = match value.reference() {
-            Some(reference) => {
-                document.look_for(reference.0)?;
-                document.current(reference)?
-            }
+            Some(reference) => document.current(reference)?,
             None => None,
         };
         let value = document.resolve(value)?;
@@ -501,17 +498,19 @@ impl Finder {
         match value {
             Value::Array(items) => {
                 for item in items {
-                    if matches!(item, Value::Array(_) | Value::Dict(_)) {
-                        self.visit(document, item, number, false)?;
-                    }
+                    self.visit(document, item, number, false)?;
                 }
             }
             Value::Dict(dict) => {
                 self.dict(document, dict, number, top)?;
                 for (_, value) in dict.iter() {
-                    if matches!(value, Value::Array(_) | Value::Dict(_)) {
-                        self.visit(document, value, number, false)?;
-                    }
+                    self.visit(document, value, number, false)?;
+                }
+            }
+            Value::Reference((named, _)) => {
+                document.look_for(*named)?;
+                if document.absent.contains(named) {
+                    self.wanted.insert(*named);
                 }
             }
             _ => {}
@@ -669,7 +668,6 @@ impl Finder {
             let Some(stream) = stream.and_then(Value::reference) else {
                 continue;
             };
-            document.look_for(stream.0)?;
             if document.is_removed(stream)? {
                 removed = true;
             } else if !numbers.contains(&Some(stream.0)) {
@@ -952,6 +950,15 @@ impl Finder {
                     count => format!("{count} objects"),
                 },
                 if document.mended == 1 { "it" } else { "them" }
+            ));
+        }
+        if !self.absent.is_empty() {
+            let count = self.absent.len();
+            notes.push(format!(
+                "The cross-reference table of the PDF has {} that {} not there, and nothing in the document uses {}.",
+                if count == 1 { "1 object".to_owned() } else { format!("{count} objects") },
+                if count == 1 { "is" } else { "are" },
+                if count == 1 { "it" } else { "them" },
             ));
         }
         if let Some((at, count)) = document.after {

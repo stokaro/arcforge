@@ -5,7 +5,7 @@
 //! over the file finds them.
 
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::io::Read;
 use std::ops::Deref;
 use std::rc::Rc;
@@ -35,6 +35,11 @@ const KEPT_OBJECTS: u64 = 8 * 1024 * 1024;
 /// References to references.
 const MOST_STEPS: usize = 16;
 const TABLE_ROW: u64 = 56;
+/// What the place where an object starts takes, and the number of one.
+const START: u64 = 16;
+const NUMBER: u64 = 16;
+/// Where the header of an object is found, with room before it.
+const HEADER: usize = 40;
 /// Keys of a trailer that this reader does not know and that name an object.
 const MOST_UNKNOWN: usize = 8;
 /// Where the trailer of a table is that lost its keyword.
@@ -324,8 +329,12 @@ pub(super) struct Document {
     source: Source,
     pub budget: Budget,
     table: HashMap<u32, Place>,
-    /// Where something starts, in order. An object ends before the next one.
-    starts: Vec<u64>,
+    /// Where objects start, as the table says. An object ends before the
+    /// next one.
+    starts: BTreeSet<u64>,
+    /// Rows for free objects that say what the row of an object in an object
+    /// stream says: the number, the stream and the index.
+    doubtful: Vec<(u32, u32, u32)>,
     /// The parts of the newest trailer that has them.
     trailer: Vec<(&'static str, Value)>,
     /// The catalog of a trailer that has it in itself.
@@ -355,8 +364,11 @@ pub(super) struct Document {
     /// Object streams that the pass over the file found and that cannot be
     /// read. No table says which objects are in them.
     unread: BTreeMap<u32, String>,
-    /// Objects that are not where the table says.
+    /// Objects that are not where the table says, and numbers in references
+    /// that no table has.
     lost: HashSet<u32>,
+    /// Objects that are not where the table says, and nowhere else.
+    pub absent: HashSet<u32>,
     /// Objects whose newest version cannot be read. An older one is used.
     pub outdated: Vec<(u32, u64)>,
     scanned: bool,
@@ -388,7 +400,8 @@ impl Document {
             },
             budget,
             table: HashMap::new(),
-            starts: Vec::new(),
+            starts: BTreeSet::new(),
+            doubtful: Vec::new(),
             trailer: Vec::new(),
             direct_root: None,
             unknown: Vec::new(),
@@ -407,6 +420,7 @@ impl Document {
             unpacking: false,
             unread: BTreeMap::new(),
             lost: HashSet::new(),
+            absent: HashSet::new(),
             outdated: Vec::new(),
             scanned: false,
             tables: 0,
@@ -485,10 +499,15 @@ impl Document {
     // The tables.
 
     fn forget_tables(&mut self) {
-        self.budget
-            .give_back(self.table.len() as u64 * TABLE_ROW + self.starts.len() as u64 * 8);
+        self.budget.give_back(
+            self.table.len() as u64 * TABLE_ROW
+                + self.starts.len() as u64 * START
+                + self.doubtful.len() as u64 * NUMBER,
+        );
         self.table = HashMap::new();
-        self.starts = Vec::new();
+        self.starts = BTreeSet::new();
+        self.doubtful = Vec::new();
+        self.mended = 0;
         self.trailer = Vec::new();
         self.direct_root = None;
         self.unknown = Vec::new();
@@ -608,9 +627,13 @@ impl Document {
         let Some(from) = other else {
             return Ok(Rest::Nothing);
         };
-        // The file can end inside the header of the next object.
+        // The file can end inside the header of the next object. A number on
+        // a line of its own is none.
         let count = self.source.peek(from, &mut start)?;
-        if count < start.len() && is_header_start(&start[..count]) {
+        let start = &start[..count];
+        let is_line = start.trim_ascii().iter().all(u8::is_ascii_digit)
+            && start.iter().any(|byte| matches!(byte, b'\r' | b'\n'));
+        if count < HEADER && !is_line && is_header_start(start) {
             return Ok(Rest::Objects);
         }
         Ok(Rest::Other(from))
@@ -667,14 +690,51 @@ impl Document {
         let trailer = self.read_table(at, freed)?;
         // The trailer goes away. The rows stay.
         let rows = self.table.len() as u64 - rows;
-        self.budget.back_to(held + rows * TABLE_ROW);
+        self.budget
+            .back_to(held + rows * TABLE_ROW + self.doubtful.len() as u64 * NUMBER);
         self.keep_trailer(&trailer)?;
         self.tables += 1;
-        let offset = |key| {
-            let offset = trailer.get(key).and_then(Value::integer)?;
-            u64::try_from(offset).ok()
+        let place = |key: &str| match trailer.get(key).and_then(Value::integer) {
+            Some(place) if place >= 0 => Ok(Some(place as u64)),
+            None if !trailer.names(key) => Ok(None),
+            _ => Err(damaged(format!(
+                "the trailer of the PDF has no place for the table under {key}"
+            ))),
         };
-        Ok((offset("Prev"), offset("XRefStm")))
+        let places = (place("Prev")?, place("XRefStm")?);
+        for (key, value) in trailer.iter() {
+            if !is_trailer_key(key)
+                && let Some(place) = value.integer().and_then(|place| place.try_into().ok())
+                && self.is_table(place)?
+            {
+                return Err(damaged(format!(
+                    "the trailer of the PDF names a table under the unknown key “{}”",
+                    quoted(key)
+                )));
+            }
+        }
+        Ok(places)
+    }
+
+    /// Whether there is a cross-reference table or stream at this offset.
+    fn is_table(&mut self, place: u64) -> Result<bool, ArchiveError> {
+        let Some(at) = self.base.checked_add(place).filter(|&at| at < self.len()) else {
+            return Ok(false);
+        };
+        let mut start = [0; HEADER];
+        let count = self.source.peek(at, &mut start)?;
+        let mut start = Cursor::new(&start[..count], true);
+        if start.takes(b"xref") {
+            return Ok(true);
+        }
+        if object_key(&mut start).is_err() {
+            return Ok(false);
+        }
+        let held = self.budget.held();
+        let object = self.parse(at, at.saturating_add(SCANNED_VALUE), None);
+        self.budget.back_to(held);
+        let object = tolerate(object.map_err(ArchiveError::from))?;
+        Ok(object.is_some_and(|object| object.dict().is_some_and(|dict| dict.is("Type", "XRef"))))
     }
 
     /// Keep what a newer trailer does not have.
@@ -689,7 +749,7 @@ impl Document {
         for (key, value) in trailer.iter() {
             if self.unknown.len() < MOST_UNKNOWN
                 && let Some(reference) = value.reference()
-                && !(TRAILER.iter().chain(&TRAILER_OTHERS)).any(|known| known.as_bytes() == key)
+                && !is_trailer_key(key)
             {
                 self.unknown.push(reference);
             }
@@ -703,7 +763,7 @@ impl Document {
         found.map_or(Value::Null, |(_, value)| std::mem::take(value))
     }
 
-    fn root_place(&self) -> Option<Reference> {
+    pub fn root_place(&self) -> Option<Reference> {
         let (_, root) = self.trailer.iter().find(|(key, _)| *key == "Root")?;
         root.reference()
     }
@@ -730,6 +790,23 @@ impl Document {
             Some(root) => Found::There(Rc::clone(root)),
             None => Found::Here(&NULL),
         })
+    }
+
+    /// Whether the header of an object with this number and generation is at
+    /// `at`.
+    fn starts_object(&mut self, at: u64, key: Reference) -> Result<bool, ArchiveError> {
+        let mut start = [0; HEADER];
+        let count = self.source.peek(at, &mut start)?;
+        let found = object_key(&mut Cursor::new(&start[..count], true));
+        Ok(found.is_ok_and(|found| found == key))
+    }
+
+    /// The row says that the object is free, and gives its place. In a row
+    /// that is right, that is the number of the next free object.
+    fn is_misread(&mut self, number: u32, at: u64, generation: u16) -> Result<bool, ArchiveError> {
+        Ok(at > 0
+            && self.table.get(&number) == Some(&Place::Free)
+            && self.starts_object(at, (number, generation))?)
     }
 
     /// Add a row to the table. Whether no newer table has it.
@@ -807,14 +884,23 @@ impl Document {
                 if (first, index, offset, generation, used) == (1, 0, 0, 65535, false) {
                     first = 0;
                 }
-                let place = match self.base.checked_add(offset) {
-                    Some(at) if used && offset > 0 => Place::At(at, generation_of(generation)),
-                    _ => Place::Free,
+                let at = self.base.saturating_add(offset);
+                let generation = generation_of(generation);
+                let place = if used && offset > 0 {
+                    Place::At(at, generation)
+                } else {
+                    Place::Free
                 };
-                if let Ok(number) = u32::try_from(first.saturating_add(index))
-                    && Self::enter(&mut self.table, &mut self.budget, number, place)?
-                    && place == Place::Free
-                {
+                let Ok(number) = u32::try_from(first.saturating_add(index)) else {
+                    continue;
+                };
+                if !Self::enter(&mut self.table, &mut self.budget, number, place)? || used {
+                    continue;
+                }
+                if offset > 0 && self.is_misread(number, at, generation)? {
+                    self.table.insert(number, Place::At(at, generation));
+                    self.mended += 1;
+                } else {
                     freed.push(number);
                 }
             }
@@ -867,6 +953,8 @@ impl Document {
         };
         let mut row = [0; 24];
         let row = &mut row[..width as usize];
+        // The free objects whose rows have something else than zeros.
+        let mut free = Vec::new();
         let (sections, _) = sections.as_chunks::<2>();
         'sections: for &[first, count] in sections {
             for index in 0..count {
@@ -888,45 +976,68 @@ impl Document {
                     },
                     2 => match (u32::try_from(second), u32::try_from(third)) {
                         (Ok(stream), Ok(index)) => Place::In(stream, index),
-                        _ => Place::Free,
+                        _ => Place::At(u64::MAX, 0),
                     },
-                    // A kind that is not known stands for no object.
-                    _ => Place::Free,
+                    // A kind that is not known stands for no object, or the
+                    // row is damaged.
+                    _ => Place::At(u64::MAX, 0),
                 };
-                if let Ok(number) = u32::try_from(first.saturating_add(index)) {
-                    Self::enter(table, budget, number, place)?;
+                if let Ok(number) = u32::try_from(first.saturating_add(index))
+                    && Self::enter(table, budget, number, place)?
+                    && place == Place::Free
+                    && second > 0
+                {
+                    budget.take(TABLE_ROW)?;
+                    free.push((number, second, third));
                 }
             }
         }
-        budget.give_back(memory);
+        drop(rows);
+        budget.give_back(memory + free.len() as u64 * TABLE_ROW);
+        for (number, second, third) in free {
+            let (at, generation) = (base.saturating_add(second), generation_of(third));
+            if self.is_misread(number, at, generation)? {
+                self.table.insert(number, Place::At(at, generation));
+                self.mended += 1;
+            } else if let (Ok(stream), Ok(index)) = (second.try_into(), third.try_into()) {
+                self.budget.take(NUMBER)?;
+                self.doubtful.push((number, stream, index));
+            }
+        }
         Ok(())
     }
 
     /// Note where the objects start.
     fn order(&mut self) -> Result<(), ArchiveError> {
-        self.budget.give_back(self.starts.len() as u64 * 8);
+        self.budget.give_back(self.starts.len() as u64 * START);
         let length = self.len();
-        self.budget.take(self.table.len() as u64 * 8)?;
-        let mut starts: Vec<u64> = self
-            .table
-            .values()
-            .filter_map(|place| match place {
-                Place::At(at, _) if *at < length => Some(*at),
-                _ => None,
-            })
-            .collect();
-        starts.sort_unstable();
-        starts.dedup();
+        self.budget.take(self.table.len() as u64 * START)?;
+        let starts = self.table.values().filter_map(|place| match place {
+            Place::At(at, _) if *at < length => Some(*at),
+            _ => None,
+        });
+        self.starts = starts.collect();
         self.budget
-            .give_back((self.table.len() - starts.len()) as u64 * 8);
-        self.starts = starts;
+            .give_back((self.table.len() - self.starts.len()) as u64 * START);
         Ok(())
     }
 
-    /// Where the thing that starts at `at` has to end.
-    fn end_of(&self, at: u64) -> u64 {
-        let next = self.starts.partition_point(|&start| start <= at);
-        self.starts.get(next).copied().unwrap_or(self.len())
+    /// Where the thing that starts at `at` has to end: where the next object
+    /// is. A row whose object is not there ends nothing.
+    fn end_of(&mut self, at: u64) -> Result<u64, ArchiveError> {
+        while let Some(&next) = self.starts.range(at.saturating_add(1)..).next() {
+            let mut start = [0; HEADER];
+            let count = self.source.peek(next, &mut start)?;
+            let found = object_key(&mut Cursor::new(&start[..count], true));
+            if let Ok((number, _)) = found
+                && matches!(self.table.get(&number), Some(Place::At(at, _)) if *at == next)
+            {
+                return Ok(next);
+            }
+            self.starts.remove(&next);
+            self.budget.give_back(START);
+        }
+        Ok(self.len())
     }
 
     /// The numbers of all objects, in the order in which they are quick to
@@ -1038,7 +1149,8 @@ impl Document {
         match self.table.get(&number).copied().unwrap_or(Place::Free) {
             Place::Free => Ok(nothing),
             Place::At(at, _) => {
-                let mut object = match self.parse(at, self.end_of(at), Some(number)) {
+                let end = self.end_of(at)?;
+                let mut object = match self.parse(at, end, Some(number)) {
                     Ok(object) => object,
                     Err(problem) => {
                         let error = ArchiveError::from(problem);
@@ -1332,16 +1444,11 @@ impl Document {
         }
     }
 
-    /// Whether the document has an object with this number.
-    pub fn has(&self, number: u32) -> bool {
-        !matches!(self.table.get(&number), None | Some(Place::Free))
-    }
-
     /// Look in the whole file for an object that the document names, when no
     /// table has its number.
     pub fn look_for(&mut self, number: u32) -> Result<(), ArchiveError> {
         if !self.table.contains_key(&number) && self.lost.insert(number) {
-            self.budget.take(16)?;
+            self.budget.take(NUMBER)?;
         }
         Ok(())
     }
@@ -1470,7 +1577,7 @@ impl Document {
         {
             return Ok((at, length, Ending::Stated, stated));
         }
-        let bound = self.end_of(at);
+        let bound = self.end_of(at)?;
         let mark = b"endstream";
         let mut from = at;
         while from < bound {
@@ -1763,26 +1870,56 @@ impl Document {
 
     // The repair.
 
-    /// Look for the objects that are not where the table says. Whether one
-    /// was found somewhere else.
+    /// Look for the objects that are not where the table says, and for those
+    /// that it lacks. Whether more is known about them now.
     pub fn mend(&mut self) -> Result<bool, ArchiveError> {
         if self.scanned {
             return Ok(false);
         }
+        let known = self.mended;
+        self.check_free()?;
         if self.root()?.dict().is_none() {
             self.lost
                 .extend(self.root_place().map(|(number, _)| number));
         }
         if self.lost.is_empty() {
-            return Ok(false);
+            return Ok(self.mended > known);
         }
-        let lost = std::mem::take(&mut self.lost);
+        let mut seen = std::mem::take(&mut self.lost);
         let scan = self.scan()?;
         let table = std::mem::take(&mut self.table);
         self.enter_scan(&scan)?;
         self.order()?;
         self.forget_objects();
         self.enter_containers(&scan)?;
+        // What an object that was found names can be missing too.
+        let mut todo: Vec<u32> = seen.iter().copied().collect();
+        let mut places = Vec::new();
+        let mut taken = 0;
+        while let Some(number) = todo.pop() {
+            self.budget.cancel.check()?;
+            let place = self.table.get(&number).copied();
+            let Some(place) = place.filter(|place| *place != Place::Free) else {
+                if matches!(table.get(&number), Some(Place::At(..))) {
+                    self.absent.insert(number);
+                }
+                continue;
+            };
+            self.budget.take(TABLE_ROW)?;
+            taken += TABLE_ROW;
+            places.push((number, place));
+            let mut add = |number| {
+                if !table.contains_key(&number) && seen.insert(number) {
+                    todo.push(number);
+                }
+            };
+            if let Place::In(container, _) = place {
+                add(container);
+            }
+            if let Some(object) = tolerate(self.load(number))? {
+                object.value.references(&mut |(number, _)| add(number));
+            }
+        }
         let found = std::mem::replace(&mut self.table, table);
         // The table says for the others which objects are in them.
         for place in self.table.values() {
@@ -1790,17 +1927,46 @@ impl Document {
                 self.unread.remove(container);
             }
         }
-        self.budget.give_back(found.len() as u64 * TABLE_ROW);
-        self.outdated.retain(|(number, _)| lost.contains(number));
-        for number in lost {
-            let place = found.get(&number).copied().unwrap_or(Place::Free);
-            if place != Place::Free && self.table.insert(number, place) != Some(place) {
+        self.budget
+            .give_back(found.len() as u64 * TABLE_ROW + taken);
+        self.outdated.retain(|(number, _)| seen.contains(number));
+        for (number, place) in places {
+            let before = self.table.insert(number, place);
+            if before.is_none() {
+                self.budget.take(TABLE_ROW)?;
+            }
+            if before != Some(place) {
                 self.mended += 1;
             }
         }
         self.order()?;
         self.forget_objects();
-        Ok(self.mended > 0)
+        Ok(self.mended > known || !self.absent.is_empty())
+    }
+
+    /// Look at the free objects whose rows name an object stream. The stream
+    /// can have them, and then the rows are damaged.
+    fn check_free(&mut self) -> Result<(), ArchiveError> {
+        let doubtful = std::mem::take(&mut self.doubtful);
+        self.budget.give_back(doubtful.len() as u64 * NUMBER);
+        for (number, container, index) in doubtful {
+            if self.table.get(&number) != Some(&Place::Free)
+                || !matches!(self.table.get(&container), Some(Place::At(..)))
+            {
+                continue;
+            }
+            let is_packed = tolerate(self.load(container))?
+                .is_some_and(|object| object.dict().is_some_and(|dict| dict.is("Type", "ObjStm")));
+            if is_packed
+                && let Some(stream) = tolerate(self.object_stream(container))?
+                && (stream.objects.get(index as usize)).is_some_and(|found| found.0 == number)
+            {
+                self.table.insert(number, Place::In(container, index));
+                self.objects.remove(&number);
+                self.mended += 1;
+            }
+        }
+        Ok(())
     }
 
     /// Look through the file for objects and trailers.
@@ -2209,6 +2375,12 @@ fn is_encryption(dict: &Dict) -> bool {
     dict.is("Filter", "Standard") && ["V", "R", "O", "U"].iter().all(|key| dict.has(key))
 }
 
+/// Whether a trailer has something of its own under this key.
+fn is_trailer_key(key: &[u8]) -> bool {
+    let mut known = TRAILER.iter().chain(&TRAILER_OTHERS);
+    known.any(|known| known.as_bytes() == key)
+}
+
 fn generation_of(recorded: u64) -> u16 {
     u16::try_from(recorded).unwrap_or(u16::MAX)
 }
@@ -2243,7 +2415,6 @@ enum After {
 /// Look at what comes after the value of an object, which is a dictionary or
 /// not. Many programs leave the mark of the end out.
 fn after_value(cursor: &Cursor<'_>, is_dict: bool) -> Result<After, Problem> {
-    const HEADER: usize = 40;
     if is_dict && let Some(skip) = stream_start(cursor)? {
         return Ok(After::Data(skip));
     }

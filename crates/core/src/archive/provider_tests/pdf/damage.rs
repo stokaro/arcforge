@@ -168,25 +168,13 @@ fn an_object_that_cannot_be_read_is_damage() {
     let report = support::leaves_out(&doc, &[lost]);
     assert!(report.archive_damage.is_some());
 
-    // The lists, or the catalog with their names, are not there.
-    for (root, place) in [
-        (
-            "<< /Names << /EmbeddedFiles 9 0 R >> >>",
-            "object 9, which has the list of attachments",
-        ),
-        (
-            "<< /Names << /JavaScript << /Kids [9 0 R] >> >> >>",
-            "object 9, which has the list of scripts",
-        ),
-        ("null", "no catalog"),
-    ] {
-        let mut pdf = Pdf::new();
-        pdf.object(1, root)
-            .object(3, "<< /F (a.bin) /EF << /F 4 0 R >> >>")
-            .stream(4, "/Type /EmbeddedFile", b"hello");
-        let (_file, doc) = open(&pdf.done());
-        is_damaged(&doc, place);
-    }
+    // The catalog is not there.
+    let mut pdf = Pdf::new();
+    pdf.object(1, "null")
+        .object(3, "<< /F (a.bin) /EF << /F 4 0 R >> >>")
+        .stream(4, "/Type /EmbeddedFile", b"hello");
+    let (_file, doc) = open(&pdf.done());
+    is_damaged(&doc, "no catalog");
 
     // Something else follows the value, or stands in its place.
     let mut pdf = one("", b"hello");
@@ -214,8 +202,9 @@ fn an_object_that_cannot_be_read_is_damage() {
         is_damaged(&doc, "object 6 in object stream 5");
     }
 
-    // The table names an object, and there is none.
+    // The table and an object name an object, and there is none.
     let mut pdf = one("", b"hello");
+    pdf.object(8, "<< /Next 9 0 R >>");
     let mut rows = rows(&pdf);
     rows.push((9, 20, 0, 'n'));
     table(&mut pdf.out, &rows, "/Root 1 0 R");
@@ -418,6 +407,92 @@ fn a_wrong_table_is_no_damage_when_all_objects_are_found() {
     let long = replaced(&pdf.done(), "/Length 5", "/Length 99999");
     let (_file, doc) = open(&replaced(&long, "xref\n0 1", "xref\nx 1"));
     only_warns(&doc, "The table of the PDF is damaged");
+}
+
+#[test]
+fn a_row_for_nothing_is_only_a_warning() {
+    // The place is outside of all objects, in an object, or in the data of a
+    // stream. It ends nothing.
+    let whole = one("", b"some 9 0 obj text");
+    let data = &whole.out;
+    for at in [
+        5,
+        position(data, "/Kids"),
+        position(data, "/Type /EmbeddedFile"),
+        position(data, "endobj\n4 0"),
+        position(data, "stream\nsome") + 3,
+        position(data, "9 0 obj"),
+        9_999_999,
+    ] {
+        let mut pdf = one("", b"some 9 0 obj text");
+        let mut rows = rows(&pdf);
+        rows.push((8, at, 0, 'n'));
+        table(&mut pdf.out, &rows, "/Root 1 0 R");
+        let (_file, doc) = open(&std::mem::take(&mut pdf.out));
+        assert_eq!(bytes(&doc, "a.bin"), b"some 9 0 obj text", "{at}");
+        only_warns(&doc, "has 1 object that is not there");
+    }
+}
+
+#[test]
+fn a_reference_to_nothing_is_no_damage() {
+    let build = |is_freed: bool| {
+        let mut pdf = Pdf::new();
+        pdf.object(
+            1,
+            "<< /Names << /EmbeddedFiles << /Names [(a) 3 0 R] >> /JavaScript 9 0 R >> >>",
+        )
+        .object(3, "<< /F (a.bin) /EF << /F 4 0 R >> >>")
+        .stream(4, "/Type /EmbeddedFile", b"hello");
+        if is_freed {
+            pdf.object(9, "<< /Names [(run) << /S /JavaScript /JS (old) >>] >>");
+        }
+        pdf.table();
+        let before = pdf.last.unwrap();
+        if is_freed {
+            let rows = [(9, 0, 1, 'f')];
+            table(&mut pdf.out, &rows, &format!("/Root 1 0 R /Prev {before}"));
+        }
+        std::mem::take(&mut pdf.out)
+    };
+    for is_freed in [false, true] {
+        let (_file, doc) = open(&build(is_freed));
+        assert_eq!(names(&doc), ["a.bin"]);
+        assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+        extracted(&doc);
+    }
+}
+
+#[test]
+fn a_table_that_is_lost_does_not_hide_its_objects() {
+    // An update that has nothing to do with the files.
+    let mut pdf = one("", b"hello");
+    pdf.table().object(9, "<< /Producer (an update) >>");
+    let whole = pdf.done();
+    let (_file, doc) = open(&whole);
+    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+    let prev = position(&whole, "/Prev ");
+    for (name, warning) in [
+        ("/Prew ", "under the unknown key “Prew”"),
+        ("/Prev/", "no place for the table under Prev"),
+        // Without the place too.
+        ("/Prew/", "wrong for"),
+        ("/Prev-", "wrong for"),
+    ] {
+        let mut data = whole.clone();
+        data[prev..prev + 6].copy_from_slice(name.as_bytes());
+        let (_file, doc) = open(&data);
+        assert_eq!(bytes(&doc, "a.bin"), b"hello", "{name}");
+        only_warns(&doc, warning);
+    }
+    // A row says that an object is free, and its place is the one of the
+    // object.
+    let data = one("", b"hello").done();
+    let mut freed = data.clone();
+    freed[position(&data, "\n4 1\n") + 5 + 17] = b'f';
+    let (_file, doc) = open(&freed);
+    assert_eq!(bytes(&doc, "a.bin"), b"hello");
+    only_warns(&doc, "wrong for 1 object");
 }
 
 #[test]
@@ -631,6 +706,11 @@ fn what_is_after_the_end_is_no_part_of_the_document() {
         assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
         assert_eq!(support::test(&doc).archive_damage, None);
         assert_eq!(bytes(&doc, "a.bin"), b"hello");
+    }
+    // What is left of a transfer in parts, or a number.
+    for rest in ["0\r\n\r\n", "20261225\n"] {
+        let (_file, doc) = open(&[&whole, rest.as_bytes()].concat());
+        only_warns(&doc, "bytes after the document ends");
     }
     let page = "<html>an error page</html>".repeat(200);
     let (_file, doc) = open(&[&whole, &b"\n\0"[..], page.as_bytes()].concat());

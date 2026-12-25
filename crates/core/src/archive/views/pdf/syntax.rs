@@ -164,6 +164,11 @@ impl Dict {
         self.get(key).is_some()
     }
 
+    /// Whether the key is there, also when it has no value.
+    pub fn names(&self, key: &str) -> bool {
+        self.iter().any(|(found, _)| found == key.as_bytes())
+    }
+
     pub fn is(&self, key: &str, name: &str) -> bool {
         matches!(self.get(key), Some(Value::Name(found)) if found == name.as_bytes())
     }
@@ -240,6 +245,16 @@ impl Value {
             Self::Integer(value) => Some(*value),
             Self::Real(value) if value.fract() == 0.0 && value.abs() < 9e15 => Some(*value as i64),
             _ => None,
+        }
+    }
+
+    /// Call `each` for the references in the value.
+    pub fn references(&self, each: &mut impl FnMut(Reference)) {
+        match self {
+            Self::Reference(reference) => each(*reference),
+            Self::Array(items) => items.iter().for_each(|item| item.references(each)),
+            Self::Dict(dict) => dict.iter().for_each(|(_, value)| value.references(each)),
+            _ => {}
         }
     }
 
