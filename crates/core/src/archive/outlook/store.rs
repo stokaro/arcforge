@@ -345,6 +345,8 @@ pub(super) struct Store {
     pub messages: u64,
     pub searches: u64,
     pub warnings: Vec<String>,
+    /// The first damage that no entry stands for, as a clause.
+    pub damage: Option<String>,
     /// The encoding that most messages name.
     pub common: Option<Charset>,
     /// Whether another encoding for names can change something.
@@ -572,6 +574,7 @@ impl<'a, 'b> Walk<'a, 'b> {
             messages: 0,
             searches: 0,
             warnings: Vec::new(),
+            damage: None,
             common: None,
             unsure: false,
         };
@@ -681,6 +684,14 @@ impl<'a, 'b> Walk<'a, 'b> {
         Ok(())
     }
 
+    /// A problem that starts with a noun without its article.
+    fn damaged(&mut self, problem: String) {
+        self.warn(format!("The {problem}."));
+        self.store
+            .damage
+            .get_or_insert_with(|| format!("the {problem}"));
+    }
+
     fn warn(&mut self, problem: String) {
         if self.store.warnings.len() < MAX_WARNINGS {
             self.store.warnings.push(problem);
@@ -704,6 +715,11 @@ impl<'a, 'b> Walk<'a, 'b> {
         let texts = item.texts();
         self.text += item.name.raw().len() as u64;
         self.text += texts.iter().map(|text| text.len() as u64).sum::<u64>();
+        if let Some((_, problem)) = item.problems.first() {
+            self.store
+                .damage
+                .get_or_insert_with(|| format!("a part of a message cannot be read: {problem}"));
+        }
         let problems = item.problems.iter().map(|(_, problem)| problem);
         self.text += problems.map(|problem| problem.len() as u64).sum::<u64>();
         if let Content::Unread { reason, .. } = &item.content {
@@ -733,7 +749,7 @@ impl<'a, 'b> Walk<'a, 'b> {
             Ok(Some(top)) => Ok(top),
             Ok(None) => Ok(ROOT),
             Err(problem) => {
-                self.warn(format!("The top folder could not be found: {problem}."));
+                self.damaged(format!("top folder could not be found: {problem}"));
                 Ok(ROOT)
             }
         }
@@ -813,7 +829,7 @@ impl<'a, 'b> Walk<'a, 'b> {
             match name {
                 Ok(name) => folder.name = name,
                 Err(problem) => {
-                    self.warn(format!("The folder {id:#x} has no name: {problem}."));
+                    self.damaged(format!("folder {id:#x} has no name: {problem}"));
                 }
             }
             // Some writers leave out the table of an empty folder.

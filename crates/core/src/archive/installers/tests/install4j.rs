@@ -276,7 +276,9 @@ fn damaged_data_is_named_and_the_files_with_a_crc_32_can_still_be_read() {
         matches!(error, Err(ArchiveError::InvalidArchive(_))),
         "{error:?}"
     );
-    assert_eq!(test(&snapshot).damaged, 2);
+    let report = test(&snapshot);
+    assert_eq!(report.damaged, 2);
+    assert!(report.archive_damage.is_some(), "{report:?}");
 }
 
 #[test]

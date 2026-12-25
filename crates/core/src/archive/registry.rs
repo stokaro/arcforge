@@ -1077,12 +1077,24 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Ok((None, 0))
     }
 
+    /// Whether the damage can have changed the data of listed entries without
+    /// a check of their own, as a wrong checksum of the stream around a TAR
+    /// does: which of them are wrong is not known.
+    fn contents_in_doubt(&self) -> bool {
+        false
+    }
+
     /// What an extraction says about [`Self::damage`], because the list can
     /// lack entries that the archive has: where it is damaged and why.
     fn extraction_damage(&self) -> Option<String> {
         self.damage().map(|damage| {
             let damage = damage.trim_end_matches('.');
-            format!("The archive is damaged: {damage}.")
+            let doubt = if self.contents_in_doubt() {
+                " The contents of extracted files can be wrong."
+            } else {
+                ""
+            };
+            format!("The archive is damaged: {damage}.{doubt}")
         })
     }
 

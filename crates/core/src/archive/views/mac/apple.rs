@@ -77,7 +77,7 @@ pub(super) fn read(ix: &mut Index<'_>, whole: Span, double: bool) -> Result<MacF
             }
             (1, _) => file.data = Some(Fork::stored(whole, at, length, label)),
             (2, _) => file.resource = Some(Fork::stored(whole, at, length, label)),
-            (_, Err(_)) => ix.warnings.push(format!(
+            (_, Err(_)) => ix.damaged(format!(
                 "The {label} is cut off. The file ends before it does."
             )),
             (3, Ok(span)) if length <= MAX_NAME => {
@@ -113,7 +113,7 @@ pub(super) fn read(ix: &mut Index<'_>, whole: Span, double: bool) -> Result<MacF
                     Ok(attributes) => file.attributes = attributes,
                     Err(ArchiveError::InvalidArchive(_)) => {
                         intact = false;
-                        ix.warnings.push(
+                        ix.damaged(
                             "The extended attributes are damaged. ArcForge leaves them out.".into(),
                         );
                     }

@@ -157,10 +157,15 @@ pub(super) fn read(
             }
             _ => {}
         }
-        if let Some(problem) = &problem {
+        if let Some(problem) = problem {
+            // The value is used all the same, so it can be wrong.
+            layout.ix.doubt = true;
             match (level, attachments.last_mut()) {
-                (2, Some(attachment)) => attachment.problems.push(problem.clone()),
-                _ => layout.ix.warnings.push(problem.clone()),
+                (2, Some(attachment)) => {
+                    layout.ix.damage.get_or_insert_with(|| problem.clone());
+                    attachment.problems.push(problem);
+                }
+                _ => layout.ix.damaged(problem),
             }
         }
         match (level, attribute) {
@@ -204,7 +209,7 @@ pub(super) fn read(
                             }
                         }
                     }
-                    Err(ArchiveError::InvalidArchive(reason)) => layout.ix.warnings.push(format!(
+                    Err(ArchiveError::InvalidArchive(reason)) => layout.ix.damaged(format!(
                         "The message properties at byte {at} are damaged: {reason}"
                     )),
                     Err(error) => return Err(error),
@@ -272,7 +277,7 @@ pub(super) fn read(
         if count <= 1 {
             return Err(bad(&reason));
         }
-        layout.ix.warnings.push(reason);
+        layout.ix.damaged(reason);
     }
     if let Some((span, at)) = body {
         let path = layout.unique(folder, "Message.txt");
@@ -304,7 +309,7 @@ pub(super) fn read(
                     ],
                 )?;
             }
-            Err(ArchiveError::InvalidArchive(reason)) => layout.ix.warnings.push(format!(
+            Err(ArchiveError::InvalidArchive(reason)) => layout.ix.damaged(format!(
                 "The RTF message at byte {at} could not be decoded: {reason}"
             )),
             Err(error) => return Err(error),

@@ -29,6 +29,7 @@ pub(super) enum Presentation {
 pub(super) fn heading(report: &ExtractionReport) -> &'static str {
     match report.status {
         ExtractionStatus::Completed if report.unread() > 0 => "Some files were not extracted",
+        ExtractionStatus::Completed if report.contents_in_doubt => "Some files may be damaged",
         ExtractionStatus::Completed if !report.is_whole() => "Some files may be missing",
         ExtractionStatus::Completed => "Extraction complete",
         ExtractionStatus::Cancelled => "Extraction canceled",

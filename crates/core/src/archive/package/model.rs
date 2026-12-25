@@ -304,6 +304,9 @@ pub(super) struct Contents {
     /// What is damaged, or missing from a cut file. The entries listed are
     /// read as they are.
     pub damage: Option<String>,
+    /// Whether the damage can be in the data of any file: see
+    /// `ArchiveSession::contents_in_doubt`.
+    pub doubt: bool,
     /// Data in the file that is no part of what is listed.
     pub unlisted: Option<String>,
 }

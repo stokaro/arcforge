@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use super::super::backends::require_stream;
 use super::super::source::{PartFile, ReadMeter, read_file_at};
-use super::super::stream::{DecodeBudget, Decoded, StreamFailure, StreamFormat, decode};
+use super::super::stream::{DecodeBudget, Decoded, StreamFailure, StreamFormat, decode_with};
 use super::super::tar::input::{PipeInput, ReadBudget, TarInput};
 use super::super::{ArchiveError, CancellationToken};
 use super::digest::{Hasher, Recorded};
@@ -474,7 +474,7 @@ impl DecodedInput {
         let decoded = self.pipe.finish()?;
         let mut digests = Vec::new();
         // A terminal failure must never turn into a second read of the input.
-        if !matches!(decoded, Ok(_) | Err(StreamFailure::TrailingData { .. })) {
+        if decoded.is_err() {
             return Ok(Finished { decoded, digests });
         }
         if let Some(check) = &self.stored {
@@ -725,7 +725,9 @@ fn spawn_layer(
             None => out,
         };
         match layer {
-            Some(Layer::Stream(format)) => decode(format, input, sink, limits, &mut |_| {}),
+            Some(Layer::Stream(format)) => {
+                decode_with(format, input, sink, limits, None, None, &mut |_| {})
+            }
             Some(Layer::Apple(_)) => apple
                 .expect("Apple layer above")
                 .chunks(input, sink, limits),
@@ -756,7 +758,7 @@ pub(super) fn setup_lzma(
         });
     }
     let mut joined = header.as_slice().chain(input);
-    let mut result = decode(
+    let mut result = decode_with(
         StreamFormat::LzmaAlone,
         &mut joined,
         sink,
@@ -764,6 +766,8 @@ pub(super) fn setup_lzma(
             max_input: budget.max_input.saturating_add(8),
             ..*budget
         },
+        None,
+        None,
         &mut |_| {},
     )?;
     result.input_bytes = result
@@ -791,6 +795,7 @@ fn copy(
                 members: 1,
                 checked: false,
                 skipped: 0,
+                trailing: None,
             });
         }
         bytes += count as u64;

@@ -70,9 +70,12 @@ kept or left out. Dates and comments are shown and not written.
   names the fork and the reason. The other fork can still be extracted.
 - An archive that is cut off lists the files up to there and has a warning. A
   file that is cut off keeps its place in the list, and the fork that is
-  complete stays readable.
+  complete stays readable. Test reports the archive as damaged, and an extraction
+  says that [files may be missing](zip-browser.md#damaged-files). The same holds
+  for the damaged headers and links below.
 - StuffIt 1.5 to 4.5: after a damaged header it is not known where the next
-  item starts. The items before it are listed, with a warning.
+  item starts. The items before it are listed, with a warning. A header of zeros
+  with more data behind it is damaged too, and not the end of the archive.
 - StuffIt 5: entries lead to each other by their place in the file. A link that
   leads back, to no entry, or into another entry ends the list of that folder
   with a warning. An entry whose header does not match its checksum is listed

@@ -81,7 +81,9 @@ its decoded bytes.
 The line break before a boundary belongs to the boundary (RFC 2046). A
 multipart that the file ends before it closes keeps the parts that are
 there, and its last line break is taken as the missing boundary's, as
-Python's parser takes it; the file gets a warning. A multipart without a
+Python's parser takes it; the file gets a warning, Test reports it as damaged,
+and an extraction says that [files may be missing](zip-browser.md#damaged-files).
+A multipart without a
 boundary parameter is one part with a warning. Multiparts and attached
 messages nest up to 32 levels; a deeper one is one part with a warning.
 A header line that is not a field ends the header, as mail readers take it.
@@ -153,7 +155,7 @@ Outlook and Exchange put a message's attachments and properties in a
 checks each one's length and checksum on open. A wrong checksum is a
 warning on the attachment, or on the file for a message attribute. A file
 that ends inside an attribute lists the attachments before it with a
-warning; one that ends inside its first attribute does not open.
+warning, and Test reports it as damaged; one that ends inside its first attribute does not open.
 
 Each attachment's name is its `PR_ATTACH_LONG_FILENAME`, else
 `attAttachTitle`, `PR_ATTACH_FILENAME` or `PR_DISPLAY_NAME`, decoded from

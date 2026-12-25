@@ -241,7 +241,7 @@ pub(super) fn list(
             .get(..MAC_HEADER as usize)
             .is_some_and(|header| matches(header, 98))
     {
-        listing.note("The header of the archive does not match its checksum.".into());
+        listing.incomplete("The header of the archive does not match its checksum.".into());
     }
     let count = be16(header, 92);
     if count == 0 {

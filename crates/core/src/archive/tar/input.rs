@@ -2,7 +2,7 @@
 //! decoded bytes of a compressed TAR, produced by the stream decoder on its
 //! own thread and read forward only.
 //!
-//! The compressed side reuses [`stream::decode`](crate::archive::stream::decode)
+//! The compressed side reuses [`stream::decode_with`](crate::archive::stream::decode_with)
 //! unchanged: the decoder writes into a channel, so the codec, its member
 //! handling and its checks (gzip CRC-32 and ISIZE, XZ checks and index,
 //! lzip trailers, Zstandard checksums) are the ones a single-file stream
@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use super::super::source::ReadMeter;
 use super::super::stream::{
-    DecodeBudget, Decoded, Point, Points, StreamFailure, StreamFormat, decode, decode_part,
+    DecodeBudget, Decoded, Point, Points, StreamFailure, StreamFormat, decode_part, decode_with,
 };
 use super::super::{ArchiveError, CancellationToken, DecoderMemory};
 
@@ -508,7 +508,7 @@ impl PipeInput {
         meter: Option<&ReadMeter>,
     ) -> Result<Self, ArchiveError> {
         Self::spawn_decoder(file, budget, meter, move |input, sink, budget| {
-            decode(format, input, sink, budget, &mut |_| {})
+            decode_with(format, input, sink, budget, None, None, &mut |_| {})
         })
     }
 

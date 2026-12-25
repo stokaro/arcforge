@@ -33,8 +33,8 @@ use std::sync::atomic::AtomicU64;
 use rars::extract_engine::{VolumeSet as RarsVolumeSet, walk_selected_volumes};
 use rars::volume_order::VolumeOrder;
 use rars::{
-    Archive, ArchiveFamily, ArchiveMember, ArchiveReadOptions, ArchiveReader, ErrorKind,
-    ExtractedLink, VolumeMemberPlace, VolumeMembers,
+    Archive, ArchiveFamily, ArchiveMember, ArchiveReadOptions, ExtractedLink, VolumeMemberPlace,
+    VolumeMembers,
 };
 
 use super::super::source::{
@@ -43,7 +43,7 @@ use super::super::source::{
 use super::super::{
     ArchiveError, ArchiveLimits, CancellationToken, OpenPhase, OpenProgress, OpenProgressSink,
 };
-use super::HeaderProgress;
+use super::{HeaderProgress, padding};
 
 /// Volumes Info names one by one before it says how many more there are.
 const VOLUMES_LISTED: usize = 12;
@@ -165,8 +165,7 @@ fn naming_label(archive: &Archive) -> &'static str {
 
 // ----------------------------------------------------------------- parse
 
-/// Parse the archive in `file` from `start`: without the password first,
-/// and with it only when the headers are encrypted, as a single archive is.
+/// Parse the archive in `file` from `start`, as a single archive is.
 fn parse_volume(
     file: &Arc<PartFile>,
     start: u64,
@@ -178,14 +177,7 @@ fn parse_volume(
         position: 0,
         progress: progress.clone(),
     };
-    let mut plain = options;
-    plain.password = None;
-    let result = match ArchiveReader::read_reader_with_options(reader(), plain) {
-        Err(error) if error.kind() == ErrorKind::PasswordRequired && options.password.is_some() => {
-            ArchiveReader::read_reader_with_options(reader(), options)
-        }
-        result => result,
-    };
+    let result = padding::parse(reader, options);
     // rars keeps the reader for later reads of the volume's data.
     progress.stop();
     result

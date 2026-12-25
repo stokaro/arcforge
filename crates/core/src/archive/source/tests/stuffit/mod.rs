@@ -5,6 +5,7 @@
 mod pack;
 
 use super::*;
+use crate::archive::members::test_support::misses_the_rest;
 use crate::archive::{EntryKind, apple_double};
 use pack::{Fork, Item, classic, crc, file, five, five_for, folder, reseal_record, seal};
 use sha2::{Digest, Sha256};
@@ -595,6 +596,24 @@ fn a_dangerous_name_stays_in_its_folder() {
 }
 
 #[test]
+fn zeros_in_place_of_a_header_do_not_end_a_classic_archive() {
+    let folder_ = Folder::new();
+    let one = |name| file(name, Fork::stored(b"fork"), Fork::default());
+    let mut archive = classic(&[one("first"), one("second"), one("third")]);
+    let second = archive.windows(6).position(|w| w == b"second").unwrap() - 3;
+    archive[second..second + 112].fill(0);
+    let doc = opened(&folder_, &archive);
+    assert_eq!(paths(&doc), ["first", "._first"]);
+    assert!(doc.warnings[0].contains("is empty"), "{:?}", doc.warnings);
+    misses_the_rest(&doc, 0);
+    // With zeros up to its end it holds nothing more.
+    archive[second..].fill(0);
+    let doc = opened(&folder_, &archive);
+    assert_eq!(paths(&doc), ["first", "._first"]);
+    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+}
+
+#[test]
 fn an_archive_that_is_cut_off_lists_what_is_left() {
     let folder_ = Folder::new();
     let items = [
@@ -624,6 +643,7 @@ fn an_archive_that_is_cut_off_lists_what_is_left() {
         );
         assert!(doc.warnings[0].contains("cut off"), "{:?}", doc.warnings);
         assert_eq!(read_entry(&doc, 0).unwrap(), b"first");
+        misses_the_rest(&doc, 0);
         assert_eq!(resource_fork(&doc, "folder/._second"), [b'r'; 1000]);
         let error = failure(&doc, "folder/second");
         assert!(error.contains("data fork is cut off"), "{error}");

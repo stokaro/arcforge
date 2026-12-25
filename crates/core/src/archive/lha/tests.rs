@@ -304,6 +304,47 @@ fn a_damaged_header_ends_the_list_there() {
     }
 }
 
+/// A zero byte ends an archive. Files after it are not listed, but they are
+/// there (#1071).
+#[test]
+fn files_after_a_zero_byte_are_missed() {
+    use crate::archive::members::test_support::misses_the_rest;
+    let folder = Folder::new();
+    let good = |name: &[u8], size: usize| named(b"-lh0-", name, &[], &vec![b'x'; size]);
+    let first = [good(b"a.txt", 9), good(b"b.txt", 20)].concat();
+    let rest = [good(b"c.txt", 9), good(b"d.txt", 9)].concat();
+    let at = first.len();
+    let between = [&first[..], &[0], &rest, &[0]].concat();
+    let mut size = [&first[..], &rest, &[0]].concat();
+    size[at] = 0;
+    // The next file is further away than the search goes.
+    let mut large = [first.clone(), good(b"c.bin", 2 << 20), rest.clone()].concat();
+    large[at] = 0;
+    let next = at + good(b"c.bin", 2 << 20).len();
+    for (bytes, found) in [
+        (between, at + 1),
+        (size, at + good(b"c.txt", 9).len()),
+        (large, next),
+    ] {
+        let snapshot = open_bytes(&folder, &bytes).unwrap();
+        assert_eq!(snapshot.entries.len(), 2);
+        let expected = format!(
+            "The archive is damaged: the header at byte {at} has a size of zero, which ends an \
+             archive, but more files follow from byte {found} on, and they are not listed."
+        );
+        assert_eq!(snapshot.warnings, [expected]);
+        misses_the_rest(&snapshot, 0);
+    }
+    // Nothing that looks like a file, and a file with a wrong checksum.
+    let mut wrong = rest[..rest.len() / 2].to_vec();
+    wrong[1] ^= 1;
+    for tail in [&b"\0text -lh5- and more text to read"[..], &wrong] {
+        let bytes = [&first[..], &[0], tail].concat();
+        let snapshot = open_bytes(&folder, &bytes).unwrap();
+        assert!(snapshot.warnings.is_empty(), "{:?}", snapshot.warnings);
+    }
+}
+
 /// Entries whose header cannot be true, between two good files.
 #[test]
 fn an_entry_with_a_header_that_contradicts_itself_is_damaged_alone() {

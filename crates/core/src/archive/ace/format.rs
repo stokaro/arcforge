@@ -314,7 +314,7 @@ pub(super) enum Next {
     Header(Kind, u64),
     /// The archive ends here. Its format has no mark for that.
     End,
-    /// Zeros, which are no header.
+    /// Zeros, which are no header, or nothing but padding.
     Filler,
     /// No header that can be read is here, and why, after "the header at
     /// byte N".
@@ -337,6 +337,13 @@ impl<'a> Headers<'a> {
     }
 
     pub fn read(&mut self, at: u64) -> Result<Next, ArchiveError> {
+        Ok(match self.read_header(at)? {
+            Next::Damaged(_) if self.held.reader.ends_in_padding(at)? => Next::Filler,
+            next => next,
+        })
+    }
+
+    fn read_header(&mut self, at: u64) -> Result<Next, ArchiveError> {
         self.held.reader.check()?;
         if at >= self.held.reader.len() {
             return Ok(Next::End);

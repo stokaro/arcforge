@@ -2017,6 +2017,10 @@ fn extraction_report_output(
             integrity::UNVERIFIED
         };
         let mut ending = match unread {
+            0 if report.contents_in_doubt => {
+                "Extraction finished, but the archive is damaged, so the contents of the extracted files can be wrong."
+                    .to_owned()
+            }
             0 if report.archive_damage.is_some() => {
                 "Extraction finished, but the archive is damaged, so entries may be missing."
                     .to_owned()
@@ -2028,7 +2032,11 @@ fn extraction_report_output(
             1 => "Extraction finished without 1 entry that ArcForge cannot read.".to_owned(),
             _ => format!("Extraction finished without {unread} entries that ArcForge cannot read."),
         };
-        if unread > 0 && report.archive_damage.is_some() {
+        if unread > 0 && report.contents_in_doubt {
+            ending.push_str(
+                " The archive is damaged, so the contents of the extracted files can be wrong.",
+            );
+        } else if unread > 0 && report.archive_damage.is_some() {
             ending.push_str(" The archive is damaged, so more entries may be missing.");
         }
         return if json {
@@ -3510,6 +3518,7 @@ mod tests {
                 skipped: Vec::new(),
                 damage: None,
                 archive_damage: None,
+                contents_in_doubt: false,
                 bytes_written: 23,
                 crc32_verified: false,
                 incomplete: Some(IncompleteExtractionEntry {
@@ -3564,6 +3573,7 @@ mod tests {
             skipped: Vec::new(),
             damage: None,
             archive_damage: None,
+            contents_in_doubt: false,
             bytes_written: 11,
             crc32_verified: false,
             incomplete: Some(IncompleteExtractionEntry {
@@ -3612,6 +3622,7 @@ mod tests {
             skipped: Vec::new(),
             damage: None,
             archive_damage: None,
+            contents_in_doubt: false,
             bytes_written: 4,
             crc32_verified: true,
             incomplete: None,

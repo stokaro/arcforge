@@ -146,16 +146,21 @@ pub(super) fn open(
         let left = limits.max_metadata_bytes - header_bytes;
         let next = read_header(&mut reader, &mut hash, offset, left)?;
         let (header, data, codec) = match next {
-            Next::End => break,
+            Next::End => {
+                damage = more_files(&mut reader, offset)?.map(|at| {
+                    format!("the header at byte {offset} has a size of zero, which ends an archive, but more files follow from byte {at} on, and they are not listed")
+                });
+                break;
+            }
             Next::Member { header, data } => match Codec::new(&header.compression) {
                 Some(codec) => (header, data, codec),
                 None => {
-                    damage = Some(damaged_header(offset, "names no method"));
+                    damage = damaged_header(&mut reader, offset, "names no method")?;
                     break;
                 }
             },
             Next::Damaged(problem) => {
-                damage = Some(damaged_header(offset, problem));
+                damage = damaged_header(&mut reader, offset, problem)?;
                 break;
             }
         };
@@ -287,8 +292,65 @@ pub(super) fn open(
     })
 }
 
-fn damaged_header(at: u64, problem: &str) -> String {
-    format!("the header at byte {at} {problem}, and nothing from there on is listed")
+/// Where the next whole header is, when a zero byte at `at` ends the archive
+/// before all of its files: one that stands between two files, or in place of
+/// the size of a header. Only the bytes right behind it are searched, and
+/// those behind the data of the file that the header at `at` is for.
+fn more_files(reader: &mut BudgetReader, at: u64) -> Result<Option<u64>, ArchiveError> {
+    const SEARCHED: u64 = 1024 * 1024;
+    const TRIED: usize = 256;
+    const HEAD: usize = 22;
+    let mut places = vec![at + 1];
+    let mut window = Vec::new();
+    reader.seek(SeekFrom::Start(at))?;
+    (&mut *reader).take(HEAD as u64).read_to_end(&mut window)?;
+    if let [_, _, a, b, c, d, e, size @ ..] = &window[..]
+        && let Some(size) = size.first_chunk()
+        && Codec::new(&[*a, *b, *c, *d, *e]).is_some()
+    {
+        places.push(at + HEAD as u64 + u64::from(u32::from_le_bytes(*size)));
+    }
+    let mut tried = 0;
+    for from in places {
+        reader.check()?;
+        reader.seek(SeekFrom::Start(from))?;
+        window.clear();
+        (&mut *reader)
+            .take(SEARCHED + HEAD as u64)
+            .read_to_end(&mut window)?;
+        for (index, head) in window.windows(HEAD).enumerate() {
+            let method = [head[2], head[3], head[4], head[5], head[6]];
+            if head[0] == 0 || Codec::new(&method).is_none() {
+                continue;
+            }
+            tried += 1;
+            if tried > TRIED {
+                return Ok(None);
+            }
+            let start = from + index as u64;
+            match read_header(reader, &mut Sha256::new(), start, 64 * 1024) {
+                Ok(Next::Member { .. }) => return Ok(Some(start)),
+                Ok(_) | Err(ArchiveError::LimitExceeded(_)) => {}
+                Err(error) => return Err(error),
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// What is wrong with the header at `at`, or none when it is padding: some
+/// programs write no end, and padding then comes right after the last file.
+fn damaged_header(
+    reader: &mut BudgetReader,
+    at: u64,
+    problem: &str,
+) -> Result<Option<String>, ArchiveError> {
+    if reader.ends_in_padding(at)? {
+        return Ok(None);
+    }
+    Ok(Some(format!(
+        "the header at byte {at} {problem}, and nothing from there on is listed"
+    )))
 }
 
 fn shown_method(member: &Member) -> String {

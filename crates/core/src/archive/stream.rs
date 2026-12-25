@@ -19,9 +19,10 @@
 //! caller's [`DecoderMemory`](super::DecoderMemory) before anything is
 //! allocated for it ([`StreamFailure::Memory`]). Every family decodes
 //! every concatenated member or frame up to the end of the file and checks
-//! what the format records. Bytes after the last member are
-//! [`StreamFailure::TrailingData`]; only XZ stream padding, which the format
-//! defines, is accepted. Each failure is a [`StreamFailure`] variant, so a
+//! what the format records. For [`decode`], bytes after the last member are
+//! [`StreamFailure::TrailingData`], except XZ stream padding, which the
+//! format defines. A file opened as an archive can have padding or other data
+//! there. Each failure is a [`StreamFailure`] variant, so a
 //! damaged input has one deterministic result.
 
 use std::io::Read;
@@ -42,8 +43,8 @@ mod tests;
 
 pub use decode::{DecodeBudget, Decoded, StreamFacts, decode, read_facts};
 pub(super) use decode::{
-    GzipFields, Point, Points, StreamHeader, XzWindows, declared_memory, decode_part,
-    read_facts_with_xz_windows,
+    GzipFields, Point, Points, StreamHeader, XzWindows, declared_memory, decode_part, decode_with,
+    is_padding, read_facts_with_xz_windows,
 };
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 pub(super) use decode::{lzma_lc_lp, lzma_memory};
@@ -421,6 +422,12 @@ impl StreamFailure {
         Self::Damaged {
             detail: detail.into(),
         }
+    }
+
+    /// Whether bytes that were decoded before this can be wrong. A stream that
+    /// is only cut off gives the right ones up to there.
+    pub(super) fn leaves_doubt(&self) -> bool {
+        matches!(self, Self::CheckMismatch { .. } | Self::Damaged { .. })
     }
 
     pub(super) fn limit(limit: impl Into<String>) -> Self {

@@ -200,7 +200,8 @@ whole message, so a test cannot say that nothing is missing.
   with the reason. The others can be read. `afc extract` then ends with exit
   code 11.
 - A damaged detail of a message, such as its subject, its sender or its time, is
-  named in a warning on the message. The rest of the message can be read.
+  named in a warning on the message. The rest of the message can be read. Test
+  reports the store as damaged, and `afc extract` ends with exit code 11.
 - A folder in itself, a message attached to itself and an index that leads back
   to itself are named and end there. A list that has one block twice, or more
   records than its bytes have room for, is refused.

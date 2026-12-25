@@ -174,6 +174,9 @@ pub struct Decoded {
     pub checked: bool,
     /// Zstandard skippable frames, whose data is not part of the payload.
     pub skipped: u64,
+    /// Where data that is no part of the stream follows it, except padding.
+    /// [`decode`] fails with [`StreamFailure::TrailingData`] for both.
+    pub trailing: Option<u64>,
 }
 
 /// What a stream's headers and trailers say without decoding it.
@@ -297,6 +300,25 @@ struct Input<'a> {
     stop: Option<StreamFailure>,
     /// Zstandard skippable frames passed over.
     skipped: u64,
+    /// Where other data follows the stream.
+    after: Option<After>,
+}
+
+/// What follows a complete stream.
+#[derive(Clone, Copy)]
+struct After {
+    start: u64,
+    /// It is only what fills up a block: see [`pass_end`].
+    padding: bool,
+}
+
+impl After {
+    fn data(start: u64) -> Self {
+        Self {
+            start,
+            padding: false,
+        }
+    }
 }
 
 impl<'a> Input<'a> {
@@ -311,6 +333,7 @@ impl<'a> Input<'a> {
             budget,
             stop: None,
             skipped: 0,
+            after: None,
         }
     }
 
@@ -650,13 +673,29 @@ pub fn decode(
     budget: &DecodeBudget<'_>,
     progress: &mut dyn FnMut(u64),
 ) -> Result<Decoded, StreamFailure> {
-    decode_with(format, input, sink, budget, None, None, progress)
+    let mut input = Input::new(input, *budget);
+    let mut output = Output {
+        sink,
+        written: 0,
+        budget: *budget,
+        progress,
+        points: None,
+    };
+    let decoded = decode_from(format, &mut input, &mut output, (None, None), None)?;
+    match input.after {
+        None => Ok(decoded),
+        Some(after) => Err(StreamFailure::TrailingData {
+            offset: Some(after.start),
+        }),
+    }
 }
 
-/// [`decode`] with an additional dictionary bound from a member or block
-/// walk, and the Zstandard dictionary the user chose for the stream. A bad
-/// size can only shrink the decoder's window. The decoder still validates
-/// the format's checks, member trailers, and index records.
+/// [`decode`] of a file of its own, which can have padding or other data
+/// behind the stream: see [`Decoded::trailing`]. `dictionary_window` is a
+/// bound from a walk over the members or blocks, and `zstd_dictionary` the
+/// one that the user chose. A bad bound can only shrink the decoder's window.
+/// The decoder still validates the format's checks, member trailers, and
+/// index records.
 pub(in crate::archive) fn decode_with(
     format: StreamFormat,
     input: &mut dyn Read,
@@ -737,21 +776,47 @@ fn decode_from(
         members,
         checked,
         skipped: input.skipped,
+        trailing: (input.after)
+            .filter(|after| !after.padding)
+            .map(|after| after.start),
     })
 }
 
-/// What follows a complete member: the end, another member, or trailing data.
+/// Whether another member follows a complete one. The input is at its end
+/// when none does: see [`pass_end`].
 fn next_member(input: &mut Input<'_>, signature: &[u8]) -> Result<bool, StreamFailure> {
-    let offset = input.position;
     let head = input.peek(signature.len())?;
-    if head.is_empty() {
-        Ok(false)
-    } else if head == signature {
-        Ok(true)
-    } else {
-        Err(StreamFailure::TrailingData {
-            offset: Some(offset),
-        })
+    if head == signature {
+        return Ok(true);
+    }
+    if !head.is_empty() && signature.starts_with(head) {
+        return Err(StreamFailure::Truncated);
+    }
+    pass_end(input)?;
+    Ok(false)
+}
+
+/// Whether `byte` fills up the end of a file: a zero byte, or the Ctrl-Z that
+/// ended a file on CP/M and DOS.
+pub(in crate::archive) fn is_padding(byte: u8) -> bool {
+    matches!(byte, 0 | 0x1a)
+}
+
+/// Note what follows the last member. Zero bytes and Ctrl-Z characters fill
+/// the last block of a disk, a tape or an old transfer, and mean nothing.
+fn pass_end(input: &mut Input<'_>) -> Result<(), StreamFailure> {
+    let start = input.position;
+    loop {
+        let bytes = input.available()?;
+        let run = bytes.iter().take_while(|&&byte| is_padding(byte)).count();
+        let (padding, ended) = (run == bytes.len(), bytes.is_empty());
+        input.consume(run);
+        if !padding || ended {
+            if input.position > start || !ended {
+                input.after = Some(After { start, padding });
+            }
+            return Ok(());
+        }
     }
 }
 
@@ -952,11 +1017,7 @@ fn zlib(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(u64, bool), S
         });
     }
     // zlib defines no concatenation: anything after the check is extra.
-    if !input.at_end()? {
-        return Err(StreamFailure::TrailingData {
-            offset: Some(input.position),
-        });
-    }
+    pass_end(input)?;
     Ok((1, true))
 }
 

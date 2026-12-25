@@ -146,6 +146,10 @@ trait Kind: fmt::Debug + Send + Sync + Sized + 'static {
     /// What is in the installer besides the files, as a clause. It is never
     /// nothing, because no list has the program or the script.
     fn unlisted(&self) -> String;
+    /// What is wrong with the installer besides its files, as a clause.
+    fn damage(&self) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Debug)]
@@ -291,6 +295,10 @@ impl<K: Kind> MemberFormat for Setup<K> {
 
     fn unlisted(&self) -> Option<String> {
         Some(self.kind.unlisted())
+    }
+
+    fn damage(&self) -> Option<String> {
+        self.kind.damage()
     }
 }
 

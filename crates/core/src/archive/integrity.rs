@@ -127,6 +127,10 @@ pub struct TestReport {
     /// signatures are not.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub checks: Vec<String>,
+    /// What the test found that is no damage, as sentences: data behind a
+    /// compressed stream.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
     pub entries: Vec<TestedEntry>,
 }
 
@@ -332,6 +336,7 @@ pub fn test_archive(
         stopped,
         archive_damage,
         checks: snapshot.session.checks(),
+        warnings: snapshot.session.found_while_reading(),
         entries,
     })
 }

@@ -7,9 +7,9 @@ use std::io::{self, BufRead as _, Read as _};
 
 use super::super::lzw;
 use super::{
-    CHUNK, DecodeBudget, Input, LZIP_SIGNATURE, LZMA_STATE, Output, Place, StreamFailure,
+    After, CHUNK, DecodeBudget, Input, LZIP_SIGNATURE, LZMA_STATE, Output, Place, StreamFailure,
     StreamFormat, XZ_MAGIC, ZSTD_MAGIC, ZstdDictionary, ZstdFrame, copy_member, grown_window,
-    lzip_dictionary, lzip_memory, lzma_header, lzma_lc_lp, next_member, xz_check,
+    lzip_dictionary, lzip_memory, lzma_header, lzma_lc_lp, next_member, pass_end, xz_check,
 };
 
 /// Decode one of these formats, as [`super::decode`] does.
@@ -93,6 +93,8 @@ fn raw_lzma2(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(u64, boo
     end_raw(input)
 }
 
+/// Nothing in the file names a raw format, so any byte behind the data says
+/// that the choice of the format was wrong.
 fn end_raw(input: &mut Input<'_>) -> Result<(u64, bool), StreamFailure> {
     if !input.at_end()? {
         return Err(StreamFailure::TrailingData {
@@ -120,15 +122,15 @@ fn bzip2(
     loop {
         let head = input.peek(4)?;
         if StreamFormat::from_signature(head) != Some(StreamFormat::Bzip2) {
+            if members > 0 && head.len() == 4 {
+                input.after = Some(After::data(input.position));
+                return Ok((members, true));
+            }
             return Err(
-                if members == 0 && head.len() < 4 && b"BZh".starts_with(head) {
+                if b"BZh".starts_with(&head[..head.len().min(3)]) && head.len() < 4 {
                     StreamFailure::Truncated
-                } else if members == 0 {
-                    StreamFailure::damaged("the file does not start with a bzip2 signature")
                 } else {
-                    StreamFailure::TrailingData {
-                        offset: Some(input.position),
-                    }
+                    StreamFailure::damaged("the file does not start with a bzip2 signature")
                 },
             );
         }
@@ -280,9 +282,8 @@ fn xz(
             return Ok((streams, checked));
         }
         if !zeros.is_multiple_of(4) {
-            return Err(StreamFailure::TrailingData {
-                offset: Some(padding),
-            });
+            input.after = Some(After::data(padding));
+            return Ok((streams, checked));
         }
         if next == XZ_MAGIC {
             continue;
@@ -290,9 +291,8 @@ fn xz(
         if next.len() < XZ_MAGIC.len() && XZ_MAGIC.starts_with(next) {
             return Err(StreamFailure::Truncated);
         }
-        return Err(StreamFailure::TrailingData {
-            offset: Some(input.position),
-        });
+        input.after = Some(After::data(input.position));
+        return Ok((streams, checked));
     }
 }
 
@@ -341,11 +341,7 @@ fn lzma_alone(
             check: "LZMA declared size",
         });
     }
-    if !input.at_end()? {
-        return Err(StreamFailure::TrailingData {
-            offset: Some(input.position),
-        });
-    }
+    pass_end(input)?;
     Ok((1, false))
 }
 
@@ -379,10 +375,12 @@ fn lzip(
                     },
                 );
             }
+            // A member starts here and its header is cut off, or its other
+            // fields say that it is none.
+            None if header.len() < 6 => return Err(StreamFailure::Truncated),
             None => {
-                return Err(StreamFailure::TrailingData {
-                    offset: Some(start),
-                });
+                input.after = Some(After::data(start));
+                return Ok((members, true));
             }
         };
         output.point(start, || Place::Member);
@@ -606,10 +604,12 @@ fn zstd(
                     StreamFailure::damaged("the file does not start with a Zstandard frame")
                 });
             }
+            _ if (1..4).contains(&head.len()) && ZSTD_MAGIC.to_le_bytes().starts_with(&head) => {
+                return Err(StreamFailure::Truncated);
+            }
             _ => {
-                return Err(StreamFailure::TrailingData {
-                    offset: Some(offset),
-                });
+                pass_end(input)?;
+                return Ok((frames, checked && frames > 0));
             }
         }
         first = false;
@@ -704,13 +704,8 @@ fn brotli(input: &mut Input<'_>, output: &mut Output<'_>) -> Result<(u64, bool),
         output.write(&buffer[..output_offset])?;
         match result {
             BrotliResult::ResultSuccess => {
-                return if input.at_end()? {
-                    Ok((1, false))
-                } else {
-                    Err(StreamFailure::TrailingData {
-                        offset: Some(input.position),
-                    })
-                };
+                pass_end(input)?;
+                return Ok((1, false));
             }
             BrotliResult::NeedsMoreOutput => {}
             BrotliResult::NeedsMoreInput if ended => return Err(StreamFailure::Truncated),

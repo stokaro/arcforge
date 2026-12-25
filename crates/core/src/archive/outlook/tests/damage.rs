@@ -5,6 +5,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use super::*;
+use crate::archive::members::test_support::misses_the_rest;
 use crate::archive::outlook::charset::{Page, Text};
 use crate::archive::outlook::properties::Properties;
 use crate::archive::outlook::store::{
@@ -534,7 +535,10 @@ fn a_damaged_detail_of_a_message_is_named_on_its_entry() {
             matches!(&shown[..], [one] if one.starts_with(&expected) && one.contains("no item")),
             "{shown:?}"
         );
-        assert_eq!(text(&snapshot, &format!("{name}/Message.txt")), "Text.\r\n");
+        let message = format!("{name}/Message.txt");
+        assert_eq!(text(&snapshot, &message), "Text.\r\n");
+        // The files are whole, but one of them lacks a line.
+        misses_the_rest(&snapshot, entry(&snapshot, &message).id);
     }
 }
 

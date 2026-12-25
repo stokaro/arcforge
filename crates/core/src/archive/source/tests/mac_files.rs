@@ -4,6 +4,7 @@
 //! built here for damage, archives inside and sizes.
 use super::*;
 use crate::archive::apple_double;
+use crate::archive::members::test_support::misses_the_rest;
 use sha2::{Digest, Sha256};
 
 fn fixture(name: &str) -> PathBuf {
@@ -295,6 +296,19 @@ fn a_damaged_or_short_fork_is_an_error_that_names_it() {
     let doc = open(&folder.write("cut.bin", &whole[..500]), &budget(), None).unwrap();
     let error = failure(&doc, 0);
     assert!(error.contains("data fork is cut off"), "{error}");
+
+    // Both forks are whole, and the comment after them is not there.
+    let mut noted = whole.clone();
+    noted[99..101].copy_from_slice(&5_u16.to_be_bytes());
+    let sum = crc(&noted[..124]);
+    noted[124..126].copy_from_slice(&sum);
+    let doc = open(&folder.write("noted.bin", &noted), &budget(), None).unwrap();
+    assert!(
+        doc.warnings[0].contains("before its Finder comment"),
+        "{:?}",
+        doc.warnings
+    );
+    misses_the_rest(&doc, 0);
 
     let single = records(SINGLE, 0x0002_0000, &[(1, &data), (2, &resource)]);
     let doc = open(&folder.write("cut", &single[..1500]), &budget(), None).unwrap();

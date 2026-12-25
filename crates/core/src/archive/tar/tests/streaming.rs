@@ -1044,6 +1044,67 @@ fn a_tar_without_its_empty_blocks_is_whole_in_both_extractions() {
     }
 }
 
+/// Less than a block of padding is where a header would be. GNU tar takes it
+/// for the end too (#1071).
+#[test]
+fn padding_that_is_shorter_than_a_block_ends_a_tar() {
+    let mut raw = Raw::default();
+    raw.file(Magic::Ustar, "one.txt", b"one\n");
+    let members = raw.bytes;
+    let folder = Folder::new();
+    for (padding, whole) in [
+        (vec![0; 100], true),
+        (vec![0x1a; 511], true),
+        ([vec![0; 100], vec![b'x']].concat(), false),
+    ] {
+        let tar = [&members[..], &padding].concat();
+        for (name, bytes) in [("end.tar", tar.clone()), ("end.tar.gz", gzip(&tar))] {
+            let path = folder.write(name, &bytes);
+            let options = ExtractionOptions::default();
+            let planned = indexed(&path, &folder.path("planned"), &options).unwrap();
+            let read_once = streamed(&path, &folder.path("streamed"), &options).unwrap();
+            for report in [&planned, &read_once.report] {
+                assert_eq!((report.files_written, report.is_whole()), (1, whole));
+            }
+            assert_eq!(planned.archive_damage, read_once.report.archive_damage);
+            fs::remove_dir_all(folder.path("planned")).unwrap();
+            fs::remove_dir_all(folder.path("streamed")).unwrap();
+            let snapshot = open(&path).unwrap();
+            let expected = match (whole, name) {
+                (false, _) => TestOutcome::Damaged,
+                (true, "end.tar") => TestOutcome::Unverified,
+                (true, _) => TestOutcome::Verified,
+            };
+            assert_eq!(test(&snapshot).outcome, expected, "{name}");
+            assert!(snapshot.warnings[0].contains(if whole { "padding" } else { "damaged" }));
+        }
+    }
+}
+
+/// A folder that only the file at the cut needed is not made, as a plan of
+/// the opened archive has neither.
+#[test]
+fn a_cut_leaves_no_folder_that_only_the_last_file_needed() {
+    let mut raw = Raw::default();
+    raw.file(Magic::Ustar, "first.txt", b"first")
+        .file(Magic::Ustar, "a/kept.txt", b"kept")
+        .file(Magic::Ustar, "a/b/c/large.bin", &noise(64 * 1024, 5));
+    let tar = raw.end();
+    let folder = Folder::new();
+    let path = folder.write("cut.tar", &tar[..tar.len() / 2]);
+    let options = ExtractionOptions::default();
+    let planned = indexed(&path, &folder.path("planned"), &options).unwrap();
+    let report = streamed(&path, &folder.path("streamed"), &options)
+        .unwrap()
+        .report;
+    assert_eq!((report.files_written, report.is_whole()), (2, false));
+    assert_eq!(report.directories_created, planned.directories_created);
+    for output in ["planned", "streamed"] {
+        let folder = folder.path(output);
+        assert!(folder.join("a/kept.txt").is_file() && !folder.join("a/b").exists());
+    }
+}
+
 #[test]
 fn damage_after_complete_members_is_reported_by_both_extractions() {
     let mut raw = Raw::default();
@@ -1058,11 +1119,18 @@ fn damage_after_complete_members_is_reported_by_both_extractions() {
     let folder = Folder::new();
     // Cut inside the second file's data, raw and compressed, and a damaged
     // gzip trailer after every member.
-    for (name, bytes) in [
-        ("cut.tar", &tar[..3 * 512 + 30_000]),
-        ("cut.tar.gz", &packed[..packed.len() / 2]),
-        ("trailer.tar.gz", &trailer[..]),
+    for (name, bytes, doubt) in [
+        ("cut.tar", &tar[..3 * 512 + 30_000], false),
+        ("cut.tar.gz", &packed[..packed.len() / 2], false),
+        ("trailer.tar.gz", &trailer[..], true),
     ] {
+        // The checksum of the stream covers every file, so a wrong one can
+        // be about any of them.
+        let said = if doubt {
+            ". The entries before it were extracted, but their contents can be wrong."
+        } else {
+            ". The entries before it were extracted."
+        };
         let path = folder.write(name, bytes);
         let planned = indexed(
             &path,
@@ -1078,16 +1146,35 @@ fn damage_after_complete_members_is_reported_by_both_extractions() {
         assert!(
             planned.warnings.iter().any(|warning| warning
                 .starts_with("The archive is damaged at byte ")
-                && warning.ends_with(". The entries before it were extracted.")),
+                && warning.ends_with(said)),
             "{name}: {:?}",
             planned.warnings
         );
+        assert_eq!(planned.contents_in_doubt, doubt, "{name}");
+        assert_eq!(report.contents_in_doubt, doubt, "{name}");
         assert_eq!(report.warnings, planned.warnings, "{name}");
         // The archive can hold more, so neither is a whole one (#1066).
         assert!(!report.is_whole() && !planned.is_whole(), "{name}");
         assert_eq!(report.archive_damage, planned.archive_damage, "{name}");
         assert!(report.archive_damage.is_some(), "{name}");
-        misses_the_rest(&open(&path).unwrap(), 0);
+        let snapshot = open(&path).unwrap();
+        if doubt {
+            // Also of one file that the user chose.
+            let chosen = extract_archive_with(
+                &snapshot,
+                &ExtractionSelection::Entries(vec![0]),
+                &folder.path("chosen"),
+                &ExtractionOptions::default(),
+                &ExtractionLimits::default(),
+                &CancellationToken::new(),
+                &mut |_| {},
+            )
+            .unwrap();
+            assert!(chosen.contents_in_doubt && !chosen.is_whole());
+            assert_eq!(chosen.warnings, planned.warnings);
+        } else {
+            misses_the_rest(&snapshot, 0);
+        }
         // No byte of the cut file counts.
         assert_eq!(report.bytes_written, planned.bytes_written, "{name}");
         assert_eq!(report.files_written, planned.files_written, "{name}");

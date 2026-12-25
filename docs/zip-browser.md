@@ -3073,6 +3073,17 @@ all there. `afc test` reports the archive as damaged (exit code 10). `afc list`
 and `afc info` show what can be read, with the warning, and end with exit code 0.
 A TAR without the two empty blocks at its end is complete, as `tar` reads it.
 
+**A checksum of the whole.** The checksum of a compressed stream covers all of its
+data, so when that of a `.tar.gz` or `.tar.zst` is wrong, any file in it can have
+wrong bytes. The files are extracted, also one that you chose by itself, and the
+report says that their contents can be wrong, with `contents_in_doubt` in JSON. The
+alert is **Some files may be damaged**.
+
+**Padding at the end (#1071).** Some programs and media fill the end of a file
+with `00` or `1A` bytes. Such bytes behind a complete archive or stream are no
+damage. Other bytes behind a compressed stream are left out with a warning, and
+its data is extracted. A ZIP archive with anything behind it is still refused.
+
 A wrong or missing password, a missing volume, an error of the disk, a full
 disk, a limit and Cancel still stop the extraction. 7z, RAR 4 and ZipCrypto
 cannot tell a wrong password from damage, so an encrypted file that fails there
@@ -3085,8 +3096,10 @@ files could be read.
 
 An extraction of one file for another purpose, such as opening it in its default
 application or copying it to another archive, fails when that file is damaged.
-Copying rows to another application fails too when one of the files cannot be
-read, and the message names it, because the rest would look like all of them.
+Dragging or copying rows to another application fails too when one of the files
+cannot be read, and the message names it, because the rest would look like all of
+them. A folder of an archive that was not read to its end is not passed on either;
+use Extract for it. A file that you chose by itself is.
 
 ### What follows an extraction or a save
 

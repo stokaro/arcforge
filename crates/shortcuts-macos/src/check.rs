@@ -102,6 +102,10 @@ pub(crate) fn run(request: &TestRequest, job: &Job) -> Result<Outcome, Failure> 
         message.push(' ');
         message.push_str(&crate::sentence(damage));
     }
+    for warning in &report.warnings {
+        message.push(' ');
+        message.push_str(&crate::sentence(warning));
+    }
     let mut outcome_record = Outcome::completed(message, vec![request.archive.clone()]);
     outcome_record.test = Some(TestResult {
         outcome,

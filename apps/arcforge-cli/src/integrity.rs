@@ -273,6 +273,9 @@ pub(crate) fn report(
             for check in &report.checks {
                 let _ = writeln!(text, "{check}");
             }
+            for warning in &report.warnings {
+                let _ = writeln!(text, "Warning: {}", escape_display(warning));
+            }
             emit(stdout, &text, code, String::new())
         }
         IntegrityMode::Sha256 => {

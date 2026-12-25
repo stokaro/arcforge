@@ -341,6 +341,62 @@ fn copied_rows_with_a_damaged_file_stay_off_the_clipboard_and_it_is_named() {
     assert!(status.contains("“Docs/guide.txt” is damaged: "), "{status}");
 }
 
+/// A folder of an archive that is cut off can have had more files. A file
+/// that the user chose by itself is whole.
+#[test]
+fn a_folder_of_a_cut_archive_stays_off_the_clipboard_and_a_whole_file_does_not() {
+    let _serial = serial();
+    let fixture = Fixture::new(b"unused.txt");
+    let path = fixture.directory.join("cut.tar");
+    let mut header = [0_u8; 512];
+    for (at, field) in [
+        (0, &b"Docs/good.txt"[..]),
+        (100, b"0000644\0"),
+        (124, b"00000000004\0"),
+        (136, b"00000000000\0"),
+        (148, b"        "),
+        (156, b"0"),
+        (257, b"ustar\x0000"),
+    ] {
+        header[at..at + field.len()].copy_from_slice(field);
+    }
+    let sum: u32 = header.iter().map(|&byte| u32::from(byte)).sum();
+    header[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+    let mut data = [0_u8; 512];
+    data[..4].copy_from_slice(b"good");
+    fs::write(&path, [&header[..], &data, &header[..200]].concat()).unwrap();
+
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(path, &context);
+    finish_job(&mut workspace);
+    let clipboard = TestClipboard::default();
+    clipboard.install(&mut workspace);
+    frame(&mut workspace, &context, true);
+    select_folder(&mut workspace, "Docs");
+    workspace.dispatch_command(WorkspaceCommand::Copy, &context);
+    clipboard.set_text(&copied_text(&workspace));
+    frames_until(&mut workspace, &context, false, |workspace| {
+        workspace.status.contains("cannot paste")
+    });
+    assert_eq!(clipboard.files(), None);
+    let status = &workspace.status;
+    assert!(
+        status.contains("files may be missing. Use Extract"),
+        "{status}"
+    );
+
+    // The files are extracted when the window loses the focus.
+    frame(&mut workspace, &context, true);
+    select_entry(&mut workspace, "Docs/good.txt");
+    workspace.dispatch_command(WorkspaceCommand::Copy, &context);
+    clipboard.set_text(&copied_text(&workspace));
+    frames_until(&mut workspace, &context, false, |_| {
+        clipboard.files().is_some()
+    });
+    assert_eq!(fs::read(&clipboard.files().unwrap()[0]).unwrap(), b"good");
+}
+
 #[test]
 fn paste_within_the_same_archive_extracts_nothing() {
     let _serial = serial();

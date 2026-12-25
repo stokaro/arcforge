@@ -18,7 +18,7 @@ use same_file::Handle;
 
 use super::super::extraction::damaged::unread;
 use super::super::registry::{ArchiveSession, EntryAccess};
-use super::super::stream::{DecodeBudget, StreamFailure, StreamFormat, XzWindows, declared_memory};
+use super::super::stream::{DecodeBudget, StreamFormat, XzWindows, declared_memory};
 use super::super::tar::input::{ReadBudget, TarInput};
 use super::super::tar::part::TarPart;
 use super::super::{
@@ -434,14 +434,9 @@ impl Pass<'_> {
         {
             let finished = decoded.finish(&self.file)?;
             let failure = match finished.decoded {
-                Ok(_) | Err(StreamFailure::TrailingData { .. }) => {
-                    finished.digests.iter().any(|d| !d.matches).then(|| {
-                        ArchiveError::InvalidArchive(format!(
-                            "{} does not match its digest",
-                            part.name
-                        ))
-                    })
-                }
+                Ok(_) => finished.digests.iter().any(|d| !d.matches).then(|| {
+                    ArchiveError::InvalidArchive(format!("{} does not match its digest", part.name))
+                }),
                 Err(failure) => Some(failure.into()),
             };
             match failure {
@@ -672,6 +667,10 @@ impl ArchiveSession for PackageSession {
 
     fn damage(&self) -> Option<String> {
         self.contents.damage.clone()
+    }
+
+    fn contents_in_doubt(&self) -> bool {
+        self.contents.doubt
     }
 
     fn unlisted_part(&self) -> Option<String> {

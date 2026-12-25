@@ -383,6 +383,11 @@ impl Kind for Install4j {
         ]
     }
 
+    fn damage(&self) -> Option<String> {
+        (self.intact == Some(false))
+            .then(|| "the CRC-32 of the installer's data does not match".into())
+    }
+
     fn unlisted(&self) -> String {
         if self.unix {
             "the script of the installer is not listed"

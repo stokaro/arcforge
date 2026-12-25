@@ -6,6 +6,7 @@ mod rtf;
 mod tbb;
 
 use super::*;
+use crate::archive::members::test_support::misses_the_rest;
 use sha2::{Digest, Sha256};
 
 fn fixture(name: &str) -> PathBuf {
@@ -307,6 +308,7 @@ fn damaged_mail_lists_what_is_there_and_says_what_is_wrong() {
         "{:?}",
         doc.warnings
     );
+    misses_the_rest(&doc, 0);
     let encoded = doc.entry(entry(&doc, "encoded.uue")).unwrap();
     assert_eq!(encoded.container.codec.as_deref(), Some("x-uuencode"));
     assert_eq!(read_entry(&doc, encoded.id).unwrap(), b"abc");
@@ -346,6 +348,7 @@ fn damaged_mail_lists_what_is_there_and_says_what_is_wrong() {
         "{:?}",
         doc.warnings
     );
+    misses_the_rest(&doc, entry(&doc, "Message.txt"));
     let whole = open(&fixture("winmail.dat"), &budget(), None).unwrap();
     let name = "Quarterly report – final.txt";
     assert_eq!(

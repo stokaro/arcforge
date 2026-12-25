@@ -2366,6 +2366,18 @@ fn the_report_of_a_damaged_archive_says_that_files_may_be_missing() {
         "Extracted 1 file · 16 B · The archive is damaged, so files may be missing"
     );
 
+    // The checksum of the whole is wrong, and every file is there.
+    let mut doubtful = report.clone();
+    doubtful.contents_in_doubt = true;
+    assert_eq!(
+        crate::extraction_report::heading(&doubtful),
+        "Some files may be damaged"
+    );
+    assert_eq!(
+        crate::extraction_job::report_status(&doubtful),
+        "Extracted 1 file · 16 B · The archive is damaged, so files may be wrong"
+    );
+
     let fixture = archive(&[(b"Note.txt", b"Archive contents")]);
     let context = egui::Context::default();
     let mut workspace = open(&fixture);

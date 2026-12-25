@@ -219,9 +219,7 @@ pub(super) fn read(
                 let text = mac_roman(&ix.read(span)?);
                 file.detail("Comment", text);
             }
-            Err(_) => ix
-                .warnings
-                .push("The file ends before its Finder comment.".into()),
+            Err(_) => ix.damaged("The file ends before its Finder comment.".into()),
         }
     }
     Ok(file)

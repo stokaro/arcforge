@@ -32,6 +32,7 @@ mod levels;
 #[cfg(test)]
 mod levels_tests;
 mod options;
+mod padding;
 #[cfg(test)]
 mod password_tests;
 mod recovery;
@@ -86,8 +87,7 @@ use same_file::Handle;
 use rars::filename::LegacyNameEncoding;
 use rars::{
     Archive, ArchiveFamily, ArchiveMember, ArchiveMemberDetail, ArchiveMemberHash,
-    ArchiveReadOptions, ArchiveReader, ErrorKind, KeyCache, KeyDerivationProgress,
-    ReadCancellation,
+    ArchiveReadOptions, ErrorKind, KeyCache, KeyDerivationProgress, ReadCancellation,
 };
 use sha2::{Digest, Sha256};
 
@@ -369,13 +369,7 @@ const SCAN_CHUNK: u64 = 64 * 1024;
 const SCAN_REPORTED: u64 = 1 << 20;
 
 /// The archive rars reads from `file` when it starts at `start`, the bytes
-/// before it hidden.
-///
-/// The headers are read without the password first. Only when they are
-/// encrypted, and a password was given, are they read again with it: rars
-/// checks every encrypted file's password check value while it parses with
-/// a password, so a password given for the files alone would otherwise
-/// refuse the whole archive when one file has another password.
+/// before it hidden and padding after it left out: see [`padding::parse`].
 ///
 /// `progress` receives how far into the archive the headers have been read.
 fn parse_at(
@@ -398,14 +392,7 @@ fn parse_at(
         position: None,
         progress: reporter.clone(),
     };
-    let mut plain = options;
-    plain.password = None;
-    let result = match ArchiveReader::read_reader_with_options(source(), plain) {
-        Err(error) if error.kind() == ErrorKind::PasswordRequired && options.password.is_some() => {
-            ArchiveReader::read_reader_with_options(source(), options)
-        }
-        result => result,
-    };
+    let result = padding::parse(source, options);
     // rars keeps the reader for later reads of the archive's data.
     reporter.stop();
     result

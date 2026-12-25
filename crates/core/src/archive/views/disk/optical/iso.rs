@@ -77,6 +77,7 @@ pub(super) fn read(ix: &mut Index<'_>, whole: Span, base: u64) -> Result<(), Arc
             .ok_or_else(|| bad("ISO 9660 track position overflow"))?,
         on_disc,
         outside: 0,
+        beyond: 0,
         skip: None,
         names: Names::Plain,
         directories: HashSet::new(),
@@ -119,7 +120,14 @@ pub(super) fn read(ix: &mut Index<'_>, whole: Span, base: u64) -> Result<(), Arc
     walk.list(&tree.root)?;
     let associated = walk.associated;
     let outside = walk.outside;
+    let beyond = walk.beyond;
     facts(ix, &primary, &tree, joliet.is_some(), torito);
+    if beyond != 0 {
+        ix.damaged(format!(
+            "The disc image ends before the data of {beyond} {}, which ArcForge leaves out.",
+            if beyond == 1 { "file" } else { "files" }
+        ));
+    }
     if outside != 0 {
         ix.warnings.push(format!(
             "ArcForge skipped {outside} {} because the required disc sectors are missing or have a different format.", if outside==1 { "file" } else { "files" }
@@ -194,6 +202,8 @@ struct Walk<'a, 'b> {
     on_disc: bool,
     /// Files without a complete range of sectors in the declared format.
     outside: u64,
+    /// Those of them whose sectors would be after the end of the whole disc.
+    beyond: u64,
     skip: Option<usize>,
     names: Names,
     directories: HashSet<u64>,
@@ -233,6 +243,16 @@ impl Record {
 }
 
 impl Walk<'_, '_> {
+    /// Whether the whole disc is there, and it ends before these sectors do.
+    fn is_beyond(&self, extent: u64, len: u64) -> bool {
+        self.disc.is_some()
+            && extent
+                .saturating_sub(self.base)
+                .checked_mul(self.block)
+                .and_then(|at| at.checked_add(len))
+                .is_none_or(|end| end > self.volume.len)
+    }
+
     fn span(&self, extent: u64, len: u64) -> Result<Span, ArchiveError> {
         let at = extent
             .checked_sub(self.base)
@@ -373,7 +393,11 @@ impl Walk<'_, '_> {
                                 && pending.is_none()
                                 && record.flags() & 0x80 == 0 =>
                         {
-                            self.outside += 1;
+                            if self.is_beyond(first, record.size()) {
+                                self.beyond += 1;
+                            } else {
+                                self.outside += 1;
+                            }
                             continue;
                         }
                         Err(e) => return Err(e),

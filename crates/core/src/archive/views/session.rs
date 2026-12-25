@@ -24,7 +24,21 @@ pub(super) struct Session {
     pub read: u64,
     pub items: Vec<Item>,
     pub info: Vec<FormatDetail>,
+    /// See [`super::index::Index::damage`].
+    pub damage: Option<String>,
+    /// See [`super::index::Index::doubt`].
+    pub doubt: bool,
 }
+
+/// A sentence as a clause, to follow a colon.
+fn clause(sentence: &str) -> String {
+    let text = sentence.trim_end_matches('.');
+    match text.strip_prefix("The ") {
+        Some(rest) => format!("the {rest}"),
+        None => text.to_owned(),
+    }
+}
+
 fn not_read(reason: &str, damaged: bool) -> ArchiveError {
     if damaged {
         ArchiveError::InvalidArchive(reason.into())
@@ -145,9 +159,17 @@ impl ArchiveSession for Session {
         let slice = SourceSlice::new(Arc::clone(&self.source), span.at, span.len)?;
         Ok(Some(Arc::new(slice.with_identity(identity))))
     }
+    fn damage(&self) -> Option<String> {
+        self.damage.as_deref().map(clause)
+    }
+    fn contents_in_doubt(&self) -> bool {
+        self.doubt
+    }
     fn unlisted_part(&self) -> Option<String> {
-        (self.format != super::disk::RAW)
-            .then(|| "the exported views do not contain the whole original file".into())
+        self.damage().or_else(|| {
+            (self.format != super::disk::RAW)
+                .then(|| "the exported views do not contain the whole original file".into())
+        })
     }
     fn source_length(&self) -> Option<u64> {
         Some(self.input.len())

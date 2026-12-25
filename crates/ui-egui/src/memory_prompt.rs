@@ -535,6 +535,7 @@ mod tests {
                 skipped: Vec::new(),
                 damage: None,
                 archive_damage: None,
+                contents_in_doubt: false,
                 bytes_written,
                 crc32_verified: false,
                 incomplete: incomplete.then(|| arcforge_core::archive::IncompleteExtractionEntry {

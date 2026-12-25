@@ -330,6 +330,11 @@ pub struct ExtractionReport {
     /// shows. What the list shows was extracted.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub archive_damage: Option<String>,
+    /// The data of the files that were written can be wrong, and nothing says
+    /// which of them are: the damage is in the compressed stream around them,
+    /// which has the only checksum. `archive_damage` has the reason.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub contents_in_doubt: bool,
     pub bytes_written: u64,
     /// The complete operation verified data for every entry it wrote.
     /// Skipped entries are not read. The JSON field name is historical.
@@ -4402,6 +4407,7 @@ fn extract_selected<'s>(
         skipped: plan.skipped.clone(),
         damage: None,
         archive_damage: None,
+        contents_in_doubt: false,
         bytes_written: 0,
         crc32_verified: false,
         incomplete: None,
@@ -4587,9 +4593,17 @@ fn extract_selected<'s>(
         };
     }
     // Every listed entry was extracted, and the archive is damaged after
-    // them: a TAR extracted as it is read says the same.
-    if operation.is_ok() && options.may_lack_entries(snapshot, selection) {
+    // them: a TAR extracted as it is read says the same. Files that can be
+    // wrong are named for any selection.
+    let doubt = snapshot.session.contents_in_doubt();
+    if operation.is_ok() {
+        report
+            .warnings
+            .extend(snapshot.session.found_while_reading());
+    }
+    if operation.is_ok() && (doubt || options.may_lack_entries(snapshot, selection)) {
         report.archive_damage = snapshot.session.extraction_damage();
+        report.contents_in_doubt = doubt;
         report.warnings.extend(report.archive_damage.clone());
     }
     if let Err(error) = operation {

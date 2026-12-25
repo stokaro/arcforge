@@ -104,6 +104,9 @@ impl Item {
             row.warnings.push(
                 "The header of this item does not match its checksum. Its name, dates or sizes can be wrong.".into(),
             );
+            ix.damage.get_or_insert_with(|| {
+                format!("The header of “{parent}{name}” does not match its checksum.")
+            });
         }
         let end = if directory { "/" } else { "" };
         Ok(format!("{parent}{name}{end}"))
@@ -114,8 +117,8 @@ impl Item {
 #[derive(Default)]
 struct Listing {
     notes: Vec<String>,
-    /// Whether files can be missing.
-    incomplete: bool,
+    /// The first reason why files can be missing.
+    incomplete: Option<String>,
 }
 
 impl Listing {
@@ -125,7 +128,7 @@ impl Listing {
         }
     }
     fn incomplete(&mut self, text: String) {
-        self.incomplete = true;
+        self.incomplete.get_or_insert_with(|| text.clone());
         self.note(text);
     }
 }
@@ -201,7 +204,7 @@ impl StuffItProvider {
             return Err(bad("not a StuffIt archive"));
         };
         // A list without one file says nothing about what is lost.
-        if listing.incomplete && ix.is_empty() {
+        if listing.incomplete.is_some() && ix.is_empty() {
             return Err(ArchiveError::InvalidArchive(format!(
                 "no file of the StuffIt archive can be read. {}",
                 listing.notes.join(" ")
@@ -209,6 +212,9 @@ impl StuffItProvider {
         }
         ix.fact("Written by", version);
         ix.warnings.append(&mut listing.notes);
+        if let Some(reason) = listing.incomplete {
+            ix.damage = Some(reason);
+        }
         ix.finish_from(origin, FORMAT)
     }
 }

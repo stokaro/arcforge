@@ -113,6 +113,10 @@ after programs that are built there.
   ends the list there. A warning gives the place and the reason. What comes
   before it can be read. The archive does not open when its first header is
   damaged.
+- A zero byte in place of a header ends an archive. When whole headers follow it,
+  within 1 MiB, a warning gives the place of the first one, and the archive counts
+  as not read to its end ([#1071](https://github.com/stokaro/arcforge/issues/1071)).
+  Padding of `00` or `1A` bytes after the last file is no damage.
 - An entry whose header contradicts itself is listed as damaged, such as a
   folder with data, or a link without a target. A link that is packed as a file
   is shown as that file, with a warning.

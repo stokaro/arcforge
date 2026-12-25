@@ -3819,19 +3819,7 @@ impl ExtractionJob<'_> {
     /// Whether the entries come from the list by a rule, so that they are
     /// not all when a damaged archive's list lacks some.
     fn takes_by_rule(&self) -> bool {
-        let folder = |id: &EntryId| {
-            self.document
-                .entry(*id)
-                .is_some_and(|entry| entry.is_directory)
-        };
-        self.filter.is_some()
-            || !self.folders.is_empty()
-            || match self.selection {
-                ExtractionSelection::All => true,
-                ExtractionSelection::Entries(ids) | ExtractionSelection::ExactEntries(ids) => {
-                    ids.iter().any(folder)
-                }
-            }
+        self.filter.is_some() || takes_folders(self.document, self.selection, self.folders)
     }
 
     /// Extract, or review first at `point`. A review that holds the decoder of
@@ -3949,6 +3937,22 @@ fn transfer_sources(
     ))
 }
 
+/// Whether a selection takes a folder with all that is in it, or everything.
+fn takes_folders(
+    document: &PreparedDocument,
+    selection: &ExtractionSelection,
+    folders: &BTreeSet<String>,
+) -> bool {
+    let folder = |id: &EntryId| document.entry(*id).is_some_and(|entry| entry.is_directory);
+    !folders.is_empty()
+        || match selection {
+            ExtractionSelection::All => true,
+            ExtractionSelection::Entries(ids) | ExtractionSelection::ExactEntries(ids) => {
+                ids.iter().any(folder)
+            }
+        }
+}
+
 /// Extract the rows of a transfer into its folder and record them there,
 /// or record why they could not be.
 fn prepare_transfer(
@@ -3961,6 +3965,7 @@ fn prepare_transfer(
     progress: &ReportProgress,
 ) -> Result<Completed, ArchiveError> {
     outgoing.retry();
+    let selected_by_rule = takes_folders(document, selection, folders);
     let extracted =
         exact_selection(document, selection, folders, &request.cancel).and_then(|selection| {
             // A new folder has nothing in the way. A name that the disk
@@ -3970,6 +3975,7 @@ fn prepare_transfer(
                 preserve_metadata: true,
                 files: arcforge_core::archive::ConflictChoice::KeepBoth,
                 folders: arcforge_core::archive::ConflictChoice::Merge,
+                selected_by_rule,
                 ..ExtractionOptions::default()
             };
             arcforge_core::archive::extract_archive_with(
@@ -3983,7 +3989,7 @@ fn prepare_transfer(
             )
         });
     let error = match extracted {
-        Ok(report) if report.status == ExtractionStatus::Completed && report.unread() == 0 => {
+        Ok(report) if report.is_whole() => {
             let written = written_items(document, items, &report.changed_names);
             return match outgoing.publish(&written, &report.changed_names) {
                 Ok(paths) => Ok(Completed::TransferPrepared(paths, report.changed_names)),
@@ -4000,6 +4006,7 @@ fn prepare_transfer(
             .error
             .clone()
             .or_else(|| report.unread_file())
+            .or_else(|| damaged_transfer(&report))
             .unwrap_or_else(|| ArchiveError::Io("the items could not be extracted".into())),
         Err(error) => error,
     };
@@ -4009,6 +4016,20 @@ fn prepare_transfer(
         error.to_string()
     });
     Err(error)
+}
+
+/// Why rows of a damaged archive are not passed on, though each of them could
+/// be read: nothing beside them in the other application would say it.
+fn damaged_transfer(report: &ExtractionReport) -> Option<ArchiveError> {
+    report.archive_damage.as_ref()?;
+    let problem = if report.contents_in_doubt {
+        "files may be wrong. Use Extract to get them all the same"
+    } else {
+        "files may be missing. Use Extract to get those that can be read"
+    };
+    Some(ArchiveError::InvalidArchive(format!(
+        "it is damaged, so {problem}"
+    )))
 }
 
 /// The paths on the disk of `items`, archive paths. Two entries can have one

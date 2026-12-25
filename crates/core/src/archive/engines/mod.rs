@@ -145,6 +145,10 @@ trait Kind: fmt::Debug + Send + Sync + Sized + 'static {
     fn unlisted(&self) -> Option<String> {
         None
     }
+    /// What is wrong with the archive besides its files, as a clause.
+    fn damage(&self) -> Option<String> {
+        None
+    }
 }
 
 /// The files of an archive, collected within the limits of the open.
@@ -396,6 +400,10 @@ impl<K: Kind> MemberFormat for Archive<K> {
 
     fn unlisted(&self) -> Option<String> {
         self.kind.unlisted()
+    }
+
+    fn damage(&self) -> Option<String> {
+        self.kind.damage()
     }
 }
 

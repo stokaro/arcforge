@@ -310,6 +310,9 @@ impl Opening<'_> {
                 Next::End => break,
                 Next::Filler => {
                     listed.after = Some((at, length - at));
+                    if self.records == 0 {
+                        listed.damage = Some("nothing but padding follows the main header".into());
+                    }
                     break;
                 }
                 Next::Damaged(problem) => {

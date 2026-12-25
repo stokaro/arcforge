@@ -26,8 +26,7 @@ use super::super::{
 use super::decode::{ZstdDictionary, ZstdFrame, decode_with};
 use super::encode::{STREAM_CREATE_POLICY, STREAM_EXTRACT_POLICY};
 use super::{
-    DecodeBudget, Decoded, STREAM_PROVIDER, StreamFacts, StreamFormat, decode, packed_game_name,
-    read_facts,
+    DecodeBudget, Decoded, STREAM_PROVIDER, StreamFacts, StreamFormat, packed_game_name, read_facts,
 };
 
 /// The bytes read to recognize a format and to fingerprint the source.
@@ -128,7 +127,7 @@ impl ArchiveProvider for StreamProvider {
             bytes: Vec::with_capacity(limit),
             limit,
         };
-        let result = decode(
+        let result = decode_with(
             format,
             input,
             &mut sink,
@@ -146,6 +145,8 @@ impl ArchiveProvider for StreamProvider {
                 memory: limits.decoder_memory,
                 recorded_size: None,
             },
+            None,
+            None,
             &mut |_| {},
         );
         match result {
@@ -367,6 +368,7 @@ impl StreamProvider {
                 facts,
                 opened_read,
                 declared_memory: Mutex::new(None),
+                trailing: Mutex::new(None),
                 zstd_dictionary,
             }),
         })
@@ -524,6 +526,9 @@ struct StreamSession {
     /// successful walk. `Some(None)` records a walk that could not follow
     /// the stream.
     declared_memory: Mutex<Option<Option<u64>>>,
+    /// Where data that is no part of the stream follows it, once a decode
+    /// found some.
+    trailing: Mutex<Option<u64>>,
     /// The Zstandard dictionary the user chose for the first frame.
     zstd_dictionary: Option<ZstdDictionary>,
 }
@@ -602,6 +607,10 @@ impl StreamSession {
         self.open_checked_reader().map(drop)
     }
 
+    fn trailing(&self) -> Option<u64> {
+        *self.trailing.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn entry(&self, id: EntryId) -> Result<(), ArchiveError> {
         if id == 0 {
             Ok(())
@@ -657,7 +666,10 @@ impl StreamSession {
                 Err(ArchiveError::SourceChanged)
             }
             Err(failure) => Err(failure.into()),
-            Ok(decoded) => Ok(decoded),
+            Ok(decoded) => {
+                *self.trailing.lock().unwrap_or_else(PoisonError::into_inner) = decoded.trailing;
+                Ok(decoded)
+            }
         };
         (result, read)
     }
@@ -776,6 +788,39 @@ impl ArchiveSession for StreamSession {
 
     fn check_entry(&self, _access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
         self.entry(id)
+    }
+
+    /// A disk image that lost its end starts with a complete bzip2 or XZ
+    /// stream, so it is opened as one. The data behind it is a part of the
+    /// other format that nothing here reads.
+    fn damage(&self) -> Option<String> {
+        self.trailing()?;
+        let extension = self.path.extension()?.to_str()?;
+        (StreamFormat::of_suffix(extension).is_none()
+            && super::super::support::opens_extension(extension))
+        .then(|| {
+            format!(
+                "it has the name of a “.{extension}” file, but only the {} at its start can be read",
+                self.facts.format.label()
+            )
+        })
+    }
+
+    fn unlisted_part(&self) -> Option<String> {
+        self.trailing()
+            .map(|_| "the file also holds data that is not part of the stream".into())
+    }
+
+    fn found_while_reading(&self) -> Vec<String> {
+        self.trailing()
+            .map(|at| {
+                format!(
+                    "Data that is not part of the {} follows it at byte {at}. It was left out.",
+                    self.facts.format.label()
+                )
+            })
+            .into_iter()
+            .collect()
     }
 
     fn preview(

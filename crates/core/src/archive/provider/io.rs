@@ -9,6 +9,7 @@ use cap_std::fs::OpenOptions;
 use super::super::free_space::{check_needed, volume_space};
 use super::super::source::ListedFolder;
 use super::super::source::{ReadMeter, ReadSource, SourceWindow};
+use super::super::stream::is_padding;
 use super::super::temporary::{PrivateFolder, Sensitivity};
 use super::super::{ArchiveError, ArchiveLimits, CancellationToken};
 
@@ -318,6 +319,23 @@ impl BudgetReader {
             return Err(ArchiveError::LimitExceeded("operation time budget".into()));
         }
         Ok(())
+    }
+
+    /// Whether nothing but padding is in the archive from `at` on. What is
+    /// there is read up to the first other byte.
+    pub fn ends_in_padding(&mut self, at: u64) -> Result<bool, ArchiveError> {
+        self.seek(SeekFrom::Start(at))?;
+        let mut buffer = vec![0; 16 * 1024];
+        loop {
+            self.check()?;
+            let read = self.read(&mut buffer)?;
+            if read == 0 {
+                return Ok(true);
+            }
+            if !buffer[..read].iter().all(|&byte| is_padding(byte)) {
+                return Ok(false);
+            }
+        }
     }
 
     /// Share the physical archive read budget with the staged-output checks.
