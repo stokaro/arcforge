@@ -38,6 +38,13 @@ const UNREAD_FILES: [(&str, &[u8]); 2] = [
     ),
 ];
 const UNREAD_OUTPUT: &str = "Field kit_dir-extracted";
+/// An ARJ archive of three files in a folder of its own. The data of the
+/// second has a wrong byte, and the archive ends in the header of the third.
+const DAMAGED_ARCHIVE: (&str, &str) = ("Damaged archive", "Field notes.arj");
+const DAMAGED_ARCHIVE_SOURCE: &[u8] = include_bytes!("../../../tests/fixtures/arj/method1.arj");
+const DAMAGED_ARCHIVE_BYTE: usize = 2_000;
+const DAMAGED_ARCHIVE_END: usize = 3_030;
+const DAMAGED_ARCHIVE_OUTPUT: &str = "Field notes-extracted";
 /// A small archive that belongs to no app, in a folder of its own.
 const APP_ARCHIVE: (&str, &str, &[u8]) = (
     "Archive of an app",
@@ -218,6 +225,11 @@ impl Fixtures {
             fs::write(&path, bytes)?;
             inputs.insert(relative, file_sha256(&path)?);
         }
+        let (folder, name) = DAMAGED_ARCHIVE;
+        let path = directory.join(folder).join(name);
+        fs::create_dir(directory.join(folder))?;
+        fs::write(&path, damaged_archive())?;
+        inputs.insert(format!("{folder}/{name}"), file_sha256(&path)?);
         let (folder, name, bytes) = APP_ARCHIVE;
         let path = directory.join(folder).join(name);
         fs::create_dir(directory.join(folder))?;
@@ -251,6 +263,7 @@ impl Fixtures {
             },
             "new_names_source": "tests/fixtures/extraction-names.zip",
             "missing_vpk_file_source": "research/game-archives/fixtures/v1_dir.vpk",
+            "damaged_archive_source": "tests/fixtures/arj/method1.arj",
             "app_archive_source": "tests/fixtures/asar/app.asar",
             "wim_source": "tests/fixtures/wim/dism-lzx.wim.gz",
             "finder_zip_orphan": ORPHAN,
@@ -337,6 +350,59 @@ pub(super) fn verify_unread_output(directory: &Path) -> Result<Value> {
         written.insert(format!("{parent}/{name}"), file_sha256(&file)?);
     }
     Ok(json!(written))
+}
+
+fn damaged_archive() -> Vec<u8> {
+    let mut bytes = DAMAGED_ARCHIVE_SOURCE[..DAMAGED_ARCHIVE_END].to_vec();
+    bytes[DAMAGED_ARCHIVE_BYTE] ^= 1;
+    bytes
+}
+
+/// The good file of the damaged ARJ is written, and nothing is left of the
+/// damaged one.
+pub(super) fn verify_damaged_output(directory: &Path) -> Result<Value> {
+    let (folder, name) = DAMAGED_ARCHIVE;
+    let folder = directory.join(folder);
+    require_names(&folder, &[DAMAGED_ARCHIVE_OUTPUT, name])?;
+    let output = folder.join(DAMAGED_ARCHIVE_OUTPUT);
+    require_names(&output, &["text.txt"])?;
+    let file = output.join("text.txt");
+    if fs::metadata(&file)?.len() != 5_631 {
+        return Err("text.txt was not extracted whole".into());
+    }
+    Ok(json!({"text.txt": file_sha256(&file)?}))
+}
+
+/// Scene 168: the report warns, names the damaged file and says that the
+/// archive ends too early.
+pub(super) fn validate_damaged_report(value: &Value) -> Result<()> {
+    let report = &value["unread_report"];
+    let copy = super::os_case(value["os"].as_str().unwrap_or_default(), "Copy Destination");
+    if value["archive_open"] == true
+        && value["archive_name"] == DAMAGED_ARCHIVE.1
+        && value["snapshot_id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+        && report["question"] == "Some files were not extracted"
+        && report["kind"] == "warning"
+        && report["actions"] == json!([copy])
+        && report["default_button"] == "Done"
+        && report["files_written"] == 1
+        && report["unread"] == 1
+        && report["detail"].as_str().is_some_and(|detail| {
+            detail.contains(DAMAGED_ARCHIVE_OUTPUT)
+                && detail.contains("1 file could not be read and was left out")
+                && detail.contains("“noise.bin” is damaged and was left out: ")
+                && detail.contains("The archive is damaged: ")
+        })
+        && value["workspace_status"]
+            .as_str()
+            .is_some_and(|status| status.contains("1 file could not be read"))
+    {
+        Ok(())
+    } else {
+        Err(format!("the report does not say what is damaged: {value}").into())
+    }
 }
 
 /// Scene 163: the report warns, counts the files without data and names
@@ -1605,6 +1671,51 @@ mod tests {
         verify_unread_output(&directory).unwrap();
         fs::create_dir(output.join("data")).unwrap();
         assert!(verify_unread_output(&directory).is_err());
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// The report must name the damaged file and the end of the archive, and
+    /// the damaged file must not be on disk.
+    #[test]
+    fn the_damaged_report_must_name_the_file_and_the_early_end() {
+        let good = json!({
+            "os": "windows",
+            "archive_open": true,
+            "archive_name": "Field notes.arj",
+            "snapshot_id": "arj",
+            "workspace_status": "Extracted 1 file · 5.5 KiB · 1 file could not be read",
+            "unread_report": {
+                "question": "Some files were not extracted",
+                "kind": "warning",
+                "actions": ["Copy destination"],
+                "default_button": "Done",
+                "files_written": 1,
+                "unread": 1,
+                "detail": "Damaged archive/Field notes-extracted\n1 file could not be read and was left out\n“noise.bin” is damaged and was left out: wrong CRC.\nThe archive is damaged: it ends in a header.",
+            },
+        });
+        validate_damaged_report(&good).unwrap();
+        for (key, value) in [
+            ("question", json!("Some files may be missing")),
+            ("kind", json!("information")),
+            ("files_written", json!(2)),
+            ("detail", json!("Field notes-extracted")),
+        ] {
+            let mut wrong = good.clone();
+            wrong["unread_report"][key] = value;
+            assert!(validate_damaged_report(&wrong).is_err(), "{key}");
+        }
+
+        let directory =
+            std::env::temp_dir().join(format!("arcforge-damaged-report-{}", std::process::id()));
+        let folder = directory.join(DAMAGED_ARCHIVE.0);
+        let output = folder.join(DAMAGED_ARCHIVE_OUTPUT);
+        fs::create_dir_all(&output).unwrap();
+        fs::write(folder.join(DAMAGED_ARCHIVE.1), damaged_archive()).unwrap();
+        fs::write(output.join("text.txt"), [0; 5_631]).unwrap();
+        verify_damaged_output(&directory).unwrap();
+        fs::write(output.join("noise.bin"), [0; 2_056]).unwrap();
+        assert!(verify_damaged_output(&directory).is_err());
         fs::remove_dir_all(directory).unwrap();
     }
 }

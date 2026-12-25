@@ -369,6 +369,8 @@ pub enum Scene {
     MacBinHex,
     /// The report about files that could not be read.
     ExtractUnreadReport,
+    /// The report about a damaged file in an archive that ends too early.
+    ExtractDamagedReport,
     /// The alert before a save over the archive of an app.
     AppArchiveChange,
     /// The report about messages that were exported from a damaged file.
@@ -554,6 +556,7 @@ impl Scene {
         Self::ExtractNewNames,
         Self::MacBinHex,
         Self::ExtractUnreadReport,
+        Self::ExtractDamagedReport,
         Self::AppArchiveChange,
         Self::MessageExportReport,
         Self::SplitZipInfo,
@@ -679,6 +682,7 @@ impl Scene {
             Self::ExtractNewNames => "162-extract-new-names",
             Self::MacBinHex => "161-mac-binhex",
             Self::ExtractUnreadReport => "163-extract-unread-report",
+            Self::ExtractDamagedReport => "168-extract-damaged-report",
             Self::AppArchiveChange => "164-app-archive-change",
             Self::MessageExportReport => "165-message-export-report",
             Self::SplitZipInfo => "95-split-zip-info",
@@ -818,6 +822,7 @@ impl Scene {
                 | Self::MemoryExtractAlert
                 | Self::MemoryExtracted
                 | Self::ExtractUnreadReport
+                | Self::ExtractDamagedReport
                 | Self::AppArchiveChange
                 | Self::MessageExportReport
                 | Self::AppleDoubleReview
@@ -932,7 +937,7 @@ pub enum ReadyScene {
     MetadataView(ReadyMetadataView),
     /// Scene 162: new names for an extraction.
     NewNames(ReadyNewNames),
-    /// Scene 163: an extraction without the files it could not read.
+    /// Scenes 163 and 168: an extraction without the files it could not read.
     UnreadReport(ReadyUnreadReport),
     /// Scene 164: a save over the archive of an app asks first.
     ChangeAlert(ReadyChangeAlert),
@@ -2384,8 +2389,8 @@ impl ArchiveWorkspace {
             Scene::ExtractNewNames => {
                 return self.prepare_new_names_capture(context, saved_copy);
             }
-            Scene::ExtractUnreadReport => {
-                return self.prepare_unread_report_capture(context, saved_copy);
+            Scene::ExtractUnreadReport | Scene::ExtractDamagedReport => {
+                return self.prepare_unread_report_capture(scene, context, saved_copy);
             }
             Scene::AppArchiveChange => {
                 return self.prepare_change_alert_capture(context, saved_copy);

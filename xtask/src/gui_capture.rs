@@ -193,6 +193,7 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("162-extract-new-names", None),
     ("161-mac-binhex", None),
     ("163-extract-unread-report", None),
+    ("168-extract-damaged-report", None),
     // The next scene takes the change of this one back.
     ("164-app-archive-change", None),
     ("165-message-export-report", None),
@@ -301,6 +302,7 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "157-memory-extract-alert"
             | "158-memory-extracted"
             | "163-extract-unread-report"
+            | "168-extract-damaged-report"
             | "164-app-archive-change"
             | "165-message-export-report"
             | "98-appledouble-review"
@@ -1152,6 +1154,9 @@ fn capture(
             }
             if *scene == "163-extract-unread-report" {
                 recorded["unread_output"] = storage::verify_unread_output(&storage_directory)?;
+            }
+            if *scene == "168-extract-damaged-report" {
+                recorded["damaged_output"] = storage::verify_damaged_output(&storage_directory)?;
             }
             // Before the answer, and in the next scene after Cancel.
             if matches!(
@@ -4011,6 +4016,7 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
             | "126-editor-extract-report"
             | "158-memory-extracted"
             | "163-extract-unread-report"
+            | "168-extract-damaged-report"
     ) && alert["default_button"] != "Done"
     {
         return Err("the extraction report sheet must default to Done".into());
@@ -4057,6 +4063,7 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
         | "126-editor-extract-report"
         | "158-memory-extracted"
         | "163-extract-unread-report"
+        | "168-extract-damaged-report"
         | "165-message-export-report" => "button 0",
         _ => return Ok(()),
     };
@@ -4095,6 +4102,9 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     }
     if scene == "163-extract-unread-report" {
         return storage::validate_unread_report(value);
+    }
+    if scene == "168-extract-damaged-report" {
+        return storage::validate_damaged_report(value);
     }
     if scene == "164-app-archive-change" {
         return storage::validate_change_alert(value);
@@ -7169,6 +7179,7 @@ fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
             | "126-editor-extract-report"
             | "158-memory-extracted"
             | "163-extract-unread-report"
+            | "168-extract-damaged-report"
             | "164-app-archive-change"
     ) || new_archive_sheet_scene(scene)
     {
@@ -7792,12 +7803,13 @@ mod tests {
         assert!(validate_sheet_buttons(&sheet("Copy Destination", "button 0"), scene).is_err());
         assert!(validate_sheet_buttons(&sheet("Done", "button 1"), scene).is_err());
 
-        let scene = "163-extract-unread-report";
-        assert!(SCENES.contains(&(scene, None)));
-        assert!(alert_scene(scene));
-        assert_eq!(mac_sheet_flag(scene), Some("--sheet-region"));
-        assert!(validate_sheet_buttons(&sheet("Done", "button 0"), scene).is_ok());
-        assert!(validate_sheet_buttons(&sheet("Copy Destination", "button 0"), scene).is_err());
+        for scene in ["163-extract-unread-report", "168-extract-damaged-report"] {
+            assert!(SCENES.contains(&(scene, None)));
+            assert!(alert_scene(scene));
+            assert_eq!(mac_sheet_flag(scene), Some("--sheet-region"));
+            assert!(validate_sheet_buttons(&sheet("Done", "button 0"), scene).is_ok());
+            assert!(validate_sheet_buttons(&sheet("Copy Destination", "button 0"), scene).is_err());
+        }
 
         // Return and Escape both leave the archive of an app as it is.
         let scene = "164-app-archive-change";

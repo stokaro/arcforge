@@ -1133,6 +1133,7 @@ impl Session {
                     | Scene::EditorExtractReport
                     | Scene::MemoryExtracted
                     | Scene::ExtractUnreadReport
+                    | Scene::ExtractDamagedReport
                     | Scene::MessageExportReport
                     | Scene::TestFailure => AlertAnswer::Button(0),
                     Scene::MemoryExtractCancel => AlertAnswer::Escape,
