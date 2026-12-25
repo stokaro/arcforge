@@ -1082,7 +1082,14 @@ fn the_new_names_scene_shows_what_this_system_cannot_write() {
         let size = egui::vec2(1280.0, 800.0);
         native_workspace_frame(&context, &mut workspace, size, pass, vec![]);
         finish_job(&mut workspace);
-        match workspace.prepare_new_names_capture(&context, &saved) {
+        let mut observed = workspace.prepare_new_names_capture(&context, &saved);
+        // A slow computer draws more frames before the extraction is over.
+        for _ in 0..3 {
+            if matches!(observed, Ok(None)) {
+                observed = workspace.prepare_new_names_capture(&context, &saved);
+            }
+        }
+        match observed {
             Ok(Some(ReadyScene::NewNames(view))) => break view,
             Ok(Some(other)) => panic!("unexpected scene {other:?}"),
             Ok(None) => assert!(Instant::now() < deadline, "{}", workspace.status),

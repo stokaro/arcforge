@@ -53,6 +53,9 @@ impl ArchiveWorkspace {
         };
         self.capture_open_failure_requested = false;
         if !self.extraction.open {
+            if !self.starts_capture_extraction(scene) {
+                return Ok(None);
+            }
             self.review_extraction_parent(ExtractionScope::All, folder, false);
             self.start_extraction(context);
             self.answer_extraction_metadata(NativeAlertAnswer::Action(0), context);

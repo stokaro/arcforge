@@ -1227,6 +1227,9 @@ pub struct ArchiveWorkspace {
     /// Scene 45 has opened its cut-off fixture.
     #[cfg(feature = "native-capture")]
     capture_open_failure_requested: bool,
+    /// The scene that has started its extraction.
+    #[cfg(feature = "native-capture")]
+    capture_extraction_started: Option<native_capture::Scene>,
     /// Scene 46 has started its test.
     #[cfg(feature = "native-capture")]
     capture_test_requested: bool,
@@ -1736,6 +1739,8 @@ impl ArchiveWorkspace {
             recovery: recovery::RecoveryState::default(),
             #[cfg(feature = "native-capture")]
             capture_open_failure_requested: false,
+            #[cfg(feature = "native-capture")]
+            capture_extraction_started: None,
             #[cfg(feature = "native-capture")]
             capture_test_requested: false,
             #[cfg(feature = "native-capture")]
