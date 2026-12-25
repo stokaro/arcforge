@@ -346,11 +346,15 @@ fn a_name_the_folder_cannot_use_gets_a_new_one_unless_the_command_stops() {
     let report = &report["data"]["report"];
     assert_eq!(report["changed_names"][0]["written"], "same (2).txt");
     assert_eq!(fs::read(destination.join(new)).unwrap(), b"mine");
-    let choice = format!("{new}=skip");
-    let left_out = [again.as_slice(), &["--choice", &choice]].concat();
-    let report = success(extract_with(&archive, &left_out));
-    assert_eq!(report["data"]["report"]["files_written"], 2);
-    assert_eq!(fs::read(destination.join(new)).unwrap(), b"mine");
+    // The path that `--dry-run` lists, and the one before the disk was asked.
+    fs::remove_file(destination.join("same (2).txt")).unwrap();
+    for choice in ["same (2).txt=skip", "same (1).txt=skip"] {
+        let left_out = [again.as_slice(), &["--choice", choice]].concat();
+        let report = success(extract_with(&archive, &left_out));
+        assert_eq!(report["data"]["report"]["files_written"], 2);
+        assert_eq!(fs::read(destination.join(new)).unwrap(), b"mine");
+        assert_eq!(names(&destination), sorted(["folder", "same.txt", new]));
+    }
 }
 
 fn sorted<const N: usize>(names: [&str; N]) -> Vec<String> {

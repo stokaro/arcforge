@@ -9,8 +9,8 @@ use rustix::fs::{OFlags, RenameFlags, renameat_with};
 use same_file::Handle;
 
 use super::{
-    ArchiveError, ArchiveSnapshot, CancellationToken, ExistingRoot, ReplacementStage,
-    promise_filename, source_identity, stage, verify_named_file,
+    ArchiveError, ArchiveSnapshot, CancellationToken, ExistingRoot, Quoted, ReplacementStage,
+    disk_names, promise_filename, source_identity, stage, verify_named_file,
 };
 use crate::archive::inputs::InputStamp;
 
@@ -38,6 +38,14 @@ impl ReviewedPromiseReplacement {
         let invalid = || ArchiveError::InvalidDestination("choose an existing regular file".into());
         if !root.dir.symlink_metadata(name)?.is_file() {
             return Err(invalid());
+        }
+        // The question was about the name, not about the file that the disk
+        // finds by it.
+        if disk_names::is_another(&root.dir, name) {
+            return Err(ArchiveError::InvalidDestination(format!(
+                "the disk finds another file by the name {}",
+                Quoted(name)
+            )));
         }
         let mut options = OpenOptions::new();
         // Another process could change the name to a FIFO between the stat

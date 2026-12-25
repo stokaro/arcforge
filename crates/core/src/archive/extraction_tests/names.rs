@@ -393,6 +393,39 @@ fn a_name_that_apfs_refuses_does_not_stop_the_extraction() {
     assert_eq!(fixture.read("new_.txt"), b"three");
 }
 
+/// A dry run shows `q_ (1).txt` for the entry, so a choice can name that path
+/// as well as `q_.txt`.
+#[test]
+fn a_choice_can_name_the_path_with_the_number_or_the_one_before() {
+    let _rules = test_rules::windows();
+    let extract = |choice: &str| {
+        let fixture = Fixture::new(&[Entry::file("q?.txt", b"new"), Entry::file("other", b"x")]);
+        fixture.mine("q_.txt");
+        let options = into_existing(ExtractionOptions {
+            files: ConflictChoice::Replace,
+            choices: [(choice.to_owned(), ConflictChoice::Skip)].into(),
+            ..ExtractionOptions::default()
+        });
+        let preview = fixture.preview_as(&options);
+        let report = fixture.extract_as(&options);
+        assert_eq!(fixture.read("q_.txt"), b"mine");
+        (fixture, preview, report)
+    };
+    for choice in ["q_ (1).txt", "q_.txt"] {
+        let (fixture, preview, report) = extract(choice);
+        let report = report.unwrap();
+        assert_eq!(report.status, ExtractionStatus::Completed);
+        assert_eq!(report.changed_names, []);
+        let action = &preview.unwrap().items[0].action;
+        assert!(matches!(action, OutputAction::Skip { .. }), "{action:?}");
+        assert_eq!(report.skipped.len(), 1);
+        assert_eq!(fixture.tree(), ["other", "q_.txt"]);
+    }
+    let (fixture, preview, report) = extract("q_ (2).txt");
+    assert!(preview.is_err() && report.is_err());
+    assert_eq!(fixture.tree(), ["q_.txt"]);
+}
+
 #[test]
 fn a_name_that_is_taken_while_the_extraction_runs_gets_the_next_number() {
     for existing in [false, true] {

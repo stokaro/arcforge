@@ -1597,6 +1597,8 @@ mod mc_temporary;
 mod names;
 #[path = "extraction_tests/placement.rs"]
 mod placement;
+#[path = "extraction_tests/disk_names.rs"]
+mod second_names;
 #[cfg(unix)]
 #[path = "extraction_tests/stage_homes.rs"]
 mod stage_homes;

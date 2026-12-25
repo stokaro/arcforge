@@ -1251,8 +1251,23 @@ impl<'p> Output<'_, 'p> {
         time: ModifiedTime,
         create: impl Fn(&Dir, &str) -> io::Result<()>,
     ) -> Result<Placed, ArchiveError> {
-        let choice = self.placer.choice(planned, false);
-        for _ in 0..3 {
+        let place = (parent_actual, (name, planned));
+        let placed = self.place_link_there(directory, place, time, create)?;
+        if let Placed::Created { name, .. } = &placed {
+            self.placer.made_at(directory, name);
+        }
+        Ok(placed)
+    }
+
+    fn place_link_there(
+        &mut self,
+        directory: &Dir,
+        (parent_actual, (name, planned)): (&str, (&str, &str)),
+        time: ModifiedTime,
+        create: impl Fn(&Dir, &str) -> io::Result<()>,
+    ) -> Result<Placed, ArchiveError> {
+        let mut choice = self.placer.choice(planned, false);
+        for _ in 0..4 {
             let Some(decision) = self.decide_link(choice, directory, name, time)? else {
                 match create(directory, name) {
                     Ok(()) => {
@@ -1266,6 +1281,11 @@ impl<'p> Output<'_, 'p> {
                     Err(error) => return Ok(Placed::Failed(error)),
                 }
             };
+            let place = (parent_actual, name, planned);
+            if self.placer.meets_another(directory, place, false) {
+                choice = self.placer.choice(planned, false);
+                continue;
+            }
             return match decision {
                 Decision::Skip(reason) => Ok(Placed::Skipped(reason)),
                 Decision::KeepBoth => {

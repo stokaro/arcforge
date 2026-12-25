@@ -15,7 +15,10 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
+use cap_std::fs::Dir;
+
 use super::super::apple_double_index::{AppleDoubleLayout, apple_double_describes};
+use super::disk_names::can_be_second;
 use super::names::Numbers;
 use super::{
     ArchiveError, ChangedName, EntryId, ExtractionLimits, NameProblem, NameRules, PathNode,
@@ -56,12 +59,36 @@ pub(super) struct Naming<'a> {
     pub(super) rules: NameRules,
     pub(super) limits: &'a ExtractionLimits,
     pub(super) plan_bytes: &'a mut usize,
+    /// The new folder, on a disk that can have a name for a folder with
+    /// another name too, when the folders are made as they are named.
+    pub(super) disk: Option<&'a Dir>,
     pub(super) check: &'a dyn Fn() -> Result<(), ArchiveError>,
 }
 
 impl Naming<'_> {
     fn charge(&mut self, bytes: usize) -> Result<(), ArchiveError> {
         charge_plan(self.plan_bytes, bytes, self.limits)
+    }
+
+    /// Whether the disk has something at `written`, which has no output.
+    fn on_disk(&self, written: &str) -> bool {
+        let second = |disk: &Dir| {
+            can_be_second(split_path(written).1) && disk.symlink_metadata(written).is_ok()
+        };
+        self.disk.is_some_and(second)
+    }
+
+    /// Whether the disk has a name of a folder in `path` that has no output.
+    fn has_folder_of<N>(
+        &self,
+        nodes: &BTreeMap<String, N>,
+        (path, directory): (&str, bool),
+    ) -> bool {
+        self.disk.is_some()
+            && (path.match_indices('/').map(|(end, _)| end))
+                .chain(directory.then_some(path.len()))
+                .map(|end| &path[..end])
+                .any(|folder| !nodes.contains_key(&self.rules.key(folder)) && self.on_disk(folder))
     }
 }
 
@@ -239,7 +266,11 @@ impl InOrder {
         let follows = described
             .as_ref()
             .is_some_and(|(_, item)| rules.problem(split_path(item).1).is_some());
-        if self.is_plain() && !follows && rules.check(id, path, naming.limits).is_ok() {
+        if self.is_plain()
+            && !follows
+            && rules.check(id, path, naming.limits).is_ok()
+            && !naming.has_folder_of(nodes, (path, directory))
+        {
             let added = add_output(
                 nodes,
                 (path, directory, id),
@@ -463,8 +494,9 @@ impl InOrder {
             .into_iter()
             .chain(before)
             .chain([first.clone()])
-            .find(|written| self.is_free(nodes, rules, written, path))
-        {
+            .find(|written| {
+                self.is_free(nodes, rules, written, path) && !(directory && naming.on_disk(written))
+            }) {
             Some(written) => written,
             None => {
                 let mut numbers = std::mem::take(&mut self.numbers);

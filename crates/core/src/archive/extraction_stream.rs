@@ -48,6 +48,7 @@ use super::super::source::{OpenRequest, Route, SplitName};
 use super::super::tar::streaming::{Next, StreamedMember, TarStream};
 use super::super::tar::{TAR_PROVIDER, damage_warning, extraction_metadata_policy};
 use super::apple_double::{MAX_WAITING_BYTES, folder_identity, set_on};
+use super::disk_names::has_second_names;
 use super::links::{Identity, Target, create_symlink, refusal_text};
 use super::metadata::{Restored, restore_time, with_owner_write};
 use super::order::{Arrival, InOrder, Naming, Placed};
@@ -282,6 +283,7 @@ fn stream_tar(
             display_root: &display_root,
             volume: Volume::of(&root_dir, &display_root),
             rules: NameRules::of(&root_dir),
+            second_names: has_second_names(&root_dir),
             names: InOrder::default(),
             homes: &homes,
             marker: &mut marker,
@@ -679,6 +681,8 @@ struct Writer<'w, 'm> {
     volume: Volume,
     /// What the destination does with names.
     rules: NameRules,
+    /// Whether the disk can have a name for an item with another name too.
+    second_names: bool,
     /// The names that are not the archive's.
     names: InOrder,
     homes: &'w StageHomes,
@@ -865,6 +869,7 @@ impl Writer<'_, '_> {
                 rules: self.rules,
                 limits,
                 plan_bytes: &mut self.plan_bytes,
+                disk: self.second_names.then_some(self.root_dir),
                 check: &|| check_job(started, limits, cancel),
             },
         )
@@ -1127,6 +1132,7 @@ impl Writer<'_, '_> {
                 rules: self.rules,
                 limits,
                 plan_bytes: &mut self.plan_bytes,
+                disk: self.second_names.then_some(self.root_dir),
                 check: &|| check_job(started, limits, cancel),
             },
         )
@@ -1607,6 +1613,8 @@ impl Writer<'_, '_> {
                     return Ok(Flow::Continue);
                 };
                 self.commit(entry.id)?;
+                // Made now, while no later folder can have its name.
+                self.folder(split_path(&path).0)?;
                 self.set_out(&path, Out::Deferred(entry.id));
                 self.item_arrived(&entry.name.display, Item::Link);
                 self.deferred.insert(

@@ -8,6 +8,7 @@
 //! a transaction and never recursively removes a path that another process may
 //! own.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -69,6 +70,7 @@ mod links;
 pub(in crate::archive) use links::{Refusal as LinkRefusal, Target as LinkTarget};
 #[path = "extraction_names.rs"]
 mod names;
+use disk_names::DiskNames;
 #[cfg(test)]
 pub(in crate::archive) use names::test_rules;
 pub use names::{
@@ -77,6 +79,10 @@ pub use names::{
 use names::{NameRules, Namer, Numbers, check_inside, check_not_a_stage};
 #[path = "extraction_characters.rs"]
 mod characters;
+#[path = "extraction_disk_names.rs"]
+mod disk_names;
+#[cfg(test)]
+pub(in crate::archive) use disk_names::test_names;
 #[path = "extraction_order.rs"]
 mod order;
 use order::{ArchivePath, Arrival, InOrder, Naming};
@@ -680,7 +686,10 @@ impl ChosenFile {
     /// Look at what is there as soon as the panel closes.
     pub fn after_panel(path: PathBuf) -> Result<Self, ArchiveError> {
         let existing = match std::fs::symlink_metadata(&path) {
-            Ok(metadata) if metadata.is_file() => Existing::File(Handle::from_path(&path)?),
+            Ok(metadata) if metadata.is_file() => {
+                refuse_second_name(&path)?;
+                Existing::File(Handle::from_path(&path)?)
+            }
             // The export says where it leads if that is the archive.
             Ok(metadata) if metadata.is_symlink() => Existing::Link,
             Ok(_) => return Err(not_a_file()),
@@ -697,6 +706,21 @@ impl ChosenFile {
 
 fn not_a_file() -> ArchiveError {
     ArchiveError::InvalidDestination("only a regular file can be replaced".into())
+}
+
+/// Refuse to replace a file that the disk finds at `path` and that has another
+/// name. The question of the panel did not say which file it is.
+fn refuse_second_name(path: &Path) -> Result<(), ArchiveError> {
+    let target = DestinationParent::open_file(path, "choose a file name")?;
+    match target.leaf.to_str() {
+        Some(name) if disk_names::is_another(&target.parent, name) => {
+            Err(ArchiveError::InvalidDestination(format!(
+                "{} is the short name of another file there; choose another name",
+                Quoted(name)
+            )))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// [`export_entry`] to the file that a save panel gave, with progress. The
@@ -1432,6 +1456,7 @@ fn build_plan(
             rules: layout.rules,
             limits,
             plan_bytes: &mut plan_bytes,
+            disk: None,
             check: &|| check_job(started, limits, cancel),
         };
         // Whether it is written as a file although its name is that of a `._`
@@ -1877,26 +1902,33 @@ fn keep_written(nodes: &mut BTreeMap<String, PathNode>, unwritten: &HashSet<Entr
 /// Give each output whose name is not the archive's the next number where the
 /// folder `destination` has something with that name. That is no earlier copy
 /// of the output, so it is not replaced, and a folder is not written into.
-/// Only the choice Skip for the path leaves the name, and the output out.
+/// The same goes for an output whose own name the disk has for an item with
+/// another name. Only the choice Skip leaves the name, and the output out,
+/// also when it is for the path with the number, which a dry run shows. The
+/// result has these paths, each with the one before the number.
 fn number_past_existing(
     plan: &mut ExtractionPlan,
+    snapshot: &ArchiveSnapshot,
     destination: &Path,
-    options: &ExtractionOptions,
+    (options, promised): (&ExtractionOptions, bool),
     check: impl Fn() -> Result<(), ArchiveError>,
-) -> Result<(), ArchiveError> {
-    if !plan.outputs.iter().any(|node| node.new_name) {
-        return Ok(());
+) -> Result<Vec<(String, String)>, ArchiveError> {
+    let can_be_second = |node: &OutputNode| disk_names::can_be_second(split_path(&node.path).1);
+    if !(plan.outputs.iter()).any(|node| node.new_name || can_be_second(node)) {
+        return Ok(Vec::new());
     }
     // What cannot be opened is refused where the extraction opens it.
     let Ok(root) = Dir::open_ambient_dir(destination, ambient_authority()) else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     let rules = plan.rules;
+    let mut disk = DiskNames::default();
     let mut taken: HashSet<String> = plan
         .outputs
         .iter()
         .map(|node| rules.key(&node.path))
         .collect();
+    let mut left_out = Vec::new();
     // The folders whose contents go into one that may exist.
     let mut merged = HashSet::from([""]);
     let mut opened: Option<(&str, Option<Dir>)> = None;
@@ -1908,13 +1940,12 @@ fn number_past_existing(
             continue;
         }
         let choice = options.choice(&node.path, node.directory);
-        if !node.new_name {
-            if node.directory && choice == ConflictChoice::Merge {
-                merged.insert(&node.path);
-            }
-            continue;
+        if !node.new_name && node.directory && choice == ConflictChoice::Merge {
+            merged.insert(&node.path);
         }
-        if choice == ConflictChoice::Skip {
+        // The system chose the name of a promised item.
+        let chosen = promised && parent.is_empty();
+        if choice == ConflictChoice::Skip || !(node.new_name || (can_be_second(node) && !chosen)) {
             continue;
         }
         if opened.as_ref().is_none_or(|(path, _)| *path != parent) {
@@ -1923,8 +1954,24 @@ fn number_past_existing(
         let Some((_, Some(folder))) = &opened else {
             continue;
         };
-        if !matches!(probe(folder, name), Ok(Some(_))) {
+        if !matches!(probe(folder, name), Ok(Some(_)))
+            || !(node.new_name || disk.is_another(folder, parent, name))
+        {
             continue;
+        }
+        merged.remove(&*node.path);
+        if options.names == NameChoice::Stop {
+            // Keep Both leaves the other item too.
+            if choice == ConflictChoice::KeepBoth {
+                continue;
+            }
+            return Err(ArchiveError::UnsafeEntryPath {
+                entry_id: first_entry(plan, node),
+                reason: format!(
+                    "the destination has another item that it also finds by the name {}",
+                    Quoted(name)
+                ),
+            });
         }
         let path = plan
             .numbers
@@ -1933,11 +1980,30 @@ fn number_past_existing(
                 Ok(!taken.contains(&rules.key(path))
                     && probe(folder, split_path(path).1)?.is_none())
             })?;
+        if options.choices.get(&path) == Some(&ConflictChoice::Skip) {
+            left_out.push((path, node.path.clone()));
+            continue;
+        }
         taken.insert(rules.key(&path));
         moved.insert(node.path.clone(), path);
     }
     if moved.is_empty() {
-        return Ok(());
+        return Ok(left_out);
+    }
+    for node in &mut plan.outputs {
+        if !node.new_name && moved.contains_key(&node.path) {
+            node.new_name = true;
+            plan.changed_names.push(ChangedName {
+                entry_id: node.entry,
+                path: match node.entry {
+                    Some(id) => entry_path(entry_by_id(snapshot, id)?).to_owned(),
+                    None => node.path.clone(),
+                },
+                written: node.path.clone(),
+                directory: node.directory,
+                problem: NameProblem::Taken,
+            });
+        }
     }
     let renamed: HashMap<&str, &str> = moved
         .iter()
@@ -1964,7 +2030,48 @@ fn number_past_existing(
     }
     plan.outputs
         .sort_by(|left, right| left.path.split('/').cmp(right.path.split('/')));
-    Ok(())
+    Ok(left_out)
+}
+
+/// The entry of the output `node`, or the first one in a folder that has none.
+fn first_entry(plan: &ExtractionPlan, node: &OutputNode) -> EntryId {
+    let inside = |entry: &&PlannedExtractionEntry| {
+        let rest = entry.path.strip_prefix(&*node.path);
+        rest.is_some_and(|rest| rest.starts_with('/'))
+    };
+    node.entry
+        .or_else(|| Some(plan.entries.iter().find(inside)?.entry_id))
+        .unwrap_or_default()
+}
+
+/// Give the outputs of `plan` the names that they get beside what the
+/// destination has, and check the choices for single paths. A choice can name
+/// a path as the archive gives it or with the number that it gets here. The
+/// result is `options` with the choices for the paths before the numbers.
+fn settle_names<'o>(
+    plan: &mut ExtractionPlan,
+    snapshot: &ArchiveSnapshot,
+    destination: &Path,
+    (options, promised): (&'o ExtractionOptions, bool),
+    check: impl Fn() -> Result<(), ArchiveError>,
+) -> Result<Cow<'o, ExtractionOptions>, ArchiveError> {
+    let mut settled = Cow::Borrowed(options);
+    let mut unknown = unknown_choices(plan, options.choices.iter().collect())?;
+    if options.placement == Placement::ExistingDirectory {
+        let left_out =
+            number_past_existing(plan, snapshot, destination, (options, promised), check)?;
+        for (numbered, path) in left_out {
+            unknown.retain(|(choice, _)| **choice != numbered);
+            settled.to_mut().choices.insert(path, ConflictChoice::Skip);
+        }
+        unknown = unknown_choices(plan, unknown)?;
+    }
+    match unknown.first() {
+        None => Ok(settled),
+        Some((path, _)) => Err(ArchiveError::Unsupported(format!(
+            "{path} is not an output of this extraction"
+        ))),
+    }
 }
 
 /// Whether `item` describes an output of the plan, by its path there.
@@ -3186,12 +3293,10 @@ fn preview_selected(
 ) -> Result<ExtractionPreview, ArchiveError> {
     let layout = Layout::at(destination, options);
     let mut plan = prepare_plan(snapshot, selection, limits, cancel, started, layout)?;
-    check_choices(&plan, options)?;
-    if options.placement == Placement::ExistingDirectory {
-        number_past_existing(&mut plan, destination, options, || {
-            check_job(started, limits, cancel)
-        })?;
-    }
+    let settled = settle_names(&mut plan, snapshot, destination, (options, false), || {
+        check_job(started, limits, cancel)
+    })?;
+    let options = &*settled;
     let mut stream_limits = limits.stream.clone();
     stream_limits.operation_timeout = stream_limits
         .operation_timeout
@@ -3319,22 +3424,24 @@ fn check_options(options: &ExtractionOptions) -> Result<(), ArchiveError> {
     Ok(())
 }
 
-fn check_choices(plan: &ExtractionPlan, options: &ExtractionOptions) -> Result<(), ArchiveError> {
-    if options.choices.is_empty() {
-        return Ok(());
+/// Those of `choices` whose paths are not in `plan`. The others must fit the
+/// kinds of their outputs.
+fn unknown_choices<'o>(
+    plan: &ExtractionPlan,
+    choices: Vec<(&'o String, &'o ConflictChoice)>,
+) -> Result<Vec<(&'o String, &'o ConflictChoice)>, ArchiveError> {
+    let mut unknown = Vec::new();
+    if choices.is_empty() {
+        return Ok(unknown);
     }
     let kinds: HashMap<&str, bool> = plan
         .outputs
         .iter()
         .map(|node| (node.path.as_str(), node.directory))
         .collect();
-    for (path, choice) in &options.choices {
+    for (path, choice) in choices {
         match kinds.get(path.as_str()) {
-            None => {
-                return Err(ArchiveError::Unsupported(format!(
-                    "{path} is not an output of this extraction"
-                )));
-            }
+            None => unknown.push((path, choice)),
             Some(true) if !choice.applies_to_folders() => {
                 return Err(ArchiveError::Unsupported(format!(
                     "{path} is a folder; choose merge, skip, keep-both or stop"
@@ -3348,7 +3455,7 @@ fn check_choices(plan: &ExtractionPlan, options: &ExtractionOptions) -> Result<(
             _ => {}
         }
     }
-    Ok(())
+    Ok(unknown)
 }
 
 fn require_absent_extraction_target(target: &DestinationParent) -> Result<(), ArchiveError> {
@@ -4064,12 +4171,11 @@ fn extract_selected<'s>(
         None
     };
     let pin_promised_directories = promised_existing.is_some();
-    check_choices(&plan, options)?;
-    if options.placement == Placement::ExistingDirectory {
-        number_past_existing(&mut plan, destination, options, || {
-            check_job(started, limits, cancel)
-        })?;
-    }
+    let place = (options, pin_promised_directories);
+    let settled = settle_names(&mut plan, snapshot, destination, place, || {
+        check_job(started, limits, cancel)
+    })?;
+    let options = &*settled;
     // A link whose file is left out is read where that file is.
     let places = links::read_places(&plan.entries, snapshot);
     if options.preserve_metadata {
@@ -4701,9 +4807,7 @@ impl<'p> Output<'_, 'p> {
         #[cfg_attr(not(any(unix, windows)), allow(unused_mut))]
         let (mut file, mut written, how) = match self.placer.open_file(
             &directory,
-            &parent_actual,
-            name,
-            &entry.path,
+            (&parent_actual, name, &entry.path),
             time,
             track,
         )? {
@@ -5066,6 +5170,7 @@ impl Output<'_, '_> {
             staging.discard(staged);
             return Ok(Some(false));
         };
+        self.placer.made_file(&staged.file);
         let output_path = join(parent_actual, &written);
         self.crc32_verified &= verified;
         let mut restored = Restored::default();
@@ -5371,6 +5476,13 @@ struct Placer<'a> {
     /// Whether every output gets a number when its name is taken: in a new
     /// folder nothing is there that the user could choose about.
     numbers_all: bool,
+    /// What the disk has by the names of the outputs, when the destination
+    /// existed before.
+    disk: DiskNames,
+    /// The planned paths whose names the disk has for another item: no
+    /// earlier copy of the output, but one with another name, or an output of
+    /// this extraction.
+    taken: HashSet<String>,
     /// The numbers given so far.
     numbers: Numbers,
     /// The outputs that got a number because something has their name.
@@ -5448,6 +5560,8 @@ impl<'a> Placer<'a> {
             options,
             snapshot,
             numbers_all: source.is_none() && options.names == NameChoice::Change,
+            disk: DiskNames::default(),
+            taken: HashSet::new(),
             numbers: plan.numbers.clone(),
             renumbered: Vec::new(),
             source,
@@ -5483,6 +5597,7 @@ impl<'a> Placer<'a> {
     /// its name, whatever the choice for what exists says.
     fn gets_number(&self, planned: &str, directory: bool) -> bool {
         self.numbers_all
+            || (self.options.names == NameChoice::Change && self.taken.contains(planned))
             || (self.new_names.contains(planned)
                 && self.options.choice(planned, directory) != ConflictChoice::Skip)
     }
@@ -5490,9 +5605,47 @@ impl<'a> Placer<'a> {
     /// The choice for what exists at the path of the output `planned`.
     fn choice(&self, planned: &str, directory: bool) -> ConflictChoice {
         if self.gets_number(planned, directory) {
-            ConflictChoice::KeepBoth
-        } else {
-            self.options.choice(planned, directory)
+            return ConflictChoice::KeepBoth;
+        }
+        match self.options.choice(planned, directory) {
+            choice @ (ConflictChoice::Skip | ConflictChoice::KeepBoth) => choice,
+            // Nothing is replaced or merged that is no copy of the output.
+            _ if self.taken.contains(planned) => ConflictChoice::Stop,
+            choice => choice,
+        }
+    }
+
+    /// Find out whether the item at `name` in `directory`, where the output
+    /// `planned` goes, is another one than an earlier copy of the output.
+    /// Returns whether that is new, so that the choice has to be asked again.
+    fn meets_another(
+        &mut self,
+        directory: &Dir,
+        (parent_actual, name, planned): (&str, &str, &str),
+        is_directory: bool,
+    ) -> bool {
+        // The system chose the name of a promised item.
+        let chosen = self.promised_directories.is_some() && parent_actual.is_empty();
+        if self.source.is_none() || chosen || self.gets_number(planned, is_directory) {
+            return false;
+        }
+        let skipped = self.options.choice(planned, is_directory) == ConflictChoice::Skip;
+        (self.disk.has_made(directory, name)
+            || (!skipped && self.disk.is_another(directory, parent_actual, name)))
+            && self.taken.insert(planned.to_owned())
+    }
+
+    /// Remember that this extraction made the item `name` in `directory`.
+    fn made_at(&mut self, directory: &Dir, name: &str) {
+        if self.source.is_some() {
+            self.disk.made_at(directory, name);
+        }
+    }
+
+    /// Remember that this extraction made `file`.
+    fn made_file(&mut self, file: &File) {
+        if self.source.is_some() {
+            self.disk.made_file(file);
         }
     }
 
@@ -5625,6 +5778,7 @@ impl<'a> Placer<'a> {
                     Ok(created) => {
                         report.directories_created += 1;
                         self.created.insert(planned.to_owned());
+                        self.made_at(directory, name);
                         self.mark_created_directory(
                             directory,
                             (parent_actual, name),
@@ -5639,6 +5793,7 @@ impl<'a> Placer<'a> {
                     Err(error) => return Err(error.into()),
                 }
             };
+            self.meets_another(directory, (parent_actual, name, planned), true);
             let choice = self.choice(planned, true);
             return match decide(choice, true, &existing, ModifiedTime::default()) {
                 Decision::Merge => {
@@ -5662,6 +5817,7 @@ impl<'a> Placer<'a> {
                     })?;
                     report.directories_created += 1;
                     self.created.insert(planned.to_owned());
+                    self.made_at(directory, &written.0);
                     let actual = join(parent_actual, &written.0);
                     let renamed = if numbered {
                         &mut self.renumbered
@@ -5740,9 +5896,21 @@ impl<'a> Placer<'a> {
     fn open_file(
         &mut self,
         directory: &Dir,
-        parent_actual: &str,
-        name: &str,
-        planned: &str,
+        place: (&str, &str, &str),
+        time: ModifiedTime,
+        readable: bool,
+    ) -> Result<FileTarget, ArchiveError> {
+        let target = self.open_target(directory, place, time, readable)?;
+        if let FileTarget::Write { file, .. } = &target {
+            self.made_file(file);
+        }
+        Ok(target)
+    }
+
+    fn open_target(
+        &mut self,
+        directory: &Dir,
+        (parent_actual, name, planned): (&str, &str, &str),
         time: ModifiedTime,
         readable: bool,
     ) -> Result<FileTarget, ArchiveError> {
@@ -5803,6 +5971,7 @@ impl<'a> Placer<'a> {
                     Err(error) => return Err(error.into()),
                 }
             };
+            self.meets_another(directory, (parent_actual, name, planned), false);
             let choice = self.choice(planned, false);
             let mut decision = decide(choice, false, &existing, time);
             if let Some(source) = &self.source {
@@ -5927,6 +6096,7 @@ impl<'a> Placer<'a> {
                     Err(error) => return Err(error.into()),
                 }
             };
+            self.meets_another(directory, (parent_actual, name, planned), false);
             let choice = self.choice(planned, false);
             let mut decision = decide(choice, false, &existing, time);
             if let Some(source) = &self.source {

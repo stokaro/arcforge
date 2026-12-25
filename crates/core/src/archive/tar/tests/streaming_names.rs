@@ -2,7 +2,7 @@
 //! read (#1059): each entry gets its name as it arrives, and the preview and
 //! the extraction of the opened archive give the same ones.
 
-use super::super::super::super::extraction::test_rules;
+use super::super::super::super::extraction::{test_names, test_rules};
 use super::super::super::super::{NameProblem, preview_extraction};
 use super::*;
 use std::collections::BTreeSet;
@@ -218,6 +218,61 @@ fn a_file_that_appears_in_the_new_folder_is_not_touched() {
     );
     assert_eq!(read("b (2).txt"), b"second");
     assert_eq!(read("c (1).txt"), b"first");
+}
+
+/// The disk has a file of the stream by a second name, `LONGFI~1.TXT`, and
+/// a later entry has that name and is then replaced.
+#[test]
+fn a_streamed_entry_never_takes_the_second_name_of_another() {
+    let _names = test_names::second(&["LONGFI~1.TXT", "LONGFO~1"]);
+    let mut raw = Raw::default();
+    raw.file(Magic::Ustar, "LongFileName.txt", b"long")
+        .file(Magic::Ustar, "LONGFI~1.TXT", b"short")
+        .file(Magic::Ustar, "LONGFO~1/a", b"in short")
+        .link(b'1', "LONGFO~1/link", "later")
+        .file(Magic::Ustar, "LONGFI~1.TXT", b"short again")
+        .file(Magic::Ustar, "later", b"linked");
+    let folder = Folder::new();
+    let path = folder.write("names.tar", &raw.end());
+    let output = folder.path("output");
+    let mut mine = false;
+    let extracted = streamed_with(
+        &path,
+        &output,
+        &ExtractionOptions::default(),
+        &CancellationToken::new(),
+        &mut |progress| {
+            if progress.completed_entries == 1 && !mine {
+                mine = true;
+                let long = output.join("LongFileName.txt");
+                fs::hard_link(long, output.join("LONGFI~1.TXT")).unwrap();
+                fs::create_dir(output.join("LONGFO~1")).unwrap();
+                fs::write(output.join("LONGFO~1/a"), b"in long").unwrap();
+            }
+        },
+    )
+    .unwrap();
+    let StreamedExtraction::Extracted(stream) = extracted else {
+        panic!("not streamed");
+    };
+    assert_eq!(stream.report.status, ExtractionStatus::Completed);
+    assert_eq!(
+        written(&stream.report),
+        [
+            ("LONGFI~1.TXT", "LONGFI~1 (1).TXT"),
+            ("LONGFO~1", "LONGFO~1 (1)"),
+        ]
+    );
+    for (name, data) in [
+        ("LongFileName.txt", "long"),
+        ("LONGFI~1 (1).TXT", "short again"),
+        ("LONGFO~1/a", "in long"),
+        ("LONGFO~1 (1)/a", "in short"),
+        ("LONGFO~1 (1)/link", "linked"),
+    ] {
+        let read = fs::read(output.join(name)).unwrap();
+        assert_eq!(read, data.as_bytes(), "{name}");
+    }
 }
 
 /// A `._` file that holds something else than metadata is an ordinary file,
