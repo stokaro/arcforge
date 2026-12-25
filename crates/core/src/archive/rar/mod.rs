@@ -23,6 +23,8 @@
 
 mod create;
 #[cfg(test)]
+mod damaged_preview_tests;
+#[cfg(test)]
 mod encrypted_edit_tests;
 #[cfg(test)]
 mod header_encrypted_tests;
@@ -87,7 +89,8 @@ use same_file::Handle;
 use rars::filename::LegacyNameEncoding;
 use rars::{
     Archive, ArchiveFamily, ArchiveMember, ArchiveMemberDetail, ArchiveMemberHash,
-    ArchiveReadOptions, ErrorKind, KeyCache, KeyDerivationProgress, ReadCancellation,
+    ArchiveReadOptions, ErrorKind, ExtractionErrorAction, KeyCache, KeyDerivationProgress,
+    ReadCancellation,
 };
 use sha2::{Digest, Sha256};
 
@@ -1493,6 +1496,15 @@ pub(super) fn data_is_checked(member: &ArchiveMember) -> bool {
     }
 }
 
+/// The error for a member of a solid archive that comes after a damaged one
+/// and whose data is not checked ([`data_is_checked`]): nothing says that it
+/// is right.
+fn after_damage(entry: EntryId) -> ArchiveError {
+    ArchiveError::InvalidArchive(format!(
+        "entry {entry} comes after damaged data in a solid archive, and it has no checksum of its own"
+    ))
+}
+
 fn member_checksums(member: &ArchiveMember) -> Vec<EntryChecksum> {
     let mut checksums: Vec<EntryChecksum> = member_crc32(member)
         .filter(|_| !member.meta.is_directory)
@@ -2273,6 +2285,82 @@ impl RarSession {
         }
     }
 
+    /// Whether rars decodes the members before one to read it, as in a solid
+    /// archive.
+    fn reads_in_order(&self) -> bool {
+        match &self.volumes {
+            Some(set) => set.archives.iter().any(Archive::is_solid),
+            None => self.archive.is_solid(),
+        }
+    }
+
+    /// The data of the member at `index`, for `entry`. In a solid archive
+    /// rars goes on past the damaged members before it with the solid state it
+    /// has, as in an extraction and a test, and the checksum of the member
+    /// says whether it is right.
+    fn read_member(
+        &self,
+        entry: EntryId,
+        index: usize,
+        options: ArchiveReadOptions<'_>,
+    ) -> Result<Vec<u8>, ArchiveError> {
+        #[derive(Default)]
+        struct Failures {
+            first: Option<ArchiveError>,
+            /// The error of the last member, if that one failed.
+            last: Option<ArchiveError>,
+        }
+        // rars gives the result of each member in archive order and stops
+        // after this one, so the last result is that of this member.
+        let failures = Mutex::new(Failures::default());
+        let failed = |_: &ArchiveMember, error: &rars::Error| {
+            let mut failures = failures.lock().unwrap_or_else(PoisonError::into_inner);
+            let failure = map_error(error, Some(entry));
+            failures.first.get_or_insert_with(|| failure.clone());
+            failures.last = Some(failure);
+            Ok(match error.kind() {
+                // A failed read says nothing about the data of the files.
+                ErrorKind::Io | ErrorKind::SourceChanged => ExtractionErrorAction::Abort,
+                _ => ExtractionErrorAction::Continue,
+            })
+        };
+        let verified = || {
+            failures.lock().unwrap_or_else(PoisonError::into_inner).last = None;
+            Ok(())
+        };
+        // With a handler rars checks the password on other encrypted files
+        // first, which a read of one file alone does not need.
+        let options = if self.reads_in_order() {
+            options
+                .with_member_error_handler(&failed)
+                .with_member_verified(&verified)
+        } else {
+            options
+        };
+        let bytes = match &self.volumes {
+            Some(set) => volumes::read_member(set, index, options),
+            None => self.archive.read_member_at_with_options(index, options),
+        }
+        .map_err(|error| map_error(&error, Some(entry)))?;
+        let Failures { first, last } = failures
+            .into_inner()
+            .unwrap_or_else(PoisonError::into_inner);
+        let unchecked = first.is_some() && !data_is_checked(&self.members[index]);
+        match (
+            last.or_else(|| unchecked.then(|| after_damage(entry))),
+            first,
+        ) {
+            // A member before this one is in a method that rars does not
+            // read, so its history is missing and not damaged.
+            (
+                Some(ArchiveError::InvalidArchive(_)),
+                Some(unread @ ArchiveError::Unsupported(_)),
+            ) => Err(unread),
+            (Some(error), _) => Err(error),
+            (None, _) => bytes.ok_or(ArchiveError::EntryNotFound(entry)),
+        }
+    }
+
     /// The index of the member whose data `id` reads, without checking
     /// that it can be read.
     fn data_index_unchecked(&self, id: EntryId) -> Result<usize, ArchiveError> {
@@ -2768,12 +2856,9 @@ impl ArchiveSession for RarSession {
                     .max(limits.max_read_bytes),
             );
         options.password = password.as_ref().map(ArchivePassword::expose);
-        let bytes = match &self.volumes {
-            Some(set) => volumes::read_member(set, index, options),
-            None => self.archive.read_member_at_with_options(index, options),
-        }
-        .map_err(|error| self.password_failure(map_error(&error, Some(entry))))?
-        .ok_or(ArchiveError::EntryNotFound(entry))?;
+        let bytes = self
+            .read_member(entry, index, options)
+            .map_err(|error| self.password_failure(error))?;
         self.check_unchanged()?;
         self.password_proven(index, password.as_ref());
         cancel.check()?;

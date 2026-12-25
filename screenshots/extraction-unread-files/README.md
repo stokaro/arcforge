@@ -15,8 +15,8 @@ contain test data only.
 
 ## Source and capture
 
-[Run 51585523684](https://github.com/stokaro/arcforge/actions/runs/51585523684)
-recorded scene 163 at `dd7f56ef1`. The
+[Run 51783680320](https://github.com/stokaro/arcforge/actions/runs/51783680320)
+recorded scene 163 at `1b340c103`. The
 [capture procedure](../../docs/native-captures.md) uses the pinned toolchain
 and a debug build of the desktop application. All three PNGs are the original
 files, in light appearance at 1×. The long path is a folder of the CI run.
@@ -27,7 +27,7 @@ icon of the application in such alerts, and GNOME shows none.
 
 ## macOS 26, Apple silicon
 
-`aarch64-apple-darwin`, 260 × 380. The AppKit alert.
+`aarch64-apple-darwin`, 260 × 392. The AppKit alert.
 
 ![The report on macOS 26](aarch64-apple-darwin/01-unread-files.png)
 

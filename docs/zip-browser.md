@@ -3051,8 +3051,12 @@ one are decoded with what is there, and the checksum of each says whether it is
 right ([#1067](https://github.com/stokaro/arcforge/issues/1067)). When the data
 of a 7z block or a CAB folder does not decode any more, the files after that
 place cannot be read, so they are left out too, and other blocks are extracted.
-So is a file in a damaged 7z block that has no checksum of its own. When everything after the damage is lost, as in
-a compressed TAR, a warning says that the archive could not be read to the end.
+So is a file that has no checksum of its own, when it is in a damaged 7z block or
+comes after damage in a solid RAR archive. The preview of a single file does the
+same ([#1068](https://github.com/stokaro/arcforge/issues/1068)): it goes on past
+the damaged files before it, and shows the file only when its checksum is right.
+When everything after the damage is lost, as in a compressed TAR, a warning says
+that the archive could not be read to the end.
 
 A file in a method that ArcForge does not read is left out in the same way, with
 the reason `not_read` ([#1070](https://github.com/stokaro/arcforge/issues/1070)).
