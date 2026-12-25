@@ -1134,10 +1134,11 @@ fn the_private_copy_goes_when_its_level_is_left_or_another_file_opens() {
 fn file_commands_stay_with_the_file_and_extraction_is_named_after_the_entry() {
     let context = egui::Context::default();
     let inner = stored_zip_entries(&[(b"a.txt", b"alpha")]);
-    let fixture = outer_fixture(&[(b"docs/Report 2026.zip", &inner)]);
+    // Windows cannot have a colon in a name.
+    let fixture = outer_fixture(&[(b"docs/Report: 2026.zip", &inner)]);
     let mut workspace = opened_workspace(&fixture, &context);
     assert!(workspace.can_move_archive());
-    let id = entry_id(&workspace, "docs/Report 2026.zip");
+    let id = entry_id(&workspace, "docs/Report: 2026.zip");
     workspace.open_entry_as_archive(id, &context);
     finish_job(&mut workspace);
     assert_eq!(workspace.levels.depth(), 1);
@@ -1150,7 +1151,11 @@ fn file_commands_stay_with_the_file_and_extraction_is_named_after_the_entry() {
     let snapshot = &workspace.document.as_ref().unwrap().snapshot;
     assert_eq!(
         default_extraction_destination(&nested::extraction_name(snapshot)),
-        fixture.directory.join("Report 2026-extracted")
+        fixture.directory.join(if cfg!(windows) {
+            "Report_ 2026-extracted"
+        } else {
+            "Report: 2026-extracted"
+        })
     );
 }
 

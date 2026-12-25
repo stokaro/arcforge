@@ -909,10 +909,7 @@ fn dangerous_and_repeated_names_of_an_mpq() {
     }
     let (_folder, snapshot) = opened(&listed(&[file(b"a.txt", b"1"), file(b"a.txt", b"2")]));
     assert!(snapshot.entries[1].warnings[0].contains("also occurs at entry 0"));
-    assert!(matches!(
-        extract_refusal(&snapshot),
-        ArchiveError::PathCollision { .. }
-    ));
+    repeated_path_is_renamed(&snapshot, "a (1).txt");
     assert_eq!(read(&snapshot, 1).unwrap(), b"2");
 }
 

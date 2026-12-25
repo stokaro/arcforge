@@ -89,7 +89,7 @@ pub(super) fn validate_formats(value: &Value) -> Result<()> {
         })
         .collect();
     let native = !cfg!(any(windows, target_os = "macos"))
-        || value["settings_window_id"]
+        || value["form_window_id"]
             .as_u64()
             .is_some_and(|id| id != 0 && Some(id) != value["native_window_id"].as_u64());
     if !native
@@ -132,23 +132,29 @@ pub(super) fn validate_choice(value: &Value) -> Result<()> {
     Ok(())
 }
 
-/// The Settings window of scene 166 with its frame, on Windows and Linux.
-pub(super) fn capture_settings(
+/// The title of the Settings or Activity window that the scene shows.
+fn form_title(observed: &Value) -> Option<&str> {
+    ["format_list", "new_names"]
+        .iter()
+        .find_map(|view| observed[view]["window_title"].as_str())
+}
+
+/// The window of scene 162 or 166 with its frame, on Windows and Linux.
+pub(super) fn capture_form(
     root: &Path,
     directory: &Path,
+    scene: &str,
     pid: u32,
     observed: &Value,
 ) -> Result<Value> {
-    let title = observed["format_list"]["window_title"]
-        .as_str()
-        .ok_or("the Settings title is missing")?;
-    let stem = format!("{FORMATS_SCENE}-native-window");
+    let title = form_title(observed).ok_or("the title of the window is missing")?;
+    let stem = format!("{scene}-native-window");
     let png = directory.join(format!("{stem}.png"));
     let (helper, mut command) = if cfg!(windows) {
         let helper = "scripts/capture_windows_workspace.ps1";
-        let window = observed["settings_window_id"]
+        let window = observed["form_window_id"]
             .as_u64()
-            .ok_or("the Settings window has no handle")?;
+            .ok_or_else(|| format!("the {title} window has no handle"))?;
         let mut command = Command::new("pwsh");
         command
             .args(["-NoProfile", "-NonInteractive", "-File"])
@@ -172,7 +178,7 @@ pub(super) fn capture_settings(
     let mut report = read_json(&directory.join(format!("{stem}.stdout.log")))?;
     let dimensions = native_png_dimensions(&png, false)?;
     if cfg!(windows) {
-        verify_windows_settings(&report, pid, observed, dimensions)?;
+        verify_windows_form(&report, pid, observed, dimensions)?;
     } else {
         // The workspace knows only the frame of its own window, so the
         // observed inner size stands for the client's.
@@ -183,7 +189,6 @@ pub(super) fn capture_settings(
         });
         verify_linux(&report, pid, &client, dimensions, &mut None)?;
     }
-    report["window_role"] = json!("settings");
     report["png"] = json!(format!("{stem}.png"));
     report["sha256"] = json!(file_sha256(&png)?);
     report["helper"] = json!(helper);
@@ -191,7 +196,7 @@ pub(super) fn capture_settings(
     Ok(report)
 }
 
-fn verify_windows_settings(
+fn verify_windows_form(
     report: &Value,
     pid: u32,
     observed: &Value,
@@ -202,11 +207,11 @@ fn verify_windows_settings(
         || report["native_window_chrome"] != true
         || report["ownership_verified"] != true
         || report["app_process_id"] != pid
-        || report["window_title"] != observed["format_list"]["window_title"]
-        || report["dialog_window"] != observed["settings_window_id"]
+        || report["window_title"].as_str() != form_title(observed)
+        || report["dialog_window"] != observed["form_window_id"]
         || report["pixel_dimensions"] != json!(dimensions)
     {
-        return Err("the Windows observer did not verify the Settings window".into());
+        return Err("the Windows observer did not verify the window of the scene".into());
     }
     Ok(())
 }
@@ -245,7 +250,7 @@ mod tests {
         ];
         let ready = json!({
             "native_window_id": 7,
-            "settings_window_id": 9,
+            "form_window_id": 9,
             "format_list": {
                 "window_title": "Settings",
                 "search": "image",
@@ -274,7 +279,7 @@ mod tests {
         if cfg!(any(windows, target_os = "macos")) {
             for id in [Value::Null, json!(0), json!(7)] {
                 let mut changed = ready.clone();
-                changed["settings_window_id"] = id;
+                changed["form_window_id"] = id;
                 assert!(validate_formats(&changed).is_err());
             }
         }
@@ -283,7 +288,7 @@ mod tests {
     #[test]
     fn the_windows_observer_reports_the_dialog_of_the_app() {
         let observed = json!({
-            "settings_window_id": 9,
+            "form_window_id": 9,
             "format_list": {"window_title": "Settings"},
         });
         let report = json!({
@@ -292,7 +297,7 @@ mod tests {
             "app_process_id": 42, "window_title": "Settings", "dialog_window": 9,
             "pixel_dimensions": [800, 600],
         });
-        verify_windows_settings(&report, 42, &observed, [800, 600]).unwrap();
+        verify_windows_form(&report, 42, &observed, [800, 600]).unwrap();
         for (field, wrong) in [
             ("status", json!("unavailable")),
             ("ownership_verified", json!(false)),
@@ -304,7 +309,7 @@ mod tests {
             let mut changed = report.clone();
             changed[field] = wrong;
             assert!(
-                verify_windows_settings(&changed, 42, &observed, [800, 600]).is_err(),
+                verify_windows_form(&changed, 42, &observed, [800, 600]).is_err(),
                 "{field}"
             );
         }

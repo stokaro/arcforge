@@ -328,7 +328,7 @@ pub(crate) struct Session {
     unselected_menu_row: Option<(String, bool)>,
     /// The system's number of the Settings window, while it is open.
     #[cfg(any(target_os = "macos", windows))]
-    settings_window_id: Option<u64>,
+    form_window_id: Option<u64>,
     /// Scenes 13 and 152 have typed their new name.
     rename_input_sent: bool,
     direct_rename_input_sent: bool,
@@ -414,7 +414,7 @@ impl Session {
             dark_menu_click_sent: false,
             unselected_menu_row: None,
             #[cfg(any(target_os = "macos", windows))]
-            settings_window_id: None,
+            form_window_id: None,
             rename_input_sent: false,
             direct_rename_input_sent: false,
             collect_clipboard_installed: false,
@@ -557,10 +557,22 @@ impl Session {
         })
     }
 
-    /// Which system window shows Settings in this frame.
+    /// Whether the scene is about the last lines of the report in Activity.
     #[cfg(any(target_os = "macos", windows))]
-    pub(crate) fn observe_settings(&mut self, window_id: Option<u64>) {
-        self.settings_window_id = window_id;
+    pub(crate) fn shows_report_end(&self) -> bool {
+        Scene::ALL.get(self.scene_index) == Some(&Scene::ExtractNewNames)
+    }
+
+    /// Which system window shows Settings or Activity in this frame. No
+    /// scene has both.
+    #[cfg(any(target_os = "macos", windows))]
+    pub(crate) fn observe_form(
+        &mut self,
+        window_id: impl Fn(arcforge_ui_egui::FormWindow) -> Option<u64>,
+    ) {
+        use arcforge_ui_egui::FormWindow;
+        self.form_window_id =
+            window_id(FormWindow::Settings).or_else(|| window_id(FormWindow::Activity));
     }
 
     pub(crate) fn after_frame(
@@ -1326,7 +1338,9 @@ impl Session {
             return;
         }
         #[cfg(any(target_os = "macos", windows))]
-        if scene == Scene::SortedFormats && self.settings_window_id.is_none() {
+        if matches!(scene, Scene::SortedFormats | Scene::ExtractNewNames)
+            && self.form_window_id.is_none()
+        {
             context.request_repaint_after(Duration::from_millis(25));
             return;
         }
@@ -1336,9 +1350,7 @@ impl Session {
             return;
         }
         #[cfg(any(target_os = "macos", windows))]
-        if matches!(scene, Scene::ExtractConflicts | Scene::ExtractNewNames)
-            && extraction_conflict_window_ids.is_none()
-        {
+        if scene == Scene::ExtractConflicts && extraction_conflict_window_ids.is_none() {
             context.request_repaint_after(Duration::from_millis(25));
             return;
         }
@@ -1388,7 +1400,7 @@ impl Session {
                     });
                 }
                 #[cfg(any(target_os = "macos", windows))]
-                if matches!(scene, Scene::ExtractConflicts | Scene::ExtractNewNames)
+                if scene == Scene::ExtractConflicts
                     && let Some((sheet, parent)) = extraction_conflict_window_ids
                 {
                     metadata["native_extraction_conflicts"] = json!({
@@ -1408,8 +1420,8 @@ impl Session {
                     });
                 }
                 #[cfg(any(target_os = "macos", windows))]
-                if scene == Scene::SortedFormats {
-                    metadata["settings_window_id"] = json!(self.settings_window_id);
+                if matches!(scene, Scene::SortedFormats | Scene::ExtractNewNames) {
+                    metadata["form_window_id"] = json!(self.form_window_id);
                 }
                 #[cfg(target_os = "linux")]
                 if matches!(
@@ -2353,10 +2365,10 @@ fn scene_metadata(
             value["archive_name"] = json!(view.archive_name);
             value["snapshot_id"] = json!(view.snapshot_id);
             value["new_names"] = json!({
-                "heading": view.heading,
-                "rows": view.rows,
-                "chosen": view.chosen,
-                "nothing_written": view.nothing_written,
+                "window_title": view.title,
+                "row": view.row,
+                "report": view.report,
+                "folder": view.folder,
             });
         }
         ReadyScene::UnreadReport(report) => {

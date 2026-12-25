@@ -618,9 +618,9 @@ static void check_folder_names(arcforge_job *job) {
     const char *queries[2];
   } cases[] = {
       {ARCFORGE_FOLDER_PLATFORM_MAC_OS,
-       {"Mu\xcc\x88nchen.txt", "M\xc3\xbcnchen (2).txt"}},
+       {"Mu\xcc\x88nchen.txt", "M\xc3\xbcnchen (1).txt"}},
       {ARCFORGE_FOLDER_PLATFORM_WINDOWS,
-       {"M\xc3\x9cNCHEN.TXT", "MU\xcc\x88NCHEN (2).TXT"}},
+       {"M\xc3\x9cNCHEN.TXT", "MU\xcc\x88NCHEN (1).TXT"}},
       {ARCFORGE_FOLDER_PLATFORM_LINUX,
        {"M\xc3\xbcnchen.txt", "Mu\xcc\x88nchen.txt"}},
   };

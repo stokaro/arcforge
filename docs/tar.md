@@ -214,8 +214,8 @@ entries at 18 MiB, near the process's own floor, instead of 21 MiB
 
 The CLI takes this path only when nothing needs the listing: no `--entry`,
 filter, `--inner`, `--dry-run`, `--scan-entries`, `--into`, `--flat`,
-`--skip-empty-folders`, `--choice`, `--metadata-revision`, filename choice
-or profile, password option, `--max-read-bytes`, `--time-limit-seconds` or
+`--skip-empty-folders`, `--choice`, `--names stop`, `--metadata-revision`,
+filename choice or profile, password option, `--max-read-bytes`, `--time-limit-seconds` or
 action after the extraction; a preset that sets none of these is fine.
 Every other extraction opens the archive as before, and so does a file the
 streamed path does not take: a TAR after other bytes, a numbered part, a
@@ -242,6 +242,17 @@ AppleDouble member after its item is applied at once; one before its item
 waits, up to 64 MiB of them, and is applied when the item is written; one
 whose item never comes is written as a file at the end, as the opened
 archive writes it.
+
+A member with a name that the folder cannot hold gets a
+[new name](zip-browser.md#names-the-destination-cannot-use) when it arrives.
+What comes later is not known, so the first member that wants a name gets
+it, and a later one gets a number, also when the name is its own:
+`a?.txt` followed by `a_.txt` becomes `a_.txt` and `a_ (1).txt` on Windows.
+A member that replaces an earlier one with its path takes the name of that
+one. The names given are a part of the table of output paths and count
+toward its memory limit. The opened archive uses the same rule when all of
+it goes into a new folder, so `--dry-run` and the desktop show and write
+the same names.
 
 Where the two extractions differ:
 

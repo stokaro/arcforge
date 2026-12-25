@@ -224,10 +224,7 @@ fn dangerous_and_repeated_names_of_an_rpg_maker_archive() {
         let (_folder, snapshot) = opened(&bytes);
         assert_eq!(names(&snapshot), ["Data/a.txt", "Data/a.txt"]);
         assert!(snapshot.entries[1].warnings[0].contains("also occurs at entry 0"));
-        assert!(matches!(
-            extract_refusal(&snapshot),
-            ArchiveError::PathCollision { .. }
-        ));
+        repeated_path_is_renamed(&snapshot, "Data/a (1).txt");
         assert_eq!(read(&snapshot, 1).unwrap(), b"2");
     }
 }

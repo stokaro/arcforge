@@ -1,6 +1,6 @@
 //! One bounded worker for archive I/O and prepared views.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -12,19 +12,20 @@ use arcforge_core::BuildVariant;
 use arcforge_core::access::{Access, Grant};
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveItem, ArchiveLimits, ArchivePassword,
-    ArchiveProperties, ArchiveSnapshot, CancellationToken, CreateBatchProgress, CreateFormat,
-    CreateOptions, CreateProgress, CreateReport, CreatedArchiveBatch, DecoderMemory, EditReport,
-    EntryAccess, EntryId, EntryPreviewPayload, ExtractionLimits, ExtractionOptions,
+    ArchiveProperties, ArchiveSnapshot, CancellationToken, ChangedName, CreateBatchProgress,
+    CreateFormat, CreateOptions, CreateProgress, CreateReport, CreatedArchiveBatch, DecoderMemory,
+    EditReport, EntryAccess, EntryId, EntryPreviewPayload, ExtractionLimits, ExtractionOptions,
     ExtractionPhase, ExtractionPreview, ExtractionProgress, ExtractionReport, ExtractionSelection,
-    ExtractionStatus, FilenamePolicy, InputLimits, InputPlan, InputRequest, IntegrityMode,
-    ListingFormat, ListingLimits, ListingReport, ListingRequest, ModifiedTime, NameProvenance,
-    NameResolution, NameState, NewFolders, OpenPhase, OpenProgress, OpenProgressSink,
-    PasswordChange, PlanSummary, RenameTarget, ReviewPoint, Reviewed, SaveTarget, StagedFiles,
-    StoredNames, StreamLimits, WorkPhase, WorkProgress, WorkProgressSink, archive_properties,
-    check_create_batch_options, check_creation_options, check_staged_files,
-    create_archive_batch_encrypted, export_listing_with_progress, extract_archive_reviewed,
-    plan_copy, plan_create_batch_with_names, plan_filtered_archive_inputs, plan_inputs, plan_move,
-    plan_new_folder, plan_portable_cleanup_with_progress, plan_rename_with_edits,
+    ExtractionStatus, FilenamePolicy, InputLimits, InputNames, InputPlan, InputRequest,
+    IntegrityMode, ListingFormat, ListingLimits, ListingReport, ListingRequest, ModifiedTime,
+    NameProvenance, NameResolution, NameState, NewFolders, OpenPhase, OpenProgress,
+    OpenProgressSink, PasswordChange, PlanSummary, RenameTarget, ReviewPoint, Reviewed, SaveTarget,
+    StagedFiles, StoredNames, StreamLimits, WorkPhase, WorkProgress, WorkProgressSink,
+    WrittenNames, archive_properties, check_create_batch_options, check_creation_options,
+    check_staged_files, create_archive_batch_encrypted, export_listing_with_progress,
+    extract_archive_reviewed, plan_copy, plan_create_batch_with_names,
+    plan_filtered_archive_inputs, plan_move, plan_named_inputs, plan_new_folder,
+    plan_portable_cleanup_with_progress, plan_rename_with_edits,
     preview_entry_payload_with_progress, project_names, reinterpret,
     revalidate_archive_with_progress, save_archive_reviewed_with_progress, test_archive,
     validate_archive_comment,
@@ -1632,7 +1633,7 @@ pub(super) enum Completed {
     /// The clipboard named nothing a paste can take.
     NothingToPaste,
     /// The rows of a transfer, extracted: the native paths of its items.
-    TransferPrepared(Vec<PathBuf>),
+    TransferPrepared(Vec<PathBuf>, Vec<ChangedName>),
     ListingDetails(Box<super::listing::PreparedListing>),
     ListingExported(ListingReport),
     MessagesPrepared(Arc<arcforge_core::archive::MessageFiles>),
@@ -3257,7 +3258,8 @@ pub(super) fn execute(
             else {
                 return Ok(Completed::NothingToPaste);
             };
-            let mut plan = plan_inputs(
+            let no_names = InputNames::new();
+            let mut plan = plan_named_inputs(
                 &document.source,
                 document.edits.changes(),
                 &InputRequest {
@@ -3266,6 +3268,9 @@ pub(super) fn execute(
                     mode: target.mode,
                     filter: None,
                 },
+                imported
+                    .as_ref()
+                    .map_or(&no_names, |imported| &imported.names),
                 &InputLimits::from(&write_limits),
                 &request.cancel,
             )
@@ -3863,23 +3868,6 @@ impl ExtractionJob<'_> {
         {
             checkpoint.record_worker_cancellation();
         }
-        // The folder cannot use some of the names. Nothing was written; show
-        // the new ones, unless the archive has a path that no name fixes.
-        if let Err(ArchiveError::PathCollision { .. } | ArchiveError::UnsafeEntryPath { .. }) =
-            &result
-            && let Ok(preview) = arcforge_core::archive::preview_extraction_with_progress(
-                &document.snapshot,
-                &selection,
-                destination,
-                options,
-                &document_limits(document),
-                &request.cancel,
-                &mut |sample| progress(JobProgress::Extraction(sample)),
-            )
-            && preview.blocked > 0
-        {
-            return Ok(Completed::ExtractionPreview(Box::new(preview)));
-        }
         result.map(|outcome| match outcome {
             Reviewed::Preview(preview) => Completed::ExtractionPreview(Box::new(preview)),
             Reviewed::Extracted(mut report) => {
@@ -3953,8 +3941,8 @@ fn prepare_transfer(
     outgoing.retry();
     let extracted =
         exact_selection(document, selection, folders, &request.cancel).and_then(|selection| {
-            // A new folder has nothing in the way. Two entries with one
-            // path stop the extraction, as in Extract, with that path.
+            // A new folder has nothing in the way. A name that the disk
+            // cannot hold is changed, and the target gets the original.
             let options = ExtractionOptions {
                 placement: arcforge_core::archive::Placement::NewDirectory,
                 preserve_metadata: true,
@@ -3974,8 +3962,9 @@ fn prepare_transfer(
         });
     let error = match extracted {
         Ok(report) if report.status == ExtractionStatus::Completed => {
-            return match outgoing.publish(items) {
-                Ok(paths) => Ok(Completed::TransferPrepared(paths)),
+            let written = written_items(document, items, &report.changed_names);
+            return match outgoing.publish(&written, &report.changed_names) {
+                Ok(paths) => Ok(Completed::TransferPrepared(paths, report.changed_names)),
                 Err(error) => {
                     let error = ArchiveError::from(error);
                     let _ = outgoing.fail(&error.to_string());
@@ -3995,6 +3984,40 @@ fn prepare_transfer(
         error.to_string()
     });
     Err(error)
+}
+
+/// The paths on the disk of `items`, archive paths. Two entries can have one
+/// path in the archive, and a file and a folder can too.
+fn written_items(
+    document: &PreparedDocument,
+    items: &[String],
+    changed: &[ChangedName],
+) -> Vec<String> {
+    if changed.is_empty() {
+        return items.to_vec();
+    }
+    let names = WrittenNames::new(changed);
+    let mut found: BTreeMap<&str, BTreeSet<String>> = items
+        .iter()
+        .map(|item| (item.as_str(), BTreeSet::new()))
+        .collect();
+    for entry in &document.snapshot.entries {
+        let path = entry.name.display.trim_end_matches('/');
+        if let Some(written) = found.get_mut(path) {
+            written.insert(names.of(Some(entry.id), path, entry.is_directory));
+        }
+        // A folder does not need an entry of its own.
+        for (slash, _) in path.match_indices('/') {
+            if let Some(written) = found.get_mut(&path[..slash]) {
+                written.insert(names.of(None, &path[..slash], true));
+            }
+        }
+    }
+    items
+        .iter()
+        .filter_map(|item| found.remove(item.as_str()))
+        .flatten()
+        .collect()
 }
 
 /// Of `selection` what the rules take, and how many entries stay out only

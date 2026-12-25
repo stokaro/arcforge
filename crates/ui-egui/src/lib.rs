@@ -236,8 +236,8 @@ use arcforge_core::archive::{
     AppleDoubleChoice, ArchiveCapability, ArchiveEntry, ArchiveError, CancellationToken,
     EntryAccess, EntryId, EntryKind, ExtractionOptions, ExtractionPhase, ExtractionProgress,
     ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice, FilenameEncoding,
-    FilenamePolicy, ListingFormat, ListingScope, NameCandidateId, NameChoice, NameProvenance,
-    NameState, Placement, UpdateMode, escape_display,
+    FilenamePolicy, ListingFormat, ListingScope, NameCandidateId, NameProvenance, NameState,
+    Placement, UpdateMode, escape_display,
 };
 use arcforge_core::{EditionFeature, VERSION};
 use display::format_bytes;
@@ -4790,7 +4790,7 @@ impl ArchiveWorkspace {
                 self.status = "The clipboard holds no files or archive items to paste.".into();
             }
             // Transfers are prepared as queued operations (#55).
-            Ok(Completed::TransferPrepared(_)) => {}
+            Ok(Completed::TransferPrepared(..)) => {}
             Ok(Completed::ListingDetails(prepared)) => {
                 self.status = format!(
                     "Choose a destination for {} listing records.",
@@ -7791,10 +7791,9 @@ impl ArchiveWorkspace {
         // item that goes directly into an existing folder under its own
         // name claims only that name and the folder of macOS metadata
         // beside it, so that two extractions into one folder run at once.
-        // Flattened files, new names chosen for conflicts and names that
-        // the folder cannot hold land beside it, so those claim the folder.
-        let renames = request.options.names == NameChoice::Change
-            || request.options.files == arcforge_core::archive::ConflictChoice::KeepBoth
+        // Flattened files, new names chosen for conflicts and a name that
+        // the folder may not hold land beside it, so those claim the folder.
+        let renames = request.options.files == arcforge_core::archive::ConflictChoice::KeepBoth
             || request.options.folders == arcforge_core::archive::ConflictChoice::KeepBoth
             || request
                 .options
@@ -7804,7 +7803,8 @@ impl ArchiveWorkspace {
         let mut claims = arcforge_core::jobs::Claims::default().read(document.source.path());
         claims = match (&self.extraction.placement, &self.extraction.top_level) {
             (Placement::ExistingDirectory, extract_into::TopLevel::One { name, .. })
-                if !request.options.flatten
+                if arcforge_core::archive::is_local_file_name(name)
+                    && !request.options.flatten
                     && !renames
                     && !document.snapshot.has_apple_double() =>
             {
@@ -7873,8 +7873,7 @@ impl ArchiveWorkspace {
                     let entries = extract_into::allowed(conflicts.item(row))
                         .iter()
                         .map(|&choice| MenuEntry::Item {
-                            title: extract_into::row_choice_label(conflicts.item(row), choice)
-                                .into(),
+                            title: extract_into::choice_label(choice).into(),
                             enabled: true,
                             checked: Some(current == Some(choice)),
                             radio: true,
@@ -7911,15 +7910,11 @@ impl ArchiveWorkspace {
             return;
         }
         let choices = conflicts.selected_choices();
-        let new_names = conflicts.name_count() > 0;
         let Some(request) = &mut self.extraction.request else {
             return;
         };
-        let kept = (request.options.choices.clone(), request.options.names);
+        let kept = request.options.choices.clone();
         request.options.choices.extend(choices);
-        if new_names {
-            request.options.names = NameChoice::Change;
-        }
         let check = request.options.preserve_metadata;
         let state = std::mem::take(&mut self.extraction.state);
         if self.run_extraction(check, context) {
@@ -7928,7 +7923,7 @@ impl ArchiveWorkspace {
         // Nothing was submitted. Keep the list and its choices, unless the
         // request was dropped because the archive changed.
         if let Some(request) = &mut self.extraction.request {
-            (request.options.choices, request.options.names) = kept;
+            request.options.choices = kept;
             self.extraction.state = state;
         }
     }
@@ -13757,7 +13752,7 @@ impl ArchiveWorkspace {
                     ui.colored_label(ui.visuals().error_fg_color, native_path::archive_error(error));
                     let new_folder = self.extraction.placement == Placement::NewDirectory;
                     ui.label(extraction_report::before_writing_notice(new_folder));
-                    ui.small(extraction_report::error_recovery(error, new_folder, self.extraction_defaults.flatten));
+                    ui.small(extraction_report::error_recovery(error));
                     ui.add_space(10.0);
                     dialog_actions(ui, |ui| {
                         dismiss = ui.button("Return to archive").clicked();

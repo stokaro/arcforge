@@ -36,7 +36,7 @@ use super::{
     guard_source, join, open_output_directory, open_path, portable_collision_key, probe,
     publish_progress, reserved_device_name, split_path,
 };
-use super::{ConflictChoice, Decision, ExtractionPhase, RenamedOutput, ReplacedOutput};
+use super::{ConflictChoice, Decision, ExtractionPhase, ReplacedOutput};
 
 /// Folders whose metadata may wait for a hard link or copy whose source is
 /// written later, each holding a directory handle. Past this many, the
@@ -1047,7 +1047,7 @@ impl<'p> Output<'_, 'p> {
             time,
             |directory, name| create_symlink(directory, name, target, folder),
         )?;
-        if let Some(error) = self.report_link(entry.entry_id, parent_actual, name, placed) {
+        if let Some(error) = self.report_link(entry, (parent_actual, name), placed) {
             let path = join(parent_actual, name);
             self.report.warnings.push(format!(
                 "Could not create the link {path:?} to {text:?}: {}. Nothing was written in its place.",
@@ -1141,7 +1141,7 @@ impl<'p> Output<'_, 'p> {
                     );
                 }
             }
-            let Some(error) = self.report_link(id, parent_actual, name, placed) else {
+            let Some(error) = self.report_link(entry, (parent_actual, name), placed) else {
                 return Ok(());
             };
             self.report.warnings.push(format!(
@@ -1185,21 +1185,21 @@ impl<'p> Output<'_, 'p> {
     /// create it; nothing is reported for it then.
     fn report_link(
         &mut self,
-        id: EntryId,
-        parent_actual: &str,
-        name: &str,
+        entry: &PlannedExtractionEntry,
+        (parent_actual, name): (&str, &str),
         placed: Placed,
     ) -> Option<io::Error> {
+        let id = entry.entry_id;
         match placed {
             Placed::Created { name: written, how } => {
-                self.report.outputs.push(join(parent_actual, &written));
+                let written = join(parent_actual, &written);
+                self.report.outputs.push(written.clone());
                 match how {
                     LinkHow::New => {}
-                    LinkHow::KeepBoth => self.report.kept_both.push(RenamedOutput {
-                        entry_id: Some(id),
-                        path: join(parent_actual, name),
-                        written: join(parent_actual, &written),
-                    }),
+                    LinkHow::KeepBoth => {
+                        let place = (parent_actual, name);
+                        self.placer.renamed(self.report, entry, place, &written);
+                    }
                     LinkHow::Replace => self.report.replaced.push(ReplacedOutput {
                         entry_id: id,
                         path: join(parent_actual, name),
@@ -1251,8 +1251,23 @@ impl<'p> Output<'_, 'p> {
         time: ModifiedTime,
         create: impl Fn(&Dir, &str) -> io::Result<()>,
     ) -> Result<Placed, ArchiveError> {
-        let choice = self.placer.choice(planned, false);
-        for _ in 0..3 {
+        let place = (parent_actual, (name, planned));
+        let placed = self.place_link_there(directory, place, time, create)?;
+        if let Placed::Created { name, .. } = &placed {
+            self.placer.made_at(directory, name);
+        }
+        Ok(placed)
+    }
+
+    fn place_link_there(
+        &mut self,
+        directory: &Dir,
+        (parent_actual, (name, planned)): (&str, (&str, &str)),
+        time: ModifiedTime,
+        create: impl Fn(&Dir, &str) -> io::Result<()>,
+    ) -> Result<Placed, ArchiveError> {
+        let mut choice = self.placer.choice(planned, false);
+        for _ in 0..4 {
             let Some(decision) = self.decide_link(choice, directory, name, time)? else {
                 match create(directory, name) {
                     Ok(()) => {
@@ -1266,20 +1281,23 @@ impl<'p> Output<'_, 'p> {
                     Err(error) => return Ok(Placed::Failed(error)),
                 }
             };
+            let place = (parent_actual, name, planned);
+            if self.placer.meets_another(directory, place, false) {
+                choice = self.placer.choice(planned, false);
+                continue;
+            }
             return match decision {
                 Decision::Skip(reason) => Ok(Placed::Skipped(reason)),
                 Decision::KeepBoth => {
-                    let (written, created) = self.placer.keep_both(
-                        parent_actual,
-                        name,
-                        false,
-                        |candidate| match create(directory, candidate) {
+                    let place = (parent_actual, name, planned);
+                    let (written, created) = self.placer.keep_both(place, false, |candidate| {
+                        match create(directory, candidate) {
                             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                                 Err(error)
                             }
                             other => Ok(other),
-                        },
-                    )?;
+                        }
+                    })?;
                     Ok(match created {
                         Ok(()) => Placed::Created {
                             name: written,

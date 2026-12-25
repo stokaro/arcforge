@@ -5,8 +5,8 @@ use std::fs;
 
 use super::super::super::{
     ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, ConflictChoice,
-    ExtractionLimits, ExtractionOptions, ExtractionSelection, IntegrityMode, StreamLimits,
-    TestOutcome, TestReport, extract_archive_with, preview_entry, test_archive,
+    ExtractionLimits, ExtractionOptions, ExtractionSelection, IntegrityMode, NameChoice,
+    StreamLimits, TestOutcome, TestReport, extract_archive_with, preview_entry, test_archive,
 };
 use super::fixtures::{Expected, Folder, expected, fixture, open, write_set};
 
@@ -96,11 +96,11 @@ fn a_set_opens_from_any_of_its_cabinets() {
     }
 }
 
-/// Files of one name are files of their own: extraction refuses them
-/// together before writing anything, and a flat extraction that keeps both
-/// writes each, where expand.exe keeps the first and cabextract the last.
+/// Files of one name are files of their own: extraction writes each, the
+/// second with a number, where expand.exe keeps the first and cabextract the
+/// last. A strict extraction refuses them before writing anything.
 #[test]
-fn files_of_one_name_are_refused_together_or_kept_both() {
+fn files_of_one_name_are_both_written_or_refused_together() {
     let folder = Folder::new();
     let snapshot = open(&folder.write("duplicates.cab", &fixture("duplicates.cab"))).unwrap();
     assert!(!snapshot.session.later_entries_replace());
@@ -121,25 +121,33 @@ fn files_of_one_name_are_refused_together_or_kept_both() {
         )
     };
     let refused = folder.0.join("refused");
-    let result = extract(&refused, &ExtractionOptions::default());
+    let strict = ExtractionOptions {
+        names: NameChoice::Stop,
+        ..ExtractionOptions::default()
+    };
+    let result = extract(&refused, &strict);
     assert!(
         matches!(&result, Err(ArchiveError::PathCollision { path, .. }) if path == "same.txt"),
         "{result:?}"
     );
     assert!(!refused.exists());
-    let kept = folder.0.join("kept");
-    let options = ExtractionOptions {
+    let flat = ExtractionOptions {
         flatten: true,
         files: ConflictChoice::KeepBoth,
         ..ExtractionOptions::default()
     };
-    extract(&kept, &options).unwrap();
-    let mut sizes: Vec<u64> = fs::read_dir(&kept)
-        .unwrap()
-        .map(|entry| entry.unwrap().metadata().unwrap().len())
+    let sizes: Vec<u64> = snapshot
+        .entries
+        .iter()
+        .map(|entry| entry.recorded_size().unwrap())
         .collect();
-    sizes.sort_unstable();
-    assert_eq!(sizes, [23, 33]);
+    for (name, options) in [("both", ExtractionOptions::default()), ("flat", flat)] {
+        let output = folder.0.join(name);
+        extract(&output, &options).unwrap();
+        for (file, size) in ["same.txt", "same (1).txt"].iter().zip(&sizes) {
+            assert_eq!(fs::metadata(output.join(file)).unwrap().len(), *size);
+        }
+    }
 }
 
 /// Extraction writes the paths of the set, separators turned into `/`,

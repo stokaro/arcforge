@@ -2259,15 +2259,20 @@ fn flat_extraction_leaves_out_folders_and_resolves_equal_names() {
         files,
         ..ExtractionOptions::default()
     };
+    let strict = |files| ExtractionOptions {
+        names: NameChoice::Stop,
+        ..flat(files)
+    };
     assert!(matches!(
-        fixture.extract_with(&flat(ConflictChoice::Stop)),
+        fixture.extract_with(&strict(ConflictChoice::Stop)),
         Err(ArchiveError::PathCollision { .. })
     ));
     assert!(!fixture.output().exists());
 
+    // Keep Both chooses the names of the file manager here.
     let report = completed(
         fixture
-            .extract_with(&flat(ConflictChoice::KeepBoth))
+            .extract_with(&strict(ConflictChoice::KeepBoth))
             .unwrap(),
     );
     let names: BTreeSet<_> = fs::read_dir(fixture.output())

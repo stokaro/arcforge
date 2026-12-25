@@ -23,6 +23,8 @@ pub(super) use activity::clear_alert;
 use arcforge_form::{Form, FormEvent};
 #[cfg(test)]
 pub(super) use commands::find_commands;
+#[cfg(feature = "native-capture")]
+pub(super) use drawn::show_detail_end;
 
 use super::row_menu::MenuCommand;
 use super::{ArchiveWorkspace, WorkspaceCommand};

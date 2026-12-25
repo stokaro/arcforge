@@ -1,4 +1,5 @@
-//! Outputs whose name in the archive cannot be used at the destination (#990).
+//! Outputs whose name in the archive cannot be used at the destination
+//! (#990): they get another one, and nothing is asked (#1059).
 
 use super::*;
 
@@ -18,7 +19,15 @@ fn into_existing(options: ExtractionOptions) -> ExtractionOptions {
 
 impl Fixture {
     fn extract_as(&self, options: &ExtractionOptions) -> Result<ExtractionReport, ArchiveError> {
-        extract_archive_with(
+        self.extract_hooked(options, None)
+    }
+
+    fn extract_hooked(
+        &self,
+        options: &ExtractionOptions,
+        hook: Option<TestHook<'_>>,
+    ) -> Result<ExtractionReport, ArchiveError> {
+        extract_impl(
             &self.snapshot(),
             &ExtractionSelection::All,
             &self.output(),
@@ -26,6 +35,7 @@ impl Fixture {
             &ExtractionLimits::default(),
             &CancellationToken::new(),
             &mut |_| {},
+            hook,
         )
     }
 
@@ -40,9 +50,54 @@ impl Fixture {
         )
     }
 
-    fn read(&self, path: &str) -> Vec<u8> {
-        fs::read(self.output().join(path)).unwrap()
+    /// Extract with `options`, and check that the preview gives the same
+    /// names.
+    fn extract_as_previewed(&self, options: &ExtractionOptions) -> ExtractionReport {
+        let preview = self.preview_as(options).unwrap();
+        assert_eq!(preview.blocked, 0, "{:?}", preview.items);
+        let report = self.extract_as(options).unwrap();
+        assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+        assert_eq!(report.changed_names, preview.changed_names);
+        report
     }
+
+    fn read(&self, path: &str) -> Vec<u8> {
+        let path = self.output().join(path);
+        fs::read(&path).unwrap_or_else(|error| panic!("{path:?}: {error}"))
+    }
+
+    /// Put a file at `path` that has nothing to do with the archive.
+    fn mine(&self, path: &str) {
+        let path = self.output().join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, b"mine").unwrap();
+    }
+
+    /// The paths of everything that was extracted, folders with a slash.
+    fn tree(&self) -> Vec<String> {
+        let mut found = Vec::new();
+        let mut folders = vec![String::new()];
+        while let Some(folder) = folders.pop() {
+            for item in fs::read_dir(self.output().join(&folder)).unwrap() {
+                let item = item.unwrap();
+                let path = format!("{folder}{}", item.file_name().to_str().unwrap());
+                if item.file_type().unwrap().is_dir() {
+                    folders.push(format!("{path}/"));
+                    found.push(format!("{path}/"));
+                } else {
+                    found.push(path);
+                }
+            }
+        }
+        found.sort();
+        found
+    }
+}
+
+/// The path of each changed name with the path it was written to.
+fn changed(report: &ExtractionReport) -> Vec<(&str, &str)> {
+    let names = report.changed_names.iter();
+    names.map(|name| (&*name.path, &*name.written)).collect()
 }
 
 /// Two files of one name, which no disk holds.
@@ -54,12 +109,10 @@ fn twice() -> Fixture {
     ])
 }
 
-fn second() -> String {
-    format!("docs/{}", keep_both_name("a.txt", 2, false))
-}
+const SECOND: &str = "docs/a (1).txt";
 
 #[test]
-fn a_changed_name_is_reviewed_first_and_written_only_when_accepted() {
+fn a_taken_name_gets_a_number_and_stop_refuses_it() {
     for existing in [false, true] {
         let options = |choice| {
             let options = names(choice);
@@ -73,109 +126,119 @@ fn a_changed_name_is_reviewed_first_and_written_only_when_accepted() {
         if existing {
             fs::create_dir(fixture.output()).unwrap();
         }
-        let expected = ChangedName {
-            entry_id: Some(1),
-            path: "docs/a.txt".into(),
-            written: second(),
-            directory: false,
-            problem: NameProblem::Taken,
-        };
-
-        let preview = fixture.preview_as(&options(NameChoice::Stop)).unwrap();
-        assert_eq!(preview.changed_names, std::slice::from_ref(&expected));
-        assert_eq!(preview.blocked, 1);
-        assert_eq!(preview.items.len(), 1);
-        assert_eq!(preview.items[0].path, second());
-        assert_eq!(
-            preview.items[0].action,
-            OutputAction::Blocked {
-                reason: BlockReason::ChangedName
-            }
-        );
-        let error = fixture.extract_as(&options(NameChoice::Stop)).unwrap_err();
-        assert!(
-            matches!(&error, ArchiveError::PathCollision { path, entries }
-                if path == "docs/a.txt" && entries == &[0, 1]),
-            "{error:?}"
-        );
+        for result in [
+            fixture.preview_as(&options(NameChoice::Stop)).map(drop),
+            fixture.extract_as(&options(NameChoice::Stop)).map(drop),
+        ] {
+            assert!(
+                matches!(&result, Err(ArchiveError::PathCollision { path, entries })
+                    if path == "docs/a.txt" && entries == &[0, 1]),
+                "{result:?}"
+            );
+        }
         assert!(!fixture.output().join("docs").exists());
 
-        let preview = fixture.preview_as(&options(NameChoice::Change)).unwrap();
-        assert_eq!(preview.blocked, 0);
-        assert_eq!(preview.created, 4);
-        let report = fixture.extract_as(&options(NameChoice::Change)).unwrap();
-        assert_eq!(report.status, ExtractionStatus::Completed);
-        assert_eq!(report.changed_names, [expected]);
+        let options = options(NameChoice::default());
+        assert_eq!(fixture.preview_as(&options).unwrap().created, 4);
+        let report = fixture.extract_as_previewed(&options);
+        assert_eq!(
+            report.changed_names,
+            [ChangedName {
+                entry_id: Some(1),
+                path: "docs/a.txt".into(),
+                written: SECOND.into(),
+                directory: false,
+                problem: NameProblem::Taken,
+            }]
+        );
+        assert_eq!(report.kept_both, []);
         assert_eq!(fixture.read("docs/a.txt"), b"one");
-        assert_eq!(fixture.read(&second()), b"two");
+        assert_eq!(fixture.read(SECOND), b"two");
         assert_eq!(fixture.read("other"), b"three");
     }
 }
 
 #[test]
-fn one_output_can_be_accepted_or_left_out() {
-    let choose = |choice| ExtractionOptions {
-        choices: [(second(), choice)].into(),
-        ..names(NameChoice::Stop)
-    };
-    let fixture = twice();
-    let accepted = choose(ConflictChoice::KeepBoth);
-    assert_eq!(fixture.preview_as(&accepted).unwrap().blocked, 0);
-    let report = fixture.extract_as(&accepted).unwrap();
-    assert_eq!(report.changed_names.len(), 1);
-    assert_eq!(fixture.read(&second()), b"two");
-
-    let fixture = twice();
-    let left_out = choose(ConflictChoice::Skip);
-    let preview = fixture.preview_as(&left_out).unwrap();
-    assert_eq!((preview.blocked, preview.total_bytes), (0, 8));
-    let report = fixture.extract_as(&left_out).unwrap();
-    assert_eq!(report.status, ExtractionStatus::Completed);
-    assert_eq!(report.changed_names, []);
-    assert_eq!(
-        report.skipped,
-        [SkippedOutput {
-            entry_id: Some(1),
-            path: second(),
-            reason: SkipReason::Chosen,
-        }]
-    );
-    assert!(!fixture.output().join(second()).exists());
-    assert_eq!(fixture.read("docs/a.txt"), b"one");
-
-    // Stop for one path holds against the general choice.
-    let stopped = ExtractionOptions {
-        names: NameChoice::Change,
-        ..choose(ConflictChoice::Stop)
-    };
-    let fixture = twice();
-    assert_eq!(fixture.preview_as(&stopped).unwrap().blocked, 1);
-    fixture.extract_as(&stopped).unwrap_err();
-    assert!(!fixture.output().exists());
+fn what_windows_does_not_allow_becomes_an_underscore() {
+    let _rules = test_rules::windows();
+    for options in [
+        ExtractionOptions::default(),
+        into_existing(ExtractionOptions::default()),
+    ] {
+        let fixture = Fixture::new(&[
+            // Made to collide with the names that the others get.
+            Entry::file("a?.txt", b"1"),
+            Entry::file("a_.txt", b"2"),
+            Entry::file("a_ (1).txt", b"3"),
+            Entry::file("A_.TXT", b"4"),
+            Entry::file("a*.txt", b"5"),
+            Entry::directory("dir. "),
+            Entry::file("dir. /x", b"6"),
+            Entry::file("dir. /aux.c", b"7"),
+            Entry::file("COM\u{b9}", b"8"),
+            Entry::file("CONIN$", b"9"),
+            // An alternate stream of a file.
+            Entry::file("notes.txt:hidden", b"10"),
+            Entry::file("notes.txt", b"11"),
+            // One name in two Unicode forms.
+            Entry::file("caf\u{e9}", b"12"),
+            Entry::file("cafe\u{301}", b"13"),
+        ]);
+        if options.placement == Placement::ExistingDirectory {
+            fs::create_dir(fixture.output()).unwrap();
+        }
+        let report = fixture.extract_as_previewed(&options);
+        assert_eq!(
+            changed(&report),
+            [
+                ("a?.txt", "a_ (2).txt"),
+                ("A_.TXT", "A_ (3).TXT"),
+                ("a*.txt", "a_ (4).txt"),
+                ("dir. ", "dir__"),
+                ("dir. /aux.c", "dir__/aux_.c"),
+                ("COM\u{b9}", "COM\u{b9}_"),
+                ("CONIN$", "CONIN$_"),
+                ("notes.txt:hidden", "notes.txt_hidden"),
+                ("cafe\u{301}", "cafe\u{301} (1)"),
+            ]
+        );
+        for (path, data) in [
+            ("a_ (2).txt", "1"),
+            ("a_.txt", "2"),
+            ("a_ (1).txt", "3"),
+            ("A_ (3).TXT", "4"),
+            ("a_ (4).txt", "5"),
+            ("dir__/x", "6"),
+            ("dir__/aux_.c", "7"),
+            ("COM\u{b9}_", "8"),
+            ("CONIN$_", "9"),
+            ("notes.txt_hidden", "10"),
+            ("notes.txt", "11"),
+            ("caf\u{e9}", "12"),
+            ("cafe\u{301} (1)", "13"),
+        ] {
+            assert_eq!(fixture.read(path), data.as_bytes(), "{path}");
+        }
+        assert_eq!(fixture.tree().len(), 14);
+    }
 }
 
 #[test]
-fn a_folder_left_out_takes_its_files_and_empty_parents_with_it() {
-    let fixture = Fixture::new(&[
-        Entry::file("top/a", b"file"),
-        Entry::file("top/a/b/c", b"below"),
-        Entry::file("kept", b"kept"),
-    ]);
-    let folder = format!("top/{}", keep_both_name("a", 2, true));
-    let options = ExtractionOptions {
-        choices: [
-            (folder.clone(), ConflictChoice::Skip),
-            ("top/a".into(), ConflictChoice::Stop),
-        ]
-        .into(),
-        ..names(NameChoice::Change)
-    };
-    let report = fixture.extract_as(&options).unwrap();
-    assert_eq!(report.skipped[0].path, format!("{folder}/b/c"));
-    assert_eq!(report.skipped[0].reason, SkipReason::InSkippedFolder);
-    assert_eq!(fixture.read("top/a"), b"file");
-    assert!(!fixture.output().join(&folder).exists());
-    assert_eq!(report.entries_planned, 2);
+fn equal_names_are_numbered_without_a_step_for_each_pair() {
+    const COUNT: usize = 5_000;
+    let entries: Vec<_> = (0..COUNT).map(|_| Entry::file("same.txt", b"x")).collect();
+    let fixture = Fixture::new(&entries);
+    fs::create_dir(fixture.output()).unwrap();
+    // The numbers that are there already are passed once.
+    for number in 1..=20 {
+        fixture.mine(&format!("same ({number}).txt"));
+    }
+    let report = fixture.extract_as_previewed(&into_existing(ExtractionOptions::default()));
+    assert_eq!(report.changed_names.len(), COUNT - 1);
+    let written = |at: usize| &*report.changed_names[at].written;
+    assert_eq!(written(0), format!("same ({COUNT}).txt"));
+    assert_eq!(written(20), "same (21).txt");
+    assert_eq!(fixture.tree().len(), COUNT + 20);
 }
 
 #[test]
@@ -189,7 +252,6 @@ fn spellings_that_differ_in_case_follow_the_disk() {
     let folds = fixture.0.join("pROBE").exists();
     let result = fixture.extract_as(&names(NameChoice::Stop));
     if !folds {
-        // Written as they are, without a choice.
         let report = result.unwrap();
         assert_eq!(report.changed_names, []);
         assert_eq!(fixture.read("net/xt_MARK.h"), b"upper");
@@ -201,69 +263,217 @@ fn spellings_that_differ_in_case_follow_the_disk() {
         matches!(result, Err(ArchiveError::PathCollision { .. })),
         "{result:?}"
     );
-    let report = fixture.extract_as(&names(NameChoice::Change)).unwrap();
-    let lower = format!("net/{}", keep_both_name("xt_mark.h", 2, false));
-    assert_eq!(fixture.read("net/xt_MARK.h"), b"upper");
-    assert_eq!(fixture.read(&lower), b"lower");
-    assert_eq!(fixture.read("net/other.h"), b"other");
-    let changed = report.changed_names;
-    assert_eq!(changed.len(), 2);
+    let report = fixture.extract_as_previewed(&ExtractionOptions::default());
     assert_eq!(
-        (&*changed[0].written, changed[0].directory),
-        (&*lower, false)
+        changed(&report),
+        [("net/xt_mark.h", "net/xt_mark (1).h"), ("NET", "net")]
     );
-    assert_eq!(changed[1].problem, NameProblem::SameFolder);
-    assert_eq!((&*changed[1].path, &*changed[1].written), ("NET", "net"));
+    assert_eq!(report.changed_names[1].problem, NameProblem::SameFolder);
+    assert_eq!(fixture.read("net/xt_MARK.h"), b"upper");
+    assert_eq!(fixture.read("net/xt_mark (1).h"), b"lower");
+    assert_eq!(fixture.read("net/other.h"), b"other");
 }
 
 #[test]
-fn a_flat_extraction_numbers_equal_names_when_they_may_change() {
+fn a_flat_extraction_numbers_equal_names() {
     let fixture = Fixture::new(&[
         Entry::directory("a/"),
         Entry::file("a/x.txt", b"one"),
         Entry::file("b/x.txt", b"two"),
     ]);
+    for files in [ConflictChoice::Stop, ConflictChoice::KeepBoth] {
+        let options = ExtractionOptions {
+            flatten: true,
+            files,
+            ..ExtractionOptions::default()
+        };
+        let report = fixture.extract_as_previewed(&options);
+        assert_eq!(fixture.read("x.txt"), b"one");
+        assert_eq!(fixture.read("x (1).txt"), b"two");
+        assert_eq!(changed(&report), [("b/x.txt", "x (1).txt")]);
+        fs::remove_dir_all(fixture.output()).unwrap();
+    }
+    // Skip keeps the first, as before.
     let options = ExtractionOptions {
         flatten: true,
-        ..names(NameChoice::Change)
+        files: ConflictChoice::Skip,
+        ..ExtractionOptions::default()
     };
-    let report = fixture.extract_as(&options).unwrap();
-    let second = keep_both_name("x.txt", 2, false);
-    assert_eq!(fixture.read("x.txt"), b"one");
-    assert_eq!(fixture.read(&second), b"two");
-    assert_eq!(report.changed_names.len(), 1);
-    assert_eq!(report.changed_names[0].written, second);
+    let report = fixture.extract_as_previewed(&options);
+    assert_eq!(fixture.tree(), ["x.txt"]);
+    assert_eq!(report.changed_names, []);
 }
 
 #[test]
-fn an_existing_file_with_the_new_name_needs_its_own_choice() {
-    let fixture = twice();
-    fs::create_dir_all(fixture.output().join("docs")).unwrap();
-    fs::write(fixture.output().join(second()), b"mine").unwrap();
-    let options = into_existing(names(NameChoice::Change));
-    let preview = fixture.preview_as(&options).unwrap();
-    assert_eq!(preview.blocked, 1);
-    let blocked = preview
-        .items
-        .iter()
-        .find(|item| matches!(item.action, OutputAction::Blocked { .. }))
-        .unwrap();
-    assert_eq!(blocked.path, second());
-    assert_eq!(
-        blocked.action,
-        OutputAction::Blocked {
-            reason: BlockReason::Exists
+fn what_exists_under_a_new_name_is_never_touched() {
+    let entries = [
+        Entry::file("docs/a.txt", b"one"),
+        Entry::file("docs/a.txt", b"two"),
+        Entry::file("a", b"file"),
+        Entry::file("a/x", b"in the folder"),
+    ];
+    for files in [
+        ConflictChoice::Stop,
+        ConflictChoice::Replace,
+        ConflictChoice::KeepNewer,
+        ConflictChoice::KeepBoth,
+    ] {
+        let fixture = Fixture::new(&entries);
+        for path in [SECOND, "docs/a (2).txt", "a (1)/x"] {
+            fixture.mine(path);
         }
-    );
-    let options = ExtractionOptions {
-        files: ConflictChoice::KeepBoth,
-        ..options
+        // Also when the choice is for the path itself.
+        let options = into_existing(ExtractionOptions {
+            files,
+            choices: [
+                (SECOND.into(), ConflictChoice::Replace),
+                ("a (1)".into(), ConflictChoice::Merge),
+            ]
+            .into(),
+            ..ExtractionOptions::default()
+        });
+        let report = fixture.extract_as_previewed(&options);
+        assert_eq!(
+            changed(&report),
+            [("docs/a.txt", "docs/a (3).txt"), ("a", "a (2)")]
+        );
+        assert_eq!(report.replaced, []);
+        assert_eq!(report.kept_both, []);
+        for path in [SECOND, "docs/a (2).txt", "a (1)/x"] {
+            assert_eq!(fixture.read(path), b"mine", "{files:?} {path}");
+        }
+        assert_eq!(fixture.read("docs/a (3).txt"), b"two");
+        assert_eq!(fixture.read("a (2)/x"), b"in the folder");
+    }
+}
+
+#[test]
+fn skip_leaves_out_an_output_whose_new_name_exists() {
+    let general = |files| ExtractionOptions {
+        files,
+        ..ExtractionOptions::default()
     };
-    let report = fixture.extract_as(&options).unwrap();
-    assert_eq!(fixture.read(&second()), b"mine");
-    // The report has the path that the file really got.
-    assert_eq!(report.changed_names[0].written, report.kept_both[0].written);
-    assert_eq!(fixture.read(&report.changed_names[0].written), b"two");
+    let for_path = ExtractionOptions {
+        choices: [(SECOND.into(), ConflictChoice::Skip)].into(),
+        ..general(ConflictChoice::Replace)
+    };
+    for options in [general(ConflictChoice::Skip), for_path] {
+        let fixture = twice();
+        fixture.mine(SECOND);
+        let report = fixture.extract_as(&into_existing(options)).unwrap();
+        assert_eq!(report.status, ExtractionStatus::Completed);
+        assert_eq!(report.changed_names, []);
+        assert_eq!(
+            report.skipped,
+            [SkippedOutput {
+                entry_id: Some(1),
+                path: SECOND.into(),
+                reason: SkipReason::Chosen,
+            }]
+        );
+        assert_eq!(fixture.read(SECOND), b"mine");
+        assert_eq!(fixture.tree().len(), 4);
+    }
+}
+
+/// The temporary folder of a test is on APFS, which refuses a character that
+/// Unicode does not have.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_name_that_apfs_refuses_does_not_stop_the_extraction() {
+    let fixture = Fixture::new(&[
+        Entry::file("new\u{378}.txt", b"one"),
+        Entry::file("dir\u{ffff}/\u{fffe}é\u{e000}", b"two"),
+        Entry::file("new_.txt", b"three"),
+    ]);
+    let report = fixture.extract_as_previewed(&ExtractionOptions::default());
+    assert_eq!(report.changed_names.len(), 3);
+    assert_eq!(fixture.read("new_ (1).txt"), b"one");
+    assert_eq!(fixture.read("dir_/_é\u{e000}"), b"two");
+    assert_eq!(fixture.read("new_.txt"), b"three");
+}
+
+/// A dry run shows `q_ (1).txt` for the entry, so a choice can name that path
+/// as well as `q_.txt`.
+#[test]
+fn a_choice_can_name_the_path_with_the_number_or_the_one_before() {
+    let _rules = test_rules::windows();
+    let extract = |choice: &str| {
+        let fixture = Fixture::new(&[Entry::file("q?.txt", b"new"), Entry::file("other", b"x")]);
+        fixture.mine("q_.txt");
+        let options = into_existing(ExtractionOptions {
+            files: ConflictChoice::Replace,
+            choices: [(choice.to_owned(), ConflictChoice::Skip)].into(),
+            ..ExtractionOptions::default()
+        });
+        let preview = fixture.preview_as(&options);
+        let report = fixture.extract_as(&options);
+        assert_eq!(fixture.read("q_.txt"), b"mine");
+        (fixture, preview, report)
+    };
+    for choice in ["q_ (1).txt", "q_.txt"] {
+        let (fixture, preview, report) = extract(choice);
+        let report = report.unwrap();
+        assert_eq!(report.status, ExtractionStatus::Completed);
+        assert_eq!(report.changed_names, []);
+        let action = &preview.unwrap().items[0].action;
+        assert!(matches!(action, OutputAction::Skip { .. }), "{action:?}");
+        assert_eq!(report.skipped.len(), 1);
+        assert_eq!(fixture.tree(), ["other", "q_.txt"]);
+    }
+    let (fixture, preview, report) = extract("q_ (2).txt");
+    assert!(preview.is_err() && report.is_err());
+    assert_eq!(fixture.tree(), ["q_.txt"]);
+}
+
+#[test]
+fn a_name_that_is_taken_while_the_extraction_runs_gets_the_next_number() {
+    for existing in [false, true] {
+        let fixture = twice();
+        let options = if existing {
+            fs::create_dir(fixture.output()).unwrap();
+            into_existing(ExtractionOptions::default())
+        } else {
+            ExtractionOptions::default()
+        };
+        let report = fixture
+            .extract_hooked(
+                &options,
+                Some(&|stage| {
+                    if stage == TestStage::BeforeEntry(1) {
+                        fixture.mine(SECOND);
+                    }
+                    Ok(())
+                }),
+            )
+            .unwrap();
+        assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+        assert_eq!(changed(&report), [("docs/a.txt", "docs/a (2).txt")]);
+        assert_eq!(report.kept_both, []);
+        assert_eq!(fixture.read(SECOND), b"mine");
+        assert_eq!(fixture.read("docs/a (2).txt"), b"two");
+    }
+
+    // In a new folder also a name that fits, which nobody chose about.
+    let fixture = twice();
+    let taken = |options: &ExtractionOptions| {
+        fixture.extract_hooked(
+            options,
+            Some(&|stage| {
+                if stage == TestStage::BeforeEntry(2) {
+                    fixture.mine("other");
+                }
+                Ok(())
+            }),
+        )
+    };
+    let report = taken(&ExtractionOptions::default()).unwrap();
+    assert_eq!(
+        changed(&report),
+        [("docs/a.txt", SECOND), ("other", "other (1)")]
+    );
+    assert_eq!(fixture.read("other"), b"mine");
+    assert_eq!(fixture.read("other (1)"), b"three");
 }
 
 #[test]
@@ -274,19 +484,20 @@ fn a_path_out_of_the_destination_is_refused_with_every_choice() {
             Entry::file("same", b"one"),
             Entry::file("same", b"two"),
         ]);
-        let options = names(NameChoice::Change);
-        for result in [
-            fixture.extract_as(&options).map(drop),
-            fixture.preview_as(&options).map(drop),
-            fixture.preview_as(&names(NameChoice::Stop)).map(drop),
-        ] {
-            assert!(
-                matches!(
-                    result,
-                    Err(ArchiveError::UnsafeEntryPath { entry_id: 0, .. })
-                ),
-                "{name}: {result:?}"
-            );
+        for choice in [NameChoice::Change, NameChoice::Stop] {
+            let options = names(choice);
+            for result in [
+                fixture.extract_as(&options).map(drop),
+                fixture.preview_as(&options).map(drop),
+            ] {
+                assert!(
+                    matches!(
+                        result,
+                        Err(ArchiveError::UnsafeEntryPath { entry_id: 0, .. })
+                    ),
+                    "{name}: {result:?}"
+                );
+            }
         }
         assert!(!fixture.output().exists());
     }
@@ -308,7 +519,7 @@ fn a_link_to_a_file_with_a_new_name_is_reported() {
         Entry::file("same", b"two"),
         link("to-same", b"same"),
     ]);
-    let report = fixture.extract_as(&names(NameChoice::Change)).unwrap();
+    let report = fixture.extract_as(&ExtractionOptions::default()).unwrap();
     // The target keeps the archive's text. That name is too long to be a
     // link's target too, so only the other link is made.
     assert_eq!(
@@ -319,125 +530,68 @@ fn a_link_to_a_file_with_a_new_name_is_reported() {
     assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
 }
 
-/// The outputs that a preview says need a choice, with the reason.
-fn blocked(preview: &ExtractionPreview) -> Vec<(&str, BlockReason)> {
-    preview
-        .items
-        .iter()
-        .filter_map(|item| match item.action {
-            OutputAction::Blocked { reason } => Some((&*item.path, reason)),
-            _ => None,
-        })
-        .collect()
-}
-
+#[cfg(unix)]
 #[test]
-fn a_choice_for_all_files_replaces_nothing_under_a_new_name() {
-    let folder = format!("{}/x", keep_both_name("a", 2, true));
-    let fixture = Fixture::new(&[
-        Entry::file("docs/a.txt", b"one"),
-        Entry::file("docs/a.txt", b"two"),
-        Entry::file("a", b"file"),
-        Entry::file("a/x", b"in the folder"),
-    ]);
-    // Neither has anything to do with the archive.
-    for path in [&*second(), &folder] {
-        let path = fixture.output().join(path);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, b"mine").unwrap();
-    }
-    let folder = folder.trim_end_matches("/x");
-    for files in [ConflictChoice::Replace, ConflictChoice::KeepNewer] {
-        let options = into_existing(ExtractionOptions {
-            files,
-            ..names(NameChoice::Change)
-        });
-        let preview = fixture.preview_as(&options).unwrap();
-        assert_eq!(
-            blocked(&preview),
-            [
-                (folder, BlockReason::Exists),
-                (&*second(), BlockReason::Exists)
-            ]
-        );
-        let error = fixture.extract_as(&options).unwrap_err();
-        assert!(
-            matches!(error, ArchiveError::OutputConflicts { count: 2, .. }),
-            "{error:?}"
-        );
-        assert_eq!(fixture.read(&second()), b"mine");
-    }
-    // A choice for the path itself does.
-    let options = into_existing(ExtractionOptions {
-        files: ConflictChoice::Replace,
-        choices: [
-            (second(), ConflictChoice::Replace),
-            (folder.to_owned(), ConflictChoice::Merge),
-        ]
-        .into(),
-        ..names(NameChoice::Change)
-    });
-    assert_eq!(blocked(&fixture.preview_as(&options).unwrap()), []);
-    let report = fixture.extract_as(&options).unwrap();
-    assert_eq!(report.status, ExtractionStatus::Completed);
-    assert_eq!(fixture.read(&second()), b"two");
-    assert_eq!(fixture.read(&format!("{folder}/x")), b"in the folder");
+fn a_link_into_a_folder_with_a_new_name_is_reported() {
+    let link = Entry {
+        mode: 0o120777,
+        ..Entry::file("link", b"d/x")
+    };
+    let entries = [
+        Entry::file("d", b"file"),
+        Entry::file("d/x", b"in the folder"),
+        link,
+    ];
+    let fixture = Fixture::new(&entries);
+    let report = fixture.extract_as_previewed(&ExtractionOptions::default());
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(
+        report.warnings[0].contains("d (1)/x"),
+        "{:?}",
+        report.warnings
+    );
+    // The name that the folder really gets.
+    let fixture = Fixture::new(&entries);
+    fixture.mine("d (1)/x");
+    let options = into_existing(ExtractionOptions::default());
+    let report = fixture.extract_as_previewed(&options);
+    assert!(
+        report.warnings[0].contains("d (2)/x"),
+        "{:?}",
+        report.warnings
+    );
 }
 
 #[test]
 fn an_output_that_is_left_out_needs_no_name() {
-    let folder = keep_both_name("a", 2, true);
-    let check = |entries: &[Entry<'_>], existing: Option<&str>, options: ExtractionOptions| {
-        let fixture = Fixture::new(entries);
-        let options = match existing {
-            Some(folder) => {
-                fs::create_dir_all(fixture.output().join(folder)).unwrap();
-                into_existing(options)
-            }
-            None => options,
-        };
-        let preview = fixture.preview_as(&options).unwrap();
-        assert_eq!(blocked(&preview), []);
-        let report = fixture.extract_as(&options).unwrap();
-        assert_eq!(report.status, ExtractionStatus::Completed);
-        assert_eq!(report.changed_names, []);
-    };
-    for existing in [None, Some("")] {
-        // In a folder that is left out.
-        check(
-            &[
-                Entry::file("a", b"file"),
-                Entry::file("a/x", b"one"),
-                Entry::file("a/x", b"two"),
-            ],
-            existing,
-            ExtractionOptions {
-                choices: [(folder.clone(), ConflictChoice::Skip)].into(),
-                ..names(NameChoice::Stop)
-            },
-        );
+    for existing in [false, true] {
         // An empty folder.
-        check(
-            &[Entry::file("a", b"file"), Entry::directory("a/")],
-            existing,
-            ExtractionOptions {
-                skip_empty_folders: true,
-                ..names(NameChoice::Stop)
-            },
-        );
+        let fixture = Fixture::new(&[Entry::file("a", b"file"), Entry::directory("a/")]);
+        let options = ExtractionOptions {
+            skip_empty_folders: true,
+            ..ExtractionOptions::default()
+        };
+        let options = if existing {
+            fs::create_dir(fixture.output()).unwrap();
+            into_existing(options)
+        } else {
+            options
+        };
+        let report = fixture.extract_as_previewed(&options);
+        assert_eq!(report.changed_names, []);
+        assert_eq!(fixture.tree(), ["a"]);
     }
     // In a folder that exists and is skipped.
-    check(
-        &[
-            Entry::file("docs/a.txt", b"one"),
-            Entry::file("docs/a.txt", b"two"),
-        ],
-        Some("docs"),
-        ExtractionOptions {
-            folders: ConflictChoice::Skip,
-            ..names(NameChoice::Stop)
-        },
-    );
+    let fixture = twice();
+    fs::create_dir_all(fixture.output().join("docs")).unwrap();
+    let options = into_existing(ExtractionOptions {
+        folders: ConflictChoice::Skip,
+        ..ExtractionOptions::default()
+    });
+    let report = fixture.extract_as(&options).unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed);
+    assert_eq!(report.changed_names, []);
+    assert_eq!(fixture.tree(), ["docs/", "other"]);
 }
 
 #[test]
@@ -447,19 +601,10 @@ fn every_new_name_is_listed_also_in_a_folder_with_a_new_name() {
         Entry::file("a/x", b"one"),
         Entry::file("a/x", b"two"),
     ]);
-    fs::create_dir(fixture.output()).unwrap();
-    let folder = keep_both_name("a", 2, true);
-    let inside = format!("{folder}/{}", keep_both_name("x", 2, false));
-    let options = into_existing(names(NameChoice::Stop));
-    let preview = fixture.preview_as(&options).unwrap();
-    assert_eq!(
-        blocked(&preview),
-        [
-            (&*folder, BlockReason::ChangedName),
-            (&*inside, BlockReason::ChangedName)
-        ]
-    );
-    assert_eq!(preview.changed_names.len(), 2);
+    let report = fixture.extract_as_previewed(&ExtractionOptions::default());
+    assert_eq!(changed(&report), [("a", "a (1)"), ("a/x", "a (1)/x (1)")]);
+    assert_eq!(fixture.read("a (1)/x"), b"one");
+    assert_eq!(fixture.read("a (1)/x (1)"), b"two");
 }
 
 #[test]
@@ -548,13 +693,11 @@ fn a_kept_apple_double_file_stays_with_its_file() {
     ]);
     let options = ExtractionOptions {
         apple_double: AppleDoubleChoice::Keep,
-        ..names(NameChoice::Change)
+        ..ExtractionOptions::default()
     };
-    let report = fixture.extract_as(&options).unwrap();
-    assert_eq!(report.status, ExtractionStatus::Completed);
+    fixture.extract_as_previewed(&options);
     // A member that two entries can own goes with neither.
-    let folder = keep_both_name("a", 2, true);
-    assert_eq!(fixture.read(&format!("{folder}/._x")), member);
+    assert_eq!(fixture.read("a (1)/._x"), member);
     assert_eq!(fixture.read("._a"), member);
 
     // One whose file gets another name.
@@ -563,7 +706,7 @@ fn a_kept_apple_double_file_stays_with_its_file() {
         Entry::file(&format!("._{long}"), &member),
         Entry::file(&long, b"data"),
     ]);
-    let report = fixture.extract_as(&options).unwrap();
+    let report = fixture.extract_as_previewed(&options);
     let [file, companion] = &report.changed_names[..] else {
         panic!("{:?}", report.changed_names);
     };
@@ -571,22 +714,13 @@ fn a_kept_apple_double_file_stays_with_its_file() {
     assert_eq!(fixture.read(&companion.written), member);
     assert_eq!(companion.problem, NameProblem::GoesWith);
     assert!(companion.written.starts_with("._ж"));
-}
-
-#[cfg(unix)]
-#[test]
-fn a_link_into_a_folder_with_a_new_name_is_reported() {
-    let link = Entry {
-        mode: 0o120777,
-        ..Entry::file("link", b"d/x")
+    let [outcome] = &report.apple_double[..] else {
+        panic!("{:?}", report.apple_double);
     };
-    let fixture = Fixture::new(&[
-        Entry::file("d", b"file"),
-        Entry::file("d/x", b"in the folder"),
-        link,
-    ]);
-    let report = fixture.extract_as(&names(NameChoice::Change)).unwrap();
-    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
-    let folder = keep_both_name("d", 2, true);
-    assert!(report.warnings[0].contains(&format!("{folder}/x")));
+    assert_eq!(
+        outcome.result,
+        crate::archive::AppleDoubleResult::Kept {
+            written: companion.written.clone()
+        }
+    );
 }

@@ -386,7 +386,7 @@ fn every_ascii_collision_key_matches_unicode_normalization_and_folding() {
 }
 
 #[test]
-fn duplicate_case_unicode_and_prefix_collisions_fail_before_writes() {
+fn duplicate_case_unicode_and_prefix_collisions_fail_before_writes_with_stop() {
     // The last two are the names that are one file, or not, on this volume.
     for (a, b, first, second) in [
         ("file", "file", "file", "file"),
@@ -397,7 +397,18 @@ fn duplicate_case_unicode_and_prefix_collisions_fail_before_writes() {
         ("a", "a/b", "a", "a"),
     ] {
         let fixture = Fixture::new(&[Entry::file(a, b"one"), Entry::file(b, b"two")]);
-        let result = fixture.extract(ExtractionSelection::All);
+        let result = extract_archive_with(
+            &fixture.snapshot(),
+            &ExtractionSelection::All,
+            &fixture.output(),
+            &ExtractionOptions {
+                names: NameChoice::Stop,
+                ..ExtractionOptions::default()
+            },
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        );
         if !one_file(&fixture.0, first, second) {
             result.unwrap();
             assert_eq!(fs::read(fixture.output().join(a)).unwrap(), b"one");
@@ -1023,26 +1034,38 @@ fn concurrent_hardlink_at_output_leaf_is_not_truncated_or_claimed_as_partial() {
     let fixture = Fixture::new(&[Entry::file("file", b"new")]);
     let sentinel = fixture.0.join("sentinel");
     fs::write(&sentinel, b"keep").unwrap();
-    let report = extract_impl(
-        &fixture.snapshot(),
-        &ExtractionSelection::All,
-        &fixture.output(),
-        &ExtractionOptions::default(),
-        &ExtractionLimits::default(),
-        &CancellationToken::new(),
-        &mut |_| {},
-        Some(&|stage| {
-            if stage == TestStage::BeforeEntry(0) {
-                fs::hard_link(&sentinel, fixture.output().join("file")).unwrap();
-            }
-            Ok(())
-        }),
-    )
-    .unwrap();
-    assert_eq!(report.status, ExtractionStatus::Failed);
-    assert_eq!(fs::read(&sentinel).unwrap(), b"keep");
-    assert_eq!(report.bytes_written, 0);
-    assert!(report.incomplete.is_none());
+    for names in [NameChoice::Stop, NameChoice::Change] {
+        let report = extract_impl(
+            &fixture.snapshot(),
+            &ExtractionSelection::All,
+            &fixture.output(),
+            &ExtractionOptions {
+                names,
+                ..ExtractionOptions::default()
+            },
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+            Some(&|stage| {
+                if stage == TestStage::BeforeEntry(0) {
+                    fs::hard_link(&sentinel, fixture.output().join("file")).unwrap();
+                }
+                Ok(())
+            }),
+        )
+        .unwrap();
+        assert_eq!(fs::read(&sentinel).unwrap(), b"keep");
+        assert!(report.incomplete.is_none());
+        if names == NameChoice::Change {
+            assert_eq!(report.status, ExtractionStatus::Completed);
+            let written = fs::read(fixture.output().join("file (1)")).unwrap();
+            assert_eq!(written, b"new");
+        } else {
+            assert_eq!(report.status, ExtractionStatus::Failed);
+            assert_eq!(report.bytes_written, 0);
+            fs::remove_dir_all(fixture.output()).unwrap();
+        }
+    }
 }
 
 #[cfg(unix)]
@@ -1574,6 +1597,8 @@ mod mc_temporary;
 mod names;
 #[path = "extraction_tests/placement.rs"]
 mod placement;
+#[path = "extraction_tests/disk_names.rs"]
+mod second_names;
 #[cfg(unix)]
 #[path = "extraction_tests/stage_homes.rs"]
 mod stage_homes;

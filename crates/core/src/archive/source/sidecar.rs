@@ -147,6 +147,12 @@ pub struct FileKey {
 }
 
 impl FileKey {
+    /// The identity of a file or folder with this device and inode.
+    #[cfg(unix)]
+    pub(in crate::archive) fn from_parts(device: u64, inode: u64) -> Self {
+        Self { device, inode }
+    }
+
     /// Identify the regular file at a native path, following the selected
     /// link just as opening an archive does. Call on an I/O worker.
     pub fn at_path(path: &Path) -> Result<Self, ArchiveError> {

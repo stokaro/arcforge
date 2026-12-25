@@ -80,7 +80,11 @@ impl State {
     /// when it is one.
     pub(super) fn requested(&self) -> Option<(usize, Option<String>)> {
         let (_, files) = self.prepared.as_ref()?;
-        Some((files.count(), files.name.clone()))
+        let name = files.name.as_deref();
+        Some((
+            files.count(),
+            name.map(arcforge_core::archive::local_file_name),
+        ))
     }
 }
 

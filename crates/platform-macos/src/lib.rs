@@ -814,8 +814,6 @@ pub enum ExtractionConflictChoice {
     Replace,
     KeepNewer,
     KeepBoth,
-    /// Keep Both for a row that shows a new name.
-    NewName,
     Skip,
     Merge,
 }
@@ -856,8 +854,6 @@ pub struct ExtractionConflictForm<'a> {
     pub action: &'a str,
     pub can_continue: bool,
     pub bulk: [bool; 3],
-    /// Every row is about a new name, so the Keep Both button is too.
-    pub new_names: bool,
     pub rows: ExtractionConflictRows,
 }
 

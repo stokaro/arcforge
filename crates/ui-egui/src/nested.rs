@@ -130,8 +130,8 @@ pub(super) fn chain_label(snapshot: &ArchiveSnapshot) -> String {
 }
 
 /// The path whose name an extraction folder is proposed from: the file's,
-/// or beside it, the entry an archive inside another came from, when its
-/// name is a plain file name.
+/// or beside it, the entry an archive inside another came from, with a name
+/// that this system can hold.
 pub(super) fn extraction_name(snapshot: &ArchiveSnapshot) -> std::path::PathBuf {
     let path = snapshot.path();
     let entry = snapshot
@@ -142,13 +142,9 @@ pub(super) fn extraction_name(snapshot: &ArchiveSnapshot) -> std::path::PathBuf 
         .and_then(|layer| layer.entry.as_ref())
         .map(|entry| file_name(&entry.name));
     match entry {
-        Some(name)
-            if !matches!(name, "" | "." | "..")
-                && !name
-                    .chars()
-                    .any(|c| matches!(c, '/' | '\\' | ':') || c.is_control()) =>
-        {
-            path.with_file_name(name)
+        Some(name) if !matches!(name, "" | "." | "..") => {
+            let name = name.replace(char::is_control, "_");
+            path.with_file_name(arcforge_core::archive::local_file_name(&name))
         }
         _ => path.to_owned(),
     }

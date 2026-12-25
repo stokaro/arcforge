@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 use std::sync::Arc;
 
-use super::extraction::{portable_collision_key, validate_local_path, validate_portable_path};
+use super::extraction::{portable_collision_key, validate_archive_path, validate_portable_path};
 use super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveSnapshot, CancellationToken, EntryId,
     EntryKind, EntryLink, ExtractionLimits, FilenameEncoding, NameProvenance, NameResolution,
@@ -116,7 +116,7 @@ pub fn plan_new_folder(
     // The name is typed and must fit every system. The folder is there.
     let limits = ExtractionLimits::default();
     validate_portable_path(0, name, &limits)
-        .and_then(|()| validate_local_path(0, &path, &limits))
+        .and_then(|()| validate_archive_path(0, &path, &limits))
         .map_err(|error| match error {
             ArchiveError::UnsafeEntryPath { reason, .. } => {
                 ArchiveError::Unsupported(format!("this folder name cannot be used: {reason}"))
@@ -253,7 +253,7 @@ pub fn check_new_folders(
             .strip_suffix('/')
             .filter(|path| !path.is_empty())
             .ok_or_else(|| ArchiveError::Unsupported(format!("{folder} is not a folder path")))?;
-        validate_local_path(0, path, &limits).map_err(|error| match error {
+        validate_archive_path(0, path, &limits).map_err(|error| match error {
             ArchiveError::UnsafeEntryPath { reason, .. } => ArchiveError::Unsupported(format!(
                 "the folder path {path} cannot be used: {reason}"
             )),
@@ -427,7 +427,7 @@ pub fn check_staged_files(
                 )));
             }
         };
-        validate_local_path(0, trimmed, &limits).map_err(|error| match error {
+        validate_archive_path(0, trimmed, &limits).map_err(|error| match error {
             ArchiveError::UnsafeEntryPath { reason, .. } => {
                 ArchiveError::Unsupported(format!("the path {trimmed} cannot be used: {reason}"))
             }
@@ -1367,7 +1367,7 @@ pub fn plan_copy(
             .ok_or_else(|| {
                 ArchiveError::Unsupported(format!("there is no free name for a copy of {path}"))
             })?;
-        validate_local_path(id.unwrap_or_default(), &new, &limits)?;
+        validate_archive_path(id.unwrap_or_default(), &new, &limits)?;
         taken.insert(portable_collision_key(&new));
         if directory {
             let new_prefix = format!("{new}/");
@@ -1514,7 +1514,7 @@ fn checked_destination<'a>(
     } else {
         name
     };
-    validate_local_path(entry.id, path, limits)?;
+    validate_archive_path(entry.id, path, limits)?;
     Ok(path)
 }
 

@@ -788,6 +788,13 @@ fn table_contents(
     }
 }
 
+/// While this is set, a report shows its last lines first, for a capture of
+/// them.
+#[cfg(feature = "native-capture")]
+pub(crate) fn show_detail_end(context: &egui::Context, end: bool) {
+    context.data_mut(|data| data.insert_temp(egui::Id::unique("form-detail-end"), end));
+}
+
 /// The selected row's report, which can be selected and copied.
 fn detail_field(ui: &mut egui::Ui, window: FormWindow, row: &Row, table: &Table) {
     let selection = table.selection();
@@ -798,7 +805,13 @@ fn detail_field(ui: &mut egui::Ui, window: FormWindow, row: &Row, table: &Table)
         .inner_margin(egui::Margin::symmetric(6, 4))
         .show(ui, |ui| {
             ui.set_height(DETAIL_HEIGHT - 10.0);
-            egui::ScrollArea::vertical()
+            let area = egui::ScrollArea::vertical();
+            #[cfg(feature = "native-capture")]
+            let area = area.stick_to_bottom(
+                ui.data(|data| data.get_temp(egui::Id::unique("form-detail-end")))
+                    .unwrap_or(false),
+            );
+            area
                 // Another row starts at the top of its text.
                 .id_salt(("form-detail", window, row.key, selection.map(|row| row.key)))
                 .auto_shrink([false, false])

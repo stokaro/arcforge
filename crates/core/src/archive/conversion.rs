@@ -14,8 +14,8 @@ use serde::Serialize;
 use super::destination::DestinationParent;
 use super::extraction::plan_conversion_paths;
 use super::{
-    ArchiveError, ArchiveSnapshot, CancellationToken, EntryId, EntryKind, ExtractionLimits,
-    MetadataAction, MetadataField, MetadataOperation, builtin_registry,
+    ArchiveError, ArchiveSnapshot, CancellationToken, ChangedName, EntryId, EntryKind,
+    ExtractionLimits, MetadataAction, MetadataField, MetadataOperation, builtin_registry,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -120,6 +120,10 @@ pub struct ConversionReview {
     pub destination: ConversionDestination,
     /// Source IDs remain scoped to the snapshot in this review.
     pub entries: Vec<ConversionEntry>,
+    /// The entries whose path in the new archive is another one, because an
+    /// entry before them has theirs.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub changed_names: Vec<ChangedName>,
     pub total_bytes: Option<u64>,
     pub effects: Vec<ConversionEffect>,
     /// Additional consent required by this plan. Reviewing the listing reads no additional payload.
@@ -127,7 +131,9 @@ pub struct ConversionReview {
 }
 
 /// Validate and describe a new standalone archive. Input paths must have a
-/// resolved, portable spelling. A link, special file or superseded entry
+/// resolved spelling and stay inside a folder. The new archive keeps their
+/// names, also those that this system cannot hold; the second of two entries
+/// with one path gets a number. A link, special file or superseded entry
 /// would need a separate transformation, so this review refuses it.
 pub fn review_conversion(
     snapshot: &ArchiveSnapshot,
@@ -309,6 +315,7 @@ fn review_for_target(
             provider: &provider.id,
         },
         entries,
+        changed_names: paths.changed_names,
         total_bytes: all_sizes_known.then_some(paths.total_bytes),
         effects,
         blocked_by,

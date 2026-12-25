@@ -76,15 +76,15 @@ fn mac_matches_normalized_text_and_windows_folds_case_without_losing_entries() {
     let linux = index(&snapshot, FolderPlatform::Linux);
     assert_eq!(mac.lookup(ROOT, "Mu\u{308}nchen.txt"), mac.for_entry(0));
     assert_eq!(mac.lookup(ROOT, "münchen.txt"), mac.for_entry(1));
-    assert_eq!(mac.lookup(ROOT, "München (2).txt"), mac.for_entry(2));
+    assert_eq!(mac.lookup(ROOT, "München (1).txt"), mac.for_entry(2));
     assert_eq!(linux.lookup(ROOT, "Mu\u{308}nchen.txt"), None);
     assert_eq!(windows.lookup(ROOT, "MÜNCHEN.TXT"), windows.for_entry(0));
     assert_eq!(
-        windows.lookup(ROOT, "münchen (2).TXT"),
+        windows.lookup(ROOT, "münchen (1).TXT"),
         windows.for_entry(1)
     );
     assert_eq!(
-        windows.lookup(ROOT, "München (3).txt"),
+        windows.lookup(ROOT, "München (2).txt"),
         windows.for_entry(2)
     );
     for tree in [mac, windows, linux] {
@@ -120,7 +120,7 @@ fn refusal_leaves_no_parent_and_user_limits_never_publish_a_partial_view() {
 }
 
 #[test]
-fn windows_uses_visible_names_and_preserves_every_original_ordinal() {
+fn windows_replaces_what_it_does_not_allow_and_preserves_every_original_ordinal() {
     let names = [
         "CON.txt",
         "aux",
@@ -134,26 +134,31 @@ fn windows_uses_visible_names_and_preserves_every_original_ordinal() {
         "good/readme.txt",
         "Good/item.txt",
         "good/FILE.TXT",
-        "good/file (2).txt",
         "good/file.txt",
+        "good/file (1).txt",
+        "Report: Q1*.txt",
+        "Report_ Q1_.txt",
     ];
     let (_file, snapshot) = listing(&names);
     let tree = index(&snapshot, FolderPlatform::Windows);
     let shown = [
         "CON_.txt",
         "aux_",
-        "Report： Q1？.txt",
-        "pipe｜star＊.txt",
-        "trailing dot．",
-        "trailing space␠",
+        "Report_ Q1_ (1).txt",
+        "pipe_star_.txt",
+        "trailing dot_",
+        "trailing space_",
         "LPT¹_.LOG",
-        "control␁.txt",
+        "control_.txt",
         "good",
-        "good (2)/readme.txt",
-        "Good (3)/item.txt",
-        "good (2)/FILE.TXT",
-        "good (2)/file (2).txt",
-        "good (2)/file (3).txt",
+        "good (1)/readme.txt",
+        "Good (2)/item.txt",
+        "good (1)/FILE.TXT",
+        // A name that is shown as it is keeps it.
+        "good (1)/file (2).txt",
+        "good (1)/file (1).txt",
+        "Report_ Q1_ (2).txt",
+        "Report_ Q1_.txt",
     ];
     assert!(tree.omissions().is_empty());
     for (n, displayed) in shown.iter().enumerate() {
@@ -169,6 +174,26 @@ fn windows_uses_visible_names_and_preserves_every_original_ordinal() {
             item.name() != names[n].rsplit('/').next().unwrap()
         );
     }
+}
+
+#[test]
+fn a_folder_gets_its_number_at_the_end_as_an_extraction_gives_it() {
+    let (_file, snapshot) = listing(&["v1.2/a", "V1.2/b", "v1.2"]);
+    let tree = index(&snapshot, FolderPlatform::Windows);
+    for (id, name) in [(0, "v1.2"), (1, "V1.2 (1)"), (2, "v1 (1).2")] {
+        assert!(tree.lookup(ROOT, name).is_some(), "{id}: {name}");
+    }
+}
+
+#[test]
+fn many_names_that_are_cut_to_one_take_one_step_each() {
+    let started = std::time::Instant::now();
+    let name = format!("{}?.txt", "n".repeat(4000));
+    let names = vec![&*name; 500];
+    let (_file, snapshot) = listing(&names);
+    let tree = index(&snapshot, FolderPlatform::Windows);
+    assert_eq!(tree.children(ROOT).unwrap().len(), names.len());
+    assert!(started.elapsed().as_secs() < 40);
 }
 
 #[test]
@@ -255,7 +280,7 @@ fn symbolic(entry: &mut ArchiveEntry, target: &str) {
 
 #[test]
 fn a_link_never_selects_an_alias_created_by_the_projection() {
-    // The target named "Read (2)" is absent from the source. It only
+    // The target named "Read (1)" is absent from the source. It only
     // exists as the disambiguated name of the second Read.
     let (_file, mut snapshot) = listing(&[
         "links/ok",
@@ -270,7 +295,7 @@ fn a_link_never_selects_an_alias_created_by_the_projection() {
     ]);
     for (n, target) in [
         (0, "../Docs/Guide"),
-        (3, "../Read (2)"),
+        (3, "../Read (1)"),
         (4, "../Absent"),
         (5, "../../outside"),
         (6, "target/../file"),
@@ -390,7 +415,7 @@ fn a_link_never_borrows_a_sibling_from_a_different_normalized_parent() {
     assert_eq!(tree.for_entry(1), None);
     assert_eq!(tree.omissions(), &[(1, Omission::UnsupportedLink)]);
     assert_eq!(tree.children(ROOT).unwrap().len(), 1);
-    assert_eq!(tree.lookup(ROOT, "Café (2)"), None);
+    assert_eq!(tree.lookup(ROOT, "Café (1)"), None);
 }
 
 #[test]
@@ -410,7 +435,7 @@ fn all_link_names_contribute_to_ambiguity_before_resolving_any_target() {
             assert_eq!(tree.for_entry(shortcut as u64), None);
             assert_eq!(tree.lookup(ROOT, "shortcut"), None);
             assert_eq!(
-                tree.lookup(ROOT, "f (2)"),
+                tree.lookup(ROOT, "f (1)"),
                 tree.for_entry((5 - shortcut) as u64)
             );
             assert_eq!(tree.children(ROOT).unwrap().len(), 3);

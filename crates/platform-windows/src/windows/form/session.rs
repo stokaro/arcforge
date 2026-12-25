@@ -958,6 +958,12 @@ impl<'a> Session<'a> {
             return self.fail(reason);
         }
         self.follow_appearance();
+        #[cfg(feature = "native-capture")]
+        if std::mem::take(&mut self.link.mail().detail_end) {
+            for (_, table) in self.rows().tables() {
+                table.show_detail_end();
+            }
+        }
         if close {
             self.close();
         } else if activate {

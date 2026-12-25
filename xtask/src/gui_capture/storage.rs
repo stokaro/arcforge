@@ -23,6 +23,8 @@ const LAST: &str = "Field.zip";
 const TAR: &str = "Notes from macOS.tar.gz";
 const EXTRACTION_FOLDER: &str = "Extracted Notes";
 const FINDER_ZIP: &str = "Notes from Finder.zip";
+/// The archive of scene 162.
+const NEW_NAMES: &str = "New names.zip";
 /// A VPK without its second numbered file, and what of it can be extracted.
 const UNREAD: &str = "Missing VPK file";
 const UNREAD_FILES: [(&str, &[u8]); 2] = [
@@ -150,7 +152,7 @@ impl Fixtures {
                 include_bytes!("../../../tests/fixtures/disk/apfs-snapshots.dmg").as_slice(),
             ),
             (
-                "New names.zip",
+                NEW_NAMES,
                 include_bytes!("../../../tests/fixtures/extraction-names.zip").as_slice(),
             ),
             (
@@ -733,52 +735,110 @@ pub(super) fn validate_compound(value: &Value, scene: &str) -> Result<()> {
     }
 }
 
-/// Scene 162: which names of the archive the folder cannot use depends on
-/// the system. Each has its new name chosen, and nothing is written.
-pub(super) fn validate_new_names(value: &Value, os: &str) -> Result<()> {
-    let map = if os == "macos" {
-        "Field guide/Map.txt → Map 2.txt"
-    } else {
-        "Field guide/Map.txt → Map (2).txt"
-    };
-    let mut rows = vec![[map, "Name in use", "Use new name"]];
+/// The names that the folder of scene 162 cannot use on `os`, each with the
+/// name that the extraction gives.
+fn new_names(os: &str) -> Vec<[&'static str; 2]> {
+    let mut names = vec![["Field guide/Map.txt", "Map (1).txt"]];
     if os == "windows" {
-        rows.push([
-            "Field guide/What's new?.txt → What's new？.txt",
-            "Not allowed",
-            "Use new name",
-        ]);
+        names.push(["Field guide/What's new?.txt", "What's new_.txt"]);
     }
     if os != "linux" {
-        rows.push(["photos → Photos", "Same folder", "Merge"]);
-        rows.push([
-            if os == "macos" {
-                "Readme.txt → Readme 2.txt"
-            } else {
-                "Readme.txt → Readme (2).txt"
-            },
-            "Name in use",
-            "Use new name",
-        ]);
+        names.push(["photos", "Photos"]);
+        names.push(["Readme.txt", "Readme (1).txt"]);
     }
+    names
+}
+
+/// Scene 162: Activity shows the extraction, and its report has each changed
+/// name with the original.
+pub(super) fn validate_new_names(value: &Value, os: &str) -> Result<()> {
+    let expected = new_names(os);
+    let count = match expected.len() {
+        1 => "1 new name".to_owned(),
+        count => format!("{count} new names"),
+    };
     let view = &value["new_names"];
-    let mut listed: Vec<Value> = view["rows"].as_array().cloned().unwrap_or_default();
-    listed.sort_by_key(|row| row[0].as_str().map(str::to_owned));
-    let mut expected: Vec<Value> = rows.iter().map(|row| json!(row)).collect();
-    expected.sort_by_key(|row| row[0].as_str().map(str::to_owned));
-    if value["archive_open"] == true
-        && value["archive_name"] == "New names.zip"
+    let report: Vec<&str> = view["report"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let mut listed: Vec<&str> = report
+        .iter()
+        .filter_map(|line| line.strip_prefix("New name: "))
+        .collect();
+    let mut lines: Vec<String> = expected
+        .iter()
+        .map(|[path, name]| format!("{path} → {name}"))
+        .collect();
+    listed.sort_unstable();
+    lines.sort_unstable();
+    let native = os == "linux"
+        || value["form_window_id"]
+            .as_u64()
+            .is_some_and(|id| id != 0 && Some(id) != value["native_window_id"].as_u64());
+    if native
+        && value["archive_open"] == true
+        && value["archive_name"] == NEW_NAMES
         && value["snapshot_id"]
             .as_str()
             .is_some_and(|id| !id.is_empty())
-        && listed == expected
-        && view["chosen"] == rows.len()
-        && view["nothing_written"] == true
+        && view["window_title"] == "Activity"
+        && view["row"][0] == "Extract"
+        && view["row"][1] == NEW_NAMES
+        && view["row"][2]
+            .as_str()
+            .is_some_and(|result| result.split(" · ").any(|part| part == count))
+        && listed == lines
     {
         Ok(())
     } else {
-        Err(format!("the list of new names differs from the expected one: {view}").into())
+        Err(format!("Activity does not list the names that changed: {view}").into())
     }
+}
+
+/// Scene 162: every file of the archive is in the new folder, under the name
+/// that the report has.
+pub(super) fn verify_new_names(directory: &Path, observed: &Value) -> Result<Value> {
+    let folder = observed["new_names"]["folder"]
+        .as_str()
+        .filter(|name| !name.is_empty() && !name.contains(['/', '\\']))
+        .ok_or("the extraction of new names has no folder")?;
+    let output = directory.join(folder);
+    let os = observed["os"].as_str().unwrap_or_default();
+    let [marked, readme, photos] = match os {
+        "windows" => ["What's new_.txt", "Readme (1).txt", "Photos"],
+        "macos" => ["What's new?.txt", "Readme (1).txt", "Photos"],
+        _ => ["What's new?.txt", "Readme.txt", "photos"],
+    };
+    let mut top = vec!["Field guide", "Photos", "README.txt", readme];
+    if photos != "Photos" {
+        top.push(photos);
+    }
+    top.sort_unstable();
+    require_names(&output, &top)?;
+    require_names(
+        &output.join("Field guide"),
+        &["Map (1).txt", "Map.txt", marked],
+    )?;
+    let mut written = BTreeMap::new();
+    for (parent, name, text) in [
+        ("Field guide", "Map.txt", "The old map.\n"),
+        ("Field guide", "Map (1).txt", "The new map.\n"),
+        ("Field guide", marked, "Two maps.\n"),
+        ("Photos", "One.txt", "One\n"),
+        (photos, "Two.txt", "Two\n"),
+        ("", "README.txt", "Read me.\n"),
+        ("", readme, "Read me too.\n"),
+    ] {
+        let file = output.join(parent).join(name);
+        if fs::read(&file)? != text.as_bytes() {
+            return Err(format!("{parent}/{name} has the content of another file").into());
+        }
+        written.insert(format!("{parent}/{name}"), file_sha256(&file)?);
+    }
+    Ok(json!(written))
 }
 
 /// Scene 95: the compact Info card lists the volumes and their exact sizes,
@@ -1416,6 +1476,76 @@ mod tests {
         assert_eq!(written.as_object().unwrap().len(), 10);
         fs::remove_file(inbox.join("6.eml")).unwrap();
         assert!(verify_messages(&directory).is_err());
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Activity must list each name that this system changes, and the files
+    /// must be there under those names.
+    #[test]
+    fn activity_must_list_the_names_that_changed() {
+        for (os, count) in [("linux", 1), ("macos", 3), ("windows", 4)] {
+            let names = new_names(os);
+            assert_eq!(names.len(), count);
+            let plural = if count == 1 { "" } else { "s" };
+            let mut report: Vec<String> = names
+                .iter()
+                .map(|[path, name]| format!("New name: {path} → {name}"))
+                .collect();
+            report.insert(0, "7 of 7 planned entries completed".into());
+            let good = json!({
+                "archive_open": true,
+                "archive_name": NEW_NAMES,
+                "snapshot_id": "names",
+                "native_window_id": 7,
+                "form_window_id": 9,
+                "new_names": {
+                    "window_title": "Activity",
+                    "row": ["Extract", NEW_NAMES, format!("Extracted 7 files · {count} new name{plural}")],
+                    "report": report,
+                    "folder": "New names",
+                },
+            });
+            validate_new_names(&good, os).unwrap();
+            for (key, value) in [
+                ("window_title", json!("Settings")),
+                ("row", json!(["Extract", NEW_NAMES, "Extracted 7 files"])),
+                ("report", json!(["7 of 7 planned entries completed"])),
+            ] {
+                let mut wrong = good.clone();
+                wrong["new_names"][key] = value;
+                assert!(validate_new_names(&wrong, os).is_err(), "{os}: {key}");
+            }
+            let mut wrong = good.clone();
+            wrong["form_window_id"] = Value::Null;
+            assert_eq!(validate_new_names(&wrong, os).is_ok(), os == "linux");
+        }
+
+        // The names of macOS and Windows would be one folder on some disks,
+        // and those of Linux are two. The test writes what every disk holds.
+        let directory =
+            std::env::temp_dir().join(format!("arcforge-new-names-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        let output = directory.join("New names");
+        for (path, text) in [
+            ("Field guide/Map.txt", "The old map.\n"),
+            ("Field guide/Map (1).txt", "The new map.\n"),
+            ("Field guide/What's new_.txt", "Two maps.\n"),
+            ("Photos/One.txt", "One\n"),
+            ("Photos/Two.txt", "Two\n"),
+            ("README.txt", "Read me.\n"),
+            ("Readme (1).txt", "Read me too.\n"),
+        ] {
+            let file = output.join(path);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, text).unwrap();
+        }
+        let observed = json!({"os": "windows", "new_names": {"folder": "New names"}});
+        let written = verify_new_names(&directory, &observed).unwrap();
+        assert_eq!(written.as_object().unwrap().len(), 7);
+        fs::write(output.join("Field guide/Map.txt"), "The new map.\n").unwrap();
+        assert!(verify_new_names(&directory, &observed).is_err());
+        fs::remove_file(output.join("Field guide/Map (1).txt")).unwrap();
+        assert!(verify_new_names(&directory, &observed).is_err());
         fs::remove_dir_all(directory).unwrap();
     }
 

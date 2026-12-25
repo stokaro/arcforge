@@ -1017,7 +1017,7 @@ impl ArchiveWorkspace {
             Operation::Transfer { .. } => {
                 let outcome = outcome_of(&reply.result);
                 let result = match reply.result {
-                    Ok(Completed::TransferPrepared(paths)) => Ok(paths),
+                    Ok(Completed::TransferPrepared(paths, changed)) => Ok((paths, changed)),
                     Ok(_) => Err("the items could not be extracted".to_owned()),
                     Err(ArchiveError::Cancelled) => Err("preparing them was stopped".to_owned()),
                     Err(error) => Err(super::native_path::archive_error(&error)),

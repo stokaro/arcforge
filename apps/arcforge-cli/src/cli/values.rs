@@ -126,11 +126,11 @@ pub(super) fn folders() -> impl TypedValueParser<Value = ConflictChoice> {
 pub(super) fn names() -> impl TypedValueParser<Value = NameChoice> {
     words(vec![
         (
-            word(NameChoice::Stop.name()).help("End before anything is written (default)"),
+            word(NameChoice::Stop.name()).help("End before anything is written"),
             NameChoice::Stop,
         ),
         (
-            word(NameChoice::Change.name()).help("Write it under a new name"),
+            word(NameChoice::Change.name()).help("Write it under a new name (default)"),
             NameChoice::Change,
         ),
     ])

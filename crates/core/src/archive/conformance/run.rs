@@ -18,10 +18,11 @@ use crate::archive::{
     ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken, CreateFormat,
     CreateOptions, EntryKind, EntryLink, ExtractionLimits, ExtractionOptions, ExtractionReport,
     ExtractionSelection, FilenamePolicy, InputLimits, IntegrityMode, InventoryError,
-    NO_STAGED_FILES, NewArchiveEncryption, Renames, SaveTarget, StreamLimits, Utf8Conversions,
-    archive_properties, create_archive_encrypted, diagnose_open, entry_properties, export_entry,
-    extract_archive_with, message_files, open_archive_with_password, plan_new_archive_inputs,
-    preview_entry, save_archive, scan_entries, test_archive, write_archive_inventory,
+    NO_STAGED_FILES, NameChoice, NewArchiveEncryption, Renames, SaveTarget, StreamLimits,
+    Utf8Conversions, archive_properties, create_archive_encrypted, diagnose_open, entry_properties,
+    export_entry, extract_archive_with, message_files, open_archive_with_password,
+    plan_new_archive_inputs, preview_entry, save_archive, scan_entries, test_archive,
+    write_archive_inventory,
 };
 
 use crate::archive::support::inputs::case_definition;
@@ -1051,6 +1052,22 @@ fn extract(
     max_entry_bytes: Option<u64>,
     cancel: &CancellationToken,
 ) -> Result<ExtractionReport, ArchiveError> {
+    extract_named(
+        snapshot,
+        destination,
+        (apple_double, NameChoice::Change),
+        max_entry_bytes,
+        cancel,
+    )
+}
+
+fn extract_named(
+    snapshot: &ArchiveSnapshot,
+    destination: &Path,
+    (apple_double, names): (AppleDoubleChoice, NameChoice),
+    max_entry_bytes: Option<u64>,
+    cancel: &CancellationToken,
+) -> Result<ExtractionReport, ArchiveError> {
     let mut limits = ExtractionLimits::default();
     if let Some(bytes) = max_entry_bytes {
         limits.stream.max_entry_bytes = bytes;
@@ -1061,6 +1078,7 @@ fn extract(
         destination,
         &ExtractionOptions {
             apple_double,
+            names,
             ..ExtractionOptions::default()
         },
         &limits,
@@ -1429,6 +1447,36 @@ fn negative_problems(
                         }
                     }
                 }
+            }
+        }
+        // Two outputs with one name: a strict extraction refuses them and
+        // writes nothing, and any other gives one of them a new name.
+        "raw_extract" if expect.error.as_deref() == Some("path_collision") => {
+            let extract = |names| {
+                extract_named(
+                    &snapshot,
+                    output,
+                    (AppleDoubleChoice::Keep, names),
+                    case.max_entry_bytes,
+                    &cancel,
+                )
+            };
+            match extract(NameChoice::Stop) {
+                Ok(report) => problems.push(format!("the extraction ended {:?}", report.status)),
+                Err(error) => wanted(&error, &mut problems),
+            }
+            if output.exists() {
+                problems.push("the refused extraction wrote something".into());
+            }
+            match extract(NameChoice::Change) {
+                Ok(report) if report.changed_names.is_empty() => {
+                    problems.push("the extraction reports no new name".into());
+                }
+                Err(error) if kind(&error) == "path_collision" => {
+                    problems.push(format!("{error}, although names may change"));
+                }
+                // The change to the fixture can also damage its data.
+                Ok(_) | Err(_) => {}
             }
         }
         "raw_extract" => match extract(

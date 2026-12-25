@@ -288,7 +288,7 @@ Files are read in pieces, and Cancel works between them. A place that lies
 outside its file is reported as damage of that file, and the others can be read.
 Names go through the [usual placement and collision rules](zip-browser.md): a
 name that would lead out of the folder is refused before anything is written,
-and two files with one name are both listed.
+and the second of two files with one name gets a number.
 
 The facts about the formats are in the [research](research/game-archives.md).
 The readers are ArcForge's own. HLLib, which is under the LGPL, was only run as a

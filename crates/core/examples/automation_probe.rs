@@ -101,7 +101,7 @@ impl Job {
             skip_empty_folders: false,
             files: ConflictChoice::Stop,
             folders: ConflictChoice::Merge,
-            names: NameChoice::Stop,
+            names: NameChoice::Change,
             choices: BTreeMap::new(),
             apple_double: AppleDoubleChoice::default(),
             leave_out_download_mark: false,

@@ -16,8 +16,6 @@ With -ConfirmExtraction, capture and confirm the resulting owned TaskDialog.
 With -ExtractionReport, verify the owned report's heading and choices and close it with Done.
 With -Kind extraction-conflicts, choose Keep both through the selected row's
 native combo box, verify Extract stays disabled, and leave the review open.
-With -NewNames as well, verify that each row has a new name chosen and that
-Extract is enabled, and change nothing.
 With -Kind extraction-progress, capture the identified native progress bar
 and invoke Cancel extraction, or the background button with -ContinueInBackground.
 With -MacMetadata the alert is macOS Metadata in Archives with Leave Out active,
@@ -60,7 +58,6 @@ param(
     [switch]$MacMetadata,
     [switch]$ConfirmExtraction,
     [switch]$ContinueInBackground,
-    [switch]$NewNames,
     [switch]$TurnOnDirectMode,
     [uint64]$ExpectedWindow,
     [uint64]$ExpectedOwner
@@ -199,9 +196,6 @@ try {
         $ExpectedOwner -eq 0 -or $ConfirmExtraction -or $WaitForExpiry -or $StageChanges -or
         $PasswordPrompt -or $CreationAction -or $UpdateArchive)) {
         throw 'Extraction conflicts require the owned review with Extract and Cancel.'
-    }
-    if ($NewNames -and -not $ExtractionConflicts) {
-        throw 'New names are in the review of extraction conflicts.'
     }
     if ($ExtractionProgress) {
         $ProgressButtons = if ($ContinueInBackground) { 'Continue in background|Cancel extraction' } else { 'Cancel extraction' }
@@ -353,7 +347,6 @@ namespace ArcForge.Capture
         private static bool PasswordPrompt = false;
         private static bool ExtractionOptions = false;
         private static bool ExtractionConflicts = false;
-        private static bool NewNames = false;
         private static bool ExtractionProgress = false;
         // The heading the extraction report must have, or null.
         private static string ExtractionReport = null;
@@ -985,19 +978,6 @@ namespace ArcForge.Capture
             });
         }
 
-        private static void VerifyNewNames(Dialog dialog, uint pid)
-        {
-            const int Summary = 102, List = 104, Choice = 106;
-            ExtractionControl(dialog, pid, List, "SysListView32");
-            IntPtr choice = ExtractionControl(dialog, pid, Choice, "ComboBox");
-            string summary = ControlText(ExtractionControl(dialog, pid, Summary, "Static"));
-            var chosen = System.Text.RegularExpressions.Regex.Match(summary, "([0-9]+) of ([0-9]+) chosen$");
-            if (IsWindowEnabled(dialog.Owner) || !IsWindowEnabled(dialog.AcceptButton) ||
-                !IsWindowEnabled(choice) || ControlText(choice) != "Use new name" ||
-                !chosen.Success || chosen.Groups[1].Value != chosen.Groups[2].Value)
-                throw new InvalidOperationException("The review of new names must start with each one chosen.");
-        }
-
         private static IntPtr ExtractionControl(Dialog dialog, uint pid, int id, string expectedClass)
         {
             IntPtr control = GetDlgItem(dialog.Window, id);
@@ -1053,7 +1033,7 @@ namespace ArcForge.Capture
         public static DialogCaptureResult Capture(uint appProcessId, string title, string output, bool alert,
             string[] alertLabels, bool waitForExpiry, bool openPanel, string openPath, string actionLabel,
             bool passwordPrompt, bool extractionOptions, bool extractionConflicts, bool extractionProgress,
-            bool continueInBackground, string extractionReport, bool turnOnDirectMode, bool newNames, ulong expectedWindow, ulong expectedOwner)
+            bool continueInBackground, string extractionReport, bool turnOnDirectMode, ulong expectedWindow, ulong expectedOwner)
         {
             if (waitForExpiry && !alert)
                 throw new ArgumentException("Expiry observation requires a native alert.");
@@ -1063,7 +1043,6 @@ namespace ArcForge.Capture
             PasswordPrompt = passwordPrompt;
             ExtractionOptions = extractionOptions;
             ExtractionConflicts = extractionConflicts;
-            NewNames = newNames;
             ExtractionProgress = extractionProgress;
             ExtractionReport = String.IsNullOrEmpty(extractionReport) ? null : extractionReport;
             ActionLabel = actionLabel;
@@ -1095,9 +1074,7 @@ namespace ArcForge.Capture
                         out screenCopy, out screenCaptureUnavailableReason);
                     if (ExtractionOptions)
                         VerifyExtractionEdits(dialog, appProcessId, title);
-                    if (NewNames)
-                        VerifyNewNames(dialog, appProcessId);
-                    else if (ExtractionConflicts)
+                    if (ExtractionConflicts)
                         VerifyConflictChoice(dialog, appProcessId, title);
                     Console.Error.WriteLine("Native capture stage: stable dialog; mode=" +
                         (screenCopy ? "desktop-copy" : "window-render") + "; HWND=" + HandleValue(dialog.Window));
@@ -1171,8 +1148,7 @@ namespace ArcForge.Capture
                     // TaskDialog buttons use the documented TDM_CLICK_BUTTON.
                     // Other dialogs use WM_COMMAND with the verified control ID.
                     // Neither sends global input or targets another window.
-                    string completion = NewNames ? "Use new name (verified native selection)" :
-                        ExtractionConflicts ? "Keep both (verified native selection)" :
+                    string completion = ExtractionConflicts ? "Keep both (verified native selection)" :
                         "observed application dismissal";
                     if (!waitForExpiry && !ExtractionConflicts)
                     {
@@ -1305,7 +1281,7 @@ namespace ArcForge.Capture
     $Captured = [ArcForge.Capture.WindowsNativeDialog]::Capture($AppProcessId, $Title, $CapturePath,
         ($Kind -eq 'message-box' -or $ExtractionOptions -or $ExtractionConflicts -or $ExtractionProgress), $AlertLabels, [bool]$WaitForExpiry,
         $Kind -eq 'open-panel', $OpenPath, $ActionLabel, [bool]$PasswordPrompt, [bool]$ExtractionOptions, [bool]$ExtractionConflicts,
-        [bool]$ExtractionProgress, [bool]$ContinueInBackground, $ReportHeading, [bool]$TurnOnDirectMode, [bool]$NewNames, $ExpectedWindow, $ExpectedOwner)
+        [bool]$ExtractionProgress, [bool]$ContinueInBackground, $ReportHeading, [bool]$TurnOnDirectMode, $ExpectedWindow, $ExpectedOwner)
     $Evidence = [ordered]@{
         status = 'captured'
         os = 'windows'

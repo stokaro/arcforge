@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
 use super::super::super::{
-    ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, ConflictChoice, EntryId,
-    EntryKind, EntryLink, ExtractionLimits, ExtractionOptions, ExtractionSelection, IntegrityMode,
+    ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryId, EntryKind, EntryLink,
+    ExtractionLimits, ExtractionOptions, ExtractionSelection, IntegrityMode, NameChoice,
     SkipReason, StreamLimits, TestOutcome, TestReport, extract_archive_with, preview_entry,
     test_archive,
 };
@@ -566,7 +566,7 @@ fn two_members_with_one_name_stay_two_entries() {
 /// library: extraction refuses them before it writes anything, and a flat
 /// extraction that keeps both writes each.
 #[test]
-fn ar_members_of_one_name_are_refused_together_or_kept_both() {
+fn ar_members_of_one_name_are_both_written_or_refused_together() {
     let folder = Folder::new();
     let snapshot = open_bytes(&folder, "a.a", &fixture("gnu-symbols-duplicate.a")).unwrap();
     let extract = |output: &std::path::Path, options: &ExtractionOptions| {
@@ -581,7 +581,11 @@ fn ar_members_of_one_name_are_refused_together_or_kept_both() {
         )
     };
     let refused = folder.0.join("refused");
-    let result = extract(&refused, &ExtractionOptions::default());
+    let strict = ExtractionOptions {
+        names: NameChoice::Stop,
+        ..ExtractionOptions::default()
+    };
+    let result = extract(&refused, &strict);
     assert!(
         matches!(&result, Err(ArchiveError::PathCollision { path, .. }) if path == "short.txt"),
         "{result:?}"
@@ -589,12 +593,7 @@ fn ar_members_of_one_name_are_refused_together_or_kept_both() {
     assert!(!refused.exists());
 
     let kept = folder.0.join("kept");
-    let options = ExtractionOptions {
-        flatten: true,
-        files: ConflictChoice::KeepBoth,
-        ..ExtractionOptions::default()
-    };
-    extract(&kept, &options).unwrap();
+    extract(&kept, &ExtractionOptions::default()).unwrap();
     let mut written: Vec<(String, u64)> = fs::read_dir(&kept)
         .unwrap()
         .map(|entry| {
@@ -604,19 +603,8 @@ fn ar_members_of_one_name_are_refused_together_or_kept_both() {
         })
         .collect();
     written.sort();
-    // The second copy gets the platform file manager's Keep Both name.
-    let second = if cfg!(target_os = "macos") {
-        "short 2.txt"
-    } else {
-        "short (2).txt"
-    };
-    let mut wanted = vec![
-        (second.to_owned(), 31),
-        ("short.txt".to_owned(), 6),
-        ("symbol.o".to_owned(), 728),
-    ];
-    wanted.sort();
-    assert_eq!(written, wanted);
+    let wanted = [("short (1).txt", 31), ("short.txt", 6), ("symbol.o", 728)];
+    assert_eq!(written, wanted.map(|(name, size)| (name.to_owned(), size)));
 }
 
 /// Extraction to disk writes what the reference tools do, and leaves the
