@@ -344,7 +344,7 @@ impl ArchiveSnapshot {
         })
     }
 
-    fn apple_double_content(&self, id: EntryId) -> AppleDoubleContent {
+    pub(super) fn apple_double_content(&self, id: EntryId) -> AppleDoubleContent {
         if let Some(checked) = self.session.apple_double_checked(id) {
             return checked;
         }

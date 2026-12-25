@@ -220,6 +220,26 @@ fn a_file_that_appears_in_the_new_folder_is_not_touched() {
     assert_eq!(read("c (1).txt"), b"first");
 }
 
+/// A `._` file that holds something else than metadata is an ordinary file,
+/// also when a later entry replaces it.
+#[test]
+fn a_replaced_file_that_only_looks_like_metadata_keeps_its_name() {
+    let mut raw = Raw::default();
+    raw.file(Magic::Ustar, "._a", b"an ordinary file")
+        .file(Magic::Ustar, "._a/._a", b"below")
+        .file(Magic::Ustar, "._a", b"replaced");
+    let bytes = raw.end();
+    for apple_double in [AppleDoubleChoice::Skip, AppleDoubleChoice::Keep] {
+        let options = ExtractionOptions {
+            apple_double,
+            ..ExtractionOptions::default()
+        };
+        let report = same_names("ordinary", &bytes, &options);
+        assert_eq!(written(&report), [("._a", "._a (1)")]);
+        assert!(report.changed_names[0].directory);
+    }
+}
+
 #[test]
 fn a_kept_metadata_file_goes_with_its_streamed_item() {
     let _rules = test_rules::windows();

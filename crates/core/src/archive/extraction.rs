@@ -1826,7 +1826,9 @@ fn naming_order(
 }
 
 /// Whether an extraction in the order of the entries gives a name to `entry`,
-/// which is not written in the end.
+/// which is not written in the end. A replaced `._` file is taken for one that
+/// had no name when it holds only metadata, although the extraction gives it
+/// one when another `._` file for the same item came before it.
 fn takes_a_name(
     snapshot: &ArchiveSnapshot,
     entry: &ArchiveEntry,
@@ -1837,7 +1839,13 @@ fn takes_a_name(
     let metadata = choice != AppleDoubleChoice::Keep
         && entry.kind == EntryKind::File
         && entry.link.is_none()
-        && apple_double_describes(path).is_some();
+        && apple_double_describes(path).is_some()
+        && !matches!(
+            snapshot.apple_double_content(entry.id),
+            AppleDoubleContent::NotAppleDouble
+                | AppleDoubleContent::NotMetadata { .. }
+                | AppleDoubleContent::TooLarge
+        );
     let written = match snapshot.session.extraction_skip(entry.id) {
         Some(reason) => reason == SkipReason::LinkUnresolved,
         None => !metadata && matches!(output_kind(entry), Ok(None)),
