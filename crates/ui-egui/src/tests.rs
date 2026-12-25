@@ -12939,6 +12939,11 @@ mod context_menus;
 mod copying;
 mod direct_mode;
 mod disk_drop;
+#[cfg(all(
+    feature = "native-capture",
+    any(target_os = "macos", windows, target_os = "linux")
+))]
+mod drag_memory;
 mod drag_targets;
 mod drawn_forms;
 mod drop_bar;
