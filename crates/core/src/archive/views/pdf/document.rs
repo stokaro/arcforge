@@ -5,14 +5,16 @@
 //! over the file finds them.
 
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::io::Read;
 use std::ops::Deref;
 use std::rc::Rc;
 
 use super::crypt::{Cipher, Crypt, FileKey, Method};
 use super::filters::{self, MOST_FILTERS, Packed};
-use super::syntax::{Budget, Cursor, Dict, NULL, Problem, Reference, Value, is_space, quoted};
+use super::syntax::{
+    Budget, Cursor, Dict, NULL, NUMBER, Problem, Reference, Value, is_space, quoted,
+};
 use crate::archive::provider::BudgetReader;
 use crate::archive::{ArchiveError, ArchivePassword, PasswordEvidence};
 
@@ -29,12 +31,15 @@ const SCANNED_START: u64 = 1024;
 const SCAN_CREDIT: u64 = 16;
 /// The start of an object is found when at least this much is together.
 const OVERLAP: usize = 40;
-/// Unpacked object streams, and objects, that are kept for the next use.
-const KEPT_STREAMS: u64 = 32 * 1024 * 1024;
+/// Objects that are kept for the next use, and that are read ahead.
 const KEPT_OBJECTS: u64 = 8 * 1024 * 1024;
 /// References to references.
 const MOST_STEPS: usize = 16;
 const TABLE_ROW: u64 = 56;
+/// What the place where an object starts takes.
+const START: u64 = 16;
+/// Where the header of an object is found, with room before it.
+const HEADER: usize = 40;
 /// Keys of a trailer that this reader does not know and that name an object.
 const MOST_UNKNOWN: usize = 8;
 /// Where the trailer of a table is that lost its keyword.
@@ -154,6 +159,8 @@ pub(super) struct Object {
     pub value: Value,
     /// Where the data of a stream starts.
     pub data: Option<u64>,
+    /// What is wrong with its text, although there is a value.
+    pub odd: Option<&'static str>,
     /// Where the value ends.
     end: u64,
 }
@@ -169,8 +176,11 @@ impl Object {
 pub(super) enum Ending {
     /// The end mark is where the length says.
     Stated,
-    /// The length is wrong, and the data goes up to the first end mark.
+    /// The length is wrong or missing, and the data goes up to its end mark.
     Found,
+    /// The same, but the end mark can be a part of the data, as in a PDF
+    /// that is stored in this one.
+    Unsure,
     /// There is no end mark.
     Missing,
 }
@@ -213,8 +223,27 @@ pub(super) struct Content {
     pub stated: Option<u64>,
 }
 
+impl Content {
+    /// Why data that nothing else checks can be cut or too long.
+    pub fn doubt(&self) -> Option<String> {
+        if !self.packed.filters.is_empty() {
+            return None;
+        }
+        match (self.ending, self.stated) {
+            (Ending::Stated, _) => None,
+            (Ending::Missing, _) => Some("the end of its data is missing".into()),
+            (Ending::Unsure, _) => Some("the document does not say where its data ends".into()),
+            (Ending::Found, Some(stated)) if stated > self.packed.length => Some(format!(
+                "the document gives its data {stated} bytes, and only {} are there",
+                self.packed.length
+            )),
+            (Ending::Found, _) => None,
+        }
+    }
+}
+
 #[derive(Debug)]
-struct ObjectStream {
+pub(super) struct ObjectStream {
     data: Vec<u8>,
     /// The number of each object and where it is in `data`.
     objects: Vec<(u32, usize)>,
@@ -302,12 +331,24 @@ enum Kind {
 struct Scan {
     objects: Vec<Scanned>,
     trailers: Vec<(u64, Dict)>,
-    /// Streams whose length is another object, and where their data starts.
-    lengths: Vec<(u64, u32)>,
-    /// The last encryption record.
-    encryption: Option<u32>,
-    /// A stream that goes on after the end of the file.
-    overrun: Option<(u32, u64)>,
+    /// Streams whose length is another object: where the data starts, the
+    /// object with the length, and the stream.
+    lengths: Vec<(u64, u32, Scanned)>,
+    /// The encryption records, and where they are.
+    encryption: Vec<(u64, u32)>,
+    /// Streams that go on after the end of the file.
+    overrun: Vec<Overrun>,
+    /// Where the last object ends.
+    end: u64,
+}
+
+/// A stream that goes on after the end of the file, if its length is right.
+#[derive(Clone, Copy)]
+struct Overrun {
+    number: u32,
+    at: u64,
+    /// The objects after its start are in its data.
+    has_objects: bool,
 }
 
 /// What comes after the last table of the document.
@@ -322,8 +363,12 @@ pub(super) struct Document {
     source: Source,
     pub budget: Budget,
     table: HashMap<u32, Place>,
-    /// Where something starts, in order. An object ends before the next one.
-    starts: Vec<u64>,
+    /// Where objects start, as the table says. An object ends before the
+    /// next one.
+    starts: BTreeSet<u64>,
+    /// Rows for free objects that say what the row of an object in an object
+    /// stream says: the number, the stream and the index.
+    doubtful: Vec<(u32, u32, u32)>,
     /// The parts of the newest trailer that has them.
     trailer: Vec<(&'static str, Value)>,
     /// The catalog of a trailer that has it in itself.
@@ -333,6 +378,8 @@ pub(super) struct Document {
     unknown: Vec<Reference>,
     /// The offsets of the document count from here.
     base: u64,
+    /// Where the last `startxref` of the file is.
+    mark: Option<u64>,
     pub crypt: Option<Crypt>,
     /// `None` while the document needs a password for some of its data.
     pub key: Option<FileKey>,
@@ -340,16 +387,21 @@ pub(super) struct Document {
     objects: HashMap<u32, (Rc<Object>, u64)>,
     object_order: VecDeque<u32>,
     objects_held: u64,
-    streams: HashMap<u32, Rc<ObjectStream>>,
-    stream_order: VecDeque<u32>,
-    streams_held: u64,
     /// Object streams that could not be read, so that nobody tries again
     /// for each object of them.
     broken: HashMap<u32, String>,
     /// Object streams of which only a part could be read.
     pub partial: BTreeMap<u32, String>,
-    /// Objects that are not where the table says.
+    /// An object stream is being read. No other one is read for it.
+    unpacking: bool,
+    /// Object streams that the pass over the file found and that cannot be
+    /// read. No table says which objects are in them.
+    unread: BTreeMap<u32, String>,
+    /// Objects that are not where the table says, and numbers in references
+    /// that no table has.
     lost: HashSet<u32>,
+    /// Objects that are not where the table says, and nowhere else.
+    pub absent: HashSet<u32>,
     /// Objects whose newest version cannot be read. An older one is used.
     pub outdated: Vec<(u32, u64)>,
     scanned: bool,
@@ -381,23 +433,25 @@ impl Document {
             },
             budget,
             table: HashMap::new(),
-            starts: Vec::new(),
+            starts: BTreeSet::new(),
+            doubtful: Vec::new(),
             trailer: Vec::new(),
             direct_root: None,
             unknown: Vec::new(),
             base: 0,
+            mark: None,
             crypt: None,
             key: None,
             encrypt_object: None,
             objects: HashMap::new(),
             object_order: VecDeque::new(),
             objects_held: 0,
-            streams: HashMap::new(),
-            stream_order: VecDeque::new(),
-            streams_held: 0,
             broken: HashMap::new(),
             partial: BTreeMap::new(),
+            unpacking: false,
+            unread: BTreeMap::new(),
             lost: HashSet::new(),
+            absent: HashSet::new(),
             outdated: Vec::new(),
             scanned: false,
             tables: 0,
@@ -434,7 +488,7 @@ impl Document {
         let mut encryption = None;
         if let Some(scan) = &scan {
             encryption = document.enter_scan(scan)?;
-            document.find_cut(header, start.is_some(), scan)?;
+            document.find_cut(header, scan)?;
         }
         document.order()?;
         document.set_crypt(password, encryption)?;
@@ -476,10 +530,15 @@ impl Document {
     // The tables.
 
     fn forget_tables(&mut self) {
-        self.budget
-            .give_back(self.table.len() as u64 * TABLE_ROW + self.starts.len() as u64 * 8);
+        self.budget.give_back(
+            self.table.len() as u64 * TABLE_ROW
+                + self.starts.len() as u64 * START
+                + self.doubtful.len() as u64 * NUMBER,
+        );
         self.table = HashMap::new();
-        self.starts = Vec::new();
+        self.starts = BTreeSet::new();
+        self.doubtful = Vec::new();
+        self.mended = 0;
         self.trailer = Vec::new();
         self.direct_root = None;
         self.unknown = Vec::new();
@@ -492,7 +551,7 @@ impl Document {
         self.objects_held = 0;
         self.objects.clear();
         self.object_order.clear();
-        self.drop_streams(0);
+        self.budget.forget_streams();
         self.broken.clear();
         self.partial.clear();
         self.lost.clear();
@@ -508,7 +567,7 @@ impl Document {
             let left = self.len().saturating_sub(*at);
             let window = self.source.window(*at, want)?;
             let last = window.len() as u64 == left;
-            let mut cursor = Cursor { rest: window, last };
+            let mut cursor = Cursor::new(window, last);
             match read(&mut cursor) {
                 Err(Problem::Short) if !last => {}
                 result => {
@@ -545,6 +604,7 @@ impl Document {
         let Some(mut at) = found else {
             return Ok(None);
         };
+        self.mark = Some(at - mark.len() as u64);
         let start = tolerate(self.token(&mut at, |cursor| cursor.count()))?;
         match self.rest(at)? {
             Rest::Nothing => {}
@@ -599,9 +659,13 @@ impl Document {
         let Some(from) = other else {
             return Ok(Rest::Nothing);
         };
-        // The file can end inside the header of the next object.
+        // The file can end inside the header of the next object. A number on
+        // a line of its own is none.
         let count = self.source.peek(from, &mut start)?;
-        if count < start.len() && is_header_start(&start[..count]) {
+        let start = &start[..count];
+        let is_line = start.trim_ascii().iter().all(u8::is_ascii_digit)
+            && start.iter().any(|byte| matches!(byte, b'\r' | b'\n'));
+        if count < HEADER && !is_line && is_header_start(start) {
             return Ok(Rest::Objects);
         }
         Ok(Rest::Other(from))
@@ -658,14 +722,51 @@ impl Document {
         let trailer = self.read_table(at, freed)?;
         // The trailer goes away. The rows stay.
         let rows = self.table.len() as u64 - rows;
-        self.budget.back_to(held + rows * TABLE_ROW);
+        self.budget
+            .back_to(held + rows * TABLE_ROW + self.doubtful.len() as u64 * NUMBER);
         self.keep_trailer(&trailer)?;
         self.tables += 1;
-        let offset = |key| {
-            let offset = trailer.get(key).and_then(Value::integer)?;
-            u64::try_from(offset).ok()
+        let place = |key: &str| match trailer.get(key).and_then(Value::integer) {
+            Some(place) if place >= 0 => Ok(Some(place as u64)),
+            None if !trailer.names(key) => Ok(None),
+            _ => Err(damaged(format!(
+                "the trailer of the PDF has no place for the table under {key}"
+            ))),
         };
-        Ok((offset("Prev"), offset("XRefStm")))
+        let places = (place("Prev")?, place("XRefStm")?);
+        for (key, value) in trailer.iter() {
+            if !is_trailer_key(key)
+                && let Some(place) = value.integer().and_then(|place| place.try_into().ok())
+                && self.is_table(place)?
+            {
+                return Err(damaged(format!(
+                    "the trailer of the PDF names a table under the unknown key “{}”",
+                    quoted(key)
+                )));
+            }
+        }
+        Ok(places)
+    }
+
+    /// Whether there is a cross-reference table or stream at this offset.
+    fn is_table(&mut self, place: u64) -> Result<bool, ArchiveError> {
+        let Some(at) = self.base.checked_add(place).filter(|&at| at < self.len()) else {
+            return Ok(false);
+        };
+        let mut start = [0; HEADER];
+        let count = self.source.peek(at, &mut start)?;
+        let mut start = Cursor::new(&start[..count], true);
+        if start.takes(b"xref") {
+            return Ok(true);
+        }
+        if object_key(&mut start).is_err() {
+            return Ok(false);
+        }
+        let held = self.budget.held();
+        let object = self.parse(at, at.saturating_add(SCANNED_VALUE), None);
+        self.budget.back_to(held);
+        let object = tolerate(object.map_err(ArchiveError::from))?;
+        Ok(object.is_some_and(|object| object.dict().is_some_and(|dict| dict.is("Type", "XRef"))))
     }
 
     /// Keep what a newer trailer does not have.
@@ -680,7 +781,7 @@ impl Document {
         for (key, value) in trailer.iter() {
             if self.unknown.len() < MOST_UNKNOWN
                 && let Some(reference) = value.reference()
-                && !(TRAILER.iter().chain(&TRAILER_OTHERS)).any(|known| known.as_bytes() == key)
+                && !is_trailer_key(key)
             {
                 self.unknown.push(reference);
             }
@@ -694,7 +795,7 @@ impl Document {
         found.map_or(Value::Null, |(_, value)| std::mem::take(value))
     }
 
-    fn root_place(&self) -> Option<Reference> {
+    pub fn root_place(&self) -> Option<Reference> {
         let (_, root) = self.trailer.iter().find(|(key, _)| *key == "Root")?;
         root.reference()
     }
@@ -713,6 +814,7 @@ impl Document {
                 key: (0, 0),
                 value,
                 data: None,
+                odd: None,
                 end: 0,
             }));
         }
@@ -720,6 +822,23 @@ impl Document {
             Some(root) => Found::There(Rc::clone(root)),
             None => Found::Here(&NULL),
         })
+    }
+
+    /// Whether the header of an object with this number and generation is at
+    /// `at`.
+    fn starts_object(&mut self, at: u64, key: Reference) -> Result<bool, ArchiveError> {
+        let mut start = [0; HEADER];
+        let count = self.source.peek(at, &mut start)?;
+        let found = object_key(&mut Cursor::new(&start[..count], true));
+        Ok(found.is_ok_and(|found| found == key))
+    }
+
+    /// The row says that the object is free, and gives its place. In a row
+    /// that is right, that is the number of the next free object.
+    fn is_misread(&mut self, number: u32, at: u64, generation: u16) -> Result<bool, ArchiveError> {
+        Ok(at > 0
+            && self.table.get(&number) == Some(&Place::Free)
+            && self.starts_object(at, (number, generation))?)
     }
 
     /// Add a row to the table. Whether no newer table has it.
@@ -797,14 +916,23 @@ impl Document {
                 if (first, index, offset, generation, used) == (1, 0, 0, 65535, false) {
                     first = 0;
                 }
-                let place = match self.base.checked_add(offset) {
-                    Some(at) if used && offset > 0 => Place::At(at, generation_of(generation)),
-                    _ => Place::Free,
+                let at = self.base.saturating_add(offset);
+                let generation = generation_of(generation);
+                let place = if used && offset > 0 {
+                    Place::At(at, generation)
+                } else {
+                    Place::Free
                 };
-                if let Ok(number) = u32::try_from(first.saturating_add(index))
-                    && Self::enter(&mut self.table, &mut self.budget, number, place)?
-                    && place == Place::Free
-                {
+                let Ok(number) = u32::try_from(first.saturating_add(index)) else {
+                    continue;
+                };
+                if !Self::enter(&mut self.table, &mut self.budget, number, place)? || used {
+                    continue;
+                }
+                if offset > 0 && self.is_misread(number, at, generation)? {
+                    self.table.insert(number, Place::At(at, generation));
+                    self.mended += 1;
+                } else {
                     freed.push(number);
                 }
             }
@@ -857,6 +985,8 @@ impl Document {
         };
         let mut row = [0; 24];
         let row = &mut row[..width as usize];
+        // The free objects whose rows have something else than zeros.
+        let mut free = Vec::new();
         let (sections, _) = sections.as_chunks::<2>();
         'sections: for &[first, count] in sections {
             for index in 0..count {
@@ -878,45 +1008,68 @@ impl Document {
                     },
                     2 => match (u32::try_from(second), u32::try_from(third)) {
                         (Ok(stream), Ok(index)) => Place::In(stream, index),
-                        _ => Place::Free,
+                        _ => Place::At(u64::MAX, 0),
                     },
-                    // A kind that is not known stands for no object.
-                    _ => Place::Free,
+                    // A kind that is not known stands for no object, or the
+                    // row is damaged.
+                    _ => Place::At(u64::MAX, 0),
                 };
-                if let Ok(number) = u32::try_from(first.saturating_add(index)) {
-                    Self::enter(table, budget, number, place)?;
+                if let Ok(number) = u32::try_from(first.saturating_add(index))
+                    && Self::enter(table, budget, number, place)?
+                    && place == Place::Free
+                    && second > 0
+                {
+                    budget.take(TABLE_ROW)?;
+                    free.push((number, second, third));
                 }
             }
         }
-        budget.give_back(memory);
+        drop(rows);
+        budget.give_back(memory + free.len() as u64 * TABLE_ROW);
+        for (number, second, third) in free {
+            let (at, generation) = (base.saturating_add(second), generation_of(third));
+            if self.is_misread(number, at, generation)? {
+                self.table.insert(number, Place::At(at, generation));
+                self.mended += 1;
+            } else if let (Ok(stream), Ok(index)) = (second.try_into(), third.try_into()) {
+                self.budget.take(NUMBER)?;
+                self.doubtful.push((number, stream, index));
+            }
+        }
         Ok(())
     }
 
     /// Note where the objects start.
     fn order(&mut self) -> Result<(), ArchiveError> {
-        self.budget.give_back(self.starts.len() as u64 * 8);
+        self.budget.give_back(self.starts.len() as u64 * START);
         let length = self.len();
-        self.budget.take(self.table.len() as u64 * 8)?;
-        let mut starts: Vec<u64> = self
-            .table
-            .values()
-            .filter_map(|place| match place {
-                Place::At(at, _) if *at < length => Some(*at),
-                _ => None,
-            })
-            .collect();
-        starts.sort_unstable();
-        starts.dedup();
+        self.budget.take(self.table.len() as u64 * START)?;
+        let starts = self.table.values().filter_map(|place| match place {
+            Place::At(at, _) if *at < length => Some(*at),
+            _ => None,
+        });
+        self.starts = starts.collect();
         self.budget
-            .give_back((self.table.len() - starts.len()) as u64 * 8);
-        self.starts = starts;
+            .give_back((self.table.len() - self.starts.len()) as u64 * START);
         Ok(())
     }
 
-    /// Where the thing that starts at `at` has to end.
-    fn end_of(&self, at: u64) -> u64 {
-        let next = self.starts.partition_point(|&start| start <= at);
-        self.starts.get(next).copied().unwrap_or(self.len())
+    /// Where the thing that starts at `at` has to end: where the next object
+    /// is. A row whose object is not there ends nothing.
+    fn end_of(&mut self, at: u64) -> Result<u64, ArchiveError> {
+        while let Some(&next) = self.starts.range(at.saturating_add(1)..).next() {
+            let mut start = [0; HEADER];
+            let count = self.source.peek(next, &mut start)?;
+            let found = object_key(&mut Cursor::new(&start[..count], true));
+            if let Ok((number, _)) = found
+                && matches!(self.table.get(&number), Some(Place::At(at, _)) if *at == next)
+            {
+                return Ok(next);
+            }
+            self.starts.remove(&next);
+            self.budget.give_back(START);
+        }
+        Ok(self.len())
     }
 
     /// The numbers of all objects, in the order in which they are quick to
@@ -959,7 +1112,7 @@ impl Document {
             let window = self.source.window(at, want)?;
             let window = &window[..window.len().min(most)];
             let last = window.len() == most;
-            let mut cursor = Cursor { rest: window, last };
+            let mut cursor = Cursor::new(window, last);
             match read(&mut cursor, &mut self.budget) {
                 Err(Problem::Short) if !last => {
                     want = window.len().saturating_mul(4);
@@ -977,27 +1130,35 @@ impl Document {
     /// The object whose header is at `at`. When the table names it, its number
     /// is `expected`.
     fn parse(&mut self, at: u64, end: u64, expected: Option<u32>) -> Result<Object, Problem> {
-        let ((key, value, data), end) = self.read_value(at, end, |cursor, budget| {
+        let ((key, value, data, odd), end) = self.read_value(at, end, |cursor, budget| {
             let key = object_key(cursor)?;
             if expected.is_some_and(|number| number != key.0) {
                 return Err(not_there());
             }
-            let value = if cursor.takes(b"endobj") {
-                Value::Null
-            } else {
-                cursor.value(budget)?
+            if cursor.takes(b"endobj") {
+                return Ok((key, Value::Null, None, None));
+            }
+            let value = cursor.value(budget)?;
+            let mut odd = cursor.odd.then_some(ODD_WORD);
+            let data = match after_value(cursor, matches!(value, Value::Dict(_)))? {
+                After::End => None,
+                After::Data(skip) => Some(skip as u64),
+                After::Other => {
+                    // The value of a list or a text has an end of its own.
+                    if !matches!(value, Value::Dict(_) | Value::Array(_) | Value::String(_)) {
+                        return Err(Problem::Damaged(ODD_END.into()));
+                    }
+                    odd = Some(ODD_END);
+                    None
+                }
             };
-            let data = match &value {
-                Value::Dict(_) => stream_start(cursor)?,
-                _ => None,
-            };
-            let left = data.map(|left| left as u64);
-            Ok((key, value, left))
+            Ok((key, value, data, odd))
         })?;
         Ok(Object {
             key,
             value,
             data: data.map(|skip| end + skip),
+            odd,
             end,
         })
     }
@@ -1014,12 +1175,14 @@ impl Document {
             key: (number, 0),
             value: Value::Null,
             data: None,
+            odd: None,
             end: 0,
         };
         match self.table.get(&number).copied().unwrap_or(Place::Free) {
             Place::Free => Ok(nothing),
             Place::At(at, _) => {
-                let mut object = match self.parse(at, self.end_of(at), Some(number)) {
+                let end = self.end_of(at)?;
+                let mut object = match self.parse(at, end, Some(number)) {
                     Ok(object) => object,
                     Err(problem) => {
                         let error = ArchiveError::from(problem);
@@ -1053,12 +1216,20 @@ impl Document {
                 let next = stream.starts.partition_point(|&other| other <= start);
                 let next = stream.starts.get(next).copied();
                 let end = next.unwrap_or(stream.data.len());
-                let mut cursor = Cursor {
-                    rest: stream.data.get(start..end).unwrap_or_default(),
-                    last: stream.whole || next.is_some(),
+                let mut cursor = Cursor::new(
+                    stream.data.get(start..end).unwrap_or_default(),
+                    stream.whole || next.is_some(),
+                );
+                let value = cursor.value(&mut self.budget)?;
+                cursor.skip();
+                let odd = if cursor.odd {
+                    Some(ODD_WORD)
+                } else {
+                    (!cursor.rest.is_empty()).then_some(ODD_END)
                 };
                 Ok(Object {
-                    value: cursor.value(&mut self.budget)?,
+                    value,
+                    odd,
                     ..nothing
                 })
             }
@@ -1107,6 +1278,11 @@ impl Document {
         }
     }
 
+    /// What is wrong with each object stream whose objects nobody knows.
+    pub fn unread_containers(&self) -> impl Iterator<Item = &String> {
+        self.unread.values()
+    }
+
     /// What is wrong with each object stream that is read in part.
     pub fn partial_containers(&self) -> impl Iterator<Item = String> {
         self.partial.iter().map(|(number, reason)| {
@@ -1119,6 +1295,13 @@ impl Document {
 
     /// The object `number`, which is null when the document has none.
     pub fn load(&mut self, number: u32) -> Result<Rc<Object>, ArchiveError> {
+        // What says how to read an object stream cannot be in one. This is
+        // the only place where the reader could come back to itself.
+        if self.unpacking && matches!(self.table.get(&number), Some(Place::In(..))) {
+            return Err(damaged(
+                "an object stream of the PDF needs an object that is in an object stream itself",
+            ));
+        }
         if let Some((object, _)) = self.objects.get(&number) {
             return Ok(Rc::clone(object));
         }
@@ -1152,49 +1335,60 @@ impl Document {
         Ok(object)
     }
 
-    /// What is in memory besides the objects and object streams that are
-    /// kept for the next use.
+    /// What is in memory besides the objects that are kept for the next use.
     fn others(&self) -> u64 {
-        self.budget
-            .held()
-            .saturating_sub(self.objects_held + self.streams_held)
+        self.budget.held().saturating_sub(self.objects_held)
     }
 
     /// Give back what was taken since `others` was what it says.
     fn settle(&mut self, others: u64) {
-        self.budget
-            .back_to(others + self.objects_held + self.streams_held);
+        self.budget.back_to(others + self.objects_held);
     }
 
-    /// Drop the oldest object streams until at most `most` bytes are kept.
-    fn drop_streams(&mut self, most: u64) {
-        while self.streams_held > most || (most == 0 && !self.streams.is_empty()) {
-            let Some(oldest) = self.stream_order.pop_front() else {
-                return;
-            };
-            if let Some(stream) = self.streams.remove(&oldest) {
-                self.streams_held -= stream.cost();
-                self.budget.give_back(stream.cost());
+    /// Load the objects that these references name, in the order in which
+    /// they are quick to read. They stay in memory as long as the result.
+    /// Objects of large object streams that take turns would be slow to read
+    /// one by one.
+    pub fn load_ahead<'a>(
+        &mut self,
+        values: impl Iterator<Item = &'a Value>,
+    ) -> Result<Vec<Rc<Object>>, ArchiveError> {
+        let mut numbers: Vec<u32> = values
+            .filter_map(Value::reference)
+            .map(|(number, _)| number)
+            .filter(|number| matches!(self.table.get(number), Some(Place::In(..))))
+            .collect();
+        numbers.sort_unstable_by_key(|number| match self.table[number] {
+            Place::In(stream, index) => (stream, index),
+            _ => (u32::MAX, *number),
+        });
+        let mut loaded = Vec::new();
+        for number in numbers {
+            if self.objects_held > KEPT_OBJECTS {
+                break;
             }
+            loaded.extend(tolerate(self.load(number))?);
         }
+        Ok(loaded)
     }
 
     fn object_stream(&mut self, number: u32) -> Result<Rc<ObjectStream>, ArchiveError> {
-        if let Some(stream) = self.streams.get(&number) {
-            return Ok(Rc::clone(stream));
+        if let Some(stream) = self.budget.stream(number) {
+            return Ok(stream);
         }
         if let Some(reason) = self.broken.get(&number) {
             return Err(damaged(reason.clone()));
         }
-        self.drop_streams(KEPT_STREAMS);
+        self.budget.before_stream(number)?;
         let others = self.others();
-        match self.read_object_stream(number) {
+        self.unpacking = true;
+        let result = self.read_object_stream(number);
+        self.unpacking = false;
+        match result {
             Ok(stream) => {
                 let stream = Rc::new(stream);
-                self.streams_held += stream.cost();
-                self.stream_order.push_back(number);
-                self.streams.insert(number, Rc::clone(&stream));
                 self.settle(others);
+                self.budget.keep_stream(number, &stream);
                 Ok(stream)
             }
             Err(error) => {
@@ -1233,12 +1427,13 @@ impl Document {
             }
             Err(error) => return Err(error),
         }
+        data.shrink_to_fit();
         let whole = damage.is_none();
+        if damage.is_none() {
+            damage = content.doubt();
+        }
         let mut objects = Vec::new();
-        let mut header = Cursor {
-            rest: data.get(..first).unwrap_or(&data),
-            last: first <= data.len(),
-        };
+        let mut header = Cursor::new(data.get(..first).unwrap_or(&data), first <= data.len());
         for index in 0..count {
             let pair = header
                 .count()
@@ -1293,16 +1488,11 @@ impl Document {
         }
     }
 
-    /// Whether the document has an object with this number.
-    pub fn has(&self, number: u32) -> bool {
-        !matches!(self.table.get(&number), None | Some(Place::Free))
-    }
-
     /// Look in the whole file for an object that the document names, when no
     /// table has its number.
     pub fn look_for(&mut self, number: u32) -> Result<(), ArchiveError> {
         if !self.table.contains_key(&number) && self.lost.insert(number) {
-            self.budget.take(16)?;
+            self.budget.take(NUMBER)?;
         }
         Ok(())
     }
@@ -1416,6 +1606,14 @@ impl Document {
             .any(|bytes| bytes == MARK))
     }
 
+    /// Whether an object ends at `at`, which is after its value.
+    fn ends_object(&mut self, at: u64) -> Result<bool, ArchiveError> {
+        let mut bytes = [0; 2 * HEADER];
+        let count = self.source.peek(at, &mut bytes)?;
+        let after = after_value(&Cursor::new(&bytes[..count], true), false);
+        Ok(matches!(after, Ok(After::End)))
+    }
+
     /// Where the data of the stream `object` is, and the length that the
     /// document states.
     #[allow(clippy::type_complexity)]
@@ -1431,15 +1629,24 @@ impl Document {
         {
             return Ok((at, length, Ending::Stated, stated));
         }
-        let bound = self.end_of(at);
+        let bound = self.end_of(at)?;
         let mark = b"endstream";
         let mut from = at;
+        let mut ending = Ending::Found;
         while from < bound {
             let window = self.source.window(from, 4096)?;
             let size = usize::try_from(bound - from).unwrap_or(usize::MAX);
             let window = &window[..window.len().min(size)];
-            if let Some(found) = window.windows(mark.len()).position(|bytes| bytes == mark) {
+            let found = window.windows(mark.len()).position(|bytes| bytes == mark);
+            // An object in the data has an end mark of its own.
+            if next_mark(&window[..found.unwrap_or(window.len())]).is_some() {
+                ending = Ending::Unsure;
+            }
+            if let Some(found) = found {
                 let mut end = from + found as u64;
+                if !self.ends_object(end + mark.len() as u64)? {
+                    ending = Ending::Unsure;
+                }
                 let before = end.saturating_sub(2).max(at);
                 let mut line = [0; 2];
                 let count = self
@@ -1450,12 +1657,12 @@ impl Document {
                     [.., b'\r' | b'\n'] => 1,
                     _ => 0,
                 };
-                return Ok((at, end - at, Ending::Found, stated));
+                return Ok((at, end - at, ending, stated));
             }
             if window.len() as u64 >= bound - from {
                 break;
             }
-            from += (window.len() - (mark.len() - 1)) as u64;
+            from += (window.len() - OVERLAP) as u64;
         }
         Ok((at, bound.saturating_sub(at), Ending::Missing, stated))
     }
@@ -1724,38 +1931,103 @@ impl Document {
 
     // The repair.
 
-    /// Look for the objects that are not where the table says. Whether one
-    /// was found somewhere else.
+    /// Look for the objects that are not where the table says, and for those
+    /// that it lacks. Whether more is known about them now.
     pub fn mend(&mut self) -> Result<bool, ArchiveError> {
         if self.scanned {
             return Ok(false);
         }
+        let known = self.mended;
+        self.check_free()?;
         if self.root()?.dict().is_none() {
             self.lost
                 .extend(self.root_place().map(|(number, _)| number));
         }
         if self.lost.is_empty() {
-            return Ok(false);
+            return Ok(self.mended > known);
         }
-        let lost = std::mem::take(&mut self.lost);
+        let mut seen = std::mem::take(&mut self.lost);
         let scan = self.scan()?;
         let table = std::mem::take(&mut self.table);
         self.enter_scan(&scan)?;
         self.order()?;
         self.forget_objects();
         self.enter_containers(&scan)?;
+        // What an object that was found names can be missing too.
+        let mut todo: Vec<u32> = seen.iter().copied().collect();
+        let mut places = Vec::new();
+        let mut taken = 0;
+        while let Some(number) = todo.pop() {
+            self.budget.cancel.check()?;
+            let place = self.table.get(&number).copied();
+            let Some(place) = place.filter(|place| *place != Place::Free) else {
+                if matches!(table.get(&number), Some(Place::At(..))) {
+                    self.absent.insert(number);
+                }
+                continue;
+            };
+            self.budget.take(TABLE_ROW)?;
+            taken += TABLE_ROW;
+            places.push((number, place));
+            let mut add = |number| {
+                if !table.contains_key(&number) && seen.insert(number) {
+                    todo.push(number);
+                }
+            };
+            if let Place::In(container, _) = place {
+                add(container);
+            }
+            if let Some(object) = tolerate(self.load(number))? {
+                object.value.references(&mut |(number, _)| add(number));
+            }
+        }
         let found = std::mem::replace(&mut self.table, table);
-        self.budget.give_back(found.len() as u64 * TABLE_ROW);
-        self.outdated.retain(|(number, _)| lost.contains(number));
-        for number in lost {
-            let place = found.get(&number).copied().unwrap_or(Place::Free);
-            if place != Place::Free && self.table.insert(number, place) != Some(place) {
+        // The table says for the others which objects are in them.
+        for place in self.table.values() {
+            if let Place::In(container, _) = place {
+                self.unread.remove(container);
+            }
+        }
+        self.budget
+            .give_back(found.len() as u64 * TABLE_ROW + taken);
+        self.outdated.retain(|(number, _)| seen.contains(number));
+        for (number, place) in places {
+            let before = self.table.insert(number, place);
+            if before.is_none() {
+                self.budget.take(TABLE_ROW)?;
+            }
+            if before != Some(place) {
                 self.mended += 1;
             }
         }
         self.order()?;
         self.forget_objects();
-        Ok(self.mended > 0)
+        Ok(self.mended > known || !self.absent.is_empty())
+    }
+
+    /// Look at the free objects whose rows name an object stream. The stream
+    /// can have them, and then the rows are damaged.
+    fn check_free(&mut self) -> Result<(), ArchiveError> {
+        let doubtful = std::mem::take(&mut self.doubtful);
+        self.budget.give_back(doubtful.len() as u64 * NUMBER);
+        for (number, container, index) in doubtful {
+            if self.table.get(&number) != Some(&Place::Free)
+                || !matches!(self.table.get(&container), Some(Place::At(..)))
+            {
+                continue;
+            }
+            let is_packed = tolerate(self.load(container))?
+                .is_some_and(|object| object.dict().is_some_and(|dict| dict.is("Type", "ObjStm")));
+            if is_packed
+                && let Some(stream) = tolerate(self.object_stream(container))?
+                && (stream.objects.get(index as usize)).is_some_and(|found| found.0 == number)
+            {
+                self.table.insert(number, Place::In(container, index));
+                self.objects.remove(&number);
+                self.mended += 1;
+            }
+        }
+        Ok(())
     }
 
     /// Look through the file for objects and trailers.
@@ -1779,11 +2051,7 @@ impl Document {
                     let start = at + start as u64;
                     at += after as u64;
                     self.budget.take(TABLE_ROW)?;
-                    let room = if spent > SCANNED_VALUE + start * SCAN_CREDIT {
-                        SCANNED_START
-                    } else {
-                        SCANNED_VALUE
-                    };
+                    let room = room(spent, start);
                     let end = start.saturating_add(room);
                     let held = self.budget.held();
                     let object = self.parse(start, end, None);
@@ -1810,23 +2078,39 @@ impl Document {
                             found.kind = Kind::Broken;
                         }
                     }
+                    scan.end = at;
                     scan.objects.push(found);
                 }
                 Some(Mark::Trailer { after }) => {
                     at += after as u64;
-                    let end = at.saturating_add(SCANNED_VALUE);
+                    let room = room(spent, at);
                     let held = self.budget.held();
-                    let trailer = self.read_value(at, end, |cursor, budget| cursor.value(budget));
+                    let trailer = self.read_value(at, at.saturating_add(room), |cursor, budget| {
+                        cursor.skip();
+                        if cursor.rest.len() < 2 && !cursor.last {
+                            return Err(Problem::Short);
+                        }
+                        if !cursor.rest.starts_with(b"<<") {
+                            return Ok(None);
+                        }
+                        cursor.value(budget).map(Some)
+                    });
                     let trailer = tolerate(trailer.map_err(ArchiveError::from))?;
                     self.budget.back_to(held);
-                    if let Some((Value::Dict(trailer), _)) = trailer {
-                        self.note_trailer(at, &trailer, &mut scan)?;
+                    match trailer {
+                        Some((Some(Value::Dict(trailer)), end)) => {
+                            self.note_trailer(at, &trailer, &mut scan)?;
+                            at = end;
+                        }
+                        Some(_) => {}
+                        None => spent += room,
                     }
                 }
                 None if at + size as u64 >= length => break,
                 None => at += size.saturating_sub(OVERLAP).max(1) as u64,
             }
         }
+        scan.end = scan.end.min(length);
         self.drop_inner(&mut scan)?;
         if scan
             .trailers
@@ -1916,7 +2200,8 @@ impl Document {
             found.kind = Kind::Catalog;
         }
         if is_encryption(dict) {
-            scan.encryption = Some(found.number);
+            self.budget.take(NUMBER)?;
+            scan.encryption.push((found.at, found.number));
         }
         let Some(data) = object.data else {
             return Ok(());
@@ -1926,26 +2211,108 @@ impl Document {
         } else if dict.is("Type", "XRef") {
             self.note_trailer(found.at, dict, scan)?;
         }
-        match dict.get("Length") {
-            Some(Value::Reference((number, _))) => {
+        if let Some(Value::Reference((number, _))) = dict.get("Length") {
+            self.budget.take(TABLE_ROW)?;
+            scan.lengths.push((data, *number, *found));
+            return Ok(());
+        }
+        let length = dict.get("Length").and_then(Value::integer);
+        let end = length.and_then(|length| data.checked_add_signed(length));
+        if let Some(end) = end.filter(|end| *end >= data) {
+            if self.ends_at(data, end)? {
+                *at = end;
+                return Ok(());
+            }
+            if self.is_cut_before(end)? {
                 self.budget.take(TABLE_ROW)?;
-                scan.lengths.push((data, *number));
+                scan.overrun.push(Overrun {
+                    number: found.number,
+                    at: found.at,
+                    has_objects: self.has_objects(data)?,
+                });
             }
-            Some(length) => {
-                let end = length
-                    .integer()
-                    .and_then(|length| data.checked_add_signed(length).filter(|end| *end >= data));
-                if let Some(end) = end {
-                    if self.ends_at(data, end)? {
-                        *at = end;
-                    } else if end > self.len() {
-                        scan.overrun = Some((found.number, found.at));
-                    }
-                }
+        }
+        if let Some(end) = self.inner_end(data)? {
+            *at = end;
+            if end == self.len() {
+                self.note_open(found, scan)?;
             }
-            None => {}
         }
         Ok(())
+    }
+
+    /// Note a stream that has a PDF without an end.
+    fn note_open(&mut self, found: &Scanned, scan: &mut Scan) -> Result<(), ArchiveError> {
+        self.budget.take(TABLE_ROW)?;
+        scan.overrun.push(Overrun {
+            number: found.number,
+            at: found.at,
+            has_objects: true,
+        });
+        Ok(())
+    }
+
+    /// Whether the file ends before the mark for the end of the data that
+    /// ends at `end`.
+    fn is_cut_before(&mut self, end: u64) -> Result<bool, ArchiveError> {
+        if end >= self.len() {
+            return Ok(true);
+        }
+        let mut bytes = [0; HEADER];
+        let count = self.source.peek(end, &mut bytes)?;
+        let rest = bytes[..count].trim_ascii_start();
+        Ok(count < HEADER && b"endstream".starts_with(rest))
+    }
+
+    /// Whether the header of an object comes before the next end mark.
+    fn has_objects(&mut self, data: u64) -> Result<bool, ArchiveError> {
+        let length = self.len();
+        let mut at = data;
+        while at < length {
+            let window = self.source.window(at, 4096)?;
+            let mark = b"endstream";
+            let end = window.windows(mark.len()).position(|bytes| bytes == mark);
+            if next_mark(&window[..end.unwrap_or(window.len())]).is_some() {
+                return Ok(true);
+            }
+            if end.is_some() || at + window.len() as u64 >= length {
+                break;
+            }
+            at += (window.len() - OVERLAP) as u64;
+        }
+        Ok(false)
+    }
+
+    /// Where a PDF ends that is the data of a stream without a length that
+    /// is right: at the first end mark that comes after the end of a PDF, or
+    /// at the end of the file. `None` when the data is no PDF.
+    fn inner_end(&mut self, data: u64) -> Result<Option<u64>, ArchiveError> {
+        const END: &[u8] = b"%%EOF";
+        let mut start = [0; 1024];
+        let count = self.source.peek(data, &mut start)?;
+        if !start[..count].windows(5).any(|bytes| bytes == b"%PDF-") {
+            return Ok(None);
+        }
+        let length = self.len();
+        let mut at = data;
+        while at < length {
+            let window = self.source.window(at, 4096)?;
+            let size = window.len();
+            let mut from = 0;
+            while let Some(found) = window[from..].windows(END.len()).position(|it| it == END) {
+                from += found + END.len();
+                let rest = &window[from..];
+                let spaces = rest.iter().take_while(|&&byte| is_space(byte)).count();
+                if rest[spaces..].starts_with(b"endstream") {
+                    return Ok(Some(at + from as u64));
+                }
+            }
+            if at + size as u64 >= length {
+                break;
+            }
+            at += (size - OVERLAP) as u64;
+        }
+        Ok(Some(length))
     }
 
     /// Leave out what was found in the data of a stream whose length is in
@@ -1955,7 +2322,7 @@ impl Document {
         self.budget
             .take((scan.lengths.len() + scan.objects.len()) as u64 * TABLE_ROW)?;
         let mut places: HashMap<u32, Vec<u64>> = HashMap::new();
-        for (_, number) in &scan.lengths {
+        for (_, number, _) in &scan.lengths {
             places.entry(*number).or_default();
         }
         for found in &scan.objects {
@@ -1964,10 +2331,11 @@ impl Document {
             }
         }
         let mut inner: Vec<(u64, u64)> = Vec::new();
-        for &(data, number) in &scan.lengths {
+        for (data, number, stream) in std::mem::take(&mut scan.lengths) {
             if inner.last().is_some_and(|&(_, end)| data < end) {
                 continue;
             }
+            let mut found = None;
             // The newest object of the number that gives the right length.
             for &at in places.get(&number).into_iter().flatten().rev().take(4) {
                 let held = self.budget.held();
@@ -1980,9 +2348,19 @@ impl Document {
                 if let Some(end) = end
                     && self.ends_at(data, end)?
                 {
-                    inner.push((data, end));
+                    found = Some(end);
                     break;
                 }
+            }
+            if found.is_none() {
+                found = self.inner_end(data)?;
+                if found == Some(self.len()) {
+                    self.note_open(&stream, scan)?;
+                }
+            }
+            if let Some(end) = found {
+                inner.push((data, end));
+                scan.end = scan.end.max(end);
             }
         }
         let is_inner = |at: u64| {
@@ -1991,6 +2369,8 @@ impl Document {
         };
         scan.objects.retain(|found| !is_inner(found.at));
         scan.trailers.retain(|(at, _)| !is_inner(*at));
+        scan.encryption.retain(|(at, _)| !is_inner(*at));
+        scan.overrun.retain(|stream| !is_inner(stream.at));
         self.budget.back_to(held);
         Ok(())
     }
@@ -2031,18 +2411,32 @@ impl Document {
             let root = Value::Reference((found.number, found.generation));
             self.trailer.push(("Root", root));
         }
-        Ok(scan.encryption)
+        Ok(scan.encryption.last().map(|&(_, number)| number))
     }
 
     /// See whether the end of a document without a table is missing.
-    fn find_cut(&mut self, header: u64, has_end: bool, scan: &Scan) -> Result<(), ArchiveError> {
-        if self.cut.is_some() {
+    fn find_cut(&mut self, header: u64, scan: &Scan) -> Result<(), ArchiveError> {
+        if let Some(open) = scan.overrun.iter().find(|stream| stream.has_objects) {
+            self.after = None;
+            self.cut = Some(open.reason());
             return Ok(());
         }
         // A trailer after all objects says that all of them are there.
         let last = scan.objects.last().map(|found| found.at);
         let trailer = scan.trailers.last().map(|(at, _)| *at);
-        if !has_end && last > trailer {
+        let is_whole = trailer > last;
+        // The mark can be the one of a PDF that is stored in this one.
+        let has_end = self.mark.is_some_and(|mark| mark >= scan.end);
+        if !has_end {
+            self.after = None;
+            if is_whole {
+                self.cut = None;
+            }
+        }
+        if self.cut.is_some() {
+            return Ok(());
+        }
+        if !has_end && !is_whole {
             self.cut = Some(
                 "the end of the document is missing, so files that come after it are not listed"
                     .into(),
@@ -2051,13 +2445,9 @@ impl Document {
         }
         let left = self.len().saturating_sub(header);
         // One with objects or a trailer after it only has a wrong length.
-        let overrun = scan
-            .overrun
-            .filter(|&(_, at)| last == Some(at) && trailer <= Some(at));
-        if let Some((number, at)) = overrun {
-            self.cut = Some(format!(
-                "the data of object {number} at byte {at} goes on after the end of the file, so files can be missing"
-            ));
+        let mut overrun = scan.overrun.iter();
+        if let Some(open) = overrun.find(|open| last == Some(open.at) && !is_whole) {
+            self.cut = Some(open.reason());
         } else if let Some(length) = self.linear_length(scan)?
             && length > left
         {
@@ -2109,8 +2499,16 @@ impl Document {
             if self.table.get(&found.number) != Some(&Place::At(found.at, found.generation)) {
                 continue;
             }
-            let Some(stream) = tolerate(self.object_stream(found.number))? else {
-                continue;
+            let stream = match self.object_stream(found.number) {
+                Ok(stream) => stream,
+                Err(ArchiveError::InvalidArchive(reason) | ArchiveError::Unsupported(reason)) => {
+                    self.budget.take(TABLE_ROW + reason.len() as u64)?;
+                    let place = self.describe_container(found.number);
+                    self.unread
+                        .insert(found.number, format!("{place} cannot be read ({reason})"));
+                    continue;
+                }
+                Err(error) => return Err(error),
             };
             for (index, &(number, start)) in stream.objects.iter().enumerate() {
                 if start == usize::MAX || newest.get(&number).is_some_and(|&at| at > found.at) {
@@ -2125,6 +2523,15 @@ impl Document {
         }
         self.budget.give_back(held);
         Ok(())
+    }
+}
+
+impl Overrun {
+    fn reason(&self) -> String {
+        let Self { number, at, .. } = self;
+        format!(
+            "the data of object {number} at byte {at} goes on after the end of the file, so files can be missing"
+        )
     }
 }
 
@@ -2146,7 +2553,7 @@ impl ObjectStream {
             .filter(|start| *start != usize::MAX)
     }
 
-    fn cost(&self) -> u64 {
+    pub fn cost(&self) -> u64 {
         self.data.capacity() as u64 + self.objects.len() as u64 * Self::ROW
     }
 }
@@ -2154,6 +2561,12 @@ impl ObjectStream {
 /// Whether a dictionary is the record of the standard encryption.
 fn is_encryption(dict: &Dict) -> bool {
     dict.is("Filter", "Standard") && ["V", "R", "O", "U"].iter().all(|key| dict.has(key))
+}
+
+/// Whether a trailer has something of its own under this key.
+fn is_trailer_key(key: &[u8]) -> bool {
+    let mut known = TRAILER.iter().chain(&TRAILER_OTHERS);
+    known.any(|known| known.as_bytes() == key)
 }
 
 fn generation_of(recorded: u64) -> u16 {
@@ -2173,6 +2586,44 @@ fn object_key(cursor: &mut Cursor<'_>) -> Result<Reference, Problem> {
         (Ok(number), Ok(generation), b"obj") => Ok((number, generation)),
         _ => Err(not_there()),
     }
+}
+
+const ODD_WORD: &str = "a word in it is no value";
+const ODD_END: &str = "something else follows its value";
+
+/// What comes after the value of an object.
+enum After {
+    /// Its end, or the next thing of the file.
+    End,
+    /// The data of a stream, so many bytes further.
+    Data(usize),
+    Other,
+}
+
+/// Look at what comes after the value of an object, which is a dictionary or
+/// not. Many programs leave the mark of the end out.
+fn after_value(cursor: &Cursor<'_>, is_dict: bool) -> Result<After, Problem> {
+    if is_dict && let Some(skip) = stream_start(cursor)? {
+        return Ok(After::Data(skip));
+    }
+    let mut ahead = *cursor;
+    ahead.skip();
+    if is_dict && ahead.take(b">>") {
+        // Its end is there twice.
+        ahead.skip();
+    }
+    if ahead.rest.len() < HEADER && !ahead.last {
+        return Err(Problem::Short);
+    }
+    let start = &ahead.rest[..ahead.rest.len().min(HEADER)];
+    let words: [&[u8]; 4] = [b"endobj", b"xref", b"trailer", b"startxref"];
+    let ends = words
+        .iter()
+        .any(|word| start.starts_with(word) || word.starts_with(start))
+        || (is_dict && b"stream".starts_with(start))
+        || object_key(&mut Cursor::new(start, true)).is_ok()
+        || (start.len() < HEADER && is_header_start(start));
+    Ok(if ends { After::End } else { After::Other })
 }
 
 /// How far the data of a stream is from the end of its dictionary, when the
@@ -2216,6 +2667,16 @@ fn decrypt_strings(value: &mut Value, cipher: Cipher, key: &FileKey) {
             }
         }
         _ => {}
+    }
+}
+
+/// How much is read of an object in the pass over the file, when `spent`
+/// bytes were read for objects that have no end, up to `at`.
+fn room(spent: u64, at: u64) -> u64 {
+    if spent > SCANNED_VALUE + at * SCAN_CREDIT {
+        SCANNED_START
+    } else {
+        SCANNED_VALUE
     }
 }
 

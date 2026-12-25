@@ -4,7 +4,7 @@
 //! order. Nothing is run, and no address is opened.
 
 use std::cell::Cell;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use sha2::{Digest, Sha256};
@@ -29,6 +29,10 @@ const MOST_TEXT: usize = 2048;
 const MOST_NAME: usize = 4096;
 /// What a thing that was found takes in memory besides its texts.
 const FOUND: u64 = 512;
+/// What one of its names takes besides its bytes.
+const NAME: u64 = 24;
+/// The names of a list for which the objects are read ahead.
+const AHEAD: usize = 1024;
 /// What an entry takes besides its texts, and what one line of Info takes.
 const ENTRY: u64 = 512;
 const DETAIL: u64 = 96;
@@ -99,6 +103,8 @@ struct Attachment {
     places: BTreeSet<&'static str>,
     description: Option<String>,
     relationship: Option<String>,
+    /// What it takes in memory.
+    cost: u64,
 }
 
 enum Code {
@@ -188,6 +194,10 @@ struct Finder {
     script_objects: HashMap<u32, Option<usize>>,
     associated_lists: HashSet<u32>,
     faults: Faults,
+    /// Objects that are nowhere in the file, why, and which of them the
+    /// document names.
+    absent: BTreeMap<u32, String>,
+    wanted: HashSet<u32>,
 }
 
 /// The parts of the document that could not be read. The first ones are
@@ -331,11 +341,38 @@ impl Finder {
                 progress.report(OpenProgress::entries(OpenPhase::Reading, done, Some(total)));
             }
             match document.load(number) {
-                Ok(object) => finder.object(document, number, &object)?,
+                Ok(object) => {
+                    if let Some(odd) = object.odd {
+                        finder
+                            .faults
+                            .add(|| format!("{} is damaged ({odd})", document.describe(number)));
+                    }
+                    finder.object(document, number, &object)?;
+                }
+                Err(ArchiveError::InvalidArchive(reason)) if document.absent.contains(&number) => {
+                    finder.absent.insert(number, reason);
+                }
                 Err(ArchiveError::InvalidArchive(reason) | ArchiveError::Unsupported(reason)) => {
                     finder.faults.object(document, number, &reason);
                 }
                 Err(error) => return Err(error),
+            }
+        }
+        let root = document.root()?;
+        if document.root_place().is_none() {
+            finder.visit(document, &root, 0, false)?;
+        }
+        // The table has a row for them. That is damage only when the document
+        // names one.
+        finder
+            .wanted
+            .extend(document.root_place().map(|root| root.0));
+        let absent = std::mem::take(&mut finder.absent);
+        for (number, reason) in absent {
+            if finder.wanted.contains(&number) {
+                finder.faults.object(document, number, &reason);
+            } else {
+                finder.absent.insert(number, reason);
             }
         }
         Ok(finder)
@@ -364,16 +401,11 @@ impl Finder {
         }
         let place = root.dict().and_then(|root| root.get("Names"));
         let names = document.resolve(place.unwrap_or(&NULL))?;
-        self.missing(document, place, "the lists of attachments and scripts")?;
         let names = names.dict().unwrap_or(&NO_DICT);
-        for (key, what) in [
-            ("EmbeddedFiles", "the list of attachments"),
-            ("JavaScript", "the list of scripts"),
-        ] {
+        for key in ["EmbeddedFiles", "JavaScript"] {
             let mut tree = Tree::default();
             tree.push(document, names.get(key).unwrap_or(&NULL))?;
             while let Some(place) = tree.next(document)? {
-                self.missing(document, Some(&place), what)?;
                 let node = document.resolve(&place)?;
                 let Some(node) = node.dict() else {
                     continue;
@@ -386,31 +418,16 @@ impl Finder {
                     continue;
                 }
                 let pairs = document.resolve(pairs)?;
-                for [label, value] in pairs.array().unwrap_or_default().as_chunks::<2>().0 {
+                let pairs = pairs.array().unwrap_or_default().as_chunks::<2>().0;
+                for pairs in pairs.chunks(AHEAD) {
                     document.budget.cancel.check()?;
-                    let label = document.resolve(label)?;
-                    self.named(document, key, label.string(), value)?;
+                    let _kept = document.load_ahead(pairs.iter().flatten())?;
+                    for [label, value] in pairs {
+                        let label = document.resolve(label)?;
+                        self.named(document, key, label.string(), value)?;
+                    }
                 }
             }
-        }
-        Ok(())
-    }
-
-    /// Note that the document names an object with a part of its lists, and
-    /// does not have it.
-    fn missing(
-        &mut self,
-        document: &mut Document,
-        place: Option<&Value>,
-        what: &str,
-    ) -> Result<(), ArchiveError> {
-        if let Some(Value::Reference(reference)) = place
-            && !document.has(reference.0)
-        {
-            document.look_for(reference.0)?;
-            let number = reference.0;
-            self.faults
-                .add(|| format!("object {number}, which has {what} or a part of it, is missing"));
         }
         Ok(())
     }
@@ -424,10 +441,7 @@ impl Finder {
         value: &Value,
     ) -> Result<(), ArchiveError> {
         let object = match value.reference() {
-            Some(reference) => {
-                document.look_for(reference.0)?;
-                document.current(reference)?
-            }
+            Some(reference) => document.current(reference)?,
             None => None,
         };
         let value = document.resolve(value)?;
@@ -494,17 +508,19 @@ impl Finder {
         match value {
             Value::Array(items) => {
                 for item in items {
-                    if matches!(item, Value::Array(_) | Value::Dict(_)) {
-                        self.visit(document, item, number, false)?;
-                    }
+                    self.visit(document, item, number, false)?;
                 }
             }
             Value::Dict(dict) => {
                 self.dict(document, dict, number, top)?;
                 for (_, value) in dict.iter() {
-                    if matches!(value, Value::Array(_) | Value::Dict(_)) {
-                        self.visit(document, value, number, false)?;
-                    }
+                    self.visit(document, value, number, false)?;
+                }
+            }
+            Value::Reference((named, _)) => {
+                document.look_for(*named)?;
+                if document.absent.contains(named) {
+                    self.wanted.insert(*named);
                 }
             }
             _ => {}
@@ -662,7 +678,6 @@ impl Finder {
             let Some(stream) = stream.and_then(Value::reference) else {
                 continue;
             };
-            document.look_for(stream.0)?;
             if document.is_removed(stream)? {
                 removed = true;
             } else if !numbers.contains(&Some(stream.0)) {
@@ -677,7 +692,8 @@ impl Finder {
                 Some(_) => {}
                 None if place.is_some() => {
                     if dict.has("EF") {
-                        document.budget.take(FOUND)?;
+                        let texts: usize = names.iter().map(Vec::len).sum();
+                        document.budget.take(FOUND + texts as u64)?;
                         *self.direct.entry(names.clone()).or_default() += 1;
                     }
                 }
@@ -714,6 +730,7 @@ impl Finder {
                     self.attachments.push(Attachment {
                         stream,
                         removed: removed && object.is_some(),
+                        cost: FOUND,
                         ..Attachment::default()
                     });
                     let index = self.attachments.len() - 1;
@@ -731,24 +748,30 @@ impl Finder {
                 }
             }
             let attachment = &mut self.attachments[index];
+            let mut texts = 0;
             for name in &names {
                 if attachment.names.contains(name) {
                     continue;
                 }
                 if attachment.names.len() < MOST_NAMES {
-                    document.budget.take(name.len() as u64)?;
+                    texts += NAME + name.len() as u64;
                     attachment.names.push(name.clone());
                 } else {
                     attachment.more_names += 1;
                 }
             }
             attachment.places.extend(place);
-            if attachment.description.is_none() {
-                attachment.description.clone_from(&description);
+            for (kept, found) in [
+                (&mut attachment.description, &description),
+                (&mut attachment.relationship, &relationship),
+            ] {
+                if let (None, Some(found)) = (&kept, found) {
+                    texts += found.len() as u64;
+                    *kept = Some(found.clone());
+                }
             }
-            if attachment.relationship.is_none() {
-                attachment.relationship.clone_from(&relationship);
-            }
+            attachment.cost += texts;
+            document.budget.take(texts)?;
         }
         Ok(())
     }
@@ -863,9 +886,11 @@ impl Finder {
             // The record of a file that an update removed can stay in the
             // document. Nothing names it, and its data is gone.
             let is_gone = attachment.stream.is_none() && attachment.removed;
+            let cost = attachment.cost;
             if !(is_gone && attachment.places.is_empty()) {
                 list.attachment(document, attachment)?;
             }
+            document.budget.give_back(cost);
         }
         for script in std::mem::take(&mut self.scripts) {
             list.script(document, script)?;
@@ -911,6 +936,9 @@ impl Finder {
         for fault in document.partial_containers() {
             self.faults.add(|| fault);
         }
+        for fault in document.unread_containers() {
+            self.faults.add(|| fault.clone());
+        }
         for &(number, at) in &document.outdated {
             self.faults.add(|| {
                 format!(
@@ -942,6 +970,15 @@ impl Finder {
                     count => format!("{count} objects"),
                 },
                 if document.mended == 1 { "it" } else { "them" }
+            ));
+        }
+        if !self.absent.is_empty() {
+            let count = self.absent.len();
+            notes.push(format!(
+                "The cross-reference table of the PDF has {} that {} not there, and nothing in the document uses {}.",
+                if count == 1 { "1 object".to_owned() } else { format!("{count} objects") },
+                if count == 1 { "is" } else { "are" },
+                if count == 1 { "it" } else { "them" },
             ));
         }
         if let Some((at, count)) = document.after {
@@ -986,14 +1023,6 @@ fn dict_of(object: Option<&Rc<Object>>) -> &Dict {
     object.and_then(|object| object.dict()).unwrap_or(&NO_DICT)
 }
 
-/// Why a file that is stored as it is has less data than its length says.
-fn missing_bytes(content: &Content) -> Option<String> {
-    let stated = content.stated?;
-    let found = content.packed.length;
-    (content.ending == Ending::Found && content.packed.filters.is_empty() && stated > found)
-        .then(|| format!("the document gives its data {stated} bytes, and only {found} are there"))
-}
-
 /// Read what the stream object `number` says about its data.
 fn stream(document: &mut Document, number: u32, purpose: Use) -> Result<Read, ArchiveError> {
     let mut object = None;
@@ -1006,12 +1035,6 @@ fn stream(document: &mut Document, number: u32, purpose: Use) -> Result<Read, Ar
         Err(error) => Err(error),
     };
     let content = match result {
-        Ok(content) if content.ending == Ending::Missing && content.packed.filters.is_empty() => {
-            Err(Unread {
-                reason: "the end of its data is missing".into(),
-                damaged: true,
-            })
-        }
         Ok(content) => Ok(content),
         Err(ArchiveError::InvalidArchive(reason)) => Err(Unread {
             reason,
@@ -1066,15 +1089,18 @@ impl List {
         let at = object.and_then(|object| object.data).unwrap_or_default();
         let (data, codec, unread) = match read.content {
             Ok(content) => {
-                let missing = missing_bytes(&content).map(|reason| Unread {
+                let missing = content.doubt().map(|reason| Unread {
                     reason,
                     damaged: true,
                 });
                 if content.ending != Ending::Stated {
-                    warnings.push(
-                        "The document states a wrong length for this file. ArcForge reads it up to the mark at its end."
-                            .into(),
-                    );
+                    let length = match content.stated {
+                        Some(_) => "states a wrong length",
+                        None => "states no length",
+                    };
+                    warnings.push(format!(
+                        "The document {length} for this file. ArcForge reads it up to the mark at its end."
+                    ));
                 }
                 let codec = codec(&content);
                 let size = content.packed.is_stored().then_some(content.packed.length);
@@ -1704,7 +1730,41 @@ impl Item {
 
 #[cfg(test)]
 mod tests {
+    use super::super::memory::Memory;
+    use super::super::syntax::Budget;
     use super::*;
+    use crate::archive::CancellationToken;
+    use crate::archive::provider::BudgetReader;
+
+    /// Many records can name one long text, and each of them has a copy.
+    #[test]
+    fn texts_of_records_count_as_memory() {
+        let (records, length) = (50_u64, 2000);
+        let mut pdf = format!(
+            "%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n2 0 obj\n({})\nendobj\n",
+            "d".repeat(length)
+        );
+        for number in 0..records {
+            pdf += &format!(
+                "{} 0 obj\n<< /F (a) /EF << /F {} 0 R >> /Desc 2 0 R >>\nendobj\n",
+                number + 3,
+                number + 1000
+            );
+        }
+        let limits = ArchiveLimits::default();
+        let cancel = CancellationToken::new();
+        let source = Memory::of(pdf.into_bytes());
+        let reader = BudgetReader::over_source(source, None, &limits, &cancel);
+        let mut document = Document::open(reader, Budget::new(&limits, &cancel), None).unwrap();
+        let held = document.budget.held();
+        let finder = Finder::look(&mut document, &limits, &OpenProgressSink::default()).unwrap();
+        assert_eq!(finder.attachments.len() as u64, records);
+        let texts = records * length as u64;
+        assert!(document.budget.held() - held >= texts);
+        // What they become is counted once.
+        finder.finish(&mut document).unwrap();
+        assert!(document.budget.held() - held < 2 * texts);
+    }
 
     #[test]
     fn dates_have_the_zone_that_the_document_gives() {

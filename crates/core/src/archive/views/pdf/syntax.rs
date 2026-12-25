@@ -3,7 +3,10 @@
 //! as their authors meant them; nothing is evaluated.
 
 use std::borrow::Cow;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::rc::Rc;
 
+use super::document::ObjectStream;
 use crate::archive::memory::DecoderMemory;
 use crate::archive::{ArchiveError, ArchiveLimits, CancellationToken};
 
@@ -22,17 +25,61 @@ const VALUES_BETWEEN_CHECKS: u32 = 1024;
 const VALUE: u64 = 64;
 /// What the bytes of a name or a text take besides themselves.
 const TEXT: u64 = 32;
+/// What the number of an object takes in a set.
+pub(super) const NUMBER: u64 = 16;
 /// What a name in a dictionary takes besides its bytes.
 const KEY: u64 = TEXT + 16;
 /// The most of a text from the document that an error or Info quotes.
 const QUOTED: usize = 200;
+
+/// Unpacked object streams that are kept for the next use. They are more
+/// when one has to be read again, as long as nothing else needs the memory.
+#[derive(Debug)]
+struct Streams {
+    kept: HashMap<u32, Rc<ObjectStream>>,
+    order: VecDeque<u32>,
+    held: u64,
+    most: u64,
+    /// All that were read.
+    seen: HashSet<u32>,
+}
+
+impl Streams {
+    const MOST: u64 = 32 * 1024 * 1024;
+
+    fn new() -> Self {
+        Self {
+            kept: HashMap::new(),
+            order: VecDeque::new(),
+            held: 0,
+            most: Self::MOST,
+            seen: HashSet::new(),
+        }
+    }
+
+    /// Drop the oldest one that is not in use. Whether there was one.
+    fn drop_oldest(&mut self) -> bool {
+        let is_free = |number: &u32| {
+            let stream = self.kept.get(number);
+            stream.is_none_or(|stream| Rc::strong_count(stream) == 1)
+        };
+        let Some(at) = self.order.iter().position(is_free) else {
+            return false;
+        };
+        let stream = self.order.remove(at).and_then(|it| self.kept.remove(&it));
+        self.held -= stream.map_or(0, |stream| stream.cost());
+        true
+    }
+}
 
 /// What the reader of a document keeps in memory, and whether it goes on.
 #[derive(Debug)]
 pub(super) struct Budget {
     memory: DecoderMemory,
     most: u64,
+    /// What is in memory besides the object streams that can be read again.
     held: u64,
+    streams: Streams,
     /// `memory` allows this much, as last asked.
     allowed: u64,
     pub cancel: CancellationToken,
@@ -45,6 +92,7 @@ impl Budget {
             memory: limits.decoder_memory,
             most: limits.max_metadata_bytes,
             held: 0,
+            streams: Streams::new(),
             allowed: 0,
             cancel: cancel.clone(),
             values: 0,
@@ -54,18 +102,60 @@ impl Budget {
     /// Keep `bytes` more.
     pub fn take(&mut self, bytes: u64) -> Result<(), ArchiveError> {
         self.held = self.held.saturating_add(bytes);
-        if self.held > self.most {
+        while let Err(error) = self.check() {
+            if !self.streams.drop_oldest() {
+                return Err(error);
+            }
+        }
+        Ok(())
+    }
+
+    fn check(&mut self) -> Result<(), ArchiveError> {
+        let held = self.held.saturating_add(self.streams.held);
+        if held > self.most {
             return Err(ArchiveError::LimitExceeded("PDF metadata bytes".into()));
         }
-        if self.held > self.allowed {
-            self.memory.check(self.held)?;
-            let ahead = self.held.saturating_add(STEP);
+        if held > self.allowed {
+            self.memory.check(held)?;
+            let ahead = held.saturating_add(STEP);
             self.allowed = match self.memory.check(ahead) {
                 Ok(()) => ahead,
-                Err(_) => self.held,
+                Err(_) => held,
             };
         }
         Ok(())
+    }
+
+    /// An object stream that is kept.
+    pub fn stream(&self, number: u32) -> Option<Rc<ObjectStream>> {
+        self.streams.kept.get(&number).cloned()
+    }
+
+    /// Make room for an object stream that is read next.
+    pub fn before_stream(&mut self, number: u32) -> Result<(), ArchiveError> {
+        if !self.streams.seen.contains(&number) {
+            self.take(NUMBER)?;
+            self.streams.seen.insert(number);
+        } else {
+            self.streams.most = self.streams.most.saturating_mul(2);
+        }
+        while self.streams.held > self.streams.most && self.streams.drop_oldest() {}
+        Ok(())
+    }
+
+    /// Keep an object stream for the next use.
+    pub fn keep_stream(&mut self, number: u32, stream: &Rc<ObjectStream>) {
+        let before = self.streams.kept.insert(number, Rc::clone(stream));
+        if before.is_none() {
+            self.streams.held += stream.cost();
+            self.streams.order.push_back(number);
+        }
+    }
+
+    /// Forget all object streams.
+    pub fn forget_streams(&mut self) {
+        self.held = (self.held).saturating_sub(self.streams.seen.len() as u64 * NUMBER);
+        self.streams = Streams::new();
     }
 
     pub fn give_back(&mut self, bytes: u64) {
@@ -164,6 +254,11 @@ impl Dict {
         self.get(key).is_some()
     }
 
+    /// Whether the key is there, also when it has no value.
+    pub fn names(&self, key: &str) -> bool {
+        self.iter().any(|(found, _)| found == key.as_bytes())
+    }
+
     pub fn is(&self, key: &str, name: &str) -> bool {
         matches!(self.get(key), Some(Value::Name(found)) if found == name.as_bytes())
     }
@@ -243,6 +338,16 @@ impl Value {
         }
     }
 
+    /// Call `each` for the references in the value.
+    pub fn references(&self, each: &mut impl FnMut(Reference)) {
+        match self {
+            Self::Reference(reference) => each(*reference),
+            Self::Array(items) => items.iter().for_each(|item| item.references(each)),
+            Self::Dict(dict) => dict.iter().for_each(|(_, value)| value.references(each)),
+            _ => {}
+        }
+    }
+
     pub fn number(&self) -> Option<f64> {
         match self {
             Self::Integer(value) => Some(*value as f64),
@@ -303,12 +408,22 @@ pub(super) struct Cursor<'a> {
     pub rest: &'a [u8],
     /// Nothing comes after the bytes, so a token may end where they end.
     pub last: bool,
+    /// A word that is no value was read as null.
+    pub odd: bool,
 }
 
 impl<'a> Cursor<'a> {
+    pub fn new(rest: &'a [u8], last: bool) -> Self {
+        Self {
+            rest,
+            last,
+            odd: false,
+        }
+    }
+
     #[cfg(test)]
     pub fn whole(rest: &'a [u8]) -> Self {
-        Self { rest, last: true }
+        Self::new(rest, true)
     }
 
     fn byte(&mut self) -> Result<u8, Problem> {
@@ -576,7 +691,15 @@ impl<'a> Cursor<'a> {
 
     /// A number, a reference or a keyword.
     fn atom(&mut self) -> Result<Value, Problem> {
-        let word = self.word()?;
+        self.skip();
+        let start = self.rest;
+        let mut word = self.word()?;
+        // Some programs write the end of an object right after its number.
+        if let Some(value) = word.strip_suffix(b"endobj")
+            && !value.is_empty()
+        {
+            (word, self.rest) = start.split_at(value.len());
+        }
         if let Some(number) = digits(word) {
             let mut ahead = *self;
             let reference = |ahead: &mut Self| -> Result<Option<Reference>, Problem> {
@@ -605,7 +728,11 @@ impl<'a> Cursor<'a> {
                 Some(value) => Ok(value),
                 // Readers go past a word that they do not know. A word that
                 // ends the object means that the value is missing.
-                None if !word.is_empty() && !ENDS.contains(&word) => Ok(Value::Null),
+                None if !word.is_empty() && !ENDS.contains(&word) => {
+                    // Some programs put a text between double quotes.
+                    self.odd |= !(word.len() > 1 && word[0] == b'"' && word.ends_with(b"\""));
+                    Ok(Value::Null)
+                }
                 None => damaged("a PDF object has a word that is no value"),
             },
         }
@@ -830,10 +957,7 @@ mod tests {
             b"tru",
             b"% only a comment",
         ] {
-            let mut cursor = Cursor {
-                rest: text,
-                last: false,
-            };
+            let mut cursor = Cursor::new(text, false);
             assert!(
                 matches!(cursor.value(&mut budget()), Err(Problem::Short)),
                 "{}",

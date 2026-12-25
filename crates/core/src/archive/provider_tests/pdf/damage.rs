@@ -60,17 +60,20 @@ fn rows(pdf: &Pdf) -> Vec<(u32, usize, u16, char)> {
 }
 
 fn object_stream(objects: &[(u32, &str)]) -> Vec<u8> {
+    let (entries, data) = stored_objects(objects);
+    let entries = format!("{entries} /Filter /FlateDecode");
+    stream(&entries, &deflate(data.as_bytes()))
+}
+
+/// The entries and the data of an object stream.
+fn stored_objects(objects: &[(u32, &str)]) -> (String, String) {
     let (mut head, mut body) = (String::new(), String::new());
     for (number, text) in objects {
         head += &format!("{number} {} ", body.len());
         body += &format!("{text} ");
     }
-    let entries = format!(
-        "/Type /ObjStm /N {} /First {} /Filter /FlateDecode",
-        objects.len(),
-        head.len()
-    );
-    stream(&entries, &deflate((head + &body).as_bytes()))
+    let entries = format!("/Type /ObjStm /N {} /First {}", objects.len(), head.len());
+    (entries, head + &body)
 }
 
 /// Add a cross-reference stream. A row is the number, and the kind and the
@@ -90,6 +93,24 @@ fn packed_table(pdf: &mut Pdf, number: u32, rows: &[(u32, u8, u32, u16)]) -> usi
     let start = pdf.out.len();
     pdf.stream(number, &entries, &data);
     start
+}
+
+/// End the document with a cross-reference stream for the objects that were
+/// written and for `inside`: objects, their object stream and their index.
+fn with_packed_table(pdf: &mut Pdf, inside: &[(u32, u32, u16)]) -> Vec<u8> {
+    let rows = pdf.rows.iter();
+    let mut rows: Vec<_> = rows
+        .map(|&(number, at)| (number, 1, at as u32, 0))
+        .collect();
+    rows.extend(
+        inside
+            .iter()
+            .map(|&(number, stream, index)| (number, 2, stream, index)),
+    );
+    let start = packed_table(pdf, 99, &rows);
+    pdf.out
+        .extend(format!("startxref\n{start}\n%%EOF\n").bytes());
+    std::mem::take(&mut pdf.out)
 }
 
 /// The document is whole apart from `warning`, which the list, a test and an
@@ -150,28 +171,43 @@ fn an_object_that_cannot_be_read_is_damage() {
     let report = support::leaves_out(&doc, &[lost]);
     assert!(report.archive_damage.is_some());
 
-    // The lists, or the catalog with their names, are not there.
-    for (root, place) in [
-        (
-            "<< /Names << /EmbeddedFiles 9 0 R >> >>",
-            "object 9, which has the list of attachments",
-        ),
-        (
-            "<< /Names << /JavaScript << /Kids [9 0 R] >> >> >>",
-            "object 9, which has the list of scripts",
-        ),
-        ("null", "no catalog"),
+    // The catalog is not there.
+    let mut pdf = Pdf::new();
+    pdf.object(1, "null")
+        .object(3, "<< /F (a.bin) /EF << /F 4 0 R >> >>")
+        .stream(4, "/Type /EmbeddedFile", b"hello");
+    let (_file, doc) = open(&pdf.done());
+    is_damaged(&doc, "no catalog");
+
+    // Something else follows the value, or stands in its place.
+    let mut pdf = one("", b"hello");
+    pdf.object(
+        7,
+        "<< /Type /Metadata /Length 5 >>\nstrfam\nother\nendstream",
+    );
+    let whole = pdf.done();
+    let place = format!("object 7 at byte {}", position(&whole, "7 0 obj"));
+    let (_file, doc) = open(&whole);
+    is_damaged(&doc, &place);
+    for changed in [
+        replaced(&whole, "<< /Type /Metadata", "=< /Type /Metadata"),
+        replaced(&whole, "/Type /Metadata", "/Typ% /Metadata"),
+        replaced(&whole, "/Length 5", "/Length x"),
     ] {
-        let mut pdf = Pdf::new();
-        pdf.object(1, root)
-            .object(3, "<< /F (a.bin) /EF << /F 4 0 R >> >>")
-            .stream(4, "/Type /EmbeddedFile", b"hello");
-        let (_file, doc) = open(&pdf.done());
-        is_damaged(&doc, place);
+        let (_file, doc) = open(&changed);
+        is_damaged(&doc, &place);
+    }
+    // The same in an object stream.
+    for text in ["=< /S /JavaScript /JS (lost) >>", "<< /S /Launch >> /JS"] {
+        let mut pdf = one("", b"hello");
+        pdf.object(5, object_stream(&[(6, text), (8, "(other)")]));
+        let (_file, doc) = open(&with_packed_table(&mut pdf, &[(6, 5, 0), (8, 5, 1)]));
+        is_damaged(&doc, "object 6 in object stream 5");
     }
 
-    // The table names an object, and there is none.
+    // The table and an object name an object, and there is none.
     let mut pdf = one("", b"hello");
+    pdf.object(8, "<< /Next 9 0 R >>");
     let mut rows = rows(&pdf);
     rows.push((9, 20, 0, 'n'));
     table(&mut pdf.out, &rows, "/Root 1 0 R");
@@ -216,6 +252,151 @@ fn an_object_stream_that_cannot_be_read_is_damage() {
         }));
         is_damaged(&doc, "object stream 5 at byte");
     }
+}
+
+#[test]
+fn an_object_stream_that_nobody_knows_is_damage() {
+    // The table is lost too, so nothing says what was in the stream.
+    for changes in [0, 1] {
+        let mut pdf = one("", b"hello");
+        let mut packed = object_stream(&[(6, "<< /F (b.bin) /EF << /F 7 0 R >> >>")]);
+        let at = position(&packed, "stream\n") + 7 + 12;
+        packed[at] ^= changes;
+        pdf.stream(7, "/Type /EmbeddedFile", b"other")
+            .object(5, packed);
+        let place = format!("object stream 5 at byte {}", pdf.rows[5].1);
+        let (_file, doc) = open(&std::mem::take(&mut pdf.out));
+        if changes == 0 {
+            assert_eq!(names(&doc), ["a.bin", "b.bin"]);
+        } else {
+            is_damaged(&doc, &place);
+        }
+    }
+}
+
+#[test]
+fn an_object_stream_that_needs_itself_ends() {
+    let needs = |packed: Vec<u8>, key: &str, number: u32| {
+        let at = position(&packed, &format!("/{key} ")) + key.len() + 2;
+        let digits = packed[at..].iter().take_while(|byte| byte.is_ascii_digit());
+        let end = at + digits.count();
+        let value = format!("{number} 0 R");
+        [&packed[..at], value.as_bytes(), &packed[end..]].concat()
+    };
+    let two = |number| object_stream(&[(number, "1"), (number + 1, "<< /A 1 >>")]);
+    let mut cases: Vec<Vec<(u32, Vec<u8>)>> = ["N", "First", "Length"]
+        .iter()
+        .map(|key| vec![(20, needs(two(7), key, 7))])
+        .collect();
+    cases.push(vec![
+        (20, needs(two(7), "N", 9)),
+        (21, needs(two(9), "N", 7)),
+    ]);
+    // Each stream needs the next one, without a circle.
+    let chain = (0..8000).map(|link| {
+        (
+            30_000 + link,
+            needs(two(100 + 2 * link), "N", 102 + 2 * link),
+        )
+    });
+    cases.push(chain.collect());
+    let check = move || {
+        for streams in cases {
+            let mut pdf = one("", b"hello");
+            let mut inside = Vec::new();
+            for (number, packed) in streams {
+                pdf.object(number, packed);
+                let first = match number {
+                    20 => 7,
+                    21 => 9,
+                    number => 100 + 2 * (number - 30_000),
+                };
+                inside.extend([(first, number, 0), (first + 1, number, 1)]);
+            }
+            let whole = with_packed_table(&mut pdf, &inside);
+            let end = position(&whole, "99 0 obj");
+            for data in [&whole, &whole[..end]] {
+                let (_file, doc) = open(data);
+                assert_eq!(bytes(&doc, "a.bin"), b"hello");
+            }
+        }
+    };
+    with_small_stack(check);
+}
+
+/// A reader that takes them one after the other would read the file many
+/// times, and pass the limit of what it reads.
+#[test]
+fn trailers_without_an_end_are_read_once() {
+    let objects = one("", b"hello").out;
+    for trailer in ["trailer(", "trailer<<(", "trailer<</A("] {
+        let data = [&objects[..], trailer.repeat(10_000).as_bytes()].concat();
+        let (_file, doc) = open(&data);
+        assert_eq!(bytes(&doc, "a.bin"), b"hello");
+        is_damaged(&doc, "the end of the document is missing");
+    }
+}
+
+/// Three object streams of 17 MiB, whose objects are needed in turn. They
+/// are not read again for each of them.
+#[test]
+fn large_object_streams_stay_in_memory() {
+    const SIZE: usize = 17 * 1024 * 1024;
+    let count = 24;
+    for is_one_list in [true, false] {
+        let mut pdf = Pdf::new();
+        let pair = |i: u32| format!("(k{i:02}) {} 0 R", 100 + i);
+        if is_one_list {
+            let list: String = (0..count).map(pair).collect();
+            pdf.object(3, format!("<< /Names [{list}] >>"));
+        } else {
+            let kids: String = (0..count).map(|i| format!("{} 0 R ", 200 + i)).collect();
+            pdf.object(3, format!("<< /Kids [{kids}] >>"));
+            for i in 0..count {
+                pdf.object(200 + i, format!("<< /Names [{}] >>", pair(i)));
+            }
+        }
+        pdf.object(1, "<< /Type /Catalog /Names << /EmbeddedFiles 3 0 R >> >>")
+            .stream(4, "/Type /EmbeddedFile", b"hello");
+        let mut inside = Vec::new();
+        for container in 0..3 {
+            let numbers: Vec<u32> = (0..count).filter(|i| i % 3 == container).collect();
+            let texts: Vec<String> = numbers
+                .iter()
+                .map(|i| format!("<< /F (f{i}) /EF << /F 4 0 R >> >>"))
+                .collect();
+            let objects: Vec<(u32, &str)> = numbers
+                .iter()
+                .zip(&texts)
+                .map(|(i, text)| (100 + i, text.as_str()))
+                .collect();
+            let (entries, mut data) = stored_objects(&objects);
+            data.extend(std::iter::repeat_n(' ', SIZE - data.len()));
+            pdf.stream(50 + container, &entries, data.as_bytes());
+            let at = (0_u16..).zip(&numbers);
+            inside.extend(at.map(|(index, i)| (100 + i, 50 + container, index)));
+        }
+        let file = TempArchive::new(&with_packed_table(&mut pdf, &inside));
+        let limits = ArchiveLimits {
+            max_metadata_bytes: 128 * 1024 * 1024,
+            ..Default::default()
+        };
+        let doc = open_with(&file, &limits, None).unwrap();
+        assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+        assert_eq!(names(&doc), ["f0"]);
+    }
+}
+
+/// The reader comes back to itself for the values in a value, and for the
+/// object that says how to read an object stream. Both have a limit, so a
+/// small stack is enough for every document.
+fn with_small_stack(check: impl FnOnce() + Send + 'static) {
+    std::thread::Builder::new()
+        .stack_size(1024 * 1024)
+        .spawn(check)
+        .unwrap()
+        .join()
+        .unwrap();
 }
 
 #[test]
@@ -295,11 +476,102 @@ fn a_wrong_table_is_no_damage_when_all_objects_are_found() {
 }
 
 #[test]
+fn a_row_for_nothing_is_only_a_warning() {
+    // The place is outside of all objects, in an object, or in the data of a
+    // stream. It ends nothing.
+    let whole = one("", b"some 9 0 obj text");
+    let data = &whole.out;
+    for at in [
+        5,
+        position(data, "/Kids"),
+        position(data, "/Type /EmbeddedFile"),
+        position(data, "endobj\n4 0"),
+        position(data, "stream\nsome") + 3,
+        position(data, "9 0 obj"),
+        9_999_999,
+    ] {
+        let mut pdf = one("", b"some 9 0 obj text");
+        let mut rows = rows(&pdf);
+        rows.push((8, at, 0, 'n'));
+        table(&mut pdf.out, &rows, "/Root 1 0 R");
+        let (_file, doc) = open(&std::mem::take(&mut pdf.out));
+        assert_eq!(bytes(&doc, "a.bin"), b"some 9 0 obj text", "{at}");
+        only_warns(&doc, "has 1 object that is not there");
+    }
+}
+
+#[test]
+fn a_reference_to_nothing_is_no_damage() {
+    let build = |is_freed: bool| {
+        let mut pdf = Pdf::new();
+        pdf.object(
+            1,
+            "<< /Names << /EmbeddedFiles << /Names [(a) 3 0 R] >> /JavaScript 9 0 R >> >>",
+        )
+        .object(3, "<< /F (a.bin) /EF << /F 4 0 R >> >>")
+        .stream(4, "/Type /EmbeddedFile", b"hello");
+        if is_freed {
+            pdf.object(9, "<< /Names [(run) << /S /JavaScript /JS (old) >>] >>");
+        }
+        pdf.table();
+        let before = pdf.last.unwrap();
+        if is_freed {
+            let rows = [(9, 0, 1, 'f')];
+            table(&mut pdf.out, &rows, &format!("/Root 1 0 R /Prev {before}"));
+        }
+        std::mem::take(&mut pdf.out)
+    };
+    for is_freed in [false, true] {
+        let (_file, doc) = open(&build(is_freed));
+        assert_eq!(names(&doc), ["a.bin"]);
+        assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+        extracted(&doc);
+    }
+}
+
+#[test]
+fn a_table_that_is_lost_does_not_hide_its_objects() {
+    // An update that has nothing to do with the files.
+    let mut pdf = one("", b"hello");
+    pdf.table().object(9, "<< /Producer (an update) >>");
+    let whole = pdf.done();
+    let (_file, doc) = open(&whole);
+    assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+    let prev = position(&whole, "/Prev ");
+    for (name, warning) in [
+        ("/Prew ", "under the unknown key “Prew”"),
+        ("/Prev/", "no place for the table under Prev"),
+        // Without the place too.
+        ("/Prew/", "wrong for"),
+        ("/Prev-", "wrong for"),
+    ] {
+        let mut data = whole.clone();
+        data[prev..prev + 6].copy_from_slice(name.as_bytes());
+        let (_file, doc) = open(&data);
+        assert_eq!(bytes(&doc, "a.bin"), b"hello", "{name}");
+        only_warns(&doc, warning);
+    }
+    // A row says that an object is free, and its place is the one of the
+    // object.
+    let data = one("", b"hello").done();
+    let mut freed = data.clone();
+    freed[position(&data, "\n4 1\n") + 5 + 17] = b'f';
+    let (_file, doc) = open(&freed);
+    assert_eq!(bytes(&doc, "a.bin"), b"hello");
+    only_warns(&doc, "wrong for 1 object");
+}
+
+#[test]
 fn slips_that_lose_nothing_are_no_damage() {
     for slip in [
         "<< /BaseFont /Arial,Unicode MS /Type /Font >>",
         "<< /Type / Font >>",
         "<< /Contents 8 0 R ) >>",
+        // Without the mark at the end of the object, or with a comment.
+        "<< /Type /Font >>\n8 0 obj\nnull",
+        "[1 2] % a comment",
+        "<< /Type /Font >> >>",
+        "59endobj",
     ] {
         let mut pdf = one("", b"hello");
         pdf.object(7, slip);
@@ -501,6 +773,11 @@ fn what_is_after_the_end_is_no_part_of_the_document() {
         assert_eq!(support::test(&doc).archive_damage, None);
         assert_eq!(bytes(&doc, "a.bin"), b"hello");
     }
+    // What is left of a transfer in parts, or a number.
+    for rest in ["0\r\n\r\n", "20261225\n"] {
+        let (_file, doc) = open(&[&whole, rest.as_bytes()].concat());
+        only_warns(&doc, "bytes after the document ends");
+    }
     let page = "<html>an error page</html>".repeat(200);
     let (_file, doc) = open(&[&whole, &b"\n\0"[..], page.as_bytes()].concat());
     let at = whole.len() + 2;
@@ -534,6 +811,103 @@ fn a_length_that_is_too_large_gives_no_other_bytes() {
     let (_file, doc) = open(&replaced(&data, "/Length 12", "/Length 99"));
     assert_eq!(bytes(&doc, "a.bin"), b"hello, world");
     extracted(&doc);
+}
+
+/// A document that stores another one, with the file `in.txt`, as its first
+/// or its last object.
+fn with_inner(entries: &str, is_first: bool) -> (Vec<u8>, Vec<u8>) {
+    let mut inner = Pdf::new();
+    inner
+        .object(
+            1,
+            "<< /Names << /EmbeddedFiles << /Names [(in.txt) 2 0 R] >> >> >>",
+        )
+        .object(2, "<< /F (in.txt) /EF << /F 3 0 R >> >>")
+        .stream(3, "/Type /EmbeddedFile", b"text of the inner file");
+    let inner = inner.done();
+    let mut pdf = Pdf::new();
+    if is_first {
+        pdf.stream(5, &format!("/Type /EmbeddedFile {entries}"), &inner);
+    }
+    pdf.object(
+        1,
+        "<< /Names << /EmbeddedFiles << /Names [(a) 4 0 R (b) 6 0 R] >> >> >>",
+    )
+    .object(4, "<< /F (a.pdf) /EF << /F 5 0 R >> >>")
+    .object(6, "<< /F (b.bin) /EF << /F 7 0 R >> >>")
+    .stream(7, "/Type /EmbeddedFile", b"other");
+    if !is_first {
+        pdf.stream(5, &format!("/Type /EmbeddedFile {entries}"), &inner);
+    }
+    (pdf.done(), inner)
+}
+
+#[test]
+fn a_cut_after_a_stored_pdf_is_damage() {
+    for is_first in [true, false] {
+        let (whole, inner) = with_inner("", is_first);
+        let (_file, doc) = open(&whole);
+        assert_eq!(bytes(&doc, "a.pdf"), inner);
+        let start = position(&whole, "%PDF-");
+        let end = start + inner.len();
+        // In the last mark of the inner document, after it, and in the end
+        // mark of the stream.
+        for length in [end - 9, end - 1, end, end + 1, end + 6] {
+            let file = TempArchive::new(&whole[..length]);
+            let doc = match open_with(&file, &ArchiveLimits::default(), None) {
+                Ok(doc) => doc,
+                Err(error) => {
+                    assert!(is_first, "{length}: {error}");
+                    continue;
+                }
+            };
+            assert!(
+                !names(&doc).contains(&"in.txt"),
+                "{length}: {:?}",
+                names(&doc)
+            );
+            let damage = support::test(&doc).archive_damage.unwrap_or_default();
+            assert!(
+                damage.contains("the data of object 5"),
+                "{length}: {damage}"
+            );
+        }
+    }
+}
+
+#[test]
+fn data_without_a_length_ends_where_that_is_certain() {
+    // The only end mark is the right one.
+    let data = one("", b"hello, world").done();
+    for key in ["/Lengti", "/Xength"] {
+        let (_file, doc) = open(&replaced(&data, "/Length", key));
+        assert_eq!(bytes(&doc, "a.bin"), b"hello, world");
+        let warnings = &entry(&doc, "a.bin").warnings;
+        assert!(warnings[0].contains("states no length"), "{warnings:?}");
+        extracted(&doc);
+    }
+    // A stored document has end marks too, and a text can have the word.
+    let (whole, inner) = with_inner("", true);
+    let length = format!("/Length {}", inner.len());
+    let mut wrong = length.clone();
+    wrong.replace_range(
+        8..9,
+        if wrong[8..].starts_with('2') {
+            "1"
+        } else {
+            "2"
+        },
+    );
+    for change in [length.replace("Length", "Lengti"), wrong] {
+        let (_file, doc) = open(&replaced(&whole, &length, &change));
+        assert_eq!(names(&doc), ["a.pdf", "b.bin"], "{change}");
+        support::leaves_out(&doc, &[entry(&doc, "a.pdf").id]);
+    }
+    let text = b"the word endstream in a text";
+    let data = one("", text).done();
+    let (_file, doc) = open(&replaced(&data, "/Length", "/Lengti"));
+    let error = support::read(&doc, entry(&doc, "a.bin").id).unwrap_err();
+    assert!(error.to_string().contains("where its data ends"), "{error}");
 }
 
 #[test]
