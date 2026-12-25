@@ -388,10 +388,11 @@ fn public_extraction_plan_rejects_replaced_source_identity_before_output() {
 }
 
 #[test]
-fn every_selected_local_header_is_preflighted_before_output_creation() {
-    // The first entry is entirely valid: a late second-entry inconsistency must
-    // still fail before even the first output is created.
-    for field_offset in [8, 10, 14] {
+fn every_selected_local_name_is_preflighted_before_output_creation() {
+    // The first entry is entirely valid: a late second-entry inconsistency of
+    // the name must still fail before even the first output is created. One
+    // of the method, the time or the CRC-32 is damage of that file alone.
+    for (field_offset, stops) in [(8, false), (10, false), (14, false), (30, true)] {
         let mut fixture = zip_fixture(
             &[
                 EntryFixture::stored(b"first.txt", b"first"),
@@ -405,7 +406,11 @@ fn every_selected_local_header_is_preflighted_before_output_creation() {
         let snapshot = file.open();
         assert_eq!(snapshot.entries.len(), 2);
         assert_eq!(preview(&snapshot, 0).bytes, b"first");
-        assert_rejected_before_output(&snapshot, &file);
+        if stops {
+            assert_rejected_before_output(&snapshot, &file);
+        } else {
+            super::super::members::test_support::leaves_out(&snapshot, &[1]);
+        }
         assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
     }
 }

@@ -12,6 +12,7 @@ pub(in crate::archive) mod test_support;
 pub(in crate::archive) mod volumes;
 pub(in crate::archive) mod window;
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt::{self, Write as _};
 use std::io::Write;
@@ -734,8 +735,8 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
         self.format.refusal(id).map(|_| SkipReason::NotRead)
     }
 
-    fn unread_reason(&self, id: EntryId) -> Option<&str> {
-        self.format.refusal(id)
+    fn unread_reason(&self, id: EntryId) -> Option<Cow<'_, str>> {
+        self.format.refusal(id).map(Cow::Borrowed)
     }
 
     fn copy_workspace(&self, id: EntryId) -> Result<u64, ArchiveError> {

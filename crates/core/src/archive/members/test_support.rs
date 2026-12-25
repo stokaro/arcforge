@@ -230,6 +230,42 @@ pub(in crate::archive) fn leaves_out(
     report
 }
 
+/// Extracts all of `snapshot`, where ArcForge does not read the method of the
+/// file `unread` (#1070), and checks that only it is missing, that the plan
+/// says so before, and that the report says why.
+pub(in crate::archive) fn leaves_unread(snapshot: &ArchiveSnapshot, unread: EntryId, reason: &str) {
+    let selection = ExtractionSelection::All;
+    let (limits, cancel) = (ExtractionLimits::default(), CancellationToken::new());
+    let plan = plan_extraction(snapshot, &selection, &limits, &cancel).unwrap();
+    let folder = Folder::new();
+    let output = folder.path().join("out");
+    let report =
+        extract_archive(snapshot, &selection, &output, &limits, &cancel, &mut |_| {}).unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+    for skipped in [&plan.skipped, &report.skipped] {
+        let [skipped] = &skipped[..] else {
+            panic!("{skipped:?}");
+        };
+        assert_eq!(
+            (skipped.entry_id, skipped.reason),
+            (Some(unread), SkipReason::NotRead)
+        );
+    }
+    assert!(report.unread() == 1 && !report.is_whole());
+    let name = &snapshot.entry(unread).unwrap().name.display;
+    let warnings = &report.warnings;
+    assert!(
+        (warnings.iter()).any(|note| note.contains(name) && note.contains(reason)),
+        "{warnings:?}"
+    );
+    let contents = contents(snapshot);
+    for entry in &snapshot.entries {
+        let written = std::fs::read(output.join(&entry.name.display)).ok();
+        assert_eq!(written.is_none(), entry.id == unread);
+        assert_eq!(written.as_ref(), contents.get(&entry.id));
+    }
+}
+
 /// The list of `snapshot` ends at damage of the archive, and the file `good`
 /// is before it (#1066). An extraction writes what the list has. It is a
 /// whole one only for files that were chosen one by one.

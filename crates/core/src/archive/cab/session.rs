@@ -4,6 +4,7 @@
 //! it; a file before the current position starts the folder again, as a
 //! compressed folder can only be decoded from its start.
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 use std::fs::File;
 use std::io::Write;
@@ -11,6 +12,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
+use super::super::extraction::damaged::unread;
 use super::super::registry::{ArchiveSession, EntryAccess};
 use super::super::source::Parts;
 use super::super::{
@@ -363,6 +365,11 @@ impl ArchiveSession for CabSession {
             (Some(problem), Some(_)) => Err(ArchiveError::Unsupported(problem.clone())),
             _ => Ok(()),
         }
+    }
+
+    fn unread_reason(&self, id: EntryId) -> Option<Cow<'_, str>> {
+        let error = self.check_entry(EntryAccess::Extract, id).err()?;
+        unread(&error)
     }
 
     fn preview(

@@ -12,9 +12,11 @@ use super::super::super::{
 };
 use super::super::bytes::{CabinetFile, MemoryBytes};
 use super::super::format::Cabinet;
-use super::build::{FileSpec, build, file, spec};
+use super::build::{FileSpec, build, build_folders, file, spec};
 use super::fixtures::{Folder, fixture, fixtures, open};
-use crate::archive::members::test_support::{leaves_out_what_a_test_finds, reads_damage_once};
+use crate::archive::members::test_support::{
+    leaves_out, leaves_out_what_a_test_finds, leaves_unread, reads_damage_once,
+};
 
 /// Why a test failed the entry, if it did.
 fn failure(verdict: &EntryVerdict) -> Option<&str> {
@@ -62,6 +64,22 @@ fn exercise(folder: &Folder, bytes: &[u8]) {
         );
         let _ = snapshot.session.metadata_properties(Some(entry.id));
     }
+}
+
+/// Each folder has a method (#1070).
+#[test]
+fn a_folder_with_a_method_that_is_not_known_is_left_out_alone() {
+    let folder = Folder::new();
+    let cabinet = |method| {
+        build_folders(&[
+            (file("a.txt", b"first"), 0),
+            (file("b.txt", b"second"), method),
+            (file("c.txt", b"third"), 0),
+        ])
+    };
+    leaves_out(&open_bytes(&folder, &cabinet(0)).unwrap(), &[]);
+    let snapshot = open_bytes(&folder, &cabinet(7)).unwrap();
+    leaves_unread(&snapshot, 1, "method");
 }
 
 /// A small generator, so that a failure repeats.

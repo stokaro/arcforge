@@ -3,7 +3,7 @@
 //! stops the extraction.
 
 use super::super::members::test_support::{
-    Folder, leaves_out, leaves_out_what_a_test_finds, misses_the_rest,
+    Folder, leaves_out, leaves_out_what_a_test_finds, leaves_unread, misses_the_rest,
 };
 use super::methods::{PASSWORD, corpus, data_range, id, open_with, read};
 use super::*;
@@ -60,6 +60,138 @@ fn a_damaged_file_of_a_zip_is_left_out_with_every_method() {
     assert!(checked > 8, "{checked}");
 }
 
+/// The local header of a file repeats what the directory says of it. One that
+/// says something else about the data is a damaged file, and one with another
+/// name is a reason to stop.
+#[test]
+fn a_file_with_a_damaged_local_header_is_left_out() {
+    let bytes = corpus("7zip-plain.zip");
+    let listing = TempArchive::new(&bytes).open();
+    let entry = (listing.entries.iter())
+        .find(|entry| entry.size > 0 && entry.id > 0)
+        .unwrap();
+    let start = usize::try_from(entry.local_header_offset).unwrap();
+    // The method, the time, the CRC-32 and the two sizes.
+    for field in [8, 10, 14, 18, 22] {
+        let mut changed = bytes.clone();
+        changed[start + field] ^= 0x04;
+        leaves_out(&TempArchive::new(&changed).open(), &[entry.id]);
+    }
+    let mut changed = bytes.clone();
+    changed[start + 30] ^= 0x04;
+    let file = TempArchive::new(&changed);
+    let result = extract_archive(
+        &file.open(),
+        &ExtractionSelection::All,
+        &file.directory.join("out"),
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    );
+    assert!(result.is_err() && !file.directory.join("out").exists());
+
+    // The key length of WinZip AES, in a field of its own.
+    let bytes = corpus("7zip-aes256.zip");
+    let entry = &TempArchive::new(&bytes).open().entries[1];
+    let start = usize::try_from(entry.local_header_offset).unwrap();
+    let tag = [0x01, 0x99, 0x07, 0x00];
+    let field = (bytes[start..].windows(4))
+        .position(|part| part == tag)
+        .unwrap();
+    let mut changed = bytes.clone();
+    changed[start + field + 8] = 1;
+    let file = TempArchive::new(&changed);
+    leaves_out(&open_with(&file.path, PASSWORD).unwrap(), &[entry.id]);
+}
+
+/// Files of one ZIP can have different passwords, so a wrong check value is
+/// no sign of damage, also when the password has opened another file.
+#[test]
+fn a_wrong_check_value_of_an_aes_file_stops_the_extraction() {
+    let mut bytes = corpus("7zip-aes256.zip");
+    let listing = TempArchive::new(&bytes).open();
+    // The data starts with 16 bytes of salt and two of the check value.
+    let check = data_range(&bytes, &listing, 1).start + 16;
+    bytes[check] ^= 1;
+    let file = TempArchive::new(&bytes);
+    let snapshot = open_with(&file.path, PASSWORD).unwrap();
+    assert!(read(&snapshot, 0).is_ok());
+    let report = extract(&snapshot, &file);
+    assert!(
+        matches!(
+            report.error,
+            Some(ArchiveError::WrongPassword {
+                entry_id: Some(1),
+                evidence: PasswordEvidence::CheckValue
+            })
+        ),
+        "{report:?}"
+    );
+}
+
+/// The macOS metadata of a file is not written when it is left out, so
+/// damage in it takes nothing away.
+#[test]
+fn a_damaged_apple_double_member_counts_only_where_it_is_written() {
+    let member = super::super::apple_double::build([0; 32], &[], b"fork");
+    let fixture = zip_fixture(
+        &[
+            EntryFixture::stored(b"a.txt", b"text"),
+            EntryFixture::stored(b"._a.txt", &member),
+        ],
+        b"",
+    );
+    for damaged in [false, true] {
+        let mut bytes = fixture.bytes.clone();
+        if damaged {
+            bytes[fixture.data_offsets[1] + member.len() - 1] ^= 1;
+        }
+        let file = TempArchive::new(&bytes);
+        for (name, apple_double) in [
+            ("skip", AppleDoubleChoice::Skip),
+            ("keep", AppleDoubleChoice::Keep),
+        ] {
+            let output = file.directory.join(name);
+            let report = extract_archive_with(
+                &file.open(),
+                &ExtractionSelection::All,
+                &output,
+                &ExtractionOptions {
+                    apple_double,
+                    ..ExtractionOptions::default()
+                },
+                &ExtractionLimits::default(),
+                &CancellationToken::new(),
+                &mut |_| {},
+            )
+            .unwrap();
+            assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+            let written = name == "keep" && !damaged;
+            assert_eq!(report.is_whole(), name == "skip" || !damaged, "{report:?}");
+            assert_eq!(output.join("._a.txt").exists(), written, "{name}");
+            assert_eq!(fs::read(output.join("a.txt")).unwrap(), b"text");
+        }
+    }
+}
+
+#[test]
+fn a_file_of_a_zip_with_a_method_that_is_not_read_is_left_out() {
+    let mut bytes = corpus("cpython-plain.zip");
+    let snapshot = TempArchive::new(&bytes).open();
+    let entry = (snapshot.entries.iter())
+        .find(|entry| entry.size > 0 && entry.id > 0)
+        .unwrap();
+    let start = usize::try_from(entry.local_header_offset).unwrap();
+    let name = entry.name.display.as_bytes();
+    let central = (bytes.windows(46 + name.len()))
+        .position(|part| part.starts_with(b"PK\x01\x02") && part.ends_with(name))
+        .unwrap();
+    for at in [start + 8, central + 10] {
+        bytes[at..at + 2].copy_from_slice(&97_u16.to_le_bytes());
+    }
+    leaves_unread(&TempArchive::new(&bytes).open(), entry.id, "method");
+}
+
 /// The verifier accepts the password, so a wrong authentication code is
 /// damage.
 #[test]
@@ -102,6 +234,85 @@ fn a_file_with_zipcrypto_stops_until_the_password_is_proven() {
 
     let (_file, snapshot) = damaged(encrypted[1].id);
     leaves_out(&snapshot, &[encrypted[1].id]);
+}
+
+/// 7z blocks of files that are stored, and encrypted when there is a
+/// password.
+fn stored_blocks(blocks: &[&[(&str, &[u8])]], password: Option<&str>) -> Vec<u8> {
+    use sevenz_rust2::{
+        ArchiveEntry, ArchiveWriter, EncoderConfiguration, EncoderMethod, SourceReader,
+        encoder_options::AesEncoderOptions,
+    };
+    let mut writer = ArchiveWriter::new(std::io::Cursor::new(Vec::new())).unwrap();
+    writer.set_encrypt_header(false);
+    writer.set_content_methods(
+        password
+            .map(|password| AesEncoderOptions::new(password.into()).into())
+            .into_iter()
+            .chain([EncoderConfiguration::new(EncoderMethod::COPY)])
+            .collect(),
+    );
+    for files in blocks {
+        let entries = files.iter().map(|(name, _)| ArchiveEntry::new_file(name));
+        let readers = files.iter().map(|(_, data)| SourceReader::new(*data));
+        writer
+            .push_archive_entries(entries.collect(), readers.collect())
+            .unwrap();
+    }
+    writer.finish().unwrap().into_inner()
+}
+
+#[test]
+fn a_block_of_a_7z_with_a_method_that_is_not_read_is_left_out() {
+    let mut bytes = stored_blocks(&[&[("a.txt", b"first")], &[("b.txt", b"other")]], None);
+    // Each block has one coder, which has an ID of one byte: Copy.
+    let coders = [1, 1, 0, 1, 1, 0];
+    let at = (bytes.windows(6).position(|part| part == coders)).unwrap();
+    bytes[at + 2] = 0x7f;
+    let file = TempArchive::new(&super::sevenz::with_start_header_crcs(bytes));
+    let snapshot = file.open();
+    leaves_unread(&snapshot, id(&snapshot, "a.txt"), "method");
+}
+
+/// Once the password has opened a file, it is right, and data that does not
+/// match is damaged.
+#[test]
+fn a_damaged_file_of_a_7z_is_left_out_after_the_password_is_proven() {
+    let data = [b'x'; 32];
+    let blocks: [&[(&str, &[u8])]; 2] = [
+        &[("a.txt", &data), ("b.txt", &data), ("c.txt", &data)],
+        &[("d.txt", &data)],
+    ];
+    let bytes = stored_blocks(&blocks, Some(PASSWORD));
+    let open = |changed: Option<usize>, password: &str| {
+        let mut bytes = bytes.clone();
+        if let Some(at) = changed {
+            // The packed data comes after the first header of 32 bytes.
+            bytes[32 + at] ^= 1;
+        }
+        let file = TempArchive::new(&bytes);
+        let snapshot = open_with(&file.path, password).unwrap();
+        (file, snapshot)
+    };
+    let (_file, snapshot) = open(None, PASSWORD);
+    leaves_out(&snapshot, &[]);
+    let (file, snapshot) = open(None, "another");
+    stopped_by_the_password(&extract(&snapshot, &file));
+    // Nothing has been read before the first file.
+    let (file, snapshot) = open(Some(0), PASSWORD);
+    stopped_by_the_password(&extract(&snapshot, &file));
+
+    for (at, name, own_password) in [(32, "b.txt", false), (3 * 32, "d.txt", true)] {
+        let (_file, snapshot) = open(Some(at), PASSWORD);
+        let report = leaves_out(&snapshot, &[id(&snapshot, name)]);
+        assert_eq!(
+            report.warnings[0].contains("or the file has a password of its own"),
+            own_password,
+            "{:?}",
+            report.warnings
+        );
+        leaves_out_what_a_test_finds(&snapshot);
+    }
 }
 
 /// Two solid blocks of a 7z, of three files and of two.
@@ -289,7 +500,8 @@ fn the_files_after_data_that_does_not_decode_in_a_block_are_left_out() {
     );
 }
 
-/// 7z has nothing to check a password with but the data.
+/// 7z has nothing to check a password with but the data, and nothing else
+/// has been read.
 #[test]
 fn a_damaged_7z_with_a_password_stops_with_the_password() {
     let bytes = super::sevenz::protected_block(PASSWORD, None);

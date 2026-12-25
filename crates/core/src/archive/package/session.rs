@@ -6,6 +6,7 @@
 //! order of the listing, and a member before the current position starts the
 //! decode again.
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 use std::fs::File;
 use std::io::{Read, Write};
@@ -15,6 +16,7 @@ use std::time::{Instant, SystemTime};
 
 use same_file::Handle;
 
+use super::super::extraction::damaged::unread;
 use super::super::registry::{ArchiveSession, EntryAccess};
 use super::super::stream::{DecodeBudget, StreamFailure, StreamFormat, XzWindows, declared_memory};
 use super::super::tar::input::{ReadBudget, TarInput};
@@ -703,6 +705,10 @@ impl ArchiveSession for PackageSession {
         _cancel: &CancellationToken,
     ) -> Result<(), ArchiveError> {
         self.reopen().map(drop)
+    }
+
+    fn unread_reason(&self, id: EntryId) -> Option<Cow<'_, str>> {
+        self.data(id).err().as_ref().and_then(unread)
     }
 
     fn check_entry(&self, _access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {

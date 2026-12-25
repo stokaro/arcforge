@@ -1658,7 +1658,8 @@ fn a_damaged_entry_in_the_read_is_extracted_as_before() {
         let expected = extract(&snapshot, &separate, &options);
         let (report, expected) = (report.unwrap(), expected.unwrap());
         assert_eq!(report.status, ExtractionStatus::Completed, "{name}");
-        assert!(report.damage.is_some(), "{name}");
+        // The member is not written anyway, so nothing is missing without it.
+        assert_eq!(report.damage.is_some(), name == "Notes/plain", "{name}");
         assert_eq!(tree(&output), tree(&separate), "{name}");
         assert_eq!(summary(&report), summary(&expected), "{name}");
     }

@@ -1170,6 +1170,13 @@ impl Session {
         self.password_checked.store(true, Ordering::Relaxed);
     }
 
+    /// Whether the password is right: an encrypted block matched its CRC
+    /// with it, or the header decoded with it and matched its own. 7-Zip
+    /// encrypts the header and the files with the one password.
+    fn password_fits(&self) -> bool {
+        self.password_checked.load(Ordering::Relaxed) || self.metadata.encrypted
+    }
+
     /// Whether rechecking the header, as each preview does, keeps to the
     /// entry count and the header allowance of `limits`: what an open under
     /// them would accept.

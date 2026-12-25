@@ -264,7 +264,7 @@ impl MessageFiles {
             };
             left_out.insert(id);
             let reason = match self.list.session.unread_reason(id) {
-                Some(reason) => reason.to_owned(),
+                Some(reason) => reason.into_owned(),
                 None => {
                     let problem = self.log.take(id).and_then(Result::err);
                     problem.unwrap_or_else(|| "its data is damaged".into())

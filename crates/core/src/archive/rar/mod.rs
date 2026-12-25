@@ -71,6 +71,7 @@ pub use reports::{
 };
 pub use volumes::first_volume_of;
 
+use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -90,6 +91,7 @@ use rars::{
 };
 use sha2::{Digest, Sha256};
 
+use super::extraction::damaged::unread;
 use super::metadata_policy::{MetadataOperation, MetadataPolicy};
 use super::registry::{
     ArchiveContents, ArchivePlacement, ArchiveProvider, ArchiveSession, OpenedArchive,
@@ -2630,6 +2632,15 @@ impl ArchiveSession for RarSession {
                 _ => self.data_member(id).map(|_| ()),
             },
         }
+    }
+
+    /// A window that is larger than any RAR reads. A file that continues in a
+    /// volume that is not there is no such file: the set has to be complete.
+    fn unread_reason(&self, id: EntryId) -> Option<Cow<'_, str>> {
+        let index = usize::try_from(id).ok()?;
+        let member = self.members.get((*self.data.get(index)?)?)?;
+        let dictionary = dictionary_bytes(member).filter(|&size| size > DICTIONARY_MAX)?;
+        unread(&dictionary_past_max(dictionary))
     }
 
     fn unlock(

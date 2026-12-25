@@ -7,6 +7,7 @@
 //! only found in the data (#1067). A wrong password, a missing volume, an
 //! error of the disk, a limit and Cancel stop the extraction.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use cap_std::fs::{Dir, File};
@@ -116,6 +117,12 @@ pub(in crate::archive) fn names_damaged(warning: &str) -> bool {
 
 /// Where the reasons are that a report does not give.
 const SEE_TEST: &str = "Test the archive to see them.";
+
+/// Why an entry cannot be read, when `error` says that it is in a method or
+/// an encryption that ArcForge does not read.
+pub(in crate::archive) fn unread(error: &ArchiveError) -> Option<Cow<'static, str>> {
+    matches!(error, ArchiveError::Unsupported(_)).then(|| problem(error).into())
+}
 
 /// What is wrong, without the name of the format in front.
 pub(in crate::archive) fn problem(error: &ArchiveError) -> String {

@@ -19,6 +19,8 @@ use super::super::{
     begin_stream, builtin_registry, diagnose_open, entry_properties, extract_archive,
     open_archive_with_password, preview_entry, test_archive,
 };
+use crate::archive::members::test_support::{leaves_out, leaves_out_what_a_test_finds};
+
 use super::tests::{Scratch, fixture, hex_files, names, open, sha256};
 
 /// Copy the fixture volumes `files` (paths under the fixture folder) into
@@ -869,6 +871,37 @@ fn a_member_whose_volumes_differ_only_in_data_is_left_out() {
     assert_eq!(report.skipped[0].reason, SkipReason::Damaged);
     assert!(report.incomplete.is_none() && !report.crc32_verified);
     assert!(!destination.join("big.bin").exists());
+}
+
+/// The parts of a damaged file are in several volumes, and the volumes list
+/// it as one file each.
+#[test]
+fn a_damaged_file_in_several_volumes_is_left_out_alone() {
+    for (version, solid) in [
+        (ArchiveVersion::Rar29, false),
+        (ArchiveVersion::Rar50, false),
+        (ArchiveVersion::Rar50, true),
+    ] {
+        let scratch = Scratch::new();
+        let volumes = write_set(
+            &scratch.0.join("set.rar"),
+            version,
+            16 * 1024,
+            &set_members(),
+            |builder| builder.solid(solid),
+        );
+        // In the first volume are two files before it.
+        for volume in &volumes[..3] {
+            let bytes = fs::read(volume).unwrap();
+            let mut changed = bytes.clone();
+            changed[bytes.len() - 2_000] ^= 1;
+            fs::write(volume, changed).unwrap();
+            let snapshot = open(&volumes[0]).unwrap();
+            leaves_out(&snapshot, &[2]);
+            leaves_out_what_a_test_finds(&snapshot);
+            fs::write(volume, bytes).unwrap();
+        }
+    }
 }
 
 #[test]

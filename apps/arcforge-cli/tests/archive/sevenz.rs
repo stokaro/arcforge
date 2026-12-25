@@ -222,7 +222,7 @@ fn reference_solid_filters_decode_both_members_without_an_external_program() {
 }
 
 #[test]
-fn multistream_bcj2_remains_listable_and_refuses_extraction_before_writing() {
+fn files_in_multistream_bcj2_are_listed_and_left_out_of_an_extraction() {
     let fixture = Fixture::new();
     let path = fixture.0.join("bcj2.7z");
     let original = fixture_bytes(include_str!(
@@ -232,16 +232,25 @@ fn multistream_bcj2_remains_listable_and_refuses_extraction_before_writing() {
     let listing = success(cli("list", &path, &["--json"]));
     assert_eq!(listing["data"]["entries"].as_array().unwrap().len(), 2);
 
+    // The dry run says the same, and writes nothing (#1070).
     let destination = fixture.0.join("out");
-    let attempted = extract(&path, &destination, &[]);
-    let message = format!(
-        "{}{}",
-        String::from_utf8_lossy(&attempted.stdout),
-        String::from_utf8_lossy(&attempted.stderr),
-    );
-    assert!(!attempted.status.success(), "{message}");
-    assert!(message.contains("BCJ2"), "{message}");
+    let planned = success(extract(&path, &destination, &["--dry-run"]));
     assert!(!destination.exists());
+    let done = extract(&path, &destination, &[]);
+    assert_eq!(done.status.code(), Some(11), "{done:?}");
+    let done: serde_json::Value = serde_json::from_slice(&done.stdout).unwrap();
+    let report = &done["data"]["report"];
+    let plan = &planned["data"];
+    for (skipped, warnings) in [
+        (&plan["items"], &plan["warnings"]),
+        (&report["skipped"], &report["warnings"]),
+    ] {
+        let skipped = skipped.as_array().unwrap();
+        assert_eq!(skipped.len(), 2, "{skipped:?}");
+        assert!(skipped.iter().all(|item| item["reason"] == "not_read"));
+        assert!(warnings.to_string().contains("BCJ2"), "{warnings}");
+    }
+    assert_eq!(report["files_written"], 0, "{report}");
     assert_eq!(fs::read(path).unwrap(), original);
 }
 

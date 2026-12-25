@@ -1,5 +1,6 @@
 //! Keep the current solid block decoder alive between selected entries.
 
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
@@ -15,7 +16,7 @@ use sevenz_rust2::ArchiveEntry as SevenZipEntry;
 use super::super::source::{ReadMeter, SourceWindow};
 use std::path::Path;
 
-use super::super::extraction::damaged::AFTER_DAMAGE;
+use super::super::extraction::damaged::{AFTER_DAMAGE, problem};
 use super::super::registry::WrittenArchive;
 use super::super::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSession,
@@ -94,6 +95,8 @@ impl Session {
         };
         Ok(Entries {
             session: self,
+            key_fits: key.is_some() && self.password_fits(),
+            fitting_block: None,
             key,
             binding,
             input: SharedInput {
@@ -294,6 +297,7 @@ impl ArchiveSession for Session {
             cancel,
         )?;
         entries.key = Some(key);
+        entries.key_fits = false;
         let (entry, block_checked) = entries.copy(id, &mut io::sink(), &mut |_| {}, false)?;
         Box::new(entries).finish()?;
         if !(entry.crc32_verified || block_checked) {
@@ -313,10 +317,7 @@ impl ArchiveSession for Session {
             PasswordStatus::NotNeeded
         } else if self.password().is_none() {
             PasswordStatus::Missing
-        } else if self.password_checked.load(Ordering::Relaxed) || self.metadata.encrypted {
-            // An encrypted block matched its CRC, or the header decoded
-            // with it and matched its own: 7-Zip encrypts the header and
-            // the files with the one password.
+        } else if self.password_fits() {
             PasswordStatus::Checked
         } else {
             PasswordStatus::Unchecked
@@ -443,6 +444,15 @@ impl ArchiveSession for Session {
 
     fn check_entry(&self, access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
         self.check_entry_with_key(access, id, || self.password().is_some())
+    }
+
+    /// Every file of a block that ArcForge has no decoder for.
+    fn unread_reason(&self, id: EntryId) -> Option<Cow<'_, str>> {
+        let (index, record) = self.entry(id).ok()?;
+        let block =
+            self.archive.stream_map.file_block_index[index].filter(|_| record.has_stream)?;
+        let error = self.blocks[block].decoder.as_ref().err()?;
+        Some(problem(error).into())
     }
 
     fn protected_folder_tail(&self, id: EntryId) -> Result<Option<EntryId>, ArchiveError> {
@@ -1146,6 +1156,14 @@ struct Entries<'a> {
     /// The session's password as 7z derives keys from it, for encrypted
     /// blocks.
     key: Option<Password>,
+    /// Encrypted data matched its checksum with the key. 7z keeps no check
+    /// value for a password, so before that, data that does not match says
+    /// that the password is wrong or that the data is damaged. After it, the
+    /// data is damaged.
+    key_fits: bool,
+    /// The last block with data that matched. The files of a block have one
+    /// password, and another block can have another.
+    fitting_block: Option<usize>,
     binding: Binding<'a>,
     input: SharedInput,
     cursor: Option<Cursor>,
@@ -1204,19 +1222,23 @@ impl Entries<'_> {
                 .ok_or_else(|| invalid("entry has no compression block"))?;
             let layout = &self.session.blocks[block];
             if self.damaged_block == Some(block) {
-                return Err(if layout.encrypted {
+                return Err(if self.in_doubt(layout) {
                     wrong_password(id)
                 } else {
                     unsupported(AFTER_DAMAGE)
                 });
             }
-            // 7z keeps no check value for a password: an encrypted block
-            // that does not decode, or does not match its CRC, was read
-            // with the wrong password, or is damaged.
             let (verified, block_checked) = self
                 .copy_from_block(id, index, entry, block, sink, progress)
                 .map_err(|error| match error {
-                    ArchiveError::InvalidArchive(_) if layout.encrypted => wrong_password(id),
+                    ArchiveError::InvalidArchive(_) if self.in_doubt(layout) => wrong_password(id),
+                    ArchiveError::InvalidArchive(reason)
+                        if layout.encrypted && self.fitting_block != Some(block) =>
+                    {
+                        ArchiveError::InvalidArchive(format!(
+                            "{reason}, or the file has a password of its own"
+                        ))
+                    }
                     error => error,
                 })?;
             if layout.encrypted && verified && record_password {
@@ -1235,6 +1257,12 @@ impl Entries<'_> {
             },
             block_checked,
         ))
+    }
+
+    /// Whether data of `layout` that does not match can come from a wrong
+    /// password.
+    fn in_doubt(&self, layout: &BlockLayout) -> bool {
+        layout.encrypted && !self.key_fits
     }
 
     /// Copy the entry at `index` of `block` to `sink`, decoding the entries
@@ -1281,7 +1309,7 @@ impl Entries<'_> {
             });
             self.totals.bytes_discarded = discarded.get();
             if !read? {
-                if layout.encrypted {
+                if self.in_doubt(layout) {
                     return Err(checksum_mismatch());
                 }
                 cursor.damaged = true;
@@ -1309,8 +1337,8 @@ impl Entries<'_> {
         cursor.next_entry = index + 1;
         if !matches {
             // The whole entry was decoded, so the decoder is where the next
-            // one starts. With a password, nothing after it can be right.
-            if !layout.encrypted && cursor.next_entry < layout.end_entry {
+            // one starts. With a wrong password, nothing after it is right.
+            if !self.in_doubt(layout) && cursor.next_entry < layout.end_entry {
                 cursor.damaged = true;
                 self.cursor = Some(cursor);
             }
@@ -1374,7 +1402,13 @@ impl Entries<'_> {
             cursor.block_crc.update(chunk);
             output(chunk, &mut self.totals.bytes_written)?;
         }
-        Ok(!entry.has_crc || crc.finalize() == entry.crc as u32)
+        let matches = !entry.has_crc || crc.finalize() == entry.crc as u32;
+        if matches && entry.has_crc && entry.size > 0 && self.session.blocks[cursor.block].encrypted
+        {
+            self.key_fits = true;
+            self.fitting_block = Some(cursor.block);
+        }
+        Ok(matches)
     }
 }
 

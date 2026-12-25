@@ -67,6 +67,7 @@ pub(super) use rewrite::{
     rewrite_revalidated_for_test as save_revalidated_with_hook,
 };
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::hash::BuildHasher as _;
@@ -83,6 +84,7 @@ use sha2::{Digest, Sha256};
 use zip::read::{ArchiveOffset, Config};
 use zip::unstable::read::ZipIterable;
 
+use super::extraction::damaged::unread;
 use super::source::{ReadMeter, ReadSource};
 use super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveContents, ArchiveEdits, ArchiveEntry,
@@ -682,6 +684,26 @@ impl ProviderRecord {
         Ok(())
     }
 
+    /// Whether the local header says the same about the data as the central
+    /// directory.
+    fn check_local_data(&self) -> Result<(), ArchiveError> {
+        self.check_local_declarations()?;
+        let central = &self.raw;
+        let header = &self.local.header;
+        let zip64 = zip64_extra(&self.local.extra)?;
+        let mut position = 0;
+        let size = zip64_value(u32_at(header, 22), zip64, &mut position)?;
+        let compressed_size = zip64_value(u32_at(header, 18), zip64, &mut position)?;
+        let descriptor = central.flags() & 8 != 0;
+        if (!descriptor || u32_at(header, 14) != 0) && u32_at(header, 14) != central.crc32()
+            || (!descriptor || size != 0) && size != central.size
+            || (!descriptor || compressed_size != 0) && compressed_size != central.compressed_size
+        {
+            return invalid("selected local CRC or sizes disagree with central metadata");
+        }
+        Ok(())
+    }
+
     fn representation(&self) -> representation::OriginalRepresentation<'_> {
         representation::OriginalRepresentation {
             local_name: &self.local.name,
@@ -1161,6 +1183,13 @@ impl ArchiveSession for SourceState {
             EntryAccess::Extract => stream::check_streamable(record, true)?,
         }
         self.check_password_given(record, id)
+    }
+
+    fn unread_reason(&self, id: EntryId) -> Option<Cow<'_, str>> {
+        check_readable(self.record(id).ok()?)
+            .err()
+            .as_ref()
+            .and_then(unread)
     }
 
     fn unlock(
@@ -2273,11 +2302,25 @@ fn validate_local<'a>(
     directory_offset: u64,
     choice: Option<FilenameChoice>,
 ) -> Result<&'a LocalRecord, ArchiveError> {
+    validate_local_place(reader, record, directory_offset, choice)?;
+    record.check_local_data()?;
+    Ok(&record.local)
+}
+
+/// The checks of a local header that are about the whole archive: it is the
+/// one that was read when the archive was opened, its data lies before the
+/// central directory, and its name does not disagree with the directory's.
+/// What it says about the data concerns only this entry:
+/// [`ProviderRecord::check_local_data`].
+fn validate_local_place(
+    reader: &mut BudgetReader,
+    record: &ProviderRecord,
+    directory_offset: u64,
+    choice: Option<FilenameChoice>,
+) -> Result<(), ArchiveError> {
     verify_local_evidence(reader, record)?;
     let central = &record.raw;
     let local = &record.local;
-    let header = &local.header;
-    record.check_local_declarations()?;
     checked_end(
         central.local_offset,
         local.metadata_len(),
@@ -2290,17 +2333,6 @@ fn validate_local<'a>(
         directory_offset,
         "selected compressed data",
     )?;
-    let zip64 = zip64_extra(&local.extra)?;
-    let mut position = 0;
-    let size = zip64_value(u32_at(header, 22), zip64, &mut position)?;
-    let compressed_size = zip64_value(u32_at(header, 18), zip64, &mut position)?;
-    let descriptor = central.flags() & 8 != 0;
-    if (!descriptor || u32_at(header, 14) != 0) && u32_at(header, 14) != central.crc32()
-        || (!descriptor || size != 0) && size != central.size
-        || (!descriptor || compressed_size != 0) && compressed_size != central.compressed_size
-    {
-        return invalid("selected local CRC or sizes disagree with central metadata");
-    }
     if let Some(choice) = choice {
         let name = resolve_record_name(record, choice);
         if name.state == NameState::Conflict {
@@ -2314,7 +2346,7 @@ fn validate_local<'a>(
     } else if local.name != central.name {
         return invalid("local and central filename bytes disagree without an explicit choice");
     }
-    Ok(local)
+    Ok(())
 }
 
 struct Descriptor {

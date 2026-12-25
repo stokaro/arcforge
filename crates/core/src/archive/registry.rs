@@ -1,5 +1,6 @@
 //! Provider selection and operation dispatch shared by the frontend entry points.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::fmt::{self, Write as _};
 use std::fs::{self, File};
@@ -1098,10 +1099,18 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         None
     }
 
+    /// What reading the entries found besides them that the user should know,
+    /// as sentences: data behind a compressed stream, which nothing sees
+    /// before the stream is decoded. Asked once the reading is done.
+    fn found_while_reading(&self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// Why `entry` cannot be read, as a clause, such as the numbered file
-    /// that a VPK lacks. The report of an extraction gives it with the
-    /// first of the entries that it left out for this.
-    fn unread_reason(&self, _entry: EntryId) -> Option<&str> {
+    /// that a VPK lacks, or a method that ArcForge does not read. An
+    /// extraction leaves the entry out, and its report gives the reason with
+    /// the first of the entries that have it.
+    fn unread_reason(&self, _entry: EntryId) -> Option<Cow<'_, str>> {
         None
     }
 

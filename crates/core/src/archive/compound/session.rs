@@ -1,10 +1,12 @@
 //! Byte-preserving export, preview and hashing share the same chain walk.
 use super::super::derived::Output;
+use std::borrow::Cow;
 use std::fs::File;
 use std::io::Write;
 use std::ops::Range;
 use std::time::Instant;
 
+use super::super::extraction::damaged::unread;
 use super::super::registry::{ArchiveSession, EntryAccess};
 use super::super::source::ReadSource;
 use super::super::{
@@ -190,6 +192,10 @@ impl ArchiveSession for CompoundSession {
     }
     fn check_entry(&self, _access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
         self.body(id).map(|_| ())
+    }
+
+    fn unread_reason(&self, id: EntryId) -> Option<Cow<'_, str>> {
+        self.body(id).err().as_ref().and_then(unread)
     }
 
     fn preview_within(&self, id: EntryId, limits: &ArchiveLimits) -> bool {

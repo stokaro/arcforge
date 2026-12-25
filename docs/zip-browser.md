@@ -3034,7 +3034,14 @@ One damaged file does not stop an extraction
 or size is wrong, or whose data does not decode, is left out, and the others are
 extracted. Its unfinished copy is removed, and a file that it was to replace
 stays as it was. A hard link to a damaged file is left out too. A folder whose
-own record is damaged is created.
+own record is damaged is created. This also holds for a file that is split between
+the volumes of a RAR set.
+
+A ZIP file has a header in front of each entry that repeats what the directory
+says of it. When the two disagree about the method, the time, the CRC-32, the sizes
+or the encryption, the entry is damaged and left out. When they disagree about the
+name, or when the data of two entries overlap, nothing is extracted, because it
+is not known which file belongs where.
 
 In a solid RAR or ACE archive and in a solid 7z block, the files after a damaged
 one are decoded with what is there, and the checksum of each says whether it is
@@ -3045,8 +3052,10 @@ So is a file in a damaged 7z block that has no checksum of its own. When everyth
 a compressed TAR, a warning says that the archive could not be read to the end.
 
 A file in a method that ArcForge does not read is left out in the same way, with
-the reason `not_read`. ArcForge knows most of them from the list. In an MPQ
-archive the method is in the data, so the extraction finds it on its way.
+the reason `not_read` ([#1070](https://github.com/stokaro/arcforge/issues/1070)).
+ArcForge knows most of them from the list, and `afc extract --dry-run` names them
+too. In an MPQ archive the method is in the data, so the extraction finds it on
+its way.
 
 The report is `completed`, and each damaged entry is in `skipped` with the reason
 `damaged`. The warnings give the reasons, each once with the first file that has
@@ -3067,8 +3076,12 @@ A TAR without the two empty blocks at its end is complete, as `tar` reads it.
 A wrong or missing password, a missing volume, an error of the disk, a full
 disk, a limit and Cancel still stop the extraction. 7z, RAR 4 and ZipCrypto
 cannot tell a wrong password from damage, so an encrypted file that fails there
-stops the extraction with the password error. With ZipCrypto this ends when the
-password has opened another file.
+stops the extraction with the password error. With ZipCrypto and 7z this ends when
+the password has opened another file. The blocks of a 7z archive can have
+different passwords, so for damage in another block the message says that too. An
+AES file in a ZIP has a value that checks the password. When that value is wrong,
+the file can have a password of its own, so the extraction stops even if other
+files could be read.
 
 An extraction of one file for another purpose, such as opening it in its default
 application or copying it to another archive, fails when that file is damaged.

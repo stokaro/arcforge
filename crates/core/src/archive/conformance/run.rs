@@ -1441,7 +1441,9 @@ fn negative_problems(
                         let digest = sha256(&preview.bytes);
                         let listed = fixture.entries.iter().find(|item| item.path == path);
                         match listed {
-                            Some(item) if item.sha256.as_ref() == Some(&digest) => {}
+                            Some(item)
+                                if (item.sha256.as_ref() == Some(&digest))
+                                    != expect.changed.contains(&path) => {}
                             Some(_) => problems.push(format!("{path} previewed other bytes")),
                             None => problems.push(format!("{path} is not in the fixture")),
                         }

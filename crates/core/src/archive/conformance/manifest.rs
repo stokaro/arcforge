@@ -265,6 +265,10 @@ pub(super) struct Expect {
     /// `test` that names none expects damage after the last entry.
     #[serde(default)]
     pub fails: Vec<String>,
+    /// For `read_stream`: files that have the changed bytes in them, so
+    /// they have to read, but not as the fixture's bytes.
+    #[serde(default)]
+    pub changed: Vec<String>,
     /// For a `contained` extraction: every file it writes, and the fixture's
     /// file whose bytes it has.
     #[serde(default)]

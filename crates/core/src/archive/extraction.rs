@@ -1548,13 +1548,20 @@ fn build_plan(
         // passes the path policy like any other, except for the trailing
         // dot of `._.`, the name for a folder's own metadata, which is
         // never written. Keep writes a member whatever its bytes hold, so
-        // a member it has not read is kept by its name.
+        // a member it has not read is kept by its name. A damaged member that
+        // is to be left out is left out by its name too: it is no loss.
         if let Some(of) = snapshot.apple_double(id).or_else(|| {
-            (layout.apple_double == AppleDoubleChoice::Keep)
-                .then(|| snapshot.apple_double_member(id))
-                .flatten()
-                .filter(|member| {
-                    member.content == AppleDoubleContent::NotRead && !folder_metadata(&member.path)
+            snapshot
+                .apple_double_member(id)
+                .filter(|member| match layout.apple_double {
+                    AppleDoubleChoice::Keep => {
+                        member.content == AppleDoubleContent::NotRead
+                            && !folder_metadata(&member.path)
+                    }
+                    AppleDoubleChoice::Skip => {
+                        matches!(member.content, AppleDoubleContent::Unreadable { .. })
+                    }
+                    _ => false,
                 })
                 .and_then(|member| member.named_association())
         }) {
@@ -1576,6 +1583,14 @@ fn build_plan(
         }
         match snapshot.check_entry(EntryAccess::Extract, id) {
             Err(ArchiveError::PasswordRequired { .. }) if layout.defer_password => {}
+            Err(_) if snapshot.session.unread_reason(id).is_some() => {
+                plan.skipped.push(SkippedOutput {
+                    entry_id: Some(id),
+                    path: entry.name.display.clone(),
+                    reason: SkipReason::NotRead,
+                });
+                continue;
+            }
             result => result?,
         }
         let mut path = output_path(entry, limits, layout.rules, change_names)?;
@@ -3291,7 +3306,7 @@ fn unread_notes(snapshot: &ArchiveSnapshot, plan: &ExtractionPlan) -> Vec<String
             continue;
         };
         if let Some(reason) = snapshot.session.unread_reason(id) {
-            reasons.add(reason, &output.path);
+            reasons.add(&reason, &output.path);
         }
     }
     reasons.notes(

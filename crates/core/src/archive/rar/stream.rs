@@ -25,7 +25,7 @@
 use std::collections::BTreeSet;
 use std::io::{self, Write};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -65,6 +65,7 @@ struct ChannelWriter {
     index: usize,
     buffer: Vec<u8>,
     sender: SyncSender<Message>,
+    turns: Arc<Turns>,
 }
 
 impl ChannelWriter {
@@ -90,14 +91,101 @@ impl Write for ChannelWriter {
             let chunk = std::mem::take(&mut self.buffer);
             self.send(Message::Data(self.index, chunk))?;
         }
+        self.turns.done(self.index);
         self.send(Message::Done(self.index))
     }
+}
+
+/// Which members rars was given a writer for, and which of them passed their
+/// checksum: what tells the member of an error from another one with the
+/// same name.
+struct Turns {
+    members: Vec<AtomicU8>,
+    /// One after the last member with a writer.
+    opened: AtomicUsize,
+    /// One after the last member that failed.
+    failed: AtomicUsize,
+}
+
+impl Turns {
+    const OPENED: u8 = 1;
+    const DONE: u8 = 2;
+
+    fn new(members: usize) -> Self {
+        Self {
+            members: std::iter::repeat_with(AtomicU8::default)
+                .take(members)
+                .collect(),
+            opened: AtomicUsize::new(0),
+            failed: AtomicUsize::new(0),
+        }
+    }
+
+    fn set(&self, index: usize, state: u8) {
+        if let Some(member) = self.members.get(index) {
+            member.store(state, Ordering::Relaxed);
+        }
+    }
+
+    fn open(&self, index: usize) {
+        self.set(index, Self::OPENED);
+        self.opened.fetch_max(index + 1, Ordering::Relaxed);
+    }
+
+    fn done(&self, index: usize) {
+        self.set(index, Self::DONE);
+    }
+
+    /// The index in `members`, the listing, of `member`, which failed. rars
+    /// raises these errors in archive order, but possibly after it has
+    /// selected later members, so the search starts after the last failure
+    /// and prefers a member that has a writer and no result yet.
+    fn fail(&self, members: &[rars::ArchiveMember], member: &rars::ArchiveMember) -> usize {
+        let from = self.failed.load(Ordering::Relaxed);
+        let opened = self.opened.load(Ordering::Relaxed);
+        let mut found = None;
+        for (index, listed) in members.iter().enumerate().skip(from) {
+            if found.is_some() && index >= opened {
+                break;
+            }
+            if !is_listed_as(member, listed) {
+                continue;
+            }
+            let state = self
+                .members
+                .get(index)
+                .map_or(0, |state| state.load(Ordering::Relaxed));
+            match state {
+                Self::OPENED => {
+                    found = Some(index);
+                    break;
+                }
+                Self::DONE => {}
+                _ => found = found.or(Some(index)),
+            }
+        }
+        let index = found.unwrap_or(from);
+        self.failed.store(index + 1, Ordering::Relaxed);
+        index
+    }
+}
+
+/// Whether `listed` is the listing's entry for `member` of an error. The
+/// error of a member that is split between volumes has its first part, which
+/// does not know the sizes and the checksums of the whole.
+fn is_listed_as(member: &rars::ArchiveMember, listed: &rars::ArchiveMember) -> bool {
+    listed == member
+        || (member.meta.is_split_after
+            && listed.meta.name == member.meta.name
+            && listed.meta.is_directory == member.meta.is_directory)
 }
 
 /// Where rars writes a member of a solid archive that it decodes only for
 /// the history of the members after it: the bytes are counted as they are
 /// decoded, so a wait for a later entry shows them advancing, and dropped.
 struct Discarded {
+    index: usize,
+    turns: Arc<Turns>,
     decoded: Arc<AtomicU64>,
     /// A test's stall, which the first write waits in.
     #[cfg(test)]
@@ -116,6 +204,7 @@ impl Write for Discarded {
     }
 
     fn flush(&mut self) -> io::Result<()> {
+        self.turns.done(self.index);
         Ok(())
     }
 }
@@ -171,18 +260,9 @@ impl Producer {
             .name("rar-extract".into())
             .spawn(move || {
                 let errors = sender.clone();
-                // rars raises member errors in archive order, but possibly
-                // after it has selected later members, so the failed member
-                // is found in the listing from just after the last failure.
-                let failed_after = AtomicUsize::new(0);
+                let turns = Arc::new(Turns::new(members.len()));
                 let on_error = |member: &rars::ArchiveMember, error: &rars::Error| {
-                    let from = failed_after.load(Ordering::Relaxed);
-                    let at = members
-                        .iter()
-                        .skip(from)
-                        .position(|listed| listed == member)
-                        .map_or(from, |offset| from + offset);
-                    failed_after.store(at + 1, Ordering::Relaxed);
+                    let at = turns.fail(&members, member);
                     let failure = map_error(error, Some(at as EntryId));
                     if errors.send(Message::Failed(at, failure)).is_err() {
                         return Ok(ExtractionErrorAction::Abort);
@@ -221,10 +301,14 @@ impl Producer {
                         }));
                     }
                     let current = std::cell::Cell::new(0usize);
-                    let writer = |index: usize| ChannelWriter {
-                        index,
-                        buffer: Vec::new(),
-                        sender: sender.clone(),
+                    let writer = |index: usize| {
+                        turns.open(index);
+                        ChannelWriter {
+                            index,
+                            buffer: Vec::new(),
+                            sender: sender.clone(),
+                            turns: Arc::clone(&turns),
+                        }
                     };
                     let result = volumes::walk_set(
                         &volume_set,
@@ -236,7 +320,10 @@ impl Producer {
                             if wanted.contains(&index) {
                                 return Ok(Box::new(writer(index)));
                             }
+                            turns.open(index);
                             Ok(Box::new(Discarded {
+                                index,
+                                turns: Arc::clone(&turns),
                                 decoded: Arc::clone(&discarded),
                                 #[cfg(test)]
                                 stall: first_stall.take(),
@@ -271,16 +358,21 @@ impl Producer {
                         ));
                     }
                     if set.contains(&index) && has_data(member) {
+                        turns.open(index);
                         Ok(ExtractionDecision::Extract(Box::new(ChannelWriter {
                             index,
                             buffer: Vec::new(),
                             sender: sender.clone(),
+                            turns: Arc::clone(&turns),
                         })))
                     } else if solid && has_data(member) {
                         // rars decodes it for the history of the members
                         // after it, as it would to skip it, into a writer
                         // that counts its bytes.
+                        turns.open(index);
                         Ok(ExtractionDecision::Extract(Box::new(Discarded {
+                            index,
+                            turns: Arc::clone(&turns),
                             decoded: Arc::clone(&discarded),
                             #[cfg(test)]
                             stall: first_stall.take(),
