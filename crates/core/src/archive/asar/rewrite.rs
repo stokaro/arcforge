@@ -624,9 +624,6 @@ fn save_planned(
     } else {
         staging.publish(&identity)?;
     }
-    warnings.extend(plan.target.sync_parent().err().map(|error| {
-        format!("the new archive is published, but flushing its folder entry failed: {error}")
-    }));
     if let Some(&first) = checked.damaged.first() {
         let name = opened.format.list.entries()[first].name();
         warnings.push(match checked.damaged.len() - 1 {
@@ -652,31 +649,19 @@ fn save_planned(
             opened.format.folder
         ));
     }
-    let rebound = open_for_reading(&plan.target.path, false)
-        .map_err(ArchiveError::from)
-        .and_then(|file| {
-            if Handle::from_file(file.try_clone()?)? != identity || file.metadata()?.len() != length
-            {
-                return Err(ArchiveError::DestinationChanged);
-            }
-            let host = Arc::new(HostFile::from_open(
-                plan.target.path.clone(),
-                file,
-                None,
-                false,
-            )?);
-            read::rebind(&mut opened, Arc::clone(&host))?;
-            Ok(host)
-        });
-    // Stamp the file only once no handle opened through the stage's name is
-    // open and that name is gone, as a WIM save does.
-    drop(identity);
-    drop(staging);
-    if let Err(error) = rebound.and_then(|host| host.refresh_published_stamp()) {
-        warnings.push(format!(
-            "the new archive is published, but could not be reopened: {error}"
-        ));
-    }
+    let mut published = None;
+    warnings.extend(staging.finish(identity, &mut |file| {
+        let host = Arc::new(HostFile::from_open(
+            plan.target.path.clone(),
+            file,
+            None,
+            false,
+        )?);
+        read::rebind(&mut opened, Arc::clone(&host))?;
+        published = Some(host);
+        Ok(())
+    }));
+    warnings.extend(published.and_then(|host| host.stamp_published()));
     #[cfg(test)]
     crate::archive::provider::pause_after_publication_stamp();
     Ok(WrittenArchive {

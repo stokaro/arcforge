@@ -45,7 +45,7 @@ use super::super::metadata_policy::{
     MetadataRuleGroup, MetadataScope,
 };
 use super::super::provider::{InputFolders, SourceStamp, StagingZip, check_zip_destination};
-use super::super::registry::{ArchiveProvider, ProviderSource, snapshot_id};
+use super::super::registry::{ArchiveProvider, ProviderSource, hold_published, snapshot_id};
 use super::super::source::ReadMeter;
 use super::super::stream::{
     CompressWriter, KeptHeader, StreamFormat, StreamWriteOptions, check_write_options,
@@ -753,6 +753,7 @@ pub(in crate::archive) fn create_guarded(
             progress,
             guard,
             open_created,
+            |snapshot, file| hold_published(&mut snapshot.session, file),
         )?;
         Ok(CreatedArchive {
             report,
@@ -796,6 +797,7 @@ pub fn create_tar_report(
             progress,
             &mut CreationGuard::default(),
             |_, _| Ok(()),
+            |(), _| Ok(()),
         )?;
         Ok((report, notes.warnings()))
     })
@@ -953,6 +955,7 @@ fn write_tar<T>(
     progress: &mut dyn FnMut(CreateProgress),
     guard: &mut CreationGuard<'_>,
     finish: impl FnOnce(ProviderSource, &CancellationToken) -> Result<T, ArchiveError>,
+    hold: fn(&mut T, std::fs::File) -> Result<(), ArchiveError>,
 ) -> Result<(CreateReport, T), ArchiveError> {
     let WritePlan {
         entries,
@@ -1097,7 +1100,7 @@ fn write_tar<T>(
     // Open the verified stage under its new name before publishing, so
     // nothing after publication can fail or be cancelled.
     staged.rewind()?;
-    let result = finish(
+    let mut result = finish(
         ProviderSource {
             meter: budget.meter().clone(),
             ..ProviderSource::new(target.path.clone(), staged)
@@ -1113,8 +1116,7 @@ fn write_tar<T>(
     cancel.check()?;
     budget.check()?;
     staging.publish(&identity)?;
-    let post_commit_warnings = staging.publication_warnings();
-    drop(staging);
+    let post_commit_warnings = staging.finish(identity, &mut |file| hold(&mut result, file));
     Ok((
         CreateReport {
             destination: target.path.to_string_lossy().into_owned(),

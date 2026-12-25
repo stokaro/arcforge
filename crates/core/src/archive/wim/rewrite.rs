@@ -867,31 +867,12 @@ fn save_planned(
     } else {
         staging.publish(&identity)?;
     }
-    warnings.extend(plan.target.sync_parent().err().map(|error| {
-        format!("the new WIM is published, but flushing its folder entry failed: {error}")
+    let mut published = None;
+    warnings.extend(staging.finish(identity, &mut |file| {
+        published = Some(opened.rebind(&plan.target.path, file, budget)?);
+        Ok(())
     }));
-    let rebound = open_for_reading(&plan.target.path, false)
-        .map_err(ArchiveError::from)
-        .and_then(|file| {
-            if Handle::from_file(file.try_clone()?)? != identity
-                || file.metadata()?.len() != bytes_written
-            {
-                return Err(ArchiveError::DestinationChanged);
-            }
-            opened.rebind(&plan.target.path, file, budget)
-        });
-    // Stamp the file only once no handle opened through the stage's name is
-    // open and that name is gone. Windows removes a name, which moves the
-    // file's change time, only when the last handle opened through it
-    // closes, so a stamp taken while `identity` was open found the file
-    // changed once the save returned.
-    drop(identity);
-    drop(staging);
-    if let Err(error) = rebound.and_then(|host| host.refresh_published_stamp()) {
-        warnings.push(format!(
-            "the new WIM is published, but could not be reopened: {error}"
-        ));
-    }
+    warnings.extend(published.and_then(|host| host.stamp_published()));
     #[cfg(test)]
     super::super::provider::pause_after_publication_stamp();
     Ok(WrittenArchive {

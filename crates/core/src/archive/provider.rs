@@ -53,6 +53,8 @@ thread_local! {
     pub(super) static DEFLATE_HITS: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
 }
 
+#[cfg(all(test, target_os = "linux"))]
+pub(super) use rewrite::WHILE_CLOSED;
 #[cfg(test)]
 pub(super) use rewrite::rewrite_edits_for_test as save_edits_with_publish_hook;
 #[cfg(test)]

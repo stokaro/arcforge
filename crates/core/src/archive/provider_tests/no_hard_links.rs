@@ -467,6 +467,9 @@ fn fat_volume_publication() {
     ));
     fs::create_dir(&folder).unwrap();
     every_publication(&folder, "FAT");
+    let second = folder.join("every writer");
+    fs::create_dir(&second).unwrap();
+    super::private_folders::every_writer(&second, "volume");
     remove_tree(&folder);
 }
 

@@ -527,6 +527,12 @@ struct AheadHeaders {
 }
 
 impl ArchiveSession for TarSession {
+    fn hold_file(&mut self, file: File) -> Result<(), ArchiveError> {
+        self.identity = Handle::from_file(file.try_clone()?)?;
+        self.file = Mutex::new(file);
+        Ok(())
+    }
+
     /// A save writes the whole TAR again, and a compressed one compresses
     /// all of it again.
     fn direct_mode_blocker(&self) -> Option<String> {

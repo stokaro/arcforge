@@ -879,10 +879,7 @@ fn save_planned(
     } else {
         staging.publish(&identity)?;
     }
-    warnings.extend(plan.target.sync_parent().err().map(|error| {
-        format!("the new archive is published, but flushing its folder entry failed: {error}")
-    }));
-    drop(staging);
+    warnings.extend(staging.finish(identity, &mut |file| opened.hold_file(file)));
     opened.limits = ArchiveLimits::user_started();
     let metadata_revision = format!("{:x}", opened.metadata.revision);
     let copied = written

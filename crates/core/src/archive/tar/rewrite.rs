@@ -47,7 +47,7 @@ use super::super::provider::{
     ExistingTarget, FileReview, ReviewBinding, RewriteFileStamp, SourceStamp, StagingZip,
     carry_file_metadata, review_id, verify_reviewed_stage,
 };
-use super::super::registry::{ArchiveProvider, ProviderSource, WrittenArchive};
+use super::super::registry::{ArchiveProvider, ProviderSource, WrittenArchive, hold_published};
 use super::super::source::ListedFolder;
 use super::super::write_budget::{WriteBudget, bounds_entries, check_entries};
 use super::super::{
@@ -668,7 +668,7 @@ fn save_planned(
         }
     }
     staged.rewind()?;
-    let opened = TarProvider
+    let mut opened = TarProvider
         .open(
             ProviderSource {
                 meter: budget.meter().clone(),
@@ -737,10 +737,9 @@ fn save_planned(
     } else {
         staging.publish(&identity)?;
     }
-    warnings.extend(target.sync_parent().err().map(|error| {
-        format!("the new archive is published, but flushing its folder entry failed: {error}")
+    warnings.extend(staging.finish(identity, &mut |file| {
+        hold_published(&mut opened.session, file)
     }));
-    drop(staging);
     let renamed = retained.iter().filter(|item| item.renamed).count();
     Ok(WrittenArchive {
         report: EditReport {

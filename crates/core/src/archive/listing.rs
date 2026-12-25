@@ -17,7 +17,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use super::destination::{DestinationParent, directory_identity};
-use super::folder::{StageHome, remove_staged};
+use super::folder::{StageHome, remove_stage, remove_staged};
 use super::provider::{names, place_new};
 use super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveSnapshot,
@@ -868,7 +868,7 @@ impl Drop for ListingLocation {
         #[cfg(unix)]
         let mut active = active_listing_stages();
         if self.verified {
-            let _ = self.home.folder(&self.target).0.remove_dir(&self.leaf);
+            remove_stage(self.home.folder(&self.target).0, &self.leaf);
         }
         #[cfg(unix)]
         active.retain(|stage| !Arc::ptr_eq(&stage.identity, &self.active_identity));

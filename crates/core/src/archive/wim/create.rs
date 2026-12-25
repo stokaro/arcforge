@@ -13,7 +13,6 @@ use super::super::provider::{
     SourceStamp, StagingZip, check_zip_destination, copy_verified, verify_directory,
 };
 use super::super::registry::{ArchiveProvider, snapshot_id};
-use super::super::source::{FileKey, open_for_reading};
 use super::super::write_budget::{WriteBudget, check_entries};
 use super::super::{
     ArchiveCapabilities, ArchiveError, ArchiveSnapshot, CancellationToken, CreatePhase,
@@ -356,8 +355,11 @@ fn write_image(
     crate::durable::sync_all(&file)?;
     let length = file.metadata()?.len();
     let identity = Handle::from_file(file)?;
+    // No handle that wrote the stage stays open: see reopen_written.
     #[cfg(windows)]
     let identity = stage.seal_for_review(identity)?;
+    #[cfg(not(windows))]
+    let identity = stage.reopen_written(identity)?;
     let staged = stage.open_file()?;
     if Handle::from_file(staged.try_clone()?)? != identity {
         return Err(ArchiveError::DestinationChanged);
@@ -409,32 +411,15 @@ fn write_image(
     cancel.check()?;
     budget.check()?;
     stage.verify_file(&identity, &stamp)?;
-    let published = stage.publish(&identity)?;
-    let mut warnings = Vec::new();
-    let rebound = (|| -> Result<_, ArchiveError> {
-        target.verify_parent()?;
-        let file = open_for_reading(&target.path, false)?;
-        if FileKey::of(&file)? != published.key
-            || file.metadata()?.len() != length
-            || SourceStamp::of(&file)?.modified() != stamp.modified()
-        {
-            return Err(ArchiveError::DestinationChanged);
-        }
-        session.rebind(&target.path, file, budget)
-    })();
-    drop(published);
-    drop(identity);
-    drop(stage);
-    if let Err(error) = rebound.and_then(|host| host.refresh_published_stamp()) {
-        warnings.push(format!(
-            "The new image was published, but could not be reopened: {error}"
-        ));
-    }
+    stage.publish(&identity)?;
+    let mut published = None;
+    let mut warnings = stage.finish(identity, &mut |file| {
+        published = Some(session.rebind(&target.path, file, budget)?);
+        Ok(())
+    });
+    warnings.extend(published.and_then(|host| host.stamp_published()));
     #[cfg(test)]
     super::super::provider::pause_after_publication_stamp();
-    warnings.extend(target.sync_parent().err().map(|error| {
-        format!("The new image was published, but flushing its folder entry failed: {error}")
-    }));
     let descriptor = WimProvider.descriptor();
     let capabilities = ArchiveCapabilities::new(&descriptor, descriptor.variants[0].clone());
     let snapshot = ArchiveSnapshot::from_parts(

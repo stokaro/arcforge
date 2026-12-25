@@ -39,7 +39,7 @@ use crate::{BuildVariant, EditionFeature};
 mod entries;
 mod header;
 mod index;
-pub(in crate::archive) use index::{SPACE_CHECK, spill_file};
+pub(in crate::archive) use index::{SPACE_CHECK, nameless_file, spill_file};
 pub(in crate::archive) mod input;
 mod parse;
 pub(in crate::archive) mod part;

@@ -50,9 +50,8 @@ pub(in crate::archive) enum Placement {
     OverPlaceholder,
 }
 
-/// A file given its name: how, its identity under that name, and what
-/// keeps that identity from passing to another file while the
-/// publication can still be undone.
+/// A file given its name: how, and what keeps its identity from passing to
+/// another file while the publication can still be undone.
 #[derive(Debug)]
 pub(in crate::archive) struct Published {
     #[cfg_attr(
@@ -60,7 +59,6 @@ pub(in crate::archive) struct Published {
         expect(dead_code, reason = "tests check how each file was published")
     )]
     pub(in crate::archive) placement: Placement,
-    pub(in crate::archive) key: FileKey,
     pin: Pin,
 }
 
@@ -116,7 +114,6 @@ impl StagingZip<'_> {
                 }
                 return Ok(Published {
                     placement: Placement::Linked,
-                    key: staged,
                     pin: Pin::Staged(name.to_owned()),
                 });
             }
@@ -135,8 +132,6 @@ impl StagingZip<'_> {
                     self.carry(&mark, leaf, &source)?;
                     return Ok(Published {
                         placement: Placement::Renamed,
-                        // Windows gives a renamed FAT file a new file ID.
-                        key: FileKey::of(&source)?,
                         pin: Pin::Open(source),
                     });
                 }
@@ -148,15 +143,13 @@ impl StagingZip<'_> {
             Err(RenameError::Archive(error)) => return Err(error),
             Err(RenameError::Io(_)) => {}
         }
-        let key =
-            rename_over_placeholder(&self.directory, name, &source, self.cleanup.target, leaf)?;
+        rename_over_placeholder(&self.directory, name, &source, self.cleanup.target, leaf)?;
         self.forget(name);
         #[cfg(test)]
         crash::point(crash::Step::Placed)?;
         self.carry(&mark, leaf, &source)?;
         Ok(Published {
             placement: Placement::OverPlaceholder,
-            key,
             pin: Pin::Open(source),
         })
     }
@@ -248,7 +241,6 @@ impl StagingZip<'_> {
         error: &io::Error,
     ) -> Result<Published, ArchiveError> {
         if self.names(leaf, &source) {
-            let key = FileKey::of(&source)?;
             let pin = if placement == Placement::Renamed {
                 self.forget(name);
                 Pin::Open(source)
@@ -256,11 +248,7 @@ impl StagingZip<'_> {
                 self.linked_as(name, leaf);
                 Pin::Staged(name.to_owned())
             };
-            return Ok(Published {
-                placement,
-                key,
-                pin,
-            });
+            return Ok(Published { placement, pin });
         }
         if error.kind() == io::ErrorKind::AlreadyExists {
             return Err(self.exists(leaf));
@@ -320,7 +308,7 @@ pub(in crate::archive) fn move_new(
     match rename_exclusive(stage, name, target, leaf, FileKey::of(source)?) {
         Ok(()) => Ok(()),
         Err(RenameError::Io(error)) if exclusive_rename_unsupported(&error) => {
-            rename_over_placeholder(stage, name, source, target, leaf).map(|_| ())
+            rename_over_placeholder(stage, name, source, target, leaf)
         }
         Err(RenameError::Io(error)) => unconfirmed_new(source, target, &error),
         Err(RenameError::Archive(error)) => Err(error),
@@ -418,16 +406,14 @@ fn rename_exclusive(
 /// nor rename without replacing: rename it over an empty placeholder
 /// created exclusively under the name, once the name is checked to still
 /// be that placeholder. A placeholder the rename did not replace is
-/// removed while the name still names it. Returns the file's identity
-/// under the name, taken after the rename, since FAT on macOS numbers an
-/// empty file anew when it is renamed.
+/// removed while the name still names it.
 fn rename_over_placeholder(
     stage: &Dir,
     name: &Path,
     source: &File,
     target: &DestinationParent,
     leaf: &Path,
-) -> Result<FileKey, ArchiveError> {
+) -> Result<(), ArchiveError> {
     let mut options = OpenOptions::new();
     options
         .read(true)
@@ -481,7 +467,7 @@ fn rename_over_placeholder(
     if !names(&target.parent, leaf, source) {
         return Err(ArchiveError::DestinationChanged);
     }
-    FileKey::of(source)
+    Ok(())
 }
 
 /// Whether `leaf` in `folder` names the open file `held`. An open file

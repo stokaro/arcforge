@@ -100,6 +100,20 @@ pub struct WrittenArchive {
     pub session: Arc<dyn ArchiveSession>,
 }
 
+/// [`ArchiveSession::hold_file`] for the session of a document that the
+/// writer has not given to anyone yet.
+pub(super) fn hold_published(
+    session: &mut Arc<dyn ArchiveSession>,
+    file: fs::File,
+) -> Result<(), ArchiveError> {
+    match Arc::get_mut(session) {
+        Some(session) => session.hold_file(file),
+        None => Err(ArchiveError::Unsupported(
+            "the new document is in use already".into(),
+        )),
+    }
+}
+
 /// How much a signature counts when the source has more than one. Only the
 /// matches of the highest rank stay.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -588,6 +602,16 @@ impl EntryAccess {
 /// A provider's source state pinned for this document's lifetime. Checks called
 /// by the UI use retained metadata. Reads and writes run in the archive worker.
 pub trait ArchiveSession: fmt::Debug + Send + Sync {
+    /// Keep `file` in place of the handle the session has, which is closed.
+    /// A writer calls this at the end of a save, with the file it published
+    /// opened under its new name. While the private folder of the save is
+    /// removed, `file` can be an empty one, and nothing reads the session.
+    fn hold_file(&mut self, _file: fs::File) -> Result<(), ArchiveError> {
+        Err(ArchiveError::Unsupported(
+            "this document cannot take another handle to its file".into(),
+        ))
+    }
+
     /// Whether `file` is the same open filesystem object the provider kept.
     /// Only a retained file handle can establish this identity.
     fn matches_host_file(&self, _file: &super::source::HostFile) -> bool {

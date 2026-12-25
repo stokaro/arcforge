@@ -66,6 +66,7 @@ mod object_views;
 mod open_stages;
 mod portable_cleanup;
 mod positioned;
+mod private_folders;
 mod recovery;
 mod replacement;
 mod rewrite_metadata;

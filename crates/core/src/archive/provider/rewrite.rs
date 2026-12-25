@@ -48,9 +48,12 @@ use super::{
     verify_source,
 };
 
+mod finish;
 mod metadata;
 mod protection;
 
+#[cfg(all(test, target_os = "linux"))]
+pub(in crate::archive) use finish::WHILE_CLOSED;
 pub(in crate::archive) use metadata::{FileReview, ReviewBinding, review_id};
 use protection::{Protection, SourceRecord, WrittenEntry, recoded_central};
 
@@ -1127,6 +1130,8 @@ fn rewrite_from_reader(
     } else {
         identity
     };
+    #[cfg(not(windows))]
+    let identity = staging.reopen_written(identity)?;
 
     staging.verify()?;
     // From here on the reads are of the staged output, so a change detected
@@ -2405,7 +2410,16 @@ impl<'a> StagingZip<'a> {
 
     pub(in crate::archive) fn open_file(&self) -> Result<std::fs::File, ArchiveError> {
         self.verify()?;
-        Ok(open_regular_nofollow(&self.directory, STAGED_FILE)?)
+        Ok(self.open_written(Path::new(STAGED_FILE))?)
+    }
+
+    /// Open a staged file to read it, with the times that its volume gave it
+    /// when the handle that wrote it was closed.
+    fn open_written(&self, name: &Path) -> io::Result<std::fs::File> {
+        let file = open_regular_nofollow(&self.directory, name)?;
+        #[cfg(target_os = "linux")]
+        super::super::network_times::refresh(&file);
+        Ok(file)
     }
 
     pub(in crate::archive) fn mark_export_file(
@@ -2444,7 +2458,7 @@ impl<'a> StagingZip<'a> {
     ) -> Result<std::fs::File, ArchiveError> {
         plain_staged_name(name)?;
         self.verify()?;
-        Ok(open_regular_nofollow(&self.directory, name)?)
+        Ok(self.open_written(name)?)
     }
 
     /// Open a staged file to flush it: Windows flushes a file only through
@@ -2612,7 +2626,9 @@ impl<'a> StagingZip<'a> {
     /// duplicate the handle that wrote the file. Windows updates a file's
     /// last write and change times when the last handle that wrote it
     /// closes, so a document stamped while such a handle stays open finds
-    /// the file changed once the save returns and closes it.
+    /// the file changed once the save returns and closes it. The client of
+    /// SMB on Linux shows the time of that close too, until it asks the
+    /// server again.
     pub(in crate::archive) fn reopen_written(
         &self,
         written: Handle,
@@ -2621,6 +2637,9 @@ impl<'a> StagingZip<'a> {
         if identity != written {
             return Err(ArchiveError::DestinationChanged);
         }
+        drop(written);
+        #[cfg(target_os = "linux")]
+        super::super::network_times::refresh(identity.as_file());
         Ok(identity)
     }
 
@@ -2674,35 +2693,26 @@ impl<'a> StagingZip<'a> {
         Ok(handle)
     }
 
-    /// Point the document at the file published as the destination, and
-    /// stamp it as published. `identity` is the handle the save held the
-    /// staged file by, which may have written it; it is closed here.
+    /// [`Self::finish`] for a ZIP, whose document is stamped as published.
+    /// `identity` is the handle the save held the staged file by, which may
+    /// have written it.
+    ///
+    /// Linking the file under its name, renaming it there and removing the
+    /// staging name each move its change time, and on Windows so does closing
+    /// a handle: the last handle that wrote a file updates its last write and
+    /// change times when it closes, and a name is removed only when the last
+    /// handle opened through it closes. So the file is stamped after all of
+    /// that, and the document checks the file as it stays.
     pub(super) fn finish_publication(
-        &self,
+        self,
         source: &mut SourceState,
         identity: Handle,
     ) -> Vec<String> {
-        let target = self.cleanup.target;
-        source.path.clone_from(&target.path);
-        // Hold the file through its published name when that name still
-        // opens it, which closes the handle the document read the stage by.
-        if let Some(published) = self.published_identity(&identity) {
-            source.identity = Some(published);
-        }
-        // Linking the file under its name, renaming it there and removing
-        // the staging name each move its change time, and on Windows so
-        // does closing a handle: the last handle that wrote a file updates
-        // its last write and change times when it closes, and a name is
-        // removed only when the last handle opened through it closes. So
-        // every such handle is closed and the staging name removed, which
-        // dropping the stage would do anyway, before the file is stamped,
-        // and the document checks the file as it stays.
-        drop(identity);
-        let retained = self.retained_output_warning();
-        if retained.is_none() {
-            let _ = folder::remove_staged(&self.directory, Path::new(STAGED_FILE));
-            self.unlinked(Path::new(STAGED_FILE));
-        }
+        source.path.clone_from(&self.cleanup.target.path);
+        let warnings = self.finish(identity, &mut |file| {
+            source.identity = Some(Handle::from_file(file)?);
+            Ok(())
+        });
         if let Some(Ok(stamp)) = source
             .identity
             .as_ref()
@@ -2712,22 +2722,27 @@ impl<'a> StagingZip<'a> {
         }
         #[cfg(test)]
         pause_after_publication_stamp();
-        retained
-            .into_iter()
-            .chain(self.publication_flush_warning())
-            .collect()
+        warnings
     }
 
     /// Retain the checked copy when a concurrent writer takes the public name.
     fn retained_output_warning(&self) -> Option<String> {
-        self.only_name(Path::new(STAGED_FILE)).then(|| {
-            self.keep_stage();
-            format!(
-                "the new archive was published, but “{}” no longer holds it; the archive ArcForge wrote is kept at “{}”",
-                self.cleanup.target.path.display(),
-                self.path().display()
-            )
-        })
+        let name = self
+            .staged_names()
+            .into_iter()
+            .find(|name| self.only_name(name))?;
+        let target = self.cleanup.target;
+        let leaf = self
+            .linked_files()
+            .iter()
+            .find(|(staged, _)| *staged == name)
+            .map(|(_, leaf)| leaf.clone())?;
+        self.keep_stage();
+        Some(format!(
+            "the new archive was published, but “{}” no longer holds it; the archive ArcForge wrote is kept at “{}”",
+            target.parent_path.join(leaf).display(),
+            self.named_path(&name).display()
+        ))
     }
 
     fn publication_flush_warning(&self) -> Option<String> {
@@ -2736,19 +2751,11 @@ impl<'a> StagingZip<'a> {
         })
     }
 
-    pub(in crate::archive) fn publication_warnings(&self) -> Vec<String> {
-        self.retained_output_warning()
-            .into_iter()
-            .chain(self.publication_flush_warning())
-            .collect()
-    }
-
-    pub(in crate::archive) fn published_identity(&self, identity: &Handle) -> Option<Handle> {
-        let target = self.cleanup.target;
-        let file = open_regular_nofollow(&target.parent, &target.leaf).ok()?;
-        Handle::from_file(file)
-            .ok()
-            .filter(|published| published == identity)
+    /// The names that the stage's own files can have in its folder.
+    fn staged_names(&self) -> Vec<PathBuf> {
+        let mut names = vec![PathBuf::from(STAGED_FILE)];
+        names.extend(self.named_files().iter().cloned());
+        names
     }
 
     pub(in crate::archive) fn verify(&self) -> Result<(), ArchiveError> {
@@ -3212,24 +3219,15 @@ impl Drop for StagingZip<'_> {
             }
             return;
         }
-        let named = self.named_files().clone();
         if !self.retained.load(std::sync::atomic::Ordering::Relaxed)
-            && std::iter::once(Path::new(STAGED_FILE))
-                .chain(named.iter().map(PathBuf::as_path))
-                .any(|name| self.only_name(name))
+            && self.staged_names().iter().any(|name| self.only_name(name))
         {
             self.keep_stage();
         }
         if self.retained.load(std::sync::atomic::Ordering::Relaxed) {
             return;
         }
-        if let Some(journal) = self.journal_slot().as_mut() {
-            let _ = journal.discarding();
-        }
-        let _ = folder::remove_staged(&self.directory, Path::new(STAGED_FILE));
-        for name in named {
-            let _ = folder::remove_staged(&self.directory, &name);
-        }
+        self.remove_names();
         self.cleanup.remove_on_drop = self.verify().is_ok();
     }
 }
@@ -3237,7 +3235,7 @@ impl Drop for StagingZip<'_> {
 impl Drop for StagingLocation<'_> {
     fn drop(&mut self) {
         if self.remove_on_drop {
-            let _ = self.home.folder(self.target).0.remove_dir(&self.leaf);
+            folder::remove_stage(self.home.folder(self.target).0, &self.leaf);
         }
     }
 }
