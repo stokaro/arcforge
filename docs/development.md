@@ -263,7 +263,7 @@ commit must not be slower or pack larger than the one before.
 All crates ArcForge publishes carry the workspace version, `0.x` until 1.0,
 except `arcforge-asar`, which has [its own](#a-crate-with-its-own-version).
 The workspace dependencies on them name it exactly (`version =
-"=0.2.0-dev"`), so they are released together, and Cargo refuses a build
+"=0.3.0-dev"`), so they are released together, and Cargo refuses a build
 in which one of those versions differs from the crate's own. A version on
 crates.io is permanent; a fix is a new version.
 
@@ -776,7 +776,7 @@ command failed. For example, the Quick Look check as CI runs it:
 ```sh
 cargo xtask package --target aarch64-apple-darwin
 python3 scripts/macos_test_vm.py run 26 --screenshot \
-  --put dist/arcforge-0.2.0-dev-aarch64-apple-darwin.zip --put scripts \
+  --put dist/arcforge-0.3.0-dev-aarch64-apple-darwin.zip --put scripts \
   --put tests/fixtures/native-preview.hex:tests/fixtures --get out -- \
   'ditto -x -k arcforge-[0-9]*.zip bundle && GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted \
      python3 -B scripts/check_macos_quicklook.py \

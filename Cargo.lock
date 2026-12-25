@@ -273,7 +273,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge"
-version = "0.2.0-dev"
+version = "0.3.0-dev"
 dependencies = [
  "arboard",
  "arcforge-core",
@@ -293,7 +293,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-alert-gtk"
-version = "0.2.0-dev"
+version = "0.3.0-dev"
 dependencies = [
  "arcforge-save-name",
  "gdk4-wayland",
@@ -317,7 +317,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-cli"
-version = "0.2.0-dev"
+version = "0.3.0-dev"
 dependencies = [
  "anstyle-query",
  "arcforge-core",
@@ -343,7 +343,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-core"
-version = "0.2.0-dev"
+version = "0.3.0-dev"
 dependencies = [
  "aes",
  "arcforge-asar",
@@ -395,7 +395,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-ffi"
-version = "0.2.0-dev"
+version = "0.3.0-dev"
 dependencies = [
  "arcforge-sdk",
  "tempfile",
@@ -403,7 +403,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-form"
-version = "0.2.0-dev"
+version = "0.3.0-dev"
 
 [[package]]
 name = "arcforge-lzma-rust2"
@@ -414,7 +414,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-platform-fs"
-version = "0.2.0-dev"
+version = "0.3.0-dev"
 dependencies = [
  "async-io",
  "futures-lite",
@@ -431,7 +431,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-platform-linux"
-version = "0.2.0-dev"
+version = "0.3.0-dev"
 dependencies = [
  "arcforge-platform-fs",
  "arcforge-save-name",
@@ -452,7 +452,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-platform-macos"
-version = "0.2.0-dev"
+version = "0.3.0-dev"
 dependencies = [
  "arcforge-form",
  "arcforge-save-name",
@@ -472,7 +472,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-platform-windows"
-version = "0.2.0-dev"
+version = "0.3.0-dev"
 dependencies = [
  "arcforge-form",
  "arcforge-save-name",
@@ -488,7 +488,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-preview-windows"
-version = "0.2.0-dev"
+version = "0.3.0-dev"
 dependencies = [
  "arcforge-core",
  "serde_json",
@@ -498,14 +498,14 @@ dependencies = [
 
 [[package]]
 name = "arcforge-quantum"
-version = "0.2.0-dev"
+version = "0.3.0-dev"
 dependencies = [
  "sha2 0.10.9",
 ]
 
 [[package]]
 name = "arcforge-quicklook-macos"
-version = "0.2.0-dev"
+version = "0.3.0-dev"
 dependencies = [
  "arcforge-core",
  "block2 0.6.2",
@@ -544,11 +544,11 @@ dependencies = [
 
 [[package]]
 name = "arcforge-save-name"
-version = "0.2.0-dev"
+version = "0.3.0-dev"
 
 [[package]]
 name = "arcforge-sdk"
-version = "0.2.0-dev"
+version = "0.3.0-dev"
 dependencies = [
  "arcforge-core",
  "crc32fast",
@@ -558,7 +558,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-sfx"
-version = "0.2.0-dev"
+version = "0.3.0-dev"
 dependencies = [
  "crc32fast",
  "sevenz-rust2",
@@ -567,7 +567,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-share-macos"
-version = "0.2.0-dev"
+version = "0.3.0-dev"
 dependencies = [
  "block2 0.6.2",
  "dispatch2",
@@ -578,7 +578,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-shortcuts-macos"
-version = "0.2.0-dev"
+version = "0.3.0-dev"
 dependencies = [
  "arcforge-core",
  "arcforge-sdk",
@@ -590,7 +590,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-spotlight-macos"
-version = "0.2.0-dev"
+version = "0.3.0-dev"
 dependencies = [
  "arcforge-core",
  "tempfile",
@@ -598,7 +598,7 @@ dependencies = [
 
 [[package]]
 name = "arcforge-ui-egui"
-version = "0.2.0-dev"
+version = "0.3.0-dev"
 dependencies = [
  "accesskit_consumer",
  "arcforge-core",
@@ -4207,9 +4207,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.18"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "piper"
@@ -6370,7 +6370,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.2.0-dev"
+version = "0.3.0-dev"
 dependencies = [
  "arcforge-zip",
  "cbindgen",
