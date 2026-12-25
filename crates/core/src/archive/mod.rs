@@ -9,14 +9,19 @@ mod apple_double_inspect;
 mod arc;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod arj;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod asar;
 pub mod backends;
 #[cfg_attr(arcforge_variant = "unpacker-free", path = "cab/absent.rs")]
 pub mod cab;
 mod capabilities;
+mod change_warning;
 mod checksums;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod chm;
 mod clock;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod code_page;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod compound;
 #[cfg(test)]
@@ -43,8 +48,6 @@ pub mod folder_volume;
 mod free_space;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod games;
-#[cfg(not(arcforge_variant = "unpacker-free"))]
-pub mod helper;
 mod inputs;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod installers;
@@ -57,20 +60,27 @@ mod inventory;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod lha;
 mod listing;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod lzfu;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod mc_tree;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod members;
 pub mod memory;
+mod message_export;
 mod metadata_policy;
 mod names;
 pub mod nesting;
 #[cfg(test)]
 mod nesting_tests;
 mod network_flush;
+#[cfg(unix)]
+mod network_times;
 mod open_progress;
 #[cfg(test)]
 mod open_progress_measure;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+mod outlook;
 #[cfg_attr(arcforge_variant = "unpacker-free", path = "package/absent.rs")]
 pub mod package;
 pub mod passphrase;
@@ -110,7 +120,9 @@ mod self_extracting;
 #[cfg_attr(arcforge_variant = "unpacker-free", path = "sevenz/absent.rs")]
 pub mod sevenz;
 pub mod source;
+mod source_files;
 mod split_join;
+mod stamp;
 pub mod stream;
 pub mod support;
 pub mod tar;
@@ -142,6 +154,7 @@ pub use apple_double_inspect::{
     text_of as apple_double_text, utc_time, write_value as write_apple_double_value,
 };
 pub use capabilities::*;
+pub use change_warning::ChangeWarning;
 pub use checksums::{
     ChecksumCheck, ChecksumCheckError, ChecksumChecks, ChecksumList, ChecksumListError,
     ChecksumListFile, ChecksumReport, ChecksumResult, ChecksumRun, ChecksumSummary, ListedChecksum,
@@ -171,10 +184,10 @@ pub use filter::*;
 pub(crate) use folder::may_save;
 pub use free_space::{FREE_SPACE_RESERVE, check_room_in};
 pub use inputs::{
-    ArchiveItem, InputAction, InputLimits, InputPlan, InputRequest, InputSkip, KeepReason,
-    LinkWarning, MAX_CLASSIC_FILE_BYTES, NO_STAGED_FILES, NewArchiveInputs, PlanSummary,
-    PlannedInput, PlannedLink, StagedFiles, StagedInput, UpdateMode, plan_filtered_archive_inputs,
-    plan_inputs, plan_new_archive_inputs,
+    ArchiveItem, InputAction, InputLimits, InputNames, InputPlan, InputRequest, InputSkip,
+    KeepReason, LinkWarning, MAX_CLASSIC_FILE_BYTES, NO_STAGED_FILES, NewArchiveInputs,
+    PlanSummary, PlannedInput, PlannedLink, StagedFiles, StagedInput, UpdateMode,
+    plan_filtered_archive_inputs, plan_inputs, plan_named_inputs, plan_new_archive_inputs,
 };
 pub use integrity::{
     EntryVerdict, IntegrityMode, TestOutcome, TestProgress, TestReport, TestedEntry, test_archive,
@@ -184,6 +197,9 @@ pub use listing::*;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub use mc_tree::McArchiveTree;
 pub use memory::{DecoderMemory, MemoryLimit};
+pub use message_export::{
+    MessageExportReport, MessageFiles, REBUILT, RebuiltMessage, UnreadMessage, message_files,
+};
 pub use metadata_policy::*;
 use names::Quoted;
 pub use names::*;
@@ -363,10 +379,6 @@ pub struct ArchiveSnapshot {
     /// what reading them found.
     #[serde(skip)]
     apple_double_state: apple_double_index::AppleDoubleState,
-    /// When the open that kept this snapshot's stamps started, and when the
-    /// system asked to open its file again since.
-    #[serde(skip)]
-    opened_at: provider::OpenedAt,
 }
 
 #[derive(Clone, Debug)]
@@ -384,6 +396,8 @@ struct Origin {
     /// copy of a split's parts under an open's default limits (#84);
     /// `opened_read` includes them.
     uncharged_read: u64,
+    /// The files that the archives this one is inside are read from.
+    outer: Option<Arc<source_files::SourceFiles>>,
 }
 
 fn check_origin(origin: Option<&Origin>) -> Result<(), ArchiveError> {
@@ -426,7 +440,6 @@ impl ArchiveSnapshot {
             session,
             origin: None,
             apple_double_state: apple_double_index::AppleDoubleState::default(),
-            opened_at: provider::OpenedAt::default(),
         }
     }
 
@@ -437,28 +450,6 @@ impl ArchiveSnapshot {
             .iter()
             .map(String::as_str)
             .filter(|warning| !provider::ZIP_NOTES.contains(warning))
-    }
-
-    /// The marker of the open that returned this snapshot.
-    fn with_opened_at(mut self, opened_at: provider::OpenedAt) -> Self {
-        self.opened_at = opened_at;
-        self
-    }
-
-    /// The system asked to open `path` again, now, such as from Finder: when
-    /// it is the path this snapshot was opened from, Launch Services' record
-    /// of that open, on macOS, is no change of the file either, so the
-    /// snapshot can still be read and saved if the window keeps it. The
-    /// paths are compared as they are spelled, without reading the file
-    /// system, so this may run on the interface thread. A snapshot whose
-    /// stamps were not kept by an open, such as the copy a save wrote, is
-    /// not changed.
-    pub fn note_system_open(&self, path: &Path) {
-        if path == self.path
-            && let Some(now) = provider::now_nanos()
-        {
-            self.opened_at.reopened_at(now);
-        }
     }
 
     /// This snapshot read from `origin` at `location`.
@@ -478,7 +469,16 @@ impl ArchiveSnapshot {
             _held: held.map(Arc::new),
             opened_read: None,
             uncharged_read: 0,
+            outer: None,
         });
+        self
+    }
+
+    /// Record the files of the archives that this one is inside.
+    fn with_outer(mut self, outer: Option<source_files::SourceFiles>) -> Self {
+        if let Some(origin) = &mut self.origin {
+            origin.outer = outer.map(Arc::new);
+        }
         self
     }
 
@@ -504,7 +504,6 @@ impl ArchiveSnapshot {
     fn with_origin_of(mut self, other: &Self) -> Self {
         self.location.clone_from(&other.location);
         self.origin.clone_from(&other.origin);
-        self.opened_at.clone_from(&other.opened_at);
         if Arc::ptr_eq(&self.session, &other.session) {
             // The same bytes: what reading the members found still holds.
             self.apple_double_state = other.apple_double_state.clone();
@@ -704,7 +703,8 @@ pub struct EditReport {
     /// decoding it.
     pub retained_copied: usize,
     /// Of those, the files nothing checked: the source had no recovery
-    /// record to check them against. Test decodes them.
+    /// record, or an ASAR archive no SHA-256, to check them against. Test
+    /// decodes them.
     pub retained_unverified: usize,
     /// The source's date or identity changed after it was opened, but its
     /// metadata revision did not, so the save ran against the current file.
@@ -1051,9 +1051,9 @@ pub enum ArchiveError {
     /// A filter chose entries of an earlier state of the document: its names,
     /// its staged changes or the archive changed since.
     StaleSelection,
-    /// The format is supported by a provider that is not available on this
-    /// machine, such as an optional helper that is not installed. This is
-    /// not a statement about the input.
+    /// The format is supported by a provider that is not available here,
+    /// such as one whose codec failed its self-check. This is not a
+    /// statement about the input.
     ProviderUnavailable {
         provider: String,
         reason: String,

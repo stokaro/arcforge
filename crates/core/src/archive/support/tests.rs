@@ -856,52 +856,43 @@ fn provider_versions_and_targets_are_checked() {
 }
 
 #[test]
-fn a_missing_optional_helper_is_unavailable_not_unsupported() {
-    let helper = ProviderRecord {
-        id: "fixture-helper",
-        version: "1.0",
-        route: ProviderRoute::Worker,
-        distribution: Distribution::Optional,
-        dependencies: &[Dependency {
-            name: "fixture-helper",
-            version: "1.0",
-            features: &[],
-        }],
-        targets: records::SIX_TARGETS,
-        entry_point: "test",
-    };
-    let missing =
-        helper.availability_with(|_| Some("fixture-helper is not installed".into()), None);
-    assert_eq!(
-        missing,
-        ProviderAvailability::Missing("fixture-helper is not installed".into())
-    );
-    assert_eq!(
-        helper.availability_with(|_| None, None),
-        ProviderAvailability::Available
-    );
+fn an_operation_whose_provider_does_not_work_is_unavailable_not_unsupported() {
+    let failed = || ProviderAvailability::Missing("the codec failed its self-check".into());
     let operation = OperationRecord {
         operation: SupportOperation::List,
         status: SupportStatus::Experimental,
-        provider: Some("fixture-helper"),
+        provider: Some("fixture"),
         evidence: None,
         pending: &[],
         note: "",
     };
-    let (status, reason) = effective_status(&operation, |_| missing.clone());
+    let (status, reason) = effective_status(&operation, |_| failed());
     assert_eq!(status, SupportStatus::Unavailable);
-    assert_eq!(reason.as_deref(), Some("fixture-helper is not installed"));
+    assert_eq!(reason.as_deref(), Some("the codec failed its self-check"));
 
-    // A bundled provider outside its targets is not built, not missing.
-    let bundled = PROVIDERS[0];
+    // A provider outside its targets is not built, not missing.
+    let provider = PROVIDERS[0];
+    let elsewhere = provider.availability_on(Some("riscv64gc-unknown-linux-gnu"));
+    assert_eq!(elsewhere, ProviderAvailability::NotBuilt);
+    let (status, reason) = effective_status(&operation, |_| elsewhere.clone());
+    assert_eq!(status, SupportStatus::Unavailable);
     assert_eq!(
-        bundled.availability_with(|_| None, Some("riscv64gc-unknown-linux-gnu")),
-        ProviderAvailability::NotBuilt
+        reason.as_deref(),
+        Some("fixture is not built for this target")
     );
     assert_eq!(
-        bundled.availability_with(|_| None, Some("aarch64-apple-darwin")),
+        provider.availability_on(Some("aarch64-apple-darwin")),
         ProviderAvailability::Available
     );
+}
+
+/// ArcForge reads every format by itself (#1056).
+#[test]
+fn every_provider_is_part_of_arcforge() {
+    let report = serde_json::to_value(support_report()).unwrap();
+    for provider in report["providers"].as_array().unwrap() {
+        assert_eq!(provider["distribution"], "bundled", "{}", provider["id"]);
+    }
 }
 
 #[test]
@@ -1146,7 +1137,8 @@ fn packages_and_shared_names_are_shown_and_not_among_the_extensions_of_a_format(
         .iter()
         .map(|package| (package.format, package.extensions));
     let mut names = BTreeSet::new();
-    for (id, extensions) in packages.chain(SHARED_EXTENSIONS.iter().copied()) {
+    let shared = (SHARED_EXTENSIONS.iter()).map(|shared| (shared.format, shared.extensions));
+    for (id, extensions) in packages.chain(shared) {
         let record = format_record(id).unwrap();
         for extension in extensions {
             assert!(opens_extension(extension), "{extension}");
@@ -1170,6 +1162,56 @@ fn packages_and_shared_names_are_shown_and_not_among_the_extensions_of_a_format(
         json["packages"][0]["extensions"],
         serde_json::json!(["apk", "xapk", "apks", "apkm"])
     );
+}
+
+/// Only names that no other program normally opens are plain archives, and
+/// each of them opens in this build.
+#[test]
+fn a_name_is_a_plain_archive_or_the_one_of_another_program() {
+    for id in PLAIN_FORMATS {
+        let record = format_record(id).unwrap_or_else(|| panic!("{id} has a record"));
+        for extension in record.extensions {
+            assert!(plain_archive_extension(extension), "{extension}");
+        }
+    }
+    for shared in SHARED_EXTENSIONS {
+        for extension in shared.extensions {
+            // Apple Archive files and the libraries of Android have one name.
+            let plain = !shared.owned || *extension == "aar";
+            assert_eq!(plain_archive_extension(extension), plain, "{extension}");
+        }
+    }
+    for package in PACKAGES {
+        for extension in package.extensions {
+            assert!(!plain_archive_extension(extension), "{extension}");
+        }
+    }
+}
+
+#[test]
+fn a_volume_is_named_as_its_format_names_it() {
+    use crate::archive::{ace, arj, members::volumes::SetName};
+    for (format, scheme) in [("arj", &arj::NAMES), ("ace", &ace::NAMES)] {
+        let (_, letter) = (VOLUME_LETTERS.iter())
+            .find(|(id, _)| *id == format)
+            .expect("its volumes open");
+        assert_eq!(*letter, scheme.letter, "{format}");
+        for digits in 0..100 {
+            let extension = format!("{letter}{digits:02}");
+            let number = SetName::parse(scheme, &format!("set.{extension}"));
+            assert_eq!(
+                volume_extension(&extension),
+                number.is_some_and(|(_, number)| number > 0),
+                "{extension}"
+            );
+        }
+    }
+    for other in [
+        "a1", "a001", "b01", "e01", "r00", "z01", "001", "100", "a", "",
+    ] {
+        assert!(!volume_extension(other), "{other}");
+    }
+    assert!(plain_archive_extension("A01") && plain_archive_extension("c00"));
 }
 
 #[test]

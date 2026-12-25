@@ -4,30 +4,30 @@ use std::cell::{Cell, RefCell};
 use std::ptr::null_mut;
 use std::rc::Rc;
 
-use arcforge_form::{Form, FormEvent};
+use arcforge_form::{Form, FormEvent, Order};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     CreateFontIndirectW, DeleteObject, FW_BOLD, GetMonitorInfoW, GetObjectW, HFONT, LOGFONTW,
     MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
 };
 use windows_sys::Win32::UI::Controls::{
-    BST_CHECKED, CDDS_PREPAINT, CDRF_DODEFAULT, CDRF_NOTIFYITEMDRAW, ICC_LISTVIEW_CLASSES,
-    ICC_STANDARD_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx, LVIS_SELECTED,
-    LVN_ITEMCHANGED, NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR, NMLISTVIEW, NMLVCUSTOMDRAW,
+    BST_CHECKED, CDDS_PREPAINT, CDRF_DODEFAULT, CDRF_NOTIFYITEMDRAW, HDM_GETFOCUSEDITEM,
+    ICC_LISTVIEW_CLASSES, ICC_STANDARD_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx,
+    LVIS_SELECTED, LVN_ITEMCHANGED, NM_CUSTOMDRAW, NMCUSTOMDRAW, NMHDR, NMLISTVIEW, NMLVCUSTOMDRAW,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     EnableWindow, GetFocus, GetKeyState, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_F, VK_MENU, VK_NEXT,
-    VK_PRIOR, VK_RETURN, VK_SHIFT, VK_UP,
+    VK_PRIOR, VK_RETURN, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BM_GETCHECK, BN_CLICKED, BS_DEFPUSHBUTTON, CB_GETCURSEL, CB_GETDROPPEDSTATE, CBN_CLOSEUP,
     CBN_SELCHANGE, CBN_SELENDOK, CreateDialogIndirectParamW, DS_CENTER, DS_CONTROL, DS_MODALFRAME,
-    DestroyWindow, EN_CHANGE, EN_KILLFOCUS, ES_AUTOHSCROLL, GetWindowRect, IDCANCEL, IDCLOSE, IDOK,
-    IsIconic, MSG, PostMessageW, PostQuitMessage, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER,
-    SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, WM_GETFONT, WM_KEYDOWN, WM_MOUSEWHEEL,
-    WM_NEXTDLGCTL, WM_SETFONT, WM_SYSCOLORCHANGE, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN,
-    WS_EX_CLIENTEDGE, WS_GROUP, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_THICKFRAME, WS_VISIBLE,
-    WS_VSCROLL,
+    DestroyWindow, EN_CHANGE, EN_KILLFOCUS, ES_AUTOHSCROLL, GetNextDlgTabItem, GetWindowRect,
+    IDCANCEL, IDCLOSE, IDOK, IsIconic, MSG, PostMessageW, PostQuitMessage, SW_SHOW, SWP_NOACTIVATE,
+    SWP_NOZORDER, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, UIS_CLEAR,
+    UISF_HIDEFOCUS, WM_CHANGEUISTATE, WM_GETFONT, WM_KEYDOWN, WM_MOUSEWHEEL, WM_NEXTDLGCTL,
+    WM_SETFONT, WM_SYSCOLORCHANGE, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_EX_CLIENTEDGE,
+    WS_GROUP, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_THICKFRAME, WS_VISIBLE, WS_VSCROLL,
 };
 
 use super::contents::{Rows, Shown};
@@ -36,7 +36,7 @@ use super::dark;
 use super::list::Pages;
 use super::messages::{frame_proc, pane_proc};
 use super::rows::{Kind, Part, RowControls};
-use super::table::Notice;
+use super::table::{Notice, TableControls};
 use super::{Link, SS_NOPREFIX, WM_MAIL};
 use crate::OwnerWindow;
 use crate::form_sync::Echo;
@@ -198,7 +198,7 @@ impl<'a> Session<'a> {
     }
 
     fn tell(&self, event: FormEvent) {
-        if matches!(event, FormEvent::Edit { .. }) {
+        if event.is_text() {
             self.sent_edits.set(self.sent_edits.get() + 1);
         }
         (self.notify)(event);
@@ -484,7 +484,18 @@ impl<'a> Session<'a> {
         // SAFETY: Reads the keys that were down at this message.
         let down = |key| unsafe { GetKeyState(i32::from(key)) } < 0;
         let modified = down(VK_SHIFT) || down(VK_MENU);
-        match message.wParam as u16 {
+        let pressed = message.wParam as u16;
+        if pressed == VK_TAB {
+            return !down(VK_CONTROL) && !down(VK_MENU) && self.tab(target, down(VK_SHIFT));
+        }
+        if !down(VK_CONTROL) && !modified {
+            let rows = self.rows();
+            let titles = rows.tables().find(|(_, table)| table.titles() == target);
+            if titles.is_some_and(|(row, table)| self.title_key(row.key, table, pressed)) {
+                return true;
+            }
+        }
+        match pressed {
             VK_F if down(VK_CONTROL) && !modified && self.search.get().is_shown() => {
                 self.focus(self.search.get());
                 self.search.get().select([0, u32::MAX]);
@@ -493,12 +504,13 @@ impl<'a> Session<'a> {
             VK_RETURN if !down(VK_CONTROL) && !modified => self.enter(target),
             // The list of a table window follows the arrow keys while the
             // user types.
-            VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT
-                if !down(VK_CONTROL) && !modified && target == self.search.get() =>
-            {
+            VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT if !down(VK_CONTROL) && !modified => {
                 let rows = self.rows();
-                let table = rows.tables().next().filter(|_| rows.table_window);
-                let Some((_, table)) = table else {
+                let is_window = rows.table_window && target == self.search.get();
+                let searches = |table: &TableControls| {
+                    is_window || (table.search.exists() && table.search == target)
+                };
+                let Some((_, table)) = rows.tables().find(|(_, table)| searches(table)) else {
                     return false;
                 };
                 table.list.send(WM_KEYDOWN, message.wParam, message.lParam);
@@ -513,6 +525,59 @@ impl<'a> Session<'a> {
         }
     }
 
+    /// Tab, where the column titles of a sorted list are next. They belong to
+    /// the list, so the dialog manager does not know them.
+    fn tab(&self, target: Control, back: bool) -> bool {
+        let rows = self.rows();
+        let next = |from: Control| {
+            // SAFETY: Looks up a control of this thread's dialog.
+            Control(unsafe { GetNextDlgTabItem(self.dialog.get(), from.0, i32::from(back)) })
+        };
+        let titles = |list: Control| {
+            let table = rows.tables().find(|(_, table)| table.list == list);
+            table.map(|(_, table)| table.titles())
+        };
+        let on_titles = rows.tables().find(|(_, table)| {
+            let titles = table.titles();
+            titles.exists() && titles == target
+        });
+        let to = match on_titles {
+            Some((_, table)) if back => Some(next(table.list)),
+            Some((_, table)) => Some(table.list),
+            None if back => titles(target),
+            None => titles(next(target)),
+        };
+        let Some(to) = to.filter(|to| to.exists()) else {
+            return false;
+        };
+        let cues = (UISF_HIDEFOCUS << 16 | UIS_CLEAR) as usize;
+        Control(self.dialog.get()).send(WM_CHANGEUISTATE, cues, 0);
+        self.focus(to);
+        true
+    }
+
+    /// A key on the column titles of a sorted list. The arrow keys that move
+    /// between the titles belong to the system's control.
+    fn title_key(&self, row: u16, table: &TableControls, key: u16) -> bool {
+        match key {
+            VK_DOWN => self.focus(table.list),
+            VK_SPACE | VK_RETURN => {
+                let title = table.titles().send(HDM_GETFOCUSEDITEM, 0, 0);
+                self.sort(row, table, usize::try_from(title).unwrap_or_default());
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// Ask for the order of a click on the title of `column`.
+    fn sort(&self, row: u16, table: &TableControls, column: usize) {
+        let before = *table.order.borrow().latest();
+        let order = Order::after_click(before, column);
+        table.order.borrow_mut().send(Some(order));
+        self.tell(FormEvent::Sort { row, order });
+    }
+
     /// Return in a field. Elsewhere it presses the default button, which is
     /// for the dialog manager.
     fn enter(&self, target: Control) -> bool {
@@ -523,6 +588,7 @@ impl<'a> Session<'a> {
             // the pane, which has none.
             Some((_, Part::Detail)) if self.accept_key().is_some() => self.choose(),
             Some((_, Part::Detail)) => self.close(),
+            Some((row, Part::Search)) => self.focus(row.control),
             None if target == self.search.get() => {
                 if self.accept_key().is_some() {
                     self.choose();
@@ -550,6 +616,11 @@ impl<'a> Session<'a> {
         } else if self.search.get().is_shown() && !self.search.get().text().is_empty() {
             // The field tells about its new text, which brings the page back.
             self.search.get().set_text("");
+        } else if let Some((_, table)) = rows
+            .tables()
+            .find(|(_, table)| table.search.exists() && !table.search.text().is_empty())
+        {
+            table.search.set_text("");
         } else {
             self.leave();
         }
@@ -631,6 +702,25 @@ impl<'a> Session<'a> {
             list.selection_due.set(true);
         });
         self.flush_selections();
+    }
+
+    /// The text in the search field of a table changed.
+    fn search_table(&self, row: &RowControls, table: &TableControls) {
+        let text = table.search.text();
+        if table.searched.replace(text.clone()) == text {
+            return;
+        }
+        self.flush_selections();
+        self.each_table(|controls, list, table| {
+            if controls.key == row.key {
+                let _quiet = self.quiet();
+                let ruler = self.ruler();
+                list.fill(table, "");
+                list.center_empty(&ruler);
+                list.show_detail(table, &ruler);
+            }
+        });
+        self.tell(FormEvent::Search { row: row.key, text });
     }
 
     /// Follow the selection in the list of pages. The list tells about it
@@ -715,6 +805,7 @@ impl<'a> Session<'a> {
                     self.tell(FormEvent::Filter { row: key, filter });
                 }
             }
+            (Kind::Table(table), Part::Search, EN_CHANGE) => self.search_table(row, table),
             (Kind::Text(_), _, EN_KILLFOCUS) => self.finish(row),
             (Kind::Text(_), _, EN_CHANGE) if self.form().is_live(key) => self.finish(row),
             _ => {}
@@ -798,6 +889,7 @@ impl<'a> Session<'a> {
                 self.tell(FormEvent::Check { row, item, on });
             }
             Notice::Opened => self.choose(),
+            Notice::Titled(column) => self.sort(row.key, table, column),
         }
         None
     }
@@ -866,6 +958,12 @@ impl<'a> Session<'a> {
             return self.fail(reason);
         }
         self.follow_appearance();
+        #[cfg(feature = "native-capture")]
+        if std::mem::take(&mut self.link.mail().detail_end) {
+            for (_, table) in self.rows().tables() {
+                table.show_detail_end();
+            }
+        }
         if close {
             self.close();
         } else if activate {

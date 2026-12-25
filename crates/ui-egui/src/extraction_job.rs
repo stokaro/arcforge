@@ -30,29 +30,33 @@ use super::{
 /// The status line about an extraction's report.
 pub(super) fn report_status(report: &ExtractionReport) -> String {
     match &report.status {
-        ExtractionStatus::Completed if report.unread() > 0 => format!(
-            "Extracted {} · {} · {} could not be read",
-            counted(report.files_written, "file", "files"),
-            format_bytes(report.bytes_written),
-            counted(report.unread(), "file", "files")
-        ),
-        ExtractionStatus::Completed
-            if matches!(
+        ExtractionStatus::Completed => {
+            let mut parts = vec![
+                format!(
+                    "Extracted {}",
+                    counted(report.files_written, "file", "files")
+                ),
+                format_bytes(report.bytes_written),
+            ];
+            let new_names = report.changed_names.len() as u64;
+            if new_names > 0 {
+                parts.push(counted(new_names, "new name", "new names"));
+            }
+            if report.unread() > 0 {
+                parts.push(format!(
+                    "{} could not be read",
+                    counted(report.unread(), "file", "files")
+                ));
+            } else if matches!(
                 report.download_mark,
                 DownloadMarkOutcome::NotStored | DownloadMarkOutcome::LeftOut
-            ) =>
-        {
-            format!(
-                "Extracted {} · {} · Without the download mark",
-                counted(report.files_written, "file", "files"),
-                format_bytes(report.bytes_written)
-            )
+            ) {
+                parts.push("Without the download mark".into());
+            } else if new_names == 0 {
+                parts.push("Source archive unchanged".into());
+            }
+            parts.join(" · ")
         }
-        ExtractionStatus::Completed => format!(
-            "Extracted {} · {} · Source archive unchanged",
-            counted(report.files_written, "file", "files"),
-            format_bytes(report.bytes_written)
-        ),
         ExtractionStatus::Cancelled if report.destination_created => {
             "Extraction canceled; the new directory retains completed and partial output.".into()
         }

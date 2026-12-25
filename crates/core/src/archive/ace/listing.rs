@@ -31,7 +31,7 @@ use crate::archive::{
     OpenProgress, OpenProgressSink, ProviderMetadataProperties,
 };
 
-const NAMES: Scheme = Scheme {
+pub(in crate::archive) const NAMES: Scheme = Scheme {
     archive: "ace",
     letter: 'c',
     program_letter: 'c',

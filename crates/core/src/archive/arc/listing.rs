@@ -160,11 +160,11 @@ impl Archive {
                     problem
                 };
                 let Some(folder) = folders.pop() else {
-                    archive.damaged(format!("{problem}, and nothing from there on is listed"));
+                    archive.note_damage(format!("{problem}, and nothing from there on is listed"));
                     break;
                 };
                 // What comes after the folder does not depend on it.
-                archive.damaged(format!(
+                archive.note_damage(format!(
                     "in the folder “{}”, {problem}, and the rest of the folder is not listed",
                     plain(&folder.name)
                 ));
@@ -224,7 +224,7 @@ impl Archive {
     }
 
     /// Keep the first problem, which is where the list stops being whole.
-    fn damaged(&mut self, problem: String) {
+    fn note_damage(&mut self, problem: String) {
         self.damage.get_or_insert(problem);
     }
 

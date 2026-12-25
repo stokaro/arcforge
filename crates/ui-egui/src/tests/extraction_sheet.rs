@@ -544,8 +544,8 @@ fn extraction_options_present_native_choices_and_do_not_write() {
         (
             Placement::NewDirectory,
             true,
-            "Ask",
-            &["Ask", "Keep both", "Skip the later file"],
+            "Keep both",
+            &["Keep both", "Skip the later file"],
         ),
     ] {
         let context = egui::Context::default();
@@ -580,17 +580,20 @@ fn extraction_options_present_native_choices_and_do_not_write() {
                 title, enabled: true, checked: Some(selected), radio: true, ..
             } if title == expected && *selected == (expected == initial)));
         }
-        let keep_both = choices
-            .iter()
-            .position(|choice| *choice == "Keep both")
-            .unwrap();
-        workspace.answer_context_menu(Some(keep_both), &context);
+        // Repeated names get a number unless the later file is skipped.
+        let (picked, files) = if flatten {
+            ("Skip the later file", ConflictChoice::Skip)
+        } else {
+            ("Keep both", ConflictChoice::KeepBoth)
+        };
+        let picked = choices.iter().position(|choice| *choice == picked).unwrap();
+        workspace.answer_context_menu(Some(picked), &context);
         let defaults = &workspace.extraction_defaults;
         if initial == "Merge" {
             assert_eq!(defaults.folders, ConflictChoice::KeepBoth);
             assert_eq!(defaults.files, ConflictChoice::Stop);
         } else {
-            assert_eq!(defaults.files, ConflictChoice::KeepBoth);
+            assert_eq!(defaults.files, files);
             assert_eq!(defaults.folders, ConflictChoice::Merge);
         }
         assert!(matches!(
@@ -636,7 +639,7 @@ fn extraction_options_present_native_choices_and_do_not_write() {
                 .take_context_menu()
                 .expect("Space opens the system menu");
             assert!(matches!(
-                menu.entry(keep_both),
+                menu.entry(picked),
                 Some(MenuEntry::Item {
                     checked: Some(true),
                     ..
@@ -1008,12 +1011,11 @@ fn a_choice_made_before_a_new_conflict_appears_is_kept() {
     assert_eq!(fs::read(out.join("Project/b.txt")).unwrap(), b"theirs");
 }
 
-/// Two entries of an archive can have one name (#990). The list shows the
-/// new name, already chosen, and nothing is written before Extract.
+/// Two entries of an archive can have one name (#990). The second one gets a
+/// number, and nothing is asked (#1059).
 #[test]
-fn a_name_the_folder_cannot_use_is_listed_with_its_new_name() {
+fn two_items_with_one_name_are_extracted_without_a_question() {
     let context = egui::Context::default();
-    let new = keep_both_name("a", ".txt");
     for into_new_folder in [false, true] {
         let mut entries: Vec<(&[u8], &[u8])> = vec![
             (b"Docs/a.txt", b"first"),
@@ -1035,50 +1037,31 @@ fn a_name_the_folder_cannot_use_is_listed_with_its_new_name() {
         let out = if into_new_folder {
             workspace.extraction.destination.clone()
         } else {
-            parent.clone()
+            parent
         };
         extract(&mut workspace, &context);
 
-        let list = conflicts(&mut workspace);
-        assert_eq!(list.rows.len(), 1);
-        let item = list.item(0).clone();
-        assert_eq!(item.path, format!("Docs/{new}"));
-        assert_eq!(
-            allowed(&item),
-            [ConflictChoice::KeepBoth, ConflictChoice::Skip]
-        );
-        assert_eq!(list.choice(0), Some(ConflictChoice::KeepBoth));
-        assert!(list.complete());
-        assert!(list.summary().contains("1 new name"), "{}", list.summary());
-        assert_eq!(names(&parent), Vec::<String>::new());
-        let text = frame(&mut workspace);
-        for shown in [
-            "1 item needs a new name in",
-            &format!("Docs/a.txt → {new}"),
-            "Name in use",
-            "Use new name",
-            "Nothing has been written yet",
-        ] {
-            assert!(text.contains(shown), "{shown}: {text}");
-        }
-
-        workspace.apply_conflict_step(ConflictStep::Extract, &context);
-        finish_job(&mut workspace);
         let report = report(&workspace);
         assert_eq!(report.status, ExtractionStatus::Completed);
         assert_eq!(report.changed_names.len(), 1);
         assert_eq!(fs::read(out.join("Docs/a.txt")).unwrap(), b"first");
-        assert_eq!(fs::read(out.join("Docs").join(&new)).unwrap(), b"second");
+        assert_eq!(fs::read(out.join("Docs/a (1).txt")).unwrap(), b"second");
         assert_eq!(fs::read(out.join("Docs/b.txt")).unwrap(), b"b");
         let text = frame(&mut workspace);
         assert!(text.contains("1 new name"), "{text}");
+        let (_, entry) = workspace.activity.entries().last().unwrap();
+        assert!(
+            entry.report.contains("New name: Docs/a.txt → a (1).txt"),
+            "{}",
+            entry.report
+        );
     }
 }
 
 /// The scene of the native captures, which differs between systems.
 #[cfg(feature = "native-capture")]
 #[test]
-fn the_new_names_scene_lists_what_this_system_cannot_write() {
+fn the_new_names_scene_shows_what_this_system_cannot_write() {
     use crate::native_capture::ReadyScene;
     use std::time::{Duration, Instant};
     let context = egui::Context::default();
@@ -1106,26 +1089,34 @@ fn the_new_names_scene_lists_what_this_system_cannot_write() {
             Err(error) => panic!("{error}"),
         }
     };
-    let map = keep_both_name("Map", ".txt");
-    let mut paths = vec![format!("Field guide/Map.txt → {map}")];
+    let mut names = vec!["New name: Field guide/Map.txt → Map (1).txt"];
     if cfg!(windows) {
-        paths.push("Field guide/What's new?.txt → What's new？.txt".into());
+        names.push("New name: Field guide/What's new?.txt → What's new_.txt");
     }
     if cfg!(any(windows, target_os = "macos")) {
-        paths.push("photos → Photos".into());
-        paths.push(format!("Readme.txt → {}", keep_both_name("Readme", ".txt")));
+        names.push("New name: photos → Photos");
+        names.push("New name: Readme.txt → Readme (1).txt");
     }
-    let mut shown: Vec<_> = view.rows.iter().map(|[path, ..]| path.clone()).collect();
-    shown.sort();
-    paths.sort();
-    assert_eq!(shown, paths);
-    assert_eq!(view.chosen, view.rows.len());
-    assert!(view.nothing_written);
-    for [path, reason, choice] in &view.rows {
-        let folder = path.starts_with("photos");
-        assert_eq!(choice, if folder { "Merge" } else { "Use new name" });
-        assert_eq!(folder, reason == "Same folder");
-    }
+    let mut shown: Vec<&str> = view
+        .report
+        .iter()
+        .map(String::as_str)
+        .filter(|line| line.starts_with("New name: "))
+        .collect();
+    shown.sort_unstable();
+    names.sort_unstable();
+    assert_eq!(shown, names);
+    assert_eq!(view.title, "Activity");
+    assert_eq!(view.row[..2], ["Extract", "New names.zip"]);
+    let count = match names.len() {
+        1 => " · 1 new name".to_owned(),
+        count => format!(" · {count} new names"),
+    };
+    assert!(view.row[2].contains(&count), "{}", view.row[2]);
+    assert_eq!(
+        fs::read(folder.join(&view.folder).join("Field guide/Map (1).txt")).unwrap(),
+        b"The new map.\n"
+    );
 }
 
 /// The scene of the native captures with a file of the archive missing.
@@ -1199,70 +1190,57 @@ fn the_unread_report_scene_names_the_missing_file() {
     assert!(!workspace.extraction.open);
 }
 
-/// The new name does not hide that something else has it already.
+/// A new name never touches what is there, so there is nothing to ask. The
+/// list is for the archive's own names.
 #[test]
-fn an_existing_item_at_a_new_name_is_asked_about_next() {
-    // Replace is a choice about the archive's own names.
+fn a_new_name_goes_past_what_is_in_the_folder() {
     for files in [ConflictChoice::Stop, ConflictChoice::Replace] {
-        existing_item_at_a_new_name(files);
+        let fixture = archive(&[(b"a.txt", b"first"), (b"a.txt", b"second")]);
+        let out = folder(&fixture);
+        fs::write(out.join("a (1).txt"), b"mine").unwrap();
+        let context = egui::Context::default();
+        let mut workspace = open(&fixture);
+        workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
+        workspace.extraction.placement = Placement::ExistingDirectory;
+        workspace.extraction_defaults.files = files;
+        extract(&mut workspace, &context);
+        assert_eq!(report(&workspace).status, ExtractionStatus::Completed);
+        assert_eq!(names(&out), ["a (1).txt", "a (2).txt", "a.txt"]);
+        assert_eq!(fs::read(out.join("a.txt")).unwrap(), b"first");
+        assert_eq!(fs::read(out.join("a (1).txt")).unwrap(), b"mine");
+        assert_eq!(fs::read(out.join("a (2).txt")).unwrap(), b"second");
     }
 }
 
-fn existing_item_at_a_new_name(files: ConflictChoice) {
-    let fixture = archive(&[(b"a.txt", b"first"), (b"a.txt", b"second")]);
+/// An existing item is asked about as before, and only it has a row.
+#[test]
+fn the_list_has_no_row_for_a_new_name() {
+    let fixture = archive(&[
+        (b"a.txt", b"first"),
+        (b"a.txt", b"second"),
+        (b"b.txt", b"b"),
+    ]);
     let out = folder(&fixture);
-    let new = keep_both_name("a", ".txt");
-    fs::write(out.join(&new), b"mine").unwrap();
+    fs::write(out.join("b.txt"), b"mine").unwrap();
     let context = egui::Context::default();
     let mut workspace = open(&fixture);
     workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
     workspace.extraction.placement = Placement::ExistingDirectory;
-    workspace.extraction_defaults.files = files;
     extract(&mut workspace, &context);
-    assert_eq!(
-        allowed(conflicts(&mut workspace).item(0)),
-        [ConflictChoice::KeepBoth, ConflictChoice::Skip]
-    );
-    workspace.apply_conflict_step(ConflictStep::Extract, &context);
-    finish_job(&mut workspace);
-    if workspace.extraction.recheck {
-        frame(&mut workspace);
-        finish_job(&mut workspace);
-    }
-
     let list = conflicts(&mut workspace);
     assert_eq!(list.rows.len(), 1);
-    assert_eq!(list.item(0).path, new);
-    assert_eq!(list.item(0).existing, Some(ExistingKind::File));
-    assert_eq!(list.choice(0), None);
-    assert!(allowed(list.item(0)).contains(&ConflictChoice::Replace));
-    assert_eq!(names(&out), std::slice::from_ref(&new));
+    assert_eq!(list.item(0).path, "b.txt");
+    assert!(list.summary().contains("1 new name"), "{}", list.summary());
+    assert_eq!(names(&out), ["b.txt"]);
     list.apply_to_all(ConflictChoice::Skip);
     workspace.apply_conflict_step(ConflictStep::Extract, &context);
     finish_job(&mut workspace);
     assert_eq!(report(&workspace).status, ExtractionStatus::Completed);
-    assert_eq!(fs::read(out.join("a.txt")).unwrap(), b"first");
-    assert_eq!(fs::read(out.join(&new)).unwrap(), b"mine");
+    assert_eq!(names(&out), ["a (1).txt", "a.txt", "b.txt"]);
+    assert_eq!(fs::read(out.join("b.txt")).unwrap(), b"mine");
 }
 
-#[test]
-fn an_item_with_a_new_name_can_be_left_out() {
-    let fixture = archive(&[(b"a.txt", b"first"), (b"a.txt", b"second")]);
-    let out = folder(&fixture);
-    let context = egui::Context::default();
-    let mut workspace = open(&fixture);
-    workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
-    workspace.extraction.placement = Placement::ExistingDirectory;
-    extract(&mut workspace, &context);
-    conflicts(&mut workspace).set(0, ConflictChoice::Skip);
-    workspace.apply_conflict_step(ConflictStep::Extract, &context);
-    finish_job(&mut workspace);
-    assert_eq!(report(&workspace).status, ExtractionStatus::Completed);
-    assert_eq!(names(&out), ["a.txt"]);
-    assert_eq!(fs::read(out.join("a.txt")).unwrap(), b"first");
-}
-
-/// A path that leaves the folder is refused; no new name is offered.
+/// No new name makes a path fit that leaves the folder.
 #[test]
 fn a_path_out_of_the_folder_is_refused_without_a_list() {
     let fixture = archive(&[(b"a.txt", b"a"), (b"../b.txt", b"b")]);
@@ -1972,7 +1950,7 @@ fn escape_closes_the_list_as_cancel() {
 }
 
 #[test]
-fn a_flat_extraction_into_a_new_folder_offers_a_choice_for_repeated_names() {
+fn a_flat_extraction_into_a_new_folder_numbers_repeated_names() {
     let fixture = archive(&[(b"x/a.txt", b"x"), (b"y/a.txt", b"y")]);
     let context = egui::Context::default();
     let mut workspace = open(&fixture);
@@ -1983,20 +1961,15 @@ fn a_flat_extraction_into_a_new_folder_offers_a_choice_for_repeated_names() {
     let text = frame(&mut workspace);
     assert!(text.contains("If names repeat"), "{text}");
     extract(&mut workspace, &context);
-    // Ask shows the new name instead of stopping (#990).
-    assert_eq!(conflicts(&mut workspace).rows.len(), 1);
-    let text = frame(&mut workspace);
-    let new = keep_both_name("a", ".txt");
-    assert!(text.contains(&format!("y/a.txt → {new}")), "{text}");
-    assert!(!destination.exists());
+    assert_eq!(report(&workspace).status, ExtractionStatus::Completed);
+    assert_eq!(names(&destination), ["a (1).txt", "a.txt"]);
 
+    fs::remove_dir_all(&destination).unwrap();
     workspace.extraction.state = ExtractionState::Editing;
-    workspace.extraction_defaults.files = ConflictChoice::KeepBoth;
+    workspace.extraction_defaults.files = ConflictChoice::Skip;
     extract(&mut workspace, &context);
     assert_eq!(report(&workspace).status, ExtractionStatus::Completed);
-    let mut expected = vec!["a.txt".to_owned(), new];
-    expected.sort();
-    assert_eq!(names(&destination), expected);
+    assert_eq!(names(&destination), ["a.txt"]);
 }
 
 #[test]

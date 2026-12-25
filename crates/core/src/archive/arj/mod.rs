@@ -26,6 +26,8 @@ mod format;
 mod listing;
 #[cfg(test)]
 pub(in crate::archive) mod tests;
+#[cfg(test)]
+pub(in crate::archive) use listing::NAMES;
 
 pub(crate) const PROVIDER: &str = "arj-rs";
 pub(crate) const FORMAT: &str = "arj";

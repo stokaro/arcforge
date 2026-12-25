@@ -222,15 +222,10 @@ fn an_in_place_comment_save_survives_a_touched_source_and_refuses_a_changed_one(
             &CancellationToken::new(),
         )
     };
-    // A new modification time alone: the retry against the same bytes keeps
-    // the staged comment.
+    // The same bytes written again: the retry against them keeps the staged
+    // comment.
     let later = std::time::SystemTime::now() + std::time::Duration::from_secs(120);
-    fs::File::options()
-        .write(true)
-        .open(&archive.path)
-        .unwrap()
-        .set_modified(later)
-        .unwrap();
+    rewrite_unchanged(&archive.path, later);
     let saved = in_place(&source).unwrap();
     assert!(saved.report.source_revalidated);
     assert!(saved.report.archive_comment_changed);

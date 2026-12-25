@@ -287,19 +287,27 @@ fn duplicate_logical_file_names_do_not_hide_an_installer_payload() {
         );
     }
     let folder = source.directory.join("out");
-    let result = extract_archive(
+    let report = extract_archive(
         &doc,
         &ExtractionSelection::Entries(vec![id(&doc, "Files/")]),
         &folder,
         &ExtractionLimits::default(),
         &CancellationToken::new(),
         &mut |_| {},
+    )
+    .unwrap();
+    let [changed] = &report.changed_names[..] else {
+        panic!("{report:?}");
+    };
+    assert_eq!(
+        (changed.entry_id, &*changed.path),
+        (Some(both[1].id), NOTES)
     );
-    assert!(
-        matches!(result, Err(ArchiveError::PathCollision { .. })),
-        "{result:?}"
+    assert_eq!(fs::read(folder.join(NOTES)).unwrap(), b"Read me.\n");
+    assert_eq!(
+        fs::read(folder.join(&changed.written)).unwrap(),
+        b"The second file.\n"
     );
-    assert!(!folder.exists());
 }
 
 #[test]

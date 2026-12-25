@@ -135,11 +135,29 @@ fn local_unicode_collisions_are_checked_before_placement() {
         snapshot.entries[0].name.display,
         snapshot.entries[1].name.display
     );
-    assert!(matches!(
-        plan_all(&snapshot),
-        Err(ArchiveError::PathCollision { .. })
-    ));
-    assert_rejected_before_output(&snapshot, &file);
+    let destination = file.directory.join("output");
+    let refused = extract_archive_with(
+        &snapshot,
+        &ExtractionSelection::All,
+        &destination,
+        &ExtractionOptions {
+            names: NameChoice::Stop,
+            ..ExtractionOptions::default()
+        },
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    );
+    assert!(
+        matches!(refused, Err(ArchiveError::PathCollision { .. })),
+        "{refused:?}"
+    );
+    assert!(!destination.exists());
+    let report = extract_all(&snapshot, &destination).unwrap();
+    assert_eq!(report.changed_names[0].written, "same/имя (1).txt");
+    let read = |name| fs::read(destination.join("same").join(name)).unwrap();
+    assert_eq!(read("имя.txt"), b"first");
+    assert_eq!(read("имя (1).txt"), b"second");
     assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
 }
 

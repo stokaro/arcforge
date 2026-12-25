@@ -1,0 +1,10 @@
+# A synthetic message base of The Bat!, written by research/mailboxes/generate.py with `thebat`.
+# TheBat::Read_TBB 0.02 read it; research/mailboxes/thebat.pl wrote this file.
+# message NAME OFFSET SIZE FLAGS: D deleted, o read, a answered, P parked, A attachment, F flagged, f forwarded.
+file messages.tbb d50a6a5f20860f7a21ba7ffd6103f9ce1e46f4d6a102b6e7d4edce0aa013ddfc
+message messages.tbb 3128 184 -o---------
+message messages.tbb 3360 84 Do---------
+message messages.tbb 3492 311 -o--A-----.-
+message messages.tbb 3851 0 -----------
+message messages.tbb 3899 88 -o----F----
+message messages.tbb 4035 111 ----A------

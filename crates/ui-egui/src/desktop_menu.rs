@@ -106,7 +106,7 @@ const GO_ITEMS: [(&str, egui::KeyboardShortcut, Command); 4] = [
         Command::GoForward,
     ),
     (
-        // A folder, or an archive inside the archive (#54).
+        // A folder, or a file as a double-click opens it (#54, #1057).
         "Open",
         egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::Enter),
         Command::OpenSelectedFolder,
@@ -1742,6 +1742,11 @@ fn archive_menu(state: &ToolbarState) -> Vec<MenuEntry> {
             Command::PortableCleanup,
         ),
         submenu("Export Listing", state.can_export_listing, export.into()),
+        action(
+            "Export as EML…",
+            state.can_export_messages,
+            Command::ExportMessages,
+        ),
         MenuEntry::Separator,
         action(
             "Set Password…",

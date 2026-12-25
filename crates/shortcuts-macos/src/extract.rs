@@ -198,7 +198,7 @@ pub(crate) fn run(request: &ExtractRequest, job: &Job) -> Result<Outcome, Failur
         ExtractionStatus::Cancelled => Err(stage.discard(Failure::new("canceled", "Canceled."))),
         ExtractionStatus::Completed | ExtractionStatus::Failed => {
             let cause = (report.error.clone())
-                .or_else(|| report.damage.as_deref().cloned())
+                .or_else(|| report.damaged_file())
                 .map_or_else(
                     || Failure::new("other", "The extraction failed."),
                     Failure::from,

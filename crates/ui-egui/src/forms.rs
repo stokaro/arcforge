@@ -23,6 +23,8 @@ pub(super) use activity::clear_alert;
 use arcforge_form::{Form, FormEvent};
 #[cfg(test)]
 pub(super) use commands::find_commands;
+#[cfg(feature = "native-capture")]
+pub(super) use drawn::show_detail_end;
 
 use super::row_menu::MenuCommand;
 use super::{ArchiveWorkspace, WorkspaceCommand};
@@ -396,7 +398,7 @@ impl ArchiveWorkspace {
             // The window is gone already.
             self.forms.shown[window as usize] = None;
         } else {
-            if matches!(event, FormEvent::Edit { .. }) {
+            if event.is_text() {
                 self.forms.edits[window as usize] += 1;
             }
             match window {

@@ -64,6 +64,16 @@ impl<'a> Beside<'a> {
         Ok((source, beside))
     }
 
+    /// The folder of an archive that is one file, which its reader opens
+    /// itself: only the files beside it are parts.
+    pub fn around(access: &'a SidecarAccess) -> Self {
+        Self::Folder {
+            access,
+            parts: Parts::new(Arc::clone(&access.resolver), Arc::default(), &access.budget),
+            names: HashMap::new(),
+        }
+    }
+
     /// Whether the user can be asked for a file that is missing.
     pub fn asks(&self) -> bool {
         matches!(self, Self::Folder { .. })
@@ -152,6 +162,8 @@ pub(in crate::archive) struct SetSource {
     /// Those of the file the set was opened from.
     identity: SourceIdentity,
     origin: Option<Arc<ImageOrigin>>,
+    /// Whether the files after the first are no parts of the archive.
+    companions: bool,
 }
 
 impl SetSource {
@@ -173,7 +185,39 @@ impl SetSource {
             length: 0,
             identity: selected.identity().clone(),
             origin,
+            companions: false,
         })
+    }
+
+    /// A set whose first file is the whole archive. The others only lie
+    /// beside it, so a move or a save of the archive leaves them alone.
+    pub fn with_companions(selected: &Arc<dyn ReadSource>) -> Result<Self, ArchiveError> {
+        Ok(Self {
+            companions: true,
+            ..Self::new(selected)?
+        })
+    }
+
+    /// The same set with its first file under another name.
+    pub fn rebound(&self, first: Arc<dyn ReadSource>) -> Result<Self, ArchiveError> {
+        let mut set = Self {
+            companions: self.companions,
+            ..Self::new(&first)?
+        };
+        set.push(first)?;
+        for file in self.files.iter().skip(1) {
+            set.push(Arc::clone(file))?;
+        }
+        Ok(set)
+    }
+
+    /// The files that the archive is made of.
+    fn own_files(&self) -> &[Arc<dyn ReadSource>] {
+        if self.companions {
+            &self.files[..self.files.len().min(1)]
+        } else {
+            &self.files
+        }
     }
 
     /// Add a file and return where it starts.
@@ -252,11 +296,11 @@ impl ReadSource for SetSource {
     }
 
     fn joined_parts(&self) -> usize {
-        self.files.len()
+        self.own_files().len()
     }
 
     fn set_files(&self) -> Vec<PathBuf> {
-        self.files
+        self.own_files()
             .iter()
             .flat_map(|file| file.set_files())
             .collect()

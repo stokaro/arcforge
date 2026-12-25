@@ -181,13 +181,6 @@ pub enum BlockReason {
     /// Skip or Keep Both resolve it. A warning names the folder and says
     /// why each candidate was refused.
     StageUnavailable,
-    /// The destination cannot use the name in the archive, and no choice
-    /// accepts the new one. Something may exist under the new name too: it
-    /// is reported once the name is accepted.
-    ChangedName,
-    /// The destination takes this folder for another one of the archive, and
-    /// no choice accepts that both are written into it.
-    SameFolder,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -299,14 +292,25 @@ pub(super) const MAX_KEEP_BOTH: u32 = 9_999;
 /// the platform file manager: "report 2.txt" in Finder, "report (2).txt" in
 /// Explorer and the Linux file managers. A folder name keeps its dots.
 pub(super) fn keep_both_name(name: &str, number: u32, directory: bool) -> String {
-    let (stem, extension) = match name.rfind('.') {
-        Some(dot) if !directory && dot > 0 => name.split_at(dot),
-        _ => (name, ""),
-    };
     if cfg!(target_os = "macos") {
+        let (stem, extension) = stem_and_extension(name, directory);
         format!("{stem} {number}{extension}")
     } else {
-        format!("{stem} ({number}){extension}")
+        numbered_name(name, number, directory)
+    }
+}
+
+/// The name that ArcForge gives when `name` is taken, the same on every
+/// system: "report (1).txt". The numbers start at one.
+pub(super) fn numbered_name(name: &str, number: u32, directory: bool) -> String {
+    let (stem, extension) = stem_and_extension(name, directory);
+    format!("{stem} ({number}){extension}")
+}
+
+fn stem_and_extension(name: &str, directory: bool) -> (&str, &str) {
+    match name.rfind('.') {
+        Some(dot) if !directory && dot > 0 => name.split_at(dot),
+        _ => (name, ""),
     }
 }
 
@@ -355,6 +359,18 @@ mod tests {
         assert_eq!(keep_both_name("archive.tar.gz", 3, false), expected[1]);
         assert_eq!(keep_both_name(".profile", 2, false), expected[2]);
         assert_eq!(keep_both_name("v1.2", 2, true), expected[3]);
+    }
+
+    #[test]
+    fn a_name_that_arcforge_changes_has_one_style_on_every_system() {
+        for (name, directory, expected) in [
+            ("report.txt", false, "report (1).txt"),
+            ("archive.tar.gz", false, "archive.tar (1).gz"),
+            (".profile", false, ".profile (1)"),
+            ("v1.2", true, "v1.2 (1)"),
+        ] {
+            assert_eq!(numbered_name(name, 1, directory), expected);
+        }
     }
 
     #[test]

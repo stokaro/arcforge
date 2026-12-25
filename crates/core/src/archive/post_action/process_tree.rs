@@ -12,7 +12,7 @@
 use std::io;
 use std::process::{Child, Command, ExitStatus};
 
-pub(in crate::archive) struct Running {
+pub(super) struct Running {
     pub child: Child,
     #[cfg(windows)]
     job: arcforge_platform_fs::ProcessJob,
@@ -39,24 +39,6 @@ impl Running {
             let _ = self.child.kill();
         }
         let _ = self.child.wait();
-    }
-
-    /// Whether the program ended. What it left running stays in the job
-    /// until [`Self::finish`] or [`Self::end_left`].
-    pub fn exited(&mut self) -> io::Result<bool> {
-        Ok(self.child.try_wait()?.is_some())
-    }
-
-    /// End what the program left running after it ended.
-    pub fn end_left(&mut self) {
-        let _ = self.job.end();
-    }
-
-    /// The exit status of a program that ended, after ending what it left
-    /// running.
-    pub fn finish(&mut self) -> io::Result<ExitStatus> {
-        self.end_left();
-        self.child.wait()
     }
 }
 
@@ -138,40 +120,6 @@ impl Running {
             .ok()
             .and_then(rustix::process::Pid::from_raw)
             .ok_or_else(|| io::Error::other("the program has no process ID"))
-    }
-
-    /// Whether the program ended, without reaping it: its ID, which is also
-    /// its group's, stays taken until [`Self::finish`] or [`Self::end_all`],
-    /// so [`Self::end_left`] signals no other process. What it left running
-    /// in its group goes on until then.
-    pub fn exited(&mut self) -> io::Result<bool> {
-        self.leader_ended()
-    }
-
-    /// The exit status of a program that ended, after ending what it left
-    /// running in its group.
-    pub fn finish(&mut self) -> io::Result<ExitStatus> {
-        self.end_left();
-        self.reap()
-    }
-
-    /// End what the program left running after it ended: the processes
-    /// still in its group, and their children. The program must not have
-    /// been reaped.
-    pub fn end_left(&mut self) {
-        use rustix::process::Signal;
-        let Ok(leader) = self.leader() else {
-            return;
-        };
-        let mut tree = Tree::of(leader);
-        for _ in 0..10 {
-            tree.signal(Signal::KILL);
-            tree.look();
-            if !tree.any_alive() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
     }
 
     /// Whether the program ended, without reaping it.

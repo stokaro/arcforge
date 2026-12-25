@@ -36,8 +36,8 @@ mod limits;
 mod positioned;
 
 pub use archive::{
-    Archive, Entry, EntryId, EntryKind, ExtractOptions, ExtractSummary, OnConflict, OpenOptions,
-    Operation, SaveSummary, SaveTo, TestOutcome, TestSummary,
+    Archive, ChangedName, Entry, EntryId, EntryKind, ExtractOptions, ExtractSummary, OnConflict,
+    OpenOptions, Operation, SaveSummary, SaveTo, TestOutcome, TestSummary,
 };
 pub use capabilities::{CapabilityReport, capabilities};
 pub use create::{CreateOptions, CreateSummary, Format, create};

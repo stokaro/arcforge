@@ -13,11 +13,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use arcforge_core::archive::nesting::{NestedEntry, NestedOffer, Step, nested_offer};
+use arcforge_core::archive::temporary::TemporaryCopy;
 use arcforge_core::archive::{
-    ArchiveError, ArchivePassword, ArchiveSnapshot, EntryId, FilenamePolicy, OpenFailure,
+    ArchiveError, ArchivePassword, ArchiveSnapshot, EntryId, EntryKind, FilenamePolicy, OpenFailure,
 };
 
 use super::jobs::{PreparedDocument, PreparedPreview, Task, Ticket, ViewMode, ViewRow};
+use super::open_choice::DoubleClick;
 use super::open_failure::{FailureAction, NestedTarget, OpenFailed};
 use super::password_prompt::{Purpose, Resume, Retry};
 use super::{
@@ -128,8 +130,8 @@ pub(super) fn chain_label(snapshot: &ArchiveSnapshot) -> String {
 }
 
 /// The path whose name an extraction folder is proposed from: the file's,
-/// or beside it, the entry an archive inside another came from, when its
-/// name is a plain file name.
+/// or beside it, the entry an archive inside another came from, with a name
+/// that this system can hold.
 pub(super) fn extraction_name(snapshot: &ArchiveSnapshot) -> std::path::PathBuf {
     let path = snapshot.path();
     let entry = snapshot
@@ -140,13 +142,9 @@ pub(super) fn extraction_name(snapshot: &ArchiveSnapshot) -> std::path::PathBuf 
         .and_then(|layer| layer.entry.as_ref())
         .map(|entry| file_name(&entry.name));
     match entry {
-        Some(name)
-            if !matches!(name, "" | "." | "..")
-                && !name
-                    .chars()
-                    .any(|c| matches!(c, '/' | '\\' | ':') || c.is_control()) =>
-        {
-            path.with_file_name(name)
+        Some(name) if !matches!(name, "" | "." | "..") => {
+            let name = name.replace(char::is_control, "_");
+            path.with_file_name(arcforge_core::archive::local_file_name(&name))
         }
         _ => path.to_owned(),
     }
@@ -346,30 +344,25 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// A double-click on `entry` opens it in this window: an archive by its
-    /// name, with no editor chosen for its kind.
-    pub(super) fn opens_in_window(&self, entry: EntryId) -> bool {
-        let Some(document) = &self.document else {
-            return false;
-        };
-        self.offer_by_name(&document.snapshot, entry) == NestedOffer::ByName
-            && document
-                .entry(entry)
-                .is_some_and(|record| self.preferred_editor(&record.name.display).is_none())
-    }
-
-    /// The single selected file that a double-click, Go > Open or the row
-    /// menu's Open Archive opens as an archive by its name.
-    pub(super) fn selected_archive_to_open(&self) -> Option<EntryId> {
+    /// The single selected file, which Go > Open opens as a double-click
+    /// does.
+    pub(super) fn selected_file_to_open(&self) -> Option<EntryId> {
         if self.selection_count() != 1 || !self.selected_folders.is_empty() {
             return None;
         }
         let entry = *self.selected_entries.first()?;
-        (self.archive_offer(entry) == NestedOffer::ByName).then_some(entry)
+        self.document
+            .as_ref()?
+            .entry(entry)
+            .filter(|record| !record.is_directory && record.kind == EntryKind::File)?;
+        // The menu item is off where a double-click would only say why the
+        // archive cannot open here now.
+        (self.double_click(entry) != DoubleClick::Window || self.archive_offer(entry).available())
+            .then_some(entry)
     }
 
     /// Open `entry` as an archive in this window, as the user asked: the
-    /// row menu, Go > Open, or a double-click on an archive's name.
+    /// row menu, or a double-click or Go > Open on an archive's name.
     pub(super) fn open_entry_as_archive(&mut self, entry: EntryId, context: &egui::Context) {
         if !self.workspace_idle() || self.blocks_selection {
             return;
@@ -422,6 +415,32 @@ impl ArchiveWorkspace {
         child_memory: Option<u64>,
         context: &egui::Context,
     ) {
+        self.submit_child(parent, entry, (password, child_memory, None), context);
+    }
+
+    /// [`Self::submit_nested_open`] from a copy of the entry that was made
+    /// for another program (#1057).
+    pub(super) fn submit_nested_copy(
+        &mut self,
+        parent: Arc<PreparedDocument>,
+        entry: NestedEntry,
+        copy: TemporaryCopy,
+        context: &egui::Context,
+    ) {
+        self.submit_child(parent, entry, (None, None, Some(copy)), context);
+    }
+
+    fn submit_child(
+        &mut self,
+        parent: Arc<PreparedDocument>,
+        entry: NestedEntry,
+        (password, child_memory, copied): (
+            Option<ArchivePassword>,
+            Option<u64>,
+            Option<TemporaryCopy>,
+        ),
+        context: &egui::Context,
+    ) {
         // Forward opens a child where it was left.
         let folder = self
             .levels
@@ -439,6 +458,7 @@ impl ArchiveWorkspace {
                 folder,
                 password,
                 child_memory,
+                copied: copied.map(super::open_choice::HeldCopy::new),
             },
             true,
             &status,

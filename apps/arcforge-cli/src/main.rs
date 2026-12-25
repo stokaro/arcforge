@@ -5,6 +5,7 @@ mod create;
 mod envelope;
 mod filter;
 mod interrupt;
+mod message_export;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod midnight_commander;
 #[cfg(target_os = "linux")]
@@ -36,8 +37,8 @@ use arcforge_core::archive::{
     ExtractionLimits, ExtractionOptions, ExtractionPreview, ExtractionReport, ExtractionSelection,
     ExtractionStatus, FilenamePolicy, InputAction, InputFilter, InputLimits, InputPlan,
     InputRequest, IntegrityMode, InventoryError, ListingLimits, ListingRequest, ListingScope,
-    MemoryLimit, MetadataAction, MetadataPolicy, MetadataScope, NameProblem, NameState, NewFolders,
-    OpenRequest, OutputAction, PasswordChange, PlanSummary, Publication, RenameTarget,
+    MemoryLimit, MetadataAction, MetadataPolicy, MetadataScope, NameChoice, NameProblem, NameState,
+    NewFolders, OpenRequest, OutputAction, PasswordChange, PlanSummary, Publication, RenameTarget,
     RewriteMetadataPreview, SaveTarget, SidecarPolicy, SidecarReference, StagedFiles, StreamLimits,
     StreamedExtraction, TraversalBudget, archive_properties, builtin_registry, check_apple_double,
     container_listing, diagnose_open, entry_properties, escape_display, escape_message,
@@ -257,6 +258,9 @@ fn dispatch(command: Command, stdout: &mut dyn Write) -> Output {
         Command::Export(Export::Entry(export)) => {
             (Operation::ExportEntry, options::export_entry(*export))
         }
+        Command::Export(Export::Message(export)) => {
+            (Operation::ExportMessage, options::export_message(*export))
+        }
     };
     let options = match options {
         Ok(options) => options,
@@ -277,9 +281,13 @@ fn dispatch(command: Command, stdout: &mut dyn Write) -> Output {
         Some(after) => after.finish(output),
         None => output,
     };
-    // An extraction that left out what it cannot read has a result, which
-    // belongs on stdout as that of any other extraction.
-    if operation == ArchiveOperation::Extract && output.code == integrity::UNVERIFIED {
+    // An extraction or an export that left out what it cannot read has a
+    // result, which belongs on stdout as that of any other.
+    let writes = matches!(
+        operation,
+        ArchiveOperation::Extract | ArchiveOperation::ExportMessage
+    );
+    if writes && output.code == integrity::UNVERIFIED {
         let text = if style::quiet() && !envelope::json_requested() {
             Output {
                 code: post_actions::EXIT_CODE,
@@ -498,7 +506,7 @@ fn update_archive(
                         report.entries_removed,
                         report.folders_added + report.folders_created,
                     ),
-                    report,
+                    &saved,
                 ),
             }
         }
@@ -841,6 +849,10 @@ fn archive_operation(
                 Err(error) => archive_error_with_warnings(error, options.json, &warnings),
             }
         }
+        ArchiveOperation::ExportMessage => {
+            let selection = selection(&mut options, affected.is_some());
+            message_export::run(&snapshot, &selection, &options, &cancel)
+        }
         ArchiveOperation::List if options.csv => {
             listing_csv::output(listing_csv::write_listing(&snapshot, stdout))
         }
@@ -1140,14 +1152,7 @@ fn archive_operation(
             stdout,
         ),
         ArchiveOperation::Extract => {
-            let selection = if options.entries.is_empty() {
-                ExtractionSelection::All
-            } else if affected.is_some() {
-                // A folder the filter takes came with what it contains.
-                ExtractionSelection::ExactEntries(options.entries)
-            } else {
-                ExtractionSelection::Entries(options.entries)
-            };
+            let selection = selection(&mut options, affected.is_some());
             let destination = options
                 .output
                 .as_deref()
@@ -1212,7 +1217,7 @@ fn archive_operation(
                             saved.report.entries_removed,
                             saved.report.entries_retained,
                         ),
-                        &saved.report,
+                        &saved,
                     ),
                 },
                 Err(error) => save_error(error, options.json),
@@ -1260,7 +1265,7 @@ fn archive_operation(
                             escape_display(&saved.report.destination),
                             saved.report.entries_renamed,
                         ),
-                        &saved.report,
+                        &saved,
                     ),
                 },
                 Err(error) => {
@@ -1324,7 +1329,7 @@ fn archive_operation(
                             escape_display(&saved.report.destination),
                             saved.report.entries_renamed,
                         ),
-                        &saved.report,
+                        &saved,
                     ),
                 },
                 Err(error) => {
@@ -1380,7 +1385,7 @@ fn archive_operation(
                             escape_display(&saved.report.destination),
                             saved.report.folders_created,
                         ),
-                        &saved.report,
+                        &saved,
                     ),
                 },
                 Err(error) => {
@@ -1423,7 +1428,7 @@ fn archive_operation(
                                 "replaced"
                             },
                         ),
-                        &saved.report,
+                        &saved,
                     ),
                 },
                 Err(error) => {
@@ -1491,7 +1496,7 @@ fn change_password(
             code: 0,
             text: saved_text(
                 format!("Saved {}.", escape_display(&saved.report.destination)),
-                &saved.report,
+                &saved,
             ),
         },
         Err(error) => filename_commands::save_operation_error(snapshot, error, options.json),
@@ -1697,6 +1702,19 @@ fn streamed_names_required(
     }
 }
 
+/// The entries to extract: what a filter took, those given by ID, or all.
+fn selection(options: &mut ArchiveOptions, filtered: bool) -> ExtractionSelection {
+    let entries = std::mem::take(&mut options.entries);
+    if entries.is_empty() {
+        ExtractionSelection::All
+    } else if filtered {
+        // A folder the filter takes came with what it contains.
+        ExtractionSelection::ExactEntries(entries)
+    } else {
+        ExtractionSelection::Entries(entries)
+    }
+}
+
 fn extraction_output(
     snapshot: &ArchiveSnapshot,
     selection: &ExtractionSelection,
@@ -1867,13 +1885,8 @@ fn preview_text(preview: &ExtractionPreview) -> String {
     } else {
         let _ = writeln!(
             text,
-            "Blocked: {}. Choose another action for them with --if-exists, --folders, {}or --choice PATH=ACTION.",
+            "Blocked: {}. Choose another action for them with --if-exists, --folders or --choice PATH=ACTION.",
             preview.blocked,
-            if preview.changed_names.is_empty() {
-                ""
-            } else {
-                "--names "
-            }
         );
     }
     text
@@ -1895,9 +1908,9 @@ fn changed_name_line(name: &ChangedName) -> String {
     )
 }
 
-/// How to extract an archive whose names stopped the extraction: the new
-/// names and the option that accepts them. A path that no name fixes, such
-/// as one that leaves the folder, has no such hint.
+/// What an extraction without `--names stop` would write, after that option
+/// ended this one. A path that no name fixes, such as one that leaves the
+/// folder, has no such hint.
 fn names_hint(
     snapshot: &ArchiveSnapshot,
     selection: &ExtractionSelection,
@@ -1906,11 +1919,18 @@ fn names_hint(
     cancel: &CancellationToken,
 ) -> Option<String> {
     const LISTED: usize = 10;
+    if options.names == NameChoice::Change {
+        return None;
+    }
+    let options = ExtractionOptions {
+        names: NameChoice::Change,
+        ..options.clone()
+    };
     let preview = preview_extraction_with_progress(
         snapshot,
         selection,
         destination,
-        options,
+        &options,
         limits,
         cancel,
         &mut |_| {},
@@ -1929,9 +1949,11 @@ fn names_hint(
         .checked_sub(LISTED)
         .filter(|&more| more > 0)
     {
-        text.push_str(&format!("And {more} more; --dry-run lists all of them.\n"));
+        text.push_str(&format!("And {more} more.\n"));
     }
-    text.push_str("Nothing was written. Add --names change to extract with the new names.\n");
+    text.push_str(
+        "Nothing was written. Without --names stop, the command extracts with the new names.\n",
+    );
     Some(text)
 }
 
@@ -1976,8 +1998,6 @@ fn block_reason(reason: arcforge_core::archive::BlockReason) -> &'static str {
         R::StageUnavailable => {
             "it cannot be replaced without a protected staging folder on this file system"
         }
-        R::ChangedName => "it needs a new name",
-        R::SameFolder => "the disk takes it for another folder of the archive",
     }
 }
 
@@ -2089,12 +2109,6 @@ fn extraction_report_output(
         }
     }
     text.push_str(&warning_lines(&report.warnings));
-    if matches!(
-        report.error,
-        Some(ArchiveError::UnsafeEntryPath { .. } | ArchiveError::PathCollision { .. })
-    ) {
-        text.push_str("Run the command with --dry-run and another --output to see whether --names change helps.\n");
-    }
     text.push_str("Created files remain in the destination; extraction did not complete.\n");
     Output { code, text }
 }
@@ -2410,7 +2424,8 @@ fn save_outcome(error: &ArchiveError) -> &'static str {
 
 /// A successful save's text report, followed by any warning about the
 /// published file.
-pub(crate) fn saved_text(summary: String, report: &arcforge_core::archive::EditReport) -> String {
+pub(crate) fn saved_text(summary: String, saved: &arcforge_core::archive::SavedArchive) -> String {
+    let report = &saved.report;
     let mut text = summary;
     if report.retained_crc32_verified && report.entries_retained > 0 {
         text.push_str(" Retained data verified.");
@@ -2435,10 +2450,20 @@ pub(crate) fn saved_text(summary: String, report: &arcforge_core::archive::EditR
         }
     };
     if report.retained_unverified > 0 {
-        text.push_str(&format!(
-            "{} copied without decoding, and the archive has no recovery record to check them against; Test checks them.\n",
-            files(report.retained_unverified)
-        ));
+        let count = report.retained_unverified;
+        let them = if count == 1 { "it" } else { "them" };
+        let files = files(count);
+        text.push_str(&match saved.snapshot.capabilities().format.id.as_str() {
+            "asar" => format!(
+                "{files} copied without a check, because the archive has no SHA-256 for {them}.\n"
+            ),
+            "rar" => format!(
+                "{files} copied without decoding, and the archive has no recovery record to check {them} against; Test checks {them}.\n"
+            ),
+            _ => format!(
+                "{files} copied without decoding, so no checksum was compared; Test checks {them}.\n"
+            ),
+        });
     } else if report.retained_copied > 0 {
         text.push_str(&format!(
             "{} copied without decoding; the source's recovery record found no damage.\n",
@@ -2473,6 +2498,7 @@ const fn reads_entry_data(operation: ArchiveOperation) -> bool {
         ArchiveOperation::Preview
             | ArchiveOperation::Extract
             | ArchiveOperation::ExportEntry
+            | ArchiveOperation::ExportMessage
             | ArchiveOperation::Test
             | ArchiveOperation::Hash
     )
@@ -3670,7 +3696,7 @@ fn copy_entries(
             ));
             Output {
                 code: 0,
-                text: saved_text(text, &saved.report),
+                text: saved_text(text, &saved),
             }
         }
         Err(error) => filename_commands::save_operation_error(snapshot, error, options.json),

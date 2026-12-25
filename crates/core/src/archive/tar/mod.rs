@@ -39,7 +39,7 @@ use crate::{BuildVariant, EditionFeature};
 mod entries;
 mod header;
 mod index;
-pub(in crate::archive) use index::{SPACE_CHECK, spill_file};
+pub(in crate::archive) use index::{SPACE_CHECK, nameless_file, spill_file};
 pub(in crate::archive) mod input;
 mod parse;
 pub(in crate::archive) mod part;
@@ -351,65 +351,6 @@ impl ArchiveProvider for TarProvider {
     }
 }
 
-/// The TAR reader for a private copy another program wrote of an archive
-/// in a format of its own, such as LHA (#76). Its session shows `details`
-/// where it would show the copy's TAR facts, and leaves out the facts of
-/// each member's TAR header, which describe the copy and not the archive.
-pub(in crate::archive) struct TarCopy {
-    pub details: Vec<super::FormatDetail>,
-}
-
-impl ArchiveProvider for TarCopy {
-    fn descriptor(&self) -> ProviderDescriptor {
-        TarProvider::descriptor_static()
-    }
-
-    fn recognizes(&self, prefix: &[u8]) -> bool {
-        header::looks_like_header(prefix)
-    }
-
-    fn meters_reads(&self) -> bool {
-        true
-    }
-
-    fn open(
-        &self,
-        source: ProviderSource,
-        policy: &FilenamePolicy,
-        limits: &ArchiveLimits,
-        cancel: &CancellationToken,
-        _password: Option<&super::ArchivePassword>,
-    ) -> Result<OpenedArchive, ArchiveError> {
-        self.open_with_progress(
-            source,
-            policy,
-            limits,
-            cancel,
-            None,
-            &OpenProgressSink::default(),
-        )
-    }
-
-    fn open_with_progress(
-        &self,
-        source: ProviderSource,
-        policy: &FilenamePolicy,
-        limits: &ArchiveLimits,
-        cancel: &CancellationToken,
-        _password: Option<&super::ArchivePassword>,
-        progress: &OpenProgressSink,
-    ) -> Result<OpenedArchive, ArchiveError> {
-        open_presented(
-            source,
-            policy,
-            limits,
-            cancel,
-            progress,
-            Some(self.details.clone()),
-        )
-    }
-}
-
 /// The bytes read to recognize the layout and to fingerprint the source.
 const HEAD_BYTES: u64 = 512;
 
@@ -417,17 +358,6 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-pub(super) fn open(
-    source: ProviderSource,
-    policy: &FilenamePolicy,
-    limits: &ArchiveLimits,
-    cancel: &CancellationToken,
-    progress: &OpenProgressSink,
-) -> Result<OpenedArchive, ArchiveError> {
-    open_presented(source, policy, limits, cancel, progress, None)
-}
-
-/// [`open`], showing `presented` as a [`TarCopy`] does when it is given.
 /// Use the same recognition and stream facts for document opens and the
 /// read-back of a new TAR. The latter does not need a browser index.
 fn container(
@@ -503,13 +433,12 @@ fn outer_facts(
     Ok((facts, facts_read))
 }
 
-fn open_presented(
+pub(super) fn open(
     source: ProviderSource,
     policy: &FilenamePolicy,
     limits: &ArchiveLimits,
     cancel: &CancellationToken,
     progress: &OpenProgressSink,
-    presented: Option<Vec<super::FormatDetail>>,
 ) -> Result<OpenedArchive, ArchiveError> {
     let ProviderSource {
         path,
@@ -650,7 +579,7 @@ fn open_presented(
         stamp,
         (head, facts_read + read),
         listing,
-        (outer, presented),
+        outer,
         policy,
         (cancel, progress),
     )
@@ -730,7 +659,7 @@ fn finish_open(
     stamp: Stamp,
     (head, read): (Vec<u8>, u64),
     listing: Listing,
-    (outer, presented): (Option<Outer>, Option<Vec<super::FormatDetail>>),
+    outer: Option<Outer>,
     policy: &FilenamePolicy,
     (cancel, progress): (&CancellationToken, &OpenProgressSink),
 ) -> Result<OpenedArchive, ArchiveError> {
@@ -829,7 +758,6 @@ fn finish_open(
         // facts and the listing read.
         opened_read: head.len() as u64 + read,
         outer_memory: Mutex::new(outer_memory),
-        presented,
     };
     session.edit_blocker = rewrite::editing_blocker(&session);
     let mut disabled = Vec::new();

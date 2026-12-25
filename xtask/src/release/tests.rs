@@ -1359,6 +1359,7 @@ fn evidence_requires_the_actual_native_command_contract() -> Result<()> {
     for path in [
         "inventory",
         "export entry",
+        "export message",
         "names preview",
         "names export-profile",
         "names convert",
@@ -1628,7 +1629,7 @@ fn release_requires_each_mac_bundle_to_name_its_quick_look_extension() -> Result
 
 #[test]
 fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<()> {
-    // `json!` counts each item of a list towards the recursion limit.
+    // A list of its own: `json!` recurses once for each item.
     let formats: &[&str] = &[
         "zip",
         "zip64",
@@ -1671,6 +1672,7 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
         "mht",
         "mbox",
         "tnef",
+        "tbb",
         "binhex",
         "macbinary",
         "applesingle",
@@ -1728,13 +1730,18 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
         "rpg-maker",
         "mpq",
         "unity",
+        "asar",
+        "pst",
+        "pst-ansi",
+        "ost",
+        "ost-2013",
         "arc",
         "ace",
     ];
     let doctor = json!({"schema_version":2,"kind":"doctor", "data": {
         "application":{"name":"ArcForge","version":VERSION,"stage":SMOKE_STAGE},
         "ready_for_archive_operations":true,
-        "archive_provider_count":24,
+        "archive_provider_count":26,
         "supported_archive_formats":formats,
         "providers":[{
             "operations":["list","info","preview","reinterpret_names","convert_filenames","create",
@@ -1850,6 +1857,16 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
             "encrypted_content":false,
         }, {
             "name":"engines-rs",
+            "operations":["list","info","preview","reinterpret_names","extract","test","hash"],
+            "write":false,
+            "encrypted_content":false,
+        }, {
+            "name":"asar-rs",
+            "operations":["list","info","preview","extract","delete","rename","new_folder","test","add_files","hash"],
+            "write":true,
+            "encrypted_content":false,
+        }, {
+            "name":"outlook-rs",
             "operations":["list","info","preview","reinterpret_names","extract","test","hash"],
             "write":false,
             "encrypted_content":false,

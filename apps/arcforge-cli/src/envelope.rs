@@ -10,6 +10,7 @@
 use std::cell::Cell;
 use std::io::{self, Write as _};
 
+use arcforge_core::archive::escape_display;
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -104,6 +105,17 @@ pub(crate) fn note(message: &str) {
         return;
     } else {
         format!("note: {message}\n")
+    };
+    let _ = io::stderr().lock().write_all(text.as_bytes());
+}
+
+/// Warn the user on standard error before the command goes on. With JSON it
+/// is a `note` document like that of [`note`]. `--quiet` does not hide it.
+pub(crate) fn warn(message: &str) {
+    let text = if json_requested() {
+        json_line("note", json!({"message": message}))
+    } else {
+        format!("Warning: {}\n", escape_display(message))
     };
     let _ = io::stderr().lock().write_all(text.as_bytes());
 }

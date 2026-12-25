@@ -679,7 +679,7 @@ impl ArcforgeArchive {
 
     pub(crate) fn extract(
         &self,
-        job: &Job,
+        job: &ArcforgeJob,
         destination: &str,
         into_existing: bool,
         on_conflict: u32,
@@ -701,7 +701,16 @@ impl ArcforgeArchive {
         }
         let summary = self
             .archive
-            .extract(Path::new(destination), &options, job)?;
+            .extract(Path::new(destination), &options, &job.job())?;
+        let changed = summary.changed_names.iter();
+        let changed = changed.map(|name| {
+            format!(
+                "The folder cannot use the name of {:?}, so it was written as {:?}.",
+                name.path, name.written
+            )
+        });
+        let warnings = summary.warnings.iter().cloned().chain(changed);
+        job.set_warnings(&warnings.collect::<Vec<_>>());
         Ok(ArcforgeExtractResult {
             files_written: summary.files_written,
             directories_created: summary.directories_created,
@@ -714,25 +723,29 @@ impl ArcforgeArchive {
 
     pub(crate) fn delete(
         &self,
-        job: &Job,
+        job: &ArcforgeJob,
         entries: &[u64],
         destination: Option<&str>,
     ) -> Result<ArcforgeSaveResult, Error> {
         let ids: Vec<EntryId> = entries.iter().copied().map(EntryId::new).collect();
-        let summary = self.archive.delete(&ids, save_to(destination), job)?;
+        let summary = self
+            .archive
+            .delete(&ids, save_to(destination), &job.job())?;
+        job.set_warnings(&summary.warnings);
         Ok(saved(&summary))
     }
 
     pub(crate) fn rename(
         &self,
-        job: &Job,
+        job: &ArcforgeJob,
         entry: u64,
         name: &str,
         destination: Option<&str>,
     ) -> Result<ArcforgeSaveResult, Error> {
-        let summary = self
-            .archive
-            .rename(EntryId::new(entry), name, save_to(destination), job)?;
+        let summary =
+            self.archive
+                .rename(EntryId::new(entry), name, save_to(destination), &job.job())?;
+        job.set_warnings(&summary.warnings);
         Ok(saved(&summary))
     }
 }
@@ -889,6 +902,31 @@ mod tests {
         assert!(job.warning(1).is_null());
         job.set_warnings(&[]);
         assert_eq!(job.warning_count(), 0);
+    }
+
+    /// A save keeps its warnings too, such as that of the archive of an app.
+    #[test]
+    fn a_save_keeps_its_warnings_in_the_job() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("app.asar");
+        let fixture =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/asar/app.asar");
+        std::fs::copy(fixture, &path).unwrap();
+        let job = ArcforgeJob::new();
+        let archive = open(&job.job(), path.to_str().unwrap(), None).unwrap();
+        let copies = ["renamed.asar", "smaller.asar"].map(|name| directory.path().join(name));
+        let [renamed, smaller] = copies.each_ref().map(|path| path.to_str());
+        // The first entry is a folder with one program in it.
+        archive.rename(&job, 0, "programs", renamed).unwrap();
+        assert_eq!(job.warning_count(), 1);
+        job.set_warnings(&[]);
+        archive.delete(&job, &[0, 1], smaller).unwrap();
+        assert_eq!(job.warning_count(), 1);
+        let warning = job.warnings.lock().unwrap()[0].to_str().unwrap().to_owned();
+        assert!(
+            warning.starts_with("“app.asar” belongs to an app."),
+            "{warning}"
+        );
     }
 
     #[test]

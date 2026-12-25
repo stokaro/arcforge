@@ -1,6 +1,6 @@
 //! One bounded worker for archive I/O and prepared views.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -12,19 +12,20 @@ use arcforge_core::BuildVariant;
 use arcforge_core::access::{Access, Grant};
 use arcforge_core::archive::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveItem, ArchiveLimits, ArchivePassword,
-    ArchiveProperties, ArchiveSnapshot, CancellationToken, CreateBatchProgress, CreateFormat,
-    CreateOptions, CreateProgress, CreateReport, CreatedArchiveBatch, DecoderMemory, EditReport,
-    EntryAccess, EntryId, EntryPreviewPayload, ExtractionLimits, ExtractionOptions,
+    ArchiveProperties, ArchiveSnapshot, CancellationToken, ChangedName, CreateBatchProgress,
+    CreateFormat, CreateOptions, CreateProgress, CreateReport, CreatedArchiveBatch, DecoderMemory,
+    EditReport, EntryAccess, EntryId, EntryPreviewPayload, ExtractionLimits, ExtractionOptions,
     ExtractionPhase, ExtractionPreview, ExtractionProgress, ExtractionReport, ExtractionSelection,
-    ExtractionStatus, FilenamePolicy, InputLimits, InputPlan, InputRequest, IntegrityMode,
-    ListingFormat, ListingLimits, ListingReport, ListingRequest, ModifiedTime, NameProvenance,
-    NameResolution, NameState, NewFolders, OpenPhase, OpenProgress, OpenProgressSink,
-    PasswordChange, PlanSummary, RenameTarget, ReviewPoint, Reviewed, SaveTarget, StagedFiles,
-    StoredNames, StreamLimits, WorkPhase, WorkProgress, WorkProgressSink, archive_properties,
-    check_create_batch_options, check_creation_options, check_staged_files,
-    create_archive_batch_encrypted, export_listing_with_progress, extract_archive_reviewed,
-    plan_copy, plan_create_batch_with_names, plan_filtered_archive_inputs, plan_inputs, plan_move,
-    plan_new_folder, plan_portable_cleanup_with_progress, plan_rename_with_edits,
+    ExtractionStatus, FilenamePolicy, InputLimits, InputNames, InputPlan, InputRequest,
+    IntegrityMode, ListingFormat, ListingLimits, ListingReport, ListingRequest, ModifiedTime,
+    NameProvenance, NameResolution, NameState, NewFolders, OpenPhase, OpenProgress,
+    OpenProgressSink, PasswordChange, PlanSummary, RenameTarget, ReviewPoint, Reviewed, SaveTarget,
+    StagedFiles, StoredNames, StreamLimits, WorkPhase, WorkProgress, WorkProgressSink,
+    WrittenNames, archive_properties, check_create_batch_options, check_creation_options,
+    check_staged_files, create_archive_batch_encrypted, export_listing_with_progress,
+    extract_archive_reviewed, plan_copy, plan_create_batch_with_names,
+    plan_filtered_archive_inputs, plan_move, plan_named_inputs, plan_new_folder,
+    plan_portable_cleanup_with_progress, plan_rename_with_edits,
     preview_entry_payload_with_progress, project_names, reinterpret,
     revalidate_archive_with_progress, save_archive_reviewed_with_progress, test_archive,
     validate_archive_comment,
@@ -1282,6 +1283,17 @@ pub(super) enum Task {
         filter: String,
         folder: Option<String>,
     },
+    /// Find the messages in the selected entries and folders (#1043).
+    PrepareMessages {
+        document: Arc<PreparedDocument>,
+        selected: BTreeSet<EntryId>,
+        folders: BTreeSet<String>,
+    },
+    ExportMessages {
+        document: Arc<PreparedDocument>,
+        files: Arc<arcforge_core::archive::MessageFiles>,
+        target: super::message_export::Target,
+    },
     ExportListing {
         document: Arc<PreparedDocument>,
         request: ListingRequest,
@@ -1325,6 +1337,9 @@ pub(super) enum Task {
         /// its open stopped and named it. The copy takes what the user
         /// agreed to for the parent.
         child_memory: Option<u64>,
+        /// A copy of the entry that was made for another program. The child
+        /// is read from it, and the entry is not decoded again (#1057).
+        copied: Option<super::open_choice::HeldCopy>,
     },
     /// Give the document's session a password. Checking it derives a key,
     /// which takes a noticeable moment, so it runs here.
@@ -1378,9 +1393,16 @@ pub(super) enum Task {
     OpenFile {
         document: Arc<PreparedDocument>,
         entry: EntryId,
-        handoff: super::open_file::Handoff,
+        /// Shared with the window, which repeats the job with it after a
+        /// question about memory.
+        handoff: Arc<super::open_file::Handoff>,
         session: Arc<arcforge_core::archive::temporary::Session>,
         origin: arcforge_core::archive::temporary::CopyOrigin,
+    },
+    /// Give a copy that was looked at to the program the user chose (#1057).
+    HandOver {
+        copy: super::open_choice::HeldCopy,
+        handoff: super::open_file::Handoff,
     },
     Edit {
         document: Arc<PreparedDocument>,
@@ -1402,6 +1424,9 @@ pub(super) enum Task {
         mode: ViewMode,
         /// A shorter review deadline for the native capture fixture.
         review_timeout: Option<std::time::Duration>,
+        /// The user has not been told yet what a change can do to the app
+        /// that the archive belongs to.
+        warn_of_change: bool,
     },
     Extract {
         document: Arc<PreparedDocument>,
@@ -1488,6 +1513,7 @@ impl Task {
                 paths.extend(after.iter().flat_map(FollowUp::paths));
             }
             Self::ExportListing { destination, .. } => paths.push(destination),
+            Self::ExportMessages { target, .. } => paths.push(target.path()),
             Self::Open { path, sidecars, .. } => {
                 paths.push(path);
                 paths.extend(sidecars.iter().map(|(_, path)| path.as_path()));
@@ -1522,6 +1548,7 @@ impl Task {
             Self::PlanCleanup { .. }
             | Self::Filenames(_)
             | Self::ListingDetails { .. }
+            | Self::PrepareMessages { .. }
             | Self::OpenNested { .. }
             | Self::Unlock { .. }
             | Self::Reinterpret { .. }
@@ -1530,6 +1557,7 @@ impl Task {
             | Self::PreviewPage { .. }
             | Self::PreviewImage { .. }
             | Self::OpenFile { .. }
+            | Self::HandOver { .. }
             | Self::Edit { .. }
             | Self::PrepareTransfer { .. }
             | Self::Integrity { .. } => {}
@@ -1605,9 +1633,11 @@ pub(super) enum Completed {
     /// The clipboard named nothing a paste can take.
     NothingToPaste,
     /// The rows of a transfer, extracted: the native paths of its items.
-    TransferPrepared(Vec<PathBuf>),
+    TransferPrepared(Vec<PathBuf>, Vec<ChangedName>),
     ListingDetails(Box<super::listing::PreparedListing>),
     ListingExported(ListingReport),
+    MessagesPrepared(Arc<arcforge_core::archive::MessageFiles>),
+    MessagesExported(Box<arcforge_core::archive::MessageExportReport>),
     Document {
         document: Arc<PreparedDocument>,
         rows: Vec<ViewRow>,
@@ -1641,6 +1671,14 @@ pub(super) enum Completed {
         arcforge_core::archive::temporary::TemporaryCopy,
         super::open_file::OpenedIn,
     ),
+    /// A file that no program gets without a choice (#1057), with the copy
+    /// that its contents were read from. No copy when the archive has them
+    /// where they can be read.
+    LookedAt {
+        entry: EntryId,
+        copy: Option<arcforge_core::archive::temporary::TemporaryCopy>,
+        found: super::open_choice::Found,
+    },
     Extraction(ExtractionReport),
     ExtractionPreview(Box<ExtractionPreview>),
     Tested(Box<arcforge_core::archive::TestReport>),
@@ -2338,9 +2376,11 @@ impl Worker {
                 | Task::ReviewConversion(_)
                 | Task::ConvertArchive(_)
                 | Task::OpenFile { .. }
+                | Task::HandOver { .. }
                 | Task::Integrity { .. }
                 | Task::TestFile { .. }
                 | Task::Recovery(_)
+                | Task::ExportMessages { .. }
         ) || matches!(
             &request.task,
             Task::Filenames(task) if task.exclusive()
@@ -2488,6 +2528,7 @@ struct NestedOpen<'a> {
     folder: Option<&'a str>,
     password: Option<&'a ArchivePassword>,
     child_memory: Option<u64>,
+    copied: Option<arcforge_core::archive::temporary::TemporaryCopy>,
 }
 
 /// Open an entry of the parent as an archive (#54). The user started it
@@ -2527,6 +2568,7 @@ fn open_nested(
     request.open_as = open.entry.open_as.as_deref();
     request.password = open.password.or(inherited.as_ref());
     request.copy_memory = Some(open.parent.decoder_memory());
+    request.copied = open.copied.as_ref();
     request.progress = sink.clone();
     let opened = arcforge_core::archive::builtin_registry().open_nested_diagnosed(
         &open.parent.source,
@@ -2817,6 +2859,33 @@ pub(super) fn execute(
         )
         .map(Box::new)
         .map(Completed::ListingDetails),
+        Task::PrepareMessages {
+            document,
+            selected,
+            folders,
+        } => super::message_export::prepare(
+            document,
+            selected.clone(),
+            folders.clone(),
+            &request.cancel,
+        )
+        .map(Completed::MessagesPrepared),
+        Task::ExportMessages {
+            document,
+            files,
+            target,
+        } => {
+            // What was written stays, however late a cancel arrives.
+            return super::message_export::write(
+                document,
+                files,
+                target,
+                &request.cancel,
+                progress,
+            )
+            .map(Box::new)
+            .map(Completed::MessagesExported);
+        }
         Task::ExportListing {
             document,
             request: listing,
@@ -2946,6 +3015,7 @@ pub(super) fn execute(
             folder,
             password,
             child_memory,
+            copied,
         } => open_nested(
             &NestedOpen {
                 edition: request.edition(),
@@ -2956,6 +3026,7 @@ pub(super) fn execute(
                 folder: folder.as_deref(),
                 password: password.as_ref(),
                 child_memory: *child_memory,
+                copied: copied.as_ref().and_then(super::open_choice::HeldCopy::take),
             },
             &request.cancel,
             progress,
@@ -3154,17 +3225,17 @@ pub(super) fn execute(
             session,
             origin,
         } => {
-            if document.entry(*entry).is_none() {
-                return Err(ArchiveError::EntryNotFound(*entry));
-            }
-            let mut copy = super::open_file::prepare(
+            return super::open_file::FileOpen {
+                document,
+                entry: *entry,
+                handoff,
                 session,
-                &document.snapshot,
-                *entry,
-                *origin,
-                &request.cancel,
-            )?;
-            check_cancel(&request.cancel)?;
+                origin: *origin,
+            }
+            .run(&request.cancel);
+        }
+        Task::HandOver { copy, handoff } => {
+            let mut copy = copy.take().ok_or(ArchiveError::Cancelled)?;
             let application = handoff.run(copy.path(), &request.cancel)?;
             copy.mark_handed_off();
             return Ok(Completed::OpenedFile(copy, application));
@@ -3187,7 +3258,8 @@ pub(super) fn execute(
             else {
                 return Ok(Completed::NothingToPaste);
             };
-            let mut plan = plan_inputs(
+            let no_names = InputNames::new();
+            let mut plan = plan_named_inputs(
                 &document.source,
                 document.edits.changes(),
                 &InputRequest {
@@ -3196,6 +3268,9 @@ pub(super) fn execute(
                     mode: target.mode,
                     filter: None,
                 },
+                imported
+                    .as_ref()
+                    .map_or(&no_names, |imported| &imported.names),
                 &InputLimits::from(&write_limits),
                 &request.cancel,
             )
@@ -3544,6 +3619,7 @@ pub(super) fn execute(
             comment,
             mode,
             review_timeout,
+            warn_of_change,
         } => {
             let target = match destination {
                 SaveDestination::ReplaceSource => SaveTarget::ReplaceSource,
@@ -3584,9 +3660,13 @@ pub(super) fn execute(
                     (Some(deadline), Some(review)) => Some(deadline.min(review)),
                     (deadline, review) => deadline.or(review),
                 };
-                super::save_review::request(review, &request.cancel, deadline, &mut |sample| {
-                    progress(sample)
-                })
+                super::save_review::request(
+                    review,
+                    *warn_of_change,
+                    &request.cancel,
+                    deadline,
+                    &mut |sample| progress(sample),
+                )
             };
             let sink = work_progress(progress, SAVE_ACTION);
             if let Some(enclosing) = enclosing {
@@ -3788,23 +3868,6 @@ impl ExtractionJob<'_> {
         {
             checkpoint.record_worker_cancellation();
         }
-        // The folder cannot use some of the names. Nothing was written; show
-        // the new ones, unless the archive has a path that no name fixes.
-        if let Err(ArchiveError::PathCollision { .. } | ArchiveError::UnsafeEntryPath { .. }) =
-            &result
-            && let Ok(preview) = arcforge_core::archive::preview_extraction_with_progress(
-                &document.snapshot,
-                &selection,
-                destination,
-                options,
-                &document_limits(document),
-                &request.cancel,
-                &mut |sample| progress(JobProgress::Extraction(sample)),
-            )
-            && preview.blocked > 0
-        {
-            return Ok(Completed::ExtractionPreview(Box::new(preview)));
-        }
         result.map(|outcome| match outcome {
             Reviewed::Preview(preview) => Completed::ExtractionPreview(Box::new(preview)),
             Reviewed::Extracted(mut report) => {
@@ -3878,8 +3941,8 @@ fn prepare_transfer(
     outgoing.retry();
     let extracted =
         exact_selection(document, selection, folders, &request.cancel).and_then(|selection| {
-            // A new folder has nothing in the way. Two entries with one
-            // path stop the extraction, as in Extract, with that path.
+            // A new folder has nothing in the way. A name that the disk
+            // cannot hold is changed, and the target gets the original.
             let options = ExtractionOptions {
                 placement: arcforge_core::archive::Placement::NewDirectory,
                 preserve_metadata: true,
@@ -3899,8 +3962,9 @@ fn prepare_transfer(
         });
     let error = match extracted {
         Ok(report) if report.status == ExtractionStatus::Completed && report.damage.is_none() => {
-            return match outgoing.publish(items) {
-                Ok(paths) => Ok(Completed::TransferPrepared(paths)),
+            let written = written_items(document, items, &report.changed_names);
+            return match outgoing.publish(&written, &report.changed_names) {
+                Ok(paths) => Ok(Completed::TransferPrepared(paths, report.changed_names)),
                 Err(error) => {
                     let error = ArchiveError::from(error);
                     let _ = outgoing.fail(&error.to_string());
@@ -3912,7 +3976,8 @@ fn prepare_transfer(
         // A transfer without a damaged file would look like a whole one.
         Ok(report) => report
             .error
-            .or(report.damage.map(|error| *error))
+            .clone()
+            .or_else(|| report.damaged_file())
             .unwrap_or_else(|| ArchiveError::Io("the items could not be extracted".into())),
         Err(error) => error,
     };
@@ -3922,6 +3987,40 @@ fn prepare_transfer(
         error.to_string()
     });
     Err(error)
+}
+
+/// The paths on the disk of `items`, archive paths. Two entries can have one
+/// path in the archive, and a file and a folder can too.
+fn written_items(
+    document: &PreparedDocument,
+    items: &[String],
+    changed: &[ChangedName],
+) -> Vec<String> {
+    if changed.is_empty() {
+        return items.to_vec();
+    }
+    let names = WrittenNames::new(changed);
+    let mut found: BTreeMap<&str, BTreeSet<String>> = items
+        .iter()
+        .map(|item| (item.as_str(), BTreeSet::new()))
+        .collect();
+    for entry in &document.snapshot.entries {
+        let path = entry.name.display.trim_end_matches('/');
+        if let Some(written) = found.get_mut(path) {
+            written.insert(names.of(Some(entry.id), path, entry.is_directory));
+        }
+        // A folder does not need an entry of its own.
+        for (slash, _) in path.match_indices('/') {
+            if let Some(written) = found.get_mut(&path[..slash]) {
+                written.insert(names.of(None, &path[..slash], true));
+            }
+        }
+    }
+    items
+        .iter()
+        .filter_map(|item| found.remove(item.as_str()))
+        .flatten()
+        .collect()
 }
 
 /// Of `selection` what the rules take, and how many entries stay out only

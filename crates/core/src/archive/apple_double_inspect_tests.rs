@@ -242,8 +242,8 @@ fn a_value_is_written_whole_or_not_at_all() {
     )));
     fs::create_dir(folder.path()).unwrap();
     let destination = folder.path().join("value.bin");
-    write_value(&destination, b"first").unwrap();
-    write_value(&destination, &[0, 1, 2, 0xff]).unwrap();
+    place_value(&destination, b"first").unwrap();
+    place_value(&destination, &[0, 1, 2, 0xff]).unwrap();
     assert_eq!(fs::read(&destination).unwrap(), [0, 1, 2, 0xff]);
     let names = |path: &Path| {
         let mut names: Vec<_> = fs::read_dir(path)
@@ -258,14 +258,14 @@ fn a_value_is_written_whole_or_not_at_all() {
     let blocked = folder.path().join("blocked");
     fs::create_dir(&blocked).unwrap();
     fs::write(blocked.join("kept"), b"kept").unwrap();
-    assert!(write_value(&blocked, b"value").is_err());
+    assert!(place_value(&blocked, b"value").is_err());
     assert_eq!(fs::read(blocked.join("kept")).unwrap(), b"kept");
     assert_eq!(names(folder.path()), ["blocked", "value.bin"]);
-    assert!(write_value(&folder.path().join("missing/value.bin"), b"value").is_err());
+    assert!(place_value(&folder.path().join("missing/value.bin"), b"value").is_err());
     // A name as long as the file system allows is exported too: the staged
     // file beside it has a short name of its own.
     let long = folder.path().join(format!("{}.bin", "v".repeat(251)));
-    write_value(&long, b"long").unwrap();
+    place_value(&long, b"long").unwrap();
     assert_eq!(fs::read(&long).unwrap(), b"long");
     assert_eq!(names(folder.path()).len(), 3);
 }

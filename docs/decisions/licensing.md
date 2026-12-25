@@ -7,7 +7,7 @@ Status: owner-decided, 11 December 2026.
 | Component | License |
 | --- | --- |
 | `crates/platform-macos`, `crates/platform-windows`, `crates/quicklook-macos`, `crates/spotlight-macos`, `crates/share-macos`, `crates/shortcuts-macos`, `crates/preview-windows` | [PolyForm Strict 1.0.0](../../licenses/PolyForm-Strict-1.0.0.txt) |
-| Everything else: the core, the Quantum decoder (`crates/quantum`), the command-line program, `crates/platform-fs`, the shared interface (`crates/ui-egui`, `crates/form`, `crates/save-name`), `apps/arcforge`, the Linux crates, `xtask` and the scripts | [MIT](../../LICENSE) |
+| Everything else: the core, the Quantum decoder (`crates/quantum`), the ASAR library (`crates/asar`), the command-line program, `crates/platform-fs`, the shared interface (`crates/ui-egui`, `crates/form`, `crates/save-name`), `apps/arcforge`, the Linux crates, `xtask` and the scripts | [MIT](../../LICENSE) |
 
 The core and the command-line program stay open source without limits. The
 native parts of the Windows and macOS applications can be read, built and used

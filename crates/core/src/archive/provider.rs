@@ -29,18 +29,22 @@ mod preview_range;
 mod preview_range_research;
 mod representation;
 mod rewrite;
-pub(in crate::archive) use file_metadata::{CarriedMark, RewriteFileStamp, copy_download_mark};
+pub(in crate::archive) use file_metadata::{CarriedMark, copy_download_mark};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(in crate::archive) use file_metadata::{list_attributes, read_attribute};
+#[cfg(not(windows))]
+pub(in crate::archive) use rewrite::move_new;
 pub(in crate::archive) use rewrite::{
-    ExistingTarget, FileReview, ReviewBinding, StagingZip, carry_file_metadata, review_id,
-    verify_reviewed_stage,
+    ExistingTarget, FileReview, ReviewBinding, StagingZip, carry_file_metadata, names, place_new,
+    review_id, verify_reviewed_stage,
 };
 #[cfg(test)]
 pub(in crate::archive) use rewrite::{
     INTRUDE_AFTER_LINK, INTRUDE_BEFORE_RENAME, Placement, test_file_system,
 };
 mod stream;
+pub(in crate::archive) use super::stamp::SourceStamp;
+use super::stamp::{Evidence, KeptStamp};
 
 #[cfg(test)]
 thread_local! {
@@ -49,6 +53,8 @@ thread_local! {
     pub(super) static DEFLATE_HITS: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
 }
 
+#[cfg(all(test, target_os = "linux"))]
+pub(super) use rewrite::WHILE_CLOSED;
 #[cfg(test)]
 pub(super) use rewrite::rewrite_edits_for_test as save_edits_with_publish_hook;
 #[cfg(test)]
@@ -63,12 +69,11 @@ pub(super) use rewrite::{
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
-use std::fs::{self, File, Metadata};
 use std::hash::BuildHasher as _;
 use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Instant, SystemTime};
+use std::time::Instant;
 
 use same_file::Handle;
 
@@ -255,7 +260,7 @@ impl super::ArchiveProvider for ZipProvider {
         cancel.check()?;
         validate_policy(policy, None)?;
         let ProviderSource { path, file, .. } = selected;
-        let stamp = SourceStamp::of(&file)?;
+        let stamp = KeptStamp::bare(SourceStamp::of(&file)?);
         let identity = Some(Handle::from_file(file)?);
         let window = super::source::SourceWindow::whole(set.len());
         let reader =
@@ -303,7 +308,7 @@ impl super::ArchiveProvider for ZipProvider {
                 _ => PathBuf::new(),
             })
             .unwrap_or_default();
-        let stamp = SourceStamp::lent(source.len());
+        let stamp = KeptStamp::bare(SourceStamp::lent(source.len()));
         let window = super::source::SourceWindow::whole(source.len());
         let reader =
             BudgetReader::over_source(Arc::clone(&source), Some(meter.clone()), limits, cancel);
@@ -394,7 +399,7 @@ struct SourceState {
     // Keeping this original handle alive prevents filesystem identity reuse.
     // `None` for bytes a preview host lent, which have no file (#94).
     identity: Option<Handle>,
-    /// Refreshed by Launch Services' record of an open, once the directory
+    /// Refreshed after a change of the file's status alone, once the directory
     /// reads the same ([`check_session_source`]).
     stamp: KeptStamp,
     // Where the archive is in the file: all of it, or the part after a
@@ -702,305 +707,6 @@ fn entry_edit_error(id: EntryId, error: ArchiveError) -> ArchiveError {
     }
 }
 
-/// A file's length, modification time and change time, to notice a
-/// change. The change time moves on every write, also when a tool such as
-/// `cp -p` or `rsync -t` puts the old modification time back, and it
-/// cannot be set by an application. On Unix it is the inode's ctime; on
-/// Windows it is ChangeTime, read from an open handle, so a stamp to
-/// compare against one from a handle is made with [`SourceStamp::of`].
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(in crate::archive) struct SourceStamp {
-    len: u64,
-    modified: Option<SystemTime>,
-    changed: Option<i128>,
-}
-
-impl SourceStamp {
-    /// The stamp of the file `metadata` describes. On Windows it lacks the
-    /// change time, which needs a handle.
-    pub(in crate::archive) fn from_metadata(metadata: Metadata) -> Result<Self, ArchiveError> {
-        if !metadata.is_file() {
-            return Err(ArchiveError::Unsupported(
-                "source is not a regular file".into(),
-            ));
-        }
-        Ok(Self {
-            len: metadata.len(),
-            modified: metadata.modified().ok(),
-            changed: change_time(&metadata),
-        })
-    }
-
-    /// The stamp of bytes a preview host lent: their length alone. The
-    /// lent source compares the host's own stamps on every check.
-    pub(in crate::archive) fn lent(len: u64) -> Self {
-        Self {
-            len,
-            modified: None,
-            changed: None,
-        }
-    }
-
-    /// The stamp of the open `file`, with its change time on every system.
-    pub(in crate::archive) fn of(file: &File) -> Result<Self, ArchiveError> {
-        #[cfg_attr(not(windows), allow(unused_mut))]
-        let mut stamp = Self::from_metadata(file.metadata()?)?;
-        #[cfg(windows)]
-        {
-            stamp.changed = Some(i128::from(arcforge_platform_fs::file_change_time(file)?));
-        }
-        Ok(stamp)
-    }
-
-    /// The stamp of the file at `path`, read from a handle opened for it.
-    pub(in crate::archive) fn of_path(path: &Path) -> Result<Self, ArchiveError> {
-        Self::of(&super::source::open_regular(path)?)
-    }
-
-    pub(in crate::archive) fn modified(&self) -> Option<SystemTime> {
-        self.modified
-    }
-
-    /// Whether `other` has this stamp's length and modification time. A
-    /// file whose stamp differs only in its change time had its status
-    /// changed, such as its permissions or extended attributes, and not
-    /// its bytes, unless a writer put the old modification time back.
-    #[cfg(target_os = "macos")]
-    fn same_length_and_modified(&self, other: &Self) -> bool {
-        self.len == other.len && self.modified == other.modified
-    }
-
-    /// The stamp with its change time `nanos` earlier, as if it had been
-    /// taken before a change that came that long before the file's last.
-    #[cfg(all(test, target_os = "macos"))]
-    pub(in crate::archive) fn changed_earlier(&self, nanos: i128) -> Self {
-        Self {
-            changed: self.changed.map(|changed| changed - nanos),
-            ..self.clone()
-        }
-    }
-}
-
-/// The extended attribute in which Launch Services records that it handed
-/// a file to an application (Finder, the Dock, `open`): a `struct timespec`
-/// of when it did, in the machine's byte order.
-#[cfg(target_os = "macos")]
-const LAST_USED_DATE: &str = "com.apple.lastuseddate#PS";
-
-/// How far the date Launch Services records may be from the start of the
-/// open it records, on either side, and how long before its own write it
-/// may be. On the macOS 15 runners the write followed the date by at most
-/// 4 ms, and the date came between 103 ms before and 66 ms after ArcForge's
-/// open started; on a heavily loaded Mac the write followed it by 257 ms.
-#[cfg(target_os = "macos")]
-const LAST_USED_SLACK_NANOS: i128 = 1_000_000_000;
-
-/// Whether `file` went from the stamp `kept` to `current` only because
-/// Launch Services recorded an open that started at one of `opened`
-/// (nanoseconds since 1970). That needs the same length and modification
-/// time, and a [`LAST_USED_DATE`] that is new: later than the change time
-/// of `kept`, so written since, within [`LAST_USED_SLACK_NANOS`] of the
-/// start of such an open, and at most that before the change time of
-/// `current`, which its write set, never after it. Anything else, a change
-/// of permissions or of another attribute among them, a later open by
-/// another application, and every change on other systems or outside an
-/// open, is a change of the file. The caller checks the file's identity.
-pub(in crate::archive) fn launch_services_opened(
-    file: &File,
-    opened: &[i128],
-    kept: &SourceStamp,
-    current: &SourceStamp,
-) -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        let (Some(before), Some(after)) = (kept.changed, current.changed) else {
-            return false;
-        };
-        if opened.is_empty() || !kept.same_length_and_modified(current) {
-            return false;
-        }
-        let Some(used) = last_used_date(file) else {
-            return false;
-        };
-        before < used
-            && used <= after
-            && after - used <= LAST_USED_SLACK_NANOS
-            && opened
-                .iter()
-                .any(|&start| (start - used).abs() <= LAST_USED_SLACK_NANOS)
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (file, opened, kept, current);
-        false
-    }
-}
-
-/// The date in the open file's [`LAST_USED_DATE`], when it holds a valid
-/// timespec. The attribute is read from the descriptor, so from the file
-/// stamped and never through a link.
-#[cfg(target_os = "macos")]
-fn last_used_date(file: &File) -> Option<i128> {
-    // One byte more than a timespec, so a longer value is not taken.
-    let mut value = [0_u8; 17];
-    let length = rustix::fs::fgetxattr(file, LAST_USED_DATE, &mut value[..]).ok()?;
-    timespec_nanos(value.get(..length)?)
-}
-
-/// A `struct timespec` of 64-bit seconds and nanoseconds in the machine's
-/// byte order, in nanoseconds since 1970: exactly 16 bytes, with
-/// nanoseconds below a second.
-#[cfg_attr(not(any(test, target_os = "macos")), allow(dead_code))]
-pub(in crate::archive) fn timespec_nanos(value: &[u8]) -> Option<i128> {
-    let value: &[u8; 16] = value.try_into().ok()?;
-    let (seconds, nanos) = value.split_at(8);
-    let seconds = i64::from_ne_bytes(seconds.try_into().ok()?);
-    let nanos = i64::from_ne_bytes(nanos.try_into().ok()?);
-    (0..1_000_000_000)
-        .contains(&nanos)
-        .then(|| i128::from(seconds) * 1_000_000_000 + i128::from(nanos))
-}
-
-/// The time now, in nanoseconds since 1970.
-pub(in crate::archive) fn now_nanos() -> Option<i128> {
-    let since = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .ok()?;
-    i128::try_from(since.as_nanos()).ok()
-}
-
-/// When the open that took a stamp started, in nanoseconds since 1970,
-/// known once that open has returned, and when the system asked ArcForge
-/// to open the same file again since ([`Self::reopened_at`]). One is
-/// shared by every stamp and seal an open keeps. Until the open returns a
-/// change of the file makes the open read it again
-/// ([`super::source::open_host`]); after it, Launch Services' record of
-/// one of these opens is no change of the file.
-#[derive(Clone, Debug, Default)]
-pub(in crate::archive) struct OpenedAt(Arc<Mutex<Vec<i128>>>);
-
-/// How many open starts an [`OpenedAt`] keeps: the latest, and the one
-/// before it, whose record may still land.
-const OPEN_STARTS: usize = 2;
-
-impl OpenedAt {
-    /// The one of the open running on this thread, which sets it when it
-    /// returns. Outside an open, one that is never set.
-    pub(in crate::archive) fn watched() -> Self {
-        super::source::open_opened_at().unwrap_or_default()
-    }
-
-    fn lock(&self) -> MutexGuard<'_, Vec<i128>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// The open that started at `started` returned.
-    pub(in crate::archive) fn set(&self, started: i128) {
-        let mut starts = self.lock();
-        if starts.is_empty() {
-            starts.push(started);
-        }
-    }
-
-    /// The system asked ArcForge to open the file again at `at`, such as
-    /// from Finder, after the open returned. Before that, or for stamps
-    /// kept outside an open, nothing changes.
-    pub(in crate::archive) fn reopened_at(&self, at: i128) {
-        let mut starts = self.lock();
-        if starts.is_empty() {
-            return;
-        }
-        if starts.len() == OPEN_STARTS {
-            starts.remove(0);
-        }
-        starts.push(at);
-    }
-
-    /// The starts of the opens whose record is no change.
-    pub(in crate::archive) fn starts(&self) -> Vec<i128> {
-        self.lock().clone()
-    }
-}
-
-/// The stamp a reader keeps of its file for as long as it reads it. Once
-/// the open that took it has returned, a stamp of the same file that
-/// differs only by Launch Services' record of that open
-/// ([`launch_services_opened`]) becomes the kept one. The caller checks the
-/// file's identity.
-#[derive(Debug)]
-pub(in crate::archive) struct KeptStamp {
-    stamp: Mutex<SourceStamp>,
-    opened: OpenedAt,
-}
-
-impl KeptStamp {
-    /// A stamp taken by the open running on this thread.
-    pub(in crate::archive) fn new(stamp: SourceStamp) -> Self {
-        Self {
-            stamp: Mutex::new(stamp),
-            opened: OpenedAt::watched(),
-        }
-    }
-
-    /// A stamp of its own for another reader of the same file, from the
-    /// same open.
-    pub(in crate::archive) fn duplicate(&self) -> Self {
-        Self {
-            stamp: Mutex::new(self.get()),
-            opened: self.opened.clone(),
-        }
-    }
-
-    pub(in crate::archive) fn get(&self) -> SourceStamp {
-        self.lock().clone()
-    }
-
-    fn lock(&self) -> MutexGuard<'_, SourceStamp> {
-        self.stamp.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Whether `current`, a stamp of the open `file`, differs from the kept
-    /// one only by Launch Services' record of the open, which has returned.
-    pub(in crate::archive) fn opened_by_launch_services(
-        &self,
-        file: &File,
-        current: &SourceStamp,
-    ) -> bool {
-        let kept = self.lock();
-        *kept != *current && launch_services_opened(file, &self.opened.starts(), &kept, current)
-    }
-
-    /// Whether `current`, a stamp of the open `file`, is the kept one, or
-    /// differs from it only by Launch Services' record of the open, which
-    /// has returned, and then becomes the kept one.
-    pub(in crate::archive) fn admits(&self, file: &File, current: &SourceStamp) -> bool {
-        let mut kept = self.lock();
-        if *kept == *current {
-            return true;
-        }
-        if launch_services_opened(file, &self.opened.starts(), &kept, current) {
-            current.clone_into(&mut kept);
-            return true;
-        }
-        false
-    }
-
-    pub(in crate::archive) fn refresh(&self, current: SourceStamp) {
-        *self.lock() = current;
-    }
-}
-
-#[cfg(unix)]
-fn change_time(metadata: &Metadata) -> Option<i128> {
-    use std::os::unix::fs::MetadataExt;
-    Some(i128::from(metadata.ctime()) * 1_000_000_000 + i128::from(metadata.ctime_nsec()))
-}
-
-#[cfg(not(unix))]
-fn change_time(_: &Metadata) -> Option<i128> {
-    None
-}
-
 struct OpenedZip {
     source: SourceState,
     contents: ArchiveContents,
@@ -1077,8 +783,10 @@ fn read_zip_window(
     } = source;
     let meter = Some(meter.unwrap_or(source_meter));
     let stamp = SourceStamp::of(&file)?;
-    let window = window.unwrap_or(super::source::SourceWindow::whole(stamp.len));
-    if window.end() > stamp.len {
+    let length = stamp.len;
+    let stamp = KeptStamp::new(Evidence::of(&file, stamp));
+    let window = window.unwrap_or(super::source::SourceWindow::whole(length));
+    if window.end() > length {
         return invalid("the archive's window ends past the file");
     }
     let identity = Some(Handle::from_file(file.try_clone()?)?);
@@ -1106,7 +814,7 @@ fn read_zip_window(
 struct ZipOrigin {
     path: PathBuf,
     identity: Option<Handle>,
-    stamp: SourceStamp,
+    stamp: KeptStamp,
     window: super::source::SourceWindow,
     set: Option<Arc<dyn ReadSource>>,
 }
@@ -1308,6 +1016,7 @@ fn read_zip_from(
     }
     let apk_signed = has_apk_signing_block(files.reader_mut(), &footer, &records)?;
     check_source_identity(files.reader_mut(), &path, identity.as_ref(), &stamp)?;
+    let stamp = stamp.get();
     let metadata_revision = evidence_revision(&fingerprint, &records, window, stamp.len);
     let name_timeout = files.reader_mut().remaining_time();
     let (entries, compressed_size, uncompressed_size) =
@@ -1324,7 +1033,7 @@ fn read_zip_from(
         source: SourceState {
             path,
             identity,
-            stamp: KeptStamp::new(stamp),
+            stamp: KeptStamp::bare(stamp),
             window,
             set,
             fingerprint,
@@ -2322,10 +2031,6 @@ fn open_source_reader(
             cancel,
         ));
     }
-    SourceStamp::from_metadata(
-        fs::metadata(&source.path).map_err(|_| ArchiveError::SourceChanged)?,
-    )
-    .map_err(|_| ArchiveError::SourceChanged)?;
     let file =
         super::source::open_regular(&source.path).map_err(|_| ArchiveError::SourceChanged)?;
     let current_identity = Handle::from_file(file.try_clone()?)?;
@@ -2345,7 +2050,7 @@ fn check_source_identity(
     reader: &BudgetReader,
     path: &Path,
     identity: Option<&Handle>,
-    stamp: &SourceStamp,
+    stamp: &KeptStamp,
 ) -> Result<(), ArchiveError> {
     reader.check()?;
     let Some(file) = reader.file() else {
@@ -2357,8 +2062,9 @@ fn check_source_identity(
         return reader.check();
     };
     let current = SourceStamp::of(file)?;
-    let path_stamp = SourceStamp::of_path(path).ok();
-    if &current != stamp || path_stamp.as_ref() != Some(stamp) {
+    if !stamp.admits(file, &current)
+        || !SourceStamp::of_path(path).is_ok_and(|named| named.same_data(&current))
+    {
         return Err(ArchiveError::SourceChanged);
     }
     let path_identity =
@@ -2371,21 +2077,24 @@ fn check_source_identity(
 }
 
 /// Check the open session's file before or after reading it, as
-/// [`check_source_identity`] does with its kept stamp. A single file that
-/// is the one opened and changed only by Launch Services' record of an
-/// open ([`launch_services_opened`]) is taken as unchanged once its
-/// directory and end records read the same: the stamp is refreshed and the
-/// check passes. A failure to read the stamp or the records, a limit among
-/// them, leaves the change a change; only a cancel is told as one. The
-/// volumes of a set take the record in their own stamps
-/// ([`KeptStamp::admits`]).
+/// [`check_source_identity`] does while it opens. A single file that
+/// is the one opened and differs only in its change time, on a volume that
+/// does not count writes, is taken as unchanged once its directory and end
+/// records read the same: the stamp is refreshed and the check passes. A
+/// failure to read the stamp or the records, a limit among them, leaves the
+/// change a change; only a cancel is told as one. The volumes of a set
+/// compare their own evidence ([`KeptStamp::admits`]).
 fn check_session_source(
     reader: &mut BudgetReader,
     source: &SourceState,
 ) -> Result<(), ArchiveError> {
     reader.forget_prefetched();
-    let kept = source.stamp.get();
-    let checked = check_source_identity(reader, &source.path, source.identity.as_ref(), &kept);
+    let checked = check_source_identity(
+        reader,
+        &source.path,
+        source.identity.as_ref(),
+        &source.stamp,
+    );
     if checked != Err(ArchiveError::SourceChanged) {
         return checked;
     }
@@ -2396,8 +2105,8 @@ fn check_session_source(
         return checked;
     };
     let named = super::source::identity_at(&source.path).ok();
-    if !source.stamp.opened_by_launch_services(file, &current)
-        || SourceStamp::of_path(&source.path).ok().as_ref() != Some(&current)
+    if !source.stamp.get().may_differ_in_status_only(&current)
+        || !SourceStamp::of_path(&source.path).is_ok_and(|named| named.same_data(&current))
         || named.as_ref() != source.identity.as_ref()
     {
         return checked;
@@ -2416,8 +2125,8 @@ fn check_session_source(
 /// names that file is checked once where the pass starts and once where it
 /// ends ([`verify_source`]); the handle reads the same file in between,
 /// and each entry's local header, read again after its data, and CRC cover
-/// what is read. A stamp that differs takes the full check, which knows
-/// Launch Services' record of an open; a split ZIP's set checks each of its
+/// what is read. A stamp that differs takes the full check, which can tell a
+/// change of the file's status alone; a split ZIP's set checks each of its
 /// files, as the full check does.
 fn check_session_handle(
     reader: &mut BudgetReader,
@@ -2426,7 +2135,7 @@ fn check_session_handle(
     reader.forget_prefetched();
     reader.check()?;
     match reader.file() {
-        Some(file) if SourceStamp::of(file)? == source.stamp.get() => reader.check(),
+        Some(file) if SourceStamp::of(file)?.same_data(&source.stamp.get()) => reader.check(),
         _ => check_session_source(reader, source),
     }
 }

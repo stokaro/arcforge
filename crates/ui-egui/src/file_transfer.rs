@@ -35,7 +35,8 @@ use arcforge_core::archive::temporary::{
     process_session,
 };
 use arcforge_core::archive::{
-    ArchiveCapability, ArchiveSnapshot, EntryId, ExtractionSelection, PasswordStatus,
+    ArchiveCapability, ArchiveSnapshot, ChangedName, EntryId, ExtractionSelection, PasswordStatus,
+    WrittenNames,
 };
 use arcforge_core::jobs::{Claims, JobId};
 
@@ -151,6 +152,8 @@ pub(super) struct Transfer {
     stop: Arc<AtomicBool>,
     /// A move reported while the window could not stage the removal yet.
     moved: Option<Moved>,
+    /// Where the extracted items are that have other names there.
+    names: WrittenNames,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -361,6 +364,7 @@ impl ArchiveWorkspace {
             stage: Stage::Creating,
             stop,
             moved: None,
+            names: WrittenNames::default(),
             document: Arc::clone(&document),
         };
         // Extraction asks for the password first; ask now, while the
@@ -494,7 +498,12 @@ impl ArchiveWorkspace {
 
     /// The preparation job `id` ended with `paths`, the extracted items,
     /// or why it did not.
-    pub(super) fn finish_transfer(&mut self, id: JobId, result: Result<Vec<PathBuf>, String>) {
+    /// With the items come the names that the disk could not hold.
+    pub(super) fn finish_transfer(
+        &mut self,
+        id: JobId,
+        result: Result<(Vec<PathBuf>, Vec<ChangedName>), String>,
+    ) {
         let current = self
             .current_transfer()
             .is_some_and(|transfer| transfer.stage == Stage::Preparing(id));
@@ -512,9 +521,12 @@ impl ArchiveWorkspace {
         );
         // File managers and the clipboard name files without the `\\?\`
         // prefix that Windows resolves the session folder to.
-        let result = result.map(|paths| paths.into_iter().map(plain_path).collect::<Vec<_>>());
+        let result = result.map(|(paths, changed)| {
+            let paths = paths.into_iter().map(plain_path).collect::<Vec<_>>();
+            (paths, WrittenNames::new(&changed))
+        });
         match result {
-            Ok(paths) if !paths.is_empty() => {
+            Ok((paths, names)) if !paths.is_empty() => {
                 if let Some(outgoing) = outgoing {
                     self.transfers.handed_out.push(HandedOut {
                         outgoing,
@@ -524,6 +536,7 @@ impl ArchiveWorkspace {
                 }
                 if let Some(transfer) = self.current_transfer_mut() {
                     transfer.stage = Stage::Ready(paths.clone());
+                    transfer.names = names;
                 }
                 if !private_names {
                     self.offer_files(&paths, sensitive);
@@ -728,7 +741,7 @@ impl ArchiveWorkspace {
         };
         let keys = transfer.keys.clone();
         let ready = transfer.ready_files().map(<[PathBuf]>::to_vec);
-        let ids = moved_entries(&document, &keys, &moved.paths);
+        let ids = moved_entries(&document, &keys, &moved.paths, &transfer.names);
         // The cut is done: another paste of it would copy the rows again,
         // so its files leave the clipboard, as a file manager's cut does.
         self.clipboard = None;
@@ -1336,18 +1349,20 @@ fn extraction_selection(
 
 /// Of the entries `keys` name, those a cut's target saved, by path below
 /// the transfer's `items/`: every file it saved, and every folder entry all
-/// of whose contents it saved.
+/// of whose contents it saved. `names` says where the entries are there.
 fn moved_entries(
     document: &PreparedDocument,
     keys: &[RowKey],
     saved: &BTreeSet<String>,
+    names: &WrittenNames,
 ) -> BTreeSet<EntryId> {
     let entries: BTreeMap<String, (EntryId, bool)> = selection_entries(document, keys)
         .into_iter()
         .filter_map(|id| {
             let entry = document.entry(id)?;
+            let path = entry.name.display.trim_end_matches('/');
             Some((
-                entry.name.display.trim_end_matches('/').to_owned(),
+                names.of(Some(id), path, entry.is_directory),
                 (id, entry.is_directory),
             ))
         })
@@ -1415,7 +1430,7 @@ pub(super) fn moved_entries_for_test(
     keys: &[RowKey],
     saved: &BTreeSet<String>,
 ) -> BTreeSet<EntryId> {
-    moved_entries(document, keys, saved)
+    moved_entries(document, keys, saved, &WrittenNames::default())
 }
 
 #[cfg(test)]

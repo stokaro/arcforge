@@ -310,7 +310,7 @@ impl Stage {
     }
 
     fn create(&self, name: &str) -> io::Result<File> {
-        super::create_file_with_read(self.dir(), name, true)
+        super::create_movable_file(self.dir(), name)
     }
 
     /// Whether `file`, staged here, gets by a move into `directory` the
@@ -405,20 +405,8 @@ impl Stage {
         &self.dir
     }
 
-    /// A file open for exclusive writing and renaming, as a replacement's
-    /// copy is.
     fn create(&self, name: &str) -> io::Result<File> {
-        use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt as _};
-        use cap_std::fs::OpenOptionsExt as _;
-        let mut options = cap_std::fs::OpenOptions::new();
-        options
-            .read(true)
-            .write(true)
-            .create_new(true)
-            .follow(FollowSymlinks::No)
-            .access_mode(arcforge_platform_fs::STAGED_ACCESS)
-            .share_mode(arcforge_platform_fs::REPLACEMENT_SHARING);
-        self.dir.open_with(name, &options)
+        super::create_movable_file(&self.dir, name)
     }
 
     /// Whether `file`, staged here, gets by a rename into `directory` what

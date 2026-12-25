@@ -772,7 +772,9 @@ arcforge_status arcforge_archive_test(arcforge_job *job,
 // Extract into `destination` (UTF-8): a new folder, or an existing one
 // when `options->into_existing` is set. `options` is NULL for every entry
 // into a new folder. Nothing is written outside the destination; an entry
-// whose path would leave it fails the call before any file is written.
+// whose path would leave it fails the call before any file is written. An
+// entry whose name the destination cannot use is written under a new name,
+// which is one of the job's warnings.
 //
 // # Safety
 //

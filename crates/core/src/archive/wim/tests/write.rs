@@ -5,16 +5,15 @@
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use super::super::super::members::test_support::changes_to;
 use super::super::super::provider::pause_after_next_publication_stamp;
 use super::super::super::write_budget::WriteBudget;
 use super::super::super::{
-    ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveSnapshot, CancellationToken,
-    CreateFormat, CreateOptions, CreatedArchive, EntryId, EntryLink, ExtractionSelection,
-    FREE_SPACE_RESERVE, InputLimits, InputRequest, IntegrityMode, NewFolders, Renames, SaveTarget,
-    SavedArchive, StagedFiles, StreamLimits, TestOutcome, UpdateMode, Utf8Conversions,
+    ArchiveCapability, ArchiveError, ArchiveSnapshot, CancellationToken, CreateFormat,
+    CreateOptions, CreatedArchive, EntryLink, ExtractionSelection, FREE_SPACE_RESERVE, InputLimits,
+    InputRequest, IntegrityMode, SaveTarget, StreamLimits, TestOutcome, UpdateMode,
     WorkProgressSink, create_archive, free_space, plan_inputs, plan_new_archive_inputs,
     plan_new_folder, save_archive_with_progress,
 };
@@ -25,8 +24,6 @@ use super::super::tree::{Base, Tree};
 use super::super::{MAX_XML_BYTES, rewrite, xml::ImageXml};
 use super::build::{dentry, sha1, wim};
 use super::fixtures::{Folder, detail, entry, fixture, found, open, test};
-
-static NO_UTF8: Utf8Conversions = Utf8Conversions::new();
 
 /// Bytes no codec makes smaller.
 fn noise(length: usize) -> Vec<u8> {
@@ -119,114 +116,6 @@ fn listed(folder: &Path) -> Vec<String> {
         .collect();
     found.sort();
     found
-}
-
-fn changes_to(snapshot: &ArchiveSnapshot) -> Change<'_> {
-    Change {
-        snapshot,
-        removed: BTreeSet::new(),
-        renamed: Renames::new(),
-        files: StagedFiles::new(),
-        new_folders: NewFolders::new(),
-    }
-}
-
-/// What one save changes.
-struct Change<'s> {
-    snapshot: &'s ArchiveSnapshot,
-    removed: BTreeSet<EntryId>,
-    renamed: Renames,
-    files: StagedFiles,
-    new_folders: NewFolders,
-}
-
-impl Change<'_> {
-    /// Delete `path`, and what it holds when it is a folder.
-    fn remove(mut self, path: &str) -> Self {
-        let id = entry(self.snapshot, path).id;
-        self.removed.insert(id);
-        if path.ends_with('/') {
-            self.removed.extend(
-                self.snapshot
-                    .entries
-                    .iter()
-                    .filter(|entry| entry.name.display.starts_with(path))
-                    .map(|entry| entry.id),
-            );
-        }
-        self
-    }
-
-    /// Give `path` another path, and with a folder all it holds.
-    fn rename(mut self, path: &str, name: &str) -> Self {
-        for entry in &self.snapshot.entries {
-            let display = &entry.name.display;
-            if display == path {
-                self.renamed.insert(entry.id, Arc::from(name));
-            } else if path.ends_with('/')
-                && let Some(rest) = display.strip_prefix(path)
-            {
-                self.renamed
-                    .insert(entry.id, Arc::from(format!("{name}{rest}")));
-            }
-        }
-        self
-    }
-
-    fn folder(mut self, path: &str) -> Self {
-        self.new_folders.insert(Arc::from(path));
-        self
-    }
-
-    /// Put `sources` from disk into the folder `destination`.
-    fn add(mut self, sources: &[PathBuf], destination: &str) -> Self {
-        let plan = plan_inputs(
-            self.snapshot,
-            self.edits(),
-            &InputRequest {
-                sources,
-                destination,
-                mode: UpdateMode::AddReplace,
-                filter: None,
-            },
-            &InputLimits::default(),
-            &CancellationToken::new(),
-        )
-        .unwrap();
-        plan.stage(&mut self.removed, &mut self.files, &mut self.new_folders);
-        self
-    }
-
-    fn edits(&self) -> ArchiveEdits<'_> {
-        ArchiveEdits {
-            removed: &self.removed,
-            renamed: &self.renamed,
-            utf8: &NO_UTF8,
-            archive_comment: None,
-            new_folders: &self.new_folders,
-            files: &self.files,
-        }
-    }
-
-    fn save_with(
-        &self,
-        target: SaveTarget<'_>,
-        cancel: &CancellationToken,
-    ) -> Result<SavedArchive, ArchiveError> {
-        save_archive_with_progress(
-            self.snapshot,
-            self.edits(),
-            target,
-            &StreamLimits::user_started(),
-            cancel,
-            &WorkProgressSink::default(),
-        )
-    }
-
-    fn save(&self, destination: &Path) -> SavedArchive {
-        self.save_with(SaveTarget::NewFile(destination), &CancellationToken::new())
-            .unwrap()
-    }
 }
 
 /// The tables of a WIM as they are stored.

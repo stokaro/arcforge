@@ -122,6 +122,7 @@ impl Record {
                     modified,
                     identity: self.identity,
                     change_time: self.change_time,
+                    written: None,
                 },
                 private_folder: None,
                 recovery_save: None,

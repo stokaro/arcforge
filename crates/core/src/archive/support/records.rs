@@ -5,12 +5,13 @@
 
 use super::{
     CodecRecord, Dependency, Distribution, Evidence, FeatureRecord, FormatRecord, OperationRecord,
-    PreviewHostRecord, PreviewHostSource, ProviderRecord, ProviderRoute, SupportFeature as F,
-    SupportOperation as O, SupportStatus as S, ZIP_PACKAGES,
+    PreviewHostRecord, PreviewHostSource, ProviderRecord, ProviderRoute, SharedExtensions,
+    SupportFeature as F, SupportOperation as O, SupportStatus as S, ZIP_PACKAGES, owned,
 };
 use crate::archive::ace::PROVIDER as ACE_PROVIDER;
 use crate::archive::arc::PROVIDER as ARC_PROVIDER;
 use crate::archive::arj::PROVIDER as ARJ_PROVIDER;
+use crate::archive::asar::PROVIDER as ASAR_PROVIDER;
 use crate::archive::cab::CAB_PROVIDER;
 use crate::archive::chm::PROVIDER as CHM_PROVIDER;
 use crate::archive::compound::PROVIDER as COMPOUND_PROVIDER;
@@ -19,6 +20,7 @@ use crate::archive::games::PROVIDER as GAME_PROVIDER;
 use crate::archive::installers::PROVIDER as INSTALLER_PROVIDER;
 use crate::archive::installshield::PROVIDER as INSTALLSHIELD_PROVIDER;
 use crate::archive::lha::PROVIDER as LHA_PROVIDER;
+use crate::archive::outlook::PROVIDER as OUTLOOK_PROVIDER;
 use crate::archive::package::{CONTAINER_PROVIDER, PACKAGE_PROVIDER, PackageFormat};
 use crate::archive::rar::{RAR_PROVIDER, RARS_VERSION};
 use crate::archive::sevenz::{PROVIDER as SEVENZ_PROVIDER, VERSION as SEVENZ_VERSION};
@@ -317,7 +319,7 @@ pub const PROVIDERS: &[ProviderRecord] = &[
             },
         ],
         targets: SIX_TARGETS,
-        entry_point: "registered: a mail header block, a mailbox From line, the TNEF signature, or a .eml, .mht or .mbox name",
+        entry_point: "registered: a mail header block, a mailbox From line, the signature of a TNEF stream or a message base of The Bat!, or a .eml, .mht, .mbox or .tbb name",
     },
     ProviderRecord {
         id: MAC_PROVIDER,
@@ -479,6 +481,45 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         dependencies: ENGINE_DEPENDENCIES,
         targets: SIX_TARGETS,
         entry_point: "registered: the signature of a game archive at the start of the supplied file or archive entry, or of a Godot PCK at the end of a program",
+    },
+    ProviderRecord {
+        id: ASAR_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: ASAR_DEPENDENCIES,
+        targets: SIX_TARGETS,
+        entry_point: "registered: the four lengths and the start of the JSON list at the start of the supplied file or archive entry",
+    },
+    ProviderRecord {
+        id: OUTLOOK_PROVIDER,
+        version: env!("CARGO_PKG_VERSION"),
+        route: ProviderRoute::NativeRust,
+        distribution: Distribution::Bundled,
+        dependencies: &[
+            Dependency {
+                name: "crc32fast",
+                version: "1.5.6",
+                features: &[],
+            },
+            Dependency {
+                name: "encoding_rs",
+                version: "0.8.44",
+                features: &[],
+            },
+            Dependency {
+                name: "flate2",
+                version: "1.1.11",
+                features: &["zlib-rs", "runtime_detection"],
+            },
+            Dependency {
+                name: "jiff",
+                version: "1.0.3",
+                features: &[],
+            },
+        ],
+        targets: SIX_TARGETS,
+        entry_point: "registered: the signature of an Outlook file at the start of the supplied file or archive entry",
     },
     ProviderRecord {
         id: ARC_PROVIDER,
@@ -738,6 +779,21 @@ const ENGINE_DEPENDENCIES: &[Dependency] = &[
         name: "ruzstd",
         version: "0.9.1",
         features: &["std", "hash"],
+    },
+];
+
+/// The reader is ArcForge's own crate `arcforge-asar` (docs/asar.md). It reads
+/// the list and compares the files with these, as `Cargo.lock` pins them.
+const ASAR_DEPENDENCIES: &[Dependency] = &[
+    Dependency {
+        name: "serde_json",
+        version: "1.0.154",
+        features: &["default"],
+    },
+    Dependency {
+        name: "sha2",
+        version: "0.10.9",
+        features: &[],
     },
 ];
 
@@ -2169,7 +2225,7 @@ const MAIL_OPERATIONS: &[OperationRecord] = &[
         O::Detect,
         S::Partial,
         MAIL_PROVIDER,
-        "A header block with a field only mail has, a mailbox From line followed by a header, or the TNEF signature. A .eml, .mht or .mbox name opens a file whose first line is a header field.",
+        "A header block with a field only mail has, a mailbox From line followed by a header, or the signature of a TNEF stream or a message base of The Bat!. A .eml, .mht or .mbox name opens a file whose first line is a header field.",
     ),
     offered(
         O::List,
@@ -2240,6 +2296,95 @@ const MAIL_FEATURES: &[FeatureRecord] = &[
         "Extraction keeps the part names and data. The message date shows in the listing but is not written to the files.",
     ),
 ];
+
+/// The operations of the layouts of an Outlook store. The names of folders in
+/// the ANSI layout have no encoding, so the note on the list differs. A macro
+/// for the same reason as `stream!`.
+macro_rules! outlook_operations {
+    ($list:literal) => {
+        &[
+            offered(
+                O::Detect,
+                S::Partial,
+                OUTLOOK_PROVIDER,
+                "The signature, the kind and the version in the header. The extension does not matter.",
+            ),
+            offered(O::List, S::Partial, OUTLOOK_PROVIDER, $list),
+            offered(
+                O::Metadata,
+                S::Partial,
+                OUTLOOK_PROVIDER,
+                "Sender, recipients, subject, times and class of an item, type and Content-ID of an attachment, and the layout, encoding and password of the file. The user can choose how text without a recorded encoding is read.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                OUTLOOK_PROVIDER,
+                "Decode the blocks of a text or an attachment while reading. Nothing is rendered or fetched, and links are text.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                OUTLOOK_PROVIDER,
+                "Write HTML and attachments as stored, RTF unpacked, text as UTF-8, and the properties of contacts, meetings and drafts as a text file. HTML or text that the store has only inside the RTF is taken out of it.",
+            ),
+            offered(
+                O::TransformedExport,
+                S::Partial,
+                OUTLOOK_PROVIDER,
+                "Build an EML file of a message from its headers, texts and attachments. It is not the message as it was received.",
+            ),
+            offered(
+                O::Test,
+                S::Partial,
+                OUTLOOK_PROVIDER,
+                "Read every part to its end. The CRC-32 of each page and block and the recorded sizes are compared. The format has no checksum of a whole message.",
+            ),
+            not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ]
+    };
+}
+
+const OUTLOOK_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "An Outlook password does not encrypt the file, so ArcForge does not ask for it and says that the file has one. The two encodings of the format need no key and are read. S/MIME messages are listed as stored. A file that Windows Information Protection encrypts is refused by name.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "The lists have no encryption of their own.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each part is read on its own.",
+    ),
+    feature(F::Volumes, S::Unsupported, &[], "A single file."),
+    feature(F::Comments, S::Unsupported, &[], NO_COMMENTS),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Extraction keeps the names of folders and parts and the data. The date of a message shows in the listing but is not written to the files.",
+    ),
+];
+
+const OUTLOOK_STORED: CodecRecord = package_codec(
+    "stored",
+    "Blocks without encoding, and with the two encodings of the format.",
+);
+const OUTLOOK_RTF: CodecRecord = package_codec(
+    "LZFu",
+    "The RTF of a message, with its recorded size and CRC-32.",
+);
+const OUTLOOK_CODECS: &[CodecRecord] = &[OUTLOOK_STORED, OUTLOOK_RTF];
 
 const MAC_OPERATIONS: &[OperationRecord] = &[
     offered(
@@ -2758,6 +2903,40 @@ const WITHOUT_FILE_METADATA: FeatureRecord = feature(
     &[],
     "Extraction keeps the paths and the data, which is all that the format has.",
 );
+
+const ASAR_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Unsupported,
+        &[],
+        "The format has no encryption.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Unsupported,
+        &[],
+        "The format has no encryption.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each file is stored on its own. Files with the same contents can share their data.",
+    ),
+    feature(
+        F::Volumes,
+        S::Unsupported,
+        &[],
+        "The format has no volumes. Files that are not in the archive are read from the folder with its name and .unpacked beside it.",
+    ),
+    WITHOUT_COMMENTS,
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Paths, links and which files are programs, which is all that the format has.",
+    ),
+];
 
 const GODOT_FEATURES: &[FeatureRecord] = &[
     feature(
@@ -3752,7 +3931,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::RawExtract,
                 S::Partial,
                 CAB_PROVIDER,
-                "Files through the shared placement and collision policy: a path outside the destination is refused, and two files of one name stay two entries, which an extraction to one folder refuses. Each folder is decoded once, in archive order. Attributes are shown and not applied.",
+                "Files through the shared placement and collision policy: a path outside the destination is refused, and two files of one name stay two entries, and an extraction to one folder gives the second a new name. Each folder is decoded once, in archive order. Attributes are shown and not applied.",
             ),
             not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
             offered(
@@ -5443,30 +5622,91 @@ pub const RECORDS: &[FormatRecord] = &[
         pending: &[],
         boundary: "mboxo and mboxrd: a message starts at a From line after a blank line, or at one with a sender, a weekday and a time. Escaped >From lines stay as stored. See [Mail](mail.md).",
     },
-    pending(
-        "pst",
-        "Outlook PST mailbox",
-        34,
-        &[],
-        &[6],
-        "The Unicode and the ANSI layout were read in a prototype; the ANSI evidence is generated files only. A message exported as EML is rebuilt from properties, not the message that was received. See [mailboxes](research/mailboxes.md).",
-    ),
-    pending(
-        "ost",
-        "Outlook OST mailbox",
-        34,
-        &[],
-        &[6],
-        "The Unicode layout and the 4 KiB-page layout of Outlook 2013 and later were read in a prototype. The ANSI layout has no sample, and a store encrypted by Windows Information Protection can only be named. See [mailboxes](research/mailboxes.md).",
-    ),
-    pending(
-        "tbb",
-        "The Bat! TBB message base",
-        35,
-        &[],
-        &[6],
-        "Holds the messages as they were received; not an MBox. Read in a prototype without its index. Encrypted bases have no sample. See [mailboxes](research/mailboxes.md).",
-    ),
+    FormatRecord {
+        id: "pst",
+        label: "Outlook PST",
+        matrix_row: MATRIX_ROWS[34],
+        further_matrix_rows: &[],
+        aliases: &["outlook", "personal folders"],
+        extensions: &[],
+        provider: Some(OUTLOOK_PROVIDER),
+        operations: outlook_operations!(
+            "The folders from the one that Outlook shows as the top, and in each message its headers, text, HTML, RTF and attachments. An attached message is a folder. Folders that Outlook hides are under Other folders if they hold messages."
+        ),
+        features: OUTLOOK_FEATURES,
+        codecs: OUTLOOK_CODECS,
+        pending: &[],
+        boundary: "Files of Outlook 2003 and later. Compared with libpff on files that Outlook and other programs wrote. What a damaged part lost is named. ArcForge registers no file type. See [Outlook files](outlook.md).",
+    },
+    FormatRecord {
+        id: "pst-ansi",
+        label: "Outlook PST (ANSI)",
+        matrix_row: MATRIX_ROWS[34],
+        further_matrix_rows: &[],
+        aliases: &["outlook 97"],
+        extensions: &[],
+        provider: Some(OUTLOOK_PROVIDER),
+        operations: outlook_operations!(
+            "As in the Unicode layout. The names of folders have no recorded encoding: ArcForge takes the one that most messages name, and the user can choose another."
+        ),
+        features: OUTLOOK_FEATURES,
+        codecs: OUTLOOK_CODECS,
+        pending: &[],
+        boundary: "Files of Outlook 97 to 2002. No file that Outlook wrote was found, so this layout was checked only with files that a script of this project wrote and libpff read. See [Outlook files](outlook.md).",
+    },
+    FormatRecord {
+        id: "ost",
+        label: "Outlook OST",
+        matrix_row: MATRIX_ROWS[34],
+        further_matrix_rows: &[],
+        aliases: &["offline outlook"],
+        extensions: &[],
+        provider: Some(OUTLOOK_PROVIDER),
+        operations: outlook_operations!(
+            "As in a PST file, from the top folder of the mailbox. The file holds what Outlook had copied from the server, so a message can be there without its attachments."
+        ),
+        features: OUTLOOK_FEATURES,
+        codecs: OUTLOOK_CODECS,
+        pending: &[],
+        boundary: "Files of Outlook 2003 to 2010. Compared with libpff on one file that Outlook wrote. A file with the layout of Outlook 97 to 2002 is refused by name, because no sample is known. ArcForge registers no file type. See [Outlook files](outlook.md).",
+    },
+    FormatRecord {
+        id: "ost-2013",
+        label: "Outlook OST (2013)",
+        matrix_row: MATRIX_ROWS[34],
+        further_matrix_rows: &[],
+        aliases: &["ost 4k"],
+        extensions: &[],
+        provider: Some(OUTLOOK_PROVIDER),
+        operations: outlook_operations!(
+            "As in a PST file, from the top folder of the mailbox. The file holds what Outlook had copied from the server, so a message can be there without its attachments."
+        ),
+        features: OUTLOOK_FEATURES,
+        codecs: &[
+            OUTLOOK_STORED,
+            package_codec(
+                "zlib",
+                "Packed blocks. One that does not unpack to its recorded size is refused.",
+            ),
+            OUTLOOK_RTF,
+        ],
+        pending: &[],
+        boundary: "Files of Outlook 2013 and later, with pages of 4 KiB. Microsoft does not document this layout. Compared with libpff on three files that Outlook wrote. A file that Windows Information Protection encrypts is refused by name. See [Outlook files](outlook.md).",
+    },
+    FormatRecord {
+        id: "tbb",
+        label: "The Bat! message base",
+        matrix_row: MATRIX_ROWS[35],
+        further_matrix_rows: &[],
+        aliases: &["the bat", "messages.tbb"],
+        extensions: &[],
+        provider: Some(MAIL_PROVIDER),
+        operations: MAIL_OPERATIONS,
+        features: MAIL_FEATURES,
+        codecs: MIME_CODECS,
+        pending: &[],
+        boundary: "Messages as they were received, deleted ones too, without the index of the base. Compared with TheBat::Read_TBB on a generated base and two that The Bat! wrote. An encrypted base is refused, because no description of one is public. ArcForge registers no file type. See [Mail](mail.md#message-bases-of-the-bat-1044).",
+    },
     FormatRecord {
         id: "tnef",
         label: "TNEF winmail.dat",
@@ -6506,6 +6746,76 @@ pub const RECORDS: &[FormatRecord] = &[
         &[6],
         "The key is in the game's engine, and no free sample was found. See [game engine archives](research/game-archives.md).",
     ),
+    // The epic was written before this format was asked for. It is a plain
+    // container, as those of this row are.
+    FormatRecord {
+        id: "asar",
+        label: "ASAR",
+        matrix_row: MATRIX_ROWS[8],
+        further_matrix_rows: &[],
+        aliases: &["electron"],
+        extensions: &[],
+        provider: Some(ASAR_PROVIDER),
+        operations: &[
+            offered(
+                O::Detect,
+                S::Partial,
+                ASAR_PROVIDER,
+                "The format has no signature. A file is one when the four lengths at its start fit each other and a JSON object follows.",
+            ),
+            offered(
+                O::List,
+                S::Partial,
+                ASAR_PROVIDER,
+                "Files, folders and links in the order of the list. A file that lies beside the archive and is missing there says so.",
+            ),
+            offered(
+                O::Metadata,
+                S::Partial,
+                ASAR_PROVIDER,
+                "Sizes, the SHA-256 of each file, which files are programs, and where the data is. The format has no dates.",
+            ),
+            offered(
+                O::ReadStream,
+                S::Partial,
+                ASAR_PROVIDER,
+                "Files as they are stored, in the archive or in the folder beside it. Each is compared with its size and with the SHA-256 of the whole and of its blocks.",
+            ),
+            offered(
+                O::RawExtract,
+                S::Partial,
+                ASAR_PROVIDER,
+                "Files, folders and links through the shared placement and collision policy. A link that leads out of the destination is left out and reported.",
+            ),
+            not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
+            offered(
+                O::Test,
+                S::Partial,
+                ASAR_PROVIDER,
+                "Read each selected file and compare its size and SHA-256. A file without one is reported as not checked.",
+            ),
+            not_offered(
+                O::Create,
+                S::Unsupported,
+                &[],
+                "ArcForge does not make new ASAR archives.",
+            ),
+            offered(
+                O::Rewrite,
+                S::Partial,
+                ASAR_PROVIDER,
+                "Deletes, renames, moves, adds and replaces files and makes folders. The data of the other files, the order of the list and fields that ArcForge does not know are kept, and new files get the SHA-256 of all of it and of its blocks. A file beside the archive is not changed. An app can compare the archive with a checksum or signature that ArcForge cannot update, so the first save warns.",
+            ),
+            not_offered(O::Repair, S::Unsupported, &[], REPAIR),
+        ],
+        features: ASAR_FEATURES,
+        codecs: &[CodecRecord {
+            encode: S::Partial,
+            ..package_codec("stored", "Files as they are.")
+        }],
+        pending: &[],
+        boundary: "The archives of Electron apps. ArcForge registers no file type. See [ASAR archives](asar.md).",
+    },
     FormatRecord {
         id: "binhex",
         label: "BinHex",
@@ -6834,7 +7144,7 @@ pub const RECORDS: &[FormatRecord] = &[
     ),
     pending(
         "helper-formats",
-        "User helper formats and WCX compatibility",
+        "Plugin formats and WCX compatibility",
         46,
         &["wcx", "observer"],
         &[114],
@@ -6950,31 +7260,46 @@ const fn writes(note: &'static str) -> OperationRecord {
     offered(O::Create, S::Partial, STREAM_PROVIDER, note)
 }
 
-/// Extensions of packages, comics, game archives, ARC and ACE by format. Other
-/// programs use most of them too, so ArcForge does not register them with the
-/// system: Finder, File Explorer and Linux file managers do not offer it for
-/// them. Its own Files list shows such files, and what they hold decides
-/// whether they open. An OBB file of an Android game can hold anything, so
-/// `.obb` is not here.
-pub(super) const SHARED_EXTENSIONS: &[(&str, &[&str])] = &[
-    ("zip", ZIP_PACKAGES),
-    ("rar", &["cbr"]),
-    ("7z", &["cb7"]),
-    ("tar-ustar", &["cbt"]),
-    ("arc", &["arc", "ark"]),
-    ("ace", &["ace"]),
-    ("stuffit", &["sea"]),
-    ("vpk", &["vpk"]),
-    ("bsp", &["bsp"]),
-    ("freespace-vp", &["vp"]),
-    ("relic-sga", &["sga"]),
-    ("quake-pak", &["wad"]),
-    ("mpq", &["mpq", "w3x", "w3m", "sc2map", "sc2replay"]),
-    ("renpy", &["rpa"]),
-    ("rpg-maker", &["rgssad", "rgss2a", "rgss3a"]),
-    ("godot-pck", &["pck"]),
-    ("unity", &["unity3d", "assetbundle"]),
+/// Extensions by format that ArcForge does not register with the system:
+/// Finder, File Explorer and Linux file managers do not offer it for them. Its
+/// own Files list shows such files, and what they hold decides whether they
+/// open. Other programs own most of those of comics, of games and of mail
+/// programs. An `.asar` file is a part of an installed app that a change can
+/// stop, so a double-click should not open an editor for it. An OBB file of an
+/// Android game can hold anything, so `.obb` is not here.
+pub(super) const SHARED_EXTENSIONS: &[SharedExtensions] = &[
+    owned("zip", ZIP_PACKAGES),
+    owned("rar", &["cbr"]),
+    owned("7z", &["cb7"]),
+    owned("tar-ustar", &["cbt"]),
+    not_owned("arc", &["arc", "ark"]),
+    not_owned("ace", &["ace"]),
+    not_owned("stuffit", &["sea"]),
+    not_owned("vpk", &["vpk"]),
+    owned("bsp", &["bsp"]),
+    owned("freespace-vp", &["vp"]),
+    owned("relic-sga", &["sga"]),
+    owned("quake-pak", &["wad"]),
+    not_owned("mpq", &["mpq"]),
+    owned("mpq", &["w3x", "w3m", "sc2map", "sc2replay"]),
+    not_owned("renpy", &["rpa"]),
+    not_owned("rpg-maker", &["rgssad", "rgss2a", "rgss3a"]),
+    owned("godot-pck", &["pck"]),
+    owned("unity", &["unity3d", "assetbundle"]),
+    not_owned("asar", &["asar"]),
+    owned("pst", &["pst"]),
+    owned("ost", &["ost"]),
+    owned("tbb", &["tbb"]),
 ];
+
+/// Names of archives that no other program normally opens.
+const fn not_owned(format: &'static str, extensions: &'static [&'static str]) -> SharedExtensions {
+    SharedExtensions {
+        format,
+        extensions,
+        owned: false,
+    }
+}
 
 /// The native preview host adapters of epic #13. What has been checked of
 /// them, and on which systems, is in docs/verification/native-previews.md.

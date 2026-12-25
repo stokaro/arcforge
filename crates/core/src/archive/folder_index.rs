@@ -7,7 +7,7 @@
 
 mod build;
 mod names;
-pub(super) use names::{shortened, windows_name};
+pub(super) use names::{cut_before, shortened, windows_name};
 
 use std::num::NonZeroUsize;
 use std::ops::Range;

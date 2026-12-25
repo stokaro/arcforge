@@ -119,6 +119,7 @@ pub(super) struct Export {
     pub name: String,
     bytes: Arc<Vec<u8>>,
     span: ByteSpan,
+    document: Arc<PreparedDocument>,
 }
 
 /// What the inspector has read of the open document's AppleDouble files.
@@ -1208,6 +1209,7 @@ impl ArchiveWorkspace {
                     name: export_name(&info, &inspected.inspection, part),
                     bytes: Arc::clone(&inspected.bytes),
                     span,
+                    document: Arc::clone(&document),
                 });
                 self.native_picker_request = Some(NativePickerPurpose::ExportAppleDoubleValue);
             }
@@ -1230,7 +1232,7 @@ impl ArchiveWorkspace {
                     path.file_name()
                         .map_or(path.as_path(), std::path::Path::new),
                 );
-                let result = write_apple_double_value(&path, bytes)
+                let result = write_apple_double_value(&export.document.snapshot, &path, bytes)
                     .map(|()| {
                         format!(
                             "Exported {} to “{name}”.",

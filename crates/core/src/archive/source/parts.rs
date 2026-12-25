@@ -22,12 +22,14 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::time::Duration;
 
-use super::super::ArchiveError;
-use super::super::provider::{KeptStamp, SourceStamp};
+use super::super::stamp::{KeptStamp, SourceStamp};
+use super::super::{ArchiveError, CancellationToken};
 use super::{
-    FileKey, HostFile, HostWindow, ReadSource, SidecarFound, SidecarKind, SidecarReference,
-    SidecarRequest, SidecarResolver, SidecarSeal, SourceIdentity, TraversalBudget,
+    FileKey, HostFile, HostWindow, ReadSource, SidecarFound, SidecarKind, SidecarPolicy,
+    SidecarReference, SidecarRequest, SidecarResolver, SidecarSeal, SourceIdentity,
+    TraversalBudget, TraversalLimits,
 };
 
 /// Part files held open at once across one set. A set is read front to
@@ -46,15 +48,36 @@ pub struct SidecarAccess {
     pub selected: FileKey,
 }
 
+impl SidecarAccess {
+    /// How an archive that ArcForge wrote reaches the files beside `path`,
+    /// with no deadline, as the user is waiting for it.
+    pub(in crate::archive) fn written(
+        path: &Path,
+        file: &File,
+        cancel: &CancellationToken,
+    ) -> Result<Self, ArchiveError> {
+        Ok(Self {
+            resolver: Arc::new(SidecarResolver::new(SidecarPolicy::siblings_of(path))),
+            budget: TraversalBudget::new(
+                TraversalLimits {
+                    time_limit: Duration::MAX,
+                    ..TraversalLimits::default()
+                },
+                cancel,
+            ),
+            selected: FileKey::of(file)?,
+        })
+    }
+}
+
 impl HostFile {
     /// The identity of the open file.
     pub(in crate::archive) fn key(&self) -> Result<FileKey, ArchiveError> {
         FileKey::of(&self.file)
     }
 
-    /// The length and times the file has had since it was opened: its
-    /// change time moves with Launch Services' record of the open
-    /// ([`KeptStamp`]).
+    /// The length and times the file has had since it was opened, as last
+    /// checked ([`KeptStamp`]).
     pub(in crate::archive) fn stamp(&self) -> SourceStamp {
         self.stamp.get()
     }
@@ -70,7 +93,7 @@ enum Origin {
         kind: SidecarKind,
         reference: SidecarReference,
         /// The file as it was resolved, which a reopening must find.
-        seal: SidecarSeal,
+        seal: Box<SidecarSeal>,
         /// Where it was found: a reopening opens that file, by its path,
         /// and resolves nothing again.
         found: SidecarFound,
@@ -152,7 +175,7 @@ impl Parts {
             Origin::Resolved {
                 kind,
                 reference,
-                seal: resolved.seal.clone(),
+                seal: Box::new(resolved.seal.clone()),
                 found: resolved.found,
             },
             host,
@@ -390,7 +413,7 @@ impl PartFile {
                             kind: *kind,
                             reference: reference.clone(),
                             chain: &[],
-                            expect: Some(seal.clone()),
+                            expect: Some(SidecarSeal::clone(seal)),
                         },
                         &self.path,
                         *found,

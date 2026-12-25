@@ -39,7 +39,7 @@ const NEWEST_VERSION: u8 = 11;
 /// GOST 28147-89.
 const GARBLED_VERSION: u8 = 1;
 
-const NAMES: Scheme = Scheme {
+pub(in crate::archive) const NAMES: Scheme = Scheme {
     archive: "arj",
     letter: 'a',
     program_letter: 'e',

@@ -1,13 +1,12 @@
 # Saved mail and mailboxes
 
-Open a saved message, a web page saved as MHTML, a mailbox or a
-`winmail.dat` like an archive: each part is an entry that can be previewed,
+Open a saved message, a web page saved as MHTML, a mailbox, a message base of
+The Bat! or a `winmail.dat` like an archive: each part is an entry that can be previewed,
 extracted, tested and hashed ([#109](https://github.com/stokaro/arcforge/issues/109)).
 The desktop and the CLI use the same read-only `mail-rs` provider. It never
 fetches a URL, renders HTML, runs a script, decrypts a part or checks a
-signature, and needs no mail application or account. Outlook PST
-and OST files and The Bat! TBB bases do not open yet; what reading them takes is in
-[the mailbox research](research/mailboxes.md).
+signature, and needs no mail application or account. Outlook PST and OST files
+have a [page of their own](outlook.md).
 
 | Format | ID | Recognized by |
 | --- | --- | --- |
@@ -15,6 +14,7 @@ and OST files and The Bat! TBB bases do not open yet; what reading them takes is
 | MHTML web archive | `mht` | the same, with a `Snapshot-Content-Location` field or a `.mht` or `.mhtml` name |
 | Mailbox (mboxo, mboxrd) | `mbox` | a first line that starts with `From ` and a header after it; or a `.mbox` or `.mbx` name |
 | TNEF (`winmail.dat`) | `tnef` | the signature `78 9F 3E 22` |
+| Message base of The Bat! (`MESSAGES.TBB`) | `tbb` | the signature `20 06 79 19`; or a `.tbb` name, to say why an encrypted base does not open |
 
 ## What is listed
 
@@ -46,7 +46,9 @@ are not entries; their parts are listed in order in the same folder.
   attached message's subject.
 - A mailbox lists each message the same way: `0001 Subject.eml` and the
   folder `0001 Subject`. The number has at least four digits, and the
-  subject is cut at 80 bytes.
+  subject is cut at 80 bytes. A subject is no path: a slash in it becomes `_`
+  ([#1046](https://github.com/stokaro/arcforge/issues/1046)), and Info shows it
+  as it is.
 
 Info shows for each part its MIME part number as IMAP numbers it (RFC 3501
 6.4.5), content type, charset, transfer encoding, disposition, stored name,
@@ -100,6 +102,49 @@ and are not part of them. Lines that the writer escaped as `>From ` stay as
 stored in the `.eml` and in the parts; mboxo and mboxrd cannot be told
 apart from the file. Python's `mailbox` module splits at every `From ` line;
 the fixtures escape such lines, so the two readers agree on them.
+
+## Message bases of The Bat! (#1044)
+
+The Bat! keeps a mail folder in a directory with `MESSAGES.TBB` and an index.
+ArcForge needs only the base. It lists the messages like those of a mailbox:
+`0001 Subject.eml` has the bytes that were received, and the folder
+`0001 Subject` has its parts. Nothing is escaped in a base, and a `From ` line
+in a message is text.
+
+- **Info** shows when a message was received and its status: read, answered,
+  forwarded, parked, flagged or deleted. It shows its priority and its color
+  group if they are set.
+- **A deleted message** stays in the base until The Bat! compresses the folder.
+  ArcForge lists it like the others. Info of the file has the number of deleted
+  messages.
+- **Attachments kept elsewhere:** The Bat! can keep attachments as files in
+  another folder. A message that is marked as having an attachment and has none
+  in it gets a warning. ArcForge does not look for the files.
+- **Memos** are in the index only and are not shown.
+- **Damage:** the base has no checksums. ArcForge checks that each message ends
+  where the next one starts. The header of the file says where the first message
+  starts. If there is one before that place, ArcForge starts with it and shows a
+  warning. If the length of a message is wrong, the message is
+  shown up to the next one, and an entry `(missing end)` has the reason. Bytes
+  that belong to no message are listed as `Unreadable data at` their offset. The
+  messages before and after can be read, a test reports the damage, and
+  `afc extract` ends with exit code 11.
+- **An encrypted base** does not open. The Bat! Professional can encrypt its
+  bases. No description or sample of an encrypted one is public, so ArcForge
+  cannot recognize it for certain: it refuses every `.tbb` file without the
+  known layout and gives this as the likely reason.
+
+ArcForge does not register `.tbb` with the system, because the type belongs to
+The Bat!. Its own Files list shows such files.
+
+The layout and its sources are in [the mailbox
+research](research/mailboxes.md#the-bat-tbb). `research/mailboxes/generate.py`
+wrote the fixture. `TheBat::Read_TBB` 0.02, a Perl module, gave the place, size
+and flags of each message. At its places are the same bytes as in the `.eml`
+files of ArcForge, in the fixture (6 messages) and in two bases that The Bat!
+wrote: the sample of the module (1 message) and the one of KDE's mail importer
+(14 messages). A generated base of 6.2 GB opened in 32 seconds with 14 MiB of
+memory, and the message after the first 4 GB was read.
 
 ## TNEF
 

@@ -565,46 +565,46 @@ fn missing_files_are_reported_when_a_batch_reuses_the_shown_archive() {
     );
 }
 
-/// Write the date Launch Services records when it hands a file to an
-/// application, now, to the file's last-used date attribute.
-#[cfg(target_os = "macos")]
-fn record_open(path: &Path) {
-    // The date must be later than the change time the file had.
-    std::thread::sleep(std::time::Duration::from_millis(20));
-    let since = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap();
-    let mut value = i64::try_from(since.as_secs())
-        .unwrap()
-        .to_ne_bytes()
-        .to_vec();
-    value.extend_from_slice(&i64::from(since.subsec_nanos()).to_ne_bytes());
-    let hex: String = value.iter().map(|byte| format!("{byte:02x}")).collect();
-    let status = std::process::Command::new("/usr/bin/xattr")
-        .args(["-wx", "com.apple.lastuseddate#PS", &hex])
-        .arg(path)
-        .status()
-        .unwrap();
-    assert!(status.success());
-}
-
-/// macOS records each open it sends in the file. An open request for the
-/// shown archive leaves the staged edits and permits subsequent reads.
+/// macOS writes attributes of its own into an open archive, long after the
+/// open too, and Finder adds tags. The window goes on as before: nothing is
+/// reported, and the staged edits stay (#1054).
 #[cfg(target_os = "macos")]
 #[test]
-fn a_system_request_for_the_shown_archive_keeps_it_usable_when_kept() {
+fn an_attribute_the_system_writes_leaves_the_open_archive_usable() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
     let mut workspace = workspace_with_staged_deletion(&fixture, &context);
-    std::thread::sleep(std::time::Duration::from_millis(1_200));
+    for name in [
+        "com.apple.lastuseddate#PS",
+        "com.apple.quarantine",
+        "com.apple.metadata:_kMDItemUserTags",
+    ] {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let status = std::process::Command::new("/usr/bin/xattr")
+            .args(["-w", name, "noted"])
+            .arg(&fixture.path)
+            .status()
+            .unwrap();
+        assert!(status.success(), "{name}");
+        frame(&mut workspace, &context);
+        workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+        finish_job(&mut workspace);
+        assert!(!workspace.source_changed, "{name}: {}", workspace.status);
+        assert_eq!(workspace.error, None, "{name}: {}", workspace.status);
+        assert!(workspace.has_staged_edits(), "{name}");
+        assert_eq!(open_path(&workspace), Some(fixture.path.clone()), "{name}");
+    }
+}
+
+/// A request for the shown archive asks nothing and leaves the staged edits.
+#[test]
+fn a_system_request_for_the_shown_archive_keeps_its_staged_edits() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_with_staged_deletion(&fixture, &context);
     workspace.open_files_from_system(vec![fixture.path.clone()], 0, &context);
-    record_open(&fixture.path);
     frame(&mut workspace, &context);
     assert_eq!(asked(&workspace), None);
-    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
-    finish_job(&mut workspace);
-    assert!(!workspace.source_changed, "{}", workspace.status);
-    assert_eq!(workspace.error, None, "{}", workspace.status);
     assert!(workspace.has_staged_edits());
     assert_eq!(open_path(&workspace), Some(fixture.path.clone()));
 }

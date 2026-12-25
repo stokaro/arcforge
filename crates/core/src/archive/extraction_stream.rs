@@ -14,6 +14,9 @@
 //! with the path of an earlier one replaces it, as tar writes it over the
 //! earlier one and as the plan of an opened TAR keeps only the later one;
 //! the earlier one is removed only once the later one passed its checks.
+//! A name that the destination cannot use, or that is taken, is changed as
+//! the entry arrives (#1059): see [`super::order`], which a plan of the same
+//! extraction follows too.
 //! What differs is when a check fails: as the entry arrives, with the
 //! entries before it written, instead of before anything is written. A
 //! stop before any entry is written leaves no folder, and the file to an
@@ -30,7 +33,7 @@
 //! a file, and an item replaced by a later entry keeps no metadata applied
 //! to the earlier one.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{self, Write as _};
 use std::path::Path;
 use std::time::Instant;
@@ -45,20 +48,22 @@ use super::super::source::{OpenRequest, Route, SplitName};
 use super::super::tar::streaming::{Next, StreamedMember, TarStream};
 use super::super::tar::{TAR_PROVIDER, damage_warning, extraction_metadata_policy};
 use super::apple_double::{MAX_WAITING_BYTES, folder_identity, set_on};
+use super::disk_names::has_second_names;
 use super::links::{Identity, Target, create_symlink, refusal_text};
 use super::metadata::{Restored, restore_time, with_owner_write};
+use super::order::{Arrival, InOrder, Naming, Placed};
 use super::{
     AppleDoubleChoice, AppleDoubleContent, AppleDoubleOutcome, AppleDoubleSkip, ArchiveEntry,
-    ArchiveError, CancellationToken, CreatedDirectory, DestinationParent, DownloadMarkOutcome,
-    EXTRACTED_MARK_NOT_KEPT, EntryId, EntryKind, EntryLink, ExtractionEntryMetadata,
-    ExtractionLimits, ExtractionMetadataReport, ExtractionOptions, ExtractionPhase,
-    ExtractionProgress, ExtractionReport, ExtractionStatus, IncompleteExtractionEntry, Marker,
-    NameChoice, NameRules, NameState, PathNode, Placement, Root, SEQUESTERED_FOLDER, SkipReason,
-    SkippedOutput, SpaceGuard, StageHomes, Volume, add_output, check_job, check_options, checking,
-    conflict_error, create_file_with_read, create_output_directory, directory_identity,
-    flush_failed, folder_metadata, network_flush, open_path, open_search_directory, output_kind,
-    output_path, private_directory_builder, require_absent_extraction_target, split_path,
-    validated_apple_double_path,
+    ArchiveError, CancellationToken, ChangedName, CreatedDirectory, DestinationParent,
+    DownloadMarkOutcome, EXTRACTED_MARK_NOT_KEPT, EntryId, EntryKind, EntryLink,
+    ExtractionEntryMetadata, ExtractionLimits, ExtractionMetadataReport, ExtractionOptions,
+    ExtractionPhase, ExtractionProgress, ExtractionReport, ExtractionStatus,
+    IncompleteExtractionEntry, Marker, NameChoice, NameRules, NameState, PathNode, Placement,
+    Quoted, Root, SEQUESTERED_FOLDER, SkipReason, SkippedOutput, SpaceGuard, StageHomes, Volume,
+    check_inside, check_job, check_not_a_stage, check_options, checking, create_file_with_read,
+    create_output_directory, directory_identity, flush_failed, folder_metadata, network_flush,
+    open_path, open_search_directory, output_kind, output_path, private_directory_builder,
+    require_absent_extraction_target, split_path, validated_apple_double_path,
 };
 use crate::archive::AppleDoubleResult;
 
@@ -89,15 +94,15 @@ pub struct StreamedReport {
 }
 
 /// Why streaming does not apply to an extraction with `options`.
-fn options_refuse(options: &ExtractionOptions) -> Option<&'static str> {
+pub(super) fn options_refuse(options: &ExtractionOptions) -> Option<&'static str> {
     if options.placement != Placement::NewDirectory {
         Some("the extraction writes into an existing folder")
     } else if options.flatten {
         Some("a flat extraction names its files from every entry")
     } else if options.skip_empty_folders {
         Some("leaving out empty folders needs every entry first")
-    } else if options.names == NameChoice::Change {
-        Some("a new name must not be one that a later entry has")
+    } else if options.names == NameChoice::Stop {
+        Some("every name is checked before anything is written")
     } else if !options.choices.is_empty() {
         Some("choices for single paths belong to a reviewed plan")
     } else {
@@ -108,7 +113,7 @@ fn options_refuse(options: &ExtractionOptions) -> Option<&'static str> {
 /// Extract every entry of the archive at `path` into the new folder
 /// `destination` as the archive is read, when `request` opens the file as
 /// a TAR, raw or compressed, and `options` place every entry in a new
-/// folder as the archive names it. A compressed TAR is decoded once.
+/// folder with the archive's folders. A compressed TAR is decoded once.
 ///
 /// [`StreamedExtraction::NotStreamed`] says that streaming does not apply,
 /// or that the pass stopped before it wrote any entry, such as at damage
@@ -279,6 +284,8 @@ fn stream_tar(
             display_root: &display_root,
             volume: Volume::of(&root_dir, &display_root),
             rules: NameRules::of(&root_dir),
+            second_names: has_second_names(&root_dir),
+            names: InOrder::default(),
             homes: &homes,
             marker: &mut marker,
             report: &mut report,
@@ -294,28 +301,34 @@ fn stream_tar(
             others: HashMap::new(),
             deferred: BTreeMap::new(),
             folders: HashMap::new(),
+            unused_folders: false,
             held_folders: BTreeMap::new(),
             #[cfg(windows)]
             pinned: HashMap::new(),
             apple: Apple::default(),
         };
-        if let Err(error) = writer.walk(&mut stream, first) {
-            if writer.ledger.done_count == 0 && writer.report.incomplete.is_none() {
-                unwritten = Some(writer.created_folders());
+        let written = (|| {
+            if let Err(error) = writer.walk(&mut stream, first) {
+                if writer.ledger.done_count == 0 && writer.report.incomplete.is_none() {
+                    unwritten = Some(writer.created_folders());
+                }
+                return Err(error);
             }
-            return Err(error);
-        }
-        writer.check()?;
-        writer.finish_links()?;
-        writer.finish_apple_double()?;
-        writer.finish_held_folders()?;
-        writer.check()?;
-        writer.publish(ExtractionPhase::Finalizing, None);
-        let pass = stream.finish()?;
-        root.verify(writer.identity)?;
-        writer.finish_folders()?;
-        ended = Some(pass);
-        Ok(())
+            writer.check()?;
+            writer.finish_links()?;
+            writer.finish_apple_double()?;
+            writer.finish_held_folders()?;
+            writer.remove_unused_folders()?;
+            writer.check()?;
+            writer.publish(ExtractionPhase::Finalizing, None);
+            let pass = stream.finish()?;
+            root.verify(writer.identity)?;
+            writer.finish_folders()?;
+            ended = Some(pass);
+            Ok(())
+        })();
+        writer.report.changed_names = writer.changed_names();
+        written
     })();
     // Release the locked stage before testing whether an unwritten
     // output tree is empty enough to remove.
@@ -445,6 +458,9 @@ enum Out {
     },
     /// A link created after the files.
     Deferred(EntryId),
+    /// A hard link that names nothing it could be a link to. It is not
+    /// written, and has its name only so that a plan can give the same ones.
+    Unresolved,
     /// A symbolic link, created at the end or refused, with its target: a
     /// hard link to it is the same link, or refused the same way.
     Symbolic(String),
@@ -469,6 +485,12 @@ impl From<PathNode> for Node {
             Out::Nothing
         };
         Self { path, out }
+    }
+}
+
+impl AsRef<PathNode> for Node {
+    fn as_ref(&self) -> &PathNode {
+        &self.path
     }
 }
 
@@ -615,6 +637,7 @@ impl Ledger {
 /// An entry that has no output path, such as a skipped one.
 struct Other {
     id: EntryId,
+    directory: bool,
     /// Where its skip is in the report.
     skip: Option<usize>,
 }
@@ -626,6 +649,7 @@ struct Replaced {
     /// The entry that replaces it.
     by: EntryId,
     earlier: EntryId,
+    /// The path in the archive that both have.
     path: String,
     was: Was,
     /// What a member with macOS metadata described, when it counted.
@@ -633,8 +657,12 @@ struct Replaced {
 }
 
 enum Was {
-    /// A folder that holds outputs, or that a later folder entry keeps.
-    Folder,
+    /// A folder that holds outputs, or that a later folder entry keeps, by
+    /// its key, and whether its record was that of a folder merged with it.
+    Folder {
+        key: String,
+        merged_owner: bool,
+    },
     /// An output path, taken out of the outputs.
     Node(Node),
     Other(Other),
@@ -654,6 +682,10 @@ struct Writer<'w, 'm> {
     volume: Volume,
     /// What the destination does with names.
     rules: NameRules,
+    /// Whether the disk can have a name for an item with another name too.
+    second_names: bool,
+    /// The names that are not the archive's.
+    names: InOrder,
     homes: &'w StageHomes,
     marker: &'w mut Marker<'m>,
     report: &'w mut ExtractionReport,
@@ -673,6 +705,8 @@ struct Writer<'w, 'm> {
     others: HashMap<String, Other>,
     deferred: BTreeMap<EntryId, Deferred>,
     folders: HashMap<String, FolderMetadata>,
+    /// Whether a folder can have been made that nothing is left in.
+    unused_folders: bool,
     /// Folder entries under `__MACOSX`, made only for something written
     /// in them, or at the end when no applied member was in them.
     held_folders: BTreeMap<String, ArchiveEntry>,
@@ -778,21 +812,73 @@ impl Writer<'_, '_> {
         });
     }
 
-    /// The node with exactly the spelling `path`.
+    /// The output of the item at `path` in the archive.
     fn node(&self, path: &str) -> Option<&Node> {
+        let key = self.names.output_of(&self.nodes, self.rules, path)?;
+        self.nodes.get(&key)
+    }
+
+    /// Where the item at `path` in the archive is written, or `path` when it
+    /// has no output.
+    fn written_at(&self, path: &str) -> String {
+        self.node(path)
+            .map_or_else(|| path.to_owned(), |node| node.path.spelling.clone())
+    }
+
+    /// The output at `path` in the destination.
+    fn node_at(&self, path: &str) -> Option<&Node> {
         self.nodes
             .get(&self.rules.key(path))
             .filter(|node| node.path.spelling == path)
     }
 
-    fn node_mut(&mut self, path: &str) -> Option<&mut Node> {
+    fn node_at_mut(&mut self, path: &str) -> Option<&mut Node> {
         self.nodes
             .get_mut(&self.rules.key(path))
             .filter(|node| node.path.spelling == path)
     }
 
+    /// The names of what was written that are not the archive's.
+    fn changed_names(&self) -> Vec<ChangedName> {
+        let outputs: HashSet<&str> = if self.nodes.values().any(|node| node.path.archived.is_some())
+        {
+            let outputs = self.ledger.outputs.iter();
+            outputs
+                .filter(|(id, _)| !self.ledger.gone.contains(*id))
+                .map(|(_, path)| &**path)
+                .collect()
+        } else {
+            HashSet::new()
+        };
+        let written = self.nodes.values().filter(|node| match node.out {
+            Out::Folder { created, .. } => created,
+            _ => outputs.contains(&*node.path.spelling),
+        });
+        self.names.changed(written.map(|node| &node.path))
+    }
+
+    /// The next free name for the output at `path`, which something else has
+    /// in the destination.
+    fn renumber(&mut self, path: &str) -> Result<String, ArchiveError> {
+        self.check()?;
+        let (started, limits, cancel) = (self.started, self.limits, self.cancel);
+        let key = self.rules.key(path);
+        self.names.renumber(
+            &mut self.nodes,
+            &key,
+            &mut Naming {
+                rules: self.rules,
+                limits,
+                plan_bytes: &mut self.plan_bytes,
+                disk: self.second_names.then_some(self.root_dir),
+                leaves: None,
+                check: &|| check_job(started, limits, cancel),
+            },
+        )
+    }
+
     fn set_out(&mut self, path: &str, out: Out) {
-        if let Some(node) = self.node_mut(path) {
+        if let Some(node) = self.node_at_mut(path) {
             node.out = out;
         }
     }
@@ -807,14 +893,20 @@ impl Writer<'_, '_> {
 
     /// Skip an entry that has no output path, as a plan skips it.
     fn leave(&mut self, entry: &ArchiveEntry, reason: SkipReason) {
+        self.leave_at(entry, entry.name.display.clone(), reason);
+    }
+
+    /// Skip an entry, and report it with `path`.
+    fn leave_at(&mut self, entry: &ArchiveEntry, path: String, reason: SkipReason) {
         self.others.insert(
             entry.name.display.trim_end_matches('/').to_owned(),
             Other {
                 id: entry.id,
+                directory: entry.kind == EntryKind::Directory,
                 skip: Some(self.report.skipped.len()),
             },
         );
-        self.skip(entry.id, entry.name.display.clone(), reason);
+        self.skip(entry.id, path, reason);
     }
 
     /// Entry `id` is complete.
@@ -975,8 +1067,13 @@ impl Writer<'_, '_> {
             self.item_arrived(entry.name.display.trim_end_matches('/'), Item::NotExtracted);
             return Ok(Flow::Continue);
         }
-        let path = output_path(&entry, self.limits, self.rules, false)?;
-        self.plan(&entry, &path)?;
+        let companion = self.options.apple_double == AppleDoubleChoice::Keep
+            && entry.kind == EntryKind::File
+            && entry.link.is_none()
+            && apple_double_describes(&entry.name.display).is_some();
+        let Some(path) = self.plan(&entry, companion)? else {
+            return Ok(Flow::Continue);
+        };
         self.commit(entry.id)?;
         match entry.kind {
             EntryKind::Directory => self.directory(entry, &path).map(|()| Flow::Continue),
@@ -985,28 +1082,71 @@ impl Writer<'_, '_> {
         }
     }
 
-    /// Count an output and check it against the outputs before it.
-    fn plan(&mut self, entry: &ArchiveEntry, path: &str) -> Result<(), ArchiveError> {
-        self.total_bytes = self
+    /// Check an output against those before it, count it, and return the path
+    /// to write it to. `None` when it is a folder that the destination takes
+    /// for another one that has a record: nothing is left to write for it.
+    fn plan(
+        &mut self,
+        entry: &ArchiveEntry,
+        companion: bool,
+    ) -> Result<Option<String>, ArchiveError> {
+        let path = output_path(entry, self.limits, self.rules, true)?;
+        let total_bytes = self
             .total_bytes
             .checked_add(entry.size)
             .ok_or_else(|| ArchiveError::LimitExceeded("total extraction size overflow".into()))?;
-        if self.total_bytes > self.limits.stream.max_total_bytes {
+        if total_bytes > self.limits.stream.max_total_bytes {
             return Err(ArchiveError::LimitExceeded(
                 "total extraction output bytes".into(),
             ));
         }
-        let (started, limits, cancel) = (self.started, self.limits, self.cancel);
-        add_output(
-            &mut self.nodes,
-            (path, entry.kind == EntryKind::Directory, entry.id),
-            self.rules,
-            limits,
-            &mut self.plan_bytes,
-            || check_job(started, limits, cancel),
-        )?;
+        let Placed { path, again } = self.place(entry, &path, companion)?;
+        if again {
+            self.commit(entry.id)?;
+            self.leave_at(entry, path, SkipReason::Duplicate);
+            self.item_arrived(entry.name.display.trim_end_matches('/'), Item::NotExtracted);
+            return Ok(None);
+        }
+        self.total_bytes = total_bytes;
         self.report.entries_planned += 1;
-        Ok(())
+        Ok(Some(path))
+    }
+
+    /// Give `entry`, which is at `path` in the archive, a path in the
+    /// destination.
+    fn place(
+        &mut self,
+        entry: &ArchiveEntry,
+        path: &str,
+        companion: bool,
+    ) -> Result<Placed, ArchiveError> {
+        let (started, limits, cancel) = (self.started, self.limits, self.cancel);
+        let leaves = match &self.replaced {
+            Some(Replaced {
+                by,
+                was: Was::Node(node),
+                ..
+            }) if *by == entry.id => Some(&*node.path.spelling),
+            _ => None,
+        };
+        let arrival = Arrival {
+            id: entry.id,
+            path,
+            directory: entry.kind == EntryKind::Directory,
+            companion,
+        };
+        self.names.place(
+            &mut self.nodes,
+            arrival,
+            &mut Naming {
+                rules: self.rules,
+                limits,
+                plan_bytes: &mut self.plan_bytes,
+                disk: self.second_names.then_some(self.root_dir),
+                leaves,
+                check: &|| check_job(started, limits, cancel),
+            },
+        )
     }
 
     /// Take back the plan of an entry that is not written after all. Its
@@ -1030,20 +1170,19 @@ impl Writer<'_, '_> {
     /// than a folder then collides with it, as in a plan. A later folder
     /// keeps an earlier empty one. Nothing is removed until [`Self::commit`].
     fn detach(&mut self, path: &str, folder: bool, by: EntryId) -> Option<Replaced> {
-        let key = self.rules.key(path);
         let found = self
-            .nodes
-            .get(&key)
-            .filter(|node| node.path.explicit && node.path.spelling == path)
-            .map(|node| {
+            .names
+            .entry_of(&self.nodes, self.rules, path)
+            .and_then(|key| Some((self.nodes.get(&key)?, key)))
+            .map(|(node, key)| {
                 // Whether it is a folder, and one this pass created.
                 let made = match node.out {
                     Out::Folder { created, .. } => Some(created),
                     _ => None,
                 };
-                (node.path.owner, made)
+                (node.path.owner, made, key)
             });
-        if let Some((earlier, made)) = found {
+        if let Some((earlier, made, key)) = found {
             let prefix = format!("{key}/");
             let holds = self
                 .nodes
@@ -1053,10 +1192,10 @@ impl Writer<'_, '_> {
             let was = if made.is_some_and(|created| holds || (created && folder)) {
                 // It stays as the folder of what is in it; a later folder
                 // entry sets its metadata through the same handle.
-                if let Some(node) = self.nodes.get_mut(&key) {
-                    node.path.explicit = false;
-                }
-                Was::Folder
+                let node = &mut self.nodes.get_mut(&key)?.path;
+                node.explicit = false;
+                let merged_owner = std::mem::take(&mut node.merged_owner);
+                Was::Folder { key, merged_owner }
             } else {
                 Was::Node(self.nodes.remove(&key)?)
             };
@@ -1120,15 +1259,16 @@ impl Writer<'_, '_> {
             self.apple.counted.insert(earlier);
             *self.apple.describers.entry(describes.clone()).or_default() += 1;
         }
-        let key = self.rules.key(&path);
         match was {
-            Was::Folder => {
+            Was::Folder { key, merged_owner } => {
                 if let Some(node) = self.nodes.get_mut(&key) {
                     node.path.explicit = true;
                     node.path.owner = earlier;
+                    node.path.merged_owner = merged_owner;
                 }
             }
             Was::Node(node) => {
+                let key = self.rules.key(&node.path.spelling);
                 self.nodes.entry(key).or_insert(node);
             }
             Was::Other(other) => {
@@ -1163,19 +1303,28 @@ impl Writer<'_, '_> {
         match was {
             Was::Other(other) => skip = other.skip,
             Was::Waiting(_) => {}
-            Was::Folder => {
+            Was::Folder { key, .. } => {
                 // A later entry sets its own metadata.
-                #[cfg_attr(not(windows), allow(unused_variables))]
-                let held = self.folders.remove(&path);
-                #[cfg(windows)]
-                if let Some(directory) = held.and_then(|folder| folder.directory) {
-                    self.pinned.insert(path.clone(), directory);
+                let folder = self.nodes.get(&key).map(|node| node.path.spelling.clone());
+                if let Some(folder) = folder {
+                    #[cfg_attr(not(windows), allow(unused_variables))]
+                    let held = self.folders.remove(&folder);
+                    #[cfg(windows)]
+                    if let Some(directory) = held.and_then(|folder| folder.directory) {
+                        self.pinned.insert(folder, directory);
+                    }
                 }
                 self.report.entries_planned = self.report.entries_planned.saturating_sub(1);
             }
             Was::Node(node) => {
-                self.remove_output(&path, node.out)?;
-                self.report.entries_planned = self.report.entries_planned.saturating_sub(1);
+                // What was never planned to be written was not counted.
+                let planned = !matches!(node.out, Out::Unresolved);
+                self.unused_folders = true;
+                self.remove_output(&node.path.spelling, node.out)?;
+                self.report.entries_planned = self
+                    .report
+                    .entries_planned
+                    .saturating_sub(u64::from(planned));
             }
         }
         self.gone(earlier);
@@ -1242,19 +1391,19 @@ impl Writer<'_, '_> {
             Out::Deferred(link) => {
                 self.deferred.remove(&link);
             }
-            Out::Symbolic(_) | Out::Nothing => {}
+            Out::Symbolic(_) | Out::Unresolved | Out::Nothing => {}
         }
         Ok(())
     }
 
-    /// Create the folder `path` and the folders above it that do not exist
-    /// yet. With metadata, each is pinned, so that its time and permissions
+    /// Create the folder `path` of the destination and the folders above it
+    /// that do not exist yet. With metadata, each is pinned, so that its time and permissions
     /// can be set at the end; its identity is returned.
     fn folder(&mut self, path: &str) -> Result<Option<Identity>, ArchiveError> {
         if path.is_empty() {
             return Ok(None);
         }
-        match self.node(path).map(|node| &node.out) {
+        match self.node_at(path).map(|node| &node.out) {
             Some(Out::Folder {
                 created: true,
                 identity,
@@ -1346,14 +1495,15 @@ impl Writer<'_, '_> {
         }
         self.listed(entry.id, path);
         self.complete(entry.id);
-        if self.apple.waiting.contains_key(path) {
+        let archived = entry.name.display.trim_end_matches('/');
+        if self.apple.waiting.contains_key(archived) {
             match open_path(self.root_dir, path) {
-                Ok(directory) => self.item_arrived(path, Item::Folder(&directory)),
+                Ok(directory) => self.item_arrived(archived, Item::Folder(&directory)),
                 Err(error) => {
                     self.report.warnings.push(format!(
                         "Could not open the folder {path:?} to apply its macOS metadata: {error}."
                     ));
-                    self.item_arrived(path, Item::NotWritten);
+                    self.item_arrived(archived, Item::NotWritten);
                 }
             }
         }
@@ -1361,7 +1511,7 @@ impl Writer<'_, '_> {
 
     fn directory(&mut self, entry: ArchiveEntry, path: &str) -> Result<(), ArchiveError> {
         let created = matches!(
-            self.node(path).map(|node| &node.out),
+            self.node_at(path).map(|node| &node.out),
             Some(Out::Folder { created: true, .. })
         );
         // A folder of macOS metadata is made only for what is written in
@@ -1392,7 +1542,7 @@ impl Writer<'_, '_> {
         match Target::check(&text, depth, self.limits.max_path_bytes) {
             Ok(target) => {
                 self.set_out(&path, Out::Deferred(id));
-                self.item_arrived(&path, Item::Link);
+                self.item_arrived(&entry.name.display, Item::Link);
                 self.deferred.insert(
                     id,
                     Deferred {
@@ -1405,7 +1555,7 @@ impl Writer<'_, '_> {
             Err(refusal) => {
                 self.warn(id, refusal.sentence(&path, Some(&text)));
                 self.set_out(&path, Out::Symbolic(text));
-                self.item_arrived(&path, Item::Link);
+                self.item_arrived(&entry.name.display, Item::Link);
                 self.skip(id, path, refusal.skip_reason());
                 self.complete(id);
             }
@@ -1415,11 +1565,15 @@ impl Writer<'_, '_> {
 
     /// What the name a hard link links to holds now.
     fn link_target(&self, name: &str) -> Found {
-        if self.others.contains_key(name) {
-            return Found::Unresolved;
+        // Only a folder has a slash at the end of its name, so a file with
+        // this name can still come.
+        match self.others.get(name) {
+            Some(other) if other.directory => return Found::Later,
+            Some(_) => return Found::Unresolved,
+            None => {}
         }
         match self.node(name).map(|node| (node.path.explicit, &node.out)) {
-            None => Found::Later,
+            None | Some((_, Out::Folder { .. })) => Found::Later,
             Some((true, Out::File { .. })) => Found::File,
             Some((true, Out::Deferred(link))) => match self.deferred.get(link) {
                 Some(Deferred {
@@ -1452,8 +1606,9 @@ impl Writer<'_, '_> {
     ) -> Result<Flow, ArchiveError> {
         match found {
             Found::File => {
-                let path = output_path(&entry, self.limits, self.rules, false)?;
-                self.plan(&entry, &path)?;
+                let Some(path) = self.plan(&entry, false)? else {
+                    return Ok(Flow::Continue);
+                };
                 self.commit(entry.id)?;
                 self.link_now(&entry, &path, &name)?;
                 Ok(Flow::Continue)
@@ -1465,13 +1620,14 @@ impl Writer<'_, '_> {
                 self.output(entry, Data::Bytes(Vec::new()))
             }
             Found::Later => {
-                let path = output_path(&entry, self.limits, self.rules, false)?;
-                self.plan(&entry, &path)?;
+                let Some(path) = self.plan(&entry, false)? else {
+                    return Ok(Flow::Continue);
+                };
                 self.commit(entry.id)?;
-                let (parent, _) = split_path(&path);
-                self.folder(parent)?;
+                // Made now, while no later folder can have its name.
+                self.folder(split_path(&path).0)?;
                 self.set_out(&path, Out::Deferred(entry.id));
-                self.item_arrived(&path, Item::Link);
+                self.item_arrived(&entry.name.display, Item::Link);
                 self.deferred.insert(
                     entry.id,
                     Deferred {
@@ -1483,9 +1639,25 @@ impl Writer<'_, '_> {
                 Ok(Flow::Continue)
             }
             Found::Unresolved => {
-                self.commit(entry.id)?;
-                self.leave(&entry, SkipReason::LinkUnresolved);
-                self.item_arrived(entry.name.display.trim_end_matches('/'), Item::NotExtracted);
+                let archived = entry.name.display.trim_end_matches('/').to_owned();
+                // A plan does not know when a link that names nothing was
+                // found to do so, and gives each of them a name.
+                let named = check_inside(entry.id, &archived, self.limits).is_ok()
+                    && check_not_a_stage(entry.id, &archived).is_ok();
+                if named {
+                    let path = self.place(&entry, &archived, false)?.path;
+                    self.commit(entry.id)?;
+                    self.set_out(&path, Out::Unresolved);
+                    self.skip(
+                        entry.id,
+                        entry.name.display.clone(),
+                        SkipReason::LinkUnresolved,
+                    );
+                } else {
+                    self.commit(entry.id)?;
+                    self.leave(&entry, SkipReason::LinkUnresolved);
+                }
+                self.item_arrived(&archived, Item::NotExtracted);
                 Ok(Flow::Continue)
             }
         }
@@ -1493,9 +1665,10 @@ impl Writer<'_, '_> {
 
     /// A hard link to its own name keeps the file the earlier entry wrote
     /// there, which holds the data it links to, with the link's metadata.
-    fn keep_as_link(&mut self, entry: &ArchiveEntry, path: &str) -> Result<Flow, ArchiveError> {
+    fn keep_as_link(&mut self, entry: &ArchiveEntry, archived: &str) -> Result<Flow, ArchiveError> {
         let id = entry.id;
-        let Some(node) = self.node_mut(path) else {
+        let path = &*self.written_at(archived);
+        let Some(node) = self.node_at_mut(path) else {
             return Err(ArchiveError::DestinationChanged);
         };
         let earlier = node.path.owner;
@@ -1511,14 +1684,14 @@ impl Writer<'_, '_> {
         };
         // The file is this entry's now: what the earlier one restored on
         // it is set again from this one.
-        self.uncount(earlier, path);
+        self.uncount(earlier, archived);
         self.gone(earlier);
         self.forget_restored(earlier_restored);
-        self.skip(earlier, path.to_owned(), SkipReason::Superseded);
+        self.skip(earlier, archived.to_owned(), SkipReason::Superseded);
         self.warn(
             id,
             format!(
-                "Wrote {path:?} as a copy of {path:?}, not as a hard link: this extraction did not write that file."
+                "Wrote {path:?} as a copy of {archived:?}, not as a hard link: this extraction did not write that file."
             ),
         );
         if hard_link {
@@ -1557,20 +1730,22 @@ impl Writer<'_, '_> {
         Ok(Flow::Continue)
     }
 
-    /// Create the hard link `path` to the file at `source`, which this
-    /// extraction wrote, or a copy of it where the file system makes no
-    /// link.
+    /// Create the hard link `path` to the file that this extraction wrote for
+    /// `source` in the archive, or a copy of it where the file system makes
+    /// no link.
     fn link_now(
         &mut self,
         entry: &ArchiveEntry,
         path: &str,
         source: &str,
     ) -> Result<(), ArchiveError> {
-        let Some(Out::File { identity, .. }) = self.node(source).map(|node| node.out.clone())
+        let Some((Out::File { identity, .. }, written)) = self
+            .node(source)
+            .map(|node| (node.out.clone(), node.path.spelling.clone()))
         else {
             return Err(ArchiveError::DestinationChanged);
         };
-        let (source_parent, source_name) = split_path(source);
+        let (source_parent, source_name) = split_path(&written);
         let source_directory = open_path(self.root_dir, source_parent)?;
         identity
             .check_named(&source_directory, source_name)
@@ -1597,11 +1772,12 @@ impl Writer<'_, '_> {
                 self.listed(entry.id, path);
                 self.report.links_created += 1;
                 self.complete(entry.id);
-                self.item_arrived(path, Item::Link);
+                self.item_arrived(&entry.name.display, Item::Link);
                 Ok(())
             }
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                Err(conflict_error(1, vec![path.to_owned()]))
+                let path = self.renumber(path)?;
+                self.link_now(entry, &path, source)
             }
             Err(error) => {
                 self.warn(
@@ -1626,7 +1802,8 @@ impl Writer<'_, '_> {
         data: Data<'_>,
     ) -> Result<Flow, ArchiveError> {
         let id = entry.id;
-        let (parent, name) = split_path(path);
+        let archived = &*entry.name.display;
+        let (parent, _) = split_path(path);
         let identity = match &self.last_folder {
             Some((last, identity)) if last == parent => *identity,
             _ => {
@@ -1635,22 +1812,29 @@ impl Writer<'_, '_> {
                 identity
             }
         };
-        let create_error = |error: io::Error| {
-            if error.kind() == io::ErrorKind::AlreadyExists {
-                conflict_error(1, vec![path.to_owned()])
-            } else {
-                ArchiveError::from(error)
+        let mut path = path.to_owned();
+        let (file, cleanup) = loop {
+            let (_, name) = split_path(&path);
+            let created = (|| -> Result<_, io::Error> {
+                if let Some(identity) = identity
+                    && let Some(file) = super::create_beneath(self.root_dir, &path)?
+                {
+                    return Ok((file, CleanupParent::Recorded(identity)));
+                }
+                let directory = open_path(self.root_dir, parent).map_err(io::Error::other)?;
+                let file = create_file_with_read(&directory, name, true)?;
+                Ok((file, CleanupParent::Open(directory)))
+            })();
+            match created {
+                Ok(created) => break created,
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    path = self.renumber(&path)?;
+                }
+                Err(error) => return Err(error.into()),
             }
         };
-        let (file, cleanup) = if let Some(identity) = identity
-            && let Some(file) = super::create_beneath(self.root_dir, path).map_err(create_error)?
-        {
-            (file, CleanupParent::Recorded(identity))
-        } else {
-            let directory = open_path(self.root_dir, parent)?;
-            let file = create_file_with_read(&directory, name, true).map_err(create_error)?;
-            (file, CleanupParent::Open(directory))
-        };
+        let path = &*path;
+        let (_, name) = split_path(path);
         self.report.incomplete = Some(IncompleteExtractionEntry {
             entry_id: id,
             path: path.to_owned(),
@@ -1691,8 +1875,8 @@ impl Writer<'_, '_> {
             network_flush::flush(&file).map_err(|error| flush_failed(path, &error))?;
         }
         // Before the mode is restored, which may make the file read-only.
-        if self.apple.waiting.contains_key(path) {
-            self.item_arrived(path, Item::File(&file));
+        if self.apple.waiting.contains_key(archived) {
+            self.item_arrived(archived, Item::File(&file));
         }
         let from = self.report.warnings.len();
         let (restored, identity) = if let Some(metadata) = self
@@ -1790,15 +1974,26 @@ impl Writer<'_, '_> {
             self.publish(ExtractionPhase::Extracting, Some(id));
             let Deferred { path, entry, kind } = item;
             match kind {
-                DeferredKind::Symbolic(target) => self.create_symlink(&entry, &path, &target)?,
+                DeferredKind::Symbolic(target) => {
+                    let text = match &entry.link {
+                        Some(EntryLink::Symbolic {
+                            target: Some(text), ..
+                        }) => text.clone(),
+                        _ => target.render('/'),
+                    };
+                    self.create_symlink(&entry, &path, (&target, &text))?;
+                }
                 DeferredKind::HardLink(name) => match self.terminal(&name) {
                     // Planned when it arrived.
                     Terminal::File(source) => self.link_now(&entry, &path, &source)?,
                     Terminal::Symbolic(text) => {
                         let (parent, _) = split_path(&path);
+                        self.folder(parent)?;
                         let depth = parent.split('/').filter(|name| !name.is_empty()).count();
                         match Target::check(&text, depth, self.limits.max_path_bytes) {
-                            Ok(target) => self.create_symlink(&entry, &path, &target)?,
+                            Ok(target) => {
+                                self.create_symlink(&entry, &path, (&target, &text))?;
+                            }
                             Err(refusal) => {
                                 self.report
                                     .warnings
@@ -1810,7 +2005,8 @@ impl Writer<'_, '_> {
                         }
                     }
                     Terminal::Unresolved => {
-                        self.set_out(&path, Out::Nothing);
+                        self.set_out(&path, Out::Unresolved);
+                        self.unused_folders = true;
                         self.skip(
                             entry.id,
                             entry.name.display.clone(),
@@ -1860,14 +2056,14 @@ impl Writer<'_, '_> {
         &mut self,
         entry: &ArchiveEntry,
         path: &str,
-        target: &Target,
+        (target, text): (&Target, &str),
     ) -> Result<(), ArchiveError> {
         let (parent, name) = split_path(path);
         // A target with no names is a folder that holds the link; else what
         // the target is in this extraction, as Windows needs to know.
         let folder = target.is_ancestor()
             || self
-                .node(&target.resolve(parent))
+                .node_at(&target.resolve(parent))
                 .is_some_and(|node| node.path.directory);
         let directory = open_path(self.root_dir, parent)?;
         match create_symlink(&directory, name, target, folder) {
@@ -1876,9 +2072,20 @@ impl Writer<'_, '_> {
                 self.listed(entry.id, path);
                 self.report.links_created += 1;
                 self.complete(entry.id);
+                let named = target.resolve(split_path(&entry.name.display).0);
+                let elsewhere = self.names.elsewhere(&self.nodes, self.rules, &named);
+                if let Some(written) = elsewhere {
+                    self.report.warnings.push(format!(
+                        "The link {} leads to {}, which was written as {}.",
+                        Quoted(path),
+                        Quoted(text),
+                        Quoted(&written)
+                    ));
+                }
             }
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                return Err(conflict_error(1, vec![path.to_owned()]));
+                let path = self.renumber(path)?;
+                return self.create_symlink(entry, &path, (target, text));
             }
             Err(error) => {
                 let text = target.render('/');
@@ -1889,6 +2096,45 @@ impl Writer<'_, '_> {
                 self.set_out(path, Out::Nothing);
                 self.skip(entry.id, path.to_owned(), SkipReason::LinkNotCreated);
                 self.complete(entry.id);
+            }
+        }
+        Ok(())
+    }
+
+    /// Remove the folders that were made only for what a later entry
+    /// replaced or for a link to nothing, which a plan does not have.
+    fn remove_unused_folders(&mut self) -> Result<(), ArchiveError> {
+        if !self.unused_folders {
+            return Ok(());
+        }
+        let written = |node: &Node| node.path.explicit && !matches!(node.out, Out::Unresolved);
+        let mut used = HashSet::new();
+        for node in self.nodes.values().filter(|node| written(node)) {
+            for (end, _) in node.path.spelling.rmatch_indices('/') {
+                if !used.insert(&node.path.spelling[..end]) {
+                    break;
+                }
+            }
+        }
+        let unused: Vec<String> = self
+            .created_folders()
+            .into_iter()
+            .filter(|path| {
+                !used.contains(&**path) && self.node_at(path).is_some_and(|node| !written(node))
+            })
+            .collect();
+        for path in unused {
+            self.check()?;
+            #[cfg(windows)]
+            {
+                self.folders.remove(&path);
+                self.pinned.remove(&path);
+            }
+            let (parent, name) = split_path(&path);
+            // It stays when something else was put into it.
+            if open_path(self.root_dir, parent)?.remove_dir(name).is_ok() {
+                self.nodes.remove(&self.rules.key(&path));
+                self.report.directories_created = self.report.directories_created.saturating_sub(1);
             }
         }
         Ok(())
@@ -1924,7 +2170,7 @@ impl Writer<'_, '_> {
     fn finish_held_folders(&mut self) -> Result<(), ArchiveError> {
         while let Some((path, entry)) = self.held_folders.pop_first() {
             self.check()?;
-            let prefix = format!("{path}/");
+            let prefix = format!("{}/", entry.name.display.trim_end_matches('/'));
             let held = self
                 .apple
                 .held
@@ -2002,7 +2248,7 @@ impl Writer<'_, '_> {
                 .push((entry.id, entry.name.display.clone(), describes));
             return self.output(entry, Data::Bytes(bytes));
         }
-        validated_apple_double_path(&entry, self.limits, false)?;
+        validated_apple_double_path(&entry, self.limits, true)?;
         self.commit(entry.id)?;
         if keep {
             // `._.` is never written: left out when it describes a folder
@@ -2012,6 +2258,7 @@ impl Writer<'_, '_> {
                 entry.name.display.clone(),
                 Other {
                     id: entry.id,
+                    directory: false,
                     skip: None,
                 },
             );
@@ -2061,6 +2308,7 @@ impl Writer<'_, '_> {
             .node(&describes)
             .filter(|node| node.path.explicit)
             .map(|node| node.out.clone());
+        let written = self.written_at(&describes);
         match item {
             Some(Out::File {
                 identity,
@@ -2068,14 +2316,14 @@ impl Writer<'_, '_> {
                 hard_link: false,
                 ..
             }) => {
-                let result = self.reopen_and_apply(&describes, identity, restored, &bytes);
-                self.consumed(&entry, &describes, result);
+                let result = self.reopen_and_apply(&written, identity, restored, &bytes);
+                self.consumed(&entry, &written, result);
             }
             Some(Out::Folder {
                 created: true,
                 identity,
             }) => {
-                let result = match open_path(self.root_dir, &describes) {
+                let result = match open_path(self.root_dir, &written) {
                     Ok(directory)
                         if identity.is_none_or(|identity| {
                             folder_identity(&directory).is_ok_and(|found| found == identity)
@@ -2085,21 +2333,25 @@ impl Writer<'_, '_> {
                     }
                     _ => {
                         self.report.warnings.push(format!(
-                            "The macOS metadata in {:?} was not applied: {describes:?} changed after it was written.",
+                            "The macOS metadata in {:?} was not applied: {written:?} changed after it was written.",
                             entry.name.display
                         ));
                         Err(AppleDoubleSkip::NotWritten)
                     }
                 };
-                self.consumed(&entry, &describes, result);
+                self.consumed(&entry, &written, result);
             }
             Some(Out::File { .. } | Out::Deferred(_) | Out::Symbolic(_)) => {
                 let result = self.set(&bytes, Item::Link);
+                self.consumed(&entry, &written, result);
+            }
+            Some(Out::Unresolved) => {
+                let result = self.set(&bytes, Item::NotExtracted);
                 self.consumed(&entry, &describes, result);
             }
             Some(Out::Nothing) => {
                 let result = self.set(&bytes, Item::NotWritten);
-                self.consumed(&entry, &describes, result);
+                self.consumed(&entry, &written, result);
             }
             // An explicit folder not made yet, an implicit one or nothing.
             Some(Out::Folder { created: false, .. }) | None => {
@@ -2157,6 +2409,7 @@ impl Writer<'_, '_> {
             entry.name.display.clone(),
             Other {
                 id: entry.id,
+                directory: false,
                 skip: None,
             },
         );
@@ -2177,14 +2430,14 @@ impl Writer<'_, '_> {
         );
     }
 
-    /// The item at `path` arrived: the member waiting for it, if any, is
-    /// applied to it or left out.
+    /// The item at `path` in the archive arrived: the member waiting for it,
+    /// if any, is applied to it or left out.
     fn item_arrived(&mut self, path: &str, item: Item<'_>) {
         let Some(waiting) = self.take_waiting(path) else {
             return;
         };
         let result = self.set(&waiting.bytes, item);
-        self.consumed(&waiting.entry, path, result);
+        self.consumed(&waiting.entry, &self.written_at(path), result);
     }
 
     /// Apply `bytes` to the file at `path` written earlier, reopened
@@ -2243,7 +2496,7 @@ impl Writer<'_, '_> {
         if let Some(Node {
             out: Out::File { restored, .. },
             ..
-        }) = self.node_mut(path)
+        }) = self.node_at_mut(path)
         {
             *restored = kept;
         }
@@ -2292,7 +2545,7 @@ impl Writer<'_, '_> {
                 );
             } else {
                 // The path policy refuses the name.
-                output_path(&entry, self.limits, self.rules, false)?;
+                output_path(&entry, self.limits, self.rules, true)?;
             }
         }
         // The members with metadata that Keep wrote, paired as a plan
@@ -2309,9 +2562,11 @@ impl Writer<'_, '_> {
                 AppleDoubleOutcome {
                     entry_id: id,
                     path: path.clone(),
-                    describes,
+                    describes: self.written_at(&describes),
                     result: if written {
-                        AppleDoubleResult::Kept { written: path }
+                        AppleDoubleResult::Kept {
+                            written: self.written_at(&path),
+                        }
                     } else {
                         AppleDoubleResult::Skipped {
                             reason: AppleDoubleSkip::FileNotWritten,

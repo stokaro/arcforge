@@ -1,6 +1,6 @@
 # Rust dependency licenses
 
-Generated with **cargo-about 0.9.3** for 598 packages in the active
+Generated with **cargo-about 0.9.3** for 599 packages in the active
 locked workspace graph, including all targets, activated workspace features,
 and build/development dependencies. Inactive optional entries that exist only
 in Cargo.lock are not a claim of code included in the binaries.
@@ -7005,7 +7005,7 @@ SOFTWARE.
 
 ## 180. MIT License (MIT)
 
-Applies to: `arcforge-cli@0.2.0-dev`, `arcforge-core@0.2.0-dev`, `arcforge-platform-fs@0.2.0-dev`, `arcforge-quantum@0.2.0-dev`, `arcforge-sfx@0.2.0-dev`.
+Applies to: `arcforge-asar@0.1.0`, `arcforge-cli@0.2.0-dev`, `arcforge-core@0.2.0-dev`, `arcforge-platform-fs@0.2.0-dev`, `arcforge-quantum@0.2.0-dev`, `arcforge-sfx@0.2.0-dev`.
 
 ````text
 MIT License

@@ -713,6 +713,12 @@ impl StreamSession {
 }
 
 impl ArchiveSession for StreamSession {
+    fn hold_file(&mut self, file: File) -> Result<(), ArchiveError> {
+        self.identity = Handle::from_file(file.try_clone()?)?;
+        self.pinned = file;
+        Ok(())
+    }
+
     fn bytes_read_opening(&self) -> Option<u64> {
         Some(self.opened_read)
     }

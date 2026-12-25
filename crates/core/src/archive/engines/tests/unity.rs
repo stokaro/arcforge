@@ -781,10 +781,7 @@ fn dangerous_and_repeated_names_in_a_bundle() {
     let (_folder, snapshot) = opened(&bundle(&blocks, &files));
     assert_eq!(names(&snapshot), ["CAB-a", "CAB-a"]);
     assert!(snapshot.entries[1].warnings[0].contains("also occurs at entry 0"));
-    assert!(matches!(
-        extract_refusal(&snapshot),
-        ArchiveError::PathCollision { .. }
-    ));
+    repeated_path_is_renamed(&snapshot, "CAB-a (1)");
     assert_eq!(read(&snapshot, 1).unwrap(), b"il");
 }
 

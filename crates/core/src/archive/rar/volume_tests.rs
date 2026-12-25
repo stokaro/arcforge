@@ -506,12 +506,11 @@ fn volumes_opened_again_count_among_the_open_s_handles() {
     assert_eq!(budget.open_file_handles(), 0);
 }
 
-/// Launch Services' record of the open can land on a volume just after the
-/// open returns. Volumes it recorded then, closed and opened again while
-/// they are read, still match the seals they were resolved with. Elsewhere
-/// a change of status is a change.
+/// The status of the volumes can change after the open, as when the system
+/// notes in them that the user opened them. Volumes that were closed and are
+/// opened again while they are read still match their seals (#1054).
 #[test]
-fn volumes_recorded_just_after_the_open_are_opened_again() {
+fn volumes_with_a_changed_status_are_opened_again() {
     let scratch = Scratch::new();
     let members = set_members();
     let volumes = write_set(
@@ -533,28 +532,12 @@ fn volumes_recorded_just_after_the_open_are_opened_again() {
         .open_request(&volumes[0], &request)
         .unwrap();
     assert!(volumes.len() > 2, "{} volumes", volumes.len());
-    for volume in &volumes {
-        crate::archive::source::record_open(volume);
-    }
-    if crate::archive::source::RECORDS_OPENS {
+    for (_, change) in crate::archive::source::status_changes() {
+        for volume in &volumes {
+            change(volume);
+        }
         assert_eq!(extracted(&snapshot), expected(&members));
-        return;
     }
-    let scratch = Scratch::new();
-    let extracted = extract_archive(
-        &snapshot,
-        &ExtractionSelection::All,
-        &scratch.0.join("out"),
-        &ExtractionLimits::default(),
-        &CancellationToken::new(),
-        &mut |_| {},
-    );
-    assert!(
-        extracted
-            .as_ref()
-            .map_or(true, |report| report.status != ExtractionStatus::Completed),
-        "{extracted:?}"
-    );
 }
 
 #[test]

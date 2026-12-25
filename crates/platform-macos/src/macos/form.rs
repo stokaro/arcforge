@@ -115,6 +115,23 @@ impl Drop for FormWindow {
     }
 }
 
+impl FormWindow {
+    /// Show the last lines of the text below a list, for a capture of them.
+    #[cfg(feature = "native-capture")]
+    pub fn show_detail_end(&self) {
+        for pane in self.host.shown().iter().flat_map(|shown| shown.panes()) {
+            pane.show_detail_end();
+        }
+    }
+
+    /// The number of the window in the window server, for a capture of it.
+    pub fn window_number(&self) -> Option<u32> {
+        u32::try_from(self.window().windowNumber())
+            .ok()
+            .filter(|number| *number != 0)
+    }
+}
+
 impl HasWindowHandle for FormWindow {
     fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
         let view = self

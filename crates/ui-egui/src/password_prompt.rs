@@ -383,7 +383,7 @@ pub(super) enum Resume {
     PrepareSystemPdf(EntryId),
     OpenFile {
         entry: EntryId,
-        handoff: super::open_file::Handoff,
+        handoff: Arc<super::open_file::Handoff>,
         status: String,
     },
     Extract,
@@ -404,6 +404,9 @@ pub(super) enum Resume {
     Job(arcforge_core::jobs::JobId),
     /// Cut or copied rows can be extracted for other apps (#55).
     Transfer,
+    /// The item of this name was dragged out (#1065). Only the user can
+    /// drag it again.
+    Drag(String),
 }
 
 /// The password prompt, from the request to the worker taking the answer.
@@ -490,6 +493,18 @@ pub(super) fn locked(document: &PreparedDocument, id: EntryId) -> bool {
         && document
             .entry(id)
             .is_some_and(|entry| entry.encrypted && !entry.is_directory)
+}
+
+/// Whether the file `id` can be copied out of the archive. A password that
+/// is still missing is asked for when the copy starts.
+pub(super) fn check_file(document: &PreparedDocument, id: EntryId) -> Result<(), ArchiveError> {
+    match document
+        .snapshot
+        .check_entry(super::EntryAccess::Extract, id)
+    {
+        Err(ArchiveError::PasswordRequired { .. }) if needed_for(document, id) => Ok(()),
+        checked => checked,
+    }
 }
 
 impl Purpose {
@@ -1305,6 +1320,9 @@ impl ArchiveWorkspace {
             }
             Resume::Job(id) => self.resume_operation(id),
             Resume::Transfer => self.transfer_unlocked(context),
+            Resume::Drag(_) => {
+                self.status = "The memory is allowed. Drag again what was not copied.".into();
+            }
         }
     }
 

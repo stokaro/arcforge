@@ -147,6 +147,96 @@ fn speculative_copy_budgets_source_reads_output_and_decoder_memory() {
     assert_eq!(explicit.operation_timeout, Duration::MAX);
 }
 
+/// The memory that the user agreed to for the archive holds for its copies.
+#[test]
+fn a_copy_takes_the_decoder_memory_it_is_given() {
+    use crate::archive::DecoderMemory;
+
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("wide.txt.zst");
+    // One raw block in a frame with a 512 MiB window and no content size:
+    // its decoder needs the whole window.
+    let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, 0x00, 19 << 3];
+    frame.extend_from_slice(&(1_u32 | 5 << 3).to_le_bytes()[..3]);
+    frame.extend_from_slice(b"notes");
+    fs::write(&archive, frame).unwrap();
+    let snapshot = open_archive(
+        &archive,
+        &FilenamePolicy::default(),
+        &ArchiveLimits {
+            decoder_memory: DecoderMemory::Allowed(1 << 30),
+            ..ArchiveLimits::user_started()
+        },
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let session = Session::start(&scratch.root()).unwrap();
+    let copy = |memory| {
+        let options = CopyOptions {
+            decoder_memory: Some(DecoderMemory::Allowed(memory)),
+            ..CopyOptions::default()
+        };
+        let cancel = CancellationToken::new();
+        session.copy_entry_in(
+            session.reserve(),
+            &snapshot,
+            0,
+            options,
+            &cancel,
+            |_| Ok(()),
+        )
+    };
+    let refused = copy(64 << 20);
+    assert!(
+        matches!(refused, Err(ArchiveError::MemoryNeeded { needed, .. }) if needed > 512 << 20),
+        "{refused:?}"
+    );
+    let (copy, _) = copy(1 << 30).unwrap();
+    assert_eq!(fs::read(copy.path()).unwrap(), b"notes");
+}
+
+/// An archive that opens from a copy without its download mark still has
+/// the mark of the file it came from, which its own files then carry.
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn an_archive_opened_from_a_copy_without_its_mark_keeps_the_mark() {
+    use crate::archive::source::{OpenRequest, TraversalBudget, TraversalLimits};
+
+    let scratch = Scratch::new();
+    let inner = scratch.0.join("inner.zip");
+    zip_with(&inner, &[("notes.txt", b"notes")]);
+    let archive = scratch.0.join("outer.zip");
+    zip_with(&archive, &[("game.xapk", &fs::read(&inner).unwrap())]);
+    #[cfg(target_os = "macos")]
+    rustix::fs::setxattr(
+        &archive,
+        "com.apple.quarantine",
+        b"0081;00000000;ArcForge test;",
+        rustix::fs::XattrFlags::empty(),
+    )
+    .unwrap();
+    #[cfg(windows)]
+    fs::write(zone_stream(&archive), b"[ZoneTransfer]\r\nZoneId=3\r\n").unwrap();
+    let parent = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let mut copy = copy_of(&session, &parent, 0);
+    assert!(copy.download_mark().is_some());
+    copy.lose_download_mark();
+
+    let cancel = CancellationToken::new();
+    let policy = FilenamePolicy::default();
+    let limits = ArchiveLimits::default();
+    let budget = TraversalBudget::new(TraversalLimits::default(), &cancel);
+    let mut request = OpenRequest::new(&policy, &limits, &budget);
+    request.copied = Some(&copy);
+    let child = crate::archive::builtin_registry()
+        .open_nested(&parent, 0, &request)
+        .unwrap();
+    let limits = crate::archive::StreamLimits::default();
+    let stream = crate::archive::begin_stream(&child, &limits, &cancel).unwrap();
+    assert!(stream.download_mark().unwrap().is_some());
+}
+
 #[test]
 fn speculative_copy_stops_at_its_deadline_before_admitting_a_path() {
     let scratch = Scratch::new();
@@ -1862,6 +1952,28 @@ fn keep_moves_a_changed_copy_where_the_user_chose() {
     assert_eq!(copy.keep_at(&destination).unwrap(), destination);
     assert_eq!(fs::read(&destination).unwrap(), b"edited in another app");
     assert!(copy_folders(session.path()).is_empty());
+}
+
+/// The save panel can give the archive that the copy is from.
+#[test]
+fn keep_does_not_replace_the_archive() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("report.zip");
+    zip_with(&archive, &[("notes.txt", b"draft")]);
+    let bytes = fs::read(&archive).unwrap();
+    let snapshot = open(&archive);
+    let session = Session::start(&scratch.root()).unwrap();
+    let copy = copy_of(&session, &snapshot, 0);
+    fs::write(copy.path(), b"edited").unwrap();
+    let unkept = copy.keep_at(&archive).unwrap_err();
+    assert!(
+        matches!(&unkept.reason, RemoveFailure::Failed(reason) if reason.contains("read from this file")),
+        "{:?}",
+        unkept.reason
+    );
+    assert_eq!(fs::read(&archive).unwrap(), bytes);
+    assert_eq!(fs::read(unkept.copy.path()).unwrap(), b"edited");
+    unkept.copy.remove().unwrap();
 }
 
 /// Between two volumes the file is copied, and the copy of a downloaded file

@@ -361,9 +361,11 @@ macOS-specific.
 | `client/149-cram-file.png` (all OSes) | None | Open [Guides.cramfs](../tests/fixtures/disk/big.cramfs). Select `Guide.txt`. Read a page of a big-endian CramFS volume. |
 | `client/150-wim-image.png` (all OSes) | None | Unpack the gzip fixture as [Workstations.wim](../tests/fixtures/wim/dism-lzx.wim.gz) and open it. Select `Image 2 - Drafts/Draft.txt` and choose **Info**. Each image is a top-level folder, and Info lists both images and the compression. |
 | `client/160-apfs-snapshots.png` (all OSes) | None | Open [Field Kit.dmg](../tests/fixtures/disk/apfs-snapshots.dmg) and use Open as Archive on `Logical disk.img`. In the menu of the **Info** card choose **APFS snapshots**. Select `com.apple.TimeMachine.2026-12-23-160933.local.img`. The list takes the place of the current files, one level inside the DMG. |
-| `client/162-extract-new-names.png` (all OSes), `162-extract-new-names-native-window.png` (macOS and Windows) | None | Open [New names.zip](../tests/fixtures/extraction-names.zip) and extract all of it into a new folder. The list has the names that this folder cannot use, each with its new name chosen: one on Linux, three on macOS and four on Windows. Nothing is written. |
+| `162-extract-new-names-native-window.png` (all OSes) | None | Open [New names.zip](../tests/fixtures/extraction-names.zip) and extract all of it in the background into a new folder, which cannot have all its names. Then open **Activity** at that extraction. The result says how many names are new, and the report below the list, which the scene scrolls to its end, has each with the name in the archive: one on Linux, three on macOS and four on Windows. The harness checks the window, the lines of the report, and every file on the disk with its content. The next scene closes the window. |
 | `client/161-mac-binhex.png` (all OSes) | None | Open [Resume.hqx](../tests/fixtures/mac-files/binhex.hqx). Select `Résumé 1.txt` and choose **Info**. The file in the envelope has its stored name, and its metadata is the `._` item beside it. |
 | `163-extract-unread-report-native-window.png` (all OSes) | None | Open `Storage scene fixtures/Missing VPK file/Field kit_dir.vpk`, a copy of [v1_dir.vpk](../research/game-archives/fixtures/v1_dir.vpk) whose second numbered file the harness leaves out, and extract all of it into a new folder. The report has the heading **Some files were not extracted** and, on Windows, a warning icon. It counts the two files that could not be read and names `Field kit_001.vpk`. The harness checks that only the two other files are on disk, and dismisses the report with **Done**. |
+| `164-app-archive-change-native-window.png` (all OSes) | None | Open `Storage scene fixtures/Archive of an app/app.asar`, a copy of [app.asar](../tests/fixtures/asar/app.asar), which belongs to no app. Delete `main.js` and choose Save (#1039). The native warning **The app might not open after this change** offers Save, Save As and Cancel, and Cancel is the default. The harness checks the whole text, and that the folder has only the archive with its original bytes. The observer chooses Cancel. Scene 165 requires the status “Save canceled. Your changes are still staged.”, takes the deletion back with Undo, and the harness checks the folder and the bytes again. |
+| `165-message-export-report-native-window.png` (all OSes) | None | Open `Storage scene fixtures/Field mail.pst`, a copy of [export.pst](../tests/fixtures/outlook/export.pst) in which the harness inverts one byte of a picture, and use **Export as EML…** for the folder Inbox. The alert has a warning icon, says that 10 of 10 messages were exported without what could not be read, and names the message and `image2.png`. The harness checks that all ten files say that they were rebuilt, and that only `0003 Page.eml` has a list of what is not in it. It dismisses the alert with **OK**. |
 | `client/95-split-zip-info.png` (all OSes) | None | Open the complete three-volume Info-ZIP fixture from `Field.z01` and set the Inspector to 300 logical points using the divider's normal sizing path. The Info tab shows Volume files with each file on its own line and its size in the same form as Size of all volumes. It also shows Opened from volume 1 and gives the read-only reason once. The driver checks the rendered Inspector width within one point, 28 entries, and all fixture volume bytes. The next scene restores the previous Inspector width. |
 | `98-appledouble-review-native-window.png` (all OSes) | None | Open `Notes from macOS.tar.gz` and review extraction metadata for the fixture's empty destination. The native review shows four AppleDouble members to apply and one to leave out on macOS, or five to leave out on Windows and Linux. The driver verifies no files have been written before the observer selects Extract with Metadata. |
 | `99-appledouble-report-native-window.png` (all OSes) | None | The owned system report shows **Copy Destination** and **Done**, with **Done** as the default. The completed extraction reports three files, four restored modification times, and the platform's AppleDouble summary. It reports four restored permission settings on macOS and Linux, and zero on Windows. The driver verifies the three original file contents, the absence of AppleDouble output files, and the source TAR's unchanged bytes. |
@@ -580,6 +582,36 @@ the README, so the copy takes the platform's copy name ("README copy.txt" on
 macOS, "README - Copy.txt" on Windows, "README (copy).txt" on Linux). The
 validator requires that one staged copy, selected and drawn in the list with
 the added-item marker.
+
+## List of formats and the question before an open
+
+Scene **166** follows scene 131 on every system and opens Settings > Formats
+in front of its archive (#1055). The harness gives the workspace the events
+that this window reports: the text `image` in Search Formats, the first
+column sorted from the last name to the first, and the first row selected,
+which shows its details. The readiness record holds the title of the window,
+the text, the order and the names in the order of the rows. It waits until
+the system has said which application opens each of them. The validator
+requires at least six names with that word, in falling order.
+`166-sorted-formats-native-window.png` is the Settings window, not the
+archive window. macOS captures the AppKit window by the number that the
+application reports. On Windows the workspace observer gets the handle of
+the dialog and requires that handle, its process, class and title in the
+foreground. On Linux the X11 observer finds the window by its process and
+title, on the isolated desktop only. The scene sends no key or mouse input.
+The tests of the native windows press the column titles and type in the
+field.
+
+Scene **167** closes Settings and opens `Phone backup.zip`, which the
+harness writes after scene 111. The ZIP has a text file and `Weather.xapk`,
+a ZIP as Android stores make them. Go > Open on that file asks how to open
+it (#1057). The runners have no application for `.xapk` files, so this
+scene supplies one named App Player in place of the system's list, and the
+record says so. That stand-in opens nothing. The observer captures the
+platform's alert and answers Cancel. The validator requires the names of the
+file and of the application, what each button does, Open as Archive as the
+default, and an unchanged ZIP. Scene 119, which comes next, has the system's
+own list of applications again and opens the demo ZIP.
 
 ## Archive conversion review
 

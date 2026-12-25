@@ -42,6 +42,8 @@ pub enum ActivityKind {
     Save,
     Test,
     ExportListing,
+    /// Messages of an Outlook file, written as mail files (#1043).
+    ExportMessages,
     Repair,
     RebuildVolumes,
     /// What ran after one of the others, because the user asked for it.
@@ -49,13 +51,14 @@ pub enum ActivityKind {
 }
 
 impl ActivityKind {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::Extract,
         Self::Create,
         Self::Convert,
         Self::Save,
         Self::Test,
         Self::ExportListing,
+        Self::ExportMessages,
         Self::Repair,
         Self::RebuildVolumes,
         Self::PostActions,
@@ -69,6 +72,7 @@ impl ActivityKind {
             Self::Save => "save",
             Self::Test => "test",
             Self::ExportListing => "export_listing",
+            Self::ExportMessages => "export_messages",
             Self::Repair => "repair",
             Self::RebuildVolumes => "rebuild_volumes",
             Self::PostActions => "post_actions",
@@ -88,6 +92,7 @@ impl ActivityKind {
             Self::Test => "Test",
             Self::ExportListing if cfg!(windows) => "Export listing",
             Self::ExportListing => "Export Listing",
+            Self::ExportMessages => "Export as EML",
             Self::Repair => "Repair",
             Self::RebuildVolumes if cfg!(windows) => "Rebuild volumes",
             Self::RebuildVolumes => "Rebuild Volumes",

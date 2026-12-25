@@ -26,19 +26,24 @@ pub(super) const REVIEW_TIME_LIMIT: &str = "time to review the save";
 
 pub(super) struct Request {
     report: RewriteMetadataPreview,
+    warn: bool,
     answer: SyncSender<Answer>,
     close_requested: Arc<AtomicBool>,
 }
 
 /// Keep the exclusive worker ticket and its verified stage until a decision.
 /// The wait owns no workspace state and never blocks the UI thread.
+/// `warn` asks about an archive that another program relies on even if
+/// nothing else needs a decision: the user has not been told yet.
 pub(super) fn request(
     report: &RewriteMetadataPreview,
+    warn: bool,
     cancel: &CancellationToken,
     deadline: Option<Instant>,
     progress: &mut dyn FnMut(JobProgress),
 ) -> Result<RewriteReviewDecision, ArchiveError> {
-    if !report.needs_confirmation() {
+    let warn = warn && report.change_warning.is_some();
+    if !warn && !report.needs_confirmation() {
         return Ok(RewriteReviewDecision::Proceed);
     }
     super::jobs::check_cancel(cancel)?;
@@ -46,6 +51,7 @@ pub(super) fn request(
     let close_requested = Arc::<AtomicBool>::default();
     progress(JobProgress::SaveReview(Box::new(Request {
         report: report.clone(),
+        warn,
         answer,
         close_requested: close_requested.clone(),
     })));
@@ -89,6 +95,9 @@ pub(super) struct Review {
     /// The label of the archive format being saved, such as ZIP or RAR.
     format: String,
     report: RewriteMetadataPreview,
+    /// The user has not been told yet what the change can do to the app that
+    /// the archive belongs to.
+    warn: bool,
     answer: Option<SyncSender<Answer>>,
     close_requested: Arc<AtomicBool>,
     page: usize,
@@ -192,6 +201,15 @@ impl Review {
             RewriteDownloadMark::Unverified => {
                 detail.push_str("\nArcForge could not verify the download mark.");
             }
+        }
+        for warning in &report.input_warnings {
+            let _ = write!(detail, "\n\n{warning}");
+        }
+        // A save over the opened file had its own alert.
+        if let Some(warning) = &report.change_warning
+            && (self.warn || report.publication != Publication::ReplaceSource)
+        {
+            let _ = write!(detail, "\n\n{}", warning.before(report.publication));
         }
         let mut actions = vec![AlertAction {
             label: action.into(),
@@ -443,6 +461,7 @@ impl ArchiveWorkspace {
             ticket,
             format,
             report: request.report,
+            warn: request.warn,
             answer: Some(request.answer),
             close_requested: request.close_requested,
             page: 0,
@@ -534,6 +553,9 @@ impl ArchiveWorkspace {
             _ => Err(ArchiveError::Cancelled),
         };
         let approved = decision.is_ok();
+        if approved && review.report.change_warning.is_some() {
+            self.change_warning_shown();
+        }
         if respond.try_send(decision).is_ok() && approved {
             self.status = format!("Publishing the verified {}…", review.format);
         }
@@ -581,6 +603,82 @@ mod tests {
             destination
         );
         assert!(label.path_rows.iter().all(|part| part.lines().count() <= 4));
+    }
+
+    /// The user has seen the alert about the app, but not what is said about
+    /// the files of this save.
+    #[test]
+    fn a_warning_about_an_added_file_asks_and_is_shown() {
+        use arcforge_core::archive::{
+            ArchiveEdits, ArchiveLimits, FilenamePolicy, NewFolders, Renames, SaveTarget,
+            StagedFiles, StreamLimits, Utf8Conversions, open_archive, preview_archive_rewrite,
+        };
+
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/asar/app.asar");
+        let cancel = CancellationToken::new();
+        let snapshot = open_archive(
+            &fixture,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &cancel,
+        )
+        .unwrap();
+        let main = snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == "main.js");
+        let removed = [main.unwrap().id].into();
+        let mut report = preview_archive_rewrite(
+            &snapshot,
+            ArchiveEdits {
+                removed: &removed,
+                renamed: &Renames::new(),
+                utf8: &Utf8Conversions::new(),
+                archive_comment: None,
+                new_folders: &NewFolders::new(),
+                files: &StagedFiles::new(),
+            },
+            SaveTarget::ReplaceSource,
+            &StreamLimits::user_started(),
+            &cancel,
+        )
+        .unwrap();
+        let mut asked = 0;
+        for warning in [None, Some("“big.bin” is 2 GiB or larger.")] {
+            report.input_warnings = warning.map(str::to_owned).into_iter().collect();
+            let result = request(&report, false, &cancel, None, &mut |progress| {
+                let JobProgress::SaveReview(request) = progress else {
+                    panic!("only the review is reported");
+                };
+                asked += 1;
+                let review = Review {
+                    ticket: Ticket {
+                        generation: 0,
+                        request: 0,
+                    },
+                    format: "ASAR".into(),
+                    report: request.report.clone(),
+                    warn: request.warn,
+                    answer: None,
+                    close_requested: request.close_requested.clone(),
+                    page: 0,
+                    alert: None,
+                };
+                let alert = review.native_alert(Appearance::default(), true);
+                assert_eq!(alert.question, "Save these archive changes?");
+                assert!(alert.detail.ends_with("\n\n“big.bin” is 2 GiB or larger."));
+                assert!(!alert.detail.contains("belongs to an app"));
+                request.answer.send(Ok(())).unwrap();
+            });
+            let decision = if warning.is_some() {
+                RewriteReviewDecision::Approved
+            } else {
+                RewriteReviewDecision::Proceed
+            };
+            assert_eq!(result, Ok(decision));
+        }
+        assert_eq!(asked, 1);
     }
 
     #[test]

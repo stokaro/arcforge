@@ -147,6 +147,7 @@ impl ArchiveWorkspace {
                 .unwrap_or("Archive")
         };
         let name = format!("{stem} converted.{}", FORMATS[selected].2);
+        let name = arcforge_core::archive::local_file_name(&name);
         let formats = SaveFormats {
             label: "Format:".into(),
             formats: FORMATS
@@ -647,6 +648,18 @@ impl Review {
                 MetadataAction::Unsupported => "Unsupported",
             };
             let _ = writeln!(detail, "{action} · {}", effect.description);
+        }
+        match review.changed_names.len() {
+            0 => {}
+            1 => detail.push_str(
+                "1 entry gets a number in its name, because another has the same path.\n",
+            ),
+            count => {
+                let _ = writeln!(
+                    detail,
+                    "{count} entries get a number in their names, because others have the same paths."
+                );
+            }
         }
         let mut actions = vec![AlertAction {
             label: "Convert".into(),

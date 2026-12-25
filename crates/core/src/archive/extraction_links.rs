@@ -36,7 +36,7 @@ use super::{
     guard_source, join, open_output_directory, open_path, portable_collision_key, probe,
     publish_progress, reserved_device_name, split_path,
 };
-use super::{ConflictChoice, Decision, ExtractionPhase, RenamedOutput, ReplacedOutput};
+use super::{ConflictChoice, Decision, ExtractionPhase, ReplacedOutput};
 
 /// Folders whose metadata may wait for a hard link or copy whose source is
 /// written later, each holding a directory handle. Past this many, the
@@ -1058,7 +1058,7 @@ impl<'p> Output<'_, 'p> {
             time,
             |directory, name| create_symlink(directory, name, target, folder),
         )?;
-        if let Some(error) = self.report_link(entry.entry_id, parent_actual, name, placed) {
+        if let Some(error) = self.report_link(entry, (parent_actual, name), placed) {
             let path = join(parent_actual, name);
             self.report.warnings.push(format!(
                 "Could not create the link {path:?} to {text:?}: {}. Nothing was written in its place.",
@@ -1164,7 +1164,7 @@ impl<'p> Output<'_, 'p> {
                     );
                 }
             }
-            let Some(error) = self.report_link(id, parent_actual, name, placed) else {
+            let Some(error) = self.report_link(entry, (parent_actual, name), placed) else {
                 return Ok(());
             };
             self.report.warnings.push(format!(
@@ -1208,21 +1208,21 @@ impl<'p> Output<'_, 'p> {
     /// create it; nothing is reported for it then.
     fn report_link(
         &mut self,
-        id: EntryId,
-        parent_actual: &str,
-        name: &str,
+        entry: &PlannedExtractionEntry,
+        (parent_actual, name): (&str, &str),
         placed: Placed,
     ) -> Option<io::Error> {
+        let id = entry.entry_id;
         match placed {
             Placed::Created { name: written, how } => {
-                self.report.outputs.push(join(parent_actual, &written));
+                let written = join(parent_actual, &written);
+                self.report.outputs.push(written.clone());
                 match how {
                     LinkHow::New => {}
-                    LinkHow::KeepBoth => self.report.kept_both.push(RenamedOutput {
-                        entry_id: Some(id),
-                        path: join(parent_actual, name),
-                        written: join(parent_actual, &written),
-                    }),
+                    LinkHow::KeepBoth => {
+                        let place = (parent_actual, name);
+                        self.placer.renamed(self.report, entry, place, &written);
+                    }
                     LinkHow::Replace => self.report.replaced.push(ReplacedOutput {
                         entry_id: id,
                         path: join(parent_actual, name),
@@ -1274,8 +1274,23 @@ impl<'p> Output<'_, 'p> {
         time: ModifiedTime,
         create: impl Fn(&Dir, &str) -> io::Result<()>,
     ) -> Result<Placed, ArchiveError> {
-        let choice = self.placer.choice(planned, false);
-        for _ in 0..3 {
+        let place = (parent_actual, (name, planned));
+        let placed = self.place_link_there(directory, place, time, create)?;
+        if let Placed::Created { name, .. } = &placed {
+            self.placer.made_at(directory, name);
+        }
+        Ok(placed)
+    }
+
+    fn place_link_there(
+        &mut self,
+        directory: &Dir,
+        (parent_actual, (name, planned)): (&str, (&str, &str)),
+        time: ModifiedTime,
+        create: impl Fn(&Dir, &str) -> io::Result<()>,
+    ) -> Result<Placed, ArchiveError> {
+        let mut choice = self.placer.choice(planned, false);
+        for _ in 0..4 {
             let Some(decision) = self.decide_link(choice, directory, name, time)? else {
                 match create(directory, name) {
                     Ok(()) => {
@@ -1289,20 +1304,23 @@ impl<'p> Output<'_, 'p> {
                     Err(error) => return Ok(Placed::Failed(error)),
                 }
             };
+            let place = (parent_actual, name, planned);
+            if self.placer.meets_another(directory, place, false) {
+                choice = self.placer.choice(planned, false);
+                continue;
+            }
             return match decision {
                 Decision::Skip(reason) => Ok(Placed::Skipped(reason)),
                 Decision::KeepBoth => {
-                    let (written, created) = self.placer.keep_both(
-                        parent_actual,
-                        name,
-                        false,
-                        |candidate| match create(directory, candidate) {
+                    let place = (parent_actual, name, planned);
+                    let (written, created) = self.placer.keep_both(place, false, |candidate| {
+                        match create(directory, candidate) {
                             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                                 Err(error)
                             }
                             other => Ok(other),
-                        },
-                    )?;
+                        }
+                    })?;
                     Ok(match created {
                         Ok(()) => Placed::Created {
                             name: written,
@@ -1332,20 +1350,18 @@ impl<'p> Output<'_, 'p> {
     fn replace_with_link(
         &mut self,
         directory: &Dir,
-        _parent_actual: &str,
+        parent_actual: &str,
         (name, planned): (&str, &str),
         (choice, time): (ConflictChoice, ModifiedTime),
         create: &dyn Fn(&Dir, &str) -> io::Result<()>,
     ) -> Result<Placed, ArchiveError> {
-        let created = |how| Placed::Created {
-            name: name.to_owned(),
-            how,
-        };
+        // On a Unix volume that keeps no owners no folder protects the link,
+        // and it waits under a hidden name beside its own, as on Windows.
         #[cfg(unix)]
-        {
+        if super::private_stage_volume(directory)? {
             const STAGED: &str = super::stage::LINK;
             let homes = &self.placer.homes;
-            let folder = homes.absolute(_parent_actual);
+            let folder = homes.absolute(parent_actual);
             // Review blocks a replacement without a stage, so a missing
             // home means the folder changed since: stop, as for a file.
             let stage = super::PrivateStage::new(directory, &folder, ".arcforge-link-", homes)?;
@@ -1353,60 +1369,79 @@ impl<'p> Output<'_, 'p> {
                 if let Err(error) = create(&stage.directory, STAGED) {
                     return Ok(Placed::Failed(error));
                 }
-                let how = match self.decide_link(choice, directory, name, time)? {
-                    None => LinkHow::New,
-                    Some(Decision::Replace) => LinkHow::Replace,
-                    Some(Decision::Skip(reason)) => return Ok(Placed::Skipped(reason)),
-                    Some(_) => return Err(conflict_error(1, vec![planned.to_owned()])),
+                let how = match self.replacing_link(choice, directory, (name, planned), time)? {
+                    Ok(how) => how,
+                    Err(reason) => return Ok(Placed::Skipped(reason)),
                 };
                 stage
                     .verify(directory)
                     .map_err(|_| ArchiveError::DestinationChanged)?;
                 stage.directory.rename(STAGED, directory, name)?;
-                Ok(created(how))
+                Ok(Placed::Created {
+                    name: name.to_owned(),
+                    how,
+                })
             })();
             // Anything left in the private stage is the link made above.
             let _ = stage.directory.remove_file(STAGED);
             stage.finish_cleanup(directory, &mut self.report.warnings);
-            result
+            return result;
         }
-        #[cfg(not(unix))]
-        {
-            let temporary = super::random_stage_name(".arcforge-link-", "")?;
-            if let Err(error) = create(directory, &temporary) {
-                if error.kind() == io::ErrorKind::AlreadyExists {
-                    return Err(ArchiveError::DestinationChanged);
-                }
+        let temporary = super::random_stage_name(".arcforge-link-", "")?;
+        if let Err(error) = create(directory, &temporary) {
+            if error.kind() == io::ErrorKind::AlreadyExists {
+                return Err(ArchiveError::DestinationChanged);
+            }
+            return Ok(Placed::Failed(error));
+        }
+        let result = (|| {
+            let how = match self.replacing_link(choice, directory, (name, planned), time)? {
+                Ok(how) => how,
+                Err(reason) => return Ok(Placed::Skipped(reason)),
+            };
+            // Windows does not rename a folder link over a file, or
+            // anything over a folder link; the old item then stays and
+            // the link is reported as not created.
+            if let Err(error) = directory.rename(&temporary, directory, name) {
                 return Ok(Placed::Failed(error));
             }
-            let result = (|| {
-                let how = match self.decide_link(choice, directory, name, time)? {
-                    None => LinkHow::New,
-                    Some(Decision::Replace) => LinkHow::Replace,
-                    Some(Decision::Skip(reason)) => return Ok(Placed::Skipped(reason)),
-                    Some(_) => return Err(conflict_error(1, vec![planned.to_owned()])),
-                };
-                // Windows does not rename a folder link over a file, or
-                // anything over a folder link; the old item then stays and
-                // the link is reported as not created.
-                if let Err(error) = directory.rename(&temporary, directory, name) {
-                    return Ok(Placed::Failed(error));
-                }
-                Ok(created(how))
-            })();
-            if !matches!(result, Ok(Placed::Created { .. }))
-                // A folder link is removed as a folder on Windows.
-                && directory
-                    .remove_file(&temporary)
-                    .or_else(|_| directory.remove_dir(&temporary))
-                    .is_err()
-            {
-                self.report.warnings.push(format!(
-                    "Could not remove the temporary link {:?}.",
-                    join(_parent_actual, &temporary)
-                ));
-            }
-            result
+            Ok(Placed::Created {
+                name: name.to_owned(),
+                how,
+            })
+        })();
+        // Unix keeps both names when they are hard links to one file.
+        let left = !matches!(result, Ok(Placed::Created { .. }))
+            || cfg!(unix) && directory.symlink_metadata(&temporary).is_ok();
+        if left
+            // A folder link is removed as a folder on Windows.
+            && directory
+                .remove_file(&temporary)
+                .or_else(|_| directory.remove_dir(&temporary))
+                .is_err()
+        {
+            self.report.warnings.push(format!(
+                "Could not remove the temporary link {:?}.",
+                join(parent_actual, &temporary)
+            ));
+        }
+        result
+    }
+
+    /// Decide again just before a link takes `name`: how it does, or why
+    /// what is there stays.
+    fn replacing_link(
+        &self,
+        choice: ConflictChoice,
+        directory: &Dir,
+        (name, planned): (&str, &str),
+        time: ModifiedTime,
+    ) -> Result<Result<LinkHow, SkipReason>, ArchiveError> {
+        match self.decide_link(choice, directory, name, time)? {
+            None => Ok(Ok(LinkHow::New)),
+            Some(Decision::Replace) => Ok(Ok(LinkHow::Replace)),
+            Some(Decision::Skip(reason)) => Ok(Err(reason)),
+            Some(_) => Err(conflict_error(1, vec![planned.to_owned()])),
         }
     }
 }

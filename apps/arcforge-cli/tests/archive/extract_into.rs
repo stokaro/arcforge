@@ -279,42 +279,46 @@ fn preserve_metadata_previews_and_restores_a_file_without_changing_defaults() {
     assert_eq!(fs::read(archive).unwrap(), original);
 }
 
-/// Two entries with one name stop the command, which shows the new name and
-/// the option that accepts it (#990).
+/// The second of two entries with one name gets a number (#1059), and
+/// `--names stop` ends the command before anything is written (#990).
 #[test]
-fn a_name_the_folder_cannot_use_gets_a_new_one_only_on_request() {
+fn a_name_the_folder_cannot_use_gets_a_new_one_unless_the_command_stops() {
     let fixture = Fixture::adapter_inventory();
     let archive = fixture.path();
     let destination = fixture.0.join("out");
     let output = destination.to_str().unwrap();
-    let new = keep_both_name("same", ".txt");
+    let new = "same (1).txt";
     let line = format!("New name: same.txt as {new} (another item has this name)\n");
 
-    let refused = extract_with(&archive, &["--output", output]);
+    let refused = extract_with(&archive, &["--output", output, "--names", "stop"]);
     assert_eq!(refused.status.code(), Some(4));
     let text =
         String::from_utf8(refused.stderr).unwrap() + &String::from_utf8_lossy(&refused.stdout);
     assert!(text.contains(&line), "{text}");
     assert!(
-        text.contains("Nothing was written. Add --names change"),
+        text.contains("Nothing was written. Without --names stop,"),
         "{text}"
     );
     assert!(!destination.exists());
-    let failure = archive_failure(extract(&archive, &destination, &[]));
-    assert_eq!(failure["data"]["error"]["kind"], "path_collision");
+    for more in [&["--names", "stop"][..], &["--names", "stop", "--dry-run"]] {
+        let failure = archive_failure(extract(&archive, &destination, more));
+        assert_eq!(failure["data"]["error"]["kind"], "path_collision");
+    }
 
     let preview = extract_with(&archive, &["--output", output, "--dry-run"]);
     assert!(preview.status.success());
     let text = String::from_utf8(preview.stdout).unwrap();
     assert!(text.contains(&line), "{text}");
-    assert!(
-        text.contains(&format!("{new}: blocked (it needs a new name)\n")),
-        "{text}"
-    );
-    assert!(text.contains("Blocked: 1. "), "{text}");
+    assert!(text.contains("Nothing is blocked"), "{text}");
     assert!(!destination.exists());
 
-    let report = success(extract(&archive, &destination, &["--names", "change"]));
+    let shown = fixture.0.join("shown");
+    let extracted = extract_with(&archive, &["--output", shown.to_str().unwrap()]);
+    assert!(extracted.status.success());
+    let text = String::from_utf8(extracted.stdout).unwrap();
+    assert!(text.contains(&line), "{text}");
+
+    let report = success(extract(&archive, &destination, &[]));
     let report = &report["data"]["report"];
     assert_eq!(report["files_written"], 3);
     assert_eq!(
@@ -327,13 +331,24 @@ fn a_name_the_folder_cannot_use_gets_a_new_one_only_on_request() {
             "problem": "taken",
         }])
     );
-    assert_eq!(names(&destination), sorted(["folder", "same.txt", &new]));
+    assert_eq!(names(&destination), sorted(["folder", "same.txt", new]));
 
-    let one = fixture.0.join("one");
-    let choice = format!("{new}=skip");
-    let report = success(extract(&archive, &one, &["--choice", &choice]));
-    assert_eq!(report["data"]["report"]["files_written"], 2);
-    assert_eq!(names(&one), ["folder", "same.txt"]);
+    // A file that has the new name stays, and one path can be left out.
+    fs::write(destination.join(new), b"mine").unwrap();
+    let again = &["--into", output, "--json", "--if-exists", "replace"];
+    let report = success(extract_with(&archive, again));
+    let report = &report["data"]["report"];
+    assert_eq!(report["changed_names"][0]["written"], "same (2).txt");
+    assert_eq!(fs::read(destination.join(new)).unwrap(), b"mine");
+    // The path that `--dry-run` lists, and the one before the disk was asked.
+    fs::remove_file(destination.join("same (2).txt")).unwrap();
+    for choice in ["same (2).txt=skip", "same (1).txt=skip"] {
+        let left_out = [again.as_slice(), &["--choice", choice]].concat();
+        let report = success(extract_with(&archive, &left_out));
+        assert_eq!(report["data"]["report"]["files_written"], 2);
+        assert_eq!(fs::read(destination.join(new)).unwrap(), b"mine");
+        assert_eq!(names(&destination), sorted(["folder", "same.txt", new]));
+    }
 }
 
 fn sorted<const N: usize>(names: [&str; N]) -> Vec<String> {

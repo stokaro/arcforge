@@ -2,7 +2,7 @@
 use super::super::derived::Output;
 use super::super::registry::{ArchiveSession, EntryAccess};
 use super::super::source::SourceWindow;
-use super::super::source::{ImageOrigin, ReadSource, SourceIdentity};
+use super::super::source::{ImageOrigin, ReadSource, SourceIdentity, SourceSlice};
 use super::super::{
     ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken, DownloadMark, EntryId,
     EntryStream, FilenamePolicy, FormatDetail, OpenPhase, OpenProgress, OpenProgressSink,
@@ -121,6 +121,30 @@ impl ArchiveSession for Session {
         }
         Ok(None)
     }
+    fn is_disk_part(&self, id: EntryId) -> bool {
+        use super::disk;
+        disk::is_table(&self.format)
+            || self.format == disk::RAW
+            || self.record(id).is_ok_and(|item| {
+                matches!(item.parts.as_slice(), [Piece::Disk(_) | Piece::Udif(_)])
+            })
+    }
+    fn stored_source(
+        self: Arc<Self>,
+        id: EntryId,
+        _policy: &FilenamePolicy,
+        _limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        identity: SourceIdentity,
+    ) -> Result<Option<Arc<dyn ReadSource>>, ArchiveError> {
+        cancel.check()?;
+        self.check()?;
+        let [Piece::Source(span)] = self.item(id)?.parts.as_slice() else {
+            return Ok(None);
+        };
+        let slice = SourceSlice::new(Arc::clone(&self.source), span.at, span.len)?;
+        Ok(Some(Arc::new(slice.with_identity(identity))))
+    }
     fn unlisted_part(&self) -> Option<String> {
         (self.format != super::disk::RAW)
             .then(|| "the exported views do not contain the whole original file".into())
@@ -195,6 +219,9 @@ impl ArchiveSession for Session {
             }
             super::mail::EML | super::mail::MHT | super::mail::MBOX => {
                 "Opening finds every part and the size it decodes to; reading checks that each part still decodes to that size. MIME has no checksums, and S/MIME or PGP signatures are not checked."
+            }
+            super::mail::TBB => {
+                "Opening checks that each message ends where the next one starts, and finds every part and the size it decodes to; reading checks that each part still decodes to that size. The base has no checksums, and S/MIME or PGP signatures are not checked."
             }
             super::mac::BINHEX => "Opening checks the header's CRC. Reading a fork checks its CRC.",
             super::mac::stuffit::FORMAT => {

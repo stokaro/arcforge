@@ -444,7 +444,7 @@ fn an_archive_folder_shows_what_extraction_writes() {
         assert!(tree.omissions().is_empty());
     }
     let windows = index(&snapshot, FolderPlatform::Windows);
-    for name in ["What's new？.txt", "10：30.txt", "end．", "dev＼x2d.mount"] {
+    for name in ["What's new_.txt", "10_30.txt", "end_", "dev_x2d.mount"] {
         assert!(windows.lookup(ItemId::ROOT, name).is_some(), "{name}");
     }
     assert!(windows.omissions().is_empty());

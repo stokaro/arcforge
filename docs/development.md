@@ -151,12 +151,12 @@ After dependencies or features change, follow [license bundle regeneration](../l
 
 ## Publishing on crates.io
 
-Five crates go to crates.io (#878): `arcforge-platform-fs`,
-`arcforge-quantum`, `arcforge-sfx`, `arcforge-core` and `arcforge-cli`,
-whose program is `afc`, so `cargo install arcforge-cli` installs it. Each
-carries ArcForge's `LICENSE` and a short README; `arcforge-core` also
-carries the notices of the code it adapts, in `THIRD_PARTY_NOTICES.md` and
-`licenses/`. Cargo packages only a crate's own folder, so these are copies,
+Six crates go to crates.io (#878): `arcforge-platform-fs`,
+`arcforge-quantum`, `arcforge-asar`, `arcforge-sfx`, `arcforge-core` and
+`arcforge-cli`, whose program is `afc`, so `cargo install arcforge-cli`
+installs it. Each carries ArcForge's `LICENSE` and a README; `arcforge-core`
+also carries the notices of the code it adapts, in `THIRD_PARTY_NOTICES.md`
+and `licenses/`. Cargo packages only a crate's own folder, so these are copies,
 and the licensing check of `cargo xtask check` keeps them equal to the
 repository's files.
 
@@ -260,7 +260,8 @@ commit must not be slower or pack larger than the one before.
 
 ### Order and versions
 
-All crates ArcForge publishes carry the workspace version, `0.x` until 1.0.
+All crates ArcForge publishes carry the workspace version, `0.x` until 1.0,
+except `arcforge-asar`, which has [its own](#a-crate-with-its-own-version).
 The workspace dependencies on them name it exactly (`version =
 "=0.2.0-dev"`), so they are released together, and Cargo refuses a build
 in which one of those versions differs from the crate's own. A version on
@@ -283,15 +284,48 @@ Publish in this order, each after the crates it needs:
 
 1. The forks: `arcforge-rars` from stokaro/rars, then `arcforge-lzma-rust2`
    and `arcforge-zip`.
-2. `arcforge-platform-fs` and `arcforge-quantum`, which need nothing of
-   ArcForge's.
+2. `arcforge-platform-fs`, `arcforge-quantum` and `arcforge-asar`, which need
+   nothing of ArcForge's. `arcforge-asar` only if crates.io does not have its
+   version yet.
 3. `arcforge-sfx`.
 4. `arcforge-core`.
 5. `arcforge-cli`.
 
+### A crate with its own version
+
+`arcforge-platform-fs`, `arcforge-quantum`, `arcforge-sfx`, `arcforge-core` and
+`arcforge-cli` have the version of the workspace. They are parts of one program:
+they change together, nobody is asked to use one with another version of the
+next, and each names the exact version of the others.
+
+`arcforge-asar` is a library for any program that reads or changes ASAR
+archives. It has a version of its own, so that a release of ArcForge does not
+give its users a new version without a change, and a fix in it does not wait for
+ArcForge. The rules for such a crate:
+
+- Its version is in its own `Cargo.toml`, without `-dev`: a normal requirement
+  does not match a pre-release.
+- `CHANGELOG.md` in its folder has a heading for the version.
+- The root `Cargo.toml` asks for this version and later compatible ones,
+  `version = "0.1.0"`, not `=0.1.0`.
+- A change of the crate after a release raises the version in the same change,
+  in all three places. Before 1.0, a change that breaks a user's program raises
+  the second number.
+- The commit that it is published from gets the tag `arcforge-asar-v0.1.0`.
+
+`cargo xtask check` and `cargo xtask layers` refuse a crate that breaks one of
+the first three. `cargo xtask crates-io` compares the files of its package with
+the commit of the tag, and a difference is an error that says to raise the
+version. If the clone does not have the tag, as before the first release, it says
+that this was not checked. A new compiler in the workspace is not a change of the
+crate, and neither are files that the package leaves out.
+
+To give another crate a version of its own, add it to `OWN_VERSION` in
+`xtask/src/crates_io.rs`. The check then names what is still missing.
+
 ### Versions of other crates
 
-`arcforge-platform-fs`, `arcforge-quantum`, `arcforge-sfx` and
+`arcforge-platform-fs`, `arcforge-quantum`, `arcforge-asar`, `arcforge-sfx` and
 `arcforge-core` name the lowest version of each other project's crate that
 ArcForge is tested with, such as `rustix = "1.1.6"`, and never an exact one.
 Cargo builds one version of a crate for each compatible range. A program
@@ -303,7 +337,8 @@ version there, and `~` or an upper bound as well.
 `Cargo.lock` fixes the versions of ArcForge's own builds, which all use
 `--locked`. The exact versions stay for ArcForge's crates and forks, which
 are released together, and for `arcforge-cli` and the desktop application,
-which nothing depends on.
+which nothing depends on. `arcforge-asar` is asked for like another project's
+crate.
 
 ### Commands
 
@@ -317,6 +352,17 @@ cargo publish --dry-run --locked -p arcforge-platform-fs
 cargo publish --locked -p arcforge-platform-fs
 # the same two commands for arcforge-quantum, arcforge-sfx,
 # arcforge-core and arcforge-cli, in that order
+```
+
+`arcforge-asar` comes before `arcforge-core`, and only with a new version. It can
+also be released alone:
+
+```sh
+git tag -s arcforge-asar-v0.1.0 -m "arcforge-asar 0.1.0"
+cargo xtask crates-io           # also "the same as at its tag"
+cargo publish --dry-run --locked -p arcforge-asar
+cargo publish --locked -p arcforge-asar
+git push origin arcforge-asar-v0.1.0
 ```
 
 A dry run of a crate needs the crates before it on crates.io already, or
@@ -456,6 +502,19 @@ and the [Linux file manager research](../research/linux-archive-folder/README.md
 ### Speed beside ouch and the system tools
 
 `scripts/benchmark_ouch_comparison.py` times a packaged `afc` beside ouch and the system's `tar`, `zip` and `unzip` on the six cases of ouch's benchmark, with hyperfine, and checks every archive and extracted tree with Python's own readers outside the timed runs. It needs the package archive with its SHA-256 sidecar, ouch, hyperfine 2.0 or later, Git and Python 3.11 or later; it waits for a quiet machine before each case. The [comparison page](verification/ouch-comparison.md#reproduce) gives the command, the results on macOS arm64 and Linux x86_64, and the causes where ArcForge is slower. `python3 -B -m unittest discover -s scripts -p test_benchmark_ouch_comparison.py` tests the driver without the tools.
+
+### Volumes without owners or hard links, and network volumes
+
+Three ignored tests save files on a real volume. Pass an empty folder on it as `ARCFORGE_FAT_TEST_DIR`.
+
+- `volume_without_owners_takes_every_save` needs a volume that keeps no owners: FAT, exFAT, a network folder, an NTFS or FUSE mount on Linux, or on macOS an APFS image attached with `-owners off`.
+- `fat_volume_publication` creates, changes, converts, splits and joins archives, also with Cancel and with the name taken, and checks that no private folder stays. Run it on a volume without hard links (FAT or exFAT) and on NFS, SMB and FUSE.
+- `network_volume_inputs` adds files that were just written to a new archive, and checks that a file which changes meanwhile is reported. Run it on SMB and NFS.
+
+```sh
+ARCFORGE_FAT_TEST_DIR=/media/stick/test cargo test --locked -p arcforge-core --all-features --lib \
+  -- --ignored volume_without_owners_takes_every_save fat_volume_publication network_volume_inputs
+```
 
 ### Cross-volume download mark
 
@@ -605,7 +664,7 @@ application's output. ArcForge logs each request by counts only, never by
 name: received, resolved, then served or waiting for the current task, so
 each step also records the lines it produced, and which of its files had
 their change time moved, as Launch Services does when it records that it
-opened a file. When a step fails, the
+opened a file. Such a change is not one of the archive. When a step fails, the
 evidence adds where ArcForge stands: its process and
 `NSRunningApplication` state, the front application, the on-screen windows
 by owner, layer and bounds (no titles), the fixtures it holds, a

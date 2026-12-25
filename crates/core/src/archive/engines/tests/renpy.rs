@@ -368,10 +368,7 @@ fn names_that_are_unsafe_repeated_or_of_another_encoding() {
     let twice = index(&[(b"a.txt", place), (b"a.txt", &[(41, 1, None)])], KEY);
     let (_folder, snapshot) = opened(&rpa(b"12", &twice));
     assert!(snapshot.entries[1].warnings[0].contains("also occurs at entry 0"));
-    assert!(matches!(
-        extract_refusal(&snapshot),
-        ArchiveError::PathCollision { .. }
-    ));
+    repeated_path_is_renamed(&snapshot, "a (1).txt");
     assert_eq!(read(&snapshot, 1).unwrap(), b"2");
 
     // Python 2 wrote the bytes that the system of the author had.

@@ -1,6 +1,7 @@
 //! Keep the current solid block decoder alive between selected entries.
 
 use std::cell::{Cell, RefCell};
+use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::rc::Rc;
 use std::sync::PoisonError;
@@ -193,6 +194,11 @@ impl Session {
 }
 
 impl ArchiveSession for Session {
+    fn hold_file(&mut self, file: File) -> Result<(), ArchiveError> {
+        self.identity = same_file::Handle::from_file(file)?;
+        Ok(())
+    }
+
     fn matches_host_file(&self, file: &super::super::source::HostFile) -> bool {
         file.matches_handle(&self.identity)
     }

@@ -9,14 +9,15 @@ use std::sync::{Arc, mpsc};
 
 use arcforge_core::archive::escape_display;
 use arcforge_core::archive::support::{
-    Distribution, FormatReport, PackageRecord, ProviderAvailability, SupportOperation,
-    SupportReport, support_report, support_report_known,
+    FormatReport, PackageRecord, ProviderAvailability, SupportOperation, SupportReport,
+    support_report,
 };
 use arcforge_core::{BuildVariant, EditionFeature};
-use arcforge_form::{Control, Row, Table, TableRow};
+use arcforge_form::{Column, Control, Order, Row, Search, Table, TableRow};
 
 use super::settings::{column, table_button};
 use crate::ArchiveWorkspace;
+use crate::new_archive::platform_case;
 use crate::open_with::{Applications, BASE_ICON_PIXELS, DefaultChange, Listing};
 
 pub(super) const MAKE_DEFAULT: u16 = 1;
@@ -30,31 +31,36 @@ enum Filter {
     Creates,
     Edits,
     OpenedByArcForge,
-    /// Only when a format has a provider the user installs.
-    NeedsHelper,
 }
 
 impl Filter {
+    const EVERY: [Self; 4] = [
+        Self::All,
+        Self::Creates,
+        Self::Edits,
+        Self::OpenedByArcForge,
+    ];
+
     fn title(self) -> &'static str {
         match self {
             Self::All => "All formats",
             Self::Creates => "Can create",
             Self::Edits => "Can edit",
             Self::OpenedByArcForge => "Opened by ArcForge",
-            Self::NeedsHelper => "Needs a helper",
         }
     }
 }
 
 #[derive(Default)]
 pub(in crate::forms) struct State {
+    /// The format the user selected. It stays selected while a filter or
+    /// the search hides it, and shows again after that.
     selected: Option<u32>,
     filter: usize,
+    order: Option<Order>,
+    /// What the search field over the list says.
+    search: String,
     report: Option<Arc<SupportReport>>,
-    /// Gives the full report, whose optional providers were checked on
-    /// another thread; until then `report` has what is known without
-    /// running them.
-    checked: Option<mpsc::Receiver<SupportReport>>,
     /// Gives the notice of a running change, or None when it worked.
     change: Option<mpsc::Receiver<Option<String>>>,
     /// How the last change of a default application went.
@@ -68,6 +74,14 @@ impl State {
 
     pub(super) fn filter(&mut self, filter: usize) {
         self.filter = filter;
+    }
+
+    pub(super) fn sort(&mut self, order: Order) {
+        self.order = Some(order);
+    }
+
+    pub(super) fn search(&mut self, text: String) {
+        self.search = text;
     }
 }
 
@@ -145,6 +159,10 @@ fn can(edition: BuildVariant, format: &FormatReport, operation: SupportOperation
             .iter()
             .any(|missing| missing.operation == operation)
 }
+
+/// What the list says in place of an application: the system has not
+/// answered yet, it did not say, and it knows none.
+const NO_APPLICATION: [&str; 3] = ["…", "Unknown", "None"];
 
 /// What opens the files of one extension.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -243,14 +261,10 @@ fn details(edition: BuildVariant, listed: Listed<'_>, report: &SupportReport) ->
     {
         let _ = write!(
             text,
-            "\nProvider: {} {}, {}, {}",
+            "\nProvider: {} {}, {}, part of ArcForge",
             provider.record.id,
             provider.record.version,
             provider.record.route.label(),
-            match provider.record.distribution {
-                Distribution::Bundled => "part of ArcForge",
-                Distribution::Optional => "installed separately",
-            }
         );
         match &provider.availability {
             ProviderAvailability::Available => {}
@@ -309,14 +323,6 @@ fn details(edition: BuildVariant, listed: Listed<'_>, report: &SupportReport) ->
 }
 
 impl ArchiveWorkspace {
-    #[cfg(test)]
-    pub(crate) fn checking_format_providers(&self) -> bool {
-        self.forms
-            .settings
-            .as_ref()
-            .is_some_and(|settings| settings.formats.checked.is_some())
-    }
-
     /// The default application for files with this extension, and whether it
     /// is ArcForge.
     fn default_application(
@@ -327,16 +333,17 @@ impl ArchiveWorkspace {
         let (Some(extension), Some(open_with)) = (extension, &mut self.open_with) else {
             return (String::new(), Opener::Nobody);
         };
+        let [looking, unknown, none] = NO_APPLICATION;
         let listing =
             open_with.listing_at(&format!("archive.{extension}"), BASE_ICON_PIXELS, context);
         match listing {
-            Listing::Looking => ("…".into(), Opener::Another),
-            Listing::Unavailable(_) => ("Unknown".into(), Opener::Another),
+            Listing::Looking => (looking.into(), Opener::Another),
+            Listing::Unavailable(_) => (unknown.into(), Opener::Another),
             Listing::Found(applications) => applications
                 .iter()
                 .find(|application| application.default)
                 .map_or_else(
-                    || ("None".into(), Opener::Nobody),
+                    || (none.into(), Opener::Nobody),
                     |application| {
                         (
                             escape_display(&application.name),
@@ -359,56 +366,17 @@ impl ArchiveWorkspace {
     ) -> Row {
         self.poll_default_change(state);
         let edition = self.edition();
-        if let Some(checked) = &state.checked
-            && let Ok(full) = checked.try_recv()
-        {
-            state.report = Some(Arc::new(full));
-            state.checked = None;
-        }
-        let report = if let Some(report) = &state.report {
-            report.clone()
-        } else {
-            // Checking a helper program runs it, which takes up to seconds;
-            // the pane shows what is known and takes the full report when
-            // the check ends.
-            let known = Arc::new(support_report_known());
-            state.report = Some(known.clone());
-            let (sender, receiver) = mpsc::channel();
-            let repaint = context.clone();
-            let started = std::thread::Builder::new()
-                .name("formats-report".into())
-                .spawn(move || {
-                    if sender.send(support_report()).is_ok() {
-                        repaint.request_repaint();
-                    }
-                });
-            if started.is_ok() {
-                state.checked = Some(receiver);
-            }
-            known
-        };
+        let report = state
+            .report
+            .get_or_insert_with(|| Arc::new(support_report()))
+            .clone();
         let change = self
             .open_with
             .as_ref()
             .map_or(DefaultChange::Unavailable, |open_with| {
                 open_with.provider.default_change()
             });
-        let needs_helper = |format: &FormatReport| {
-            report.providers.iter().any(|provider| {
-                Some(provider.record.id) == format.record.provider
-                    && provider.record.distribution == Distribution::Optional
-            })
-        };
-        let mut filters = vec![
-            Filter::All,
-            Filter::Creates,
-            Filter::Edits,
-            Filter::OpenedByArcForge,
-        ];
-        if report.formats.iter().any(needs_helper) {
-            filters.push(Filter::NeedsHelper);
-        }
-        let filter = state.filter.min(filters.len() - 1);
+        let filter = state.filter.min(Filter::EVERY.len() - 1);
         let mut rows = Vec::new();
         for listed in Listed::all(&report) {
             let Listed { key, format, .. } = listed;
@@ -421,12 +389,11 @@ impl ArchiveWorkspace {
             }
             let (application, opener) =
                 self.default_application(listed.extensions().first(), context);
-            let passes = match filters[filter] {
+            let passes = match Filter::EVERY[filter] {
                 Filter::All => true,
                 Filter::Creates => listed.can(edition, SupportOperation::Create),
                 Filter::Edits => listed.can(edition, SupportOperation::Rewrite),
                 Filter::OpenedByArcForge => opener == Opener::ArcForge,
-                Filter::NeedsHelper => needs_helper(format),
             };
             if !passes {
                 continue;
@@ -450,15 +417,40 @@ impl ArchiveWorkspace {
                 enabled: true,
             });
         }
-        let selected = state
-            .selected
-            .and_then(|selected| rows.iter().position(|row| row.key == selected));
-        let extensions = state
-            .selected
-            .and_then(|selected| Listed::all(&report).find(|listed| listed.key == selected))
+        let mut table = Table {
+            columns: vec![
+                column("Format", 30),
+                column("Extensions", 20),
+                column("ArcForge Can", 30),
+                Column {
+                    blanks: &NO_APPLICATION,
+                    ..column("Opens With", 20)
+                },
+            ],
+            rows,
+            sortable: true,
+            order: state.order,
+            search: Some(Search {
+                hint: platform_case("Search Formats"),
+                text: state.search.clone(),
+            }),
+            filters: Filter::EVERY.map(|filter| filter.title().into()).to_vec(),
+            filter,
+            empty: "No format matches.".into(),
+            shows_detail: true,
+            ..Table::default()
+        };
+        // Only a format on screen has details and a button that changes it.
+        table.selected = table.matching(&state.search).into_iter().find(|&index| {
+            let key = table.rows[index].key;
+            state.selected == Some(key)
+        });
+        let extensions = table
+            .selection()
+            .and_then(|row| Listed::all(&report).find(|listed| listed.key == row.key))
             .map_or(&[][..], Listed::extensions);
         let can_change = state.change.is_none() && !extensions.is_empty();
-        let buttons = match change {
+        table.buttons = match change {
             DefaultChange::Unavailable => Vec::new(),
             DefaultChange::Direct => {
                 // Nothing to do when every extension opens with ArcForge.
@@ -496,25 +488,9 @@ impl ArchiveWorkspace {
                 .into()
             }),
             icon_choices: None,
-            keywords: &["type", "extension", "default application", "association", "helper"],
+            keywords: &["type", "extension", "default application", "association"],
             enabled: true,
-            control: Control::Table(Table {
-                columns: vec![
-                    column("Format", 30),
-                    column("Extensions", 20),
-                    column("ArcForge Can", 30),
-                    column("Opens With", 20),
-                ],
-                rows,
-                selected,
-                filters: filters.iter().map(|filter| filter.title().into()).collect(),
-                filter,
-                checkable: false,
-                buttons,
-                empty: "No format matches.".into(),
-                shows_detail: true,
-                short: false,
-            }),
+            control: Control::Table(table),
         }
     }
 

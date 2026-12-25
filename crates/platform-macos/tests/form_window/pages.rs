@@ -753,7 +753,7 @@ fn nothing_overlaps_or_is_cut_off(_: MainThreadMarker) {
     change(&mut form, forms::FORMATS, |row| {
         row.detail = "A caption that does not fit beside the filters of the table.".into();
     });
-    for form in [form, forms::rules()] {
+    for form in [form, forms::rules(), forms::sortable()] {
         nothing_overlaps_in(form);
     }
 }

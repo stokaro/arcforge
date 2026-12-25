@@ -1,6 +1,8 @@
 //! The forms of the tests and pictures.
 
-use arcforge_form::{Accept, Column, Control, Form, Page, Row, Table, TableButton, TableRow};
+use arcforge_form::{
+    Accept, Column, Control, Form, Page, Row, Search, Table, TableButton, TableRow,
+};
 
 pub(crate) const THEME: u16 = 1;
 pub(crate) const HIDDEN: u16 = 2;
@@ -57,6 +59,7 @@ fn columns(columns: &[(&str, u8)]) -> Vec<Column> {
         .map(|(title, width)| Column {
             title: (*title).into(),
             width: *width,
+            ..Column::default()
         })
         .collect()
 }
@@ -226,6 +229,32 @@ pub(crate) fn formats_page() -> Page {
             ),
         ],
     }
+}
+
+/// The list of formats as it is in Settings: with a search field, titles
+/// that sort it, and the text of the selected format.
+pub(crate) fn sortable() -> Form {
+    let mut form = settings();
+    form.page = 2;
+    form.pages[2].rows.remove(0);
+    let table = table(&mut form, FORMATS);
+    table.checkable = false;
+    table.sortable = true;
+    table.search = Some(Search {
+        hint: "Search Formats".into(),
+        text: String::new(),
+    });
+    table.filters = [
+        "All formats",
+        "Can create",
+        "Can edit",
+        "Opened by ArcForge",
+    ]
+    .map(str::to_owned)
+    .into();
+    table.shows_detail = true;
+    table.rows[2].detail = "RAR\nProvider: rars, part of ArcForge\n\nBrowse: verified".into();
+    form
 }
 
 /// One page with two lists, as Select by Filter is: the rules, the fields of

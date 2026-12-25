@@ -256,7 +256,7 @@ impl FormHost {
         scroll.setDocumentView(Some(&document));
         content.addSubview(&scroll);
 
-        let search = (kind != Kind::Page).then(|| self.search_field());
+        let search = (kind != Kind::Page).then(|| self.search_field("search"));
         let (sidebar, split) = if kind == Kind::Pages {
             let sidebar = self.sidebar(search.as_deref());
             let split = split_controller(mtm, &sidebar.view, &content, size);
@@ -293,10 +293,10 @@ impl FormHost {
         })));
     }
 
-    fn search_field(&self) -> Retained<NSSearchField> {
+    pub(super) fn search_field(&self, identifier: &str) -> Retained<NSSearchField> {
         let field = NSSearchField::new(self.mtm());
         field.setSendsSearchStringImmediately(true);
-        field.setAccessibilityIdentifier(Some(&text("search")));
+        field.setAccessibilityIdentifier(Some(&text(identifier)));
         // SAFETY: The host outlives the window's use of the field, AppKit
         // holds both weakly, and the action takes one NSSearchField sender.
         unsafe {

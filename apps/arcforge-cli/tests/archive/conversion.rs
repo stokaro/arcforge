@@ -76,7 +76,7 @@ fn encrypted_zip_review_requires_explicit_decryption_consent() {
 }
 
 #[test]
-fn conversion_review_reports_both_ids_when_portable_names_collide() {
+fn a_conversion_keeps_names_that_differ_only_in_case() {
     let fixture = Fixture::new();
     let one = fixture.0.join("One.txt");
     let two = fixture.0.join("Two.txt");
@@ -104,13 +104,46 @@ fn conversion_review_reports_both_ids_when_portable_names_collide() {
     }
     fs::write(&source, bytes).unwrap();
     let destination = fixture.0.join("converted.7z");
-    let response = archive_failure(review(&source, &destination, &[]));
-    assert_eq!(response["data"]["error"]["kind"], "path_collision");
+    let response = success(review(&source, &destination, &[]));
+    let plan = &response["data"];
+    assert_eq!(plan["entries"][0]["path"], "One.txt");
+    assert_eq!(plan["entries"][1]["path"], "one.txt");
+    assert_eq!(plan["changed_names"], Value::Null);
+    success(convert(&source, &destination, "7z", &[]));
+    assert!(destination.is_file());
+}
+
+#[test]
+fn a_conversion_numbers_the_second_entry_with_one_path() {
+    let fixture = Fixture::adapter_inventory();
+    let source = fixture.path();
+    let destination = fixture.0.join("converted.7z");
+    let flags = ["--allow-comment-loss"];
+    let response = success(review(&source, &destination, &flags));
     assert_eq!(
-        response["data"]["error"]["detail"]["entries"],
-        json!([0, 1])
+        response["data"]["changed_names"],
+        json!([{
+            "entry_id": 1,
+            "path": "same.txt",
+            "written": "same (1).txt",
+            "directory": false,
+            "problem": "taken",
+        }])
     );
-    assert!(!destination.exists());
+    let converted = Command::new(env!("CARGO_BIN_EXE_afc"))
+        .args(["convert", "--format", "7z", "--output"])
+        .arg(&destination)
+        .args(flags)
+        .arg("--")
+        .arg(&source)
+        .output()
+        .unwrap();
+    assert!(converted.status.success());
+    let text = String::from_utf8(converted.stdout).unwrap();
+    assert!(
+        text.contains("New name: same.txt as same (1).txt (another item has this name)\n"),
+        "{text}"
+    );
 }
 
 #[test]

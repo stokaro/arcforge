@@ -825,6 +825,9 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "tests/fixtures/mail/winmail.dat" => {
             include_bytes!("../../../tests/fixtures/mail/winmail.dat")
         }
+        "tests/fixtures/thebat/messages.tbb" => {
+            include_bytes!("../../../tests/fixtures/thebat/messages.tbb")
+        }
         "tests/fixtures/libarchive-lha/test_read_format_lha_header0.lzh" => {
             include_bytes!(
                 "../../../tests/fixtures/libarchive-lha/test_read_format_lha_header0.lzh"
@@ -835,6 +838,30 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         }
         "tests/fixtures/mac-files/binhex-unnamed.hqx" => {
             include_bytes!("../../../tests/fixtures/mac-files/binhex-unnamed.hqx")
+        }
+        "tests/fixtures/asar/app.asar" => {
+            include_bytes!("../../../tests/fixtures/asar/app.asar")
+        }
+        "tests/fixtures/asar/v3.0.asar" => {
+            include_bytes!("../../../tests/fixtures/asar/v3.0.asar")
+        }
+        "tests/fixtures/asar/v3.2.asar" => {
+            include_bytes!("../../../tests/fixtures/asar/v3.2.asar")
+        }
+        "tests/fixtures/outlook/ansi-permute.pst" => {
+            include_bytes!("../../../tests/fixtures/outlook/ansi-permute.pst")
+        }
+        "tests/fixtures/outlook/large-pages.ost" => {
+            include_bytes!("../../../tests/fixtures/outlook/large-pages.ost")
+        }
+        "tests/fixtures/outlook/unicode-cyclic.pst" => {
+            include_bytes!("../../../tests/fixtures/outlook/unicode-cyclic.pst")
+        }
+        "tests/fixtures/outlook/unicode-permute.ost" => {
+            include_bytes!("../../../tests/fixtures/outlook/unicode-permute.ost")
+        }
+        "tests/fixtures/outlook/unicode-permute.pst" => {
+            include_bytes!("../../../tests/fixtures/outlook/unicode-permute.pst")
         }
         "tests/fixtures/game-engines/godot3.6.pck" => {
             include_bytes!("../../../tests/fixtures/game-engines/godot3.6.pck")
@@ -1292,6 +1319,7 @@ fn manifest_reference(fixture: &Value, source: &str, bytes: Vec<u8>) -> Result<R
         "installers-rs" => "installers-rs",
         "game-archives-rs" => "game-archives-rs",
         "engines-rs" => "engines-rs",
+        "asar-rs" => "asar-rs",
         "arc-rs" => "arc-rs",
         "ace-rs" => "ace-rs",
         provider => return Err(format!("{source}: unexpected provider {provider}").into()),
@@ -1460,6 +1488,7 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
                     | "installers-rs"
                     | "game-archives-rs"
                     | "engines-rs"
+                    | "asar-rs"
                     | "arc-rs"
                     | "ace-rs"
             )

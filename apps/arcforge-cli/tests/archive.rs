@@ -2209,6 +2209,8 @@ mod arc;
 #[path = "archive/arj_chm.rs"]
 mod arj_chm;
 
+#[path = "archive/asar.rs"]
+mod asar;
 #[path = "archive/engines.rs"]
 mod engines;
 #[path = "archive/games.rs"]
@@ -2219,6 +2221,8 @@ mod installers;
 mod installshield;
 #[path = "archive/lha.rs"]
 mod lha;
+#[path = "archive/outlook.rs"]
+mod outlook;
 
 #[path = "archive/warnings.rs"]
 mod warnings;

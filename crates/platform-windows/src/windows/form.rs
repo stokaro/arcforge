@@ -70,6 +70,9 @@ struct Mail {
     form: Option<Form>,
     activate: bool,
     close: bool,
+    /// Show the last lines of the text below a list.
+    #[cfg(feature = "native-capture")]
+    detail_end: bool,
     /// A message about the contents is on its way.
     posted: bool,
     /// Why the window could not be shown or go on.
@@ -199,6 +202,12 @@ impl FormWindow {
     /// came.
     pub fn error(&self) -> Option<String> {
         self.link.mail().error.clone()
+    }
+
+    /// Show the last lines of the text below a list, for a capture of them.
+    #[cfg(feature = "native-capture")]
+    pub fn show_detail_end(&self) {
+        self.link.post(|mail| mail.detail_end = true);
     }
 
     /// The window's handle while it is open, to own an alert about it.

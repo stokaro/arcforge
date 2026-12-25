@@ -368,15 +368,16 @@ def main():
                 run([cli, "extract", "--json", "--output", work / "denied", "--", path],
                     allowed=(18,))
                 require(not any((work / "denied").rglob("*")), "unapproved thin members written")
-            result = run([cli, "extract", "--json", "--preserve-metadata", "--apple-double",
-                          apple_double, "--output", ours, *chosen, "--", path], allowed=(0, 4))
+            result = run([cli, "extract", "--json", "--names", "stop", "--preserve-metadata",
+                          "--apple-double", apple_double, "--output", ours, *chosen, "--", path],
+                         allowed=(0, 4))
             if result.returncode == 4:
                 error = json.loads(result.stderr)["data"]["error"]
                 require(error["kind"] == "path_collision",
                         f"{name}: the extraction failed: {error}")
                 entry["result"] = "refused"
-                entry["reason"] = ("two members have one name; ArcForge refuses the collision, "
-                                   "where the tool writes the second over the first")
+                entry["reason"] = ("two members have one name; ArcForge gives the second a new "
+                                   "name, where the tool writes it over the first")
                 report["fixtures"].append(entry)
                 continue
             tool = extract_with_tool(tools, name, format_id, path, work / "tool")

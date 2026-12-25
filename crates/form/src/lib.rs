@@ -14,8 +14,17 @@
 //! ([`Table::matching`]). Both happen in the window; the workspace does not
 //! hear of them.
 //!
+//! A table on a page can have a search field of its own ([`Table::search`]),
+//! and a table can be sorted by a click on a column title
+//! ([`Table::sortable`]). The workspace keeps that text and that order, so
+//! they stay while the user visits another page. The form has every row in
+//! its first order, and each window asks [`Table::matching`] which rows to
+//! show and in which order.
+//!
 //! This crate has no dependencies: the platform crates know neither the
 //! archive core nor egui.
+
+use std::cmp::Reverse;
 
 /// A window's contents.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -33,9 +42,10 @@ pub struct Form {
     /// The command of the button that Return presses, for a window that
     /// exists to choose something. Otherwise the default button closes it.
     pub accept: Option<Accept>,
-    /// How many [`FormEvent::Edit`]s the workspace had applied when it made
-    /// this form. A window that has sent more since then shows texts that
-    /// this form does not know, and keeps them.
+    /// How many events with a typed text ([`FormEvent::is_text`]) the
+    /// workspace had applied when it made this form. A window that has sent
+    /// more since then shows texts that this form does not know, and keeps
+    /// them.
     pub edits: u64,
 }
 
@@ -111,7 +121,16 @@ pub enum Control {
 pub struct Table {
     /// One untitled column makes a plain list.
     pub columns: Vec<Column>,
+    /// Every row, in the order the list has before the user sorts it.
     pub rows: Vec<TableRow>,
+    /// Whether a click on a column title sorts the rows
+    /// ([`FormEvent::Sort`]).
+    pub sortable: bool,
+    /// The order the user chose. None is the order of `rows`.
+    pub order: Option<Order>,
+    /// The table's own search field, over the list. A window that is one
+    /// table has a field already.
+    pub search: Option<Search>,
     /// The selected row, by its position in `rows`.
     pub selected: Option<usize>,
     /// Choices that narrow the list, beside the search field or over the
@@ -135,6 +154,36 @@ pub struct Column {
     pub title: String,
     /// Share of the table's width, in percent.
     pub width: u8,
+    /// Texts that say a cell has no value, such as "None". The order puts
+    /// them last, as it does an empty cell.
+    pub blanks: &'static [&'static str],
+}
+
+/// The column that a table is sorted by.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Order {
+    /// The position in [`Table::columns`].
+    pub column: usize,
+    pub descending: bool,
+}
+
+impl Order {
+    /// The order that a click on the title of `column` asks for, in a list
+    /// with the order `before`: a second click turns the order around.
+    pub fn after_click(before: Option<Self>, column: usize) -> Self {
+        Self {
+            column,
+            descending: before.is_some_and(|order| order.column == column && !order.descending),
+        }
+    }
+}
+
+/// The search field of a table on a page.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Search {
+    /// What the empty field says, and its name for a screen reader.
+    pub hint: String,
+    pub text: String,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -191,6 +240,16 @@ pub enum FormEvent {
         row: u16,
         filter: usize,
     },
+    /// A click on a column title of the table in `row`.
+    Sort {
+        row: u16,
+        order: Order,
+    },
+    /// The text in the table's own search field, after each change.
+    Search {
+        row: u16,
+        text: String,
+    },
     /// A button of the table in `row`, with the row selected at that moment.
     TableButton {
         row: u16,
@@ -198,6 +257,14 @@ pub enum FormEvent {
         item: Option<u32>,
     },
     Closed,
+}
+
+impl FormEvent {
+    /// Whether the event has a text that the user typed, which
+    /// [`Form::edits`] counts.
+    pub fn is_text(&self) -> bool {
+        matches!(self, Self::Edit { .. } | Self::Search { .. })
+    }
 }
 
 /// Where a search found something.
@@ -344,19 +411,94 @@ impl Row {
 }
 
 impl Table {
-    /// Positions of the rows that match every word of `query`; all of them
-    /// for an empty query.
+    /// Positions of the rows that match every word of `query`, in the order
+    /// the user chose; all of them for an empty query.
+    ///
+    /// A word finds an extension with and without its dot: ".xz" and "xz"
+    /// find the same rows.
     pub fn matching(&self, query: &str) -> Vec<usize> {
-        let words = words(query);
-        (0..self.rows.len())
+        let words: Vec<String> = words(query)
+            .into_iter()
+            .map(|word| match word.strip_prefix('.') {
+                Some(rest) if !rest.is_empty() => rest.to_owned(),
+                _ => word,
+            })
+            .collect();
+        let mut shown: Vec<usize> = (0..self.rows.len())
             .filter(|&index| self.rows[index].matches(&words))
-            .collect()
+            .collect();
+        if let Some(order) = self.order {
+            self.sort(&mut shown, order);
+        }
+        shown
+    }
+
+    /// Put `shown` in `order`. Rows with equal cells keep their order, and
+    /// rows without a value come last in both directions.
+    fn sort(&self, shown: &mut [usize], order: Order) {
+        let blanks = self
+            .columns
+            .get(order.column)
+            .map_or(&[][..], |column| column.blanks);
+        shown.sort_by_cached_key(|&index| {
+            let cell = self.rows[index].cells.get(order.column);
+            let cell = cell.map_or("", |cell| cell.trim());
+            let value = (!cell.is_empty() && !blanks.contains(&cell)).then(|| sort_key(cell));
+            match value {
+                Some(value) if order.descending => (false, Err(Reverse(value))),
+                Some(value) => (false, Ok(value)),
+                None => (true, Ok(Vec::new())),
+            }
+        });
+    }
+
+    /// The order that a click on the title of `column` asks for.
+    pub fn order_after_click(&self, column: usize) -> Order {
+        Order::after_click(self.order, column)
+    }
+
+    /// The order in words, for a screen reader whose system does not say it.
+    pub fn order_name(&self) -> Option<String> {
+        let order = self.order?;
+        let title = &self.columns.get(order.column)?.title;
+        let direction = if order.descending {
+            "descending"
+        } else {
+            "ascending"
+        };
+        Some(format!("sorted by {title}, {direction}"))
     }
 
     /// The selected row.
     pub fn selection(&self) -> Option<&TableRow> {
         self.rows.get(self.selected?)
     }
+}
+
+/// A character of a text as the order compares it, or a whole number: that
+/// has the place of a digit, then the count of its digits without the zeros
+/// before them, and those digits.
+type SortPart = (char, usize, String);
+
+/// `text` without case, where a number compares by its value.
+fn sort_key(text: &str) -> Vec<SortPart> {
+    let text: String = text.chars().flat_map(char::to_lowercase).collect();
+    let mut parts = Vec::new();
+    let mut rest = text.as_str();
+    while let Some(first) = rest.chars().next() {
+        let number = rest
+            .find(|character: char| !character.is_ascii_digit())
+            .unwrap_or(rest.len());
+        if number == 0 {
+            parts.push((first, 0, String::new()));
+            rest = &rest[first.len_utf8()..];
+        } else {
+            let value = rest[..number].trim_start_matches('0');
+            parts.push(('0', value.len(), value.to_owned()));
+            rest = &rest[number..];
+        }
+    }
+    parts
 }
 
 impl TableRow {
@@ -493,6 +635,132 @@ mod tests {
         assert_eq!(table.matching("save as"), [0], "marks are ignored");
         assert_eq!(table.matching("file bro"), [1], "keywords count");
         assert!(table.matching("save open").is_empty(), "every word");
+    }
+
+    /// A list like Settings > Formats.
+    fn formats() -> Table {
+        let row = |key, cells: [&str; 3], keywords: &str| TableRow {
+            key,
+            cells: cells.map(str::to_owned).to_vec(),
+            keywords: keywords.into(),
+            ..TableRow::default()
+        };
+        let column = |title: &str, blanks| Column {
+            title: title.into(),
+            blanks,
+            ..Column::default()
+        };
+        Table {
+            columns: vec![
+                column("Format", &[]),
+                column("Extensions", &[]),
+                column("Opens With", &["None"]),
+            ],
+            rows: vec![
+                row(1, ["ZIP", ".zip, .zipx, .jar", "ArcForge"], "pkzip"),
+                row(2, ["RAR 10", ".rar", "None"], ""),
+                row(3, ["rar 9", ".r00", "Another"], ""),
+                row(4, ["XZ", ".xz, .txz", "arcforge"], "lzma2"),
+                row(5, ["Raw stream", "", "None"], "deflate"),
+            ],
+            sortable: true,
+            ..Table::default()
+        }
+    }
+
+    fn sorted(table: &mut Table, column: usize, descending: bool) -> Vec<u32> {
+        table.order = Some(Order { column, descending });
+        let shown = table.matching("");
+        shown.iter().map(|&at| table.rows[at].key).collect()
+    }
+
+    #[test]
+    fn a_table_keeps_its_first_order_until_a_title_is_clicked() {
+        let mut table = formats();
+        assert_eq!(table.matching(""), [0, 1, 2, 3, 4]);
+        let first = table.order_after_click(1);
+        assert_eq!((first.column, first.descending), (1, false));
+        table.order = Some(first);
+        let second = table.order_after_click(1);
+        assert_eq!((second.column, second.descending), (1, true));
+        table.order = Some(second);
+        let third = table.order_after_click(1);
+        assert_eq!((third.column, third.descending), (1, false));
+        let other = table.order_after_click(2);
+        assert_eq!((other.column, other.descending), (2, false));
+    }
+
+    #[test]
+    fn an_order_ignores_case_and_compares_numbers_by_value() {
+        let mut table = formats();
+        assert_eq!(sorted(&mut table, 0, false), [3, 2, 5, 4, 1]);
+        assert_eq!(sorted(&mut table, 0, true), [1, 4, 5, 2, 3]);
+        let order = |texts: [&str; 2]| sort_key(texts[0]).cmp(&sort_key(texts[1]));
+        for smaller in [
+            ["v2", "v10"],
+            ["v1.9", "v1.10"],
+            ["7z", "ACE"],
+            ["v002", "v3"],
+            ["part 9", "part 99999999999999999999999"],
+            ["ab", "abc"],
+            ["QCOW disk image", "QCOW2 disk image"],
+            ["file.txt", "file2.txt"],
+            ["file2", "files"],
+        ] {
+            assert_eq!(order(smaller), std::cmp::Ordering::Less, "{smaller:?}");
+        }
+    }
+
+    #[test]
+    fn rows_without_a_value_come_last_in_both_directions() {
+        let mut table = formats();
+        assert_eq!(sorted(&mut table, 1, false), [3, 2, 4, 1, 5]);
+        assert_eq!(sorted(&mut table, 1, true), [1, 4, 2, 3, 5]);
+        // "None" is not a name, and equal cells keep their first order.
+        assert_eq!(sorted(&mut table, 2, false), [3, 1, 4, 2, 5]);
+        assert_eq!(sorted(&mut table, 2, true), [1, 4, 3, 2, 5]);
+        // A column that is not there sorts nothing.
+        assert_eq!(sorted(&mut table, 9, false), [1, 2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn a_search_finds_extensions_with_and_without_the_dot() {
+        let mut table = formats();
+        for (query, found) in [
+            ("xz", &[3][..]),
+            (".xz", &[3]),
+            (".XZ", &[3]),
+            ("jar", &[0]),
+            (".jar", &[0]),
+            ("lzma2", &[3]),
+            ("pkzip .zipx", &[0]),
+            ("another", &[2]),
+            ("arcforge", &[0, 3]),
+            (".", &[0, 1, 2, 3]),
+        ] {
+            assert_eq!(table.matching(query), found, "{query}");
+        }
+        table.order = Some(Order {
+            column: 0,
+            descending: false,
+        });
+        assert_eq!(table.matching("arcforge"), [3, 0], "found rows are sorted");
+    }
+
+    #[test]
+    fn the_order_has_a_name_for_screen_readers() {
+        let mut table = formats();
+        assert_eq!(table.order_name(), None);
+        table.order = Some(table.order_after_click(1));
+        assert_eq!(
+            table.order_name().unwrap(),
+            "sorted by Extensions, ascending"
+        );
+        table.order = Some(table.order_after_click(1));
+        assert_eq!(
+            table.order_name().unwrap(),
+            "sorted by Extensions, descending"
+        );
     }
 
     #[test]

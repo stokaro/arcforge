@@ -12,8 +12,8 @@ use cap_std::fs::{Dir, File};
 
 use super::super::{AppleDoubleSkip, ArchiveError, EntryId, EntryStream, StreamTotals};
 use super::{
-    ExtractionReport, Output, PlannedExtractionEntry, SkipReason, SkippedOutput, WriteKind,
-    finish_replacement_stage,
+    ExtractionReport, Output, Placer, PlannedExtractionEntry, SkipReason, SkippedOutput, WriteKind,
+    finish_replacement_stage, remove_temporary,
 };
 
 /// How many reasons a report gives. An archive can lack thousands of files, so
@@ -86,8 +86,22 @@ pub(super) struct Damaged {
     cut: bool,
 }
 
+/// What follows the path of a damaged file in a warning.
+const LEFT_OUT: (&str, &str) = (
+    "is damaged and was left out",
+    "are damaged and were left out",
+);
+
+/// Whether a warning of an extraction is about files left out for damage.
+pub(in crate::archive) fn names_damaged(warning: &str) -> bool {
+    warning.contains(&format!("” {}: ", LEFT_OUT.0)) || warning.ends_with(SEE_TEST)
+}
+
+/// Where the reasons are that a report does not give.
+const SEE_TEST: &str = "Test the archive to see them.";
+
 /// What is wrong, without the name of the format in front.
-fn problem(error: &ArchiveError) -> String {
+pub(in crate::archive) fn problem(error: &ArchiveError) -> String {
     let (problem, end) = match error {
         ArchiveError::InvalidArchive(problem) | ArchiveError::Unsupported(problem) => (problem, ""),
         ArchiveError::DamagedOrEncrypted { problem, .. } => {
@@ -149,12 +163,30 @@ impl Damaged {
             report.damage = None;
             return Err(locked);
         }
-        report.warnings.extend(self.reasons.notes(
-            "is damaged and was left out",
-            "are damaged and were left out",
-            "Test the archive to see them.",
-        ));
+        let (one, many) = LEFT_OUT;
+        report
+            .warnings
+            .extend(self.reasons.notes(one, many, SEE_TEST));
         operation
+    }
+}
+
+impl ExtractionReport {
+    /// What is wrong with the first damaged file, with its name, for a caller
+    /// that needs every file.
+    pub fn damaged_file(&self) -> Option<ArchiveError> {
+        let error = self.damage.as_deref()?;
+        let named = self
+            .skipped
+            .iter()
+            .find(|output| output.reason == SkipReason::Damaged);
+        Some(match (error, named) {
+            (ArchiveError::InvalidArchive(_) | ArchiveError::Unsupported(_), Some(output)) => {
+                let problem = problem(error);
+                ArchiveError::InvalidArchive(format!("“{}” is damaged: {problem}", output.path))
+            }
+            _ => error.clone(),
+        })
     }
 }
 
@@ -169,7 +201,18 @@ fn remove_unfinished(directory: &Dir, name: &str, file: File) -> std::io::Result
         directory.remove_file(name)
     }
     #[cfg(not(windows))]
-    super::remove_temporary(directory, name, &file)
+    remove_temporary(directory, name, &file)
+}
+
+impl Placer<'_> {
+    /// The output `path`, written to `file` so far, is left out: another one
+    /// can have the number that its name got.
+    pub(super) fn give_back(&mut self, path: &str, file: &File, numbered: bool) {
+        if numbered {
+            self.reserved.remove(&self.rules.key(path));
+        }
+        self.disk.forget_file(file);
+    }
 }
 
 impl Output<'_, '_> {
@@ -229,18 +272,22 @@ impl Output<'_, '_> {
         before: u64,
         error: ArchiveError,
     ) -> Result<(), ArchiveError> {
-        match how {
+        self.placer
+            .give_back(&path, &file, matches!(how, WriteKind::KeepBoth));
+        let removed = match how {
             WriteKind::Replace { stage, .. } => {
-                finish_replacement_stage(&stage, directory, &file, true, &mut self.report.warnings)
+                finish_replacement_stage(&stage, directory, &file, true, &mut self.report.warnings);
+                Ok(())
             }
-            WriteKind::New | WriteKind::KeepBoth => {
-                if let Err(problem) = remove_unfinished(directory, written, file) {
-                    self.report.warnings.push(format!(
-                        "Could not remove the unfinished copy of a damaged file at {path:?}: {problem}"
-                    ));
-                    return Err(error);
-                }
-            }
+            #[cfg(any(unix, windows))]
+            WriteKind::Whole { hidden } => remove_temporary(directory, &hidden, &file),
+            WriteKind::New | WriteKind::KeepBoth => remove_unfinished(directory, written, file),
+        };
+        if let Err(problem) = removed {
+            self.report.warnings.push(format!(
+                "Could not remove the unfinished copy of a damaged file at {path:?}: {problem}"
+            ));
+            return Err(error);
         }
         self.report.incomplete = None;
         self.left_out(stream, (entry.entry_id, path), before, &error);

@@ -307,6 +307,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "arcforge-asar"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "arcforge-cli"
 version = "0.2.0-dev"
 dependencies = [
@@ -337,6 +346,7 @@ name = "arcforge-core"
 version = "0.2.0-dev"
 dependencies = [
  "aes",
+ "arcforge-asar",
  "arcforge-lzma-rust2",
  "arcforge-platform-fs",
  "arcforge-quantum",

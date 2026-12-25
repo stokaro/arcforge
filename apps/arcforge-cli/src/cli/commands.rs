@@ -132,6 +132,7 @@ pub(crate) enum NamesCommand {
 pub(crate) enum Export {
     Listing(Box<ExportListing>),
     Entry(Box<ExportEntry>),
+    Message(Box<ExportMessage>),
 }
 
 #[derive(Debug, Subcommand)]
@@ -448,14 +449,16 @@ pub(crate) struct Extract {
     /// What to do with a name that the folder cannot use
     ///
     /// Such as What's new?.txt on Windows, a name that is too long, or
-    /// README beside Readme on a disk that ignores case. --dry-run lists the
-    /// new names. Folders that differ only in case become one folder.
+    /// README beside Readme on a disk that ignores case. Each character that
+    /// is not allowed becomes _, and a name that is taken gets a number:
+    /// README (1). The report and --dry-run list the new names. Folders that
+    /// differ only in case become one folder.
     #[arg(long, value_name = "action", value_parser = values::names())]
     pub names: Option<NameChoice>,
     /// Action for one output path
     ///
-    /// The paths are in --dry-run. It wins over --if-exists, --folders and
-    /// --names. Repeat for more paths.
+    /// The paths are in --dry-run. It wins over --if-exists and --folders.
+    /// Repeat for more paths.
     #[arg(long, value_name = "path=action", value_parser = values::path_choice())]
     pub choice: Vec<(String, ConflictChoice)>,
     /// Extract an entry by ID from list. Repeat to select more
@@ -1017,6 +1020,50 @@ pub(crate) struct ExportEntry {
     pub output: PathBuf,
     #[command(flatten)]
     pub json: Json,
+    #[command(flatten)]
+    pub open: Open,
+    #[command(flatten)]
+    pub inner: Inner,
+    #[command(flatten)]
+    pub entry_limits: EntryLimits,
+}
+
+#[derive(Args, Debug)]
+#[group(id = "target", required = true, multiple = false, args = ["output", "directory", "list_affected"])]
+pub(crate) struct ExportMessage {
+    /// The Outlook file to read
+    #[arg(value_name = "archive", value_hint = ValueHint::FilePath, value_parser = values::path())]
+    pub archive: PathBuf,
+    /// Write the only selected message to this new file
+    #[arg(short, long, value_name = "file", value_hint = ValueHint::FilePath, value_parser = values::path())]
+    pub output: Option<PathBuf>,
+    /// Write the messages into this existing folder
+    ///
+    /// Folders of the store become folders. A file whose name is taken gets
+    /// another name, and nothing is replaced.
+    #[arg(long, value_name = "dir", value_hint = ValueHint::DirPath, value_parser = values::path())]
+    pub directory: Option<PathBuf>,
+    /// Export a message or a mail folder by ID from list. Repeat to select more
+    ///
+    /// Cannot be combined with a filter. A folder stands for the messages in it.
+    #[arg(
+        long,
+        value_name = "id",
+        value_parser = values::entry(),
+        conflicts_with_all = [
+            "include", "exclude", "kind", "larger_than", "smaller_than", "older_than",
+            "newer_than", "match_case", "filter"
+        ]
+    )]
+    pub entry: Vec<EntryId>,
+    #[command(flatten)]
+    pub filter: Filter,
+    #[command(flatten)]
+    pub list_affected: ListAffected,
+    #[command(flatten)]
+    pub json: Json,
+    #[command(flatten)]
+    pub csv: AffectedCsv,
     #[command(flatten)]
     pub open: Open,
     #[command(flatten)]

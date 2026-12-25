@@ -18,10 +18,11 @@ use crate::archive::{
     ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken, CreateFormat,
     CreateOptions, EntryKind, EntryLink, ExtractionLimits, ExtractionOptions, ExtractionReport,
     ExtractionSelection, FilenamePolicy, InputLimits, IntegrityMode, InventoryError,
-    NO_STAGED_FILES, NewArchiveEncryption, Renames, SaveTarget, StreamLimits, Utf8Conversions,
-    archive_properties, create_archive_encrypted, diagnose_open, entry_properties, export_entry,
-    extract_archive_with, open_archive_with_password, plan_new_archive_inputs, preview_entry,
-    save_archive, scan_entries, test_archive, write_archive_inventory,
+    NO_STAGED_FILES, NameChoice, NewArchiveEncryption, Renames, SaveTarget, StreamLimits,
+    Utf8Conversions, archive_properties, create_archive_encrypted, diagnose_open, entry_properties,
+    export_entry, extract_archive_with, message_files, open_archive_with_password,
+    plan_new_archive_inputs, preview_entry, save_archive, scan_entries, test_archive,
+    write_archive_inventory,
 };
 
 use crate::archive::support::inputs::case_definition;
@@ -1051,6 +1052,22 @@ fn extract(
     max_entry_bytes: Option<u64>,
     cancel: &CancellationToken,
 ) -> Result<ExtractionReport, ArchiveError> {
+    extract_named(
+        snapshot,
+        destination,
+        (apple_double, NameChoice::Change),
+        max_entry_bytes,
+        cancel,
+    )
+}
+
+fn extract_named(
+    snapshot: &ArchiveSnapshot,
+    destination: &Path,
+    (apple_double, names): (AppleDoubleChoice, NameChoice),
+    max_entry_bytes: Option<u64>,
+    cancel: &CancellationToken,
+) -> Result<ExtractionReport, ArchiveError> {
     let mut limits = ExtractionLimits::default();
     if let Some(bytes) = max_entry_bytes {
         limits.stream.max_entry_bytes = bytes;
@@ -1061,6 +1078,7 @@ fn extract(
         destination,
         &ExtractionOptions {
             apple_double,
+            names,
             ..ExtractionOptions::default()
         },
         &limits,
@@ -1181,6 +1199,49 @@ fn decoded_problems(
     problems
 }
 
+/// An export gives each message the file that an independent reader checked,
+/// and its report names the folder that the file was built from.
+fn mail_problems(
+    transformed: &super::manifest::Transformed,
+    snapshot: &ArchiveSnapshot,
+    scratch: &Scratch,
+) -> Vec<String> {
+    let cancel = CancellationToken::new();
+    let destination = scratch.path("messages");
+    fs::create_dir(&destination).unwrap();
+    let limits = ExtractionLimits::default();
+    let report = match message_files(snapshot, &ExtractionSelection::All, &cancel)
+        .and_then(|files| files.write_into(&destination, &limits, &cancel, &mut |_| {}))
+    {
+        Ok(report) => report,
+        Err(error) => return vec![format!("export of messages: {error}")],
+    };
+    let mut problems = Vec::new();
+    if let Some(error) = &report.error {
+        problems.push(format!("export of messages: {error}"));
+    }
+    for pair in &transformed.members {
+        let file = report.files.iter().find(|file| file.path == pair.describes);
+        let folder = snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.name.display == pair.member);
+        match (file, folder) {
+            (Some(file), Some(folder)) if file.entry_id == folder.id => {}
+            _ => problems.push(format!(
+                "{} is not reported as built from {}",
+                pair.describes, pair.member
+            )),
+        }
+        let expected = pair.sha256.as_deref().expect("a mail file has a digest");
+        match fs::read(destination.join(&pair.describes)).map(|bytes| sha256(&bytes)) {
+            Ok(digest) if digest == expected => {}
+            found => problems.push(format!("{} has SHA-256 {found:?}", pair.describes)),
+        }
+    }
+    problems
+}
+
 /// AppleDouble is checked by what it produced and where that came
 /// from, never by the member's hash: the `._` member must not be written,
 /// the item it describes must keep its own bytes, and the report must name
@@ -1197,6 +1258,9 @@ fn transformed_problems(
     }
     if transformed.kind == "resource_bitmap" {
         return bitmap_problems(transformed, snapshot, scratch);
+    }
+    if transformed.kind == "mail_message" {
+        return mail_problems(transformed, snapshot, scratch);
     }
     if transformed.kind != "apple_double_metadata" {
         return vec![format!("unknown transform {}", transformed.kind)];
@@ -1383,6 +1447,36 @@ fn negative_problems(
                         }
                     }
                 }
+            }
+        }
+        // Two outputs with one name: a strict extraction refuses them and
+        // writes nothing, and any other gives one of them a new name.
+        "raw_extract" if expect.error.as_deref() == Some("path_collision") => {
+            let extract = |names| {
+                extract_named(
+                    &snapshot,
+                    output,
+                    (AppleDoubleChoice::Keep, names),
+                    case.max_entry_bytes,
+                    &cancel,
+                )
+            };
+            match extract(NameChoice::Stop) {
+                Ok(report) => problems.push(format!("the extraction ended {:?}", report.status)),
+                Err(error) => wanted(&error, &mut problems),
+            }
+            if output.exists() {
+                problems.push("the refused extraction wrote something".into());
+            }
+            match extract(NameChoice::Change) {
+                Ok(report) if report.changed_names.is_empty() => {
+                    problems.push("the extraction reports no new name".into());
+                }
+                Err(error) if kind(&error) == "path_collision" => {
+                    problems.push(format!("{error}, although names may change"));
+                }
+                // The change to the fixture can also damage its data.
+                Ok(_) | Err(_) => {}
             }
         }
         "raw_extract" => match extract(

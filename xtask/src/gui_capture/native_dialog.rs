@@ -21,8 +21,6 @@ const EXTRACTION_UNREAD: &str = "Some files were not extracted";
 
 /// What scripts/capture_windows_dialog.ps1 reports for the review that it changed.
 const KEEP_BOTH: &str = "Keep both (verified native selection)";
-/// And for the review that opens with a new name chosen in each row.
-const USE_NEW_NAME: &str = "Use new name (verified native selection)";
 
 pub(super) fn capture(
     root: &Path,
@@ -177,58 +175,6 @@ pub(super) fn windows_extraction_conflict_capture<'a>(
         );
     }
     Ok(capture)
-}
-
-/// Scene 162: the same review with a new name chosen in each row.
-pub(super) fn capture_windows_new_names(
-    root: &Path,
-    directory: &Path,
-    scene: &str,
-    app_pid: u32,
-    observed: &Value,
-) -> Result<Value> {
-    const TITLE: &str = "Items that need a choice";
-    let identity = &observed["native_extraction_conflicts"];
-    let owner = identity["parent_window_id"]
-        .as_u64()
-        .filter(|id| *id != 0 && Some(*id) != identity["window_id"].as_u64())
-        .ok_or("the native Windows review of new names has no owner")?;
-    let buttons = ["Extract".to_owned(), "Cancel".to_owned()];
-    let stem = format!("{scene}-native-window");
-    let png = directory.join(format!("{stem}.png"));
-    let mut command = Command::new("pwsh");
-    command
-        .args(["-NoProfile", "-NonInteractive", "-File"])
-        .arg(root.join("scripts/capture_windows_dialog.ps1"))
-        .args(["-AppProcessId", &app_pid.to_string()])
-        .args(["-Title", TITLE, "-Kind", "extraction-conflicts"])
-        .args(["-Buttons", &buttons.join("|"), "-NewNames"])
-        .args(["-ExpectedOwner", &owner.to_string()])
-        .arg("-Output")
-        .arg(&png)
-        .current_dir(root);
-    logged_command(&mut command, directory, &stem, Duration::from_secs(31))?;
-    let mut report = read_json(&directory.join(format!("{stem}.stdout.log")))?;
-    validate_report(
-        &report,
-        app_pid,
-        TITLE,
-        native_png_dimensions(&png, false)?,
-        "windows",
-        "extraction-conflicts",
-        &buttons,
-    )?;
-    if report["conflict_choice"] != USE_NEW_NAME {
-        return Err("the captured review does not start with new names".into());
-    }
-    if report["window_id"] != identity["window_id"]
-        || report["parent_window_id"] != identity["parent_window_id"]
-    {
-        return Err("the captured review of new names is another window".into());
-    }
-    report["png"] = json!(format!("{stem}.png"));
-    report["sha256"] = json!(file_sha256(&png)?);
-    Ok(report)
 }
 
 pub(super) fn capture_windows_extraction_progress(
@@ -743,10 +689,16 @@ fn alert_buttons(observed: &Value) -> Vec<String> {
     if let Some(actions) = observed["conversion_review"]["actions"].as_array() {
         return listed(actions, "Cancel");
     }
+    if let Some(actions) = observed["open_choice"]["actions"].as_array() {
+        return listed(actions, "Cancel");
+    }
     if let Some(actions) = observed["direct_mode_alert"]["actions"].as_array() {
         return listed(actions, "Cancel");
     }
     if let Some(actions) = observed["mac_metadata"]["actions"].as_array() {
+        return listed(actions, "Cancel");
+    }
+    if let Some(actions) = observed["change_alert"]["actions"].as_array() {
         return listed(actions, "Cancel");
     }
     if let Some(actions) = observed["save_review"]["actions"].as_array() {
@@ -774,8 +726,10 @@ fn alert_buttons(observed: &Value) -> Vec<String> {
     if let Some(actions) = observed["add_review"]["actions"].as_array() {
         return listed(actions, "Cancel");
     }
-    if let Some(actions) = observed["test_failure"]["actions"].as_array() {
-        return listed(actions, "OK");
+    for alert in ["test_failure", "message_export"] {
+        if let Some(actions) = observed[alert]["actions"].as_array() {
+            return listed(actions, "OK");
+        }
     }
     if let Some(actions) = observed["memory_alert"]["actions"].as_array() {
         return listed(actions, "Cancel");
@@ -819,12 +773,15 @@ fn alert_title(value: &Value, title: &str) -> bool {
                 || value["zip_write_limits"]["question"] == title
                 || value["mac_metadata"]["question"] == title
                 || value["conversion_review"]["question"] == title
+                || value["open_choice"]["question"] == title
                 || value["direct_mode_alert"]["question"] == title
                 || value["new_archive_review"]["question"] == title
                 || value["appledouble_review"]["question"] == title
                 || value["appledouble_report"]["question"] == title
                 || value["memory_extraction"]["question"] == title
                 || value["unread_report"]["question"] == title
+                || value["change_alert"]["question"] == title
+                || value["message_export"]["question"] == title
                 || value["editor_update"]["question"] == title
                 || value["editor_extraction"]["question"] == title
                 || value["temporary_alert"]["question"] == title
@@ -919,7 +876,7 @@ fn validate_report(
             .is_some_and(|label| label == "Continue in background");
     let action_verified = if role == "extraction-conflicts" {
         value["cancellation"].is_null()
-            && (value["conflict_choice"] == KEEP_BOTH || value["conflict_choice"] == USE_NEW_NAME)
+            && value["conflict_choice"] == KEEP_BOTH
             && value["owner_disabled_during_review"] == true
     } else if background {
         value["cancellation"].is_null()
@@ -1108,10 +1065,8 @@ mod tests {
         review["cancellation"] = Value::Null;
         review["owner_disabled_during_review"] = json!(true);
         assert!(verify(&review).is_err());
-        for choice in [USE_NEW_NAME, KEEP_BOTH] {
-            review["conflict_choice"] = json!(choice);
-            assert!(verify(&review).is_ok());
-        }
+        review["conflict_choice"] = json!(KEEP_BOTH);
+        assert!(verify(&review).is_ok());
         review["owner_disabled_during_review"] = json!(false);
         assert!(verify(&review).is_err());
         review["owner_disabled_during_review"] = json!(true);
@@ -1121,7 +1076,7 @@ mod tests {
         }});
         let mut options = json!({"extraction_conflicts": review});
         assert!(windows_extraction_conflict_capture(&options, &observed).is_ok());
-        options["extraction_conflicts"]["conflict_choice"] = json!(USE_NEW_NAME);
+        options["extraction_conflicts"]["conflict_choice"] = Value::Null;
         assert!(windows_extraction_conflict_capture(&options, &observed).is_err());
         options["extraction_conflicts"]["conflict_choice"] = json!(KEEP_BOTH);
         observed["native_extraction_conflicts"]["window_id"] = json!(999);

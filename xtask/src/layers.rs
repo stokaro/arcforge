@@ -28,7 +28,8 @@ struct Graph {
 
 fn layer(name: &str) -> Option<i8> {
     match name {
-        "arcforge-form"
+        "arcforge-asar"
+        | "arcforge-form"
         | "arcforge-platform-fs"
         | "arcforge-quantum"
         | "arcforge-save-name"

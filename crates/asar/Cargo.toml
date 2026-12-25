@@ -1,0 +1,21 @@
+[package]
+name = "arcforge-asar"
+description = "Read, change and create the ASAR archives of Electron apps"
+# A version of its own: see docs/development.md.
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["asar", "electron", "archive"]
+categories = ["compression", "parser-implementations"]
+exclude = ["fuzz", "tests/fixtures.rs"]
+
+[dependencies]
+serde = { version = "1.0.181", features = ["derive"] }
+serde_json = "1.0.100"
+sha2 = "0.10.6"
+
+[lints]
+workspace = true

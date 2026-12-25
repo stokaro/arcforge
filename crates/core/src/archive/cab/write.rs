@@ -14,7 +14,7 @@ use super::super::provider::{
     SourceStamp, StagingZip, check_zip_destination, copy_verified, verify_directory,
 };
 use super::super::registry::{ArchiveProvider, ArchiveSession, ProviderSource, snapshot_id};
-use super::super::source::{FileKey, HostFile, open_for_reading};
+use super::super::source::HostFile;
 use super::super::write_budget::{WriteBudget, check_entries};
 use super::super::{
     ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken,
@@ -285,8 +285,11 @@ fn write_cabinet(
         .finish()?;
     crate::durable::sync_all(&file)?;
     let identity = Handle::from_file(file)?;
+    // No handle that wrote the stage stays open: see reopen_written.
     #[cfg(windows)]
     let identity = stage.seal_for_review(identity)?;
+    #[cfg(not(windows))]
+    let identity = stage.reopen_written(identity)?;
     let staged = stage.open_file()?;
     if Handle::from_file(staged.try_clone()?)? != identity {
         return Err(ArchiveError::DestinationChanged);
@@ -348,49 +351,24 @@ fn write_cabinet(
     cancel.check()?;
     budget.check()?;
     stage.verify_file(&identity, &stamp)?;
-    let published = stage.publish(&identity)?;
-    let binding = (|| -> Result<_, ArchiveError> {
-        target.verify_parent()?;
-        let file = open_for_reading(&target.path, false)?;
-        if FileKey::of(&file)? != published.key
-            || file.metadata()?.len() != u64::from(plan.cabinet_size)
-            || SourceStamp::of(&file)?.modified() != stamp.modified()
-        {
-            return Err(ArchiveError::DestinationChanged);
-        }
-        let host = HostFile::from_open(target.path.clone(), file.try_clone()?, None, false)?;
-        Ok((Arc::new(host), file))
-    })();
-    let mut warnings = Vec::new();
-    let rebound = match binding {
-        Ok((host, file)) => {
-            let name = target.leaf.to_string_lossy();
-            session.set.cabinets[0].file =
-                bytes::host_cabinet(host.clone(), budget.meter().counter(), &name);
-            session.file = std::sync::Mutex::new(file);
-            session.path.clone_from(&target.path);
-            Some(host)
-        }
-        Err(error) => {
-            warnings.push(format!(
-                "The new cabinet was published, but reopening it failed: {error}",
-            ));
-            None
-        }
-    };
-    drop(published);
-    drop(identity);
-    drop(stage);
-    if let Some(host) = rebound
-        && let Err(error) = host.refresh_published_stamp()
-    {
-        warnings.push(format!(
-            "The new cabinet was published, but could not be reopened: {error}"
-        ));
-    }
-    warnings.extend(target.sync_parent().err().map(|error| {
-        format!("The new cabinet was published, but flushing its folder entry failed: {error}")
-    }));
+    stage.publish(&identity)?;
+    session.path.clone_from(&target.path);
+    let name = target.leaf.to_string_lossy();
+    let mut published = None;
+    let mut warnings = stage.finish(identity, &mut |file| {
+        let host = Arc::new(HostFile::from_open(
+            target.path.clone(),
+            file.try_clone()?,
+            None,
+            false,
+        )?);
+        session.set.cabinets[0].file =
+            bytes::host_cabinet(host.clone(), budget.meter().counter(), &name);
+        session.file = std::sync::Mutex::new(file);
+        published = Some(host);
+        Ok(())
+    });
+    warnings.extend(published.and_then(|host| host.stamp_published()));
     let descriptor = CabProvider.descriptor();
     let capabilities = ArchiveCapabilities::new(&descriptor, descriptor.variants[0].clone());
     let snapshot = ArchiveSnapshot::from_parts(

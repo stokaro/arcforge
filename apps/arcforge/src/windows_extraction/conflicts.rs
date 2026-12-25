@@ -135,7 +135,6 @@ impl Session {
             count: view.rows.count,
             row: Box::new(move |row| {
                 let row = view.rows.row(row)?;
-                let native_choice = |choice| native_choice(choice, row.new_name);
                 Some(windows::ExtractionConflictRow {
                     path: row.path,
                     reason: row.reason,
@@ -151,7 +150,7 @@ impl Session {
             bulk_choices: view
                 .apply_to_all
                 .into_iter()
-                .filter_map(|choice| native_choice(choice, view.new_names))
+                .filter_map(native_choice)
                 .collect(),
             update: sent,
         };
@@ -241,14 +240,10 @@ fn update(view: &ExtractionConflictReview, revision: u64) -> windows::Extraction
     }
 }
 
-/// `new_name` is for a row whose Keep Both gives the name it shows.
-fn native_choice(
-    choice: ConflictChoice,
-    new_name: bool,
-) -> Option<windows::ExtractionConflictChoice> {
+fn native_choice(choice: ConflictChoice) -> Option<windows::ExtractionConflictChoice> {
     let key = CHOICES.iter().position(|&candidate| candidate == choice)?;
     Some(windows::ExtractionConflictChoice {
         key: u8::try_from(key).ok()?,
-        label: extraction_choice_label(choice, new_name),
+        label: extraction_choice_label(choice),
     })
 }

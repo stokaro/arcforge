@@ -43,8 +43,8 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, PoisonError};
 
 use crc32fast::Hasher;
 use rars::{
@@ -62,10 +62,10 @@ use super::super::metadata_policy::{
     MetadataRuleGroup, MetadataScope,
 };
 use super::super::provider::{
-    ExistingTarget, FileReview, ReviewBinding, RewriteFileStamp, SourceStamp, StagingZip,
-    carry_file_metadata, review_id, verify_reviewed_stage,
+    ExistingTarget, FileReview, ReviewBinding, SourceStamp, StagingZip, carry_file_metadata,
+    review_id, verify_reviewed_stage,
 };
-use super::super::registry::{ArchiveProvider, ProviderSource, WrittenArchive};
+use super::super::registry::{ArchiveProvider, ProviderSource, WrittenArchive, hold_published};
 use super::super::source::ReadMeter;
 use super::super::write_budget::{WriteBudget, check_entries};
 use super::super::{
@@ -77,8 +77,8 @@ use super::super::{
 use super::rar5_settings;
 use super::{
     ArchiveFacts, COMMENT_MEMORY, CommentRead, DICTIONARY_MAX, MemberKind, RAR_DEFAULT_LEVEL,
-    RarProvider, RarSession, codec_id, dictionary_bytes, map_error, member_crc32, member_kind,
-    method_level, parse_at, size_text,
+    RarProvider, RarSession, SharedFile, codec_id, dictionary_bytes, map_error, member_crc32,
+    member_kind, method_level, parse_at, size_text,
 };
 
 const REWRITE_RULES: &[MetadataRule] = &[
@@ -619,7 +619,7 @@ impl Plan {
             "choose a RAR filename under an existing parent",
         )?;
         let source = {
-            let file = session.file.lock().unwrap_or_else(PoisonError::into_inner);
+            let file = session.file.handle();
             Handle::from_file(file.try_clone()?)?
         };
         session.check_unchanged()?;
@@ -877,6 +877,8 @@ impl Plan {
             entries: Vec::new(),
             stream: None,
             encryption: None,
+            change_warning: None,
+            input_warnings: Vec::new(),
             file_metadata: file.metadata(),
         };
         report.review_id = review_id(
@@ -1239,23 +1241,8 @@ fn save_planned(
     let bytes_written = file.metadata()?.len();
     // Taken after writing, through the handle written: see create_file.
     let written_identity = Handle::from_file(file.try_clone()?.into_std())?;
-    // Bind approval to the stage that is verified, including metadata
-    // changes that do not advance its modification time.
-    let reviewed_stage = reviewed
-        .as_ref()
-        .map(|_| RewriteFileStamp::read(written_identity.as_file(), &staged_path))
-        .transpose()?;
     drop(file);
-    // No handle that wrote the stage stays open once the session below is
-    // opened and stamped: see reopen_written.
-    #[cfg(windows)]
-    let identity = if reviewed_stage.is_some() {
-        staging.seal_for_review(written_identity)?
-    } else {
-        staging.reopen_written(written_identity)?
-    };
-    #[cfg(not(windows))]
-    let identity = staging.reopen_written(written_identity)?;
+    let (identity, reviewed_stage) = staging.close_written(written_identity, reviewed.is_some())?;
 
     staging.verify()?;
     let mut staged = staging.open_file()?;
@@ -1314,7 +1301,7 @@ fn save_planned(
                 error => error,
             })
     };
-    let opened = open_written(staged, cancel)?;
+    let mut opened = open_written(staged, cancel)?;
     if opened.contents.entries.len() != expected.len() {
         return Err(ArchiveError::DestinationChanged);
     }
@@ -1361,17 +1348,14 @@ fn save_planned(
         existing.verify_unchanged(&target)?;
     }
     cancel.check()?;
-    let opened = if existing.is_some() {
+    if existing.is_some() {
         staging.replace(&identity)?;
-        opened
     } else {
         staging.publish(&identity)?;
-        opened
-    };
-    warnings.extend(target.sync_parent().err().map(|error| {
-        format!("the new archive is published, but flushing its folder entry failed: {error}")
+    }
+    warnings.extend(staging.finish(identity, &mut |file| {
+        hold_published(&mut opened.session, file)
     }));
-    drop(staging);
     let renamed = expected.iter().filter(|retained| retained.renamed).count();
     let copied = expected
         .iter()
@@ -1934,7 +1918,7 @@ fn verify(
     let password = session.save_password();
     // The archive must start right after the program, if there is one.
     let archive = parse_at(
-        staged,
+        &SharedFile::new(staged.try_clone()?),
         session.start,
         &meter.counter(),
         with_password(

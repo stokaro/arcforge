@@ -49,9 +49,9 @@ apart, and the second is marked in Info. Extraction writes the later one of a
 CPIO, a DEB, an RPM or a PKG, as their tools do when they write one after the
 other, and reports the earlier as superseded. In an AR or XAR archive, where
 two members of one name are different files, such as the objects of a
-library, extraction refuses the collision before it writes anything; each
-can be extracted by itself, or all of them with **Keep Both** in a flat
-extraction.
+library, extraction writes all of them and gives the later ones
+[new names](zip-browser.md#names-the-destination-cannot-use), such as
+`short (1).txt`.
 
 Info shows the package's facts as data: name, version, architecture,
 summary and description, maintainer or packager, license, homepage, build
@@ -365,9 +365,9 @@ and excluded only that device from GNU cpio's extraction. Both runs
 also checked the duplicate-name refusal.
 
 The collision case is `gnu-symbols-duplicate.a`, which holds two members named
-`short.txt`: ArcForge refuses the extraction as a collision, as documented
-above, where `ar x` writes the second over the first, and the run checks
-that refusal. A GNU-format AR is read by GNU `ar`, or by bsdtar where
+`short.txt`. `ar x` writes the second over the first, and ArcForge gives the
+second a new name, as documented above. The run extracts with `--names stop`
+and checks that this refuses the archive. A GNU-format AR is read by GNU `ar`, or by bsdtar where
 the system's `ar` is Apple's. PKG payloads are compared with `pkgutil`
 only: `pkgbuild` gives several members
 one inode, each with its own data, and GNU cpio and libarchive take them for

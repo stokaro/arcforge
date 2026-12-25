@@ -7,8 +7,8 @@
 //! line under each on the right. A list takes the keyboard as one control,
 //! and its rows are reached with the arrow keys.
 
-use arcforge_form::{Control, Form, FormEvent, Page, Row, Table};
-use egui::accesskit::{Action, Role};
+use arcforge_form::{Control, Form, FormEvent, Order, Page, Row, Search, Table};
+use egui::accesskit::{Action, Live, Role, SortDirection};
 
 use super::{FormHost, FormWindow};
 use crate::appearance::{self, ContrastScroll as _};
@@ -33,7 +33,11 @@ impl Outcome {
     /// frame twice, and the form has the text from before it both times.
     fn typed(&self, row: u16) -> Option<&str> {
         self.events.iter().rev().find_map(|event| match event {
-            FormEvent::Edit { row: edited, text } if *edited == row => Some(text.as_str()),
+            FormEvent::Edit { row: edited, text } | FormEvent::Search { row: edited, text }
+                if *edited == row =>
+            {
+                Some(text.as_str())
+            }
             _ => None,
         })
     }
@@ -81,7 +85,7 @@ impl ArchiveWorkspace {
             let embedded = context.embed_viewports();
             if embedded {
                 // A test without windows of the system, and egui in a page.
-                let mut open = !closes(context, &mut query);
+                let mut open = !closes(context, window, &form, &mut query, &mut outcome);
                 let bounds = context.content_rect();
                 egui::Window::new(&form.title)
                     .id(egui::Id::unique(("form", window)))
@@ -111,7 +115,7 @@ impl ArchiveWorkspace {
                     crate::accessible_bounds::name_window(ui.ctx(), &form.title);
                     // The menu of a pop-up button here takes its keys first.
                     self.show_drawn_menu(ui.ctx());
-                    if closes(ui.ctx(), &mut query)
+                    if closes(ui.ctx(), window, &form, &mut query, &mut outcome)
                         || ui.input(|input| input.viewport().close_requested())
                     {
                         end_edits(ui.ctx(), window, &form, &mut outcome);
@@ -135,10 +139,8 @@ impl ArchiveWorkspace {
             }
             // A text belongs to what was selected while it was typed, and
             // one frame can end it and select something else.
-            let (edits, others): (Vec<_>, Vec<_>) = outcome
-                .events
-                .into_iter()
-                .partition(|event| matches!(event, FormEvent::Edit { .. }));
+            let (edits, others): (Vec<_>, Vec<_>) =
+                outcome.events.into_iter().partition(FormEvent::is_text);
             for event in edits.into_iter().chain(others) {
                 self.apply_form_event(window, event, context);
             }
@@ -148,15 +150,39 @@ impl ArchiveWorkspace {
 
 /// Whether a key closes the window. Escape ends a search first, as it does
 /// in the settings of GNOME and KDE.
-fn closes(context: &egui::Context, query: &mut String) -> bool {
+fn closes(
+    context: &egui::Context,
+    window: FormWindow,
+    form: &Form,
+    query: &mut String,
+    outcome: &mut Outcome,
+) -> bool {
     if egui::Popup::is_any_open(context) {
         return false;
     }
     let none = egui::Modifiers::NONE;
     if context.input_mut(|input| keys::consume(input, none, egui::Key::Escape)) {
-        let searching = !query.is_empty();
-        query.clear();
-        return !searching;
+        if !query.is_empty() {
+            query.clear();
+            return false;
+        }
+        let page = form.current().map_or(&[][..], |page| &page.rows);
+        let searched = page.iter().find(|row| match &row.control {
+            Control::Table(table) => table
+                .search
+                .as_ref()
+                .is_some_and(|one| !one.text.is_empty()),
+            _ => false,
+        });
+        if let Some(row) = searched {
+            outcome.events.push(FormEvent::Search {
+                row: row.key,
+                text: String::new(),
+            });
+            // Escape took the keyboard from the field.
+            context.memory_mut(|memory| memory.request_focus(table_search_id(window, row.key)));
+        }
+        return searched.is_none();
     }
     context.input_mut(|input| keys::consume(input, egui::Modifiers::COMMAND, egui::Key::W))
 }
@@ -165,6 +191,16 @@ fn closes(context: &egui::Context, query: &mut String) -> bool {
 /// user ends the editing, until then.
 fn text_id(window: FormWindow, key: u16) -> egui::Id {
     egui::Id::unique(("form-text", window, key))
+}
+
+/// The id of a table's list.
+fn list_id(window: FormWindow, key: u16) -> egui::Id {
+    egui::Id::unique(("form-list", window, key))
+}
+
+/// The id of a table's own search field.
+fn table_search_id(window: FormWindow, key: u16) -> egui::Id {
+    egui::Id::unique(("form-table-search", window, key))
 }
 
 /// Report the texts that are still being typed in a window that closes.
@@ -578,10 +614,7 @@ fn table_window(
     };
     let before = query.clone();
     // In a window that chooses a row, the arrow keys work in the field.
-    let list = form
-        .accept
-        .is_none()
-        .then(|| egui::Id::unique(("form-list", window, row.key)));
+    let list = form.accept.is_none().then(|| list_id(window, row.key));
     search_field(ui, window, form, query, list);
     ui.add_space(6.0);
     let shown = table.matching(query);
@@ -641,8 +674,46 @@ fn choose_from_search(
     }
 }
 
-/// The filters, the list, the selected row's text and the buttons, within
-/// `height`.
+/// The table's own search field. Down goes to `list`. Returns the text in it
+/// now, which the form of the next frame has too.
+fn table_search(
+    ui: &mut egui::Ui,
+    window: FormWindow,
+    row: &Row,
+    search: &Search,
+    list: egui::Id,
+    outcome: &mut Outcome,
+) -> String {
+    let id = table_search_id(window, row.key);
+    let before = outcome.typed(row.key).unwrap_or(&search.text).to_owned();
+    let mut text = before.clone();
+    if ui.memory(|memory| memory.has_focus(id))
+        && ui.input_mut(|input| keys::consume(input, egui::Modifiers::NONE, egui::Key::ArrowDown))
+    {
+        ui.memory_mut(|memory| memory.request_focus(list));
+    }
+    let response = ui.add_enabled(
+        row.enabled,
+        egui::TextEdit::singleline(&mut text)
+            .id(id)
+            .desired_width(f32::INFINITY)
+            .hint_text(&search.hint),
+    );
+    appearance::editor_outline(ui, &response);
+    ui.ctx()
+        .accesskit_node_builder(id, |node| node.set_label(search.hint.as_str()));
+    if text != before {
+        outcome.events.push(FormEvent::Search {
+            row: row.key,
+            text: text.clone(),
+        });
+        ui.ctx().request_repaint();
+    }
+    text
+}
+
+/// The search field, the filters, the list, the selected row's text and the
+/// buttons, within `height`.
 fn table_contents(
     ui: &mut egui::Ui,
     window: FormWindow,
@@ -653,6 +724,12 @@ fn table_contents(
     outcome: &mut Outcome,
 ) {
     let top = ui.cursor().top();
+    let list = list_id(window, row.key);
+    let query = table.search.as_ref().map(|search| {
+        let text = table_search(ui, window, row, search, list, outcome);
+        ui.add_space(4.0);
+        text
+    });
     if !table.filters.is_empty() {
         ui.horizontal_wrapped(|ui| {
             ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
@@ -682,12 +759,12 @@ fn table_contents(
     let shown = match shown {
         Some(shown) => shown,
         None => {
-            all = (0..table.rows.len()).collect();
+            all = table.matching(query.as_deref().unwrap_or_default());
             &all
         }
     };
-    let list = (height - (ui.cursor().top() - top) - below).max(80.0);
-    table_list(ui, window, row, table, shown, list, outcome);
+    let room = (height - (ui.cursor().top() - top) - below).max(80.0);
+    table_list(ui, window, row, table, shown, room, outcome);
     if table.shows_detail {
         ui.add_space(6.0);
         detail_field(ui, window, row, table);
@@ -711,6 +788,13 @@ fn table_contents(
     }
 }
 
+/// While this is set, a report shows its last lines first, for a capture of
+/// them.
+#[cfg(feature = "native-capture")]
+pub(crate) fn show_detail_end(context: &egui::Context, end: bool) {
+    context.data_mut(|data| data.insert_temp(egui::Id::unique("form-detail-end"), end));
+}
+
 /// The selected row's report, which can be selected and copied.
 fn detail_field(ui: &mut egui::Ui, window: FormWindow, row: &Row, table: &Table) {
     let selection = table.selection();
@@ -721,7 +805,13 @@ fn detail_field(ui: &mut egui::Ui, window: FormWindow, row: &Row, table: &Table)
         .inner_margin(egui::Margin::symmetric(6, 4))
         .show(ui, |ui| {
             ui.set_height(DETAIL_HEIGHT - 10.0);
-            egui::ScrollArea::vertical()
+            let area = egui::ScrollArea::vertical();
+            #[cfg(feature = "native-capture")]
+            let area = area.stick_to_bottom(
+                ui.data(|data| data.get_temp(egui::Id::unique("form-detail-end")))
+                    .unwrap_or(false),
+            );
+            area
                 // Another row starts at the top of its text.
                 .id_salt(("form-detail", window, row.key, selection.map(|row| row.key)))
                 .auto_shrink([false, false])
@@ -753,7 +843,7 @@ fn table_list(
     height: f32,
     outcome: &mut Outcome,
 ) {
-    let id = egui::Id::unique(("form-list", window, row.key));
+    let id = list_id(window, row.key);
     let width = ui.available_width();
     let line = ui.text_style_height(&egui::TextStyle::Body) + 8.0;
     let titled = table.columns.iter().any(|column| !column.title.is_empty());
@@ -825,9 +915,20 @@ fn table_list(
     if titled {
         let (header, _) =
             ui.allocate_exact_size(egui::vec2(width - 4.0, line), egui::Sense::hover());
-        for (column, cell) in table.columns.iter().zip(cells(header)) {
-            let text = appearance::strong(ui, egui::RichText::new(&column.title).small());
+        for (index, mut cell) in cells(header).into_iter().enumerate() {
+            if table.sortable && column_title(ui, id, table, index, &mut cell) {
+                outcome.events.push(FormEvent::Sort {
+                    row: row.key,
+                    order: table.order_after_click(index),
+                });
+                ui.ctx().request_repaint();
+            }
+            let title = table.columns.get(index).map_or("", |column| &column.title);
+            let text = appearance::strong(ui, egui::RichText::new(title).small());
             cell_text(ui, cell, text);
+        }
+        if table.sortable {
+            announce_order(ui, id, table);
         }
         ui.painter().hline(
             header.x_range(),
@@ -843,10 +944,10 @@ fn table_list(
     let mut scroll = egui::ScrollArea::vertical()
         .id_salt(("form-list-rows", window, row.key))
         .auto_shrink([false, false]);
-    // Keep the row the arrow keys chose on screen.
+    // Keep the row the arrow keys chose on screen, also in a new order.
     let reveal = ui.data_mut(|data| {
-        let last = data.get_temp::<Option<u32>>(id.with("selected"));
-        let now = table.selection().map(|row| row.key);
+        let last = data.get_temp::<(Option<u32>, Option<Order>)>(id.with("selected"));
+        let now = (table.selection().map(|row| row.key), table.order);
         data.insert_temp(id.with("selected"), now);
         (last != Some(now)).then_some(place).flatten()
     });
@@ -956,6 +1057,67 @@ fn table_list(
         });
         ui.ctx().request_repaint();
     }
+}
+
+/// The title of a column that sorts the rows: a button like the headings of
+/// GTK and Qt lists, which Tab reaches. An arrow marks the order and leaves
+/// `cell` the room for the title. True when the user pressed it.
+fn column_title(
+    ui: &egui::Ui,
+    list: egui::Id,
+    table: &Table,
+    index: usize,
+    cell: &mut egui::Rect,
+) -> bool {
+    let id = list.with(("column", index));
+    let response = ui.interact(*cell, id, egui::Sense::click());
+    let title = table.columns.get(index).map_or("", |column| &column.title);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ColumnHeader, true, title));
+    let order = table.order.filter(|order| order.column == index);
+    ui.ctx().accesskit_node_builder(id, |node| {
+        node.add_action(Action::Click);
+        node.add_action(Action::Focus);
+        if let Some(order) = order {
+            node.set_sort_direction(if order.descending {
+                SortDirection::Descending
+            } else {
+                SortDirection::Ascending
+            });
+        }
+    });
+    if response.hovered() {
+        let fill = ui.visuals().widgets.hovered.weak_bg_fill;
+        ui.painter().rect_filled(*cell, 3, fill);
+    }
+    if response.has_focus() {
+        focus_ring(ui, cell.shrink(2.0));
+    }
+    if let Some(order) = order {
+        let room = cell.shrink2(egui::vec2(7.0, 0.0));
+        let room = crate::paint_sort_mark(ui, room, order.descending);
+        cell.max.x = room.max.x + 7.0;
+    }
+    response.clicked()
+}
+
+/// Let a screen reader say a new order. The rows move, but the control with
+/// the keyboard stays the same.
+fn announce_order(ui: &egui::Ui, list: egui::Id, table: &Table) {
+    let id = list.with("order");
+    ui.interact(
+        egui::Rect::from_min_size(ui.min_rect().min, egui::Vec2::ZERO),
+        id,
+        egui::Sense::hover(),
+    );
+    ui.ctx()
+        .accesskit_node_builder(id, |node| match table.order_name() {
+            Some(name) => {
+                node.set_role(Role::Status);
+                node.set_live(Live::Polite);
+                node.set_label(name);
+            }
+            None => node.set_hidden(),
+        });
 }
 
 /// A check box as egui's own looks.

@@ -100,3 +100,30 @@ fn a_mailbox_and_a_winmail_dat_open_from_the_cli() {
         b"Quarterly report\r\n".repeat(40)
     );
 }
+
+/// #1044: what is damaged is named, everything else is written, and the exit
+/// code says that something is missing.
+#[test]
+fn a_damaged_base_of_the_bat_gives_the_other_messages() {
+    let base = fs::read(mail_fixture("../thebat/messages.tbb")).unwrap();
+    let fixture = Fixture::new();
+    let path = fixture.0.join("messages.tbb");
+    fs::write(&path, &base).unwrap();
+    success(extract(&path, &fixture.0.join("whole"), &[]));
+    let info = String::from_utf8_lossy(&cli("info", &path, &[]).stdout).into_owned();
+    assert!(info.contains("Deleted messages: 1. "), "{info}");
+    // The second record starts where the first message ends.
+    let mut damaged = base;
+    let second = 3128 + 184;
+    assert_eq!(damaged[second..second + 4], 0x1970_0921_u32.to_le_bytes());
+    damaged[second] ^= 1;
+    fs::write(&path, &damaged).unwrap();
+    let out = fixture.0.join("out");
+    let output = extract(&path, &out, &[]);
+    assert_eq!(output.status.code(), Some(11));
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(text.contains("Unreadable data at 3312"), "{text}");
+    assert!(out.join("0001 Plan.eml").exists());
+    let after = fs::read(out.join("0002 Отчёт.eml")).unwrap();
+    assert_eq!(after, damaged[3492..3492 + 311]);
+}

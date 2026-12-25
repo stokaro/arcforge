@@ -66,7 +66,6 @@ pub(crate) fn check(
     let locked = lockfile(lock);
     let bundled = bundle_inventory(dependencies)?;
     let mut report = Vec::new();
-    let mut system_programs = Vec::new();
     for record in records {
         let id = record["id"]
             .as_str()
@@ -75,22 +74,14 @@ pub(crate) fn check(
         let for_target = record["targets"]
             .as_array()
             .is_some_and(|targets| targets.iter().any(|row| row == target));
-        if for_target && record["distribution"] == "optional" {
-            // A program the system supplies, such as bsdtar: nothing of it
-            // is in the bundle, and whether this computer has it is the
-            // record's availability, not the bundle's health.
-            if let Some(running) = registered.get(id)
-                && *running != version
-            {
-                return Err(format!(
-                    "the packaged CLI registers {id} {running}, but its record says {version}; {rebuild}"
-                )
-                .into());
-            }
-            system_programs.push(id);
-            continue;
+        if record["distribution"] != "bundled" {
+            return Err(format!(
+                "the packaged CLI has a record of {id} as {}, but every provider is part of ArcForge; {rebuild}",
+                record["distribution"]
+            )
+            .into());
         }
-        if !for_target || record["distribution"] != "bundled" {
+        if !for_target {
             continue;
         }
         if record["availability"]["state"] != "available" {
@@ -150,7 +141,7 @@ pub(crate) fn check(
         report.push(json!({"provider": id, "version": version, "dependencies": crates}));
     }
     for name in registered.keys() {
-        if !report.iter().any(|row| row["provider"] == *name) && !system_programs.contains(name) {
+        if !report.iter().any(|row| row["provider"] == *name) {
             return Err(format!(
                 "the packaged CLI registers {name}, which has no bundled provider record for {target}; {rebuild}"
             )
@@ -811,37 +802,22 @@ mod tests {
         );
     }
 
-    /// A provider that runs a program the system supplies bundles nothing,
-    /// and the computer that packages may lack the program.
+    /// No format depends on a program that the user installs (#1056).
     #[test]
-    fn a_provider_of_a_system_program_needs_no_bundled_record() -> Result<()> {
+    fn a_provider_that_is_not_part_of_arcforge_fails() {
         let mut reports = healthy();
-        reports.doctor["data"]["providers"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!({"name": "libarchive-helper", "version": "0.1.0"}));
         reports.formats["data"]["providers"]
             .as_array_mut()
             .unwrap()
             .push(
-                json!({"id": "libarchive-helper", "version": "0.1.0", "distribution": "optional",
-                "targets": [TARGET], "entry_point": "registered: helper",
-                "availability": {"state": "unavailable"}}),
+                json!({"id": "elsewhere", "version": "0.1.0", "distribution": "optional",
+                "targets": [TARGET], "entry_point": "registered: elsewhere",
+                "availability": {"state": "available"}}),
             );
-        let report = checked(&reports)?;
-        assert!(
-            !report
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|row| row["provider"] == "libarchive-helper")
-        );
-        reports.doctor["data"]["providers"][2]["version"] = json!("0.2.0");
         rejected(
             &reports,
-            "registers libarchive-helper 0.2.0, but its record says 0.1.0",
+            "has a record of elsewhere as \"optional\", but every provider is part of ArcForge",
         );
-        Ok(())
     }
 
     #[test]

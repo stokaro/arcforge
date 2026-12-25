@@ -308,6 +308,39 @@ fn copy_extracts_nothing_until_the_window_loses_focus() {
     assert!(!clipboard.0.lock().unwrap().private);
 }
 
+/// Without the damaged file the others would look like the whole selection.
+#[test]
+fn copied_rows_with_a_damaged_file_stay_off_the_clipboard_and_it_is_named() {
+    let _serial = serial();
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut bytes = stored_zip_entries(&[
+        (b"Docs/good.txt", b"good"),
+        (b"Docs/guide.txt", b"guide"),
+        (b"Docs/last.txt", b"last"),
+    ]);
+    let stored = b"Docs/guide.txtguide";
+    let at = bytes
+        .windows(stored.len())
+        .position(|window| window == stored)
+        .unwrap();
+    bytes[at + stored.len() - 1] ^= 1;
+    fs::write(&fixture.path, bytes).unwrap();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let clipboard = TestClipboard::default();
+    clipboard.install(&mut workspace);
+    frame(&mut workspace, &context, true);
+    select_folder(&mut workspace, "Docs");
+    workspace.dispatch_command(WorkspaceCommand::Copy, &context);
+    clipboard.set_text(&copied_text(&workspace));
+    frames_until(&mut workspace, &context, false, |workspace| {
+        workspace.status.contains("cannot paste")
+    });
+    assert_eq!(clipboard.files(), None);
+    let status = &workspace.status;
+    assert!(status.contains("“Docs/guide.txt” is damaged: "), "{status}");
+}
+
 #[test]
 fn paste_within_the_same_archive_extracts_nothing() {
     let _serial = serial();
