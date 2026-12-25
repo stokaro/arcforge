@@ -67,11 +67,8 @@ jobs:
             case "$unit" in md[0-9]*) ;; *) exit 1 ;; esac
             # UFS2 defaults to soft updates, which can publish a delayed
             # change time on 15.1. Use only the new, disposable data disk.
-            # 14 has them off by default, and no option for that.
-            case "$(uname -r)" in
-                14.*) newfs "/dev/$unit" ;;
-                *) newfs -u "/dev/$unit" ;;
-            esac
+            newfs "/dev/$unit"
+            tunefs -n disable "/dev/$unit"
             mount "/dev/$unit" /home/arcbuild/test-ufs
             mount -t tmpfs -o size=2g tmpfs /home/arcbuild/test-tmp
             chown arcbuild:arcbuild /home/arcbuild/test-ufs /home/arcbuild/test-tmp
