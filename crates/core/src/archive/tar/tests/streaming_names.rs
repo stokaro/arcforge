@@ -187,43 +187,37 @@ fn a_file_that_appears_in_the_new_folder_is_not_touched() {
         .link(b'1', "c.txt", "a.txt");
     let folder = Folder::new();
     let path = folder.write("names.tar", &raw.end());
-    for (options, stopped) in [(ExtractionOptions::default(), false), (strict(), true)] {
-        let output = folder.path(if stopped { "strict" } else { "output" });
-        let mut mine = false;
-        let extracted = streamed_with(
-            &path,
-            &output,
-            &options,
-            &CancellationToken::new(),
-            &mut |progress| {
-                if progress.completed_entries == 1 && !mine {
-                    mine = true;
-                    fs::write(output.join("b.txt"), b"mine").unwrap();
-                    fs::write(output.join("b (1).txt"), b"mine").unwrap();
-                    fs::write(output.join("c.txt"), b"mine").unwrap();
+    let output = folder.path("output");
+    let mut mine = false;
+    let extracted = streamed_with(
+        &path,
+        &output,
+        &ExtractionOptions::default(),
+        &CancellationToken::new(),
+        &mut |progress| {
+            if progress.completed_entries == 1 && !mine {
+                mine = true;
+                for name in ["b.txt", "b (1).txt", "c.txt"] {
+                    fs::write(output.join(name), b"mine").unwrap();
                 }
-            },
-        )
-        .unwrap();
-        let StreamedExtraction::Extracted(stream) = extracted else {
-            panic!("not streamed");
-        };
-        let read = |name: &str| fs::read(output.join(name)).unwrap();
-        assert_eq!(read("b.txt"), b"mine");
-        assert_eq!(read("b (1).txt"), b"mine");
-        assert_eq!(read("c.txt"), b"mine");
-        if stopped {
-            assert_eq!(stream.report.status, ExtractionStatus::Failed);
-            continue;
-        }
-        assert_eq!(stream.report.status, ExtractionStatus::Completed);
-        assert_eq!(
-            written(&stream.report),
-            [("b.txt", "b (2).txt"), ("c.txt", "c (1).txt")]
-        );
-        assert_eq!(read("b (2).txt"), b"second");
-        assert_eq!(read("c (1).txt"), b"first");
+            }
+        },
+    )
+    .unwrap();
+    let StreamedExtraction::Extracted(stream) = extracted else {
+        panic!("not streamed");
+    };
+    let read = |name: &str| fs::read(output.join(name)).unwrap();
+    for name in ["b.txt", "b (1).txt", "c.txt"] {
+        assert_eq!(read(name), b"mine");
     }
+    assert_eq!(stream.report.status, ExtractionStatus::Completed);
+    assert_eq!(
+        written(&stream.report),
+        [("b.txt", "b (2).txt"), ("c.txt", "c (1).txt")]
+    );
+    assert_eq!(read("b (2).txt"), b"second");
+    assert_eq!(read("c (1).txt"), b"first");
 }
 
 #[test]

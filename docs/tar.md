@@ -214,8 +214,8 @@ entries at 18 MiB, near the process's own floor, instead of 21 MiB
 
 The CLI takes this path only when nothing needs the listing: no `--entry`,
 filter, `--inner`, `--dry-run`, `--scan-entries`, `--into`, `--flat`,
-`--skip-empty-folders`, `--choice`, `--metadata-revision`, filename choice
-or profile, password option, `--max-read-bytes`, `--time-limit-seconds` or
+`--skip-empty-folders`, `--choice`, `--names stop`, `--metadata-revision`,
+filename choice or profile, password option, `--max-read-bytes`, `--time-limit-seconds` or
 action after the extraction; a preset that sets none of these is fine.
 Every other extraction opens the archive as before, and so does a file the
 streamed path does not take: a TAR after other bytes, a numbered part, a

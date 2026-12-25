@@ -59,11 +59,10 @@ use super::{
     ExtractionPhase, ExtractionProgress, ExtractionReport, ExtractionStatus,
     IncompleteExtractionEntry, Marker, NameChoice, NameRules, NameState, PathNode, Placement,
     Quoted, Root, SEQUESTERED_FOLDER, SkipReason, SkippedOutput, SpaceGuard, StageHomes, Volume,
-    add_output, check_inside, check_job, check_not_a_stage, check_options, checking,
-    conflict_error, create_file_with_read, create_output_directory, directory_identity,
-    flush_failed, folder_metadata, network_flush, open_path, open_search_directory, output_kind,
-    output_path, private_directory_builder, require_absent_extraction_target, split_path,
-    validated_apple_double_path,
+    check_inside, check_job, check_not_a_stage, check_options, checking, create_file_with_read,
+    create_output_directory, directory_identity, flush_failed, folder_metadata, network_flush,
+    open_path, open_search_directory, output_kind, output_path, private_directory_builder,
+    require_absent_extraction_target, split_path, validated_apple_double_path,
 };
 use crate::archive::AppleDoubleResult;
 
@@ -101,6 +100,8 @@ pub(super) fn options_refuse(options: &ExtractionOptions) -> Option<&'static str
         Some("a flat extraction names its files from every entry")
     } else if options.skip_empty_folders {
         Some("leaving out empty folders needs every entry first")
+    } else if options.names == NameChoice::Stop {
+        Some("every name is checked before anything is written")
     } else if !options.choices.is_empty() {
         Some("choices for single paths belong to a reviewed plan")
     } else {
@@ -832,11 +833,6 @@ impl Writer<'_, '_> {
             .filter(|node| node.path.spelling == path)
     }
 
-    /// Whether a name may be another one than the archive's.
-    fn changes_names(&self) -> bool {
-        self.options.names == NameChoice::Change
-    }
-
     /// The names of what was written that are not the archive's.
     fn changed_names(&self) -> Vec<ChangedName> {
         let outputs: HashSet<&str> = if self.nodes.values().any(|node| node.path.archived.is_some())
@@ -859,6 +855,7 @@ impl Writer<'_, '_> {
     /// The next free name for the output at `path`, which something else has
     /// in the destination.
     fn renumber(&mut self, path: &str) -> Result<String, ArchiveError> {
+        self.check()?;
         let (started, limits, cancel) = (self.started, self.limits, self.cancel);
         let key = self.rules.key(path);
         self.names.renumber(
@@ -1086,8 +1083,7 @@ impl Writer<'_, '_> {
         entry: &ArchiveEntry,
         companion: bool,
     ) -> Result<Option<String>, ArchiveError> {
-        let change_names = self.changes_names();
-        let mut path = output_path(entry, self.limits, self.rules, change_names)?;
+        let path = output_path(entry, self.limits, self.rules, true)?;
         let total_bytes = self
             .total_bytes
             .checked_add(entry.size)
@@ -1097,25 +1093,12 @@ impl Writer<'_, '_> {
                 "total extraction output bytes".into(),
             ));
         }
-        if change_names {
-            let placed = self.place(entry, &path, companion)?;
-            path = placed.path;
-            if placed.again {
-                self.commit(entry.id)?;
-                self.leave_at(entry, path, SkipReason::Duplicate);
-                self.item_arrived(entry.name.display.trim_end_matches('/'), Item::NotExtracted);
-                return Ok(None);
-            }
-        } else {
-            let (started, limits, cancel) = (self.started, self.limits, self.cancel);
-            add_output(
-                &mut self.nodes,
-                (&path, entry.kind == EntryKind::Directory, entry.id),
-                self.rules,
-                limits,
-                &mut self.plan_bytes,
-                || check_job(started, limits, cancel),
-            )?;
+        let Placed { path, again } = self.place(entry, &path, companion)?;
+        if again {
+            self.commit(entry.id)?;
+            self.leave_at(entry, path, SkipReason::Duplicate);
+            self.item_arrived(entry.name.display.trim_end_matches('/'), Item::NotExtracted);
+            return Ok(None);
         }
         self.total_bytes = total_bytes;
         self.report.entries_planned += 1;
@@ -1640,8 +1623,7 @@ impl Writer<'_, '_> {
                 let archived = entry.name.display.trim_end_matches('/').to_owned();
                 // A plan does not know when a link that names nothing was
                 // found to do so, and gives each of them a name.
-                let named = self.changes_names()
-                    && check_inside(entry.id, &archived, self.limits).is_ok()
+                let named = check_inside(entry.id, &archived, self.limits).is_ok()
                     && check_not_a_stage(entry.id, &archived).is_ok();
                 if named {
                     let path = self.place(&entry, &archived, false)?.path;
@@ -1775,7 +1757,7 @@ impl Writer<'_, '_> {
                 Ok(())
             }
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                let path = self.taken(path)?;
+                let path = self.renumber(path)?;
                 self.link_now(entry, &path, source)
             }
             Err(error) => {
@@ -1790,17 +1772,6 @@ impl Writer<'_, '_> {
                     .map_err(|_| ArchiveError::DestinationChanged)?;
                 self.file(entry, path, Data::Written(file)).map(drop)
             }
-        }
-    }
-
-    /// Something else has the name of the output `path` in the destination:
-    /// the next name for it, or an error where names are not changed.
-    fn taken(&mut self, path: &str) -> Result<String, ArchiveError> {
-        self.check()?;
-        if self.changes_names() {
-            self.renumber(path)
-        } else {
-            Err(conflict_error(1, vec![path.to_owned()]))
         }
     }
 
@@ -1838,7 +1809,7 @@ impl Writer<'_, '_> {
             match created {
                 Ok(created) => break created,
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                    path = self.taken(&path)?;
+                    path = self.renumber(&path)?;
                 }
                 Err(error) => return Err(error.into()),
             }
@@ -2094,7 +2065,7 @@ impl Writer<'_, '_> {
                 }
             }
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                let path = self.taken(path)?;
+                let path = self.renumber(path)?;
                 return self.create_symlink(entry, &path, (target, text));
             }
             Err(error) => {
@@ -2258,7 +2229,7 @@ impl Writer<'_, '_> {
                 .push((entry.id, entry.name.display.clone(), describes));
             return self.output(entry, Data::Bytes(bytes));
         }
-        validated_apple_double_path(&entry, self.limits, self.changes_names())?;
+        validated_apple_double_path(&entry, self.limits, true)?;
         self.commit(entry.id)?;
         if keep {
             // `._.` is never written: left out when it describes a folder
@@ -2555,7 +2526,7 @@ impl Writer<'_, '_> {
                 );
             } else {
                 // The path policy refuses the name.
-                output_path(&entry, self.limits, self.rules, self.changes_names())?;
+                output_path(&entry, self.limits, self.rules, true)?;
             }
         }
         // The members with metadata that Keep wrote, paired as a plan

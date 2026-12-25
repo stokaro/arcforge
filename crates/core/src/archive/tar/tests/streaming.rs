@@ -7,7 +7,6 @@ use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 
 use super::super::super::apple_double::build;
-use super::super::super::extraction::one_file;
 use super::super::super::free_space::test_space;
 use super::super::super::source::{OpenRequest, TraversalBudget, TraversalLimits};
 use super::super::super::{
@@ -429,19 +428,10 @@ fn a_link_out_of_the_destination_is_not_created() {
     let folder = Folder::new();
     let bytes = raw.end();
     let path = folder.write("links.tar", &bytes);
+    // A path below a link collides with it, before anything is written.
     let index = indexed(&path, &folder.path("indexed"), &strict());
-    let output = folder.path("streamed");
-    let stream = streamed(&path, &output, &strict()).unwrap();
-    // A path below a link collides with it, before anything is written in
-    // an opened archive, and when it arrives here.
-    let ArchiveError::PathCollision { path: collided, .. } = index.unwrap_err() else {
-        panic!("a collision");
-    };
-    assert!(matches!(
-        &stream.report.error,
-        Some(ArchiveError::PathCollision { path, .. }) if *path == collided
-    ));
-    assert!(fs::symlink_metadata(output.join("out")).is_err());
+    assert!(matches!(index, Err(ArchiveError::PathCollision { .. })));
+    assert!(!folder.path("indexed").exists());
     // With a new name for the folder it is written, and not through the link.
     let options = ExtractionOptions::default();
     let (indexed, streamed) = same_tree("links.tar", &bytes, &options);
@@ -456,24 +446,6 @@ fn a_link_out_of_the_destination_is_not_created() {
     let (indexed, streamed) = same_tree("refused.tar", &raw.end(), &ExtractionOptions::default());
     assert_eq!(streamed.report.warnings, indexed.warnings);
     assert_eq!(streamed.report.links_created, 0);
-}
-
-#[test]
-fn two_spellings_of_one_path_collide_as_in_a_plan() {
-    let mut raw = Raw::default();
-    raw.file(Magic::Ustar, "Readme.txt", b"one\n")
-        .file(Magic::Ustar, "README.txt", b"two\n");
-    let folder = Folder::new();
-    if !one_file(&folder.path(""), "Readme.txt", "README.txt") {
-        let (_, streamed) = same_tree("case.tar", &raw.end(), &strict());
-        assert_eq!(streamed.report.files_written, 2);
-        return;
-    }
-    let path = folder.write("case.tar", &raw.end());
-    let index = indexed(&path, &folder.path("indexed"), &strict());
-    let stream = streamed(&path, &folder.path("streamed"), &strict()).unwrap();
-    assert_eq!(stream.report.error, Some(index.unwrap_err()));
-    assert_eq!(stream.report.status, ExtractionStatus::Failed);
 }
 
 /// A TAR of three files, the second one large enough to cut in half.
@@ -712,6 +684,8 @@ fn only_a_whole_tar_into_a_new_folder_streams() {
             skip_empty_folders: true,
             ..ExtractionOptions::default()
         },
+        // Nothing may be written before every name is known to be right.
+        strict(),
     ] {
         assert!(refused(&tar, &options));
     }
@@ -957,33 +931,6 @@ fn a_later_entry_that_is_refused_leaves_the_earlier_one() {
         assert_eq!(report.outputs, vec!["a".to_owned()], "{name}");
         assert!(report.skipped.is_empty(), "{name}: {:?}", report.skipped);
     }
-
-    // A file where a folder with a file in it is collides with that folder,
-    // which stays the folder entry's.
-    let mut raw = Raw::default();
-    raw.directory(Magic::Ustar, "f/")
-        .file(Magic::Ustar, "f/x", b"x\n")
-        .file(Magic::Ustar, "f", b"a file\n");
-    let path = folder.write("collision.tar", &raw.end());
-    let Err(ArchiveError::PathCollision { path: collided, .. }) =
-        indexed(&path, &folder.path("collision-indexed"), &strict())
-    else {
-        panic!("a collision");
-    };
-    let output = folder.path("collision-out");
-    let report = streamed(&path, &output, &strict()).unwrap().report;
-    // The folder entry, which stays, is the one the file collides with.
-    assert_eq!(
-        report.error,
-        Some(ArchiveError::PathCollision {
-            path: collided,
-            entries: vec![0, 2]
-        })
-    );
-    assert_eq!(fs::read(output.join("f/x")).unwrap(), b"x\n");
-    assert_eq!(report.completed_entries, vec![0, 1]);
-    assert_eq!(report.outputs, vec!["f".to_owned(), "f/x".to_owned()]);
-    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
 }
 
 /// `skipped`, in one order.
