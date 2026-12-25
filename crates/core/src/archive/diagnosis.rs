@@ -960,8 +960,7 @@ fn recognize(head: &[u8]) -> Content {
         return Content::Archive("ASAR");
     }
     let other = [
-        (&b"%PDF-"[..], "a PDF document"),
-        (b"\x89PNG\r\n\x1a\n", "a PNG image"),
+        (&b"\x89PNG\r\n\x1a\n"[..], "a PNG image"),
         (b"\xff\xd8\xff", "a JPEG image"),
         (b"GIF87a", "a GIF image"),
         (b"GIF89a", "a GIF image"),
@@ -996,6 +995,9 @@ fn recognize(head: &[u8]) -> Content {
     if at(4, b"ftyp") {
         return Content::Other("a video or audio file");
     }
+    if is_pdf(head) {
+        return Content::Other("a PDF document");
+    }
     let text = head.strip_prefix(b"\xef\xbb\xbf").unwrap_or(head);
     if !text.is_empty() && text_like(text) {
         let lower = text
@@ -1013,6 +1015,23 @@ fn recognize(head: &[u8]) -> Content {
         return Content::Other("a text file");
     }
     Content::Unknown
+}
+
+/// Whether the file is a PDF. Some have the header of a mail or of a download
+/// before the document, and PDF viewers open them.
+fn is_pdf(head: &[u8]) -> bool {
+    const MARK: &[u8] = b"%PDF-";
+    if head.starts_with(MARK) {
+        return true;
+    }
+    let start = &head[..head.len().min(1024)];
+    let Some(at) = start.windows(MARK.len()).position(|bytes| bytes == MARK) else {
+        return false;
+    };
+    // A text about PDF has the mark too, and no version or objects after it.
+    let rest = &head[at + MARK.len()..];
+    let is_version = matches!(rest, [b'1'..=b'2', b'.', b'0'..=b'9', ..]);
+    is_version && rest.windows(4).any(|bytes| bytes == b" obj")
 }
 
 /// UTF-8 without control characters other than whitespace. The head may end
@@ -1217,6 +1236,30 @@ mod tests {
                 format: "tar",
                 problem: "its tar header is not valid".into()
             }
+        );
+    }
+
+    #[test]
+    fn a_pdf_after_other_bytes_is_a_pdf() {
+        let document = "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n";
+        for (before, is_pdf) in [
+            ("Content-Type: application/pdf\r\n\r\n".to_owned(), true),
+            ("\0".repeat(1019), true),
+            ("\0".repeat(1020), false),
+        ] {
+            let failure = failure((before.clone() + document).as_bytes(), unrecognized());
+            let content = Some("a PDF document");
+            let found = failure == OpenFailure::NotArchive { content };
+            assert_eq!(found, is_pdf, "{before:?}: {failure:?}");
+        }
+        // A text about the format is a text.
+        let content = Some("a text file");
+        assert_eq!(
+            failure(
+                b"A PDF starts with %PDF-1.7, for example.\n",
+                unrecognized()
+            ),
+            OpenFailure::NotArchive { content }
         );
     }
 
