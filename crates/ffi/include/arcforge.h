@@ -382,7 +382,7 @@ typedef struct {
   // Outputs that were not written, such as damaged entries.
   uint64_t skipped;
   // Every entry's data matched its checksum. False when a damaged one was
-  // left out.
+  // left out, or when the archive is damaged and can hold more entries.
   bool verified;
 } arcforge_extract_result;
 

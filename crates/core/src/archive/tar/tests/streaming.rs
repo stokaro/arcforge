@@ -9,12 +9,13 @@ use std::path::{Path, PathBuf};
 use super::super::super::apple_double::build;
 use super::super::super::extraction::test_names;
 use super::super::super::free_space::test_space;
+use super::super::super::members::test_support::{misses_the_rest, test};
 use super::super::super::source::{OpenRequest, TraversalBudget, TraversalLimits};
 use super::super::super::{
     AppleDoubleChoice, ArchiveError, ArchiveLimits, CancellationToken, ExtractionLimits,
     ExtractionOptions, ExtractionReport, ExtractionSelection, ExtractionStatus, FREE_SPACE_RESERVE,
     FilenamePolicy, NameChoice, Placement, SkipReason, StreamedExtraction, StreamedReport,
-    extract_archive_streaming, extract_archive_with,
+    TestOutcome, extract_archive_streaming, extract_archive_with,
 };
 use super::fixtures::{Folder, Magic, Raw, open};
 
@@ -1005,6 +1006,44 @@ fn a_replaced_entry_leaves_no_trace_in_the_report() {
     }
 }
 
+/// Many programs end a TAR without the two empty blocks, or with one, and
+/// tar reads it as a whole archive.
+#[test]
+fn a_tar_without_its_empty_blocks_is_whole_in_both_extractions() {
+    let mut raw = Raw::default();
+    raw.file(Magic::Ustar, "one.txt", b"one\n")
+        .file(Magic::Ustar, "two.txt", b"two\n");
+    let tar = raw.end();
+    let folder = Folder::new();
+    for blocks in [0, 1] {
+        let bytes = &tar[..4 * 512 + blocks * 512];
+        for (name, bytes) in [
+            (format!("end{blocks}.tar"), bytes.to_vec()),
+            (format!("end{blocks}.tar.gz"), gzip(bytes)),
+        ] {
+            let path = folder.write(&name, &bytes);
+            let options = ExtractionOptions::default();
+            let planned =
+                indexed(&path, &folder.path(&format!("{name}-indexed")), &options).unwrap();
+            let output = folder.path(&format!("{name}-out"));
+            let stream = streamed(&path, &output, &options).unwrap();
+            for report in [&planned, &stream.report] {
+                assert!(report.is_whole(), "{name}: {report:?}");
+                assert_eq!(report.files_written, 2, "{name}");
+                assert_eq!(report.warnings, Vec::<String>::new(), "{name}");
+            }
+            let snapshot = open(&path).unwrap();
+            // A plain TAR has no checksums of its data.
+            let expected = if name.ends_with(".gz") {
+                TestOutcome::Verified
+            } else {
+                TestOutcome::Unverified
+            };
+            assert_eq!(test(&snapshot).outcome, expected, "{name}");
+        }
+    }
+}
+
 #[test]
 fn damage_after_complete_members_is_reported_by_both_extractions() {
     let mut raw = Raw::default();
@@ -1044,6 +1083,11 @@ fn damage_after_complete_members_is_reported_by_both_extractions() {
             planned.warnings
         );
         assert_eq!(report.warnings, planned.warnings, "{name}");
+        // The archive can hold more, so neither is a whole one (#1066).
+        assert!(!report.is_whole() && !planned.is_whole(), "{name}");
+        assert_eq!(report.archive_damage, planned.archive_damage, "{name}");
+        assert!(report.archive_damage.is_some(), "{name}");
+        misses_the_rest(&open(&path).unwrap(), 0);
         // No byte of the cut file counts.
         assert_eq!(report.bytes_written, planned.bytes_written, "{name}");
         assert_eq!(report.files_written, planned.files_written, "{name}");

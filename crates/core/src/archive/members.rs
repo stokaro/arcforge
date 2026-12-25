@@ -823,12 +823,6 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
         Ok((damage, reader.bytes_read()))
     }
 
-    fn extraction_damage(&self) -> Option<String> {
-        self.format
-            .damage()
-            .map(|damage| format!("The archive is damaged: {damage}."))
-    }
-
     fn unlisted_part(&self) -> Option<String> {
         self.format.damage().or_else(|| self.format.unlisted())
     }

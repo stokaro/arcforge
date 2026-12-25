@@ -29,6 +29,7 @@ pub(super) enum Presentation {
 pub(super) fn heading(report: &ExtractionReport) -> &'static str {
     match report.status {
         ExtractionStatus::Completed if report.unread() > 0 => "Some files were not extracted",
+        ExtractionStatus::Completed if !report.is_whole() => "Some files may be missing",
         ExtractionStatus::Completed => "Extraction complete",
         ExtractionStatus::Cancelled => "Extraction canceled",
         ExtractionStatus::Failed => "Extraction failed",
@@ -158,7 +159,7 @@ impl ArchiveWorkspace {
             ExtractionState::Finished(Ok(report)) => {
                 alert.question = heading(report).into();
                 alert.kind = match report.status {
-                    ExtractionStatus::Completed if report.unread() > 0 => AlertKind::Warning,
+                    ExtractionStatus::Completed if !report.is_whole() => AlertKind::Warning,
                     ExtractionStatus::Completed => AlertKind::Information,
                     ExtractionStatus::Cancelled => AlertKind::Warning,
                     ExtractionStatus::Failed => AlertKind::Error,

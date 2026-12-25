@@ -2310,6 +2310,45 @@ fn the_report_says_how_many_files_could_not_be_read() {
     );
 }
 
+/// Everything in the list of a damaged archive was extracted, and the list
+/// can lack files (#1066).
+#[test]
+fn the_report_of_a_damaged_archive_says_that_files_may_be_missing() {
+    let mut report = extraction_report(ExtractionStatus::Completed);
+    let damage = "The archive is damaged at byte 512: the file ends here.";
+    report.archive_damage = Some(damage.into());
+    report.warnings = vec![damage.into()];
+    assert_eq!(
+        crate::extraction_report::heading(&report),
+        "Some files may be missing"
+    );
+    assert_eq!(
+        crate::extraction_job::report_status(&report),
+        "Extracted 1 file · 16 B · The archive is damaged, so files may be missing"
+    );
+
+    let fixture = archive(&[(b"Note.txt", b"Archive contents")]);
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.extraction.destination = folder(&fixture);
+    let alerts = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let shown = alerts.clone();
+    workspace.set_native_alerts(Box::new(move |alert, _| {
+        shown.borrow_mut().push(alert);
+        crate::answer_from_callback(|_| Ok(()))
+    }));
+    workspace.extraction.open = true;
+    workspace.extraction.state = ExtractionState::Finished(Ok(Box::new(report)));
+    workspace.service_native_picker(&NoNativeParent, &context);
+    let alerts = alerts.borrow();
+    let [alert] = alerts.as_slice() else {
+        panic!("{} alerts", alerts.len());
+    };
+    assert_eq!(alert.question, "Some files may be missing");
+    assert_eq!(alert.kind, crate::AlertKind::Warning);
+    assert_eq!(alert.detail.matches(damage).count(), 1, "{}", alert.detail);
+}
+
 /// A solid RAR in `fixture` whose `._` member comes after a large file,
 /// and an existing folder `out` beside it that holds an older copy of that
 /// file. Returns the large file's data.

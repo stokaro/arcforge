@@ -2499,7 +2499,7 @@ impl ArchiveSession for RarSession {
         self.volumes.as_ref().map(|set| set.total_length())
     }
 
-    fn unlisted_part(&self) -> Option<String> {
+    fn damage(&self) -> Option<String> {
         let archives = self
             .volumes
             .as_ref()
@@ -2510,14 +2510,17 @@ impl ArchiveSession for RarSession {
         {
             return Some("the archive ends before its last header".into());
         }
-        if archives
+        archives
             .iter()
             .any(|archive| !archive.header_damage().is_empty())
-        {
-            return Some("the archive has damaged headers".into());
-        }
-        (self.volumes.is_none() && self.facts.volume)
-            .then(|| "the file is one volume of a set that was not read".into())
+            .then(|| "the archive has damaged headers".into())
+    }
+
+    fn unlisted_part(&self) -> Option<String> {
+        self.damage().or_else(|| {
+            (self.volumes.is_none() && self.facts.volume)
+                .then(|| "the file is one volume of a set that was not read".into())
+        })
     }
 
     fn volume_files(&self) -> Vec<PathBuf> {

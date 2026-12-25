@@ -172,6 +172,9 @@ impl Running {
                 warnings.clone_from(&report.warnings);
                 (
                     match report.status {
+                        ExtractionStatus::Completed if !report.is_whole() => {
+                            ActivityOutcome::Warnings
+                        }
                         ExtractionStatus::Completed => ActivityOutcome::Completed,
                         ExtractionStatus::Cancelled => ActivityOutcome::Canceled,
                         ExtractionStatus::Failed => ActivityOutcome::Failed,

@@ -324,6 +324,11 @@ pub struct ExtractionReport {
     /// warnings have the reasons for all of them.
     #[serde(skip)]
     pub damage: Option<Box<ArchiveError>>,
+    /// Where the archive itself is damaged, as a sentence that the warnings
+    /// have too, when it can hold more of what was asked for than its list
+    /// shows. What the list shows was extracted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub archive_damage: Option<String>,
     pub bytes_written: u64,
     /// The complete operation verified data for every entry it wrote.
     /// Skipped entries are not read. The JSON field name is historical.
@@ -352,6 +357,15 @@ impl ExtractionReport {
             .iter()
             .filter(|output| matches!(output.reason, SkipReason::Damaged | SkipReason::NotRead))
             .count() as u64
+    }
+
+    /// Whether the extraction finished with everything that was asked for:
+    /// no file was left out because it could not be read, and the archive was
+    /// read to its end.
+    pub fn is_whole(&self) -> bool {
+        self.status == ExtractionStatus::Completed
+            && self.unread() == 0
+            && self.archive_damage.is_none()
     }
 }
 
@@ -405,6 +419,11 @@ pub struct ExtractionOptions {
     /// data can be of use. A document that ArcForge makes, such as a mail
     /// file, is of no use in part.
     pub whole_files: bool,
+    /// The entries of an [`ExtractionSelection::ExactEntries`] are what a
+    /// filter or a folder took from the list. When the archive is damaged,
+    /// its list can lack some of them, and the report says so. It does not
+    /// for entries that were chosen one by one.
+    pub selected_by_rule: bool,
 }
 
 impl Default for ExtractionOptions {
@@ -421,11 +440,28 @@ impl Default for ExtractionOptions {
             apple_double: AppleDoubleChoice::default(),
             leave_out_download_mark: false,
             whole_files: false,
+            selected_by_rule: false,
         }
     }
 }
 
 impl ExtractionOptions {
+    /// Whether entries that a damaged archive's list lacks could belong to
+    /// `selection`.
+    fn may_lack_entries(
+        &self,
+        snapshot: &ArchiveSnapshot,
+        selection: &ExtractionSelection,
+    ) -> bool {
+        match selection {
+            ExtractionSelection::All => true,
+            ExtractionSelection::Entries(ids) => ids
+                .iter()
+                .any(|&id| snapshot.entry(id).is_some_and(|entry| entry.is_directory)),
+            ExtractionSelection::ExactEntries(_) => self.selected_by_rule,
+        }
+    }
+
     pub fn metadata_policy(&self, snapshot: &ArchiveSnapshot) -> Option<MetadataPolicy> {
         snapshot
             .capabilities()
@@ -3022,9 +3058,9 @@ pub enum ReviewAnswer {
 pub enum Reviewed {
     /// Nothing was held: the review to show, as [`preview_extraction`]
     /// returns it. Extracting after it starts a new extraction.
-    Preview(ExtractionPreview),
+    Preview(Box<ExtractionPreview>),
     /// The extraction ran, after any review.
-    Extracted(ExtractionReport),
+    Extracted(Box<ExtractionReport>),
 }
 
 /// Extract as [`extract_archive_with`] does, or with [`ReviewPoint::Always`]
@@ -3087,6 +3123,7 @@ pub fn extract_archive_reviewed(
                 started,
                 warnings,
             )
+            .map(Box::new)
             .map(Reviewed::Preview),
             ReviewPoint::OnConflicts => extract_selected(
                 snapshot,
@@ -3100,6 +3137,7 @@ pub fn extract_archive_reviewed(
                 #[cfg(test)]
                 None,
             )
+            .map(Box::new)
             .map(Reviewed::Extracted),
         };
     };
@@ -3139,6 +3177,7 @@ pub fn extract_archive_reviewed(
                     cancel,
                     progress,
                 )
+                .map(Box::new)
                 .map(Reviewed::Preview)
             } else {
                 extract_archive_with(
@@ -3150,6 +3189,7 @@ pub fn extract_archive_reviewed(
                     cancel,
                     progress,
                 )
+                .map(Box::new)
                 .map(Reviewed::Extracted)
             };
         }
@@ -3168,6 +3208,7 @@ pub fn extract_archive_reviewed(
         #[cfg(test)]
         None,
     )
+    .map(Box::new)
     .map(Reviewed::Extracted)
 }
 
@@ -4344,6 +4385,7 @@ fn extract_selected<'s>(
         outputs: Vec::new(),
         skipped: plan.skipped.clone(),
         damage: None,
+        archive_damage: None,
         bytes_written: 0,
         crc32_verified: false,
         incomplete: None,
@@ -4530,11 +4572,9 @@ fn extract_selected<'s>(
     }
     // Every listed entry was extracted, and the archive is damaged after
     // them: a TAR extracted as it is read says the same.
-    if operation.is_ok()
-        && *selection == ExtractionSelection::All
-        && let Some(warning) = snapshot.session.extraction_damage()
-    {
-        report.warnings.push(warning);
+    if operation.is_ok() && options.may_lack_entries(snapshot, selection) {
+        report.archive_damage = snapshot.session.extraction_damage();
+        report.warnings.extend(report.archive_damage.clone());
     }
     if let Err(error) = operation {
         report.status = if error == ArchiveError::Cancelled {

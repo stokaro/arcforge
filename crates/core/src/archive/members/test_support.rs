@@ -14,8 +14,9 @@ use crate::archive::{
     EntryId, EntryKind, ExtractionLimits, ExtractionOptions, ExtractionReport, ExtractionSelection,
     ExtractionStatus, FilenamePolicy, InputLimits, InputRequest, IntegrityMode, NameChoice,
     NewFolders, Renames, SaveTarget, SavedArchive, SkipReason, StagedFiles, StreamLimits,
-    TestReport, UpdateMode, Utf8Conversions, WorkProgressSink, extract_archive, plan_extraction,
-    plan_inputs, preview_extraction, save_archive_with_progress, test_archive,
+    TestOutcome, TestReport, UpdateMode, Utf8Conversions, WorkProgressSink, extract_archive,
+    extract_archive_with, plan_extraction, plan_inputs, preview_extraction,
+    save_archive_with_progress, test_archive,
 };
 
 static NO_UTF8: Utf8Conversions = Utf8Conversions::new();
@@ -227,6 +228,55 @@ pub(in crate::archive) fn leaves_out(
         assert!(found, "{:?}", report.warnings);
     }
     report
+}
+
+/// The list of `snapshot` ends at damage of the archive, and the file `good`
+/// is before it (#1066). An extraction writes what the list has. It is a
+/// whole one only for files that were chosen one by one.
+pub(in crate::archive) fn misses_the_rest(snapshot: &ArchiveSnapshot, good: EntryId) {
+    let folder = Folder::new();
+    let extract = |name: &str, selection: ExtractionSelection, selected_by_rule: bool| {
+        let report = extract_archive_with(
+            snapshot,
+            &selection,
+            &folder.path().join(name),
+            &ExtractionOptions {
+                selected_by_rule,
+                ..ExtractionOptions::default()
+            },
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+        report
+    };
+    let rest = |report: &ExtractionReport| {
+        assert!(!report.is_whole(), "{report:?}");
+        let damage = report.archive_damage.as_ref().unwrap();
+        assert!(damage.starts_with("The archive is damaged"), "{damage}");
+        assert!(damage.ends_with('.') && !damage.ends_with(".."), "{damage}");
+        assert!(report.warnings.contains(damage), "{:?}", report.warnings);
+    };
+    let all = extract("all", ExtractionSelection::All, false);
+    rest(&all);
+    assert!(all.files_written > 0);
+    let one = || ExtractionSelection::ExactEntries(vec![good]);
+    let chosen = extract("chosen", one(), false);
+    assert!(chosen.is_whole(), "{chosen:?}");
+    assert_eq!((chosen.files_written, chosen.archive_damage), (1, None));
+    rest(&extract("filtered", one(), true));
+    let folders = snapshot.entries.iter().filter(|entry| entry.is_directory);
+    for entry in folders {
+        let name = format!("folder-{}", entry.id);
+        let selection = ExtractionSelection::Entries(vec![entry.id]);
+        rest(&extract(&name, selection, false));
+    }
+
+    let tested = test(snapshot);
+    assert_eq!(tested.outcome, TestOutcome::Damaged, "{tested:?}");
+    assert!(tested.archive_damage.is_some(), "{tested:?}");
 }
 
 /// Extracts all of `snapshot` and checks that it leaves out the files that a

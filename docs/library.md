@@ -202,6 +202,9 @@ as in the app hold through both interfaces:
   `skipped` counts it, `verified` is false, and in Rust
   `ExtractSummary::unread` counts such entries and `warnings` gives the
   reasons.
+- An archive that ends too early, or has a damaged header, can hold more than
+  its list shows. The listed entries are extracted, `verified` is false, a
+  warning names the place, and in Rust `ExtractSummary::archive_damage` has it.
 - An entry whose name the destination cannot hold, or that another entry has
   already there, gets a
   [new name](zip-browser.md#names-the-destination-cannot-use).

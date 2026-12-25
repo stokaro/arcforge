@@ -78,6 +78,7 @@ impl ExtractionDefaults {
             choices: BTreeMap::new(),
             leave_out_download_mark: false,
             whole_files: false,
+            selected_by_rule: false,
         }
     }
 }

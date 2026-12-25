@@ -243,6 +243,7 @@ fn stream_tar(
         outputs: Vec::new(),
         skipped: Vec::new(),
         damage: None,
+        archive_damage: None,
         bytes_written: 0,
         crc32_verified: false,
         incomplete: None,
@@ -359,7 +360,8 @@ fn stream_tar(
     if operation.is_ok()
         && let Some((offset, reason)) = ended.as_ref().and_then(|ended| ended.damage.as_ref())
     {
-        report.warnings.push(damage_warning(*offset, reason));
+        report.archive_damage = Some(damage_warning(*offset, reason));
+        report.warnings.extend(report.archive_damage.clone());
     }
     ledger.settle(&mut report);
     if let Err(error) = operation {

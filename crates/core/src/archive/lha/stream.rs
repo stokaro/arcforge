@@ -297,12 +297,6 @@ impl ArchiveSession for Session {
         self.damage.clone()
     }
 
-    fn extraction_damage(&self) -> Option<String> {
-        self.damage
-            .as_ref()
-            .map(|damage| format!("The archive is damaged: {damage}."))
-    }
-
     fn bytes_read_opening(&self) -> Option<u64> {
         Some(self.opened_read)
     }

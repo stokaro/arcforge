@@ -172,21 +172,31 @@ impl Damaged {
 }
 
 impl ExtractionReport {
-    /// What is wrong with the first damaged file, with its name, for a caller
-    /// that needs every file.
-    pub fn damaged_file(&self) -> Option<ArchiveError> {
-        let error = self.damage.as_deref()?;
-        let named = self
-            .skipped
-            .iter()
-            .find(|output| output.reason == SkipReason::Damaged);
-        Some(match (error, named) {
-            (ArchiveError::InvalidArchive(_) | ArchiveError::Unsupported(_), Some(output)) => {
-                let problem = problem(error);
-                ArchiveError::InvalidArchive(format!("“{}” is damaged: {problem}", output.path))
-            }
-            _ => error.clone(),
-        })
+    /// Why the first of the files that [`Self::unread`] counts is missing,
+    /// with its name, for a caller that needs every file.
+    pub fn unread_file(&self) -> Option<ArchiveError> {
+        let first = |reason| {
+            let output = self.skipped.iter().find(|output| output.reason == reason)?;
+            Some(&output.path)
+        };
+        if let Some(path) = first(SkipReason::Damaged) {
+            return Some(match self.damage.as_deref() {
+                Some(error @ (ArchiveError::InvalidArchive(_) | ArchiveError::Unsupported(_))) => {
+                    let problem = problem(error);
+                    ArchiveError::InvalidArchive(format!("“{path}” is damaged: {problem}"))
+                }
+                Some(error) => error.clone(),
+                None => ArchiveError::InvalidArchive(format!("“{path}” is damaged")),
+            });
+        }
+        let path = first(SkipReason::NotRead)?;
+        // The warnings have each reason with the first file that has it.
+        let named = format!("“{path}” ");
+        let reason = self.warnings.iter().find(|text| text.starts_with(&named));
+        Some(ArchiveError::Unsupported(reason.map_or_else(
+            || format!("{named}cannot be extracted"),
+            |reason| reason.trim_end_matches('.').to_owned(),
+        )))
     }
 }
 

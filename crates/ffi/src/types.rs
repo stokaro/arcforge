@@ -303,7 +303,7 @@ pub struct ArcforgeExtractResult {
     /// Outputs that were not written, such as damaged entries.
     pub skipped: u64,
     /// Every entry's data matched its checksum. False when a damaged one was
-    /// left out.
+    /// left out, or when the archive is damaged and can hold more entries.
     pub verified: bool,
 }
 

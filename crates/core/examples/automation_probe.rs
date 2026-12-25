@@ -107,6 +107,7 @@ impl Job {
             apple_double: AppleDoubleChoice::default(),
             leave_out_download_mark: false,
             whole_files: false,
+            selected_by_rule: false,
         };
         let result = extract_archive_with(
             snapshot,

@@ -1327,7 +1327,7 @@ JSON uses `{ "kind": "list|info|preview|extract|extract_preview|delete|rename|mo
 | 8 | A ZIP whose end record is missing (incomplete) |
 | 9 | A ZIP whose directory cannot be used (damaged), or an archive in another format this build reads whose headers cannot be (`broken_archive`) |
 | 10 | `test`, `hash` or `volumes check` found an entry or volume damaged, or a digest that differs; the report is on stdout |
-| 11 | `test` or `hash` found nothing damaged but could not check every entry, or `hash` left a path out of its list, or `extract` left out entries that are damaged or that ArcForge cannot read; the report is on stdout |
+| 11 | `test` or `hash` found nothing damaged but could not check every entry, or `hash` left a path out of its list, or `extract` left out entries that are damaged or that ArcForge cannot read, or could not read the archive to its end; the report is on stdout |
 | 12 | A limit stopped `test` or `hash` first; the report is on stdout |
 | 13 | The reader of the format does not work on this computer, such as one whose codec failed its self-check. The message says which and why. |
 | 14 | The password is wrong: the archive's check value refused it, or the data it decrypted failed its checksum, which damage would also cause (`data.open_failure.evidence` is `check_value` or `checksum`). |
@@ -3048,6 +3048,16 @@ it. The desktop shows the alert that it has for files that could not be read, an
 `afc extract` ends with exit code 11. A post-action does not move or delete an
 archive after that.
 
+**An archive that was not read to its end (#1066).** A download that stopped, or
+a damaged header in the middle, can leave entries that the list does not have.
+The entries before that place are extracted, and the report names the place in
+`archive_damage` and in a warning. The alert is **Some files may be missing**,
+and `afc extract` ends with exit code 11. This holds for all of an archive, a
+folder and a filter such as `--exclude`; entries that you chose one by one are
+all there. `afc test` reports the archive as damaged (exit code 10). `afc list`
+and `afc info` show what can be read, with the warning, and end with exit code 0.
+A TAR without the two empty blocks at its end is complete, as `tar` reads it.
+
 A wrong or missing password, a missing volume, an error of the disk, a full
 disk, a limit and Cancel still stop the extraction. 7z, RAR 4 and ZipCrypto
 cannot tell a wrong password from damage, so an encrypted file that fails there
@@ -3056,6 +3066,8 @@ password has opened another file.
 
 An extraction of one file for another purpose, such as opening it in its default
 application or copying it to another archive, fails when that file is damaged.
+Copying rows to another application fails too when one of the files cannot be
+read, and the message names it, because the rest would look like all of them.
 
 ### What follows an extraction or a save
 

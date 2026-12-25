@@ -1152,6 +1152,7 @@ fn archive_operation(
             stdout,
         ),
         ArchiveOperation::Extract => {
+            options.extraction.selected_by_rule = affected.is_some();
             let selection = selection(&mut options, affected.is_some());
             let destination = options
                 .output
@@ -2010,8 +2011,16 @@ fn extraction_report_output(
 ) -> Output {
     if report.status == ExtractionStatus::Completed {
         let unread = report.unread();
-        let code = if unread > 0 { integrity::UNVERIFIED } else { 0 };
-        let ending = match unread {
+        let code = if report.is_whole() {
+            0
+        } else {
+            integrity::UNVERIFIED
+        };
+        let mut ending = match unread {
+            0 if report.archive_damage.is_some() => {
+                "Extraction finished, but the archive is damaged, so entries may be missing."
+                    .to_owned()
+            }
             0 if report.crc32_verified && report.files_written > 0 => {
                 "Extraction completed. Data verified for all extracted files.".to_owned()
             }
@@ -2019,6 +2028,9 @@ fn extraction_report_output(
             1 => "Extraction finished without 1 entry that ArcForge cannot read.".to_owned(),
             _ => format!("Extraction finished without {unread} entries that ArcForge cannot read."),
         };
+        if unread > 0 && report.archive_damage.is_some() {
+            ending.push_str(" The archive is damaged, so more entries may be missing.");
+        }
         return if json {
             let mut document = serde_json::json!({"kind":"extract","data":{
                 "snapshot_id":snapshot_id,
@@ -3497,6 +3509,7 @@ mod tests {
                 outputs: Vec::new(),
                 skipped: Vec::new(),
                 damage: None,
+                archive_damage: None,
                 bytes_written: 23,
                 crc32_verified: false,
                 incomplete: Some(IncompleteExtractionEntry {
@@ -3550,6 +3563,7 @@ mod tests {
             outputs: Vec::new(),
             skipped: Vec::new(),
             damage: None,
+            archive_damage: None,
             bytes_written: 11,
             crc32_verified: false,
             incomplete: Some(IncompleteExtractionEntry {
@@ -3597,6 +3611,7 @@ mod tests {
             outputs: Vec::new(),
             skipped: Vec::new(),
             damage: None,
+            archive_damage: None,
             bytes_written: 4,
             crc32_verified: true,
             incomplete: None,

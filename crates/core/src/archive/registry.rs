@@ -1076,10 +1076,13 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Ok((None, 0))
     }
 
-    /// The warning of an extraction of every listed entry when the listing
-    /// ended at damage after them: where the archive is damaged and why.
+    /// What an extraction says about [`Self::damage`], because the list can
+    /// lack entries that the archive has: where it is damaged and why.
     fn extraction_damage(&self) -> Option<String> {
-        None
+        self.damage().map(|damage| {
+            let damage = damage.trim_end_matches('.');
+            format!("The archive is damaged: {damage}.")
+        })
     }
 
     /// What the file holds, or held, that the listing does not have, as a

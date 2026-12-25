@@ -271,6 +271,54 @@ fn a_damaged_archive_fails_the_test_and_the_extraction_leaves_nothing() {
     assert!(!kept.join("a.txt").exists(), "{:?}", names(&kept));
 }
 
+/// The listed files can be extracted, and the archive can have more, so the
+/// result is as partial as one without a damaged file.
+#[test]
+#[cfg(unix)]
+fn an_archive_that_ends_too_early_is_not_extracted_as_a_whole_one() {
+    let root = tempfile::tempdir().unwrap();
+    let archive = root.path().join("Photos.tar");
+    let options = arcforge_sdk::CreateOptions::default().with_format(arcforge_sdk::Format::Tar);
+    let job = arcforge_sdk::Job::new();
+    arcforge_sdk::create(&inputs(root.path()), &archive, &options, &job).unwrap();
+    let mut bytes = fs::read(&archive).unwrap();
+    let last = b"second file\n";
+    let at = bytes.windows(last.len()).position(|part| part == last);
+    bytes.truncate(at.unwrap() + 100);
+    fs::write(&archive, bytes).unwrap();
+
+    let target = root.path().join("target");
+    fs::create_dir(&target).unwrap();
+    let failed = run(&Request::Extract(extract(&archive, &target)), &Job::new());
+    assert_eq!(failed.status, Status::Failed, "{failed:?}");
+    assert!(
+        failed
+            .message
+            .starts_with("The archive is damaged at byte ")
+    );
+    assert!(
+        failed.message.ends_with(". Nothing was kept."),
+        "{}",
+        failed.message
+    );
+    assert!(names(&target).is_empty());
+
+    let mut request = extract(&archive, &target);
+    request.keep_partial = true;
+    let partial = run(&Request::Extract(request), &Job::new());
+    assert_eq!(partial.status, Status::Partial, "{partial:?}");
+    assert_eq!((partial.missing_count, partial.missing.len()), (0, 0));
+    assert!(
+        partial
+            .message
+            .ends_with("The rest is in “Photos-extracted”."),
+        "{}",
+        partial.message
+    );
+    let kept = target.join("Photos-extracted/Photos");
+    assert_eq!(names(&kept), ["a.txt", "trip"]);
+}
+
 #[test]
 fn unsupported_choices_fail_before_anything_is_written() {
     let root = tempfile::tempdir().unwrap();

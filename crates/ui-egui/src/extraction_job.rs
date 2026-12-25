@@ -47,6 +47,8 @@ pub(super) fn report_status(report: &ExtractionReport) -> String {
                     "{} could not be read",
                     counted(report.unread(), "file", "files")
                 ));
+            } else if report.archive_damage.is_some() {
+                parts.push("The archive is damaged, so files may be missing".into());
             } else if matches!(
                 report.download_mark,
                 DownloadMarkOutcome::NotStored | DownloadMarkOutcome::LeftOut

@@ -3816,6 +3816,24 @@ struct ExtractionJob<'a> {
 }
 
 impl ExtractionJob<'_> {
+    /// Whether the entries come from the list by a rule, so that they are
+    /// not all when a damaged archive's list lacks some.
+    fn takes_by_rule(&self) -> bool {
+        let folder = |id: &EntryId| {
+            self.document
+                .entry(*id)
+                .is_some_and(|entry| entry.is_directory)
+        };
+        self.filter.is_some()
+            || !self.folders.is_empty()
+            || match self.selection {
+                ExtractionSelection::All => true,
+                ExtractionSelection::Entries(ids) | ExtractionSelection::ExactEntries(ids) => {
+                    ids.iter().any(folder)
+                }
+            }
+    }
+
     /// Extract, or review first at `point`. A review that holds the decoder of
     /// a solid archive is answered through the workspace while this job waits.
     fn run(
@@ -3831,6 +3849,10 @@ impl ExtractionJob<'_> {
             after,
             ..
         } = *self;
+        let options = &ExtractionOptions {
+            selected_by_rule: self.takes_by_rule(),
+            ..options.clone()
+        };
         let selection = exact_selection(document, self.selection, self.folders, &request.cancel)?;
         let (selection, undecided) = filtered_selection(document, selection, self.filter, request)?;
         let actions = after
@@ -3869,7 +3891,7 @@ impl ExtractionJob<'_> {
             checkpoint.record_worker_cancellation();
         }
         result.map(|outcome| match outcome {
-            Reviewed::Preview(preview) => Completed::ExtractionPreview(Box::new(preview)),
+            Reviewed::Preview(preview) => Completed::ExtractionPreview(preview),
             Reviewed::Extracted(mut report) => {
                 if let (Some(after), Some(actions)) = (after, actions)
                     && report.status == ExtractionStatus::Completed
@@ -3883,7 +3905,7 @@ impl ExtractionJob<'_> {
                         super::filter_selection::many(undecided, "entry was", "entries were")
                     ));
                 }
-                Completed::Extraction(report)
+                Completed::Extraction(*report)
             }
         })
     }
@@ -3961,7 +3983,7 @@ fn prepare_transfer(
             )
         });
     let error = match extracted {
-        Ok(report) if report.status == ExtractionStatus::Completed && report.damage.is_none() => {
+        Ok(report) if report.status == ExtractionStatus::Completed && report.unread() == 0 => {
             let written = written_items(document, items, &report.changed_names);
             return match outgoing.publish(&written, &report.changed_names) {
                 Ok(paths) => Ok(Completed::TransferPrepared(paths, report.changed_names)),
@@ -3973,11 +3995,11 @@ fn prepare_transfer(
             };
         }
         Ok(report) if report.status == ExtractionStatus::Cancelled => ArchiveError::Cancelled,
-        // A transfer without a damaged file would look like a whole one.
+        // A transfer that lacks a file would look like a whole one.
         Ok(report) => report
             .error
             .clone()
-            .or_else(|| report.damaged_file())
+            .or_else(|| report.unread_file())
             .unwrap_or_else(|| ArchiveError::Io("the items could not be extracted".into())),
         Err(error) => error,
     };

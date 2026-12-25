@@ -2,7 +2,9 @@
 //! files (#1062). Files are left out, and a password that could be wrong
 //! stops the extraction.
 
-use super::super::members::test_support::{leaves_out, leaves_out_what_a_test_finds};
+use super::super::members::test_support::{
+    Folder, leaves_out, leaves_out_what_a_test_finds, misses_the_rest,
+};
 use super::methods::{PASSWORD, corpus, data_range, id, open_with, read};
 use super::*;
 
@@ -181,4 +183,67 @@ fn the_files_of_a_damaged_setup_program_are_left_out() {
     let file = TempArchive::new(&bytes);
     let report = leaves_out_what_a_test_finds(&file.open());
     assert_eq!((report.unread(), report.files_written), (3, 0));
+}
+
+/// An archive that ends too early, or has a damaged header before its end,
+/// can hold more than its list shows (#1066).
+#[test]
+fn an_extraction_says_that_the_archive_was_not_read_to_its_end() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
+    let read = |name: &str| fs::read(fixtures.join(name)).unwrap();
+    let rar = include_str!("../../../../../tests/fixtures/rar-v50-compat.hex")
+        .split_whitespace()
+        .collect::<String>();
+    let rar = (0..rar.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&rar[at..at + 2], 16).unwrap())
+        .collect();
+    for (name, bytes) in [
+        (
+            "cut.lzh",
+            read("libarchive-lha/test_read_format_lha_lh6.lzh"),
+        ),
+        ("cut.arj", read("arj/method1.arj")),
+        ("cut.arc", read("arc/method5.arc")),
+        ("cut.ace", read("ace/solid.ace")),
+        ("cut.rar", rar),
+    ] {
+        let folder = Folder::new();
+        let open = |bytes: &[u8]| {
+            open_archive(
+                &folder.write(name, bytes),
+                &FilenamePolicy::default(),
+                &ArchiveLimits::default(),
+                &CancellationToken::new(),
+            )
+        };
+        let whole = open(&bytes).unwrap();
+        assert!(extract_all(&whole, &folder).is_whole(), "{name}");
+        // The shortest cut that takes a file away.
+        let (snapshot, good) = (1..bytes.len())
+            .find_map(|cut| {
+                let snapshot = open(&bytes[..bytes.len() - cut]).ok()?;
+                let fewer = snapshot.entries.len() < whole.entries.len();
+                let good = snapshot
+                    .entries
+                    .iter()
+                    .find(|entry| entry.kind == EntryKind::File)?
+                    .id;
+                fewer.then_some((snapshot, good))
+            })
+            .unwrap_or_else(|| panic!("{name}"));
+        misses_the_rest(&snapshot, good);
+    }
+}
+
+fn extract_all(snapshot: &ArchiveSnapshot, folder: &Folder) -> ExtractionReport {
+    extract_archive(
+        snapshot,
+        &ExtractionSelection::All,
+        &folder.path().join("whole"),
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap()
 }
