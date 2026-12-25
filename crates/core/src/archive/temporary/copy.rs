@@ -20,8 +20,8 @@ use crate::archive::provider::{CarriedMark, copy_download_mark};
 use crate::archive::source_files::SourceFiles;
 use crate::archive::{
     AppleDoubleChoice, ArchiveCapability, ArchiveError, ArchiveSnapshot, CancellationToken,
-    DownloadMark, DownloadMarkOutcome, EntryId, EntryKind, ExtractionLimits, ExtractionOptions,
-    ExtractionSelection, ExtractionStatus, extract_archive_with,
+    DecoderMemory, DownloadMark, DownloadMarkOutcome, EntryId, EntryKind, ExtractionLimits,
+    ExtractionOptions, ExtractionSelection, ExtractionStatus, extract_archive_with,
 };
 
 mod editor;
@@ -53,6 +53,9 @@ pub struct CopyOptions {
     /// A deadline shared by the entries of a speculative copy. Explicit
     /// user requests retain their usual extraction limits.
     pub prepare_until: Option<Instant>,
+    /// What the archive's decoders may take, such as the memory that the
+    /// user agreed to for the open archive; the usual limit when `None`.
+    pub decoder_memory: Option<DecoderMemory>,
 }
 
 impl CopyOptions {
@@ -64,7 +67,11 @@ impl CopyOptions {
         entry: EntryId,
     ) -> Result<ExtractionLimits, ArchiveError> {
         let Some(deadline) = self.prepare_until else {
-            return Ok(ExtractionLimits::default());
+            let mut limits = ExtractionLimits::default();
+            if let Some(memory) = self.decoder_memory {
+                limits.stream.decoder_memory = memory;
+            }
+            return Ok(limits);
         };
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
@@ -91,6 +98,9 @@ impl CopyOptions {
                 max_total_bytes: size,
                 max_read_bytes,
                 operation_timeout: remaining,
+                decoder_memory: self
+                    .decoder_memory
+                    .unwrap_or(crate::archive::StreamLimits::default().decoder_memory),
                 ..crate::archive::StreamLimits::default()
             },
             ..ExtractionLimits::default()
@@ -261,6 +271,8 @@ struct Details {
     can_replace: bool,
     record: CopyRecord,
     download_mark: Option<DownloadMark>,
+    /// The archive has a mark that this volume did not keep.
+    lost_download_mark: bool,
 }
 
 impl fmt::Debug for TemporaryCopy {
@@ -431,6 +443,8 @@ impl Session {
                                             .is_ok(),
                                         record,
                                         download_mark,
+                                        lost_download_mark: report.download_mark
+                                            == DownloadMarkOutcome::NotStored,
                                     }),
                                     directory,
                                     open: true,
@@ -795,6 +809,19 @@ impl TemporaryCopy {
     /// The download mark the copy carries, from its archive.
     pub(in crate::archive) fn download_mark(&self) -> Option<&DownloadMark> {
         self.details.download_mark.as_ref()
+    }
+
+    /// Whether the archive has a download mark that the copy does not
+    /// carry, because its volume keeps none.
+    pub(in crate::archive) fn lost_download_mark(&self) -> bool {
+        self.details.lost_download_mark
+    }
+
+    /// Be the copy on a volume that keeps no marks.
+    #[cfg(all(test, any(target_os = "macos", windows)))]
+    pub(super) fn lose_download_mark(&mut self) {
+        self.details.download_mark = None;
+        self.details.lost_download_mark = true;
     }
 
     /// Write the copy's bytes to `output` and check that they are the ones

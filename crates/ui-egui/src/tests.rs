@@ -128,7 +128,6 @@ fn filename_capture_sequence_reaches_preview_cancel_reset_remember_and_keyboard_
 fn filtered_workspace_capture_restores_the_outline_before_compacting() {
     use crate::native_capture::{ReadyScene, Scene};
 
-    let _memory = hold_capture_memory();
     let fixture = Fixture::new(b"unused.txt");
     let bytes = stored_zip_entries(&[
         (b"Documents/", b""),
@@ -6282,7 +6281,7 @@ fn agreed_memory_belongs_to_one_document() {
 }
 
 /// The capture-only memory source is one for the process: a test that sets
-/// it, or ends a capture and so resets it, holds this while it runs.
+/// it, or runs the capture scenes that do, holds this while it runs.
 #[cfg(feature = "native-capture")]
 pub(super) fn hold_capture_memory() -> impl Drop {
     struct Restore {
@@ -7450,8 +7449,9 @@ fn a_temporary_open_copy_of_a_downloaded_archive_keeps_the_download_mark() {
     }
     let document = fixture.document();
     let session = ArchiveWorkspace::default().temporary.session().unwrap();
-    let copy = open_file::prepare(
+    let copy = open_file::prepare_in(
         &session,
+        session.reserve(),
         &document.snapshot,
         0,
         Default::default(),
@@ -7475,8 +7475,9 @@ fn temporary_open_copies_one_exact_file_and_keeps_its_bytes_for_the_session() {
     let document = fixture.document();
     let mut workspace = ArchiveWorkspace::default();
     let session = workspace.temporary.session().unwrap();
-    let copy = open_file::prepare(
+    let copy = open_file::prepare_in(
         &session,
+        session.reserve(),
         &document.snapshot,
         1,
         Default::default(),
@@ -7528,8 +7529,9 @@ fn temporary_open_rejects_unsafe_names_cancelled_work_and_corrupt_payloads() {
     let cancel = CancellationToken::new();
     let session = ArchiveWorkspace::default().temporary.session().unwrap();
     let prepare = |id| {
-        open_file::prepare(
+        open_file::prepare_in(
             &session,
+            session.reserve(),
             &document.snapshot,
             id,
             Default::default(),

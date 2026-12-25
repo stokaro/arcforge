@@ -193,7 +193,7 @@ fn open_first_file(workspace: &mut ArchiveWorkspace, context: &egui::Context) ->
     workspace.submit_open_file(
         document,
         0,
-        open_file::Handoff::Application(opener.clone(), editor()),
+        Arc::new(open_file::Handoff::Application(opener.clone(), editor())),
         "Opening…",
         context,
     );
@@ -1414,7 +1414,7 @@ fn a_change_after_save_follows_the_entry_to_its_new_name_and_id() {
     workspace.submit_open_file(
         document,
         1,
-        open_file::Handoff::Application(opener.clone(), editor()),
+        Arc::new(open_file::Handoff::Application(opener.clone(), editor())),
         "Opening…",
         &context,
     );
@@ -2192,8 +2192,6 @@ fn capture_scenes_83_and_84_clean_up_when_the_last_alert_is_discarded() {
 
 #[cfg(feature = "native-capture")]
 fn capture_scenes_83_and_84(recovery_answer: NativeAlertAnswer) {
-    // Finishing the capture resets the memory source.
-    let _memory = super::hold_capture_memory();
     use crate::filesystem::FilesystemBrowser;
     use crate::native_capture::{ReadyScene, Scene};
 
@@ -2218,7 +2216,7 @@ fn capture_scenes_83_and_84(recovery_answer: NativeAlertAnswer) {
         workspace.submit_open_file(
             document.clone(),
             0,
-            open_file::Handoff::Application(opener.clone(), editor()),
+            Arc::new(open_file::Handoff::Application(opener.clone(), editor())),
             "Opening…",
             &context,
         );

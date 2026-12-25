@@ -414,7 +414,8 @@ Member paths and replacements follow the shared rules as well
 one of ArcForge's extraction stages is refused before anything is written,
 and on macOS and Linux a replacement in a folder that other accounts can
 change is staged in a protected folder on the same mount, or blocked with
-`stage_unavailable` when there is none.
+`stage_unavailable` when there is none. On a volume that keeps no owners, such
+as exFAT, it waits in a hidden file beside the old one.
 
 ## Creating
 

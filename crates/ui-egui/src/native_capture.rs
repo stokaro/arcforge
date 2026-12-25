@@ -2095,7 +2095,7 @@ impl ArchiveWorkspace {
     /// The capture can close its viewport once the workspace has released
     /// its temporary copies.
     pub fn finish_native_capture(&mut self) -> Result<bool, String> {
-        arcforge_core::archive::memory::capture_memory::set(None);
+        self.reset_capture_memory();
         self.release_status_hold(None);
         self.cancel_preparation_hold();
         self.release_nested_hold();
@@ -2391,12 +2391,12 @@ impl ArchiveWorkspace {
                 return self.prepare_change_alert_capture(context, saved_copy);
             }
             Scene::SplitZipInfo => {
-                if self.leave_change_alert_capture(context, saved_copy)? {
-                    return Ok(None);
-                }
                 return self.prepare_split_zip_capture(context, saved_copy);
             }
             Scene::MessageExportReport => {
+                if self.leave_change_alert_capture(context, saved_copy)? {
+                    return Ok(None);
+                }
                 return self.prepare_message_export_capture(context, saved_copy);
             }
             Scene::AppleDoubleReview | Scene::AppleDoubleReport => {

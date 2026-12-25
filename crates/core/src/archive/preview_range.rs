@@ -2,7 +2,9 @@
 
 use std::fmt;
 use std::io::{self, Read, Seek, SeekFrom};
+use std::sync::Arc;
 
+use super::source::{ReadSource, SourceIdentity};
 use super::{ArchiveError, ArchiveLimits, CancellationToken, EntryId, Origin, check_origin};
 
 /// The number of original entry bytes in a page.
@@ -204,6 +206,54 @@ impl EntryPreviewRange {
     pub(super) fn with_origin(mut self, origin: Option<Origin>) -> Self {
         self.origin = origin;
         self
+    }
+
+    /// The range as a source that detection reads. Each read checks the
+    /// archive, with `limits` and `cancel`.
+    pub(super) fn into_source(
+        self,
+        identity: SourceIdentity,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+    ) -> Arc<dyn ReadSource> {
+        Arc::new(RangeSource {
+            range: self,
+            identity,
+            limits: limits.clone(),
+            cancel: cancel.clone(),
+        })
+    }
+}
+
+#[derive(Debug)]
+struct RangeSource {
+    range: EntryPreviewRange,
+    identity: SourceIdentity,
+    limits: ArchiveLimits,
+    cancel: CancellationToken,
+}
+
+impl ReadSource for RangeSource {
+    fn len(&self) -> u64 {
+        self.range.size()
+    }
+
+    fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<usize, ArchiveError> {
+        let count = self
+            .len()
+            .saturating_sub(offset)
+            .min(buffer.len().min(RANGE_READ_BYTES) as u64) as usize;
+        self.range
+            .read_into(offset, &mut buffer[..count], &self.limits, &self.cancel)?;
+        Ok(count)
+    }
+
+    fn identity(&self) -> &SourceIdentity {
+        &self.identity
+    }
+
+    fn check_unchanged(&self) -> Result<(), ArchiveError> {
+        self.range.read_into(0, &mut [], &self.limits, &self.cancel)
     }
 }
 

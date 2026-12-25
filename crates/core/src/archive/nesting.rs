@@ -682,6 +682,14 @@ pub fn plain_archive_name(name: &str) -> bool {
             })
 }
 
+/// Whether `entry` is a disk, a partition, a volume, a snapshot or a track
+/// that an image or a partition table describes, rather than a file that
+/// somebody put into the archive (#1057). It opens where it is, so it needs
+/// no copy.
+pub fn is_disk_part(snapshot: &ArchiveSnapshot, entry: EntryId) -> bool {
+    snapshot.session.is_disk_part(entry)
+}
+
 /// What the bytes of a file are, for the choice between the program its name
 /// belongs to and a window of ArcForge (#1057).
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]

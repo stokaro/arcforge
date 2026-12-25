@@ -41,6 +41,8 @@ use super::placement::{
     keep_both_candidate, keep_both_name, probe,
 };
 use super::provider::EXTRACTED_MARK_NOT_KEPT;
+#[cfg(not(windows))]
+use super::provider::move_new;
 use super::source_files::SourceFiles;
 use super::{
     AppleDoubleAction, AppleDoubleChoice, AppleDoubleContent, AppleDoubleItem, AppleDoubleOf,
@@ -803,8 +805,18 @@ fn export_entry_to(
     let mut stream = begin_stream(snapshot, &stream_limits, cancel)?;
     let mark = stream.download_mark()?;
     let homes = StageHomes::new(&target.parent_path);
-    let (stage, mut file) =
-        ReplacementStage::new(&target.parent, &target.parent_path, &homes, true)?;
+    let (stage, mut file) = ReplacementStage::new(
+        &target.parent,
+        &target.parent_path,
+        &homes,
+        true,
+    )
+    .map_err(|error| match error {
+        StageError::Unavailable(reason) => ArchiveError::Unsupported(format!(
+            "{reason}. Save the file to a folder that only you can change, and move it from there"
+        )),
+        StageError::Io(error) => error.into(),
+    })?;
     let mut moved = false;
     let result = (|| {
         let (directory, leaf) = stage.location(&target.parent);
@@ -873,7 +885,7 @@ fn export_entry_to(
             };
             #[cfg(not(windows))]
             let renamed = directory.rename(leaf, &target.parent, &target.leaf);
-            renamed
+            renamed.map_err(ArchiveError::from)
         } else {
             publish_export(target, directory, leaf, &file)
         };
@@ -892,13 +904,8 @@ fn export_entry_to(
                 );
                 return Err(ArchiveError::DestinationChanged);
             }
-            match publication {
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                    return Err(target.exists_error());
-                }
-                Err(error) => return Err(error.into()),
-                Ok(()) => return Err(ArchiveError::DestinationChanged),
-            }
+            publication?;
+            return Err(ArchiveError::DestinationChanged);
         }
         target.verify_parent()?;
         if let Err(error) = target.sync_parent() {
@@ -1014,43 +1021,28 @@ pub fn export_unmarked_virtual_file(
     ))
 }
 
+/// Give the staged `file`, `leaf` in `directory`, the name of `target`,
+/// which nothing may have.
 fn publish_export(
     target: &DestinationParent,
     _directory: &Dir,
     _leaf: &str,
-    _file: &File,
-) -> io::Result<()> {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    {
-        rustix::fs::renameat_with(
-            _directory,
-            _leaf,
-            &target.parent,
-            &target.leaf,
-            rustix::fs::RenameFlags::NOREPLACE,
-        )
-        .map_err(io::Error::from)
-    }
+    file: &File,
+) -> Result<(), ArchiveError> {
+    // Windows does not open the file again while it is staged.
     #[cfg(windows)]
     {
-        arcforge_platform_fs::publish_open_file(_file, &target.parent, &target.leaf)
+        arcforge_platform_fs::publish_open_file(file, &target.parent, &target.leaf).map_err(
+            |error| match error.kind() {
+                io::ErrorKind::AlreadyExists => target.exists_error(),
+                _ => error.into(),
+            },
+        )
     }
-    #[cfg(target_os = "freebsd")]
+    #[cfg(not(windows))]
     {
-        arcforge_platform_fs::rename_exclusive(_directory, _leaf, &target.parent, &target.leaf)
-    }
-    #[cfg(not(any(
-        windows,
-        target_os = "linux",
-        target_os = "macos",
-        target_os = "freebsd"
-    )))]
-    {
-        let _ = target;
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "exclusive entry publication is unavailable",
-        ))
+        let held = file.try_clone()?.into_std();
+        move_new(_directory, Path::new(_leaf), &held, target)
     }
 }
 
@@ -3677,7 +3669,7 @@ fn check_new_directory_staging(
     if !pinned.is_empty() {
         let path = homes.absolute("");
         if let Err(message) = homes.probe_below(parent, &path)? {
-            homes.note_unavailable(&path, &message);
+            homes.note_unavailable(parent, &path, &message);
             return Ok(pinned);
         }
     }
@@ -3774,7 +3766,7 @@ fn preflight(
                     let directory = preview_parent(root, _volume_at, &mut opened)?;
                     let at = homes.absolute(_volume_at);
                     if let Err(message) = homes.probe_below(directory, &at)? {
-                        homes.note_unavailable(&homes.absolute(parent), &message);
+                        homes.note_unavailable(directory, &homes.absolute(parent), &message);
                         walk.unstaged.extend(node.entry);
                     }
                 }
@@ -3811,7 +3803,9 @@ fn preflight(
                             }
                             Decision::Replace => {
                                 #[cfg(unix)]
-                                let action = if probe_stage(homes, directory, parent)? {
+                                let action = if !private_stage_volume(directory)?
+                                    || probe_stage(homes, directory, parent)?
+                                {
                                     OutputAction::Replace
                                 } else {
                                     walk.blocked += 1;
@@ -3873,7 +3867,7 @@ fn probe_stage(homes: &StageHomes, directory: &Dir, path: &str) -> io::Result<bo
     let folder = homes.absolute(path);
     let result = homes.probe(directory, &folder)?;
     if let Err(message) = &result {
-        homes.note_unavailable(&folder, message);
+        homes.note_unavailable(directory, &folder, message);
     }
     Ok(result.is_ok())
 }
@@ -6158,7 +6152,7 @@ fn create_pinned_directory(
             // Without a stage the folder is made in place. Its contents are
             // extracted, but its time and permissions are not restored,
             // because another account could swap it before they are set.
-            homes.note_unavailable(&folder, &message);
+            homes.note_unavailable(parent, &folder, &message);
             parent.create_dir_with(name, &private_directory_builder())?;
             return Ok(CreatedDirectory::Direct);
         }
@@ -6654,6 +6648,10 @@ fn inherit_linux_default_acl(parent: &Dir, stage: &File) -> io::Result<()> {
 
 #[cfg(unix)]
 fn private_stage_volume(_directory: &Dir) -> io::Result<bool> {
+    #[cfg(test)]
+    if stage::TEST_WITHOUT_OWNERS.with(std::cell::Cell::get) {
+        return Ok(false);
+    }
     #[cfg(target_os = "macos")]
     {
         let volume = rustix::fs::fstatfs(_directory)?;
@@ -6788,20 +6786,24 @@ fn set_stage_mode(
     Ok(fchmod(directory, mode)?)
 }
 
-struct ReplacementStage {
+/// Where a new file waits until it is complete and takes its name.
+enum ReplacementStage {
+    /// In a private folder, whose contents no other account can change.
     #[cfg(unix)]
-    scratch: PrivateStage,
-    #[cfg(target_os = "macos")]
-    payload: &'static str,
-    #[cfg(not(unix))]
-    leaf: String,
-    #[cfg(not(unix))]
-    path: PathBuf,
+    Private {
+        scratch: PrivateStage,
+        payload: &'static str,
+    },
+    /// Under a hidden name beside its own. On Windows the open file keeps
+    /// others from changing or renaming it. A Unix volume that keeps no
+    /// owners and permissions has no private folder: whoever may change the
+    /// file there may as well change the one it becomes.
+    Beside { leaf: String, path: PathBuf },
 }
 
 impl ReplacementStage {
     /// Stage a file that replaces one in `destination`, the folder at
-    /// absolute `destination_path`.
+    /// absolute `destination_path`, or takes a new name there.
     fn new(
         destination: &Dir,
         destination_path: &Path,
@@ -6810,9 +6812,14 @@ impl ReplacementStage {
     ) -> Result<(Self, File), StageError> {
         #[cfg(unix)]
         {
-            let scratch =
-                PrivateStage::new(destination, destination_path, ".arcforge-extract-", _homes)?;
-            Self::open_payload(scratch, destination, stage::PAYLOAD)
+            if private_stage_volume(destination)? {
+                let scratch =
+                    PrivateStage::new(destination, destination_path, ".arcforge-extract-", _homes)?;
+                return Self::open_payload(scratch, destination, stage::PAYLOAD);
+            }
+            let (leaf, file) = create_hidden_file(destination)?;
+            let path = destination_path.join(&leaf);
+            Ok((Self::Beside { leaf, path }, file))
         }
         #[cfg(not(unix))]
         {
@@ -6837,7 +6844,7 @@ impl ReplacementStage {
                 match destination.open_with(&leaf, &options) {
                     Ok(file) => {
                         let path = destination_path.join(&leaf);
-                        return Ok((Self { leaf, path }, file));
+                        return Ok((Self::Beside { leaf, path }, file));
                     }
                     Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
                     Err(error) => return Err(error.into()),
@@ -6854,14 +6861,7 @@ impl ReplacementStage {
         payload: &'static str,
     ) -> Result<(Self, File), StageError> {
         match create_file_with_read(&scratch.directory, payload, true) {
-            Ok(file) => Ok((
-                Self {
-                    scratch,
-                    #[cfg(target_os = "macos")]
-                    payload,
-                },
-                file,
-            )),
+            Ok(file) => Ok((Self::Private { scratch, payload }, file)),
             Err(error) => Err(scratch.setup_error(destination, error).into()),
         }
     }
@@ -6881,64 +6881,42 @@ impl ReplacementStage {
         Self::open_payload(scratch, destination, stage::REVIEWED_PAYLOAD)
     }
 
-    #[cfg(unix)]
-    fn payload(&self) -> &'static str {
-        #[cfg(target_os = "macos")]
-        {
-            self.payload
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            stage::PAYLOAD
-        }
-    }
-
     /// The staged copy's path below the extraction root, where `parent` is
     /// the output folder it replaces a file in, or `None` when the stage is
-    /// outside the destination, as on Unix.
-    fn relative_path(&self, _parent: &str) -> Option<String> {
-        #[cfg(unix)]
-        {
-            None
-        }
-        #[cfg(not(unix))]
-        {
-            Some(join(_parent, &self.leaf))
+    /// a private folder, which can be outside the destination.
+    fn relative_path(&self, parent: &str) -> Option<String> {
+        match self {
+            #[cfg(unix)]
+            Self::Private { .. } => None,
+            Self::Beside { leaf, .. } => Some(join(parent, leaf)),
         }
     }
 
     /// The staged copy's absolute path, for messages.
     fn path(&self) -> String {
-        #[cfg(unix)]
-        {
-            join(&self.scratch.path, self.payload())
-        }
-        #[cfg(not(unix))]
-        {
-            self.path.to_string_lossy().into_owned()
+        match self {
+            #[cfg(unix)]
+            Self::Private { scratch, payload } => join(&scratch.path, payload),
+            Self::Beside { path, .. } => path.to_string_lossy().into_owned(),
         }
     }
 
     /// The folder that holds the staged copy by name, and that name.
-    fn location<'a>(&'a self, _destination: &'a Dir) -> (&'a Dir, &'a str) {
-        #[cfg(unix)]
-        {
-            (&self.scratch.directory, self.payload())
-        }
-        #[cfg(not(unix))]
-        {
-            (_destination, &self.leaf)
+    fn location<'a>(&'a self, destination: &'a Dir) -> (&'a Dir, &'a str) {
+        match self {
+            #[cfg(unix)]
+            Self::Private { scratch, payload } => (&scratch.directory, payload),
+            Self::Beside { leaf, .. } => (destination, leaf),
         }
     }
 
+    /// Check the folder that holds the staged copy. The copy itself is
+    /// checked against its open file before each use of its name.
     fn verify(&self, _destination: &Dir) -> io::Result<()> {
-        #[cfg(unix)]
-        {
-            self.scratch.verify(_destination)
-        }
-        #[cfg(not(unix))]
-        {
-            Ok(())
+        match self {
+            #[cfg(unix)]
+            Self::Private { scratch, .. } => scratch.verify(_destination),
+            Self::Beside { .. } => Ok(()),
         }
     }
 }
@@ -6960,7 +6938,9 @@ fn finish_replacement_stage(
         return;
     }
     #[cfg(unix)]
-    stage.scratch.finish_cleanup(destination, warnings);
+    if let ReplacementStage::Private { scratch, .. } = stage {
+        scratch.finish_cleanup(destination, warnings);
+    }
 }
 
 fn random_stage_name(prefix: &str, suffix: &str) -> io::Result<String> {

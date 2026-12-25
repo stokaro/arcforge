@@ -126,7 +126,7 @@ impl StagingZip<'_> {
             }
             Err(_) => {}
         }
-        match self.rename_exclusive(name, leaf, staged) {
+        match rename_exclusive(&self.directory, name, self.cleanup.target, leaf, staged) {
             Ok(()) => {
                 self.forget(name);
                 #[cfg(test)]
@@ -237,73 +237,6 @@ impl StagingZip<'_> {
         linked
     }
 
-    /// Rename the staged file to `leaf` unless a file has that name.
-    fn rename_exclusive(
-        &self,
-        name: &Path,
-        leaf: &Path,
-        staged: FileKey,
-    ) -> Result<(), RenameError> {
-        #[cfg(test)]
-        if test_file_system::lacks() == test_file_system::Lacks::HardLinksAndExclusiveRename {
-            return Err(RenameError::Io(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "test file system without an exclusive rename",
-            )));
-        }
-        let target = self.cleanup.target;
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            rustix::fs::renameat_with(
-                &self.directory,
-                name,
-                &target.parent,
-                leaf,
-                rustix::fs::RenameFlags::NOREPLACE,
-            )
-            .map_err(|error| RenameError::Io(io::Error::from(error)))?;
-            let _ = staged;
-            Ok(())
-        }
-        #[cfg(windows)]
-        {
-            use cap_std::fs::OpenOptionsExt;
-            let mut options = OpenOptions::new();
-            options
-                .access_mode(arcforge_platform_fs::PUBLICATION_ACCESS)
-                .follow(FollowSymlinks::No);
-            let file = self
-                .directory
-                .open_with(name, &options)
-                .map_err(RenameError::Io)?
-                .into_std();
-            if FileKey::of(&file).map_err(RenameError::Archive)? != staged {
-                return Err(RenameError::Archive(ArchiveError::DestinationChanged));
-            }
-            arcforge_platform_fs::publish_open_file(&file, &target.parent, leaf.as_os_str())
-                .map_err(RenameError::Io)
-        }
-        #[cfg(target_os = "freebsd")]
-        {
-            let _ = staged;
-            arcforge_platform_fs::rename_exclusive(&self.directory, name, &target.parent, leaf)
-                .map_err(RenameError::Io)
-        }
-        #[cfg(not(any(
-            target_os = "linux",
-            target_os = "macos",
-            target_os = "freebsd",
-            windows
-        )))]
-        {
-            let _ = (target, name, leaf, staged);
-            Err(RenameError::Io(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "no exclusive rename on this system",
-            )))
-        }
-    }
-
     /// A link or rename that reported an error may still have taken
     /// effect, as when a network file system loses the reply.
     fn unconfirmed(
@@ -345,6 +278,138 @@ impl StagingZip<'_> {
 
     fn exists(&self, leaf: &Path) -> ArchiveError {
         exists(self.cleanup.target, leaf)
+    }
+}
+
+/// Give the complete file `name` in `stage`, open as `source`, the name of
+/// `target` without ever replacing a file there, for a file that needs no
+/// document: a list or a profile. Its staging name stays after a hard link,
+/// for the caller to remove.
+pub(in crate::archive) fn place_new(
+    stage: &Dir,
+    name: &Path,
+    source: &File,
+    target: &DestinationParent,
+) -> Result<(), ArchiveError> {
+    #[cfg(test)]
+    let lacking = test_file_system::lacks() != test_file_system::Lacks::Nothing;
+    #[cfg(not(test))]
+    let lacking = false;
+    let linked = if lacking {
+        Err(io::ErrorKind::Unsupported.into())
+    } else {
+        stage.hard_link(name, &target.parent, &target.leaf)
+    };
+    match linked {
+        Ok(()) => Ok(()),
+        Err(error) if links_unsupported(&error) => move_new(stage, name, source, target),
+        Err(error) => unconfirmed_new(source, target, &error),
+    }
+}
+
+/// Rename the complete file `name` in `stage`, open as `source`, to
+/// `target` without ever replacing a file there: exclusively, or over an
+/// empty placeholder where the file system cannot refuse an existing name.
+pub(in crate::archive) fn move_new(
+    stage: &Dir,
+    name: &Path,
+    source: &File,
+    target: &DestinationParent,
+) -> Result<(), ArchiveError> {
+    let leaf = Path::new(&target.leaf);
+    match rename_exclusive(stage, name, target, leaf, FileKey::of(source)?) {
+        Ok(()) => Ok(()),
+        Err(RenameError::Io(error)) if exclusive_rename_unsupported(&error) => {
+            rename_over_placeholder(stage, name, source, target, leaf).map(|_| ())
+        }
+        Err(RenameError::Io(error)) => unconfirmed_new(source, target, &error),
+        Err(RenameError::Archive(error)) => Err(error),
+    }
+}
+
+/// A link or rename that reported `error` may still have taken effect.
+fn unconfirmed_new(
+    source: &File,
+    target: &DestinationParent,
+    error: &io::Error,
+) -> Result<(), ArchiveError> {
+    let leaf = Path::new(&target.leaf);
+    if names(&target.parent, leaf, source) {
+        Ok(())
+    } else if error.kind() == io::ErrorKind::AlreadyExists {
+        Err(exists(target, leaf))
+    } else {
+        Err(ArchiveError::Io(format!(
+            "could not give the complete file the name “{}”: {error}",
+            leaf.display()
+        )))
+    }
+}
+
+/// Rename `name` in `stage`, the file `staged`, to `leaf` in `target`'s
+/// folder unless something has that name.
+fn rename_exclusive(
+    stage: &Dir,
+    name: &Path,
+    target: &DestinationParent,
+    leaf: &Path,
+    staged: FileKey,
+) -> Result<(), RenameError> {
+    #[cfg(test)]
+    if test_file_system::lacks() == test_file_system::Lacks::HardLinksAndExclusiveRename {
+        return Err(RenameError::Io(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "test file system without an exclusive rename",
+        )));
+    }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        rustix::fs::renameat_with(
+            stage,
+            name,
+            &target.parent,
+            leaf,
+            rustix::fs::RenameFlags::NOREPLACE,
+        )
+        .map_err(|error| RenameError::Io(io::Error::from(error)))?;
+        let _ = staged;
+        Ok(())
+    }
+    #[cfg(windows)]
+    {
+        use cap_std::fs::OpenOptionsExt;
+        let mut options = OpenOptions::new();
+        options
+            .access_mode(arcforge_platform_fs::PUBLICATION_ACCESS)
+            .follow(FollowSymlinks::No);
+        let file = stage
+            .open_with(name, &options)
+            .map_err(RenameError::Io)?
+            .into_std();
+        if FileKey::of(&file).map_err(RenameError::Archive)? != staged {
+            return Err(RenameError::Archive(ArchiveError::DestinationChanged));
+        }
+        arcforge_platform_fs::publish_open_file(&file, &target.parent, leaf.as_os_str())
+            .map_err(RenameError::Io)
+    }
+    #[cfg(target_os = "freebsd")]
+    {
+        let _ = staged;
+        arcforge_platform_fs::rename_exclusive(stage, name, &target.parent, leaf)
+            .map_err(RenameError::Io)
+    }
+    #[cfg(not(any(
+        target_os = "linux",
+        target_os = "macos",
+        target_os = "freebsd",
+        windows
+    )))]
+    {
+        let _ = (stage, target, name, leaf, staged);
+        Err(RenameError::Io(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "no exclusive rename on this system",
+        )))
     }
 }
 
@@ -421,7 +486,7 @@ fn rename_over_placeholder(
 
 /// Whether `leaf` in `folder` names the open file `held`. An open file
 /// keeps its identity, so no other file can have it meanwhile.
-pub(super) fn names(folder: &Dir, leaf: &Path, held: &File) -> bool {
+pub(in crate::archive) fn names(folder: &Dir, leaf: &Path, held: &File) -> bool {
     open_regular_nofollow(folder, leaf)
         .map_err(ArchiveError::from)
         .and_then(|by_name| Ok(FileKey::of(&by_name)? == FileKey::of(held)?))

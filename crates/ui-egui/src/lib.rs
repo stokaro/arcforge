@@ -1355,7 +1355,7 @@ pub struct ArchiveWorkspace {
     /// Favorites list hidden entries. Off by default, as in the platform's
     /// file manager.
     show_hidden_files: bool,
-    opening_file: Option<bool>,
+    opening_file: Option<open_file::OpeningFile>,
     opening_document: Option<(Ticket, PathBuf)>,
     /// Copies handed to other apps, in this window's private session folder.
     temporary: temporary_copies::TemporaryWork,
@@ -2076,7 +2076,7 @@ impl ArchiveWorkspace {
                         .new_archive
                         .as_ref()
                         .is_some_and(|creation| creation.cancel_requested)
-                    && self.opening_file != Some(true)
+                    && !self.opening_file.as_ref().is_some_and(|file| file.stopped)
                     && self.testing.running != Some(true)
                     && !self.recovery.cancel_requested()
                     && !matches!(
@@ -4676,8 +4676,9 @@ impl ArchiveWorkspace {
         if saving {
             self.finish_save_review();
         }
-        let stopped_file = self.opening_file == Some(true);
-        let opening_file = self.opening_file.take().is_some();
+        let mut opened_file = self.opening_file.take();
+        let stopped_file = opened_file.as_ref().is_some_and(|file| file.stopped);
+        let opening_file = opened_file.is_some();
         let opening_nested = self.end_nested_open(reply.ticket);
         let exporting_listing = self.exporting_listing.take().is_some();
         let testing = self.testing.running.take().is_some();
@@ -4738,6 +4739,8 @@ impl ArchiveWorkspace {
                 }
             } else if let Some(resume) = conversion.as_ref().and_then(conversion::Running::resume) {
                 resume
+            } else if let Some(file) = opened_file.as_mut().filter(|file| !file.stopped) {
+                file.again.take()?
             } else {
                 let preview = self
                     .preview_request
@@ -5037,11 +5040,13 @@ impl ArchiveWorkspace {
                 }
             }
             // Stop was chosen while the worker looked at the file.
-            Ok(Completed::LookedAt(..)) if stopped_file => {
+            Ok(Completed::LookedAt { .. }) if stopped_file => {
                 self.status = "File open canceled.".into();
                 self.error = None;
             }
-            Ok(Completed::LookedAt(copy, found)) => self.copy_looked_at(copy, found),
+            Ok(Completed::LookedAt { entry, copy, found }) => {
+                self.file_looked_at(entry, copy, found);
+            }
             Ok(Completed::OpenedFile(copy, application)) => {
                 let label = archive_label(copy.path());
                 self.error = None;
@@ -5163,6 +5168,8 @@ impl ArchiveWorkspace {
                     self.nested_open_failed(entry, &error);
                 }
             }
+            // The memory alert says why, and the open goes on after it.
+            Err(_) if opening_file && runs_again => self.error = None,
             Err(error) if opening_file => {
                 self.source_changed |= error == ArchiveError::SourceChanged;
                 if error == ArchiveError::Cancelled {
@@ -5669,11 +5676,11 @@ impl ArchiveWorkspace {
             self.status = "Cancellation requested; waiting for the export to stop…".into();
             return;
         }
-        if let Some(requested) = &mut self.opening_file {
+        if let Some(file) = &mut self.opening_file {
             if let Some(worker) = &mut self.worker {
                 worker.cancel();
             }
-            *requested = true;
+            file.stopped = true;
             self.status = "Cancellation requested; waiting for the file open result…".into();
             return;
         }
@@ -7081,7 +7088,9 @@ impl ArchiveWorkspace {
                 "Preparing a temporary copy for the default app…".to_owned(),
             ),
             open_file::OpenTarget::DoubleClick if let Some(look) = self.look_first(entry) => {
-                (look, "Preparing a temporary copy…".to_owned())
+                let name = document.entry(entry).map(|entry| &entry.name.display);
+                let name = name.map_or("", |name| name.rsplit('/').next().unwrap_or(name));
+                (look, format!("Opening “{}”…", bounded_display(name)))
             }
             open_file::OpenTarget::PreferredEditor | open_file::OpenTarget::DoubleClick => {
                 let preferred = document
@@ -7129,14 +7138,14 @@ impl ArchiveWorkspace {
                 return;
             }
         };
-        self.submit_open_file(document, entry, handoff, &status, context);
+        self.submit_open_file(document, entry, Arc::new(handoff), &status, context);
     }
 
     fn submit_open_file(
         &mut self,
         document: Arc<PreparedDocument>,
         entry: EntryId,
-        handoff: open_file::Handoff,
+        handoff: Arc<open_file::Handoff>,
         status: &str,
         context: &egui::Context,
     ) {
@@ -7172,7 +7181,7 @@ impl ArchiveWorkspace {
             Task::OpenFile {
                 document,
                 entry,
-                handoff,
+                handoff: handoff.clone(),
                 session,
                 origin,
             },
@@ -7181,7 +7190,14 @@ impl ArchiveWorkspace {
             context,
         );
         if self.current.is_some() {
-            self.opening_file = Some(false);
+            self.opening_file = Some(open_file::OpeningFile {
+                stopped: false,
+                again: Some(password_prompt::Resume::OpenFile {
+                    entry,
+                    handoff,
+                    status: status.to_owned(),
+                }),
+            });
         }
     }
 

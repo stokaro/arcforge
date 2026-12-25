@@ -57,7 +57,7 @@ impl State {
     }
 
     /// Whether an export is running, or its report is to be shown.
-    #[cfg(feature = "native-capture")]
+    #[cfg(any(test, feature = "native-capture"))]
     pub(super) fn asked(&self) -> bool {
         self.running.is_some() || self.alert.is_some()
     }

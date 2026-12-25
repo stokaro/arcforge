@@ -4136,6 +4136,122 @@ fn a_nested_open_reads_the_copy_that_was_already_made() {
     other.remove().unwrap();
 }
 
+/// A file that its archive has in one piece is looked at where it is, and
+/// the answer is the one that its copy gives (#1057). Nothing is written.
+/// A file that has to be decoded has no such answer.
+#[cfg(not(arcforge_variant = "unpacker-free"))]
+#[test]
+fn the_contents_of_a_stored_file_are_found_without_a_copy() {
+    use crate::archive::EntryKind;
+    use crate::archive::nesting::{FileContents, is_disk_part};
+
+    let inner = zip(&[("manifest.json", b"{}")]);
+    let mut deflated = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    deflated.start_file("game.xapk", options).unwrap();
+    deflated.write_all(&inner).unwrap();
+    let deflated = deflated.finish().unwrap().into_inner();
+    let stored = zip(&[
+        ("game.xapk", &inner),
+        ("docs/notes.txt", b"notes"),
+        ("damaged.iso", b"no image"),
+    ]);
+    let archives: [(&str, Vec<u8>, usize, bool); 7] = [
+        ("stored.zip", stored, 3, false),
+        ("deflated.zip", deflated, 0, false),
+        ("plain.tar", tar_of("game.xapk", &inner), 1, false),
+        (
+            "disk.img",
+            include_bytes!("../../../../../tests/fixtures/disk/gpt-512.img").to_vec(),
+            2,
+            true,
+        ),
+        (
+            "disk.qcow2",
+            filesystems::image(include_bytes!(
+                "../../../../../tests/fixtures/disk/qcow2-v2.img.gz"
+            )),
+            1,
+            true,
+        ),
+        (
+            "disc.iso",
+            filesystems::image(include_bytes!(
+                "../../../../../tests/fixtures/disk/optical-plain.iso.gz"
+            )),
+            1,
+            false,
+        ),
+        (
+            "volume.img",
+            filesystems::image(include_bytes!(
+                "../../../../../tests/fixtures/disk/fat16.img.gz"
+            )),
+            1,
+            false,
+        ),
+    ];
+    let folder = Folder::new();
+    let limits = ArchiveLimits::user_started();
+    let no_copy = TraversalBudget::new(
+        TraversalLimits {
+            max_temp_bytes: 0,
+            ..TraversalLimits::default()
+        },
+        &CancellationToken::new(),
+    );
+    for (name, bytes, expected, disk) in archives {
+        let parent = open(&folder.write(name, &bytes), &budget(), None).unwrap();
+        let mut found = 0;
+        for record in &parent.entries {
+            assert_eq!(is_disk_part(&parent, record.id), disk, "{name}");
+            if record.is_directory || record.kind != EntryKind::File {
+                continue;
+            }
+            let entry_name = &record.name.display;
+            let detection = builtin_registry()
+                .detect_entry(&parent, record.id, &no_copy, &limits)
+                .unwrap_or_else(|error| panic!("{name}: {entry_name}: {error}"));
+            let Some(detection) = detection else {
+                continue;
+            };
+            found += 1;
+            let copy = read_entry(&parent, record.id).unwrap();
+            let copy = folder.write(entry_name.rsplit('/').next().unwrap(), &copy);
+            let expected = detect_file(&copy, &budget()).unwrap();
+            assert_eq!(detection.length, expected.length, "{name}: {entry_name}");
+            assert_eq!(
+                FileContents::of(&detection),
+                FileContents::of(&expected),
+                "{name}: {entry_name}"
+            );
+        }
+        // The file systems have more files than the one that is asked for.
+        assert!(
+            found == expected || (expected == 1 && found > 1),
+            "{name}: {found}"
+        );
+    }
+    assert_eq!(no_copy.usage().temp_bytes, 0);
+}
+
+/// A look at a file in an archive that changed on disk says so.
+#[test]
+fn a_look_at_a_file_in_a_changed_archive_is_refused() {
+    let folder = Folder::new();
+    let bytes = zip(&[("game.xapk", &zip(&[("manifest.json", b"{}")]))]);
+    let path = folder.write("outer.zip", &bytes);
+    let parent = open(&path, &budget(), None).unwrap();
+    replace(&path, &bytes);
+    let result =
+        builtin_registry().detect_entry(&parent, 0, &budget(), &ArchiveLimits::user_started());
+    assert!(
+        matches!(result, Err(ArchiveError::SourceChanged)),
+        "{result:?}"
+    );
+}
+
 /// One raw block of `data` in a Zstandard frame with a 512 MiB window and
 /// no content size: its decoder needs the whole window.
 fn zstd_with_large_window(data: &[u8]) -> Vec<u8> {

@@ -400,6 +400,53 @@ fn a_file_put_in_place_of_the_placeholder_is_kept() {
     assert!(!file.directory.join("gone.bin").exists());
 }
 
+/// A list of the entries is one more new file (#1058).
+#[test]
+fn a_listing_is_published_where_the_file_system_has_no_hard_links() {
+    use super::super::listing::{
+        ListingFormat, ListingLimits, ListingRequest, export_listing_inner,
+    };
+
+    let bytes = zip_fixture(&[EntryFixture::stored(b"file.txt", b"payload")], b"").bytes;
+    for lacks in MODES {
+        let _lacking = test_file_system::lack(lacks);
+        let file = TempArchive::new(&bytes);
+        let snapshot = file.open();
+        let output = file.directory.join("list.csv");
+        let export = |before_publish: &dyn Fn()| {
+            export_listing_inner(
+                &snapshot,
+                &ListingRequest::all(&snapshot),
+                ListingFormat::Csv,
+                &output,
+                &ListingLimits::default(),
+                &CancellationToken::new(),
+                &WorkProgressSink::default(),
+                before_publish,
+            )
+        };
+        let taken = export(&|| fs::write(&output, b"someone else's file").unwrap());
+        assert!(
+            matches!(taken, Err(ArchiveError::DestinationExists(_))),
+            "{lacks:?}: {taken:?}"
+        );
+        assert_eq!(
+            fs::read(&output).unwrap(),
+            b"someone else's file",
+            "{lacks:?}"
+        );
+        fs::remove_file(&output).unwrap();
+        export(&|| {}).unwrap_or_else(|error| panic!("{lacks:?}: {error}"));
+        assert!(!fs::read(&output).unwrap().is_empty(), "{lacks:?}");
+        let source = file.path.file_name().unwrap().to_string_lossy();
+        holds_only(
+            &file.directory,
+            &[&source, "list.csv"],
+            &format!("{lacks:?}"),
+        );
+    }
+}
+
 /// Run the operations on a real FAT or exFAT volume: set
 /// `ARCFORGE_FAT_TEST_DIR` to an empty folder on one and run the ignored
 /// tests. macOS: `hdiutil create -size 200m -fs MS-DOS -volname T t.dmg`

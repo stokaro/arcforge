@@ -627,6 +627,29 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Ok(None)
     }
 
+    /// Whether the entry is a disk, a partition, a volume, a snapshot or a
+    /// track that the image or its partition table describes, rather than a
+    /// file that somebody put into the archive (#1057).
+    fn is_disk_part(&self, _entry: EntryId) -> bool {
+        false
+    }
+
+    /// The bytes of a file entry where they are, when the archive has them
+    /// in one piece and as they are. For a look at the contents before a
+    /// copy is made: no checksum is compared, so an archive in the entry is
+    /// opened by [`Self::entry_window`] or from a copy.
+    fn stored_source(
+        self: Arc<Self>,
+        entry: EntryId,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        identity: super::source::SourceIdentity,
+    ) -> Result<Option<Arc<dyn super::source::ReadSource>>, ArchiveError> {
+        let range = self.open_positioned(entry, policy, limits, cancel)?;
+        Ok(range.map(|range| range.into_source(identity, limits, cancel)))
+    }
+
     /// The length of every file this session reads, when the archive is
     /// more than the file it was opened from, as a volume set is (#84).
     fn source_length(&self) -> Option<u64> {
@@ -1479,6 +1502,19 @@ impl ProviderRegistry {
             .unwrap_or_default();
         let source: Arc<dyn super::source::ReadSource> = Arc::new(host);
         super::source::detect(self, &source, &name, budget, limits)
+    }
+
+    /// Every valid interpretation of the file `entry` of `parent`, read
+    /// where it is in the archive; see [`super::source::detect_entry`].
+    /// `None` when the entry has to be decoded first.
+    pub fn detect_entry(
+        &self,
+        parent: &ArchiveSnapshot,
+        entry: EntryId,
+        budget: &super::source::TraversalBudget,
+        limits: &ArchiveLimits,
+    ) -> Result<Option<super::source::Detection>, ArchiveError> {
+        super::source::detect_entry(self, parent, entry, budget, limits)
     }
 
     /// Open the file at `path` as `request` says: the interpretation it

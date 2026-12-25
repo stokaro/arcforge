@@ -716,17 +716,6 @@ $ProgIds = @($Owned | Where-Object { $_[1] -match '^Software\\Classes\\(ArcForge
     ForEach-Object { $Matches[1] } | Sort-Object -Unique)
 $Previewed = @($Owned | Where-Object { $_[1] -match '^Software\\Classes\\SystemFileAssociations\\(\.[^\\]+)\\shellex\\' } |
     ForEach-Object { $Matches[1] } | Sort-Object -Unique)
-# The preview pane runs no other program, so the package previews only the
-# formats a bundled provider reads (#76). The bundle's CLI says which ones
-# an optional helper program reads.
-$formatList = & (Join-Path $Bundle 'afc.exe') formats --json | ConvertFrom-Json
-if ($LASTEXITCODE -ne 0) { throw "afc formats --json returned $LASTEXITCODE." }
-$bundledProviders = @($formatList.data.providers | Where-Object { $_.distribution -eq 'bundled' } | ForEach-Object { $_.id })
-# A format no provider reads yet has no provider field.
-$HelperExtensions = @($formatList.data.formats |
-    Where-Object { $_.PSObject.Properties['provider'] -and $_.provider -and $bundledProviders -notcontains $_.provider } |
-    ForEach-Object { if ($_.PSObject.Properties['extensions']) { $_.extensions } } | ForEach-Object { ".$_" })
-$PreviewExpected = @($Extensions | Where-Object { $HelperExtensions -notcontains $_ })
 # The rows of the ExplorerPreview feature, and the rest.
 $PreviewRows = @($Owned | Where-Object { $_[4] -like 'ExplorerPreview*' })
 # The preview components of the extensions another program previewed
@@ -1458,9 +1447,7 @@ Invoke-Check 'package-contents' {
     $intrusive = @($applications | Where-Object { $_[1] -like '*\shell*' -or ($_[2] -in @('-', '*') -and [string]::IsNullOrEmpty($_[3])) })
     Assert ($applications.Count -gt 0 -and $intrusive.Count -eq 0) "Applications\arcforge.exe rows: $(($applications | ForEach-Object { "$($_[1])\$($_[2])" }) -join ', ')"
     Assert ($Extensions.Count -gt 0 -and $ProgIds.Count -gt 0) 'The package registers no archive type.'
-    Assert (($Previewed -join ' ') -eq ($PreviewExpected -join ' ')) "The package previews $($Previewed -join ' '), not $($PreviewExpected -join ' ')."
-    $helperOpened = @($Extensions | Where-Object { $HelperExtensions -contains $_ })
-    $Report.msi.helper_extensions_not_previewed = $helperOpened
+    Assert (($Previewed -join ' ') -eq ($Extensions -join ' ')) "The package previews $($Previewed -join ' '), not $($Extensions -join ' ')."
     $template = $Report.msi.template
     $expected = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'Arm64;1033' } else { 'x64;1033' }
     Assert ($template -eq $expected) "The package targets $template on a $($env:PROCESSOR_ARCHITECTURE) machine."
