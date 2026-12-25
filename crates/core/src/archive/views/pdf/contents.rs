@@ -3,15 +3,16 @@
 //! document names them; the name trees and the pages only add names and an
 //! order. Nothing is run, and no address is opened.
 
+use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use sha2::{Digest, Sha256};
 
 use super::super::mail::{self, Names};
-use super::document::{Content, Document, Ending, ImageCodec, Object, Use, tolerate};
+use super::document::{Content, Document, Ending, Found, ImageCodec, Object, Use, tolerate};
 use super::filters::Packed;
-use super::syntax::{Dict, Value, text};
+use super::syntax::{Dict, NO_DICT, NULL, Value, text};
 use crate::archive::members::hex;
 use crate::archive::{
     ArchiveError, ArchiveLimits, FormatDetail, ModifiedTime, OpenPhase, OpenProgress,
@@ -24,8 +25,15 @@ const MOST_ADDRESSES: usize = 200;
 const MOST_NAMES: usize = 20;
 /// The longest text that Info shows.
 const MOST_TEXT: usize = 2048;
+/// The most that is kept of a name. No file system takes a name as long.
+const MOST_NAME: usize = 4096;
 /// What a thing that was found takes in memory besides its texts.
 const FOUND: u64 = 512;
+/// What an entry takes besides its texts, and what one line of Info takes.
+const ENTRY: u64 = 512;
+const DETAIL: u64 = 96;
+/// The numbers of an attachment for each system.
+const SYSTEMS: [&str; 5] = ["UF", "F", "Unix", "Mac", "DOS"];
 
 /// Why an entry cannot be read.
 #[derive(Debug)]
@@ -71,13 +79,21 @@ pub(super) struct Item {
 pub(super) struct Contents {
     pub items: Vec<Item>,
     pub facts: Vec<FormatDetail>,
-    pub warnings: Vec<String>,
+    /// What of the document could not be read, so that files can be missing.
+    pub damage: Option<String>,
+    /// The same as a sentence.
+    pub warning: Option<String>,
+    /// What else is wrong with the document, as sentences. No file is missing
+    /// for it.
+    pub notes: Vec<String>,
 }
 
 #[derive(Default)]
 struct Attachment {
     /// The number of its stream, or none when the document names none.
     stream: Option<u32>,
+    /// An update took its data out of the document.
+    removed: bool,
     names: Vec<Vec<u8>>,
     more_names: u64,
     places: BTreeSet<&'static str>,
@@ -165,8 +181,116 @@ struct Finder {
     models: Vec<u32>,
     links: Addresses,
     outside: Addresses,
-    unread_objects: u64,
+    /// Records without data that are values in the list of attachments. The
+    /// pass over all objects comes to them again.
+    direct: HashMap<Vec<Vec<u8>>, u64>,
+    /// Scripts and lists of associated files that several objects name.
+    script_objects: HashMap<u32, Option<usize>>,
+    associated_lists: HashSet<u32>,
+    faults: Faults,
 }
+
+/// The parts of the document that could not be read. The first ones are
+/// named.
+#[derive(Default)]
+struct Faults {
+    named: Vec<String>,
+    more: u64,
+    /// The object streams among them.
+    containers: HashSet<u32>,
+}
+
+impl Faults {
+    const NAMED: usize = 3;
+
+    fn add(&mut self, fault: impl FnOnce() -> String) {
+        if self.named.len() < Self::NAMED {
+            self.named.push(fault());
+        } else {
+            self.more += 1;
+        }
+    }
+
+    /// Note an object that could not be loaded.
+    fn object(&mut self, document: &Document, number: u32, reason: &str) {
+        if let Some((container, fault)) = document.broken_container(number) {
+            if self.containers.insert(container) {
+                self.add(|| fault);
+            }
+        } else if !document.is_in_partial(number) {
+            self.add(|| format!("{} cannot be read ({reason})", document.describe(number)));
+        }
+    }
+
+    fn text(self) -> Option<String> {
+        if self.named.is_empty() {
+            return None;
+        }
+        let mut text = self.named.join("; ");
+        if self.more > 0 {
+            text.push_str(&format!("; and {} more", self.more));
+        }
+        Some(text)
+    }
+}
+
+/// The nodes of a tree that are still to be looked at, with what the copies
+/// of them take.
+#[derive(Default)]
+struct Tree {
+    todo: Vec<(Value, u64)>,
+    /// The objects that were looked at: nodes and lists of nodes.
+    seen: HashSet<u32>,
+}
+
+impl Tree {
+    /// Whether a value is a reference to an object that was looked at. A
+    /// document can have a circle, through nodes that are no objects too.
+    fn knows(&mut self, document: &mut Document, value: &Value) -> Result<bool, ArchiveError> {
+        let Some((number, _)) = value.reference() else {
+            return Ok(false);
+        };
+        if !self.seen.insert(number) {
+            return Ok(true);
+        }
+        document.budget.take(SEEN)?;
+        Ok(false)
+    }
+
+    /// Add the nodes in the list `kids`, the first one to be the next.
+    fn add(&mut self, document: &mut Document, kids: &Value) -> Result<(), ArchiveError> {
+        if self.knows(document, kids)? {
+            return Ok(());
+        }
+        let kids = document.resolve(kids)?;
+        for kid in kids.array().unwrap_or_default().iter().rev() {
+            self.push(document, kid)?;
+        }
+        Ok(())
+    }
+
+    fn push(&mut self, document: &mut Document, node: &Value) -> Result<(), ArchiveError> {
+        let held = document.budget.held();
+        let node = document.budget.copy(node)?;
+        self.todo.push((node, document.budget.held() - held));
+        Ok(())
+    }
+
+    /// The next node that was not looked at.
+    fn next(&mut self, document: &mut Document) -> Result<Option<Value>, ArchiveError> {
+        while let Some((node, cost)) = self.todo.pop() {
+            document.budget.cancel.check()?;
+            document.budget.give_back(cost);
+            if !self.knows(document, &node)? {
+                return Ok(Some(node));
+            }
+        }
+        Ok(None)
+    }
+}
+
+/// What the number of an object takes in a set.
+const SEEN: u64 = 16;
 
 const ATTACHMENT_LIST: &str = "the list of attachments";
 const PAGE_NOTE: &str = "a note on a page";
@@ -206,9 +330,12 @@ impl Finder {
                 document.budget.cancel.check()?;
                 progress.report(OpenProgress::entries(OpenPhase::Reading, done, Some(total)));
             }
-            match tolerate(document.load(number))? {
-                Some(object) => finder.object(document, number, &object)?,
-                None => finder.unread_objects += 1,
+            match document.load(number) {
+                Ok(object) => finder.object(document, number, &object)?,
+                Err(ArchiveError::InvalidArchive(reason) | ArchiveError::Unsupported(reason)) => {
+                    finder.faults.object(document, number, &reason);
+                }
+                Err(error) => return Err(error),
             }
         }
         Ok(finder)
@@ -230,52 +357,94 @@ impl Finder {
 
     /// Read the lists of attachments and scripts, which have names.
     fn name_trees(&mut self, document: &mut Document) -> Result<(), ArchiveError> {
-        let root = document.resolve(&document.root())?;
-        let Some(root) = root.dict() else {
-            return Ok(());
-        };
-        let names = document.get(root, "Names")?;
-        let Some(names) = names.dict() else {
-            return Ok(());
-        };
-        for key in ["EmbeddedFiles", "JavaScript"] {
-            let mut todo: Vec<Value> = names.get(key).cloned().into_iter().collect();
-            let mut seen = HashSet::new();
-            while let Some(node) = todo.pop() {
-                document.budget.cancel.check()?;
-                if let Some((number, _)) = node.reference() {
-                    if !seen.insert(number) {
-                        continue;
-                    }
-                    document.budget.take(32)?;
-                }
-                let node = document.resolve(&node)?;
+        let root = document.root()?;
+        if root.dict().is_none() {
+            self.faults
+                .add(|| "the document has no catalog, which names its files".into());
+        }
+        let place = root.dict().and_then(|root| root.get("Names"));
+        let names = document.resolve(place.unwrap_or(&NULL))?;
+        self.missing(document, place, "the lists of attachments and scripts")?;
+        let names = names.dict().unwrap_or(&NO_DICT);
+        for (key, what) in [
+            ("EmbeddedFiles", "the list of attachments"),
+            ("JavaScript", "the list of scripts"),
+        ] {
+            let mut tree = Tree::default();
+            tree.push(document, names.get(key).unwrap_or(&NULL))?;
+            while let Some(place) = tree.next(document)? {
+                self.missing(document, Some(&place), what)?;
+                let node = document.resolve(&place)?;
                 let Some(node) = node.dict() else {
                     continue;
                 };
-                if let Value::Array(kids) = document.get(node, "Kids")? {
-                    document.budget.take(64 * kids.len() as u64)?;
-                    todo.extend(kids.into_iter().rev());
+                if let Some(kids) = node.get("Kids") {
+                    tree.add(document, kids)?;
                 }
-                let Value::Array(pairs) = document.get(node, "Names")? else {
+                let pairs = node.get("Names").unwrap_or(&NULL);
+                if tree.knows(document, pairs)? {
                     continue;
-                };
-                for [label, value] in pairs.as_chunks::<2>().0 {
+                }
+                let pairs = document.resolve(pairs)?;
+                for [label, value] in pairs.array().unwrap_or_default().as_chunks::<2>().0 {
+                    document.budget.cancel.check()?;
                     let label = document.resolve(label)?;
-                    let label = label.string();
-                    let number = value.reference().map(|(number, _)| number);
-                    let value = document.resolve(value)?;
-                    let Some(dict) = value.dict() else {
-                        continue;
-                    };
-                    if key == "JavaScript" {
-                        self.named_actions.extend(number);
-                        self.script(document, dict, number.unwrap_or_default(), label)?;
-                    } else if dict.has("EF") {
-                        self.attachment(document, dict, number, label, Some(ATTACHMENT_LIST))?;
-                    }
+                    self.named(document, key, label.string(), value)?;
                 }
             }
+        }
+        Ok(())
+    }
+
+    /// Note that the document names an object with a part of its lists, and
+    /// does not have it.
+    fn missing(
+        &mut self,
+        document: &mut Document,
+        place: Option<&Value>,
+        what: &str,
+    ) -> Result<(), ArchiveError> {
+        if let Some(Value::Reference(reference)) = place
+            && !document.has(reference.0)
+        {
+            document.look_for(reference.0)?;
+            let number = reference.0;
+            self.faults
+                .add(|| format!("object {number}, which has {what} or a part of it, is missing"));
+        }
+        Ok(())
+    }
+
+    /// Read one pair of a list with names.
+    fn named(
+        &mut self,
+        document: &mut Document,
+        list: &str,
+        label: Option<&[u8]>,
+        value: &Value,
+    ) -> Result<(), ArchiveError> {
+        let object = match value.reference() {
+            Some(reference) => {
+                document.look_for(reference.0)?;
+                document.current(reference)?
+            }
+            None => None,
+        };
+        let value = document.resolve(value)?;
+        let dict = value.dict();
+        if list == "JavaScript" {
+            if let Some(dict) = dict {
+                self.named_actions.extend(object);
+                self.script(document, dict, object.unwrap_or_default(), label)?;
+            }
+            return Ok(());
+        }
+        let is_outside = dict.is_some_and(|dict| dict.is("FS", "URL"));
+        if !is_outside {
+            // The list says that the file is there, also when its record
+            // cannot be read.
+            let dict = dict.unwrap_or(&NO_DICT);
+            self.attachment(document, dict, object, label, Some(ATTACHMENT_LIST))?;
         }
         Ok(())
     }
@@ -350,7 +519,13 @@ impl Finder {
         number: u32,
         top: bool,
     ) -> Result<(), ArchiveError> {
-        if dict.has("EF") {
+        // Usage rights have a list of names under the same key.
+        let is_record = match dict.get("EF") {
+            None => false,
+            Some(_) if dict.is("Type", "Filespec") || dict.is("Type", "F") => true,
+            Some(files) => matches!(*document.resolve(files)?, Value::Dict(_) | Value::Null),
+        };
+        if is_record {
             let object = top.then_some(number);
             self.attachment(document, dict, object, None, None)?;
         } else if dict.is("Type", "Filespec") || dict.is("Type", "F") || dict.has("FS") {
@@ -376,7 +551,7 @@ impl Finder {
             )
         {
             let file = document.get(dict, "F")?;
-            match &file {
+            match &*file {
                 Value::String(name) if action == b"SubmitForm" => self.links.add(name),
                 Value::String(name) => self.outside.add(name),
                 Value::Dict(file) if !file.has("EF") => self.outside_file(document, file)?,
@@ -386,7 +561,7 @@ impl Finder {
                 let mut line = Vec::new();
                 for key in ["F", "P"] {
                     if let Some(part) = document.get(program, key)?.string() {
-                        line.extend_from_slice(part);
+                        line.extend_from_slice(&part[..part.len().min(4 * MOST_TEXT)]);
                         line.push(b' ');
                     }
                 }
@@ -396,31 +571,38 @@ impl Finder {
         if dict.is("Subtype", "Movie")
             && let Some(movie) = document.get(dict, "Movie")?.dict()
         {
-            match document.get(movie, "F")? {
-                Value::String(name) => self.outside.add(&name),
-                Value::Dict(file) if !file.has("EF") => self.outside_file(document, &file)?,
+            match &*document.get(movie, "F")? {
+                Value::String(name) => self.outside.add(name),
+                Value::Dict(file) if !file.has("EF") => self.outside_file(document, file)?,
                 _ => {}
             }
         }
         if dict.is("Subtype", "FileAttachment")
-            && let Some((file, _)) = dict.get("FS").and_then(Value::reference)
+            && let Some(file) = dict.get("FS").and_then(Value::reference)
+            && let Some(file) = document.current(file)?
         {
-            document.budget.take(4)?;
+            document.budget.take(SEEN)?;
             self.noted.push(file);
         }
-        if let Some(files) = dict.get("AF") {
+        if let Some(files) = dict.get("AF")
+            && files
+                .reference()
+                .is_none_or(|(list, _)| self.associated_lists.insert(list))
+        {
+            document.budget.take(SEEN)?;
             let files = document.resolve(files)?;
-            for (file, _) in files
+            for file in files
                 .array()
+                .unwrap_or_default()
                 .iter()
-                .flat_map(|files| files.iter())
                 .filter_map(Value::reference)
             {
-                document.budget.take(4)?;
-                self.associated.push(file);
+                document.budget.take(SEEN)?;
+                self.associated.extend(document.current(file)?);
             }
         }
-        if let Some((sound, _)) = dict.get("Sound").and_then(Value::reference)
+        if let Some(sound) = dict.get("Sound").and_then(Value::reference)
+            && let Some(sound) = document.current(sound)?
             && !self.sounds.contains(&sound)
         {
             self.found(document, 0)?;
@@ -431,7 +613,7 @@ impl Finder {
 
     /// A file that is not in the document, or an address.
     fn outside_file(&mut self, document: &mut Document, dict: &Dict) -> Result<(), ArchiveError> {
-        for key in ["UF", "F", "Unix", "Mac", "DOS"] {
+        for key in SYSTEMS {
             if let Some(name) = document.get(dict, key)?.string() {
                 if dict.is("FS", "URL") {
                     self.links.add(name);
@@ -454,17 +636,17 @@ impl Finder {
         label: Option<&[u8]>,
         place: Option<&'static str>,
     ) -> Result<(), ArchiveError> {
+        let kept = |name: &[u8]| name[..name.len().min(MOST_NAME)].to_vec();
         let mut names: Vec<Vec<u8>> = Vec::new();
-        for key in ["UF", "F", "Unix", "Mac", "DOS"] {
-            if let Value::String(name) = document.get(dict, key)?
+        for key in SYSTEMS {
+            if let Some(name) = document.get(dict, key)?.string()
                 && !name.is_empty()
-                && names.iter().all(|found| text(found) != text(&name))
             {
-                names.push(name);
+                let name = kept(name);
+                if names.iter().all(|found| text(found) != text(&name)) {
+                    names.push(name);
+                }
             }
-        }
-        if names.is_empty() {
-            names.extend(label.filter(|label| !label.is_empty()).map(<[u8]>::to_vec));
         }
         let description = document.get(dict, "Desc")?.string().map(shown);
         let relationship = document
@@ -474,22 +656,54 @@ impl Finder {
             .filter(|relationship| relationship != "Unspecified");
         let streams = document.get(dict, "EF")?;
         let mut numbers: Vec<Option<u32>> = Vec::new();
-        for key in ["UF", "F", "Unix", "Mac", "DOS"] {
+        let mut removed = false;
+        for key in SYSTEMS {
             let stream = streams.dict().and_then(|streams| streams.get(key));
-            let number = stream.and_then(Value::reference).map(|(number, _)| number);
-            if number.is_some() && !numbers.contains(&number) {
-                numbers.push(number);
+            let Some(stream) = stream.and_then(Value::reference) else {
+                continue;
+            };
+            document.look_for(stream.0)?;
+            if document.is_removed(stream)? {
+                removed = true;
+            } else if !numbers.contains(&Some(stream.0)) {
+                numbers.push(Some(stream.0));
             }
         }
         if numbers.is_empty() {
-            if names.is_empty() {
-                return Ok(());
-            }
-            // The same broken record can be read twice.
-            if object.is_some_and(|object| self.by_object.contains_key(&object)) {
-                return Ok(());
+            // The same record can be read twice: as a value in the list, and
+            // as a part of the object that has it.
+            match object {
+                Some(object) if self.by_object.contains_key(&object) => return Ok(()),
+                Some(_) => {}
+                None if place.is_some() => {
+                    if dict.has("EF") {
+                        document.budget.take(FOUND)?;
+                        *self.direct.entry(names.clone()).or_default() += 1;
+                    }
+                }
+                None => {
+                    if let Some(count) = self.direct.get_mut(&names).filter(|count| **count > 0) {
+                        *count -= 1;
+                        return Ok(());
+                    }
+                }
             }
             numbers.push(None);
+        }
+        if names.is_empty() {
+            names.extend(label.filter(|label| !label.is_empty()).map(kept));
+        }
+        if names.is_empty() && numbers == [None] {
+            if !removed {
+                self.faults.add(|| match object {
+                    Some(object) => format!(
+                        "{} is the record of a file and has no name and no data",
+                        document.describe(object)
+                    ),
+                    None => "a record of a file has no name and no data".into(),
+                });
+            }
+            return Ok(());
         }
         for stream in numbers {
             let known = stream.and_then(|stream| self.by_stream.get(&stream).copied());
@@ -499,6 +713,7 @@ impl Finder {
                     self.found(document, 0)?;
                     self.attachments.push(Attachment {
                         stream,
+                        removed: removed && object.is_some(),
                         ..Attachment::default()
                     });
                     let index = self.attachments.len() - 1;
@@ -550,39 +765,76 @@ impl Finder {
             let Some(value) = dict.get(key) else {
                 continue;
             };
-            let code = match value {
-                Value::Reference((number, _)) => match document.follow(*number)? {
-                    Some(found) if found.data.is_some() => Code::Stream(found.key.0),
-                    Some(found) => match &found.value {
-                        Value::String(code) => Code::Text(text(code).into_bytes()),
-                        _ => continue,
-                    },
-                    None => continue,
-                },
-                Value::String(code) => Code::Text(text(code).into_bytes()),
-                _ => continue,
-            };
             // Fields of a form often have the same script.
             let next = self.scripts.len();
-            let known = match &code {
-                Code::Stream(number) => *self.script_streams.entry(*number).or_insert(next),
-                Code::Text(code) => {
+            let mut known = None;
+            let mut code = None;
+            if let Some(reference) = value.reference() {
+                match self.script_objects.get(&reference.0) {
+                    Some(None) => continue,
+                    Some(found) => known = *found,
+                    None => {
+                        document.budget.take(FOUND / 4)?;
+                        self.script_objects.insert(reference.0, None);
+                    }
+                }
+            }
+            if known.is_none() {
+                let found = match value.reference() {
+                    Some(reference) => document.follow(reference)?.map(Found::There),
+                    None => Some(Found::Here(value)),
+                };
+                let Some(found) = found else {
+                    continue;
+                };
+                match &found {
+                    Found::There(object) if object.data.is_some() => {
+                        code = Some(Code::Stream(object.key.0));
+                    }
+                    found => {
+                        let Some(string) = found.string() else {
+                            continue;
+                        };
+                        // A byte can become a character of three bytes.
+                        let room = 3 * string.len() as u64;
+                        document.budget.take(room)?;
+                        code = Some(Code::Text(text(string).into_bytes()));
+                        document.budget.give_back(room);
+                    }
+                }
+            }
+            let index = match (known, &code) {
+                (Some(known), _) => known,
+                (None, Some(Code::Stream(number))) => {
+                    *self.script_streams.entry(*number).or_insert(next)
+                }
+                (None, Some(Code::Text(code))) => {
                     let hash: [u8; 32] = Sha256::digest(code).into();
                     *self.script_texts.entry(hash).or_insert(next)
                 }
+                (None, None) => continue,
             };
-            if let Some(script) = self.scripts.get_mut(known) {
+            if let Some((number, _)) = value.reference() {
+                self.script_objects.insert(number, Some(index));
+            }
+            let label = label.map(|label| &label[..label.len().min(MOST_NAME)]);
+            let label_size = label.map_or(0, <[u8]>::len);
+            if let Some(script) = self.scripts.get_mut(index) {
                 script.uses += 1;
                 if script.label.is_none() {
+                    document.budget.take(label_size as u64)?;
                     script.label = label.map(<[u8]>::to_vec);
                 }
                 continue;
             }
+            let Some(code) = code else {
+                continue;
+            };
             let size = match &code {
                 Code::Stream(_) => 0,
                 Code::Text(code) => code.len(),
             };
-            self.found(document, size + label.map_or(0, <[u8]>::len))?;
+            self.found(document, size + label_size)?;
             self.scripts.push(Script {
                 code,
                 label: label.map(<[u8]>::to_vec),
@@ -608,7 +860,12 @@ impl Finder {
         }
         let mut list = List::default();
         for attachment in std::mem::take(&mut self.attachments) {
-            list.attachment(document, attachment)?;
+            // The record of a file that an update removed can stay in the
+            // document. Nothing names it, and its data is gone.
+            let is_gone = attachment.stream.is_none() && attachment.removed;
+            if !(is_gone && attachment.places.is_empty()) {
+                list.attachment(document, attachment)?;
+            }
         }
         for script in std::mem::take(&mut self.scripts) {
             list.script(document, script)?;
@@ -651,14 +908,34 @@ impl Finder {
             self.outside
                 .detail("Files outside the document, not opened"),
         );
-        let mut warnings = Vec::new();
-        if let Some(reason) = &document.repaired {
-            warnings.push(format!(
-                "The PDF is damaged: {reason}. ArcForge looked for its objects in the whole file, and some can be missing."
+        for fault in document.partial_containers() {
+            self.faults.add(|| fault);
+        }
+        for &(number, at) in &document.outdated {
+            self.faults.add(|| {
+                format!(
+                    "object {number} at byte {at} cannot be read, and an older one is used for it"
+                )
+            });
+        }
+        let mut damage: Vec<String> = document.cut.clone().into_iter().collect();
+        damage.extend(self.faults.text());
+        let damage = (!damage.is_empty()).then(|| damage.join("; "));
+        let warning = damage.as_ref().map(|damage| {
+            format!(
+                "The PDF is damaged: {damage}. A file that only the damaged part names is not listed."
+            )
+        });
+        let mut notes = Vec::new();
+        if document.cut.is_none()
+            && let Some(reason) = &document.repaired
+        {
+            notes.push(format!(
+                "The table of the PDF is damaged: {reason}. ArcForge looked for the objects in the whole file."
             ));
         }
         if document.mended > 0 {
-            warnings.push(format!(
+            notes.push(format!(
                 "The cross-reference table of the PDF is wrong for {}. ArcForge found {} in the file.",
                 match document.mended {
                     1 => "1 object".to_owned(),
@@ -667,29 +944,24 @@ impl Finder {
                 if document.mended == 1 { "it" } else { "them" }
             ));
         }
-        if self.unread_objects > 0 {
-            warnings.push(format!(
-                "{} of the document could not be read. A file that only they name is not listed.",
-                match self.unread_objects {
-                    1 => "1 object".to_owned(),
-                    count => format!("{count} objects"),
-                }
+        if let Some((at, count)) = document.after {
+            notes.push(format!(
+                "{count} bytes after the document ends at {at} are no part of it."
             ));
         }
         Ok(Contents {
             items: list.items,
             facts,
-            warnings,
+            damage,
+            warning,
+            notes,
         })
     }
 }
 
 fn page_count(document: &mut Document) -> Result<Option<i64>, ArchiveError> {
-    let root = document.resolve(&document.root())?;
-    let Some(root) = root.dict() else {
-        return Ok(None);
-    };
-    let pages = document.get(root, "Pages")?;
+    let root = document.root()?;
+    let pages = document.get(root.dict().unwrap_or(&NO_DICT), "Pages")?;
     let Some(pages) = pages.dict() else {
         return Ok(None);
     };
@@ -709,11 +981,17 @@ struct Read {
     content: Result<Content, Unread>,
 }
 
-impl Read {
-    fn dict(&self) -> Dict {
-        let dict = self.object.as_ref().and_then(|object| object.dict());
-        dict.cloned().unwrap_or_default()
-    }
+/// The dictionary of an object that was read, or an empty one.
+fn dict_of(object: Option<&Rc<Object>>) -> &Dict {
+    object.and_then(|object| object.dict()).unwrap_or(&NO_DICT)
+}
+
+/// Why a file that is stored as it is has less data than its length says.
+fn missing_bytes(content: &Content) -> Option<String> {
+    let stated = content.stated?;
+    let found = content.packed.length;
+    (content.ending == Ending::Found && content.packed.filters.is_empty() && stated > found)
+        .then(|| format!("the document gives its data {stated} bytes, and only {found} are there"))
 }
 
 /// Read what the stream object `number` says about its data.
@@ -770,11 +1048,12 @@ impl List {
     /// Add an entry with the data of a stream.
     fn stream(
         &mut self,
+        document: &mut Document,
         path: String,
         raw: Vec<u8>,
         read: Read,
         mut details: Vec<FormatDetail>,
-    ) -> &mut Item {
+    ) -> Result<&mut Item, ArchiveError> {
         let mut warnings = Vec::new();
         let object = read.object.as_ref();
         if let Some(object) = object {
@@ -787,6 +1066,10 @@ impl List {
         let at = object.and_then(|object| object.data).unwrap_or_default();
         let (data, codec, unread) = match read.content {
             Ok(content) => {
+                let missing = missing_bytes(&content).map(|reason| Unread {
+                    reason,
+                    damaged: true,
+                });
                 if content.ending != Ending::Stated {
                     warnings.push(
                         "The document states a wrong length for this file. ArcForge reads it up to the mark at its end."
@@ -800,24 +1083,39 @@ impl List {
                     size,
                     md5: None,
                 };
-                (Data::Stream(stream), codec, None)
+                (Data::Stream(stream), codec, missing)
             }
             Err(unread) => (Data::Text(Vec::new()), "stored", Some(unread)),
         };
-        self.items.push(Item {
-            path,
-            raw,
-            at,
-            data,
-            codec,
-            modified: None,
-            modified_time: ModifiedTime::default(),
-            details,
-            warnings,
-            unread,
+        self.add(
+            document,
+            Item {
+                path,
+                raw,
+                at,
+                data,
+                codec,
+                modified: None,
+                modified_time: ModifiedTime::default(),
+                details,
+                warnings,
+                unread,
+            },
+        )
+    }
+
+    /// Add an entry. The data of a text was counted before.
+    fn add(&mut self, document: &mut Document, item: Item) -> Result<&mut Item, ArchiveError> {
+        let details = item.details.iter().fold(0, |sum, detail| {
+            let items = detail.items.iter().map(|item| DETAIL + item.len() as u64);
+            sum + DETAIL + detail.value.len() as u64 + items.sum::<u64>()
         });
+        document
+            .budget
+            .take(ENTRY + (item.path.len() + item.raw.len()) as u64 + details)?;
+        self.items.push(item);
         let last = self.items.len() - 1;
-        &mut self.items[last]
+        Ok(&mut self.items[last])
     }
 
     fn attachment(
@@ -835,7 +1133,8 @@ impl List {
                 }),
             },
         };
-        let dict = read.dict();
+        let object = read.object.clone();
+        let dict = dict_of(object.as_ref());
         let raw = attachment.names.first().cloned().unwrap_or_default();
         let recorded = text(&raw);
         let name = mail::file_name(&recorded).unwrap_or_else(|| "attachment".into());
@@ -865,9 +1164,9 @@ impl List {
             },
         ));
         let media_type = dict.get("Subtype").and_then(Value::name).map(shown);
-        let parameters = document.get(&dict, "Params")?;
-        let parameters = parameters.dict().cloned().unwrap_or_default();
-        let created = document.get(&parameters, "CreationDate")?;
+        let parameters = document.get(dict, "Params")?;
+        let parameters = parameters.dict().unwrap_or(&NO_DICT);
+        let created = document.get(parameters, "CreationDate")?;
         for (label, value) in [
             ("Description", attachment.description),
             ("Relationship", attachment.relationship),
@@ -883,13 +1182,13 @@ impl List {
                     .map(|value| FormatDetail::new(label, value)),
             );
         }
-        let size = document.integer(&parameters, "Size")?;
-        let md5 = document.get(&parameters, "CheckSum")?;
+        let size = document.integer(parameters, "Size")?;
+        let md5 = document.get(parameters, "CheckSum")?;
         let md5: Option<[u8; 16]> = md5.string().and_then(|md5| md5.try_into().ok());
-        let modified = document.get(&parameters, "ModDate")?;
+        let modified = document.get(parameters, "ModDate")?;
         let modified = modified.string().and_then(date);
 
-        let item = self.stream(path, raw, read, details);
+        let item = self.stream(document, path, raw, read, details)?;
         if let Some((time, text)) = modified {
             (item.modified_time, item.modified) = (time, Some(text));
         }
@@ -899,6 +1198,10 @@ impl List {
             let stated = size
                 .and_then(|size| u64::try_from(size).ok())
                 .filter(|&size| size > 0 || stream.packed.length == 0);
+            // They tell better than the length whether all of it is there.
+            if stated.is_some() || md5.is_some() {
+                item.unread = None;
+            }
             match (stream.size, stated) {
                 (Some(size), Some(stated)) if size != stated => {
                     item.unread = Some(Unread {
@@ -933,7 +1236,7 @@ impl List {
         match script.code {
             Code::Stream(number) => {
                 let read = stream(document, number, Use::Any)?;
-                self.stream(path, raw, read, details);
+                self.stream(document, path, raw, read, details)?;
             }
             Code::Text(code) => {
                 details.push(FormatDetail::new(
@@ -944,25 +1247,28 @@ impl List {
                     "Encoding",
                     "UTF-8, converted from the text in the document".into(),
                 ));
-                self.items.push(Item {
-                    path,
-                    raw,
-                    at: 0,
-                    data: Data::Text(code),
-                    codec: "stored",
-                    modified: None,
-                    modified_time: ModifiedTime::default(),
-                    details,
-                    warnings: Vec::new(),
-                    unread: None,
-                });
+                self.add(
+                    document,
+                    Item {
+                        path,
+                        raw,
+                        at: 0,
+                        data: Data::Text(code),
+                        codec: "stored",
+                        modified: None,
+                        modified_time: ModifiedTime::default(),
+                        details,
+                        warnings: Vec::new(),
+                        unread: None,
+                    },
+                )?;
             }
         }
         Ok(())
     }
 
     fn metadata(&mut self, document: &mut Document, streams: &[u32]) -> Result<(), ArchiveError> {
-        let root = document.resolve(&document.root())?;
+        let root = document.root()?;
         let own = root
             .dict()
             .and_then(|root| root.get("Metadata")?.reference())
@@ -972,20 +1278,22 @@ impl List {
             .filter(|own| streams.contains(own))
             .chain(streams.iter().filter(|number| Some(**number) != own))
         {
-            let name = if Some(number) == own {
-                "document.xmp".to_owned()
+            let (name, purpose) = if Some(number) == own {
+                ("document.xmp".to_owned(), Use::Metadata)
             } else {
-                format!("object {number}.xmp")
+                (format!("object {number}.xmp"), Use::OtherMetadata)
             };
-            let read = stream(document, number, Use::Metadata)?;
-            self.stream(format!("Metadata/{name}"), Vec::new(), read, Vec::new());
+            let read = stream(document, number, purpose)?;
+            let path = format!("Metadata/{name}");
+            self.stream(document, path, Vec::new(), read, Vec::new())?;
         }
         Ok(())
     }
 
     fn sound(&mut self, document: &mut Document, number: u32) -> Result<(), ArchiveError> {
         let read = stream(document, number, Use::Any)?;
-        let dict = read.dict();
+        let object = read.object.clone();
+        let dict = dict_of(object.as_ref());
         let mut details = vec![FormatDetail::new(
             "Content",
             "sound samples as the document stores them".into(),
@@ -995,27 +1303,30 @@ impl List {
             ("Channels", "C"),
             ("Bits per sample", "B"),
         ] {
-            if let Some(value) = document.get(&dict, key)?.number() {
+            if let Some(value) = document.get(dict, key)?.number() {
                 details.push(FormatDetail::new(label, value.to_string()));
             }
         }
-        if let Some(encoding) = document.get(&dict, "E")?.name() {
+        if let Some(encoding) = document.get(dict, "E")?.name() {
             details.push(FormatDetail::new("Encoding", shown(encoding)));
         }
         let name = self.name("Media/", "sound.samples");
-        self.stream(format!("Media/{name}"), Vec::new(), read, details);
+        let path = format!("Media/{name}");
+        self.stream(document, path, Vec::new(), read, details)?;
         Ok(())
     }
 
     fn model(&mut self, document: &mut Document, number: u32) -> Result<(), ArchiveError> {
         let read = stream(document, number, Use::Any)?;
-        let name = match read.dict().get("Subtype").and_then(Value::name) {
+        let kind = dict_of(read.object.as_ref()).get("Subtype");
+        let name = match kind.and_then(Value::name) {
             Some(b"U3D") => "model.u3d",
             Some(b"PRC") => "model.prc",
             _ => "model.bin",
         };
         let name = self.name("Media/", name);
-        self.stream(format!("Media/{name}"), Vec::new(), read, Vec::new());
+        let path = format!("Media/{name}");
+        self.stream(document, path, Vec::new(), read, Vec::new())?;
         Ok(())
     }
 
@@ -1042,10 +1353,13 @@ impl List {
                 .iter()
                 .filter_map(|key| object.dict()?.get(key)?.reference())
             {
-                if mask.0 != number && known.contains(&mask.0) && !shown.contains(&mask.0) {
+                let Some(mask) = document.current(mask)? else {
+                    continue;
+                };
+                if mask != number && known.contains(&mask) && !shown.contains(&mask) {
                     document.budget.take(64)?;
-                    masks.entry(number).or_default().push(mask.0);
-                    is_mask.insert(mask.0);
+                    masks.entry(number).or_default().push(mask);
+                    is_mask.insert(mask);
                 }
             }
         }
@@ -1085,14 +1399,15 @@ impl List {
         symbols: &mut HashMap<u32, String>,
     ) -> Result<(), ArchiveError> {
         let read = stream(document, number, Use::Any)?;
-        let dict = read.dict();
+        let object = read.object.clone();
+        let dict = dict_of(object.as_ref());
         let mut details = Vec::new();
         if let Some(page) = page {
             details.push(FormatDetail::new("First page", page.to_string()));
         }
         let integer = |document: &mut Document, long, short| {
-            let value = dict.first(&[long, short]).cloned().unwrap_or_default();
-            Ok::<_, ArchiveError>(document.resolve(&value)?.integer())
+            let value = dict.first(&[long, short]).unwrap_or(&NULL);
+            Ok::<_, ArchiveError>(document.resolve(value)?.integer())
         };
         if let (Some(width), Some(height)) = (
             integer(document, "Width", "W")?,
@@ -1103,16 +1418,13 @@ impl List {
         if let Some(bits) = integer(document, "BitsPerComponent", "BPC")? {
             details.push(FormatDetail::new("Bits per sample", bits.to_string()));
         }
-        let space = dict.first(&["ColorSpace", "CS"]).cloned();
-        if let Some(space) = space {
-            let space = document.resolve(&space)?;
-            let space = match &space {
-                Value::Array(parts) => parts.first().cloned().unwrap_or_default(),
-                space => space.clone(),
-            };
-            if let Some(space) = document.resolve(&space)?.name() {
-                details.push(FormatDetail::new("Color space", shown(space)));
-            }
+        let space = document.resolve(dict.first(&["ColorSpace", "CS"]).unwrap_or(&NULL))?;
+        let space = match &*space {
+            Value::Array(parts) => parts.first().unwrap_or(&NULL),
+            space => space,
+        };
+        if let Some(space) = document.resolve(space)?.name() {
+            details.push(FormatDetail::new("Color space", shown(space)));
         }
         let filter = read
             .content
@@ -1163,8 +1475,11 @@ impl List {
         }
         let globals = filter
             .as_ref()
-            .and_then(|filter| filter.parameters.get("JBIG2Globals")?.reference())
-            .map(|(number, _)| number);
+            .and_then(|filter| filter.parameters.get("JBIG2Globals")?.reference());
+        let globals = match globals {
+            Some(globals) => document.current(globals)?,
+            None => None,
+        };
         if let Some(globals) = globals {
             let known = symbols.contains_key(&globals);
             let path = symbols
@@ -1173,29 +1488,47 @@ impl List {
                 .clone();
             details.push(FormatDetail::new("Shared symbols", path.clone()));
             self.stream(
+                document,
                 format!("Images/{name}.{extension}"),
                 Vec::new(),
                 read,
                 details,
-            );
+            )?;
             if !known {
                 let read = stream(document, globals, Use::Any)?;
                 let details = vec![FormatDetail::new(
                     "Content",
                     "symbols of JBIG2 images".into(),
                 )];
-                self.stream(path, Vec::new(), read, details);
+                self.stream(document, path, Vec::new(), read, details)?;
             }
             return Ok(());
         }
         self.stream(
+            document,
             format!("Images/{name}.{extension}"),
             Vec::new(),
             read,
             details,
-        );
+        )?;
         Ok(())
     }
+}
+
+/// The resources that several pages have from the node above them.
+struct Shared {
+    value: Value,
+    /// One of the pages was looked at.
+    used: Cell<bool>,
+}
+
+/// The images that the pages show.
+struct Pages<'a> {
+    known: &'a HashSet<u32>,
+    /// Each image, and the first page that shows it.
+    found: Vec<(u32, Option<u64>)>,
+    page: u64,
+    tree: Tree,
 }
 
 /// The images that the pages show, each at its first page.
@@ -1203,71 +1536,102 @@ fn images_of_pages(
     document: &mut Document,
     known: &HashSet<u32>,
 ) -> Result<Vec<(u32, Option<u64>)>, ArchiveError> {
-    let mut found = Vec::new();
-    let root = document.resolve(&document.root())?;
-    let Some(pages) = root.dict().and_then(|root| root.get("Pages")) else {
-        return Ok(found);
+    let mut pages = Pages {
+        known,
+        found: Vec::new(),
+        page: 0,
+        tree: Tree::default(),
     };
-    let mut seen = HashSet::new();
-    let mut todo: Vec<(Value, Option<Rc<Value>>)> = vec![(pages.clone(), None)];
-    let mut page = 0;
-    while let Some((node, inherited)) = todo.pop() {
-        document.budget.cancel.check()?;
-        if let Some((number, _)) = node.reference() {
-            if !seen.insert(number) {
-                continue;
-            }
-            document.budget.take(32)?;
+    let root = document.root()?;
+    let first = root.dict().unwrap_or(&NO_DICT).get("Pages");
+    pages.tree.push(document, first.unwrap_or(&NULL))?;
+    // How many nodes were left when a node gave its resources to the nodes
+    // below it.
+    let mut shared: Vec<(usize, Rc<Shared>)> = Vec::new();
+    while let Some(node) = pages.tree.next(document)? {
+        let left = pages.tree.todo.len();
+        while shared.last().is_some_and(|&(end, _)| left < end) {
+            shared.pop();
         }
         let node = document.resolve(&node)?;
-        let Some(dict) = node.dict() else {
+        let Some(node) = node.dict() else {
             continue;
         };
-        let resources = dict.get("Resources").cloned().map(Rc::new).or(inherited);
-        if let Value::Array(kids) = document.get(dict, "Kids")? {
-            document.budget.take(96 * kids.len() as u64)?;
-            todo.extend(kids.into_iter().rev().map(|kid| (kid, resources.clone())));
+        let own = node.get("Resources");
+        if let Some(kids) = node.get("Kids") {
+            if let Some(own) = own {
+                let own = Shared {
+                    value: document.budget.copy(own)?,
+                    used: Cell::new(false),
+                };
+                shared.push((left, Rc::new(own)));
+            }
+            pages.tree.add(document, kids)?;
             continue;
         }
-        page += 1;
-        // The resources of the page, and of the drawings on it.
-        let mut drawings: Vec<Value> = resources.iter().map(|value| (**value).clone()).collect();
-        while let Some(resources) = drawings.pop() {
-            document.budget.cancel.check()?;
-            let mut new = |value: &Value| {
-                let number = value.reference().map(|(number, _)| number);
-                number.is_none_or(|number| seen.insert(number))
-            };
-            if !new(&resources) {
-                continue;
-            }
-            let resources = document.resolve(&resources)?;
-            let Some(objects) = resources.dict().and_then(|dict| dict.get("XObject")) else {
-                continue;
-            };
-            if !new(objects) {
-                continue;
-            }
-            let objects = document.resolve(objects)?;
-            for object in objects.dict().iter().flat_map(|objects| objects.iter()) {
-                let Some((number, _)) = object.1.reference() else {
-                    continue;
-                };
-                if !seen.insert(number) {
-                    continue;
-                }
-                document.budget.take(48)?;
-                if known.contains(&number) {
-                    found.push((number, Some(page)));
-                } else if let Some(form) = tolerate(document.load(number))?
-                    && let Some(resources) = form.dict().and_then(|form| form.get("Resources"))
-                {
-                    drawings.push(resources.clone());
-                }
-            }
+        pages.page += 1;
+        if let Some(own) = own {
+            pages.look(document, own)?;
+        } else if let Some((_, shared)) = shared.last().cloned()
+            && !shared.used.replace(true)
+        {
+            pages.look(document, &shared.value)?;
         }
     }
-    Ok(found)
+    Ok(pages.found)
+}
+
+impl Pages<'_> {
+    /// Look at the resources of a page, and of the drawings on it.
+    fn look(&mut self, document: &mut Document, resources: &Value) -> Result<(), ArchiveError> {
+        let mut drawings = Vec::new();
+        self.resources(document, resources, &mut drawings)?;
+        while let Some(number) = drawings.pop() {
+            document.budget.cancel.check()?;
+            let form = tolerate(document.load(number))?;
+            if let Some(resources) = dict_of(form.as_ref()).get("Resources") {
+                self.resources(document, resources, &mut drawings)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn resources(
+        &mut self,
+        document: &mut Document,
+        resources: &Value,
+        drawings: &mut Vec<u32>,
+    ) -> Result<(), ArchiveError> {
+        if self.tree.knows(document, resources)? {
+            return Ok(());
+        }
+        let resources = document.resolve(resources)?;
+        let Some(objects) = resources.dict().and_then(|dict| dict.get("XObject")) else {
+            return Ok(());
+        };
+        if self.tree.knows(document, objects)? {
+            return Ok(());
+        }
+        let objects = document.resolve(objects)?;
+        for (_, object) in objects.dict().unwrap_or(&NO_DICT).iter() {
+            let Some(reference) = object.reference() else {
+                continue;
+            };
+            if self.tree.knows(document, object)? {
+                continue;
+            }
+            let Some(number) = document.current(reference)? else {
+                continue;
+            };
+            document.budget.take(48)?;
+            if self.known.contains(&number) {
+                self.found.push((number, Some(self.page)));
+            } else {
+                drawings.push(number);
+            }
+        }
+        Ok(())
+    }
 }
 
 /// A date such as `D:20170712214410-07'00'`, as a time and as text.

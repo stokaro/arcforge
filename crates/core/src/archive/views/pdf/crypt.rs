@@ -12,7 +12,7 @@ use sha2::{Digest as _, Sha256, Sha384, Sha512};
 use unicode_normalization::UnicodeNormalization;
 use zeroize::Zeroizing;
 
-use super::syntax::{Dict, Reference, to_pdf_doc};
+use super::syntax::{Dict, Reference, quoted, to_pdf_doc};
 use crate::archive::ArchiveError;
 
 const BLOCK: usize = 16;
@@ -117,7 +117,7 @@ impl Crypt {
             Some(other) => {
                 return Err(unsupported(format!(
                     "the PDF is encrypted for the security handler “{}”, and ArcForge reads documents that are encrypted with a password",
-                    String::from_utf8_lossy(other).escape_debug()
+                    quoted(other)
                 )));
             }
             None => return Err(invalid()),
@@ -125,7 +125,9 @@ impl Crypt {
         let integer = |key| dict.get(key).and_then(|value| value.integer());
         let bytes = |key| {
             let string = dict.get(key).and_then(|value| value.string());
-            string.unwrap_or_default().to_vec()
+            // None of them has more than 127 bytes.
+            let string = string.unwrap_or_default();
+            string[..string.len().min(LONGEST)].to_vec()
         };
         let version = integer("V").ok_or_else(invalid)?;
         let revision = integer("R").ok_or_else(invalid)?;
@@ -231,11 +233,11 @@ impl Crypt {
             Some((_, Some(method))) => Ok(*method),
             Some((_, None)) => Err(unsupported(format!(
                 "the encryption filter “{}” of the PDF uses a method that ArcForge does not know",
-                String::from_utf8_lossy(name).escape_debug()
+                quoted(name)
             ))),
             None => Err(ArchiveError::InvalidArchive(format!(
                 "the PDF does not say what its encryption filter “{}” is",
-                String::from_utf8_lossy(name).escape_debug()
+                quoted(name)
             ))),
         }
     }
@@ -244,6 +246,11 @@ impl Crypt {
     /// encrypt its attachments alone.
     pub fn locks_document(&self) -> bool {
         self.strings != Method::Identity || self.streams != Method::Identity
+    }
+
+    /// Whether the key is made of the identifier in the trailer too.
+    pub fn needs_id(&self) -> bool {
+        self.revision < 5
     }
 
     pub fn describe(&self) -> String {

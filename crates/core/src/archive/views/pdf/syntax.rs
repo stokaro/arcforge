@@ -3,7 +3,6 @@
 //! as their authors meant them; nothing is evaluated.
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
 
 use crate::archive::memory::DecoderMemory;
 use crate::archive::{ArchiveError, ArchiveLimits, CancellationToken};
@@ -18,8 +17,15 @@ const MAX_DEPTH: usize = 96;
 const STEP: u64 = 16 * 1024 * 1024;
 /// How many values are read between two looks at the cancellation.
 const VALUES_BETWEEN_CHECKS: u32 = 1024;
-/// What a value takes in memory besides its bytes.
+/// What a value takes in memory besides its bytes: its place in the list or
+/// dictionary around it, which can have twice the room that it needs.
 const VALUE: u64 = 64;
+/// What the bytes of a name or a text take besides themselves.
+const TEXT: u64 = 32;
+/// What a name in a dictionary takes besides its bytes.
+const KEY: u64 = TEXT + 16;
+/// The most of a text from the document that an error or Info quotes.
+const QUOTED: usize = 200;
 
 /// What the reader of a document keeps in memory, and whether it goes on.
 #[derive(Debug)]
@@ -75,23 +81,78 @@ impl Budget {
         self.held = self.held.min(held);
     }
 
-    fn value(&mut self, bytes: usize) -> Result<(), ArchiveError> {
+    /// Count one value, without the values in it.
+    pub fn value(&mut self, value: &Value) -> Result<(), ArchiveError> {
         self.values = self.values.wrapping_add(1);
         if self.values.is_multiple_of(VALUES_BETWEEN_CHECKS) {
             self.cancel.check()?;
         }
-        self.take(VALUE + bytes as u64)
+        self.take(match value {
+            Value::Name(bytes) | Value::String(bytes) => VALUE + TEXT + bytes.len() as u64,
+            _ => VALUE,
+        })
+    }
+
+    /// Count a name in a dictionary.
+    pub fn key(&mut self, key: &[u8]) -> Result<(), ArchiveError> {
+        self.take(KEY + key.len() as u64)
+    }
+
+    /// A copy of `value`, which counts like the value itself.
+    pub fn copy(&mut self, value: &Value) -> Result<Value, ArchiveError> {
+        self.value(value)?;
+        Ok(match value {
+            Value::Array(items) => {
+                let items = items.iter().map(|item| self.copy(item));
+                Value::Array(items.collect::<Result<_, _>>()?)
+            }
+            Value::Dict(dict) => {
+                let mut copy = Vec::new();
+                for (key, value) in &dict.0 {
+                    self.key(key)?;
+                    copy.push((key.clone(), self.copy(value)?));
+                }
+                Value::Dict(Dict(copy))
+            }
+            value => value.clone(),
+        })
     }
 }
 
+/// A dictionary, in the order of its names. Most have a few of them.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(super) struct Dict(BTreeMap<Vec<u8>, Value>);
+pub(super) struct Dict(Vec<(Vec<u8>, Value)>);
+
+/// For something that has no dictionary.
+pub(super) static NO_DICT: Dict = Dict(Vec::new());
+pub(super) static NULL: Value = Value::Null;
 
 impl Dict {
+    /// The dictionary of names and values in the order in which they are
+    /// written. The last value of a repeated name counts.
+    fn new(mut pairs: Vec<(Vec<u8>, Value)>) -> Self {
+        if !pairs.is_sorted_by(|(first, _), (second, _)| first < second) {
+            pairs.reverse();
+            pairs.sort_by(|(first, _), (second, _)| first.cmp(second));
+            pairs.dedup_by(|(next, _), (first, _)| next == first);
+        }
+        pairs.shrink_to_fit();
+        Self(pairs)
+    }
+
     pub fn get(&self, key: &str) -> Option<&Value> {
-        self.0
-            .get(key.as_bytes())
-            .filter(|value| **value != Value::Null)
+        let found = self
+            .0
+            .binary_search_by(|(found, _)| found.as_slice().cmp(key.as_bytes()));
+        let (_, value) = &self.0[found.ok()?];
+        (*value != Value::Null).then_some(value)
+    }
+
+    pub fn set(&mut self, key: &[u8], value: Value) {
+        match (self.0).binary_search_by(|(found, _)| found.as_slice().cmp(key)) {
+            Ok(at) => self.0[at].1 = value,
+            Err(at) => self.0.insert(at, (key.to_vec(), value)),
+        }
     }
 
     /// The first of several keys that has a value.
@@ -112,7 +173,7 @@ impl Dict {
     }
 
     pub fn values_mut(&mut self) -> impl Iterator<Item = &mut Value> {
-        self.0.values_mut()
+        self.0.iter_mut().map(|(_, value)| value)
     }
 }
 
@@ -349,6 +410,7 @@ impl<'a> Cursor<'a> {
             let byte = self.byte()?;
             if byte == b'>' {
                 bytes.extend(high.map(|high: u8| high * 16));
+                bytes.shrink_to_fit();
                 return Ok(bytes);
             }
             let Some(digit) = hex_digit(byte) else {
@@ -366,7 +428,10 @@ impl<'a> Cursor<'a> {
         let mut depth = 0_usize;
         loop {
             let byte = match self.byte()? {
-                b')' if depth == 0 => return Ok(bytes),
+                b')' if depth == 0 => {
+                    bytes.shrink_to_fit();
+                    return Ok(bytes);
+                }
                 b')' => {
                     depth -= 1;
                     b')'
@@ -413,6 +478,34 @@ impl<'a> Cursor<'a> {
         self.nested(budget, 0)
     }
 
+    /// Go past the second word of a name with a space in it, which some
+    /// programs write for a font. A name of a value whose first letter is
+    /// damaged is not taken for one: it leaves its value without a name.
+    fn is_after_name(&mut self, pairs: &[(Vec<u8>, Value)]) -> Result<bool, Problem> {
+        if !matches!(pairs.last(), Some((_, Value::Name(_)))) {
+            return Ok(false);
+        }
+        let size = self
+            .rest
+            .iter()
+            .take_while(|&&byte| !is_space(byte) && !is_delimiter(byte))
+            .count();
+        let mut after = Cursor {
+            rest: &self.rest[size..],
+            ..*self
+        };
+        after.skip();
+        if after.rest.len() < 2 {
+            return Err(Problem::Short);
+        }
+        let is_word = self.rest[0].is_ascii_alphabetic()
+            && (after.rest[0] == b'/' || after.rest.starts_with(b">>"));
+        if is_word {
+            self.rest = after.rest;
+        }
+        Ok(is_word)
+    }
+
     fn nested(&mut self, budget: &mut Budget, depth: usize) -> Result<Value, Problem> {
         if depth > MAX_DEPTH {
             return damaged("a PDF object has too many values inside one another");
@@ -422,17 +515,20 @@ impl<'a> Cursor<'a> {
             [] | [b'<'] => return Err(Problem::Short),
             [b'<', b'<', ..] => {
                 self.rest = &self.rest[2..];
-                budget.value(0)?;
-                let mut dict = Dict::default();
+                budget.value(&NULL)?;
+                let mut pairs = Vec::new();
                 loop {
                     self.skip();
                     if self.take(b">>") {
-                        return Ok(Value::Dict(dict));
+                        return Ok(Value::Dict(Dict::new(pairs)));
                     }
                     if self.rest.len() < 2 {
                         return Err(Problem::Short);
                     }
                     if !self.take(b"/") {
+                        if self.take(b")") || self.is_after_name(&pairs)? {
+                            continue;
+                        }
                         return damaged("a PDF dictionary has a value without a name");
                     }
                     let key = self.name()?;
@@ -443,18 +539,18 @@ impl<'a> Cursor<'a> {
                     } else {
                         self.nested(budget, depth + 1)?
                     };
-                    budget.take(key.len() as u64)?;
-                    // The last value of a repeated name counts.
-                    dict.0.insert(key, value);
+                    budget.key(&key)?;
+                    pairs.push((key, value));
                 }
             }
             [b'[', ..] => {
                 self.rest = &self.rest[1..];
-                budget.value(0)?;
+                budget.value(&NULL)?;
                 let mut items = Vec::new();
                 loop {
                     self.skip();
                     if self.take(b"]") {
+                        items.shrink_to_fit();
                         return Ok(Value::Array(items));
                     }
                     items.push(self.nested(budget, depth + 1)?);
@@ -474,10 +570,7 @@ impl<'a> Cursor<'a> {
             }
             _ => self.atom()?,
         };
-        budget.value(match &value {
-            Value::String(bytes) | Value::Name(bytes) => bytes.len(),
-            _ => 0,
-        })?;
+        budget.value(&value)?;
         Ok(value)
     }
 
@@ -561,6 +654,13 @@ fn number(word: &[u8]) -> Option<Value> {
     } else {
         value
     }))
+}
+
+/// A name or text of the document for an error, in one line.
+pub(super) fn quoted(raw: &[u8]) -> String {
+    let part = &raw[..raw.len().min(QUOTED)];
+    let more = if part.len() < raw.len() { "…" } else { "" };
+    format!("{}{more}", text(part).escape_debug())
 }
 
 /// The text of a text string (ISO 32000-1, 7.9.2.2): UTF-16 or UTF-8 with a
@@ -742,6 +842,52 @@ mod tests {
         }
         for text in [&b"endobj "[..], b"<< 1 2 >>", b") "] {
             assert!(matches!(value(text), Err(Problem::Damaged(_))));
+        }
+    }
+
+    /// What a value takes in memory, as the allocator sees it.
+    fn heap(value: &Value) -> usize {
+        // An allocation is a multiple of 16 bytes and has a header.
+        let block = |bytes: usize| if bytes == 0 { 0 } else { bytes + 16 };
+        match value {
+            Value::Name(bytes) | Value::String(bytes) => block(bytes.capacity()),
+            Value::Array(items) => {
+                block(items.capacity() * size_of::<Value>()) + items.iter().map(heap).sum::<usize>()
+            }
+            Value::Dict(Dict(pairs)) => {
+                let keys = pairs
+                    .iter()
+                    .map(|(key, value)| block(key.capacity()) + heap(value));
+                block(pairs.capacity() * size_of::<(Vec<u8>, Value)>()) + keys.sum::<usize>()
+            }
+            _ => 0,
+        }
+    }
+
+    #[test]
+    fn what_is_counted_is_what_the_values_take() {
+        assert_eq!(size_of::<Value>(), 32);
+        for (what, part) in [
+            ("small dictionaries", "<</A 1>>"),
+            ("empty dictionaries", "<<>>"),
+            ("nested dictionaries", "<</A<</B<</C 1>>>>>>"),
+            ("large dictionaries", "<</A 1/B 2/C 3/D 4/E 5/F 6/G 7>>"),
+            ("small lists", "[1]"),
+            ("names", "/A "),
+            ("texts", "(a)"),
+            ("numbers", "1 "),
+        ] {
+            let text = format!("[{}]", part.repeat(10_000));
+            let mut budget = budget();
+            let value = Cursor::whole(text.as_bytes()).value(&mut budget).unwrap();
+            let (counted, taken) = (budget.held(), heap(&value) as u64);
+            assert!(counted >= taken, "{what}: {counted} counted, {taken} taken");
+            assert!(
+                counted <= 5 * taken,
+                "{what}: {counted} counted, {taken} taken"
+            );
+            let copy = budget.copy(&value).unwrap();
+            assert_eq!((budget.held(), copy), (2 * counted, value), "{what}");
         }
     }
 

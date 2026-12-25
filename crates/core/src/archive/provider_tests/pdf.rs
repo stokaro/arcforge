@@ -7,7 +7,12 @@ use super::*;
 
 macro_rules! fixture {
     ($name:literal) => {
-        include_bytes!(concat!("../../../../../tests/fixtures/pdf/", $name)).as_slice()
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/pdf/",
+            $name
+        ))
+        .as_slice()
     };
 }
 
@@ -454,22 +459,6 @@ fn an_unknown_filter_is_named_and_not_read() {
 }
 
 #[test]
-fn a_wrong_length_is_corrected_and_reported() {
-    let data = one("", b"hello, world").done();
-    let at = data
-        .windows(10)
-        .position(|bytes| bytes == b"/Length 12")
-        .unwrap();
-    for wrong in [b"/Length 99", b"/Length 03"] {
-        let mut data = data.clone();
-        data[at..at + 10].copy_from_slice(wrong);
-        let (_file, doc) = open(&data);
-        assert_eq!(bytes(&doc, "a.bin"), b"hello, world");
-        assert!(!entry(&doc, "a.bin").warnings.is_empty());
-    }
-}
-
-#[test]
 fn a_document_without_its_table_is_searched() {
     let find = |needle: &[u8]| {
         let found = FILES
@@ -823,3 +812,5 @@ fn a_changed_byte_never_breaks_the_reader() {
         }
     }
 }
+
+mod damage;

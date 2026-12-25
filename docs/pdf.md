@@ -57,12 +57,36 @@ file out, names it and writes the others, as for
 [other formats](zip-browser.md#damaged-files). A PDF gives no checksum for
 images, scripts and metadata, so Test calls them unverified.
 
-- A wrong length of a file is corrected from the mark at the end of its data,
-  and Info says so.
-- When the table of objects is damaged, ArcForge looks for the objects in the
-  whole file and shows a warning.
-- When the end of the document is missing, the files that are there come out,
-  and the report says that others can be missing.
+A wrong length of a file is corrected from the mark at the end of its data, and
+Info says so. If the document gives a file more data than there is before that
+mark, and no size or MD5 confirms the file, it counts as damaged. An attachment
+that the document names, and whose data it does not have, is listed as damaged.
+
+Damage can also be outside the listed files, and then a file can be missing from
+the list. Test reports such a document as damaged, and Extract writes the listed
+files and ends with exit code 11. Both name the place. This counts as damage of
+the document:
+
+- An object or an object stream that cannot be read, or that is not where the
+  table of objects says and not anywhere else.
+- A record of an attachment that has no name and no data.
+- A document whose end is missing, also after an update: objects follow the last
+  table, or the last object is not complete. ArcForge then lists the newest
+  objects that are complete.
+- A document that is shorter than its first object says (one made for the web).
+
+These are no damage:
+
+- A wrong table of objects, if ArcForge finds the objects in the file. The list,
+  Test and Extract show a warning.
+- Bytes after the end of the document. Zeros and line ends are ignored, and other
+  data gives a warning.
+- A name with a space in it, or one bracket too many, if no value is lost.
+- Bytes before the header of the document.
+
+If the encryption record cannot be used, the document does not open, and
+ArcForge never writes encrypted data as a file. That is so for a cut document
+with RC4 or AES-128, because a part of its key is at the end.
 
 A file of any size is decoded as it is written, and Cancel works inside it.
 The list itself counts what it keeps in memory. A document made to need very

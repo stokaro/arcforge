@@ -9,7 +9,8 @@ outside the document. qpdf, which ArcForge does not use, writes the other
 files from it: with object streams, after an update, and encrypted with each
 method of the standard. `files.txt` has the SHA-256 and the size of what each
 entry must give, computed from the inputs below. `no-images-aes-256.pdf` is
-the same document without its images.
+the same document without its images. `page-metadata-*.pdf` have XMP of the
+document, which is not encrypted, and XMP of a page, which is.
 
 The files with AES-256 have random salts, so they differ on each run.
 
@@ -103,6 +104,25 @@ def jpeg() -> bytes:
     return out.getvalue()
 
 
+def written(objects: dict[int, bytes]) -> bytes:
+    """A document with these objects, whose catalog is object 1."""
+    out = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n"
+    offsets = {}
+    for number, body in objects.items():
+        offsets[number] = len(out)
+        out += b"%d 0 obj\n" % number + body + b"\nendobj\n"
+    start = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    for number in sorted(objects):
+        out += b"%010d 00000 n \n" % offsets[number]
+    identifier = hashlib.md5(b"ArcForge PDF fixture").hexdigest().encode()
+    out += (
+        b"trailer\n<< /Size %d /Root 1 0 R /ID [<%s> <%s>] >>\nstartxref\n%d\n%%%%EOF\n"
+        % (len(objects) + 1, identifier, identifier, start)
+    )
+    return out
+
+
 def document(images: bool = True) -> tuple[bytes, dict[str, bytes]]:
     photo = jpeg()
     mask = bytes(16 * y + x for y in range(16) for x in range(16))
@@ -186,20 +206,7 @@ def document(images: bool = True) -> tuple[bytes, dict[str, bytes]]:
     }
     if not images:
         objects |= {number: b"null" for number in (22, 23, 24)}
-    out = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n"
-    offsets = {}
-    for number, body in objects.items():
-        offsets[number] = len(out)
-        out += b"%d 0 obj\n" % number + body + b"\nendobj\n"
-    start = len(out)
-    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
-    for number in sorted(objects):
-        out += b"%010d 00000 n \n" % offsets[number]
-    identifier = hashlib.md5(b"ArcForge PDF fixture").hexdigest().encode()
-    out += (
-        b"trailer\n<< /Size %d /Root 1 0 R /ID [<%s> <%s>] >>\nstartxref\n%d\n%%%%EOF\n"
-        % (len(objects) + 1, identifier, identifier, start)
-    )
+    out = written(objects)
     expected = {
         "notes.txt": NOTES,
         "donn\u00e9es.csv": TABLE,
@@ -216,6 +223,19 @@ def document(images: bool = True) -> tuple[bytes, dict[str, bytes]]:
         "Media/model.u3d": MODEL,
     }
     return out, expected
+
+
+def page_metadata() -> bytes:
+    """A document with XMP of its own and XMP of its page."""
+    return written(
+        {
+            1: b"<< /Type /Catalog /Pages 2 0 R /Metadata 4 0 R >>",
+            2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Metadata 5 0 R >>",
+            4: stream("/Type /Metadata /Subtype /XML", b"<?xpacket document ?>"),
+            5: stream("/Type /Metadata /Subtype /XML", b"<?xpacket page ?>"),
+        }
+    )
 
 
 def main() -> None:
@@ -252,6 +272,13 @@ def main() -> None:
     qpdf(
         "no-images-aes-256", "--object-streams=generate", encrypt=(*both, "256"), source=bare
     )
+    bare.write_bytes(page_metadata())
+    for bits in (("128", "--use-aes=y"), ("256",)):
+        qpdf(
+            f"page-metadata-aes-{bits[0]}",
+            encrypt=(*both, *bits, "--cleartext-metadata"),
+            source=bare,
+        )
     bare.unlink()
 
 

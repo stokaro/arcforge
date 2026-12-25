@@ -273,8 +273,11 @@ pub(crate) fn report(
             for check in &report.checks {
                 let _ = writeln!(text, "{check}");
             }
+            // The warnings of the list follow the result.
             for warning in &report.warnings {
-                let _ = writeln!(text, "Warning: {}", escape_display(warning));
+                if snapshot.own_warnings().all(|listed| listed != warning) {
+                    let _ = writeln!(text, "Warning: {}", escape_display(warning));
+                }
             }
             emit(stdout, &text, code, String::new())
         }
