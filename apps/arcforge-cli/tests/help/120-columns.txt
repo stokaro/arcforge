@@ -1310,7 +1310,7 @@ An entry whose name the folder cannot hold, or whose name another entry has, is 
 lists it. --names stop ends the command instead.
 
 What already exists under one of the new names is never replaced: the entry gets the next number. With --if-exists skip
-it is left out.
+a file is left out, and with --folders skip a folder.
 
 With --if-exists keep-newer the times in the archive are compared, and a file is kept when the archive does not say its
 time zone.
