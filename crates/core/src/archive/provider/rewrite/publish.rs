@@ -565,6 +565,22 @@ pub(in crate::archive) mod test_file_system {
         }
     }
 
+    /// Whether the system itself has an exclusive rename. FreeBSD has it
+    /// since 15.1, and a test there finds it missing on 14.
+    pub(in crate::archive) fn system_renames_exclusively(folder: &std::path::Path) -> bool {
+        #[cfg(target_os = "freebsd")]
+        {
+            let open = std::fs::File::open(folder).unwrap();
+            arcforge_platform_fs::rename_exclusive(&open, "no such file", &open, "free")
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        }
+        #[cfg(not(target_os = "freebsd"))]
+        {
+            let _ = folder;
+            true
+        }
+    }
+
     /// Whether an extraction on this thread makes no hard link either.
     pub(in crate::archive) fn refuses_hard_links() -> bool {
         LACKS

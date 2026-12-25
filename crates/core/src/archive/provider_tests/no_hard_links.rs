@@ -242,8 +242,14 @@ fn a_file_that_has_the_name_is_never_replaced_whatever_the_file_system_lacks() {
             published.placement,
             match lacks {
                 Lacks::Nothing => Placement::Linked,
-                Lacks::HardLinks => Placement::Renamed,
-                Lacks::HardLinksAndExclusiveRename => Placement::OverPlaceholder,
+                Lacks::HardLinks
+                    if test_file_system::system_renames_exclusively(&file.directory) =>
+                {
+                    Placement::Renamed
+                }
+                Lacks::HardLinks | Lacks::HardLinksAndExclusiveRename => {
+                    Placement::OverPlaceholder
+                }
             }
         );
         assert_eq!(

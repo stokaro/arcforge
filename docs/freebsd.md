@@ -59,6 +59,8 @@ stream with no check value cannot verify its data.
   A post-action that would copy and remove original files across volumes
   stops with the source in place because a byte copy can lose user
   attributes. The saved archive is still available.
+- On UFS and tmpfs, names that differ only in case are two files. On
+  another file system ArcForge gives the second one a number.
 - Use the existing filename policy and collision review. The suite
   exercises record bytes, non-ASCII names, links, path traversal and
   replacement. Desktop filename associations are outside this test.

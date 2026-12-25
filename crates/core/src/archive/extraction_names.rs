@@ -304,7 +304,21 @@ impl NameRules {
         }
     }
 
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(target_os = "freebsd")]
+    fn of_volume(folder: &Dir) -> Self {
+        let keeps_case = rustix::fs::fstatfs(folder)
+            .is_ok_and(|volume| super::network_flush::ufs_or_tmpfs(&volume));
+        Self {
+            same: if keeps_case {
+                Same::Exact
+            } else {
+                Same::Folded
+            },
+            ..Self::default()
+        }
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "freebsd")))]
     fn of_volume(_folder: &Dir) -> Self {
         Self::default()
     }

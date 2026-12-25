@@ -93,16 +93,23 @@ pub(super) fn private_volume(root: &Dir) -> io::Result<bool> {
     const MNT_LOCAL: u64 = 0x1000;
     const MNT_ACLS: u64 = 0x0800_0000;
     const MNT_NFS4ACLS: u64 = 0x0010;
-    let fs = rustix::fs::fstatfs(root)?;
-    let name = fs
+    let volume = rustix::fs::fstatfs(root)?;
+    Ok(
+        volume.f_flags & (MNT_LOCAL | MNT_ACLS | MNT_NFS4ACLS) == MNT_LOCAL
+            && ufs_or_tmpfs(&volume),
+    )
+}
+
+/// The two file systems of FreeBSD that ArcForge is checked on. Names that
+/// differ in case are two names on both.
+#[cfg(target_os = "freebsd")]
+pub(super) fn ufs_or_tmpfs(volume: &rustix::fs::StatFs) -> bool {
+    let name = volume
         .f_fstypename
         .iter()
         .map(|&ch| ch as u8)
         .take_while(|&ch| ch != 0);
-    Ok(
-        fs.f_flags & (MNT_LOCAL | MNT_ACLS | MNT_NFS4ACLS) == MNT_LOCAL
-            && (name.clone().eq(b"ufs".iter().copied()) || name.eq(b"tmpfs".iter().copied())),
-    )
+    name.clone().eq(b"ufs".iter().copied()) || name.eq(b"tmpfs".iter().copied())
 }
 
 #[cfg(not(any(
