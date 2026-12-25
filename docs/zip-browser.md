@@ -2851,7 +2851,7 @@ A path that stays inside the output can still have a name that the destination c
 
 Such a name does not stop the extraction, and nothing is asked. The entry gets another name (#1059):
 
-- Each character that the destination does not allow becomes `_`: `What's new?.txt` is `What's new_.txt` on Windows. There a dot or a space at the end of a name becomes `_` too, and a device name gets one before its extension, `aux_.c`.
+- Each character that the destination does not allow becomes `_`: `What's new?.txt` is `What's new_.txt` on Windows. There a dot or a space at the end of a name becomes `_` too, and a device name gets one before its extension, `aux_.c`. APFS refuses a character that the system's version of Unicode does not have. ArcForge asks the temporary folder about a rare character, with an empty folder of that name, so that a dry run gives the same answer and writes nothing in the destination.
 - A name that is too long is shortened before its extension.
 - When a name is taken, the entry gets ` (1)`, ` (2)` and so on before the extension, on every system, until the name is free. Taken means that another entry has the name or that something with it is on the disk, also when it appears during the extraction. The number goes on from one that the name has: `a_ (1).txt` becomes `a_ (2).txt`.
 - Two folders that are one folder for the disk become one. Their files are numbered only where they meet.

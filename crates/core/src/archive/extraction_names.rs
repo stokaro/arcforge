@@ -15,6 +15,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use super::super::folder_index::{cut_before, shortened, windows_name};
 use super::super::placement::numbered_name;
+use super::characters::apfs_takes;
 use super::{
     ArchiveError, EntryId, ExtractionLimits, Placement, Quoted, charge_plan, join,
     portable_collision_key, reserved_device_name, split_path, stage,
@@ -155,6 +156,16 @@ enum Held {
     Unix,
 }
 
+/// The characters that a volume takes in a name, the fewest first.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[allow(dead_code)] // Each system has some of them.
+enum Characters {
+    /// Those with a meaning in the system's version of Unicode: APFS. This
+    /// is also the answer on macOS for a volume that is not known.
+    Assigned,
+    Any,
+}
+
 /// What a volume counts in a name, of which it takes 255.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 #[allow(dead_code)] // Each system has some of them.
@@ -177,7 +188,16 @@ enum Length {
 pub(super) struct NameRules {
     same: Same,
     held: Held,
+    characters: Characters,
     length: Length,
+}
+
+impl Characters {
+    const OF_SYSTEM: Self = if cfg!(target_os = "macos") {
+        Self::Assigned
+    } else {
+        Self::Any
+    };
 }
 
 impl Default for NameRules {
@@ -191,6 +211,7 @@ impl Default for NameRules {
             held: Held::MacOs,
             #[cfg(not(any(windows, target_os = "macos")))]
             held: Held::Unix,
+            characters: Characters::OF_SYSTEM,
             length: if cfg!(any(windows, target_os = "macos")) {
                 Length::Units
             } else {
@@ -206,6 +227,7 @@ impl NameRules {
     pub(super) const IN_ARCHIVE: Self = Self {
         same: Same::Exact,
         held: Held::Unix,
+        characters: Characters::Any,
         length: Length::Any,
     };
 
@@ -247,6 +269,11 @@ impl NameRules {
                 Same::Normalized
             } else {
                 Same::Folded
+            },
+            characters: if is(b"hfs") || is(b"exfat") || is(b"msdos") {
+                Characters::Any
+            } else {
+                Characters::Assigned
             },
             length: if is(b"apfs") || is(b"exfat") || is(b"msdos") {
                 Length::Units
@@ -291,6 +318,7 @@ impl NameRules {
         held: Held::MacOs,
         #[cfg(not(any(windows, target_os = "macos")))]
         held: Held::LinuxFat,
+        characters: Characters::OF_SYSTEM,
         length: if cfg!(windows) {
             Length::Units
         } else {
@@ -343,6 +371,7 @@ impl NameRules {
                     rules = Self {
                         same: rules.same.min(found.same),
                         held: rules.held.min(found.held),
+                        characters: rules.characters.min(found.characters),
                         length: rules.length.min(found.length),
                     };
                 }
@@ -359,6 +388,10 @@ impl NameRules {
             Same::Normalized => path.nfd().collect(),
             Same::Exact => path.to_owned(),
         }
+    }
+
+    fn takes(self, c: char) -> bool {
+        self.characters == Characters::Any || apfs_takes(c)
     }
 
     pub(super) fn fits(self, name: &str) -> bool {
@@ -382,7 +415,7 @@ impl NameRules {
                     && !name.contains(|c: char| c.is_control() || reserved_on_windows(c))
                     && !reserved_device_name(name)
             }
-            Held::MacOs | Held::Unix => true,
+            Held::MacOs | Held::Unix => name.chars().all(|c| self.takes(c)),
             Held::LinuxFat => {
                 !name.ends_with(['.', ' '])
                     && !name.contains(|c: char| c < ' ' || reserved_on_windows(c))
@@ -426,7 +459,7 @@ impl NameRules {
     pub(super) fn fitted(self, name: &str) -> String {
         let name = match self.held {
             Held::Windows => windows_name(name, true),
-            Held::MacOs | Held::Unix => name.to_owned(),
+            Held::MacOs | Held::Unix => name.replace(|c| !self.takes(c), "_"),
             Held::LinuxFat => windows_name(name, false),
         };
         if self.fits(&name) {
@@ -492,6 +525,16 @@ const fn keeps_case(kind: u32) -> bool {
             | F2FS_SUPER_MAGIC
             | BCACHEFS_SUPER_MAGIC
     )
+}
+
+/// A Linux file system from its `statfs` type that finds an item by its own
+/// name only. FAT and NTFS also have short names, and so can the disk behind a
+/// network volume or FUSE.
+#[cfg(any(target_os = "linux", test))]
+pub(super) const fn only_own_names(kind: u32) -> bool {
+    const ZFS_SUPER_MAGIC: u32 = 0x2fc1_2fc1;
+    const EXFAT_SUPER_MAGIC: u32 = 0x2011_bab0;
+    keeps_case(kind) || matches!(kind, ZFS_SUPER_MAGIC | EXFAT_SUPER_MAGIC)
 }
 
 /// Whether `folder` has the case-folding mark, which new folders in it get
@@ -829,7 +872,7 @@ impl<'l> Namer<'l> {
 pub(in crate::archive) mod test_rules {
     use std::cell::Cell;
 
-    use super::{Held, Length, NameRules, Same};
+    use super::{Characters, Held, Length, NameRules, Same};
 
     thread_local! {
         static RULES: Cell<Option<NameRules>> = const { Cell::new(None) };
@@ -848,6 +891,7 @@ pub(in crate::archive) mod test_rules {
         RULES.set(Some(NameRules {
             same: Same::Folded,
             held: Held::Windows,
+            characters: Characters::Any,
             length: Length::Units,
         }));
         Guard(())
@@ -865,26 +909,31 @@ mod tests {
     const WINDOWS: NameRules = NameRules {
         same: Same::Folded,
         held: Held::Windows,
+        characters: Characters::Any,
         length: Length::Units,
     };
     const MAC: NameRules = NameRules {
         same: Same::Folded,
         held: Held::MacOs,
+        characters: Characters::Assigned,
         length: Length::Units,
     };
     const MAC_CASE: NameRules = NameRules {
         same: Same::Normalized,
         held: Held::MacOs,
+        characters: Characters::Assigned,
         length: Length::Units,
     };
     const LINUX: NameRules = NameRules {
         same: Same::Exact,
         held: Held::Unix,
+        characters: Characters::Any,
         length: Length::Bytes,
     };
     const FAT: NameRules = NameRules {
         same: Same::Folded,
         held: Held::LinuxFat,
+        characters: Characters::Any,
         length: Length::Bytes,
     };
 
@@ -1112,8 +1161,19 @@ mod tests {
     }
 
     #[test]
+    fn what_apfs_does_not_know_becomes_an_underscore() {
+        let (written, changed) = place(MAC, &["new\u{378}.txt", "a\u{ffff}b/\u{fffe}", "new_.txt"]);
+        assert_eq!(written, ["new_ (1).txt", "a_b/_", "new_.txt"]);
+        assert_eq!(changed.len(), 3);
+        assert_eq!(changed[0].problem, NameProblem::NotAllowed);
+        assert_eq!(place(MAC, &["\u{e000}é 中.txt"]).1, []);
+        assert_eq!(place(LINUX, &["new\u{378}.txt"]).1, []);
+    }
+
+    #[test]
     fn hfs_counts_the_decomposed_name() {
         let hfs = NameRules {
+            characters: Characters::Any,
             length: Length::DecomposedUnits,
             ..MAC
         };
@@ -1184,6 +1244,7 @@ mod tests {
         let loose = NameRules {
             same: Same::Exact,
             held: Held::Unix,
+            characters: Characters::Any,
             length: Length::Units,
         };
         let rules = |outputs: &[(&str, bool)]| {

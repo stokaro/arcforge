@@ -75,6 +75,8 @@ pub use names::{
     ChangedName, NameChoice, NameProblem, WrittenNames, is_local_file_name, local_file_name,
 };
 use names::{NameRules, Namer, Numbers, check_inside, check_not_a_stage};
+#[path = "extraction_characters.rs"]
+mod characters;
 #[path = "extraction_order.rs"]
 mod order;
 use order::{ArchivePath, Arrival, InOrder, Naming};

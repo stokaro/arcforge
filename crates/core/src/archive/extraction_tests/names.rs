@@ -376,6 +376,23 @@ fn skip_leaves_out_an_output_whose_new_name_exists() {
     }
 }
 
+/// The temporary folder of a test is on APFS, which refuses a character that
+/// Unicode does not have.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_name_that_apfs_refuses_does_not_stop_the_extraction() {
+    let fixture = Fixture::new(&[
+        Entry::file("new\u{378}.txt", b"one"),
+        Entry::file("dir\u{ffff}/\u{fffe}é\u{e000}", b"two"),
+        Entry::file("new_.txt", b"three"),
+    ]);
+    let report = fixture.extract_as_previewed(&ExtractionOptions::default());
+    assert_eq!(report.changed_names.len(), 3);
+    assert_eq!(fixture.read("new_ (1).txt"), b"one");
+    assert_eq!(fixture.read("dir_/_é\u{e000}"), b"two");
+    assert_eq!(fixture.read("new_.txt"), b"three");
+}
+
 #[test]
 fn a_name_that_is_taken_while_the_extraction_runs_gets_the_next_number() {
     for existing in [false, true] {
