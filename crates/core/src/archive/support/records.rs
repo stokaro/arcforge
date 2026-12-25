@@ -787,7 +787,7 @@ const ENGINE_DEPENDENCIES: &[Dependency] = &[
 const ASAR_DEPENDENCIES: &[Dependency] = &[
     Dependency {
         name: "serde_json",
-        version: "1.0.154",
+        version: "1.0.157",
         features: &["default"],
     },
     Dependency {
