@@ -1837,9 +1837,14 @@ the requested name. The [creation design](architecture.md#creating-zip-and-tar-a
 describes which options require a full plan and how the writer limits memory.
 
 Each file is reopened and checked against the planned identity, size and
-modification time. A ZIP or TAR create opens each planned folder once, in the
-folder that holds it and without following a link, checks that it is the
-planned folder, and opens the files, links and folders in it through that
+modification time. On a network volume, the time of a file that was just
+written changes once more, when the client takes over the time of the server.
+On an SMB share that happened within a few seconds, and the file then looked
+changed. So for a file or folder modified in the last two minutes on a network
+volume, the plan asks the server for its time on macOS and Linux. A file that
+is written after that is still reported. A ZIP or TAR create opens each
+planned folder once, in the folder that holds it and without following a link,
+checks that it is the planned folder, and opens the files, links and folders in it through that
 folder, not by their paths. A folder moved or replaced while its contents are
 read stops the create when the writer leaves it, even when the folder in its
 place holds the same files. The new archive is staged next to its destination. ArcForge

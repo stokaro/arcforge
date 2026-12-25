@@ -20,9 +20,8 @@ use crate::archive::destination::DestinationParent;
 use crate::archive::free_space::{SpaceChecked, check_needed, volume_space};
 use crate::archive::members::{MemberEdits, MemberSession};
 use crate::archive::provider::{
-    BudgetReader, ExistingTarget, FileReview, ReviewBinding, RewriteFileStamp, SourceStamp,
-    StagingZip, carry_file_metadata, copy_verified, review_id, verify_directory,
-    verify_reviewed_stage,
+    BudgetReader, ExistingTarget, FileReview, ReviewBinding, SourceStamp, StagingZip,
+    carry_file_metadata, copy_verified, review_id, verify_directory, verify_reviewed_stage,
 };
 use crate::archive::registry::{ArchiveContents, ArchiveProvider, WrittenArchive};
 use crate::archive::source::{Beside, HostFile, ReadSource, SidecarAccess, open_for_reading};
@@ -539,21 +538,8 @@ fn save_planned(
     )?;
     crate::durable::sync_all(&file)?;
     let written_identity = Handle::from_file(file.try_clone()?.into_std())?;
-    let reviewed_stage = reviewed
-        .as_ref()
-        .map(|_| RewriteFileStamp::read(written_identity.as_file(), &staged_path))
-        .transpose()?;
     drop(file);
-    // No handle that wrote the stage stays open once the session below is
-    // opened and stamped: see reopen_written.
-    #[cfg(windows)]
-    let identity = if reviewed_stage.is_some() {
-        staging.seal_for_review(written_identity)?
-    } else {
-        staging.reopen_written(written_identity)?
-    };
-    #[cfg(not(windows))]
-    let identity = staging.reopen_written(written_identity)?;
+    let (identity, reviewed_stage) = staging.close_written(written_identity, reviewed.is_some())?;
 
     staging.verify()?;
     let staged = staging.open_file()?;
@@ -624,9 +610,6 @@ fn save_planned(
     } else {
         staging.publish(&identity)?;
     }
-    warnings.extend(plan.target.sync_parent().err().map(|error| {
-        format!("the new archive is published, but flushing its folder entry failed: {error}")
-    }));
     if let Some(&first) = checked.damaged.first() {
         let name = opened.format.list.entries()[first].name();
         warnings.push(match checked.damaged.len() - 1 {
@@ -652,31 +635,19 @@ fn save_planned(
             opened.format.folder
         ));
     }
-    let rebound = open_for_reading(&plan.target.path, false)
-        .map_err(ArchiveError::from)
-        .and_then(|file| {
-            if Handle::from_file(file.try_clone()?)? != identity || file.metadata()?.len() != length
-            {
-                return Err(ArchiveError::DestinationChanged);
-            }
-            let host = Arc::new(HostFile::from_open(
-                plan.target.path.clone(),
-                file,
-                None,
-                false,
-            )?);
-            read::rebind(&mut opened, Arc::clone(&host))?;
-            Ok(host)
-        });
-    // Stamp the file only once no handle opened through the stage's name is
-    // open and that name is gone, as a WIM save does.
-    drop(identity);
-    drop(staging);
-    if let Err(error) = rebound.and_then(|host| host.refresh_published_stamp()) {
-        warnings.push(format!(
-            "the new archive is published, but could not be reopened: {error}"
-        ));
-    }
+    let mut published = None;
+    warnings.extend(staging.finish(identity, &mut |file| {
+        let host = Arc::new(HostFile::from_open(
+            plan.target.path.clone(),
+            file,
+            None,
+            false,
+        )?);
+        read::rebind(&mut opened, Arc::clone(&host))?;
+        published = Some(host);
+        Ok(())
+    }));
+    warnings.extend(published.and_then(|host| host.stamp_published()));
     #[cfg(test)]
     crate::archive::provider::pause_after_publication_stamp();
     Ok(WrittenArchive {

@@ -24,9 +24,9 @@
 
 use std::collections::BTreeSet;
 use std::io::{self, Write};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
-use std::sync::{Arc, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -867,11 +867,7 @@ impl EntryStream for RarEntries<'_> {
     }
 
     fn download_mark(&self) -> Result<Option<DownloadMark>, ArchiveError> {
-        let file = self
-            .session
-            .file
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let file = self.session.file.handle();
         Ok(DownloadMark::read(&file, &self.session.path)?)
     }
 

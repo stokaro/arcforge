@@ -239,9 +239,16 @@ fn index_damaged() -> ArchiveError {
 /// private copies, so a CLI interrupted by a signal removes it before it
 /// removes its session folder.
 pub(in crate::archive) fn spill_file(purpose: &str) -> Result<(ListedFolder, File), ArchiveError> {
-    let (folder, file) = ListedFolder::create(purpose, Sensitivity::Sensitive, private_file)?;
+    let (folder, file) = nameless_file(purpose)?;
     check_needed(volume_space(&file), SPACE_CHECK)?;
     Ok((folder, file))
+}
+
+/// The same for a file that stays empty.
+pub(in crate::archive) fn nameless_file(
+    purpose: &str,
+) -> Result<(ListedFolder, File), ArchiveError> {
+    ListedFolder::create(purpose, Sensitivity::Sensitive, private_file)
 }
 
 impl Spill {

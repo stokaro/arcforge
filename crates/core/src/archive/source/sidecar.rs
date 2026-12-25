@@ -840,6 +840,18 @@ fn open_no_follow(
     match parent.open_with(last, &options) {
         Ok(file) => {
             let metadata = file.metadata().map_err(Refusal::Io)?;
+            // A new volume had a second name in the private folder of its
+            // save, which FUSE counts for up to a second more.
+            #[cfg(target_os = "linux")]
+            let metadata = if cap_fs_ext::MetadataExt::nlink(&metadata) > 1 {
+                let file = file.try_clone().map_err(Refusal::Io)?.into_std();
+                super::super::network_times::refresh(&file);
+                file.metadata()
+                    .map(cap_std::fs::Metadata::from_just_metadata)
+                    .map_err(Refusal::Io)?
+            } else {
+                metadata
+            };
             let links = cap_fs_ext::MetadataExt::nlink(&metadata);
             if metadata.is_symlink() {
                 Err(Refusal::Link)

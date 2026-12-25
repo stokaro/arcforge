@@ -77,7 +77,7 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 
 use same_file::Handle;
@@ -335,7 +335,7 @@ impl ArchiveProvider for RarProvider {
         // Detection reports the scan; the candidates' headers it reads are
         // read again, with reports, when the archive opens.
         let archive = match after_program(
-            file,
+            &SharedFile::new(file.try_clone()?),
             &read,
             options,
             (limits, cancel),
@@ -377,31 +377,30 @@ const SCAN_REPORTED: u64 = 1 << 20;
 ///
 /// `progress` receives how far into the archive the headers have been read.
 fn parse_at(
-    file: &File,
+    file: &SharedFile,
     start: u64,
     read: &Arc<AtomicU64>,
     options: ArchiveReadOptions<'_>,
     progress: &OpenProgressSink,
 ) -> Result<Archive, rars::Error> {
     let length = file
+        .handle()
         .metadata()
         .ok()
         .map(|metadata| metadata.len().saturating_sub(start));
     let reporter = HeaderProgress::new(progress, length);
-    let source = |file: &File| -> io::Result<Counted> {
-        Ok(Counted {
-            file: file.try_clone()?,
-            read: Arc::clone(read),
-            start,
-            position: None,
-            progress: reporter.clone(),
-        })
+    let source = || Counted {
+        file: file.clone(),
+        read: Arc::clone(read),
+        start,
+        position: None,
+        progress: reporter.clone(),
     };
     let mut plain = options;
     plain.password = None;
-    let result = match ArchiveReader::read_reader_with_options(source(file)?, plain) {
+    let result = match ArchiveReader::read_reader_with_options(source(), plain) {
         Err(error) if error.kind() == ErrorKind::PasswordRequired && options.password.is_some() => {
-            ArchiveReader::read_reader_with_options(source(file)?, options)
+            ArchiveReader::read_reader_with_options(source(), options)
         }
         result => result,
     };
@@ -414,13 +413,13 @@ fn parse_at(
 /// after a program, as in a self-extracting archive. `None` when the file
 /// does not start with an archive and none follows a program.
 fn locate(
-    file: &File,
+    file: &SharedFile,
     read: &Arc<AtomicU64>,
     options: ArchiveReadOptions<'_>,
     (limits, cancel): (&ArchiveLimits, &CancellationToken),
     progress: &OpenProgressSink,
 ) -> Result<Option<(Archive, u64)>, ArchiveError> {
-    let mut reader = file.try_clone()?;
+    let mut reader = file.handle().try_clone()?;
     reader.rewind()?;
     let mut head = Vec::with_capacity(SIGNATURE_RAR5.len());
     (&mut reader)
@@ -431,7 +430,7 @@ fn locate(
         // As before #423: after a RAR 1.3 signature at the start, rars still
         // looks for a later RAR 1.5 or RAR 5 one, which takes precedence.
         let archive = parse_at(file, 0, read, options, progress)
-            .map_err(|error| map_header_error(file, 0, &error, read))?;
+            .map_err(|error| map_header_error(&file.handle(), 0, &error, read))?;
         return Ok(Some((archive, 0)));
     }
     after_program(file, read, options, (limits, cancel), (progress, progress))
@@ -454,13 +453,13 @@ fn locate(
 /// `scanning` receives Detecting for the search, when it reads more than
 /// 1 MiB, and `progress` Reading for each candidate's headers.
 fn after_program(
-    file: &File,
+    file: &SharedFile,
     read: &Arc<AtomicU64>,
     options: ArchiveReadOptions<'_>,
     (limits, cancel): (&ArchiveLimits, &CancellationToken),
     (scanning, progress): (&OpenProgressSink, &OpenProgressSink),
 ) -> Result<Option<(Archive, u64)>, ArchiveError> {
-    let length = file.metadata()?.len();
+    let length = file.handle().metadata()?.len();
     let scan_length = length.min(rars::SFX_SCAN_LIMIT as u64 + SIGNATURE_RAR5.len() as u64);
     if scan_length > limits.max_read_bytes {
         return Err(ArchiveError::LimitExceeded(format!(
@@ -471,7 +470,7 @@ fn after_program(
         usize::try_from(scan_length)
             .map_err(|_| ArchiveError::LimitExceeded("RAR signature search".into()))?,
     );
-    let mut reader = file.try_clone()?;
+    let mut reader = file.handle().try_clone()?;
     reader.rewind()?;
     let mut reader = reader.take(scan_length);
     let detecting = |scanned| OpenProgress::bytes(OpenPhase::Detecting, scanned, Some(scan_length));
@@ -524,7 +523,7 @@ fn after_program(
                         ErrorKind::Cancelled | ErrorKind::ResourceLimit
                     ) =>
             {
-                return Err(map_header_error(file, start as u64, &error, read));
+                return Err(map_header_error(&file.handle(), start as u64, &error, read));
             }
             Err(_) => {}
         }
@@ -600,12 +599,13 @@ impl RarProvider {
             .with_max_header_bytes(limits.max_metadata_bytes);
         options.password = password.map(ArchivePassword::expose);
         let identity = Handle::from_file(file.try_clone()?)?;
+        let file = SharedFile::new(file);
         // Every header read adds to the source's meter as it is made.
         let read = meter.counter();
         let (archive, start) = match start {
             Some(start) => {
                 let archive = parse_at(&file, start, &read, options, progress)
-                    .map_err(|error| map_header_error(&file, start, &error, &read))?;
+                    .map_err(|error| map_header_error(&file.handle(), start, &error, &read))?;
                 if start != 0 && archive.sfx_offset() != 0 {
                     return Err(ArchiveError::InvalidArchive(
                         "the RAR archive does not start where it was written".into(),
@@ -631,7 +631,7 @@ impl RarProvider {
             // parses every other volume through readers of its own.
             let set = volumes::open_set(volumes::SetRequest {
                 path: &path,
-                file: file.try_clone()?,
+                file: file.handle().try_clone()?,
                 start,
                 selected: Some(archive),
                 access,
@@ -764,7 +764,7 @@ impl RarProvider {
         let headers_encrypted = facts.headers_encrypted;
         let session = RarSession {
             path,
-            file: Mutex::new(file),
+            file,
             stamp,
             start,
             archive,
@@ -1793,7 +1793,7 @@ pub(super) struct RarSession {
     path: PathBuf,
     /// The handle the source was opened with: its size and time are checked
     /// before and after every read, and it carries the download mark.
-    file: Mutex<File>,
+    file: SharedFile,
     stamp: Stamp,
     /// Where rars reads the archive from: after the program of a
     /// self-extracting archive, else 0.
@@ -1948,13 +1948,34 @@ struct SessionPassword {
     checked: bool,
 }
 
+/// The opened archive file, which the session shares with the reader that
+/// rars keeps, so that both read another handle to the file once a save has
+/// published it ([`ArchiveSession::hold_file`]). rars seeks before every
+/// read, and holds a lock of its own meanwhile.
+#[derive(Clone, Debug)]
+struct SharedFile(Arc<Mutex<File>>);
+
+impl SharedFile {
+    fn new(file: File) -> Self {
+        Self(Arc::new(Mutex::new(file)))
+    }
+
+    fn handle(&self) -> MutexGuard<'_, File> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn replace(&self, file: File) {
+        *self.handle() = file;
+    }
+}
+
 /// The archive file as rars reads it, counting the bytes. Positions count
 /// from `start`, where the archive begins after a program, so rars reads a
 /// self-extracting archive as an archive at the start of a file: its offsets
 /// stay relative to the archive, and a save writes the archive alone after
 /// the program it copies.
 struct Counted {
-    file: File,
+    file: SharedFile,
     read: Arc<AtomicU64>,
     start: u64,
     /// Where in the archive the next read starts, once a seek has said.
@@ -1964,7 +1985,7 @@ struct Counted {
 
 impl Read for Counted {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        let count = self.file.read(buffer)?;
+        let count = self.file.handle().read(buffer)?;
         self.read.fetch_add(count as u64, Ordering::Relaxed);
         if let Some(position) = &mut self.position {
             *position = position.saturating_add(count as u64);
@@ -2028,12 +2049,17 @@ impl Seek for Counted {
             }
             relative => relative,
         };
-        let position = self.file.seek(to)?.checked_sub(self.start).ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "seek before the start of the archive",
-            )
-        })?;
+        let position = self
+            .file
+            .handle()
+            .seek(to)?
+            .checked_sub(self.start)
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "seek before the start of the archive",
+                )
+            })?;
         self.position = Some(position);
         Ok(position)
     }
@@ -2042,7 +2068,7 @@ impl Seek for Counted {
 impl RarSession {
     fn check_unchanged(&self) -> Result<(), ArchiveError> {
         {
-            let file = self.file.lock().unwrap_or_else(PoisonError::into_inner);
+            let file = self.file.handle();
             if Stamp::of(&file)? != self.stamp {
                 return Err(ArchiveError::SourceChanged);
             }
@@ -2458,6 +2484,12 @@ fn largest_before(members: &[ArchiveMember], solid: bool) -> Vec<u64> {
 }
 
 impl ArchiveSession for RarSession {
+    fn hold_file(&mut self, file: File) -> Result<(), ArchiveError> {
+        self.identity = Handle::from_file(file.try_clone()?)?;
+        self.file.replace(file);
+        Ok(())
+    }
+
     fn solid_group(&self, entry: EntryId) -> Option<u64> {
         let member = self.member(entry).ok()?;
         (self.facts.solid && has_data(member)).then_some(0)
@@ -2544,7 +2576,7 @@ impl ArchiveSession for RarSession {
     ) -> Result<(), ArchiveError> {
         self.check_unchanged()?;
         let token = ReadCancellation::from_flag(cancel.shared_flag());
-        let file = self.reopen()?;
+        let file = SharedFile::new(self.reopen()?);
         let password = self.password();
         // The headers are parsed again through the session's keys: a key
         // the open derived is not derived again for each volume, and one
@@ -2565,7 +2597,9 @@ impl ArchiveSession for RarSession {
                 options,
                 &OpenProgressSink::default(),
             )
-            .map_err(|error| map_header_error(&file, self.start, &error, &AtomicU64::new(0)))?
+            .map_err(|error| {
+                map_header_error(&file.handle(), self.start, &error, &AtomicU64::new(0))
+            })?
             .members()
             .collect(),
         };

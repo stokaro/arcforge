@@ -48,7 +48,9 @@ use super::super::destination::DestinationParent;
 use super::super::free_space::{SpaceChecked, SpaceWatch};
 use super::super::inputs::InputStamp;
 use super::super::provider::{StagingZip, VerifiedFile, check_zip_destination, verify_directory};
-use super::super::registry::{ArchivePlacement, ArchiveProvider, ProviderSource, snapshot_id};
+use super::super::registry::{
+    ArchivePlacement, ArchiveProvider, ProviderSource, hold_published, snapshot_id,
+};
 use super::super::source::{FileKey, SidecarAccess};
 use super::super::write_budget::WriteBudget;
 use super::super::{
@@ -658,7 +660,7 @@ fn create_single(
     // Open the verified stage under its new name before publishing, as the
     // ZIP writer does, so nothing after publication can fail or be cancelled.
     staged.rewind()?;
-    let snapshot = open_created(
+    let mut snapshot = open_created(
         ProviderSource {
             meter: budget.meter().clone(),
             ..ProviderSource::new(target.path.clone(), staged)
@@ -673,10 +675,9 @@ fn create_single(
     cancel.check()?;
     budget.check()?;
     staging.publish(&identity)?;
-    let warning = target.sync_parent().err().map(|error| {
-        format!("the new archive is published, but flushing its folder entry failed: {error}")
+    let post_commit_warnings = staging.finish(identity, &mut |file| {
+        hold_published(&mut snapshot.session, file)
     });
-    drop(staging);
     Ok(CreatedArchive {
         report: CreateReport {
             destination: target.path.to_string_lossy().into_owned(),
@@ -690,7 +691,7 @@ fn create_single(
             folders,
             skipped: inputs.preview().summary().skipped,
             bytes_written,
-            post_commit_warnings: warning.into_iter().collect(),
+            post_commit_warnings,
             volumes: Vec::new(),
             recovery_volumes: Vec::new(),
             self_extracting: None,
@@ -1031,6 +1032,8 @@ fn create_volumes(
     cancel.check()?;
     budget.check()?;
     drop(staged);
+    // The first volume, for the document that reads the set from it.
+    let held = Handle::from_file(staging.open_named(&names[0])?)?;
     let published = staging.publish_all(&linked)?;
     #[cfg(test)]
     if CANCEL_AFTER_PUBLICATION.with(std::cell::Cell::take) {
@@ -1040,14 +1043,6 @@ fn create_volumes(
     // reopening below runs to its end rather than report a published set
     // as a failure.
     let uncancelled = CancellationToken::new();
-    let mut warnings: Vec<String> = target
-        .sync_parent()
-        .err()
-        .map(|error| {
-            format!("the volume set is published, but flushing its folder entries failed: {error}")
-        })
-        .into_iter()
-        .collect();
     let paths: Vec<PathBuf> = names
         .iter()
         .map(|name| target.parent_path.join(name))
@@ -1056,22 +1051,14 @@ fn create_volumes(
         .iter()
         .map(|name| target.parent_path.join(name))
         .collect();
-    // Opened while the publication still holds the first volume, so the
-    // name cannot give another file that took its freed identity.
-    let first = super::super::source::open_regular(&paths[0])
-        .map_err(ArchiveError::from)
-        .and_then(|file| {
-            if FileKey::of(&file)? == published[0].key {
-                Ok(file)
-            } else {
-                Err(ArchiveError::DestinationChanged)
-            }
-        });
-    // The stage's links go first: a published volume is then the only name
-    // of its file, as a set from elsewhere is.
     drop(published);
-    drop(staging);
+    let mut first = None;
+    let mut warnings = staging.finish_named(&names[0], held, &mut |file| {
+        first = Some(file);
+        Ok(())
+    });
     let snapshot = first
+        .ok_or(ArchiveError::DestinationChanged)
         .and_then(|file| open_published(&paths[0], file, password, &uncancelled))
         .map_err(|error| {
             ArchiveError::Io(format!(
@@ -1373,7 +1360,7 @@ fn verify(
     read.password = password.map(ArchivePassword::expose);
     // Reading the stage back counts against the creation's read limit.
     let counted = super::Counted {
-        file: staged.try_clone()?,
+        file: super::SharedFile::new(staged.try_clone()?),
         read: budget.meter().counter(),
         start: 0,
         position: None,

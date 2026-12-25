@@ -469,9 +469,19 @@ impl HostFile {
         &self.handle == handle
     }
 
-    /// Linking and removing the stage changes the file's change time.
-    /// Call this only on a verified publication after closing its stage.
-    pub(in crate::archive) fn refresh_published_stamp(&self) -> Result<(), ArchiveError> {
+    /// Stamp the file that a save published, or return a warning when it is
+    /// another one by now. Linking the file under its name and removing the
+    /// name in the private folder change its change time. On Windows so does
+    /// closing the last handle that wrote it, and a name goes only with the
+    /// last handle opened through it. So call this after
+    /// [`super::provider::StagingZip::finish`], which does all of that.
+    pub(in crate::archive) fn stamp_published(&self) -> Option<String> {
+        self.refresh_published_stamp().err().map(|error| {
+            format!("the new archive is published, but could not be reopened: {error}")
+        })
+    }
+
+    fn refresh_published_stamp(&self) -> Result<(), ArchiveError> {
         let current = SourceStamp::of(&self.file)?;
         if self.file.metadata()?.len() != self.length
             || current.modified() != self.stamp.get().modified()

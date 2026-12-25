@@ -348,6 +348,8 @@ Operations run in the process. They start no helper processes; programs that run
 
 `save_archive` takes a `SaveTarget`: a new file, the opened source, or an existing file that the user confirmed. Every target uses the same staged, verified archive. A new file is published with an exclusive hard link; on a file system without hard links, such as FAT and exFAT, with an exclusive rename (`RENAME_NOREPLACE`, or a rename through the handle without `ReplaceIfExists` on Windows), and where there is none either, as on macOS's FAT and exFAT, with a rename over an empty placeholder created exclusively under the name, once the name is checked through handles to still be that placeholder (`provider/rewrite/publish.rs`). Listings and filename profiles are published the same way, and an entry export the same way without the hard link. The name is empty or complete at every moment, and the published file is the staged one, so a document opened from the stage reads it. A link or rename can report an error and still take effect, as when an NFS client loses the server's reply ([`link(2)`](https://man7.org/linux/man-pages/man2/link.2.html#BUGS)). After such an error ArcForge compares the name's file identity, without following a link, with the staged file it holds open: the same file is a published save, reported as one, and an archive of Separate Outputs counts among those written; another file, or none, keeps the original error, and a file under the name is left as it is (#227). Both outcomes are tested with injected failures; no real NFS server has been tried. No step replaces a file other than ArcForge's own placeholder; another program that puts a file under the name in the moment between that check and the rename would lose it. A replacement is published with one rename over the target, after checks for file type, link count, writability, ownership and an unchanged identity and stamp. The provider declares replacement as the separate `replace_archive` capability, so a provider that can only write copies keeps Save As and answers Save with the Save panel.
 
+Every writer ends in `StagingZip::finish` (`provider/rewrite/finish.rs`), which removes the private folder. A client of NFS or FUSE keeps a file that is removed while it is open in its folder under a hidden name (`.nfs…`, `.fuse_hidden…`), so the folder would stay (#1063). Linux does this for a handle that was opened through the removed name, macOS for any handle to the file. So `finish` opens the published name, gives that handle to the document (`ArchiveSession::hold_file`), closes the handles of the save and removes the staged name. If something is left in the folder, the document closes its file for a moment too; then the file is opened by its name again and has to be the same by file number, size and modification time. If it is not, the save reports a warning and the document answers as for a changed archive. A failure or Cancel closes the writer's handles before the stage is dropped. The handle that wrote the file is closed and the file opened again before the document is stamped (`reopen_written`), because Windows and the client of SMB on Linux change its time at that close. The tests on Linux treat every volume as macOS treats NFS, and a private folder that stays fails the test.
+
 ```mermaid
 flowchart LR
   A[Staged edits] --> B[Write private staging archive]
@@ -362,8 +364,9 @@ flowchart LR
   F -- new file --> G[Exclusive hard link, rename or rename over a placeholder]
   F -- replace --> H[Atomic rename over target]
   H -- fails --> I[Keep verified output; report its path]
-  G --> J[Flush parent directory; warn on failure]
-  H --> J
+  G --> K[Document takes the published file; private folder goes]
+  H --> K
+  K --> J[Flush parent directory; warn on failure]
 ```
 
 The native Save panel returns a path. The worker examines that path when it

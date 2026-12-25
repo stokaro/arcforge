@@ -20,7 +20,7 @@ const MODES: [Lacks; 3] = [
 ];
 
 /// A folder with a few files to archive.
-fn inputs(root: &Path) -> PathBuf {
+pub(super) fn inputs(root: &Path) -> PathBuf {
     let folder = root.join("input");
     fs::create_dir_all(folder.join("docs")).unwrap();
     fs::write(folder.join("docs/readme.txt"), b"plain text\n".repeat(400)).unwrap();
@@ -37,12 +37,13 @@ fn inputs(root: &Path) -> PathBuf {
     folder
 }
 
-fn plan(paths: &[PathBuf]) -> NewArchiveInputs {
+pub(super) fn plan(paths: &[PathBuf]) -> NewArchiveInputs {
     plan_new_archive_inputs(paths, &InputLimits::default(), &CancellationToken::new()).unwrap()
 }
 
-/// Every entry of `snapshot` decodes and checks out.
-fn tests_clean(snapshot: &ArchiveSnapshot, case: &str) {
+/// Every entry of `snapshot` decodes, and checks out where the format has
+/// a checksum.
+pub(super) fn tests_clean(snapshot: &ArchiveSnapshot, case: &str) {
     let report = test_archive(
         snapshot,
         &BTreeSet::new(),
@@ -53,13 +54,13 @@ fn tests_clean(snapshot: &ArchiveSnapshot, case: &str) {
     )
     .unwrap_or_else(|error| panic!("{case}: {error}"));
     assert_eq!(report.damaged, 0, "{case}");
-    assert!(report.verified > 0, "{case}");
+    assert!(report.verified + report.unverified > 0, "{case}");
 }
 
 /// No stage is left in `folder`, and it holds exactly `names`. On FAT
 /// and exFAT macOS keeps a file's extended attributes in a `._` file
 /// beside it, which is not ArcForge's.
-fn holds_only(folder: &Path, names: &[&str], case: &str) {
+pub(super) fn holds_only(folder: &Path, names: &[&str], case: &str) {
     let mut listed: Vec<String> = fs::read_dir(folder)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
@@ -71,7 +72,7 @@ fn holds_only(folder: &Path, names: &[&str], case: &str) {
     assert_eq!(listed, expected, "{case}");
 }
 
-fn create(
+pub(super) fn create(
     inputs: &NewArchiveInputs,
     destination: &Path,
     format: CreateFormat,
@@ -89,7 +90,7 @@ fn create(
     )
 }
 
-fn rar(volume_size: Option<u64>) -> CreateFormat {
+pub(super) fn rar(volume_size: Option<u64>) -> CreateFormat {
     CreateFormat::Rar(RarWriteOptions {
         version: RarVersion::Rar5,
         level: 1,
@@ -447,13 +448,14 @@ fn a_listing_is_published_where_the_file_system_has_no_hard_links() {
     }
 }
 
-/// Run the operations on a real FAT or exFAT volume: set
-/// `ARCFORGE_FAT_TEST_DIR` to an empty folder on one and run the ignored
-/// tests. macOS: `hdiutil create -size 200m -fs MS-DOS -volname T t.dmg`
-/// (or `-fs ExFAT`), `hdiutil attach t.dmg`. Linux: `mkfs.vfat` on an
-/// image mounted with `-o loop`.
+/// Run the operations on a real volume: set `ARCFORGE_FAT_TEST_DIR` to an
+/// empty folder on FAT or exFAT, or on NFS, SMB or FUSE, where a file that
+/// is open keeps its folder, and run the ignored tests. FAT on macOS:
+/// `hdiutil create -size 200m -fs MS-DOS -volname T t.dmg` (or `-fs ExFAT`),
+/// `hdiutil attach t.dmg`. On Linux: `mkfs.vfat` on an image mounted with
+/// `-o loop`.
 #[test]
-#[ignore = "needs ARCFORGE_FAT_TEST_DIR, a folder on a FAT or exFAT volume"]
+#[ignore = "needs ARCFORGE_FAT_TEST_DIR, a folder on a FAT, exFAT or network volume"]
 fn fat_volume_publication() {
     let root = PathBuf::from(
         std::env::var_os("ARCFORGE_FAT_TEST_DIR").expect("ARCFORGE_FAT_TEST_DIR is set"),
@@ -465,5 +467,21 @@ fn fat_volume_publication() {
     ));
     fs::create_dir(&folder).unwrap();
     every_publication(&folder, "FAT");
-    fs::remove_dir_all(&folder).unwrap();
+    let second = folder.join("every writer");
+    fs::create_dir(&second).unwrap();
+    super::private_folders::every_writer(&second, "volume");
+    remove_tree(&folder);
+}
+
+/// Remove a test's folder from a real volume. NFS on macOS leaves names out
+/// of a listing while other names are removed, so one pass can leave files.
+pub(super) fn remove_tree(folder: &Path) {
+    let mut passes = 0;
+    while let Err(error) = fs::remove_dir_all(folder) {
+        passes += 1;
+        assert!(
+            error.kind() == std::io::ErrorKind::DirectoryNotEmpty && passes < 20,
+            "{error}"
+        );
+    }
 }

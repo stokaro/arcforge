@@ -44,10 +44,10 @@ use super::super::metadata_policy::{
     MetadataRuleGroup, MetadataScope,
 };
 use super::super::provider::{
-    ExistingTarget, FileReview, ReviewBinding, RewriteFileStamp, SourceStamp, StagingZip,
-    carry_file_metadata, review_id, verify_reviewed_stage,
+    ExistingTarget, FileReview, ReviewBinding, SourceStamp, StagingZip, carry_file_metadata,
+    review_id, verify_reviewed_stage,
 };
-use super::super::registry::{ArchiveProvider, ProviderSource, WrittenArchive};
+use super::super::registry::{ArchiveProvider, ProviderSource, WrittenArchive, hold_published};
 use super::super::source::ListedFolder;
 use super::super::write_budget::{WriteBudget, bounds_entries, check_entries};
 use super::super::{
@@ -614,21 +614,8 @@ fn save_planned(
     let bytes_written = file.metadata()?.len();
     // Taken after writing, through the handle written: see create_file.
     let written_identity = Handle::from_file(file.try_clone()?.into_std())?;
-    let reviewed_stage = reviewed
-        .as_ref()
-        .map(|_| RewriteFileStamp::read(written_identity.as_file(), &staged_path))
-        .transpose()?;
     drop(file);
-    // No handle that wrote the stage stays open once the session below is
-    // opened and stamped: see reopen_written.
-    #[cfg(windows)]
-    let identity = if reviewed_stage.is_some() {
-        staging.seal_for_review(written_identity)?
-    } else {
-        staging.reopen_written(written_identity)?
-    };
-    #[cfg(not(windows))]
-    let identity = staging.reopen_written(written_identity)?;
+    let (identity, reviewed_stage) = staging.close_written(written_identity, reviewed.is_some())?;
 
     staging.verify()?;
     let mut staged = staging.open_file()?;
@@ -668,7 +655,7 @@ fn save_planned(
         }
     }
     staged.rewind()?;
-    let opened = TarProvider
+    let mut opened = TarProvider
         .open(
             ProviderSource {
                 meter: budget.meter().clone(),
@@ -737,10 +724,9 @@ fn save_planned(
     } else {
         staging.publish(&identity)?;
     }
-    warnings.extend(target.sync_parent().err().map(|error| {
-        format!("the new archive is published, but flushing its folder entry failed: {error}")
+    warnings.extend(staging.finish(identity, &mut |file| {
+        hold_published(&mut opened.session, file)
     }));
-    drop(staging);
     let renamed = retained.iter().filter(|item| item.renamed).count();
     Ok(WrittenArchive {
         report: EditReport {

@@ -24,6 +24,8 @@ use super::extraction::{
     LinkRefusal, LinkTarget, portable_collision_key, validate_archive_path, validate_local_path,
     validate_portable_path,
 };
+#[cfg(unix)]
+use super::network_times;
 use super::placement::{TIME_PRECISION, disk_is_newer, unix_seconds};
 use super::stamp::WriteCount;
 use super::zip_metadata::EntryTime;
@@ -187,7 +189,7 @@ impl InputStamp {
         }
         #[cfg(not(windows))]
         {
-            let metadata = fs::symlink_metadata(path).map(Metadata::from_just_metadata)?;
+            let metadata = DiskLocation::Ambient.settled_metadata(path)?;
             let stamp = Self::from_stat(&metadata);
             Ok((metadata, stamp))
         }
@@ -1482,7 +1484,7 @@ fn plan_with_names(
         };
         let source = input_source_path(source);
         let metadata = DiskLocation::Ambient
-            .metadata(&source)
+            .settled_metadata(&source)
             .map_err(|error| input_error(&source, &error))?;
         if !metadata.is_dir() {
             return Err(ArchiveError::Unsupported(format!(
@@ -1589,6 +1591,24 @@ impl<'a> DiskLocation<'a> {
         }
     }
 
+    /// [`Self::metadata`], with the time that the server gave a file or a
+    /// folder which was just written to a network volume. The stamp of an
+    /// input is compared with the file that a writer opens later.
+    fn settled_metadata(self, source: &Path) -> io::Result<Metadata> {
+        let found = self.metadata(source)?;
+        #[cfg(unix)]
+        let found = match self {
+            Self::Ambient => match parent_and_leaf(source) {
+                Some((parent, name)) => {
+                    network_times::settled(found, source, || super::folder::open(parent), name)
+                }
+                None => found,
+            },
+            Self::Child(parent, name) => network_times::settled(found, source, || Ok(parent), name),
+        };
+        Ok(found)
+    }
+
     /// Read the link at `source` without following it.
     fn read_link(self, source: &Path, metadata: &Metadata) -> io::Result<DiskLink> {
         match self {
@@ -1663,18 +1683,20 @@ pub(super) enum DiskLink {
 
 /// The folder that holds `source`, opened, and the name of `source` in it.
 fn link_parent(source: &Path) -> io::Result<(Dir, &OsStr)> {
-    let (Some(parent), Some(leaf)) = (source.parent(), source.file_name()) else {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "is not a path to a link",
-        ));
-    };
+    let (parent, leaf) = parent_and_leaf(source)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "is not a path to a link"))?;
+    Ok((super::folder::open(parent)?, leaf))
+}
+
+/// The path of the folder that holds `source`, and the name of `source` in it.
+fn parent_and_leaf(source: &Path) -> Option<(&Path, &OsStr)> {
+    let (parent, leaf) = (source.parent()?, source.file_name()?);
     let parent = if parent.as_os_str().is_empty() {
         Path::new(".")
     } else {
         parent
     };
-    Ok((super::folder::open(parent)?, leaf))
+    Some((parent, leaf))
 }
 
 /// Read the link `name` in `parent`, whose `metadata` was read without
@@ -2526,7 +2548,7 @@ impl<'a> Planner<'a> {
         source: PathBuf,
         location: DiskLocation<'_>,
     ) -> Result<(), ArchiveError> {
-        let metadata = match location.metadata(&source) {
+        let metadata = match location.settled_metadata(&source) {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 self.skip(path, source, false, InputSkip::Missing);

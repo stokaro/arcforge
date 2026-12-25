@@ -56,6 +56,8 @@ mod local_names;
 mod methods;
 mod move_entries;
 mod names_between_archives;
+#[cfg(unix)]
+mod network_inputs;
 mod new_folders;
 mod no_hard_links;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
@@ -65,6 +67,7 @@ mod object_views;
 mod open_stages;
 mod portable_cleanup;
 mod positioned;
+mod private_folders;
 mod recovery;
 mod replacement;
 mod rewrite_metadata;

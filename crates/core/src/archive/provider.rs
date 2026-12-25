@@ -29,7 +29,7 @@ mod preview_range;
 mod preview_range_research;
 mod representation;
 mod rewrite;
-pub(in crate::archive) use file_metadata::{CarriedMark, RewriteFileStamp, copy_download_mark};
+pub(in crate::archive) use file_metadata::{CarriedMark, copy_download_mark};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(in crate::archive) use file_metadata::{list_attributes, read_attribute};
 #[cfg(not(windows))]
@@ -53,6 +53,8 @@ thread_local! {
     pub(super) static DEFLATE_HITS: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
 }
 
+#[cfg(all(test, target_os = "linux"))]
+pub(super) use rewrite::WHILE_CLOSED;
 #[cfg(test)]
 pub(super) use rewrite::rewrite_edits_for_test as save_edits_with_publish_hook;
 #[cfg(test)]
