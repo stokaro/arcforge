@@ -3821,7 +3821,7 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::RawExtract,
                 S::Partial,
                 CAB_PROVIDER,
-                "Files through the shared placement and collision policy: a path outside the destination is refused, and two files of one name stay two entries, which an extraction to one folder refuses. Each folder is decoded once, in archive order. Attributes are shown and not applied.",
+                "Files through the shared placement and collision policy: a path outside the destination is refused, and two files of one name stay two entries, and an extraction to one folder gives the second a new name. Each folder is decoded once, in archive order. Attributes are shown and not applied.",
             ),
             not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
             offered(
