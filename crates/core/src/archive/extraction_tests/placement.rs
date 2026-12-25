@@ -564,34 +564,23 @@ fn folders_are_placed_without_an_exclusive_rename() {
         folder("folder/inner/"),
         Entry::file("folder/inner/file", b"bytes"),
     ]);
-    let options = ExtractionOptions {
-        preserve_metadata: true,
-        ..ExtractionOptions::default()
-    };
+    let output = fixture.output();
     let _lacking = test_file_system::lack(Lacks::HardLinksAndExclusiveRename);
-    for existing in [false, true] {
-        let output = if existing {
-            fixture.existing_root()
-        } else {
-            fixture.output()
-        };
+    for placement in [Placement::NewDirectory, Placement::ExistingDirectory] {
         let report = completed(
-            extract_archive_with(
-                &fixture.snapshot(),
-                &ExtractionSelection::All,
-                &output,
-                &options,
-                &ExtractionLimits::default(),
-                &CancellationToken::new(),
-                &mut |_| {},
-            )
-            .unwrap(),
+            fixture
+                .extract_with(&ExtractionOptions {
+                    preserve_metadata: true,
+                    placement,
+                    ..ExtractionOptions::default()
+                })
+                .unwrap(),
         );
         assert!(report.warnings.is_empty(), "{:?}", report.warnings);
         let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000);
         for name in ["folder", "folder/inner"] {
             let placed = fs::metadata(output.join(name)).unwrap();
-            assert_eq!(placed.modified().unwrap(), time, "{existing} {name}");
+            assert_eq!(placed.modified().unwrap(), time, "{placement:?} {name}");
         }
         assert_eq!(
             fs::read(output.join("folder/inner/file")).unwrap(),
