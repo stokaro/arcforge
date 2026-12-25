@@ -168,10 +168,12 @@ fn a_damaged_file_is_left_out_and_the_others_extract() {
     let output = cli("extract", &archive, &options);
     assert_eq!(output.status.code(), Some(11), "{output:?}");
     let text = String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).into_owned();
-    assert!(
-        text.contains("“bad.txt” is damaged and was left out: "),
-        "{text}"
-    );
+    for line in [
+        "“bad.txt” is damaged and was left out: ",
+        "Completed entries: 2 of 3\n",
+    ] {
+        assert!(text.contains(line), "{text}");
+    }
     assert_eq!(fs::read(there.join("bad.txt")).unwrap(), b"mine");
     assert_eq!(fs::read_dir(&there).unwrap().count(), 3);
 }

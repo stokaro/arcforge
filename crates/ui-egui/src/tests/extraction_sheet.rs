@@ -1192,6 +1192,7 @@ fn the_unread_report_scenes_name_what_is_missing() {
         for text in [
             "2 files could not be read and were left out",
             "“Field kit_001.vpk”, which is missing",
+            "2 of 4 planned entries completed",
         ] {
             assert!(detail.contains(text), "{detail}");
         }
@@ -1218,6 +1219,7 @@ fn the_unread_report_scenes_name_what_is_missing() {
         "1 file could not be read and was left out",
         "“noise.bin” is damaged and was left out: ",
         "The archive is damaged: ",
+        "1 of 2 planned entries completed",
     ] {
         assert!(detail.contains(text), "{detail}");
     }

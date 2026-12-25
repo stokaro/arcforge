@@ -200,6 +200,10 @@ pub(in crate::archive) fn leaves_out(
         .collect();
     assert_eq!(skipped, expected, "{:?}", report.warnings);
     assert_eq!(report.unread(), damaged.len() as u64);
+    // A text says "2 of 3", and the list has all three.
+    let planned = report.entries_planned;
+    assert_eq!(report.completed_entries.len() as u64, planned);
+    assert_eq!(report.finished(), (planned - damaged.len() as u64, planned));
     let contents = contents(snapshot);
     let mut bytes = 0;
     for entry in &snapshot.entries {
@@ -252,6 +256,9 @@ pub(in crate::archive) fn leaves_unread(snapshot: &ArchiveSnapshot, unread: Entr
         );
     }
     assert!(report.unread() == 1 && !report.is_whole());
+    // It is no planned entry, and is one of those that were to be extracted.
+    let planned = report.entries_planned;
+    assert_eq!(report.finished(), (planned, planned + 1));
     let name = &snapshot.entry(unread).unwrap().name.display;
     let warnings = &report.warnings;
     assert!(

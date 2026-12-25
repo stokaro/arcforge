@@ -47,11 +47,8 @@ pub(super) fn result_counts(report: &ExtractionReport) -> String {
 }
 
 pub(super) fn planned_count(report: &ExtractionReport) -> String {
-    format!(
-        "{} of {} planned entries completed",
-        report.completed_entries.len(),
-        report.entries_planned
-    )
+    let (finished, planned) = report.finished();
+    format!("{finished} of {planned} planned entries completed")
 }
 
 /// How many files the report has no data of. The warnings say why.

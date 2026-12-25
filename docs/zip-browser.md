@@ -3058,7 +3058,9 @@ too. In an MPQ archive the method is in the data, so the extraction finds it on
 its way.
 
 The report is `completed`, and each damaged entry is in `skipped` with the reason
-`damaged`. The warnings give the reasons, each once with the first file that has
+`damaged`. The text counts the entries that are complete, such as `1 of 2`. In
+JSON, `completed_entries` has every planned entry that is done, also one that was
+skipped or left out. The warnings give the reasons, each once with the first file that has
 it. The desktop shows the alert that it has for files that could not be read, and
 `afc extract` ends with exit code 11. A post-action does not move or delete an
 archive after that.

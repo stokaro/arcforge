@@ -391,6 +391,7 @@ pub(super) fn validate_damaged_report(value: &Value) -> Result<()> {
         && report["unread"] == 1
         && report["detail"].as_str().is_some_and(|detail| {
             detail.contains(DAMAGED_ARCHIVE_OUTPUT)
+                && detail.contains("1 of 2 planned entries completed")
                 && detail.contains("1 file could not be read and was left out")
                 && detail.contains("“noise.bin” is damaged and was left out: ")
                 && detail.contains("The archive is damaged: ")
@@ -423,6 +424,7 @@ pub(super) fn validate_unread_report(value: &Value) -> Result<()> {
         && report["unread"] == 2
         && report["detail"].as_str().is_some_and(|detail| {
             detail.contains(UNREAD_OUTPUT)
+                && detail.contains("2 of 4 planned entries completed")
                 && detail.contains("2 files could not be read and were left out")
                 && detail.contains("“Field kit_001.vpk”, which is missing")
         })
@@ -1639,7 +1641,7 @@ mod tests {
                 "default_button": "Done",
                 "files_written": 2,
                 "unread": 2,
-                "detail": "Missing VPK file/Field kit_dir-extracted\n2 files could not be read and were left out\n“data/big.bin” is in “Field kit_001.vpk”, which is missing.",
+                "detail": "Missing VPK file/Field kit_dir-extracted\n2 of 4 planned entries completed\n2 files could not be read and were left out\n“data/big.bin” is in “Field kit_001.vpk”, which is missing.",
             },
         });
         validate_unread_report(&good).unwrap();
@@ -1653,6 +1655,9 @@ mod tests {
             wrong["unread_report"][key] = value;
             assert!(validate_unread_report(&wrong).is_err(), "{key}");
         }
+        // The files without data are not among the completed ones.
+        let all = good.to_string().replace("2 of 4", "2 of 2");
+        assert!(validate_unread_report(&serde_json::from_str(&all).unwrap()).is_err());
 
         let directory =
             std::env::temp_dir().join(format!("arcforge-unread-report-{}", std::process::id()));
@@ -1691,7 +1696,7 @@ mod tests {
                 "default_button": "Done",
                 "files_written": 1,
                 "unread": 1,
-                "detail": "Damaged archive/Field notes-extracted\n1 file could not be read and was left out\n“noise.bin” is damaged and was left out: wrong CRC.\nThe archive is damaged: it ends in a header.",
+                "detail": "Damaged archive/Field notes-extracted\n1 of 2 planned entries completed\n1 file could not be read and was left out\n“noise.bin” is damaged and was left out: wrong CRC.\nThe archive is damaged: it ends in a header.",
             },
         });
         validate_damaged_report(&good).unwrap();
@@ -1705,6 +1710,8 @@ mod tests {
             wrong["unread_report"][key] = value;
             assert!(validate_damaged_report(&wrong).is_err(), "{key}");
         }
+        let all = good.to_string().replace("1 of 2", "2 of 2");
+        assert!(validate_damaged_report(&serde_json::from_str(&all).unwrap()).is_err());
 
         let directory =
             std::env::temp_dir().join(format!("arcforge-damaged-report-{}", std::process::id()));

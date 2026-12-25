@@ -1697,7 +1697,7 @@ fn streamed_names_required(
         text: format!(
             "{}The entries before that name were extracted into {destination}, which stays. Remove that folder or choose another --output, then run the command again with the choice.\nRetained output: {destination}\nCompleted entries: {}\nFiles written: {}\n",
             refusal.text,
-            report.completed_entries.len(),
+            report.finished().0,
             report.files_written,
         ),
     }
@@ -2039,6 +2039,10 @@ fn extraction_report_output(
         } else if unread > 0 && report.archive_damage.is_some() {
             ending.push_str(" The archive is damaged, so more entries may be missing.");
         }
+        let completed = match report.finished() {
+            (finished, planned) if finished == planned => finished.to_string(),
+            (finished, planned) => format!("{finished} of {planned}"),
+        };
         return if json {
             let mut document = serde_json::json!({"kind":"extract","data":{
                 "snapshot_id":snapshot_id,
@@ -2058,7 +2062,7 @@ fn extraction_report_output(
                     snapshot_id,
                     metadata_revision,
                     escape_display(&report.destination),
-                    report.completed_entries.len(),
+                    completed,
                     report.files_written,
                     links_line(&report),
                     report.directories_created,
@@ -2097,12 +2101,13 @@ fn extraction_report_output(
         .as_ref()
         .map(ToString::to_string)
         .unwrap_or_else(|| "operation did not complete".into());
+    let (finished, planned) = report.finished();
     let mut text = format!(
         "error: extraction {status}: {}\nRetained output: {}\nCompleted entries: {} of {}\nFiles written: {}\n{}Directories created: {}\nBytes written: {}\n",
         escape_display(&reason),
         escape_display(&report.destination),
-        report.completed_entries.len(),
-        report.entries_planned,
+        finished,
+        planned,
         report.files_written,
         links_line(&report),
         report.directories_created,

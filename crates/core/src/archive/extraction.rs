@@ -293,7 +293,8 @@ pub struct ExtractionReport {
     pub entries_planned: u64,
     /// Planned entries that are done: written, or skipped because of what
     /// exists or because they are damaged. Entries that the layout leaves out
-    /// are only in `skipped`.
+    /// are only in `skipped`. A text uses [`Self::finished`], which does not
+    /// count those that could not be read.
     pub completed_entries: Vec<EntryId>,
     /// Files written, including replacements and Keep Both copies.
     pub files_written: u64,
@@ -363,6 +364,27 @@ impl ExtractionReport {
             .iter()
             .filter(|output| matches!(output.reason, SkipReason::Damaged | SkipReason::NotRead))
             .count() as u64
+    }
+
+    /// How many entries are complete, and how many there were to extract, for
+    /// a text. An entry that could not be read is one of those to extract and
+    /// is not complete, also when it was left out before the start.
+    pub fn finished(&self) -> (u64, u64) {
+        let unread: HashSet<EntryId> = self
+            .skipped
+            .iter()
+            .filter(|output| matches!(output.reason, SkipReason::Damaged | SkipReason::NotRead))
+            .filter_map(|output| output.entry_id)
+            .collect();
+        let handled = self
+            .completed_entries
+            .iter()
+            .filter(|id| unread.contains(id))
+            .count() as u64;
+        (
+            self.completed_entries.len() as u64 - handled,
+            self.entries_planned + (unread.len() as u64 - handled),
+        )
     }
 
     /// Whether the extraction finished with everything that was asked for:
