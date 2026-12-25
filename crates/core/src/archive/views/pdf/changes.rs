@@ -641,7 +641,7 @@ fn no_change_loses_a_file_in_silence() {
                 (Some(_), false) => 60,
                 (Some(_), true) => 8,
             };
-            let step = changes.len() / count | 1;
+            let step = (changes.len() / count) | 1;
             changes = changes.into_iter().step_by(step).collect();
         }
         let next = AtomicUsize::new(0);

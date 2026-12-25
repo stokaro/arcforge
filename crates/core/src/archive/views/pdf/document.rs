@@ -2419,7 +2419,11 @@ impl Document {
         const END: &[u8] = b"%%EOF";
         let mut start = [0; 1024];
         let count = self.source.peek(data, &mut start)?;
-        if !start[..count].windows(5).any(|bytes| bytes == b"%PDF-") {
+        let start = &start[..count];
+        // A PDF after the end mark is not in the data.
+        let mark = start.windows(9).position(|bytes| bytes == b"endstream");
+        let start = &start[..mark.unwrap_or(count)];
+        if !start.windows(5).any(|bytes| bytes == b"%PDF-") {
             return Ok(None);
         }
         let length = self.len();

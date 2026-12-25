@@ -996,6 +996,18 @@ fn data_without_a_length_ends_where_that_is_certain() {
     assert!(error.to_string().contains("where its data ends"), "{error}");
 }
 
+/// Some programs write the changed document after the old one, with places that
+/// count from its own start.
+#[test]
+fn a_document_after_another_one_is_not_a_part_of_its_last_file() {
+    let first = one("", b"hello").done();
+    let first = replaced(&first, "/Length 5", "/Length 9");
+    let second = one("", b"other!").done();
+    let (_file, doc) = open(&[first, second].concat());
+    only_warns(&doc, "ArcForge looked for the objects");
+    assert_eq!(bytes(&doc, "a.bin"), b"other!");
+}
+
 #[test]
 fn a_record_without_data_is_one_entry() {
     for record in [
