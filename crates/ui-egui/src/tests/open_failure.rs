@@ -504,7 +504,14 @@ fn each_case_offers_only_the_actions_that_can_work() {
     );
     assert_eq!(
         labels(&alert),
-        [FailureAction::OpenInDefaultApp.label(), reveal]
+        [
+            FailureAction::OpenInDefaultApp.label(),
+            if cfg!(target_os = "windows") {
+                "Open as PDF contents"
+            } else {
+                "Open as PDF Contents"
+            }
+        ]
     );
 
     let (_fixture, _, alert) = failed_open(b"StuffIt!more", desktop(), &context);
@@ -552,7 +559,10 @@ fn each_case_offers_only_the_actions_that_can_work() {
     // Without the platform's application lists the file cannot be opened
     // by its content, so Open in Default App is left out.
     let (_fixture, _, alert) = failed_open_with(b"%PDF-1.7\n%...", desktop(), None, &context);
-    assert_eq!(labels(&alert.unwrap()), [reveal]);
+    let offered = alert.map(|alert| labels(&alert)).unwrap_or_default();
+    assert_eq!(offered.len(), 2, "{offered:?}");
+    assert!(offered[0].starts_with("Open as PDF"), "{offered:?}");
+    assert_eq!(offered[1], reveal);
 
     // Nothing to offer without a file manager: the window says why, with
     // no alert that has only Cancel.
@@ -848,6 +858,59 @@ fn a_scan_answered_after_another_archive_opened_leaves_that_archive_alone() {
     assert!(matches!(workspace.open_failure, Some(Pending::Ask(_))));
     workspace.open(other.path.clone(), &context);
     assert!(workspace.open_failure.is_none());
+}
+
+/// The alert of a PDF lists the files in it (#1072).
+#[test]
+fn a_pdf_opens_as_the_list_of_its_files() {
+    let context = egui::Context::default();
+    let choose = |workspace: &mut ArchiveWorkspace| {
+        let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
+            panic!("Open as PDF Contents is offered");
+        };
+        let actions = workspace.failure_actions(&failed);
+        let action = actions
+            .into_iter()
+            .find(|action| matches!(action, FailureAction::OpenAs { .. }))
+            .unwrap();
+        workspace.answer_open_failure(&failed, Some(action), &context);
+        finish_job(workspace);
+    };
+    let bytes = include_bytes!("../../../../tests/fixtures/pdf/files.pdf");
+    let (_fixture, mut workspace, _) = failed_open(bytes, None, &context);
+    choose(&mut workspace);
+    let document = workspace.document.as_ref().expect("the list opens");
+    let entries = &document.snapshot.entries;
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry.name.display == "notes.txt")
+    );
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry.name.display == "Images/0002.jpg")
+    );
+
+    // One with a password asks for it, and keeps the choice for the retry.
+    let bytes = include_bytes!("../../../../tests/fixtures/pdf/rc4-128.pdf");
+    let (_fixture, mut workspace, _) = failed_open(bytes, None, &context);
+    workspace.set_native_password_prompt(Box::new(|_, _| Box::pin(std::future::pending())));
+    choose(&mut workspace);
+    assert!(workspace.document.is_none());
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(workspace.password_on_screen(), "{}", workspace.status);
+
+    // A reader that fails is not offered again.
+    let (_fixture, mut workspace, _) = failed_open(b"%PDF-1.7\n%...", None, &context);
+    choose(&mut workspace);
+    assert!(workspace.document.is_none());
+    let alert = workspace.open_failure_alert();
+    let labels = alert.map(|alert| labels(&alert)).unwrap_or_default();
+    assert!(
+        !labels.iter().any(|label| label.contains("PDF")),
+        "{labels:?}"
+    );
 }
 
 #[test]

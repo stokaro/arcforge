@@ -180,7 +180,8 @@ ArcForge's changes. Four dependencies of the published crates carry such
 changes, so the owner decided on 2026-12-18 and 2026-12-19 to publish
 them under ArcForge's prefix, with their license, authors and upstream
 links kept. The desktop-only patches (winit, eframe,
-accesskit_macos, smithay-clipboard, hayro-syntax) are not reached.
+accesskit_macos, smithay-clipboard, hayro-syntax, hayro-font) are not
+reached.
 
 | Package | Built from | Upstream | License | What upstream's crate lacks | Needed by |
 | --- | --- | --- | --- | --- | --- |
@@ -386,6 +387,14 @@ work without it.
 Tests use synthetic archives and isolated temporary directories for archive behavior. Test the same shared operation through core and CLI contracts, and add UI/native integration tests for behavior that the core cannot prove. The committed [classic ZIP fixture](../tests/fixtures/python-zipfile.hex) supplies independent Stored/Deflate input to tests and package smoke verification. The [ZIP64 fixture](../tests/fixtures/python-zip64.hex) exercises read access and transactional editing in the CLI and desktop controller. The optional [Python generator](../scripts/generate_zip_fixture.py) regenerates both. The [split ZIP sets](../tests/fixtures/split-zip-sets.hex) were written by Info-ZIP Zip 3.0 (`zip -s`, one of them ZIP64) and zip4j 2.11.5, and 7-Zip 26.02 tested each; [their generator](../scripts/generate_split_zip_fixture.py) writes the inputs, packs the sets and records the commands. The [stream corpus](../tests/fixtures/stream-corpus.txt) holds gzip, zlib, bzip2, XZ, LZMA, Zstandard, Brotli, lzip and compress files from the reference tools; [docs/streams.md](streams.md#evidence) gives the pinned image that regenerates it. Normal tests, builds and package verification consume the committed bytes. CI's stream interoperability job runs `scripts/verify_stream_interop.py` with the reference tools installed. The [TAR reference corpus](../tests/fixtures/tar-reference-corpus.txt) holds one tree written by GNU tar 1.35 (GNU and USTAR layouts), bsdtar 3.5.3 (restricted PAX) and XZ Utils, with a non-ASCII name, an empty file and a path longer than 100 bytes; [its generator](../scripts/generate_tar_fixtures.py) records the tools and member hashes. Package verification and the provider conformance harness read it. The [package reference corpus](../tests/fixtures/package-corpus.txt) holds AR, CPIO, XAR, DEB, RPM and PKG files written and read back by their own tools in Debian and Fedora containers and on macOS; [docs/packages.md](packages.md#reference-fixtures) gives the commands, and the corpus and conformance tests compare ArcForge with it.
 
 The [provider conformance harness](conformance.md) runs every provider over the fixtures of [one manifest](../tests/fixtures/conformance-manifest.json): the shared negative cases, raw and transformed extraction, and an independent reader for every write. `cargo test -p arcforge-core --lib conformance` runs it; `ARCFORGE_CONFORMANCE_REPORT=<file>` also writes its JSON report. After changing a fixture, `scripts/update_conformance_manifest.py` records the expected entries from CPython, 7-Zip and UnRAR.
+
+`cargo xtask check` does not run the checks that `verify-package` makes of the CLI in a bundle. This command runs them against a CLI that you built: every smoke command, with the contract for what `afc doctor --json` says about each provider (`validate_smoke_output` in `xtask/src/release/mod.rs`), and then the packaged conformance cases. Run it after a change to a provider record, a format or a conformance fixture:
+
+```sh
+cargo build --locked -p arcforge-cli
+ARCFORGE_CONFORMANCE_CLI=target/debug/afc \
+  cargo test --locked -p xtask packaged_conformance_passes
+```
 
 [Provider workflows](verification/provider-workflows.md) covers switching installer views, reading within partition boundaries and saving nested edits. Its [measurement instructions](verification/provider-workflows.md#reproduce-the-results) describe how to run longer listing, preview, streaming and cancellation checks separately from pull request tests.
 

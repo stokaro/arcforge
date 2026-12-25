@@ -1627,7 +1627,8 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["providers"][10]["operations"]
                     != json!(["list", "info", "preview", "extract", "test", "hash"])
                 || value["data"]["providers"][10]["write"] != false
-                || value["data"]["providers"][10]["encrypted_content"] != false
+                // PDF documents with a password (#1072).
+                || value["data"]["providers"][10]["encrypted_content"] != true
                 // Saved mail and mailboxes are read only (#109).
                 || value["data"]["providers"][11]["name"] != "mail-rs"
                 || value["data"]["providers"][11]["operations"]

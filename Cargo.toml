@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
-exclude = ["vendor/accesskit_macos", "vendor/eframe", "vendor/hayro-syntax", "vendor/lzma-rust2", "vendor/smithay-clipboard", "vendor/zip"]
+exclude = ["vendor/accesskit_macos", "vendor/eframe", "vendor/hayro-font", "vendor/hayro-syntax", "vendor/lzma-rust2", "vendor/smithay-clipboard", "vendor/zip"]
 default-members = ["apps/arcforge", "apps/arcforge-cli"]
 
 [workspace.package]
@@ -157,3 +157,5 @@ winit = { git = "https://github.com/stokaro/winit", rev = "5250787f917ac57b13986
 smithay-clipboard = { path = "vendor/smithay-clipboard" }
 # Limits, cancellation and a build without ciphers for PDF previews. See docs/reference/pdf-renderer.md.
 hayro-syntax = { path = "vendor/hayro-syntax" }
+# Installed fonts for the text of PDF previews (#1015). See docs/reference/pdf-renderer.md.
+hayro-font = { path = "vendor/hayro-font" }

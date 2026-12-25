@@ -75,6 +75,10 @@ pub(in crate::archive) trait MemberFormat:
     const MESSAGES: bool = false;
     /// Whether ArcForge reads files that have a password.
     const PASSWORDS: bool = false;
+    /// Whether the archive has a value that shows a wrong password. Then
+    /// [`Self::decrypt`] says itself that a password is wrong, and what
+    /// else it finds is damage.
+    const CHECKS_PASSWORDS: bool = false;
     /// What a decoder keeps from one file to the next of the same pass.
     /// `decode` takes out what it goes on from, and puts it back only when
     /// the next file can use it, also after damage: the pass can go on then.
@@ -115,6 +119,11 @@ pub(in crate::archive) trait MemberFormat:
         output: &mut dyn Decoded,
     ) -> Result<(), ArchiveError> {
         self.decode(id, state, reader, output)
+    }
+    /// Compare a password with the value that [`Self::CHECKS_PASSWORDS`]
+    /// promises.
+    fn check_password(&self, _password: &ArchivePassword) -> Result<(), ArchiveError> {
+        Ok(())
     }
     fn properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties;
     /// The state for a pass whose names are read by `policy`, for a format
@@ -348,6 +357,11 @@ impl<F: MemberFormat> MemberSession<F> {
                 .max()
                 .unwrap_or_default();
             self.keys = Keys::new(strongest, password);
+            if let Some(password) = password.filter(|_| F::CHECKS_PASSWORDS)
+                && self.format.check_password(password).is_ok()
+            {
+                self.keys.prove(password);
+            }
         }
         self
     }
@@ -409,9 +423,12 @@ impl<F: MemberFormat> MemberSession<F> {
         reader: &mut BudgetReader,
         output: &mut dyn Decoded,
     ) -> Result<(), ArchiveError> {
-        self.format
-            .decrypt(id, password, state, reader, output)
-            .map_err(wrong(id))?;
+        let result = self.format.decrypt(id, password, state, reader, output);
+        if F::CHECKS_PASSWORDS {
+            result?;
+        } else {
+            result.map_err(wrong(id))?;
+        }
         if self.costs(id)?.packed > 0 {
             self.keys.prove(password);
         }
@@ -643,8 +660,12 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
             )));
         }
         cancel.check()?;
-        // The format has no value to check it with. Reading a file does.
+        // Without a value to check it with, only reading a file does.
+        self.format.check_password(password)?;
         self.keys.give(password);
+        if F::CHECKS_PASSWORDS {
+            self.keys.prove(password);
+        }
         Ok(())
     }
 
@@ -659,6 +680,7 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
         if let Some(id) = entry
             .filter(encrypted)
             .or_else(|| self.smallest_encrypted())
+            .filter(|_| !F::CHECKS_PASSWORDS)
         {
             limits.decoder_memory.check(self.costs(id)?.memory)?;
             let mut reader = self.stream_reader(limits, cancel);

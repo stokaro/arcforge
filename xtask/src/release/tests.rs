@@ -1804,7 +1804,7 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
             "name":"object-views-rs",
             "operations":["list","info","preview","extract","test","hash"],
             "write":false,
-            "encrypted_content":false,
+            "encrypted_content":true,
         }, {
             "name":"mail-rs",
             "operations":["list","info","preview","extract","test","hash"],
@@ -2343,6 +2343,7 @@ fn packaged_reads_cover_the_package_and_cabinet_reference_fixtures() -> Result<(
         "ole-cfb/storage-v4",
         "msi/module",
         "pdf/stored-files",
+        "pdf/no-images-aes-256",
         "pe/bitmap",
         "quake-pak/pack",
         "quake-pak/wad2",
@@ -2424,8 +2425,9 @@ fn packaged_reads_cover_the_package_and_cabinet_reference_fixtures() -> Result<(
     Ok(())
 }
 
-/// Runs the packaged conformance cases against a CLI a developer built,
-/// for example `ARCFORGE_CONFORMANCE_CLI=target/release/afc`, and
+/// Runs the checks of `verify-package` that need only the CLI against one a
+/// developer built, for example `ARCFORGE_CONFORMANCE_CLI=target/debug/afc`:
+/// the smoke commands with the capability contract, the conformance cases, and
 /// with `ARCFORGE_CONFORMANCE_READERS=1` the independent readers too.
 /// Without the variable the test has nothing to run.
 #[test]
@@ -2437,11 +2439,18 @@ fn packaged_conformance_passes_with_a_built_cli() -> Result<()> {
     let bundle = Directory::new()?;
     let name = cli.file_name().ok_or("the CLI path has no file name")?;
     fs::copy(&cli, bundle.0.join(name))?;
-    let mut run = conformance::run(&bundle.0, name.to_str().ok_or("non-UTF-8 CLI name")?)?;
+    let name = name.to_str().ok_or("non-UTF-8 CLI name")?;
+    let root = crate::workspace_root()?;
+    let target = crate::package::host_target(&root)?;
+    let mut programs = Manifest::load(&root)?.target(&target)?.clone();
+    programs.cli = Some(name.into());
+    // The window reports its version in the same words as the CLI, which
+    // stands in for it here.
+    programs.gui = name.into();
+    smoke(&bundle.0, &programs)?;
+    let mut run = conformance::run(&bundle.0, name)?;
     if std::env::var_os("ARCFORGE_CONFORMANCE_READERS").is_some() {
         let output = bundle.0.join("readers");
-        let root = crate::workspace_root()?;
-        let target = crate::package::host_target(&root)?;
         conformance::read_independently(
             &root,
             &mut run,

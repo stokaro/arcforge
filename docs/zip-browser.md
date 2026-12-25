@@ -570,7 +570,7 @@ When a file does not open, ArcForge reads its first and last bytes to say why, w
 | Case | Example question | Offered |
 | --- | --- | --- |
 | Empty file | “notes.zip” is empty. | Show in Finder |
-| Not an archive, with the kind found when known (PDF, PNG, JPEG, SQLite, a program, text and others) | “report.zip” is a PDF document, not an archive. | Open in Default App, Show in Finder |
+| Not an archive, with the kind found when known (PDF, PNG, JPEG, SQLite, a program, text and others) | “report.zip” is a PDF document, not an archive. | Open in Default App, Show in Finder. For a PDF, Open as [PDF Contents](pdf.md) in place of Show in Finder |
 | A ZIP whose end record is missing: an unfinished download or copy | “Download.zip” is incomplete. | Scan for Entries, Show in Finder |
 | A recognized format that this build does not read | “photos.zip” is a StuffIt X archive, which ArcForge cannot open yet. | Show in Finder |
 | A ZIP whose directory cannot be used | “backup.zip” is damaged. | Scan for Entries, Show in Finder |
@@ -1275,7 +1275,7 @@ afc extract Download.zip --scan-entries --output recovered
 
 ### Archives inside files
 
-ArcForge starts with the file signature. A compressed stream whose first decoded block is a TAR header opens as the TAR, with the stream as an alternative (`--open-as gzip`). A supported [program or object file](object-files.md) opens in its outer view. Use Open As for a checked archive appended to a program. A stub without an outer view or a sectionless ELF opens a single checked payload directly. When a file has no default [interpretation](architecture.md#sources-detection-and-nesting), as with a ZIP appended to an image, the error lists the choices with their IDs and evidence and exits with 16.
+ArcForge starts with the file signature. A compressed stream whose first decoded block is a TAR header opens as the TAR, with the stream as an alternative (`--open-as gzip`). A supported [program or object file](object-files.md) opens in its outer view. Use Open As for a checked archive appended to a program. A PDF opens as a document, and `--open-as pdf` lists [the files in it](pdf.md). A stub without an outer view or a sectionless ELF opens a single checked payload directly. When a file has no default [interpretation](architecture.md#sources-detection-and-nesting), as with a ZIP appended to an image, the error lists the choices with their IDs and evidence and exits with 16.
 
 For a [headerless compressed stream](streams.md#headerless-input), use
 `--open-as deflate-raw` or `--open-as lzma2-raw` when you know the format.
@@ -2147,7 +2147,9 @@ HDR, ICO, JPEG, OpenEXR, PNG, PNM, QOI, TGA, TIFF, and WebP. The renderer applie
 the first frame of an animated image, and downsizes to **2048 pixels per side**.
 The source is bounded to 24 Mi pixels and a best-effort decoder budget of
 128 MiB. PDF preview rasterizes visible pages on a dedicated worker at up to
-**1600 pixels per side** using an embedded Rust renderer. See the [PDF
+**1600 pixels per side** using an embedded Rust renderer. Text whose font is not in
+the PDF takes it from the computer if it is installed
+([details](reference/pdf-renderer.md#fonts-that-are-not-in-the-pdf)). See the [PDF
 renderer inventory](reference/pdf-renderer.md) for its limits.
 The verified bytes remain available in Hex if no rendered preview is available.
 On macOS, the archive worker prefers Image I/O for single-image JPEG and PNG

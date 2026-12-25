@@ -57,6 +57,9 @@ tests/fixtures/arc/*.arc binary
 # Keep the CHM fixture as chmcmd wrote it.
 tests/fixtures/chm/*.chm binary
 
+# Keep the PDFs as the script and qpdf wrote them.
+tests/fixtures/pdf/*.pdf binary
+
 # Keep the InstallShield fixtures as they were made.
 tests/fixtures/installshield/*.z binary
 tests/fixtures/installshield/*.Z binary

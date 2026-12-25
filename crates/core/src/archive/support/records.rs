@@ -288,13 +288,9 @@ pub const PROVIDERS: &[ProviderRecord] = &[
         version: env!("CARGO_PKG_VERSION"),
         route: ProviderRoute::NativeRust,
         distribution: Distribution::Bundled,
-        dependencies: &[Dependency {
-            name: "arcforge-lzma-rust2",
-            version: "0.27.0+arcforge",
-            features: &["std", "xz"],
-        }],
+        dependencies: OBJECT_DEPENDENCIES,
         targets: SIX_TARGETS,
-        entry_point: "registered: object headers, game resource directories, Intel HEX lines and UEFI file or volume headers, or explicit PDF attachments",
+        entry_point: "registered: object headers, game resource directories, Intel HEX lines and UEFI file or volume headers, or explicit PDF contents",
     },
     ProviderRecord {
         id: MAIL_PROVIDER,
@@ -652,6 +648,42 @@ const RAR_DEPENDENCIES: &[Dependency] = &[
     Dependency {
         name: "rayon",
         version: "1.12.0",
+        features: &[],
+    },
+];
+
+/// LZMA for UEFI volumes, and the crates that unpack, decrypt and check the
+/// files of a PDF, as `Cargo.lock` pins them. The PDF parser, its RC4 and its
+/// other filters are in ArcForge (docs/pdf.md).
+const OBJECT_DEPENDENCIES: &[Dependency] = &[
+    Dependency {
+        name: "arcforge-lzma-rust2",
+        version: "0.27.0+arcforge",
+        features: &["std", "xz"],
+    },
+    Dependency {
+        name: "flate2",
+        version: "1.1.11",
+        features: &["zlib-rs", "runtime_detection"],
+    },
+    Dependency {
+        name: "aes",
+        version: "0.9.4",
+        features: &[],
+    },
+    Dependency {
+        name: "cbc",
+        version: "0.2.1",
+        features: &[],
+    },
+    Dependency {
+        name: "md-5",
+        version: "0.11.0",
+        features: &[],
+    },
+    Dependency {
+        name: "sha2",
+        version: "0.10.9",
         features: &[],
     },
 ];
@@ -3148,6 +3180,35 @@ const OBJECT_FEATURES: &[FeatureRecord] = &[
         S::Partial,
         &[],
         "Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps.",
+    ),
+];
+
+const PDF_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Partial,
+        &[],
+        "The standard encryption with a password: RC4 with 40 to 128 bits, AES-128 and AES-256. Both passwords open a document. When only the attachments are encrypted, the list opens and a file asks for the password.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Partial,
+        &[],
+        "The names are encrypted too, so the list needs the password. A document that only limits what a reader may do needs none.",
+    ),
+    feature(
+        F::SolidStreams,
+        S::Unsupported,
+        &[],
+        "Each file is packed alone.",
+    ),
+    feature(F::Volumes, S::Unsupported, &[], "A single file."),
+    feature(F::Comments, S::Unsupported, &[], NO_COMMENTS),
+    feature(
+        F::MetadataPreservation,
+        S::Partial,
+        &[],
+        "Shows the dates of attachments. Extracted files get names and data only.",
     ),
 ];
 
@@ -5732,7 +5793,7 @@ pub const RECORDS: &[FormatRecord] = &[
     },
     FormatRecord {
         id: "pdf",
-        label: "PDF attachments",
+        label: "PDF contents",
         matrix_row: MATRIX_ROWS[36],
         further_matrix_rows: &[],
         aliases: &[],
@@ -5743,47 +5804,54 @@ pub const RECORDS: &[FormatRecord] = &[
                 O::Detect,
                 S::Unsupported,
                 &[],
-                "Choose pdf explicitly. Normal PDF preview does not open an archive.",
+                "Choose pdf explicitly. A PDF opens as a document otherwise.",
             ),
             offered(
                 O::List,
                 S::Partial,
                 OBJECT_PROVIDER,
-                "Stored files from the catalog's EmbeddedFiles name tree.",
+                "Attachments from the list of attachments, page notes and associated files, scripts, XMP metadata, images, sounds and 3D models. All updates of the document count.",
             ),
             offered(
                 O::Metadata,
                 S::Partial,
                 OBJECT_PROVIDER,
-                "Names, object references, physical offsets and lengths.",
+                "Names, dates, descriptions, sizes and MD5 values of attachments, facts about images, and the addresses and outside files that the document names.",
             ),
             offered(
                 O::ReadStream,
                 S::Partial,
                 OBJECT_PROVIDER,
-                "Preview or hash an unfiltered local stream.",
+                "Decode one file as it is read, with Cancel inside it.",
             ),
             offered(
                 O::RawExtract,
                 S::Partial,
                 OBJECT_PROVIDER,
-                "Extract original bytes under portable filenames. No page or image conversion.",
+                "Attachments, metadata and models as they were added. JPEG and JPEG 2000 images are files at once. Other images and sounds are bare samples or data without a file header.",
             ),
             not_offered(O::TransformedExport, S::Unsupported, &[], NO_TRANSFORM),
             offered(
                 O::Test,
                 S::Partial,
                 OBJECT_PROVIDER,
-                "Check selected object references and lengths and read each payload. No attachment checksum or document integrity claim.",
+                "Decode every file and compare the size and MD5 that the document gives for an attachment and the Adler-32 of Flate data.",
             ),
             not_offered(O::Create, S::Unsupported, &[], ARCHIVE_REWRITE),
             not_offered(O::Rewrite, S::Unsupported, &[], ARCHIVE_REWRITE),
             not_offered(O::Repair, S::Unsupported, &[], REPAIR),
         ],
-        features: OBJECT_FEATURES,
-        codecs: &[package_codec("stored", "Stored PDF attachments.")],
+        features: PDF_FEATURES,
+        codecs: &[
+            package_codec("stored", "Data without a filter, and image data as it is."),
+            package_codec("deflate", "Flate with PNG and TIFF predictors."),
+            package_codec("lzw", "LZW with both code changes and the predictors."),
+            package_codec("run-length", "RunLength."),
+            package_codec("ascii85", "ASCII85."),
+            package_codec("ascii-hex", "ASCIIHex."),
+        ],
         pending: &[],
-        boundary: "Choose --open-as pdf for stored attachments in a classic single-section PDF. No encryption, updates, filtered streams, page annotations, scripts or external files. See [PDF attachments](research/documents-debug-media.md).",
+        boundary: "Choose --open-as pdf, or Open as PDF Contents in the window. Scripts are data and never run, and no address or outside file is opened. Encryption for certificates, inline images and forms in XFA are not read. See [PDF contents](pdf.md).",
     },
     pending(
         "pdb",

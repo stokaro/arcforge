@@ -4,36 +4,25 @@ Research for [#111](https://github.com/stokaro/arcforge/issues/111), 2026-12-18.
 The code, fixtures and sample list are in
 [research/documents-debug-media](../../research/documents-debug-media/README.md).
 The results below describe the prototypes. ArcForge itself reads one part,
-the stored PDF attachments described next. See
+the files in a PDF described next. See
 [format support](../formats.md) for the current limits.
 
-## Stored PDF attachments in ArcForge
+## PDF contents in ArcForge
 
-A PDF opens as a document. To list its attachments instead, choose the
-format yourself.
-
-```sh
-afc list report.pdf --open-as pdf
-afc extract report.pdf --open-as pdf -o attachments
-```
-
-The reader follows the catalog to the `EmbeddedFiles` name tree and never
-searches the file for signatures. A stream that the tree does not name is
-not listed. Each attachment ends at its declared length, so `endstream`
-inside a text file does not cut it. The length, the parameters, the names
-and the lists can be separate objects. A name such as `../x.bin` becomes
-one safe filename.
-
-It refuses compressed or encrypted streams, incremental updates,
-cross-reference streams, links to external files and two names for one
-stream. It does not read page annotations or scripts. An attachment has no
-checksum that ArcForge verifies.
+ArcForge lists the files in a PDF with `--open-as pdf` or **Open as PDF
+Contents**; see [PDF contents](../pdf.md). The reader is a part of
+`arcforge-core` and does not use the hayro-syntax copy, unlike the decision
+below says. The core and the command line are published crates, and those
+cannot depend on a changed copy of another crate. A reader of its own also
+reads the file in parts, decodes each entry as it is written, and has no
+fixed limit for the size of a stream. Slices 1, 2 and 4 of the
+[follow-up work](#follow-up-work) are done.
 
 Regenerate `stored-files.pdf` with `generate.py`, then compare the exported
 files with Poppler. The same script checks the PAK, WAD and PE exports.
 
 ```sh
-cargo test --locked -p arcforge-core --lib pdf_
+cargo test --locked -p arcforge-core --lib pdf
 AFC=target/debug/afc python3 -B research/object-fixtures/check_exports.py -v
 ```
 

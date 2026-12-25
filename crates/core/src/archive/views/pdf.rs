@@ -1,316 +1,370 @@
-//! Explicit, read-only view of the embedded file name tree (ISO 32000-1,
-//! sections 7.5, 7.7.4, 7.9.6 and 7.11). Follow the catalog and the
-//! cross-reference table, never scan a page or a payload for signatures.
+//! The files inside a PDF document, for a document that is opened as `pdf`:
+//! attachments, scripts, metadata, images, sounds and models (ISO 32000-2).
+//! A PDF opens as a document otherwise. The file is read in parts and each
+//! entry is decoded as it is read. Scripts are data and never run, and no
+//! address in the document is opened.
+
+mod contents;
+mod crypt;
+mod document;
+mod filters;
 mod syntax;
 
-use super::index::{Index, Span, bad, component};
-use crate::archive::{ArchiveError, FormatDetail};
-use std::collections::{BTreeMap, BTreeSet};
-use syntax::{Cursor, Dict, Reference, Value};
+use std::io::Read;
+use std::sync::Arc;
 
-const MAX_HEADER: u64 = 16 * 1024;
-const MAX_TABLE: u64 = 2 << 20;
-const MAX_RECORDS: u64 = 65_536;
+use md5::{Digest as _, Md5};
+use sha2::{Digest as _, Sha256};
 
-fn unsupported(reason: &str) -> ArchiveError {
-    ArchiveError::Unsupported(format!("PDF attachments: {reason}"))
+use self::contents::{Contents, Data, Item, Stream};
+use self::crypt::{Crypt, FileKey};
+use self::document::Document;
+use self::syntax::Budget;
+use super::PDF;
+use crate::archive::container::ChecksumAlgorithm;
+use crate::archive::derived;
+use crate::archive::members::keys::Protection;
+use crate::archive::members::{CHUNK, Costs, Decoded, MemberFormat, MemberSession, entries, hex};
+use crate::archive::provider::BudgetReader;
+use crate::archive::registry::{ArchiveContents, OpenedArchive};
+use crate::archive::source::{ReadMeter, ReadSource, SourceWindow};
+use crate::archive::{
+    ArchiveEntry, ArchiveError, ArchiveLimits, ArchivePassword, CancellationToken, EntryChecksum,
+    EntryId, FilenamePolicy, FormatDetail, OpenProgressSink, PasswordEvidence,
+    ProviderMetadataProperties,
+};
+
+/// Whether `prefix` is the start of a PDF. Some files have something before
+/// the document.
+pub(super) fn recognizes(prefix: &[u8]) -> bool {
+    let start = &prefix[..prefix.len().min(1024)];
+    start.windows(5).any(|bytes| bytes == b"%PDF-")
 }
 
-fn field(dict: &mut Dict, name: &str) -> Result<Value, ArchiveError> {
-    dict.remove(name)
-        .ok_or_else(|| bad("missing PDF dictionary value"))
+#[derive(Debug)]
+struct Files {
+    items: Vec<Item>,
+    facts: Vec<FormatDetail>,
+    crypt: Option<Crypt>,
+    /// The key of a document that opens without a password.
+    key: Option<FileKey>,
+    damage: Option<String>,
 }
 
-fn kind(dict: &Dict, expected: &str) -> Result<(), ArchiveError> {
-    if !matches!(dict.get("Type"), Some(Value::Name(name)) if name==expected) {
-        return Err(bad("incorrect PDF object type"));
+/// The password of a pass and the key that it gives.
+type Unlocked = Option<(ArchivePassword, FileKey)>;
+
+impl Files {
+    fn item(&self, id: EntryId) -> Option<&Item> {
+        usize::try_from(id).ok().and_then(|id| self.items.get(id))
     }
-    Ok(())
-}
 
-struct Table(BTreeMap<Reference, Span>);
+    fn unlock(&self, password: &ArchivePassword) -> Option<FileKey> {
+        self.crypt.as_ref()?.unlock(password.expose())
+    }
 
-impl Table {
-    fn open(index: &mut Index<'_>, file: Span) -> Result<(Self, Reference), ArchiveError> {
-        let n = file.len.min(1024);
-        let tail = index.read(file.part(file.len - n, n)?)?;
-        let body = tail
-            .trim_ascii_end()
-            .strip_suffix(b"%%EOF")
-            .ok_or_else(|| bad("missing PDF end marker"))?;
-        let marker = b"startxref";
-        let at = body
-            .windows(marker.len())
-            .rposition(|w| w == marker)
-            .ok_or_else(|| bad("missing PDF table offset"))?;
-        let mut footer = Cursor { rest: &body[at..] };
-        footer.expect(marker)?;
-        let start = footer.number()?;
-        let end = file.len - (tail.len() - at) as u64;
-        if !footer.rest.trim_ascii().is_empty() || start < 8 || start >= end {
-            return Err(bad("invalid PDF table offset"));
+    fn write(
+        item: &Item,
+        key: Option<&FileKey>,
+        reader: &mut BudgetReader,
+        output: &mut dyn Decoded,
+    ) -> Result<(), ArchiveError> {
+        if let Some(unread) = &item.unread {
+            return Err(ArchiveError::InvalidArchive(unread.reason.clone()));
         }
-        let length = end - start;
-        if length > MAX_TABLE {
-            return Err(ArchiveError::LimitExceeded(
-                "PDF cross-reference bytes".into(),
-            ));
-        }
-        let data = index.read(file.part(start, length)?)?;
-        let mut rows = Cursor { rest: &data };
-        if !rows.take(b"xref") || rows.number()? != 0 {
-            return Err(unsupported(
-                "a classic cross-reference table starting at object zero is required.",
-            ));
-        }
-        let count = rows.number()?;
-        if count > MAX_RECORDS {
-            return Err(ArchiveError::LimitExceeded(
-                "PDF cross-reference records".into(),
-            ));
-        }
-        if count == 0 || count > length / 16 {
-            return Err(bad("short PDF cross-reference table"));
-        }
-        index.retain(length + count * 192)?;
-        let mut positions = Vec::new();
-        for id in 0..count {
-            index.check()?;
-            let at = rows.number()?;
-            let generation = rows.number()?;
-            match rows.word()? {
-                b"f" => {}
-                b"n" if id != 0 && generation < 65535 && (8..start).contains(&at) => {
-                    positions.push((at, (id, generation)))
+        match &item.data {
+            Data::Text(text) => {
+                for bytes in text.chunks(CHUNK) {
+                    output.take(bytes)?;
                 }
-                _ => return Err(bad("invalid PDF cross-reference record")),
+                Ok(())
             }
+            Data::Stream(stream) => write_stream(stream, key, reader, output),
         }
-        if rows.word()? != b"trailer" {
-            return Err(unsupported("multiple cross-reference sections."));
-        }
-        if rows.rest.len() as u64 > MAX_HEADER {
-            return Err(ArchiveError::LimitExceeded("PDF trailer".into()));
-        }
-        let mut trailer = rows.value(index, 0)?.dictionary()?;
-        rows.skip();
-        if !rows.rest.is_empty() || field(&mut trailer, "Size")?.number()? != count {
-            return Err(bad("inconsistent PDF trailer"));
-        }
-        if ["Encrypt", "Prev", "XRefStm"]
-            .iter()
-            .any(|k| trailer.contains_key(*k))
-        {
-            return Err(unsupported("encrypted, incremental or hybrid documents."));
-        }
-        let root = field(&mut trailer, "Root")?.reference()?;
-        // Objects may appear in any physical order. Bound each read by
-        // the next in-use object or the cross-reference table itself.
-        positions.sort_unstable();
-        let mut objects = BTreeMap::new();
-        let mut next = start;
-        for (at, id) in positions.into_iter().rev() {
-            if at >= next {
-                return Err(bad("repeated PDF object offset"));
-            }
-            objects.insert(id, file.part(at, next - at)?);
-            next = at;
-        }
-        Ok((Self(objects), root))
-    }
-
-    fn span(&self, key: Reference) -> Result<Span, ArchiveError> {
-        self.0
-            .get(&key)
-            .copied()
-            .ok_or_else(|| bad("unknown PDF object reference"))
-    }
-
-    /// Follow one reference. Anything but a stream can be stored this way.
-    fn resolve(&self, index: &mut Index<'_>, value: Value) -> Result<Value, ArchiveError> {
-        let Value::Reference(key) = value else {
-            return Ok(value);
-        };
-        let span = self.span(key)?;
-        if span.len > MAX_TABLE {
-            return Err(ArchiveError::LimitExceeded("PDF object bytes".into()));
-        }
-        let bytes = index.read(span)?;
-        let mut body = Cursor { rest: &bytes };
-        let value = body.object(index, key)?;
-        body.expect(b"endobj")?;
-        body.skip();
-        if !body.rest.is_empty() {
-            return Err(bad("invalid PDF object boundary"));
-        }
-        Ok(value)
-    }
-
-    /// The payload of an unfiltered stream. Its dictionary has no recorded
-    /// size, so read ahead and count only the parts around the payload as
-    /// metadata.
-    fn embedded_file(&self, index: &mut Index<'_>, key: Reference) -> Result<Span, ArchiveError> {
-        let span = self.span(key)?;
-        let bytes = index.read_ahead(span.part(0, span.len.min(MAX_HEADER))?)?;
-        let mut header = Cursor { rest: &bytes };
-        let mut dict = header.object(index, key)?.dictionary()?;
-        kind(&dict, "EmbeddedFile")?;
-        if ["F", "Filter", "DecodeParms", "FFilter", "FDecodeParms"]
-            .iter()
-            .any(|k| dict.contains_key(*k))
-        {
-            return Err(unsupported(
-                "only unfiltered, local embedded streams can be exported.",
-            ));
-        }
-        header.expect(b"stream")?;
-        if !header.take(b"\r\n") && !header.take(b"\n") {
-            return Err(bad("missing PDF stream line ending"));
-        }
-        let offset = (bytes.len() - header.rest.len()) as u64;
-        index.charge_metadata(offset)?;
-        let length = field(&mut dict, "Length")?;
-        let len = self.resolve(index, length)?.number()?;
-        if let Some(params) = dict.remove("Params")
-            && let Some(size) = self.dictionary(index, params)?.remove("Size")
-            && self.resolve(index, size)?.number()? != len
-        {
-            return Err(bad("inconsistent PDF embedded file size"));
-        }
-        let payload = span.part(offset, len)?;
-        let rest = span.end() - payload.end();
-        if rest > MAX_HEADER {
-            return Err(bad("inconsistent PDF stream length"));
-        }
-        let suffix = if span.len == bytes.len() as u64 {
-            index.charge_metadata(rest)?;
-            &bytes[bytes.len() - rest as usize..]
-        } else {
-            &index.read(span.part(offset + len, rest)?)?
-        };
-        let mut ending = Cursor { rest: suffix };
-        if !ending.take(b"\r\n") {
-            ending.take(b"\n");
-        }
-        if !ending.take(b"endstream") || !ending.rest.first().is_some_and(u8::is_ascii_whitespace) {
-            return Err(bad("inconsistent PDF stream length"));
-        }
-        ending.expect(b"endobj")?;
-        ending.skip();
-        if !ending.rest.is_empty() {
-            return Err(bad("incorrect PDF stream boundary"));
-        }
-        Ok(payload)
-    }
-
-    fn dictionary(&self, index: &mut Index<'_>, value: Value) -> Result<Dict, ArchiveError> {
-        self.resolve(index, value)?.dictionary()
     }
 }
 
-fn stored_file(
-    index: &mut Index<'_>,
-    table: &Table,
-    spec: Value,
-    streams: &mut BTreeSet<Reference>,
+fn write_stream(
+    stream: &Stream,
+    key: Option<&FileKey>,
+    reader: &mut BudgetReader,
+    output: &mut dyn Decoded,
 ) -> Result<(), ArchiveError> {
-    index.check_count(1)?;
-    let mut entry = table.dictionary(index, spec)?;
-    if entry.contains_key("Type") {
-        kind(&entry, "Filespec")?;
-    }
-    if entry.contains_key("FS") || !entry.contains_key("EF") {
-        return Err(unsupported("external file specifications."));
-    }
-    let mut embedded = table.dictionary(index, field(&mut entry, "EF")?)?;
-    let key = if embedded.contains_key("UF") {
-        "UF"
-    } else {
-        "F"
-    };
-    let stream = field(&mut embedded, key)?.reference()?;
-    if !streams.insert(stream) {
-        return Err(unsupported("multiple names for the same stream."));
-    }
-    let name = entry
-        .remove("UF")
-        .or_else(|| entry.remove("F"))
-        .ok_or_else(|| bad("missing PDF attachment name"))?;
-    let Value::String(raw) = table.resolve(index, name)? else {
-        return Err(bad("invalid PDF attachment name"));
-    };
-    if raw.is_empty() {
-        return Err(bad("empty PDF attachment name"));
-    }
-    let path = if let Some(utf16) = raw.strip_prefix(&[0xfe, 0xff]) {
-        let (words, remaining) = utf16.as_chunks::<2>();
-        if words.is_empty() || !remaining.is_empty() {
-            return Err(bad("invalid PDF Unicode filename"));
+    let mut content = stream.packed.open(key, reader)?;
+    let mut hash = stream.md5.map(|_| Md5::new());
+    let mut size = 0;
+    let mut buffer = vec![0; CHUNK];
+    loop {
+        let count = match content.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(count) => count,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error.into()),
+        };
+        size += count as u64;
+        if let Some(stated) = stream.size.filter(|&stated| size > stated) {
+            return Err(wrong_size(stated, "more"));
         }
-        let text = char::decode_utf16(words.iter().copied().map(u16::from_be_bytes))
-            .collect::<Result<String, _>>()
-            .map_err(|_| bad("invalid PDF Unicode filename"))?;
-        component(text.as_bytes())
-    } else {
-        component(&raw)
-    };
-    let payload = table.embedded_file(index, stream)?;
-    let details = vec![FormatDetail::new(
-        "Embedded file",
-        format!("{} {} R", stream.0, stream.1),
-    )];
-    index.raw(path, &raw, payload, details)?;
+        if let Some(hash) = &mut hash {
+            hash.update(&buffer[..count]);
+        }
+        output.take(&buffer[..count])?;
+    }
+    if let Some(stated) = stream.size.filter(|&stated| size < stated) {
+        return Err(wrong_size(stated, &size.to_string()));
+    }
+    if let (Some(hash), Some(stated)) = (hash, stream.md5)
+        && hash.finalize()[..] != stated
+    {
+        return Err(ArchiveError::InvalidArchive(
+            "the file does not match the MD5 that the document gives for it".into(),
+        ));
+    }
     Ok(())
 }
 
-pub(super) fn read(index: &mut Index<'_>, file: Span) -> Result<(), ArchiveError> {
-    let (table, root) = Table::open(index, file)?;
-    let mut catalog = table.dictionary(index, Value::Reference(root))?;
-    kind(&catalog, "Catalog")?;
-    let absent = || unsupported("no EmbeddedFiles name tree.");
-    let mut names = table.dictionary(index, catalog.remove("Names").ok_or_else(absent)?)?;
-    let mut todo = vec![names.remove("EmbeddedFiles").ok_or_else(absent)?];
-    let mut visited = BTreeSet::new();
-    let mut streams = BTreeSet::new();
-    while let Some(node) = todo.pop() {
-        index.check()?;
-        if let Value::Reference(key) = &node
-            && !visited.insert(*key)
-        {
-            return Err(bad("repeated PDF name tree node"));
-        }
-        let mut tree = table.dictionary(index, node)?;
-        let mut list = |name| {
-            tree.remove(name)
-                .map(|value| table.resolve(index, value))
-                .transpose()
+fn wrong_size(stated: u64, found: &str) -> ArchiveError {
+    ArchiveError::InvalidArchive(format!(
+        "the document gives the file {stated} bytes, and it has {found}"
+    ))
+}
+
+impl MemberFormat for Files {
+    const NAME: &'static str = "PDF";
+    const CHECKSUMS: bool = false;
+    const PASSWORDS: bool = true;
+    const CHECKS_PASSWORDS: bool = true;
+    type State = Unlocked;
+
+    fn costs(&self, id: EntryId) -> Option<Costs> {
+        let item = self.item(id)?;
+        let (size, packed, memory) = match &item.data {
+            Data::Text(text) => (Some(text.len() as u64), text.len() as u64, 0),
+            Data::Stream(stream) => (stream.size, stream.packed.length, stream.packed.memory()),
         };
-        match (list("Kids")?, list("Names")?) {
-            (Some(Value::Array(kids)), None) if !kids.is_empty() => {
-                for kid in kids.into_iter().rev() {
-                    kid.reference()?;
-                    todo.push(kid);
-                }
+        Some(Costs {
+            size,
+            packed,
+            memory,
+            before: 0,
+        })
+    }
+
+    fn is_directory(&self, _id: EntryId) -> bool {
+        false
+    }
+
+    fn refusal(&self, id: EntryId) -> Option<&str> {
+        let unread = self.item(id)?.unread.as_ref()?;
+        (!unread.damaged).then_some(&unread.reason)
+    }
+
+    fn decode(
+        &self,
+        id: EntryId,
+        _state: &mut Unlocked,
+        reader: &mut BudgetReader,
+        output: &mut dyn Decoded,
+    ) -> Result<(), ArchiveError> {
+        reader.check()?;
+        let item = self.item(id).ok_or(ArchiveError::EntryNotFound(id))?;
+        Self::write(item, self.key.as_ref(), reader, output)
+    }
+
+    fn protection(&self, id: EntryId) -> Protection {
+        let Some(crypt) = self.crypt.as_ref().filter(|_| self.key.is_none()) else {
+            return Protection::None;
+        };
+        match self.item(id) {
+            Some(Item { unread: None, data, .. })
+                // The text of a document that is locked came out of it with
+                // the password.
+                if crypt.locks_document()
+                    || matches!(data, Data::Stream(stream) if stream.packed.is_encrypted()) =>
+            {
+                Protection::Encrypted
             }
-            (None, Some(Value::Array(pairs))) if pairs.len().is_multiple_of(2) => {
-                index.check_count((pairs.len() / 2) as u64)?;
-                let mut it = pairs.into_iter();
-                while let Some(key) = it.next() {
-                    if !matches!(table.resolve(index, key)?, Value::String(_)) {
-                        return Err(bad("invalid PDF name tree key"));
-                    }
-                    let spec = it
-                        .next()
-                        .ok_or_else(|| bad("missing PDF file specification"))?;
-                    stored_file(index, &table, spec, &mut streams)?;
-                }
-            }
-            _ => return Err(bad("invalid PDF name tree")),
+            _ => Protection::None,
         }
     }
-    if streams.is_empty() {
-        return Err(absent());
+
+    fn decrypt(
+        &self,
+        id: EntryId,
+        password: &ArchivePassword,
+        state: &mut Unlocked,
+        reader: &mut BudgetReader,
+        output: &mut dyn Decoded,
+    ) -> Result<(), ArchiveError> {
+        reader.check()?;
+        let item = self.item(id).ok_or(ArchiveError::EntryNotFound(id))?;
+        if !state
+            .as_ref()
+            .is_some_and(|(known, _)| known.same(password))
+        {
+            let key = self.unlock(password).ok_or(ArchiveError::WrongPassword {
+                entry_id: Some(id),
+                evidence: PasswordEvidence::CheckValue,
+            })?;
+            *state = Some((password.share(), key));
+        }
+        let key = state.as_ref().map(|(_, key)| key);
+        Self::write(item, key, reader, output)
     }
-    index.fact("Container", "PDF embedded files");
-    Ok(())
+
+    fn check_password(&self, password: &ArchivePassword) -> Result<(), ArchiveError> {
+        match self.unlock(password) {
+            Some(_) => Ok(()),
+            None => Err(ArchiveError::WrongPassword {
+                entry_id: None,
+                evidence: PasswordEvidence::CheckValue,
+            }),
+        }
+    }
+
+    fn properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
+        let format_details = match entry {
+            None => {
+                let mut facts = self.facts.clone();
+                facts.push(FormatDetail::new("Checks", self.checks().join(" ")));
+                facts
+            }
+            Some(id) => self
+                .item(id)
+                .map(|item| item.details.clone())
+                .unwrap_or_default(),
+        };
+        let locked = self.crypt.as_ref().is_some_and(Crypt::locks_document);
+        ProviderMetadataProperties {
+            header_encrypted: entry.is_none().then_some(locked && self.key.is_none()),
+            volume_count: entry.is_none().then_some(1),
+            decoded_comment: None,
+            comment_encoding: None,
+            format_details,
+        }
+    }
+
+    fn checks(&self) -> Vec<String> {
+        vec![
+            "Reading a file compares it with the size, the MD5 and the Adler-32 checksum that the document has for it. A file that is stored without them has nothing to compare."
+                .into(),
+        ]
+    }
+
+    fn count(&self) -> usize {
+        self.items.len()
+    }
+
+    fn entry(&self, id: EntryId, _policy: &FilenamePolicy) -> Option<ArchiveEntry> {
+        let item = self.item(id)?;
+        let costs = self.costs(id)?;
+        let size = costs.size.unwrap_or_default();
+        let mut entry = derived::entry(id, item.path.clone(), hex(&item.raw), size, false, item.at);
+        entry.container.size = costs.size;
+        entry.container.packed_size = Some(costs.packed);
+        entry.compressed_size = costs.packed;
+        entry.container.codec = Some(item.codec.into());
+        entry.modified.clone_from(&item.modified);
+        entry.modified_time = item.modified_time;
+        entry.encrypted = self.protection(id) == Protection::Encrypted;
+        entry.warnings.clone_from(&item.warnings);
+        if let Data::Stream(Stream { md5: Some(md5), .. }) = &item.data {
+            entry.container.checksums.push(EntryChecksum {
+                algorithm: ChecksumAlgorithm::Md5,
+                value: hex(md5),
+            });
+        }
+        if let Some(unread) = &item.unread {
+            entry.container.size = None;
+            entry.container.packed_size = None;
+            entry.container.codec = None;
+            (entry.size, entry.compressed_size) = (0, 0);
+            entry.warnings.push(if unread.damaged {
+                format!("Damaged: {}.", unread.reason)
+            } else {
+                format!("Not read: {}.", unread.reason)
+            });
+        }
+        Some(entry)
+    }
+
+    fn checked(&self, id: EntryId) -> bool {
+        self.item(id)
+            .is_some_and(|item| matches!(&item.data, Data::Stream(stream) if stream.md5.is_some()))
+    }
+
+    fn window(&self, id: EntryId) -> Option<SourceWindow> {
+        match self.item(id)? {
+            Item {
+                data: Data::Stream(stream),
+                unread: None,
+                ..
+            } if stream.packed.is_stored() && stream.md5.is_none() => {
+                SourceWindow::new(stream.packed.at, stream.packed.length).ok()
+            }
+            _ => None,
+        }
+    }
+
+    fn damage(&self) -> Option<String> {
+        self.damage.clone()
+    }
+}
+
+pub(super) fn open(
+    source: Arc<dyn ReadSource>,
+    meter: Option<ReadMeter>,
+    policy: &FilenamePolicy,
+    limits: &ArchiveLimits,
+    cancel: &CancellationToken,
+    password: Option<&ArchivePassword>,
+    progress: &OpenProgressSink,
+) -> Result<OpenedArchive, ArchiveError> {
+    let reader = BudgetReader::over_source(Arc::clone(&source), meter, limits, cancel);
+    let mut document = Document::open(reader, Budget::new(limits, cancel), password)?;
+    let contents = Contents::read(&mut document, limits, progress)?;
+    let mut hash = Sha256::new();
+    hash.update(b"ArcForge PDF v1");
+    hash.update(source.len().to_le_bytes());
+    for item in &contents.items {
+        item.hash(&mut hash);
+    }
+    let bytes_read = document.bytes_read();
+    let damage = document.is_cut().then(|| {
+        "the end of the document is missing, so files that come after it are not listed".into()
+    });
+    let crypt = document.crypt.take();
+    // The key of a password goes with the password, which the session can
+    // forget.
+    let key = document.key.take().filter(|_| {
+        crypt
+            .as_ref()
+            .is_some_and(|crypt| crypt.unlock(b"").is_some())
+    });
+    drop(document);
+    let files = Files {
+        items: contents.items,
+        facts: contents.facts,
+        crypt,
+        key,
+        damage,
+    };
+    let entries = entries(&files, policy, cancel, progress)?;
+    source.check_unchanged()?;
+    let uncompressed_size = entries
+        .iter()
+        .fold(0_u64, |sum, entry| sum.saturating_add(entry.size));
+    Ok(OpenedArchive {
+        format: PDF.into(),
+        metadata_revision: format!("{:x}", hash.finalize()),
+        contents: ArchiveContents {
+            entries,
+            compressed_size: source.len(),
+            uncompressed_size,
+            comment_hex: String::new(),
+            warnings: contents.warnings,
+        },
+        disabled: Vec::new(),
+        session: Arc::new(MemberSession::new(source, files, bytes_read).with_password(password)),
+    })
 }

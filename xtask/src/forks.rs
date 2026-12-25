@@ -262,7 +262,7 @@ mod tests {
     fn every_vendored_crate_names_its_release() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
         let forks = vendored(root).unwrap();
-        for name in ["zip", "lzma-rust2", "eframe", "hayro-syntax"] {
+        for name in ["zip", "lzma-rust2", "eframe", "hayro-font", "hayro-syntax"] {
             assert!(forks.iter().any(|fork| fork.upstream == name), "{name}");
         }
         for fork in forks {

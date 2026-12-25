@@ -321,6 +321,12 @@ impl BudgetReader {
         Ok(())
     }
 
+    /// What cancels this reader, for a decoder that can work for long
+    /// between two reads.
+    pub fn cancellation(&self) -> CancellationToken {
+        self.cancel.clone()
+    }
+
     /// Whether nothing but padding is in the archive from `at` on. What is
     /// there is read up to the first other byte.
     pub fn ends_in_padding(&mut self, at: u64) -> Result<bool, ArchiveError> {
