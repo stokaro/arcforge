@@ -259,6 +259,16 @@ impl Dict {
         self.iter().any(|(found, _)| found == key.as_bytes())
     }
 
+    /// The one of the `known` keys that `key` can be with a damaged letter:
+    /// `key` is none of them, and the dictionary lacks that one.
+    pub fn damaged_key(&self, key: &[u8], known: &[&'static str]) -> Option<&'static str> {
+        if known.iter().any(|known| known.as_bytes() == key) {
+            return None;
+        }
+        let mut known = known.iter().copied();
+        known.find(|known| is_damaged(key, known) && !self.names(known))
+    }
+
     pub fn is(&self, key: &str, name: &str) -> bool {
         matches!(self.get(key), Some(Value::Name(found)) if found == name.as_bytes())
     }
@@ -396,6 +406,23 @@ pub(super) fn is_space(byte: u8) -> bool {
 
 pub(super) fn is_delimiter(byte: u8) -> bool {
     is_space(byte) || b"()<>[]{}/%".contains(&byte)
+}
+
+/// Whether `name` is `known` with one other byte, or with another byte in the
+/// place of the space after it. A short name can be one of its own.
+pub(super) fn is_damaged(name: &[u8], known: &str) -> bool {
+    let differ = || {
+        let pairs = known.bytes().zip(name.iter().copied());
+        pairs.filter(|(known, found)| known != found).count()
+    };
+    known.len() > 2
+        && match name.len().checked_sub(known.len()) {
+            Some(0) => differ() == 1,
+            // A number after the space is a part of the name then. “Widths”
+            // is another name than “Width”.
+            Some(_) => differ() == 0 && !name[known.len()].is_ascii_alphabetic(),
+            None => false,
+        }
 }
 
 fn hex_digit(byte: u8) -> Option<u8> {
@@ -596,10 +623,7 @@ impl<'a> Cursor<'a> {
     /// Go past the second word of a name with a space in it, which some
     /// programs write for a font. A name of a value whose first letter is
     /// damaged is not taken for one: it leaves its value without a name.
-    fn is_after_name(&mut self, pairs: &[(Vec<u8>, Value)]) -> Result<bool, Problem> {
-        if !matches!(pairs.last(), Some((_, Value::Name(_)))) {
-            return Ok(false);
-        }
+    fn is_after_name(&mut self) -> Result<bool, Problem> {
         let size = self
             .rest
             .iter()
@@ -632,6 +656,7 @@ impl<'a> Cursor<'a> {
                 self.rest = &self.rest[2..];
                 budget.value(&NULL)?;
                 let mut pairs = Vec::new();
+                let mut is_name = false;
                 loop {
                     self.skip();
                     if self.take(b">>") {
@@ -641,13 +666,14 @@ impl<'a> Cursor<'a> {
                         return Err(Problem::Short);
                     }
                     if !self.take(b"/") {
-                        if self.take(b")") || self.is_after_name(&pairs)? {
+                        if self.take(b")") || (is_name && self.is_after_name()?) {
                             continue;
                         }
                         return damaged("a PDF dictionary has a value without a name");
                     }
                     let key = self.name()?;
                     self.skip();
+                    let has_space = self.rest.starts_with(b"/ ");
                     // A name whose value is missing at the end.
                     let value = if self.rest.starts_with(b">>") {
                         Value::Null
@@ -655,6 +681,8 @@ impl<'a> Cursor<'a> {
                         self.nested(budget, depth + 1)?
                     };
                     budget.key(&key)?;
+                    // Some programs write a space before the name too.
+                    is_name = matches!(&value, Value::Name(name) if has_space || !name.is_empty());
                     pairs.push((key, value));
                 }
             }

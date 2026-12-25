@@ -4,6 +4,8 @@
 //! entry is decoded as it is read. Scripts are data and never run, and no
 //! address in the document is opened.
 
+#[cfg(test)]
+mod changes;
 mod contents;
 mod crypt;
 mod document;

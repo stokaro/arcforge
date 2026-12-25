@@ -143,11 +143,12 @@ impl Crypt {
                 .and_then(|filter| filter.get("CFM"))
                 .and_then(|value| value.name())
             {
-                None | Some(b"None") => Some(Method::Identity),
-                Some(b"V2") => Some(Method::Rc4),
-                Some(b"AESV2") => Some(Method::Aes128),
-                Some(b"AESV3") => Some(Method::Aes256),
-                Some(_) => None,
+                Some(b"None") => Some(Method::Identity),
+                // The key has another length in the other version.
+                Some(b"V2") if version < 5 => Some(Method::Rc4),
+                Some(b"AESV2") if version < 5 => Some(Method::Aes128),
+                Some(b"AESV3") if version == 5 => Some(Method::Aes256),
+                Some(_) | None => None,
             };
             named.push((name.to_vec(), method));
         }

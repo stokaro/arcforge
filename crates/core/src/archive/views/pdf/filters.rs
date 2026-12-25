@@ -400,20 +400,26 @@ impl<'a> Inflate<'a> {
 
     /// Compare the checksum after the data. Many programs count the bytes
     /// of a stream wrong by a few, so a checksum that is cut off is no
-    /// damage: the data before it says itself that it is whole.
+    /// damage: the data before it says itself that it is whole. What is there
+    /// of it has to match.
     fn finish(&mut self) -> io::Result<()> {
         self.ended = true;
         let Some(adler) = self.adler.take() else {
             return Ok(());
         };
-        let mut stated = 0;
-        for _ in 0..4 {
-            let Some(byte) = self.input.next()? else {
-                return Ok(());
-            };
-            stated = stated << 8 | u32::from(byte);
+        let mut stated = Vec::with_capacity(4);
+        while stated.len() < 4
+            && let Some(byte) = self.input.next()?
+        {
+            stated.push(byte);
         }
-        if stated != adler.b << 16 | adler.a {
+        if stated.len() < 4 {
+            // The end of a line can be in the place of the rest.
+            while matches!(stated.last(), Some(b'\r' | b'\n')) {
+                stated.pop();
+            }
+        }
+        if !(adler.b << 16 | adler.a).to_be_bytes().starts_with(&stated) {
             return Err(broken("a PDF stream does not match its Adler-32 checksum"));
         }
         Ok(())
@@ -809,6 +815,7 @@ struct Rows<'a> {
     before: Vec<u8>,
     start: usize,
     end: usize,
+    is_first: bool,
 }
 
 impl<'a> Rows<'a> {
@@ -838,6 +845,7 @@ impl<'a> Rows<'a> {
             predictor,
             start: 0,
             end: 0,
+            is_first: true,
         })
     }
 
@@ -867,6 +875,10 @@ impl<'a> Rows<'a> {
         }
         let count = Self::fill(&mut *self.data, &mut self.row, &self.watch)?;
         (self.start, self.end) = (0, count);
+        let is_there = self.predictor.png || count > 0;
+        if std::mem::take(&mut self.is_first) && is_there && count < self.row.len() {
+            return Err(broken("a PDF stream has less data than one of its rows"));
+        }
         // The rest of a row that is cut off is as if it was empty.
         self.row[count..].fill(0);
         if self.predictor.png {

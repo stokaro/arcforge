@@ -129,6 +129,9 @@ pub(super) fn tolerate<T>(result: Result<T, ArchiveError>) -> Result<Option<T>, 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Place {
     Free,
+    /// The table says that the object is there, and has no place for it.
+    /// Some programs write that for objects that are free.
+    Nowhere,
     /// At this offset, with this generation.
     At(u64, u16),
     /// In an object stream, at this index.
@@ -221,6 +224,18 @@ pub(super) struct Content {
     pub ending: Ending,
     /// The length that the document states.
     pub stated: Option<u64>,
+    /// There is more than the end of a line between the data and its end
+    /// mark.
+    pub is_loose: bool,
+}
+
+/// Where the data of a stream is.
+struct Located {
+    at: u64,
+    length: u64,
+    ending: Ending,
+    stated: Option<u64>,
+    is_loose: bool,
 }
 
 impl Content {
@@ -354,6 +369,8 @@ struct Overrun {
 /// What comes after the last table of the document.
 enum Rest {
     Nothing,
+    /// Not even the mark of the end.
+    NoMark,
     /// Bytes from here on that are no part of a document.
     Other(u64),
     Objects,
@@ -414,6 +431,8 @@ pub(super) struct Document {
     /// Bytes after the document that are no part of it: where they start and
     /// how many they are.
     pub after: Option<(u64, u64)>,
+    /// The mark of the end is missing, and nothing else.
+    pub is_unmarked: bool,
     /// How many objects were not where the tables say, and were found.
     pub mended: usize,
     pub version: String,
@@ -458,6 +477,7 @@ impl Document {
             repaired: None,
             cut: None,
             after: None,
+            is_unmarked: false,
             mended: 0,
             version: String::new(),
         };
@@ -608,6 +628,7 @@ impl Document {
         let start = tolerate(self.token(&mut at, |cursor| cursor.count()))?;
         match self.rest(at)? {
             Rest::Nothing => {}
+            Rest::NoMark => self.is_unmarked = true,
             Rest::Other(from) => {
                 self.after = start.map(|_| (from, self.len() - from));
             }
@@ -630,7 +651,8 @@ impl Document {
             .iter()
             .take_while(|&&byte| is_space(byte))
             .count();
-        if start[spaces..count].starts_with(b"%%EOF") {
+        let has_mark = start[spaces..count].starts_with(b"%%EOF");
+        if has_mark {
             at += spaces as u64 + 5;
         }
         // Programs and media fill the end of a file with these.
@@ -657,7 +679,11 @@ impl Document {
             };
         }
         let Some(from) = other else {
-            return Ok(Rest::Nothing);
+            return Ok(if has_mark {
+                Rest::Nothing
+            } else {
+                Rest::NoMark
+            });
         };
         // The file can end inside the header of the next object. A number on
         // a line of its own is none.
@@ -735,6 +761,12 @@ impl Document {
         };
         let places = (place("Prev")?, place("XRefStm")?);
         for (key, value) in trailer.iter() {
+            if !is_trailer_key(key) && *value == Value::Null {
+                return Err(damaged(format!(
+                    "the trailer of the PDF has nothing under the unknown key “{}”",
+                    quoted(key)
+                )));
+            }
             if !is_trailer_key(key)
                 && let Some(place) = value.integer().and_then(|place| place.try_into().ok())
                 && self.is_table(place)?
@@ -918,18 +950,20 @@ impl Document {
                 }
                 let at = self.base.saturating_add(offset);
                 let generation = generation_of(generation);
-                let place = if used && offset > 0 {
-                    Place::At(at, generation)
-                } else {
-                    Place::Free
+                let place = match (used, offset, first.saturating_add(index)) {
+                    (false, ..) | (_, _, 0) => Place::Free,
+                    (true, 0, _) => Place::Nowhere,
+                    _ => Place::At(at, generation),
                 };
                 let Ok(number) = u32::try_from(first.saturating_add(index)) else {
                     continue;
                 };
-                if !Self::enter(&mut self.table, &mut self.budget, number, place)? || used {
+                if !Self::enter(&mut self.table, &mut self.budget, number, place)?
+                    || matches!(place, Place::At(..))
+                {
                     continue;
                 }
-                if offset > 0 && self.is_misread(number, at, generation)? {
+                if !used && offset > 0 && self.is_misread(number, at, generation)? {
                     self.table.insert(number, Place::At(at, generation));
                     self.mended += 1;
                 } else {
@@ -1004,15 +1038,16 @@ impl Document {
                     0 => Place::Free,
                     1 => match base.checked_add(second) {
                         Some(at) if second > 0 => Place::At(at, generation_of(third)),
+                        _ if first.saturating_add(index) > 0 => Place::Nowhere,
                         _ => Place::Free,
                     },
                     2 => match (u32::try_from(second), u32::try_from(third)) {
                         (Ok(stream), Ok(index)) => Place::In(stream, index),
-                        _ => Place::At(u64::MAX, 0),
+                        _ => NO_PLACE,
                     },
                     // A kind that is not known stands for no object, or the
                     // row is damaged.
-                    _ => Place::At(u64::MAX, 0),
+                    _ => NO_PLACE,
                 };
                 if let Ok(number) = u32::try_from(first.saturating_add(index))
                     && Self::enter(table, budget, number, place)?
@@ -1079,13 +1114,13 @@ impl Document {
         let mut numbers: Vec<u32> = self
             .table
             .iter()
-            .filter(|(_, place)| **place != Place::Free)
+            .filter(|(_, place)| !matches!(place, Place::Free | Place::Nowhere))
             .map(|(number, _)| *number)
             .collect();
         numbers.sort_unstable_by_key(|number| match self.table[number] {
             Place::In(stream, index) => (1, u64::from(stream), index, *number),
             Place::At(at, _) => (0, at, 0, *number),
-            Place::Free => (2, 0, 0, *number),
+            Place::Free | Place::Nowhere => (2, 0, 0, *number),
         });
         Ok(numbers)
     }
@@ -1142,7 +1177,12 @@ impl Document {
             let mut odd = cursor.odd.then_some(ODD_WORD);
             let data = match after_value(cursor, matches!(value, Value::Dict(_)))? {
                 After::End => None,
-                After::Data(skip) => Some(skip as u64),
+                After::Data { skip, is_line } => {
+                    if !is_line {
+                        odd = odd.or(Some(ODD_START));
+                    }
+                    Some(skip as u64)
+                }
                 After::Other => {
                     // The value of a list or a text has an end of its own.
                     if !matches!(value, Value::Dict(_) | Value::Array(_) | Value::String(_)) {
@@ -1179,8 +1219,8 @@ impl Document {
             end: 0,
         };
         match self.table.get(&number).copied().unwrap_or(Place::Free) {
-            Place::Free => Ok(nothing),
-            Place::At(at, _) => {
+            Place::Free | Place::Nowhere => Ok(nothing),
+            Place::At(at, generation) => {
                 let end = self.end_of(at)?;
                 let mut object = match self.parse(at, end, Some(number)) {
                     Ok(object) => object,
@@ -1201,6 +1241,10 @@ impl Document {
                         object: object.key,
                     };
                     decrypt_strings(&mut object.value, cipher, key);
+                }
+                // The key of its data is made of it.
+                if self.crypt.is_some() && object.key.1 != generation {
+                    object.odd = object.odd.or(Some(ODD_KEY));
                 }
                 Ok(object)
             }
@@ -1491,10 +1535,16 @@ impl Document {
     /// Look in the whole file for an object that the document names, when no
     /// table has its number.
     pub fn look_for(&mut self, number: u32) -> Result<(), ArchiveError> {
-        if !self.table.contains_key(&number) && self.lost.insert(number) {
+        let place = self.table.get(&number);
+        if matches!(place, None | Some(Place::Nowhere)) && self.lost.insert(number) {
             self.budget.take(NUMBER)?;
         }
         Ok(())
+    }
+
+    /// Whether the table says that an object is there, and not where.
+    pub fn is_nowhere(&self, number: u32) -> bool {
+        self.table.get(&number) == Some(&Place::Nowhere)
     }
 
     /// Whether an update took the object of a reference out of the document.
@@ -1576,11 +1626,12 @@ impl Document {
 
     // The streams.
 
-    /// Whether the data of a stream that starts at `start` ends at `at`.
-    fn ends_at(&mut self, start: u64, at: u64) -> Result<bool, ArchiveError> {
+    /// Whether the data of a stream that starts at `start` ends at `at`, and
+    /// whether there is more than the end of a line before its mark.
+    fn ends_at(&mut self, start: u64, at: u64) -> Result<Option<bool>, ArchiveError> {
         const MARK: &[u8] = b"endstream";
         if at > self.len() {
-            return Ok(false);
+            return Ok(None);
         }
         let mut bytes = [0; 32];
         let count = self.source.peek(at, &mut bytes)?;
@@ -1589,11 +1640,12 @@ impl Document {
             .take_while(|&&byte| is_space(byte))
             .count();
         let rest = &bytes[spaces..count];
+        let is_loose = !matches!(&bytes[..spaces], b"" | b"\n" | b"\r" | b"\r\n");
         if rest.starts_with(MARK) {
-            return Ok(true);
+            return Ok(Some(is_loose));
         }
         if !rest.starts_with(b"endobj") {
-            return Ok(false);
+            return Ok(None);
         }
         // Some programs leave the mark out. A length that is too large can
         // lead here too, past the mark.
@@ -1601,9 +1653,8 @@ impl Document {
         let count = self
             .source
             .peek(before, &mut bytes[..(at - before) as usize])?;
-        Ok(!bytes[..count]
-            .windows(MARK.len())
-            .any(|bytes| bytes == MARK))
+        let mut words = bytes[..count].windows(MARK.len());
+        Ok((!words.any(|bytes| bytes == MARK)).then_some(is_loose))
     }
 
     /// Whether an object ends at `at`, which is after its value.
@@ -1616,8 +1667,7 @@ impl Document {
 
     /// Where the data of the stream `object` is, and the length that the
     /// document states.
-    #[allow(clippy::type_complexity)]
-    fn locate(&mut self, object: &Object) -> Result<(u64, u64, Ending, Option<u64>), ArchiveError> {
+    fn locate(&mut self, object: &Object) -> Result<Located, ArchiveError> {
         let (Some(at), Some(dict)) = (object.data, object.dict()) else {
             return Err(damaged("a PDF object is not the stream that it should be"));
         };
@@ -1625,9 +1675,15 @@ impl Document {
         let stated = stated.and_then(|length| u64::try_from(length).ok());
         if let Some(length) = stated
             && let Some(end) = at.checked_add(length)
-            && self.ends_at(at, end)?
+            && let Some(is_loose) = self.ends_at(at, end)?
         {
-            return Ok((at, length, Ending::Stated, stated));
+            return Ok(Located {
+                at,
+                length,
+                ending: Ending::Stated,
+                stated,
+                is_loose,
+            });
         }
         let bound = self.end_of(at)?;
         let mark = b"endstream";
@@ -1657,14 +1713,26 @@ impl Document {
                     [.., b'\r' | b'\n'] => 1,
                     _ => 0,
                 };
-                return Ok((at, end - at, ending, stated));
+                return Ok(Located {
+                    at,
+                    length: end - at,
+                    ending,
+                    stated,
+                    is_loose: false,
+                });
             }
             if window.len() as u64 >= bound - from {
                 break;
             }
             from += (window.len() - OVERLAP) as u64;
         }
-        Ok((at, bound.saturating_sub(at), Ending::Missing, stated))
+        Ok(Located {
+            at,
+            length: bound.saturating_sub(at),
+            ending: Ending::Missing,
+            stated,
+            is_loose: false,
+        })
     }
 
     /// The parameters of a filter that this reader uses. None of them is
@@ -1709,7 +1777,13 @@ impl Document {
 
     /// Where the content of a stream is, and what gives it.
     pub fn content_of(&mut self, object: &Object, purpose: Use) -> Result<Content, ArchiveError> {
-        let (at, length, ending, stated) = self.locate(object)?;
+        let Located {
+            at,
+            length,
+            ending,
+            stated,
+            is_loose,
+        } = self.locate(object)?;
         let dict = object
             .dict()
             .ok_or_else(|| damaged("a PDF object is not the stream that it should be"))?;
@@ -1736,6 +1810,9 @@ impl Document {
         // One name, or a list of names. The parameters are the same.
         let names = self.get(dict, "Filter")?;
         let names = match &*names {
+            Value::Null if dict.has("Filter") => {
+                return Err(damaged("the filter of a PDF stream is missing"));
+            }
             Value::Null => &[],
             Value::Array(names) => names.as_slice(),
             name => std::slice::from_ref(name),
@@ -1745,10 +1822,13 @@ impl Document {
                 "its data has more than {MOST_FILTERS} filters"
             )));
         }
-        let parameters = self.resolve(dict.first(&["DecodeParms", "DP"]).unwrap_or(&NULL))?;
+        let place = dict.first(&["DecodeParms", "DP"]);
+        let parameters = self.resolve(place.unwrap_or(&NULL))?;
         let parameters = match &*parameters {
             Value::Array(parameters) => parameters.as_slice(),
-            parameters => std::slice::from_ref(parameters),
+            Value::Dict(_) => std::slice::from_ref(&*parameters),
+            Value::Null if place.is_none() => &[],
+            _ => return Err(damaged("the parameters of a PDF stream are missing")),
         };
         for (index, name) in names.iter().enumerate() {
             let name = self.resolve(name)?;
@@ -1802,6 +1882,7 @@ impl Document {
             image,
             ending,
             stated,
+            is_loose,
         })
     }
 
@@ -1892,6 +1973,14 @@ impl Document {
         {
             parts.set(key.as_bytes(), self.flat(value, 2)?);
         }
+        for (key, _) in dict.iter() {
+            if let Some(known) = dict.damaged_key(key, &ENCRYPTION) {
+                return Err(damaged(format!(
+                    "the encryption record of the PDF has “{}”, which can be a damaged “{known}”",
+                    quoted(key)
+                )));
+            }
+        }
         drop(found);
         let id = self.take_trailer("ID");
         let id = self.resolve(&id)?;
@@ -1939,7 +2028,8 @@ impl Document {
         }
         let known = self.mended;
         self.check_free()?;
-        if self.root()?.dict().is_none() {
+        let has_catalog = self.root()?.dict().is_some_and(is_catalog);
+        if !has_catalog {
             self.lost
                 .extend(self.root_place().map(|(number, _)| number));
         }
@@ -1953,6 +2043,9 @@ impl Document {
         self.order()?;
         self.forget_objects();
         self.enter_containers(&scan)?;
+        if !has_catalog && !self.root()?.dict().is_some_and(is_catalog) {
+            seen.extend(self.find_catalog(&scan)?);
+        }
         // What an object that was found names can be missing too.
         let mut todo: Vec<u32> = seen.iter().copied().collect();
         let mut places = Vec::new();
@@ -1961,7 +2054,7 @@ impl Document {
             self.budget.cancel.check()?;
             let place = self.table.get(&number).copied();
             let Some(place) = place.filter(|place| *place != Place::Free) else {
-                if matches!(table.get(&number), Some(Place::At(..))) {
+                if matches!(table.get(&number), Some(Place::At(..) | Place::Nowhere)) {
                     self.absent.insert(number);
                 }
                 continue;
@@ -2003,6 +2096,42 @@ impl Document {
         self.order()?;
         self.forget_objects();
         Ok(self.mended > known || !self.absent.is_empty())
+    }
+
+    /// Take another object as the catalog when the trailer names one that is
+    /// none. Gives its number.
+    fn find_catalog(&mut self, scan: &Scan) -> Result<Option<u32>, ArchiveError> {
+        let Some((named, _)) = self.root_place() else {
+            return Ok(None);
+        };
+        let plain = scan.objects.iter().rev();
+        let mut found = plain
+            .filter(|found| found.kind == Kind::Catalog)
+            .map(|found| (found.number, found.generation))
+            .next();
+        if found.is_none() {
+            let held = self.budget.held();
+            for number in self.numbers()? {
+                self.budget.cancel.check()?;
+                if matches!(self.table.get(&number), Some(Place::In(..)))
+                    && let Some(object) = tolerate(self.load(number))?
+                    && object.dict().is_some_and(|dict| dict.is("Type", "Catalog"))
+                {
+                    found = Some((number, 0));
+                }
+            }
+            self.budget.back_to(held);
+        }
+        let Some(found) = found else {
+            return Ok(None);
+        };
+        self.trailer.retain(|(key, _)| *key != "Root");
+        self.trailer.push(("Root", Value::Reference(found)));
+        self.repaired.get_or_insert_with(|| {
+            format!("its trailer names object {named} as the catalog, which it is not")
+        });
+        self.mended += 1;
+        Ok(Some(found.0))
     }
 
     /// Look at the free objects whose rows name an object stream. The stream
@@ -2219,7 +2348,7 @@ impl Document {
         let length = dict.get("Length").and_then(Value::integer);
         let end = length.and_then(|length| data.checked_add_signed(length));
         if let Some(end) = end.filter(|end| *end >= data) {
-            if self.ends_at(data, end)? {
+            if self.ends_at(data, end)?.is_some() {
                 *at = end;
                 return Ok(());
             }
@@ -2290,7 +2419,11 @@ impl Document {
         const END: &[u8] = b"%%EOF";
         let mut start = [0; 1024];
         let count = self.source.peek(data, &mut start)?;
-        if !start[..count].windows(5).any(|bytes| bytes == b"%PDF-") {
+        let start = &start[..count];
+        // A PDF after the end mark is not in the data.
+        let mark = start.windows(9).position(|bytes| bytes == b"endstream");
+        let start = &start[..mark.unwrap_or(count)];
+        if !start.windows(5).any(|bytes| bytes == b"%PDF-") {
             return Ok(None);
         }
         let length = self.len();
@@ -2346,7 +2479,7 @@ impl Document {
                     .and_then(|object| object.value.integer())
                     .and_then(|length| data.checked_add_signed(length).filter(|end| *end >= data));
                 if let Some(end) = end
-                    && self.ends_at(data, end)?
+                    && self.ends_at(data, end)?.is_some()
                 {
                     found = Some(end);
                     break;
@@ -2429,6 +2562,7 @@ impl Document {
         let has_end = self.mark.is_some_and(|mark| mark >= scan.end);
         if !has_end {
             self.after = None;
+            self.is_unmarked = false;
             if is_whole {
                 self.cut = None;
             }
@@ -2563,6 +2697,14 @@ fn is_encryption(dict: &Dict) -> bool {
     dict.is("Filter", "Standard") && ["V", "R", "O", "U"].iter().all(|key| dict.has(key))
 }
 
+/// Whether a dictionary can be the catalog of a document.
+pub(super) fn is_catalog(dict: &Dict) -> bool {
+    // A list of names is a part of a tree with names.
+    let names = dict.get("Names").filter(|names| names.array().is_none());
+    let has_part = names.is_some() || dict.has("AcroForm");
+    dict.is("Type", "Catalog") || dict.has("Pages") || (has_part && !dict.has("Type"))
+}
+
 /// Whether a trailer has something of its own under this key.
 fn is_trailer_key(key: &[u8]) -> bool {
     let mut known = TRAILER.iter().chain(&TRAILER_OTHERS);
@@ -2588,6 +2730,11 @@ fn object_key(cursor: &mut Cursor<'_>) -> Result<Reference, Problem> {
     }
 }
 
+/// The place of an object that is not in the file.
+const NO_PLACE: Place = Place::At(u64::MAX, 0);
+
+const ODD_START: &str = "its data does not start on a new line";
+const ODD_KEY: &str = "the table has another generation for it";
 const ODD_WORD: &str = "a word in it is no value";
 const ODD_END: &str = "something else follows its value";
 
@@ -2595,16 +2742,20 @@ const ODD_END: &str = "something else follows its value";
 enum After {
     /// Its end, or the next thing of the file.
     End,
-    /// The data of a stream, so many bytes further.
-    Data(usize),
+    /// The data of a stream, so many bytes further, and whether it starts on
+    /// a line of its own.
+    Data {
+        skip: usize,
+        is_line: bool,
+    },
     Other,
 }
 
 /// Look at what comes after the value of an object, which is a dictionary or
 /// not. Many programs leave the mark of the end out.
 fn after_value(cursor: &Cursor<'_>, is_dict: bool) -> Result<After, Problem> {
-    if is_dict && let Some(skip) = stream_start(cursor)? {
-        return Ok(After::Data(skip));
+    if is_dict && let Some((skip, is_line)) = stream_start(cursor)? {
+        return Ok(After::Data { skip, is_line });
     }
     let mut ahead = *cursor;
     ahead.skip();
@@ -2627,8 +2778,8 @@ fn after_value(cursor: &Cursor<'_>, is_dict: bool) -> Result<After, Problem> {
 }
 
 /// How far the data of a stream is from the end of its dictionary, when the
-/// object is one.
-fn stream_start(cursor: &Cursor<'_>) -> Result<Option<usize>, Problem> {
+/// object is one, and whether it starts on a line of its own.
+fn stream_start(cursor: &Cursor<'_>) -> Result<Option<(usize, bool)>, Problem> {
     let mut ahead = *cursor;
     ahead.skip();
     // The keyword and the end of its line.
@@ -2646,8 +2797,8 @@ fn stream_start(cursor: &Cursor<'_>) -> Result<Option<usize>, Problem> {
     if matches!(ahead.rest.get(spaces), Some(b'\r' | b'\n')) {
         ahead.rest = &ahead.rest[spaces..];
     }
-    let _ = ahead.take(b"\r\n") || ahead.take(b"\n") || ahead.take(b"\r");
-    Ok(Some(cursor.rest.len() - ahead.rest.len()))
+    let is_line = ahead.take(b"\r\n") || ahead.take(b"\n") || ahead.take(b"\r");
+    Ok(Some((cursor.rest.len() - ahead.rest.len(), is_line)))
 }
 
 fn decrypt_strings(value: &mut Value, cipher: Cipher, key: &FileKey) {
