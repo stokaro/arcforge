@@ -630,7 +630,14 @@ impl Ascii85<'_> {
                     digits += 1;
                 }
                 Some(b'~') => {
-                    self.ended = true;
+                    // The mark has two characters. The second one is lost
+                    // when the data ends after the first.
+                    match self.input.next_letter()? {
+                        Some(b'>') | None => self.ended = true,
+                        Some(_) => {
+                            return Err(broken("the ASCII85 data of a PDF stream is damaged"));
+                        }
+                    }
                     break;
                 }
                 None if self.whole => {
@@ -1152,6 +1159,12 @@ mod tests {
             b"Hello World!"
         );
         assert!(read(a85, b"87cURD]i,\"Ebo80", false).is_err());
+        // Only both characters are the mark.
+        assert!(read(a85, b"87cURD]i~\"Ebo80~>", true).is_err());
+        for end in ["~", "~\n>", "~>\n"] {
+            let data = format!("87cURD]i,\"Ebo80{end}");
+            assert_eq!(read(a85, data.as_bytes(), true).unwrap(), b"Hello World!");
+        }
         assert!(read(a85, b"87cURv", true).is_err());
         assert!(read(a85, b"uuuuu~>", true).is_err());
 
