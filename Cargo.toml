@@ -5,7 +5,7 @@ exclude = ["vendor/accesskit_macos", "vendor/eframe", "vendor/hayro-syntax", "ve
 default-members = ["apps/arcforge", "apps/arcforge-cli"]
 
 [workspace.package]
-version = "0.2.0-dev"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.100.1"
 license = "MIT"
@@ -16,17 +16,17 @@ repository = "https://github.com/stokaro/arcforge"
 # other, so they are released together (docs/development.md#publishing-on-cratesio).
 # Cargo refuses a build where a version here differs from the crate's own.
 # arcforge-asar has a version of its own (docs/development.md#a-crate-with-its-own-version).
-arcforge-core = { path = "crates/core", version = "=0.2.0-dev" }
+arcforge-core = { path = "crates/core", version = "=0.2.0" }
 arcforge-sdk = { path = "crates/sdk" }
 arcforge-ui-egui = { path = "crates/ui-egui" }
 arcforge-platform-macos = { path = "crates/platform-macos" }
 arcforge-platform-windows = { path = "crates/platform-windows" }
-arcforge-platform-fs = { path = "crates/platform-fs", version = "=0.2.0-dev" }
+arcforge-platform-fs = { path = "crates/platform-fs", version = "=0.2.0" }
 arcforge-form = { path = "crates/form" }
 arcforge-save-name = { path = "crates/save-name" }
-arcforge-quantum = { path = "crates/quantum", version = "=0.2.0-dev" }
+arcforge-quantum = { path = "crates/quantum", version = "=0.2.0" }
 arcforge-asar = { path = "crates/asar", version = "0.1.0" }
-arcforge-sfx = { path = "crates/sfx-windows", version = "=0.2.0-dev" }
+arcforge-sfx = { path = "crates/sfx-windows", version = "=0.2.0" }
 arcforge-platform-linux = { path = "crates/platform-linux" }
 # The published libraries (core and the crates it needs) name the lowest
 # version of another project's crate, never an exact one, so that a program
