@@ -6,8 +6,8 @@ use crate::generated::glyph_names;
 use crate::program::{FontProgram, ProgramKind};
 use crate::standard_font::{StandardMatch, select_standard_font};
 use crate::{
-    FallbackFontQuery, FontFlags, FontQuery, NumberedGlyph, read_to_unicode, stretch_factor,
-    strip_subset_prefix,
+    FallbackFontQuery, FontFlags, FontQuery, NumberedGlyph, common_character, read_to_unicode,
+    stretch_factor, strip_subset_prefix,
 };
 use hayro_cmap::{BfString, CMap, CharacterCollection, CidFamily, WritingMode};
 use hayro_syntax::object;
@@ -77,11 +77,17 @@ impl Type0Font {
                             | CidFamily::AdobeKorea1
                     )
                 });
+                // The name of a Type 0 font can end with that of its CMap.
+                let named = if descendant_font.contains_key(BASE_FONT) {
+                    &descendant_font
+                } else {
+                    dict
+                };
                 // CJK font names often contain generic words like "Sans" or "Serif".
-                let standard = select_standard_font(dict, &font_descriptor)
+                let standard = select_standard_font(named, &font_descriptor)
                     .filter(|(_, kind)| !is_cjk || *kind != StandardMatch::Generic);
 
-                let mut query = FallbackFontQuery::new(dict, &font_descriptor);
+                let mut query = FallbackFontQuery::new(named, &font_descriptor);
                 query.character_collection = character_collection.clone();
                 query.standard_font = standard.map(|(font, _)| font);
                 if !is_cjk {
@@ -205,7 +211,12 @@ impl Type0Font {
         let string = match unicode {
             // This one stands for an unknown character, and many fonts have a glyph for it.
             BfString::Char(char::REPLACEMENT_CHARACTER) => return None,
-            BfString::Char(c) => return self.char_glyph(c),
+            // Another glyph must not take the place of a character that the font does not have.
+            BfString::Char(c) => {
+                return self
+                    .char_glyph(c)
+                    .or_else(|| (!is_unnamed(c)).then_some(GlyphId::NOTDEF));
+            }
             BfString::String(s) => s,
         };
 
@@ -226,6 +237,7 @@ impl Type0Font {
     }
 
     fn char_glyph(&self, c: char) -> Option<GlyphId> {
+        let c = common_character(c);
         match self.program.kind() {
             ProgramKind::Sfnt => self.program.cmap_glyph(c),
             ProgramKind::Cff | ProgramKind::Type1 => {
@@ -589,6 +601,12 @@ fn read_encoding(object: &Object<'_>, cmap_resolver: &CMapResolverFn, depth: u32
     }
 }
 
+/// Whether `c` says nothing about the look of a glyph. Some programs write such characters for
+/// glyphs that they cannot name.
+fn is_unnamed(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{e000}'..='\u{f8ff}')
+}
+
 fn is_variation_selector(c: char) -> bool {
     matches!(u32::from(c), 0xFE00..=0xFE0F | 0xE0100..=0xE01EF)
 }
@@ -623,6 +641,35 @@ mod tests {
 
         let _ = FontCache::new().font(&dict, &font_resolver, &cmap_resolver);
         queries.lock().unwrap().join(", ")
+    }
+
+    #[test]
+    fn the_name_of_a_cmap_is_no_part_of_the_font_name() {
+        let names = Arc::new(Mutex::new(vec![]));
+        let recorded = names.clone();
+        let font_resolver: FontResolverFn = Arc::new(move |query| {
+            if let FontQuery::Fallback(f) = query {
+                recorded.lock().unwrap().push(f.post_script_name.clone());
+            }
+            None
+        });
+        let cmap_resolver: CMapResolverFn = Arc::new(|_| None);
+        for own_name in ["/BaseFont /ABCDEF+KozMinPr6N-Regular", ""] {
+            let data = format!(
+                "<< /Type /Font /Subtype /Type0 /BaseFont /KozMinPr6N-Regular-Identity-V \
+                 /Encoding /Identity-V /DescendantFonts [ << /Type /Font \
+                 /Subtype /CIDFontType0 {own_name} >> ] >>"
+            );
+            let dict = Dict::from_bytes(data.as_bytes()).unwrap();
+            let _ = FontCache::new().font(&dict, &font_resolver, &cmap_resolver);
+        }
+        assert_eq!(
+            *names.lock().unwrap(),
+            [
+                Some("KozMinPr6N-Regular".to_owned()),
+                Some("KozMinPr6N-Regular-Identity-V".to_owned())
+            ]
+        );
     }
 
     #[test]

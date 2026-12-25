@@ -81,12 +81,19 @@ published crate with these changes in `src`:
 
 - `lib.rs`: a query always has the name in the PDF, the standard font that hayro
   would take, and the widths of the glyph numbers. The answer says what is known about
-  these numbers.
-- `cid.rs`: other glyph numbers are not drawn. The character U+FFFD in a `ToUnicode` map
-  counts as unknown. The characters `·` and `˜` are found in the Foxit fonts, which have
-  other names for them than hayro expects.
+  these numbers. A font without a soft hyphen or a no-break space shows its hyphen or
+  space for them.
+- `cid.rs`: other glyph numbers are not drawn. If a `ToUnicode` map names a character
+  that the font does not have, its glyph number is not tried. The character U+FFFD,
+  control characters and those for private use count as unknown. The characters `·` and
+  `˜` are found in the Foxit fonts, which have other names for them than hayro expects.
+  The name in the query is that of the descendant font, because the name of a Type 0 font
+  can end with that of its CMap.
 - `standard_font.rs`: an OpenType font that stands in is asked for characters and not
-  for glyph names. If the PDF has no widths, those of this font are used.
+  for glyph names, and a symbol font for codes. If the PDF has no widths, those of the font
+  are used. The glyphs of a font such as Helvetica Neue are not stretched to the widths of
+  Helvetica. `SymbolMT` and the styles of Symbol are the standard font Symbol.
+  `character_width` gives the widths of the standard fonts to ArcForge.
 - `outline.rs`: the box that a font has for missing characters is not drawn.
 - `program/mod.rs` keeps the answer with the font.
 
@@ -197,13 +204,29 @@ font takes its place: for `OpenSans-Bold` the regular Open Sans is not used. The
 used either:
 
 - Variable fonts in another style than their default one.
-- Symbol fonts such as Wingdings, which have codes of their own and no characters.
 - Fonts without outlines, and files over 64 MiB.
+
+The families whose names start the name in the PDF are searched first. The PostScript name
+of a font can have nothing of its family: `HiraKakuProN-W3` is in Hiragino Kaku Gothic
+ProN. So if this finds nothing, the PostScript names of all fonts are searched. This reads
+a part of each font file once. It took 0.02 s for 291 files on Linux, and 1.2 s for all
+fonts of macOS in a shared folder. Closing the preview stops it.
+
+A document maps each font file into memory only once, however many names it has for it.
+
+### Symbol fonts
+
+The text of Wingdings, Webdings and similar fonts has codes that mean letters in every
+other font, and PDFs often give them the encoding of letters. If such a font is installed,
+its glyphs are found by the codes. If not, the text is left out. The Foxit font for Symbol
+is used for `SymbolMT` too, and the one for Zapf Dingbats for all fonts with `Dingbats` in
+their names, also where such a font is installed.
 
 ### Characters and glyph numbers
 
 If the PDF says which characters its text has, by names, an encoding or a `ToUnicode`
-map, the glyphs of these characters are used.
+map, the glyphs of these characters are used. A character that the font does not have is
+left out.
 
 Some PDFs give only the glyph numbers of the missing font. The same number can be
 another glyph in another version of that font. Noto Sans 2.007 and 2.015 have the same
@@ -212,22 +235,57 @@ character at 419 of 2,840 numbers. A number is therefore shown in two cases only
 - Its character is known. Arial, Times New Roman, Courier New, Verdana, Georgia and Tahoma
   have the same characters from glyph 3 to 257. Arial Black, Arial Narrow, Comic Sans, Impact
   and Trebuchet have them up to 171. The table comes from the character maps in the
-  fonts themselves, as macOS has them. It works with the Foxit fonts as well.
+  fonts themselves, as macOS has them. It works with the Foxit fonts as well. Some programs
+  give new numbers to the glyphs of a subset. So the table is not used if more than one in five
+  ASCII characters have another width in the PDF than in the installed font. Fewer can differ
+  in a right PDF, because some programs write the widths after kerning. Where Arial, Times New
+  Roman or Courier New is not installed, the widths of the standard fonts are compared, which
+  are the same. The other eight fonts cannot be checked if they are not installed.
 - The widths in the PDF show that the installed font has the same glyph there. All widths
-  that the PDF gives for the font have to be those of the installed font. The widths
-  of a number and of its neighbors, up to 32 numbers away, must also fit no other place in the
-  font. Otherwise `124` could be `235`, because all digits have the same width.
+  that the PDF gives for the font have to be those of the installed font, and two conditions
+  have to be met. The widths of a number and of its neighbors, up to 32 numbers away, must fit
+  no other place in the font. Otherwise `124` could be `235`, because all digits have the same
+  width. And no other glyph with the width of this one may lie between it and the next numbers
+  in the PDF that have another width or are an ASCII letter or digit. Otherwise `ü` could be
+  `û`: Asap 1.007 and 1.010 have these two in another order. For an ASCII character only
+  other ASCII characters count here. So `u` is shown with `ú` beside it, but `<` is not shown
+  with `>` beside it.
 
 All other numbers are left out, and their space stays empty. So text with only a few
 different digits stays empty, and so does text in a font with one width for all characters.
 
 [`glyph_numbers.py`](../../research/pdf-fonts/glyph_numbers.py) tests this rule with
-several versions of Noto Sans, Open Sans, DejaVu Sans and Roboto. It takes random
-Latin, Cyrillic and Greek words and numbers, and reads the glyph numbers of one version in
-another. On 2026-12-25, none of 31,200 texts in 13 pairs of versions had a wrong character.
-With the version that the PDF was made with, 17% of a single number, 56% to 79% of a single
-word and at least 93% of a text of 20 words was shown. What is left out there are mostly
-characters far from the others, such as `€`.
+versions of 50 families from the history of Google Fonts. It takes random words in 20
+languages and numbers, and three pages of English, and reads the glyph numbers of one version
+in another. On 2026-12-25 two of 93,906 texts in 312 pairs of versions had a wrong character.
+In three larger runs with other random words it was 35 of 2.3 million. Each time it was `u` for
+`ú`, in text made with Asap 1.010 and shown with Asap 1.007. Without the second condition, 164 of
+the 93,906 texts had a wrong character.
+
+So a few wrong accents are possible: if the installed font is another version than that of the
+PDF, a letter can be shown without its accent. The exception for ASCII characters is the reason,
+and without it there was no wrong character. But then only 53% of a page of English was shown,
+and 6% to 62% with Fira Sans, Montserrat and Lato. These have `a`, `á`, `â` and `ã` in a row, all
+with one width.
+
+With the version that the PDF was made with, this part of the text is shown on average:
+
+| Text | Both conditions | Without the second one |
+| --- | --- | --- |
+| 1 word | 30% | 43% |
+| 3 words | 42% | 59% |
+| 20 words | 53% | 74% |
+| A page of English with 3,000 characters | 89% | 93% |
+
+For the words this is the part of the different characters, and for the page that of all
+characters. The words are in all 20 languages, and most of what is left out there is not ASCII.
+But ASCII characters can hide each other too: with Noto Sans, `Hello world` has no `l` and no
+`d`, because `i` has the width of `l` and `b` that of `d`. The page depends on the font: 99% is
+shown with Roboto, 95% with Lato, 94% with Open Sans and Noto Sans, and 89% with Montserrat. 21
+of the 127 files show less than 80%. The worst are Fira Sans with 18% and 21% in two versions,
+Libre Baskerville with 23% and Crimson Text with 57%, nearly all because of the first condition,
+and Nunito and Nunito Sans with 64% to 68%. None of this concerns PDFs that say which characters
+their text has.
 
 ### Where fonts can be read
 

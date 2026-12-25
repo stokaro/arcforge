@@ -1,11 +1,11 @@
 use crate::GlyphId;
 use crate::ProgramLoader;
 use crate::generated::{glyph_names, metrics, standard, symbol, zapf_dings};
-use crate::program::{FontProgram, ProgramKind};
+use crate::program::{CmapPlatform, FontProgram, ProgramKind};
 use crate::true_type::{Width, read_encoding, read_widths};
 use crate::{
-    Encoding, FallbackFontQuery, FontQuery, glyph_name_to_unicode, normalized_glyph_name,
-    stretch_factor, strip_subset_prefix,
+    Encoding, FallbackFontQuery, FontQuery, common_character, glyph_name_to_unicode,
+    normalized_glyph_name, stretch_factor, strip_subset_prefix,
 };
 use hayro_cmap::BfString;
 use hayro_syntax::object::Dict;
@@ -96,6 +96,11 @@ impl StandardFont {
             index: 0,
             numbers: Arc::default(),
         }
+    }
+
+    /// Return the advance width that Adobe's metrics have for a character.
+    pub fn character_width(&self, c: char) -> Option<f32> {
+        self.get_width(glyph_names::get_reverse(c)?)
     }
 
     pub(crate) fn code_to_name(&self, code: u8) -> Option<&'static str> {
@@ -246,11 +251,25 @@ impl StandardKind {
         // An OpenType font stands in for the missing one. Its own glyph names can mean other
         // characters, so it is asked for a character.
         if self.program.kind() == ProgramKind::Sfnt {
+            // A symbol font has its glyphs at the codes. The PDF often gives these the names of
+            // letters.
+            let subtables = self.program.cmap_subtables();
+            if let Some(symbols) = subtables.iter().find(|subtable| {
+                subtable.platform() == CmapPlatform::Windows && subtable.encoding_id() == 0
+            }) {
+                let code = u32::from(code);
+                return [0xF000 + code, code]
+                    .into_iter()
+                    .filter_map(|code| symbols.map(code))
+                    .find(|glyph| *glyph != GlyphId::NOTDEF)
+                    .unwrap_or(GlyphId::NOTDEF);
+            }
+
             return self
-                .code_to_ps_name(code)
-                .and_then(|name| match glyph_name_to_unicode(name, false)? {
-                    BfString::Char(c) => self.program.cmap_glyph(c),
-                    BfString::String(_) => self.program.glyph_by_name(name),
+                .char_code_to_unicode(code)
+                .and_then(|unicode| match unicode {
+                    BfString::Char(c) => self.program.cmap_glyph(common_character(c)),
+                    BfString::String(_) => self.program.glyph_by_name(self.code_to_ps_name(code)?),
                 })
                 .unwrap_or(GlyphId::NOTDEF);
         }
@@ -283,6 +302,9 @@ impl StandardKind {
                 Some(Width::Value(w)) => w,
                 _ => return 1.0,
             }
+        } else if self.program.kind() == ProgramKind::Sfnt {
+            // A font such as Helvetica Neue, which has other widths than Helvetica.
+            return 1.0;
         } else if let Some(w) = self
             .code_to_ps_name(code)
             .and_then(|name| self.base_font.get_width(name))
@@ -368,6 +390,10 @@ pub(crate) fn select_standard_font(
         _ => {}
     }
 
+    if is_symbol(name) {
+        return Some((StandardFont::Symbol, StandardMatch::Generic));
+    }
+
     let lower = name.to_ascii_lowercase();
     let (is_bold, is_italic) = style_from_name_and_descriptor(name, descriptor);
 
@@ -407,6 +433,17 @@ pub(crate) fn select_standard_font(
     };
 
     Some((font, kind))
+}
+
+/// Whether a font is Symbol, which Windows calls SymbolMT, in any style.
+fn is_symbol(name: &str) -> bool {
+    name.strip_prefix("Symbol").is_some_and(|rest| {
+        let style = rest.strip_prefix("MT").unwrap_or(rest);
+        matches!(
+            style.trim_start_matches([',', '-']),
+            "" | "Regular" | "Bold" | "Italic" | "BoldItalic"
+        )
+    })
 }
 
 pub(crate) fn style_from_name_and_descriptor(name: &str, descriptor: &Dict<'_>) -> (bool, bool) {
