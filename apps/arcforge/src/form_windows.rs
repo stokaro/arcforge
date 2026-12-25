@@ -109,6 +109,17 @@ impl FormWindows {
         }
     }
 
+    /// Show the last lines of the report in Activity, for the capture
+    /// harness. The window shows the first ones.
+    #[cfg(feature = "native-capture")]
+    pub(crate) fn show_report_end(&self) {
+        for open in &self.open {
+            if open.window == FormWindow::Activity {
+                open.native.show_detail_end();
+            }
+        }
+    }
+
     /// The system's number of an open window, for the capture harness.
     #[cfg(feature = "native-capture")]
     pub(crate) fn window_id(&self, window: FormWindow) -> Option<u64> {

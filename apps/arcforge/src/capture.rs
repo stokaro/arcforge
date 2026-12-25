@@ -557,6 +557,12 @@ impl Session {
         })
     }
 
+    /// Whether the scene is about the last lines of the report in Activity.
+    #[cfg(any(target_os = "macos", windows))]
+    pub(crate) fn shows_report_end(&self) -> bool {
+        Scene::ALL.get(self.scene_index) == Some(&Scene::ExtractNewNames)
+    }
+
     /// Which system window shows Settings or Activity in this frame. No
     /// scene has both.
     #[cfg(any(target_os = "macos", windows))]

@@ -637,6 +637,14 @@ impl TablePane {
         }
     }
 
+    /// Show the last lines of the full text, for a capture of them.
+    #[cfg(feature = "native-capture")]
+    pub(super) fn show_detail_end(&self) {
+        if let Some((_, view)) = &self.detail {
+            view.scrollRangeToVisible(NSRange::new(view.string().length(), 0));
+        }
+    }
+
     pub(super) fn row_count(&self) -> usize {
         self.rows.borrow().len()
     }

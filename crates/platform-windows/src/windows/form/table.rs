@@ -521,6 +521,15 @@ impl TableControls {
         }
     }
 
+    /// Show the last lines of the full text, for a capture of them.
+    #[cfg(feature = "native-capture")]
+    pub(super) fn show_detail_end(&self) {
+        if self.detail.exists() {
+            let lines = self.detail.send(EM_GETLINECOUNT, 0, 0);
+            self.detail.send(EM_LINESCROLL, 0, lines);
+        }
+    }
+
     /// Put the text of an empty list in the middle of it, where that text
     /// takes one line.
     pub(super) fn center_empty(&self, ruler: &Ruler) {

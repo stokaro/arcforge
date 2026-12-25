@@ -104,6 +104,7 @@ impl ArchiveWorkspace {
         }
         // The scene before left Activity open.
         if self.close_every_form() {
+            crate::forms::show_detail_end(context, false);
             return Ok(None);
         }
         let guide = "Files/Field Notes/Docs/Guide.txt";

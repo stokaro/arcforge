@@ -9,7 +9,8 @@ says how many names are new, and Activity lists them.
 
 Copy [extraction-names.zip](../../tests/fixtures/extraction-names.zip) as
 `New names.zip`, open it and extract all of it into a new folder. Then open
-Activity and select the extraction. The names depend on the disk:
+Activity, select the extraction and scroll its report to the end. The names
+depend on the disk:
 
 | Item | macOS | Windows | Linux |
 | --- | --- | --- | --- |

@@ -72,6 +72,8 @@ impl ArchiveWorkspace {
         };
         if !self.form_window_open(FormWindow::Activity) {
             if self.workspace_idle() {
+                // The names are at the end of the report.
+                crate::forms::show_detail_end(context, true);
                 self.open_activity(Some(key));
             }
             return Ok(None);
