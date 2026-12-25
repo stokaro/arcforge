@@ -1457,6 +1457,7 @@ fn build_plan(
             limits,
             plan_bytes: &mut plan_bytes,
             disk: None,
+            leaves: None,
             check: &|| check_job(started, limits, cancel),
         };
         // Whether it is written as a file although its name is that of a `._`

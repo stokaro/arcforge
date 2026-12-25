@@ -2,7 +2,7 @@
 //! read (#1059): each entry gets its name as it arrives, and the preview and
 //! the extraction of the opened archive give the same ones.
 
-use super::super::super::super::extraction::{test_names, test_rules};
+use super::super::super::super::extraction::test_rules;
 use super::super::super::super::{NameProblem, preview_extraction};
 use super::*;
 use std::collections::BTreeSet;
@@ -244,8 +244,7 @@ fn a_streamed_entry_never_takes_the_second_name_of_another() {
         &mut |progress| {
             if progress.completed_entries == 1 && !mine {
                 mine = true;
-                let long = output.join("LongFileName.txt");
-                fs::hard_link(long, output.join("LONGFI~1.TXT")).unwrap();
+                test_names::give(&output, "LongFileName.txt", "LONGFI~1.TXT").unwrap();
                 fs::create_dir(output.join("LONGFO~1")).unwrap();
                 fs::write(output.join("LONGFO~1/a"), b"in long").unwrap();
             }

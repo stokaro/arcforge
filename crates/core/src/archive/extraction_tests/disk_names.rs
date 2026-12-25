@@ -71,7 +71,7 @@ impl Fixture {
         let output = self.output();
         fs::create_dir(&output).unwrap();
         fs::write(output.join(LONG), b"mine").unwrap();
-        fs::hard_link(output.join(LONG), output.join(SHORT)).unwrap();
+        test_names::give(&output, LONG, SHORT).unwrap();
         self
     }
 }
@@ -90,7 +90,7 @@ fn an_entry_never_replaces_one_that_the_disk_also_has_under_its_name() {
             };
             let second_name = |stage| {
                 if stage == TestStage::BeforeEntry(1) {
-                    fs::hard_link(output.join(LONG), output.join(SHORT))?;
+                    test_names::give(&output, LONG, SHORT)?;
                 }
                 Ok(())
             };

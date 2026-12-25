@@ -62,6 +62,9 @@ pub(super) struct Naming<'a> {
     /// The new folder, on a disk that can have a name for a folder with
     /// another name too, when the folders are made as they are named.
     pub(super) disk: Option<&'a Dir>,
+    /// The output of an earlier entry that the arriving one replaces. It is
+    /// on the disk until the new entry has a name, and has its name no more.
+    pub(super) leaves: Option<&'a str>,
     pub(super) check: &'a dyn Fn() -> Result<(), ArchiveError>,
 }
 
@@ -72,8 +75,11 @@ impl Naming<'_> {
 
     /// Whether the disk has something at `written`, which has no output.
     fn on_disk(&self, written: &str) -> bool {
+        let leaves = |path| self.rules.key(path) == self.rules.key(written);
         let second = |disk: &Dir| {
-            can_be_second(split_path(written).1) && disk.symlink_metadata(written).is_ok()
+            can_be_second(split_path(written).1)
+                && !self.leaves.is_some_and(leaves)
+                && disk.symlink_metadata(written).is_ok()
         };
         self.disk.is_some_and(second)
     }

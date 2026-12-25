@@ -185,11 +185,12 @@ fn key_at(directory: &Dir, name: &str) -> Option<FileKey> {
     key_of(&directory.open_with(name, &options).ok()?)
 }
 
-/// Lets a test make second names on a disk that has none: it adds a hard link
-/// or a folder, and listings leave its name out.
+/// Lets a test make second names on any disk: it adds a hard link or a folder,
+/// and listings leave its name out.
 #[cfg(test)]
 pub(in crate::archive) mod test_names {
     use std::cell::RefCell;
+    use std::path::Path;
 
     thread_local! {
         static SECOND: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
@@ -209,6 +210,15 @@ pub(in crate::archive) mod test_names {
             *second.borrow_mut() = names.iter().map(|&name| name.to_owned()).collect();
         });
         Guard(())
+    }
+
+    /// Make `short` a second name of the file `long` in `folder`. A disk with
+    /// short names has given it that name already.
+    pub(in crate::archive) fn give(folder: &Path, long: &str, short: &str) -> std::io::Result<()> {
+        if folder.join(short).exists() {
+            return Ok(());
+        }
+        std::fs::hard_link(folder.join(long), folder.join(short))
     }
 
     pub(super) fn any() -> bool {

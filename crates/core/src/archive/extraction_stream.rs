@@ -870,6 +870,7 @@ impl Writer<'_, '_> {
                 limits,
                 plan_bytes: &mut self.plan_bytes,
                 disk: self.second_names.then_some(self.root_dir),
+                leaves: None,
                 check: &|| check_job(started, limits, cancel),
             },
         )
@@ -1119,6 +1120,14 @@ impl Writer<'_, '_> {
         companion: bool,
     ) -> Result<Placed, ArchiveError> {
         let (started, limits, cancel) = (self.started, self.limits, self.cancel);
+        let leaves = match &self.replaced {
+            Some(Replaced {
+                by,
+                was: Was::Node(node),
+                ..
+            }) if *by == entry.id => Some(&*node.path.spelling),
+            _ => None,
+        };
         let arrival = Arrival {
             id: entry.id,
             path,
@@ -1133,6 +1142,7 @@ impl Writer<'_, '_> {
                 limits,
                 plan_bytes: &mut self.plan_bytes,
                 disk: self.second_names.then_some(self.root_dir),
+                leaves,
                 check: &|| check_job(started, limits, cancel),
             },
         )
