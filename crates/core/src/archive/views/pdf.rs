@@ -309,6 +309,10 @@ impl MemberFormat for Files {
     fn damage(&self) -> Option<String> {
         self.damage.clone()
     }
+
+    fn unlisted(&self) -> Option<String> {
+        Some("the pages of the document are not listed".into())
+    }
 }
 
 pub(super) fn open(

@@ -70,6 +70,10 @@ much of it stops with an error that gives the amount.
 
 ## What is not read
 
+The pages are never extracted. So ArcForge does not move a PDF away or to the
+Trash after an extraction, and does not convert a PDF to an archive: the pages
+would be lost.
+
 Images inside the drawing commands of a page, forms in XFA, the folders of a
 portfolio, and Brotli data are not read. Fonts and page contents are not
 listed.
