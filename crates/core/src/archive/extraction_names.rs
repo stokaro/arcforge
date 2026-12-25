@@ -530,7 +530,7 @@ const fn keeps_case(kind: u32) -> bool {
 /// A Linux file system from its `statfs` type that finds an item by its own
 /// name only. FAT and NTFS also have short names, and so can the disk behind a
 /// network volume or FUSE.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 pub(super) const fn only_own_names(kind: u32) -> bool {
     const ZFS_SUPER_MAGIC: u32 = 0x2fc1_2fc1;
     const EXFAT_SUPER_MAGIC: u32 = 0x2011_bab0;
