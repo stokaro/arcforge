@@ -5851,7 +5851,7 @@ pub const RECORDS: &[FormatRecord] = &[
             package_codec("ascii-hex", "ASCIIHex."),
         ],
         pending: &[],
-        boundary: "Choose --open-as pdf, or Open as PDF Contents in the window. Scripts are data and never run, and no address or outside file is opened. Encryption for certificates, inline images and forms in XFA are not read. See [PDF contents](pdf.md).",
+        boundary: "Choose --open-as pdf, or Look Inside in the window. Scripts are data and never run, and no address or outside file is opened. Encryption for certificates, inline images and forms in XFA are not read. See [PDF contents](pdf.md).",
     },
     pending(
         "pdb",

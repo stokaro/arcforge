@@ -291,19 +291,19 @@ impl OpenFailed {
                     FailureAction::OpenAs { .. } | FailureAction::OpenAnyway
                 )
             });
+            actions.extend(self.look_inside());
             if failure.type_example().is_some() {
                 actions.push(FailureAction::OpenInDefaultApp);
             }
-            actions.extend(self.open_contents());
             return actions;
         }
         if failure.can_scan() {
             actions.push(FailureAction::ScanEntries);
         }
+        actions.extend(self.look_inside());
         if can_list && failure.type_example().is_some() {
             actions.push(FailureAction::OpenInDefaultApp);
         }
-        actions.extend(self.open_contents());
         // Showing the file is offered beside at most one other step, so
         // the alert stays short.
         if can_reveal && actions.len() < 2 {
@@ -312,20 +312,20 @@ impl OpenFailed {
         actions
     }
 
-    /// List the files inside a document, which opens in its own application
-    /// otherwise.
-    fn open_contents(&self) -> Option<FailureAction> {
+    /// List the files inside a document that is no archive. The alert says
+    /// that ArcForge can do it, so this is its first button.
+    fn look_inside(&self) -> Option<FailureAction> {
         self.diagnosis.failure.contents_format()?;
         let windows = cfg!(target_os = "windows");
         Some(FailureAction::OpenAs {
             index: 0,
             label: if windows {
-                "Open as PDF contents"
+                "Look inside"
             } else {
-                "Open as PDF Contents"
+                "Look Inside"
             }
             .into(),
-            access_key: 'P',
+            access_key: 'I',
         })
     }
 
@@ -489,11 +489,13 @@ impl OpenFailed {
                 Some(self.diagnosis.technical.clone()),
             )
         };
-        // A file with an archive inside it asks how to read it: nothing
-        // failed, so the alert asks a question rather than reporting an
-        // error, and Windows shows it without the error icon. So does a
-        // file that needs more memory than is available.
+        // A file with an archive inside it asks how to read it, and so does
+        // a document that ArcForge can look into: nothing failed, so the
+        // alert asks a question rather than reporting an error, and Windows
+        // shows it without the error icon. So does a file that needs more
+        // memory than is available.
         let kind = if dictionary.is_some()
+            || self.diagnosis.failure.contents_format().is_some()
             || matches!(
                 self.diagnosis.failure,
                 OpenFailure::InterpretationRequired { .. }

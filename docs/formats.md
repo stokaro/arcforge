@@ -2745,7 +2745,7 @@ Epic #6 row: TBB/TNEF-winmail.dat. Provider: `mail-rs`. Also: winmail.dat, ms-tn
 
 ### PDF contents (`pdf`)
 
-Epic #6 row: PDF attachments/annotations/scripts/metadata/images/media. Provider: `object-views-rs`. Choose --open-as pdf, or Open as PDF Contents in the window. Scripts are data and never run, and no address or outside file is opened. Encryption for certificates, inline images and forms in XFA are not read. See [PDF contents](pdf.md).
+Epic #6 row: PDF attachments/annotations/scripts/metadata/images/media. Provider: `object-views-rs`. Choose --open-as pdf, or Look Inside in the window. Scripts are data and never run, and no address or outside file is opened. Encryption for certificates, inline images and forms in XFA are not read. See [PDF contents](pdf.md).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |

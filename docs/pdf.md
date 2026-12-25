@@ -2,7 +2,7 @@
 
 A PDF opens as a document. ArcForge can also list the files in it:
 attachments, scripts, metadata, images, sounds and 3D models. In the window,
-open the PDF and choose **Open as PDF Contents** in the alert. In the command
+open the PDF and choose **Look Inside** in the alert. In the command
 line, name the format.
 
 ```sh

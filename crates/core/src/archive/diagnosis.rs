@@ -147,6 +147,9 @@ impl OpenFailure {
     pub fn summary(&self, name: &str) -> String {
         match self {
             Self::Empty => format!("“{name}” is empty."),
+            Self::NotArchive { .. } if self.contents_format().is_some() => {
+                format!("“{name}” is not an archive, but ArcForge can look inside.")
+            }
             Self::NotArchive {
                 content: Some(content),
             } => {
@@ -231,10 +234,11 @@ impl OpenFailure {
     pub fn explanation(&self) -> String {
         match self {
             Self::Empty => "The file has no content. It may not have finished downloading or copying.".into(),
-            Self::NotArchive { content: Some(_) } if self.contents_format().is_some() => {
-                "Open it in the application for this kind of file instead, or list the files in it, such as attachments and images."
-                    .into()
-            }
+            Self::NotArchive {
+                content: Some(content),
+            } if self.contents_format().is_some() => format!(
+                "This is {content}. It can have files in it, such as attachments, images and scripts, and ArcForge can list and extract them. To read its pages, open it in the application for this kind of file."
+            ),
             Self::NotArchive { content: Some(_) } if self.type_example().is_some() => {
                 "Open it in the application for this kind of file instead.".into()
             }
@@ -1287,6 +1291,15 @@ mod tests {
     fn a_pdf_offers_the_list_of_its_files_until_that_fails() {
         let document = failure(b"%PDF-1.7\n...", unrecognized());
         assert_eq!(document.contents_format(), Some("pdf"));
+        assert_eq!(
+            document.summary("report.pdf"),
+            "“report.pdf” is not an archive, but ArcForge can look inside."
+        );
+        assert!(
+            document
+                .explanation()
+                .starts_with("This is a PDF document.")
+        );
         assert!(document.explanation().contains("attachments"));
         let problem = "the encryption record of the PDF is damaged".to_owned();
         let broken = failure(
@@ -1294,6 +1307,7 @@ mod tests {
             ArchiveError::InvalidArchive(problem.clone()),
         );
         assert_eq!(broken.contents_format(), None);
+        assert!(!broken.summary("report.pdf").contains("look inside"));
         assert_eq!(broken.type_example(), Some("document.pdf"));
         assert!(broken.explanation().contains(&problem));
         assert!(!broken.explanation().contains("archive"));

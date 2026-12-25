@@ -165,8 +165,8 @@ pub enum Scene {
     /// alert that offers Open as ZIP, since the archive does not start the
     /// file (#53).
     OpenAsAlert,
-    /// Opening a PDF asks the native alert that offers the application for
-    /// documents and Open as PDF Contents (#1072).
+    /// Opening a PDF asks the native alert that offers to look inside and
+    /// the application for documents (#1072).
     PdfAlert,
     /// Opening the first volume of a RAR volume set whose second volume is
     /// not beside it asks the native alert that names the missing volume

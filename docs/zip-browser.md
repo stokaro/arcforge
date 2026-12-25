@@ -570,7 +570,8 @@ When a file does not open, ArcForge reads its first and last bytes to say why, w
 | Case | Example question | Offered |
 | --- | --- | --- |
 | Empty file | “notes.zip” is empty. | Show in Finder |
-| Not an archive, with the kind found when known (PDF, PNG, JPEG, SQLite, a program, text and others) | “report.zip” is a PDF document, not an archive. | Open in Default App, Show in Finder. For a PDF, Open as [PDF Contents](pdf.md) in place of Show in Finder |
+| Not an archive, with the kind found when known (PNG, JPEG, SQLite, a program, text and others) | “photo.zip” is a PNG image, not an archive. | Open in Default App, Show in Finder |
+| A PDF, which is no archive but can have [files in it](pdf.md) | “report.pdf” is not an archive, but ArcForge can look inside. | Look Inside, Open in Default App |
 | A ZIP whose end record is missing: an unfinished download or copy | “Download.zip” is incomplete. | Scan for Entries, Show in Finder |
 | A recognized format that this build does not read | “photos.zip” is a StuffIt X archive, which ArcForge cannot open yet. | Show in Finder |
 | A ZIP whose directory cannot be used | “backup.zip” is damaged. | Scan for Entries, Show in Finder |

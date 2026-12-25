@@ -5468,9 +5468,9 @@ fn validate_open_as_state(value: &Value) -> Result<()> {
     }
 }
 
-/// Scene 169 opens a PDF from the empty window: the alert says that it is a
-/// document and offers to list the files in it (#1072). Before that button
-/// stands the application for documents, if the platform lists one.
+/// Scene 169 opens a PDF from the empty window: the alert says that it is no
+/// archive but that ArcForge can look inside, and offers that first (#1072).
+/// The application for documents follows, if the platform lists one.
 fn validate_pdf_alert_state(value: &Value) -> Result<()> {
     let failure = &value["open_failure"];
     let windows = value["os"] == "windows";
@@ -5481,22 +5481,21 @@ fn validate_pdf_alert_state(value: &Value) -> Result<()> {
         .filter_map(Value::as_str)
         .collect();
     let (contents, open) = if windows {
-        ("Open as PDF contents", "Open in default app")
+        ("Look inside", "Open in default app")
     } else {
-        ("Open as PDF Contents", "Open in Default App")
+        ("Look Inside", "Open in Default App")
     };
-    let at = actions.iter().position(|action| *action == contents);
     if value["archive_open"] == false
         && value["archive_name"] == PDF_FIXTURE
         && failure["question"]
-            == format!("“{PDF_FIXTURE}” is a PDF document, not an archive.").as_str()
+            == format!("“{PDF_FIXTURE}” is not an archive, but ArcForge can look inside.").as_str()
         && failure["detail"]
             .as_str()
-            .is_some_and(|detail| detail.contains("or list the files in it"))
+            .is_some_and(|detail| detail.starts_with("This is a PDF document."))
         && failure["details"] == true
         && actions.len() == 2
-        && (at == Some(0) || at == Some(1) && actions[0] == open)
-        && !actions.contains(&"Cancel")
+        && actions[0] == contents
+        && (actions[1] == open || actions[1].starts_with("Show in"))
         && value["workspace_status"] == failure["question"]
         && value["workspace_error"].is_null()
     {
@@ -11369,17 +11368,18 @@ mod tests {
         asked["archive_open"] = json!(false);
         asked["archive_name"] = json!(PDF_FIXTURE);
         let (contents, open) = if asked["os"] == "windows" {
-            ("Open as PDF contents", "Open in default app")
+            ("Look inside", "Open in default app")
         } else {
-            ("Open as PDF Contents", "Open in Default App")
+            ("Look Inside", "Open in Default App")
         };
         asked["open_failure"] = json!({
-            "question": "“Report.pdf” is a PDF document, not an archive.",
-            "detail": "Open it in the application for this kind of file instead, or list the files in it, such as attachments and images.",
-            "actions": [open, contents],
+            "question": "“Report.pdf” is not an archive, but ArcForge can look inside.",
+            "detail": "This is a PDF document. It can have files in it, such as attachments, images and scripts, and ArcForge can list and extract them. To read its pages, open it in the application for this kind of file.",
+            "actions": [contents, open],
             "details": true,
         });
-        asked["workspace_status"] = json!("“Report.pdf” is a PDF document, not an archive.");
+        asked["workspace_status"] =
+            json!("“Report.pdf” is not an archive, but ArcForge can look inside.");
         asked["workspace_error"] = json!(null);
         assert!(alert_scene("169-pdf-alert"));
         assert_eq!(expected_theme("169-pdf-alert"), "light");
@@ -11393,7 +11393,7 @@ mod tests {
                 "/open_failure/detail",
                 json!("Open it in another application."),
             ),
-            ("/open_failure/actions", json!([open, "Show in Files"])),
+            ("/open_failure/actions", json!([open, contents])),
             ("/open_failure/actions", json!([contents, "Cancel"])),
             ("/workspace_error", json!("This is a PDF document.")),
         ] {

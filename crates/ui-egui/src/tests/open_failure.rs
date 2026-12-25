@@ -500,17 +500,20 @@ fn each_case_offers_only_the_actions_that_can_work() {
     let alert = alert.unwrap();
     assert_eq!(
         alert.question,
-        "“fixture.zip” is a PDF document, not an archive."
+        "“fixture.zip” is not an archive, but ArcForge can look inside."
     );
+    assert!(alert.detail.contains("PDF document"), "{}", alert.detail);
+    // Nothing failed, so there is no error icon.
+    assert_eq!(alert.kind, AlertKind::Question);
     assert_eq!(
         labels(&alert),
         [
-            FailureAction::OpenInDefaultApp.label(),
             if cfg!(target_os = "windows") {
-                "Open as PDF contents"
+                "Look inside"
             } else {
-                "Open as PDF Contents"
-            }
+                "Look Inside"
+            },
+            FailureAction::OpenInDefaultApp.label(),
         ]
     );
 
@@ -561,7 +564,7 @@ fn each_case_offers_only_the_actions_that_can_work() {
     let (_fixture, _, alert) = failed_open_with(b"%PDF-1.7\n%...", desktop(), None, &context);
     let offered = alert.map(|alert| labels(&alert)).unwrap_or_default();
     assert_eq!(offered.len(), 2, "{offered:?}");
-    assert!(offered[0].starts_with("Open as PDF"), "{offered:?}");
+    assert!(offered[0].starts_with("Look"), "{offered:?}");
     assert_eq!(offered[1], reveal);
 
     // Nothing to offer without a file manager: the window says why, with
@@ -866,7 +869,7 @@ fn a_pdf_opens_as_the_list_of_its_files() {
     let context = egui::Context::default();
     let choose = |workspace: &mut ArchiveWorkspace| {
         let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
-            panic!("Open as PDF Contents is offered");
+            panic!("Look Inside is offered");
         };
         let actions = workspace.failure_actions(&failed);
         let action = actions
@@ -908,7 +911,7 @@ fn a_pdf_opens_as_the_list_of_its_files() {
     let alert = workspace.open_failure_alert();
     let labels = alert.map(|alert| labels(&alert)).unwrap_or_default();
     assert!(
-        !labels.iter().any(|label| label.contains("PDF")),
+        !labels.iter().any(|label| label.starts_with("Look")),
         "{labels:?}"
     );
 }
