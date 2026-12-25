@@ -221,15 +221,18 @@ has under its version and names the files that differ, or the commit for
 `arcforge-rars`.
 
 For ZIP creation, `arcforge-zip` 9.10.1+arcforge adds `EntryDeflater`,
-`DeflatedEntry` and `ZipWriter::write_deflated`. Publish the fork before
-packaging the new core and CLI for crates.io. The published 9.8.2+arcforge
-lacks these APIs.
+`DeflatedEntry` and `ZipWriter::write_deflated`. 9.8.2+arcforge lacks these
+APIs.
 
 `arcforge-lzma-rust2` 0.27.0+arcforge adds `XzStream::resume`,
 `set_stop_between_blocks` and `between_blocks`, which the core uses to start
 at a later block, and keeps enough history for an LZMA2 chunk when the
-dictionary is smaller than the chunk. The published 0.26.0+arcforge lacks
-these changes.
+dictionary is smaller than the chunk. 0.26.0+arcforge lacks these changes.
+
+All three were published on 2026-12-25, before the 0.2.0 crates. Until a new
+fork version is on crates.io, `cargo xtask crates-io` says that the core and the
+CLI wait for it, so run it again after the forks are published and before the
+first crate of ArcForge.
 
 ### Keeping forks current
 
