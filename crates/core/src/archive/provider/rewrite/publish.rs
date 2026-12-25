@@ -589,6 +589,7 @@ pub(in crate::archive) mod test_file_system {
     }
 
     /// Whether an extraction on this thread has no exclusive rename either.
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
     pub(in crate::archive) fn refuses_exclusive_rename() -> bool {
         LACKS
             .with(Cell::get)
