@@ -894,21 +894,26 @@ mod tests {
                 .split_inclusive("] ")
                 .map(|entry| entry.split_once(' ').unwrap().1.replace(['[', ']'], ""))
                 .collect();
-            let font = |name: &str| {
+            let widths = format!("/Widths [{widths}]");
+            let font = |name: &str, widths: &str| {
                 format!(
                     "<< /Type /Font /Subtype /TrueType /BaseFont /{name} /FontDescriptor 5 0 R \
-                     /FirstChar 1 /LastChar 4 /Widths [{widths}] \
+                     /FirstChar 1 /LastChar 4 {widths} \
                      /Encoding << /Type /Encoding /Differences [1 {differences}] >> >>"
                 )
             };
-            let page = |name: &str, embedded| {
-                page_with_font("<01020304>", &font(name), name, embedded, Vec::new())
+            let page = |widths: &str, embedded| {
+                let font = font("OpenSans", widths);
+                page_with_font("<01020304>", &font, "OpenSans", embedded, Vec::new())
             };
-            let expected = render(page("OpenSans", true)).unwrap();
+            let expected = render(page(&widths, true)).unwrap();
             assert!(!look_alike(&expected, &blank), "{text}");
-            let shown = render_with(page("OpenSans", false), open_sans).unwrap();
-            assert!(look_alike(&shown, &expected), "{text}");
-            assert!(render(page("OpenSans", false)).unwrap() == blank, "{text}");
+            // Some PDFs have no widths. Those of the installed font are right then.
+            for widths in [widths.as_str(), ""] {
+                let shown = render_with(page(widths, false), open_sans).unwrap();
+                assert!(look_alike(&shown, &expected), "{text} {widths}");
+            }
+            assert!(render(page(&widths, false)).unwrap() == blank, "{text}");
         }
     }
 

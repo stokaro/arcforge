@@ -299,6 +299,10 @@ impl StandardKind {
         match self.widths.get(code as usize).copied() {
             Some(Width::Value(w)) => Some(w),
             Some(Width::Missing) => Some(self.missing_width),
+            // The glyphs of an OpenType font need the widths of that font.
+            None if self.program.kind() == ProgramKind::Sfnt => {
+                self.program.advance_width(self.map_code(code))
+            }
             None => self
                 .code_to_ps_name(code)
                 .and_then(|c| self.base_font.get_width(c)),

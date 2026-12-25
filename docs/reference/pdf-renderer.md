@@ -86,7 +86,7 @@ published crate with these changes in `src`:
   counts as unknown. The characters `·` and `˜` are found in the Foxit fonts, which have
   other names for them than hayro expects.
 - `standard_font.rs`: an OpenType font that stands in is asked for characters and not
-  for glyph names.
+  for glyph names. If the PDF has no widths, those of this font are used.
 - `outline.rs`: the box that a font has for missing characters is not drawn.
 - `program/mod.rs` keeps the answer with the font.
 
