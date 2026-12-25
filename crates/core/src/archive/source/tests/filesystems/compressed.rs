@@ -216,15 +216,11 @@ fn linux_names_can_be_read_even_where_they_cannot_be_written() {
                     &ExtractionLimits::default(),
                     &CancellationToken::new(),
                 )
+                .unwrap()
             };
-            if cfg!(windows) {
-                assert!(
-                    matches!(plan(id),Err(ArchiveError::UnsafeEntryPath{entry_id,..}) if entry_id==id)
-                );
-            } else {
-                assert_eq!(plan(id).unwrap().entries[0].path, name);
-            }
-            assert!(plan(entry(&doc, "Notes/Blue.txt")).is_ok());
+            let written = if cfg!(windows) { "Guide_txt" } else { name };
+            assert_eq!(plan(id).entries[0].path, written);
+            plan(entry(&doc, "Notes/Blue.txt"));
         }
     }
 }

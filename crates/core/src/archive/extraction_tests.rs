@@ -312,40 +312,46 @@ fn unsafe_paths_are_rejected_before_destination_creation() {
     }
 }
 
-/// Names that Windows cannot hold are ordinary on macOS and Linux.
+/// Names that Windows cannot hold are ordinary on macOS and Linux, and get
+/// another name on Windows.
 #[test]
 fn a_name_that_only_windows_refuses_is_written_as_it_is_elsewhere() {
-    for name in [
-        "nul.txt",
-        "CON .txt",
-        "COM¹",
-        "COM0",
-        "COM0.txt",
-        "LPT0",
-        "con\u{2003}.txt",
-        "COM0\u{a0}",
-        "lpt9.txt",
-        "file:stream",
-        "folder./file",
-        "file ",
-        "a\nb",
-        "Icon\r",
-        "a?b",
-        "\\\\server\\share",
-        "dev-disk\\x2duuid.mount",
+    for (name, on_windows) in [
+        ("nul.txt", "nul_.txt"),
+        ("CON .txt", "CON _.txt"),
+        ("COM¹", "COM¹_"),
+        ("COM0", "COM0_"),
+        ("COM0.txt", "COM0_.txt"),
+        ("LPT0", "LPT0_"),
+        ("con\u{2003}.txt", "con\u{2003}_.txt"),
+        ("COM0\u{a0}", "COM0\u{a0}_"),
+        ("lpt9.txt", "lpt9_.txt"),
+        ("file:stream", "file_stream"),
+        ("folder./file", "folder_/file"),
+        ("file ", "file_"),
+        ("a\nb", "a_b"),
+        ("Icon\r", "Icon_"),
+        ("a?b", "a_b"),
+        ("dev-disk\\x2duuid.mount", "dev-disk_x2duuid.mount"),
+        // A path to another computer there.
+        ("\\\\server\\share", ""),
     ] {
         let fixture = Fixture::new(&[Entry::file(name, b"data")]);
         let result = fixture.extract(ExtractionSelection::All);
-        if cfg!(windows) {
+        if cfg!(windows) && on_windows.is_empty() {
             assert!(
                 matches!(result, Err(ArchiveError::UnsafeEntryPath { .. })),
                 "{name:?}: {result:?}"
             );
             assert!(!fixture.output().exists(), "{name:?}");
-        } else {
-            result.unwrap();
-            assert_eq!(fs::read(fixture.output().join(name)).unwrap(), b"data");
+            continue;
         }
+        let written = if cfg!(windows) { on_windows } else { name };
+        let report = result.unwrap();
+        let changed: usize = cfg!(windows).into();
+        assert_eq!(report.changed_names.len(), changed, "{name:?}");
+        let output = fixture.output().join(written);
+        assert_eq!(fs::read(output).unwrap(), b"data", "{name:?}");
     }
 }
 
@@ -520,7 +526,8 @@ fn links_special_files_and_existing_destinations_are_never_overwritten() {
     assert!(report.warnings[0].contains("outside the destination"));
     assert!(!fixture.0.join("outside").exists());
 
-    // An entry below a link is refused with the whole plan.
+    // An entry below a link gets a folder of its own, also where the disk
+    // takes the two names for one.
     let fixture = Fixture::new(&[
         Entry {
             mode: 0o120777,
@@ -528,18 +535,16 @@ fn links_special_files_and_existing_destinations_are_never_overwritten() {
         },
         Entry::file("LINK/file", b"through"),
     ]);
-    let result = fixture.extract(ExtractionSelection::All);
-    if one_file(&fixture.0, "link", "LINK") {
-        assert!(matches!(result, Err(ArchiveError::PathCollision { .. })));
-        assert!(!fixture.output().exists());
+    fixture.extract(ExtractionSelection::All).unwrap();
+    let name = if one_file(&fixture.0, "link", "LINK") {
+        "LINK (1)"
     } else {
-        // The file is in a folder of its own, not where the link points.
-        result.unwrap();
-        let folder = fixture.output().join("LINK");
-        assert!(fs::symlink_metadata(&folder).unwrap().is_dir());
-        assert_eq!(fs::read(folder.join("file")).unwrap(), b"through");
-        assert!(!fixture.output().join("file").exists());
-    }
+        "LINK"
+    };
+    let folder = fixture.output().join(name);
+    assert!(fs::symlink_metadata(&folder).unwrap().is_dir());
+    assert_eq!(fs::read(folder.join("file")).unwrap(), b"through");
+    assert!(!fixture.output().join("file").exists());
     for directory in [false, true] {
         let fixture = Fixture::new(&[Entry::file("file", b"new")]);
         if directory {

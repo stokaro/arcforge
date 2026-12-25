@@ -1139,25 +1139,35 @@ mod tests {
 
     #[test]
     fn many_equal_names_take_one_step_each() {
-        let started = std::time::Instant::now();
-        let names = vec!["same.txt"; 100_000];
-        let (written, changed) = place(MAC, &names);
-        assert_eq!(written.iter().collect::<HashSet<_>>().len(), names.len());
-        assert_eq!(changed.len(), names.len() - 1);
+        // Ten times as many names take about ten times as long, and a search
+        // for each number would take a hundred times as long.
+        let near_linear = |rules: NameRules, names: &dyn Fn(usize) -> Vec<String>, most: usize| {
+            let run = |count: usize| {
+                let names = names(count);
+                let names: Vec<_> = names.iter().map(|name| &**name).collect();
+                let started = std::time::Instant::now();
+                let (written, _) = place(rules, &names);
+                let took = started.elapsed();
+                assert_eq!(written.iter().collect::<HashSet<_>>().len(), names.len());
+                (took, written)
+            };
+            let (few, _) = run(most / 10);
+            let (many, written) = run(most);
+            let few = few.max(std::time::Duration::from_millis(5));
+            assert!(many < few * 50, "{few:?} {many:?}");
+            written
+        };
+        let written = near_linear(MAC, &|count| vec!["same.txt".to_owned(); count], 100_000);
         assert_eq!(written[99_999], "same (99999).txt");
         // Names as long as a path can be.
         let long = format!("{}?.txt", "n".repeat(4000));
-        let names = vec![&*long; 20_000];
-        let (written, _) = place(WINDOWS, &names);
-        assert_eq!(written.iter().collect::<HashSet<_>>().len(), names.len());
+        near_linear(WINDOWS, &|count| vec![long.clone(); count], 20_000);
         // Long names that are different until a number cuts them.
-        let names: Vec<_> = (0..10_000)
-            .map(|index| format!("{}{index:05}", "n".repeat(250)))
-            .collect();
-        let twice: Vec<_> = names.iter().chain(&names).map(|name| &**name).collect();
-        let (written, _) = place(LINUX, &twice);
-        assert_eq!(written.iter().collect::<HashSet<_>>().len(), twice.len());
-        assert!(started.elapsed().as_secs() < 40);
+        let twice = |count: usize| {
+            let name = |index: usize| format!("{}{index:05}", "n".repeat(250));
+            (0..count).map(|index| name(index % (count / 2))).collect()
+        };
+        near_linear(LINUX, &twice, 20_000);
     }
 
     #[test]
