@@ -503,16 +503,17 @@ and the [Linux file manager research](../research/linux-archive-folder/README.md
 
 `scripts/benchmark_ouch_comparison.py` times a packaged `afc` beside ouch and the system's `tar`, `zip` and `unzip` on the six cases of ouch's benchmark, with hyperfine, and checks every archive and extracted tree with Python's own readers outside the timed runs. It needs the package archive with its SHA-256 sidecar, ouch, hyperfine 2.0 or later, Git and Python 3.11 or later; it waits for a quiet machine before each case. The [comparison page](verification/ouch-comparison.md#reproduce) gives the command, the results on macOS arm64 and Linux x86_64, and the causes where ArcForge is slower. `python3 -B -m unittest discover -s scripts -p test_benchmark_ouch_comparison.py` tests the driver without the tools.
 
-### Volumes without owners or hard links
+### Volumes without owners or hard links, and network volumes
 
-Two ignored tests save files on a real volume. Pass an empty folder on it as `ARCFORGE_FAT_TEST_DIR`.
+Three ignored tests save files on a real volume. Pass an empty folder on it as `ARCFORGE_FAT_TEST_DIR`.
 
 - `volume_without_owners_takes_every_save` needs a volume that keeps no owners: FAT, exFAT, a network folder, an NTFS or FUSE mount on Linux, or on macOS an APFS image attached with `-owners off`.
 - `fat_volume_publication` creates archives on a volume without hard links: FAT or exFAT.
+- `network_volume_inputs` adds files that were just written to a new archive, and checks that a file which changes meanwhile is reported. Run it on SMB and NFS.
 
 ```sh
 ARCFORGE_FAT_TEST_DIR=/media/stick/test cargo test --locked -p arcforge-core --all-features --lib \
-  -- --ignored volume_without_owners_takes_every_save fat_volume_publication
+  -- --ignored volume_without_owners_takes_every_save fat_volume_publication network_volume_inputs
 ```
 
 ### Cross-volume download mark

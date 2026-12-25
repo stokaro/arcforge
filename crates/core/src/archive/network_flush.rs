@@ -39,6 +39,24 @@ impl Volume {
         }
         detect(root, path)
     }
+
+    /// The volume that holds the file or folder at `path`.
+    #[cfg(unix)]
+    pub(crate) fn at(path: &Path) -> Self {
+        #[cfg(test)]
+        if let Some(volume) = test_volume::get() {
+            return volume;
+        }
+        #[cfg(target_os = "macos")]
+        let volume = rustix::fs::statfs(path).map(|volume| macos_volume(volume.f_flags));
+        #[cfg(target_os = "linux")]
+        let volume = rustix::fs::statfs(path).map(|volume| linux_volume(volume.f_type as u32));
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        let volume =
+            Dir::open_ambient_dir(path.parent().unwrap_or(path), cap_std::ambient_authority())
+                .map(|folder| detect(&folder, path));
+        volume.unwrap_or(Volume::Network)
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -111,6 +129,20 @@ const fn fat_volume(kind: u32) -> bool {
     matches!(kind, MSDOS_SUPER_MAGIC | EXFAT_SUPER_MAGIC)
 }
 
+/// Whether `file` is on a share that the Linux client of SMB has mounted.
+#[cfg(target_os = "linux")]
+pub(super) fn is_smb(file: &std::fs::File) -> bool {
+    rustix::fs::fstatfs(file).is_ok_and(|volume| smb_volume(volume.f_type as u32))
+}
+
+#[cfg(any(target_os = "linux", test))]
+const fn smb_volume(kind: u32) -> bool {
+    const SMB_SUPER_MAGIC: u32 = 0x517b;
+    const CIFS_SUPER_MAGIC: u32 = 0xff53_4d42;
+    const SMB2_SUPER_MAGIC: u32 = 0xfe53_4d42;
+    matches!(kind, SMB_SUPER_MAGIC | CIFS_SUPER_MAGIC | SMB2_SUPER_MAGIC)
+}
+
 /// A macOS volume from its `statfs` flags. Darwin marks every volume on a
 /// local device with `MNT_LOCAL` (sys/mount.h); SMB, NFS, AFP and WebDAV
 /// mounts, and macFUSE mounts without the `local` option, lack it.
@@ -131,9 +163,6 @@ fn macos_volume(flags: u32) -> Volume {
 #[cfg(any(test, target_os = "linux"))]
 fn linux_volume(filesystem: u32) -> Volume {
     const NFS_SUPER_MAGIC: u32 = 0x6969;
-    const SMB_SUPER_MAGIC: u32 = 0x517b;
-    const CIFS_SUPER_MAGIC: u32 = 0xff53_4d42;
-    const SMB2_SUPER_MAGIC: u32 = 0xfe53_4d42;
     const FUSE_SUPER_MAGIC: u32 = 0x6573_5546;
     const V9FS_MAGIC: u32 = 0x0102_1997;
     const CEPH_SUPER_MAGIC: u32 = 0x00c3_6400;
@@ -149,10 +178,10 @@ fn linux_volume(filesystem: u32) -> Volume {
     const VBOXSF_MAGIC: u32 = 0x786f_4256;
     const PRL_FS_MAGIC: u32 = 0x7c7c_6673;
     match filesystem {
-        NFS_SUPER_MAGIC | SMB_SUPER_MAGIC | CIFS_SUPER_MAGIC | SMB2_SUPER_MAGIC
-        | FUSE_SUPER_MAGIC | V9FS_MAGIC | CEPH_SUPER_MAGIC | CODA_SUPER_MAGIC | AFS_SUPER_MAGIC
-        | AFS_FS_MAGIC | NCP_SUPER_MAGIC | ORANGEFS_SUPER_MAGIC | LUSTRE_SUPER_MAGIC
-        | GPFS_SUPER_MAGIC | VBOXSF_MAGIC | PRL_FS_MAGIC => Volume::Network,
+        _ if smb_volume(filesystem) => Volume::Network,
+        NFS_SUPER_MAGIC | FUSE_SUPER_MAGIC | V9FS_MAGIC | CEPH_SUPER_MAGIC | CODA_SUPER_MAGIC
+        | AFS_SUPER_MAGIC | AFS_FS_MAGIC | NCP_SUPER_MAGIC | ORANGEFS_SUPER_MAGIC
+        | LUSTRE_SUPER_MAGIC | GPFS_SUPER_MAGIC | VBOXSF_MAGIC | PRL_FS_MAGIC => Volume::Network,
         _ => Volume::Local,
     }
 }

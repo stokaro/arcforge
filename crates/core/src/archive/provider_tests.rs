@@ -55,6 +55,8 @@ mod local_name_evidence;
 mod local_names;
 mod methods;
 mod move_entries;
+#[cfg(unix)]
+mod network_inputs;
 mod new_folders;
 mod no_hard_links;
 #[cfg(not(arcforge_variant = "unpacker-free"))]

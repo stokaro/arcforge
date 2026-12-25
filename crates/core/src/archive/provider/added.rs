@@ -392,6 +392,8 @@ fn open_input_in(
         use cap_std::fs::OpenOptionsExt;
         options.custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32);
     }
+    #[cfg(all(test, unix))]
+    super::super::network_times::test_server::asked(&input.source);
     let file = directory
         .open_with(leaf, &options)
         .map_err(open_error)?
