@@ -174,11 +174,12 @@ and Spotlight would read it whenever somebody selects or copies one. macOS
 gives the MacBinary type to every `.bin` file, and most of those are something
 else.
 
-Android packages (APK, XAPK, APKS, APKM) are in Open With only too (#1053).
-macOS 27.3 has no type for them. ArcForge imports two: the one that other
-archive apps import for APK, and one for the files with several APK in them.
-Neither conforms to the type of ZIP, so Archive Utility and the ZIP previews do
-not take these files.
+Android packages (APK, XAPK, APKS, APKM) are in Open With and Quick Look, and
+not in Spotlight (#1053). macOS 27.3 has no type for them. ArcForge imports
+two: the one that other archive apps import for APK, and one for the files with
+several APK in them.
+Neither conforms to the type of ZIP, so Archive Utility and the ZIP previews of
+other apps do not take these files.
 
 macOS reserves `.pkg` for Installer on versions with the Launch Services
 protection. ArcForge reads flat installer packages opened from its own file

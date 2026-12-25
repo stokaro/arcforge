@@ -68,7 +68,10 @@ documents: `com.rarlab.rar-archive`, `com.facebook.zst-archive`,
 `com.facebook.tar-zst-archive` and `com.google.br-archive`, as other archive
 apps import them, and `org.nongnu.lzip-archive`, `org.tukaani.lzma-archive`
 and `net.zlib.zlib-archive`. `.rpm` and `.deb` are imported the same way, as
-`com.redhat.rpm-archive` and `org.debian.deb-archive`. An imported
+`com.redhat.rpm-archive` and `org.debian.deb-archive`. Android packages have
+two such types: `com.android.package-archive` for `.apk`, as other archive apps
+import it, and `com.android.package-set-archive` for `.xapk`, `.apks` and
+`.apkm`. They are ZIP files, and the preview shows them as such. An imported
 declaration yields to an exported one from another app.
 
 Packages are declared at the `Alternate` rank like every other type.

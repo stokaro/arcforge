@@ -667,7 +667,8 @@ pub struct PreviewHostRecord {
 /// Files that hold an archive of `format` under another name, and that the
 /// system offers ArcForge for without making it their default. They are no
 /// format of their own: what they hold decides how they open. They are not
-/// among the extensions of the format, which previews go by.
+/// among the extensions of the format. File Explorer's preview pane and Quick
+/// Look show them like the format.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub struct PackageRecord {
     /// Stable identity.
@@ -1790,7 +1791,7 @@ pub(crate) fn render_markdown_with(stale: &dyn Fn(&Evidence) -> bool) -> String 
     );
     let _ = writeln!(
         out,
-        "\n## Other extensions\n\nFiles with these extensions often hold one of the formats above. ArcForge's own Files list shows them, and what a file holds decides whether it opens. The system offers ArcForge for some of them, and never makes it their default. On Linux, XAPK, APKS and APKM files have no type of their own, so ArcForge is offered as for the ZIP files that they are.\n\n| Format | Extensions | Offered by the system |\n| --- | --- | --- |"
+        "\n## Other extensions\n\nFiles with these extensions often hold one of the formats above. ArcForge's own Files list shows them, and what a file holds decides whether it opens. The system offers ArcForge for some of them, and never makes it their default. File Explorer's preview pane and Quick Look show those too. On Linux, XAPK, APKS and APKM files have no type of their own, so ArcForge is offered as for the ZIP files that they are.\n\n| Format | Extensions | Offered by the system |\n| --- | --- | --- |"
     );
     for (format, extensions, offered) in PACKAGES
         .iter()

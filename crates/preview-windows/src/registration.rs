@@ -21,12 +21,14 @@ pub const PREVIEW_HANDLER_SHELLEX: &str = "{8895b1c6-b41f-4c1c-a562-0d564250836f
 pub const DISPLAY_NAME: &str = "ArcForge archive preview";
 
 /// The extensions the handler previews, as Explorer spells them: every
-/// extension of a format this build lists, lowercase, with its dot,
+/// extension of a format this build lists, and those of the packages that
+/// hold one, such as an APK (#1053), lowercase, with its dot,
 /// sorted and without repeats. `afc formats` shows the same
 /// formats as readable. Explorer looks a file up by its last extension
 /// only, so `.tar.gz` is `.gz`; the format records list single extensions.
 pub fn extensions() -> Vec<String> {
-    let mut extensions: Vec<String> = support_report()
+    let report = support_report();
+    let previewed: Vec<_> = report
         .formats
         .iter()
         .filter(|format| {
@@ -40,7 +42,17 @@ pub fn extensions() -> Vec<String> {
                     .iter()
                     .any(|unavailable| unavailable.operation == SupportOperation::List)
         })
-        .flat_map(|format| format.record.extensions)
+        .map(|format| format.record)
+        .collect();
+    let packages = report
+        .packages
+        .iter()
+        .filter(|package| previewed.iter().any(|record| record.id == package.format))
+        .flat_map(|package| package.extensions);
+    let mut extensions: Vec<String> = previewed
+        .iter()
+        .flat_map(|record| record.extensions)
+        .chain(packages)
         .filter(|extension| {
             !extension.is_empty()
                 && extension
@@ -194,7 +206,8 @@ mod tests {
         let extensions = extensions();
         for listed in [
             ".zip", ".7z", ".rar", ".tar", ".tgz", ".txz", ".gz", ".bz2", ".xz", ".zst", ".cab",
-            ".iso", ".cue", ".nrg", ".mds", ".isz", ".lha", ".lzh", ".arj", ".chm",
+            ".iso", ".cue", ".nrg", ".mds", ".isz", ".lha", ".lzh", ".arj", ".chm", ".apk",
+            ".xapk", ".apks", ".apkm",
         ] {
             assert!(
                 extensions.iter().any(|extension| extension == listed),
@@ -204,7 +217,9 @@ mod tests {
         // File types that are ZIP inside but are not offered as archives,
         // and the BIN and MDF files a CUE sheet or MDS descriptor reads,
         // keep the previews their own programs give.
-        for absent in [".bin", ".mdf", ".docx", ".jar", ".rar5", ".txt", "."] {
+        for absent in [
+            ".bin", ".mdf", ".docx", ".jar", ".aab", ".rar5", ".txt", ".",
+        ] {
             assert!(
                 !extensions.iter().any(|extension| extension == absent),
                 "{absent}"

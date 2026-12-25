@@ -82,15 +82,17 @@ pub(crate) const CONTENT_TYPES: [&str; 31] = [
     "com.microsoft.wim-archive",
 ];
 
-/// Types that Open With offers and that no preview or index claims.
+/// Types that Open With offers and that the index and the services of Finder
+/// do not claim. Of the previews, only Android packages have one, see
+/// [`preview_types`].
 ///
 /// - macOS gives the MacBinary type to every `.bin` file, and most of those
 ///   are something else, such as firmware. AppleSingle is left out
 ///   altogether: its `.as` is far more often ActionScript.
 /// - A disk image can hold a whole system. Quick Look and Spotlight would
 ///   read it whenever somebody selects or copies one.
-/// - An Android package is a ZIP file under another name. The records of the
-///   previews go by format, and it is none.
+/// - An Android package is a ZIP file under another name, and what is in it
+///   says little in a search.
 pub(crate) const OPEN_ONLY_TYPES: [&str; 10] = [
     "com.apple.macbinary-archive",
     "public.iso-image",
@@ -108,10 +110,17 @@ pub(crate) const OPEN_ONLY_TYPES: [&str; 10] = [
 /// (XAPK, APKS, APKM). macOS 27.3 declares neither. Other archive apps import
 /// the first under the same identifier. ArcForge's types do not conform to
 /// that of ZIP, so that nothing which opens or previews ZIP files takes them.
+/// ArcForge's own preview names them.
 pub(crate) const ANDROID_PACKAGE_TYPES: [&str; 2] = [
     "com.android.package-archive",
     "com.android.package-set-archive",
 ];
+
+/// The types of the Quick Look extension: those of the formats, and Android
+/// packages, which it reads as the ZIP files they are.
+pub(crate) fn preview_types() -> Vec<&'static str> {
+    [&CONTENT_TYPES[..], &ANDROID_PACKAGE_TYPES].concat()
+}
 
 /// Types macOS 27.2 does not declare: their extensions get a dynamic type,
 /// which no Quick Look extension can name. The app imports them, so they
@@ -400,7 +409,7 @@ pub(crate) fn info_plist(sdk: &Sdk, minimum: &str) -> String {
     let numeric_version = version
         .split_once('-')
         .map_or(version, |(number, _)| number);
-    let types: String = CONTENT_TYPES
+    let types: String = preview_types()
         .iter()
         .map(|content_type| format!("<string>{content_type}</string>"))
         .collect();
@@ -793,10 +802,11 @@ mod tests {
         assert!(!app.contains("UTExportedTypeDeclarations"));
     }
 
-    /// Open With offers ArcForge for these at the lowest rank, and neither
-    /// Quick Look nor Spotlight gets them (#1053).
+    /// Open With offers ArcForge for these at the lowest rank, and Quick Look
+    /// shows them. Spotlight and the services do not get them (#1053).
     #[test]
     fn android_packages_are_offered_and_never_taken_over() {
+        let preview = info_plist(&sdk(), "12.3");
         for variant in [
             Variant::Full,
             Variant::Free,
@@ -835,7 +845,8 @@ mod tests {
                 assert!(app.contains(&format!(
                     "<key>public.filename-extension</key><array>{extensions}</array>"
                 )));
-                assert!(!CONTENT_TYPES.contains(&uti), "{uti} has no preview");
+                assert!(preview.contains(&format!("<string>{uti}</string>")));
+                assert!(!CONTENT_TYPES.contains(&uti), "{uti} is indexed");
             }
         }
     }

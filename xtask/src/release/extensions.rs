@@ -196,7 +196,7 @@ fn quick_look(directory: &Path, target: &Target) -> Result<Value> {
         "architecture": architecture_of(&target.target)?,
         "minimum_os": minimum,
         "executable_sha256": crate::package::hash_file(&executable)?,
-        "declared_types": quicklook::CONTENT_TYPES,
+        "declared_types": quicklook::preview_types(),
         "license": LICENSE,
         "notices": notices,
         "signature": signature,

@@ -171,8 +171,8 @@ pub(crate) fn associations(formats: &Value) -> Result<Vec<Association>> {
 }
 
 /// A ProgID for files that hold an archive under another name, such as an
-/// XAPK (#1053). They get the actions and the icon of the format in them. The
-/// preview pane stays with the format's own extensions.
+/// XAPK (#1053). They get the actions, the icon and the preview of the format
+/// in them.
 fn package_association(package: &Value, formats: &[Association]) -> Result<Association> {
     let text = |name: &str| {
         package[name]
@@ -224,7 +224,7 @@ fn package_association(package: &Value, formats: &[Association]) -> Result<Assoc
         extract: holds.extract,
         open_as_folder: holds.open_as_folder,
         test: holds.test,
-        preview: false,
+        preview: holds.preview,
     })
 }
 
@@ -941,9 +941,14 @@ mod tests {
         let android = &associations[1];
         assert_eq!(android.prog_id, "ArcForge.androidpackages");
         assert_eq!(android.type_name, "Android package");
-        assert!(android.extract && android.open_as_folder && android.test && !android.preview);
+        assert!(android.extract && android.open_as_folder && android.test && android.preview);
         let previews = super::super::explorer_preview::source(&associations);
-        assert!(previews.contains("PreviewUser_zip") && !previews.contains("apk"));
+        for extension in ["zip", "apk", "xapk"] {
+            for scope in ["User", "Machine"] {
+                let id = format!("Preview{scope}_{extension}\"");
+                assert!(previews.contains(&id), "missing {id}\n{previews}");
+            }
+        }
         let source = associations_source(&associations)?;
         for expected in [
             r#"Key="Software\Classes\.apk\OpenWithProgids" Name="ArcForge.androidpackages""#,

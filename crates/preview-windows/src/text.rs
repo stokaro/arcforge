@@ -4,6 +4,7 @@
 //! the user's locale and the Shell, so the rules here are tested on every
 //! platform.
 
+use arcforge_core::archive::support::{PACKAGES, format_record};
 use arcforge_core::archive::{
     ArchivePreviewModel, EntryKind, ModifiedTime, PreviewFailure, PreviewLimit, PreviewNode,
     PreviewState,
@@ -222,11 +223,30 @@ pub struct Source {
     pub length: Option<u64>,
     /// The most a preview copies of an archive it cannot read in place.
     pub copy_limit: u64,
-    /// ZIP is read in place, so the copy limit does not apply to it.
+    /// The copy limit does not apply to a format that is read in place.
     pub in_place: bool,
 }
 
 impl Source {
+    /// Whether the core reads a file of this name where it is: ZIP, also in a
+    /// package such as an APK, and LHA. It copies RAR, 7z, TAR and compressed
+    /// streams first, and the text for a file that is too large says so.
+    pub fn read_in_place(name: &str) -> bool {
+        let Some((_, extension)) = name.rsplit_once('.') else {
+            return false;
+        };
+        let packages = PACKAGES
+            .iter()
+            .filter(|package| package.format == "zip")
+            .flat_map(|package| package.extensions);
+        ["zip", "lha"]
+            .into_iter()
+            .filter_map(format_record)
+            .flat_map(|record| record.extensions)
+            .chain(packages)
+            .any(|known| known.eq_ignore_ascii_case(extension))
+    }
+
     /// The stream's length when it is over the copy limit and the archive
     /// had to be copied.
     fn over_copy_limit(&self) -> Option<u64> {

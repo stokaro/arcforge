@@ -154,6 +154,14 @@ def tar() -> bytes:
     return data + bytes(-len(data) % 512 + 1024)
 
 
+def android_package() -> bytes:
+    """The names of an app without its contents. Nothing installs it."""
+    return zipped([
+        ("AndroidManifest.xml", b"manifest\n"), ("classes.dex", b"code\n"),
+        ("res/icon.png", b"icon\n"),
+    ])
+
+
 def gzipped(data: bytes) -> bytes:
     """A gzip stream that names no file and no time, stored, so that every
     version of zlib writes the same bytes."""
@@ -191,6 +199,11 @@ def archives() -> dict:
         # Written by gcab and wimlib; see docs/cab.md and docs/wim.md.
         "Drivers.cab": cabinet("gcab-mszip.cab"),
         "Backup.wim": gzip.decompress((FIXTURES / "wim/ntfs.wim.gz").read_bytes()),
+        # ZIP files under other names, whose types ArcForge registers (#1053).
+        "Weather.apk": android_package(),
+        "Weather.xapk": zipped([
+            ("manifest.json", b"{}\n"), ("com.example.weather.apk", android_package()),
+        ]),
         "Nested.zip": zipped(nested),
         "Empty.zip": zipped([]),
         "Unknown Times.zip": unknown_times(),

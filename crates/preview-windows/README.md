@@ -77,8 +77,8 @@ interfaces, COM calls the handler on the preview host's apartment thread,
 which owns the window and runs its message loop. A Windows test checks that
 neither object answers `IMarshal` or `IAgileObject`.
 
-ZIP and ZIP64 are read in place, through the read-ahead: a 50,000-entry
-ZIP asked for 150,116 small reads, and now reaches the stream 199 times. Every other format the core lists by path
+ZIP and ZIP64, also under the names of Android packages, are read in place,
+through the read-ahead: a 50,000-entry ZIP asked for 150,116 small reads, and now reaches the stream 199 times. Every other format the core lists by path
 is read from a private copy of at most 256 MiB
 (`PreviewLimits::lent_copy_bytes`), which the core removes before the load
 returns. Explorer's preview host runs at low integrity and cannot write to

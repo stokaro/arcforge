@@ -909,9 +909,10 @@ sometimes its data. An APK in it opens in the same window with a double-click,
 and in `afc` with `--inner`.
 
 The system offers ArcForge under Open With for APK, XAPK, APKS and APKM files
-([#1053](https://github.com/stokaro/arcforge/issues/1053)). ArcForge does not
-take them from a program that opens them now; **Settings > Formats** shows
-which one does and can choose ArcForge. On Linux, XAPK, APKS and APKM files
+([#1053](https://github.com/stokaro/arcforge/issues/1053)), and the preview pane
+of File Explorer and Quick Look on macOS list what is in them, as for a ZIP
+file. ArcForge does not take them from a program that opens them now;
+**Settings > Formats** shows which one does and can choose ArcForge. On Linux, XAPK, APKS and APKM files
 have no type of their own: the desktop finds out that they are ZIP files, and
 the program for ZIP files opens them. The system does not offer ArcForge for
 JAR, WAR, EAR, AAB, AAR and IPA files and comics.
