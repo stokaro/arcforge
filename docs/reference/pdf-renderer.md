@@ -214,20 +214,39 @@ character at 419 of 2,840 numbers. A number is therefore shown in two cases only
   and Trebuchet have them up to 171. The table comes from the character maps in the
   fonts themselves, as macOS has them. It works with the Foxit fonts as well.
 - The widths in the PDF show that the installed font has the same glyph there. All widths
-  that the PDF gives for the font have to be those of the installed font. The widths
-  of a number and of its neighbors, up to 32 numbers away, must also fit no other place in the
-  font. Otherwise `124` could be `235`, because all digits have the same width.
+  that the PDF gives for the font have to be those of the installed font, and two conditions
+  have to be met. The widths of a number and of its neighbors, up to 32 numbers away, must fit
+  no other place in the font. Otherwise `124` could be `235`, because all digits have the same
+  width. And no other glyph with the width of this one may lie between it and the next numbers
+  in the PDF that have another width or are an ASCII letter or digit. Otherwise `ü` could be
+  `û`: Asap 1.007 and 1.010 have these two in another order.
 
 All other numbers are left out, and their space stays empty. So text with only a few
 different digits stays empty, and so does text in a font with one width for all characters.
 
 [`glyph_numbers.py`](../../research/pdf-fonts/glyph_numbers.py) tests this rule with
-several versions of Noto Sans, Open Sans, DejaVu Sans and Roboto. It takes random
-Latin, Cyrillic and Greek words and numbers, and reads the glyph numbers of one version in
-another. On 2026-12-25, none of 31,200 texts in 13 pairs of versions had a wrong character.
-With the version that the PDF was made with, 17% of a single number, 56% to 79% of a single
-word and at least 93% of a text of 20 words was shown. What is left out there are mostly
-characters far from the others, such as `€`.
+versions of 50 families from the history of Google Fonts. It takes random words in 20
+languages and numbers, and reads the glyph numbers of one version in another. On 2026-12-25
+none of 92,970 texts in 312 pairs of versions had a wrong character. Without the second
+condition 164 had one, such as `û` for `ü`.
+
+A wrong character is worse than a missing one, and this is the price for it. With the
+version that the PDF was made with, this part of the text is shown on average:
+
+| Text | Both conditions | Without the second one |
+| --- | --- | --- |
+| 1 word | 26% | 43% |
+| 3 words | 34% | 59% |
+| 20 words | 40% | 74% |
+| A page of English with 3,000 characters | 53% | 93% |
+
+For the words this is the part of the different characters, and for the page that of all
+characters. It depends on the order of the glyphs. Fonts with `a`, `á`, `â` and `ã` in a row
+lose plain letters too, because all of these have one width: 6% of the page is shown with Fira
+Sans, 27% with Montserrat and 62% with Lato. Fonts that begin with the ASCII characters lose
+little: 93% is shown with Open Sans and Noto Sans, and 98% with Roboto. Half of the compared
+fonts show less than half of the page. None of this concerns PDFs that say which characters
+their text has.
 
 ### Where fonts can be read
 

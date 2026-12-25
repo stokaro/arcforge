@@ -6,7 +6,8 @@
 //! Such text often has the glyph numbers of the missing font and nothing that says which
 //! characters they are. Other fonts, and other versions of the same font, have other glyphs at
 //! these numbers. A number is shown only if its character is known, or if the widths in the PDF
-//! show that the installed font has the same glyph there. All others are left out.
+//! show that the installed font has the same glyph there. All others are left out: a missing
+//! character is better than a wrong one.
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
@@ -111,7 +112,7 @@ fn resolve(query: &FallbackFontQuery, installed: fn() -> Installed) -> ResolvedF
             let characters = known
                 .filter(|(character, _)| font.charmap().map(*character).is_some())
                 .map(|(character, number)| (number, NumberedGlyph::Character(character)));
-            let same = same_numbers(&advances(&font), &query.numbers)
+            let same = same_numbers(&advances(&font), &letters(&font), &query.numbers)
                 .into_iter()
                 .map(|number| (number, NumberedGlyph::Same));
             return ResolvedFont {
@@ -246,6 +247,15 @@ fn advances(font: &FontRef<'_>) -> Vec<u32> {
         .collect()
 }
 
+/// The glyphs of the ASCII letters and digits.
+fn letters(font: &FontRef<'_>) -> Vec<u32> {
+    let map = font.charmap();
+    ('0'..='z')
+        .filter(char::is_ascii_alphanumeric)
+        .filter_map(|character| Some(map.map(character)?.to_u32()))
+        .collect()
+}
+
 /// The numbers of `pdf` at which the installed font has the glyphs that the PDF means.
 ///
 /// `pdf` has the numbers and widths of the glyphs in the text, in order. When a font gets new
@@ -254,7 +264,13 @@ fn advances(font: &FontRef<'_>) -> Vec<u32> {
 ///
 /// Glyphs such as the digits have one width, and then a font with another order can have the right
 /// widths. So the widths next to a number have to fit in one place of the font only.
-fn same_numbers(font: &[u32], pdf: &[(u32, u32)]) -> Vec<u32> {
+///
+/// Many fonts have rows of glyphs with one width, such as `u ú û ü`, and a number can stand for
+/// another glyph of its row. So no glyph beside it may have its width, up to the next number in
+/// the PDF with another width. One of `letters` ends the row too. Otherwise a text with both `h`
+/// and `n` would lose them in many fonts, and `research/pdf-fonts` found no wrong character that
+/// comes from this.
+fn same_numbers(font: &[u32], letters: &[u32], pdf: &[(u32, u32)]) -> Vec<u32> {
     // Glyph 0 stands for characters that a font does not have.
     let pdf = &pdf[pdf.partition_point(|(number, _)| *number == 0)..];
     let fits = |&(number, width): &(u32, u32), shift: i64| {
@@ -279,9 +295,31 @@ fn same_numbers(font: &[u32], pdf: &[(u32, u32)]) -> Vec<u32> {
     };
     let places: Vec<_> = pdf.iter().map(|(_, width)| with_width(*width)).collect();
 
+    let is_alone = |place: usize| {
+        let (number, width) = pdf[place];
+        let is_same = |own: u32| own.abs_diff(width) <= ROUNDED;
+        let ends_row = |(other, own): &&(u32, u32)| !is_same(*own) || letters.contains(other);
+        let (first, last) = (number.saturating_sub(NEAR), number + NEAR);
+        let first = pdf[..place]
+            .iter()
+            .rev()
+            .take_while(|(other, _)| *other >= first)
+            .find(ends_row)
+            .map_or(first, |(other, _)| other + 1);
+        let last = pdf[place + 1..]
+            .iter()
+            .take_while(|(other, _)| *other <= last)
+            .find(ends_row)
+            .map_or(last, |(other, _)| other - 1);
+        (first..=last)
+            .filter_map(|glyph| Some((glyph, *font.get(glyph as usize)?)))
+            .all(|(glyph, own)| glyph == number || !is_same(own))
+    };
+
     let (mut start, mut end) = (0, 0);
     pdf.iter()
-        .filter(|(number, _)| {
+        .enumerate()
+        .filter(|(_, (number, _))| {
             check();
             while pdf[start].0 + NEAR < *number {
                 start += 1;
@@ -305,7 +343,8 @@ fn same_numbers(font: &[u32], pdf: &[(u32, u32)]) -> Vec<u32> {
                 shift != 0 && near.iter().all(|glyph| fits(glyph, shift))
             })
         })
-        .map(|(number, _)| *number)
+        .filter(|(place, _)| is_alone(*place))
+        .map(|(_, (number, _))| *number)
         .collect()
 }
 
@@ -408,6 +447,7 @@ mod tests {
         let mut font: Vec<u32> = (0..200).map(|glyph| 20_000 + glyph * 300).collect();
         font[20..30].fill(55_000);
         font[180..190].fill(55_000);
+        let digits: Vec<u32> = (20..30).collect();
         let widths = |numbers: &[u32]| -> Vec<_> {
             numbers
                 .iter()
@@ -415,17 +455,40 @@ mod tests {
                 .collect()
         };
 
-        assert_eq!(same_numbers(&font, &widths(&[0, 40, 41])), [40, 41]);
-        // The letter 31 is near enough to tell which digits these are.
-        assert_eq!(same_numbers(&font, &widths(&[21, 24, 31])), [21, 24, 31]);
-        // The letter 100 is not.
-        assert_eq!(same_numbers(&font, &widths(&[21, 24, 100])), [100]);
+        assert_eq!(
+            same_numbers(&font, &digits, &widths(&[0, 40, 41])),
+            [40, 41]
+        );
+        // Ten digits in a row fit in this place only, if a letter is near.
+        let text: Vec<_> = (20..32).collect();
+        assert_eq!(same_numbers(&font, &digits, &widths(&text)), text);
+        // The letter 31 tells the place of these two, but not which digits they are.
+        assert_eq!(same_numbers(&font, &digits, &widths(&[21, 24, 31])), [31]);
+        assert_eq!(same_numbers(&font, &digits, &widths(&[21, 24, 100])), [100]);
         // Rounded widths are the same.
-        assert_eq!(same_numbers(&font, &[(40, font[40] + 99)]), [40]);
+        assert_eq!(same_numbers(&font, &digits, &[(40, font[40] + 99)]), [40]);
         // One other width, or a number that the font does not have, is another font.
-        assert!(same_numbers(&font, &[(40, font[40]), (41, 90_000)]).is_empty());
-        assert!(same_numbers(&font, &[(40, font[40]), (200, font[41])]).is_empty());
-        assert!(same_numbers(&font, &[]).is_empty());
-        assert!(same_numbers(&[], &[(1, 500)]).is_empty());
+        assert!(same_numbers(&font, &digits, &[(40, font[40]), (41, 90_000)]).is_empty());
+        assert!(same_numbers(&font, &digits, &[(40, font[40]), (200, font[41])]).is_empty());
+        assert!(same_numbers(&font, &digits, &[]).is_empty());
+        assert!(same_numbers(&[], &digits, &[(1, 500)]).is_empty());
+    }
+
+    #[test]
+    fn a_glyph_that_can_be_another_one_of_its_row_is_left_out() {
+        // Such as `u ú û ü`, and only `u` is one of the letters.
+        let mut font: Vec<u32> = (0..100).map(|glyph| 20_000 + glyph * 300).collect();
+        font[60..64].fill(55_000);
+        let shown = |numbers: &[u32]| {
+            let pdf: Vec<_> = numbers
+                .iter()
+                .map(|number| (*number, font[*number as usize]))
+                .collect();
+            same_numbers(&font, &[60], &pdf)
+        };
+        assert_eq!(shown(&[50, 62, 70]), [50, 70]);
+        assert_eq!(shown(&[50, 60, 70]), [50, 70]);
+        // A text with all of them does not show their order.
+        assert_eq!(shown(&[59, 60, 61, 62, 63, 64]), [59, 64]);
     }
 }

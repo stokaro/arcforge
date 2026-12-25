@@ -801,7 +801,7 @@ mod tests {
     #[test]
     fn glyph_numbers_of_an_installed_font_look_as_if_the_pdf_had_it() {
         let blank = page_with_text(&[]);
-        for text in ["The quick fox", "Съешь ещё булок", "Ξεσκεπάζω την"] {
+        for text in ["cozy my vow", "съешь булок", "δεν κλπ"] {
             let numbers = numbers(text);
             let expected = render(page_with_numbers("OpenSans", &numbers, true, None)).unwrap();
             assert!(!look_alike(&expected, &blank), "{text}");
@@ -851,6 +851,21 @@ mod tests {
         // All digits have the same width, so these could as well be 235 or 346.
         let page = page_with_numbers("OpenSans", &numbers("124"), false, None);
         assert!(render_with(page, open_sans).unwrap() == blank);
+
+        // Next to q are glyphs of the same width, and one of these could have been in its place.
+        let page = |text, embedded| {
+            let page = page_with_numbers("OpenSans", &numbers(text), embedded, None);
+            render_with(page, open_sans).unwrap()
+        };
+        assert!(look_alike(
+            &page("vow my cozy", false),
+            &page("vow my cozy", true)
+        ));
+        assert!(!look_alike(
+            &page("vow my q", false),
+            &page("vow my q", true)
+        ));
+        assert!(look_alike(&page("vow my q", false), &page("vow my", true)));
 
         // The PDF says nothing about the widths.
         let page = page_with_numbers("OpenSans", &(glyphs, String::new()), false, None);
