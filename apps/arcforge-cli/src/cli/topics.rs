@@ -462,6 +462,10 @@ pub(crate) const TOPICS: &[Topic] = &[
                 "afc list setup.exe --open-as zip@4096",
                 "afc list backup.zip --inner 3=gzip",
             ]),
+            Block::Text(
+                "A PDF is a document and not an archive. Name the format to list the attachments, scripts and images in it.",
+            ),
+            Block::Code(&["afc list report.pdf --open-as pdf"]),
         ],
     },
 ];

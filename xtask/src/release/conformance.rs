@@ -663,6 +663,9 @@ fn file_backed(source: &str) -> Result<Vec<u8>> {
         "research/documents-debug-media/fixtures/stored-files.pdf" => {
             include_bytes!("../../../research/documents-debug-media/fixtures/stored-files.pdf")
         }
+        "tests/fixtures/pdf/no-images-aes-256.pdf" => {
+            include_bytes!("../../../tests/fixtures/pdf/no-images-aes-256.pdf")
+        }
         "tests/fixtures/ace/blocks.ace" => {
             include_bytes!("../../../tests/fixtures/ace/blocks.ace")
         }

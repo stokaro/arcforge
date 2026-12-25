@@ -1794,6 +1794,31 @@
       "test": "unverified"
     },
     {
+      "id": "pdf/no-images-aes-256",
+      "provider": "object-views-rs",
+      "format": "pdf",
+      "entry_point": "explicit",
+      "source": "tests/fixtures/pdf/no-images-aes-256.pdf",
+      "name": "no-images-aes-256.pdf",
+      "creator": {"name": "qpdf", "version": "12.2.0", "generator": "scripts/generate_pdf_fixtures.py"},
+      "input_sha256": "3f0c9c22e6640ffc65290a1e8e22e4f6b11e7fc24392a9b3709b0b9f0020f0a3",
+      "password": "open-me",
+      "expected_by": {"name": "CPython", "version": "3"},
+      "entries": [
+        {"id": 0, "path": "notes.txt", "kind": "file", "size": 320, "sha256": "7794a736d984df9486c2642a24fbed60c998e6cdd2b589b4026838988169a6bb"},
+        {"id": 1, "path": "données.csv", "kind": "file", "size": 360, "sha256": "854b18e7708a87af297ccabba3b36a6c679f83721e61846f4b52e8d3f7d4e869"},
+        {"id": 2, "path": "escape.txt", "kind": "file", "size": 51, "sha256": "7601ad6334a724fd2a054902d9dd61ebc142e17ba6e14a4ef4c4e251ee7e392e"},
+        {"id": 3, "path": "pinned.bin", "kind": "file", "size": 364, "sha256": "298a2e6eee1d531bc9949fad7eb019ce8e94ca4fd60964f3a1ece759d65b02cb"},
+        {"id": 4, "path": "invoice.xml", "kind": "file", "size": 40, "sha256": "11daeb6f85fac12fbf494dae734def13dac24d9404c248210de9ba7ec8a97cc2"},
+        {"id": 5, "path": "Scripts/Start.js", "kind": "file", "size": 19, "sha256": "2eb850c8d3deef86541e9e6d85570cad8b871738d5f4a94f77b23d4e6e0ab200"},
+        {"id": 6, "path": "Scripts/script.js", "kind": "file", "size": 15, "sha256": "9685b2baa66f6503f84c33c36ce7d77bbb288df1e053ebf3b1a0c0f4734f35b5"},
+        {"id": 7, "path": "Metadata/document.xmp", "kind": "file", "size": 76, "sha256": "518511a02f2b58dafb933fbaa03db03e8ac8ba762d9f321db31a7afde2dd3d6b"},
+        {"id": 8, "path": "Media/sound.samples", "kind": "file", "size": 64, "sha256": "c39e13bbb05726a3c0747d3ca54c27e3f86bc10a1d3754cd031bd1ca7256c8ed"},
+        {"id": 9, "path": "Media/model.u3d", "kind": "file", "size": 64, "sha256": "80a6d6a11d3527b16761e521b91c64581a51b89fbe0bbfb2a845037de1bf6360"}
+      ],
+      "test": "unverified"
+    },
+    {
       "id": "object-files/elf",
       "provider": "object-views-rs",
       "format": "object-files",
@@ -6508,6 +6533,14 @@
       "note": "The header of the archive has another length than the launcher."
     },
     {
+      "id": "pdf/no-images-aes-256/wrong_password",
+      "category": "wrong_password",
+      "from": "pdf/no-images-aes-256",
+      "password": "wrong",
+      "expect": {"operation": "detect", "error": "wrong_password", "diagnosis": "wrong_password"},
+      "note": "The document has a value to check a password with, and the names need the password too."
+    },
+    {
       "id": "createinstall/gea2/wrong_password",
       "category": "wrong_password",
       "from": "createinstall/gea2",
@@ -6868,7 +6901,6 @@
     {"provider": "compound-rs", "category": "wrong_password", "reason": "CFB streams are opaque. The compound container itself has no password."},
     {"provider": "cab-rs", "category": "wrong_password", "reason": "Microsoft Cabinet defines no content or header encryption."},
     {"provider": "wim-rs", "category": "wrong_password", "reason": "The format has no password. An encrypted ESD file is refused by name: its key is not in the file."},
-    {"provider": "object-views-rs", "category": "wrong_password", "reason": "Section readers have no password operation."},
     {
       "provider": "object-views-rs",
       "category": "path_traversal",

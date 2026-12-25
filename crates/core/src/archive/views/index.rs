@@ -440,24 +440,6 @@ impl<'a> Index<'a> {
         Ok(bytes)
     }
 
-    /// Read a record whose header length is not known yet. The bytes after
-    /// the header can belong to a payload, so the caller reports the
-    /// metadata it found through [`Self::charge_metadata`].
-    pub(super) fn read_ahead(&mut self, span: Span) -> Result<Vec<u8>, ArchiveError> {
-        self.limits
-            .decoder_memory
-            .check(self.retained.saturating_add(span.len))?;
-        self.read_span(span)
-    }
-
-    pub(super) fn charge_metadata(&mut self, count: u64) -> Result<(), ArchiveError> {
-        if count > self.remaining_metadata() {
-            return Err(ArchiveError::LimitExceeded("object metadata bytes".into()));
-        }
-        self.metadata_read += count;
-        Ok(())
-    }
-
     // A whole-image checksum also reads the file payload. Charge the
     // input and live buffer without counting file bytes as metadata.
     pub(super) fn visit_payload(

@@ -294,6 +294,7 @@ impl OpenFailed {
             if failure.type_example().is_some() {
                 actions.push(FailureAction::OpenInDefaultApp);
             }
+            actions.extend(self.open_contents());
             return actions;
         }
         if failure.can_scan() {
@@ -302,12 +303,30 @@ impl OpenFailed {
         if can_list && failure.type_example().is_some() {
             actions.push(FailureAction::OpenInDefaultApp);
         }
+        actions.extend(self.open_contents());
         // Showing the file is offered beside at most one other step, so
         // the alert stays short.
         if can_reveal && actions.len() < 2 {
             actions.push(FailureAction::Reveal);
         }
         actions
+    }
+
+    /// List the files inside a document, which opens in its own application
+    /// otherwise.
+    fn open_contents(&self) -> Option<FailureAction> {
+        self.diagnosis.failure.contents_format()?;
+        let windows = cfg!(target_os = "windows");
+        Some(FailureAction::OpenAs {
+            index: 0,
+            label: if windows {
+                "Open as PDF contents"
+            } else {
+                "Open as PDF Contents"
+            }
+            .into(),
+            access_key: 'P',
+        })
     }
 
     /// The memory the open needs, when it is more than is available now,
@@ -403,6 +422,13 @@ impl OpenFailed {
             } => interpretations.get(index),
             _ => None,
         }
+    }
+
+    /// What Open As button `index` opens the file as.
+    pub(super) fn open_as_id(&self, index: usize) -> Option<String> {
+        self.interpretation(index)
+            .map(|interpretation| interpretation.id.clone())
+            .or_else(|| self.diagnosis.failure.contents_format().map(str::to_owned))
     }
 
     /// The explanation and the technical reason, as the error bar shows
@@ -980,14 +1006,13 @@ impl ArchiveWorkspace {
         match action {
             None => {}
             Some(FailureAction::OpenAs { index, .. }) if failed.reopen => {
-                let Some(interpretation) = failed.interpretation(index) else {
+                let Some(id) = failed.open_as_id(index) else {
                     return;
                 };
-                let id = interpretation.id.clone();
                 self.reopen_as(&failed.path, failed.generation, id, context);
             }
             Some(FailureAction::OpenAs { index, .. }) => {
-                let Some(interpretation) = failed.interpretation(index) else {
+                let Some(id) = failed.open_as_id(index) else {
                     return;
                 };
                 // Like Scan for Entries, this replaces only the failed
@@ -1001,12 +1026,7 @@ impl ArchiveWorkspace {
                         format!("“{name}” was not opened: wait for the current task to finish.");
                     return;
                 }
-                self.open_document_with(
-                    failed.path.clone(),
-                    None,
-                    Some(interpretation.id.clone()),
-                    context,
-                );
+                self.open_document_with(failed.path.clone(), None, Some(id), context);
             }
             Some(FailureAction::ScanEntries) => {
                 // Scanning replaces the document. Only the failed open's own

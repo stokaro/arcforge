@@ -2343,6 +2343,7 @@ fn packaged_reads_cover_the_package_and_cabinet_reference_fixtures() -> Result<(
         "ole-cfb/storage-v4",
         "msi/module",
         "pdf/stored-files",
+        "pdf/no-images-aes-256",
         "pe/bitmap",
         "quake-pak/pack",
         "quake-pak/wad2",

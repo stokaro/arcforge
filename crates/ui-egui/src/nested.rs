@@ -986,11 +986,11 @@ impl ArchiveWorkspace {
         }
         match action {
             Some(FailureAction::OpenAs { index, .. }) => {
-                let Some(interpretation) = failed.interpretation(index) else {
+                let Some(id) = failed.open_as_id(index) else {
                     return;
                 };
                 let entry = NestedEntry {
-                    open_as: Some(interpretation.id.clone()),
+                    open_as: Some(id),
                     ..nested.entry.clone()
                 };
                 self.submit_nested_open(Arc::clone(&nested.parent), entry, None, None, context);

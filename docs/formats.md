@@ -30,7 +30,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `cab-rs` | 0.3.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `lzxd 0.2.7` | all six release targets | registered: opening a file that starts with MSCF and four zero bytes |
 | `wim-rs` | 0.3.0-dev | native Rust | bundled | `sha1 0.11.0`, `quick-xml 0.41.0` | all six release targets | registered: opening a file whose first bytes are the MSWIM signature |
 | `disk-images-rs` | 0.3.0-dev | native Rust | bundled | `crc32fast 1.5.6` | all six release targets | registered: checked disk signatures and an explicit raw disk view |
-| `object-views-rs` | 0.3.0-dev | native Rust | bundled | `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz) | all six release targets | registered: object headers, game resource directories, Intel HEX lines and UEFI file or volume headers, or explicit PDF attachments |
+| `object-views-rs` | 0.3.0-dev | native Rust | bundled | `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz), `flate2 1.1.11` (zlib-rs, runtime_detection), `aes 0.9.4`, `cbc 0.2.1`, `md-5 0.11.0`, `sha2 0.10.9` | all six release targets | registered: object headers, game resource directories, Intel HEX lines and UEFI file or volume headers, or explicit PDF contents |
 | `mail-rs` | 0.3.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `encoding_rs 0.8.44`, `jiff 1.0.3` | all six release targets | registered: a mail header block, a mailbox From line, the signature of a TNEF stream or a message base of The Bat!, or a .eml, .mht, .mbox or .tbb name |
 | `mac-files-rs` | 0.3.0-dev | native Rust | bundled | `jiff 1.0.3` | all six release targets | registered: the BinHex line, the AppleSingle or AppleDouble signature, a MacBinary header, or a .hqx name |
 | `stuffit-rs` | 0.3.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `crc32fast 1.5.6`, `jiff 1.0.3` | all six release targets | registered: the signatures of StuffIt 1.5 to 4.5 and of StuffIt 5 to 7 at the start of the supplied file or archive entry |
@@ -2743,35 +2743,40 @@ Epic #6 row: TBB/TNEF-winmail.dat. Provider: `mail-rs`. Also: winmail.dat, ms-tn
 | stored | partial | unsupported |  | Attachments, attached Outlook messages as TNEF streams, plain text and stored RTF bodies. |
 | LZFu | partial | unsupported |  | Compressed RTF message bodies with checked lengths, end reference and CRC. |
 
-### PDF attachments (`pdf`)
+### PDF contents (`pdf`)
 
-Epic #6 row: PDF attachments/annotations/scripts/metadata/images/media. Provider: `object-views-rs`. Choose --open-as pdf for stored attachments in a classic single-section PDF. No encryption, updates, filtered streams, page annotations, scripts or external files. See [PDF attachments](research/documents-debug-media.md).
+Epic #6 row: PDF attachments/annotations/scripts/metadata/images/media. Provider: `object-views-rs`. Choose --open-as pdf, or Open as PDF Contents in the window. Scripts are data and never run, and no address or outside file is opened. Encryption for certificates, inline images and forms in XFA are not read. See [PDF contents](pdf.md).
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
-| detect | unsupported |  | Choose pdf explicitly. Normal PDF preview does not open an archive. |
-| list | partial |  | Stored files from the catalog's EmbeddedFiles name tree. |
-| metadata | partial |  | Names, object references, physical offsets and lengths. |
-| read_stream | partial |  | Preview or hash an unfiltered local stream. |
-| raw_extract | partial |  | Extract original bytes under portable filenames. No page or image conversion. |
+| detect | unsupported |  | Choose pdf explicitly. A PDF opens as a document otherwise. |
+| list | partial |  | Attachments from the list of attachments, page notes and associated files, scripts, XMP metadata, images, sounds and 3D models. All updates of the document count. |
+| metadata | partial |  | Names, dates, descriptions, sizes and MD5 values of attachments, facts about images, and the addresses and outside files that the document names. |
+| read_stream | partial |  | Decode one file as it is read, with Cancel inside it. |
+| raw_extract | partial |  | Attachments, metadata and models as they were added. JPEG and JPEG 2000 images are files at once. Other images and sounds are bare samples or data without a file header. |
 | transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
-| test | partial |  | Check selected object references and lengths and read each payload. No attachment checksum or document integrity claim. |
+| test | partial |  | Decode every file and compare the size and MD5 that the document gives for an attachment and the Adler-32 of Flate data. |
 | create | unsupported |  | Read only. |
 | rewrite | unsupported |  | Read only. |
 | repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
 
 | Feature | Status | Issue | Note |
 | --- | --- | --- | --- |
-| content_encryption | unsupported |  | Opaque bytes only. |
-| header_encryption | unsupported |  | No header password. |
-| solid_streams | unsupported |  | Independent file ranges. |
+| content_encryption | partial |  | The standard encryption with a password: RC4 with 40 to 128 bits, AES-128 and AES-256. Both passwords open a document. When only the attachments are encrypted, the list opens and a file asks for the password. |
+| header_encryption | partial |  | The names are encrypted too, so the list needs the password. A document that only limits what a reader may do needs none. |
+| solid_streams | unsupported |  | Each file is packed alone. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |
-| metadata_preservation | partial |  | Preserve the relative view paths and file data only. Do not copy execute permissions or timestamps. |
+| metadata_preservation | partial |  | Shows the dates of attachments. Extracted files get names and data only. |
 
 | Codec | Decode | Encode | Issue | Note |
 | --- | --- | --- | --- | --- |
-| stored | partial | unsupported |  | Stored PDF attachments. |
+| stored | partial | unsupported |  | Data without a filter, and image data as it is. |
+| deflate | partial | unsupported |  | Flate with PNG and TIFF predictors. |
+| lzw | partial | unsupported |  | LZW with both code changes and the predictors. |
+| run-length | partial | unsupported |  | RunLength. |
+| ascii85 | partial | unsupported |  | ASCII85. |
+| ascii-hex | partial | unsupported |  | ASCIIHex. |
 
 ### Egosoft X catalog (`egosoft-cat`)
 
