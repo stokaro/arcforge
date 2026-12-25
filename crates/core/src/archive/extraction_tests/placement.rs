@@ -547,6 +547,61 @@ fn cancel_after_metadata_keeps_the_written_zip_file_and_cleans_the_stage() {
     assert_eq!(fs::read_dir(&output).unwrap().count(), 1);
 }
 
+/// FreeBSD 14 and some file systems have no rename that refuses an existing
+/// name. Folders get their names and times there too (#1079).
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
+#[test]
+fn folders_are_placed_without_an_exclusive_rename() {
+    use crate::archive::provider::test_file_system::{self, Lacks};
+
+    let folder = |name| Entry {
+        mode: 0o40750,
+        extra: extended_time(1_600_000_000),
+        ..Entry::directory(name)
+    };
+    let fixture = Fixture::new(&[
+        folder("folder/"),
+        folder("folder/inner/"),
+        Entry::file("folder/inner/file", b"bytes"),
+    ]);
+    let options = ExtractionOptions {
+        preserve_metadata: true,
+        ..ExtractionOptions::default()
+    };
+    let _lacking = test_file_system::lack(Lacks::HardLinksAndExclusiveRename);
+    for existing in [false, true] {
+        let output = if existing {
+            fixture.existing_root()
+        } else {
+            fixture.output()
+        };
+        let report = completed(
+            extract_archive_with(
+                &fixture.snapshot(),
+                &ExtractionSelection::All,
+                &output,
+                &options,
+                &ExtractionLimits::default(),
+                &CancellationToken::new(),
+                &mut |_| {},
+            )
+            .unwrap(),
+        );
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+        let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000);
+        for name in ["folder", "folder/inner"] {
+            let placed = fs::metadata(output.join(name)).unwrap();
+            assert_eq!(placed.modified().unwrap(), time, "{existing} {name}");
+        }
+        assert_eq!(
+            fs::read(output.join("folder/inner/file")).unwrap(),
+            b"bytes"
+        );
+        assert_eq!(fs::read_dir(&output).unwrap().count(), 1);
+        fs::remove_dir_all(&output).unwrap();
+    }
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
 #[test]
 fn a_new_tree_reuses_one_locked_stage_and_still_refuses_a_name_collision() {

@@ -6,7 +6,8 @@
 //! dropped. FAT and exFAT have no hard links. Linux and Windows still
 //! rename a file there without replacing one (`RENAME_NOREPLACE`, and a
 //! rename through the file's handle without `ReplaceIfExists`), which is
-//! as atomic. macOS has neither on FAT and exFAT. There an empty
+//! as atomic. macOS has neither on FAT and exFAT, and FreeBSD has no such
+//! rename before 15.1. There an empty
 //! placeholder is created exclusively under the name, and the staged file
 //! is renamed over it once the name is checked, through handles, to still
 //! be that placeholder. The name is always empty or complete, the rename
@@ -523,7 +524,7 @@ fn links_unsupported(error: &io::Error) -> bool {
 
 /// The file system cannot rename without replacing: `ENOTSUP` on macOS's
 /// FAT and exFAT, `EINVAL` on a Linux file system without
-/// `RENAME_NOREPLACE`.
+/// `RENAME_NOREPLACE`, and `Unsupported` on FreeBSD 14.
 fn exclusive_rename_unsupported(error: &io::Error) -> bool {
     let code = error.raw_os_error();
     error.kind() == io::ErrorKind::Unsupported
@@ -569,6 +570,13 @@ pub(in crate::archive) mod test_file_system {
         LACKS
             .with(Cell::get)
             .is_some_and(|lacks| lacks != Lacks::Nothing)
+    }
+
+    /// Whether an extraction on this thread has no exclusive rename either.
+    pub(in crate::archive) fn refuses_exclusive_rename() -> bool {
+        LACKS
+            .with(Cell::get)
+            .is_some_and(|lacks| lacks == Lacks::HardLinksAndExclusiveRename)
     }
 
     pub(super) fn lacks() -> Lacks {

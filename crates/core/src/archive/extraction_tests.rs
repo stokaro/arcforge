@@ -2021,7 +2021,7 @@ fn a_promised_folder_never_writes_to_a_replacement_destination() {
 }
 
 /// The fallback for a file system without an exclusive rename.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
 #[test]
 fn a_rename_over_an_empty_file_replaces_nothing_else() {
     let folder = Fixture::empty();
@@ -2036,5 +2036,32 @@ fn a_rename_over_an_empty_file_replaces_nothing_else() {
     assert!(!dir.exists("staged"));
     // A rename that fails takes the empty file away again.
     rename_over_empty(&dir, "missing", &dir, "other").unwrap_err();
+    assert!(!dir.exists("other"));
+}
+
+/// The same for a folder (#1079).
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
+#[test]
+fn a_rename_over_an_empty_folder_replaces_nothing_else() {
+    let folder = Fixture::empty();
+    let dir = Dir::open_ambient_dir(&folder.0, ambient_authority()).unwrap();
+    dir.create_dir("staged").unwrap();
+    dir.write("staged/file", b"whole").unwrap();
+    dir.create_dir("empty").unwrap();
+    dir.create_dir("full").unwrap();
+    dir.write("full/file", b"theirs").unwrap();
+    dir.write("taken", b"theirs").unwrap();
+    for name in ["empty", "full", "taken"] {
+        let error = rename_over_empty_folder(&dir, "staged", &dir, name).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists, "{name}");
+    }
+    assert_eq!(dir.read_dir("empty").unwrap().count(), 0);
+    assert_eq!(dir.read("full/file").unwrap(), b"theirs");
+    assert_eq!(dir.read("taken").unwrap(), b"theirs");
+    rename_over_empty_folder(&dir, "staged", &dir, "new").unwrap();
+    assert_eq!(dir.read("new/file").unwrap(), b"whole");
+    assert!(!dir.exists("staged"));
+    // A rename that fails takes the empty folder away again.
+    rename_over_empty_folder(&dir, "missing", &dir, "other").unwrap_err();
     assert!(!dir.exists("other"));
 }
