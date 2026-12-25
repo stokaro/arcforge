@@ -2147,7 +2147,9 @@ HDR, ICO, JPEG, OpenEXR, PNG, PNM, QOI, TGA, TIFF, and WebP. The renderer applie
 the first frame of an animated image, and downsizes to **2048 pixels per side**.
 The source is bounded to 24 Mi pixels and a best-effort decoder budget of
 128 MiB. PDF preview rasterizes visible pages on a dedicated worker at up to
-**1600 pixels per side** using an embedded Rust renderer. See the [PDF
+**1600 pixels per side** using an embedded Rust renderer. Text whose font is not in
+the PDF takes it from the computer if it is installed
+([details](reference/pdf-renderer.md#fonts-that-are-not-in-the-pdf)). See the [PDF
 renderer inventory](reference/pdf-renderer.md) for its limits.
 The verified bytes remain available in Hex if no rendered preview is available.
 On macOS, the archive worker prefers Image I/O for single-image JPEG and PNG
