@@ -6686,7 +6686,7 @@ SHA-256: `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`.
 
 [Full notice](#notice-23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3).
 
-## pin-project-lite@0.2.18
+## pin-project-lite@0.2.19
 
 Declared license: `Apache-2.0 OR MIT`.
 
