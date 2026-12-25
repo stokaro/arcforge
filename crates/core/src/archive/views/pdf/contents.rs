@@ -331,7 +331,14 @@ impl Finder {
                 progress.report(OpenProgress::entries(OpenPhase::Reading, done, Some(total)));
             }
             match document.load(number) {
-                Ok(object) => finder.object(document, number, &object)?,
+                Ok(object) => {
+                    if let Some(odd) = object.odd {
+                        finder
+                            .faults
+                            .add(|| format!("{} is damaged ({odd})", document.describe(number)));
+                    }
+                    finder.object(document, number, &object)?;
+                }
                 Err(ArchiveError::InvalidArchive(reason) | ArchiveError::Unsupported(reason)) => {
                     finder.faults.object(document, number, &reason);
                 }
@@ -910,6 +917,9 @@ impl Finder {
         );
         for fault in document.partial_containers() {
             self.faults.add(|| fault);
+        }
+        for fault in document.unread_containers() {
+            self.faults.add(|| fault.clone());
         }
         for &(number, at) in &document.outdated {
             self.faults.add(|| {

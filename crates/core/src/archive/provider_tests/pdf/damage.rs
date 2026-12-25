@@ -92,6 +92,24 @@ fn packed_table(pdf: &mut Pdf, number: u32, rows: &[(u32, u8, u32, u16)]) -> usi
     start
 }
 
+/// End the document with a cross-reference stream for the objects that were
+/// written and for `inside`: objects, their object stream and their index.
+fn with_packed_table(pdf: &mut Pdf, inside: &[(u32, u32, u16)]) -> Vec<u8> {
+    let rows = pdf.rows.iter();
+    let mut rows: Vec<_> = rows
+        .map(|&(number, at)| (number, 1, at as u32, 0))
+        .collect();
+    rows.extend(
+        inside
+            .iter()
+            .map(|&(number, stream, index)| (number, 2, stream, index)),
+    );
+    let start = packed_table(pdf, 99, &rows);
+    pdf.out
+        .extend(format!("startxref\n{start}\n%%EOF\n").bytes());
+    std::mem::take(&mut pdf.out)
+}
+
 /// The document is whole apart from `warning`, which the list, a test and an
 /// extraction give.
 fn only_warns(doc: &ArchiveSnapshot, warning: &str) {
@@ -170,6 +188,32 @@ fn an_object_that_cannot_be_read_is_damage() {
         is_damaged(&doc, place);
     }
 
+    // Something else follows the value, or stands in its place.
+    let mut pdf = one("", b"hello");
+    pdf.object(
+        7,
+        "<< /Type /Metadata /Length 5 >>\nstrfam\nother\nendstream",
+    );
+    let whole = pdf.done();
+    let place = format!("object 7 at byte {}", position(&whole, "7 0 obj"));
+    let (_file, doc) = open(&whole);
+    is_damaged(&doc, &place);
+    for changed in [
+        replaced(&whole, "<< /Type /Metadata", "=< /Type /Metadata"),
+        replaced(&whole, "/Type /Metadata", "/Typ% /Metadata"),
+        replaced(&whole, "/Length 5", "/Length x"),
+    ] {
+        let (_file, doc) = open(&changed);
+        is_damaged(&doc, &place);
+    }
+    // The same in an object stream.
+    for text in ["=< /S /JavaScript /JS (lost) >>", "<< /S /Launch >> /JS"] {
+        let mut pdf = one("", b"hello");
+        pdf.object(5, object_stream(&[(6, text), (8, "(other)")]));
+        let (_file, doc) = open(&with_packed_table(&mut pdf, &[(6, 5, 0), (8, 5, 1)]));
+        is_damaged(&doc, "object 6 in object stream 5");
+    }
+
     // The table names an object, and there is none.
     let mut pdf = one("", b"hello");
     let mut rows = rows(&pdf);
@@ -216,6 +260,88 @@ fn an_object_stream_that_cannot_be_read_is_damage() {
         }));
         is_damaged(&doc, "object stream 5 at byte");
     }
+}
+
+#[test]
+fn an_object_stream_that_nobody_knows_is_damage() {
+    // The table is lost too, so nothing says what was in the stream.
+    for changes in [0, 1] {
+        let mut pdf = one("", b"hello");
+        let mut packed = object_stream(&[(6, "<< /F (b.bin) /EF << /F 7 0 R >> >>")]);
+        let at = position(&packed, "stream\n") + 7 + 12;
+        packed[at] ^= changes;
+        pdf.stream(7, "/Type /EmbeddedFile", b"other")
+            .object(5, packed);
+        let place = format!("object stream 5 at byte {}", pdf.rows[5].1);
+        let (_file, doc) = open(&std::mem::take(&mut pdf.out));
+        if changes == 0 {
+            assert_eq!(names(&doc), ["a.bin", "b.bin"]);
+        } else {
+            is_damaged(&doc, &place);
+        }
+    }
+}
+
+#[test]
+fn an_object_stream_that_needs_itself_ends() {
+    let needs = |packed: Vec<u8>, key: &str, number: u32| {
+        let at = position(&packed, &format!("/{key} ")) + key.len() + 2;
+        let digits = packed[at..].iter().take_while(|byte| byte.is_ascii_digit());
+        let end = at + digits.count();
+        let value = format!("{number} 0 R");
+        [&packed[..at], value.as_bytes(), &packed[end..]].concat()
+    };
+    let two = |number| object_stream(&[(number, "1"), (number + 1, "<< /A 1 >>")]);
+    let mut cases: Vec<Vec<(u32, Vec<u8>)>> = ["N", "First", "Length"]
+        .iter()
+        .map(|key| vec![(20, needs(two(7), key, 7))])
+        .collect();
+    cases.push(vec![
+        (20, needs(two(7), "N", 9)),
+        (21, needs(two(9), "N", 7)),
+    ]);
+    // Each stream needs the next one, without a circle.
+    let chain = (0..8000).map(|link| {
+        (
+            30_000 + link,
+            needs(two(100 + 2 * link), "N", 102 + 2 * link),
+        )
+    });
+    cases.push(chain.collect());
+    let check = move || {
+        for streams in cases {
+            let mut pdf = one("", b"hello");
+            let mut inside = Vec::new();
+            for (number, packed) in streams {
+                pdf.object(number, packed);
+                let first = match number {
+                    20 => 7,
+                    21 => 9,
+                    number => 100 + 2 * (number - 30_000),
+                };
+                inside.extend([(first, number, 0), (first + 1, number, 1)]);
+            }
+            let whole = with_packed_table(&mut pdf, &inside);
+            let end = position(&whole, "99 0 obj");
+            for data in [&whole, &whole[..end]] {
+                let (_file, doc) = open(data);
+                assert_eq!(bytes(&doc, "a.bin"), b"hello");
+            }
+        }
+    };
+    with_small_stack(check);
+}
+
+/// The reader comes back to itself for the values in a value, and for the
+/// object that says how to read an object stream. Both have a limit, so a
+/// small stack is enough for every document.
+fn with_small_stack(check: impl FnOnce() + Send + 'static) {
+    std::thread::Builder::new()
+        .stack_size(1024 * 1024)
+        .spawn(check)
+        .unwrap()
+        .join()
+        .unwrap();
 }
 
 #[test]
@@ -300,6 +426,11 @@ fn slips_that_lose_nothing_are_no_damage() {
         "<< /BaseFont /Arial,Unicode MS /Type /Font >>",
         "<< /Type / Font >>",
         "<< /Contents 8 0 R ) >>",
+        // Without the mark at the end of the object, or with a comment.
+        "<< /Type /Font >>\n8 0 obj\nnull",
+        "[1 2] % a comment",
+        "<< /Type /Font >> >>",
+        "59endobj",
     ] {
         let mut pdf = one("", b"hello");
         pdf.object(7, slip);

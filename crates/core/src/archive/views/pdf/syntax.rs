@@ -303,12 +303,22 @@ pub(super) struct Cursor<'a> {
     pub rest: &'a [u8],
     /// Nothing comes after the bytes, so a token may end where they end.
     pub last: bool,
+    /// A word that is no value was read as null.
+    pub odd: bool,
 }
 
 impl<'a> Cursor<'a> {
+    pub fn new(rest: &'a [u8], last: bool) -> Self {
+        Self {
+            rest,
+            last,
+            odd: false,
+        }
+    }
+
     #[cfg(test)]
     pub fn whole(rest: &'a [u8]) -> Self {
-        Self { rest, last: true }
+        Self::new(rest, true)
     }
 
     fn byte(&mut self) -> Result<u8, Problem> {
@@ -576,7 +586,15 @@ impl<'a> Cursor<'a> {
 
     /// A number, a reference or a keyword.
     fn atom(&mut self) -> Result<Value, Problem> {
-        let word = self.word()?;
+        self.skip();
+        let start = self.rest;
+        let mut word = self.word()?;
+        // Some programs write the end of an object right after its number.
+        if let Some(value) = word.strip_suffix(b"endobj")
+            && !value.is_empty()
+        {
+            (word, self.rest) = start.split_at(value.len());
+        }
         if let Some(number) = digits(word) {
             let mut ahead = *self;
             let reference = |ahead: &mut Self| -> Result<Option<Reference>, Problem> {
@@ -605,7 +623,11 @@ impl<'a> Cursor<'a> {
                 Some(value) => Ok(value),
                 // Readers go past a word that they do not know. A word that
                 // ends the object means that the value is missing.
-                None if !word.is_empty() && !ENDS.contains(&word) => Ok(Value::Null),
+                None if !word.is_empty() && !ENDS.contains(&word) => {
+                    // Some programs put a text between double quotes.
+                    self.odd |= !(word.len() > 1 && word[0] == b'"' && word.ends_with(b"\""));
+                    Ok(Value::Null)
+                }
                 None => damaged("a PDF object has a word that is no value"),
             },
         }
@@ -830,10 +852,7 @@ mod tests {
             b"tru",
             b"% only a comment",
         ] {
-            let mut cursor = Cursor {
-                rest: text,
-                last: false,
-            };
+            let mut cursor = Cursor::new(text, false);
             assert!(
                 matches!(cursor.value(&mut budget()), Err(Problem::Short)),
                 "{}",

@@ -154,6 +154,8 @@ pub(super) struct Object {
     pub value: Value,
     /// Where the data of a stream starts.
     pub data: Option<u64>,
+    /// What is wrong with its text, although there is a value.
+    pub odd: Option<&'static str>,
     /// Where the value ends.
     end: u64,
 }
@@ -348,6 +350,11 @@ pub(super) struct Document {
     broken: HashMap<u32, String>,
     /// Object streams of which only a part could be read.
     pub partial: BTreeMap<u32, String>,
+    /// An object stream is being read. No other one is read for it.
+    unpacking: bool,
+    /// Object streams that the pass over the file found and that cannot be
+    /// read. No table says which objects are in them.
+    unread: BTreeMap<u32, String>,
     /// Objects that are not where the table says.
     lost: HashSet<u32>,
     /// Objects whose newest version cannot be read. An older one is used.
@@ -397,6 +404,8 @@ impl Document {
             streams_held: 0,
             broken: HashMap::new(),
             partial: BTreeMap::new(),
+            unpacking: false,
+            unread: BTreeMap::new(),
             lost: HashSet::new(),
             outdated: Vec::new(),
             scanned: false,
@@ -508,7 +517,7 @@ impl Document {
             let left = self.len().saturating_sub(*at);
             let window = self.source.window(*at, want)?;
             let last = window.len() as u64 == left;
-            let mut cursor = Cursor { rest: window, last };
+            let mut cursor = Cursor::new(window, last);
             match read(&mut cursor) {
                 Err(Problem::Short) if !last => {}
                 result => {
@@ -713,6 +722,7 @@ impl Document {
                 key: (0, 0),
                 value,
                 data: None,
+                odd: None,
                 end: 0,
             }));
         }
@@ -959,7 +969,7 @@ impl Document {
             let window = self.source.window(at, want)?;
             let window = &window[..window.len().min(most)];
             let last = window.len() == most;
-            let mut cursor = Cursor { rest: window, last };
+            let mut cursor = Cursor::new(window, last);
             match read(&mut cursor, &mut self.budget) {
                 Err(Problem::Short) if !last => {
                     want = window.len().saturating_mul(4);
@@ -977,27 +987,35 @@ impl Document {
     /// The object whose header is at `at`. When the table names it, its number
     /// is `expected`.
     fn parse(&mut self, at: u64, end: u64, expected: Option<u32>) -> Result<Object, Problem> {
-        let ((key, value, data), end) = self.read_value(at, end, |cursor, budget| {
+        let ((key, value, data, odd), end) = self.read_value(at, end, |cursor, budget| {
             let key = object_key(cursor)?;
             if expected.is_some_and(|number| number != key.0) {
                 return Err(not_there());
             }
-            let value = if cursor.takes(b"endobj") {
-                Value::Null
-            } else {
-                cursor.value(budget)?
+            if cursor.takes(b"endobj") {
+                return Ok((key, Value::Null, None, None));
+            }
+            let value = cursor.value(budget)?;
+            let mut odd = cursor.odd.then_some(ODD_WORD);
+            let data = match after_value(cursor, matches!(value, Value::Dict(_)))? {
+                After::End => None,
+                After::Data(skip) => Some(skip as u64),
+                After::Other => {
+                    // The value of a list or a text has an end of its own.
+                    if !matches!(value, Value::Dict(_) | Value::Array(_) | Value::String(_)) {
+                        return Err(Problem::Damaged(ODD_END.into()));
+                    }
+                    odd = Some(ODD_END);
+                    None
+                }
             };
-            let data = match &value {
-                Value::Dict(_) => stream_start(cursor)?,
-                _ => None,
-            };
-            let left = data.map(|left| left as u64);
-            Ok((key, value, left))
+            Ok((key, value, data, odd))
         })?;
         Ok(Object {
             key,
             value,
             data: data.map(|skip| end + skip),
+            odd,
             end,
         })
     }
@@ -1014,6 +1032,7 @@ impl Document {
             key: (number, 0),
             value: Value::Null,
             data: None,
+            odd: None,
             end: 0,
         };
         match self.table.get(&number).copied().unwrap_or(Place::Free) {
@@ -1053,12 +1072,20 @@ impl Document {
                 let next = stream.starts.partition_point(|&other| other <= start);
                 let next = stream.starts.get(next).copied();
                 let end = next.unwrap_or(stream.data.len());
-                let mut cursor = Cursor {
-                    rest: stream.data.get(start..end).unwrap_or_default(),
-                    last: stream.whole || next.is_some(),
+                let mut cursor = Cursor::new(
+                    stream.data.get(start..end).unwrap_or_default(),
+                    stream.whole || next.is_some(),
+                );
+                let value = cursor.value(&mut self.budget)?;
+                cursor.skip();
+                let odd = if cursor.odd {
+                    Some(ODD_WORD)
+                } else {
+                    (!cursor.rest.is_empty()).then_some(ODD_END)
                 };
                 Ok(Object {
-                    value: cursor.value(&mut self.budget)?,
+                    value,
+                    odd,
                     ..nothing
                 })
             }
@@ -1107,6 +1134,11 @@ impl Document {
         }
     }
 
+    /// What is wrong with each object stream whose objects nobody knows.
+    pub fn unread_containers(&self) -> impl Iterator<Item = &String> {
+        self.unread.values()
+    }
+
     /// What is wrong with each object stream that is read in part.
     pub fn partial_containers(&self) -> impl Iterator<Item = String> {
         self.partial.iter().map(|(number, reason)| {
@@ -1119,6 +1151,13 @@ impl Document {
 
     /// The object `number`, which is null when the document has none.
     pub fn load(&mut self, number: u32) -> Result<Rc<Object>, ArchiveError> {
+        // What says how to read an object stream cannot be in one. This is
+        // the only place where the reader could come back to itself.
+        if self.unpacking && matches!(self.table.get(&number), Some(Place::In(..))) {
+            return Err(damaged(
+                "an object stream of the PDF needs an object that is in an object stream itself",
+            ));
+        }
         if let Some((object, _)) = self.objects.get(&number) {
             return Ok(Rc::clone(object));
         }
@@ -1188,7 +1227,10 @@ impl Document {
         }
         self.drop_streams(KEPT_STREAMS);
         let others = self.others();
-        match self.read_object_stream(number) {
+        self.unpacking = true;
+        let result = self.read_object_stream(number);
+        self.unpacking = false;
+        match result {
             Ok(stream) => {
                 let stream = Rc::new(stream);
                 self.streams_held += stream.cost();
@@ -1235,10 +1277,7 @@ impl Document {
         }
         let whole = damage.is_none();
         let mut objects = Vec::new();
-        let mut header = Cursor {
-            rest: data.get(..first).unwrap_or(&data),
-            last: first <= data.len(),
-        };
+        let mut header = Cursor::new(data.get(..first).unwrap_or(&data), first <= data.len());
         for index in 0..count {
             let pair = header
                 .count()
@@ -1745,6 +1784,12 @@ impl Document {
         self.forget_objects();
         self.enter_containers(&scan)?;
         let found = std::mem::replace(&mut self.table, table);
+        // The table says for the others which objects are in them.
+        for place in self.table.values() {
+            if let Place::In(container, _) = place {
+                self.unread.remove(container);
+            }
+        }
         self.budget.give_back(found.len() as u64 * TABLE_ROW);
         self.outdated.retain(|(number, _)| lost.contains(number));
         for number in lost {
@@ -2109,8 +2154,16 @@ impl Document {
             if self.table.get(&found.number) != Some(&Place::At(found.at, found.generation)) {
                 continue;
             }
-            let Some(stream) = tolerate(self.object_stream(found.number))? else {
-                continue;
+            let stream = match self.object_stream(found.number) {
+                Ok(stream) => stream,
+                Err(ArchiveError::InvalidArchive(reason) | ArchiveError::Unsupported(reason)) => {
+                    self.budget.take(TABLE_ROW + reason.len() as u64)?;
+                    let place = self.describe_container(found.number);
+                    self.unread
+                        .insert(found.number, format!("{place} cannot be read ({reason})"));
+                    continue;
+                }
+                Err(error) => return Err(error),
             };
             for (index, &(number, start)) in stream.objects.iter().enumerate() {
                 if start == usize::MAX || newest.get(&number).is_some_and(|&at| at > found.at) {
@@ -2173,6 +2226,45 @@ fn object_key(cursor: &mut Cursor<'_>) -> Result<Reference, Problem> {
         (Ok(number), Ok(generation), b"obj") => Ok((number, generation)),
         _ => Err(not_there()),
     }
+}
+
+const ODD_WORD: &str = "a word in it is no value";
+const ODD_END: &str = "something else follows its value";
+
+/// What comes after the value of an object.
+enum After {
+    /// Its end, or the next thing of the file.
+    End,
+    /// The data of a stream, so many bytes further.
+    Data(usize),
+    Other,
+}
+
+/// Look at what comes after the value of an object, which is a dictionary or
+/// not. Many programs leave the mark of the end out.
+fn after_value(cursor: &Cursor<'_>, is_dict: bool) -> Result<After, Problem> {
+    const HEADER: usize = 40;
+    if is_dict && let Some(skip) = stream_start(cursor)? {
+        return Ok(After::Data(skip));
+    }
+    let mut ahead = *cursor;
+    ahead.skip();
+    if is_dict && ahead.take(b">>") {
+        // Its end is there twice.
+        ahead.skip();
+    }
+    if ahead.rest.len() < HEADER && !ahead.last {
+        return Err(Problem::Short);
+    }
+    let start = &ahead.rest[..ahead.rest.len().min(HEADER)];
+    let words: [&[u8]; 4] = [b"endobj", b"xref", b"trailer", b"startxref"];
+    let ends = words
+        .iter()
+        .any(|word| start.starts_with(word) || word.starts_with(start))
+        || (is_dict && b"stream".starts_with(start))
+        || object_key(&mut Cursor::new(start, true)).is_ok()
+        || (start.len() < HEADER && is_header_start(start));
+    Ok(if ends { After::End } else { After::Other })
 }
 
 /// How far the data of a stream is from the end of its dictionary, when the
