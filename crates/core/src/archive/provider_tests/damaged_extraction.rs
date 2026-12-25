@@ -2,7 +2,7 @@
 //! files (#1062). Files are left out, and a password that could be wrong
 //! stops the extraction.
 
-use super::super::members::test_support::leaves_out;
+use super::super::members::test_support::{leaves_out, leaves_out_what_a_test_finds};
 use super::methods::{PASSWORD, corpus, data_range, id, open_with, read};
 use super::*;
 
@@ -169,4 +169,16 @@ fn a_damaged_stream_leaves_no_file() {
     let snapshot = file.open();
     let report = leaves_out(&snapshot, &[0]);
     assert_eq!((report.files_written, report.bytes_written), (0, 0));
+}
+
+/// The files of a solid setup program are read through one stream, which says
+/// at its end again that it is damaged. A test names the files all the same.
+#[test]
+fn the_files_of_a_damaged_setup_program_are_left_out() {
+    let mut bytes = include_bytes!("../../../../../tests/fixtures/inno/solid-zip.bin").to_vec();
+    // In the packed data of the first of its three files.
+    bytes[1_043] ^= 1;
+    let file = TempArchive::new(&bytes);
+    let report = leaves_out_what_a_test_finds(&file.open());
+    assert_eq!((report.unread(), report.files_written), (3, 0));
 }
