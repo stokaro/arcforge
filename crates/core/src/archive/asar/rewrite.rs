@@ -20,9 +20,8 @@ use crate::archive::destination::DestinationParent;
 use crate::archive::free_space::{SpaceChecked, check_needed, volume_space};
 use crate::archive::members::{MemberEdits, MemberSession};
 use crate::archive::provider::{
-    BudgetReader, ExistingTarget, FileReview, ReviewBinding, RewriteFileStamp, SourceStamp,
-    StagingZip, carry_file_metadata, copy_verified, review_id, verify_directory,
-    verify_reviewed_stage,
+    BudgetReader, ExistingTarget, FileReview, ReviewBinding, SourceStamp, StagingZip,
+    carry_file_metadata, copy_verified, review_id, verify_directory, verify_reviewed_stage,
 };
 use crate::archive::registry::{ArchiveContents, ArchiveProvider, WrittenArchive};
 use crate::archive::source::{Beside, HostFile, ReadSource, SidecarAccess, open_for_reading};
@@ -539,21 +538,8 @@ fn save_planned(
     )?;
     crate::durable::sync_all(&file)?;
     let written_identity = Handle::from_file(file.try_clone()?.into_std())?;
-    let reviewed_stage = reviewed
-        .as_ref()
-        .map(|_| RewriteFileStamp::read(written_identity.as_file(), &staged_path))
-        .transpose()?;
     drop(file);
-    // No handle that wrote the stage stays open once the session below is
-    // opened and stamped: see reopen_written.
-    #[cfg(windows)]
-    let identity = if reviewed_stage.is_some() {
-        staging.seal_for_review(written_identity)?
-    } else {
-        staging.reopen_written(written_identity)?
-    };
-    #[cfg(not(windows))]
-    let identity = staging.reopen_written(written_identity)?;
+    let (identity, reviewed_stage) = staging.close_written(written_identity, reviewed.is_some())?;
 
     staging.verify()?;
     let staged = staging.open_file()?;

@@ -62,8 +62,8 @@ use super::super::metadata_policy::{
     MetadataRuleGroup, MetadataScope,
 };
 use super::super::provider::{
-    ExistingTarget, FileReview, ReviewBinding, RewriteFileStamp, SourceStamp, StagingZip,
-    carry_file_metadata, review_id, verify_reviewed_stage,
+    ExistingTarget, FileReview, ReviewBinding, SourceStamp, StagingZip, carry_file_metadata,
+    review_id, verify_reviewed_stage,
 };
 use super::super::registry::{ArchiveProvider, ProviderSource, WrittenArchive, hold_published};
 use super::super::source::ReadMeter;
@@ -1241,23 +1241,8 @@ fn save_planned(
     let bytes_written = file.metadata()?.len();
     // Taken after writing, through the handle written: see create_file.
     let written_identity = Handle::from_file(file.try_clone()?.into_std())?;
-    // Bind approval to the stage that is verified, including metadata
-    // changes that do not advance its modification time.
-    let reviewed_stage = reviewed
-        .as_ref()
-        .map(|_| RewriteFileStamp::read(written_identity.as_file(), &staged_path))
-        .transpose()?;
     drop(file);
-    // No handle that wrote the stage stays open once the session below is
-    // opened and stamped: see reopen_written.
-    #[cfg(windows)]
-    let identity = if reviewed_stage.is_some() {
-        staging.seal_for_review(written_identity)?
-    } else {
-        staging.reopen_written(written_identity)?
-    };
-    #[cfg(not(windows))]
-    let identity = staging.reopen_written(written_identity)?;
+    let (identity, reviewed_stage) = staging.close_written(written_identity, reviewed.is_some())?;
 
     staging.verify()?;
     let mut staged = staging.open_file()?;

@@ -26,8 +26,8 @@ use sha2::{Digest, Sha256};
 
 use super::super::destination::DestinationParent;
 use super::super::provider::{
-    ExistingTarget, FileReview, ReviewBinding, RewriteFileStamp, SourceStamp, StagingZip,
-    carry_file_metadata, copy_verified, review_id, verify_directory, verify_reviewed_stage,
+    ExistingTarget, FileReview, ReviewBinding, SourceStamp, StagingZip, carry_file_metadata,
+    copy_verified, review_id, verify_directory, verify_reviewed_stage,
 };
 use super::super::registry::{ArchiveProvider, WrittenArchive};
 use super::super::source::{FileKey, open_for_reading};
@@ -794,21 +794,8 @@ fn save_planned(
     crate::durable::sync_all(&file)?;
     let bytes_written = file.metadata()?.len();
     let written_identity = Handle::from_file(file.try_clone()?.into_std())?;
-    let reviewed_stage = reviewed
-        .as_ref()
-        .map(|_| RewriteFileStamp::read(written_identity.as_file(), &staged_path))
-        .transpose()?;
     drop(file);
-    // No handle that wrote the stage stays open once the session below is
-    // opened and stamped: see reopen_written.
-    #[cfg(windows)]
-    let identity = if reviewed_stage.is_some() {
-        staging.seal_for_review(written_identity)?
-    } else {
-        staging.reopen_written(written_identity)?
-    };
-    #[cfg(not(windows))]
-    let identity = staging.reopen_written(written_identity)?;
+    let (identity, reviewed_stage) = staging.close_written(written_identity, reviewed.is_some())?;
 
     staging.verify()?;
     let staged = staging.open_file()?;

@@ -1117,21 +1117,8 @@ fn rewrite_from_reader(
     let bytes_written = writer.metadata()?.len();
     // Taken after writing, through the handle written: see create_file.
     let identity = Handle::from_file(writer.try_clone()?.into_std())?;
-    // Bind approval to the stage we will verify, including metadata changes
-    // that do not advance the ordinary last-write time.
-    let reviewed_stage = request
-        .review
-        .map(|_| file_metadata::RewriteFileStamp::read(identity.as_file(), &staged_path))
-        .transpose()?;
     drop(writer);
-    #[cfg(windows)]
-    let identity = if reviewed_stage.is_some() {
-        staging.seal_for_review(identity)?
-    } else {
-        identity
-    };
-    #[cfg(not(windows))]
-    let identity = staging.reopen_written(identity)?;
+    let (identity, reviewed_stage) = staging.close_written(identity, request.review.is_some())?;
 
     staging.verify()?;
     // From here on the reads are of the staged output, so a change detected
@@ -2641,6 +2628,39 @@ impl<'a> StagingZip<'a> {
         #[cfg(target_os = "linux")]
         super::super::network_times::refresh(identity.as_file());
         Ok(identity)
+    }
+
+    /// [`Self::reopen_written`] for a save that may be reviewed. Its second
+    /// value binds an approval to the stage that is verified next, including
+    /// metadata changes that do not advance the ordinary last-write time.
+    /// That is read from the handle that stays, because on SMB the time of
+    /// the file moves when the one that wrote it is closed.
+    pub(in crate::archive) fn close_written(
+        &self,
+        written: Handle,
+        reviewed: bool,
+    ) -> Result<(Handle, Option<file_metadata::RewriteFileStamp>), ArchiveError> {
+        let stamp = |identity: &Handle| {
+            reviewed
+                .then(|| file_metadata::RewriteFileStamp::read(identity.as_file(), &self.path()))
+                .transpose()
+        };
+        #[cfg(windows)]
+        {
+            let stamp = stamp(&written)?;
+            let identity = if reviewed {
+                self.seal_for_review(written)?
+            } else {
+                self.reopen_written(written)?
+            };
+            Ok((identity, stamp))
+        }
+        #[cfg(not(windows))]
+        {
+            let identity = self.reopen_written(written)?;
+            let stamp = stamp(&identity)?;
+            Ok((identity, stamp))
+        }
     }
 
     #[cfg(windows)]

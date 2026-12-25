@@ -245,15 +245,47 @@ fn saved(snapshot: &ArchiveSnapshot, copy: &Path, case: &str) {
     expected.push(copy.file_name().unwrap().to_string_lossy().into_owned());
     unchanged(folder, &expected, case);
 
-    // Save the document that the save returned over itself.
+    // Save another one over itself, as the desktop does: with a review of
+    // the finished file, first declined and then approved.
     fs::copy(snapshot.path(), copy.with_extension("again")).unwrap();
+    expected.push(
+        copy.with_extension("again")
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned(),
+    );
     let again = opened(&copy.with_extension("again"));
-    let second = save(&again, SaveTarget::ReplaceSource, &running, &silent)
+    let reviewed = |review: &ReviewRewrite<'_>| {
+        save_archive_reviewed(
+            &again,
+            ArchiveEdits {
+                removed: &removed(&again),
+                renamed: &Renames::new(),
+                utf8: &Utf8Conversions::new(),
+                archive_comment: None,
+                new_folders: &NewFolders::new(),
+                files: &StagedFiles::default(),
+            },
+            SaveTarget::ReplaceSource,
+            &StreamLimits::default(),
+            &running,
+            review,
+        )
+    };
+    let declined = reviewed(&|_| Err(ArchiveError::Cancelled));
+    assert!(
+        matches!(declined, Err(ArchiveError::Cancelled)),
+        "{case}: {declined:?}"
+    );
+    unchanged(folder, &expected, &format!("{case}, declined"));
+    let second = reviewed(&|preview| preview.approve(preview.review_id.as_deref().unwrap()))
         .unwrap_or_else(|error| panic!("{case}, over the file: {error}"));
     assert_eq!(second.report.post_commit_warnings, [""; 0], "{case}");
     tests_clean(&second.snapshot, case);
     drop((again, second));
     fs::remove_file(copy.with_extension("again")).unwrap();
+    expected.pop();
     unchanged(folder, &expected, &format!("{case}, over the file"));
 }
 

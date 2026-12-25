@@ -29,7 +29,7 @@ mod preview_range;
 mod preview_range_research;
 mod representation;
 mod rewrite;
-pub(in crate::archive) use file_metadata::{CarriedMark, RewriteFileStamp, copy_download_mark};
+pub(in crate::archive) use file_metadata::{CarriedMark, copy_download_mark};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(in crate::archive) use file_metadata::{list_attributes, read_attribute};
 #[cfg(not(windows))]
