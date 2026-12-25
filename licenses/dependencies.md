@@ -2501,7 +2501,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 26. MIT License (MIT)
 
-Applies to: `arcforge-core@0.2.0`.
+Applies to: `arcforge-core@0.3.0-dev`.
 
 ````text
 Copyright (c) 2003 David Eriksson <twogood@users.sourceforge.net>
@@ -6439,7 +6439,7 @@ SOFTWARE.
 
 ## 159. MIT License (MIT)
 
-Applies to: `arcforge-core@0.2.0`.
+Applies to: `arcforge-core@0.3.0-dev`.
 
 ````text
 MIT License
@@ -6919,7 +6919,7 @@ SOFTWARE.
 
 ## 177. MIT License (MIT)
 
-Applies to: `arcforge-core@0.2.0`.
+Applies to: `arcforge-core@0.3.0-dev`.
 
 ````text
 MIT License
@@ -6975,7 +6975,7 @@ SOFTWARE.
 
 ## 179. MIT License (MIT)
 
-Applies to: `arcforge-asar@0.1.0`, `arcforge-cli@0.2.0`, `arcforge-core@0.2.0`, `arcforge-platform-fs@0.2.0`, `arcforge-quantum@0.2.0`, `arcforge-sfx@0.2.0`.
+Applies to: `arcforge-asar@0.1.0`, `arcforge-cli@0.3.0-dev`, `arcforge-core@0.3.0-dev`, `arcforge-platform-fs@0.3.0-dev`, `arcforge-quantum@0.3.0-dev`, `arcforge-sfx@0.3.0-dev`.
 
 ````text
 MIT License
@@ -7497,7 +7497,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ## 198. MIT License (MIT)
 
-Applies to: `arcforge-core@0.2.0`.
+Applies to: `arcforge-core@0.3.0-dev`.
 
 ````text
 The Gentee Open Source License (MIT License)
@@ -7638,7 +7638,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ## 203. MIT License (MIT)
 
-Applies to: `arcforge-core@0.2.0`, `arcforge-zip@9.10.1+arcforge`, `tracing-core@0.1.36`.
+Applies to: `arcforge-core@0.3.0-dev`, `arcforge-zip@9.10.1+arcforge`, `tracing-core@0.1.36`.
 
 ````text
 The MIT License (MIT)
@@ -8178,7 +8178,7 @@ DEALINGS IN THE SOFTWARE.
 
 ## 222. MIT License (MIT)
 
-Applies to: `arcforge-core@0.2.0`.
+Applies to: `arcforge-core@0.3.0-dev`.
 
 ````text
 The MIT License (MIT)
@@ -8607,7 +8607,7 @@ THE SOFTWARE.
 
 ## 237. MIT License (MIT)
 
-Applies to: `arcforge-core@0.2.0`.
+Applies to: `arcforge-core@0.3.0-dev`.
 
 ````text
 burnout-wim 3.4.1
