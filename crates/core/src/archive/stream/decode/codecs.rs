@@ -29,7 +29,7 @@ pub(super) fn decode(
         StreamFormat::Bzip2 => bzip2(input, output, from),
         StreamFormat::Xz => xz(input, output, dictionary_window, from),
         StreamFormat::LzmaAlone => lzma_alone(input, output),
-        StreamFormat::Zstd => zstd(input, output, zstd_dictionary),
+        StreamFormat::Zstd => zstd(input, output, zstd_dictionary, from),
         StreamFormat::Brotli => brotli(input, output),
         StreamFormat::Lzip => lzip(input, output, dictionary_window),
         StreamFormat::Lz4 => lz4::decode(input, output, from),
@@ -589,7 +589,12 @@ fn zstd(
     input: &mut Input<'_>,
     output: &mut Output<'_>,
     dictionary: Option<&ZstdDictionary>,
+    from: Option<&Place>,
 ) -> Result<(u64, bool), StreamFailure> {
+    // Behind a skippable frame there can be LZ4, see below.
+    if let Some(Place::Lz4(_)) = from {
+        return lz4::decode(input, output, from);
+    }
     let mut frames = 0;
     let mut checked = true;
     let mut first = true;
@@ -610,7 +615,7 @@ fn zstd(
                 continue;
             }
             // A large skippable frame hides from the detection what follows it.
-            Some(LZ4_MAGIC | LZ4_LEGACY_MAGIC) if !first && frames == 0 => {
+            Some(LZ4_MAGIC | LZ4_LEGACY_MAGIC) if (!first || from.is_some()) && frames == 0 => {
                 return lz4::decode(input, output, None);
             }
             _ if first => {

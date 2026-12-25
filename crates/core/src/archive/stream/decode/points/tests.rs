@@ -153,6 +153,8 @@ fn streams(data: &[u8]) -> Vec<(StreamFormat, Vec<u8>, &'static str)> {
     let kb = 1 << 10;
     let (gz, xz_format) = (StreamFormat::Gzip, StreamFormat::Xz);
     let check = lzma_rust2::CheckType::Crc64;
+    // What opens as Zstandard can turn out to be LZ4.
+    let skippable = [&[0x50, 0x2a, 0x4d, 0x18, 100, 0, 0, 0][..], &[7; 100]].concat();
     vec![
         (gz, gzip(data, 0), "stored"),
         (gz, gzip(data, 3), "fast"),
@@ -181,6 +183,16 @@ fn streams(data: &[u8]) -> Vec<(StreamFormat, Vec<u8>, &'static str)> {
             StreamFormat::Lz4,
             parts(&|part| lz4(part, true), 500 * kb),
             "many frames",
+        ),
+        (
+            StreamFormat::Zstd,
+            [&skippable[..], &lz4(data, true)].concat(),
+            "LZ4 blocks behind a skippable frame",
+        ),
+        (
+            StreamFormat::Zstd,
+            [&skippable[..], &parts(&|part| lz4(part, false), 500 * kb)].concat(),
+            "LZ4 frames behind a skippable frame",
         ),
     ]
 }
