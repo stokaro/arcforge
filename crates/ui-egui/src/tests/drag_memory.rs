@@ -283,3 +283,63 @@ fn files_that_finder_takes_share_one_question_about_memory() {
     assert!(error.contains("“b.txt” was not copied"), "{error}");
     assert!(!target("a.txt").exists() && !target("b.txt").exists());
 }
+
+/// File Explorer reads a stream, private copies or staged files. Each of
+/// them takes the agreed memory, and without it says the same as an app's
+/// copy.
+#[cfg(windows)]
+#[test]
+fn file_explorer_gets_the_files_under_the_same_rule() {
+    use std::io::{Read, Seek};
+
+    type Way = fn(crate::WindowsArchiveDragRequest) -> Dropped;
+    let ways: [(&str, Way); 3] = [
+        ("stream", |request| {
+            let files = (request.describe)()?;
+            let load = files[0].contents.as_ref().expect("the file has contents");
+            let (mut file, _) = load()?;
+            // The host seeks before each read.
+            file.rewind().unwrap();
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes).unwrap();
+            Ok(bytes)
+        }),
+        ("copies", |request| {
+            (request.open)(true).map(|copies| fs::read(&copies.paths()[0]).unwrap())
+        }),
+        ("staged", |request| {
+            (request.stage)().map(|drop| fs::read(&drop.paths[0]).unwrap())
+        }),
+    ];
+    let _memory = hold_capture_memory();
+    let fixture = wide_tar(&["notes.txt"]);
+    let context = egui::Context::default();
+    for (name, way) in ways {
+        for agreed in [true, false] {
+            let mut workspace = opened(&fixture, &context);
+            if agreed {
+                let document = workspace.document.clone().unwrap();
+                document.agree_memory(Some(600 << 20));
+            }
+            drag_first_row(&mut workspace, &context);
+            let (mut request, work) = workspace.prepare_windows_archive_drag(&context).unwrap();
+            workspace.native_archive_drag_started(work, &context);
+            assert!(request.explorer_copies, "{name}");
+            let complete = std::mem::replace(&mut request.complete, Box::new(|_| {}));
+            let dropped = way(request);
+            if agreed {
+                assert_eq!(dropped, Ok(b"notes.txt".to_vec()), "{name}");
+                continue;
+            }
+            let error = dropped.unwrap_err();
+            assert!(
+                error.contains("“notes.txt” was not copied"),
+                "{name}: {error}"
+            );
+            complete(Err(error));
+            workspace.update_archive_drag();
+            assert!(workspace.memory_prompt_on_screen(), "{name}");
+            assert!(workspace.error.is_none(), "{name}: {:?}", workspace.error);
+        }
+    }
+}
