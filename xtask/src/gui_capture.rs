@@ -374,6 +374,10 @@ pub(super) fn expected_theme(scene: &str) -> &'static str {
     }
 }
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
+/// The largest program that is captured. A debug build has its debug
+/// information in the file, and the one for x86-64 Linux passed 1 GiB in
+/// December 2026. It is hashed in pieces, so its size takes no memory.
+const MAX_PROGRAM_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 const EDITOR_INPUTS: &str = "Editor acceptance inputs";
 const EDITOR_SOURCE: &str = "workspace-editor-source.zip";
 const EDITOR_GUIDE: &str = "ZIP acceptance guide.\n";
@@ -787,7 +791,7 @@ fn capture(
     evidence: &mut Value,
 ) -> Result<()> {
     let binary = build_capture_binary(root, target, target_directory)?;
-    evidence["binary_sha256"] = json!(bounded_sha256(&binary, 1024 * 1024 * 1024)?);
+    evidence["binary_sha256"] = json!(bounded_sha256(&binary, MAX_PROGRAM_BYTES)?);
     if cfg!(target_os = "linux")
         && std::env::var("ARCFORGE_CAPTURE_ISOLATED_X11").as_deref() == Ok("1")
     {
@@ -2281,7 +2285,7 @@ fn capture(
     if std::env::var("ARCFORGE_VERIFY_OUTLINE_SCROLL").as_deref() == Ok("1") {
         outline_scroll::capture(root, &binary, directory, &mac_helper, evidence)?;
     }
-    evidence["binary_sha256_after_capture"] = json!(bounded_sha256(&binary, 1024 * 1024 * 1024)?);
+    evidence["binary_sha256_after_capture"] = json!(bounded_sha256(&binary, MAX_PROGRAM_BYTES)?);
     if evidence["binary_sha256"] != evidence["binary_sha256_after_capture"] {
         return Err("native executable changed during capture".into());
     }

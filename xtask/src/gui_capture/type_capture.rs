@@ -18,8 +18,8 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::{
-    Output, Raster, bounded_sha256, build_capture_binary, decode_png, file_sha256, logged_command,
-    prepare_mac_helper, read_json, runtime_provenance, write_json,
+    MAX_PROGRAM_BYTES, Output, Raster, bounded_sha256, build_capture_binary, decode_png,
+    file_sha256, logged_command, prepare_mac_helper, read_json, runtime_provenance, write_json,
 };
 use crate::{Options, Result};
 
@@ -88,7 +88,7 @@ pub(crate) fn run(root: &Path, options: &Options) -> Result<()> {
 fn capture(root: &Path, output: &Output, evidence: &mut Value) -> Result<()> {
     let directory = &output.directory;
     let binary = build_capture_binary(root, &output.target, &output.target_directory)?;
-    evidence["binary_sha256"] = json!(bounded_sha256(&binary, 1024 * 1024 * 1024)?);
+    evidence["binary_sha256"] = json!(bounded_sha256(&binary, MAX_PROGRAM_BYTES)?);
     let fixture = directory.join("type-demo.zip");
     let mut generate = Command::new(if cfg!(windows) { "python" } else { "python3" });
     generate
