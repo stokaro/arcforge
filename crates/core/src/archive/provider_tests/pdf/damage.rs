@@ -60,17 +60,20 @@ fn rows(pdf: &Pdf) -> Vec<(u32, usize, u16, char)> {
 }
 
 fn object_stream(objects: &[(u32, &str)]) -> Vec<u8> {
+    let (entries, data) = stored_objects(objects);
+    let entries = format!("{entries} /Filter /FlateDecode");
+    stream(&entries, &deflate(data.as_bytes()))
+}
+
+/// The entries and the data of an object stream.
+fn stored_objects(objects: &[(u32, &str)]) -> (String, String) {
     let (mut head, mut body) = (String::new(), String::new());
     for (number, text) in objects {
         head += &format!("{number} {} ", body.len());
         body += &format!("{text} ");
     }
-    let entries = format!(
-        "/Type /ObjStm /N {} /First {} /Filter /FlateDecode",
-        objects.len(),
-        head.len()
-    );
-    stream(&entries, &deflate((head + &body).as_bytes()))
+    let entries = format!("/Type /ObjStm /N {} /First {}", objects.len(), head.len());
+    (entries, head + &body)
 }
 
 /// Add a cross-reference stream. A row is the number, and the kind and the
@@ -319,6 +322,69 @@ fn an_object_stream_that_needs_itself_ends() {
         }
     };
     with_small_stack(check);
+}
+
+/// A reader that takes them one after the other would read the file many
+/// times, and pass the limit of what it reads.
+#[test]
+fn trailers_without_an_end_are_read_once() {
+    let objects = one("", b"hello").out;
+    for trailer in ["trailer(", "trailer<<(", "trailer<</A("] {
+        let data = [&objects[..], trailer.repeat(10_000).as_bytes()].concat();
+        let (_file, doc) = open(&data);
+        assert_eq!(bytes(&doc, "a.bin"), b"hello");
+        is_damaged(&doc, "the end of the document is missing");
+    }
+}
+
+/// Three object streams of 17 MiB, whose objects are needed in turn. They
+/// are not read again for each of them.
+#[test]
+fn large_object_streams_stay_in_memory() {
+    const SIZE: usize = 17 * 1024 * 1024;
+    let count = 24;
+    for is_one_list in [true, false] {
+        let mut pdf = Pdf::new();
+        let pair = |i: u32| format!("(k{i:02}) {} 0 R", 100 + i);
+        if is_one_list {
+            let list: String = (0..count).map(pair).collect();
+            pdf.object(3, format!("<< /Names [{list}] >>"));
+        } else {
+            let kids: String = (0..count).map(|i| format!("{} 0 R ", 200 + i)).collect();
+            pdf.object(3, format!("<< /Kids [{kids}] >>"));
+            for i in 0..count {
+                pdf.object(200 + i, format!("<< /Names [{}] >>", pair(i)));
+            }
+        }
+        pdf.object(1, "<< /Type /Catalog /Names << /EmbeddedFiles 3 0 R >> >>")
+            .stream(4, "/Type /EmbeddedFile", b"hello");
+        let mut inside = Vec::new();
+        for container in 0..3 {
+            let numbers: Vec<u32> = (0..count).filter(|i| i % 3 == container).collect();
+            let texts: Vec<String> = numbers
+                .iter()
+                .map(|i| format!("<< /F (f{i}) /EF << /F 4 0 R >> >>"))
+                .collect();
+            let objects: Vec<(u32, &str)> = numbers
+                .iter()
+                .zip(&texts)
+                .map(|(i, text)| (100 + i, text.as_str()))
+                .collect();
+            let (entries, mut data) = stored_objects(&objects);
+            data.extend(std::iter::repeat_n(' ', SIZE - data.len()));
+            pdf.stream(50 + container, &entries, data.as_bytes());
+            let at = (0_u16..).zip(&numbers);
+            inside.extend(at.map(|(index, i)| (100 + i, 50 + container, index)));
+        }
+        let file = TempArchive::new(&with_packed_table(&mut pdf, &inside));
+        let limits = ArchiveLimits {
+            max_metadata_bytes: 128 * 1024 * 1024,
+            ..Default::default()
+        };
+        let doc = open_with(&file, &limits, None).unwrap();
+        assert!(doc.warnings.is_empty(), "{:?}", doc.warnings);
+        assert_eq!(names(&doc), ["f0"]);
+    }
 }
 
 /// The reader comes back to itself for the values in a value, and for the

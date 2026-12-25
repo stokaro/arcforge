@@ -29,6 +29,10 @@ const MOST_TEXT: usize = 2048;
 const MOST_NAME: usize = 4096;
 /// What a thing that was found takes in memory besides its texts.
 const FOUND: u64 = 512;
+/// What one of its names takes besides its bytes.
+const NAME: u64 = 24;
+/// The names of a list for which the objects are read ahead.
+const AHEAD: usize = 1024;
 /// What an entry takes besides its texts, and what one line of Info takes.
 const ENTRY: u64 = 512;
 const DETAIL: u64 = 96;
@@ -99,6 +103,8 @@ struct Attachment {
     places: BTreeSet<&'static str>,
     description: Option<String>,
     relationship: Option<String>,
+    /// What it takes in memory.
+    cost: u64,
 }
 
 enum Code {
@@ -412,10 +418,14 @@ impl Finder {
                     continue;
                 }
                 let pairs = document.resolve(pairs)?;
-                for [label, value] in pairs.array().unwrap_or_default().as_chunks::<2>().0 {
+                let pairs = pairs.array().unwrap_or_default().as_chunks::<2>().0;
+                for pairs in pairs.chunks(AHEAD) {
                     document.budget.cancel.check()?;
-                    let label = document.resolve(label)?;
-                    self.named(document, key, label.string(), value)?;
+                    let _kept = document.load_ahead(pairs.iter().flatten())?;
+                    for [label, value] in pairs {
+                        let label = document.resolve(label)?;
+                        self.named(document, key, label.string(), value)?;
+                    }
                 }
             }
         }
@@ -682,7 +692,8 @@ impl Finder {
                 Some(_) => {}
                 None if place.is_some() => {
                     if dict.has("EF") {
-                        document.budget.take(FOUND)?;
+                        let texts: usize = names.iter().map(Vec::len).sum();
+                        document.budget.take(FOUND + texts as u64)?;
                         *self.direct.entry(names.clone()).or_default() += 1;
                     }
                 }
@@ -719,6 +730,7 @@ impl Finder {
                     self.attachments.push(Attachment {
                         stream,
                         removed: removed && object.is_some(),
+                        cost: FOUND,
                         ..Attachment::default()
                     });
                     let index = self.attachments.len() - 1;
@@ -736,24 +748,30 @@ impl Finder {
                 }
             }
             let attachment = &mut self.attachments[index];
+            let mut texts = 0;
             for name in &names {
                 if attachment.names.contains(name) {
                     continue;
                 }
                 if attachment.names.len() < MOST_NAMES {
-                    document.budget.take(name.len() as u64)?;
+                    texts += NAME + name.len() as u64;
                     attachment.names.push(name.clone());
                 } else {
                     attachment.more_names += 1;
                 }
             }
             attachment.places.extend(place);
-            if attachment.description.is_none() {
-                attachment.description.clone_from(&description);
+            for (kept, found) in [
+                (&mut attachment.description, &description),
+                (&mut attachment.relationship, &relationship),
+            ] {
+                if let (None, Some(found)) = (&kept, found) {
+                    texts += found.len() as u64;
+                    *kept = Some(found.clone());
+                }
             }
-            if attachment.relationship.is_none() {
-                attachment.relationship.clone_from(&relationship);
-            }
+            attachment.cost += texts;
+            document.budget.take(texts)?;
         }
         Ok(())
     }
@@ -868,9 +886,11 @@ impl Finder {
             // The record of a file that an update removed can stay in the
             // document. Nothing names it, and its data is gone.
             let is_gone = attachment.stream.is_none() && attachment.removed;
+            let cost = attachment.cost;
             if !(is_gone && attachment.places.is_empty()) {
                 list.attachment(document, attachment)?;
             }
+            document.budget.give_back(cost);
         }
         for script in std::mem::take(&mut self.scripts) {
             list.script(document, script)?;
@@ -1710,7 +1730,41 @@ impl Item {
 
 #[cfg(test)]
 mod tests {
+    use super::super::memory::Memory;
+    use super::super::syntax::Budget;
     use super::*;
+    use crate::archive::CancellationToken;
+    use crate::archive::provider::BudgetReader;
+
+    /// Many records can name one long text, and each of them has a copy.
+    #[test]
+    fn texts_of_records_count_as_memory() {
+        let (records, length) = (50_u64, 2000);
+        let mut pdf = format!(
+            "%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n2 0 obj\n({})\nendobj\n",
+            "d".repeat(length)
+        );
+        for number in 0..records {
+            pdf += &format!(
+                "{} 0 obj\n<< /F (a) /EF << /F {} 0 R >> /Desc 2 0 R >>\nendobj\n",
+                number + 3,
+                number + 1000
+            );
+        }
+        let limits = ArchiveLimits::default();
+        let cancel = CancellationToken::new();
+        let source = Memory::of(pdf.into_bytes());
+        let reader = BudgetReader::over_source(source, None, &limits, &cancel);
+        let mut document = Document::open(reader, Budget::new(&limits, &cancel), None).unwrap();
+        let held = document.budget.held();
+        let finder = Finder::look(&mut document, &limits, &OpenProgressSink::default()).unwrap();
+        assert_eq!(finder.attachments.len() as u64, records);
+        let texts = records * length as u64;
+        assert!(document.budget.held() - held >= texts);
+        // What they become is counted once.
+        finder.finish(&mut document).unwrap();
+        assert!(document.budget.held() - held < 2 * texts);
+    }
 
     #[test]
     fn dates_have_the_zone_that_the_document_gives() {

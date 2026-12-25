@@ -12,7 +12,9 @@ use std::rc::Rc;
 
 use super::crypt::{Cipher, Crypt, FileKey, Method};
 use super::filters::{self, MOST_FILTERS, Packed};
-use super::syntax::{Budget, Cursor, Dict, NULL, Problem, Reference, Value, is_space, quoted};
+use super::syntax::{
+    Budget, Cursor, Dict, NULL, NUMBER, Problem, Reference, Value, is_space, quoted,
+};
 use crate::archive::provider::BudgetReader;
 use crate::archive::{ArchiveError, ArchivePassword, PasswordEvidence};
 
@@ -29,15 +31,13 @@ const SCANNED_START: u64 = 1024;
 const SCAN_CREDIT: u64 = 16;
 /// The start of an object is found when at least this much is together.
 const OVERLAP: usize = 40;
-/// Unpacked object streams, and objects, that are kept for the next use.
-const KEPT_STREAMS: u64 = 32 * 1024 * 1024;
+/// Objects that are kept for the next use, and that are read ahead.
 const KEPT_OBJECTS: u64 = 8 * 1024 * 1024;
 /// References to references.
 const MOST_STEPS: usize = 16;
 const TABLE_ROW: u64 = 56;
-/// What the place where an object starts takes, and the number of one.
+/// What the place where an object starts takes.
 const START: u64 = 16;
-const NUMBER: u64 = 16;
 /// Where the header of an object is found, with room before it.
 const HEADER: usize = 40;
 /// Keys of a trailer that this reader does not know and that name an object.
@@ -243,7 +243,7 @@ impl Content {
 }
 
 #[derive(Debug)]
-struct ObjectStream {
+pub(super) struct ObjectStream {
     data: Vec<u8>,
     /// The number of each object and where it is in `data`.
     objects: Vec<(u32, usize)>,
@@ -387,9 +387,6 @@ pub(super) struct Document {
     objects: HashMap<u32, (Rc<Object>, u64)>,
     object_order: VecDeque<u32>,
     objects_held: u64,
-    streams: HashMap<u32, Rc<ObjectStream>>,
-    stream_order: VecDeque<u32>,
-    streams_held: u64,
     /// Object streams that could not be read, so that nobody tries again
     /// for each object of them.
     broken: HashMap<u32, String>,
@@ -449,9 +446,6 @@ impl Document {
             objects: HashMap::new(),
             object_order: VecDeque::new(),
             objects_held: 0,
-            streams: HashMap::new(),
-            stream_order: VecDeque::new(),
-            streams_held: 0,
             broken: HashMap::new(),
             partial: BTreeMap::new(),
             unpacking: false,
@@ -557,7 +551,7 @@ impl Document {
         self.objects_held = 0;
         self.objects.clear();
         self.object_order.clear();
-        self.drop_streams(0);
+        self.budget.forget_streams();
         self.broken.clear();
         self.partial.clear();
         self.lost.clear();
@@ -1341,41 +1335,51 @@ impl Document {
         Ok(object)
     }
 
-    /// What is in memory besides the objects and object streams that are
-    /// kept for the next use.
+    /// What is in memory besides the objects that are kept for the next use.
     fn others(&self) -> u64 {
-        self.budget
-            .held()
-            .saturating_sub(self.objects_held + self.streams_held)
+        self.budget.held().saturating_sub(self.objects_held)
     }
 
     /// Give back what was taken since `others` was what it says.
     fn settle(&mut self, others: u64) {
-        self.budget
-            .back_to(others + self.objects_held + self.streams_held);
+        self.budget.back_to(others + self.objects_held);
     }
 
-    /// Drop the oldest object streams until at most `most` bytes are kept.
-    fn drop_streams(&mut self, most: u64) {
-        while self.streams_held > most || (most == 0 && !self.streams.is_empty()) {
-            let Some(oldest) = self.stream_order.pop_front() else {
-                return;
-            };
-            if let Some(stream) = self.streams.remove(&oldest) {
-                self.streams_held -= stream.cost();
-                self.budget.give_back(stream.cost());
+    /// Load the objects that these references name, in the order in which
+    /// they are quick to read. They stay in memory as long as the result.
+    /// Objects of large object streams that take turns would be slow to read
+    /// one by one.
+    pub fn load_ahead<'a>(
+        &mut self,
+        values: impl Iterator<Item = &'a Value>,
+    ) -> Result<Vec<Rc<Object>>, ArchiveError> {
+        let mut numbers: Vec<u32> = values
+            .filter_map(Value::reference)
+            .map(|(number, _)| number)
+            .filter(|number| matches!(self.table.get(number), Some(Place::In(..))))
+            .collect();
+        numbers.sort_unstable_by_key(|number| match self.table[number] {
+            Place::In(stream, index) => (stream, index),
+            _ => (u32::MAX, *number),
+        });
+        let mut loaded = Vec::new();
+        for number in numbers {
+            if self.objects_held > KEPT_OBJECTS {
+                break;
             }
+            loaded.extend(tolerate(self.load(number))?);
         }
+        Ok(loaded)
     }
 
     fn object_stream(&mut self, number: u32) -> Result<Rc<ObjectStream>, ArchiveError> {
-        if let Some(stream) = self.streams.get(&number) {
-            return Ok(Rc::clone(stream));
+        if let Some(stream) = self.budget.stream(number) {
+            return Ok(stream);
         }
         if let Some(reason) = self.broken.get(&number) {
             return Err(damaged(reason.clone()));
         }
-        self.drop_streams(KEPT_STREAMS);
+        self.budget.before_stream(number)?;
         let others = self.others();
         self.unpacking = true;
         let result = self.read_object_stream(number);
@@ -1383,10 +1387,8 @@ impl Document {
         match result {
             Ok(stream) => {
                 let stream = Rc::new(stream);
-                self.streams_held += stream.cost();
-                self.stream_order.push_back(number);
-                self.streams.insert(number, Rc::clone(&stream));
                 self.settle(others);
+                self.budget.keep_stream(number, &stream);
                 Ok(stream)
             }
             Err(error) => {
@@ -1425,6 +1427,7 @@ impl Document {
             }
             Err(error) => return Err(error),
         }
+        data.shrink_to_fit();
         let whole = damage.is_none();
         if damage.is_none() {
             damage = content.doubt();
@@ -2048,11 +2051,7 @@ impl Document {
                     let start = at + start as u64;
                     at += after as u64;
                     self.budget.take(TABLE_ROW)?;
-                    let room = if spent > SCANNED_VALUE + start * SCAN_CREDIT {
-                        SCANNED_START
-                    } else {
-                        SCANNED_VALUE
-                    };
+                    let room = room(spent, start);
                     let end = start.saturating_add(room);
                     let held = self.budget.held();
                     let object = self.parse(start, end, None);
@@ -2084,13 +2083,27 @@ impl Document {
                 }
                 Some(Mark::Trailer { after }) => {
                     at += after as u64;
-                    let end = at.saturating_add(SCANNED_VALUE);
+                    let room = room(spent, at);
                     let held = self.budget.held();
-                    let trailer = self.read_value(at, end, |cursor, budget| cursor.value(budget));
+                    let trailer = self.read_value(at, at.saturating_add(room), |cursor, budget| {
+                        cursor.skip();
+                        if cursor.rest.len() < 2 && !cursor.last {
+                            return Err(Problem::Short);
+                        }
+                        if !cursor.rest.starts_with(b"<<") {
+                            return Ok(None);
+                        }
+                        cursor.value(budget).map(Some)
+                    });
                     let trailer = tolerate(trailer.map_err(ArchiveError::from))?;
                     self.budget.back_to(held);
-                    if let Some((Value::Dict(trailer), _)) = trailer {
-                        self.note_trailer(at, &trailer, &mut scan)?;
+                    match trailer {
+                        Some((Some(Value::Dict(trailer)), end)) => {
+                            self.note_trailer(at, &trailer, &mut scan)?;
+                            at = end;
+                        }
+                        Some(_) => {}
+                        None => spent += room,
                     }
                 }
                 None if at + size as u64 >= length => break,
@@ -2540,7 +2553,7 @@ impl ObjectStream {
             .filter(|start| *start != usize::MAX)
     }
 
-    fn cost(&self) -> u64 {
+    pub fn cost(&self) -> u64 {
         self.data.capacity() as u64 + self.objects.len() as u64 * Self::ROW
     }
 }
@@ -2654,6 +2667,16 @@ fn decrypt_strings(value: &mut Value, cipher: Cipher, key: &FileKey) {
             }
         }
         _ => {}
+    }
+}
+
+/// How much is read of an object in the pass over the file, when `spent`
+/// bytes were read for objects that have no end, up to `at`.
+fn room(spent: u64, at: u64) -> u64 {
+    if spent > SCANNED_VALUE + at * SCAN_CREDIT {
+        SCANNED_START
+    } else {
+        SCANNED_VALUE
     }
 }
 

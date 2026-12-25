@@ -8,6 +8,8 @@ mod contents;
 mod crypt;
 mod document;
 mod filters;
+#[cfg(test)]
+mod memory;
 mod syntax;
 
 use std::io::Read;
