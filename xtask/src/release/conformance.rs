@@ -87,6 +87,8 @@ pub(crate) struct Reference {
     sidecars: Vec<(String, Vec<u8>)>,
     /// What `test` and `extract` read from standard input.
     password: Option<String>,
+    /// The names are encrypted too, so `list` needs the password as well.
+    names_encrypted: bool,
     pub provider: &'static str,
     pub format: String,
     /// The program that wrote it, with its version.
@@ -96,8 +98,9 @@ pub(crate) struct Reference {
     unextracted: BTreeMap<String, &'static str>,
     pub check: Check,
     /// Whether the listing gives the size of every file. Streams do not record
-    /// it, and neither does an InstallShield program for its zlib streams. A
-    /// size that is listed has to be right in any case.
+    /// it, and neither does an InstallShield program for its zlib streams. In an
+    /// encrypted PDF, the padding hides it. A size that is listed has to be right
+    /// in any case.
     pub sizes_listed: bool,
     /// A format the reference data cannot identify on its own.
     explicit: bool,
@@ -382,6 +385,7 @@ fn tar_references() -> Result<Vec<Reference>> {
                 bytes: decode_hex(hex)?,
                 sidecars: Vec::new(),
                 password: None,
+                names_encrypted: false,
                 provider: "tar-rs",
                 format: (*format).to_owned(),
                 creator: String::new(),
@@ -454,6 +458,7 @@ fn stream_references() -> Result<Vec<Reference>> {
                 bytes: decode_hex(hex)?,
                 sidecars: Vec::new(),
                 password: None,
+                names_encrypted: false,
                 provider: "stream-rs",
                 format: format.to_owned(),
                 label: row.rsplit('/').next().unwrap_or(row).to_owned(),
@@ -530,6 +535,7 @@ fn rar_references() -> Result<Vec<Reference>> {
             bytes: decode_hex(RAR5_HEX)?,
             sidecars: Vec::new(),
             password: None,
+            names_encrypted: false,
             provider: "rars",
             format: "rar".into(),
             creator: String::new(),
@@ -546,6 +552,7 @@ fn rar_references() -> Result<Vec<Reference>> {
             bytes: decode_hex(RAR7_HEX)?,
             sidecars: Vec::new(),
             password: None,
+            names_encrypted: false,
             provider: "rars",
             format: "rar".into(),
             creator: String::new(),
@@ -1373,6 +1380,7 @@ fn manifest_reference(fixture: &Value, source: &str, bytes: Vec<u8>) -> Result<R
         bytes,
         sidecars: Vec::new(),
         password: None,
+        names_encrypted: false,
         provider,
         format: format.to_owned(),
         creator: String::new(),
@@ -1446,6 +1454,7 @@ fn cabinet_set_references() -> Result<Vec<Reference>> {
             bytes,
             sidecars: parts,
             password: None,
+            names_encrypted: false,
             provider: "cab-rs",
             format: "cab".to_owned(),
             creator: format!("Windows MakeCab {version}"),
@@ -1467,6 +1476,9 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
     let fixtures = manifest["fixtures"]
         .as_array()
         .ok_or_else(|| format!("{MANIFEST_PATH} has no fixtures"))?;
+    let negative = manifest["negative"]
+        .as_array()
+        .ok_or_else(|| format!("{MANIFEST_PATH} has no negative cases"))?;
     references.extend(corpus_references(
         fixtures,
         PACKAGE_CORPUS_PATH,
@@ -1504,6 +1516,15 @@ pub(crate) fn references() -> Result<Vec<Reference>> {
         let mut reference = manifest_reference(fixture, source, input)?;
         reference.sidecars = sidecars(fixture, source)?;
         reference.password = fixture["password"].as_str().map(Into::into);
+        reference.names_encrypted = reference.password.is_some()
+            && negative.iter().any(|case| {
+                case["from"] == fixture["id"]
+                    && case["category"] == "wrong_password"
+                    && case["expect"]["operation"] == "detect"
+            });
+        if reference.format == "pdf" && reference.password.is_some() {
+            reference.sizes_listed = false;
+        }
         references.push(reference);
     }
     // Each packaged read uses the same bytes and creator as the manifest.
@@ -1764,11 +1785,11 @@ pub(crate) fn run(bundle: &Path, cli: &str) -> Result<Run> {
                     arguments.extend(["--entry", id.as_str()]);
                 }
             }
-            // Every list of files is readable without the password.
+            // Without it, a list shows that the names are readable.
             let password = reference
                 .password
                 .as_deref()
-                .filter(|_| operation != "list");
+                .filter(|_| operation != "list" || reference.names_encrypted);
             if password.is_some() {
                 arguments.push("--password-stdin");
             }
