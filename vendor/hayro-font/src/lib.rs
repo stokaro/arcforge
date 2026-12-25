@@ -795,6 +795,16 @@ pub(crate) fn read_to_unicode(dict: &Dict<'_>, cmap_resolver: &CMapResolverFn) -
         })
 }
 
+/// The character to look for in a font instead of `c`. The two look the same, and many fonts have
+/// only one of them.
+pub(crate) fn common_character(c: char) -> char {
+    match c {
+        '\u{a0}' => ' ',
+        '\u{ad}' => '-',
+        c => c,
+    }
+}
+
 pub(crate) fn normalized_glyph_name(mut name: &str) -> &str {
     if name == "nbspace" {
         name = "space";

@@ -429,17 +429,19 @@ mod tests {
         );
     }
 
-    /// Draws the first page.
-    /// A computer without fonts, so that the tests do not depend on this one.
-    fn none() -> fonts::Installed {
-        Arc::new(Mutex::new(fontique::Collection::new(
-            fontique::CollectionOptions {
-                shared: false,
-                system_fonts: false,
-            },
-        )))
+    fn no_fonts() -> fontique::Collection {
+        fontique::Collection::new(fontique::CollectionOptions {
+            shared: false,
+            system_fonts: false,
+        })
     }
 
+    /// A computer without fonts, so that the tests do not depend on this one.
+    fn none() -> fonts::Installed {
+        Arc::new(Mutex::new(fonts::Fonts::new(no_fonts())))
+    }
+
+    /// Draws the first page.
     fn render(pdf: Arc<Vec<u8>>) -> Result<egui::ColorImage, String> {
         render_with(pdf, none)
     }
@@ -704,14 +706,41 @@ mod tests {
 
     const OPEN_SANS: &[u8] = include_bytes!("../assets/fonts/OpenSans-Regular.ttf");
 
+    /// A computer that has only one font, which can get another name for its family.
+    fn only(font: Vec<u8>, family_name: Option<&str>) -> fonts::Installed {
+        let mut installed = no_fonts();
+        let names = fontique::FontInfoOverride {
+            family_name,
+            ..Default::default()
+        };
+        installed.register_fonts(fontique::Blob::from(font), Some(names));
+        Arc::new(Mutex::new(fonts::Fonts::new(installed)))
+    }
+
     /// A computer that has only Open Sans.
     fn open_sans() -> fonts::Installed {
-        let installed = none();
-        installed
-            .lock()
-            .unwrap()
-            .register_fonts(fontique::Blob::from(OPEN_SANS.to_vec()), None);
-        installed
+        only(OPEN_SANS.to_vec(), None)
+    }
+
+    /// Open Sans with other bytes in place of `old`, which it has once.
+    fn changed_open_sans(old: &[u8], new: &[u8]) -> Vec<u8> {
+        let mut font = OPEN_SANS.to_vec();
+        let mut places = (0..font.len()).filter(|place| font[*place..].starts_with(old));
+        let (place, None) = (places.next().unwrap(), places.next()) else {
+            panic!("{old:?} is there more than once");
+        };
+        font[place..][..new.len()].copy_from_slice(new);
+        font
+    }
+
+    /// A simple font without widths that the PDF does not contain.
+    fn simple_font(name: &str, encoding: &str) -> String {
+        format!("<< /Type /Font /Subtype /TrueType /BaseFont /{name} {encoding} >>")
+    }
+
+    /// The same for a page of its own.
+    fn page_with_simple_font(text: &str, name: &str, encoding: &str) -> Arc<Vec<u8>> {
+        page_with_font(text, &simple_font(name, encoding), name, false, Vec::new())
     }
 
     /// The glyph numbers of `text` in Open Sans and their widths, as `/W` has them.
@@ -891,10 +920,163 @@ mod tests {
             assert!(look_alike(&shown, &expected), "{text}");
         }
 
-        // Open Sans has no Hebrew. Its glyph with this number is another one.
-        let (glyphs, widths) = numbers("A");
-        let page = page_with_numbers("OpenSans", &(glyphs, widths), false, Some("א"));
-        assert!(render_with(page, open_sans).unwrap() == blank);
+        // Open Sans has no Hebrew. No other glyph has the width of this one, so without the
+        // character it would be shown.
+        let page = |character| page_with_numbers("OpenSans", &numbers("€"), false, character);
+        assert!(render_with(page(Some("א")), open_sans).unwrap() == blank);
+        assert!(render_with(page(None), open_sans).unwrap() != blank);
+        // A character for private use says nothing.
+        assert!(render_with(page(Some("\u{f020}")), open_sans).unwrap() != blank);
+    }
+
+    #[test]
+    fn known_glyph_numbers_need_the_widths_of_the_font() {
+        let blank = page_with_text(&[]);
+        let shown = |name, widths: &str, installed| {
+            let numbers = (vec![36, 37, 38], widths.to_owned());
+            render_with(page_with_numbers(name, &numbers, false, None), installed).unwrap() != blank
+        };
+        // This program wrote the widths of T and V after kerning.
+        let kerned = "36 [722] 48 [889] 51 [556] 55 [576] 57 [593] 68 [444] 70 [444 500 444] \
+                      76 [278] 79 [278 778 500 500 500]";
+        assert!(shown("Times#20New#20Roman", kerned, none));
+
+        // A, B and C, and three glyphs that got these numbers in a subset.
+        for (name, widths) in [
+            ("ABCDEF+ArialMT", "36 [667 667 722]"),
+            ("Arial,Bold", "36 [722 722 722]"),
+            ("TimesNewRomanPS-ItalicMT", "36 [611 611 667]"),
+            ("CourierNewPSMT", "36 38 600"),
+        ] {
+            assert!(shown(name, widths, none), "{name}");
+            assert!(shown(name, "", none), "{name}");
+            assert!(!shown(name, "36 [278 278 556]", none), "{name}");
+        }
+
+        // The widths of Verdana are known only where it is installed.
+        fn verdana() -> fonts::Installed {
+            only(OPEN_SANS.to_vec(), Some("Verdana"))
+        }
+        let (_, own) = numbers("ABC");
+        assert!(shown("Verdana", &own, verdana));
+        assert!(!shown("Verdana", "36 [278 278 556]", verdana));
+    }
+
+    #[test]
+    fn a_symbol_font_never_shows_letters() {
+        let blank = page_with_text(&[]);
+        let ansi = "/Encoding /WinAnsiEncoding";
+        for name in [
+            "Wingdings",
+            "Wingdings-Regular",
+            "Wingdings,Bold",
+            "ABCDEF+Wingdings2",
+            "Webdings",
+            "MonotypeSorts",
+        ] {
+            for encoding in ["", ansi] {
+                let font = simple_font(name, encoding);
+                assert!(page_with_text(&[("(ABC)", font)]) == blank, "{name}");
+            }
+            let font = numbered_font(name, "/ToUnicode 5 0 R");
+            assert!(page_with_text(&[("<0101>", font)]) == blank, "{name}");
+        }
+
+        // The glyphs of an installed one are found by the codes, whatever the PDF calls them.
+        fn wingdings() -> fonts::Installed {
+            let (unicode, symbols) = (
+                [0, 0, 0, 1, 0, 3, 0, 1, 0, 0, 0, 12],
+                [0, 0, 0, 1, 0, 3, 0, 0],
+            );
+            only(changed_open_sans(&unicode, &symbols), Some("Wingdings"))
+        }
+        let page = |text, encoding| {
+            render_with(
+                page_with_simple_font(text, "Wingdings", encoding),
+                wingdings,
+            )
+            .unwrap()
+        };
+        let expected = page("(ABC)", "");
+        assert!(expected != blank);
+        assert!(expected != page("(XYZ)", ""));
+        for encoding in [ansi, "/Encoding << /Differences [65 /X /Y /Z] >>"] {
+            assert!(page("(ABC)", encoding) == expected, "{encoding}");
+        }
+    }
+
+    /// Whether each of `names` is shown like the standard font, also where the installed font of
+    /// that family has none of its characters.
+    fn check_standard_symbols(standard: &str, names: &[&str], installed: fn() -> fonts::Installed) {
+        let page = |name| page_with_simple_font("(abc)", name, "/Encoding /WinAnsiEncoding");
+        let expected = render(page(standard)).unwrap();
+        assert!(expected != page_with_text(&[]));
+        for name in names {
+            for installed in [none, installed] {
+                let shown = render_with(page(name), installed).unwrap();
+                assert!(shown == expected, "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn symbol_is_known_by_its_other_names() {
+        check_standard_symbols(
+            "Symbol",
+            &["SymbolMT", "Symbol,Bold", "SymbolMT,Italic"],
+            || only(OPEN_SANS.to_vec(), Some("Symbol")),
+        );
+        // These are other fonts.
+        for name in ["AppleSymbols", "SymbolsNerdFont"] {
+            let page = |name| page_with_simple_font("(abc)", name, "");
+            assert!(render(page(name)) == render(page("Helvetica")), "{name}");
+        }
+    }
+
+    #[test]
+    fn zapf_dingbats_is_known_by_its_other_names() {
+        check_standard_symbols("ZapfDingbats", &["ZapfDingbats-Regular"], || {
+            only(OPEN_SANS.to_vec(), Some("Zapf Dingbats"))
+        });
+    }
+
+    #[test]
+    fn an_installed_font_keeps_its_own_widths() {
+        fn neue() -> fonts::Installed {
+            only(OPEN_SANS.to_vec(), Some("Helvetica Neue"))
+        }
+        let page = |name| page_with_simple_font("(Widths)", name, "");
+        let expected = render_with(page("OpenSans"), open_sans).unwrap();
+        assert!(render_with(page("HelveticaNeue"), neue).unwrap() == expected);
+
+        // Like the glyphs of Helvetica itself, these are not fitted to the widths in the PDF.
+        let widths = |widths| {
+            let page = page_with_simple_font("(W)", "HelveticaNeue", widths);
+            render_with(page, neue).unwrap()
+        };
+        assert!(widths("/FirstChar 87 /LastChar 87 /Widths [400]") == widths(""));
+    }
+
+    #[test]
+    fn a_soft_hyphen_is_shown_as_a_hyphen() {
+        // The last bytes are the code with which a part of the character map starts. The part has
+        // the soft hyphen, and starts after it here.
+        fn without() -> fonts::Installed {
+            let map = [0, 0x20, 0, 0x49, 0, 0x4a, 0, 0xa0];
+            only(
+                changed_open_sans(&map, &[0, 0x20, 0, 0x49, 0, 0x4a, 0, 0xae]),
+                None,
+            )
+        }
+        let blank = page_with_text(&[]);
+        for installed in [none, open_sans, without] {
+            let shown = |text| {
+                let page = page_with_simple_font(text, "OpenSans", "/Encoding /WinAnsiEncoding");
+                render_with(page, installed).unwrap()
+            };
+            assert!(shown("(-)") != blank);
+            assert!(shown(r"(\255)") == shown("(-)"));
+        }
     }
 
     #[test]

@@ -81,12 +81,19 @@ published crate with these changes in `src`:
 
 - `lib.rs`: a query always has the name in the PDF, the standard font that hayro
   would take, and the widths of the glyph numbers. The answer says what is known about
-  these numbers.
-- `cid.rs`: other glyph numbers are not drawn. The character U+FFFD in a `ToUnicode` map
-  counts as unknown. The characters `·` and `˜` are found in the Foxit fonts, which have
-  other names for them than hayro expects.
+  these numbers. A font without a soft hyphen or a no-break space shows its hyphen or
+  space for them.
+- `cid.rs`: other glyph numbers are not drawn. If a `ToUnicode` map names a character
+  that the font does not have, its glyph number is not tried. The character U+FFFD,
+  control characters and those for private use count as unknown. The characters `·` and
+  `˜` are found in the Foxit fonts, which have other names for them than hayro expects.
+  The name in the query is that of the descendant font, because the name of a Type 0 font
+  can end with that of its CMap.
 - `standard_font.rs`: an OpenType font that stands in is asked for characters and not
-  for glyph names. If the PDF has no widths, those of this font are used.
+  for glyph names, and a symbol font for codes. If the PDF has no widths, those of the font
+  are used. The glyphs of a font such as Helvetica Neue are not stretched to the widths of
+  Helvetica. `SymbolMT` and the styles of Symbol are the standard font Symbol.
+  `character_width` gives the widths of the standard fonts to ArcForge.
 - `outline.rs`: the box that a font has for missing characters is not drawn.
 - `program/mod.rs` keeps the answer with the font.
 
@@ -197,13 +204,29 @@ font takes its place: for `OpenSans-Bold` the regular Open Sans is not used. The
 used either:
 
 - Variable fonts in another style than their default one.
-- Symbol fonts such as Wingdings, which have codes of their own and no characters.
 - Fonts without outlines, and files over 64 MiB.
+
+The families whose names start the name in the PDF are searched first. The PostScript name
+of a font can have nothing of its family: `HiraKakuProN-W3` is in Hiragino Kaku Gothic
+ProN. So if this finds nothing, the PostScript names of all fonts are searched. This reads
+a part of each font file once. It took 0.02 s for 291 files on Linux, and 1.2 s for all
+fonts of macOS in a shared folder. Closing the preview stops it.
+
+A document maps each font file into memory only once, however many names it has for it.
+
+### Symbol fonts
+
+The text of Wingdings, Webdings and similar fonts has codes that mean letters in every
+other font, and PDFs often give them the encoding of letters. If such a font is installed,
+its glyphs are found by the codes. If not, the text is left out. The Foxit font for Symbol
+is used for `SymbolMT` too, and the one for Zapf Dingbats for all fonts with `Dingbats` in
+their names, also where such a font is installed.
 
 ### Characters and glyph numbers
 
 If the PDF says which characters its text has, by names, an encoding or a `ToUnicode`
-map, the glyphs of these characters are used.
+map, the glyphs of these characters are used. A character that the font does not have is
+left out.
 
 Some PDFs give only the glyph numbers of the missing font. The same number can be
 another glyph in another version of that font. Noto Sans 2.007 and 2.015 have the same
@@ -212,7 +235,12 @@ character at 419 of 2,840 numbers. A number is therefore shown in two cases only
 - Its character is known. Arial, Times New Roman, Courier New, Verdana, Georgia and Tahoma
   have the same characters from glyph 3 to 257. Arial Black, Arial Narrow, Comic Sans, Impact
   and Trebuchet have them up to 171. The table comes from the character maps in the
-  fonts themselves, as macOS has them. It works with the Foxit fonts as well.
+  fonts themselves, as macOS has them. It works with the Foxit fonts as well. Some programs
+  give new numbers to the glyphs of a subset. So the table is not used if more than one in five
+  ASCII characters have another width in the PDF than in the installed font. Fewer can differ
+  in a right PDF, because some programs write the widths after kerning. Where Arial, Times New
+  Roman or Courier New is not installed, the widths of the standard fonts are compared, which
+  are the same. The other eight fonts cannot be checked if they are not installed.
 - The widths in the PDF show that the installed font has the same glyph there. All widths
   that the PDF gives for the font have to be those of the installed font, and two conditions
   have to be met. The widths of a number and of its neighbors, up to 32 numbers away, must fit
