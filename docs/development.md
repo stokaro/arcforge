@@ -388,6 +388,14 @@ Tests use synthetic archives and isolated temporary directories for archive beha
 
 The [provider conformance harness](conformance.md) runs every provider over the fixtures of [one manifest](../tests/fixtures/conformance-manifest.json): the shared negative cases, raw and transformed extraction, and an independent reader for every write. `cargo test -p arcforge-core --lib conformance` runs it; `ARCFORGE_CONFORMANCE_REPORT=<file>` also writes its JSON report. After changing a fixture, `scripts/update_conformance_manifest.py` records the expected entries from CPython, 7-Zip and UnRAR.
 
+`cargo xtask check` does not run the checks that `verify-package` makes of the CLI in a bundle. This command runs them against a CLI that you built: every smoke command, with the contract for what `afc doctor --json` says about each provider (`validate_smoke_output` in `xtask/src/release/mod.rs`), and then the packaged conformance cases. Run it after a change to a provider record, a format or a conformance fixture:
+
+```sh
+cargo build --locked -p arcforge-cli
+ARCFORGE_CONFORMANCE_CLI=target/debug/afc \
+  cargo test --locked -p xtask packaged_conformance_passes
+```
+
 [Provider workflows](verification/provider-workflows.md) covers switching installer views, reading within partition boundaries and saving nested edits. Its [measurement instructions](verification/provider-workflows.md#reproduce-the-results) describe how to run longer listing, preview, streaming and cancellation checks separately from pull request tests.
 
 ### Windows archive folders
