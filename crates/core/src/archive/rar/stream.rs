@@ -221,6 +221,9 @@ struct Producer {
     stall: Option<Arc<test_hooks::Stall>>,
     /// The last member index whose bytes or verdict arrived.
     position: Option<usize>,
+    /// Whether a member failed, so that those after it in a solid archive
+    /// may lack a part of their history.
+    damaged: bool,
     /// The members this producer will deliver.
     wanted: BTreeSet<usize>,
     ended: bool,
@@ -395,6 +398,7 @@ impl Producer {
             #[cfg(test)]
             stall,
             position: None,
+            damaged: false,
             wanted,
             ended: false,
             password: used,
@@ -418,8 +422,10 @@ impl Producer {
                 Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(None),
             }
         };
-        if let Message::End(_) = message {
-            self.ended = true;
+        match message {
+            Message::End(_) => self.ended = true,
+            Message::Failed(..) => self.damaged = true,
+            Message::Data(..) | Message::Done(_) => {}
         }
         Ok(Some(message))
     }
@@ -645,9 +651,21 @@ impl<'a> RarEntries<'a> {
             sink,
             progress,
         );
+        // Nothing says that a member without a checksum is right when the
+        // decoder went past damage to reach it.
+        let verdict = match pumped.verdict {
+            Verdict::Verified
+                if producer.damaged
+                    && !super::data_is_checked(member)
+                    && self.session.reads_in_order() =>
+            {
+                Verdict::EntryFailed(super::after_damage(entry))
+            }
+            verdict => verdict,
+        };
         self.producer = Some(producer);
         self.totals.bytes_written = self.totals.bytes_written.saturating_add(pumped.written);
-        match pumped.verdict {
+        match verdict {
             Verdict::Verified => {
                 self.pending.remove(&index);
                 self.totals.entries += 1;
