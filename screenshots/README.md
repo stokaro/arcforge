@@ -211,7 +211,11 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [File previews in installers and archives](file-views/README.md) | A converted bitmap, NSIS and Inno Setup files, Apple Archive and package members, a UEFI section and an Intel HEX range on three desktops |
 | [Compound streams and installer files](compound-files/README.md) | Raw CFB stream, a file in an embedded MSI cabinet, and a missing external cabinet on three desktops |
 | [Files that could not be read](extraction-unread-files/README.md) | The report of an extraction that left out two files, with the reason, on macOS 26, Windows and Linux |
-| [New names in an extraction](extraction-new-names/README.md) | The former list of items whose names the folder cannot hold, on macOS 26, Windows and Linux. Activity lists the new names now |
+| [New names in an extraction](extraction-new-names/README.md) | Activity with the items that got a new name because the folder cannot hold theirs, on macOS 26, Windows and Linux |
+| [A change of an app's archive](asar-change/README.md) | The warning before the first save over an `app.asar`, on macOS 26, Windows and Linux |
+| [Messages from a damaged Outlook file](message-export/README.md) | The report of an export as EML that names what could not be read, on macOS 26, Windows and Linux |
+| [The list of formats](format-list/README.md) | Settings > Formats, searched for one word and sorted by name, on macOS 26, Windows and Linux |
+| [An archive that another app opens](open-choice/README.md) | The question after a double-click on an `.xapk` inside a ZIP, on macOS 26, Windows and Linux |
 | [Classic Mac files](mac-files/README.md) | A BinHex file with the file inside, its `._` item and the envelope in Info, on macOS 26, Windows and Linux |
 | [Split ZIP and AppleDouble](split-zip-appledouble/README.md) | Split ZIP Info and volume alerts, plus AppleDouble extraction review and report on macOS 26, Windows, and Linux |
 | [Compressed TAR archives](compressed-tar/README.md) | A `.tar.gz` opened as TAR in one step: a member's USTAR and PAX rows and the archive Info, on macOS 26, Windows and Linux |
