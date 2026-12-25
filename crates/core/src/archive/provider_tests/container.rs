@@ -135,12 +135,16 @@ fn provider_unavailable_and_wrong_password_are_their_own_open_failures() {
     let unavailable = diagnose_open(
         &file.path,
         &ArchiveError::ProviderUnavailable {
-            provider: "fixture-helper".into(),
-            reason: "fixture-helper is not installed".into(),
+            provider: "fixture".into(),
+            reason: "the fixture codec failed its self-check. Install ArcForge again".into(),
         },
     );
     assert_eq!(unavailable.failure.exit_code(), 13);
-    assert!(unavailable.failure.explanation().contains("not installed"));
+    // Sentences, without the provider's ID or a doubled period.
+    assert_eq!(
+        unavailable.failure.explanation(),
+        "the fixture codec failed its self-check. Install ArcForge again. The file itself was not judged."
+    );
     let password = diagnose_open(
         &file.path,
         &ArchiveError::WrongPassword {

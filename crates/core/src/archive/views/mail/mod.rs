@@ -1,5 +1,6 @@
 //! Saved mail: a message (EML), a web page saved as MHTML, a mailbox
-//! (MBox) and Outlook's TNEF `winmail.dat`. Each part of a message is an
+//! (MBox), a message base of The Bat! and Outlook's TNEF `winmail.dat`.
+//! Each part of a message is an
 //! entry that reads its bytes from the source and decodes base64 or
 //! quoted-printable as it is read. An attached message is listed as its
 //! raw `.eml` beside a folder with its parts; a mailbox lists every message
@@ -8,6 +9,7 @@
 mod header;
 mod mime;
 mod rtf;
+mod tbb;
 mod tnef;
 mod transfer;
 
@@ -25,7 +27,7 @@ use crate::archive::{
 };
 use header::{Headers, parameters};
 use mime::{Content, End, Entity, Parser, Stop, media_type, transfer_name};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 pub(in crate::archive) const PROVIDER: &str = "mail-rs";
@@ -33,6 +35,7 @@ pub(in crate::archive) const EML: &str = "eml";
 pub(in crate::archive) const MHT: &str = "mht";
 pub(in crate::archive) const MBOX: &str = "mbox";
 pub(in crate::archive) const TNEF: &str = "tnef";
+pub(in crate::archive) const TBB: &str = "tbb";
 
 const POLICY: MetadataPolicy = MetadataPolicy::new(
     MetadataOperation::Extract,
@@ -79,6 +82,7 @@ impl MailProvider {
                 variant(MHT, "MHTML web archive", &mime),
                 variant(MBOX, "Mailbox", &mime),
                 variant(TNEF, "TNEF winmail.dat", &["stored", "LZFu"]),
+                variant(TBB, "The Bat! message base", &mime),
             ],
         }
     }
@@ -96,6 +100,9 @@ fn variant(name: &str, prefix: &[u8]) -> Option<&'static str> {
     if prefix.starts_with(&tnef::SIGNATURE) {
         return Some(TNEF);
     }
+    if tbb::is_base(prefix) {
+        return Some(TBB);
+    }
     if mime::looks_like_mailbox(prefix) {
         return Some(MBOX);
     }
@@ -109,6 +116,7 @@ fn variant(name: &str, prefix: &[u8]) -> Option<&'static str> {
 pub(in crate::archive) fn label(prefix: &[u8]) -> Option<&'static str> {
     variant("", prefix).map(|format| match format {
         TNEF => "TNEF winmail.dat",
+        TBB => "The Bat! message base",
         MBOX => "mailbox",
         MHT => "MHTML web archive",
         _ => "email message",
@@ -148,6 +156,9 @@ impl ArchiveProvider for MailProvider {
         match extension(name).as_str() {
             "eml" | "mht" | "mhtml" => starts_with_field(prefix),
             "mbox" | "mbx" => prefix.starts_with(b"From "),
+            // An encrypted base has no known signature, and opening it says
+            // so.
+            "tbb" => true,
             _ => false,
         }
     }
@@ -155,6 +166,7 @@ impl ArchiveProvider for MailProvider {
         variant(name, prefix)
             .or_else(|| match extension(name).as_str() {
                 "mbox" | "mbx" => Some(MBOX),
+                "tbb" => Some(TBB),
                 _ => Some(message_variant(name, prefix)),
             })
             .map(Into::into)
@@ -204,6 +216,7 @@ impl ArchiveProvider for MailProvider {
                 MailProvider.recognizes_name(&name, &prefix).then(|| {
                     match extension(&name).as_str() {
                         "mbox" | "mbx" => MBOX,
+                        "tbb" => TBB,
                         _ => message_variant(&name, &prefix),
                     }
                 })
@@ -211,23 +224,23 @@ impl ArchiveProvider for MailProvider {
             .ok_or_else(|| bad("not a message, mailbox or TNEF stream"))?;
         let mut layout = Layout {
             ix: &mut ix,
-            used: HashSet::new(),
+            names: Names::default(),
             mht: format == MHT,
         };
         match format {
             TNEF => tnef::read(&mut layout, whole, "")?,
             MBOX => mailbox(&mut layout, whole)?,
+            TBB => tbb::read(&mut layout, whole)?,
             _ => message(&mut layout, whole)?,
         }
         ix.finish(marked, format)
     }
 }
 
-/// Where entries go: the index, and the paths taken so far, in lower case
-/// so that names differing only in case get numbers too.
+/// Where entries go: the index, and the paths taken so far.
 pub(super) struct Layout<'p, 'a> {
     pub ix: &'p mut Index<'a>,
-    used: HashSet<String>,
+    names: Names,
     mht: bool,
 }
 
@@ -235,27 +248,81 @@ impl Layout<'_, '_> {
     /// A path in `folder` for `name` that no other entry has, numbered
     /// `name (2).ext` and on as the Finder and mail apps number copies.
     pub fn unique(&mut self, folder: &str, name: &str) -> String {
-        let (stem, ext) = match name.rsplit_once('.') {
-            Some((stem, ext)) if !stem.is_empty() => (stem, format!(".{ext}")),
-            _ => (name, String::new()),
+        let folder = if folder.is_empty() {
+            String::new()
+        } else {
+            format!("{folder}/")
         };
-        let mut copy = 1;
+        let (name, _) = self.names.take(&folder, name);
+        folder + &name
+    }
+}
+
+/// The paths that are taken, in lower case, so that names that differ only in
+/// case get numbers too.
+#[derive(Debug, Default)]
+pub(in crate::archive) struct Names {
+    taken: HashSet<String>,
+    /// Where to look for the next free number of a path that is taken. A
+    /// message can have tens of thousands of files with one name.
+    next: HashMap<String, u32>,
+}
+
+impl Names {
+    /// Take `path`, or the first `path (2)` and on that is free and has a
+    /// free `.eml` next to it.
+    fn take_folder(&mut self, path: &str) -> String {
+        // The slash keeps this apart from the count of a file with the name.
+        let next = self.next.entry(path.to_lowercase() + "/").or_insert(1);
         loop {
-            let candidate = if copy == 1 {
-                name.to_owned()
-            } else {
-                format!("{stem} ({copy}){ext}")
+            let copy = *next;
+            *next += 1;
+            let folder = match copy {
+                1 => path.to_owned(),
+                copy => format!("{path} ({copy})"),
             };
-            let path = if folder.is_empty() {
-                candidate
-            } else {
-                format!("{folder}/{candidate}")
-            };
-            if self.used.insert(path.to_lowercase()) {
-                return path;
+            let key = folder.to_lowercase();
+            if !self.taken.contains(&format!("{key}.eml")) && self.taken.insert(key) {
+                return folder;
             }
-            copy += 1;
         }
+    }
+
+    /// Take `path`, whether it is free or not.
+    pub fn reserve(&mut self, path: &str) {
+        self.taken.insert(path.to_lowercase());
+    }
+
+    /// Take `name`, or the first `name (2).ext` and on that is free, in
+    /// `folder`, which is empty or ends with a slash. Gives the name and its
+    /// number.
+    pub fn take(&mut self, folder: &str, name: &str) -> (String, u32) {
+        let path = |name: &str| format!("{folder}{name}").to_lowercase();
+        let first = path(name);
+        if !self.taken.contains(&first) {
+            self.taken.insert(first);
+            return (name.to_owned(), 1);
+        }
+        let next = self.next.entry(first).or_insert(2);
+        loop {
+            let copy = *next;
+            *next += 1;
+            let candidate = numbered(name, copy);
+            if self.taken.insert(path(&candidate)) {
+                return (candidate, copy);
+            }
+        }
+    }
+}
+
+/// The name of the copy `copy` of `name`, counted from 1.
+pub(in crate::archive) fn numbered(name: &str, copy: u32) -> String {
+    if copy == 1 {
+        return name.to_owned();
+    }
+    match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() => format!("{stem} ({copy}).{ext}"),
+        _ => format!("{name} ({copy})"),
     }
 }
 
@@ -276,7 +343,7 @@ pub(super) fn unique_details<const N: usize>(
 /// control characters as `_`, no trailing dot or space, no device name, at
 /// most [`MAX_NAME`] bytes with the extension kept. `None` when nothing is
 /// left.
-pub(super) fn file_name(raw: &str) -> Option<String> {
+pub(in crate::archive) fn file_name(raw: &str) -> Option<String> {
     let base = raw.rsplit(['/', '\\']).next().unwrap_or(raw);
     let clean: String = base
         .chars()
@@ -315,6 +382,28 @@ pub(super) fn file_name(raw: &str) -> Option<String> {
         name.insert(0, '_');
     }
     Some(name)
+}
+
+/// The longest subject in the name of a message of a list, in bytes.
+const SUBJECT_IN_NAME: usize = 80;
+
+/// The whole of a title, such as a subject, as one component of a path. It is
+/// no path, so a slash in it becomes `_` like the other characters that a name
+/// cannot have.
+pub(in crate::archive) fn title_name(title: &str) -> Option<String> {
+    file_name(&title.replace(['/', '\\'], "_"))
+}
+
+/// The name of the message `number` in a list: the number, which has at least
+/// `width` digits, and the start of the subject.
+pub(in crate::archive) fn message_name(number: usize, width: usize, subject: &str) -> String {
+    let mut name = format!("{number:0width$}");
+    if let Some(subject) = title_name(subject) {
+        let end = subject.floor_char_boundary(SUBJECT_IN_NAME);
+        name.push(' ');
+        name.push_str(subject[..end].trim_end_matches(['.', ' ']));
+    }
+    name
 }
 
 /// The extension for a part of `kind` that has no name.
@@ -600,10 +689,11 @@ impl Layout<'_, '_> {
     ) -> Result<(), ArchiveError> {
         let (stored, _) = self.names(&entity.headers);
         let subject = inner.headers.text("subject");
-        let stem = stored
-            .as_deref()
-            .or(subject.as_deref())
-            .and_then(file_name)
+        let stem = match &stored {
+            Some(name) => file_name(name),
+            None => subject.as_deref().and_then(title_name),
+        };
+        let stem = stem
             .map(|name| match name.rsplit_once('.') {
                 Some((stem, ext)) if ext.eq_ignore_ascii_case("eml") && !stem.is_empty() => {
                     stem.to_owned()
@@ -633,28 +723,52 @@ impl Layout<'_, '_> {
         self.walk(inner, &inner_message, number, true)
     }
 
+    /// A message of a list: its raw `.eml`, and a folder with its parts.
+    /// `received` is its date when the message has none, and `entity` is
+    /// `None` for a message without a byte. Returns the folder's name.
+    fn listed(
+        &mut self,
+        stem: &str,
+        span: Span,
+        entity: Option<&Entity>,
+        mut details: Vec<FormatDetail>,
+        problems: &[String],
+        received: Option<i64>,
+    ) -> Result<String, ArchiveError> {
+        let folder = self.folder_for("", stem);
+        if let Some(entity) = entity {
+            message_details(&mut details, &entity.headers);
+        }
+        let date = entity.and_then(|entity| date(&entity.headers)).or(received);
+        let file = format!("{folder}.eml");
+        let root = Message { folder: "", date };
+        self.add(
+            &root,
+            &file,
+            file.as_bytes(),
+            Piece::Source(span),
+            details,
+            problems,
+        )?;
+        if let Some(entity) = entity {
+            let parts = Message {
+                folder: &folder,
+                date,
+            };
+            self.walk(entity, &parts, "", true)?;
+        }
+        Ok(folder)
+    }
+
     /// A folder in `parent` named `stem` that no entry takes, with
     /// `stem.eml` beside it free too.
     fn folder_for(&mut self, parent: &str, stem: &str) -> String {
-        let mut copy = 1;
-        loop {
-            let name = if copy == 1 {
-                stem.to_owned()
-            } else {
-                format!("{stem} ({copy})")
-            };
-            let folder = if parent.is_empty() {
-                name.clone()
-            } else {
-                format!("{parent}/{name}")
-            };
-            let file = format!("{folder}.eml").to_lowercase();
-            if !self.used.contains(&folder.to_lowercase()) && !self.used.contains(&file) {
-                self.used.insert(folder.to_lowercase());
-                return folder;
-            }
-            copy += 1;
-        }
+        let path = if parent.is_empty() {
+            stem.to_owned()
+        } else {
+            format!("{parent}/{stem}")
+        };
+        self.names.take_folder(&path)
     }
 }
 
@@ -728,45 +842,42 @@ fn mailbox(layout: &mut Layout<'_, '_>, whole: Span) -> Result<(), ArchiveError>
     for (index, (envelope, start, entity)) in messages.iter().enumerate() {
         layout.ix.check()?;
         let number = index + 1;
-        let subject = entity.headers.text("subject");
-        let mut stem = format!("{number:0width$}");
-        if let Some(subject) = subject.as_deref().and_then(file_name) {
-            let mut end = subject.len().min(80);
-            while !subject.is_char_boundary(end) {
-                end -= 1;
-            }
-            stem.push(' ');
-            stem.push_str(subject[..end].trim_end_matches(['.', ' ']));
-        }
-        let folder = layout.folder_for("", &stem);
+        let subject = entity.headers.text("subject").unwrap_or_default();
+        let stem = message_name(number, width, &subject);
         let span = Span {
             at: *start,
             len: entity.end - start,
         };
-        let mut details = vec![
+        let details = vec![
             FormatDetail::new("Message", number.to_string()),
             FormatDetail::new("Envelope", header::lossy(envelope)),
             FormatDetail::new("Message at", start.to_string()),
         ];
-        message_details(&mut details, &entity.headers);
-        let msg = Message {
-            folder: &folder,
-            date: date(&entity.headers),
-        };
-        let file = format!("{folder}.eml");
-        let root = Message {
-            folder: "",
-            date: msg.date,
-        };
-        layout.add(
-            &root,
-            &file,
-            file.as_bytes(),
-            Piece::Source(span),
-            details,
-            &[],
-        )?;
-        layout.walk(entity, &msg, "", true)?;
+        layout.listed(&stem, span, Some(entity), details, &[], None)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn many_equal_names_get_the_next_number_and_not_a_search_for_it() {
+        let mut names = Names::default();
+        // Someone's file has the name that a number would make.
+        assert_eq!(names.take("a/", "File (3).txt").1, 1);
+        assert_eq!(names.take("a/", "file.txt"), ("file.txt".into(), 1));
+        assert_eq!(names.take("a/", "File.txt"), ("File (2).txt".into(), 2));
+        assert_eq!(names.take("a/", "FILE.txt"), ("FILE (4).txt".into(), 4));
+        assert_eq!(names.take("b/", "File.txt").1, 1);
+        // Counting from 2 for each of them would take hours.
+        for number in 5..300_000 {
+            assert_eq!(names.take("a/", "file.txt").1, number);
+        }
+        // A message and its folder have one number.
+        names.reserve("c/Mail (2).eml");
+        assert_eq!(names.take_folder("c/Mail"), "c/Mail");
+        assert_eq!(names.take_folder("c/mail"), "c/mail (3)");
+    }
 }

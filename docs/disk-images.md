@@ -323,7 +323,8 @@ a large file does not use up the metadata allowance on its contents.
 Links follow the extraction link policy. ArcForge shows devices, sockets
 and FIFOs without creating any of them. Ownership and mode bits are
 informational. A name with a colon or a backslash is written as it is on
-macOS and Linux. Windows cannot hold it, so extraction refuses it there.
+macOS and Linux. Windows cannot hold it, so extraction writes `_` for each of
+them there.
 
 The [Linux SquashFS overview](https://docs.kernel.org/filesystems/squashfs.html),
 [SquashFS format notes](https://dr-emann.github.io/squashfs/) and

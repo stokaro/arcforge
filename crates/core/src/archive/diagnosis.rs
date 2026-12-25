@@ -18,7 +18,7 @@ const TAIL: u64 = 22 + u16::MAX as u64;
 /// What ArcForge opens, for a file it does not: a family for every format
 /// record that offers to list.
 const OPENED: &str = if EVERY_FORMAT {
-    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA and LZH archives, StuffIt archives, ARJ archives, CHM help files, InstallShield cabinets, InstallShield 3 archives, OLE compound files, MSI and MSM databases, NSIS, Inno Setup, InstallShield, install4j, Wise and CreateInstall installers, PE resources, object files, Intel HEX records, UEFI firmware files, Quake PAK and WAD files, Valve VPK, FreeSpace VP, Homeworld BIG, Relic SGA and Zanzarah PAK archives, Egosoft X catalogs and packed files, maps of Quake and Source games, MPQ archives, Unity bundles, Godot PCK files, Ren'Py archives, RPG Maker archives, files attached to PDF documents, disk images, Windows images (WIM and ESD), saved mail and mailboxes, classic Mac files (BinHex, MacBinary and AppleSingle), DEB, RPM and macOS installer packages, and single compressed files."
+    "This version of ArcForge opens ZIP, 7z, RAR, TAR, AR, CPIO, Apple Archive, XAR and CAB archives, LHA and LZH archives, StuffIt archives, ARJ archives, CHM help files, InstallShield cabinets, InstallShield 3 archives, OLE compound files, MSI and MSM databases, NSIS, Inno Setup, InstallShield, install4j, Wise and CreateInstall installers, PE resources, object files, Intel HEX records, UEFI firmware files, Quake PAK and WAD files, Valve VPK, FreeSpace VP, Homeworld BIG, Relic SGA and Zanzarah PAK archives, Egosoft X catalogs and packed files, maps of Quake and Source games, MPQ archives, Unity bundles, Godot PCK files, Ren'Py archives, RPG Maker archives, ASAR archives of Electron apps, files attached to PDF documents, disk images, Windows images (WIM and ESD), saved mail and mailboxes, Outlook PST and OST files, classic Mac files (BinHex, MacBinary and AppleSingle), DEB, RPM and macOS installer packages, and single compressed files."
 } else {
     "ArcForge Unpacker Free opens ZIP archives and TAR archives compressed with gzip (.tar.gz and .tgz)."
 };
@@ -58,7 +58,7 @@ pub enum OpenFailure {
     /// Not a fault of the file.
     Changed,
     /// A provider for the format exists but is not available here, such
-    /// as an optional helper that is not installed. Not a fault of the file.
+    /// as one whose codec failed its self-check. Not a fault of the file.
     ProviderUnavailable { provider: String, reason: String },
     /// The provider rejected the given password: its check value did, or
     /// the decrypted headers failed their checksum, which a damaged
@@ -574,6 +574,7 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "Unity" => "unity",
         "Ren'Py RPA" => "renpy",
         "RPG Maker" => "rpg-maker",
+        "ASAR" => "asar",
         "MBR partition table" => "mbr",
         "GUID partition table" => "gpt",
         "Apple partition map" => "apm",
@@ -619,6 +620,8 @@ fn format_record(format: &str) -> Option<&'static super::support::FormatRecord> 
         "MHTML web archive" => "mht",
         "mailbox" => "mbox",
         "TNEF winmail.dat" => "tnef",
+        "The Bat! message base" => "tbb",
+        "Outlook" => "pst",
         "BinHex" => "binhex",
         "MacBinary" => "macbinary",
         "AppleSingle" => "applesingle",
@@ -744,7 +747,16 @@ fn classify(found: Found, error: &ArchiveError) -> OpenFailure {
         Content::Other(content) => OpenFailure::NotArchive {
             content: Some(content),
         },
-        Content::Unknown => OpenFailure::NotArchive { content: None },
+        Content::Unknown => match error {
+            // A reader took the file by its name and says why it cannot read
+            // it, as for an encrypted base of The Bat!.
+            ArchiveError::Unsupported(reason) if *error != super::registry::unrecognized() => {
+                OpenFailure::Other {
+                    reason: capitalized(reason),
+                }
+            }
+            _ => OpenFailure::NotArchive { content: None },
+        },
     }
 }
 
@@ -821,6 +833,18 @@ fn lha_member(head: &[u8]) -> bool {
     }
 }
 
+/// Whether `head` starts as an ASAR archive does: with lengths that fit each
+/// other and a JSON object.
+fn asar(head: &[u8]) -> bool {
+    let word = |at: usize| {
+        let bytes = head.get(at..at + 4)?;
+        Some(u32::from_le_bytes(bytes.try_into().ok()?))
+    };
+    word(0) == Some(4)
+        && word(4).is_some_and(|length| length.checked_sub(4) == word(8))
+        && head.get(16) == Some(&b'{')
+}
+
 /// Recognize a file by its first bytes. Archives come first, so a ZIP
 /// container such as an EPUB or a Word document reads as a ZIP.
 fn recognize(head: &[u8]) -> Content {
@@ -879,6 +903,7 @@ fn recognize(head: &[u8]) -> Content {
         (b"VPVP", "FreeSpace VP"),
         (b"RBF1.23", "Homeworld BIG"),
         (b"_ARCHIVE", "Relic SGA"),
+        (b"!BDN", "Outlook"),
     ];
     if let Some((_, format)) = archive.iter().find(|(signature, _)| starts(signature)) {
         return Content::Archive(format);
@@ -891,6 +916,9 @@ fn recognize(head: &[u8]) -> Content {
     }
     if lha_member(head) {
         return Content::Archive("LHA");
+    }
+    if asar(head) {
+        return Content::Archive("ASAR");
     }
     let other = [
         (&b"%PDF-"[..], "a PDF document"),
@@ -1257,12 +1285,14 @@ mod tests {
                 "unity" => "Unity bundles",
                 "renpy" => "Ren'Py archives",
                 "rpg-maker" => "RPG Maker archives",
+                "asar" => "ASAR archives",
                 "pdf" => "files attached to PDF documents",
                 "mbr" | "gpt" | "apm" | "raw-disk" | "fat" | "exfat" | "ntfs" | "ext2" | "ext3"
                 | "ext4" | "hfs" | "hfsplus" | "hfsx" | "apfs" | "apfs-snapshots" | "vdi"
                 | "vhd" | "vhdx" | "vmdk" | "qcow" | "qcow2" | "dmg" | "cramfs" | "squashfs"
                 | "iso9660" | "udf" | "cue" | "nrg" | "mds" | "isz" => "disk images",
-                "eml" | "mht" | "mbox" | "tnef" => "saved mail and mailboxes",
+                "eml" | "mht" | "mbox" | "tnef" | "tbb" => "saved mail and mailboxes",
+                "pst" | "pst-ansi" | "ost" | "ost-2013" => "Outlook PST and OST files",
                 "binhex" | "macbinary" | "applesingle" | "appledouble" => "classic Mac files",
                 "lha" => "LHA and LZH archives",
                 "stuffit" => "StuffIt archives",

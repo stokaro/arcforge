@@ -5,11 +5,12 @@ use std::fmt::Write as _;
 use arcforge_core::archive::{
     ArchiveEdits, ArchiveError, ArchiveSnapshot, CancellationToken, Publication,
     RewriteAttributeAction, RewriteDownloadMark, RewriteMetadataPreview, SaveTarget, SavedArchive,
-    StreamLimits, escape_display, save_archive_with_progress, save_archive_with_review_id,
+    StreamLimits, escape_display, preview_archive_rewrite, save_archive_with_progress,
+    save_archive_with_review_id,
 };
 use serde::Serialize;
 
-use super::{Output, json_output};
+use super::{Output, envelope, json_output};
 
 pub(super) fn save(
     snapshot: &ArchiveSnapshot,
@@ -19,6 +20,16 @@ pub(super) fn save(
     cancel: &CancellationToken,
     expected: Option<&str>,
 ) -> Result<SavedArchive, ArchiveError> {
+    // `afc` does not ask before a change, so it says what the alerts of the
+    // app say while the archive is still as it was. A change that is refused
+    // needs no warning, so it is checked first.
+    let review = snapshot
+        .change_warning()
+        .map(|_| preview_archive_rewrite(snapshot, edits, target, limits, cancel))
+        .transpose()?;
+    for text in review.iter().flat_map(warnings) {
+        envelope::warn(text);
+    }
     // The entries checked, written and read back, on a terminal.
     let progress = super::work_progress::WorkLine::new("Saving the archive");
     let saved = match expected {
@@ -36,7 +47,29 @@ pub(super) fn save(
         }
     };
     progress.clear();
-    saved
+    let mut saved = saved?;
+    // A person has read the warnings above. A script can look at the report
+    // only.
+    if let Some(review) = review.filter(|_| envelope::json_requested()) {
+        let report = &mut saved.report;
+        report.post_commit_warnings = review
+            .change_warning
+            .iter()
+            .map(|warning| warning.after(report.publication).to_owned())
+            .chain(review.input_warnings)
+            .chain(std::mem::take(&mut report.post_commit_warnings))
+            .collect();
+    }
+    Ok(saved)
+}
+
+/// What to say before a save that `review` is of.
+fn warnings(review: &RewriteMetadataPreview) -> impl Iterator<Item = &str> {
+    review
+        .change_warning
+        .iter()
+        .map(|warning| warning.before(review.publication))
+        .chain(review.input_warnings.iter().map(String::as_str))
 }
 
 /// The review of a save of `snapshot`'s archive.
@@ -170,6 +203,9 @@ pub(super) fn text(snapshot: &ArchiveSnapshot, preview: &RewriteMetadataPreview)
         RewriteDownloadMark::Unverified => "unverified",
     };
     let _ = writeln!(text, "Download mark · {mark}");
+    for warning in warnings(preview) {
+        let _ = writeln!(text, "Warning: {}", escape_display(warning));
+    }
     text.push_str("Preview only.\n");
     text
 }

@@ -17,10 +17,13 @@
 //!   live             a cut whose source can still remove its items
 //!   wanted           another window asked for the files
 //!   ready.json       the extracted items, by path below items/
+//!   names.json       the names in the archive of those that have another
+//!                    one below items/, because the disk cannot hold it
 //!   failed.json      why they could not be extracted
 //!   moved.json       written by the window that saved the items, with the
 //!                    paths it saved
-//!   items/           the extracted items, with their archive paths
+//!   items/           the extracted items, with their archive paths as far
+//!                    as the disk can hold them
 //! ```
 //!
 //! Another window that pastes the items does not read them in place: it
@@ -47,7 +50,9 @@ use super::session::{LOCK_FILE, SESSION_PREFIX, Session, write_atomic};
 use super::{RECORD_FORMAT, hex, private};
 use crate::archive::free_space::{SpaceChecked, check_needed, volume_space};
 use crate::archive::inputs::InputStamp;
-use crate::archive::{ArchiveError, CancellationToken, StagedInput};
+use crate::archive::{
+    ArchiveError, CancellationToken, ChangedName, InputNames, NameProblem, StagedInput,
+};
 
 /// The purpose word of a transfer folder.
 const PURPOSE: &str = "transfer";
@@ -55,11 +60,15 @@ const TICKET: &str = "transfer.json";
 const LIVE: &str = "live";
 const WANTED: &str = "wanted";
 const READY: &str = "ready.json";
+const NAMES: &str = "names.json";
 const FAILED: &str = "failed.json";
 const MOVED: &str = "moved.json";
 const ITEMS: &str = "items";
 /// The largest record a transfer reads.
 const RECORD_LIMIT: u64 = 4 << 20;
+/// The largest record of names. With more names, the items keep those they
+/// have on the disk.
+const NAMES_LIMIT: u64 = 64 << 20;
 /// The most sessions and folders a search by clipboard text looks at.
 const SEARCH_LIMIT: usize = 4096;
 
@@ -83,6 +92,13 @@ struct ReadyRecord {
     format: u32,
     /// Paths below `items/`, with `/` between names.
     items: Vec<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct NamesRecord {
+    format: u32,
+    /// Paths below `items/`, each with the name of that item in the archive.
+    names: Vec<(String, String)>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -175,9 +191,24 @@ impl Outgoing {
     }
 
     /// Record the extracted items, by path below [`Self::items_path`], and
-    /// return the native paths of those that exist, in order.
-    pub fn publish(&self, items: &[String]) -> io::Result<Vec<PathBuf>> {
+    /// return the native paths of those that exist, in order. `changed` are
+    /// the names that the extraction had to change.
+    pub fn publish(&self, items: &[String], changed: &[ChangedName]) -> io::Result<Vec<PathBuf>> {
         let root = self.items_path();
+        let leaf = |path: &str| path.rsplit('/').next().unwrap_or(path).to_owned();
+        // An archive holds one item with a name, so a number stays.
+        let names: Vec<(String, String)> = changed
+            .iter()
+            .filter(|name| !matches!(name.problem, NameProblem::Taken | NameProblem::SameFolder))
+            .map(|name| (name.written.clone(), leaf(&name.path)))
+            .collect();
+        if !names.is_empty() {
+            let record = NamesRecord {
+                format: RECORD_FORMAT,
+                names,
+            };
+            write_record(self.folder.dir(), NAMES, &record)?;
+        }
         let mut found = Vec::new();
         let mut listed = Vec::new();
         for item in items {
@@ -425,6 +456,17 @@ impl Ticket {
                 .is_some_and(|dir| dir.symlink_metadata(LIVE).is_ok())
     }
 
+    /// The names in the archive of the items that have others on the disk,
+    /// by path below `items/`.
+    fn names(&self) -> Vec<(String, String)> {
+        self.open()
+            .and_then(|dir| read_record_within(&dir, NAMES, NAMES_LIMIT).ok())
+            .and_then(|bytes| serde_json::from_slice::<NamesRecord>(&bytes).ok())
+            .filter(|record| record.format == RECORD_FORMAT)
+            .map(|record| record.names)
+            .unwrap_or_default()
+    }
+
     /// Ask the source window to extract the items.
     pub fn request(&self) -> io::Result<()> {
         let dir = self
@@ -523,6 +565,8 @@ pub struct Imported {
     /// The inputs to plan, in the order given: the copies of the transfer
     /// items and every other source as it was.
     pub sources: Vec<PathBuf>,
+    /// The names that some of the copies have in the archive they come from.
+    pub names: InputNames,
     pub tickets: Vec<ImportedTicket>,
 }
 
@@ -588,6 +632,7 @@ pub fn import(
         },
     )?;
     let mut tickets: Vec<ImportedTicket> = Vec::new();
+    let mut names = InputNames::new();
     let mut imported = Vec::with_capacity(sources.len());
     for (source, found) in sources.iter().zip(found) {
         let Some((ticket, item)) = found else {
@@ -603,6 +648,11 @@ pub fn import(
                 let root = folder.path().join(tickets.len().to_string());
                 fs::create_dir(&root)?;
                 let moving = ticket.live();
+                for (written, name) in ticket.names() {
+                    if let Some(relative) = relative_path(&written) {
+                        names.insert(root.join(relative), name);
+                    }
+                }
                 tickets.push(ImportedTicket {
                     ticket,
                     root,
@@ -624,6 +674,7 @@ pub fn import(
     Ok(Some(Imported {
         folder: Arc::new(folder),
         sources: imported,
+        names,
         tickets,
     }))
 }
@@ -721,6 +772,10 @@ fn read_ticket(dir: &Dir) -> Option<TicketRecord> {
 }
 
 fn read_record(dir: &Dir, name: &str) -> io::Result<Vec<u8>> {
+    read_record_within(dir, name, RECORD_LIMIT)
+}
+
+fn read_record_within(dir: &Dir, name: &str, limit: u64) -> io::Result<Vec<u8>> {
     let metadata = dir.symlink_metadata(name)?;
     if !metadata.is_file() || private::is_link(&metadata) {
         return Err(io::Error::new(
@@ -731,9 +786,9 @@ fn read_record(dir: &Dir, name: &str) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     dir.open(name)?
         .into_std()
-        .take(RECORD_LIMIT + 1)
+        .take(limit + 1)
         .read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > RECORD_LIMIT {
+    if bytes.len() as u64 > limit {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "the record is too large",

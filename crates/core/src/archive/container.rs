@@ -107,6 +107,8 @@ pub enum ChecksumAlgorithm {
     Sha1,
     /// The hash of a file in an InstallShield cabinet.
     Md5,
+    /// The hash of a file in an ASAR archive.
+    Sha256,
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -152,6 +154,13 @@ impl EntryChecksum {
     pub fn sha1(value: &[u8; 20]) -> Self {
         Self {
             algorithm: ChecksumAlgorithm::Sha1,
+            value: hex(value),
+        }
+    }
+
+    pub fn sha256(value: &[u8; 32]) -> Self {
+        Self {
+            algorithm: ChecksumAlgorithm::Sha256,
             value: hex(value),
         }
     }

@@ -14,6 +14,7 @@ use arcforge_core::archive::temporary::{
 };
 use arcforge_core::archive::{
     ArchiveCapability, CancellationToken, EntryId, EntryKind, ExtractionProgress, NameState,
+    local_file_name,
 };
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use arcforge_core::archive::{
@@ -21,7 +22,7 @@ use arcforge_core::archive::{
 };
 
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
-use arcforge_core::archive::ArchiveLimits;
+use arcforge_core::archive::{ArchiveLimits, DecoderMemory, MemoryLimit};
 #[cfg(target_os = "macos")]
 use arcforge_core::archive::{
     ReviewedPromiseReplacement, extract_reviewed_promise, portable_collision_key,
@@ -32,7 +33,7 @@ use super::folder_key;
 use super::{MovePayload, inside_any, parent_folder};
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use crate::jobs::PreparedDocument;
-use crate::{ArchiveWorkspace, RowKey, native_path};
+use crate::{ArchiveWorkspace, RowKey, counted, native_path, nested};
 
 #[cfg(target_os = "macos")]
 #[path = "drag_file_urls.rs"]
@@ -97,6 +98,7 @@ pub type ArchiveDragEnded = Box<dyn FnOnce(bool)>;
 #[cfg(windows)]
 pub struct WindowsArchiveDrop {
     pub paths: Vec<std::path::PathBuf>,
+    new_names: u64,
     pub staging: arcforge_core::archive::temporary::PrivateFolder,
 }
 
@@ -239,6 +241,9 @@ struct Progress {
     current: Option<ExtractionProgress>,
     failed: bool,
     results: Vec<PromiseOutcome>,
+    /// Items with a name that this system cannot use, or that another item
+    /// has already.
+    new_names: u64,
     #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     handed_off: Vec<TemporaryCopy>,
     #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
@@ -276,6 +281,14 @@ struct Progress {
     #[cfg(target_os = "macos")]
     reviewed_drop_files: BTreeMap<std::path::PathBuf, ReviewedPromiseReplacement>,
     drop_status: Option<&'static str>,
+    /// Items that need more memory than their decoder may take. The hosts
+    /// hand errors back as text, so the message finds its refusal once the
+    /// drop has failed with it.
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+    memory_refusals: Vec<MemoryRefusal>,
+    /// The window has asked about memory for this drag.
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+    asked_memory: bool,
     /// Why a file URL read during the drag could not be written. Reported
     /// only if the drop went to an app: Finder may still take the promise.
     #[cfg(target_os = "macos")]
@@ -317,6 +330,7 @@ impl Progress {
             self.results.push(PromiseOutcome {
                 delivery: result.map(|_| ()),
                 warning: (!warnings.is_empty()).then(|| warnings.join("\n")),
+                new_names: 0,
                 #[cfg(windows)]
                 mark: arcforge_core::archive::DownloadMarkOutcome::Absent,
             });
@@ -324,9 +338,63 @@ impl Progress {
     }
 }
 
+/// A dropped item that was not copied for want of memory.
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+pub(crate) struct MemoryRefusal {
+    pub document: Arc<PreparedDocument>,
+    pub name: String,
+    pub needed: u64,
+    pub limit: MemoryLimit,
+    pub message: String,
+}
+
+/// The dragged item that an error is about.
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+struct DraggedItem<'a> {
+    name: &'a str,
+    document: &'a Arc<PreparedDocument>,
+    progress: &'a Mutex<Progress>,
+}
+
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+impl DraggedItem<'_> {
+    /// What to say about `error`. A drag cannot wait for an answer, so a
+    /// need for more memory is kept for a question after the drag.
+    fn error(&self, error: &ArchiveError) -> String {
+        let ArchiveError::MemoryNeeded { needed, limit } = *error else {
+            return drop_error(error);
+        };
+        let message = crate::memory_prompt::drop_message(self.name, needed, limit);
+        if let Ok(mut progress) = self.progress.lock() {
+            progress.memory_refusals.push(MemoryRefusal {
+                document: Arc::clone(self.document),
+                name: self.name.to_owned(),
+                needed,
+                limit,
+                message: message.clone(),
+            });
+        }
+        message
+    }
+
+    /// How the extraction of the item ended.
+    fn outcome(&self, report: arcforge_core::archive::ExtractionReport) -> PromiseOutcome {
+        let refused = report
+            .error
+            .clone()
+            .filter(|error| matches!(error, ArchiveError::MemoryNeeded { .. }));
+        let mut outcome = promise_outcome(report);
+        if let Some(error) = refused {
+            outcome.delivery = Err(self.error(&error));
+        }
+        outcome
+    }
+}
+
 struct PromiseOutcome {
     delivery: Result<(), String>,
     warning: Option<String>,
+    new_names: u64,
     #[cfg(windows)]
     mark: arcforge_core::archive::DownloadMarkOutcome,
 }
@@ -406,11 +474,7 @@ impl ArchiveWorkspace {
                 continue;
             }
             let name = path.rsplit('/').next().filter(|name| !name.is_empty())?;
-            // A backslash is a part of a name on macOS and Linux.
-            if matches!(name, "." | "..")
-                || name.contains('\0')
-                || (cfg!(windows) && name.contains('\\'))
-            {
+            if matches!(name, "." | "..") || name.contains('\0') {
                 return None;
             }
             let selection = Selection {
@@ -419,7 +483,7 @@ impl ArchiveWorkspace {
                 directory,
                 entry,
             };
-            selections.push((name.to_owned(), selection));
+            selections.push((local_file_name(name), selection));
         }
         (!selections.is_empty()).then_some(selections)
     }
@@ -436,7 +500,7 @@ impl ArchiveWorkspace {
             document: self.document_token,
             generation: self.generation,
         };
-        let work = ArchiveDragWork::new();
+        let work = ArchiveDragWork::new(&selections);
         let for_apps = offers_apps(&document, &selections);
         let ready = self
             .drag_file_urls
@@ -497,13 +561,15 @@ impl ArchiveWorkspace {
                     progress.results.push(PromiseOutcome {
                         delivery: Err("The workspace could not register the dropped files".into()),
                         warning: None,
+                        new_names: 0,
                     });
                 }
             }
-            if to_app && !open_errors.is_empty() {
+            for error in open_errors.into_iter().filter(|_| to_app) {
                 progress.results.push(PromiseOutcome {
-                    delivery: Err(open_errors.join("\n")),
+                    delivery: Err(error),
                     warning: None,
+                    new_names: 0,
                 });
             }
             drop(progress);
@@ -527,6 +593,7 @@ impl ArchiveWorkspace {
                         Err(errors.join("\n"))
                     },
                     warning: (!warnings.is_empty()).then(|| warnings.join("\n")),
+                    new_names: 0,
                 });
             }
             repaint.request_repaint();
@@ -593,11 +660,13 @@ impl ArchiveWorkspace {
                         progress.results.push(PromiseOutcome {
                             delivery: Ok(()),
                             warning: (!warnings.is_empty()).then(|| warnings.join("\n")),
+                            new_names: 0,
                         });
                     }
                     (Err(error), Some(true)) => progress.results.push(PromiseOutcome {
                         delivery: Err(error.clone()),
                         warning: None,
+                        new_names: 0,
                     }),
                     (Err(error), None) => progress.open_errors.push(error.clone()),
                     _ => {}
@@ -750,11 +819,17 @@ impl ArchiveWorkspace {
             };
             let cancelled = matches!(&result, Err(ArchiveError::Cancelled))
                 || matches!(&result, Ok(report) if report.status == ExtractionStatus::Cancelled);
+            let item = DraggedItem {
+                name: &items[index].name,
+                document: &document,
+                progress: &state,
+            };
             let mut outcome = match result {
-                Ok(report) => promise_outcome(report),
+                Ok(report) => item.outcome(report),
                 Err(error) => PromiseOutcome {
-                    delivery: Err(drop_error(&error)),
+                    delivery: Err(item.error(&error)),
                     warning: None,
+                    new_names: 0,
                 },
             };
             if cancelled {
@@ -770,6 +845,7 @@ impl ArchiveWorkspace {
                 progress.writing = false;
                 progress.current = None;
                 progress.drop_status = cancelled.then_some("Canceled the drop");
+                progress.new_names += outcome.new_names;
                 progress.results.push(outcome);
             }
             repaint.request_repaint();
@@ -795,7 +871,7 @@ impl ArchiveWorkspace {
             document: self.document_token,
             generation: self.generation,
         };
-        let work = ArchiveDragWork::new();
+        let work = ArchiveDragWork::new(&selections);
         let explorer_copies = offers_apps(&document, &selections)
             && selections
                 .iter()
@@ -827,9 +903,15 @@ impl ArchiveWorkspace {
         let for_descriptors = Arc::clone(&document);
         let descriptor_selections = selections.clone();
         let description_cancel = work.cancel.clone();
+        let description_state = work.state.clone();
         let describe = move || {
-            describe_windows_drag(for_descriptors, &descriptor_selections, &description_cancel)
-                .map_err(|error| drop_error(&error))
+            describe_windows_drag(
+                for_descriptors,
+                &descriptor_selections,
+                &description_cancel,
+                description_state,
+            )
+            .map_err(|error| drop_error(&error))
         };
         let stop = work.cancel.clone();
         let cancel = work.cancel.clone();
@@ -857,8 +939,13 @@ impl ArchiveWorkspace {
                     }
                     repaint.request_repaint();
                 },
-                &warnings,
+                (&warnings, &progress),
             )
+            .inspect(|drop| {
+                if let Ok(mut state) = progress.lock() {
+                    state.new_names += drop.new_names;
+                }
+            })
         };
         let stopped = work.cancel.clone();
         let complete = move |result: Result<DropOutcome, String>| {
@@ -903,7 +990,7 @@ impl ArchiveWorkspace {
             document: self.document_token,
             generation: self.generation,
         };
-        let work = ArchiveDragWork::new();
+        let work = ArchiveDragWork::new(&selections);
         let checks = work.cancel.clone();
         let results = work.state.clone();
         let pointing = work.state.clone();
@@ -1141,6 +1228,8 @@ impl ArchiveWorkspace {
     }
 
     pub(crate) fn update_archive_drag(&mut self) {
+        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+        let mut questions = Vec::new();
         for work in &self.archive_drags {
             let Ok(mut progress) = work.state.lock() else {
                 continue;
@@ -1149,9 +1238,21 @@ impl ArchiveWorkspace {
             for copy in std::mem::take(&mut progress.handed_off) {
                 self.temporary.adopt(copy, true);
             }
+            #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+            let mut refused = Vec::new();
             for outcome in std::mem::take(&mut progress.results) {
-                let error = outcome.delivery.err();
+                let mut error = outcome.delivery.err();
                 progress.failed |= error.is_some();
+                // The question about memory takes the place of the message.
+                #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+                if let Some(index) = progress
+                    .memory_refusals
+                    .iter()
+                    .position(|refusal| Some(&refusal.message) == error.as_ref())
+                {
+                    refused.push(progress.memory_refusals.swap_remove(index));
+                    error = None;
+                }
                 #[cfg(any(target_os = "macos", windows))]
                 let to_app = progress.to_app;
                 #[cfg(target_os = "linux")]
@@ -1172,6 +1273,11 @@ impl ArchiveWorkspace {
                     }
                     .into()
                 };
+                if !progress.failed && progress.new_names > 0 {
+                    self.status.push_str(" · ");
+                    self.status
+                        .push_str(&counted(progress.new_names, "new name", "new names"));
+                }
                 for notice in [error, outcome.warning].into_iter().flatten() {
                     if let Some(message) = &mut self.error {
                         message.push('\n');
@@ -1186,6 +1292,19 @@ impl ArchiveWorkspace {
             {
                 self.status = message.into();
             }
+            // One question for each drag, about the largest need.
+            #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+            {
+                refused.sort_by_key(|refusal| std::cmp::Reverse(refusal.needed));
+                questions.extend(refused.into_iter().map(|refusal| {
+                    let first = !std::mem::replace(&mut progress.asked_memory, true);
+                    (refusal, first)
+                }));
+            }
+        }
+        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+        for (refusal, first) in questions {
+            self.ask_memory_for_drop(refusal, first);
         }
         self.archive_drags.retain(|work| {
             #[cfg(target_os = "macos")]
@@ -1245,11 +1364,14 @@ impl ArchiveWorkspace {
 /// size the archive records and that hold at most [`APP_DRAG_LIMIT`] bytes
 /// together. A link, whose data is another entry's, is left out, and so is
 /// a file whose reading decodes more than that first, as the files before
-/// it in a solid archive or a compressed TAR.
+/// it in a solid archive or a compressed TAR. Memory leaves out nothing: a
+/// copy that needs more than its decoder may take is asked about after the
+/// drag.
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 fn offers_apps(document: &PreparedDocument, selections: &[(String, Selection)]) -> bool {
     let limits = ArchiveLimits {
         max_preview_bytes: APP_DRAG_LIMIT,
+        decoder_memory: DecoderMemory::Allowed(u64::MAX),
         ..ArchiveLimits::default()
     };
     within_app_limit(selections.iter().map(|(_, selection)| {
@@ -1483,10 +1605,16 @@ fn extract_finder_replacement(
 }
 
 impl ArchiveDragWork {
-    fn new() -> Self {
+    fn new(selections: &[(String, Selection)]) -> Self {
+        let renamed = selections
+            .iter()
+            .filter(|(name, selection)| name != nested::file_name(&selection.path));
         Self {
             cancel: CancellationToken::new(),
-            state: Arc::new(Mutex::new(Progress::default())),
+            state: Arc::new(Mutex::new(Progress {
+                new_names: renamed.count() as u64,
+                ..Progress::default()
+            })),
             #[cfg(target_os = "macos")]
             conflict_alert: None,
         }
@@ -1539,6 +1667,10 @@ impl AppCopyPlan {
             progress,
             repaint,
         } = self;
+        let copy_options = CopyOptions {
+            decoder_memory: Some(document.decoder_memory()),
+            ..copy_options
+        };
         let staging = selections
             .iter()
             .any(|(_, selection)| selection.directory)
@@ -1546,10 +1678,6 @@ impl AppCopyPlan {
         let mut paths = Vec::with_capacity(selections.len());
         let mut files = Vec::new();
         for (index, (name, selection)) in selections.iter().enumerate() {
-            // A colon can turn a Windows leaf into an alternate stream.
-            if cfg!(windows) && name.contains(':') {
-                return Err("The selected name cannot be given to another app.".into());
-            }
             if selection.directory {
                 let staging = staging
                     .as_ref()
@@ -1574,7 +1702,14 @@ impl AppCopyPlan {
                         copy_options,
                         &cancel,
                     )
-                    .map_err(|error| drop_error(&error))?,
+                    .map_err(|error| {
+                        DraggedItem {
+                            name,
+                            document: &document,
+                            progress: &progress,
+                        }
+                        .error(&error)
+                    })?,
                 );
                 files.push((reserved, entry));
             }
@@ -1602,6 +1737,11 @@ impl AppCopyPlan {
                     }
                     return Ok(None);
                 }
+                let item = DraggedItem {
+                    name,
+                    document: &document,
+                    progress: &progress,
+                };
                 if selection.directory {
                     let staging = staging
                         .as_ref()
@@ -1624,10 +1764,13 @@ impl AppCopyPlan {
                         Ok(report) if report.status == ExtractionStatus::Cancelled => {
                             return Ok(None);
                         }
-                        Err(error) => return Err(drop_error(&error)),
-                        Ok(report) => promise_outcome(report),
+                        Err(error) => return Err(item.error(&error)),
+                        Ok(report) => item.outcome(report),
                     };
                     outcome.delivery?;
+                    if let Ok(mut state) = progress.lock() {
+                        state.new_names += outcome.new_names;
+                    }
                     warnings.extend(outcome.warning);
                     paths.push(path);
                 } else {
@@ -1644,7 +1787,7 @@ impl AppCopyPlan {
                     ) {
                         Ok(copy) => copy,
                         Err(ArchiveError::Cancelled) => return Ok(None),
-                        Err(error) => return Err(drop_error(&error)),
+                        Err(error) => return Err(item.error(&error)),
                     };
                     paths.push(copy.path().to_owned());
                     copies.push(copy);
@@ -1782,6 +1925,7 @@ fn describe_windows_drag(
     document: Arc<PreparedDocument>,
     selections: &[(String, Selection)],
     cancel: &CancellationToken,
+    progress: Arc<Mutex<Progress>>,
 ) -> Result<Vec<WindowsVirtualFile>, ArchiveError> {
     use arcforge_core::archive::{
         ExtractionSelection, begin_stream, export_unmarked_virtual_file, plan_extraction_paths,
@@ -1816,33 +1960,42 @@ fn describe_windows_drag(
         cancel,
     )?;
     if !plan.skipped.is_empty()
-        || !plan.destinations().any(|(path, directory, entry)| {
-            !directory && entry == Some(id) && path == selection.path
-        })
+        || !plan
+            .destinations()
+            .any(|(_, directory, entry)| !directory && entry == Some(id))
     {
         return Ok(Vec::new());
     }
     let size = entry.recorded_size();
     let modified_utc = entry.modified_time.utc_seconds;
     let cancel = cancel.clone();
+    let item_name = name.clone();
     Ok(vec![WindowsVirtualFile {
         name: name.clone(),
         size,
         modified_utc,
         contents: Some(Box::new(move || {
-            export_unmarked_virtual_file(&document.snapshot, id, &limits.stream, &cancel)
-                .map_err(|error| drop_error(&error))
+            export_unmarked_virtual_file(&document.snapshot, id, &limits.stream, &cancel).map_err(
+                |error| {
+                    DraggedItem {
+                        name: &item_name,
+                        document: &document,
+                        progress: &progress,
+                    }
+                    .error(&error)
+                },
+            )
         })),
     }])
 }
 
 #[cfg(windows)]
 fn stage_for_explorer(
-    document: &PreparedDocument,
+    document: &Arc<PreparedDocument>,
     selections: &[(String, Selection)],
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(ExtractionProgress),
-    warnings: &Mutex<Vec<String>>,
+    (warnings, state): (&Mutex<Vec<String>>, &Mutex<Progress>),
 ) -> Result<WindowsArchiveDrop, String> {
     use arcforge_core::archive::DownloadMarkOutcome;
     use arcforge_core::archive::temporary::{Sensitivity, process_session};
@@ -1855,13 +2008,8 @@ fn stage_for_explorer(
         .private_folder("archive-drop", Sensitivity::Sensitive)
         .map_err(|error| error.to_string())?;
     let mut paths = Vec::with_capacity(selections.len());
+    let mut new_names = 0;
     for (index, (name, selection)) in selections.iter().enumerate() {
-        // A colon can turn a leaf into a drive prefix or an alternate stream.
-        // Keep the destination under the opened private root before handing
-        // the name to the extraction engine's remaining portable checks.
-        if name.contains(':') {
-            return Err("The selected name cannot be copied to File Explorer".into());
-        }
         // Independent source folders may contain the same basename. Keep
         // that name for Explorer and let it decide destination conflicts.
         let slot = index.to_string();
@@ -1870,8 +2018,14 @@ fn stage_for_explorer(
             .create_dir(&slot)
             .map_err(|error| error.to_string())?;
         let path = staging.path().join(slot).join(name);
-        let outcome = write_promise(document, selection, &path, cancel, progress)?;
+        let item = DraggedItem {
+            name,
+            document,
+            progress: state,
+        };
+        let outcome = write_promise(&item, selection, &path, cancel, progress)?;
         outcome.delivery?;
+        new_names += outcome.new_names;
         if outcome.mark == DownloadMarkOutcome::NotStored {
             return Err("The temporary volume could not keep the archive's download mark".into());
         }
@@ -1885,20 +2039,24 @@ fn stage_for_explorer(
     if cancel.is_cancelled() {
         return Err(native_path::archive_error(&ArchiveError::Cancelled));
     }
-    Ok(WindowsArchiveDrop { paths, staging })
+    Ok(WindowsArchiveDrop {
+        paths,
+        new_names,
+        staging,
+    })
 }
 
 #[cfg(windows)]
 fn write_promise(
-    document: &PreparedDocument,
+    item: &DraggedItem,
     selection: &Selection,
     destination: &Path,
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(ExtractionProgress),
 ) -> Result<PromiseOutcome, String> {
-    extract_promise(document, selection, destination, cancel, progress)
-        .map(promise_outcome)
-        .map_err(|error| drop_error(&error))
+    extract_promise(item.document, selection, destination, cancel, progress)
+        .map(|report| item.outcome(report))
+        .map_err(|error| item.error(&error))
 }
 
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
@@ -1937,11 +2095,14 @@ fn extract_promise(
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 fn promise_outcome(report: arcforge_core::archive::ExtractionReport) -> PromiseOutcome {
     let delivery = if report.status == ExtractionStatus::Completed {
-        if report
-            .skipped
-            .iter()
-            .all(|item| item.reason == arcforge_core::archive::SkipReason::MacMetadataFolder)
-        {
+        // A second record of a folder leaves nothing out.
+        if report.skipped.iter().all(|item| {
+            matches!(
+                item.reason,
+                arcforge_core::archive::SkipReason::MacMetadataFolder
+                    | arcforge_core::archive::SkipReason::Duplicate
+            )
+        }) {
             Ok(())
         } else {
             Err("The drop left out an item. Use Extract to review the omissions.".into())
@@ -1965,6 +2126,7 @@ fn promise_outcome(report: arcforge_core::archive::ExtractionReport) -> PromiseO
     PromiseOutcome {
         delivery,
         warning: (!warnings.is_empty()).then(|| warnings.join("\n")),
+        new_names: report.changed_names.len() as u64,
         #[cfg(windows)]
         mark: report.download_mark,
     }
@@ -2089,7 +2251,7 @@ mod tests {
     fn the_stop_command_cancels_the_native_archive_drag() {
         let context = egui::Context::default();
         let mut workspace = ArchiveWorkspace::default();
-        let work = ArchiveDragWork::new();
+        let work = ArchiveDragWork::new(&[]);
         let cancel = work.cancel.clone();
         work.state.lock().unwrap().writing = true;
         workspace.native_archive_drag_started(work, &context);
@@ -2098,6 +2260,43 @@ mod tests {
         workspace.dispatch_command(crate::WorkspaceCommand::CancelOperation, &context);
         assert!(cancel.is_cancelled());
         assert!(!workspace.toolbar_state().can_cancel);
+    }
+
+    #[test]
+    fn a_finished_drag_counts_the_new_names() {
+        let selection = |path: &str| {
+            let selection = Selection {
+                path: path.into(),
+                directory: false,
+                entry: Some(0),
+            };
+            (local_file_name(path), selection)
+        };
+        // `?` is a name for every system but Windows.
+        let work = ArchiveDragWork::new(&[selection("a.txt"), selection("b?.txt")]);
+        let dragged = u64::from(cfg!(windows));
+        assert_eq!(work.state.lock().unwrap().new_names, dragged);
+
+        let mut workspace = ArchiveWorkspace::default();
+        {
+            let mut progress = work.state.lock().unwrap();
+            // Inside a dragged folder.
+            progress.new_names += 2 - dragged;
+            progress.results.push(PromiseOutcome {
+                delivery: Ok(()),
+                warning: None,
+                new_names: 0,
+                #[cfg(windows)]
+                mark: arcforge_core::archive::DownloadMarkOutcome::Absent,
+            });
+        }
+        workspace.archive_drags.push(work);
+        workspace.update_archive_drag();
+        assert!(
+            workspace.status.ends_with(" · 2 new names"),
+            "{}",
+            workspace.status
+        );
     }
 
     #[test]
@@ -2124,6 +2323,7 @@ mod tests {
             progress.results.push(PromiseOutcome {
                 delivery: Err("Folder could not be copied".into()),
                 warning: Some("Some output remains in the drop destination.".into()),
+                new_names: 0,
                 #[cfg(windows)]
                 mark: arcforge_core::archive::DownloadMarkOutcome::Absent,
             });
@@ -2133,6 +2333,7 @@ mod tests {
         state.lock().unwrap().results.push(PromiseOutcome {
             delivery: Ok(()),
             warning: None,
+            new_names: 0,
             #[cfg(windows)]
             mark: arcforge_core::archive::DownloadMarkOutcome::Absent,
         });

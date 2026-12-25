@@ -20,6 +20,7 @@ const VERIFIED_FORMATS: &[&str] = &[
     "tar-ustar",
     "tar-pax",
     "tar-gnu",
+    "asar",
 ];
 
 /// Whether Direct Mode is offered for an archive, and why not.
@@ -68,7 +69,9 @@ impl ArchiveSnapshot {
                 format.label
             ));
         }
-        if self.session.volume_files().len() > 1 || self.session.has_shared_inputs() {
+        if self.session.volume_files().len() > 1
+            || self.session.has_shared_inputs() && !self.session.saves_alone()
+        {
             return DirectMode::unavailable(
                 "The archive is a set of volumes, so each save would write all of them again.",
             );

@@ -99,10 +99,12 @@ fn download_mark_present(file: (&File, &Path)) -> Option<bool> {
     }
 }
 
+/// A file as a save reviewed it: whether its data or the metadata the save
+/// carries over changed since.
 #[derive(Eq, PartialEq, serde::Serialize)]
 pub(in crate::archive) struct RewriteFileStamp {
     #[cfg(unix)]
-    change_time: (i64, i64),
+    status: Status,
     #[cfg(unix)]
     owner_and_mode: (u32, u32, u32),
     #[cfg(windows)]
@@ -123,7 +125,7 @@ impl RewriteFileStamp {
         use std::os::windows::fs::MetadataExt;
         Ok(Self {
             #[cfg(unix)]
-            change_time: (metadata.ctime(), metadata.ctime_nsec()),
+            status: Status::read(file, &metadata)?,
             #[cfg(unix)]
             owner_and_mode: (metadata.uid(), metadata.gid(), metadata.mode()),
             #[cfg(windows)]
@@ -139,6 +141,65 @@ impl RewriteFileStamp {
     pub(super) fn matches_owner_and_mode(&self, uid: u32, gid: u32, mode: u32) -> bool {
         self.owner_and_mode == (uid, gid, mode)
     }
+}
+
+/// What moves when the data or an attribute of a file changes. The change
+/// time does, but macOS also moves it when it keeps notes of its own in an
+/// attribute, as it does when the user opens the file (#1054). Where the
+/// volume counts writes, the count and the attributes say it instead.
+#[cfg(unix)]
+#[derive(Eq, PartialEq, serde::Serialize)]
+enum Status {
+    ChangeTime(i64, i64),
+    #[cfg(target_os = "macos")]
+    Contents {
+        writes: std::num::NonZeroU32,
+        attributes: [u8; 32],
+    },
+}
+
+#[cfg(unix)]
+impl Status {
+    fn read(file: &File, metadata: &std::fs::Metadata) -> io::Result<Self> {
+        use std::os::unix::fs::MetadataExt;
+        #[cfg(target_os = "macos")]
+        if let Some(writes) = super::super::stamp::WriteCount::of(file) {
+            return Ok(Self::Contents {
+                writes: writes.count(),
+                attributes: attribute_digest(file)?,
+            });
+        }
+        let _ = file;
+        Ok(Self::ChangeTime(metadata.ctime(), metadata.ctime_nsec()))
+    }
+}
+
+/// When Launch Services last handed the file to an application.
+#[cfg(target_os = "macos")]
+const LAST_USED: &[u8] = b"com.apple.lastuseddate#PS";
+
+/// The digest of the attributes of `file`, without those the system writes on
+/// its own.
+#[cfg(target_os = "macos")]
+fn attribute_digest(file: &File) -> io::Result<[u8; 32]> {
+    use sha2::{Digest, Sha256};
+    let mut names = match list_attributes(file) {
+        Ok(names) => names,
+        // A volume without attributes has none to change.
+        Err(error) if error.kind() == io::ErrorKind::Unsupported => Vec::new(),
+        Err(error) => return Err(error),
+    };
+    names.retain(|name| !system_managed(name) && name != LAST_USED);
+    names.sort_unstable();
+    let mut digest = Sha256::new();
+    for name in names {
+        let value = read_attribute(file, &name)?;
+        for part in [&name, &value] {
+            digest.update((part.len() as u64).to_le_bytes());
+            digest.update(part);
+        }
+    }
+    Ok(digest.finalize().into())
 }
 
 #[cfg(windows)]

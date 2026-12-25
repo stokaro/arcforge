@@ -52,6 +52,12 @@ one volume of a set. Every provider answers eight categories: `truncated`,
 `missing_volume` (one file of a set, alone). A category that cannot arise for
 a provider is listed in `not_applicable` with the reason.
 
+An extraction gives a new name to the second of two entries with one path. A
+`duplicate_name` case asks for the strict one (`extract --names stop`), which
+must refuse and write nothing. The runner then extracts again without the
+option. That must not fail for the name, and when it completes, the report
+must have the new name.
+
 A negative case also says what must still work:
 
 - `fails` names the files that a `read_stream` or `test` case must fail.
@@ -64,8 +70,9 @@ A negative case also says what must still work:
 `writes` create an archive from the manifest's `inputs`, or rename and delete
 in a fixture and save it as a new file. Each names its independent readers in
 order of preference: `python:<module>` (CPython's `zipfile`, `tarfile`,
-`gzip`, `zlib`, `bz2`, `lzma`, `compression.zstd`, and `lzip`, which is
-CPython's `lzma` with lzip's framing and checks), or `tool:<program>` (`7zz`,
+`gzip`, `zlib`, `bz2`, `lzma`, `compression.zstd`, `lzip`, which is
+CPython's `lzma` with lzip's framing and checks, and `asar`, which is CPython's
+`json` with the layout of ASAR and its checksums), or `tool:<program>` (`7zz`,
 `zstd`, `brotli`, `lzip`, and `unrar`, the UnRAR that `ARCFORGE_UNRAR` names
 and never one found on `PATH`).
 
@@ -110,6 +117,7 @@ fixture's `input_sha256`, `expected_by` and `entries`, and the
 | zip-recovered | the entries of the fixture it is cut from |
 | eml, mht, mbox | CPython `email` and `mailbox` decode the parts; the script names them by the rules in [Mail](mail.md) |
 | tnef | what Debian's `tnef` 1.4.18 extracted, recorded with the fixture's SHA-256 in `tests/fixtures/mail/manifest.txt` |
+| tbb | the messages at the places that `TheBat::Read_TBB` 0.02 found, recorded in `tests/fixtures/thebat/manifest.txt`, with CPython `email` for their parts |
 | arj | the files that ARJ 3.10 packed, and what `arj` and 7-Zip extracted, recorded with the fixture's SHA-256 in `tests/fixtures/arj/manifest.txt` |
 | chm | the files that `chmcmd` packed, and what 7-Zip extracted, recorded with the fixture's SHA-256 in `tests/fixtures/chm/manifest.txt` |
 | installshield-cab | what unshield extracted, recorded with the fixture's SHA-256 in `tests/fixtures/installshield/manifest.txt` |
@@ -124,6 +132,8 @@ fixture's `input_sha256`, `expected_by` and `entries`, and the
 | rpg-maker | what rpgmad-lib 8.1.0 decoded, recorded with the fixture's SHA-256 in `tests/fixtures/game-engines/manifest.txt` |
 | mpq | what StormLib `d60b7e6` read, recorded with the fixture's SHA-256 in `tests/fixtures/game-engines/manifest.txt` |
 | unity | what UnityPy 1.25.4 unpacked, recorded with the fixture's SHA-256 in `tests/fixtures/game-engines/manifest.txt` |
+| asar | what `@electron/asar` 4.3.4 read, recorded with the fixture's SHA-256 in `tests/fixtures/asar/manifest.txt` |
+| pst, pst-ansi, ost, ost-2013 | what `pffexport` of libpff 20180714 extracted, recorded with the fixture's SHA-256 in `tests/fixtures/outlook/manifest.txt` |
 | installshield-z | what unshieldv3 extracted, recorded with the fixture's SHA-256 in `tests/fixtures/installshield/manifest.txt` |
 | binhex, macbinary, applesingle, appledouble | what macOS's `binhex`, `macbinary`, `applesingle` and `ditto` decoded, recorded with the fixture's SHA-256 in `tests/fixtures/mac-files/manifest.txt` |
 | lha | the contents that libarchive's own test asserts, and what lhasa 0.6.0 extracts, recorded with the fixture's SHA-256 in `tests/fixtures/lhasa-lha/manifest.txt` |
@@ -195,6 +205,10 @@ The [firmware examples](firmware-files.md) connect each converted HEX range
 to the source lines and each LZMA child to the original section and offset
 in the decoded stream. Both original and decoded exports must also match
 the expected bytes.
+The Outlook cases (`pst/unicode-permute` and the other layouts) export the
+messages as EML files. Each file must have the bytes that Python's `email`
+package read (`tests/fixtures/outlook/eml.txt` has what it found), and the
+report must name the folder of the message that the file was built from.
 The harness requires a transformed fixture for each format offering
 `transformed_export`.
 

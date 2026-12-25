@@ -58,6 +58,7 @@ pub(super) fn build(
         ordinary_items: 0,
         directories: HashMap::new(),
         counters: HashMap::new(),
+        own: None,
         limits,
         work,
     };
@@ -111,7 +112,11 @@ struct Builder<'a> {
     ordered: BTreeMap<(ItemId, Box<str>), ItemId>,
     ambiguous: HashSet<ItemId>,
     ordinary_items: usize,
-    counters: HashMap<ItemId, usize>,
+    counters: HashMap<(ItemId, Box<str>), usize>,
+    /// The keys of the paths whose last name is shown as it is, by their
+    /// path in the archive. Made when the first name has to change: an
+    /// extraction gives no such name to another item either.
+    own: Option<HashSet<String>>,
     limits: &'a ExtractionLimits,
     work: Work<'a>,
 }
@@ -187,6 +192,8 @@ impl<'a> Builder<'a> {
         };
         let mut id = ItemId::ROOT;
         let mut path_len = 0usize;
+        // How much of `raw` is the folder that the item is in.
+        let mut above = 0usize;
         let mut parts = raw.split('/').zip(mapped.split('/')).peekable();
         while let Some((original, name)) = parts.next() {
             self.work.check()?;
@@ -195,12 +202,13 @@ impl<'a> Builder<'a> {
             id = if directory && let Some(&known) = self.directories.get(&(parent, original)) {
                 known
             } else {
-                let added = self.insert(parent, original, name)?;
+                let added = self.insert(parent, (&raw[..above], original), name, directory)?;
                 if directory {
                     self.directories.insert((parent, original), added);
                 }
                 added
             };
+            above += original.len() + 1;
             let component = self.tree.items[id.index()].name();
             path_len =
                 path_len.saturating_add(component.len() + usize::from(parent != ItemId::ROOT));
@@ -316,11 +324,43 @@ impl<'a> Builder<'a> {
         Ok(())
     }
 
+    /// Whether an entry of the archive has the path `path` and is shown by
+    /// its name.
+    fn is_own(&mut self, path: &str) -> Result<bool, ArchiveError> {
+        let platform = self.tree.platform;
+        if self.own.is_none() {
+            let mut own = HashSet::new();
+            for entry in &self.snapshot.entries {
+                self.work.check()?;
+                let Ok((raw, shown)) = platform.path(entry, self.limits) else {
+                    continue;
+                };
+                let ends = raw.match_indices('/').map(|(at, _)| at);
+                let names = raw.split('/').zip(shown.split('/'));
+                for (end, (name, shown)) in ends.chain([raw.len()]).zip(names) {
+                    if name == shown {
+                        let key = platform.key(&raw[..end]);
+                        if !own.contains(&*key) {
+                            self.charge(key.len())?;
+                            own.insert(key.into_owned());
+                        }
+                    }
+                }
+            }
+            self.own = Some(own);
+        }
+        let own = self.own.as_ref().expect("made above");
+        Ok(own.contains(&*platform.key(path)))
+    }
+
+    /// Add an item to `parent`. In the archive it is `original` in the folder
+    /// `above`, which ends with a slash unless it is empty.
     fn insert(
         &mut self,
         parent: ItemId,
-        original: &str,
+        (above, original): (&str, &str),
         name: &str,
+        directory: bool,
     ) -> Result<ItemId, ArchiveError> {
         if self.ordered.len() >= self.limits.max_output_paths {
             return Err(ArchiveError::LimitExceeded(
@@ -330,18 +370,32 @@ impl<'a> Builder<'a> {
         let platform = self.tree.platform;
         let mut visible = name.to_owned();
         let mut key = (parent, platform.key(name).into_owned().into_boxed_str());
-        if let Some(&taken) = self.ordered.get(&key) {
+        let taken = self.ordered.get(&key).copied();
+        if let Some(taken) = taken {
             self.ambiguous.insert(taken);
+        }
+        if taken.is_some() || (name != original && self.is_own(&format!("{above}{name}"))?) {
             // Remember the next candidate so 100,000 identical filenames
             // take 100,000 increments, not a fresh scan for each item.
-            let counter = self.counters.entry(taken).or_insert(1);
-            while self.ordered.contains_key(&key) {
+            // A folder has its number in another place than a file.
+            let mut first = key.clone();
+            if directory {
+                first.1 = format!("{}/", first.1).into();
+            }
+            let mut counter = self.counters.get(&first).copied().unwrap_or(0);
+            loop {
                 self.work.check()?;
-                *counter = counter
+                counter = counter
                     .checked_add(1)
                     .ok_or_else(|| ArchiveError::LimitExceeded("folder alias count".into()))?;
-                visible = with_suffix(name, &format!(" ({counter})"));
+                visible = with_suffix(name, &format!(" ({counter})"), directory);
                 key = (parent, platform.key(&visible).into_owned().into_boxed_str());
+                if !self.ordered.contains_key(&key) && !self.is_own(&format!("{above}{visible}"))? {
+                    break;
+                }
+            }
+            if self.counters.insert(first, counter).is_none() {
+                self.charge(name.len())?;
             }
         }
         self.charge(visible.len())?;

@@ -7,6 +7,7 @@ use md5::{Digest, Md5};
 use super::*;
 use crate::archive::members::test_support::{
     cancel_inside, change_bytes, copy, detail, entry, extract_refusal, opened, refused,
+    repeated_path_is_renamed,
 };
 use crate::archive::registry::builtin_registry;
 use crate::archive::source::{
@@ -361,8 +362,7 @@ fn hostile_and_repeated_names_stay_in_the_folder() {
     let (_folder, snapshot) = opened(&version_1(&files, data));
     assert_eq!(names(&snapshot), ["dir/same.txt", "dir/same.txt"]);
     assert_eq!(snapshot.entries[1].warnings.len(), 1);
-    let error = extract_refusal(&snapshot);
-    assert!(!matches!(error, ArchiveError::UnsafeEntryPath { .. }));
+    repeated_path_is_renamed(&snapshot, "dir/same (1).txt");
 }
 
 #[test]

@@ -538,6 +538,53 @@ fn a_file_changed_after_it_was_added_stops_the_save_and_writes_nothing() {
     assert!(!destination.exists());
 }
 
+/// macOS can write an attribute of its own into an added file while a save
+/// reads it. The data is the same, so the save goes on; a write is a change,
+/// also with the old modification time put back (#1054).
+#[cfg(target_os = "macos")]
+#[test]
+fn a_status_change_while_an_added_file_is_read_is_no_change() {
+    let fixture = zip_fixture(&[EntryFixture::stored(b"a.txt", b"a")], b"");
+    let archive = TempArchive::new(&fixture.bytes);
+    let source = archive.open();
+    let file = archive.directory.join("added.txt");
+    write_file(&file, b"added data", Some(1_700_000_000));
+    let plan = plan(
+        &source,
+        std::slice::from_ref(&file),
+        "",
+        UpdateMode::AddReplace,
+    );
+    let mut files = StagedFiles::new();
+    plan.stage(&mut BTreeSet::new(), &mut files, &mut NewFolders::new());
+    let input = &files.added["added.txt"];
+    let read_with = |change: &dyn Fn()| {
+        let mut buffer = [0; 4];
+        let mut opened = provider::VerifiedFile::open(input).unwrap();
+        assert_eq!(opened.read(input, &mut buffer).unwrap(), 4);
+        change();
+        let mut total = 4;
+        loop {
+            match opened.read(input, &mut buffer)? {
+                0 => return Ok(total),
+                count => total += count,
+            }
+        }
+    };
+    for (how, change) in source::status_changes() {
+        // The permissions go into the archive, so they were reviewed.
+        if how != "permissions" {
+            let read: Result<usize, ArchiveError> = read_with(&|| change(&file));
+            assert_eq!(read, Ok(10), "{how}");
+        }
+    }
+    let written = read_with(&|| rewrite_quietly(&file, 0, b"A"));
+    assert!(
+        matches!(written, Err(ArchiveError::InputUnavailable { .. })),
+        "{written:?}"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn a_file_swapped_for_a_link_or_another_file_after_it_was_added_stops_the_save() {

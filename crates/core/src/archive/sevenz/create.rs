@@ -27,7 +27,7 @@ use super::super::creation::CreationGuard;
 use super::super::destination::DestinationParent;
 use super::super::free_space::SpaceChecked;
 use super::super::provider::{StagingZip, VerifiedFile, check_zip_destination, verify_directory};
-use super::super::registry::snapshot_id;
+use super::super::registry::{ArchiveSession as _, snapshot_id};
 use super::super::{
     ArchiveCapabilities, ArchivePassword, ArchiveSnapshot, CreatePhase, CreateProgress,
     CreateReport, CreatedArchive, InputAction, NewArchiveEncryption, NewArchiveInputs,
@@ -413,8 +413,11 @@ pub(in crate::archive) fn create_guarded(
     // Taken after writing, through the handle written: see create_file.
     let identity = Handle::from_file(file.try_clone()?)?;
     drop(file);
+    // No handle that wrote the stage stays open: see reopen_written.
     #[cfg(windows)]
     let identity = stage.seal_for_review(identity)?;
+    #[cfg(not(windows))]
+    let identity = stage.reopen_written(identity)?;
     // Only the creation's own limits bound reading its listing back.
     let archive_limits = ArchiveLimits {
         max_read_bytes: limits.max_read_bytes,
@@ -512,12 +515,8 @@ pub(in crate::archive) fn create_guarded(
     drop(staged_file);
     control()?;
     stage.publish(&identity)?;
-    #[cfg(windows)]
-    if let Some(published) = stage.published_identity(&identity) {
-        session.identity = published;
-    }
-    drop(identity);
     session.path.clone_from(&target.path);
+    let post_commit_warnings = stage.finish(identity, &mut |file| session.hold_file(file));
     let snapshot = ArchiveSnapshot::from_parts(
         id,
         target.path.clone(),
@@ -527,7 +526,6 @@ pub(in crate::archive) fn create_guarded(
         capabilities,
         Arc::new(session),
     );
-    let post_commit_warnings = stage.publication_warnings();
     Ok(CreatedArchive {
         report: CreateReport {
             destination: target.path.to_string_lossy().into_owned(),

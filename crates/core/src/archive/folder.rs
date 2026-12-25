@@ -57,6 +57,10 @@ pub(in crate::archive) fn not_granted(error: &io::Error) -> bool {
 /// under its final name too, the App Sandbox can refuse the removal for a
 /// moment; the next try works (#983).
 pub(in crate::archive) fn remove_staged(stage: &Dir, name: &Path) -> io::Result<()> {
+    #[cfg(all(test, target_os = "linux"))]
+    if in_use::hide(stage, name)? {
+        return Ok(());
+    }
     let mut tries = 1;
     loop {
         match stage.remove_file(name) {
@@ -64,6 +68,114 @@ pub(in crate::archive) fn remove_staged(stage: &Dir, name: &Path) -> io::Result<
             result => return result,
         }
     }
+}
+
+/// Every private folder a test makes is on a volume that treats a removed
+/// file as macOS treats one on NFS: while this process has the file open,
+/// through whichever of its names, the file stays in its folder under a
+/// hidden name, and goes when the last handle to it is closed (#1063).
+#[cfg(all(test, target_os = "linux"))]
+mod in_use {
+    use super::*;
+    use cap_std::fs::MetadataExt as _;
+
+    const HIDDEN: &str = ".nfs.test-";
+
+    fn is_open(device: u64, inode: u64) -> bool {
+        std::fs::read_dir("/proc/self/fd").is_ok_and(|handles| {
+            handles.flatten().any(|handle| {
+                std::fs::metadata(handle.path()).is_ok_and(|open| {
+                    use std::os::unix::fs::MetadataExt as _;
+                    (open.dev(), open.ino()) == (device, inode)
+                })
+            })
+        })
+    }
+
+    /// Hide the file `name` if it is open. Returns whether it was.
+    pub(super) fn hide(stage: &Dir, name: &Path) -> io::Result<bool> {
+        let metadata = stage.symlink_metadata(name)?;
+        let open = is_open(metadata.dev(), metadata.ino());
+        if open {
+            let hidden = format!("{HIDDEN}{}", metadata.ino());
+            stage.rename(name, stage, hidden)?;
+        }
+        Ok(open)
+    }
+
+    /// Remove the hidden files that are closed by now.
+    pub(super) fn close(stage: &Dir) {
+        for entry in stage.entries().into_iter().flatten().flatten() {
+            let name = entry.file_name();
+            if name.to_string_lossy().starts_with(HIDDEN)
+                && let Ok(metadata) = stage.symlink_metadata(&name)
+                && !is_open(metadata.dev(), metadata.ino())
+            {
+                let _ = stage.remove_file(&name);
+            }
+        }
+    }
+}
+
+/// What a client of a network volume calls a file that was removed while it
+/// was open: NFS on Linux and macOS, libfuse, and SMB on Linux.
+const REMOVED_WHILE_OPEN: [&str; 3] = [".nfs", ".fuse_hidden", ".smb"];
+
+/// Whether nothing is in the private folder `stage`, as far as it can be
+/// read.
+pub(in crate::archive) fn is_empty(stage: &Dir) -> bool {
+    #[cfg(all(test, target_os = "linux"))]
+    in_use::close(stage);
+    stage
+        .entries()
+        .map_or(true, |mut entries| entries.next().is_none())
+}
+
+/// Wait a moment for the files that were removed while they were open, now
+/// that the last handle to them is closed. A FUSE server hears of a closed
+/// file after `close` returned.
+pub(in crate::archive) fn wait_until_empty(stage: &Dir) {
+    for _ in 0..50 {
+        if is_empty(stage) || !holds_only_removed(stage) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+fn holds_only_removed(stage: &Dir) -> bool {
+    stage.entries().is_ok_and(|mut entries| {
+        entries.all(|entry| {
+            entry.is_ok_and(|entry| {
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                REMOVED_WHILE_OPEN
+                    .iter()
+                    .any(|prefix| name.starts_with(prefix))
+            })
+        })
+    })
+}
+
+/// Remove the private folder `leaf` from `parent` once its files are
+/// removed and closed. A folder that holds something else stays.
+pub(in crate::archive) fn remove_stage(parent: &Dir, leaf: &Path) {
+    let mut removed = parent.remove_dir(leaf);
+    if let Err(error) = &removed
+        && error.kind() == io::ErrorKind::DirectoryNotEmpty
+        && let Ok(stage) = parent.open_dir_nofollow(leaf)
+    {
+        wait_until_empty(&stage);
+        drop(stage);
+        removed = parent.remove_dir(leaf);
+    }
+    #[cfg(test)]
+    if let Err(error) = &removed
+        && !std::thread::panicking()
+    {
+        panic!("the private folder {} stays: {error}", leaf.display());
+    }
+    let _ = removed;
 }
 
 /// Open the folder at `path` to use files in it by name. In the App

@@ -111,6 +111,7 @@ commands! {
         scope: ListingScope::Archive,
         format: ListingFormat::Csv,
     }, IN_A_MENU, EVERY;
+    C::ExportMessages => C::ExportMessages, IN_A_MENU, WRITERS;
     C::ExtractAll => C::ExtractAll, IN_A_MENU, EVERY;
     C::ExtractSelected => C::ExtractSelected, IN_A_MENU, EVERY;
     C::TestArchive => C::TestArchive, IN_A_MENU, EVERY;

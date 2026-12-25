@@ -15,6 +15,7 @@ repository = "https://github.com/stokaro/arcforge"
 # The crates published on crates.io name the exact workspace version of each
 # other, so they are released together (docs/development.md#publishing-on-cratesio).
 # Cargo refuses a build where a version here differs from the crate's own.
+# arcforge-asar has a version of its own (docs/development.md#a-crate-with-its-own-version).
 arcforge-core = { path = "crates/core", version = "=0.2.0-dev" }
 arcforge-sdk = { path = "crates/sdk" }
 arcforge-ui-egui = { path = "crates/ui-egui" }
@@ -24,6 +25,7 @@ arcforge-platform-fs = { path = "crates/platform-fs", version = "=0.2.0-dev" }
 arcforge-form = { path = "crates/form" }
 arcforge-save-name = { path = "crates/save-name" }
 arcforge-quantum = { path = "crates/quantum", version = "=0.2.0-dev" }
+arcforge-asar = { path = "crates/asar", version = "0.1.0" }
 arcforge-sfx = { path = "crates/sfx-windows", version = "=0.2.0-dev" }
 arcforge-platform-linux = { path = "crates/platform-linux" }
 # The published libraries (core and the crates it needs) name the lowest

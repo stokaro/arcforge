@@ -3,6 +3,7 @@
 use egui::{Event, Key, Modifiers};
 
 use super::*;
+use crate::new_archive::platform_case;
 use crate::{FormHost, FormWindow};
 
 thread_local! {
@@ -669,4 +670,116 @@ fn the_menu_of_a_button_opens_in_the_window_of_the_button() {
     let tree = press(Key::Enter);
     assert!(!shows(&tree, "Dark"));
     assert_eq!(drawn.workspace.appearance, crate::Appearance::Light);
+}
+
+impl Drawn {
+    /// The table of the page on screen.
+    fn table(&mut self) -> arcforge_form::Table {
+        let form = self
+            .workspace
+            .form(FormWindow::Settings, &self.context)
+            .unwrap();
+        let rows = &form.pages[form.page].rows;
+        let table = rows.iter().find_map(|row| match &row.control {
+            arcforge_form::Control::Table(table) => Some(table.clone()),
+            _ => None,
+        });
+        table.expect("the page has a table")
+    }
+
+    fn node(&mut self, label: &str) -> Option<egui::accesskit::Node> {
+        let tree = self.frame(Vec::new());
+        tree.nodes
+            .into_iter()
+            .map(|(_, node)| node)
+            .find(|node| node.label() == Some(label))
+    }
+}
+
+/// The titles and the search field of the list of formats work from the
+/// keyboard, and a screen reader hears the new order (#1055).
+#[test]
+fn the_list_of_formats_is_sorted_and_searched_from_the_keyboard() {
+    use egui::accesskit::{Live, Role, SortDirection};
+
+    let mut drawn = Drawn::open(WorkspaceCommand::OpenSettings);
+    drawn
+        .workspace
+        .open_settings(Some(crate::SettingsPage::Formats));
+    drawn.frame(Vec::new());
+    let title = drawn.node("Extensions").expect("the title of the column");
+    assert_eq!(title.role(), Role::ColumnHeader);
+    assert_eq!(title.sort_direction(), None);
+
+    drawn.focus_on("Extensions");
+    drawn.press(Key::Space, Modifiers::NONE);
+    let order = drawn.table().order.expect("the rows are sorted");
+    assert_eq!((order.column, order.descending), (1, false));
+    let title = drawn.node("Extensions").unwrap();
+    assert_eq!(title.sort_direction(), Some(SortDirection::Ascending));
+    let said = drawn.node("sorted by Extensions, ascending").unwrap();
+    assert_eq!(said.live(), Some(Live::Polite));
+    drawn.press(Key::Enter, Modifiers::NONE);
+    assert!(drawn.table().order.unwrap().descending);
+
+    let field = platform_case("Search Formats");
+    drawn.focus_on(&field);
+    drawn.frame(vec![Event::Text(".xz".into())]);
+    let table = drawn.table();
+    assert_eq!(table.search.as_ref().unwrap().text, ".xz");
+    let shown = table.matching(".xz").len();
+    assert!(shown > 0 && shown < table.rows.len());
+    let list = drawn.node("Formats").unwrap();
+    assert_eq!(list.size_of_set(), Some(shown), "the list shows them");
+
+    // Down goes from the field to the list, and Escape ends the search
+    // before it closes the window.
+    drawn.press(Key::ArrowDown, Modifiers::NONE);
+    assert_eq!(drawn.focus(), "Formats");
+    drawn.press(Key::Escape, Modifiers::NONE);
+    assert_eq!(drawn.table().search.unwrap().text, "");
+    assert_eq!(drawn.focus(), field);
+    assert!(drawn.workspace.form_window_open(FormWindow::Settings));
+    drawn.press(Key::Escape, Modifiers::NONE);
+    assert!(!drawn.workspace.form_window_open(FormWindow::Settings));
+}
+
+/// A new order can move the selected row far away. The list scrolls to it,
+/// as the lists of macOS and Windows do.
+#[test]
+fn a_new_order_keeps_the_selected_row_on_the_screen() {
+    let mut drawn = Drawn::open(WorkspaceCommand::OpenSettings);
+    drawn
+        .workspace
+        .open_settings(Some(crate::SettingsPage::Formats));
+    drawn.frame(Vec::new());
+    // On Linux a tab of the window has the name of the list as well.
+    drawn.focus_on(&platform_case("Search Formats"));
+    drawn.frame(Vec::new());
+    drawn.press(Key::ArrowDown, Modifiers::NONE);
+    assert_eq!(drawn.focus(), "Formats");
+    drawn.press(Key::End, Modifiers::NONE);
+    let table = drawn.table();
+    let chosen = table.selection().expect("End selects a row").cells.clone();
+    let title = table.columns[0].title.clone();
+    // Only the rows on the screen are in the tree.
+    let on_screen = |drawn: &mut Drawn| {
+        let tree = drawn.frame(Vec::new());
+        tree.nodes.iter().any(|(_, node)| {
+            node.role() == egui::accesskit::Role::ListBoxOption
+                && node.is_selected() == Some(true)
+                && node
+                    .label()
+                    .is_some_and(|label| label.starts_with(&chosen[0]))
+        })
+    };
+    assert!(on_screen(&mut drawn), "{chosen:?}");
+    for _ in 0..2 {
+        drawn.focus_on(&title);
+        drawn.press(Key::Space, Modifiers::NONE);
+        let table = drawn.table();
+        let order = table.order.expect("the rows are sorted");
+        assert_eq!(table.selection().unwrap().cells, chosen);
+        assert!(on_screen(&mut drawn), "{chosen:?} with {order:?}");
+    }
 }

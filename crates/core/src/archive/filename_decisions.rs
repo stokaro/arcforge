@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use super::extraction::{portable_collision_key, validate_local_path};
+use super::extraction::{portable_collision_key, validate_archive_path};
 use super::{
     ArchiveEdits, ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryId,
     EntryKind, ExtractionLimits, FilenameChoice, FilenameEncoding, FilenamePolicy, NameCandidate,
@@ -609,7 +609,7 @@ fn check_paths(
         } else {
             &entry.name.display
         };
-        if let Err(error) = validate_local_path(entry.id, path, &path_limits) {
+        if let Err(error) = validate_archive_path(entry.id, path, &path_limits) {
             add_problem(rows, indexes, entry.id, error.to_string(), budget)?;
             continue;
         }

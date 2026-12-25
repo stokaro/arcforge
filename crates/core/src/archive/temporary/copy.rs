@@ -17,10 +17,11 @@ use crate::archive::destination::DestinationParent;
 use crate::archive::extraction::plan_with_apple_double;
 use crate::archive::folder::{ReplacementFolder, has_files_only, not_granted};
 use crate::archive::provider::{CarriedMark, copy_download_mark};
+use crate::archive::source_files::SourceFiles;
 use crate::archive::{
     AppleDoubleChoice, ArchiveCapability, ArchiveError, ArchiveSnapshot, CancellationToken,
-    DownloadMark, DownloadMarkOutcome, EntryId, EntryKind, ExtractionLimits, ExtractionOptions,
-    ExtractionSelection, ExtractionStatus, extract_archive_with,
+    DecoderMemory, DownloadMark, DownloadMarkOutcome, EntryId, EntryKind, ExtractionLimits,
+    ExtractionOptions, ExtractionSelection, ExtractionStatus, extract_archive_with,
 };
 
 mod editor;
@@ -52,6 +53,9 @@ pub struct CopyOptions {
     /// A deadline shared by the entries of a speculative copy. Explicit
     /// user requests retain their usual extraction limits.
     pub prepare_until: Option<Instant>,
+    /// What the archive's decoders may take, such as the memory that the
+    /// user agreed to for the open archive; the usual limit when `None`.
+    pub decoder_memory: Option<DecoderMemory>,
 }
 
 impl CopyOptions {
@@ -63,7 +67,11 @@ impl CopyOptions {
         entry: EntryId,
     ) -> Result<ExtractionLimits, ArchiveError> {
         let Some(deadline) = self.prepare_until else {
-            return Ok(ExtractionLimits::default());
+            let mut limits = ExtractionLimits::default();
+            if let Some(memory) = self.decoder_memory {
+                limits.stream.decoder_memory = memory;
+            }
+            return Ok(limits);
         };
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
@@ -90,6 +98,9 @@ impl CopyOptions {
                 max_total_bytes: size,
                 max_read_bytes,
                 operation_timeout: remaining,
+                decoder_memory: self
+                    .decoder_memory
+                    .unwrap_or(crate::archive::StreamLimits::default().decoder_memory),
                 ..crate::archive::StreamLimits::default()
             },
             ..ExtractionLimits::default()
@@ -255,9 +266,13 @@ struct Details {
     relative: PathBuf,
     path: PathBuf,
     source: PathBuf,
+    /// The files that the archive is read from.
+    source_files: SourceFiles,
     can_replace: bool,
     record: CopyRecord,
     download_mark: Option<DownloadMark>,
+    /// The archive has a mark that this volume did not keep.
+    lost_download_mark: bool,
 }
 
 impl fmt::Debug for TemporaryCopy {
@@ -422,11 +437,14 @@ impl Session {
                                         path: self.path().join(&directory).join(&relative),
                                         relative,
                                         source: snapshot.path().to_path_buf(),
+                                        source_files: SourceFiles::of(snapshot),
                                         can_replace: snapshot
                                             .require(ArchiveCapability::AddFiles)
                                             .is_ok(),
                                         record,
                                         download_mark,
+                                        lost_download_mark: report.download_mark
+                                            == DownloadMarkOutcome::NotStored,
                                     }),
                                     directory,
                                     open: true,
@@ -777,6 +795,64 @@ impl TemporaryCopy {
         self.details.record.entry
     }
 
+    /// Whether this is the copy of `entry` as `snapshot` has it.
+    pub(in crate::archive) fn is_copy_of(
+        &self,
+        snapshot: &ArchiveSnapshot,
+        entry: EntryId,
+    ) -> bool {
+        self.entry() == entry
+            && self.source() == snapshot.path()
+            && self.source_revision() == snapshot.metadata_revision
+    }
+
+    /// The download mark the copy carries, from its archive.
+    pub(in crate::archive) fn download_mark(&self) -> Option<&DownloadMark> {
+        self.details.download_mark.as_ref()
+    }
+
+    /// Whether the archive has a download mark that the copy does not
+    /// carry, because its volume keeps none.
+    pub(in crate::archive) fn lost_download_mark(&self) -> bool {
+        self.details.lost_download_mark
+    }
+
+    /// Be the copy on a volume that keeps no marks.
+    #[cfg(all(test, any(target_os = "macos", windows)))]
+    pub(super) fn lose_download_mark(&mut self) {
+        self.details.download_mark = None;
+        self.details.lost_download_mark = true;
+    }
+
+    /// Write the copy's bytes to `output` and check that they are the ones
+    /// that were extracted. Returns their count.
+    pub(in crate::archive) fn copy_to(
+        &self,
+        output: &mut dyn io::Write,
+    ) -> Result<u64, ArchiveError> {
+        let mut file = editor::open_regular_at(&*self.session.dir()?, &self.payload())?;
+        let mut hash = Sha256::new();
+        let mut buffer = vec![0; 256 * 1024];
+        let mut total = 0_u64;
+        loop {
+            let count = file.read(&mut buffer)?;
+            if count == 0 {
+                break;
+            }
+            hash.update(&buffer[..count]);
+            output.write_all(&buffer[..count])?;
+            total += count as u64;
+        }
+        let written = &self.details.record.written;
+        let digest = Some(hex(&hash.finalize()));
+        if total != written.size || (written.sha256.is_some() && digest != written.sha256) {
+            return Err(ArchiveError::Io(
+                "the temporary copy changed after it was written".into(),
+            ));
+        }
+        Ok(total)
+    }
+
     /// The size when it was written.
     pub fn size(&self) -> u64 {
         self.details.record.written.size
@@ -885,9 +961,16 @@ impl TemporaryCopy {
     }
 
     /// Move the copy to `destination`, which the user chose in the save
-    /// panel, replacing a file there. Across volumes the file is copied
-    /// next to the destination, flushed and renamed into place. Blocking.
+    /// panel, replacing a file there, but none that the archive is read
+    /// from. Across volumes the file is copied next to the destination,
+    /// flushed and renamed into place. Blocking.
     pub fn keep_at(mut self, destination: &Path) -> Result<PathBuf, Unkept> {
+        if let Err(error) = self.details.source_files.refuse_path(destination) {
+            return Err(Unkept {
+                reason: RemoveFailure::Failed(error.to_string()),
+                copy: self,
+            });
+        }
         let moved = CarriedMark::at(&self.details.path).and_then(|mark| {
             match std::fs::rename(&self.details.path, destination) {
                 Err(error) if private::cross_device(&error) => {

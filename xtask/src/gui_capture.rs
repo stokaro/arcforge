@@ -13,6 +13,7 @@ use crate::{Options, Result};
 
 #[path = "../../tests/support/native_capture_time.rs"]
 mod capture_time;
+mod choices;
 #[path = "../../tests/support/many_entries.rs"]
 mod many_entries;
 mod memory;
@@ -188,10 +189,13 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("149-cram-file", None),
     ("150-wim-image", None),
     ("160-apfs-snapshots", None),
-    // The next scene closes the list of this one.
+    // The next scene closes the Activity window of this one.
     ("162-extract-new-names", None),
     ("161-mac-binhex", None),
     ("163-extract-unread-report", None),
+    // The next scene takes the change of this one back.
+    ("164-app-archive-change", None),
+    ("165-message-export-report", None),
     ("95-split-zip-info", None),
     ("98-appledouble-review", None),
     ("99-appledouble-report", None),
@@ -222,6 +226,11 @@ const SCENES: &[(&str, Option<&str>)] = &[
     ("117-nested-archive-return", None),
     ("130-nested-child-staged", None),
     ("131-nested-parent-saved", None),
+    // Scene 166 opens Settings in front of scene 131's archive (#1055), and
+    // scene 167 closes it and opens a ZIP with an Android app (#1057).
+    (choices::FORMATS_SCENE, None),
+    (choices::CHOICE_SCENE, None),
+    // Scene 119 opens the demo ZIP, and scene 150 keeps it.
     ("119-archive-conversion-review", None),
     // The rendered Markdown preview (#330), Direct Mode (#102) and Collect
     // Mode (#103). Their macOS frames come from runs of the packaged app.
@@ -279,6 +288,7 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "64-write-limits"
             | "100-macos-metadata-choice"
             | "119-archive-conversion-review"
+            | choices::CHOICE_SCENE
             | "151-direct-mode-alert"
             | "154-archive-from-collection"
             | "82-open-as-alert"
@@ -291,6 +301,8 @@ pub(super) fn alert_scene(scene: &str) -> bool {
             | "157-memory-extract-alert"
             | "158-memory-extracted"
             | "163-extract-unread-report"
+            | "164-app-archive-change"
+            | "165-message-export-report"
             | "98-appledouble-review"
             | "99-appledouble-report"
             | "48-add-review"
@@ -1141,6 +1153,17 @@ fn capture(
             if *scene == "163-extract-unread-report" {
                 recorded["unread_output"] = storage::verify_unread_output(&storage_directory)?;
             }
+            // Before the answer, and in the next scene after Cancel.
+            if matches!(
+                *scene,
+                "164-app-archive-change" | "165-message-export-report"
+            ) {
+                recorded["app_archive_sha256"] =
+                    json!(storage::verify_app_archive(&storage_directory)?);
+            }
+            if *scene == "165-message-export-report" {
+                recorded["messages"] = storage::verify_messages(&storage_directory)?;
+            }
             if *scene == workflows::DIRECT_ALERT_SCENE {
                 workflows::verify_unsaved(directory, &fixture_hash)?;
             }
@@ -1419,15 +1442,6 @@ fn capture(
                     )?
                     .clone();
                 }
-                if cfg!(windows) && *scene == "162-extract-new-names" {
-                    recorded["native_window"] = native_dialog::capture_windows_new_names(
-                        root,
-                        directory,
-                        scene,
-                        child.0.id(),
-                        &observed,
-                    )?;
-                }
                 let appkit_sheet = match *scene {
                     "19-filename-group-preview"
                     | "24-filename-conversion-preview"
@@ -1435,7 +1449,7 @@ fn capture(
                         Some(("native_filename_review", "filename-review"))
                     }
                     "35-extract-options" => Some(("native_extraction_form", "extraction-form")),
-                    "36-extract-conflicts" | "162-extract-new-names" => {
+                    "36-extract-conflicts" => {
                         Some(("native_extraction_conflicts", "extraction-conflicts"))
                     }
                     "112-extract-progress" | "127-extract-writing-progress" => {
@@ -1502,6 +1516,44 @@ fn capture(
                         child.0.id(),
                         &observed,
                     )?;
+                }
+                if *scene == "162-extract-new-names" {
+                    recorded["extracted"] =
+                        storage::verify_new_names(&storage_directory, &observed)?;
+                }
+                if matches!(*scene, choices::FORMATS_SCENE | "162-extract-new-names") {
+                    let mut form = if cfg!(target_os = "macos") {
+                        let window = observed["form_window_id"]
+                            .as_u64()
+                            .and_then(|id| u32::try_from(id).ok());
+                        capture_mac_window(
+                            &mac_helper,
+                            directory,
+                            scene,
+                            child.0.id(),
+                            window,
+                            None,
+                        )
+                    } else if cfg!(windows) || native_workspace::isolated_x11() {
+                        choices::capture_form(root, directory, scene, child.0.id(), &observed)?
+                    } else {
+                        json!({"status": "unavailable", "reason": "the window needs scripts/run_linux_gui_capture.sh"})
+                    };
+                    if cfg!(target_os = "macos")
+                        && (form["status"] != "captured"
+                            || form["window_id"] != observed["form_window_id"]
+                            || form["process_id"].as_u64() != Some(u64::from(child.0.id())))
+                    {
+                        return Err(
+                            format!("the window of {scene} was not captured: {form}").into()
+                        );
+                    }
+                    form["window_role"] = json!(if *scene == choices::FORMATS_SCENE {
+                        "settings"
+                    } else {
+                        "activity"
+                    });
+                    recorded["native_window"] = form;
                 }
                 if expected_theme(scene) == "dark" {
                     recorded["client_mean_luma"] =
@@ -2040,6 +2092,7 @@ fn capture(
                     verify_editor_save(root, directory, &editor_archive)?;
                 // Add this only now so it cannot change the earlier Files captures.
                 evidence["nested_archive_fixture"] = nested::write_fixture(directory)?;
+                evidence["open_choice_fixture"] = choices::write_fixture(directory)?;
             }
             if matches!(
                 *scene,
@@ -2081,6 +2134,10 @@ fn capture(
                 nested::verify_fixture(directory, &evidence["nested_archive_fixture"])?;
                 evidence["nested_save_back"] =
                     nested::verify_saved_copies(directory, *scene == "131-nested-parent-saved")?;
+            }
+            if *scene == choices::CHOICE_SCENE {
+                choices::verify_fixture(directory, &evidence["open_choice_fixture"])?;
+                recorded["archive_unchanged"] = json!(true);
             }
             if *scene == "104-appledouble-orphan" {
                 // Add this only now so it cannot change the earlier Files captures.
@@ -2184,6 +2241,8 @@ fn capture(
     evidence["decoded_status_fixture"]["unchanged_after_capture"] = json!(true);
     nested::verify_fixture(directory, &evidence["nested_archive_fixture"])?;
     evidence["nested_archive_fixture"]["unchanged_after_capture"] = json!(true);
+    choices::verify_fixture(directory, &evidence["open_choice_fixture"])?;
+    evidence["open_choice_fixture"]["unchanged_after_capture"] = json!(true);
     verify_volume_fixtures(directory, &volume_hashes, Some(&repair_source_hash))?;
     evidence["volume_set_fixture"]["unchanged_after_capture"] = json!(true);
     evidence["recovery_set_fixture"]["unchanged_and_missing_volume_not_rebuilt"] = json!(true);
@@ -3256,6 +3315,8 @@ fn validate_scene(
         validate_list_preparation_state(value)?;
     } else if nested::SCENES.contains(&scene) {
         nested::validate_state(value, scene, None)?;
+    } else if scene == choices::FORMATS_SCENE {
+        choices::validate_formats(value)?;
     } else if scene == "85-volume-set-info" {
         validate_volume_set_info_state(value)?;
     } else if matches!(
@@ -3920,7 +3981,10 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
     }
     let destructive_review = matches!(
         scene,
-        "50-save-review" | "76-rar-save-review" | "119-archive-conversion-review"
+        "50-save-review"
+            | "76-rar-save-review"
+            | "119-archive-conversion-review"
+            | "164-app-archive-change"
     );
     if destructive_review && alert["default_button"] != "Cancel" {
         return Err(format!(
@@ -3928,6 +3992,9 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
             alert["default_button"]
         )
         .into());
+    }
+    if scene == choices::CHOICE_SCENE && alert["default_button"] != "Open as Archive" {
+        return Err("the question must default to Open as Archive".into());
     }
     if scene == "110-editor-update" && alert["default_button"] != "Update" {
         return Err("the editor sheet must default to Update".into());
@@ -3953,7 +4020,7 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
         "108-memory-alert" | "156-memory-extract-cancel" | "157-memory-extract-alert" => {
             Some("Continue")
         }
-        "129-memory-test-completed" => Some("OK"),
+        "129-memory-test-completed" | "165-message-export-report" => Some("OK"),
         _ => None,
     };
     if memory_default.is_some_and(|expected| alert["default_button"] != expected) {
@@ -3966,17 +4033,20 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
         | "157-memory-extract-alert" => "return",
         "156-memory-extract-cancel" => "escape",
         "50-save-review" => "expiry",
-        "76-rar-save-review" | "119-archive-conversion-review" => "escape",
+        "76-rar-save-review" | "119-archive-conversion-review" | "164-app-archive-change" => {
+            "escape"
+        }
         // AppKit puts Cancel after the first action of the recovery steps,
-        // of the check, of the reviews of scenes 94 and 155 and of the
-        // macOS metadata choice, so button 1 cancels: nothing is written
-        // and the choice stays.
+        // of the check, of the reviews of scenes 94 and 155, of the macOS
+        // metadata choice and of the question of scene 167, so button 1
+        // cancels: nothing is written, no app opens and the choice stays.
         "89-new-rar-recovery-record"
         | "90-new-rar-recovery-volumes"
         | "91-rebuild-volumes-check"
         | "94-separate-streams-review"
         | "155-created-links-review"
-        | "100-macos-metadata-choice" => "button 1",
+        | "100-macos-metadata-choice"
+        | choices::CHOICE_SCENE => "button 1",
         // The reports and AppleDouble review put their default first.
         "92-repair-result"
         | "98-appledouble-review"
@@ -3986,7 +4056,8 @@ fn validate_sheet_buttons(alert: &Value, scene: &str) -> Result<()> {
         | "125-editor-extract-review"
         | "126-editor-extract-report"
         | "158-memory-extracted"
-        | "163-extract-unread-report" => "button 0",
+        | "163-extract-unread-report"
+        | "165-message-export-report" => "button 0",
         _ => return Ok(()),
     };
     if alert["answer"] != answer {
@@ -4025,6 +4096,12 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     if scene == "163-extract-unread-report" {
         return storage::validate_unread_report(value);
     }
+    if scene == "164-app-archive-change" {
+        return storage::validate_change_alert(value);
+    }
+    if scene == "165-message-export-report" {
+        return storage::validate_message_export(value);
+    }
     if scene == "129-memory-test-completed" {
         return memory::validate_result(value, true);
     }
@@ -4057,6 +4134,9 @@ pub(super) fn validate_alert_state(value: &Value, scene: &str) -> Result<()> {
     }
     if scene == workflows::COLLECTION_ARCHIVE_SCENE {
         return workflows::validate_collect(value, true);
+    }
+    if scene == choices::CHOICE_SCENE {
+        return choices::validate_choice(value);
     }
     if scene == "119-archive-conversion-review" {
         let review = &value["conversion_review"];
@@ -7083,11 +7163,13 @@ fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
             | "99-appledouble-report"
             | "100-macos-metadata-choice"
             | "119-archive-conversion-review"
+            | choices::CHOICE_SCENE
             | "122-editor-add-review"
             | "125-editor-extract-review"
             | "126-editor-extract-report"
             | "158-memory-extracted"
             | "163-extract-unread-report"
+            | "164-app-archive-change"
     ) || new_archive_sheet_scene(scene)
     {
         Some("--sheet-region")
@@ -7106,6 +7188,7 @@ fn mac_sheet_flag(scene: &str) -> Option<&'static str> {
             | "129-memory-test-completed"
             | "156-memory-extract-cancel"
             | "157-memory-extract-alert"
+            | "165-message-export-report"
             | "46-test-damaged-alert"
             | "91-rebuild-volumes-check"
             | "92-repair-result"
@@ -7152,7 +7235,6 @@ fn capture_mac_window(
                 scene,
                 "35-extract-options"
                     | "36-extract-conflicts"
-                    | "162-extract-new-names"
                     | "112-extract-progress"
                     | "127-extract-writing-progress"
             ) {
@@ -7716,6 +7798,22 @@ mod tests {
         assert_eq!(mac_sheet_flag(scene), Some("--sheet-region"));
         assert!(validate_sheet_buttons(&sheet("Done", "button 0"), scene).is_ok());
         assert!(validate_sheet_buttons(&sheet("Copy Destination", "button 0"), scene).is_err());
+
+        // Return and Escape both leave the archive of an app as it is.
+        let scene = "164-app-archive-change";
+        assert!(SCENES.contains(&(scene, None)));
+        assert!(alert_scene(scene));
+        assert_eq!(mac_sheet_flag(scene), Some("--sheet-region"));
+        assert!(validate_sheet_buttons(&sheet("Cancel", "escape"), scene).is_ok());
+        assert!(validate_sheet_buttons(&sheet("Save", "escape"), scene).is_err());
+        assert!(validate_sheet_buttons(&sheet("Cancel", "button 0"), scene).is_err());
+
+        let scene = "165-message-export-report";
+        assert!(SCENES.contains(&(scene, None)));
+        assert!(alert_scene(scene));
+        assert_eq!(mac_sheet_flag(scene), Some("--sheet"));
+        assert!(validate_sheet_buttons(&sheet("OK", "button 0"), scene).is_ok());
+        assert!(validate_sheet_buttons(&sheet("Done", "button 0"), scene).is_err());
     }
 
     #[test]

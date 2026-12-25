@@ -91,11 +91,8 @@ fn a_source_touch_retries_a_silent_review_but_cannot_reuse_an_approval() {
             &|report| {
                 assert!(report.file_metadata.stage_verified);
                 if calls.replace(calls.get() + 1) == 0 {
-                    let handle = File::open(&file.path).unwrap();
-                    let modified = handle.metadata().unwrap().modified().unwrap();
-                    handle
-                        .set_modified(modified + std::time::Duration::from_secs(2))
-                        .unwrap();
+                    let modified = fs::metadata(&file.path).unwrap().modified().unwrap();
+                    rewrite_unchanged(&file.path, modified + Duration::from_secs(2));
                 }
                 Ok(decision)
             },
@@ -108,6 +105,52 @@ fn a_source_touch_retries_a_silent_review_but_cannot_reuse_an_approval() {
             let saved = result.unwrap();
             assert_eq!(saved.snapshot.entries[0].name.display, "new.txt");
             assert_eq!(calls.get(), 2);
+        }
+    }
+}
+
+/// The system can write an attribute of its own while the user reads the
+/// review of a save. The approval holds. An attribute the save carries over
+/// is a change of what was approved (#1054).
+#[cfg(target_os = "macos")]
+#[test]
+fn an_attribute_the_system_writes_does_not_spoil_an_approval() {
+    for (name, kept) in [
+        ("com.apple.lastuseddate#PS", true),
+        ("com.example.arcforge-test", false),
+    ] {
+        let fixture = zip_fixture(&[EntryFixture::stored(b"old.txt", b"payload")], b"");
+        let file = TempArchive::new(&fixture.bytes);
+        let snapshot = file.open();
+        let cancel = CancellationToken::new();
+        let removed = BTreeSet::new();
+        let target = RenameTarget::Entry(0);
+        let renamed = plan_rename(&snapshot, &removed, target, "new.txt", &cancel).unwrap();
+        let result = save_archive_reviewed(
+            &snapshot,
+            ArchiveEdits {
+                removed: &removed,
+                renamed: &renamed,
+                utf8: &Utf8Conversions::new(),
+                archive_comment: None,
+                new_folders: &NewFolders::new(),
+                files: &NO_STAGED_FILES,
+            },
+            SaveTarget::ReplaceSource,
+            &StreamLimits::default(),
+            &cancel,
+            &|_| {
+                std::thread::sleep(Duration::from_millis(20));
+                let flags = rustix::fs::XattrFlags::empty();
+                rustix::fs::lsetxattr(&file.path, name, b"noted", flags).unwrap();
+                Ok(RewriteReviewDecision::Approved)
+            },
+        );
+        if kept {
+            assert_eq!(result.unwrap().snapshot.entries[0].name.display, "new.txt");
+        } else {
+            assert!(result.is_err());
+            assert_eq!(fs::read(&file.path).unwrap(), fixture.bytes);
         }
     }
 }

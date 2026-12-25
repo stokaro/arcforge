@@ -49,9 +49,8 @@ use sevenz_rust2::{
 use super::super::destination::DestinationParent;
 use super::super::free_space::SpaceChecked;
 use super::super::provider::{
-    ExistingTarget, FileReview, ReviewBinding, RewriteFileStamp, SourceStamp as FileStamp,
-    StagingZip, VerifiedFile, carry_file_metadata, review_id, verify_directory,
-    verify_reviewed_stage,
+    ExistingTarget, FileReview, ReviewBinding, SourceStamp as FileStamp, StagingZip, VerifiedFile,
+    carry_file_metadata, review_id, verify_directory, verify_reviewed_stage,
 };
 use super::super::registry::WrittenArchive;
 use super::super::write_budget::{WriteBudget, bounds_entries, check_entries};
@@ -627,6 +626,8 @@ impl Plan {
             encryption: self.encryption_report(session),
             entries: Vec::new(),
             stream: None,
+            change_warning: None,
+            input_warnings: Vec::new(),
             file_metadata: file.metadata(),
         };
         report.review_id = review_id(
@@ -766,21 +767,8 @@ fn save_planned(
     let bytes_written = file.metadata()?.len();
     // Taken after writing, through the handle written: see create_file.
     let written_identity = Handle::from_file(file.try_clone()?.into_std())?;
-    let reviewed_stage = reviewed
-        .as_ref()
-        .map(|_| RewriteFileStamp::read(written_identity.as_file(), &staged_path))
-        .transpose()?;
     drop(file);
-    // No handle that wrote the stage stays open once the session below is
-    // opened and stamped: see reopen_written.
-    #[cfg(windows)]
-    let identity = if reviewed_stage.is_some() {
-        staging.seal_for_review(written_identity)?
-    } else {
-        staging.reopen_written(written_identity)?
-    };
-    #[cfg(not(windows))]
-    let identity = staging.reopen_written(written_identity)?;
+    let (identity, reviewed_stage) = staging.close_written(written_identity, reviewed.is_some())?;
 
     staging.verify()?;
     let mut staged = staging.open_file()?;
@@ -877,10 +865,7 @@ fn save_planned(
     } else {
         staging.publish(&identity)?;
     }
-    warnings.extend(plan.target.sync_parent().err().map(|error| {
-        format!("the new archive is published, but flushing its folder entry failed: {error}")
-    }));
-    drop(staging);
+    warnings.extend(staging.finish(identity, &mut |file| opened.hold_file(file)));
     opened.limits = ArchiveLimits::user_started();
     let metadata_revision = format!("{:x}", opened.metadata.revision);
     let copied = written

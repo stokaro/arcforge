@@ -8,6 +8,7 @@ use super::*;
 use crate::archive::ArchiveError;
 use crate::archive::members::test_support::{
     cancel_inside, change_bytes, detail, entry, extract_refusal, opened, refused,
+    repeated_path_is_renamed,
 };
 
 const TIME: u32 = 946_684_800;
@@ -333,11 +334,7 @@ fn hostile_and_repeated_names_stay_in_the_folder() {
     }
     let (_folder, snapshot) = opened(&one(&[file("a.txt", b"a"), file("a.txt", b"b")]));
     assert_eq!(read(&snapshot, 1).unwrap(), b"b");
-    let error = extract_refusal(&snapshot);
-    assert!(
-        matches!(error, ArchiveError::PathCollision { .. }),
-        "{error:?}"
-    );
+    repeated_path_is_renamed(&snapshot, "a (1).txt");
 }
 
 #[test]

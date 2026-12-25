@@ -155,7 +155,6 @@ fn conflict(mtm: MainThreadMarker) {
                 action: "Continue",
                 can_continue: false,
                 bulk: [false; 3],
-                new_names: false,
                 rows: ExtractionConflictRows {
                     serial: 17,
                     revision: 1,

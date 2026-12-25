@@ -1244,6 +1244,31 @@
       "test": "unverified"
     },
     {
+      "id": "tbb/messages",
+      "provider": "mail-rs",
+      "format": "tbb",
+      "source": "tests/fixtures/thebat/messages.tbb",
+      "name": "messages.tbb",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/mailboxes/generate.py"},
+      "input_sha256": "d50a6a5f20860f7a21ba7ffd6103f9ce1e46f4d6a102b6e7d4edce0aa013ddfc",
+      "expected_by": {"name": "TheBat::Read_TBB and CPython email", "version": "0.02, 3.15.2"},
+      "entries": [
+        {"id": 0, "path": "0001 Plan.eml", "kind": "file", "size": 184, "sha256": "782c6d3970e0741cfadb654fd6b8882d6eee9577855671a944a4fd50afb27438"},
+        {"id": 1, "path": "0001 Plan/Message.txt", "kind": "file", "size": 28, "sha256": "e828434468cb36fc1ce162dfd16a63e0ca396a5783c1b9c4454abf0231eb0219"},
+        {"id": 2, "path": "0002 Deleted.eml", "kind": "file", "size": 84, "sha256": "936ee9ef6f2daaa7c31159803ce497e56c9aa9f9e9cef35702a2b1719662f8c6"},
+        {"id": 3, "path": "0002 Deleted/Message.txt", "kind": "file", "size": 21, "sha256": "bd052085c2b8a1f7fe7ad7d9f71d8df07f1bdb50ae3b4702358647a2fb91830c"},
+        {"id": 4, "path": "0003 Отчёт.eml", "kind": "file", "size": 311, "sha256": "16eaffad18a52e5ee2bf0b87a3a227bbbe6b9766a8b6a54432ad4180c3e233f2"},
+        {"id": 5, "path": "0003 Отчёт/Message.txt", "kind": "file", "size": 13, "sha256": "df745e15029eba7db1b3927f469a01e04452738ee9b50d424a9cc9343b75162f"},
+        {"id": 6, "path": "0003 Отчёт/data.bin", "kind": "file", "size": 16, "sha256": "be45cb2605bf36bebde684841a28f0fd43c69850a3dce5fedba69928ee3a8991"},
+        {"id": 7, "path": "0004.eml", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 8, "path": "0005 Meeting 24_12.eml", "kind": "file", "size": 88, "sha256": "9513a562ffa47a47b0ec21447c915f11b906e4cf15d2ad3c55c64af3d1897aba"},
+        {"id": 9, "path": "0005 Meeting 24_12/Message.txt", "kind": "file", "size": 19, "sha256": "8f22c489809631e9635b2abeccff4fe71645e3c6263870389f2f78fb658b42de"},
+        {"id": 10, "path": "0006 Plan.eml", "kind": "file", "size": 111, "sha256": "077c9c19012250fcb2f37dfa3114cc69bfd40f562c1e19e402dfef4305a57409"},
+        {"id": 11, "path": "0006 Plan/Message.txt", "kind": "file", "size": 29, "sha256": "7e81d6fd0758b2aeddc51d9b1e4b5e30c5c96b9d46eb84e09db82b2ebe052e8d"}
+      ],
+      "test": "unverified"
+    },
+    {
       "id": "binhex/macos",
       "provider": "mac-files-rs",
       "format": "binhex",
@@ -4211,6 +4236,398 @@
         {"id": 2, "path": "Il2CppData/Metadata/global-metadata.dat", "kind": "file", "size": 256, "sha256": "40aff2e9d2d8922e47afd4648e6967497158785fbd1da870e7110266bf944880"}
       ],
       "test": "unverified"
+    },
+    {
+      "id": "asar/app",
+      "provider": "asar-rs",
+      "format": "asar",
+      "source": "tests/fixtures/asar/app.asar",
+      "name": "app.asar",
+      "creator": {"name": "@electron/asar", "version": "4.3.4", "generator": "research/asar/make_fixtures.mjs"},
+      "input_sha256": "648d91cd18b8de80d482a351f7fd30e427fe73725291731af2dfa19a17fec33f",
+      "expected_by": {"name": "@electron/asar", "version": "4.3.4"},
+      "test": "verified",
+      "entries": [
+        {"id": 0, "path": "bin", "kind": "directory"},
+        {"id": 1, "path": "bin/run.sh", "kind": "file", "size": 21, "sha256": "105e215a408e079e78b7873c59fe7518f727e9d6ad3672bc5213737f218046c0"},
+        {"id": 2, "path": "empty folder", "kind": "directory"},
+        {"id": 3, "path": "lib", "kind": "directory"},
+        {"id": 4, "path": "lib/copy-of-greet.js", "kind": "file", "size": 44, "sha256": "cfd2ef35b8cd486070aa3962a2095dc81a19d81cc2f604d17ac62a1282a5de9e"},
+        {"id": 5, "path": "lib/deep", "kind": "directory"},
+        {"id": 6, "path": "lib/deep/er", "kind": "directory"},
+        {"id": 7, "path": "lib/deep/er/lines.txt", "kind": "file", "size": 6190, "sha256": "78dd3b1c14ea224650e197d886d781a342bb8655af318a4eae5dab6c5bc9b922"},
+        {"id": 8, "path": "lib/deep/er/up.js", "kind": "symlink"},
+        {"id": 9, "path": "lib/empty.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 10, "path": "lib/greet.js", "kind": "file", "size": 44, "sha256": "cfd2ef35b8cd486070aa3962a2095dc81a19d81cc2f604d17ac62a1282a5de9e"},
+        {"id": 11, "path": "lib/greeting.js", "kind": "symlink"},
+        {"id": 12, "path": "main.js", "kind": "file", "size": 32, "sha256": "b1566a91f1a33a04d23ea42c5ff3b160eecafcf2c697ad178ad7b02ed73b8215"},
+        {"id": 13, "path": "native", "kind": "directory"},
+        {"id": 14, "path": "native/addon.node", "kind": "file", "size": 790, "sha256": "24ddac7d58a70e846a7bfd5d05a9a5146bb3a8d7f910b5167ed9a1ffaab95303"},
+        {"id": 15, "path": "native/data.bin", "kind": "file", "size": 512, "sha256": "d86e386278a71782a283f96aae4f4e7437471abef71136bd2811f98245488d89"},
+        {"id": 16, "path": "package.json", "kind": "file", "size": 54, "sha256": "2c71bab315ba2f7693c478d47b8a2d67fbb50e405b0d95e06af5b7263a5c133b"},
+        {"id": 17, "path": "shortcut", "kind": "symlink"},
+        {"id": 18, "path": "Привет", "kind": "directory"},
+        {"id": 19, "path": "Привет/naïve 文件.txt", "kind": "file", "size": 13, "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"}
+      ]
+    },
+    {
+      "id": "asar/v3.2",
+      "provider": "asar-rs",
+      "format": "asar",
+      "source": "tests/fixtures/asar/v3.2.asar",
+      "name": "v3.2.asar",
+      "creator": {"name": "asar", "version": "3.2.0", "generator": "research/asar/make_fixtures.mjs"},
+      "input_sha256": "f629859ec69165904f5d44a1f345a4d8fa47a4a9e0d216624676b17f52aec58c",
+      "expected_by": {"name": "@electron/asar", "version": "4.3.4"},
+      "test": "verified",
+      "entries": [
+        {"id": 0, "path": "bin", "kind": "directory"},
+        {"id": 1, "path": "bin/run.sh", "kind": "file", "size": 21, "sha256": "105e215a408e079e78b7873c59fe7518f727e9d6ad3672bc5213737f218046c0"},
+        {"id": 2, "path": "empty folder", "kind": "directory"},
+        {"id": 3, "path": "lib", "kind": "directory"},
+        {"id": 4, "path": "lib/copy-of-greet.js", "kind": "file", "size": 44, "sha256": "cfd2ef35b8cd486070aa3962a2095dc81a19d81cc2f604d17ac62a1282a5de9e"},
+        {"id": 5, "path": "lib/deep", "kind": "directory"},
+        {"id": 6, "path": "lib/deep/er", "kind": "directory"},
+        {"id": 7, "path": "lib/deep/er/lines.txt", "kind": "file", "size": 6190, "sha256": "78dd3b1c14ea224650e197d886d781a342bb8655af318a4eae5dab6c5bc9b922"},
+        {"id": 8, "path": "lib/deep/er/up.js", "kind": "symlink"},
+        {"id": 9, "path": "lib/empty.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 10, "path": "lib/greet.js", "kind": "file", "size": 44, "sha256": "cfd2ef35b8cd486070aa3962a2095dc81a19d81cc2f604d17ac62a1282a5de9e"},
+        {"id": 11, "path": "lib/greeting.js", "kind": "symlink"},
+        {"id": 12, "path": "main.js", "kind": "file", "size": 32, "sha256": "b1566a91f1a33a04d23ea42c5ff3b160eecafcf2c697ad178ad7b02ed73b8215"},
+        {"id": 13, "path": "native", "kind": "directory"},
+        {"id": 14, "path": "native/addon.node", "kind": "file", "size": 790, "sha256": "24ddac7d58a70e846a7bfd5d05a9a5146bb3a8d7f910b5167ed9a1ffaab95303"},
+        {"id": 15, "path": "native/data.bin", "kind": "file", "size": 512, "sha256": "d86e386278a71782a283f96aae4f4e7437471abef71136bd2811f98245488d89"},
+        {"id": 16, "path": "package.json", "kind": "file", "size": 54, "sha256": "2c71bab315ba2f7693c478d47b8a2d67fbb50e405b0d95e06af5b7263a5c133b"},
+        {"id": 17, "path": "shortcut", "kind": "symlink"},
+        {"id": 18, "path": "Привет", "kind": "directory"},
+        {"id": 19, "path": "Привет/naïve 文件.txt", "kind": "file", "size": 13, "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"}
+      ]
+    },
+    {
+      "id": "asar/v3.0",
+      "provider": "asar-rs",
+      "format": "asar",
+      "source": "tests/fixtures/asar/v3.0.asar",
+      "name": "v3.0.asar",
+      "creator": {"name": "asar", "version": "3.0.3", "generator": "research/asar/make_fixtures.mjs"},
+      "input_sha256": "145df1a1ca4be5e05f7c15b0b5466c9803ffb31745c6063307d3f2b2856a2c27",
+      "expected_by": {"name": "@electron/asar", "version": "4.3.4"},
+      "test": "unverified",
+      "entries": [
+        {"id": 0, "path": "bin", "kind": "directory"},
+        {"id": 1, "path": "bin/run.sh", "kind": "file", "size": 21, "sha256": "105e215a408e079e78b7873c59fe7518f727e9d6ad3672bc5213737f218046c0"},
+        {"id": 2, "path": "empty folder", "kind": "directory"},
+        {"id": 3, "path": "lib", "kind": "directory"},
+        {"id": 4, "path": "lib/copy-of-greet.js", "kind": "file", "size": 44, "sha256": "cfd2ef35b8cd486070aa3962a2095dc81a19d81cc2f604d17ac62a1282a5de9e"},
+        {"id": 5, "path": "lib/deep", "kind": "directory"},
+        {"id": 6, "path": "lib/deep/er", "kind": "directory"},
+        {"id": 7, "path": "lib/deep/er/lines.txt", "kind": "file", "size": 6190, "sha256": "78dd3b1c14ea224650e197d886d781a342bb8655af318a4eae5dab6c5bc9b922"},
+        {"id": 8, "path": "lib/deep/er/up.js", "kind": "symlink"},
+        {"id": 9, "path": "lib/empty.txt", "kind": "file", "size": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"id": 10, "path": "lib/greet.js", "kind": "file", "size": 44, "sha256": "cfd2ef35b8cd486070aa3962a2095dc81a19d81cc2f604d17ac62a1282a5de9e"},
+        {"id": 11, "path": "lib/greeting.js", "kind": "symlink"},
+        {"id": 12, "path": "main.js", "kind": "file", "size": 32, "sha256": "b1566a91f1a33a04d23ea42c5ff3b160eecafcf2c697ad178ad7b02ed73b8215"},
+        {"id": 13, "path": "native", "kind": "directory"},
+        {"id": 14, "path": "native/addon.node", "kind": "file", "size": 790, "sha256": "24ddac7d58a70e846a7bfd5d05a9a5146bb3a8d7f910b5167ed9a1ffaab95303"},
+        {"id": 15, "path": "native/data.bin", "kind": "file", "size": 512, "sha256": "d86e386278a71782a283f96aae4f4e7437471abef71136bd2811f98245488d89"},
+        {"id": 16, "path": "package.json", "kind": "file", "size": 54, "sha256": "2c71bab315ba2f7693c478d47b8a2d67fbb50e405b0d95e06af5b7263a5c133b"},
+        {"id": 17, "path": "shortcut", "kind": "symlink"},
+        {"id": 18, "path": "Привет", "kind": "directory"},
+        {"id": 19, "path": "Привет/naïve 文件.txt", "kind": "file", "size": 13, "sha256": "dfeeecc1163e26fe6d1bc09cec65868b6c5dc9e4bb4f01ff2f6f5d0d3b0b7166"}
+      ]
+    },
+    {
+      "id": "pst/unicode-permute",
+      "provider": "outlook-rs",
+      "format": "pst",
+      "source": "tests/fixtures/outlook/unicode-permute.pst",
+      "name": "unicode-permute.pst",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/mailboxes/generate.py"},
+      "input_sha256": "d38f5378a2209e15ff466c55e91236a4dc63f3de35464856e8308dd69979cae1",
+      "expected_by": {"name": "libpff", "version": "20180714"},
+      "entries": [
+        {"id": 0, "path": "Входящие", "kind": "directory"},
+        {"id": 1, "path": "Входящие/0001 Plan", "kind": "directory"},
+        {"id": 2, "path": "Входящие/0001 Plan/Headers.txt", "kind": "file", "size": 329, "sha256": "69101acaadfd46522c2f5e31defed387d2874da209e098b868dbd1f15eee74fd"},
+        {"id": 3, "path": "Входящие/0001 Plan/Message.txt", "kind": "file", "size": 41, "sha256": "4cc0491c684b6cf4504927ef6c190103b29ca67f281c1c187f2c254906a58733"},
+        {"id": 4, "path": "Входящие/0002 RE_ Plan 1_2", "kind": "directory"},
+        {"id": 5, "path": "Входящие/0002 RE_ Plan 1_2/Headers.txt", "kind": "file", "size": 337, "sha256": "a6ee0a456aae505fffa84d8f161925a9f474b733df841021321ab5e1750ebe9c"},
+        {"id": 6, "path": "Входящие/0002 RE_ Plan 1_2/Message.txt", "kind": "file", "size": 16, "sha256": "8deb585978f555be35ca2f28ae283bb94405603bf48b35f081331ab98ccb7ba2"},
+        {"id": 7, "path": "Входящие/0002 RE_ Plan 1_2/Message.html", "kind": "file", "size": 63, "sha256": "fdd64d976672fa9c46869059fcd8219ecaaa1b1aece16f155d45b0264f5989e1"},
+        {"id": 8, "path": "Входящие/0002 RE_ Plan 1_2/data.bin", "kind": "file", "size": 20000, "sha256": "01f10a2b15aad28aacecbcb84077e4cb382cdf1b468761e4fb2819ba1dd388e1"},
+        {"id": 9, "path": "Входящие/0002 RE_ Plan 1_2/image.png", "kind": "file", "size": 200, "sha256": "183b7271c3d61d4a886be834cc8bbce2de5f38a1958f77c2d40d28bd8e9e33f8"},
+        {"id": 10, "path": "Входящие/0002 RE_ Plan 1_2/IMAGE (2).PNG", "kind": "file", "size": 300, "sha256": "cb040a55c485faf9b4fecf5dd1a0036bb480a31de823325c1de5f32912dd03b6"},
+        {"id": 11, "path": "Входящие/0003 Отчёт", "kind": "directory"},
+        {"id": 12, "path": "Входящие/0003 Отчёт/Headers.txt", "kind": "file", "size": 353, "sha256": "b4d0f8a0f1676e00640135bab591c98d60ad9330550ec3cbebfc44e63b0ea639"},
+        {"id": 13, "path": "Входящие/0003 Отчёт/Message.txt", "kind": "file", "size": 11000, "sha256": "3046582fe740d5b9cb808ce37690ba58bccb9e374a9d15ce8cb1173300460f15"},
+        {"id": 14, "path": "Входящие/0003 Отчёт/данные.txt", "kind": "file", "size": 14, "sha256": "a14e65acd84da1fce16108dc7032c0bc8410784b338e63a5a46ef6982784af8d"},
+        {"id": 15, "path": "Входящие/0003 Отчёт/Plan", "kind": "directory"},
+        {"id": 16, "path": "Входящие/0003 Отчёт/Plan/Headers.txt", "kind": "file", "size": 329, "sha256": "69101acaadfd46522c2f5e31defed387d2874da209e098b868dbd1f15eee74fd"},
+        {"id": 17, "path": "Входящие/0003 Отчёт/Plan/Message.txt", "kind": "file", "size": 19, "sha256": "32bc7bbca6dcd15226e05e915b7af6b1d07cf049b50179f13bc3a0c83a40d9ba"},
+        {"id": 18, "path": "Входящие/0003 Отчёт/Plan/inner.txt", "kind": "file", "size": 18, "sha256": "f60f103f8458532962133607bb27a059cdb0d2c8190805d201cc7e8fdc582fbe"},
+        {"id": 19, "path": "Q1_Q2", "kind": "directory"},
+        {"id": 20, "path": "Q1_Q2/Empty", "kind": "directory"},
+        {"id": 21, "path": "Notes", "kind": "directory"},
+        {"id": 22, "path": "Notes/0001", "kind": "directory"},
+        {"id": 23, "path": "Notes/0001/Headers.txt", "kind": "file", "size": 325, "sha256": "56a58d90cc5e849786aad1b1edb0153b89a7b2e31ebf5b58171181806f23f99d"},
+        {"id": 24, "path": "Notes/0001/Message.txt", "kind": "file", "size": 13, "sha256": "bdbbe71c0238b31b6019dcee86e5d5b495d90b08076da35176b44ad85de8078f"},
+        {"id": 25, "path": "notes (2)", "kind": "directory"},
+        {"id": 26, "path": "Other folders", "kind": "directory"},
+        {"id": 27, "path": "Other folders/Deleted Items", "kind": "directory"},
+        {"id": 28, "path": "Other folders/Deleted Items/0001 Old", "kind": "directory"},
+        {
+          "id": 29,
+          "path": "Other folders/Deleted Items/0001 Old/Headers.txt",
+          "kind": "file",
+          "size": 328,
+          "sha256": "73488b556877b93ee62f2270a6f45db8f055b8aae81744785f5d3e699281f04f"
+        },
+        {
+          "id": 30,
+          "path": "Other folders/Deleted Items/0001 Old/Message.txt",
+          "kind": "file",
+          "size": 10,
+          "sha256": "9e34efaed3deeebf050317b4684f50ecedcfdb061d23967338791104e5806d4e"
+        }
+      ],
+      "test": "verified",
+      "transformed": {
+        "kind": "mail_message",
+        "members": [
+          {"member": "Входящие/0001 Plan", "describes": "Входящие/0001 Plan.eml", "sha256": "0faf8491bf922cb0059ab2d3fa3c52eff7a5bce963449b3d26d9366555242eea"},
+          {"member": "Входящие/0002 RE_ Plan 1_2", "describes": "Входящие/0002 RE_ Plan 1_2.eml", "sha256": "ef4e6ce243767f6a4d396f02558edb9956738ab6d5edd53becda901f4ff9290b"}
+        ]
+      }
+    },
+    {
+      "id": "pst/unicode-cyclic",
+      "provider": "outlook-rs",
+      "format": "pst",
+      "source": "tests/fixtures/outlook/unicode-cyclic.pst",
+      "name": "unicode-cyclic.pst",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/mailboxes/generate.py"},
+      "input_sha256": "e7d55401052b108dbf58e616260eee58f0be23eacd494bfad64225fa1ee4fcba",
+      "expected_by": {"name": "libpff", "version": "20180714"},
+      "entries": [
+        {"id": 0, "path": "Входящие", "kind": "directory"},
+        {"id": 1, "path": "Входящие/0001 Plan", "kind": "directory"},
+        {"id": 2, "path": "Входящие/0001 Plan/Headers.txt", "kind": "file", "size": 329, "sha256": "69101acaadfd46522c2f5e31defed387d2874da209e098b868dbd1f15eee74fd"},
+        {"id": 3, "path": "Входящие/0001 Plan/Message.txt", "kind": "file", "size": 41, "sha256": "4cc0491c684b6cf4504927ef6c190103b29ca67f281c1c187f2c254906a58733"},
+        {"id": 4, "path": "Входящие/0002 RE_ Plan 1_2", "kind": "directory"},
+        {"id": 5, "path": "Входящие/0002 RE_ Plan 1_2/Headers.txt", "kind": "file", "size": 337, "sha256": "a6ee0a456aae505fffa84d8f161925a9f474b733df841021321ab5e1750ebe9c"},
+        {"id": 6, "path": "Входящие/0002 RE_ Plan 1_2/Message.txt", "kind": "file", "size": 16, "sha256": "8deb585978f555be35ca2f28ae283bb94405603bf48b35f081331ab98ccb7ba2"},
+        {"id": 7, "path": "Входящие/0002 RE_ Plan 1_2/Message.html", "kind": "file", "size": 63, "sha256": "fdd64d976672fa9c46869059fcd8219ecaaa1b1aece16f155d45b0264f5989e1"},
+        {"id": 8, "path": "Входящие/0002 RE_ Plan 1_2/data.bin", "kind": "file", "size": 20000, "sha256": "01f10a2b15aad28aacecbcb84077e4cb382cdf1b468761e4fb2819ba1dd388e1"},
+        {"id": 9, "path": "Входящие/0002 RE_ Plan 1_2/image.png", "kind": "file", "size": 200, "sha256": "183b7271c3d61d4a886be834cc8bbce2de5f38a1958f77c2d40d28bd8e9e33f8"},
+        {"id": 10, "path": "Входящие/0002 RE_ Plan 1_2/IMAGE (2).PNG", "kind": "file", "size": 300, "sha256": "cb040a55c485faf9b4fecf5dd1a0036bb480a31de823325c1de5f32912dd03b6"},
+        {"id": 11, "path": "Входящие/0003 Отчёт", "kind": "directory"},
+        {"id": 12, "path": "Входящие/0003 Отчёт/Headers.txt", "kind": "file", "size": 353, "sha256": "b4d0f8a0f1676e00640135bab591c98d60ad9330550ec3cbebfc44e63b0ea639"},
+        {"id": 13, "path": "Входящие/0003 Отчёт/Message.txt", "kind": "file", "size": 11000, "sha256": "3046582fe740d5b9cb808ce37690ba58bccb9e374a9d15ce8cb1173300460f15"},
+        {"id": 14, "path": "Входящие/0003 Отчёт/данные.txt", "kind": "file", "size": 14, "sha256": "a14e65acd84da1fce16108dc7032c0bc8410784b338e63a5a46ef6982784af8d"},
+        {"id": 15, "path": "Входящие/0003 Отчёт/Plan", "kind": "directory"},
+        {"id": 16, "path": "Входящие/0003 Отчёт/Plan/Headers.txt", "kind": "file", "size": 329, "sha256": "69101acaadfd46522c2f5e31defed387d2874da209e098b868dbd1f15eee74fd"},
+        {"id": 17, "path": "Входящие/0003 Отчёт/Plan/Message.txt", "kind": "file", "size": 19, "sha256": "32bc7bbca6dcd15226e05e915b7af6b1d07cf049b50179f13bc3a0c83a40d9ba"},
+        {"id": 18, "path": "Входящие/0003 Отчёт/Plan/inner.txt", "kind": "file", "size": 18, "sha256": "f60f103f8458532962133607bb27a059cdb0d2c8190805d201cc7e8fdc582fbe"},
+        {"id": 19, "path": "Q1_Q2", "kind": "directory"},
+        {"id": 20, "path": "Q1_Q2/Empty", "kind": "directory"},
+        {"id": 21, "path": "Notes", "kind": "directory"},
+        {"id": 22, "path": "Notes/0001", "kind": "directory"},
+        {"id": 23, "path": "Notes/0001/Headers.txt", "kind": "file", "size": 325, "sha256": "56a58d90cc5e849786aad1b1edb0153b89a7b2e31ebf5b58171181806f23f99d"},
+        {"id": 24, "path": "Notes/0001/Message.txt", "kind": "file", "size": 13, "sha256": "bdbbe71c0238b31b6019dcee86e5d5b495d90b08076da35176b44ad85de8078f"},
+        {"id": 25, "path": "notes (2)", "kind": "directory"},
+        {"id": 26, "path": "Other folders", "kind": "directory"},
+        {"id": 27, "path": "Other folders/Deleted Items", "kind": "directory"},
+        {"id": 28, "path": "Other folders/Deleted Items/0001 Old", "kind": "directory"},
+        {
+          "id": 29,
+          "path": "Other folders/Deleted Items/0001 Old/Headers.txt",
+          "kind": "file",
+          "size": 328,
+          "sha256": "73488b556877b93ee62f2270a6f45db8f055b8aae81744785f5d3e699281f04f"
+        },
+        {
+          "id": 30,
+          "path": "Other folders/Deleted Items/0001 Old/Message.txt",
+          "kind": "file",
+          "size": 10,
+          "sha256": "9e34efaed3deeebf050317b4684f50ecedcfdb061d23967338791104e5806d4e"
+        }
+      ],
+      "test": "verified",
+      "transformed": {
+        "kind": "mail_message",
+        "members": [
+          {"member": "Входящие/0001 Plan", "describes": "Входящие/0001 Plan.eml", "sha256": "0faf8491bf922cb0059ab2d3fa3c52eff7a5bce963449b3d26d9366555242eea"},
+          {"member": "Входящие/0002 RE_ Plan 1_2", "describes": "Входящие/0002 RE_ Plan 1_2.eml", "sha256": "ef4e6ce243767f6a4d396f02558edb9956738ab6d5edd53becda901f4ff9290b"}
+        ]
+      }
+    },
+    {
+      "id": "pst-ansi/permute",
+      "provider": "outlook-rs",
+      "format": "pst-ansi",
+      "source": "tests/fixtures/outlook/ansi-permute.pst",
+      "name": "ansi-permute.pst",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/mailboxes/generate.py"},
+      "input_sha256": "42a794f3281cb49c9ab65516dff00330cbcdba7b818646e058c22ac033fdd404",
+      "expected_by": {"name": "libpff", "version": "20180714"},
+      "entries": [
+        {"id": 0, "path": "Входящие", "kind": "directory"},
+        {"id": 1, "path": "Входящие/0001 Plan", "kind": "directory"},
+        {"id": 2, "path": "Входящие/0001 Plan/Headers.txt", "kind": "file", "size": 329, "sha256": "69101acaadfd46522c2f5e31defed387d2874da209e098b868dbd1f15eee74fd"},
+        {"id": 3, "path": "Входящие/0001 Plan/Message.txt", "kind": "file", "size": 41, "sha256": "4cc0491c684b6cf4504927ef6c190103b29ca67f281c1c187f2c254906a58733"},
+        {"id": 4, "path": "Входящие/0002 RE_ Plan 1_2", "kind": "directory"},
+        {"id": 5, "path": "Входящие/0002 RE_ Plan 1_2/Headers.txt", "kind": "file", "size": 337, "sha256": "a6ee0a456aae505fffa84d8f161925a9f474b733df841021321ab5e1750ebe9c"},
+        {"id": 6, "path": "Входящие/0002 RE_ Plan 1_2/Message.txt", "kind": "file", "size": 16, "sha256": "8deb585978f555be35ca2f28ae283bb94405603bf48b35f081331ab98ccb7ba2"},
+        {"id": 7, "path": "Входящие/0002 RE_ Plan 1_2/Message.html", "kind": "file", "size": 63, "sha256": "fdd64d976672fa9c46869059fcd8219ecaaa1b1aece16f155d45b0264f5989e1"},
+        {"id": 8, "path": "Входящие/0002 RE_ Plan 1_2/data.bin", "kind": "file", "size": 20000, "sha256": "01f10a2b15aad28aacecbcb84077e4cb382cdf1b468761e4fb2819ba1dd388e1"},
+        {"id": 9, "path": "Входящие/0002 RE_ Plan 1_2/image.png", "kind": "file", "size": 200, "sha256": "183b7271c3d61d4a886be834cc8bbce2de5f38a1958f77c2d40d28bd8e9e33f8"},
+        {"id": 10, "path": "Входящие/0002 RE_ Plan 1_2/IMAGE (2).PNG", "kind": "file", "size": 300, "sha256": "cb040a55c485faf9b4fecf5dd1a0036bb480a31de823325c1de5f32912dd03b6"},
+        {"id": 11, "path": "Входящие/0003 Отчёт", "kind": "directory"},
+        {"id": 12, "path": "Входящие/0003 Отчёт/Headers.txt", "kind": "file", "size": 353, "sha256": "b4d0f8a0f1676e00640135bab591c98d60ad9330550ec3cbebfc44e63b0ea639"},
+        {"id": 13, "path": "Входящие/0003 Отчёт/Message.txt", "kind": "file", "size": 11000, "sha256": "3046582fe740d5b9cb808ce37690ba58bccb9e374a9d15ce8cb1173300460f15"},
+        {"id": 14, "path": "Входящие/0003 Отчёт/данные.txt", "kind": "file", "size": 14, "sha256": "a14e65acd84da1fce16108dc7032c0bc8410784b338e63a5a46ef6982784af8d"},
+        {"id": 15, "path": "Входящие/0003 Отчёт/Plan", "kind": "directory"},
+        {"id": 16, "path": "Входящие/0003 Отчёт/Plan/Headers.txt", "kind": "file", "size": 329, "sha256": "69101acaadfd46522c2f5e31defed387d2874da209e098b868dbd1f15eee74fd"},
+        {"id": 17, "path": "Входящие/0003 Отчёт/Plan/Message.txt", "kind": "file", "size": 19, "sha256": "32bc7bbca6dcd15226e05e915b7af6b1d07cf049b50179f13bc3a0c83a40d9ba"},
+        {"id": 18, "path": "Входящие/0003 Отчёт/Plan/inner.txt", "kind": "file", "size": 18, "sha256": "f60f103f8458532962133607bb27a059cdb0d2c8190805d201cc7e8fdc582fbe"},
+        {"id": 19, "path": "Q1_Q2", "kind": "directory"},
+        {"id": 20, "path": "Q1_Q2/Empty", "kind": "directory"},
+        {"id": 21, "path": "Notes", "kind": "directory"},
+        {"id": 22, "path": "Notes/0001", "kind": "directory"},
+        {"id": 23, "path": "Notes/0001/Headers.txt", "kind": "file", "size": 325, "sha256": "56a58d90cc5e849786aad1b1edb0153b89a7b2e31ebf5b58171181806f23f99d"},
+        {"id": 24, "path": "Notes/0001/Message.txt", "kind": "file", "size": 13, "sha256": "bdbbe71c0238b31b6019dcee86e5d5b495d90b08076da35176b44ad85de8078f"},
+        {"id": 25, "path": "notes (2)", "kind": "directory"},
+        {"id": 26, "path": "Other folders", "kind": "directory"},
+        {"id": 27, "path": "Other folders/Deleted Items", "kind": "directory"},
+        {"id": 28, "path": "Other folders/Deleted Items/0001 Old", "kind": "directory"},
+        {
+          "id": 29,
+          "path": "Other folders/Deleted Items/0001 Old/Headers.txt",
+          "kind": "file",
+          "size": 328,
+          "sha256": "73488b556877b93ee62f2270a6f45db8f055b8aae81744785f5d3e699281f04f"
+        },
+        {
+          "id": 30,
+          "path": "Other folders/Deleted Items/0001 Old/Message.txt",
+          "kind": "file",
+          "size": 10,
+          "sha256": "9e34efaed3deeebf050317b4684f50ecedcfdb061d23967338791104e5806d4e"
+        }
+      ],
+      "test": "verified",
+      "transformed": {
+        "kind": "mail_message",
+        "members": [
+          {"member": "Входящие/0001 Plan", "describes": "Входящие/0001 Plan.eml", "sha256": "0faf8491bf922cb0059ab2d3fa3c52eff7a5bce963449b3d26d9366555242eea"},
+          {"member": "Входящие/0002 RE_ Plan 1_2", "describes": "Входящие/0002 RE_ Plan 1_2.eml", "sha256": "ef4e6ce243767f6a4d396f02558edb9956738ab6d5edd53becda901f4ff9290b"}
+        ]
+      }
+    },
+    {
+      "id": "ost/permute",
+      "provider": "outlook-rs",
+      "format": "ost",
+      "source": "tests/fixtures/outlook/unicode-permute.ost",
+      "name": "unicode-permute.ost",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/mailboxes/generate.py"},
+      "input_sha256": "772b0327420a226b981ef416940f56aa3a7925694381c225c7cf9ecfa6d90e69",
+      "expected_by": {"name": "libpff", "version": "20180714"},
+      "entries": [
+        {"id": 0, "path": "Входящие", "kind": "directory"},
+        {"id": 1, "path": "Входящие/0001 Plan", "kind": "directory"},
+        {"id": 2, "path": "Входящие/0001 Plan/Headers.txt", "kind": "file", "size": 329, "sha256": "69101acaadfd46522c2f5e31defed387d2874da209e098b868dbd1f15eee74fd"},
+        {"id": 3, "path": "Входящие/0001 Plan/Message.txt", "kind": "file", "size": 41, "sha256": "4cc0491c684b6cf4504927ef6c190103b29ca67f281c1c187f2c254906a58733"},
+        {"id": 4, "path": "Входящие/0002 RE_ Plan 1_2", "kind": "directory"},
+        {"id": 5, "path": "Входящие/0002 RE_ Plan 1_2/Headers.txt", "kind": "file", "size": 337, "sha256": "a6ee0a456aae505fffa84d8f161925a9f474b733df841021321ab5e1750ebe9c"},
+        {"id": 6, "path": "Входящие/0002 RE_ Plan 1_2/Message.txt", "kind": "file", "size": 16, "sha256": "8deb585978f555be35ca2f28ae283bb94405603bf48b35f081331ab98ccb7ba2"},
+        {"id": 7, "path": "Входящие/0002 RE_ Plan 1_2/Message.html", "kind": "file", "size": 63, "sha256": "fdd64d976672fa9c46869059fcd8219ecaaa1b1aece16f155d45b0264f5989e1"},
+        {"id": 8, "path": "Входящие/0002 RE_ Plan 1_2/data.bin", "kind": "file", "size": 20000, "sha256": "01f10a2b15aad28aacecbcb84077e4cb382cdf1b468761e4fb2819ba1dd388e1"},
+        {"id": 9, "path": "Входящие/0002 RE_ Plan 1_2/image.png", "kind": "file", "size": 200, "sha256": "183b7271c3d61d4a886be834cc8bbce2de5f38a1958f77c2d40d28bd8e9e33f8"},
+        {"id": 10, "path": "Входящие/0002 RE_ Plan 1_2/IMAGE (2).PNG", "kind": "file", "size": 300, "sha256": "cb040a55c485faf9b4fecf5dd1a0036bb480a31de823325c1de5f32912dd03b6"},
+        {"id": 11, "path": "Входящие/0003 Отчёт", "kind": "directory"},
+        {"id": 12, "path": "Входящие/0003 Отчёт/Headers.txt", "kind": "file", "size": 353, "sha256": "b4d0f8a0f1676e00640135bab591c98d60ad9330550ec3cbebfc44e63b0ea639"},
+        {"id": 13, "path": "Входящие/0003 Отчёт/Message.txt", "kind": "file", "size": 11000, "sha256": "3046582fe740d5b9cb808ce37690ba58bccb9e374a9d15ce8cb1173300460f15"},
+        {"id": 14, "path": "Входящие/0003 Отчёт/данные.txt", "kind": "file", "size": 14, "sha256": "a14e65acd84da1fce16108dc7032c0bc8410784b338e63a5a46ef6982784af8d"},
+        {"id": 15, "path": "Входящие/0003 Отчёт/Plan", "kind": "directory"},
+        {"id": 16, "path": "Входящие/0003 Отчёт/Plan/Headers.txt", "kind": "file", "size": 329, "sha256": "69101acaadfd46522c2f5e31defed387d2874da209e098b868dbd1f15eee74fd"},
+        {"id": 17, "path": "Входящие/0003 Отчёт/Plan/Message.txt", "kind": "file", "size": 19, "sha256": "32bc7bbca6dcd15226e05e915b7af6b1d07cf049b50179f13bc3a0c83a40d9ba"},
+        {"id": 18, "path": "Входящие/0003 Отчёт/Plan/inner.txt", "kind": "file", "size": 18, "sha256": "f60f103f8458532962133607bb27a059cdb0d2c8190805d201cc7e8fdc582fbe"},
+        {"id": 19, "path": "Q1_Q2", "kind": "directory"},
+        {"id": 20, "path": "Q1_Q2/Empty", "kind": "directory"},
+        {"id": 21, "path": "Notes", "kind": "directory"},
+        {"id": 22, "path": "Notes/0001", "kind": "directory"},
+        {"id": 23, "path": "Notes/0001/Headers.txt", "kind": "file", "size": 325, "sha256": "56a58d90cc5e849786aad1b1edb0153b89a7b2e31ebf5b58171181806f23f99d"},
+        {"id": 24, "path": "Notes/0001/Message.txt", "kind": "file", "size": 13, "sha256": "bdbbe71c0238b31b6019dcee86e5d5b495d90b08076da35176b44ad85de8078f"},
+        {"id": 25, "path": "notes (2)", "kind": "directory"},
+        {"id": 26, "path": "Deleted Items", "kind": "directory"},
+        {"id": 27, "path": "Deleted Items/0001 Old", "kind": "directory"},
+        {"id": 28, "path": "Deleted Items/0001 Old/Headers.txt", "kind": "file", "size": 328, "sha256": "73488b556877b93ee62f2270a6f45db8f055b8aae81744785f5d3e699281f04f"},
+        {"id": 29, "path": "Deleted Items/0001 Old/Message.txt", "kind": "file", "size": 10, "sha256": "9e34efaed3deeebf050317b4684f50ecedcfdb061d23967338791104e5806d4e"}
+      ],
+      "test": "verified",
+      "transformed": {
+        "kind": "mail_message",
+        "members": [
+          {"member": "Входящие/0001 Plan", "describes": "Входящие/0001 Plan.eml", "sha256": "0faf8491bf922cb0059ab2d3fa3c52eff7a5bce963449b3d26d9366555242eea"},
+          {"member": "Входящие/0002 RE_ Plan 1_2", "describes": "Входящие/0002 RE_ Plan 1_2.eml", "sha256": "ef4e6ce243767f6a4d396f02558edb9956738ab6d5edd53becda901f4ff9290b"}
+        ]
+      }
+    },
+    {
+      "id": "ost-2013/large-pages",
+      "provider": "outlook-rs",
+      "format": "ost-2013",
+      "source": "tests/fixtures/outlook/large-pages.ost",
+      "name": "large-pages.ost",
+      "creator": {"name": "ArcForge synthetic inputs", "version": "1", "generator": "research/mailboxes/generate.py"},
+      "input_sha256": "97a1f21a994dee6766ec6cf56d49899db05d48c5222ede41769bd1f86a13683e",
+      "expected_by": {"name": "libpff", "version": "20180714"},
+      "entries": [
+        {"id": 0, "path": "Входящие", "kind": "directory"},
+        {"id": 1, "path": "Входящие/0001 Plan", "kind": "directory"},
+        {"id": 2, "path": "Входящие/0001 Plan/Headers.txt", "kind": "file", "size": 329, "sha256": "69101acaadfd46522c2f5e31defed387d2874da209e098b868dbd1f15eee74fd"},
+        {"id": 3, "path": "Входящие/0001 Plan/Message.txt", "kind": "file", "size": 41, "sha256": "4cc0491c684b6cf4504927ef6c190103b29ca67f281c1c187f2c254906a58733"},
+        {"id": 4, "path": "Входящие/0002 RE_ Plan 1_2", "kind": "directory"},
+        {"id": 5, "path": "Входящие/0002 RE_ Plan 1_2/Headers.txt", "kind": "file", "size": 337, "sha256": "a6ee0a456aae505fffa84d8f161925a9f474b733df841021321ab5e1750ebe9c"},
+        {"id": 6, "path": "Входящие/0002 RE_ Plan 1_2/Message.txt", "kind": "file", "size": 16, "sha256": "8deb585978f555be35ca2f28ae283bb94405603bf48b35f081331ab98ccb7ba2"},
+        {"id": 7, "path": "Входящие/0002 RE_ Plan 1_2/Message.html", "kind": "file", "size": 63, "sha256": "fdd64d976672fa9c46869059fcd8219ecaaa1b1aece16f155d45b0264f5989e1"},
+        {"id": 8, "path": "Входящие/0002 RE_ Plan 1_2/data.bin", "kind": "file", "size": 20000, "sha256": "01f10a2b15aad28aacecbcb84077e4cb382cdf1b468761e4fb2819ba1dd388e1"},
+        {"id": 9, "path": "Входящие/0002 RE_ Plan 1_2/image.png", "kind": "file", "size": 200, "sha256": "183b7271c3d61d4a886be834cc8bbce2de5f38a1958f77c2d40d28bd8e9e33f8"},
+        {"id": 10, "path": "Входящие/0002 RE_ Plan 1_2/IMAGE (2).PNG", "kind": "file", "size": 300, "sha256": "cb040a55c485faf9b4fecf5dd1a0036bb480a31de823325c1de5f32912dd03b6"},
+        {"id": 11, "path": "Входящие/0003 Отчёт", "kind": "directory"},
+        {"id": 12, "path": "Входящие/0003 Отчёт/Headers.txt", "kind": "file", "size": 353, "sha256": "b4d0f8a0f1676e00640135bab591c98d60ad9330550ec3cbebfc44e63b0ea639"},
+        {"id": 13, "path": "Входящие/0003 Отчёт/Message.txt", "kind": "file", "size": 11000, "sha256": "3046582fe740d5b9cb808ce37690ba58bccb9e374a9d15ce8cb1173300460f15"},
+        {"id": 14, "path": "Входящие/0003 Отчёт/данные.txt", "kind": "file", "size": 14, "sha256": "a14e65acd84da1fce16108dc7032c0bc8410784b338e63a5a46ef6982784af8d"},
+        {"id": 15, "path": "Входящие/0003 Отчёт/Plan", "kind": "directory"},
+        {"id": 16, "path": "Входящие/0003 Отчёт/Plan/Headers.txt", "kind": "file", "size": 329, "sha256": "69101acaadfd46522c2f5e31defed387d2874da209e098b868dbd1f15eee74fd"},
+        {"id": 17, "path": "Входящие/0003 Отчёт/Plan/Message.txt", "kind": "file", "size": 19, "sha256": "32bc7bbca6dcd15226e05e915b7af6b1d07cf049b50179f13bc3a0c83a40d9ba"},
+        {"id": 18, "path": "Входящие/0003 Отчёт/Plan/inner.txt", "kind": "file", "size": 18, "sha256": "f60f103f8458532962133607bb27a059cdb0d2c8190805d201cc7e8fdc582fbe"},
+        {"id": 19, "path": "Q1_Q2", "kind": "directory"},
+        {"id": 20, "path": "Q1_Q2/Empty", "kind": "directory"},
+        {"id": 21, "path": "Notes", "kind": "directory"},
+        {"id": 22, "path": "Notes/0001", "kind": "directory"},
+        {"id": 23, "path": "Notes/0001/Headers.txt", "kind": "file", "size": 325, "sha256": "56a58d90cc5e849786aad1b1edb0153b89a7b2e31ebf5b58171181806f23f99d"},
+        {"id": 24, "path": "Notes/0001/Message.txt", "kind": "file", "size": 13, "sha256": "bdbbe71c0238b31b6019dcee86e5d5b495d90b08076da35176b44ad85de8078f"},
+        {"id": 25, "path": "Notes/0002 Many", "kind": "directory"},
+        {"id": 26, "path": "Notes/0002 Many/Headers.txt", "kind": "file", "size": 329, "sha256": "ad2d1c28f16aba1d24e67dae1dd95071c436d746e375e7fe0bd233a11e34a1a7"},
+        {"id": 27, "path": "Notes/0002 Many/Message.txt", "kind": "file", "size": 18, "sha256": "bb5ff534c643fc7b8e2754f93766286e01d2fc80b43f03edec5cb480c8bde4fa"},
+        {"id": 28, "path": "Notes/0002 Many/long.bin", "kind": "file", "size": 76800, "sha256": "f8b0585eb91f58c007a5634362c9f90d8543822c113f702523bc7b73408a9392"},
+        {"id": 29, "path": "notes (2)", "kind": "directory"},
+        {"id": 30, "path": "Deleted Items", "kind": "directory"},
+        {"id": 31, "path": "Deleted Items/0001 Old", "kind": "directory"},
+        {"id": 32, "path": "Deleted Items/0001 Old/Headers.txt", "kind": "file", "size": 328, "sha256": "73488b556877b93ee62f2270a6f45db8f055b8aae81744785f5d3e699281f04f"},
+        {"id": 33, "path": "Deleted Items/0001 Old/Message.txt", "kind": "file", "size": 10, "sha256": "9e34efaed3deeebf050317b4684f50ecedcfdb061d23967338791104e5806d4e"}
+      ],
+      "test": "verified",
+      "transformed": {
+        "kind": "mail_message",
+        "members": [
+          {"member": "Входящие/0001 Plan", "describes": "Входящие/0001 Plan.eml", "sha256": "0faf8491bf922cb0059ab2d3fa3c52eff7a5bce963449b3d26d9366555242eea"},
+          {"member": "Входящие/0002 RE_ Plan 1_2", "describes": "Входящие/0002 RE_ Plan 1_2.eml", "sha256": "ef4e6ce243767f6a4d396f02558edb9956738ab6d5edd53becda901f4ff9290b"}
+        ]
+      }
     }
   ],
   "negative": [
@@ -5043,6 +5460,22 @@
       "note": "The first attribute claims more bytes than the stream has."
     },
     {
+      "id": "tbb/messages/truncated",
+      "category": "truncated",
+      "from": "tbb/messages",
+      "mutation": [{"truncate": 4075}],
+      "expect": {"operation": "test", "test": "damaged", "listed": 13, "fails": ["0006 Plan (missing end)"]},
+      "note": "The base ends inside its last message."
+    },
+    {
+      "id": "tbb/messages/corrupt_header",
+      "category": "corrupt_header",
+      "from": "tbb/messages",
+      "mutation": [{"set": {"offset": 0, "hex": "00"}}],
+      "expect": {"operation": "detect", "error": "unsupported", "diagnosis": "other"},
+      "note": "Without the signature the file can be an encrypted base."
+    },
+    {
       "id": "binhex/macos/corrupt_header",
       "category": "corrupt_header",
       "from": "binhex/macos",
@@ -5836,6 +6269,160 @@
       "mutation": [{"set": {"offset": 20, "hex": "06000000"}}],
       "expect": {"operation": "read_stream", "error": "unsupported", "listed": 4, "fails": ["art/pixels.tga", "data/big.bin", "sound/tone.wav", "text/readme.txt"]},
       "note": "The header says that the files are beside the PCK. They are listed and refused by name."
+    },
+    {
+      "id": "asar/app/truncated",
+      "category": "truncated",
+      "from": "asar/app",
+      "mutation": [{"truncate": 10000}],
+      "expect": {"operation": "test", "test": "damaged", "listed": 20, "fails": ["native/data.bin", "package.json", "Привет/naïve 文件.txt"]},
+      "note": "Cut inside the data. Everything is listed. The files behind the cut are named."
+    },
+    {
+      "id": "asar/app/corrupt_header",
+      "category": "corrupt_header",
+      "from": "asar/app",
+      "mutation": [{"set": {"offset": 17, "hex": "78"}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "The first name in the list has no quotes, so the list is no JSON."
+    },
+    {
+      "id": "asar/app/path_traversal",
+      "category": "path_traversal",
+      "from": "asar/app",
+      "mutation": [{"replace": {"from": "\"main.js\":{", "to": "\"../x.js\":{", "count": 1}}],
+      "expect": {"operation": "raw_extract", "error": "unsafe_entry_path"},
+      "note": "main.js is renamed ../x.js."
+    },
+    {
+      "id": "asar/app/oversized_entry",
+      "category": "oversized_entry",
+      "from": "asar/app",
+      "max_entry_bytes": 10,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 10 bytes per entry."
+    },
+    {
+      "id": "asar/app/duplicate_name",
+      "category": "duplicate_name",
+      "from": "asar/app",
+      "mutation": [{"replace": {"from": "\"package.json\":", "to": "\"lib/greet.js\":", "count": 1}}],
+      "expect": {"operation": "raw_extract", "error": "path_collision", "listed": 20},
+      "note": "package.json is renamed lib/greet.js, which is also the path of a file in the folder lib; both are listed. A name twice in one folder is no collision, because only the last entry is shown."
+    },
+    {
+      "id": "asar/app/missing_volume",
+      "category": "missing_volume",
+      "from": "asar/app",
+      "source": "tests/fixtures/asar/unpacked.asar",
+      "source_sha256": "a8ce2efcb0cccfd7925f3e93f71cd4f3e9f14857531c6b503ec0b6c4772778d8",
+      "name": "unpacked.asar",
+      "expect": {"operation": "read_stream", "error": "unsupported", "listed": 20, "fails": ["native/addon.node", "native/data.bin"]},
+      "note": "The folder unpacked.asar.unpacked is not beside the archive. Its two files are named with the reason and the others are read."
+    },
+    {
+      "id": "pst/unicode-permute/truncated",
+      "category": "truncated",
+      "from": "pst/unicode-permute",
+      "mutation": [{"truncate": 40000}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "Cut before the pages that say where everything is."
+    },
+    {
+      "id": "pst/unicode-permute/corrupt_header",
+      "category": "corrupt_header",
+      "from": "pst/unicode-permute",
+      "mutation": [{"flip": {"offset": 20, "xor": 1}}],
+      "expect": {"operation": "detect", "error": "invalid_archive", "diagnosis": "broken_archive"},
+      "note": "One changed bit in the header, which has two checksums."
+    },
+    {
+      "id": "pst/unicode-permute/path_traversal",
+      "category": "path_traversal",
+      "from": "pst/unicode-permute",
+      "mutation": [
+        {"set": {"offset": 39508, "hex": "8b418b41e741704159418b417e413a415341"}},
+        {"set": {"offset": 39726, "hex": "8b418b41e741704159418b417e413a415341"}},
+        {"set": {"offset": 39744, "hex": "8b418b41e741704159418b417e413a415341"}},
+        {"set": {"offset": 39924, "hex": "b9c73aee"}}
+      ],
+      "expect": {
+        "operation": "raw_extract",
+        "contained": true,
+        "written": {
+          "Входящие/0001 Plan/Headers.txt": "Входящие/0001 Plan/Headers.txt",
+          "Входящие/0001 Plan/Message.txt": "Входящие/0001 Plan/Message.txt",
+          "Входящие/0002 RE_ Plan 1_2/Headers.txt": "Входящие/0002 RE_ Plan 1_2/Headers.txt",
+          "Входящие/0002 RE_ Plan 1_2/Message.txt": "Входящие/0002 RE_ Plan 1_2/Message.txt",
+          "Входящие/0002 RE_ Plan 1_2/Message.html": "Входящие/0002 RE_ Plan 1_2/Message.html",
+          "Входящие/0002 RE_ Plan 1_2/data.bin": "Входящие/0002 RE_ Plan 1_2/data.bin",
+          "Входящие/0002 RE_ Plan 1_2/im.png": "Входящие/0002 RE_ Plan 1_2/image.png",
+          "Входящие/0002 RE_ Plan 1_2/IMAGE.PNG": "Входящие/0002 RE_ Plan 1_2/IMAGE (2).PNG",
+          "Входящие/0003 Отчёт/Headers.txt": "Входящие/0003 Отчёт/Headers.txt",
+          "Входящие/0003 Отчёт/Message.txt": "Входящие/0003 Отчёт/Message.txt",
+          "Входящие/0003 Отчёт/данные.txt": "Входящие/0003 Отчёт/данные.txt",
+          "Входящие/0003 Отчёт/Plan/Headers.txt": "Входящие/0003 Отчёт/Plan/Headers.txt",
+          "Входящие/0003 Отчёт/Plan/Message.txt": "Входящие/0003 Отчёт/Plan/Message.txt",
+          "Входящие/0003 Отчёт/Plan/inner.txt": "Входящие/0003 Отчёт/Plan/inner.txt",
+          "Notes/0001/Headers.txt": "Notes/0001/Headers.txt",
+          "Notes/0001/Message.txt": "Notes/0001/Message.txt",
+          "Other folders/Deleted Items/0001 Old/Headers.txt": "Other folders/Deleted Items/0001 Old/Headers.txt",
+          "Other folders/Deleted Items/0001 Old/Message.txt": "Other folders/Deleted Items/0001 Old/Message.txt"
+        }
+      },
+      "note": "The attachment image.png is named ../im.png, and its block has a new checksum. The last segment is the name."
+    },
+    {
+      "id": "pst/unicode-permute/oversized_entry",
+      "category": "oversized_entry",
+      "from": "pst/unicode-permute",
+      "max_entry_bytes": 10,
+      "expect": {"operation": "raw_extract", "error": "limit_exceeded"},
+      "note": "Extraction may write 10 bytes per entry."
+    },
+    {
+      "id": "pst/unicode-permute/unsupported_method",
+      "category": "unsupported_method",
+      "from": "pst/unicode-permute",
+      "mutation": [{"set": {"offset": 513, "hex": "07"}}, {"set": {"offset": 524, "hex": "ea8ca273"}}],
+      "expect": {"operation": "detect", "error": "unsupported", "diagnosis": "other"},
+      "note": "The header names an encoding that the format does not have."
+    },
+    {
+      "id": "pst/unicode-permute/duplicate_name",
+      "category": "duplicate_name",
+      "from": "pst/unicode-permute",
+      "mutation": [
+        {"set": {"offset": 39956, "hex": "704159414a415341ea418b417e413a415341"}},
+        {"set": {"offset": 40274, "hex": "704159414a415341ea418b417e413a415341"}},
+        {"set": {"offset": 40292, "hex": "704159414a415341ea418b417e413a415341"}},
+        {"set": {"offset": 40436, "hex": "893f1b88"}}
+      ],
+      "expect": {
+        "operation": "raw_extract",
+        "contained": true,
+        "written": {
+          "Входящие/0001 Plan/Headers.txt": "Входящие/0001 Plan/Headers.txt",
+          "Входящие/0001 Plan/Message.txt": "Входящие/0001 Plan/Message.txt",
+          "Входящие/0002 RE_ Plan 1_2/Headers.txt": "Входящие/0002 RE_ Plan 1_2/Headers.txt",
+          "Входящие/0002 RE_ Plan 1_2/Message.txt": "Входящие/0002 RE_ Plan 1_2/Message.txt",
+          "Входящие/0002 RE_ Plan 1_2/Message.html": "Входящие/0002 RE_ Plan 1_2/Message.html",
+          "Входящие/0002 RE_ Plan 1_2/data.bin": "Входящие/0002 RE_ Plan 1_2/data.bin",
+          "Входящие/0002 RE_ Plan 1_2/image.png": "Входящие/0002 RE_ Plan 1_2/image.png",
+          "Входящие/0002 RE_ Plan 1_2/image (2).png": "Входящие/0002 RE_ Plan 1_2/IMAGE (2).PNG",
+          "Входящие/0003 Отчёт/Headers.txt": "Входящие/0003 Отчёт/Headers.txt",
+          "Входящие/0003 Отчёт/Message.txt": "Входящие/0003 Отчёт/Message.txt",
+          "Входящие/0003 Отчёт/данные.txt": "Входящие/0003 Отчёт/данные.txt",
+          "Входящие/0003 Отчёт/Plan/Headers.txt": "Входящие/0003 Отчёт/Plan/Headers.txt",
+          "Входящие/0003 Отчёт/Plan/Message.txt": "Входящие/0003 Отчёт/Plan/Message.txt",
+          "Входящие/0003 Отчёт/Plan/inner.txt": "Входящие/0003 Отчёт/Plan/inner.txt",
+          "Notes/0001/Headers.txt": "Notes/0001/Headers.txt",
+          "Notes/0001/Message.txt": "Notes/0001/Message.txt",
+          "Other folders/Deleted Items/0001 Old/Headers.txt": "Other folders/Deleted Items/0001 Old/Headers.txt",
+          "Other folders/Deleted Items/0001 Old/Message.txt": "Other folders/Deleted Items/0001 Old/Message.txt"
+        }
+      },
+      "note": "Two attachments of a message named image.png are numbered, not overwritten."
     }
   ],
   "not_applicable": [
@@ -5873,7 +6460,15 @@
     {"provider": "chm-rs", "category": "wrong_password", "reason": "CHM has no encryption."},
     {"provider": "chm-rs", "category": "missing_volume", "reason": "CHM has no volumes. ZIP, TAR and AR exercise shared numbered split detection."},
     {"provider": "installshield-rs", "category": "wrong_password", "reason": "No password is known in the InstallShield files that ArcForge reads."},
-    {"provider": "game-archives-rs", "category": "wrong_password", "reason": "No password is known in the game archives that ArcForge reads."}
+    {"provider": "game-archives-rs", "category": "wrong_password", "reason": "No password is known in the game archives that ArcForge reads."},
+    {"provider": "asar-rs", "category": "wrong_password", "reason": "ASAR has no encryption."},
+    {"provider": "asar-rs", "category": "unsupported_method", "reason": "ASAR has no compression."},
+    {
+      "provider": "outlook-rs",
+      "category": "wrong_password",
+      "reason": "An Outlook password does not encrypt the file. ArcForge does not ask for it and says that the file has one."
+    },
+    {"provider": "outlook-rs", "category": "missing_volume", "reason": "A store is one file. An attachment that is a link to a file elsewhere is named and never looked for."}
   ],
   "writes": [
     {"id": "zip/manifest-inputs/create", "provider": "zip-rs", "format": "zip", "operation": "create", "create": {"writer": "zip"}, "readers": ["python:zipfile"]},
@@ -5979,6 +6574,7 @@
     {"id": "tar-ustar/ustar.tar/rewrite", "provider": "tar-rs", "format": "tar-ustar", "operation": "rewrite", "fixture": "tar-ustar/ustar.tar", "readers": ["python:tarfile"]},
     {"id": "tar-pax/pax.tar/rewrite", "provider": "tar-rs", "format": "tar-pax", "operation": "rewrite", "fixture": "tar-pax/pax.tar", "readers": ["python:tarfile"]},
     {"id": "tar-gnu/gnu.tar/rewrite", "provider": "tar-rs", "format": "tar-gnu", "operation": "rewrite", "fixture": "tar-gnu/gnu.tar", "readers": ["python:tarfile"]},
+    {"id": "asar/app/rewrite", "provider": "asar-rs", "format": "asar", "operation": "rewrite", "fixture": "asar/app", "readers": ["python:asar"]},
     {
       "id": "gzip/manifest-inputs/create",
       "provider": "stream-rs",

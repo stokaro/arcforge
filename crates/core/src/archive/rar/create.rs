@@ -46,11 +46,12 @@ use same_file::Handle;
 
 use super::super::destination::DestinationParent;
 use super::super::free_space::{SpaceChecked, SpaceWatch};
+use super::super::inputs::InputStamp;
 use super::super::provider::{StagingZip, VerifiedFile, check_zip_destination, verify_directory};
-use super::super::registry::{ArchivePlacement, ArchiveProvider, ProviderSource, snapshot_id};
-use super::super::source::{
-    FileKey, SidecarAccess, SidecarPolicy, SidecarResolver, TraversalBudget, TraversalLimits,
+use super::super::registry::{
+    ArchivePlacement, ArchiveProvider, ProviderSource, hold_published, snapshot_id,
 };
+use super::super::source::{FileKey, SidecarAccess};
 use super::super::write_budget::WriteBudget;
 use super::super::{
     ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot,
@@ -292,11 +293,8 @@ struct Shared {
     /// The change time each planned file had when rars first opened it.
     /// Every later opening must find the same one, so all the bytes rars
     /// read come from one unchanged file, however it seeks.
-    opened: Mutex<Vec<Option<ChangeTime>>>,
+    opened: Mutex<Vec<Option<InputStamp>>>,
 }
-
-/// A file's change time where the platform has one.
-type ChangeTime = Option<(i64, i64)>;
 
 impl Shared {
     fn fail(&self, error: ArchiveError) -> io::Error {
@@ -316,8 +314,8 @@ impl Shared {
     /// Check that `file` is the same unchanged file as at the first opening.
     fn opened(&self, index: usize, file: &VerifiedFile, input: &StagedInput) -> io::Result<()> {
         let mut values = self.opened.lock().unwrap_or_else(PoisonError::into_inner);
-        let first = values[index].get_or_insert(file.change_time());
-        if *first == file.change_time() {
+        let first = values[index].get_or_insert(file.stamp());
+        if file.stamp().unwritten_since(first) {
             Ok(())
         } else {
             drop(values);
@@ -662,7 +660,7 @@ fn create_single(
     // Open the verified stage under its new name before publishing, as the
     // ZIP writer does, so nothing after publication can fail or be cancelled.
     staged.rewind()?;
-    let snapshot = open_created(
+    let mut snapshot = open_created(
         ProviderSource {
             meter: budget.meter().clone(),
             ..ProviderSource::new(target.path.clone(), staged)
@@ -677,10 +675,9 @@ fn create_single(
     cancel.check()?;
     budget.check()?;
     staging.publish(&identity)?;
-    let warning = target.sync_parent().err().map(|error| {
-        format!("the new archive is published, but flushing its folder entry failed: {error}")
+    let post_commit_warnings = staging.finish(identity, &mut |file| {
+        hold_published(&mut snapshot.session, file)
     });
-    drop(staging);
     Ok(CreatedArchive {
         report: CreateReport {
             destination: target.path.to_string_lossy().into_owned(),
@@ -694,7 +691,7 @@ fn create_single(
             folders,
             skipped: inputs.preview().summary().skipped,
             bytes_written,
-            post_commit_warnings: warning.into_iter().collect(),
+            post_commit_warnings,
             volumes: Vec::new(),
             recovery_volumes: Vec::new(),
             self_extracting: None,
@@ -1035,6 +1032,8 @@ fn create_volumes(
     cancel.check()?;
     budget.check()?;
     drop(staged);
+    // The first volume, for the document that reads the set from it.
+    let held = Handle::from_file(staging.open_named(&names[0])?)?;
     let published = staging.publish_all(&linked)?;
     #[cfg(test)]
     if CANCEL_AFTER_PUBLICATION.with(std::cell::Cell::take) {
@@ -1044,14 +1043,6 @@ fn create_volumes(
     // reopening below runs to its end rather than report a published set
     // as a failure.
     let uncancelled = CancellationToken::new();
-    let mut warnings: Vec<String> = target
-        .sync_parent()
-        .err()
-        .map(|error| {
-            format!("the volume set is published, but flushing its folder entries failed: {error}")
-        })
-        .into_iter()
-        .collect();
     let paths: Vec<PathBuf> = names
         .iter()
         .map(|name| target.parent_path.join(name))
@@ -1060,22 +1051,14 @@ fn create_volumes(
         .iter()
         .map(|name| target.parent_path.join(name))
         .collect();
-    // Opened while the publication still holds the first volume, so the
-    // name cannot give another file that took its freed identity.
-    let first = super::super::source::open_regular(&paths[0])
-        .map_err(ArchiveError::from)
-        .and_then(|file| {
-            if FileKey::of(&file)? == published[0].key {
-                Ok(file)
-            } else {
-                Err(ArchiveError::DestinationChanged)
-            }
-        });
-    // The stage's links go first: a published volume is then the only name
-    // of its file, as a set from elsewhere is.
     drop(published);
-    drop(staging);
+    let mut first = None;
+    let mut warnings = staging.finish_named(&names[0], held, &mut |file| {
+        first = Some(file);
+        Ok(())
+    });
     let snapshot = first
+        .ok_or(ArchiveError::DestinationChanged)
         .and_then(|file| open_published(&paths[0], file, password, &uncancelled))
         .map_err(|error| {
             ArchiveError::Io(format!(
@@ -1167,7 +1150,7 @@ fn verify_set(
     let token = ReadCancellation::from_flag(cancel.shared_flag());
     let mut read = ArchiveReadOptions::new().with_cancellation(&token);
     read.password = password.map(ArchivePassword::expose);
-    let access = written_set_access(path, &file, cancel)?;
+    let access = SidecarAccess::written(path, &file, cancel)?;
     let counted = budget.meter().counter();
     let set = super::volumes::open_set(super::volumes::SetRequest {
         path,
@@ -1271,26 +1254,6 @@ fn verify_set(
     Ok(())
 }
 
-/// How the set ArcForge wrote reaches its other volumes: beside the first,
-/// with no deadline, as the user is waiting for it.
-fn written_set_access(
-    path: &Path,
-    file: &File,
-    cancel: &CancellationToken,
-) -> Result<SidecarAccess, ArchiveError> {
-    Ok(SidecarAccess {
-        resolver: Arc::new(SidecarResolver::new(SidecarPolicy::siblings_of(path))),
-        budget: TraversalBudget::new(
-            TraversalLimits {
-                time_limit: Duration::MAX,
-                ..TraversalLimits::default()
-            },
-            cancel,
-        ),
-        selected: FileKey::of(file)?,
-    })
-}
-
 /// Open the published set from its first volume, `file`, which the caller
 /// checked is the file ArcForge staged, as the document the caller shows.
 /// Returns the snapshot and any warning.
@@ -1300,7 +1263,7 @@ fn open_published(
     password: Option<&ArchivePassword>,
     cancel: &CancellationToken,
 ) -> Result<(ArchiveSnapshot, Option<String>), ArchiveError> {
-    let access = written_set_access(first, &file, cancel)?;
+    let access = SidecarAccess::written(first, &file, cancel)?;
     let snapshot = open_snapshot(
         ProviderSource::new(first.to_owned(), file),
         Some(&access),
@@ -1342,7 +1305,7 @@ fn expected_files(
         // An empty file, or one rars read only in parts, is read here once
         // more; it must still be the file rars read.
         let mut file = VerifiedFile::open(entry.input)?;
-        if first.is_some_and(|first| first != file.change_time()) {
+        if first.is_some_and(|first| !file.stamp().unwritten_since(&first)) {
             return Err(changed(entry.input));
         }
         while file.read(entry.input, &mut buffer)? != 0 {
@@ -1397,7 +1360,7 @@ fn verify(
     read.password = password.map(ArchivePassword::expose);
     // Reading the stage back counts against the creation's read limit.
     let counted = super::Counted {
-        file: staged.try_clone()?,
+        file: super::SharedFile::new(staged.try_clone()?),
         read: budget.meter().counter(),
         start: 0,
         position: None,

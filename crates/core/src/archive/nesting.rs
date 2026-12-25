@@ -13,7 +13,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use super::registry::save_archive_sealed;
-use super::source::SourceLayer;
+use super::source::{Confidence, Detection, Interpretation, SourceLayer};
 use super::{
     ArchiveCapability, ArchiveEdits, ArchiveError, ArchiveLimits, ArchiveSnapshot,
     CancellationToken, EntryAccess, EntryId, EntryKind, ReviewRewrite, SavedArchive, StagedFiles,
@@ -587,13 +587,14 @@ impl<S> Levels<S> {
 /// Whether and how the window offers to open an entry as an archive.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum NestedOffer {
-    /// The entry's name belongs to a format this build opens: a
-    /// double-click, Go > Open and the row menu's Open Archive open it in
-    /// the window. Its content still decides how it is read.
+    /// The entry's name belongs to a format this build opens: the row
+    /// menu's Open Archive opens it in the window, and so do a double-click
+    /// and Go > Open for a plain archive ([`PLAIN_ARCHIVES`]). Its content
+    /// still decides how it is read.
     ByName,
     /// A file whose name belongs to no format this build opens: Open as
-    /// Archive tries its content, and a double-click still hands it to the
-    /// default app.
+    /// Archive tries its content. A double-click hands it to the default
+    /// app, after a question when the content is an archive ([`FileContents`]).
     ByContent,
     /// The entry cannot be opened as an archive, for this reason.
     Unavailable(String),
@@ -649,4 +650,93 @@ pub fn named_as_archive(name: &str) -> bool {
         && Path::new(name)
             .file_name()
             .is_some_and(super::support::opens_name)
+}
+
+/// The extensions of formats that are nothing but archives. A double-click
+/// on such a file in an archive opens it in the window without a question
+/// (#1057). A file with any other name may belong to another program, also
+/// when this build lists the name as an archive: an Android app, a comic, a
+/// disk image, a package or a mail message. Its contents decide then, and
+/// the user is asked.
+pub const PLAIN_ARCHIVES: &[&str] = &[
+    "zip", "7z", "rar", // the common ones
+    "tar", "tgz", "taz", "tbz", "tbz2", "tb2", "txz", "tzst", // TAR
+    "gz", "z", "zz", "bz2", "bz", "xz", "lzma", "zst", "zstd", "br", "lz", // one stream
+    "lzh", "lha", "lzs", "pma", "arj", "sit", "hqx", "hcx", // older ones
+    "cab", "wim", "swm", "esd", // Windows
+    "a", "cpio", "cpgz", "aar", "yaa", "xar", // Unix and macOS
+];
+
+/// Whether `name`, a file's path in an archive, is the name of an archive
+/// and of nothing else: [`PLAIN_ARCHIVES`] has its extension, and this
+/// build opens it.
+pub fn plain_archive_name(name: &str) -> bool {
+    named_as_archive(name)
+        && Path::new(name)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| {
+                PLAIN_ARCHIVES
+                    .iter()
+                    .any(|plain| plain.eq_ignore_ascii_case(extension))
+            })
+}
+
+/// Whether `entry` is a disk, a partition, a volume, a snapshot or a track
+/// that an image or a partition table describes, rather than a file that
+/// somebody put into the archive (#1057). It opens where it is, so it needs
+/// no copy.
+pub fn is_disk_part(snapshot: &ArchiveSnapshot, entry: EntryId) -> bool {
+    snapshot.session.is_disk_part(entry)
+}
+
+/// What the bytes of a file are, for the choice between the program its name
+/// belongs to and a window of ArcForge (#1057).
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum FileContents {
+    /// Nothing that opens as an archive without a choice: any other file,
+    /// or one with an archive somewhere inside, such as a picture with a
+    /// ZIP after it.
+    Other,
+    /// A file whose parts this build lists and that nobody calls an archive:
+    /// a program or library, an OLE compound file such as an old Word
+    /// document, macOS metadata, or one compressed file.
+    Parts,
+    /// An archive.
+    Archive,
+}
+
+impl FileContents {
+    /// What `detection` found, from the reading that opens by default, or
+    /// from all readings of the whole file when the user would have to
+    /// choose one.
+    pub fn of(detection: &Detection) -> Self {
+        let kind = |found: &Interpretation| {
+            // Detection does not tell an installer database from another
+            // compound file, and then names the provider.
+            if found.provider == super::stream::STREAM_PROVIDER
+                || found.provider == "compound-rs"
+                || matches!(
+                    found.format.as_str(),
+                    "pe" | "object-files" | "appledouble" | "applesingle"
+                )
+            {
+                Self::Parts
+            } else {
+                Self::Archive
+            }
+        };
+        match detection.default {
+            Some(index) => detection.interpretations.get(index).map(kind),
+            None => detection
+                .interpretations
+                .iter()
+                .filter(|found| {
+                    found.confidence != Confidence::Explicit && found.is_whole(detection.length)
+                })
+                .map(kind)
+                .max(),
+        }
+        .unwrap_or(Self::Other)
+    }
 }

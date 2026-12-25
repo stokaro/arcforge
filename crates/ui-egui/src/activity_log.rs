@@ -108,6 +108,14 @@ impl Running {
                 None,
                 Some(destination.clone()),
             ),
+            Task::ExportMessages {
+                document, target, ..
+            } => (
+                ActivityKind::ExportMessages,
+                Some(document),
+                None,
+                Some(target.path().clone()),
+            ),
             Task::Integrity {
                 document,
                 hash_entry: None,
@@ -229,6 +237,25 @@ impl Running {
                 (ActivityOutcome::Completed, lines)
             }
             Ok(Completed::ListingExported(_)) => (ActivityOutcome::Completed, Vec::new()),
+            Ok(Completed::MessagesExported(report)) => {
+                warnings.clone_from(&report.warnings);
+                (
+                    match report.status {
+                        ExtractionStatus::Cancelled => ActivityOutcome::Canceled,
+                        ExtractionStatus::Failed => ActivityOutcome::Failed,
+                        ExtractionStatus::Completed if report.incomplete() => {
+                            ActivityOutcome::Warnings
+                        }
+                        ExtractionStatus::Completed => ActivityOutcome::Completed,
+                    },
+                    // The lines have the subjects of the messages.
+                    if self.secret_names {
+                        Vec::new()
+                    } else {
+                        super::message_export::activity_lines(report)
+                    },
+                )
+            }
             Ok(Completed::Tested(report)) => (
                 match report.outcome {
                     TestOutcome::Verified => ActivityOutcome::Completed,

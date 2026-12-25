@@ -278,7 +278,8 @@ fn preview_rejects_case_normalization_file_and_directory_collisions_including_ou
 
 #[test]
 fn preview_validates_decoded_paths_before_any_placement() {
-    for (name, windows_only) in [
+    // An extraction gives a name that only Windows refuses another one there.
+    for (name, accepted) in [
         ("../escape.txt", false),
         ("/absolute", false),
         ("CON.txt", true),
@@ -294,7 +295,6 @@ fn preview_validates_decoded_paths_before_any_placement() {
             &FilenameDecisionScope::Archive,
             choice(FilenameEncoding::Cp850),
         );
-        let accepted = windows_only && cfg!(unix);
         assert_eq!(preview.can_apply, accepted, "{name}");
         assert_eq!(preview.rows[0].problems.is_empty(), accepted, "{name}");
         assert_eq!(fs::read_dir(&file.directory).unwrap().count(), 1);

@@ -1,16 +1,30 @@
-# Reading LHA and LZH in ArcForge
+# Reading archives through another program
 
-ArcForge uses the bundled `lha-rs` provider for LHA and LZH. This supersedes
-the external-reader decision of December 17 for
-[#76](https://github.com/stokaro/arcforge/issues/76). The existing helper
-remains available to library callers who explicitly register it for comparison.
-ArcForge never retries a refused file with the helper.
+**Closed on 2026-12-24.** ArcForge reads and writes every format by itself. No
+format depends on a program that the user installs, and none runs one. The code
+that did this for LHA is gone
+([#1056](https://github.com/stokaro/arcforge/issues/1056)): the
+`archive::helper` module of `arcforge-core`, the `ARCFORGE_BSDTAR` variable,
+providers that may be missing, and the "Needs a helper" filter in Settings.
+
+| Date | Decision |
+| --- | --- |
+| 2026-12-17 | LHA is read through the system's `bsdtar` ([#76](https://github.com/stokaro/arcforge/issues/76)) |
+| 2026-12-22 | The bundled `lha-rs` provider reads LHA. The helper stays for library callers only |
+| 2026-12-24 | The helper is removed, and no other format gets one |
+
+A format without a reader is named as not supported. A later proposal to run
+another program for a format needs a new decision. [Plugins](../research/plugins.md)
+are such a proposal, and nothing of them ships.
+
+This page keeps the reasons for the present LHA reader and, at the end, the
+first decision with its evidence.
 
 Contracts: [format support](../formats.md),
 [snapshots and background results](../architecture.md#document-generations-and-background-results),
 [large files](../architecture.md#large-files-and-checked-offsets).
 
-## Current reader
+## The present LHA reader
 
 The old path converted the whole archive to a temporary TAR. On Windows,
 `tar.exe` could also lose filenames outside the system code page. A preview
@@ -43,14 +57,16 @@ host may have only a stream and no permission to create a copy or run a tool.
 
 [Reader tests](../../crates/core/src/archive/lha/tests.rs) use the
 [libarchive fixtures](../../tests/fixtures/libarchive-lha/README.md) and the
-[lhasa fixtures](../../tests/fixtures/lhasa-lha/README.md).
+[lhasa fixtures](../../tests/fixtures/lhasa-lha/README.md). Some of them
+[compare ArcForge with libarchive](../../crates/core/src/archive/lha/tests/libarchive.rs)
+where the system has `bsdtar`: names, sizes, link targets, data and damage.
 The [native previews](../../screenshots/lha-preview/README.md) show how the
 same names and damaged member appear in Quick Look and Explorer.
 The separate sandboxed Mac App Store installation check remains in
 [#6](https://github.com/stokaro/arcforge/issues/6).
 
 <details>
-<summary>Previous decision and evidence for the optional libarchive reader, December 17, 2026</summary>
+<summary>The first decision and its evidence, December 17, 2026. None of it is in ArcForge now.</summary>
 
 ## What a helper is for
 

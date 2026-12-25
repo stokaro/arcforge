@@ -38,7 +38,7 @@ use cap_std::fs::{Dir, OpenOptions};
 use serde::Serialize;
 
 use super::super::ArchiveError;
-use super::super::provider::{OpenedAt, SourceStamp, launch_services_opened};
+use super::super::stamp::{Evidence, SourceStamp};
 use super::{HostFile, ReadSource, TraversalBudget};
 
 /// What a sidecar file is to the archive that needs it.
@@ -55,7 +55,8 @@ pub enum SidecarKind {
     /// The file that lists what the volumes of a set hold, as `data1.hdr`
     /// of InstallShield does (#1016).
     Header,
-    /// A file of a set that lies beside it instead of in a volume (#1016).
+    /// A file of a set that lies beside it instead of in a volume (#1016), or
+    /// beside an ASAR archive instead of in it (#1039).
     Loose,
     /// The data of an archive whose list is a file of its own, as `01.dat` of
     /// an Egosoft catalog (#1032) and the first archives of Ren'Py (#1029).
@@ -146,6 +147,12 @@ pub struct FileKey {
 }
 
 impl FileKey {
+    /// The identity of a file or folder with this device and inode.
+    #[cfg(unix)]
+    pub(in crate::archive) fn from_parts(device: u64, inode: u64) -> Self {
+        Self { device, inode }
+    }
+
     /// Identify the regular file at a native path, following the selected
     /// link just as opening an archive does. Call on an I/O worker.
     pub fn at_path(path: &Path) -> Result<Self, ArchiveError> {
@@ -265,25 +272,19 @@ pub struct SidecarRequest<'a> {
     pub expect: Option<SidecarSeal>,
 }
 
-/// A resolved file's identity and its length, modification and change
-/// times, to require that a later resolution finds it unchanged, and when
-/// the open that resolved it started, once it has returned.
+/// A resolved file's identity and what tells whether its data changed, to
+/// require that a later resolution finds it unchanged.
 #[derive(Clone, Debug)]
 pub struct SidecarSeal {
     key: FileKey,
-    stamp: SourceStamp,
-    opened: OpenedAt,
+    evidence: Evidence,
 }
 
 impl SidecarSeal {
-    /// Whether `found`, the seal of the open `file`, is this file
-    /// unchanged: the same identity and stamp, or a stamp that differs only
-    /// by Launch Services' record of the open that sealed it
-    /// ([`launch_services_opened`]).
+    /// Whether `found`, the seal of the open `file`, is this file with the
+    /// same data ([`Evidence::admits`]).
     fn admits(&self, found: &Self, file: &std::fs::File) -> bool {
-        self.key == found.key
-            && (self.stamp == found.stamp
-                || launch_services_opened(file, &self.opened.starts(), &self.stamp, &found.stamp))
+        self.key == found.key && self.evidence.admits(file, found.evidence.stamp())
     }
 }
 
@@ -748,8 +749,7 @@ impl SidecarResolver {
         }
         let seal = SidecarSeal {
             key,
-            stamp: SourceStamp::of(&file)?,
-            opened: OpenedAt::watched(),
+            evidence: Evidence::of(&file, SourceStamp::of(&file)?),
         };
         if request
             .expect
@@ -840,6 +840,18 @@ fn open_no_follow(
     match parent.open_with(last, &options) {
         Ok(file) => {
             let metadata = file.metadata().map_err(Refusal::Io)?;
+            // A new volume had a second name in the private folder of its
+            // save, which FUSE counts for up to a second more.
+            #[cfg(target_os = "linux")]
+            let metadata = if cap_fs_ext::MetadataExt::nlink(&metadata) > 1 {
+                let file = file.try_clone().map_err(Refusal::Io)?.into_std();
+                super::super::network_times::refresh(&file);
+                file.metadata()
+                    .map(cap_std::fs::Metadata::from_just_metadata)
+                    .map_err(Refusal::Io)?
+            } else {
+                metadata
+            };
             let links = cap_fs_ext::MetadataExt::nlink(&metadata);
             if metadata.is_symlink() {
                 Err(Refusal::Link)

@@ -326,6 +326,9 @@ pub(crate) struct Session {
     /// Scene 40: the file it right-clicks once the first file is selected,
     /// and whether the click was sent.
     unselected_menu_row: Option<(String, bool)>,
+    /// The system's number of the Settings window, while it is open.
+    #[cfg(any(target_os = "macos", windows))]
+    form_window_id: Option<u64>,
     /// Scenes 13 and 152 have typed their new name.
     rename_input_sent: bool,
     direct_rename_input_sent: bool,
@@ -410,6 +413,8 @@ impl Session {
             background_menu_click_sent: false,
             dark_menu_click_sent: false,
             unselected_menu_row: None,
+            #[cfg(any(target_os = "macos", windows))]
+            form_window_id: None,
             rename_input_sent: false,
             direct_rename_input_sent: false,
             collect_clipboard_installed: false,
@@ -550,6 +555,24 @@ impl Session {
                 })
             })
         })
+    }
+
+    /// Whether the scene is about the last lines of the report in Activity.
+    #[cfg(any(target_os = "macos", windows))]
+    pub(crate) fn shows_report_end(&self) -> bool {
+        Scene::ALL.get(self.scene_index) == Some(&Scene::ExtractNewNames)
+    }
+
+    /// Which system window shows Settings or Activity in this frame. No
+    /// scene has both.
+    #[cfg(any(target_os = "macos", windows))]
+    pub(crate) fn observe_form(
+        &mut self,
+        window_id: impl Fn(arcforge_ui_egui::FormWindow) -> Option<u64>,
+    ) {
+        use arcforge_ui_egui::FormWindow;
+        self.form_window_id =
+            window_id(FormWindow::Settings).or_else(|| window_id(FormWindow::Activity));
     }
 
     pub(crate) fn after_frame(
@@ -1110,6 +1133,7 @@ impl Session {
                     | Scene::EditorExtractReport
                     | Scene::MemoryExtracted
                     | Scene::ExtractUnreadReport
+                    | Scene::MessageExportReport
                     | Scene::TestFailure => AlertAnswer::Button(0),
                     Scene::MemoryExtractCancel => AlertAnswer::Escape,
                     Scene::MemoryOpenAlert
@@ -1118,7 +1142,9 @@ impl Session {
                     | Scene::MemoryTestCompleted => AlertAnswer::Return,
                     // A save review that replaces a file makes Cancel the
                     // default button, and Escape still has to choose it.
-                    Scene::RarSaveReview | Scene::ConversionReview => AlertAnswer::Escape,
+                    Scene::RarSaveReview | Scene::ConversionReview | Scene::AppArchiveChange => {
+                        AlertAnswer::Escape
+                    }
                     // The password sheet has OK then Cancel.
                     Scene::EncryptedOpenPassword | Scene::WrongPasswordRetry => {
                         AlertAnswer::Button(1)
@@ -1312,14 +1338,19 @@ impl Session {
             return;
         }
         #[cfg(any(target_os = "macos", windows))]
+        if matches!(scene, Scene::SortedFormats | Scene::ExtractNewNames)
+            && self.form_window_id.is_none()
+        {
+            context.request_repaint_after(Duration::from_millis(25));
+            return;
+        }
+        #[cfg(any(target_os = "macos", windows))]
         if scene == Scene::Operations && extraction_progress_window_ids.is_some() {
             context.request_repaint_after(Duration::from_millis(25));
             return;
         }
         #[cfg(any(target_os = "macos", windows))]
-        if matches!(scene, Scene::ExtractConflicts | Scene::ExtractNewNames)
-            && extraction_conflict_window_ids.is_none()
-        {
+        if scene == Scene::ExtractConflicts && extraction_conflict_window_ids.is_none() {
             context.request_repaint_after(Duration::from_millis(25));
             return;
         }
@@ -1369,7 +1400,7 @@ impl Session {
                     });
                 }
                 #[cfg(any(target_os = "macos", windows))]
-                if matches!(scene, Scene::ExtractConflicts | Scene::ExtractNewNames)
+                if scene == Scene::ExtractConflicts
                     && let Some((sheet, parent)) = extraction_conflict_window_ids
                 {
                     metadata["native_extraction_conflicts"] = json!({
@@ -1387,6 +1418,10 @@ impl Session {
                         "window_id": sheet,
                         "parent_window_id": parent,
                     });
+                }
+                #[cfg(any(target_os = "macos", windows))]
+                if matches!(scene, Scene::SortedFormats | Scene::ExtractNewNames) {
+                    metadata["form_window_id"] = json!(self.form_window_id);
                 }
                 #[cfg(target_os = "linux")]
                 if matches!(
@@ -1884,6 +1919,27 @@ fn scene_metadata(
                 "default_button": alert.default_button,
             });
         }
+        ReadyScene::Formats(formats) => {
+            value["format_list"] = json!({
+                "window_title": formats.title,
+                "search": formats.search,
+                "sorted_by": formats.sorted_by,
+                "descending": formats.descending,
+                "formats": formats.formats,
+            });
+        }
+        ReadyScene::OpenChoice(choice) => {
+            value["archive_open"] = json!(true);
+            value["snapshot_id"] = json!(choice.snapshot_id);
+            value["open_choice"] = json!({
+                "entry": choice.entry,
+                "stand_in_app": choice.stand_in,
+                "question": choice.alert.question,
+                "detail": choice.alert.detail,
+                "actions": choice.alert.actions,
+                "default_button": choice.alert.default_button,
+            });
+        }
         ReadyScene::WriteLimits(alert) => {
             value["archive_open"] = json!(true);
             value["zip_write_limits"] = json!({
@@ -2309,10 +2365,10 @@ fn scene_metadata(
             value["archive_name"] = json!(view.archive_name);
             value["snapshot_id"] = json!(view.snapshot_id);
             value["new_names"] = json!({
-                "heading": view.heading,
-                "rows": view.rows,
-                "chosen": view.chosen,
-                "nothing_written": view.nothing_written,
+                "window_title": view.title,
+                "row": view.row,
+                "report": view.report,
+                "folder": view.folder,
             });
         }
         ReadyScene::UnreadReport(report) => {
@@ -2323,6 +2379,33 @@ fn scene_metadata(
             value["unread_report"] = json!({
                 "files_written": report.files_written,
                 "unread": report.unread,
+                "question": report.alert.question,
+                "detail": report.alert.detail,
+                "actions": report.alert.actions,
+                "kind": report.alert.kind,
+                "default_button": report.alert.default_button,
+            });
+        }
+        ReadyScene::ChangeAlert(change) => {
+            value["archive_open"] = json!(true);
+            value["archive_name"] = json!(change.archive_name);
+            value["snapshot_id"] = json!(change.snapshot_id);
+            value["change_alert"] = json!({
+                "staged_deletion": change.staged_deletion,
+                "question": change.alert.question,
+                "detail": change.alert.detail,
+                "actions": change.alert.actions,
+                "kind": change.alert.kind,
+                "default_button": change.alert.default_button,
+            });
+        }
+        ReadyScene::MessageExport(report) => {
+            value["archive_open"] = json!(true);
+            value["archive_name"] = json!(report.archive_name);
+            value["snapshot_id"] = json!(report.snapshot_id);
+            value["workspace_status"] = json!(report.status);
+            value["message_export"] = json!({
+                "files_written": report.files_written,
                 "question": report.alert.question,
                 "detail": report.alert.detail,
                 "actions": report.alert.actions,
@@ -2622,6 +2705,49 @@ mod tests {
         assert_eq!(value["snapshot_id"], "conversion-source");
         assert_eq!(value["conversion_review"]["default_button"], "Cancel");
         assert_eq!(value["conversion_review"]["actions"][0], "Convert");
+    }
+
+    #[test]
+    fn the_scenes_of_1055_and_1057_record_what_the_windows_say() {
+        use arcforge_ui_egui::native_capture::{ReadyFormats, ReadyInputAlert, ReadyOpenChoice};
+        let context = egui::Context::default();
+        let ready = ReadyScene::Formats(ReadyFormats {
+            title: "Settings".into(),
+            search: "image".into(),
+            sorted_by: "Format".into(),
+            descending: true,
+            formats: vec![
+                vec!["UDF image".into(), ".udf".into()],
+                vec!["ISO 9660 image".into(), ".iso".into()],
+            ],
+        });
+        let value = scene_metadata(Scene::SortedFormats, &ready, &context, None);
+        assert_eq!(value["format_list"]["search"], "image");
+        assert_eq!(value["format_list"]["descending"], true);
+        assert_eq!(
+            value["format_list"]["formats"],
+            json!([["UDF image", ".udf"], ["ISO 9660 image", ".iso"]])
+        );
+
+        let ready = ReadyScene::OpenChoice(ReadyOpenChoice {
+            snapshot_id: "backup".into(),
+            entry: "Weather.xapk",
+            stand_in: "App Player",
+            alert: ReadyInputAlert {
+                question: "How do you want to open “Weather.xapk”?".into(),
+                detail: "This file is an archive.".into(),
+                details: None,
+                actions: vec!["Open as Archive".into(), "Open in App Player".into()],
+                kind: "question",
+                default_button: "Open as Archive".into(),
+            },
+        });
+        let value = scene_metadata(Scene::OpenChoice, &ready, &context, None);
+        assert_eq!(value["snapshot_id"], "backup");
+        assert_eq!(value["open_choice"]["entry"], "Weather.xapk");
+        assert_eq!(value["open_choice"]["stand_in_app"], "App Player");
+        assert_eq!(value["open_choice"]["default_button"], "Open as Archive");
+        assert_eq!(value["open_choice"]["actions"][1], "Open in App Player");
     }
 
     #[test]

@@ -12,19 +12,21 @@ pub(in crate::archive) mod window;
 use std::collections::HashMap;
 use std::fmt::{self, Write as _};
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
 use super::derived::Output;
+use super::message_export::{MessageList, NO_STORE};
 use super::provider::BudgetReader;
-use super::registry::{ArchiveSession, EntryAccess};
-use super::source::{Parts, ReadSource, SourceWindow};
+use super::registry::{ArchiveSession, EntryAccess, WrittenArchive, unavailable};
+use super::source::{HostFile, Parts, ReadSource, SourceWindow};
 use super::{
-    ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken, DownloadMark,
-    EntryId, EntryStream, FilenamePolicy, OpenPhase, OpenProgress, OpenProgressSink,
-    ProviderMetadataProperties, SkipReason, StreamLimits, StreamProgress, StreamTotals,
-    StreamedEntry,
+    ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream,
+    CancellationToken, ChangeWarning, DownloadMark, EntryId, EntryStream, ExtractionSelection,
+    FilenamePolicy, OpenPhase, OpenProgress, OpenProgressSink, ProviderMetadataProperties,
+    Publication, ReviewRewrite, RewriteMetadataPreview, SkipReason, StreamLimits, StreamProgress,
+    StreamTotals, StreamedEntry, WorkProgressSink, ZipReplacementMetadata,
 };
 
 /// The most a decoder gives its [`Decoded`] at once, so that a cancel is
@@ -62,6 +64,8 @@ pub(in crate::archive) trait MemberFormat:
     const NAME: &'static str;
     /// Whether each file has a checksum, which `decode` compares.
     const CHECKSUMS: bool;
+    /// See [`ArchiveSession::exports_messages`].
+    const MESSAGES: bool = false;
     /// What a decoder keeps from one file to the next of the same pass.
     type State: Default;
 
@@ -71,6 +75,11 @@ pub(in crate::archive) trait MemberFormat:
     /// Why ArcForge does not read this entry, by name. Damage is not one of
     /// the reasons: `decode` reports it.
     fn refusal(&self, id: EntryId) -> Option<&str>;
+    /// Whether the refusal of this entry is damage after all, which a format
+    /// can find while it lists the entries.
+    fn damaged(&self, _id: EntryId) -> bool {
+        false
+    }
     /// Give all of the entry's bytes to `output`, or fail. The size, and the
     /// checksum of a format that has one, are compared here.
     fn decode(
@@ -81,6 +90,19 @@ pub(in crate::archive) trait MemberFormat:
         output: &mut dyn Decoded,
     ) -> Result<(), ArchiveError>;
     fn properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties;
+    /// The state for a pass whose names are read by `policy`, for a format
+    /// with files that have text in the encoding of the names.
+    fn state(&self, _policy: &FilenamePolicy) -> Self::State {
+        Self::State::default()
+    }
+    /// [`properties`](Self::properties) with their text read by `policy`.
+    fn properties_by(
+        &self,
+        entry: Option<EntryId>,
+        _policy: &FilenamePolicy,
+    ) -> ProviderMetadataProperties {
+        self.properties(entry)
+    }
     fn checks(&self) -> Vec<String>;
     /// How many entries there are. Their IDs count from 0.
     fn count(&self) -> usize;
@@ -121,10 +143,63 @@ pub(in crate::archive) trait MemberFormat:
     fn damage(&self) -> Option<String> {
         None
     }
+    /// How the archive is changed, for a format that ArcForge writes.
+    fn edits(&self) -> Option<&dyn MemberEdits> {
+        None
+    }
     /// What the source holds that the list does not have.
     fn unlisted(&self) -> Option<String> {
         None
     }
+    /// See [`ArchiveSession::message_files`].
+    fn message_files(
+        &self,
+        _source: &Arc<dyn ReadSource>,
+        _selection: &ExtractionSelection,
+        _policy: &FilenamePolicy,
+        _cancel: &CancellationToken,
+    ) -> Result<MessageList, ArchiveError> {
+        Err(ArchiveError::Unsupported(NO_STORE.into()))
+    }
+    /// See [`ArchiveSession::has_messages`].
+    fn has_messages(&self, _entry: EntryId) -> bool {
+        false
+    }
+}
+
+/// How a format is changed. [`ArchiveSession`] says what each check and save
+/// is for.
+pub(in crate::archive) trait MemberEdits {
+    fn matches_host_file(&self, file: &HostFile) -> bool;
+    fn change_warning(&self, name: &str) -> Option<ChangeWarning>;
+    fn input_warnings(&self, edits: ArchiveEdits<'_>) -> Vec<String>;
+    fn disabled_reason(&self, capability: ArchiveCapability) -> Option<String>;
+    fn check_rename(&self, entry: EntryId, name: &str) -> Result<(), ArchiveError>;
+    fn check_new_entries(&self, folder: &str) -> Result<(), ArchiveError>;
+    fn check_deletion(&self, entry: EntryId) -> Result<(), ArchiveError>;
+    /// What a link leads to once it has the path `name`.
+    fn renamed_link(&self, entry: EntryId, name: &str) -> Option<String>;
+    fn replacement_metadata(&self, entry: EntryId) -> Result<ZipReplacementMetadata, ArchiveError>;
+    fn preview_rewrite(
+        &self,
+        policy: &FilenamePolicy,
+        edits: ArchiveEdits<'_>,
+        destination: &Path,
+        publication: Publication,
+        cancel: &CancellationToken,
+    ) -> Result<RewriteMetadataPreview, ArchiveError>;
+    #[expect(clippy::too_many_arguments, reason = "the session's save call")]
+    fn save(
+        &self,
+        policy: &FilenamePolicy,
+        edits: ArchiveEdits<'_>,
+        destination: &Path,
+        publication: Publication,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+        review: Option<&ReviewRewrite<'_>>,
+        progress: &WorkProgressSink,
+    ) -> Result<WrittenArchive, ArchiveError>;
 }
 
 /// The entries of `format`, with their names read by `policy`.
@@ -183,6 +258,16 @@ impl<F: MemberFormat> MemberSession<F> {
         self.format.costs(id).ok_or(ArchiveError::EntryNotFound(id))
     }
 
+    fn allowed(&self, id: EntryId) -> Result<(), ArchiveError> {
+        match self.format.refusal(id) {
+            None => Ok(()),
+            Some(reason) if self.format.damaged(id) => {
+                Err(ArchiveError::InvalidArchive(reason.to_owned()))
+            }
+            Some(reason) => Err(ArchiveError::Unsupported(reason.to_owned())),
+        }
+    }
+
     fn stream_reader(&self, limits: &StreamLimits, cancel: &CancellationToken) -> BudgetReader {
         let reads = ArchiveLimits {
             max_read_bytes: limits.max_read_bytes,
@@ -237,8 +322,131 @@ impl Decoded for Preview<'_> {
 }
 
 impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
+    fn matches_host_file(&self, file: &HostFile) -> bool {
+        self.format
+            .edits()
+            .is_some_and(|edits| edits.matches_host_file(file))
+    }
+
+    fn change_warning(&self, name: &str) -> Option<ChangeWarning> {
+        self.format.edits()?.change_warning(name)
+    }
+
+    fn input_warnings(&self, edits: ArchiveEdits<'_>) -> Vec<String> {
+        self.format
+            .edits()
+            .map(|format| format.input_warnings(edits))
+            .unwrap_or_default()
+    }
+
+    fn disabled_reason(&self, capability: ArchiveCapability) -> Option<String> {
+        self.format.edits()?.disabled_reason(capability)
+    }
+
+    /// The files beside the archive are not part of it.
+    fn saves_alone(&self) -> bool {
+        self.format.edits().is_some()
+    }
+
+    fn check_rename(&self, entry: EntryId, name: &str) -> Result<(), ArchiveError> {
+        match self.format.edits() {
+            Some(edits) => edits.check_rename(entry, name),
+            None => Err(unavailable(ArchiveCapability::Rename)),
+        }
+    }
+
+    fn edits_links(&self) -> bool {
+        self.format.edits().is_some()
+    }
+
+    fn renamed_link(&self, entry: EntryId, name: &str) -> Option<String> {
+        self.format.edits()?.renamed_link(entry, name)
+    }
+
+    fn check_new_entries(&self, folder: &str) -> Result<(), ArchiveError> {
+        self.format
+            .edits()
+            .map_or(Ok(()), |edits| edits.check_new_entries(folder))
+    }
+
+    fn check_deletion(&self, entry: EntryId) -> Result<(), ArchiveError> {
+        self.format
+            .edits()
+            .map_or(Ok(()), |edits| edits.check_deletion(entry))
+    }
+
+    /// The ZIP write profile does not cover these saves.
+    fn save_limits(&self, profile: &StreamLimits) -> StreamLimits {
+        if self.format.edits().is_some() {
+            StreamLimits::user_started()
+        } else {
+            profile.clone()
+        }
+    }
+
+    fn preview_replacement_metadata(
+        &self,
+        entry: EntryId,
+        _edits: ArchiveEdits<'_>,
+        _mode: u32,
+    ) -> Result<ZipReplacementMetadata, ArchiveError> {
+        match self.format.edits() {
+            Some(edits) => edits.replacement_metadata(entry),
+            None => Err(unavailable(ArchiveCapability::AddFiles)),
+        }
+    }
+
+    fn preview_rewrite(
+        &self,
+        policy: &FilenamePolicy,
+        edits: ArchiveEdits<'_>,
+        destination: &Path,
+        publication: Publication,
+        _limits: &StreamLimits,
+        cancel: &CancellationToken,
+    ) -> Result<RewriteMetadataPreview, ArchiveError> {
+        match self.format.edits() {
+            Some(format) => format.preview_rewrite(policy, edits, destination, publication, cancel),
+            None => Err(unavailable(ArchiveCapability::SaveCopy)),
+        }
+    }
+
+    fn save_copy_reviewed(
+        &self,
+        policy: &FilenamePolicy,
+        edits: ArchiveEdits<'_>,
+        destination: &Path,
+        publication: Publication,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+        review: Option<&ReviewRewrite<'_>>,
+        progress: &WorkProgressSink,
+    ) -> Result<WrittenArchive, ArchiveError> {
+        match self.format.edits() {
+            Some(format) => format.save(
+                policy,
+                edits,
+                destination,
+                publication,
+                limits,
+                cancel,
+                review,
+                progress,
+            ),
+            None => Err(unavailable(ArchiveCapability::SaveCopy)),
+        }
+    }
+
     fn metadata_properties(&self, entry: Option<EntryId>) -> ProviderMetadataProperties {
         self.format.properties(entry)
+    }
+
+    fn metadata_properties_by(
+        &self,
+        entry: Option<EntryId>,
+        policy: &FilenamePolicy,
+    ) -> ProviderMetadataProperties {
+        self.format.properties_by(entry, policy)
     }
 
     fn bytes_read_opening(&self) -> Option<u64> {
@@ -256,9 +464,7 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
 
     fn check_entry(&self, access: EntryAccess, id: EntryId) -> Result<(), ArchiveError> {
         self.costs(id)?;
-        if let Some(reason) = self.format.refusal(id) {
-            return Err(ArchiveError::Unsupported(reason.to_owned()));
-        }
+        self.allowed(id)?;
         if access == EntryAccess::Preview && self.format.is_directory(id) {
             return Err(ArchiveError::Unsupported(format!(
                 "Select a regular {} file to preview.",
@@ -362,6 +568,24 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
         self.format.damage().or_else(|| self.format.unlisted())
     }
 
+    fn message_files(
+        &self,
+        selection: &ExtractionSelection,
+        policy: &FilenamePolicy,
+        cancel: &CancellationToken,
+    ) -> Result<MessageList, ArchiveError> {
+        self.format
+            .message_files(&self.source, selection, policy, cancel)
+    }
+
+    fn exports_messages(&self) -> bool {
+        F::MESSAGES
+    }
+
+    fn has_messages(&self, entry: EntryId) -> bool {
+        self.format.has_messages(entry)
+    }
+
     fn reinterpret(
         &self,
         policy: &FilenamePolicy,
@@ -385,7 +609,7 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
     fn preview_with_progress(
         &self,
         entry: EntryId,
-        _policy: &FilenamePolicy,
+        policy: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
         progress: &OpenProgressSink,
@@ -413,15 +637,19 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
             cancel,
             progress,
         };
-        self.format
-            .decode(entry, &mut F::State::default(), &mut reader, &mut preview)?;
+        self.format.decode(
+            entry,
+            &mut self.format.state(policy),
+            &mut reader,
+            &mut preview,
+        )?;
         self.source.check_unchanged()?;
         Ok(preview.bytes)
     }
 
     fn begin_stream<'a>(
         &'a self,
-        _policy: &'a FilenamePolicy,
+        policy: &'a FilenamePolicy,
         limits: &StreamLimits,
         cancel: &CancellationToken,
     ) -> Result<ArchiveStream<'a>, ArchiveError> {
@@ -431,7 +659,8 @@ impl<F: MemberFormat> ArchiveSession for MemberSession<F> {
         Ok(Box::new(Members {
             session: self,
             reader: self.stream_reader(limits, cancel),
-            state: F::State::default(),
+            state: self.format.state(policy),
+            policy,
             limits: limits.clone(),
             cancel: cancel.clone(),
             deadline: limits.deadline(started),
@@ -447,6 +676,7 @@ struct Members<'a, F: MemberFormat> {
     session: &'a MemberSession<F>,
     reader: BudgetReader,
     state: F::State,
+    policy: &'a FilenamePolicy,
     limits: StreamLimits,
     cancel: CancellationToken,
     deadline: Option<Instant>,
@@ -518,9 +748,7 @@ impl<F: MemberFormat> Members<'_, F> {
         let costs = self.session.costs(id)?;
         let base = self.totals.bytes_written;
         self.allow(costs, self.totals.entries, base)?;
-        if let Some(reason) = self.session.format.refusal(id) {
-            return Err(ArchiveError::Unsupported(reason.to_owned()));
-        }
+        self.session.allowed(id)?;
         let total = self.limits.max_total_bytes.saturating_sub(base);
         let most = if total < self.limits.max_entry_bytes {
             (total, TOTAL_BYTES)
@@ -606,7 +834,7 @@ impl<F: MemberFormat> EntryStream for Members<'_, F> {
             return false;
         }
         // What the failed decoder kept is of no use to the next file.
-        self.state = F::State::default();
+        self.state = self.session.format.state(self.policy);
         self.failure = None;
         true
     }

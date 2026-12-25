@@ -177,6 +177,11 @@ pub(super) fn verify_view_revision(
     Ok(())
 }
 
+/// The revision that [`verify_view_revision`] accepts for the snapshot.
+pub(super) fn current_view_revision(snapshot: &ArchiveSnapshot) -> Result<String, ArchiveError> {
+    view_revision(snapshot, &NativePath::new(snapshot.path()))
+}
+
 fn view_revision(
     snapshot: &ArchiveSnapshot,
     native_path: &NativePath,

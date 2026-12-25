@@ -248,7 +248,20 @@ impl Room<'_> {
             self.put(to, controls.label, 0, [self.width, height]);
             to.height += height + ruler.y(3);
         }
-        if table.filter.exists() && !self.table_window {
+        if table.search.exists() {
+            // One line, as in a window that is a table.
+            let mut width = self.width;
+            let mut height = ruler.line() + ruler.y(4);
+            if table.filter.exists() {
+                let filter = widest(ruler, &contents.filters).max(ruler.x(80));
+                let filter = filter.min(self.width / 2);
+                width -= filter + ruler.x(4);
+                height = height.max(table.filter.height());
+                self.drop_down(to, table.filter, width + ruler.x(4), filter);
+            }
+            self.put(to, table.search, 0, [width, height]);
+            to.height += height + ruler.y(4);
+        } else if table.filter.exists() && !self.table_window {
             let width = widest(ruler, &contents.filters).max(ruler.x(80));
             self.drop_down(to, table.filter, 0, width.min(self.width));
             to.height += table.filter.height() + ruler.y(4);

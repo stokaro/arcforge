@@ -1141,7 +1141,7 @@ fn archive_start(
     // A program: the same search a self-extracting archive gets.
     let window = file.host_window()?;
     match super::after_program(
-        &window.file,
+        &super::SharedFile::new(window.file),
         read,
         options,
         (limits, cancel),

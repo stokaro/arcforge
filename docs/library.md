@@ -45,6 +45,9 @@ workspace, on every release target. `arcforge-core` and `afc` are prepared
 for crates.io; [publishing](development.md#publishing-on-cratesio) says what
 they wait for.
 
+For ASAR archives alone there is a small crate that needs none of this,
+[`arcforge-asar`](../crates/asar/README.md).
+
 ```rust,no_run
 use arcforge_sdk::{Archive, ExtractOptions, Job, Limits, OpenOptions};
 
@@ -120,9 +123,12 @@ progress callback (`arcforge_job_set_progress`) and its cancellation flag
 next call with that job. `arcforge_status_name` names a status. A successful
 call can also give warnings, sentences about what it did that the caller should
 know, such as a symbolic link `arcforge_create` stored with a target that is
-absolute or leads out of the archive: `arcforge_job_warning_count` and
-`arcforge_job_warning` read them, valid until the next call with the job. In
-Rust they are `CreateSummary::warnings`.
+absolute or leads out of the archive, or that an app can refuse to open with its
+changed [ASAR archive](asar.md#the-app-can-refuse-a-changed-archive). They come
+when the call is done, so copy such an archive before you replace it:
+`arcforge_job_warning_count` and `arcforge_job_warning` read them, valid until
+the next call with the job. In Rust they are `CreateSummary::warnings` and
+`SaveSummary::warnings`.
 
 | Status | Meaning |
 | --- | --- |
@@ -140,7 +146,7 @@ Rust they are `CreateSummary::warnings`.
 | `INSUFFICIENT_SPACE` (12) | The destination disk would fall under its free-space reserve |
 | `MEMORY_NEEDED` (13) | A decoder needs more memory than the limit allows |
 | `CHECKSUM_MISMATCH` (14) | Data does not match its checksum |
-| `PROVIDER_UNAVAILABLE` (15) | The format's provider is not available on this machine, such as a helper that is not installed |
+| `PROVIDER_UNAVAILABLE` (15) | The format's provider does not work here, such as one whose codec failed its self-check |
 | `MISSING_PART` (16) | A volume of a multi-part archive is missing |
 | `OTHER` (99), `INTERNAL` (100) | Anything else; `INTERNAL` is a bug in the library |
 
@@ -193,11 +199,13 @@ as in the app hold through both interfaces:
   fails the call with `UNSAFE_PATH` before any file is written.
 - A new folder must not exist; an existing one follows the conflict choice.
 - An entry whose name the destination cannot hold, or that another entry has
-  already there, fails the call before any file is written. In Rust,
-  `ExtractOptions::changing_names` writes such entries under
-  [new names](zip-browser.md#names-the-destination-cannot-use) and
-  `ExtractSummary::changed_names` lists them. The C interface does not have
-  this option: its options struct keeps its size within an ABI version.
+  already there, gets a
+  [new name](zip-browser.md#names-the-destination-cannot-use).
+  `ExtractSummary::changed_names` lists each one with the path in the archive,
+  and in C each one is a warning of the job. In Rust,
+  `ExtractOptions::with_strict_names` fails the call instead, before any file
+  is written. The C interface does not have this option: its options struct
+  keeps its size within an ABI version.
 - Delete, rename and create write a new file, verify it, and only then put it in
   place. A failed or canceled call leaves the source archive and the destination
   as they were.

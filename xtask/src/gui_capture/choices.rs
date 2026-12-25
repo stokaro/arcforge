@@ -1,0 +1,360 @@
+//! Scene 166 (#1055): Settings with the list of formats searched and
+//! sorted, in the window that the platform draws. Scene 167 (#1057): the
+//! question before a file that is an archive of another app opens.
+
+use std::io::{Cursor, Write};
+use std::path::Path;
+use std::process::Command;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use zip::write::SimpleFileOptions;
+
+use super::native_workspace::verify_linux;
+use super::{case_of, file_sha256, logged_command, native_png_dimensions, read_json};
+use crate::Result;
+
+pub(super) const FORMATS_SCENE: &str = "166-sorted-formats";
+pub(super) const CHOICE_SCENE: &str = "167-open-choice";
+
+const FIXTURE: &str = "Phone backup.zip";
+const ENTRY: &str = "Weather.xapk";
+const STAND_IN: &str = "App Player";
+
+/// Write the ZIP of scene 167 and return its record.
+pub(super) fn write_fixture(directory: &Path) -> Result<Value> {
+    let path = directory.join(FIXTURE);
+    std::fs::write(&path, fixture()?)?;
+    Ok(json!({
+        "file": FIXTURE,
+        "entry": ENTRY,
+        "stand_in_app": STAND_IN,
+        "sha256": file_sha256(&path)?,
+    }))
+}
+
+/// Fail unless the fixture still has the bytes its record names.
+pub(super) fn verify_fixture(directory: &Path, record: &Value) -> Result<()> {
+    if record["sha256"] != file_sha256(&directory.join(FIXTURE))? {
+        return Err(format!("native capture changed {FIXTURE}").into());
+    }
+    Ok(())
+}
+
+/// A text file, and an app bundle for Android as the stores there make it:
+/// a ZIP with a manifest and the app. The app here is only a line of text.
+fn fixture() -> Result<Vec<u8>> {
+    let options = SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Stored)
+        .last_modified_time(zip::DateTime::from_date_and_time(2026, 11, 28, 9, 30, 0)?);
+    let archive = |entries: &[(&str, &[u8])]| -> Result<Vec<u8>> {
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, bytes) in entries {
+            writer.start_file(*name, options)?;
+            writer.write_all(bytes)?;
+        }
+        Ok(writer.finish()?.into_inner())
+    };
+    let bundle = archive(&[
+        (
+            "manifest.json",
+            b"{\"xapk_version\":2,\"package_name\":\"org.example.weather\",\"name\":\"Weather\"}\n",
+        ),
+        (
+            "org.example.weather.apk",
+            b"A stand-in for the app package.\n",
+        ),
+    ])?;
+    archive(&[
+        ("Read me.txt", b"The apps of the old phone.\n"),
+        (ENTRY, &bundle),
+    ])
+}
+
+/// Scene 166: the text is in the search field, each row has it in one of
+/// its cells, and the names go from the last to the first. On macOS the
+/// app that opens a disk image can be the cell, as DiskImageMounter is.
+pub(super) fn validate_formats(value: &Value) -> Result<()> {
+    let list = &value["format_list"];
+    let rows: Vec<Vec<String>> = list["formats"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|row| {
+            let cells = row.as_array().into_iter().flatten();
+            cells
+                .filter_map(Value::as_str)
+                .map(str::to_lowercase)
+                .collect()
+        })
+        .collect();
+    let native = !cfg!(any(windows, target_os = "macos"))
+        || value["form_window_id"]
+            .as_u64()
+            .is_some_and(|id| id != 0 && Some(id) != value["native_window_id"].as_u64());
+    if !native
+        || list["window_title"].as_str().is_none_or(str::is_empty)
+        || list["search"] != "image"
+        || list["sorted_by"] != "Format"
+        || list["descending"] != true
+        || rows.len() < 6
+        || rows
+            .iter()
+            .any(|cells| !cells.iter().any(|cell| cell.contains("image")))
+        || !rows.is_sorted_by(|before, after| before.first() >= after.first())
+    {
+        return Err(
+            format!("Settings does not show the searched and sorted formats: {list}").into(),
+        );
+    }
+    Ok(())
+}
+
+/// Scene 167: the alert names the file and the app, and Return opens the
+/// file as an archive.
+pub(super) fn validate_choice(value: &Value) -> Result<()> {
+    let choice = &value["open_choice"];
+    let detail = choice["detail"].as_str().unwrap_or_default();
+    let open_in = format!("Open in {STAND_IN}");
+    let actions = json!([case_of(value, "Open as Archive"), open_in]);
+    if value["archive_open"] != true
+        || value["snapshot_id"].as_str().is_none_or(str::is_empty)
+        || choice["entry"] != ENTRY
+        || choice["stand_in_app"] != STAND_IN
+        || choice["question"] != format!("How do you want to open “{ENTRY}”?")
+        || choice["actions"] != actions
+        || choice["default_button"] != actions[0]
+        || !detail.contains("This file is an archive")
+        || !detail.contains(&format!("{open_in} gives that app a temporary copy."))
+    {
+        return Err(format!("the question does not say what each button does: {choice}").into());
+    }
+    Ok(())
+}
+
+/// The title of the Settings or Activity window that the scene shows.
+fn form_title(observed: &Value) -> Option<&str> {
+    ["format_list", "new_names"]
+        .iter()
+        .find_map(|view| observed[view]["window_title"].as_str())
+}
+
+/// The window of scene 162 or 166 with its frame, on Windows and Linux.
+pub(super) fn capture_form(
+    root: &Path,
+    directory: &Path,
+    scene: &str,
+    pid: u32,
+    observed: &Value,
+) -> Result<Value> {
+    let title = form_title(observed).ok_or("the title of the window is missing")?;
+    let stem = format!("{scene}-native-window");
+    let png = directory.join(format!("{stem}.png"));
+    let (helper, mut command) = if cfg!(windows) {
+        let helper = "scripts/capture_windows_workspace.ps1";
+        let window = observed["form_window_id"]
+            .as_u64()
+            .ok_or_else(|| format!("the {title} window has no handle"))?;
+        let mut command = Command::new("pwsh");
+        command
+            .args(["-NoProfile", "-NonInteractive", "-File"])
+            .arg(root.join(helper))
+            .args(["-AppProcessId", &pid.to_string(), "-Title", title])
+            .args(["-DialogWindow", &window.to_string(), "-Output"])
+            .arg(&png);
+        (helper, command)
+    } else {
+        let helper = "scripts/capture_linux_dialog.py";
+        let mut command = Command::new("/usr/bin/python3");
+        command
+            .arg(root.join(helper))
+            .args(["--app-pid", &pid.to_string(), "--title", title])
+            .args(["--kind", "workspace", "--output"])
+            .arg(&png);
+        (helper, command)
+    };
+    command.current_dir(root);
+    logged_command(&mut command, directory, &stem, Duration::from_secs(25))?;
+    let mut report = read_json(&directory.join(format!("{stem}.stdout.log")))?;
+    let dimensions = native_png_dimensions(&png, false)?;
+    if cfg!(windows) {
+        verify_windows_form(&report, pid, observed, dimensions)?;
+    } else {
+        // The workspace knows only the frame of its own window, so the
+        // observed inner size stands for the client's.
+        let inner = &report["client_bounds"];
+        let client = json!({
+            "window_title": title,
+            "pixel_dimensions": [inner["width"], inner["height"]],
+        });
+        verify_linux(&report, pid, &client, dimensions, &mut None)?;
+    }
+    report["png"] = json!(format!("{stem}.png"));
+    report["sha256"] = json!(file_sha256(&png)?);
+    report["helper"] = json!(helper);
+    report["helper_sha256"] = json!(file_sha256(&root.join(helper))?);
+    Ok(report)
+}
+
+fn verify_windows_form(
+    report: &Value,
+    pid: u32,
+    observed: &Value,
+    dimensions: [u32; 2],
+) -> Result<()> {
+    if report["status"] != "captured"
+        || report["capture_kind"] != "native-window"
+        || report["native_window_chrome"] != true
+        || report["ownership_verified"] != true
+        || report["app_process_id"] != pid
+        || report["window_title"].as_str() != form_title(observed)
+        || report["dialog_window"] != observed["form_window_id"]
+        || report["pixel_dimensions"] != json!(dimensions)
+    {
+        return Err("the Windows observer did not verify the window of the scene".into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Read;
+
+    use super::super::{alert_scene, mac_sheet_flag, validate_alert_state, validate_sheet_buttons};
+    use super::*;
+
+    #[test]
+    fn the_fixture_has_an_app_that_is_a_zip() {
+        let bytes = fixture().unwrap();
+        assert_eq!(bytes, fixture().unwrap());
+        let mut outer = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+        let mut inner = Vec::new();
+        outer
+            .by_name(ENTRY)
+            .unwrap()
+            .read_to_end(&mut inner)
+            .unwrap();
+        let mut inner = zip::ZipArchive::new(Cursor::new(inner)).unwrap();
+        assert!(inner.by_name("manifest.json").is_ok());
+    }
+
+    #[test]
+    fn the_formats_scene_needs_the_search_and_the_order() {
+        const FALLING: [[&str; 2]; 6] = [
+            ["Windows image", "None"],
+            ["UDF image", ""],
+            ["Raw disk image", "DiskImageMounter"],
+            ["Nero image", "None"],
+            ["DMG (UDIF)", "DiskImageMounter"],
+            ["Alcohol 120% image", "None"],
+        ];
+        let ready = json!({
+            "native_window_id": 7,
+            "form_window_id": 9,
+            "format_list": {
+                "window_title": "Settings",
+                "search": "image",
+                "sorted_by": "Format",
+                "descending": true,
+                "formats": FALLING,
+            },
+        });
+        validate_formats(&ready).unwrap();
+        for (field, wrong) in [
+            ("window_title", json!("")),
+            ("search", json!("")),
+            ("sorted_by", json!("Extensions")),
+            ("descending", json!(false)),
+            (
+                "formats",
+                json!(FALLING.into_iter().rev().collect::<Vec<_>>()),
+            ),
+            ("formats", json!(&FALLING[..2])),
+            ("formats", json!(vec![["ZIP", "Archive Utility"]; 6])),
+        ] {
+            let mut changed = ready.clone();
+            changed["format_list"][field] = wrong;
+            assert!(validate_formats(&changed).is_err(), "{field}");
+        }
+        if cfg!(any(windows, target_os = "macos")) {
+            for id in [Value::Null, json!(0), json!(7)] {
+                let mut changed = ready.clone();
+                changed["form_window_id"] = id;
+                assert!(validate_formats(&changed).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn the_windows_observer_reports_the_dialog_of_the_app() {
+        let observed = json!({
+            "form_window_id": 9,
+            "format_list": {"window_title": "Settings"},
+        });
+        let report = json!({
+            "status": "captured", "capture_kind": "native-window",
+            "native_window_chrome": true, "ownership_verified": true,
+            "app_process_id": 42, "window_title": "Settings", "dialog_window": 9,
+            "pixel_dimensions": [800, 600],
+        });
+        verify_windows_form(&report, 42, &observed, [800, 600]).unwrap();
+        for (field, wrong) in [
+            ("status", json!("unavailable")),
+            ("ownership_verified", json!(false)),
+            ("app_process_id", json!(43)),
+            ("window_title", json!("Activity")),
+            ("dialog_window", json!(7)),
+            ("pixel_dimensions", json!([800, 601])),
+        ] {
+            let mut changed = report.clone();
+            changed[field] = wrong;
+            assert!(
+                verify_windows_form(&changed, 42, &observed, [800, 600]).is_err(),
+                "{field}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_question_names_the_file_the_app_and_both_answers() {
+        let ready = json!({
+            "os": "macos",
+            "archive_open": true,
+            "snapshot_id": "backup",
+            "open_choice": {
+                "entry": ENTRY,
+                "stand_in_app": STAND_IN,
+                "question": "How do you want to open “Weather.xapk”?",
+                "detail": "This file is an archive, and another app can open it. \
+                    Open as Archive shows its files in this window. \
+                    Open in App Player gives that app a temporary copy.",
+                "actions": ["Open as Archive", "Open in App Player"],
+                "default_button": "Open as Archive",
+            },
+        });
+        assert!(alert_scene(CHOICE_SCENE));
+        validate_alert_state(&ready, CHOICE_SCENE).unwrap();
+        for (field, wrong) in [
+            ("question", json!("Open this file?")),
+            ("detail", json!("This file is an archive.")),
+            ("actions", json!(["Open as Archive", "Open"])),
+            ("default_button", json!("Cancel")),
+        ] {
+            let mut changed = ready.clone();
+            changed["open_choice"][field] = wrong;
+            assert!(
+                validate_alert_state(&changed, CHOICE_SCENE).is_err(),
+                "{field}"
+            );
+        }
+        assert_eq!(mac_sheet_flag(CHOICE_SCENE), Some("--sheet-region"));
+        let sheet = json!({"default_button": "Open as Archive", "answer": "button 1"});
+        validate_sheet_buttons(&sheet, CHOICE_SCENE).unwrap();
+        for wrong in [
+            json!({"default_button": "Cancel", "answer": "button 1"}),
+            json!({"default_button": "Open as Archive", "answer": "button 0"}),
+        ] {
+            assert!(validate_sheet_buttons(&wrong, CHOICE_SCENE).is_err());
+        }
+    }
+}

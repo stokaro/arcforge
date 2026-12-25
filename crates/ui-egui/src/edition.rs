@@ -78,6 +78,7 @@ impl WorkspaceCommand {
             | Self::ReopenArchive
             | Self::FilenameEncoding
             | Self::ExportListing { .. }
+            | Self::ExportMessages
             | Self::ExtractAll
             | Self::ExtractSelected
             | Self::TestArchive
@@ -132,6 +133,8 @@ impl WorkspaceCommand {
             // The small edition does not offer what it can never do.
             #[cfg(target_os = "macos")]
             Self::OpenAsFolder => edition != BuildVariant::UnpackerFree,
+            // The small edition reads no Outlook files.
+            Self::ExportMessages => edition != BuildVariant::UnpackerFree,
             // The pointer to ArcForge is only in an edition that creates
             // no archive.
             Self::Help(HelpItem::CreatingArchives) => !edition.has(EditionFeature::Creating),
@@ -143,7 +146,9 @@ impl WorkspaceCommand {
 impl MenuCommand {
     fn offered_in(&self, edition: BuildVariant) -> bool {
         match self {
-            Self::Workspace(command @ WorkspaceCommand::Help(_)) => command.offered_in(edition),
+            Self::Workspace(
+                command @ (WorkspaceCommand::Help(_) | WorkspaceCommand::ExportMessages),
+            ) => command.offered_in(edition),
             command => command.feature().is_none_or(|feature| edition.has(feature)),
         }
     }
@@ -246,6 +251,9 @@ pub(super) fn check(edition: BuildVariant, task: &Task) -> Result<(), ArchiveErr
             false
         }
         Task::ReviewConversion(_) | Task::ConvertArchive(_) => edition.has(Conversion),
+        Task::PrepareMessages { .. } | Task::ExportMessages { .. } => {
+            edition != BuildVariant::UnpackerFree
+        }
         Task::Unlock { .. } => edition.has(Passwords),
         Task::Filter { select, .. } => select.is_none() || edition.has(Automation),
         Task::PlanCreation { filter, preset, .. } => {

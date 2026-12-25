@@ -23,6 +23,8 @@ const LAST: &str = "Field.zip";
 const TAR: &str = "Notes from macOS.tar.gz";
 const EXTRACTION_FOLDER: &str = "Extracted Notes";
 const FINDER_ZIP: &str = "Notes from Finder.zip";
+/// The archive of scene 162.
+const NEW_NAMES: &str = "New names.zip";
 /// A VPK without its second numbered file, and what of it can be extracted.
 const UNREAD: &str = "Missing VPK file";
 const UNREAD_FILES: [(&str, &[u8]); 2] = [
@@ -36,6 +38,20 @@ const UNREAD_FILES: [(&str, &[u8]); 2] = [
     ),
 ];
 const UNREAD_OUTPUT: &str = "Field kit_dir-extracted";
+/// A small archive that belongs to no app, in a folder of its own.
+const APP_ARCHIVE: (&str, &str, &[u8]) = (
+    "Archive of an app",
+    "app.asar",
+    include_bytes!("../../../tests/fixtures/asar/app.asar"),
+);
+/// An Outlook file with a damaged picture in the message `0003 Page`, and
+/// the folder for its messages.
+const MAIL: &str = "Field mail.pst";
+const MAIL_OUTPUT: &str = "Exported mail";
+/// How the bytes of the picture start in the file.
+const PICTURE: [u8; 12] = [
+    0x5a, 0x4b, 0x3f, 0x9b, 0x98, 0xd1, 0x8d, 0xcf, 0x45, 0x33, 0x3b, 0x7e,
+];
 /// The AppleDouble file the harness adds to the ditto ZIP: a copy of
 /// `__MACOSX/Notes/._a.txt` for an item the archive does not hold.
 const ORPHAN: &str = "__MACOSX/Notes/._lonely.txt";
@@ -136,7 +152,7 @@ impl Fixtures {
                 include_bytes!("../../../tests/fixtures/disk/apfs-snapshots.dmg").as_slice(),
             ),
             (
-                "New names.zip",
+                NEW_NAMES,
                 include_bytes!("../../../tests/fixtures/extraction-names.zip").as_slice(),
             ),
             (
@@ -202,6 +218,14 @@ impl Fixtures {
             fs::write(&path, bytes)?;
             inputs.insert(relative, file_sha256(&path)?);
         }
+        let (folder, name, bytes) = APP_ARCHIVE;
+        let path = directory.join(folder).join(name);
+        fs::create_dir(directory.join(folder))?;
+        fs::write(&path, bytes)?;
+        inputs.insert(format!("{folder}/{name}"), file_sha256(&path)?);
+        fs::write(directory.join(MAIL), damaged_mail()?)?;
+        inputs.insert(MAIL.into(), file_sha256(&directory.join(MAIL))?);
+        fs::create_dir(directory.join(MAIL_OUTPUT))?;
         Ok(Self { inputs })
     }
 
@@ -227,6 +251,7 @@ impl Fixtures {
             },
             "new_names_source": "tests/fixtures/extraction-names.zip",
             "missing_vpk_file_source": "research/game-archives/fixtures/v1_dir.vpk",
+            "app_archive_source": "tests/fixtures/asar/app.asar",
             "wim_source": "tests/fixtures/wim/dism-lzx.wim.gz",
             "finder_zip_orphan": ORPHAN,
             "sha256": self.inputs,
@@ -342,6 +367,126 @@ pub(super) fn validate_unread_report(value: &Value) -> Result<()> {
         Ok(())
     } else {
         Err(format!("the report does not say which files are missing: {value}").into())
+    }
+}
+
+/// The archive of an app has the bytes it was opened with, and no stage or
+/// copy is beside it. Returns its SHA-256.
+pub(super) fn verify_app_archive(directory: &Path) -> Result<String> {
+    let (folder, name, bytes) = APP_ARCHIVE;
+    let folder = directory.join(folder);
+    require_names(&folder, &[name])?;
+    let path = folder.join(name);
+    if fs::read(&path)? != bytes {
+        return Err(format!("{name} was saved without an answer or after Cancel").into());
+    }
+    file_sha256(&path)
+}
+
+/// Scene 164: the alert has the text of #1039, and Return chooses Cancel.
+pub(super) fn validate_change_alert(value: &Value) -> Result<()> {
+    let alert = &value["change_alert"];
+    let save_as = super::os_case(value["os"].as_str().unwrap_or_default(), "Save As…");
+    if value["archive_open"] == true
+        && value["archive_name"] == APP_ARCHIVE.1
+        && value["snapshot_id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+        && alert["staged_deletion"] == "main.js"
+        && alert["question"] == "The app might not open after this change"
+        && alert["detail"]
+            == "“app.asar” belongs to an app. The app or the system can compare it with a stored checksum or signature, and ArcForge cannot update those. Keep a copy of the original file, so that you can put it back."
+        && alert["kind"] == "warning"
+        && alert["actions"] == json!(["Save", save_as])
+        && alert["default_button"] == "Cancel"
+    {
+        Ok(())
+    } else {
+        Err(format!("the save did not ask about the archive of an app: {value}").into())
+    }
+}
+
+/// The synthetic Outlook file with one byte of an attachment inverted.
+fn damaged_mail() -> Result<Vec<u8>> {
+    let mut bytes = include_bytes!("../../../tests/fixtures/outlook/export.pst").to_vec();
+    let mut places = (0..bytes.len()).filter(|&at| bytes[at..].starts_with(&PICTURE));
+    let (Some(place), None) = (places.next(), places.next()) else {
+        return Err("the Outlook fixture does not have the picture once".into());
+    };
+    bytes[place] = !bytes[place];
+    Ok(bytes)
+}
+
+/// What scene 165 wrote: every message, and only the damaged one says that
+/// it lacks something.
+pub(super) fn verify_messages(directory: &Path) -> Result<Value> {
+    let inbox = directory.join(MAIL_OUTPUT).join("Inbox");
+    require_names(&directory.join(MAIL_OUTPUT), &["Inbox"])?;
+    let mut files = Vec::new();
+    for folder in [inbox.clone(), inbox.join("Secured")] {
+        for entry in fs::read_dir(&folder)? {
+            let entry = entry?;
+            if entry.file_type()?.is_file() {
+                files.push(entry.path());
+            }
+        }
+    }
+    files.sort();
+    let mut written = BTreeMap::new();
+    let mut lacking = 0;
+    for file in files {
+        let text = fs::read(&file)?;
+        let has = |part: &str| {
+            text.windows(part.len())
+                .any(|bytes| bytes == part.as_bytes())
+        };
+        if !has("X-ArcForge-Note: Rebuilt from an Outlook file.") {
+            return Err(format!("{} does not say that it was rebuilt", file.display()).into());
+        }
+        let missing = has("Not in this file.txt");
+        if missing != file.ends_with("0003 Page.eml") {
+            return Err(format!("{} names the wrong damage", file.display()).into());
+        }
+        lacking += usize::from(missing);
+        let name = file
+            .strip_prefix(&inbox)?
+            .to_string_lossy()
+            .replace('\\', "/");
+        written.insert(name, file_sha256(&file)?);
+    }
+    if written.len() != 10 || lacking != 1 {
+        return Err(format!("not all messages were exported: {written:?}").into());
+    }
+    Ok(json!(written))
+}
+
+/// Scene 165: the alert warns, and names the message and the picture.
+pub(super) fn validate_message_export(value: &Value) -> Result<()> {
+    let report = &value["message_export"];
+    if value["archive_open"] == true
+        && value["archive_name"] == MAIL
+        && value["snapshot_id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+        && report["question"]
+            == "10 of 10 messages were exported, without what ArcForge could not read."
+        && report["kind"] == "warning"
+        && report["actions"] == json!([])
+        && report["default_button"] == "OK"
+        && report["files_written"] == 10
+        && report["detail"].as_str().is_some_and(|detail| {
+            detail.contains("The Outlook file is damaged.")
+                && detail.contains("Inbox/0003 Page.eml: image2.png: ")
+                && detail.contains("wrong checksum")
+        })
+        && value["workspace_status"].as_str().is_some_and(|status| {
+            status.starts_with("Exported 10 messages")
+                && status.ends_with("Activity lists what could not be read")
+        })
+    {
+        Ok(())
+    } else {
+        Err(format!("the alert does not say what the messages lack: {value}").into())
     }
 }
 
@@ -590,52 +735,112 @@ pub(super) fn validate_compound(value: &Value, scene: &str) -> Result<()> {
     }
 }
 
-/// Scene 162: which names of the archive the folder cannot use depends on
-/// the system. Each has its new name chosen, and nothing is written.
-pub(super) fn validate_new_names(value: &Value, os: &str) -> Result<()> {
-    let map = if os == "macos" {
-        "Field guide/Map.txt → Map 2.txt"
-    } else {
-        "Field guide/Map.txt → Map (2).txt"
-    };
-    let mut rows = vec![[map, "Name in use", "Use new name"]];
+/// The names that the folder of scene 162 cannot use on `os`, each with the
+/// name that the extraction gives.
+fn new_names(os: &str) -> Vec<[&'static str; 2]> {
+    let mut names = vec![["Field guide/Map.txt", "Map (1).txt"]];
     if os == "windows" {
-        rows.push([
-            "Field guide/What's new?.txt → What's new？.txt",
-            "Not allowed",
-            "Use new name",
-        ]);
+        names.push(["Field guide/What's new?.txt", "What's new_.txt"]);
     }
     if os != "linux" {
-        rows.push(["photos → Photos", "Same folder", "Merge"]);
-        rows.push([
-            if os == "macos" {
-                "Readme.txt → Readme 2.txt"
-            } else {
-                "Readme.txt → Readme (2).txt"
-            },
-            "Name in use",
-            "Use new name",
-        ]);
+        names.push(["photos", "Photos"]);
+        names.push(["Readme.txt", "Readme (1).txt"]);
     }
+    names
+}
+
+/// Scene 162: Activity shows the extraction, and its report has each changed
+/// name with the original.
+pub(super) fn validate_new_names(value: &Value, os: &str) -> Result<()> {
+    let expected = new_names(os);
+    let count = match expected.len() {
+        1 => "1 new name".to_owned(),
+        count => format!("{count} new names"),
+    };
     let view = &value["new_names"];
-    let mut listed: Vec<Value> = view["rows"].as_array().cloned().unwrap_or_default();
-    listed.sort_by_key(|row| row[0].as_str().map(str::to_owned));
-    let mut expected: Vec<Value> = rows.iter().map(|row| json!(row)).collect();
-    expected.sort_by_key(|row| row[0].as_str().map(str::to_owned));
-    if value["archive_open"] == true
-        && value["archive_name"] == "New names.zip"
+    let report: Vec<&str> = view["report"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let mut listed: Vec<&str> = report
+        .iter()
+        .filter_map(|line| line.strip_prefix("New name: "))
+        .collect();
+    let mut lines: Vec<String> = expected
+        .iter()
+        .map(|[path, name]| format!("{path} → {name}"))
+        .collect();
+    listed.sort_unstable();
+    lines.sort_unstable();
+    let native = os == "linux"
+        || value["form_window_id"]
+            .as_u64()
+            .is_some_and(|id| id != 0 && Some(id) != value["native_window_id"].as_u64());
+    if native
+        && value["archive_open"] == true
+        && value["archive_name"] == NEW_NAMES
         && value["snapshot_id"]
             .as_str()
             .is_some_and(|id| !id.is_empty())
-        && listed == expected
-        && view["chosen"] == rows.len()
-        && view["nothing_written"] == true
+        && view["window_title"] == "Activity"
+        && view["row"][0] == "Extract"
+        && view["row"][1] == NEW_NAMES
+        && view["row"][2]
+            .as_str()
+            .is_some_and(|result| result.split(" · ").any(|part| part == count))
+        && listed == lines
     {
         Ok(())
     } else {
-        Err(format!("the list of new names differs from the expected one: {view}").into())
+        Err(format!("Activity does not list the names that changed: {view}").into())
     }
+}
+
+/// Scene 162: every file of the archive is in the new folder, under the name
+/// that the report has. The folder is removed then: GitHub refuses an artifact
+/// with a `?` in a name, as macOS and Linux keep it.
+pub(super) fn verify_new_names(directory: &Path, observed: &Value) -> Result<Value> {
+    let folder = observed["new_names"]["folder"]
+        .as_str()
+        .filter(|name| !name.is_empty() && !name.contains(['/', '\\']))
+        .ok_or("the extraction of new names has no folder")?;
+    let output = directory.join(folder);
+    let os = observed["os"].as_str().unwrap_or_default();
+    let [marked, readme, photos] = match os {
+        "windows" => ["What's new_.txt", "Readme (1).txt", "Photos"],
+        "macos" => ["What's new?.txt", "Readme (1).txt", "Photos"],
+        _ => ["What's new?.txt", "Readme.txt", "photos"],
+    };
+    let mut top = vec!["Field guide", "Photos", "README.txt", readme];
+    if photos != "Photos" {
+        top.push(photos);
+    }
+    top.sort_unstable();
+    require_names(&output, &top)?;
+    require_names(
+        &output.join("Field guide"),
+        &["Map (1).txt", "Map.txt", marked],
+    )?;
+    let mut written = BTreeMap::new();
+    for (parent, name, text) in [
+        ("Field guide", "Map.txt", "The old map.\n"),
+        ("Field guide", "Map (1).txt", "The new map.\n"),
+        ("Field guide", marked, "Two maps.\n"),
+        ("Photos", "One.txt", "One\n"),
+        (photos, "Two.txt", "Two\n"),
+        ("", "README.txt", "Read me.\n"),
+        ("", readme, "Read me too.\n"),
+    ] {
+        let file = output.join(parent).join(name);
+        if fs::read(&file)? != text.as_bytes() {
+            return Err(format!("{parent}/{name} has the content of another file").into());
+        }
+        written.insert(format!("{parent}/{name}"), file_sha256(&file)?);
+    }
+    fs::remove_dir_all(&output)?;
+    Ok(json!(written))
 }
 
 /// Scene 95: the compact Info card lists the volumes and their exact sizes,
@@ -1172,6 +1377,185 @@ mod tests {
         ready["open_failure"]["actions"] = json!(["Open file location"]);
         assert!(validate_split_zip_failure(&ready, "97-split-zip-damaged").is_ok());
     }
+
+    /// The alert must have its text and Cancel for Return, and a save that
+    /// happened all the same must be seen.
+    #[test]
+    fn the_change_alert_must_leave_the_archive_as_it_was() {
+        let good = json!({
+            "os": "windows",
+            "archive_open": true,
+            "archive_name": "app.asar",
+            "snapshot_id": "asar",
+            "change_alert": {
+                "staged_deletion": "main.js",
+                "question": "The app might not open after this change",
+                "detail": "“app.asar” belongs to an app. The app or the system can compare it with a stored checksum or signature, and ArcForge cannot update those. Keep a copy of the original file, so that you can put it back.",
+                "kind": "warning",
+                "actions": ["Save", "Save as…"],
+                "default_button": "Cancel",
+            },
+        });
+        validate_change_alert(&good).unwrap();
+        for (key, value) in [
+            ("question", json!("Save these archive changes?")),
+            ("detail", json!("“app.asar” belongs to an app.")),
+            ("kind", json!("question")),
+            ("actions", json!(["Save"])),
+            ("default_button", json!("Save")),
+        ] {
+            let mut wrong = good.clone();
+            wrong["change_alert"][key] = value;
+            assert!(validate_change_alert(&wrong).is_err(), "{key}");
+        }
+
+        let directory =
+            std::env::temp_dir().join(format!("arcforge-change-alert-{}", std::process::id()));
+        let (folder, name, bytes) = APP_ARCHIVE;
+        let folder = directory.join(folder);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join(name), bytes).unwrap();
+        verify_app_archive(&directory).unwrap();
+        fs::write(folder.join(".arcforge-save-1"), bytes).unwrap();
+        assert!(verify_app_archive(&directory).is_err());
+        fs::remove_file(folder.join(".arcforge-save-1")).unwrap();
+        fs::write(folder.join(name), &bytes[1..]).unwrap();
+        assert!(verify_app_archive(&directory).is_err());
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// The alert must warn and name the message and the picture, and the
+    /// file must say it too.
+    #[test]
+    fn the_message_report_must_name_the_damaged_picture() {
+        let good = json!({
+            "os": "windows",
+            "archive_open": true,
+            "archive_name": "Field mail.pst",
+            "snapshot_id": "pst",
+            "workspace_status": "Exported 10 messages · 30 KB · Rebuilt from the Outlook file, not as received · Activity lists what could not be read",
+            "message_export": {
+                "question": "10 of 10 messages were exported, without what ArcForge could not read.",
+                "kind": "warning",
+                "actions": [],
+                "default_button": "OK",
+                "files_written": 10,
+                "detail": "The Outlook file is damaged. Not in the new files:\nInbox/0003 Page.eml: image2.png: This part of the store is damaged: the block 0x88 has a wrong checksum.",
+            },
+        });
+        validate_message_export(&good).unwrap();
+        for (key, value) in [
+            ("question", json!("The message was exported.")),
+            ("kind", json!("information")),
+            ("files_written", json!(9)),
+            ("detail", json!("The Outlook file is damaged.")),
+        ] {
+            let mut wrong = good.clone();
+            wrong["message_export"][key] = value;
+            assert!(validate_message_export(&wrong).is_err(), "{key}");
+        }
+
+        let whole = include_bytes!("../../../tests/fixtures/outlook/export.pst");
+        let damaged = damaged_mail().unwrap();
+        let changed = whole.iter().zip(&damaged).filter(|(old, new)| old != new);
+        assert_eq!(changed.count(), 1);
+
+        let directory =
+            std::env::temp_dir().join(format!("arcforge-message-report-{}", std::process::id()));
+        let inbox = directory.join(MAIL_OUTPUT).join("Inbox");
+        fs::create_dir_all(inbox.join("Secured")).unwrap();
+        let note = "X-ArcForge-Note: Rebuilt from an Outlook file.\r\n";
+        for name in ["1", "2", "0003 Page", "4", "5", "6"] {
+            fs::write(inbox.join(format!("{name}.eml")), note).unwrap();
+        }
+        for name in ["1", "2", "3", "4"] {
+            fs::write(inbox.join("Secured").join(format!("{name}.eml")), note).unwrap();
+        }
+        assert!(verify_messages(&directory).is_err());
+        let page = inbox.join("0003 Page.eml");
+        fs::write(&page, format!("{note} filename=\"Not in this file.txt\"")).unwrap();
+        let written = verify_messages(&directory).unwrap();
+        assert_eq!(written.as_object().unwrap().len(), 10);
+        fs::remove_file(inbox.join("6.eml")).unwrap();
+        assert!(verify_messages(&directory).is_err());
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// Activity must list each name that this system changes, and the files
+    /// must be there under those names.
+    #[test]
+    fn activity_must_list_the_names_that_changed() {
+        for (os, count) in [("linux", 1), ("macos", 3), ("windows", 4)] {
+            let names = new_names(os);
+            assert_eq!(names.len(), count);
+            let plural = if count == 1 { "" } else { "s" };
+            let mut report: Vec<String> = names
+                .iter()
+                .map(|[path, name]| format!("New name: {path} → {name}"))
+                .collect();
+            report.insert(0, "7 of 7 planned entries completed".into());
+            let good = json!({
+                "archive_open": true,
+                "archive_name": NEW_NAMES,
+                "snapshot_id": "names",
+                "native_window_id": 7,
+                "form_window_id": 9,
+                "new_names": {
+                    "window_title": "Activity",
+                    "row": ["Extract", NEW_NAMES, format!("Extracted 7 files · {count} new name{plural}")],
+                    "report": report,
+                    "folder": "New names",
+                },
+            });
+            validate_new_names(&good, os).unwrap();
+            for (key, value) in [
+                ("window_title", json!("Settings")),
+                ("row", json!(["Extract", NEW_NAMES, "Extracted 7 files"])),
+                ("report", json!(["7 of 7 planned entries completed"])),
+            ] {
+                let mut wrong = good.clone();
+                wrong["new_names"][key] = value;
+                assert!(validate_new_names(&wrong, os).is_err(), "{os}: {key}");
+            }
+            let mut wrong = good.clone();
+            wrong["form_window_id"] = Value::Null;
+            assert_eq!(validate_new_names(&wrong, os).is_ok(), os == "linux");
+        }
+
+        // The names of macOS and Windows would be one folder on some disks,
+        // and those of Linux are two. The test writes what every disk holds.
+        let directory =
+            std::env::temp_dir().join(format!("arcforge-new-names-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        let output = directory.join("New names");
+        for (path, text) in [
+            ("Field guide/Map.txt", "The old map.\n"),
+            ("Field guide/Map (1).txt", "The new map.\n"),
+            ("Field guide/What's new_.txt", "Two maps.\n"),
+            ("Photos/One.txt", "One\n"),
+            ("Photos/Two.txt", "Two\n"),
+            ("README.txt", "Read me.\n"),
+            ("Readme (1).txt", "Read me too.\n"),
+        ] {
+            let file = output.join(path);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, text).unwrap();
+        }
+        let observed = json!({"os": "windows", "new_names": {"folder": "New names"}});
+        let map = output.join("Field guide/Map.txt");
+        fs::write(&map, "The new map.\n").unwrap();
+        assert!(verify_new_names(&directory, &observed).is_err());
+        fs::write(&map, "The old map.\n").unwrap();
+        let more = output.join("Field guide/More.txt");
+        fs::write(&more, "").unwrap();
+        assert!(verify_new_names(&directory, &observed).is_err());
+        fs::remove_file(more).unwrap();
+        let written = verify_new_names(&directory, &observed).unwrap();
+        assert_eq!(written.as_object().unwrap().len(), 7);
+        assert!(!output.exists());
+        fs::remove_dir_all(directory).unwrap();
+    }
+
     /// The report must warn and name the file that is not there, and what
     /// it leaves out must not be on disk.
     #[test]

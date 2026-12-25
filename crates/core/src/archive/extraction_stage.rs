@@ -283,6 +283,9 @@ impl Sources {
 #[cfg(all(test, unix))]
 thread_local! {
     pub(super) static TEST_SOURCES: RefCell<Option<Sources>> = const { RefCell::new(None) };
+    /// Take every volume for one that keeps no owners, such as exFAT.
+    pub(super) static TEST_WITHOUT_OWNERS: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
 }
 
 /// `$XDG_CACHE_HOME`, or `~/.cache`, on Linux; `~/Library/Caches` on macOS.
@@ -560,13 +563,20 @@ impl StageHomes {
             .fold(self.root.clone(), |path, component| path.join(component))
     }
 
-    /// Record that `folder` has no stage home: one warning per folder.
+    /// Record that no stage can be made for `folder`, open as `directory`:
+    /// one warning per folder. On a volume that keeps no owners, files and
+    /// links are replaced without a stage, and only folders need one.
     #[cfg(unix)]
-    pub fn note_unavailable(&self, folder: &Path, message: &str) {
+    pub fn note_unavailable(&self, directory: &Dir, folder: &Path, message: &str) {
         let mut state = self.state.borrow_mut();
         if state.warned.insert(folder.to_owned()) {
+            let files = if super::private_stage_volume(directory).unwrap_or(true) {
+                " Existing items there cannot be replaced; choose Skip or Keep Both for them."
+            } else {
+                ""
+            };
             state.warnings.push(format!(
-                "{message}. Existing items there cannot be replaced; choose Skip or Keep Both for them. Folders created there do not get the archive's time and permissions: they get the file system's time and mode 0700 less the umask, as without metadata."
+                "{message}.{files} Folders created there do not get the archive's time and permissions: they get the file system's time and mode 0700 less the umask, as without metadata."
             ));
         }
     }

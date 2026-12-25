@@ -267,12 +267,12 @@ mod tests {
             formats
         };
         let full = written(BuildVariant::Full);
-        for format in ["7z", "rar", "wim", "tar-pax", "zip", "gzip"] {
+        for format in ["7z", "rar", "wim", "asar", "tar-pax", "zip", "gzip"] {
             assert!(full.iter().any(|id| id == format), "{format}: {full:?}");
         }
         assert_eq!(full, written(BuildVariant::AppStore));
         let mut free = full;
-        free.retain(|id| !matches!(id.as_str(), "7z" | "rar" | "cab" | "wim"));
+        free.retain(|id| !matches!(id.as_str(), "7z" | "rar" | "cab" | "wim" | "asar"));
         assert_eq!(free, written(BuildVariant::Free));
         assert!(written(BuildVariant::UnpackerFree).is_empty());
     }

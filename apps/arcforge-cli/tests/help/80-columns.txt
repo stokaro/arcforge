@@ -90,6 +90,7 @@ Names and metadata
 Export
   export listing        Write the listing to a CSV or text file
   export entry          Write one entry of an exact revision
+  export message        Write messages of an Outlook file as EML
   inventory             Write all entries as JSON for another program
 
 Recovery and parts
@@ -452,13 +453,13 @@ one that is not.
 A name that would lead out of the folder, a link that points outside it and
 special files are refused. Links in the folder you give are never followed.
 
-Two entries with one name, or a name that the folder cannot hold, stop the
-command before anything is written. The error shows the new names, and --names
-change writes them. A TAR that goes into a new folder is written while it is
-read, so it stops at the first such name.
+An entry whose name the folder cannot hold, or whose name another entry has, is
+written under a new name, and the report lists it. --names stop ends the command
+instead.
 
-A file that already exists under one of the new names is never replaced by
---if-exists. Name it with --choice.
+What already exists under one of the new names is never replaced: the entry gets
+the next number. With --if-exists skip a file is left out, and with --folders
+skip a folder.
 
 With --if-exists keep-newer the times in the archive are compared, and a file is
 kept when the archive does not say its time zone.
@@ -491,13 +492,15 @@ Options
       --names <action>
           What to do with a name that the folder cannot use. Such as What's
           new?.txt on Windows, a name that is too long, or README beside Readme
-          on a disk that ignores case. --dry-run lists the new names. Folders
-          that differ only in case become one folder.
-          stop      End before anything is written (default)
-          change    Write it under a new name
+          on a disk that ignores case. Each character that is not allowed
+          becomes _, and a name that is taken gets a number: README (1). The
+          report and --dry-run list the new names. Folders that differ only in
+          case become one folder.
+          stop      End before anything is written
+          change    Write it under a new name (default)
       --choice <path=action>
           Action for one output path. The paths are in --dry-run. It wins over
-          --if-exists, --folders and --names. Repeat for more paths.
+          --if-exists and --folders. Repeat for more paths.
       --entry <id>
           Extract an entry by ID from list. Repeat to select more. Cannot be
           combined with a filter. Two entries with the same name have different
@@ -3911,7 +3914,7 @@ See also
   afc help limits        Stop a command at a size, a time or an amount of memory
 
 $ afc export -h
-Write a listing or one verified entry to a new file.
+Write a listing, one verified entry or messages of an Outlook file to new files.
 
 Usage
   afc export <command>
@@ -3919,6 +3922,7 @@ Usage
 Commands
   listing  Write the listing to a CSV or text file
   entry    Write one entry of an exact revision
+  message  Write messages of an Outlook file as EML
 
 Examples
   afc export listing photos.zip -o photos.csv
@@ -3926,7 +3930,7 @@ Examples
 Run 'afc help export <command>' for the page of a command.
 
 $ afc export --help
-Write a listing or one verified entry to a new file.
+Write a listing, one verified entry or messages of an Outlook file to new files.
 
 Usage
   afc export <command>
@@ -3934,6 +3938,7 @@ Usage
 Commands
   listing  Write the listing to a CSV or text file
   entry    Write one entry of an exact revision
+  message  Write messages of an Outlook file as EML
 
 Examples
   afc export listing photos.zip -o photos.csv
@@ -4139,6 +4144,211 @@ Output
       --json
           Write one JSON document instead of text. A failure is one JSON
           document on a line of standard error. See 'afc help output'.
+
+Password
+      --ask-password
+          Ask for the password at the terminal. The password is not shown while
+          you type. You are asked only when the archive needs one, and up to
+          three times. Cannot be combined with --password-stdin.
+      --password-stdin
+          Read the password from the first line of standard input. Standard
+          input must be a pipe or a file. For scripts.
+
+Opening the archive
+      --open-as <interpretation>
+          Read the file as this format or at this place. An ID from info or from
+          an error, such as zip@4096, a format such as gzip, or a family such as
+          tar. split reads the parts of a split file joined. deflate-raw and
+          lzma2-raw read a stream that has no header.
+      --sidecar <name=path>
+          Use a file for a name the archive needs beside it. For a volume that
+          is in another folder or has another name. Repeat for each file.
+
+Archives inside the archive
+      --inner <id[=interpretation]>
+          Open this entry as an archive and work on that one. The ID is from
+          list. Add =interpretation to say how to read it, as with --open-as.
+          Repeat to go one archive deeper each time. An archive inside another
+          is read-only.
+      --max-spool-bytes <bytes>
+          Largest private copy of one --inner entry, in bytes.
+      --max-inner-depth <count>
+          How many --inner levels may be opened.
+      --max-inner-decoded-bytes <bytes>
+          Most bytes decoded to reach --inner entries.
+      --max-inner-temp-bytes <bytes>
+          Most bytes of private copies at the same time. Without a limit the
+          copy stops while the volume has 256 MiB free, or 5% of a volume under
+          5 GiB.
+
+Filename recovery
+      --filename-encoding <encoding>
+          Encoding of names that do not declare one. One of auto, utf-8, cp437,
+          cp850, cp866, windows-1251, windows-1252, koi8-r, koi8-u, shift-jis,
+          gbk, big5, euc-kr.
+      --filename-encoding-mode <mode>
+          When --filename-encoding applies. fallback, the default, decodes only
+          names that declare no encoding. force also decodes names that declare
+          another one.
+      --filename-profile <file>
+          Use the filename choices in this profile and no others.
+          'afc names export-profile' writes one. Cannot be combined with the
+          other options of this group except --metadata-revision.
+      --entry-encoding <id=encoding>
+          Encoding of one entry's name when it declares none. Repeat for more
+          entries. Needs --metadata-revision.
+      --recover-entry <id=encoding>
+          Decode one entry's name with this encoding, whatever it declares.
+          Repeat for more entries. Needs --metadata-revision.
+      --entry-name <id=candidate>
+          Choose one of the names an entry has. 'afc list --json' shows the
+          candidates. Repeat for more entries. Needs --metadata-revision.
+      --metadata-revision <revision>
+          Stop if the archive's metadata changed since this revision. list and
+          info show the revision: 64 hexadecimal digits. It is needed with every
+          option that names an entry by ID.
+
+Limits
+      --max-entries <count>
+          Most entries to open and work on. Without limit options a command has
+          no entry, size, read or time limit. test and hash read at most four
+          times the archive and 8 GiB more. See 'afc help limits'.
+      --max-read-bytes <bytes>
+          Most bytes to read from the archive file. One budget for the whole
+          command: opening, every --inner level and the work.
+      --time-limit-seconds <seconds>
+          Stop after this many seconds. One budget for the whole command.
+      --max-memory-bytes <bytes>
+          Most memory one decoder may use. For large XZ, LZMA, lzip, Zstandard,
+          7z and RAR dictionaries. Without it a decoder uses what the data needs
+          while that much is available.
+      --max-entry-bytes <bytes>
+          Most uncompressed bytes of one entry.
+      --max-total-bytes <bytes>
+          Most uncompressed bytes of all entries.
+
+Global options
+  -h, --help          Show help: -h for a summary, --help for everything.
+  -q, --quiet         Leave out notices, progress and the confirmation of a
+                      save.
+  -v, --verbose       Also show how the archive was opened and how long it took.
+      --color <when>  Color text for people: auto, always or never.
+      --no-progress   Do not show a progress line.
+
+See also
+  afc help output  JSON, CSV, quiet output, color and progress
+  afc help nested  Work on an archive inside another archive
+  afc help limits  Stop a command at a size, a time or an amount of memory
+
+$ afc export message -h
+Write messages of an Outlook PST or OST file as EML files, which mail programs
+open.
+
+Usage
+  afc export message <archive> [selection] -o <file> [options]
+  afc export message <archive> [selection] --directory <dir> [options]
+
+Examples
+  afc export message mail.pst --entry 7 -o plan.eml
+  afc export message mail.pst --include 'Inbox/**' --directory inbox
+
+  -o, --output <file>    Write the only selected message to this new file.
+      --directory <dir>  Write the messages into this existing folder.
+      --entry <id>       Export a message or a mail folder by ID from list.
+                         Repeat to select more.
+      --include <glob>   Select matching paths, e.g. '*.jpg'.
+      --json             Write one JSON document instead of text.
+
+Run 'afc export message --help' for all options.
+
+$ afc export message --help
+Write messages of an Outlook PST or OST file as EML files, which mail programs
+open.
+
+Usage
+  afc export message <archive> [selection] -o <file> [options]
+  afc export message <archive> [selection] --directory <dir> [options]
+
+Examples
+  afc export message mail.pst --entry 7 -o plan.eml
+  afc export message mail.pst --include 'Inbox/**' --directory inbox
+
+An Outlook file has the parts of a message and not the message as it was
+received. ArcForge rebuilds it, a header field of the file says so, and the
+report lists what it does not have.
+
+Header fields that sign the original message, such as DKIM-Signature, do not
+verify. The content of an S/MIME message is written as the store has it, so a
+mail program can check or decrypt it.
+
+Without a selection all messages are written. A folder stands for the messages
+in it and in its folders. A message is written whole, with its attachments: to
+get one part, use extract.
+
+The code is 11 when something could not be read because the Outlook file is
+damaged. The report names it, and the rest is written.
+
+In a mailbox or a base of The Bat! the messages are entries, as they were
+received: use extract.
+
+Arguments
+  <archive>
+          The Outlook file to read.
+
+Options
+  -o, --output <file>
+          Write the only selected message to this new file.
+      --directory <dir>
+          Write the messages into this existing folder. Folders of the store
+          become folders. A file whose name is taken gets another name, and
+          nothing is replaced.
+      --entry <id>
+          Export a message or a mail folder by ID from list. Repeat to select
+          more. Cannot be combined with a filter. A folder stands for the
+          messages in it.
+
+Filter
+      --include <glob>
+          Select matching paths, e.g. '*.jpg'. A pattern has *, ?, [a-z] and
+          {a,b}. With a slash in it, it is for the whole path, where ** is any
+          folders. With a slash at the end it is for folders only. A folder
+          brings what is in it. Repeat for more patterns.
+      --exclude <glob>
+          Leave out matching paths. Takes away from what the other filter
+          options select. Repeat for more patterns.
+      --kind <kind>
+          Select by kind. Repeat for more kinds.
+          file
+          folder
+          empty-folder    A folder with no file in it
+          link
+          special         A device, a pipe or a socket
+      --larger-than <size>
+          Select files larger than this. Bytes, or a number with k, m, g, KiB,
+          MiB or GiB, such as 10m.
+      --smaller-than <size>
+          Select files smaller than this.
+      --older-than <age|date>
+          Select files changed before this. An age such as 12h, 30d or 2w, or a
+          date such as 2026-01-31. A file without a date is never selected.
+      --newer-than <age|date>
+          Select files changed since this.
+      --match-case
+          Tell A from a in --include and --exclude.
+      --filter <file>
+          Use the rules in this JSON file. Instead of the other options of this
+          group. See 'afc help filters'.
+      --list-affected
+          Show the entries the filter selects, and stop. Needs a filter option.
+          Works with --json and --csv.
+
+Output
+      --json
+          Write one JSON document instead of text. A failure is one JSON
+          document on a line of standard error. See 'afc help output'.
+      --csv
+          Write the --list-affected listing as CSV. UTF-8 with CRLF line ends.
+          Cannot be combined with --json.
 
 Password
       --ask-password
@@ -6159,7 +6369,7 @@ What the exit code of afc means.
   11             test, hash or extract worked, but could not read or check
                  everything
   12             A limit stopped test or hash
-  13             A program that the format needs is not installed
+  13             The reader of the format does not work on this computer
   14             The password is wrong
   15             A password is needed and none was given
   16             The file can be read in more than one way. Choose with

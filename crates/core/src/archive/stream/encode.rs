@@ -11,7 +11,6 @@
 use std::io::{self, BufWriter, Seek as _, Write};
 use std::ops::RangeInclusive;
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 
 use same_file::Handle;
@@ -25,7 +24,7 @@ use super::super::metadata_policy::{
     MetadataRuleGroup, MetadataScope,
 };
 use super::super::provider::{StagingZip, check_zip_destination, copy_verified};
-use super::super::registry::{ArchiveProvider, ProviderSource, snapshot_id};
+use super::super::registry::{ArchiveProvider, ProviderSource, hold_published, snapshot_id};
 use super::super::{
     ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, CreatePhase, CreateProgress,
     CreateReport, CreatedArchive, FilenamePolicy, InputAction, NewArchiveInputs, StagedInput,
@@ -845,17 +844,16 @@ fn write_stream(
     // Open the verified stage under its new name before publishing, as the
     // ZIP writer does, so nothing after publication can fail or be cancelled.
     staged.rewind()?;
-    let snapshot = open_created(ProviderSource::new(target.path.clone(), staged), cancel)?;
+    let mut snapshot = open_created(ProviderSource::new(target.path.clone(), staged), cancel)?;
 
     sample.phase = CreatePhase::Publishing;
     sample.entries_done = 1;
     progress(sample);
     cancel.check()?;
     staging.publish(&identity)?;
-    let warning = target.sync_parent().err().map(|error| {
-        format!("the new stream is published, but flushing its folder entry failed: {error}")
+    let post_commit_warnings = staging.finish(identity, &mut |file| {
+        hold_published(&mut snapshot.session, file)
     });
-    drop(staging);
     Ok(CreatedArchive {
         report: CreateReport {
             destination: target.path.to_string_lossy().into_owned(),
@@ -865,7 +863,7 @@ fn write_stream(
             folders: 0,
             skipped: inputs.preview().summary().skipped,
             bytes_written,
-            post_commit_warnings: warning.into_iter().collect(),
+            post_commit_warnings,
             volumes: Vec::new(),
             recovery_volumes: Vec::new(),
             self_extracting: None,
@@ -900,6 +898,6 @@ fn open_created(
         opened.contents,
         policy,
         super::super::ArchiveCapabilities::new(&descriptor, format).with_disabled(&opened.disabled),
-        Arc::clone(&opened.session),
+        opened.session,
     ))
 }

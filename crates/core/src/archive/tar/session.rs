@@ -107,20 +107,7 @@ pub(super) struct TarSession {
     /// extraction or a test has walked them ([`declared_memory`]):
     /// `Some(None)` when the walk could not follow the stream.
     pub outer_memory: Mutex<Option<Option<u64>>>,
-    /// For a [`super::TarCopy`], the facts of the archive the copy was
-    /// made from, shown in place of the copy's.
-    pub presented: Option<Vec<FormatDetail>>,
 }
-
-/// Facts of a member's TAR header that describe a copy another program
-/// wrote, not the archive it was made from.
-const COPY_FACTS: &[&str] = &[
-    "Header",
-    "Name stored in",
-    "Header offset",
-    "Other PAX records",
-    "PAX global records",
-];
 
 impl TarSession {
     pub(super) fn member(&self, id: EntryId) -> Result<Cow<'_, Member>, ArchiveError> {
@@ -540,6 +527,12 @@ struct AheadHeaders {
 }
 
 impl ArchiveSession for TarSession {
+    fn hold_file(&mut self, file: File) -> Result<(), ArchiveError> {
+        self.identity = Handle::from_file(file.try_clone()?)?;
+        self.file = Mutex::new(file);
+        Ok(())
+    }
+
     /// A save writes the whole TAR again, and a compressed one compresses
     /// all of it again.
     fn direct_mode_blocker(&self) -> Option<String> {
@@ -645,10 +638,9 @@ impl ArchiveSession for TarSession {
     }
 
     /// `tar -r` and `tar -u` append members; extracting writes each over
-    /// the earlier ones with its name. A copy of another format keeps that
-    /// format's rule: two members with one name are a collision.
+    /// the earlier ones with its name.
     fn later_entries_replace(&self) -> bool {
-        self.presented.is_none()
+        true
     }
 
     fn damage(&self) -> Option<String> {
@@ -746,19 +738,12 @@ impl ArchiveSession for TarSession {
             volume_count: entry.is_none().then_some(1),
             decoded_comment: None,
             comment_encoding: None,
-            format_details: match (entry, &self.presented) {
-                (None, Some(presented)) => presented.clone(),
-                (None, None) => self.format_details(),
-                (Some(id), presented) => {
-                    let mut details = self
-                        .member(id)
-                        .map(|member| member_details(&member))
-                        .unwrap_or_default();
-                    if presented.is_some() {
-                        details.retain(|detail| !COPY_FACTS.contains(&detail.label));
-                    }
-                    details
-                }
+            format_details: match entry {
+                None => self.format_details(),
+                Some(id) => self
+                    .member(id)
+                    .map(|member| member_details(&member))
+                    .unwrap_or_default(),
             },
         }
     }

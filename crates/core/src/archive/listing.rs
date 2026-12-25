@@ -17,7 +17,8 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use super::destination::{DestinationParent, directory_identity};
-use super::folder::{StageHome, remove_staged};
+use super::folder::{StageHome, remove_stage, remove_staged};
+use super::provider::{names, place_new};
 use super::{
     ArchiveCapability, ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveSnapshot,
     CancellationToken, EntryAccess, EntryId, EntryKind, NameState, WorkProgress, WorkProgressSink,
@@ -181,7 +182,9 @@ pub fn entry_properties(snapshot: &ArchiveSnapshot, entry: &ArchiveEntry) -> Ent
         })
         .err()
         .map(|error| error.to_string());
-    let details = snapshot.session.metadata_properties(Some(entry.id));
+    let details = snapshot
+        .session
+        .metadata_properties_by(Some(entry.id), &snapshot.policy);
     EntryProperties {
         id: entry.id,
         path: entry.name.display.clone(),
@@ -256,7 +259,9 @@ pub fn archive_properties(
         return Err(ArchiveError::EntryNotFound(*id));
     }
     let capabilities = snapshot.capabilities();
-    let details = snapshot.session.metadata_properties(None);
+    let details = snapshot
+        .session
+        .metadata_properties_by(None, &snapshot.policy);
     Ok(ArchiveProperties {
         snapshot_id: snapshot.id.clone(),
         metadata_revision: snapshot.metadata_revision.clone(),
@@ -734,7 +739,9 @@ pub(super) fn export_listing_inner(
         Err(error) => return Err(error.into()),
     }
     let (stage, file) = ListingStage::new(&target, cancel)?;
-    let identity = Handle::from_file(file.try_clone()?.into_std())?;
+    // Held while the names are checked against it. FAT on macOS gives a file
+    // another number once it has data, so its identity is read again then.
+    let held = file.try_clone()?.into_std();
     let remaining = limits
         .operation_timeout
         .checked_sub(started.elapsed())
@@ -759,28 +766,14 @@ pub(super) fn export_listing_inner(
     // Recheck after flush, immediately before the one-way publication boundary.
     verify_metadata(snapshot, limits, cancel, progress, started)?;
     stage.verify()?;
-    let mut read_options = OpenOptions::new();
-    read_options.read(true).follow(FollowSymlinks::No);
-    let staged = stage.directory.open_with("listing", &read_options)?;
-    if !staged.metadata()?.is_file() || Handle::from_file(staged.into_std())? != identity {
+    if !names(&stage.directory, Path::new("listing"), &held) {
         return Err(ArchiveError::DestinationChanged);
     }
     cancel.check()?;
     if started.elapsed() > limits.operation_timeout {
         return Err(ArchiveError::LimitExceeded("listing timeout".into()));
     }
-    stage
-        .directory
-        .hard_link("listing", &target.parent, &target.leaf)
-        .map_err(|error| {
-            if error.kind() == io::ErrorKind::AlreadyExists {
-                target.exists_error()
-            } else {
-                ArchiveError::Io(format!(
-                    "could not publish listing with an exclusive hard link: {error}"
-                ))
-            }
-        })?;
+    place_new(&stage.directory, Path::new("listing"), &held, &target)?;
     Ok(report)
 }
 
@@ -875,7 +868,7 @@ impl Drop for ListingLocation {
         #[cfg(unix)]
         let mut active = active_listing_stages();
         if self.verified {
-            let _ = self.home.folder(&self.target).0.remove_dir(&self.leaf);
+            remove_stage(self.home.folder(&self.target).0, &self.leaf);
         }
         #[cfg(unix)]
         active.retain(|stage| !Arc::ptr_eq(&stage.identity, &self.active_identity));

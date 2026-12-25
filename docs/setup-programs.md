@@ -78,9 +78,9 @@ with a 16-bit program, which has no other view in ArcForge.
   counts only when its position, size, date and time all agree with the file.
   Most of these files belong to the installer. The script and the bitmap of the
   first window are there, too.
-- **Two files with one path** are both listed. Extraction names them and writes
-  nothing until a new name is allowed, as for [other
-  archives](zip-browser.md).
+- **Two files with one path** are both listed. Extraction gives the second a
+  [new name](zip-browser.md#names-the-destination-cannot-use), as for other
+  archives.
 - **Names** have no recorded encoding, and the filename encoding can be chosen
   for the installer or one file.
 - **Dates** have no time zone: they are shown and not restored.

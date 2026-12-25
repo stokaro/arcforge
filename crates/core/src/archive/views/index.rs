@@ -196,7 +196,13 @@ pub(super) struct Index<'a> {
     total: u64,
     pub info: Vec<FormatDetail>,
     pub warnings: Vec<String>,
+    /// Bytes that were read ahead, and where they are: see
+    /// [`Self::read_in_order`].
+    ahead: Option<(u64, Vec<u8>)>,
 }
+
+/// What [`Index::read_in_order`] reads at a time.
+const AHEAD: u64 = 256 * 1024;
 
 impl<'a> Index<'a> {
     pub fn new(
@@ -237,8 +243,25 @@ impl<'a> Index<'a> {
             total: 0,
             info: Vec::new(),
             warnings: Vec::new(),
+            ahead: None,
         }
     }
+
+    /// Read payloads ahead from now on, for a source of many small records
+    /// that are read in their order. Each would be a read of its own.
+    pub(super) fn read_in_order(&mut self) -> Result<(), ArchiveError> {
+        self.retain(AHEAD)?;
+        self.ahead = Some((0, Vec::new()));
+        Ok(())
+    }
+
+    /// `span`, if it was read ahead.
+    fn read_before(&self, span: Span) -> Option<&[u8]> {
+        let (at, bytes) = self.ahead.as_ref()?;
+        let start = usize::try_from(span.at.checked_sub(*at)?).ok()?;
+        bytes.get(start..)?.get(..usize::try_from(span.len).ok()?)
+    }
+
     /// Keep the reads, deadlines and revision already accumulated while
     /// checking a disk's headers. The following offsets refer to the
     /// verified payload mapping, including blocks split across files.
@@ -427,6 +450,13 @@ impl<'a> Index<'a> {
         span: Span,
         visit: impl FnOnce(&mut [u8]),
     ) -> Result<(), ArchiveError> {
+        if self.ahead.is_some() && span.len < AHEAD && self.read_before(span).is_none() {
+            let len = AHEAD.min(self.source.len().saturating_sub(span.at));
+            if len >= span.len {
+                let bytes = self.read_span(Span { at: span.at, len })?;
+                self.ahead = Some((span.at, bytes));
+            }
+        }
         self.with_scratch(span.len, |ix| {
             visit(&mut ix.read_span(span)?);
             Ok(())
@@ -435,6 +465,9 @@ impl<'a> Index<'a> {
 
     fn read_span(&mut self, span: Span) -> Result<Vec<u8>, ArchiveError> {
         self.check()?;
+        if let Some(bytes) = self.read_before(span) {
+            return Ok(bytes.to_vec());
+        }
         Span::whole(self.source.len()).part(span.at, span.len)?;
         if self.source.stored_bytes(span.at, span.len)
             > self
@@ -540,7 +573,7 @@ impl<'a> Index<'a> {
                         .checked_add(self.source.stored_bytes(span.at, span.len))
                         .ok_or_else(|| bad("RTF input length overflow"))?;
                     workspace = workspace.max(super::mail::RichText::WORKSPACE);
-                    body.decoded
+                    body.decoded()
                 }
                 Piece::BinHex(fork) => {
                     let span = fork.source();

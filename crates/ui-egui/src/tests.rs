@@ -128,7 +128,6 @@ fn filename_capture_sequence_reaches_preview_cancel_reset_remember_and_keyboard_
 fn filtered_workspace_capture_restores_the_outline_before_compacting() {
     use crate::native_capture::{ReadyScene, Scene};
 
-    let _memory = hold_capture_memory();
     let fixture = Fixture::new(b"unused.txt");
     let bytes = stored_zip_entries(&[
         (b"Documents/", b""),
@@ -1621,22 +1620,22 @@ fn a_source_changed_by_another_application_is_kept_and_edits_stay_staged() {
     assert_eq!(staged, [std::ffi::OsString::from("fixture.zip")]);
 }
 
-fn touch(path: &std::path::Path) {
+/// Write the same bytes again, as a program that saves an unchanged document
+/// does. A new date alone is no change where the volume counts writes.
+fn rewrite_unchanged(path: &std::path::Path) {
+    let bytes = fs::read(path).unwrap();
+    let mut file = fs::File::options().write(true).open(path).unwrap();
+    std::io::Write::write_all(&mut file, &bytes).unwrap();
     let later = std::time::SystemTime::now() + std::time::Duration::from_secs(120);
-    fs::File::options()
-        .write(true)
-        .open(path)
-        .unwrap()
-        .set_modified(later)
-        .unwrap();
+    file.set_modified(later).unwrap();
 }
 
 #[test]
-fn save_after_only_the_date_changed_still_replaces_the_archive() {
+fn save_after_the_same_bytes_were_written_still_replaces_the_archive() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
     let mut workspace = workspace_with_staged_deletion(&fixture, &context);
-    touch(&fixture.path);
+    rewrite_unchanged(&fixture.path);
     workspace.dispatch_command(WorkspaceCommand::Save, &context);
     finish_job(&mut workspace);
     assert!(workspace.error.is_none(), "{:?}", workspace.error);
@@ -1647,12 +1646,12 @@ fn save_after_only_the_date_changed_still_replaces_the_archive() {
 }
 
 #[test]
-fn reopen_keeps_staged_edits_when_only_the_date_changed() {
+fn reopen_keeps_staged_edits_when_the_same_bytes_were_written() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
     let mut workspace = workspace_with_staged_deletion(&fixture, &context);
     let before = workspace.document.as_ref().unwrap().source.id.clone();
-    touch(&fixture.path);
+    rewrite_unchanged(&fixture.path);
     // A read that noticed the new date marks the document as changed.
     workspace.source_changed = true;
     assert!(!workspace.toolbar_state().can_save);
@@ -1679,7 +1678,7 @@ fn a_cancelled_revalidation_cannot_clear_the_conflict_later() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
     let mut workspace = workspace_with_staged_deletion(&fixture, &context);
-    touch(&fixture.path);
+    rewrite_unchanged(&fixture.path);
     workspace.source_changed = true;
     workspace.dispatch_command(WorkspaceCommand::ReopenArchive, &context);
     assert!(workspace.revalidating.is_some());
@@ -3303,7 +3302,8 @@ fn desktop_go_menu_opens_the_selected_folder_and_ascends_one_level() {
     );
     workspace.select_row_key(&RowKey::Entry(0), Modifiers::NONE, &context);
     finish_job(&mut workspace);
-    assert!(!go_item(&workspace, "Open").0);
+    // A file opens as with a double-click (#1057).
+    assert!(go_item(&workspace, "Open").0);
     let (enabled, shortcut, _) = go_item(&workspace, "Enclosing Folder");
     assert!(enabled);
     assert_eq!(
@@ -6281,7 +6281,7 @@ fn agreed_memory_belongs_to_one_document() {
 }
 
 /// The capture-only memory source is one for the process: a test that sets
-/// it, or ends a capture and so resets it, holds this while it runs.
+/// it, or runs the capture scenes that do, holds this while it runs.
 #[cfg(feature = "native-capture")]
 pub(super) fn hold_capture_memory() -> impl Drop {
     struct Restore {
@@ -7449,8 +7449,9 @@ fn a_temporary_open_copy_of_a_downloaded_archive_keeps_the_download_mark() {
     }
     let document = fixture.document();
     let session = ArchiveWorkspace::default().temporary.session().unwrap();
-    let copy = open_file::prepare(
+    let copy = open_file::prepare_in(
         &session,
+        session.reserve(),
         &document.snapshot,
         0,
         Default::default(),
@@ -7474,8 +7475,9 @@ fn temporary_open_copies_one_exact_file_and_keeps_its_bytes_for_the_session() {
     let document = fixture.document();
     let mut workspace = ArchiveWorkspace::default();
     let session = workspace.temporary.session().unwrap();
-    let copy = open_file::prepare(
+    let copy = open_file::prepare_in(
         &session,
+        session.reserve(),
         &document.snapshot,
         1,
         Default::default(),
@@ -7527,8 +7529,9 @@ fn temporary_open_rejects_unsafe_names_cancelled_work_and_corrupt_payloads() {
     let cancel = CancellationToken::new();
     let session = ArchiveWorkspace::default().temporary.session().unwrap();
     let prepare = |id| {
-        open_file::prepare(
+        open_file::prepare_in(
             &session,
+            session.reserve(),
             &document.snapshot,
             id,
             Default::default(),
@@ -12929,12 +12932,18 @@ mod apple_double;
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 mod archive_folders;
 mod archive_passwords;
+mod change_warning;
 mod collect;
 mod commands;
 mod context_menus;
 mod copying;
 mod direct_mode;
 mod disk_drop;
+#[cfg(all(
+    feature = "native-capture",
+    any(target_os = "macos", windows, target_os = "linux")
+))]
+mod drag_memory;
 mod drag_targets;
 mod drawn_forms;
 mod drop_bar;
@@ -12950,8 +12959,10 @@ mod inline_rename;
 mod keyboard;
 mod large_open;
 mod layout;
+mod message_export;
 mod native_paths;
 mod nested_archives;
+mod open_choice;
 mod open_failure;
 mod open_with;
 mod operations;

@@ -245,3 +245,72 @@ fn conversions_reject_a_second_writer_to_the_same_directory_and_name() {
     assert_eq!(result.written.files, 1);
     assert!(output.exists());
 }
+
+/// The new archive has the names of the source, also those that a disk
+/// cannot hold or takes for one. Only a path that an entry before it has
+/// needs another one, and the review and the report list it (#1059).
+#[test]
+fn a_conversion_keeps_the_names_that_no_disk_has_to_hold() {
+    let long = "n".repeat(300);
+    let names = [
+        "What now?.txt",
+        "aux",
+        "Readme",
+        "README",
+        "note:stream",
+        "end. ",
+        "a?/same.txt",
+        "a?/same.txt",
+        &long,
+    ];
+    let entries = names.map(|name| EntryFixture::stored(name.as_bytes(), name.as_bytes()));
+    let file = TempArchive::new(&zip_fixture(&entries, b"").bytes);
+    let cancel = CancellationToken::new();
+    let open = |path: &Path| {
+        open_archive(
+            path,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &cancel,
+        )
+        .unwrap()
+    };
+    let snapshot = open(&file.path);
+    let mut wanted = names.map(str::to_owned);
+    wanted[7] = "a?/same (1).txt".into();
+    for (format, name) in [
+        (ConversionFormat::Zip, "new.zip"),
+        (ConversionFormat::SevenZip, "new.7z"),
+        (ConversionFormat::Tar, "new.tar"),
+    ] {
+        let output = file.directory.join(name);
+        let report = convert_archive(
+            &snapshot,
+            &output,
+            ConversionOptions {
+                format,
+                consent: ConversionConsent::default(),
+            },
+            &ExtractionLimits::default(),
+            &cancel,
+            &mut |_| {},
+        )
+        .unwrap();
+        let [changed] = &report.review.changed_names[..] else {
+            panic!("{name}: {:?}", report.review.changed_names);
+        };
+        assert_eq!((changed.entry_id, &*changed.path), (Some(7), names[7]));
+        assert_eq!(changed.written, wanted[7], "{name}");
+        assert_eq!(changed.problem, NameProblem::Taken, "{name}");
+        let converted = open(&output);
+        for (wanted, stored) in wanted.iter().zip(names) {
+            let entry = converted
+                .entries
+                .iter()
+                .find(|entry| entry.name.display == *wanted)
+                .unwrap_or_else(|| panic!("{name} has no {wanted}"));
+            let preview = preview_entry(&converted, entry.id, &ArchiveLimits::default(), &cancel);
+            assert_eq!(preview.unwrap().bytes, stored.as_bytes(), "{name}");
+        }
+    }
+}

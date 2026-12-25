@@ -288,6 +288,44 @@ fn edits_save_a_copy_and_a_failed_save_keeps_the_source() {
     );
 }
 
+/// The library cannot ask, so a save of the archive of an app says in its
+/// warnings that the app may not open.
+#[test]
+fn a_save_of_an_asar_archive_has_the_warning() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("app.asar");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/asar/app.asar");
+    fs::copy(fixture, &path).unwrap();
+    let job = Job::new();
+    let archive = Archive::open(&path, &OpenOptions::default(), &job).unwrap();
+    let main = archive
+        .entries()
+        .iter()
+        .find(|entry| entry.path == "main.js")
+        .unwrap()
+        .id;
+    let copy = directory.path().join("copy.asar");
+    for (to, end) in [
+        (
+            SaveTo::NewFile(&copy),
+            "so the changed copy may not work in place of the original.",
+        ),
+        (
+            SaveTo::ReplaceSource,
+            "The app might not open after this change.",
+        ),
+    ] {
+        let saved = archive.rename(main, "start.js", to, &job).unwrap();
+        assert_eq!(saved.warnings.len(), 1, "{:?}", saved.warnings);
+        assert!(
+            saved.warnings[0].starts_with("“app.asar” belongs to an app.")
+                && saved.warnings[0].ends_with(end),
+            "{:?}",
+            saved.warnings
+        );
+    }
+}
+
 #[test]
 fn extraction_into_an_existing_folder_follows_the_conflict_choice() {
     let directory = tempfile::tempdir().unwrap();
@@ -317,23 +355,27 @@ fn extraction_into_an_existing_folder_follows_the_conflict_choice() {
 }
 
 #[test]
-fn a_name_the_folder_cannot_use_is_changed_only_on_request() {
+fn a_name_the_folder_cannot_use_is_changed_unless_names_are_strict() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("same.zip");
     fs::write(&path, stored_zip(&[("a.txt", b"one"), ("a.txt", b"two")])).unwrap();
     let job = Job::new();
     let archive = Archive::open(&path, &OpenOptions::default(), &job).unwrap();
     let output = directory.path().join("out");
-    let error = archive
-        .extract(&output, &ExtractOptions::default(), &job)
-        .unwrap_err();
+    let strict = ExtractOptions::default().with_strict_names();
+    let error = archive.extract(&output, &strict, &job).unwrap_err();
     assert_eq!(error.code(), ErrorCode::InvalidArgument, "{error:?}");
     assert!(!output.exists());
     let summary = archive
-        .extract(&output, &ExtractOptions::default().changing_names(), &job)
+        .extract(&output, &ExtractOptions::default(), &job)
         .unwrap();
-    assert_eq!((summary.files_written, summary.changed_names), (2, 1));
+    assert_eq!(summary.files_written, 2);
+    let [changed] = &summary.changed_names[..] else {
+        panic!("{summary:?}");
+    };
+    assert_eq!((&*changed.path, &*changed.written), ("a.txt", "a (1).txt"));
     assert_eq!(fs::read(output.join("a.txt")).unwrap(), b"one");
+    assert_eq!(fs::read(output.join("a (1).txt")).unwrap(), b"two");
     assert_eq!(fs::read_dir(&output).unwrap().count(), 2);
 }
 
@@ -440,7 +482,7 @@ fn folder_index_is_a_frozen_directory_tree_with_bidirectional_entry_ids() {
     assert!(dir.source.is_none());
     assert_eq!(dir.parent, Some(root));
     assert_eq!(dir.name, "docs");
-    let file = tree.lookup(docs, "notes (2).txt").unwrap();
+    let file = tree.lookup(docs, "notes (1).txt").unwrap();
     let row = tree.item(file).unwrap();
     assert!(row.renamed);
     assert_eq!(row.kind, EntryKind::File);

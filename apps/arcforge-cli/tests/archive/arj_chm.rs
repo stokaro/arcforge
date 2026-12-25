@@ -32,11 +32,22 @@ fn sha256(bytes: &[u8]) -> String {
         .collect()
 }
 
+/// Windows creates symbolic links only in Developer Mode or with a privilege.
+/// Without them the links are left out, and the report names them.
+pub(super) fn only_links_missing(output: &Output) {
+    let report: Value = serde_json::from_slice(&output.stdout).expect("a report");
+    let skipped = report["data"]["report"]["skipped"].as_array().unwrap();
+    let left_out = |entry: &Value| cfg!(windows) && entry["reason"] == "link_not_created";
+    assert!(skipped.iter().all(left_out), "{report}");
+    let expected = if skipped.is_empty() { 0 } else { 11 };
+    assert_eq!(output.status.code(), Some(expected), "{report}");
+}
+
 /// Extract `archive` and compare every file with the manifest.
 pub(super) fn extracts_as_recorded(folder: &str, name: &str) {
     let fixture = Fixture::new();
     let destination = fixture.0.join("out");
-    success(extract(&old_fixture(folder, name), &destination, &[]));
+    only_links_missing(&extract(&old_fixture(folder, name), &destination, &[]));
     let files = recorded(folder, name);
     assert!(!files.is_empty(), "{name}");
     for (size, digest, path) in files {

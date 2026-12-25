@@ -150,8 +150,8 @@ pub(crate) const PAGES: &[Page] = &[
         detail: &[
             "Each file is checked against the checksum in the archive while it is written. When the command fails, files that are complete stay, and the report names the one that is not.",
             "A name that would lead out of the folder, a link that points outside it and special files are refused. Links in the folder you give are never followed.",
-            "Two entries with one name, or a name that the folder cannot hold, stop the command before anything is written. The error shows the new names, and --names change writes them. A TAR that goes into a new folder is written while it is read, so it stops at the first such name.",
-            "A file that already exists under one of the new names is never replaced by --if-exists. Name it with --choice.",
+            "An entry whose name the folder cannot hold, or whose name another entry has, is written under a new name, and the report lists it. --names stop ends the command instead.",
+            "What already exists under one of the new names is never replaced: the entry gets the next number. With --if-exists skip a file is left out, and with --folders skip a folder.",
             "With --if-exists keep-newer the times in the archive are compared, and a file is kept when the archive does not say its time zone.",
         ],
         topics: &[
@@ -544,8 +544,8 @@ pub(crate) const PAGES: &[Page] = &[
     Page {
         path: "export",
         group: Group::Export,
-        about: "Write a listing or one entry to a new file",
-        outcome: "Write a listing or one verified entry to a new file.",
+        about: "Write a listing, one entry or messages to new files",
+        outcome: "Write a listing, one verified entry or messages of an Outlook file to new files.",
         usage: &["afc export <command>"],
         examples: &["afc export listing photos.zip -o photos.csv"],
         detail: &[
@@ -587,6 +587,30 @@ pub(crate) const PAGES: &[Page] = &[
         detail: &[
             "For programs that show an archive and copy files out of it. Get the ID and the revision from the same 'afc inventory' document: the revision is its view_revision. When the archive changed since, the revision differs and nothing is written.",
             "To copy files out by hand use extract.",
+        ],
+        topics: &["output", "nested", "limits"],
+    },
+    Page {
+        path: "export message",
+        group: Group::Export,
+        about: "Write messages of an Outlook file as EML",
+        outcome: "Write messages of an Outlook PST or OST file as EML files, which mail programs open.",
+        usage: &[
+            "afc export message <archive> [selection] -o <file> [options]",
+            "afc export message <archive> [selection] --directory <dir> [options]",
+        ],
+        examples: &[
+            "afc export message mail.pst --entry 7 -o plan.eml",
+            "afc export message mail.pst --include 'Inbox/**' --directory inbox",
+        ],
+        short: &["output", "directory", "entry", "include", "json"],
+        more: "",
+        detail: &[
+            "An Outlook file has the parts of a message and not the message as it was received. ArcForge rebuilds it, a header field of the file says so, and the report lists what it does not have.",
+            "Header fields that sign the original message, such as DKIM-Signature, do not verify. The content of an S/MIME message is written as the store has it, so a mail program can check or decrypt it.",
+            "Without a selection all messages are written. A folder stands for the messages in it and in its folders. A message is written whole, with its attachments: to get one part, use extract.",
+            "The code is 11 when something could not be read because the Outlook file is damaged. The report names it, and the rest is written.",
+            "In a mailbox or a base of The Bat! the messages are entries, as they were received: use extract.",
         ],
         topics: &["output", "nested", "limits"],
     },

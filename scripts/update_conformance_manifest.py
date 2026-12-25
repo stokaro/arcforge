@@ -46,6 +46,8 @@ SHA-256.
   zip-recovered   the entries of the fixture it is cut from
   eml, mht, mbox  CPython email and mailbox, with ArcForge's part names
                   applied to what they parse
+  tbb             the same, at the places that TheBat::Read_TBB found and
+                  tests/fixtures/thebat/manifest.txt records
   tnef            what Debian's tnef extracted, recorded with the fixture's
                   SHA-256 in tests/fixtures/mail/manifest.txt
   arj             the files that arj packed, and what arj and 7-Zip extracted,
@@ -69,6 +71,11 @@ SHA-256.
   rpg-maker       what rpgmad-lib decoded, recorded in the same file
   mpq             what StormLib read, recorded in the same file
   unity           what UnityPy unpacked, recorded in the same file
+  asar            what @electron/asar read, recorded with the fixture's SHA-256
+                  in tests/fixtures/asar/manifest.txt
+  pst, pst-ansi, ost, ost-2013
+                  what pffexport of libpff extracted, recorded with the
+                  fixture's SHA-256 in tests/fixtures/outlook/manifest.txt
   binhex, macbinary, applesingle, appledouble  what the tools of macOS
                   decoded, recorded with the fixture's SHA-256 in
                   tests/fixtures/mac-files/manifest.txt
@@ -1051,6 +1058,21 @@ def mail_parts(message, folder, names, mht, entries, prefix="", body=True):
     entries.append(entry(names.unique(folder, name), "file", message.get_payload(decode=True) or b""))
 
 
+def mail_of_list(stem, raw, names, entries):
+    """A message of a list: the message itself, and a folder with its parts."""
+    message = email.message_from_bytes(raw, policy=email.policy.compat32)
+    if message["Subject"]:
+        subject = str(email.header.make_header(email.header.decode_header(message["Subject"])))
+        subject = mail_name(subject.replace("/", "_").replace("\\", "_"))
+        if subject:
+            cut = subject.encode()[:80].decode("utf-8", "ignore").rstrip(". ")
+            stem += f" {cut}"
+    names.used.add(stem.lower())
+    entries.append(entry(names.unique("", f"{stem}.eml"), "file", raw))
+    if raw:
+        mail_parts(message, stem, names, False, entries)
+
+
 def read_mail(fixture, data, scratch):
     format_id = fixture["format"]
     tool = {"name": "CPython email", "version": sys.version.split()[0]}
@@ -1066,20 +1088,18 @@ def read_mail(fixture, data, scratch):
         keys = box.keys()
         width = max(4, len(str(len(keys))))
         for number, key in enumerate(keys, 1):
-            raw = box.get_bytes(key)
-            message = email.message_from_bytes(raw, policy=email.policy.compat32)
-            stem = f"{number:0{width}d}"
-            if message["Subject"]:
-                subject = str(email.header.make_header(email.header.decode_header(message["Subject"])))
-                subject = mail_name(subject)
-                if subject:
-                    cut = subject.encode()[:80].decode("utf-8", "ignore").rstrip(". ")
-                    stem += f" {cut}"
-            names.used.add(stem.lower())
-            entries.append(entry(names.unique("", f"{stem}.eml"), "file", raw))
-            mail_parts(message, stem, names, False, entries)
+            mail_of_list(f"{number:0{width}d}", box.get_bytes(key), names, entries)
         box.close()
         return {"name": "CPython mailbox and email", "version": sys.version.split()[0]}, entries
+    if format_id == "tbb":
+        # Where TheBat::Read_TBB found each message, as the manifest records.
+        lines = (ROOT / "tests/fixtures/thebat/manifest.txt").read_text(encoding="utf-8").splitlines()
+        assert f"file {fixture['name']} {sha256(data)}" in lines, fixture["id"]
+        spans = [line.split()[2:4] for line in lines if line.startswith(f"message {fixture['name']} ")]
+        width = max(4, len(str(len(spans))))
+        for number, (at, size) in enumerate(spans, 1):
+            mail_of_list(f"{number:0{width}d}", data[int(at) :][: int(size)], names, entries)
+        return {"name": "TheBat::Read_TBB and CPython email", "version": f"0.02, {tool['version']}"}, entries
     # tnef: what the reference program extracted when the fixture was made.
     lines = (ROOT / "tests/fixtures/mail/manifest.txt").read_text(encoding="utf-8").splitlines()
     recorded = [line.split() for line in lines if line.startswith("# file ")]
@@ -1108,8 +1128,9 @@ def read_recorded(fixture, data, folder, reader):
     entries = []
     for line in lines:
         fields = line.split(" ", 4)
-        if fields[:2] == ["folder", name]:
-            entries.append({"path": line.split(" ", 2)[2], "kind": "directory"})
+        if fields[0] in ("folder", "link") and fields[1] == name:
+            kind = "directory" if fields[0] == "folder" else "symlink"
+            entries.append({"path": line.split(" ", 2)[2], "kind": kind})
         if fields[:2] == ["entry", name]:
             entries.append({"path": fields[4], "kind": "file", "size": int(fields[2]), "sha256": fields[3]})
     return reader, entries
@@ -1361,7 +1382,7 @@ def expectations(fixture, manifest, scratch):
         reader, entries = read_hfs(fixture, data)
     elif format_id in ("ihex", "uefi"):
         reader, entries = read_firmware(fixture, data, scratch)
-    elif format_id in ("eml", "mht", "mbox", "tnef"):
+    elif format_id in ("eml", "mht", "mbox", "tnef", "tbb"):
         reader, entries = read_mail(fixture, data, scratch)
     elif format_id in ("binhex", "macbinary", "applesingle", "appledouble"):
         reader, entries = read_mac_file(fixture, data)
@@ -1397,9 +1418,15 @@ def expectations(fixture, manifest, scratch):
     elif format_id == "unity":
         reader, entries = read_recorded(
             fixture, data, "game-engines", {"name": "UnityPy", "version": "1.25.4"})
+    elif format_id in ("pst", "pst-ansi", "ost", "ost-2013"):
+        reader, entries = read_recorded(
+            fixture, data, "outlook", {"name": "libpff", "version": "20180714"})
     elif format_id == "godot-pck":
         reader, entries = read_recorded(
             fixture, data, "game-engines", {"name": "GodotPckTool", "version": "2.3"})
+    elif format_id == "asar":
+        reader, entries = read_recorded(
+            fixture, data, "asar", {"name": "@electron/asar", "version": "4.3.4"})
     elif format_id == "aar":
         reader, entries = read_aar(data)
     elif format_id == "inno":

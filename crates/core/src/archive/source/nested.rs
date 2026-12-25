@@ -15,11 +15,12 @@ use std::time::Duration;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use super::super::provider::{OpenedAt, SourceStamp, launch_services_opened, now_nanos};
 use super::super::registry::{
     ArchiveContents, ArchivePlacement, OpenedArchive, ProviderRegistry, ProviderSource,
     RegisteredProvider, refuse_encrypted, snapshot_id, unrecognized, validate_entry_ids,
 };
+use super::super::source_files::SourceFiles;
+use super::super::temporary::TemporaryCopy;
 use super::super::{
     ArchiveCapabilities, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveSnapshot,
     DecoderMemory, EntryId, EntryKind, FilenamePolicy, OpenPhase, OpenProgress, OpenProgressSink,
@@ -28,8 +29,8 @@ use super::super::{
 use super::detect::{Confidence, Route};
 use super::{
     Detection, FileKey, HostFile, Interpretation, ReadMeter, ReadSource, SidecarAccess,
-    SidecarPolicy, SidecarResolver, SourceCursor, SourceLayer, SourceSlice, SpoolWriter,
-    TraversalBudget, TraversalLimits, detect,
+    SidecarPolicy, SidecarResolver, SourceCursor, SourceIdentity, SourceLayer, SourceSlice,
+    SpoolWriter, TraversalBudget, TraversalLimits, detect,
 };
 
 /// What to open and under which budget.
@@ -55,6 +56,11 @@ pub struct OpenRequest<'a> {
     /// to for the parent and opens the child with the child's own. The
     /// same as `limits` when `None`.
     pub copy_memory: Option<DecoderMemory>,
+    /// A copy of the entry that [`open_nested`] opens, made before for
+    /// another program: the private copy is written from it, and the entry
+    /// is not decoded again. A copy of another entry or another revision is
+    /// not used.
+    pub copied: Option<&'a TemporaryCopy>,
     /// Where the provider reports how far the open of the chosen
     /// interpretation has come.
     pub progress: OpenProgressSink,
@@ -89,6 +95,7 @@ impl<'a> OpenRequest<'a> {
             password: None,
             spool_limit: None,
             copy_memory: None,
+            copied: None,
             progress: OpenProgressSink::default(),
             sidecars: None,
             default_limits: false,
@@ -186,20 +193,8 @@ impl SourceLocation {
     }
 }
 
-/// How many times opening a selected file reads it in all when Launch
-/// Services records the open meanwhile. A stamp includes the change time,
-/// which moves with a file's permissions and extended attributes too, and
-/// macOS records in one the date Launch Services opened a file for an
-/// application (Finder, the Dock or `open`), sometimes just as ArcForge
-/// reads it. That happens once, so the next reading sees a still file. Any
-/// other change, such as of a file still being written, fails at once.
-const OPEN_ATTEMPTS: u32 = 3;
-
 /// Open the file the user selected, through detection, under the
-/// request's budget. When the open fails on a change and the files it read
-/// changed only by Launch Services' record of the open
-/// ([`launch_services_opened`]), the file is read again from the start, at
-/// most [`OPEN_ATTEMPTS`] times in all.
+/// request's budget.
 pub(in crate::archive) fn open_host(
     registry: &ProviderRegistry,
     path: &Path,
@@ -216,254 +211,37 @@ pub(in crate::archive) fn open_host(
             "source is not a regular file".into(),
         ));
     }
-    // The snapshot counts everything the open read: detection, each
-    // attempt, a private copy and, for a split, the readings tried.
+    // The snapshot counts everything the open read: detection, a private
+    // copy and, for a split, the readings tried.
     let before = request.budget.usage().read_bytes;
-    // Launch Services records the date of the open the user asked for, so
-    // every attempt, and an open inside this one, counts from the first,
-    // and every stamp they keep learns that start once the outermost open
-    // returns.
-    let outer = open_opened_at();
-    let started = open_started().or_else(now_nanos);
-    let opened_at = outer.clone().unwrap_or_default();
-    let mut attempt = 1;
-    let snapshot = loop {
-        // The selected file as it is before the attempt, and every file
-        // the attempt opens, the other volumes of a set among them, as it
-        // was when first opened.
-        let selected = Stamped::at(path).ok();
-        let watch = OpenWatch::start(started, opened_at.clone());
-        // A file named as a numbered part of a byte split may be one, or a
-        // file of its own that happens to have such a name.
-        let opened = match super::SplitName::parse(path) {
-            Some(split) => open_named_part(registry, path, &split, request),
-            None => open_file(registry, path, request),
-        };
-        let watched = watch.finish();
-        match opened {
-            Err(ArchiveError::SourceChanged) if attempt < OPEN_ATTEMPTS => {
-                #[cfg(test)]
-                test_step(OpenStep::Changed);
-                request.budget.check()?;
-                // Nothing of a failed attempt is kept, so the file is read
-                // again as it is now, under the same budget.
-                if !only_launch_services_moved(
-                    selected.iter().chain(&watched.files),
-                    started.as_slice(),
-                ) {
-                    return Err(ArchiveError::SourceChanged);
-                }
-                attempt += 1;
-            }
-            opened => break opened?,
-        }
-    };
-    if outer.is_none()
-        && let Some(started) = started
-    {
-        opened_at.set(started);
-    }
+    // A file named as a numbered part of a byte split may be one, or a file
+    // of its own that happens to have such a name.
+    let snapshot = match super::SplitName::parse(path) {
+        Some(split) => open_named_part(registry, path, &split, request),
+        None => open_file(registry, path, request),
+    }?;
     let read = request.budget.usage().read_bytes.saturating_sub(before);
-    Ok(snapshot.with_opened_read(read).with_opened_at(opened_at))
-}
-
-/// A file an open read: its path, identity and stamp when the open first
-/// opened it. The identity is kept without holding the file open, since a
-/// set may have hundreds of volumes.
-#[derive(Debug)]
-struct Stamped {
-    path: PathBuf,
-    key: FileKey,
-    stamp: SourceStamp,
-}
-
-/// What changed of a [`Stamped`] file since.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Moved {
-    Nothing,
-    /// Only Launch Services' record of the open.
-    LaunchServices,
-    /// Its identity, length or modification time, or it is gone.
-    File,
-}
-
-impl Stamped {
-    /// The regular file at `path` as it is now.
-    fn at(path: &Path) -> Result<Self, ArchiveError> {
-        let file = super::open_regular(path)?;
-        Ok(Self {
-            path: path.to_owned(),
-            key: FileKey::of(&file)?,
-            stamp: SourceStamp::of(&file)?,
-        })
-    }
-
-    /// What changed since, for an open that started at `opened`.
-    fn moved(&self, opened: &[i128]) -> Moved {
-        let Ok(file) = super::open_regular(&self.path) else {
-            return Moved::File;
-        };
-        let (Ok(key), Ok(stamp)) = (FileKey::of(&file), SourceStamp::of(&file)) else {
-            return Moved::File;
-        };
-        if key != self.key {
-            Moved::File
-        } else if stamp == self.stamp {
-            Moved::Nothing
-        } else if launch_services_opened(&file, opened, &self.stamp, &stamp) {
-            Moved::LaunchServices
-        } else {
-            Moved::File
-        }
-    }
-}
-
-/// Whether the change an attempt failed on can be only Launch Services'
-/// record of the open that started at `opened`: every file it read is
-/// unchanged or changed only by that record, and at least one changed.
-fn only_launch_services_moved<'a>(
-    read: impl IntoIterator<Item = &'a Stamped>,
-    opened: &[i128],
-) -> bool {
-    let mut recorded = false;
-    for file in read {
-        match file.moved(opened) {
-            Moved::File => return false,
-            Moved::LaunchServices => recorded = true,
-            Moved::Nothing => {}
-        }
-    }
-    recorded
-}
-
-/// What an attempt of an open on this thread opened.
-#[derive(Debug, Default)]
-struct Watched {
-    /// Each host file, as it was when first opened.
-    files: Vec<Stamped>,
-    /// When the open started, in nanoseconds since 1970.
-    started: Option<i128>,
-    /// What every stamp the open keeps learns when it returns.
-    opened: OpenedAt,
-}
-
-thread_local! {
-    /// What the open on this thread opened while an [`OpenWatch`] runs.
-    static WATCHED: std::cell::RefCell<Option<Watched>> =
-        const { std::cell::RefCell::new(None) };
-}
-
-/// Records each host file opened on this thread and when the open started,
-/// until it is finished or dropped. The opens of one attempt run on the
-/// thread that started it.
-struct OpenWatch {
-    outer: Option<Watched>,
-}
-
-impl OpenWatch {
-    fn start(started: Option<i128>, opened: OpenedAt) -> Self {
-        let watched = Watched {
-            files: Vec::new(),
-            started,
-            opened,
-        };
-        Self {
-            outer: WATCHED.with(|cell| cell.borrow_mut().replace(watched)),
-        }
-    }
-
-    /// What the attempt opened since the watch started.
-    fn finish(self) -> Watched {
-        WATCHED
-            .with(|watched| watched.borrow_mut().take())
-            .unwrap_or_default()
-    }
-}
-
-impl Drop for OpenWatch {
-    fn drop(&mut self) {
-        let outer = self.outer.take();
-        WATCHED.with(|watched| *watched.borrow_mut() = outer);
-    }
-}
-
-/// When the open running on this thread started, in nanoseconds since
-/// 1970.
-fn open_started() -> Option<i128> {
-    WATCHED.with(|watched| {
-        watched
-            .borrow()
-            .as_ref()
-            .and_then(|watched| watched.started)
-    })
-}
-
-/// What the stamps of the open running on this thread learn when it
-/// returns.
-pub(in crate::archive) fn open_opened_at() -> Option<OpenedAt> {
-    WATCHED.with(|watched| {
-        watched
-            .borrow()
-            .as_ref()
-            .map(|watched| watched.opened.clone())
-    })
-}
-
-/// Note that an open on this thread opened `file` from `path` and stamped
-/// it with `stamp`, for the watch that runs, if any.
-pub(super) fn opened_host_file(path: &Path, file: &File, stamp: &SourceStamp) {
-    WATCHED.with(|watched| {
-        let mut watched = watched.borrow_mut();
-        let Some(Watched { files, .. }) = watched.as_mut() else {
-            return;
-        };
-        if files.iter().any(|known| known.path == path) {
-            return;
-        }
-        // A file whose identity cannot be read is left out: a change on it
-        // is not taken for a change of status.
-        if let Ok(key) = FileKey::of(file) {
-            files.push(Stamped {
-                path: path.to_owned(),
-                key,
-                stamp: stamp.clone(),
-            });
-        }
-    });
-    #[cfg(test)]
-    test_step(OpenStep::Opened(path));
-}
-
-/// A step of an open that a test can act on.
-#[cfg(test)]
-#[derive(Clone, Copy, Debug)]
-pub(in crate::archive) enum OpenStep<'a> {
-    /// A host file was opened and stamped: what changes now changes while
-    /// the open reads it.
-    Opened(&'a Path),
-    /// An attempt failed on a change, before the open decides whether to
-    /// read the file again.
-    Changed,
+    Ok(snapshot.with_opened_read(read))
 }
 
 #[cfg(test)]
-type OpenStepHook = Box<dyn FnMut(OpenStep<'_>)>;
+type OpenHook = Box<dyn FnMut(&Path)>;
 
 #[cfg(test)]
 thread_local! {
-    static TEST_OPEN_STEP: std::cell::RefCell<Option<OpenStepHook>> =
+    static TEST_OPEN: std::cell::RefCell<Option<OpenHook>> =
         const { std::cell::RefCell::new(None) };
 }
 
-/// Run the hook of this thread. It is taken out while it runs, so an open
-/// it starts runs without it.
+/// Run the hook of this thread for the file just opened at `path`. It is
+/// taken out while it runs, so an open it starts runs without it.
 #[cfg(test)]
-fn test_step(step: OpenStep<'_>) {
-    let Some(mut hook) = TEST_OPEN_STEP.with(|cell| cell.borrow_mut().take()) else {
+pub(super) fn opened_host_file(path: &Path) {
+    let Some(mut hook) = TEST_OPEN.with(|cell| cell.borrow_mut().take()) else {
         return;
     };
-    hook(step);
-    TEST_OPEN_STEP.with(|cell| {
+    hook(path);
+    TEST_OPEN.with(|cell| {
         let mut cell = cell.borrow_mut();
         if cell.is_none() {
             *cell = Some(hook);
@@ -474,23 +252,21 @@ fn test_step(step: OpenStep<'_>) {
 /// Removes the hook of this thread when dropped.
 #[cfg(test)]
 #[must_use]
-pub(in crate::archive) struct OpenStepGuard(());
+pub(in crate::archive) struct OpenHookGuard(());
 
 #[cfg(test)]
-impl Drop for OpenStepGuard {
+impl Drop for OpenHookGuard {
     fn drop(&mut self) {
-        TEST_OPEN_STEP.with(|cell| *cell.borrow_mut() = None);
+        TEST_OPEN.with(|cell| *cell.borrow_mut() = None);
     }
 }
 
-/// Run `hook` at each step of the opens on this thread until the guard is
-/// dropped.
+/// Run `hook` with the path of each host file opened on this thread, after
+/// its stamp is taken, until the guard is dropped.
 #[cfg(test)]
-pub(in crate::archive) fn on_open_step_for_tests(
-    hook: impl FnMut(OpenStep<'_>) + 'static,
-) -> OpenStepGuard {
-    TEST_OPEN_STEP.with(|cell| *cell.borrow_mut() = Some(Box::new(hook)));
-    OpenStepGuard(())
+pub(in crate::archive) fn on_open_for_tests(hook: impl FnMut(&Path) + 'static) -> OpenHookGuard {
+    TEST_OPEN.with(|cell| *cell.borrow_mut() = Some(Box::new(hook)));
+    OpenHookGuard(())
 }
 
 /// Open the selected file itself, through detection. A file of a split
@@ -1020,14 +796,7 @@ fn open_interpretation(
     let mut uncharged = 0;
     // The count of the handle a provider keeps open, when it is one.
     let mut held = None;
-    let through_helper = reads_through_helper(provider);
     let opened = match chosen.route {
-        // A format a helper program reads is copied as a TAR first.
-        _ if through_helper => {
-            let (copy, opened) = open_through_helper(source, chosen, name, request)?;
-            origin = Some(copy);
-            opened
-        }
         Route::AfterProgram { .. } if source.lent() => {
             return Err(ArchiveError::Unsupported(format!(
                 "ArcForge reads a {} archive after a program from a file, not from a stream a preview host lends",
@@ -1303,10 +1072,6 @@ fn open_interpretation(
             "This {} archive was read from a stream a preview host lent. It is shown read-only.",
             chosen.label
         )),
-        None if through_helper => Some(format!(
-            "ArcForge reads this {} through libarchive's bsdtar and does not change it; extract its files to work with them.",
-            chosen.label
-        )),
         None if !saveable => Some(format!(
             "This {} archive is part of a larger file, after {}. ArcForge opens it read-only, since saving it would leave out the rest of the file.",
             chosen.label,
@@ -1355,6 +1120,9 @@ fn open_interpretation(
         None if source.lent() => (PathBuf::new(), name.to_owned()),
         None => (selected.to_owned(), selected.to_string_lossy().into_owned()),
     };
+    let outer = parent
+        .as_ref()
+        .map(|parent| SourceFiles::of(parent.snapshot));
     layers.push(SourceLayerInfo {
         entry: parent.map(|parent| parent.entry),
         interpretation: chosen.clone(),
@@ -1382,6 +1150,7 @@ fn open_interpretation(
             held,
             nested_copy_capabilities,
         )
+        .with_outer(outer)
         .with_uncharged_read(uncharged))
 }
 
@@ -1600,152 +1369,6 @@ fn charge_attempt(
     budget.charge_read(read)
 }
 
-/// Whether `provider` reads its formats through a helper program.
-fn reads_through_helper(provider: &RegisteredProvider) -> bool {
-    #[cfg(not(arcforge_variant = "unpacker-free"))]
-    {
-        provider.descriptor.id == super::super::helper::PROVIDER
-    }
-    #[cfg(arcforge_variant = "unpacker-free")]
-    {
-        let _ = provider;
-        false
-    }
-}
-
-/// Open a format a helper program reads (#76): the program writes the
-/// archive's members as a TAR into a private copy, under the traversal's
-/// time, read and temporary-disk budget, and the TAR reader opens the copy.
-/// The copy keeps the source's download mark and is checked against the
-/// source whenever the copy is.
-#[cfg(not(arcforge_variant = "unpacker-free"))]
-fn open_through_helper(
-    source: &Arc<dyn ReadSource>,
-    chosen: &Interpretation,
-    name: &str,
-    request: &OpenRequest<'_>,
-) -> Result<(Arc<dyn ReadSource>, OpenedArchive), ArchiveError> {
-    use super::super::helper;
-    use super::super::registry::ArchiveProvider as _;
-    let budget = request.budget;
-    if !chosen.is_whole(source.len()) {
-        return Err(ArchiveError::Unsupported(format!(
-            "ArcForge reads an {} only when it is the whole file or entry",
-            chosen.label
-        )));
-    }
-    // A preview writes no private copy and runs no other program.
-    if source.lent() || request.spool_limit == Some(0) {
-        return Err(ArchiveError::Unsupported(format!(
-            "a preview does not show an {}, which libarchive's bsdtar reads into a private copy; open it in ArcForge",
-            chosen.label
-        )));
-    }
-    let program = helper::program()?;
-    let mut writer =
-        SpoolWriter::create(budget, &format!("{name}.tar"), None, request.spool_limit())?
-            .with_progress(&request.progress);
-    let mark = match source.host_window() {
-        Some(host) => {
-            let host = host?;
-            super::super::DownloadMark::read(&host.file, &host.path)?
-        }
-        None => match source.image_origin() {
-            Some(origin) => origin.mark()?,
-            None => None,
-        },
-    };
-    let mark_warning = keep_download_mark(mark, &writer);
-    #[cfg(windows)]
-    let file = helper_input(source, name, request)?;
-    let deadline = std::time::Instant::now().checked_add(budget.remaining_time());
-    helper::copy_checked(
-        &program,
-        || {
-            #[cfg(windows)]
-            {
-                Ok(helper::Input::<std::io::Empty>::File(file.rewound()?))
-            }
-            #[cfg(not(windows))]
-            {
-                Ok(helper::Input::Stream(SourceCursor::new(
-                    Arc::clone(source),
-                    budget,
-                )))
-            }
-        },
-        &mut writer,
-        &helper::Limits {
-            cancel: budget.cancellation(),
-            deadline,
-            time_limit: "traversal time",
-        },
-    )?;
-    source.check_unchanged()?;
-    let copy: Arc<dyn ReadSource> =
-        Arc::new(writer.finish(source.identity().clone(), Some(Arc::clone(source)))?);
-    let host = copy.host_window().ok_or_else(unrecognized)??;
-    let facts = helper::LhaFacts::read(
-        &mut SourceCursor::new(Arc::clone(source), budget),
-        source.len(),
-        usize::try_from(request.limits.max_entries).unwrap_or(usize::MAX),
-        &program,
-    );
-    let mut descriptor = super::super::tar::TarProvider.descriptor();
-    for variant in &mut descriptor.variants {
-        variant.keep_compiled();
-    }
-    let tar = RegisteredProvider {
-        descriptor,
-        adapter: Box::new(super::super::tar::TarCopy {
-            details: facts.details.clone(),
-        }),
-    };
-    let mut opened = open_whole(&tar, (host.path, host.file, copy.len()), None, request)?;
-    facts.describe(&mut opened.contents.entries);
-    opened.contents.compressed_size = source.len();
-    opened.format = chosen.format.clone();
-    opened.contents.warnings.extend(mark_warning);
-    Ok((copy, opened))
-}
-
-/// A private copy of the archive for the program to read as its standard
-/// input, which on Windows must be a file (see [`Input`]). It counts
-/// against the same temporary-disk budget and free-space reserve as the
-/// TAR, and is removed when the open ends.
-///
-/// [`Input`]: super::super::helper::Input
-#[cfg(windows)]
-fn helper_input(
-    source: &Arc<dyn ReadSource>,
-    name: &str,
-    request: &OpenRequest<'_>,
-) -> Result<super::Spool, ArchiveError> {
-    let mut writer = SpoolWriter::create(
-        request.budget,
-        name,
-        Some(source.len()),
-        request.spool_limit(),
-    )?
-    .with_progress(&request.progress);
-    std::io::copy(
-        &mut SourceCursor::new(Arc::clone(source), request.budget),
-        &mut writer,
-    )?;
-    source.check_unchanged()?;
-    writer.finish(source.identity().clone(), None)
-}
-
-#[cfg(arcforge_variant = "unpacker-free")]
-fn open_through_helper(
-    _source: &Arc<dyn ReadSource>,
-    _chosen: &Interpretation,
-    _name: &str,
-    _request: &OpenRequest<'_>,
-) -> Result<(Arc<dyn ReadSource>, OpenedArchive), ArchiveError> {
-    Err(unrecognized())
-}
-
 /// Copy only the chosen range. The caller set the writer's budget, time
 /// and download mark before the first byte was written.
 fn spool_window(
@@ -1880,6 +1503,86 @@ fn entry_source(
     request: &OpenRequest<'_>,
 ) -> Result<(Arc<dyn ReadSource>, Option<String>), ArchiveError> {
     let budget = request.budget;
+    let origin = entry_origin(parent, entry)?;
+    if let Some(source) = direct_source(parent, entry, &origin, request)? {
+        return Ok((source, None));
+    }
+    let EntryOrigin {
+        name,
+        expected,
+        backing,
+        identity,
+    } = origin;
+    // Determine available temporary space before the reservation. The
+    // stream's output limit includes the space reserved for this copy.
+    let limit = request.spool_limit();
+    // The parent's decoders copy the entry, with the memory the request
+    // gives them; the child's own open below takes `request.limits`.
+    let copy_memory = request.copy_memory.unwrap_or(request.limits.decoder_memory);
+    let limits = budget.stream_limits(limit, copy_memory);
+    // A parent that keeps its source can tell that it did not change
+    // since the copy was made.
+    let copied = request
+        .copied
+        .filter(|copy| parent.origin.is_some() && copy.is_copy_of(parent, entry));
+    if let Some(copy) = copied {
+        let mut writer = SpoolWriter::create(budget, &name, Some(copy.size()), limit)?
+            .with_progress(&request.progress);
+        // The volume of the copy may keep no marks. The archive still has
+        // its own, and this copy must carry it or say that it cannot.
+        let mark = if copy.lost_download_mark() {
+            super::super::begin_stream(parent, &limits, budget.cancellation())?.download_mark()?
+        } else {
+            copy.download_mark().cloned()
+        };
+        let warning = keep_download_mark(mark, &writer);
+        budget.charge_read(copy.copy_to(&mut writer)?)?;
+        return finish_copy(writer, &name, identity, backing).map(|spool| (spool, warning));
+    }
+    let _workspace = budget.reserve_memory(parent.session.copy_workspace(entry)?)?;
+    let mut writer = SpoolWriter::create(budget, &name, expected, limit)?;
+    let mut stream = super::super::begin_stream(parent, &limits, budget.cancellation())?;
+    let warning = keep_download_mark(stream.download_mark().ok().flatten(), &writer);
+    // The stream reports the bytes written of the declared size, and apart
+    // from them what it decodes only to reach the entry: the members before
+    // it in a solid block or a compressed TAR, which can take far longer
+    // than the copy itself.
+    let mut copying = |at: StreamProgress| {
+        request.progress.report(
+            OpenProgress::bytes(OpenPhase::Copying, at.entry_bytes_written, expected)
+                .decoded(at.bytes_discarded, None),
+        );
+    };
+    let copied = stream
+        .preflight_entries(&mut std::iter::once(entry))
+        .and_then(|()| stream.copy_entry(entry, &mut writer, &mut copying));
+    // What the stream read, and decoded only to reach the entry, counts
+    // whether or not the copy and the stream's last check succeed.
+    let used = stream.totals();
+    let finished = match copied {
+        Ok(_) => stream.finish(),
+        Err(error) => Err(error),
+    };
+    let read = finished
+        .as_ref()
+        .map_or(used.bytes_read, |totals| totals.bytes_read);
+    budget.charge_read(read)?;
+    budget.charge_decoded(used.bytes_discarded)?;
+    finished?;
+    finish_copy(writer, &name, identity, backing).map(|spool| (spool, warning))
+}
+
+/// A file in an archive, before anything of it is read.
+struct EntryOrigin {
+    name: String,
+    /// Its recorded size.
+    expected: Option<u64>,
+    /// The file or the bytes that the archive is read from.
+    backing: Arc<dyn ReadSource>,
+    identity: SourceIdentity,
+}
+
+fn entry_origin(parent: &ArchiveSnapshot, entry: EntryId) -> Result<EntryOrigin, ArchiveError> {
     let record = parent
         .entry(entry)
         .ok_or(ArchiveError::EntryNotFound(entry))?;
@@ -1909,83 +1612,116 @@ fn entry_source(
         provider: parent.capabilities().provider.clone(),
         format: parent.capabilities().format.id.clone(),
     });
+    Ok(EntryOrigin {
+        name,
+        expected: record.container.size,
+        backing,
+        identity,
+    })
+}
+
+/// The bytes of `entry` where they are, to open an archive in them without
+/// a copy: a disk that an image describes, or a checked range.
+fn direct_source(
+    parent: &ArchiveSnapshot,
+    entry: EntryId,
+    origin: &EntryOrigin,
+    request: &OpenRequest<'_>,
+) -> Result<Option<Arc<dyn ReadSource>>, ArchiveError> {
+    let EntryOrigin {
+        expected,
+        backing,
+        identity,
+        ..
+    } = origin;
     if let Some(mapped) = parent
         .session
-        .mapped_entry(entry, &backing, &identity, request)?
+        .mapped_entry(entry, backing, identity, request)?
     {
-        if record.container.size != Some(mapped.len()) || mapped.image_origin().is_none() {
+        if *expected != Some(mapped.len()) || mapped.image_origin().is_none() {
             return Err(ArchiveError::InvalidArchive(
                 "invalid logical disk source".into(),
             ));
         }
         mapped.check_unchanged()?;
-        Ok((mapped, None))
+        Ok(Some(mapped))
     } else if let Some(window) = parent.session.entry_window(entry)? {
         // Only a checked, direct extent qualifies. The provider reads it
         // through a bounded window, or the usual copy step in
         // open_interpretation supplies a file containing just these bytes.
-        if record.container.size != Some(window.len()) || window.len() >= backing.len() {
+        if *expected != Some(window.len()) || window.len() >= backing.len() {
             return Err(ArchiveError::InvalidArchive(
                 "invalid nested source window".into(),
             ));
         }
-        let mut slice = SourceSlice::new(backing, window.start(), window.len())?;
-        slice.identity = identity.with(SourceLayer::Slice {
-            offset: window.start(),
-            length: window.len(),
-        });
+        let slice = SourceSlice::new(Arc::clone(backing), window.start(), window.len())?
+            .with_identity(identity.clone());
         slice.check_unchanged()?;
-        Ok((Arc::new(slice), None))
+        Ok(Some(Arc::new(slice)))
     } else {
-        // Determine available temporary space before the reservation. The
-        // stream's output limit includes the space reserved for this copy.
-        let limit = request.spool_limit();
-        let expected = record.container.size;
-        let _workspace = budget.reserve_memory(parent.session.copy_workspace(entry)?)?;
-        let mut writer = SpoolWriter::create(budget, &name, expected, limit)?;
-        // The parent's decoders copy the entry, with the memory the request
-        // gives them; the child's own open below takes `request.limits`.
-        let copy_memory = request.copy_memory.unwrap_or(request.limits.decoder_memory);
-        let limits = budget.stream_limits(limit, copy_memory);
-        let mut stream = super::super::begin_stream(parent, &limits, budget.cancellation())?;
-        let warning = keep_download_mark(stream.download_mark().ok().flatten(), &writer);
-        // The stream reports the bytes written of the declared size, and apart
-        // from them what it decodes only to reach the entry: the members before
-        // it in a solid block or a compressed TAR, which can take far longer
-        // than the copy itself.
-        let mut copying = |at: StreamProgress| {
-            request.progress.report(
-                OpenProgress::bytes(OpenPhase::Copying, at.entry_bytes_written, expected)
-                    .decoded(at.bytes_discarded, None),
-            );
-        };
-        let copied = stream
-            .preflight_entries(&mut std::iter::once(entry))
-            .and_then(|()| stream.copy_entry(entry, &mut writer, &mut copying));
-        // What the stream read, and decoded only to reach the entry, counts
-        // whether or not the copy and the stream's last check succeed.
-        let used = stream.totals();
-        let finished = match copied {
-            Ok(_) => stream.finish(),
-            Err(error) => Err(error),
-        };
-        let read = finished
-            .as_ref()
-            .map_or(used.bytes_read, |totals| totals.bytes_read);
-        budget.charge_read(read)?;
-        budget.charge_decoded(used.bytes_discarded)?;
-        finished?;
-        backing.check_unchanged()?;
-        let spool = writer.finish(identity, Some(backing))?;
-        // Cycle protection: an entry whose bytes are an archive it is inside
-        // would open inside itself forever.
-        if base.repeats_copy(spool.len(), spool.crc32()) {
-            return Err(ArchiveError::InvalidArchive(format!(
-                "“{name}” holds the same bytes as an archive it is inside, so opening it would repeat that archive without end"
-            )));
-        }
-        Ok((Arc::new(spool), warning))
+        Ok(None)
     }
+}
+
+/// Every valid interpretation of the file `entry` of `parent`, found by
+/// reading a few parts of it where it is in the archive (#1057). Nothing is
+/// decoded and no copy is made. `None` when that is not possible: the entry
+/// is compressed, encrypted or in several pieces, so only a copy can tell.
+///
+/// No checksum is compared. An open that follows reads the entry itself and
+/// checks it.
+pub fn detect_entry(
+    registry: &ProviderRegistry,
+    parent: &ArchiveSnapshot,
+    entry: EntryId,
+    budget: &TraversalBudget,
+    limits: &ArchiveLimits,
+) -> Result<Option<Detection>, ArchiveError> {
+    budget.check()?;
+    parent.check_backing()?;
+    let origin = entry_origin(parent, entry)?;
+    let policy = FilenamePolicy::default();
+    let request = OpenRequest::new(&policy, limits, budget);
+    let source = match direct_source(parent, entry, &origin, &request)? {
+        Some(source) => source,
+        None => {
+            let stored = Arc::clone(&parent.session).stored_source(
+                entry,
+                &parent.policy,
+                limits,
+                budget.cancellation(),
+                origin.identity,
+            )?;
+            let Some(stored) = stored else {
+                return Ok(None);
+            };
+            stored
+        }
+    };
+    let found = detect(registry, &source, &origin.name, budget, limits)?;
+    origin.backing.check_unchanged()?;
+    Ok(Some(found))
+}
+
+/// The private copy of the entry `name`, once its bytes are written and the
+/// file `backing` it came from is still the same.
+fn finish_copy(
+    writer: SpoolWriter,
+    name: &str,
+    identity: SourceIdentity,
+    backing: Arc<dyn ReadSource>,
+) -> Result<Arc<dyn ReadSource>, ArchiveError> {
+    backing.check_unchanged()?;
+    let enclosing = backing.identity().clone();
+    let spool = writer.finish(identity, Some(backing))?;
+    // Cycle protection: an entry whose bytes are an archive it is inside
+    // would open inside itself forever.
+    if enclosing.repeats_copy(spool.len(), spool.crc32()) {
+        return Err(ArchiveError::InvalidArchive(format!(
+            "“{name}” holds the same bytes as an archive it is inside, so opening it would repeat that archive without end"
+        )));
+    }
+    Ok(Arc::new(spool))
 }
 
 /// The files beside an archive that is inside another one: the other files

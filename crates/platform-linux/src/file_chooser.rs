@@ -562,6 +562,7 @@ fn chosen(paths: Vec<PathBuf>, format: Option<usize>) -> Option<Chosen> {
 mod tests {
     use super::*;
     use std::os::unix::ffi::OsStrExt;
+    use std::time::{Duration, Instant};
 
     #[test]
     fn terminal_portal_dismissal_and_invalid_selection_never_call_the_fallback() {
@@ -673,6 +674,12 @@ mod tests {
             formats: None,
         };
         let answer = pick_with_gtk(&request, None, &helper);
+        // The input ends with the answer, and the script notes that in the
+        // folder, which cannot be removed at the same moment.
+        let noted = Instant::now() + Duration::from_secs(20);
+        while !directory.join("ended").exists() && Instant::now() < noted {
+            std::thread::sleep(Duration::from_millis(10));
+        }
         std::fs::remove_dir_all(&directory).unwrap();
         assert_eq!(answer, Ok(chosen(vec!["/open".into()], None)));
     }

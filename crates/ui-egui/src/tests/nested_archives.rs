@@ -4,6 +4,7 @@
 use std::sync::Weak;
 
 use super::*;
+use crate::open_choice::DoubleClick;
 use crate::row_menu::{MenuCommand, MenuEntry};
 
 /// A fixture whose archive holds `entries`.
@@ -342,7 +343,7 @@ fn go_open_and_the_row_menu_open_an_archive_and_other_files_keep_their_app() {
         }) if *id == inner_id
     ));
     assert!(menu_item(&menu, "Open as Archive").is_none());
-    assert!(workspace.opens_in_window(inner_id));
+    assert_eq!(workspace.double_click(inner_id), DoubleClick::Window);
     assert!(workspace.toolbar_state().can_open_selected_folder);
     workspace.run_menu_command(MenuCommand::OpenArchive(inner_id), &context);
     finish_job(&mut workspace);
@@ -365,8 +366,8 @@ fn go_open_and_the_row_menu_open_an_archive_and_other_files_keep_their_app() {
         Some((MenuCommand::OpenArchive(notes), true))
     );
     assert!(menu_item(&menu, "Open Archive").is_none());
-    assert!(!workspace.opens_in_window(notes));
-    assert!(!workspace.toolbar_state().can_open_selected_folder);
+    assert_eq!(workspace.double_click(notes), DoubleClick::Look);
+    assert!(workspace.toolbar_state().can_open_selected_folder);
 }
 
 #[test]
@@ -1059,7 +1060,7 @@ fn an_entry_that_is_not_an_archive_says_why_and_keeps_the_parent() {
     assert!(workspace.current.is_none());
     assert_eq!(workspace.status, "“empty.zip” was not opened.");
     assert!(workspace.error.as_deref().unwrap().contains("empty"));
-    assert!(!workspace.opens_in_window(empty));
+    assert_eq!(workspace.double_click(empty), DoubleClick::Program);
 }
 
 #[test]
@@ -1133,10 +1134,11 @@ fn the_private_copy_goes_when_its_level_is_left_or_another_file_opens() {
 fn file_commands_stay_with_the_file_and_extraction_is_named_after_the_entry() {
     let context = egui::Context::default();
     let inner = stored_zip_entries(&[(b"a.txt", b"alpha")]);
-    let fixture = outer_fixture(&[(b"docs/Report 2026.zip", &inner)]);
+    // Windows cannot have a colon in a name.
+    let fixture = outer_fixture(&[(b"docs/Report: 2026.zip", &inner)]);
     let mut workspace = opened_workspace(&fixture, &context);
     assert!(workspace.can_move_archive());
-    let id = entry_id(&workspace, "docs/Report 2026.zip");
+    let id = entry_id(&workspace, "docs/Report: 2026.zip");
     workspace.open_entry_as_archive(id, &context);
     finish_job(&mut workspace);
     assert_eq!(workspace.levels.depth(), 1);
@@ -1149,7 +1151,11 @@ fn file_commands_stay_with_the_file_and_extraction_is_named_after_the_entry() {
     let snapshot = &workspace.document.as_ref().unwrap().snapshot;
     assert_eq!(
         default_extraction_destination(&nested::extraction_name(snapshot)),
-        fixture.directory.join("Report 2026-extracted")
+        fixture.directory.join(if cfg!(windows) {
+            "Report_ 2026-extracted"
+        } else {
+            "Report: 2026-extracted"
+        })
     );
 }
 

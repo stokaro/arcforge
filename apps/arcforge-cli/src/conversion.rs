@@ -9,7 +9,9 @@ pub(super) use arcforge_core::archive::ConversionConsent as Consent;
 
 use super::options::ArchiveOptions;
 use super::work_progress::WorkLine;
-use super::{Document, Output, archive_error, stream_json, stream_output, warning_lines};
+use super::{
+    Document, Output, archive_error, changed_name_line, stream_json, stream_output, warning_lines,
+};
 
 pub(super) fn opens_encrypted_payload(
     operation: arcforge_core::ArchiveOperation,
@@ -77,13 +79,14 @@ pub(super) fn run(
             return stream_json(&Document::new("conversion", report), stdout);
         }
         let written = report.written;
-        let text = format!(
+        let mut text = format!(
             "Created {} with {} files and {} folders. The source archive is unchanged.\n{}",
             escape_display(&written.destination),
             written.files,
             written.folders,
             warning_lines(&written.post_commit_warnings),
         );
+        text.extend(report.review.changed_names.iter().map(changed_name_line));
         return Output { code: 0, text };
     }
     let review = match review_conversion(snapshot, destination, format, consent, &limits, cancel) {
@@ -115,6 +118,7 @@ pub(super) fn run(
         };
         let _ = writeln!(text, "  {action} · {}", effect.description);
     }
+    text.extend(review.changed_names.iter().map(changed_name_line));
     for feature in review.blocked_by {
         use arcforge_core::archive::ConversionFeature;
         let message = match feature {

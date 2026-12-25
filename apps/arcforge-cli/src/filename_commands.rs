@@ -258,7 +258,7 @@ pub(super) fn convert(
                     saved.report.entries_converted,
                     saved.report.entries_retained
                 ),
-                &saved.report,
+                &saved,
             ),
         },
         Err(error) => save_operation_error(snapshot, error, options.json),

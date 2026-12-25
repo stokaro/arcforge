@@ -183,8 +183,6 @@ jobs:
       RUST_BACKTRACE: "1"
       TARGET: aarch64-apple-darwin
       RUSTUP_TOOLCHAIN: 1.100.1-aarch64-apple-darwin
-      # Require the optional reference reader for comparison with the LHA provider.
-      ARCFORGE_REQUIRE_BSDTAR: "1"
       # The completion tests of afc fail, and do not skip, without these.
       ARCFORGE_REQUIRED_SHELLS: bash,zsh
     steps:
@@ -253,8 +251,6 @@ jobs:
       CARGO_TERM_COLOR: always
       RUST_BACKTRACE: "1"
       TARGET: ${{ matrix.target }}
-      # Compare against bsdtar on every reference host (#76).
-      ARCFORGE_REQUIRE_BSDTAR: "1"
       # The completion tests of afc fail, and do not skip, without these.
       # The Linux legs install zsh and fish.
       ARCFORGE_REQUIRED_SHELLS: ${{ endsWith(matrix.target, '-pc-windows-msvc') && 'pwsh,powershell' || endsWith(matrix.target, '-apple-darwin') && 'bash,zsh' || 'bash,zsh,fish' }}
@@ -293,8 +289,9 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get install -y zsh fish fuse3
       # The TAR interoperability tests read every archive ArcForge writes
-      # with GNU tar, bsdtar and Python's tarfile, and fail in CI when one
-      # is missing. GNU tar runs the compressors as programs.
+      # with GNU tar, bsdtar and Python's tarfile, and the LHA tests compare
+      # what bsdtar reads. They fail in CI when one is missing; Windows has
+      # bsdtar as tar.exe. GNU tar runs the compressors as programs.
       - name: Install the archive reference readers
         if: runner.os != 'Windows'
         run: |
@@ -396,12 +393,6 @@ jobs:
           esac
           "$unrar" | head -n 3 || true
           echo "ARCFORGE_UNRAR=$unrar" >> "$GITHUB_ENV"
-      # Check the built-in decoder alongside the independent libarchive
-      # adapter. Only the reference tests require the external executable.
-      - name: LHA tests and comparison with the system reader
-        run: |
-          if [[ "$RUNNER_OS" == "Windows" ]]; then "$SYSTEMROOT/System32/tar.exe" --version; else /usr/bin/bsdtar --version; fi
-          cargo test --locked --target "$TARGET" -p arcforge-core --lib -- archive::lha:: archive::helper::
       - name: RAR tests against official UnRAR
         if: matrix.target != 'aarch64-unknown-linux-gnu'
         run: cargo test --locked --target "$TARGET" -p arcforge-core --lib archive::rar
@@ -1559,6 +1550,15 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: crates-io
+      # A crate with a version of its own is compared with the commit of its
+      # release tag, which the checkout above does not have.
+      - name: Fetch the release tags of crates with their own version
+        run: |
+          # A shallow fetch that matches no tag is an error for Git.
+          tags="$(git ls-remote origin 'refs/tags/arcforge-*')"
+          if [ -n "$tags" ]; then
+            git fetch --depth 1 origin 'refs/tags/arcforge-*:refs/tags/arcforge-*'
+          fi
       - name: Package the crates that can be published, list what the others wait for
         run: cargo xtask crates-io
   stream-interop:

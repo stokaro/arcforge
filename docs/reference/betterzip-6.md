@@ -105,7 +105,7 @@ On 2026-11-29 the owner installed BetterZip 6.1 (build 261028.1, from its About 
 | Settings window | Ten implementation-oriented tabs; Advanced is a long list of unrelated switches | Implemented: [task-based pages with search and one-line explanations](#settings-activity-and-find-a-command), only for what exists | #142 |
 | General | Start with empty document or Drop Bar, quit after last window, menu bar icon, Direct Mode default, extract-on-open from Finder with Ctrl+Cmd swap, reset "Don't Ask Me" warnings | Startup and suppressed-prompt choices in Settings; open-means-extract choice with a modifier | #142, #56, #102, #103 |
 | Presets | Extract and Save segments; default, favorite star, destination, extra folder for multi-root archives, filter, rename, encoding, flat, empty folders, metadata, conflicts, after-extraction actions | [Presets](../presets.md) in Settings, in the menus and on the command line, with a summary in words, checks before the work and the resolved path. They fill in the windows New Archive and Extract have already, so a preset has no second way to write files and every value is seen before it is used. What the user changes there wins over the preset, then the preset over the settings. There is no batch rename for a preset to hold | #48, #38, #64 |
-| Helpers and Archive Types | Separate tabs for helper tools and for default-app handling; a list of extensions not treated as archives (office formats) | Implemented: one Formats page from the support records, with the default application, and a list of types that are not archives. An external helper appears there when ArcForge gets one | #144, #42, #56 |
+| Helpers and Archive Types | Separate tabs for helper tools and for default-app handling; a list of extensions not treated as archives (office formats) | Implemented: one Formats page from the support records, with the default application, and a list of types that are not archives. There is no list of helper tools, because ArcForge reads every format by itself | #144, #42, #56 |
 | Filtering | Named filters (build artifacts, version-control folders, a regular-expression example) | Implemented: [Select by Filter](#select-by-filter), with every entry a filter takes on screen before anything happens | #47 |
 | Files | Per-type double-click action, application and preview mode; Known and Unknown file types | Per-type open rules with the existing handoff | #37 |
 | Passwords | Own password manager behind a master password, lock triggers, Touch ID through the keychain, passphrase suggestions, reveal toggle | Use the OS credential store directly; passphrase suggestions and a match indicator; no plain-text password editing | #49 |
@@ -353,6 +353,23 @@ orders them by task (#142, #144, #146, #147).
 - **One Formats page.** A row answers what ArcForge can do with a format,
   what does it, and which application opens the file. The abilities come from
   the support records and a check of this computer, not from a text.
+- **A file of another app that is an archive as well is asked about
+  (#1057).** BetterZip has a rule per file type, and 7-Zip tries every file
+  as an archive first, with another shortcut for the app. ArcForge asks when
+  the contents are an archive and another app opens the file: Open as
+  Archive, the app by its name, or Cancel, in the system's alert. The
+  question comes each time and has no check box, by the owner's decision.
+  [Decision](../decisions/nested-archives.md#files-of-another-app-1057)
+- **The list of formats is sorted and searched as Finder and Explorer do it
+  (#1055).** A click on a column title sorts, a second click turns the order
+  around, and the system draws the mark: `NSTableView` sort descriptors on
+  macOS, the header of the list view on Windows. The search field over the
+  list is an `NSSearchField` or an edit field with a cue banner. The field of
+  the window finds settings on every page, so the list has one of its own.
+  `arcforge_form::Table::matching` holds the order and the search for all three
+  systems. Other lists can turn on the same titles, but the toolbar, the
+  columns and the places cannot: there the order is the setting. A new
+  Settings window starts with the first order, common formats first.
 - **A change works at once.** macOS settings windows have no OK button, and
   GNOME's do not either. Windows 11 Settings works the same way, though older
   Win32 property sheets have OK and Apply.

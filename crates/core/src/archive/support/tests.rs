@@ -856,52 +856,43 @@ fn provider_versions_and_targets_are_checked() {
 }
 
 #[test]
-fn a_missing_optional_helper_is_unavailable_not_unsupported() {
-    let helper = ProviderRecord {
-        id: "fixture-helper",
-        version: "1.0",
-        route: ProviderRoute::Worker,
-        distribution: Distribution::Optional,
-        dependencies: &[Dependency {
-            name: "fixture-helper",
-            version: "1.0",
-            features: &[],
-        }],
-        targets: records::SIX_TARGETS,
-        entry_point: "test",
-    };
-    let missing =
-        helper.availability_with(|_| Some("fixture-helper is not installed".into()), None);
-    assert_eq!(
-        missing,
-        ProviderAvailability::Missing("fixture-helper is not installed".into())
-    );
-    assert_eq!(
-        helper.availability_with(|_| None, None),
-        ProviderAvailability::Available
-    );
+fn an_operation_whose_provider_does_not_work_is_unavailable_not_unsupported() {
+    let failed = || ProviderAvailability::Missing("the codec failed its self-check".into());
     let operation = OperationRecord {
         operation: SupportOperation::List,
         status: SupportStatus::Experimental,
-        provider: Some("fixture-helper"),
+        provider: Some("fixture"),
         evidence: None,
         pending: &[],
         note: "",
     };
-    let (status, reason) = effective_status(&operation, |_| missing.clone());
+    let (status, reason) = effective_status(&operation, |_| failed());
     assert_eq!(status, SupportStatus::Unavailable);
-    assert_eq!(reason.as_deref(), Some("fixture-helper is not installed"));
+    assert_eq!(reason.as_deref(), Some("the codec failed its self-check"));
 
-    // A bundled provider outside its targets is not built, not missing.
-    let bundled = PROVIDERS[0];
+    // A provider outside its targets is not built, not missing.
+    let provider = PROVIDERS[0];
+    let elsewhere = provider.availability_on(Some("riscv64gc-unknown-linux-gnu"));
+    assert_eq!(elsewhere, ProviderAvailability::NotBuilt);
+    let (status, reason) = effective_status(&operation, |_| elsewhere.clone());
+    assert_eq!(status, SupportStatus::Unavailable);
     assert_eq!(
-        bundled.availability_with(|_| None, Some("riscv64gc-unknown-linux-gnu")),
-        ProviderAvailability::NotBuilt
+        reason.as_deref(),
+        Some("fixture is not built for this target")
     );
     assert_eq!(
-        bundled.availability_with(|_| None, Some("aarch64-apple-darwin")),
+        provider.availability_on(Some("aarch64-apple-darwin")),
         ProviderAvailability::Available
     );
+}
+
+/// ArcForge reads every format by itself (#1056).
+#[test]
+fn every_provider_is_part_of_arcforge() {
+    let report = serde_json::to_value(support_report()).unwrap();
+    for provider in report["providers"].as_array().unwrap() {
+        assert_eq!(provider["distribution"], "bundled", "{}", provider["id"]);
+    }
 }
 
 #[test]
@@ -1116,7 +1107,8 @@ fn files_with_the_extension_of_a_listed_format_open() {
     ] {
         assert!(opens_extension(extension), "{extension}");
     }
-    // Game archives are shown, and only the system is not told of them.
+    // Game archives and the files of mail programs are shown, and only the
+    // system is not told of them.
     for (id, extensions) in SHARED_EXTENSIONS {
         let record = format_record(id).unwrap();
         assert!(record.extensions.is_empty(), "{id}");

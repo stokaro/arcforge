@@ -13,7 +13,7 @@ Schema `arcforge.format-support` version 1. The records cover every row of the f
 | experimental | Shipped behind a provider that lacks complete conformance evidence. Results are checked, but coverage is incomplete. |
 | planned | Not shipped. A linked issue owns the work. |
 | unsupported | Not offered, by decision or because the format has no such operation. The note says which, and a linked issue owns any future work. |
-| unavailable | Supported by a provider that is not present on this machine, such as an optional helper that is not installed. Only computed at run time. |
+| unavailable | Supported by a provider that does not work here: this build does not include it, or its codec failed its self-check. Only computed at run time. |
 
 Operations: detect, list, metadata, read_stream, raw_extract, transformed_export, test, create, rewrite, repair. Features: content_encryption, header_encryption, solid_streams, volumes, comments, metadata_preservation.
 
@@ -31,7 +31,7 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `wim-rs` | 0.2.0-dev | native Rust | bundled | `sha1 0.11.0`, `quick-xml 0.41.0` | all six release targets | registered: opening a file whose first bytes are the MSWIM signature |
 | `disk-images-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6` | all six release targets | registered: checked disk signatures and an explicit raw disk view |
 | `object-views-rs` | 0.2.0-dev | native Rust | bundled | `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz) | all six release targets | registered: object headers, game resource directories, Intel HEX lines and UEFI file or volume headers, or explicit PDF attachments |
-| `mail-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `encoding_rs 0.8.44`, `jiff 1.0.3` | all six release targets | registered: a mail header block, a mailbox From line, the TNEF signature, or a .eml, .mht or .mbox name |
+| `mail-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `encoding_rs 0.8.44`, `jiff 1.0.3` | all six release targets | registered: a mail header block, a mailbox From line, the signature of a TNEF stream or a message base of The Bat!, or a .eml, .mht, .mbox or .tbb name |
 | `mac-files-rs` | 0.2.0-dev | native Rust | bundled | `jiff 1.0.3` | all six release targets | registered: the BinHex line, the AppleSingle or AppleDouble signature, a MacBinary header, or a .hqx name |
 | `stuffit-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `crc32fast 1.5.6`, `jiff 1.0.3` | all six release targets | registered: the signatures of StuffIt 1.5 to 4.5 and of StuffIt 5 to 7 at the start of the supplied file or archive entry |
 | `compound-rs` | 0.2.0-dev | native Rust | bundled | none | all six release targets | registered: the eight-byte compound file signature and a checked sector layout |
@@ -44,6 +44,8 @@ Operations: detect, list, metadata, read_stream, raw_extract, transformed_export
 | `installers-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz), `crc32fast 1.5.6` | all six release targets | registered: the header of an install4j, Wise or CreateInstall installer after a Windows program, or the lengths that an install4j shell script states |
 | `game-archives-rs` | 0.2.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `lzma-rust2 0.27.0` (std, optimization), `md-5 0.11.0`, `crc32fast 1.5.6` | all six release targets | registered: the signature of a Valve VPK, a Source map, a FreeSpace VP, a Homeworld BIG, a Relic SGA or a packed file of an X game at the start of the supplied file or archive entry, or the whole index of a Quake map, a Zanzarah PAK or a catalog of an X game |
 | `engines-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `md-5 0.11.0`, `flate2 1.1.11` (zlib-rs, runtime_detection), `bzip2 0.6.1` (default), `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `arcforge-lzma-rust2 0.27.0+arcforge` (std, xz), `ruzstd 0.9.1` (std, hash) | all six release targets | registered: the signature of a game archive at the start of the supplied file or archive entry, or of a Godot PCK at the end of a program |
+| `asar-rs` | 0.2.0-dev | native Rust | bundled | `serde_json 1.0.154` (default), `sha2 0.10.9` | all six release targets | registered: the four lengths and the start of the JSON list at the start of the supplied file or archive entry |
+| `outlook-rs` | 0.2.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `encoding_rs 0.8.44`, `flate2 1.1.11` (zlib-rs, runtime_detection), `jiff 1.0.3` | all six release targets | registered: the signature of an Outlook file at the start of the supplied file or archive entry |
 
 ## Shipped formats
 
@@ -936,7 +938,7 @@ Epic #6 row: CAB None/MSZIP/LZX/Quantum, cabinet sets. Provider: `cab-rs`. Micro
 | list | partial |  | Every file of a cabinet or of its set, with no entry, metadata, read or time limit: opening shows its progress and stops when canceled. Counts, offsets and sizes are checked against the cabinet's length before they are used; the files of a cabinet damaged after its records are listed, and those past the damage fail when read. |
 | metadata | partial |  | Names, UTF-8 where a file's attributes say so, sizes, MS-DOS times, attributes, each file's folder and method, the cabinets of a set and their reserved space. An Authenticode signature is reported as present and never checked, so neither opening nor testing says who signed the cabinet. |
 | read_stream | partial |  | Stored, MSZIP, LZX and Quantum folders, LZX with windows of 32 KiB to 2 MiB and Quantum with windows of 1 KiB to 2 MiB. A file in a stored folder reads its own blocks; one in a compressed folder is decoded from the folder's start, within the preview's read, memory and time limits. Each block checksum the cabinet records is compared as the block is read. |
-| raw_extract | partial |  | Files through the shared placement and collision policy: a path outside the destination is refused, and two files of one name stay two entries, which an extraction to one folder refuses. Each folder is decoded once, in archive order. Attributes are shown and not applied. |
+| raw_extract | partial |  | Files through the shared placement and collision policy: a path outside the destination is refused, and two files of one name stay two entries, and an extraction to one folder gives the second a new name. Each folder is decoded once, in archive order. Attributes are shown and not applied. |
 | transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
 | test | partial |  | Decodes every file and compares the checksum of every data block that records one; a file in blocks without a checksum is reported unverified. A cabinet records no checksum of decoded data. |
 | create | partial |  | Writes one cabinet with stored files. The staged file is checked against the selected inputs before publishing. Parent paths imply folders, and empty folders are refused. |
@@ -2457,7 +2459,7 @@ Epic #6 row: MIME/EML/MHT/MBox. Provider: `mail-rs`. Also: mime, rfc822, message
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
-| detect | partial |  | A header block with a field only mail has, a mailbox From line followed by a header, or the TNEF signature. A .eml, .mht or .mbox name opens a file whose first line is a header field. |
+| detect | partial |  | A header block with a field only mail has, a mailbox From line followed by a header, or the signature of a TNEF stream or a message base of The Bat!. A .eml, .mht or .mbox name opens a file whose first line is a header field. |
 | list | partial |  | Every part of every message, numbered as IMAP numbers them. An attached message and each message of a mailbox are a raw .eml beside a folder of their parts. Names come from the part, or from the type when it has none, and are numbered when they repeat. |
 | metadata | partial |  | Content type, charset, transfer encoding, disposition, stored name, Content-ID, Content-Location and positions; sender, recipients, date, subject and Message-ID of each message. No signature is checked. |
 | read_stream | partial |  | Decode base64, quoted-printable and x-uuencode while reading. Nothing is rendered or fetched. |
@@ -2490,7 +2492,7 @@ Epic #6 row: MIME/EML/MHT/MBox. Provider: `mail-rs`. Pages saved as multipart/re
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
-| detect | partial |  | A header block with a field only mail has, a mailbox From line followed by a header, or the TNEF signature. A .eml, .mht or .mbox name opens a file whose first line is a header field. |
+| detect | partial |  | A header block with a field only mail has, a mailbox From line followed by a header, or the signature of a TNEF stream or a message base of The Bat!. A .eml, .mht or .mbox name opens a file whose first line is a header field. |
 | list | partial |  | Every part of every message, numbered as IMAP numbers them. An attached message and each message of a mailbox are a raw .eml beside a folder of their parts. Names come from the part, or from the type when it has none, and are numbered when they repeat. |
 | metadata | partial |  | Content type, charset, transfer encoding, disposition, stored name, Content-ID, Content-Location and positions; sender, recipients, date, subject and Message-ID of each message. No signature is checked. |
 | read_stream | partial |  | Decode base64, quoted-printable and x-uuencode while reading. Nothing is rendered or fetched. |
@@ -2523,7 +2525,165 @@ Epic #6 row: MIME/EML/MHT/MBox. Provider: `mail-rs`. Also: mailbox. mboxo and mb
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
-| detect | partial |  | A header block with a field only mail has, a mailbox From line followed by a header, or the TNEF signature. A .eml, .mht or .mbox name opens a file whose first line is a header field. |
+| detect | partial |  | A header block with a field only mail has, a mailbox From line followed by a header, or the signature of a TNEF stream or a message base of The Bat!. A .eml, .mht or .mbox name opens a file whose first line is a header field. |
+| list | partial |  | Every part of every message, numbered as IMAP numbers them. An attached message and each message of a mailbox are a raw .eml beside a folder of their parts. Names come from the part, or from the type when it has none, and are numbered when they repeat. |
+| metadata | partial |  | Content type, charset, transfer encoding, disposition, stored name, Content-ID, Content-Location and positions; sender, recipients, date, subject and Message-ID of each message. No signature is checked. |
+| read_stream | partial |  | Decode base64, quoted-printable and x-uuencode while reading. Nothing is rendered or fetched. |
+| raw_extract | partial |  | Write each part's decoded bytes and each attached message as stored. |
+| transformed_export | unsupported |  | Parts are exported as their transfer encoding decodes them; no other conversion. |
+| test | partial |  | Read every part to its end. TNEF attribute checksums are checked on open; MIME has no checksums. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | S/MIME and PGP parts are listed as stored; nothing is decrypted. |
+| header_encryption | unsupported |  | Mail has no header password. |
+| solid_streams | unsupported |  | Each part is read on its own. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Extraction keeps the part names and data. The message date shows in the listing but is not written to the files. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | 7bit, 8bit and binary parts, and attached messages, as stored. |
+| base64 | partial | unsupported |  | Characters outside the alphabet are skipped, as RFC 2045 says. |
+| quoted-printable | partial | unsupported |  | Codes, soft line breaks and trailing blanks as RFC 2045 decodes them; line breaks stay as stored. |
+| x-uuencode | partial | unsupported |  | The lines between begin and end, as Python's email package reads them. |
+
+### Outlook PST (`pst`)
+
+Epic #6 row: PST/OST. Provider: `outlook-rs`. Also: outlook, personal folders. Files of Outlook 2003 and later. Compared with libpff on files that Outlook and other programs wrote. What a damaged part lost is named. ArcForge registers no file type. See [Outlook files](outlook.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The signature, the kind and the version in the header. The extension does not matter. |
+| list | partial |  | The folders from the one that Outlook shows as the top, and in each message its headers, text, HTML, RTF and attachments. An attached message is a folder. Folders that Outlook hides are under Other folders if they hold messages. |
+| metadata | partial |  | Sender, recipients, subject, times and class of an item, type and Content-ID of an attachment, and the layout, encoding and password of the file. The user can choose how text without a recorded encoding is read. |
+| read_stream | partial |  | Decode the blocks of a text or an attachment while reading. Nothing is rendered or fetched, and links are text. |
+| raw_extract | partial |  | Write HTML and attachments as stored, RTF unpacked, text as UTF-8, and the properties of contacts, meetings and drafts as a text file. HTML or text that the store has only inside the RTF is taken out of it. |
+| transformed_export | partial |  | Build an EML file of a message from its headers, texts and attachments. It is not the message as it was received. |
+| test | partial |  | Read every part to its end. The CRC-32 of each page and block and the recorded sizes are compared. The format has no checksum of a whole message. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | An Outlook password does not encrypt the file, so ArcForge does not ask for it and says that the file has one. The two encodings of the format need no key and are read. S/MIME messages are listed as stored. A file that Windows Information Protection encrypts is refused by name. |
+| header_encryption | unsupported |  | The lists have no encryption of their own. |
+| solid_streams | unsupported |  | Each part is read on its own. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Extraction keeps the names of folders and parts and the data. The date of a message shows in the listing but is not written to the files. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Blocks without encoding, and with the two encodings of the format. |
+| LZFu | partial | unsupported |  | The RTF of a message, with its recorded size and CRC-32. |
+
+### Outlook PST (ANSI) (`pst-ansi`)
+
+Epic #6 row: PST/OST. Provider: `outlook-rs`. Also: outlook 97. Files of Outlook 97 to 2002. No file that Outlook wrote was found, so this layout was checked only with files that a script of this project wrote and libpff read. See [Outlook files](outlook.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The signature, the kind and the version in the header. The extension does not matter. |
+| list | partial |  | As in the Unicode layout. The names of folders have no recorded encoding: ArcForge takes the one that most messages name, and the user can choose another. |
+| metadata | partial |  | Sender, recipients, subject, times and class of an item, type and Content-ID of an attachment, and the layout, encoding and password of the file. The user can choose how text without a recorded encoding is read. |
+| read_stream | partial |  | Decode the blocks of a text or an attachment while reading. Nothing is rendered or fetched, and links are text. |
+| raw_extract | partial |  | Write HTML and attachments as stored, RTF unpacked, text as UTF-8, and the properties of contacts, meetings and drafts as a text file. HTML or text that the store has only inside the RTF is taken out of it. |
+| transformed_export | partial |  | Build an EML file of a message from its headers, texts and attachments. It is not the message as it was received. |
+| test | partial |  | Read every part to its end. The CRC-32 of each page and block and the recorded sizes are compared. The format has no checksum of a whole message. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | An Outlook password does not encrypt the file, so ArcForge does not ask for it and says that the file has one. The two encodings of the format need no key and are read. S/MIME messages are listed as stored. A file that Windows Information Protection encrypts is refused by name. |
+| header_encryption | unsupported |  | The lists have no encryption of their own. |
+| solid_streams | unsupported |  | Each part is read on its own. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Extraction keeps the names of folders and parts and the data. The date of a message shows in the listing but is not written to the files. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Blocks without encoding, and with the two encodings of the format. |
+| LZFu | partial | unsupported |  | The RTF of a message, with its recorded size and CRC-32. |
+
+### Outlook OST (`ost`)
+
+Epic #6 row: PST/OST. Provider: `outlook-rs`. Also: offline outlook. Files of Outlook 2003 to 2010. Compared with libpff on one file that Outlook wrote. A file with the layout of Outlook 97 to 2002 is refused by name, because no sample is known. ArcForge registers no file type. See [Outlook files](outlook.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The signature, the kind and the version in the header. The extension does not matter. |
+| list | partial |  | As in a PST file, from the top folder of the mailbox. The file holds what Outlook had copied from the server, so a message can be there without its attachments. |
+| metadata | partial |  | Sender, recipients, subject, times and class of an item, type and Content-ID of an attachment, and the layout, encoding and password of the file. The user can choose how text without a recorded encoding is read. |
+| read_stream | partial |  | Decode the blocks of a text or an attachment while reading. Nothing is rendered or fetched, and links are text. |
+| raw_extract | partial |  | Write HTML and attachments as stored, RTF unpacked, text as UTF-8, and the properties of contacts, meetings and drafts as a text file. HTML or text that the store has only inside the RTF is taken out of it. |
+| transformed_export | partial |  | Build an EML file of a message from its headers, texts and attachments. It is not the message as it was received. |
+| test | partial |  | Read every part to its end. The CRC-32 of each page and block and the recorded sizes are compared. The format has no checksum of a whole message. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | An Outlook password does not encrypt the file, so ArcForge does not ask for it and says that the file has one. The two encodings of the format need no key and are read. S/MIME messages are listed as stored. A file that Windows Information Protection encrypts is refused by name. |
+| header_encryption | unsupported |  | The lists have no encryption of their own. |
+| solid_streams | unsupported |  | Each part is read on its own. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Extraction keeps the names of folders and parts and the data. The date of a message shows in the listing but is not written to the files. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Blocks without encoding, and with the two encodings of the format. |
+| LZFu | partial | unsupported |  | The RTF of a message, with its recorded size and CRC-32. |
+
+### Outlook OST (2013) (`ost-2013`)
+
+Epic #6 row: PST/OST. Provider: `outlook-rs`. Also: ost 4k. Files of Outlook 2013 and later, with pages of 4 KiB. Microsoft does not document this layout. Compared with libpff on three files that Outlook wrote. A file that Windows Information Protection encrypts is refused by name. See [Outlook files](outlook.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The signature, the kind and the version in the header. The extension does not matter. |
+| list | partial |  | As in a PST file, from the top folder of the mailbox. The file holds what Outlook had copied from the server, so a message can be there without its attachments. |
+| metadata | partial |  | Sender, recipients, subject, times and class of an item, type and Content-ID of an attachment, and the layout, encoding and password of the file. The user can choose how text without a recorded encoding is read. |
+| read_stream | partial |  | Decode the blocks of a text or an attachment while reading. Nothing is rendered or fetched, and links are text. |
+| raw_extract | partial |  | Write HTML and attachments as stored, RTF unpacked, text as UTF-8, and the properties of contacts, meetings and drafts as a text file. HTML or text that the store has only inside the RTF is taken out of it. |
+| transformed_export | partial |  | Build an EML file of a message from its headers, texts and attachments. It is not the message as it was received. |
+| test | partial |  | Read every part to its end. The CRC-32 of each page and block and the recorded sizes are compared. The format has no checksum of a whole message. |
+| create | unsupported |  | Read only. |
+| rewrite | unsupported |  | Read only. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | An Outlook password does not encrypt the file, so ArcForge does not ask for it and says that the file has one. The two encodings of the format need no key and are read. S/MIME messages are listed as stored. A file that Windows Information Protection encrypts is refused by name. |
+| header_encryption | unsupported |  | The lists have no encryption of their own. |
+| solid_streams | unsupported |  | Each part is read on its own. |
+| volumes | unsupported |  | A single file. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Extraction keeps the names of folders and parts and the data. The date of a message shows in the listing but is not written to the files. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | unsupported |  | Blocks without encoding, and with the two encodings of the format. |
+| zlib | partial | unsupported |  | Packed blocks. One that does not unpack to its recorded size is refused. |
+| LZFu | partial | unsupported |  | The RTF of a message, with its recorded size and CRC-32. |
+
+### The Bat! message base (`tbb`)
+
+Epic #6 row: TBB/TNEF-winmail.dat. Provider: `mail-rs`. Also: the bat, messages.tbb. Messages as they were received, deleted ones too, without the index of the base. Compared with TheBat::Read_TBB on a generated base and two that The Bat! wrote. An encrypted base is refused, because no description of one is public. ArcForge registers no file type. See [Mail](mail.md#message-bases-of-the-bat-1044).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | A header block with a field only mail has, a mailbox From line followed by a header, or the signature of a TNEF stream or a message base of The Bat!. A .eml, .mht or .mbox name opens a file whose first line is a header field. |
 | list | partial |  | Every part of every message, numbered as IMAP numbers them. An attached message and each message of a mailbox are a raw .eml beside a folder of their parts. Names come from the part, or from the type when it has none, and are numbered when they repeat. |
 | metadata | partial |  | Content type, charset, transfer encoding, disposition, stored name, Content-ID, Content-Location and positions; sender, recipients, date, subject and Message-ID of each message. No signature is checked. |
 | read_stream | partial |  | Decode base64, quoted-printable and x-uuencode while reading. Nothing is rendered or fetched. |
@@ -2556,7 +2716,7 @@ Epic #6 row: TBB/TNEF-winmail.dat. Provider: `mail-rs`. Also: winmail.dat, ms-tn
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
-| detect | partial |  | A header block with a field only mail has, a mailbox From line followed by a header, or the TNEF signature. A .eml, .mht or .mbox name opens a file whose first line is a header field. |
+| detect | partial |  | A header block with a field only mail has, a mailbox From line followed by a header, or the signature of a TNEF stream or a message base of The Bat!. A .eml, .mht or .mbox name opens a file whose first line is a header field. |
 | list | partial |  | Every part of every message, numbered as IMAP numbers them. An attached message and each message of a mailbox are a raw .eml beside a folder of their parts. Names come from the part, or from the type when it has none, and are numbered when they repeat. |
 | metadata | partial |  | Content type, charset, transfer encoding, disposition, stored name, Content-ID, Content-Location and positions; sender, recipients, date, subject and Message-ID of each message. No signature is checked. |
 | read_stream | partial |  | Decode base64, quoted-printable and x-uuencode while reading. Nothing is rendered or fetched. |
@@ -3039,6 +3199,36 @@ Epic #6 row: Ren'Py RPA/RGSS/Zanzarah PAK/Godot PCK/WolfRPG/Unity. Provider: `ga
 | --- | --- | --- | --- | --- |
 | stored | partial | unsupported |  | Files as they are. |
 
+### ASAR (`asar`)
+
+Epic #6 row: AR/DEB/CPIO/CPGZ/RPM/XAR. Provider: `asar-rs`. Also: electron. The archives of Electron apps. ArcForge registers no file type. See [ASAR archives](asar.md).
+
+| Operation | Status | Evidence or issue | Note |
+| --- | --- | --- | --- |
+| detect | partial |  | The format has no signature. A file is one when the four lengths at its start fit each other and a JSON object follows. |
+| list | partial |  | Files, folders and links in the order of the list. A file that lies beside the archive and is missing there says so. |
+| metadata | partial |  | Sizes, the SHA-256 of each file, which files are programs, and where the data is. The format has no dates. |
+| read_stream | partial |  | Files as they are stored, in the archive or in the folder beside it. Each is compared with its size and with the SHA-256 of the whole and of its blocks. |
+| raw_extract | partial |  | Files, folders and links through the shared placement and collision policy. A link that leads out of the destination is left out and reported. |
+| transformed_export | unsupported |  | Files are exported with their original bytes; there is no converted representation to offer. |
+| test | partial |  | Read each selected file and compare its size and SHA-256. A file without one is reported as not checked. |
+| create | unsupported |  | ArcForge does not make new ASAR archives. |
+| rewrite | partial |  | Deletes, renames, moves, adds and replaces files and makes folders. The data of the other files, the order of the list and fields that ArcForge does not know are kept, and new files get the SHA-256 of all of it and of its blocks. A file beside the archive is not changed. An app can compare the archive with a checksum or signature that ArcForge cannot update, so the first save warns. |
+| repair | unsupported |  | Scan for Entries lists a damaged ZIP read-only; writing a repaired archive is not offered. |
+
+| Feature | Status | Issue | Note |
+| --- | --- | --- | --- |
+| content_encryption | unsupported |  | The format has no encryption. |
+| header_encryption | unsupported |  | The format has no encryption. |
+| solid_streams | unsupported |  | Each file is stored on its own. Files with the same contents can share their data. |
+| volumes | unsupported |  | The format has no volumes. Files that are not in the archive are read from the folder with its name and .unpacked beside it. |
+| comments | unsupported |  | The format has no comments. |
+| metadata_preservation | partial |  | Paths, links and which files are programs, which is all that the format has. |
+
+| Codec | Decode | Encode | Issue | Note |
+| --- | --- | --- | --- | --- |
+| stored | partial | partial |  | Files as they are. |
+
 ### BinHex (`binhex`)
 
 Epic #6 row: SIT/SITX/HQX/MacBinary/AppleDouble/resource forks. Provider: `mac-files-rs`. Also: binhex4. BinHex 4.0 in one file, with or without a message before the text. The parts of a file that was posted in several messages are not joined. See [Classic Mac files](mac-files.md).
@@ -3205,9 +3395,6 @@ Each row is planned for every operation; the linked issues own the work and the 
 | Setup Factory installer (`setup-factory`) | Wise/Setup Factory/CreateInstall/Gentee/VISE |  | #6 | Versions 8 to 10 share a layout that was read from one installer, which is not enough evidence. Versions 3.1 to 7 have no sample. See [installers](research/installers.md). |
 | Installer VISE (`vise`) | Wise/Setup Factory/CreateInstall/Gentee/VISE |  | #6 | Two open programs agree on two Mac installers; ArcForge has no reader yet. Installers for Windows have no sample. See [installers](research/installers.md). |
 | Xen virtual appliance (`xva`) | Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA | xva | #6 | The TAR members are readable separately. Combining chunk sequences into verified virtual disks remains pending. |
-| Outlook PST mailbox (`pst`) | PST/OST |  | #6 | The Unicode and the ANSI layout were read in a prototype; the ANSI evidence is generated files only. A message exported as EML is rebuilt from properties, not the message that was received. See [mailboxes](research/mailboxes.md). |
-| Outlook OST mailbox (`ost`) | PST/OST |  | #6 | The Unicode layout and the 4 KiB-page layout of Outlook 2013 and later were read in a prototype. The ANSI layout has no sample, and a store encrypted by Windows Information Protection can only be named. See [mailboxes](research/mailboxes.md). |
-| The Bat! TBB message base (`tbb`) | TBB/TNEF-winmail.dat |  | #6 | Holds the messages as they were received; not an MBox. Read in a prototype without its index. Encrypted bases have no sample. See [mailboxes](research/mailboxes.md). |
 | Program database (`pdb`) | PDB/MSF/MSFZ | msf | #6 | MSF 7.00 and 2.00 were read in a prototype; the 2.00 evidence is a converted file. A source path and its checksum are not the source file. See [PDF, PDB, SWF and FLV](research/documents-debug-media.md). |
 | Portable program database (`portable-pdb`) | PDB/MSF/MSFZ |  | #6 | .NET metadata, not MSF. Read in a prototype, alone and out of a program. See [PDF, PDB, SWF and FLV](research/documents-debug-media.md). |
 | Compressed program database (`msfz`) | PDB/MSF/MSFZ |  | #6 | MSFZ 0 is experimental by its own specification, and no file written by a Microsoft tool was found. See [PDF, PDB, SWF and FLV](research/documents-debug-media.md). |
@@ -3220,9 +3407,9 @@ Each row is planned for every operation; the linked issues own the work and the 
 | Classic ARC (`arc`) | ACE/classic ARC/HA |  | #6 | Not FreeArc, which also uses .arc. Methods 2, 3, 4, 8 and 9 were read for comparison, with a crate that stays out of the product. See [old archives and classic Mac files](research/legacy-archives.md). |
 | HA (`ha`) | ACE/classic ARC/HA |  | #6 | Needs a reader written from a description, because the original is GPL. See [old archives and classic Mac files](research/legacy-archives.md). |
 | IMP, AIN, UC2, RK, LIMIT and old JAR (`legacy-archives`) | IMP/AIN/UC2/RK/Limit-LIM/old JAR .j | imp, ain, uc2, rk, lim, j | #6 | The known decoders have terms or origins that ArcForge cannot take, or none was found. An old .j archive is not a Java JAR. See [old archives and classic Mac files](research/legacy-archives.md). |
-| User helper formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
+| Plugin formats and WCX compatibility (`helper-formats`) | User helper formats/Windows WCX/Observer compatibility | wcx, observer | #114 | A portable protocol is distinct from the Windows plugin ABI; host isolation is required. |
 
-119 records cover 47 matrix rows; aliases and extensions are not counted as formats.
+122 records cover 47 matrix rows; aliases and extensions are not counted as formats.
 
 ## Native preview hosts
 

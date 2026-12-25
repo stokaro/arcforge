@@ -57,7 +57,7 @@ mod session;
 mod tests;
 mod transfer;
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(test)]
 pub(in crate::archive) use copy::copy_into_place;
 pub use copy::{
     CopyOptions, CopyOrigin, CopyState, EditorCopy, EditorVersion, Released, RemoveFailure,

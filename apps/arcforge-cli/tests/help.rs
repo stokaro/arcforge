@@ -315,6 +315,12 @@ fn the_examples_work() {
                 let inventory = good(&folder, "inventory photos.zip");
                 let inventory: Value = serde_json::from_slice(&inventory).unwrap();
                 values.insert("revision", text(&inventory["view_revision"]));
+                if path == "export message" {
+                    let store = "../../tests/fixtures/outlook/export.pst";
+                    let store = Path::new(env!("CARGO_MANIFEST_DIR")).join(store);
+                    fs::copy(store, folder.path("mail.pst")).unwrap();
+                    fs::create_dir(folder.path("inbox")).unwrap();
+                }
             }
             "repair" => {
                 good(&folder, "create photos.rar photos/ --recovery-record 10");

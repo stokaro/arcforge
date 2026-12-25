@@ -141,14 +141,6 @@ impl ArchiveWorkspace {
             .flatten()
     }
 
-    /// Report a repeated open recognized by the desktop's native file
-    /// identity even when the request used a different path spelling.
-    pub fn note_repeated_system_open(&self) {
-        if let Some(document) = self.outermost_document() {
-            document.source.note_system_open(document.source.path());
-        }
-    }
-
     /// Open files the operating system asked for, in this window, as if the
     /// first had been chosen in the Open panel. See the module documentation
     /// for the policy. `unresolved` counts the request's files that the
@@ -164,12 +156,9 @@ impl ArchiveWorkspace {
     ) {
         if let Some(document) = self.outermost_document() {
             let shown = document.source.path();
-            // Launch Services records the open even when nothing changes in
-            // our window. A duplicate leaves selection and edits intact.
-            paths.retain(|path| {
-                document.source.note_system_open(path);
-                path != shown
-            });
+            // A request for the shown archive leaves selection and edits
+            // intact.
+            paths.retain(|path| path != shown);
         }
         if paths.is_empty() {
             // Nothing to open: a request that is waiting keeps waiting.

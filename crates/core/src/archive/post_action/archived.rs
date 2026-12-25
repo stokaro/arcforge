@@ -328,8 +328,7 @@ fn read_input(
 ) -> Result<(Sha256Digest, InputStamp), Kept> {
     let failed = |error| kept_by(error, KeptReason::Changed, path);
     let mut file = VerifiedFile::open(input).map_err(failed)?;
-    let mut stamp = input.stamp;
-    stamp.change_time = file.change_time();
+    let stamp = file.stamp();
     let mut hasher = Sha256::new();
     let mut buffer = vec![0; 1024 * 1024];
     let mut done = 0;

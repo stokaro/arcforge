@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+use super::source_files::SourceFiles;
 use super::{
     ArchiveCapabilities, ArchiveCapability, ArchiveEdits, ArchiveEntry, ArchiveError,
     ArchiveLimits, ArchivePassword, ArchiveSnapshot, CancellationToken, CommentChoice,
@@ -97,6 +98,20 @@ pub struct WrittenArchive {
     pub policy: FilenamePolicy,
     pub capabilities: ArchiveCapabilities,
     pub session: Arc<dyn ArchiveSession>,
+}
+
+/// [`ArchiveSession::hold_file`] for the session of a document that the
+/// writer has not given to anyone yet.
+pub(super) fn hold_published(
+    session: &mut Arc<dyn ArchiveSession>,
+    file: fs::File,
+) -> Result<(), ArchiveError> {
+    match Arc::get_mut(session) {
+        Some(session) => session.hold_file(file),
+        None => Err(ArchiveError::Unsupported(
+            "the new document is in use already".into(),
+        )),
+    }
 }
 
 /// How much a signature counts when the source has more than one. Only the
@@ -587,6 +602,16 @@ impl EntryAccess {
 /// A provider's source state pinned for this document's lifetime. Checks called
 /// by the UI use retained metadata. Reads and writes run in the archive worker.
 pub trait ArchiveSession: fmt::Debug + Send + Sync {
+    /// Keep `file` in place of the handle the session has, which is closed.
+    /// A writer calls this at the end of a save, with the file it published
+    /// opened under its new name. While the private folder of the save is
+    /// removed, `file` can be an empty one, and nothing reads the session.
+    fn hold_file(&mut self, _file: fs::File) -> Result<(), ArchiveError> {
+        Err(ArchiveError::Unsupported(
+            "this document cannot take another handle to its file".into(),
+        ))
+    }
+
     /// Whether `file` is the same open filesystem object the provider kept.
     /// Only a retained file handle can establish this identity.
     fn matches_host_file(&self, _file: &super::source::HostFile) -> bool {
@@ -626,6 +651,29 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         Ok(None)
     }
 
+    /// Whether the entry is a disk, a partition, a volume, a snapshot or a
+    /// track that the image or its partition table describes, rather than a
+    /// file that somebody put into the archive (#1057).
+    fn is_disk_part(&self, _entry: EntryId) -> bool {
+        false
+    }
+
+    /// The bytes of a file entry where they are, when the archive has them
+    /// in one piece and as they are. For a look at the contents before a
+    /// copy is made: no checksum is compared, so an archive in the entry is
+    /// opened by [`Self::entry_window`] or from a copy.
+    fn stored_source(
+        self: Arc<Self>,
+        entry: EntryId,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        identity: super::source::SourceIdentity,
+    ) -> Result<Option<Arc<dyn super::source::ReadSource>>, ArchiveError> {
+        let range = self.open_positioned(entry, policy, limits, cancel)?;
+        Ok(range.map(|range| range.into_source(identity, limits, cancel)))
+    }
+
     /// The length of every file this session reads, when the archive is
     /// more than the file it was opened from, as a volume set is (#84).
     fn source_length(&self) -> Option<u64> {
@@ -661,10 +709,45 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         super::ProviderMetadataProperties::default()
     }
 
+    /// [`metadata_properties`](Self::metadata_properties) with the text that
+    /// has the encoding of the names read by `policy`.
+    fn metadata_properties_by(
+        &self,
+        entry: Option<EntryId>,
+        _policy: &FilenamePolicy,
+    ) -> super::ProviderMetadataProperties {
+        self.metadata_properties(entry)
+    }
+
     /// What someone who extracts this entry should know about the file they
     /// get. The review and the report of an extraction give it once.
     fn extraction_note(&self, _entry: EntryId) -> Option<&'static str> {
         None
+    }
+
+    /// The messages in `selection` as mail files to write (#1043). Only a
+    /// format whose messages are no files themselves has them.
+    fn message_files(
+        &self,
+        _selection: &super::ExtractionSelection,
+        _policy: &FilenamePolicy,
+        _cancel: &CancellationToken,
+    ) -> Result<super::message_export::MessageList, ArchiveError> {
+        Err(ArchiveError::Unsupported(
+            super::message_export::NO_STORE.into(),
+        ))
+    }
+
+    /// Whether the archive is one whose messages [`Self::message_files`]
+    /// takes.
+    fn exports_messages(&self) -> bool {
+        false
+    }
+
+    /// Whether the entry is a message that [`Self::message_files`] takes, or
+    /// a folder with such messages.
+    fn has_messages(&self, _entry: EntryId) -> bool {
+        false
     }
 
     /// Revalidate this exact source's metadata without requiring payload access.
@@ -906,6 +989,30 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
 
     fn check_rename(&self, _entry: EntryId, _name: &str) -> Result<(), ArchiveError> {
         Err(unavailable(ArchiveCapability::Rename))
+    }
+
+    /// What a user should know before the first change of this archive, whose
+    /// file is called `name`.
+    fn change_warning(&self, _name: &str) -> Option<super::ChangeWarning> {
+        None
+    }
+
+    /// What a user should know about the files that `edits` add or replace
+    /// before a save writes them.
+    fn input_warnings(&self, _edits: ArchiveEdits<'_>) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// Whether a save leaves the files beside the archive that it reads as
+    /// they are, so that it writes only the archive.
+    fn saves_alone(&self) -> bool {
+        false
+    }
+
+    /// What a symbolic link leads to once a save has given it `name`, where
+    /// the format does not store the target from the folder of the link.
+    fn renamed_link(&self, _entry: EntryId, _name: &str) -> Option<String> {
+        None
     }
 
     /// Whether a save renames and copies a symbolic link entry, keeping its
@@ -1152,7 +1259,7 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
     }
 }
 
-fn unavailable(capability: ArchiveCapability) -> ArchiveError {
+pub(super) fn unavailable(capability: ArchiveCapability) -> ArchiveError {
     ArchiveError::Unsupported(format!("provider does not implement {}", capability.name()))
 }
 
@@ -1345,6 +1452,12 @@ impl ProviderRegistry {
             registry
                 .register(super::engines::EngineProvider)
                 .expect("the game engine descriptor is valid");
+            registry
+                .register(super::asar::AsarProvider)
+                .expect("the ASAR descriptor is valid");
+            registry
+                .register(super::outlook::OutlookProvider)
+                .expect("the Outlook descriptor is valid");
         }
         registry
     }
@@ -1413,6 +1526,19 @@ impl ProviderRegistry {
             .unwrap_or_default();
         let source: Arc<dyn super::source::ReadSource> = Arc::new(host);
         super::source::detect(self, &source, &name, budget, limits)
+    }
+
+    /// Every valid interpretation of the file `entry` of `parent`, read
+    /// where it is in the archive; see [`super::source::detect_entry`].
+    /// `None` when the entry has to be decoded first.
+    pub fn detect_entry(
+        &self,
+        parent: &ArchiveSnapshot,
+        entry: EntryId,
+        budget: &super::source::TraversalBudget,
+        limits: &ArchiveLimits,
+    ) -> Result<Option<super::source::Detection>, ArchiveError> {
+        super::source::detect_entry(self, parent, entry, budget, limits)
     }
 
     /// Open the file at `path` as `request` says: the interpretation it
@@ -2131,6 +2257,15 @@ fn prepare_archive_save(
     } else {
         std::env::current_dir()?.join(destination)
     };
+    if publication == Publication::ReplaceExisting {
+        let mut files = SourceFiles::of(snapshot);
+        // A save can replace the file that was opened, and the provider takes
+        // it for that. The other files are still needed after it.
+        if !(snapshot.location.as_ref()).is_some_and(super::source::SourceLocation::is_nested) {
+            files = files.without(snapshot.path());
+        }
+        files.refuse_path(&destination)?;
+    }
     // Save through a symbolic link replaces the file it names and keeps the
     // link. The provider still confirms that file is the opened source.
     if publication == Publication::ReplaceSource

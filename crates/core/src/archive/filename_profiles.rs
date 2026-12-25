@@ -15,6 +15,7 @@ use cap_std::fs::OpenOptions;
 use serde::{Deserialize, Serialize};
 
 use super::destination::DestinationParent;
+use super::provider::place_new;
 use super::{
     ArchiveError, ArchiveSnapshot, CancellationToken, EntryId, FilenameChoice, FilenameEncoding,
     FilenamePolicy, NameCandidateId,
@@ -685,16 +686,18 @@ fn atomic_write(
             .rename(&stage.leaf, &target.parent, &target.leaf)?;
     } else {
         verify_staged_profile(&stage, &identity, bytes, cancel)?;
-        target
-            .parent
-            .hard_link(&stage.leaf, &target.parent, &target.leaf)
-            .map_err(|error| {
-                if error.kind() == io::ErrorKind::AlreadyExists {
-                    FilenameProfileError::Exists
-                } else {
-                    error.into()
-                }
-            })?;
+        place_new(
+            &target.parent,
+            Path::new(&stage.leaf),
+            identity.as_file(),
+            target,
+        )
+        .map_err(|error| match error {
+            ArchiveError::DestinationExists(_) => FilenameProfileError::Exists,
+            ArchiveError::DestinationChanged => FilenameProfileError::Changed,
+            ArchiveError::Io(message) => FilenameProfileError::Io(message),
+            error => error.into(),
+        })?;
     }
     // Publication is the commit point. Late cancellation cannot turn a saved
     // decision into a reported cancellation. Temporary-name cleanup is bounded.

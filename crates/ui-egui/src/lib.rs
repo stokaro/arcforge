@@ -17,6 +17,7 @@ pub use archive_folders::{FolderClose, FolderSession};
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 pub use archive_folders::{MountArchive, MountProtectedArchive, ShowFolder};
 mod archive_password;
+mod change_warning;
 mod changes;
 mod collect;
 mod columns;
@@ -57,6 +58,7 @@ mod lifecycle;
 mod listing;
 mod marquee;
 mod memory_prompt;
+mod message_export;
 mod moving;
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 pub use moving::outbound::{AppCopies, ArchiveDragWork, PlannedAppCopies};
@@ -73,6 +75,7 @@ mod native_stops;
 mod nested;
 mod new_archive;
 mod new_folder;
+mod open_choice;
 mod open_failure;
 mod open_file;
 mod open_path;
@@ -233,8 +236,8 @@ use arcforge_core::archive::{
     AppleDoubleChoice, ArchiveCapability, ArchiveEntry, ArchiveError, CancellationToken,
     EntryAccess, EntryId, EntryKind, ExtractionOptions, ExtractionPhase, ExtractionProgress,
     ExtractionReport, ExtractionSelection, ExtractionStatus, FilenameChoice, FilenameEncoding,
-    FilenamePolicy, ListingFormat, ListingScope, NameCandidateId, NameChoice, NameProvenance,
-    NameState, Placement, UpdateMode, escape_display,
+    FilenamePolicy, ListingFormat, ListingScope, NameCandidateId, NameProvenance, NameState,
+    Placement, UpdateMode, escape_display,
 };
 use arcforge_core::{EditionFeature, VERSION};
 use display::format_bytes;
@@ -346,6 +349,8 @@ pub enum WorkspaceCommand {
         scope: ListingScope,
         format: ListingFormat,
     },
+    /// Export as EML…: the selected messages of an Outlook file (#1043).
+    ExportMessages,
     ExtractAll,
     ExtractSelected,
     TestArchive,
@@ -482,6 +487,7 @@ pub struct ToolbarState {
     pub can_change_password: bool,
     pub can_export_listing: bool,
     pub can_export_listing_selection: bool,
+    pub can_export_messages: bool,
     pub can_open: bool,
     pub can_open_settings: bool,
     pub can_open_by_path: bool,
@@ -599,6 +605,9 @@ enum NativePickerPurpose {
     SaveAs,
     ConvertArchive,
     ExportListing,
+    /// Export as EML…: a new file for one message, or a folder for several
+    /// (#1043); what it writes waits in `message_export::State`.
+    ExportMessages,
     ExtractionParent {
         scope: ExtractionScope,
         keep_name: bool,
@@ -1147,6 +1156,8 @@ pub struct ArchiveWorkspace {
     /// The shell's own alert dialog, used instead of rfd's when set.
     native_alerts: Option<lifecycle::NativeAlertPresenter>,
     drop_choice: Option<disk_drop::DropChoice>,
+    /// How to open a file that is an archive of another program (#1057).
+    open_choice: Option<open_choice::OpenChoice>,
     document_choice: Option<system_open::DocumentChoice>,
     /// The platform shell could not attach (#664).
     native_shell_failure: Option<shell_failure::ShellFailure>,
@@ -1283,6 +1294,9 @@ pub struct ArchiveWorkspace {
     /// Scene 115's open of an archive inside another, held during its copy.
     #[cfg(feature = "native-capture")]
     capture_nested_hold: Option<Arc<jobs::open_hold::Hold>>,
+    /// The applications of the system while a capture scene has its own.
+    #[cfg(feature = "native-capture")]
+    capture_applications: native_capture::SetAside,
     #[cfg(feature = "native-capture")]
     capture_memory: native_capture::MemoryCapture,
     /// Scene 80 has opened the self-extracting RAR.
@@ -1303,8 +1317,14 @@ pub struct ArchiveWorkspace {
     extraction_defaults: extract_into::ExtractionDefaults,
     saving: Option<bool>,
     save_review: Option<save_review::Review>,
+    /// A save over the opened file that waits for the user, who has to know
+    /// what the change can do to the app the archive belongs to (#1039).
+    pending_change: Option<change_warning::PendingSave>,
+    /// The document token of the archive for which the user was told so.
+    change_warned: Option<u64>,
     exporting_listing: Option<bool>,
     listing: listing::ListingExportState,
+    message_export: message_export::State,
     filename_review: filename_review::FilenameReview,
     filename_preferences_path: Option<PathBuf>,
     /// The View > Appearance choice and where it is saved.
@@ -1335,7 +1355,7 @@ pub struct ArchiveWorkspace {
     /// Favorites list hidden entries. Off by default, as in the platform's
     /// file manager.
     show_hidden_files: bool,
-    opening_file: Option<bool>,
+    opening_file: Option<open_file::OpeningFile>,
     opening_document: Option<(Ticket, PathBuf)>,
     /// Copies handed to other apps, in this window's private session folder.
     temporary: temporary_copies::TemporaryWork,
@@ -1680,6 +1700,7 @@ impl ArchiveWorkspace {
             inspector_tab: 0,
             native_alerts: None,
             drop_choice: None,
+            open_choice: None,
             document_choice: None,
             native_shell_failure: None,
             memory_prompt: None,
@@ -1762,6 +1783,8 @@ impl ArchiveWorkspace {
             #[cfg(feature = "native-capture")]
             capture_nested_hold: None,
             #[cfg(feature = "native-capture")]
+            capture_applications: None,
+            #[cfg(feature = "native-capture")]
             capture_memory: Default::default(),
             #[cfg(feature = "native-capture")]
             capture_sfx_open_requested: false,
@@ -1778,8 +1801,11 @@ impl ArchiveWorkspace {
             extraction_defaults: extract_into::ExtractionDefaults::default(),
             saving: None,
             save_review: None,
+            pending_change: None,
+            change_warned: None,
             exporting_listing: None,
             listing: listing::ListingExportState::default(),
+            message_export: message_export::State::default(),
             filename_review: filename_review::FilenameReview::default(),
             filename_preferences_path: None,
             appearance: Appearance::System,
@@ -2007,6 +2033,7 @@ impl ArchiveWorkspace {
             can_export_listing_selection: ready
                 && supports(ArchiveCapability::Info)
                 && self.archive_selection_count() > 0,
+            can_export_messages: can_extract && self.selection_exports_messages(),
             can_open: self.can_open_archive(),
             can_open_settings: self.can_open_settings(),
             can_open_by_path: self.can_open_by_path(),
@@ -2049,7 +2076,7 @@ impl ArchiveWorkspace {
                         .new_archive
                         .as_ref()
                         .is_some_and(|creation| creation.cancel_requested)
-                    && self.opening_file != Some(true)
+                    && !self.opening_file.as_ref().is_some_and(|file| file.stopped)
                     && self.testing.running != Some(true)
                     && !self.recovery.cancel_requested()
                     && !matches!(
@@ -3100,6 +3127,7 @@ impl ArchiveWorkspace {
             WorkspaceCommand::ExportListing { scope, format } => {
                 self.open_listing(scope, format, context)
             }
+            WorkspaceCommand::ExportMessages => self.open_message_export(context),
             WorkspaceCommand::ExtractAll => self.open_extraction(ExtractionScope::All),
             WorkspaceCommand::ExtractSelected => self.open_extraction(ExtractionScope::Selected),
             WorkspaceCommand::TestArchive => self.start_test(context),
@@ -3223,10 +3251,9 @@ impl ArchiveWorkspace {
                     self.clear_selection();
                     self.navigate(Some(folder), context);
                 } else if self.can_browse_folders()
-                    && let Some(entry) = self.selected_archive_to_open()
+                    && let Some(entry) = self.selected_file_to_open()
                 {
-                    // Go > Open on an archive opens it in the window (#54).
-                    self.open_entry_as_archive(entry, context);
+                    self.open_file(entry, context);
                 }
             }
             WorkspaceCommand::GoToEnclosingFolder => {
@@ -3414,11 +3441,13 @@ impl ArchiveWorkspace {
         self.service_transition_alert(parent, context);
         self.service_shell_failure(parent, context);
         self.service_drop_choice(parent, context);
+        self.service_open_choice(parent, context);
         self.service_drop_test_report(parent, context);
         #[cfg(target_os = "macos")]
         self.service_finder_drop_conflict(parent, context);
         self.service_document_choice(parent, context);
         self.service_memory_prompt(parent, context);
+        self.service_change_alert(parent, context);
         self.service_save_review(parent, context);
         self.service_open_failure_alert(parent, context);
         self.repaint = Some(context.clone());
@@ -3435,6 +3464,7 @@ impl ArchiveWorkspace {
         self.service_desktop_setup(parent, context);
         self.service_post_action_alert(parent, context);
         self.service_recovery_alert(parent, context);
+        self.service_message_export(parent, context);
         self.service_add_alert(parent, context);
         self.service_cleanup_review(parent, context);
         self.service_creation_alert(parent, context);
@@ -3481,6 +3511,9 @@ impl ArchiveWorkspace {
                 if purpose == NativePickerPurpose::ExportListing {
                     self.listing = listing::ListingExportState::default();
                 }
+                if purpose == NativePickerPurpose::ExportMessages {
+                    self.message_export.forget();
+                }
                 if matches!(
                     purpose,
                     NativePickerPurpose::CreateSources { .. }
@@ -3497,6 +3530,9 @@ impl ArchiveWorkspace {
             {
                 if purpose == NativePickerPurpose::ExportListing {
                     self.listing = listing::ListingExportState::default();
+                }
+                if purpose == NativePickerPurpose::ExportMessages {
+                    self.message_export.forget();
                 }
                 if matches!(
                     purpose,
@@ -3563,6 +3599,12 @@ impl ArchiveWorkspace {
                     new_archive::platform_case("Save Converted Archive")
                 }
                 NativePickerPurpose::ExportListing => self.listing_picker_title(),
+                NativePickerPurpose::ExportMessages => {
+                    new_archive::platform_case(match self.message_export.requested() {
+                        Some((1, _)) => "Export Message",
+                        _ => "Choose Folder for Messages",
+                    })
+                }
                 NativePickerPurpose::ExtractionParent { .. } => {
                     "Choose a folder for extraction".to_owned()
                 }
@@ -3628,6 +3670,16 @@ impl ArchiveWorkspace {
                 | NativePickerPurpose::CreateDestination { separate: true } => {
                     Folders { multiple: false }
                 }
+                NativePickerPurpose::ExportMessages => match self.message_export.requested() {
+                    None => return,
+                    Some((1, name)) => {
+                        filter = Some(("Mail message".into(), "eml".into()));
+                        Save {
+                            name: name.unwrap_or_else(|| "Message.eml".into()),
+                        }
+                    }
+                    Some(_) => Folders { multiple: false },
+                },
                 NativePickerPurpose::RepairDestination => {
                     let Some(source) = &self.recovery.repair_source else {
                         return;
@@ -3811,6 +3863,9 @@ impl ArchiveWorkspace {
                         if purpose == NativePickerPurpose::ExportListing {
                             self.listing = listing::ListingExportState::default();
                         }
+                        if purpose == NativePickerPurpose::ExportMessages {
+                            self.message_export.forget();
+                        }
                         if matches!(
                             purpose,
                             NativePickerPurpose::CreateSources { .. }
@@ -3848,6 +3903,9 @@ impl ArchiveWorkspace {
                     }
                     (NativePickerPurpose::ExportListing, Some(path)) => {
                         self.start_listing_export(path, context)
+                    }
+                    (NativePickerPurpose::ExportMessages, path) => {
+                        self.message_destination_picked(path, context);
                     }
                     (NativePickerPurpose::ExportListing, None) => {
                         self.listing = listing::ListingExportState::default();
@@ -4532,6 +4590,11 @@ impl ArchiveWorkspace {
                 if self.exporting_listing.take().is_some() {
                     self.status = "Listing worker stopped; check the requested destination.".into();
                 }
+                if self.message_export.running.take().is_some() {
+                    self.status =
+                        "The worker stopped before the export finished. Check the chosen place."
+                            .into();
+                }
                 if self.opening_file.take().is_some() {
                     self.status = "The worker stopped before reporting the file open.".into();
                 }
@@ -4558,6 +4621,7 @@ impl ArchiveWorkspace {
                 self.filename_review.preparing = false;
                 self.filename_review.applying = false;
                 self.listing = listing::ListingExportState::default();
+                self.message_export.forget();
                 if let Some(ticket) = self.current.take() {
                     self.finish_recovery_update(ticket, false);
                 }
@@ -4612,13 +4676,17 @@ impl ArchiveWorkspace {
         if saving {
             self.finish_save_review();
         }
-        let opening_file = self.opening_file.take().is_some();
+        let mut opened_file = self.opening_file.take();
+        let stopped_file = opened_file.as_ref().is_some_and(|file| file.stopped);
+        let opening_file = opened_file.is_some();
         let opening_nested = self.end_nested_open(reply.ticket);
         let exporting_listing = self.exporting_listing.take().is_some();
         let testing = self.testing.running.take().is_some();
         let recovering = self.recovery.running();
         let hash_entry = self.testing.hash_entry.take();
         let preparing_listing = std::mem::take(&mut self.listing.preparing);
+        let exporting_messages = self.message_export.running.take().is_some();
+        let preparing_messages = std::mem::take(&mut self.message_export.preparing);
         let preparing_filenames = std::mem::take(&mut self.filename_review.preparing);
         let applying_filenames = std::mem::take(&mut self.filename_review.applying);
         let revalidating = self.revalidating.take() == Some(reply.ticket);
@@ -4671,6 +4739,8 @@ impl ArchiveWorkspace {
                 }
             } else if let Some(resume) = conversion.as_ref().and_then(conversion::Running::resume) {
                 resume
+            } else if let Some(file) = opened_file.as_mut().filter(|file| !file.stopped) {
+                file.again.take()?
             } else {
                 let preview = self
                     .preview_request
@@ -4720,7 +4790,7 @@ impl ArchiveWorkspace {
                 self.status = "The clipboard holds no files or archive items to paste.".into();
             }
             // Transfers are prepared as queued operations (#55).
-            Ok(Completed::TransferPrepared(_)) => {}
+            Ok(Completed::TransferPrepared(..)) => {}
             Ok(Completed::ListingDetails(prepared)) => {
                 self.status = format!(
                     "Choose a destination for {} listing records.",
@@ -4729,6 +4799,8 @@ impl ArchiveWorkspace {
                 self.listing.prepared = Some(prepared);
                 self.native_picker_request = Some(NativePickerPurpose::ExportListing);
             }
+            Ok(Completed::MessagesPrepared(files)) => self.messages_prepared(files),
+            Ok(Completed::MessagesExported(report)) => self.messages_exported(*report),
             Ok(Completed::ListingExported(report)) => {
                 self.status = format!(
                     "Exported {} records · {} · Source archive unchanged",
@@ -4967,6 +5039,14 @@ impl ArchiveWorkspace {
                     self.preview_show_image = true;
                 }
             }
+            // Stop was chosen while the worker looked at the file.
+            Ok(Completed::LookedAt { .. }) if stopped_file => {
+                self.status = "File open canceled.".into();
+                self.error = None;
+            }
+            Ok(Completed::LookedAt { entry, copy, found }) => {
+                self.file_looked_at(entry, copy, found);
+            }
             Ok(Completed::OpenedFile(copy, application)) => {
                 let label = archive_label(copy.path());
                 self.error = None;
@@ -5035,6 +5115,16 @@ impl ArchiveWorkspace {
                 self.error =
                     (error != ArchiveError::Cancelled).then(|| native_path::archive_error(&error));
             }
+            Err(error) if preparing_messages || exporting_messages => {
+                self.source_changed |= error == ArchiveError::SourceChanged;
+                self.status = if error == ArchiveError::Cancelled {
+                    "Export canceled. No message was written.".into()
+                } else {
+                    "No message was exported.".into()
+                };
+                self.error =
+                    (error != ArchiveError::Cancelled).then(|| native_path::archive_error(&error));
+            }
             Err(error) if preparing_listing => {
                 self.listing = listing::ListingExportState::default();
                 self.source_changed |= error == ArchiveError::SourceChanged;
@@ -5078,6 +5168,8 @@ impl ArchiveWorkspace {
                     self.nested_open_failed(entry, &error);
                 }
             }
+            // The memory alert says why, and the open goes on after it.
+            Err(_) if opening_file && runs_again => self.error = None,
             Err(error) if opening_file => {
                 self.source_changed |= error == ArchiveError::SourceChanged;
                 if error == ArchiveError::Cancelled {
@@ -5395,6 +5487,7 @@ impl ArchiveWorkspace {
             self.extraction = ExtractionDialog::default();
         }
         self.listing = listing::ListingExportState::default();
+        self.message_export.forget();
         self.filename_review = filename_review::FilenameReview::default();
         self.add_review = None;
         self.cleanup_review = None;
@@ -5461,6 +5554,7 @@ impl ArchiveWorkspace {
         self.forget_extraction_preset();
         self.extraction = ExtractionDialog::default();
         self.listing = listing::ListingExportState::default();
+        self.message_export.forget();
         self.filename_review = filename_review::FilenameReview::default();
         self.add_review = None;
         self.cleanup_review = None;
@@ -5509,6 +5603,12 @@ impl ArchiveWorkspace {
         if self.listing.preparing || self.listing.prepared.is_some() {
             self.listing = listing::ListingExportState::default();
             if self.native_picker_request == Some(NativePickerPurpose::ExportListing) {
+                self.native_picker_request = None;
+            }
+        }
+        if self.message_export.preparing || self.message_export.requested().is_some() {
+            self.message_export.forget();
+            if self.native_picker_request == Some(NativePickerPurpose::ExportMessages) {
                 self.native_picker_request = None;
             }
         }
@@ -5568,11 +5668,19 @@ impl ArchiveWorkspace {
             self.status = "Cancellation requested; waiting for the listing result…".into();
             return;
         }
-        if let Some(requested) = &mut self.opening_file {
+        if let Some(requested) = &mut self.message_export.running {
             if let Some(worker) = &mut self.worker {
                 worker.cancel();
             }
             *requested = true;
+            self.status = "Cancellation requested; waiting for the export to stop…".into();
+            return;
+        }
+        if let Some(file) = &mut self.opening_file {
+            if let Some(worker) = &mut self.worker {
+                worker.cancel();
+            }
+            file.stopped = true;
             self.status = "Cancellation requested; waiting for the file open result…".into();
             return;
         }
@@ -6925,15 +7033,16 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// A double-click on a file: an archive by its name opens in this
-    /// window (#54), unless an editor was chosen for its kind; any other
-    /// file goes to its preferred editor or the default app.
+    /// A double-click on a file: a plain archive opens in this window (#54),
+    /// unless an editor was chosen for its kind. Any other file goes to its
+    /// preferred editor or the default app, after a question when it is an
+    /// archive as well (#1057).
     fn open_file(&mut self, entry: EntryId, context: &egui::Context) {
-        if self.opens_in_window(entry) {
+        if self.double_click(entry) == open_choice::DoubleClick::Window {
             self.open_entry_as_archive(entry, context);
             return;
         }
-        self.open_file_in(entry, open_file::OpenTarget::PreferredEditor, context);
+        self.open_file_in(entry, open_file::OpenTarget::DoubleClick, context);
     }
 
     /// Open `entry` from a temporary copy in the default app, a chosen
@@ -6966,7 +7075,7 @@ impl ArchiveWorkspace {
             self.pump_filename_review(context);
             return;
         }
-        if let Err(error) = document.snapshot.check_entry(EntryAccess::Extract, entry) {
+        if let Err(error) = password_prompt::check_file(&document, entry) {
             if self.choose_entry_source(entry) {
                 return;
             }
@@ -6978,7 +7087,12 @@ impl ArchiveWorkspace {
                 open_file::Handoff::DefaultApp,
                 "Preparing a temporary copy for the default app…".to_owned(),
             ),
-            open_file::OpenTarget::PreferredEditor => {
+            open_file::OpenTarget::DoubleClick if let Some(look) = self.look_first(entry) => {
+                let name = document.entry(entry).map(|entry| &entry.name.display);
+                let name = name.map_or("", |name| name.rsplit('/').next().unwrap_or(name));
+                (look, format!("Opening “{}”…", bounded_display(name)))
+            }
+            open_file::OpenTarget::PreferredEditor | open_file::OpenTarget::DoubleClick => {
                 let preferred = document
                     .entry(entry)
                     .and_then(|entry| self.preferred_editor(&entry.name.display));
@@ -7024,14 +7138,14 @@ impl ArchiveWorkspace {
                 return;
             }
         };
-        self.submit_open_file(document, entry, handoff, &status, context);
+        self.submit_open_file(document, entry, Arc::new(handoff), &status, context);
     }
 
     fn submit_open_file(
         &mut self,
         document: Arc<PreparedDocument>,
         entry: EntryId,
-        handoff: open_file::Handoff,
+        handoff: Arc<open_file::Handoff>,
         status: &str,
         context: &egui::Context,
     ) {
@@ -7067,7 +7181,7 @@ impl ArchiveWorkspace {
             Task::OpenFile {
                 document,
                 entry,
-                handoff,
+                handoff: handoff.clone(),
                 session,
                 origin,
             },
@@ -7076,7 +7190,14 @@ impl ArchiveWorkspace {
             context,
         );
         if self.current.is_some() {
-            self.opening_file = Some(false);
+            self.opening_file = Some(open_file::OpeningFile {
+                stopped: false,
+                again: Some(password_prompt::Resume::OpenFile {
+                    entry,
+                    handoff,
+                    status: status.to_owned(),
+                }),
+            });
         }
     }
 
@@ -7101,6 +7222,7 @@ impl ArchiveWorkspace {
                 .is_some_and(new_archive::NewArchive::writing)
             || self.opening_file.is_some()
             || self.exporting_listing.is_some()
+            || self.message_export.running.is_some()
             || self.filename_review.applying
             || self.relocating.is_some()
             || self.trash_request.is_some()
@@ -7162,6 +7284,7 @@ impl ArchiveWorkspace {
             return true;
         }
         self.alert_pending()
+            || self.pending_change.is_some()
             || self.write_limits_dialog.is_some()
             || self.mac_metadata_dialog.is_some()
             || self.reset_settings_dialog.is_some()
@@ -7181,6 +7304,7 @@ impl ArchiveWorkspace {
                 .as_ref()
                 .is_some_and(new_archive::NewArchive::alert_open)
             || self.drop_choice.is_some()
+            || self.open_choice.is_some()
             || self.document_choice.is_some()
             || self.memory_prompt_on_screen()
             || self.open_failure_on_screen()
@@ -7189,6 +7313,7 @@ impl ArchiveWorkspace {
             || self.post_actions.alert_on_screen()
             || self.extraction_native_report_pending()
             || self.recovery_alert_on_screen()
+            || self.message_export.alert_on_screen()
             || self.native_open_path_draft().is_some()
             || self.forms.modal_open()
             || self.temporary.on_screen()
@@ -7254,6 +7379,9 @@ impl ArchiveWorkspace {
             true
         } else if self.exporting_listing.is_some() {
             self.error = Some("Wait for the listing result, or request cancellation.".into());
+            true
+        } else if self.message_export.running.is_some() {
+            self.error = Some("Wait for the exported messages, or request cancellation.".into());
             true
         } else if self.opening_file.is_some() {
             self.error = Some("Wait for the file open result, or request cancellation.".into());
@@ -7663,10 +7791,9 @@ impl ArchiveWorkspace {
         // item that goes directly into an existing folder under its own
         // name claims only that name and the folder of macOS metadata
         // beside it, so that two extractions into one folder run at once.
-        // Flattened files, new names chosen for conflicts and names that
-        // the folder cannot hold land beside it, so those claim the folder.
-        let renames = request.options.names == NameChoice::Change
-            || request.options.files == arcforge_core::archive::ConflictChoice::KeepBoth
+        // Flattened files, new names chosen for conflicts and a name that
+        // the folder may not hold land beside it, so those claim the folder.
+        let renames = request.options.files == arcforge_core::archive::ConflictChoice::KeepBoth
             || request.options.folders == arcforge_core::archive::ConflictChoice::KeepBoth
             || request
                 .options
@@ -7676,7 +7803,8 @@ impl ArchiveWorkspace {
         let mut claims = arcforge_core::jobs::Claims::default().read(document.source.path());
         claims = match (&self.extraction.placement, &self.extraction.top_level) {
             (Placement::ExistingDirectory, extract_into::TopLevel::One { name, .. })
-                if !request.options.flatten
+                if arcforge_core::archive::is_local_file_name(name)
+                    && !request.options.flatten
                     && !renames
                     && !document.snapshot.has_apple_double() =>
             {
@@ -7745,8 +7873,7 @@ impl ArchiveWorkspace {
                     let entries = extract_into::allowed(conflicts.item(row))
                         .iter()
                         .map(|&choice| MenuEntry::Item {
-                            title: extract_into::row_choice_label(conflicts.item(row), choice)
-                                .into(),
+                            title: extract_into::choice_label(choice).into(),
                             enabled: true,
                             checked: Some(current == Some(choice)),
                             radio: true,
@@ -7783,15 +7910,11 @@ impl ArchiveWorkspace {
             return;
         }
         let choices = conflicts.selected_choices();
-        let new_names = conflicts.name_count() > 0;
         let Some(request) = &mut self.extraction.request else {
             return;
         };
-        let kept = (request.options.choices.clone(), request.options.names);
+        let kept = request.options.choices.clone();
         request.options.choices.extend(choices);
-        if new_names {
-            request.options.names = NameChoice::Change;
-        }
         let check = request.options.preserve_metadata;
         let state = std::mem::take(&mut self.extraction.state);
         if self.run_extraction(check, context) {
@@ -7800,7 +7923,7 @@ impl ArchiveWorkspace {
         // Nothing was submitted. Keep the list and its choices, unless the
         // request was dropped because the archive changed.
         if let Some(request) = &mut self.extraction.request {
-            (request.options.choices, request.options.names) = kept;
+            request.options.choices = kept;
             self.extraction.state = state;
         }
     }
@@ -8266,11 +8389,10 @@ impl ArchiveWorkspace {
         self.filter(context);
     }
 
-    /// Go > Open has a folder to show or an archive to open.
+    /// Go > Open has a folder to show or a file to open.
     fn can_open_selected(&self) -> bool {
         self.can_browse_folders()
-            && (self.selected_folder_to_open().is_some()
-                || self.selected_archive_to_open().is_some())
+            && (self.selected_folder_to_open().is_some() || self.selected_file_to_open().is_some())
     }
 
     /// Enclosing Folder leads to a parent folder, or from the root of an
@@ -13630,7 +13752,7 @@ impl ArchiveWorkspace {
                     ui.colored_label(ui.visuals().error_fg_color, native_path::archive_error(error));
                     let new_folder = self.extraction.placement == Placement::NewDirectory;
                     ui.label(extraction_report::before_writing_notice(new_folder));
-                    ui.small(extraction_report::error_recovery(error, new_folder, self.extraction_defaults.flatten));
+                    ui.small(extraction_report::error_recovery(error));
                     ui.add_space(10.0);
                     dialog_actions(ui, |ui| {
                         dismiss = ui.button("Return to archive").clicked();
@@ -15296,21 +15418,28 @@ fn property(ui: &mut egui::Ui, name: &str, value: &str) {
     ui.end_row();
 }
 
+/// Mark the direction of the order at the end of a heading. Returns the
+/// room that is left for its title.
+fn paint_sort_mark(ui: &egui::Ui, mut rect: egui::Rect, descending: bool) -> egui::Rect {
+    let center = rect.right_center() - egui::vec2(4.0, 0.0);
+    let y = if descending { -2.0 } else { 2.0 };
+    ui.painter().line(
+        vec![
+            center + egui::vec2(-3.0, y),
+            center - egui::vec2(0.0, y),
+            center + egui::vec2(3.0, y),
+        ],
+        egui::Stroke::new(1.0, appearance::strong_color(ui)),
+    );
+    rect.max.x -= 13.0;
+    rect
+}
+
 fn paint_header_cell(ui: &egui::Ui, rect: egui::Rect, column: Column, sort: Option<columns::Sort>) {
     let mut rect = rect.shrink2(egui::vec2(CELL_HORIZONTAL_INSET, 0.0));
     let right = column.right_aligned();
     if let Some(sort) = sort {
-        let center = rect.right_center() - egui::vec2(4.0, 0.0);
-        let y = if sort.descending { -2.0 } else { 2.0 };
-        ui.painter().line(
-            vec![
-                center + egui::vec2(-3.0, y),
-                center - egui::vec2(0.0, y),
-                center + egui::vec2(3.0, y),
-            ],
-            egui::Stroke::new(1.0, appearance::strong_color(ui)),
-        );
-        rect.max.x -= 13.0;
+        rect = paint_sort_mark(ui, rect, sort.descending);
     }
     let font = if column == Column::Name || sort.is_some() {
         typography::semibold(METRICS.header)
@@ -16828,14 +16957,8 @@ fn show_unavailable_reasons(ui: &mut egui::Ui, document: &PreparedDocument) {
 }
 
 fn provider_implementation(provider: &str) -> Option<String> {
-    use arcforge_core::archive::support::{Distribution, provider_record};
-    let record = provider_record(provider)?;
-    let distribution = match record.distribution {
-        Distribution::Bundled => "bundled",
-        Distribution::Optional => "optional",
-    };
-    let route = record.route.label();
-    let mut text = format!("{route}, {distribution}");
+    let record = arcforge_core::archive::support::provider_record(provider)?;
+    let mut text = format!("{}, bundled", record.route.label());
     if let Some(first) = text.get_mut(..1) {
         first.make_ascii_uppercase();
     }

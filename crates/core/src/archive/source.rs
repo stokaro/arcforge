@@ -53,11 +53,11 @@ pub use detect::{Confidence, Detection, Interpretation, detect};
 pub use host_stream::{HostReader, HostStamp, HostStream};
 pub use nested::{
     LayerEntry, NestedOpenFailure, OpenRequest, SPLIT_CHOICE, SPLIT_PREFIX, Siblings,
-    SourceLayerInfo, SourceLocation, open_nested, open_nested_diagnosed,
+    SourceLayerInfo, SourceLocation, detect_entry, open_nested, open_nested_diagnosed,
 };
-#[cfg(all(test, target_os = "macos"))]
-pub(in crate::archive) use nested::{OpenStep, OpenStepGuard, on_open_step_for_tests};
-pub(in crate::archive) use nested::{open_detected, open_host, open_opened_at};
+#[cfg(test)]
+pub(in crate::archive) use nested::{OpenHookGuard, on_open_for_tests};
+pub(in crate::archive) use nested::{open_detected, open_host};
 pub use parts::{
     JoinedSource, MAX_OPEN_PARTS, PartFile, PartReader, PartSource, Parts, SidecarAccess,
 };
@@ -78,7 +78,7 @@ use std::sync::{Arc, PoisonError};
 use same_file::Handle;
 use serde::Serialize;
 
-use super::provider::{KeptStamp, SourceStamp};
+use super::stamp::{Evidence, KeptStamp, SourceStamp};
 use super::temporary::{PrivateFolder, Sensitivity};
 use super::{ArchiveError, EntryId, OpenPhase, OpenProgress, OpenProgressSink};
 
@@ -440,15 +440,16 @@ impl HostFile {
             ));
         }
         let length = metadata.len();
-        let stamp = SourceStamp::of(&file)?;
-        nested::opened_host_file(&path, &file, &stamp);
+        let evidence = Evidence::of(&file, SourceStamp::of(&file)?);
+        #[cfg(test)]
+        nested::opened_host_file(&path);
         let handle = Handle::from_file(file.try_clone()?)?;
         Ok(Self {
             identity: SourceIdentity::file(&path, length),
             path,
             file,
             handle,
-            stamp: KeptStamp::new(stamp),
+            stamp: KeptStamp::new(evidence),
             length,
             slot,
             follow,
@@ -468,9 +469,19 @@ impl HostFile {
         &self.handle == handle
     }
 
-    /// Linking and removing the stage changes the file's change time.
-    /// Call this only on a verified publication after closing its stage.
-    pub(in crate::archive) fn refresh_published_stamp(&self) -> Result<(), ArchiveError> {
+    /// Stamp the file that a save published, or return a warning when it is
+    /// another one by now. Linking the file under its name and removing the
+    /// name in the private folder change its change time. On Windows so does
+    /// closing the last handle that wrote it, and a name goes only with the
+    /// last handle opened through it. So call this after
+    /// [`super::provider::StagingZip::finish`], which does all of that.
+    pub(in crate::archive) fn stamp_published(&self) -> Option<String> {
+        self.refresh_published_stamp().err().map(|error| {
+            format!("the new archive is published, but could not be reopened: {error}")
+        })
+    }
+
+    fn refresh_published_stamp(&self) -> Result<(), ArchiveError> {
         let current = SourceStamp::of(&self.file)?;
         if self.file.metadata()?.len() != self.length
             || current.modified() != self.stamp.get().modified()
@@ -479,7 +490,7 @@ impl HostFile {
         }
         let named = open_for_reading(&self.path, false)?;
         if Handle::from_file(named.try_clone()?)? != self.handle
-            || SourceStamp::of(&named)? != current
+            || !SourceStamp::of(&named)?.same_data(&current)
         {
             return Err(ArchiveError::SourceChanged);
         }
@@ -626,6 +637,15 @@ impl SourceSlice {
 
     pub fn offset(&self) -> u64 {
         self.offset
+    }
+
+    /// The slice as the part of its parent that `identity` names.
+    pub(in crate::archive) fn with_identity(mut self, identity: SourceIdentity) -> Self {
+        self.identity = identity.with(SourceLayer::Slice {
+            offset: self.offset,
+            length: self.length,
+        });
+        self
     }
 }
 
@@ -1064,17 +1084,6 @@ impl Spool {
     pub fn crc32(&self) -> u32 {
         self.crc32
     }
-
-    /// The copy's file at its start, for a program to read as its standard
-    /// input. It shares its position with the copy's own handle, so only
-    /// one program at a time may read it, and the copy not at all.
-    #[cfg(windows)]
-    pub(in crate::archive) fn rewound(&self) -> io::Result<File> {
-        use std::io::Seek;
-        let mut file = self.file.try_clone()?;
-        file.rewind()?;
-        Ok(file)
-    }
 }
 
 impl ReadSource for Spool {
@@ -1093,7 +1102,7 @@ impl ReadSource for Spool {
     fn check_private_copy(&self) -> Result<(), ArchiveError> {
         let current = SourceStamp::of(&self.file).map_err(|_| ArchiveError::SourceChanged)?;
         let named = identity_at(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
-        if current != self.stamp || named != self.handle {
+        if !current.same_data(&self.stamp) || named != self.handle {
             return Err(ArchiveError::SourceChanged);
         }
         Ok(())
@@ -1117,7 +1126,7 @@ impl ReadSource for Spool {
         let reopen = || -> Result<HostWindow, ArchiveError> {
             let file = open_regular(&self.path).map_err(|_| ArchiveError::SourceChanged)?;
             if Handle::from_file(file.try_clone()?)? != self.handle
-                || SourceStamp::of(&file)? != self.stamp
+                || !SourceStamp::of(&file)?.same_data(&self.stamp)
             {
                 return Err(ArchiveError::SourceChanged);
             }
@@ -1500,41 +1509,35 @@ pub(in crate::archive) fn touch_status(path: &Path) {
     std::fs::set_permissions(path, permissions).unwrap();
 }
 
-/// Whether this system has Launch Services' record of an open, which
-/// ArcForge takes as no change of the file.
+/// A change of a file's status, with its name.
 #[cfg(test)]
-pub(in crate::archive) const RECORDS_OPENS: bool = cfg!(target_os = "macos");
+pub(in crate::archive) type StatusChange = (&'static str, fn(&Path));
 
-/// Do to the file at `path` what Launch Services does when it hands the
-/// file to an application: on macOS, write the date it did so, now, to the
-/// file's last-used date attribute, which moves the file's change time.
-/// Other systems have no such record, and a test there moves the change
-/// time alone with [`touch_status`], which is a change of the file.
+/// What changes the status of a file and not its data: its permissions, a
+/// hard link and, on macOS, the attributes that the system writes on its own
+/// when the user opens a file, clears a download or adds a tag.
 #[cfg(test)]
-pub(in crate::archive) fn record_open(path: &Path) {
+pub(in crate::archive) fn status_changes() -> Vec<StatusChange> {
     #[cfg(target_os = "macos")]
-    {
-        // The date must be later than the change time the file had.
+    fn set(path: &Path, name: &str) {
         std::thread::sleep(std::time::Duration::from_millis(20));
-        record_open_at(path, std::time::SystemTime::now());
+        rustix::fs::lsetxattr(path, name, b"noted", rustix::fs::XattrFlags::empty()).unwrap();
     }
-    #[cfg(not(target_os = "macos"))]
-    touch_status(path);
-}
-
-/// Write `date` to the last-used date attribute of the file at `path`, as
-/// Launch Services does: a `struct timespec` in the machine's byte order.
-#[cfg(all(test, target_os = "macos"))]
-pub(in crate::archive) fn record_open_at(path: &Path, date: std::time::SystemTime) {
-    let since = date.duration_since(std::time::UNIX_EPOCH).unwrap();
-    let seconds = i64::try_from(since.as_secs()).unwrap();
-    let mut value = seconds.to_ne_bytes().to_vec();
-    value.extend_from_slice(&i64::from(since.subsec_nanos()).to_ne_bytes());
-    rustix::fs::lsetxattr(
-        path,
-        "com.apple.lastuseddate#PS",
-        &value,
-        rustix::fs::XattrFlags::empty(),
-    )
-    .unwrap();
+    vec![
+        ("permissions", touch_status),
+        ("hard link", |path| {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            let link = path.with_extension("second name");
+            std::fs::hard_link(path, &link).unwrap();
+            std::fs::remove_file(link).unwrap();
+        }),
+        #[cfg(target_os = "macos")]
+        ("last used", |path| set(path, "com.apple.lastuseddate#PS")),
+        #[cfg(target_os = "macos")]
+        ("quarantine", |path| set(path, "com.apple.quarantine")),
+        #[cfg(target_os = "macos")]
+        ("tags", |path| {
+            set(path, "com.apple.metadata:_kMDItemUserTags");
+        }),
+    ]
 }

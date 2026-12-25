@@ -114,6 +114,11 @@ pub const COMMANDS: &[CommandDescriptor] = &[
         availability: Availability::Implemented,
     },
     CommandDescriptor {
+        name: "export-message",
+        description: "Write messages of an Outlook file as EML files",
+        availability: Availability::Implemented,
+    },
+    CommandDescriptor {
         name: "portable-cleanup",
         description: "Review and remove verified macOS metadata artifacts by saving a verified copy",
         availability: Availability::Implemented,
@@ -180,6 +185,7 @@ pub enum ArchiveOperation {
     List,
     Inventory,
     ExportEntry,
+    ExportMessage,
     Info,
     ExportListing,
     Preview,
@@ -212,7 +218,9 @@ impl ArchiveOperation {
                 Some(ArchiveCapability::ReinterpretNames)
             }
             Self::ConvertFilenames => Some(ArchiveCapability::ConvertFilenames),
-            Self::Extract | Self::ExportEntry | Self::Convert => Some(ArchiveCapability::Extract),
+            Self::Extract | Self::ExportEntry | Self::ExportMessage | Self::Convert => {
+                Some(ArchiveCapability::Extract)
+            }
             Self::Delete | Self::PortableCleanup => Some(ArchiveCapability::Delete),
             // A move changes entry paths through the rename writer.
             Self::Rename | Self::Move => Some(ArchiveCapability::Rename),
@@ -232,6 +240,7 @@ impl ArchiveOperation {
             Self::List => "list",
             Self::Inventory => "inventory",
             Self::ExportEntry => "export-entry",
+            Self::ExportMessage => "export-message",
             Self::Info => "info",
             Self::ExportListing => "export-listing",
             Self::Preview => "preview",
@@ -275,6 +284,7 @@ impl Command {
             "list" => Ok(Self::Archive(ArchiveOperation::List)),
             "inventory" => Ok(Self::Archive(ArchiveOperation::Inventory)),
             "export-entry" => Ok(Self::Archive(ArchiveOperation::ExportEntry)),
+            "export-message" => Ok(Self::Archive(ArchiveOperation::ExportMessage)),
             "info" => Ok(Self::Archive(ArchiveOperation::Info)),
             "export-listing" => Ok(Self::Archive(ArchiveOperation::ExportListing)),
             "preview" => Ok(Self::Archive(ArchiveOperation::Preview)),
@@ -559,7 +569,7 @@ mod tests {
     fn discovery_advertises_what_each_provider_does() {
         let report = diagnostics();
         assert!(report.ready_for_archive_operations);
-        assert_eq!(report.archive_provider_count, 22);
+        assert_eq!(report.archive_provider_count, 24);
         assert_eq!(
             report.supported_archive_formats,
             [
@@ -604,6 +614,7 @@ mod tests {
                 "mht",
                 "mbox",
                 "tnef",
+                "tbb",
                 "binhex",
                 "macbinary",
                 "applesingle",
@@ -660,7 +671,12 @@ mod tests {
                 "renpy",
                 "rpg-maker",
                 "mpq",
-                "unity"
+                "unity",
+                "asar",
+                "pst",
+                "pst-ansi",
+                "ost",
+                "ost-2013"
             ]
         );
         assert_eq!(
@@ -798,6 +814,11 @@ mod tests {
                 "eml",
                 "mht",
                 "mbox",
+                "pst",
+                "pst-ansi",
+                "ost",
+                "ost-2013",
+                "tbb",
                 "tnef",
                 "pdf",
                 "egosoft-cat",
@@ -814,6 +835,7 @@ mod tests {
                 "godot-pck",
                 "unity",
                 "zanzarah",
+                "asar",
                 "binhex",
                 "macbinary",
                 "applesingle",

@@ -6,7 +6,7 @@
 use super::super::index::{Index, Piece, Span, bad, le16, le32};
 use super::header::lossy;
 use super::{Layout, unique_details};
-use crate::archive::{ArchiveError, FormatDetail};
+use crate::archive::{ArchiveError, FormatDetail, code_page};
 
 pub(super) const SIGNATURE: [u8; 4] = [0x78, 0x9f, 0x3e, 0x22];
 
@@ -64,22 +64,11 @@ struct Stream {
 impl Stream {
     fn text(&self, bytes: &[u8]) -> String {
         let bytes = bytes.split(|&b| b == 0).next().unwrap_or_default();
-        let encoding = self.codepage.and_then(|cp| {
-            let label = match cp {
-                65001 => "utf-8".to_owned(),
-                932 => "shift_jis".into(),
-                936 => "gbk".into(),
-                949 => "euc-kr".into(),
-                950 => "big5".into(),
-                866 => "ibm866".into(),
-                20866 => "koi8-r".into(),
-                21866 => "koi8-u".into(),
-                10000 => "macintosh".into(),
-                28591..=28606 => format!("iso-8859-{}", cp - 28590),
-                cp => format!("windows-{cp}"),
-            };
-            encoding_rs::Encoding::for_label(label.as_bytes())
-        });
+        // The strings end at the first zero, which UTF-16 text is full of.
+        let encoding = self
+            .codepage
+            .and_then(code_page::encoding)
+            .filter(|encoding| encoding.is_ascii_compatible());
         match encoding {
             Some(encoding) => encoding.decode(bytes).0.into_owned(),
             None => lossy(bytes),

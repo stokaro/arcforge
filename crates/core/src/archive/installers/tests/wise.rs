@@ -225,16 +225,23 @@ fn files_with_one_path_are_all_listed_and_extraction_names_them() {
     let (_folder, snapshot) = opened(&bytes);
     assert_eq!(names(&snapshot)[..2], ["MAINDIR/same.txt"; 2]);
     assert!(snapshot.entries[1].warnings[0].contains("also occurs at entry 0"));
-    let error = extract_refusal(&snapshot);
-    assert!(error.to_string().contains("same.txt"), "{error:?}");
-    // One of them alone can be extracted.
+    let plan = plan_extraction(
+        &snapshot,
+        &ExtractionSelection::All,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(plan.changed_names[0].path, "MAINDIR/same.txt");
+    assert_eq!(plan.changed_names[0].written, "MAINDIR/same (1).txt");
+    // One of them alone has the name.
     let one = plan_extraction(
         &snapshot,
         &ExtractionSelection::Entries([1].into()),
         &ExtractionLimits::default(),
         &CancellationToken::new(),
     );
-    assert!(one.is_ok(), "{one:?}");
+    assert_eq!(one.unwrap().changed_names, []);
 }
 
 #[test]

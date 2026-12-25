@@ -73,7 +73,7 @@ fn doctor_reports_supported_archive_operations() {
     assert_eq!(report["data"]["providers"][0]["write"], true);
     assert_eq!(report["data"]["providers"][0]["encrypted_content"], true);
     assert_eq!(report["data"]["ready_for_archive_operations"], true);
-    assert_eq!(report["data"]["archive_provider_count"], 22);
+    assert_eq!(report["data"]["archive_provider_count"], 24);
     assert_eq!(
         report["data"]["providers"][0]["operations"],
         serde_json::json!([
@@ -152,6 +152,7 @@ fn doctor_reports_supported_archive_operations() {
             "mht",
             "mbox",
             "tnef",
+            "tbb",
             "binhex",
             "macbinary",
             "applesingle",
@@ -208,7 +209,12 @@ fn doctor_reports_supported_archive_operations() {
             "renpy",
             "rpg-maker",
             "mpq",
-            "unity"
+            "unity",
+            "asar",
+            "pst",
+            "pst-ansi",
+            "ost",
+            "ost-2013"
         ])
     );
 }
@@ -632,6 +638,11 @@ fn formats_doctor_and_commands_share_the_support_records() {
             "eml",
             "mht",
             "mbox",
+            "pst",
+            "pst-ansi",
+            "ost",
+            "ost-2013",
+            "tbb",
             "tnef",
             "pdf",
             "egosoft-cat",
@@ -648,6 +659,7 @@ fn formats_doctor_and_commands_share_the_support_records() {
             "godot-pck",
             "unity",
             "zanzarah",
+            "asar",
             "binhex",
             "macbinary",
             "applesingle",

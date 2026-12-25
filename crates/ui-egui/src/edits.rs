@@ -970,7 +970,7 @@ impl ArchiveWorkspace {
         });
     }
 
-    fn start_allowed_save(
+    pub(super) fn start_allowed_save(
         &mut self,
         destination: SaveDestination,
         context: &egui::Context,
@@ -1021,6 +1021,9 @@ impl ArchiveWorkspace {
             );
             return;
         }
+        if self.ask_before_change(&destination, review_timeout, context) {
+            return;
+        }
         let comment = self.pending_comment_draft();
         if !self.next_generation() {
             return;
@@ -1043,6 +1046,7 @@ impl ArchiveWorkspace {
                 comment,
                 mode: self.view_mode,
                 review_timeout,
+                warn_of_change: self.change_warning_due(),
             },
             true,
             status,

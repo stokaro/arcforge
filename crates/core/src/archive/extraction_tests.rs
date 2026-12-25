@@ -205,7 +205,10 @@ fn entry_export_publication_cannot_overwrite_a_late_destination() {
 
     let (directory, leaf) = stage.location(&target.parent);
     let error = publish_export(&target, directory, leaf, &file).unwrap_err();
-    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    assert!(
+        matches!(error, ArchiveError::DestinationExists(_)),
+        "{error:?}"
+    );
     let mut warnings = Vec::new();
     finish_replacement_stage(&stage, &target.parent, &file, true, &mut warnings);
     drop(file);
@@ -309,40 +312,46 @@ fn unsafe_paths_are_rejected_before_destination_creation() {
     }
 }
 
-/// Names that Windows cannot hold are ordinary on macOS and Linux.
+/// Names that Windows cannot hold are ordinary on macOS and Linux, and get
+/// another name on Windows.
 #[test]
 fn a_name_that_only_windows_refuses_is_written_as_it_is_elsewhere() {
-    for name in [
-        "nul.txt",
-        "CON .txt",
-        "COM¹",
-        "COM0",
-        "COM0.txt",
-        "LPT0",
-        "con\u{2003}.txt",
-        "COM0\u{a0}",
-        "lpt9.txt",
-        "file:stream",
-        "folder./file",
-        "file ",
-        "a\nb",
-        "Icon\r",
-        "a?b",
-        "\\\\server\\share",
-        "dev-disk\\x2duuid.mount",
+    for (name, on_windows) in [
+        ("nul.txt", "nul_.txt"),
+        ("CON .txt", "CON _.txt"),
+        ("COM¹", "COM¹_"),
+        ("COM0", "COM0_"),
+        ("COM0.txt", "COM0_.txt"),
+        ("LPT0", "LPT0_"),
+        ("con\u{2003}.txt", "con\u{2003}_.txt"),
+        ("COM0\u{a0}", "COM0\u{a0}_"),
+        ("lpt9.txt", "lpt9_.txt"),
+        ("file:stream", "file_stream"),
+        ("folder./file", "folder_/file"),
+        ("file ", "file_"),
+        ("a\nb", "a_b"),
+        ("Icon\r", "Icon_"),
+        ("a?b", "a_b"),
+        ("dev-disk\\x2duuid.mount", "dev-disk_x2duuid.mount"),
+        // A path to another computer there.
+        ("\\\\server\\share", ""),
     ] {
         let fixture = Fixture::new(&[Entry::file(name, b"data")]);
         let result = fixture.extract(ExtractionSelection::All);
-        if cfg!(windows) {
+        if cfg!(windows) && on_windows.is_empty() {
             assert!(
                 matches!(result, Err(ArchiveError::UnsafeEntryPath { .. })),
                 "{name:?}: {result:?}"
             );
             assert!(!fixture.output().exists(), "{name:?}");
-        } else {
-            result.unwrap();
-            assert_eq!(fs::read(fixture.output().join(name)).unwrap(), b"data");
+            continue;
         }
+        let written = if cfg!(windows) { on_windows } else { name };
+        let report = result.unwrap();
+        let changed: usize = cfg!(windows).into();
+        assert_eq!(report.changed_names.len(), changed, "{name:?}");
+        let output = fixture.output().join(written);
+        assert_eq!(fs::read(output).unwrap(), b"data", "{name:?}");
     }
 }
 
@@ -383,7 +392,7 @@ fn every_ascii_collision_key_matches_unicode_normalization_and_folding() {
 }
 
 #[test]
-fn duplicate_case_unicode_and_prefix_collisions_fail_before_writes() {
+fn duplicate_case_unicode_and_prefix_collisions_fail_before_writes_with_stop() {
     // The last two are the names that are one file, or not, on this volume.
     for (a, b, first, second) in [
         ("file", "file", "file", "file"),
@@ -394,7 +403,18 @@ fn duplicate_case_unicode_and_prefix_collisions_fail_before_writes() {
         ("a", "a/b", "a", "a"),
     ] {
         let fixture = Fixture::new(&[Entry::file(a, b"one"), Entry::file(b, b"two")]);
-        let result = fixture.extract(ExtractionSelection::All);
+        let result = extract_archive_with(
+            &fixture.snapshot(),
+            &ExtractionSelection::All,
+            &fixture.output(),
+            &ExtractionOptions {
+                names: NameChoice::Stop,
+                ..ExtractionOptions::default()
+            },
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+        );
         if !one_file(&fixture.0, first, second) {
             result.unwrap();
             assert_eq!(fs::read(fixture.output().join(a)).unwrap(), b"one");
@@ -506,7 +526,8 @@ fn links_special_files_and_existing_destinations_are_never_overwritten() {
     assert!(report.warnings[0].contains("outside the destination"));
     assert!(!fixture.0.join("outside").exists());
 
-    // An entry below a link is refused with the whole plan.
+    // An entry below a link gets a folder of its own, also where the disk
+    // takes the two names for one.
     let fixture = Fixture::new(&[
         Entry {
             mode: 0o120777,
@@ -514,18 +535,16 @@ fn links_special_files_and_existing_destinations_are_never_overwritten() {
         },
         Entry::file("LINK/file", b"through"),
     ]);
-    let result = fixture.extract(ExtractionSelection::All);
-    if one_file(&fixture.0, "link", "LINK") {
-        assert!(matches!(result, Err(ArchiveError::PathCollision { .. })));
-        assert!(!fixture.output().exists());
+    fixture.extract(ExtractionSelection::All).unwrap();
+    let name = if one_file(&fixture.0, "link", "LINK") {
+        "LINK (1)"
     } else {
-        // The file is in a folder of its own, not where the link points.
-        result.unwrap();
-        let folder = fixture.output().join("LINK");
-        assert!(fs::symlink_metadata(&folder).unwrap().is_dir());
-        assert_eq!(fs::read(folder.join("file")).unwrap(), b"through");
-        assert!(!fixture.output().join("file").exists());
-    }
+        "LINK"
+    };
+    let folder = fixture.output().join(name);
+    assert!(fs::symlink_metadata(&folder).unwrap().is_dir());
+    assert_eq!(fs::read(folder.join("file")).unwrap(), b"through");
+    assert!(!fixture.output().join("file").exists());
     for directory in [false, true] {
         let fixture = Fixture::new(&[Entry::file("file", b"new")]);
         if directory {
@@ -1020,26 +1039,38 @@ fn concurrent_hardlink_at_output_leaf_is_not_truncated_or_claimed_as_partial() {
     let fixture = Fixture::new(&[Entry::file("file", b"new")]);
     let sentinel = fixture.0.join("sentinel");
     fs::write(&sentinel, b"keep").unwrap();
-    let report = extract_impl(
-        &fixture.snapshot(),
-        &ExtractionSelection::All,
-        &fixture.output(),
-        &ExtractionOptions::default(),
-        &ExtractionLimits::default(),
-        &CancellationToken::new(),
-        &mut |_| {},
-        Some(&|stage| {
-            if stage == TestStage::BeforeEntry(0) {
-                fs::hard_link(&sentinel, fixture.output().join("file")).unwrap();
-            }
-            Ok(())
-        }),
-    )
-    .unwrap();
-    assert_eq!(report.status, ExtractionStatus::Failed);
-    assert_eq!(fs::read(&sentinel).unwrap(), b"keep");
-    assert_eq!(report.bytes_written, 0);
-    assert!(report.incomplete.is_none());
+    for names in [NameChoice::Stop, NameChoice::Change] {
+        let report = extract_impl(
+            &fixture.snapshot(),
+            &ExtractionSelection::All,
+            &fixture.output(),
+            &ExtractionOptions {
+                names,
+                ..ExtractionOptions::default()
+            },
+            &ExtractionLimits::default(),
+            &CancellationToken::new(),
+            &mut |_| {},
+            Some(&|stage| {
+                if stage == TestStage::BeforeEntry(0) {
+                    fs::hard_link(&sentinel, fixture.output().join("file")).unwrap();
+                }
+                Ok(())
+            }),
+        )
+        .unwrap();
+        assert_eq!(fs::read(&sentinel).unwrap(), b"keep");
+        assert!(report.incomplete.is_none());
+        if names == NameChoice::Change {
+            assert_eq!(report.status, ExtractionStatus::Completed);
+            let written = fs::read(fixture.output().join("file (1)")).unwrap();
+            assert_eq!(written, b"new");
+        } else {
+            assert_eq!(report.status, ExtractionStatus::Failed);
+            assert_eq!(report.bytes_written, 0);
+            fs::remove_dir_all(fixture.output()).unwrap();
+        }
+    }
 }
 
 #[cfg(unix)]
@@ -1571,9 +1602,14 @@ mod mc_temporary;
 mod names;
 #[path = "extraction_tests/placement.rs"]
 mod placement;
+#[path = "extraction_tests/disk_names.rs"]
+mod second_names;
 #[cfg(unix)]
 #[path = "extraction_tests/stage_homes.rs"]
 mod stage_homes;
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[path = "extraction_tests/without_owners.rs"]
+mod without_owners;
 
 #[test]
 fn metadata_order_keeps_each_folder_together_and_archive_order_among_siblings() {
@@ -1982,4 +2018,23 @@ fn a_promised_folder_never_writes_to_a_replacement_destination() {
         b"receiver"
     );
     assert_eq!(fs::read_dir(&destination).unwrap().count(), 1);
+}
+
+/// The fallback for a file system without an exclusive rename.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn a_rename_over_an_empty_file_replaces_nothing_else() {
+    let folder = Fixture::empty();
+    let dir = Dir::open_ambient_dir(&folder.0, ambient_authority()).unwrap();
+    dir.write("staged", b"whole").unwrap();
+    dir.write("taken", b"theirs").unwrap();
+    let error = rename_over_empty(&dir, "staged", &dir, "taken").unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(dir.read("taken").unwrap(), b"theirs");
+    rename_over_empty(&dir, "staged", &dir, "new").unwrap();
+    assert_eq!(dir.read("new").unwrap(), b"whole");
+    assert!(!dir.exists("staged"));
+    // A rename that fails takes the empty file away again.
+    rename_over_empty(&dir, "missing", &dir, "other").unwrap_err();
+    assert!(!dir.exists("other"));
 }

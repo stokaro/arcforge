@@ -28,6 +28,9 @@ pub(crate) struct MemoryCapture {
     extraction: Option<Scene>,
     test_requested: bool,
     close_approved_open: bool,
+    /// These scenes set the memory available, which is one value for the
+    /// process. A capture that did not leaves the value to its owner.
+    source_set: bool,
 }
 
 /// The memory alert, as the shell was asked to present it.
@@ -71,6 +74,18 @@ fn extraction_fixture(saved_copy: &Path) -> PathBuf {
 }
 
 impl ArchiveWorkspace {
+    pub(crate) fn set_capture_memory(&mut self, bytes: u64) {
+        self.capture_memory.source_set = true;
+        capture_memory::set(Some(bytes));
+    }
+
+    /// The machine's own memory again, after the scenes that set another.
+    pub(super) fn reset_capture_memory(&mut self) {
+        if std::mem::take(&mut self.capture_memory.source_set) {
+            capture_memory::set(None);
+        }
+    }
+
     /// Scene 107: from the empty window, the frame is opened with less
     /// memory available than its decoder takes. The open-failure alert
     /// names the amount and offers Open Anyway.
@@ -79,7 +94,7 @@ impl ArchiveWorkspace {
         context: &egui::Context,
         saved_copy: &Path,
     ) -> Result<Option<ReadyScene>, String> {
-        capture_memory::set(Some(SCARCE_MEMORY));
+        self.set_capture_memory(SCARCE_MEMORY);
         self.prepare_open_failure_capture(context, &fixture(saved_copy))
     }
 
@@ -116,7 +131,7 @@ impl ArchiveWorkspace {
                 return Err(format!("{MEMORY_FIXTURE} must replace a clean document"));
             }
             self.capture_memory.open_requested = Some(fixture.clone());
-            capture_memory::set(Some(PLENTY_MEMORY));
+            self.set_capture_memory(PLENTY_MEMORY);
             self.open(fixture, context);
             return Ok(None);
         };
@@ -130,7 +145,7 @@ impl ArchiveWorkspace {
                 }
                 let parent = fixture.parent().ok_or("missing extraction folder")?;
                 self.capture_memory.extraction = Some(scene);
-                capture_memory::set(Some(SCARCE_MEMORY));
+                self.set_capture_memory(SCARCE_MEMORY);
                 self.review_extraction_parent(
                     crate::ExtractionScope::All,
                     parent.to_path_buf(),
@@ -145,7 +160,7 @@ impl ArchiveWorkspace {
                 return Err(format!("{MEMORY_FIXTURE} cannot be tested"));
             }
             self.capture_memory.test_requested = true;
-            capture_memory::set(Some(SCARCE_MEMORY));
+            self.set_capture_memory(SCARCE_MEMORY);
             self.dispatch_command(WorkspaceCommand::TestArchive, context);
             return Ok(None);
         }
@@ -306,7 +321,7 @@ impl ArchiveWorkspace {
         ) {
             return true;
         }
-        capture_memory::set(None);
+        self.reset_capture_memory();
         if std::mem::take(&mut self.capture_memory.close_approved_open) {
             self.dispatch_command(WorkspaceCommand::CloseArchive, context);
             return false;

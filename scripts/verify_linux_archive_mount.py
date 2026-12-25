@@ -40,7 +40,7 @@ def zip_fixture(path):
         archive.writestr("docs/deflated.txt", PAYLOAD, zipfile.ZIP_DEFLATED)
         archive.writestr("empty/", b"")
         archive.writestr("aliases/Guide.txt", b"first")
-        archive.writestr("aliases/Guide (2).txt", b"real suffix")
+        archive.writestr("aliases/Guide (1).txt", b"real suffix")
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", r"Duplicate name: 'aliases/Guide\.txt'", UserWarning)
             archive.writestr("aliases/Guide.txt", b"second", zipfile.ZIP_DEFLATED)
@@ -167,8 +167,8 @@ def check_zip(cli, root, path):
         require(sorted(p.name for p in point.iterdir()) ==
                 ["Guide café.txt", "aliases", "docs", "empty", "many"], "root listing")
         aliases = {p.name: p.read_bytes() for p in (point / "aliases").iterdir()}
-        require(aliases == {"Guide.txt": b"first", "Guide (2).txt": b"real suffix",
-                            "Guide (3).txt": b"second"}, "duplicate name hid a real member")
+        require(aliases == {"Guide.txt": b"first", "Guide (1).txt": b"real suffix",
+                            "Guide (2).txt": b"second"}, "duplicate name hid a real member")
         require(not list((point / "empty").iterdir()), "empty folder")
         names = {p.name for p in (point / "many").iterdir()}
         require(names == {f"{i:04}.txt" for i in range(1200)}, "directory resume")
@@ -703,7 +703,7 @@ def check_nested(cli, root):
         require((point / "Other.zip!").read_bytes() == b"ordinary file", "shadowed member")
         require("Link.zip!" not in names and (point / "Link.zip").read_bytes() == inner,
                 "omitted symlink hid the ordinary member")
-        for ambiguous in ["Twin.zip!", "Twin (2).zip!", "Link.zip!"]:
+        for ambiguous in ["Twin.zip!", "Twin (1).zip!", "Link.zip!"]:
             denied(lambda: (point / ambiguous).stat(), {errno.ENOENT, errno.ENOTSUP})
         nested = point / "Maps.zip!"
         sample = nested / "Guides" / "Map.txt"
