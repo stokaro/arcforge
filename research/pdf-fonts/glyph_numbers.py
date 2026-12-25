@@ -57,6 +57,7 @@ TEXTS = {
 }
 SIZES = (1, 3, 8, 20, 60)
 LETTERS = string.ascii_letters + string.digits
+ASCII = LETTERS + string.punctuation
 TIMES = 3
 # Any long English text.
 PAGES = Path(__file__).resolve().parents[2] / "docs/architecture.md"
@@ -77,6 +78,7 @@ class Font:
         for character, number in self.numbers.items():
             self.characters.setdefault(number, set()).add(character)
         self.letters = {self.numbers[ord(c)] for c in LETTERS if ord(c) in self.numbers}
+        self.ascii = {self.numbers[ord(c)] for c in ASCII if ord(c) in self.numbers}
         self.by_width = sorted((width, number) for number, width in enumerate(self.widths))
 
     def with_width(self, width):
@@ -124,7 +126,10 @@ def shown(font, used):
                     first = max(first, other + 1)
                 else:
                     last = min(last, other - 1)
-        if any(first <= other <= last and other != number for other in font.with_width(width)):
+        others = {other for other in font.with_width(width) if first <= other <= last} - {number}
+        if number in font.ascii:
+            others &= font.ascii
+        if others:
             result.discard(number)
     return result
 
@@ -138,13 +143,19 @@ def texts(font, chance):
                     yield size, font.used(" ".join(chance.choices(words, k=size)))
 
 
-def page_share(font, rule):
-    """How much of three pages of English text the rule shows."""
+def pages(font):
+    """Three pages of English text without spaces."""
     text = " ".join(PAGES.read_text(encoding="utf-8").split())
-    parts = []
     for start in range(0, 3 * PAGE, PAGE):
-        page = [c for c in text[start : start + PAGE] if c != " " and ord(c) in font.numbers]
-        numbers = rule(font, font.used("".join(page)))
+        page = text[start : start + PAGE]
+        yield "".join(c for c in page if c != " " and ord(c) in font.numbers)
+
+
+def page_share(font, rule):
+    """How much of these pages the rule shows."""
+    parts = []
+    for page in pages(font):
+        numbers = rule(font, font.used(page))
         parts.append(sum(font.numbers[ord(c)] in numbers for c in page) / len(page))
     return sum(parts) / len(parts)
 
@@ -163,10 +174,11 @@ def main():
     pairs = count = unnamed = 0
     wrong = collections.Counter()
     share = {size: [] for size in SIZES}
-    pages = []
+    page_shares = {}
+    examples = collections.Counter()
     for versions in families.values():
         for font in versions:
-            pages.append([page_share(font, rule) for rule in (in_one_place, shown)])
+            page_shares[font.path] = [page_share(font, rule) for rule in (in_one_place, shown)]
             for size, used in texts(font, chance):
                 share[size].append(
                     [len(rule(font, used)) / len(used) for rule in (in_one_place, shown)]
@@ -174,16 +186,22 @@ def main():
         for made_with, installed in itertools.permutations(versions, 2):
             pairs += 1
             bad = 0
-            for _, used in texts(made_with, chance):
+            samples = [used for _, used in texts(made_with, chance)]
+            for used in samples + [made_with.used(page) for page in pages(made_with)]:
                 count += 1
                 for rule in (in_one_place, shown):
                     glyphs = [
                         (made_with.characters[number], installed.characters.get(number))
                         for number in rule(installed, used)
                     ]
-                    if any(own and not meant & own for meant, own in glyphs):
+                    if others := [pair for pair in glyphs if pair[1] and not pair[0] & pair[1]]:
                         wrong[rule] += 1
                         bad += rule is in_one_place
+                        if rule is shown:
+                            examples.update(
+                                (made_with.path, installed.path, chr(min(meant)), chr(min(own)))
+                                for meant, own in others
+                            )
                     elif rule is shown and any(not own for _, own in glyphs):
                         unnamed += 1
             if bad:
@@ -192,13 +210,19 @@ def main():
     print(f"glyph without a character in the installed font in {unnamed} texts")
     print("The rule without and with its second condition:")
     print(f"wrong character in {wrong[in_one_place]} and {wrong[shown]} texts")
+    for (made_with, installed, meant, own), times in examples.items():
+        print(f"  {meant} of {made_with} shown as {own} of {installed}: {times}")
     for size, parts in share.items():
         one, both = (sum(part[rule] for part in parts) / len(parts) for rule in (0, 1))
         print(f"shown with the right version, {size:>2} words: {one:.0%} and {both:.0%}")
-    one, both = (sum(page[rule] for page in pages) / len(pages) for rule in (0, 1))
-    less = sum(both < 0.5 for _, both in pages)
+    parts = page_shares.values()
+    one, both = (sum(part[rule] for part in parts) / len(parts) for rule in (0, 1))
     print(f"shown of a page of English: {one:.0%} and {both:.0%}")
-    print(f"fonts that show less than half of it with both conditions: {less} of {len(pages)}")
+    for limit in (0.5, 0.8):
+        less = sum(both < limit for _, both in parts)
+        print(f"fonts that show less than {limit:.0%} of it: {less} of {len(parts)}")
+    for path, (one, both) in sorted(page_shares.items(), key=lambda item: item[1][1])[:10]:
+        print(f"  {path}: {one:.0%} and {both:.0%}")
 
 
 if __name__ == "__main__":

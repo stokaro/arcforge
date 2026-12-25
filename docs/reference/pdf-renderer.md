@@ -247,33 +247,44 @@ character at 419 of 2,840 numbers. A number is therefore shown in two cases only
   no other place in the font. Otherwise `124` could be `235`, because all digits have the same
   width. And no other glyph with the width of this one may lie between it and the next numbers
   in the PDF that have another width or are an ASCII letter or digit. Otherwise `ü` could be
-  `û`: Asap 1.007 and 1.010 have these two in another order.
+  `û`: Asap 1.007 and 1.010 have these two in another order. For an ASCII character only
+  other ASCII characters count here. So `u` is shown with `ú` beside it, but `<` is not shown
+  with `>` beside it.
 
 All other numbers are left out, and their space stays empty. So text with only a few
 different digits stays empty, and so does text in a font with one width for all characters.
 
 [`glyph_numbers.py`](../../research/pdf-fonts/glyph_numbers.py) tests this rule with
 versions of 50 families from the history of Google Fonts. It takes random words in 20
-languages and numbers, and reads the glyph numbers of one version in another. On 2026-12-25
-none of 92,970 texts in 312 pairs of versions had a wrong character. Without the second
-condition 164 had one, such as `û` for `ü`.
+languages and numbers, and three pages of English, and reads the glyph numbers of one version
+in another. On 2026-12-25 two of 93,906 texts in 312 pairs of versions had a wrong character.
+In three larger runs with other random words it was 35 of 2.3 million. Each time it was `u` for
+`ú`, in text made with Asap 1.010 and shown with Asap 1.007. Without the second condition, 164 of
+the 93,906 texts had a wrong character.
 
-A wrong character is worse than a missing one, and this is the price for it. With the
-version that the PDF was made with, this part of the text is shown on average:
+So a few wrong accents are possible: if the installed font is another version than that of the
+PDF, a letter can be shown without its accent. The exception for ASCII characters is the reason,
+and without it there was no wrong character. But then only 53% of a page of English was shown,
+and 6% to 62% with Fira Sans, Montserrat and Lato. These have `a`, `á`, `â` and `ã` in a row, all
+with one width.
+
+With the version that the PDF was made with, this part of the text is shown on average:
 
 | Text | Both conditions | Without the second one |
 | --- | --- | --- |
-| 1 word | 26% | 43% |
-| 3 words | 34% | 59% |
-| 20 words | 40% | 74% |
-| A page of English with 3,000 characters | 53% | 93% |
+| 1 word | 30% | 43% |
+| 3 words | 42% | 59% |
+| 20 words | 53% | 74% |
+| A page of English with 3,000 characters | 89% | 93% |
 
 For the words this is the part of the different characters, and for the page that of all
-characters. It depends on the order of the glyphs. Fonts with `a`, `á`, `â` and `ã` in a row
-lose plain letters too, because all of these have one width: 6% of the page is shown with Fira
-Sans, 27% with Montserrat and 62% with Lato. Fonts that begin with the ASCII characters lose
-little: 93% is shown with Open Sans and Noto Sans, and 98% with Roboto. Half of the compared
-fonts show less than half of the page. None of this concerns PDFs that say which characters
+characters. The words are in all 20 languages, and most of what is left out there is not ASCII.
+But ASCII characters can hide each other too: with Noto Sans, `Hello world` has no `l` and no
+`d`, because `i` has the width of `l` and `b` that of `d`. The page depends on the font: 99% is
+shown with Roboto, 95% with Lato, 94% with Open Sans and Noto Sans, and 89% with Montserrat. 21
+of the 127 files show less than 80%. The worst are Fira Sans with 18% and 21% in two versions,
+Libre Baskerville with 23% and Crimson Text with 57%, nearly all because of the first condition,
+and Nunito and Nunito Sans with 64% to 68%. None of this concerns PDFs that say which characters
 their text has.
 
 ### Where fonts can be read
