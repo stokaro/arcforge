@@ -2704,14 +2704,17 @@ mod tests {
             search: "image".into(),
             sorted_by: "Format".into(),
             descending: true,
-            formats: vec!["UDF image".into(), "ISO 9660 image".into()],
+            formats: vec![
+                vec!["UDF image".into(), ".udf".into()],
+                vec!["ISO 9660 image".into(), ".iso".into()],
+            ],
         });
         let value = scene_metadata(Scene::SortedFormats, &ready, &context, None);
         assert_eq!(value["format_list"]["search"], "image");
         assert_eq!(value["format_list"]["descending"], true);
         assert_eq!(
             value["format_list"]["formats"],
-            json!(["UDF image", "ISO 9660 image"])
+            json!([["UDF image", ".udf"], ["ISO 9660 image", ".iso"]])
         );
 
         let ready = ReadyScene::OpenChoice(ReadyOpenChoice {

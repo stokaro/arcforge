@@ -71,16 +71,22 @@ fn fixture() -> Result<Vec<u8>> {
     ])
 }
 
-/// Scene 166: the text is in the search field, and the names go from the
-/// last to the first.
+/// Scene 166: the text is in the search field, each row has it in one of
+/// its cells, and the names go from the last to the first. On macOS the
+/// app that opens a disk image can be the cell, as DiskImageMounter is.
 pub(super) fn validate_formats(value: &Value) -> Result<()> {
     let list = &value["format_list"];
-    let names: Vec<String> = list["formats"]
+    let rows: Vec<Vec<String>> = list["formats"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(Value::as_str)
-        .map(str::to_lowercase)
+        .map(|row| {
+            let cells = row.as_array().into_iter().flatten();
+            cells
+                .filter_map(Value::as_str)
+                .map(str::to_lowercase)
+                .collect()
+        })
         .collect();
     let native = !cfg!(any(windows, target_os = "macos"))
         || value["settings_window_id"]
@@ -91,9 +97,11 @@ pub(super) fn validate_formats(value: &Value) -> Result<()> {
         || list["search"] != "image"
         || list["sorted_by"] != "Format"
         || list["descending"] != true
-        || names.len() < 6
-        || names.iter().any(|name| !name.contains("image"))
-        || !names.is_sorted_by(|before, after| before >= after)
+        || rows.len() < 6
+        || rows
+            .iter()
+            .any(|cells| !cells.iter().any(|cell| cell.contains("image")))
+        || !rows.is_sorted_by(|before, after| before.first() >= after.first())
     {
         return Err(
             format!("Settings does not show the searched and sorted formats: {list}").into(),
@@ -227,13 +235,13 @@ mod tests {
 
     #[test]
     fn the_formats_scene_needs_the_search_and_the_order() {
-        const FALLING: [&str; 6] = [
-            "Windows image",
-            "UDF image",
-            "Raw disk image",
-            "Nero image",
-            "ISO 9660 image",
-            "Alcohol 120% image",
+        const FALLING: [[&str; 2]; 6] = [
+            ["Windows image", "None"],
+            ["UDF image", ""],
+            ["Raw disk image", "DiskImageMounter"],
+            ["Nero image", "None"],
+            ["DMG (UDIF)", "DiskImageMounter"],
+            ["Alcohol 120% image", "None"],
         ];
         let ready = json!({
             "native_window_id": 7,
@@ -257,7 +265,7 @@ mod tests {
                 json!(FALLING.into_iter().rev().collect::<Vec<_>>()),
             ),
             ("formats", json!(&FALLING[..2])),
-            ("formats", json!(vec!["ZIP"; 6])),
+            ("formats", json!(vec![["ZIP", "Archive Utility"]; 6])),
         ] {
             let mut changed = ready.clone();
             changed["format_list"][field] = wrong;

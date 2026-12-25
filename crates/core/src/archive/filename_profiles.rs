@@ -695,6 +695,7 @@ fn atomic_write(
         .map_err(|error| match error {
             ArchiveError::DestinationExists(_) => FilenameProfileError::Exists,
             ArchiveError::DestinationChanged => FilenameProfileError::Changed,
+            ArchiveError::Io(message) => FilenameProfileError::Io(message),
             error => error.into(),
         })?;
     }

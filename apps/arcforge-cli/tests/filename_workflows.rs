@@ -689,7 +689,10 @@ fn explicit_profile_paths_honor_filesystem_support_for_non_utf8_names() {
         assert_eq!(rejected["data"]["error"]["detail"]["kind"], "io");
         assert_eq!(
             rejected["data"]["error"]["detail"]["detail"],
-            error.to_string()
+            format!(
+                "could not give the complete file the name “{}”: {error}",
+                Path::new(path.file_name().unwrap()).display()
+            )
         );
         let after: std::collections::BTreeSet<_> = fs::read_dir(&fixture.0)
             .unwrap()

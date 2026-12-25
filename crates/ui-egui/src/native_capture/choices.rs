@@ -42,8 +42,8 @@ pub struct ReadyFormats {
     /// The title of the sorted column, and whether the last row is first.
     pub sorted_by: String,
     pub descending: bool,
-    /// The first column of each row, from the top.
-    pub formats: Vec<String>,
+    /// The cells of each row, from the top.
+    pub formats: Vec<Vec<String>>,
 }
 
 /// The question of scene 167.
@@ -160,9 +160,7 @@ impl ArchiveWorkspace {
             search: search.text.clone(),
             sorted_by: table.columns[first].title.clone(),
             descending: FORMATS_ORDER.descending,
-            formats: shown()
-                .filter_map(|row| row.cells.get(first).cloned())
-                .collect(),
+            formats: shown().map(|row| row.cells.clone()).collect(),
         })))
     }
 
