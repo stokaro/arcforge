@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 
 use arcforge_core::{BuildVariant, EditionFeature};
 use hayro::hayro_interpret::util::TransformExt as _;
-use hayro::hayro_interpret::{InterpreterSettings, InterpreterWarning, RenderContent};
+use hayro::hayro_interpret::{
+    FontResolverFn, InterpreterSettings, InterpreterWarning, RenderContent,
+};
 use hayro::hayro_syntax::limits::{Ended, MAX_PAGES, MAX_STREAM, watch};
 use hayro::hayro_syntax::object::dict::keys::USER_UNIT;
 use hayro::hayro_syntax::page::Page;
@@ -17,7 +19,7 @@ use hayro::vello_cpu::color::palette::css::WHITE;
 use hayro::vello_cpu::{Pixmap, RasterizerSettings, RenderContext, Resources, TargetInit};
 use hayro::{RenderCache, RenderSettings};
 
-use super::fonts;
+use super::fonts::{self, Installed};
 use super::meter::measure;
 
 pub(super) const MAX_SIDE: f32 = 1600.0;
@@ -29,10 +31,16 @@ pub(super) struct Document {
     pdf: Pdf,
     /// The size of the page contents that `pdf` keeps.
     contents: usize,
+    fonts: FontResolverFn,
 }
 
 impl Document {
-    pub fn open(bytes: Arc<Vec<u8>>, cancel: &AtomicBool) -> Result<Self, String> {
+    /// `installed` is called when the PDF needs a font that is not in it.
+    pub fn open(
+        bytes: Arc<Vec<u8>>,
+        installed: fn() -> Installed,
+        cancel: &AtomicBool,
+    ) -> Result<Self, String> {
         let pdf = within(OPEN_TIME_LIMIT, cancel, || Pdf::new(bytes))
             .map_err(|end| match end {
                 End::Canceled => "PDF preview canceled.",
@@ -55,7 +63,11 @@ impl Document {
         if pdf.pages().is_empty() {
             return Err("The PDF has no pages.".into());
         }
-        Ok(Self { pdf, contents: 0 })
+        Ok(Self {
+            pdf,
+            contents: 0,
+            fonts: fonts::resolver(installed),
+        })
     }
 
     pub fn pages(&self) -> &[Page<'_>] {
@@ -73,7 +85,7 @@ impl Document {
             .get(index)
             .ok_or("This PDF page is unavailable.")?;
         let result = within(PAGE_TIME_LIMIT, cancel, || {
-            let image = render_page(page);
+            let image = render_page(page, &self.fonts);
             (image, page.page_stream().map_or(0, <[u8]>::len))
         });
         let (image, contents) = result.map_err(|end| match end {
@@ -90,7 +102,8 @@ impl Document {
                 Pdf::new(self.pdf.data().clone())
             })
         {
-            *self = Self { pdf, contents: 0 };
+            self.pdf = pdf;
+            self.contents = 0;
         }
         image
     }
@@ -137,7 +150,7 @@ fn within<T>(limit: Duration, cancel: &AtomicBool, work: impl FnOnce() -> T) -> 
     })
 }
 
-fn render_page(page: &Page<'_>) -> Result<egui::ColorImage, String> {
+fn render_page(page: &Page<'_>, fonts: &FontResolverFn) -> Result<egui::ColorImage, String> {
     let (width, height) = page.render_dimensions();
     let (width, height) = (width * user_unit(page), height * user_unit(page));
     if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
@@ -158,15 +171,12 @@ fn render_page(page: &Page<'_>) -> Result<egui::ColorImage, String> {
                 warning_image_failed.store(true, Ordering::Relaxed);
             }
         }),
+        font_resolver: Arc::clone(fonts),
         ..Default::default()
     };
 
-    let numbers = measure(page, width, height, transform, &settings);
+    measure(page, width, height, transform, &settings);
     image_failed.store(false, Ordering::Relaxed);
-    let settings = InterpreterSettings {
-        font_resolver: fonts::resolver(numbers),
-        ..settings
-    };
 
     let mut context = RenderContext::new(width, height);
     hayro::render_into(

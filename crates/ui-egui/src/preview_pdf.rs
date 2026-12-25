@@ -88,7 +88,7 @@ impl PdfPreview {
                     ctx.request_repaint_of(super::preview_window_id(owner));
                     delivered
                 };
-                match Document::open(bytes, &render_cancel) {
+                match Document::open(bytes, fonts::installed, &render_cancel) {
                     Ok(mut document) if !render_cancel.load(Ordering::Relaxed) => {
                         if !send(Reply::Document(Ok(DocumentLayout::new(&document)))) {
                             return;
@@ -312,6 +312,7 @@ mod tests {
     use super::*;
     use arcforge_core::{BuildVariant, EditionFeature};
     use std::io::Write as _;
+    use std::sync::Mutex;
     use std::time::{Duration, Instant};
 
     #[test]
@@ -367,8 +368,8 @@ mod tests {
 
         let started = Instant::now();
         let cancel = AtomicBool::new(false);
-        let mut pdf =
-            Document::open(payload.bytes, &cancel).expect("parse the verified PDF payload");
+        let mut pdf = Document::open(payload.bytes, fonts::installed, &cancel)
+            .expect("parse the verified PDF payload");
         phases.push(phase("open", started));
         assert_eq!(pdf.pages().len(), 3);
         for (name, index, color) in [
@@ -429,9 +430,26 @@ mod tests {
     }
 
     /// Draws the first page.
+    /// A computer without fonts, so that the tests do not depend on this one.
+    fn none() -> fonts::Installed {
+        Arc::new(Mutex::new(fontique::Collection::new(
+            fontique::CollectionOptions {
+                shared: false,
+                system_fonts: false,
+            },
+        )))
+    }
+
     fn render(pdf: Arc<Vec<u8>>) -> Result<egui::ColorImage, String> {
+        render_with(pdf, none)
+    }
+
+    fn render_with(
+        pdf: Arc<Vec<u8>>,
+        installed: fn() -> fonts::Installed,
+    ) -> Result<egui::ColorImage, String> {
         let cancel = AtomicBool::new(false);
-        Document::open(pdf, &cancel)?.render(0, &cancel)
+        Document::open(pdf, installed, &cancel)?.render(0, &cancel)
     }
 
     fn four_page_pdf() -> Arc<Vec<u8>> {
@@ -528,7 +546,7 @@ mod tests {
         let bytes = four_page_pdf();
         assert!(recognizes(&bytes));
         assert!(!recognizes(b"<p>The %PDF- header is absent.</p>"));
-        let mut pdf = Document::open(bytes, &cancel).expect("PDF fixture parses");
+        let mut pdf = Document::open(bytes, none, &cancel).expect("PDF fixture parses");
         assert_eq!(pdf.pages().len(), 4);
         for (index, color) in [
             egui::Color32::RED,
@@ -543,7 +561,7 @@ mod tests {
             assert_eq!(raster.resolution(), [80, 120]);
             assert_eq!(raster.pixels()[4000], color);
         }
-        assert!(Document::open(Arc::new(b"%PDF-1.4\ninvalid".to_vec()), &cancel).is_err());
+        assert!(Document::open(Arc::new(b"%PDF-1.4\ninvalid".to_vec()), none, &cancel).is_err());
     }
 
     fn stream(entries: &str, data: &[u8]) -> Vec<u8> {
@@ -673,16 +691,225 @@ mod tests {
             );
         }
 
-        // All of these take the place of Helvetica. The text with names stays.
+        // Helvetica stands in for all of these. Each keeps the characters that are known.
         let with_name = ("<0101>", numbered_font("NotoSans", "/ToUnicode 5 0 R"));
         let arial = ("<0024>", numbered_font("ArialMT", ""));
         let unknown = ("<0024>", numbered_font("NotoSans", ""));
         let letter = ("(A)", named_font("Helvetica"));
         assert!(
-            page_with_text(&[with_name.clone(), arial.clone()])
-                == page_with_text(&[letter.clone(), letter.clone()])
+            page_with_text(&[with_name, arial, unknown])
+                == page_with_text(&[letter.clone(), letter])
         );
-        assert!(page_with_text(&[with_name, arial, unknown]) == page_with_text(&[letter]));
+    }
+
+    const OPEN_SANS: &[u8] = include_bytes!("../assets/fonts/OpenSans-Regular.ttf");
+
+    /// A computer that has only Open Sans.
+    fn open_sans() -> fonts::Installed {
+        let installed = none();
+        installed
+            .lock()
+            .unwrap()
+            .register_fonts(fontique::Blob::from(OPEN_SANS.to_vec()), None);
+        installed
+    }
+
+    /// The glyph numbers of `text` in Open Sans and their widths, as `/W` has them.
+    fn numbers(text: &str) -> (Vec<u32>, String) {
+        use skrifa::MetadataProvider as _;
+        use skrifa::instance::{LocationRef, Size};
+
+        let font = skrifa::FontRef::new(OPEN_SANS).unwrap();
+        let metrics = font.glyph_metrics(Size::new(1000.0), LocationRef::default());
+        let glyphs: Vec<_> = text
+            .chars()
+            .map(|character| font.charmap().map(character).unwrap())
+            .collect();
+        let widths = glyphs
+            .iter()
+            .map(|glyph| {
+                let width = metrics.advance_width(*glyph).unwrap();
+                format!("{} [{width}] ", glyph.to_u32())
+            })
+            .collect();
+        (glyphs.iter().map(|glyph| glyph.to_u32()).collect(), widths)
+    }
+
+    /// A page with one text and one font. The objects 5 and 6 are its descriptor and Open Sans.
+    fn page_with_font(
+        text: &str,
+        font: &str,
+        name: &str,
+        embedded: bool,
+        more: Vec<u8>,
+    ) -> Arc<Vec<u8>> {
+        let file = if embedded { "/FontFile2 6 0 R" } else { "" };
+        let descriptor = format!(
+            "<< /Type /FontDescriptor /FontName /{name} /Flags 32 /ItalicAngle 0 {file} >>"
+        );
+        page_with_operators(
+            &format!("BT /F 40 Tf 10 200 Td {text} Tj ET"),
+            &format!("/Font << /F {font} >>"),
+            &[descriptor.into_bytes(), stream("", OPEN_SANS), more],
+        )
+    }
+
+    /// Text in glyph numbers. `characters` is the entry that says which characters they are.
+    fn page_with_numbers(
+        name: &str,
+        (glyphs, widths): &(Vec<u32>, String),
+        embedded: bool,
+        characters: Option<&str>,
+    ) -> Arc<Vec<u8>> {
+        let text: String = glyphs.iter().map(|glyph| format!("{glyph:04X}")).collect();
+        let entry = characters.map_or("", |_| "/ToUnicode 7 0 R");
+        let font = format!(
+            "<< /Type /Font /Subtype /Type0 /BaseFont /{name} /Encoding /Identity-H {entry} \
+             /DescendantFonts [<< /Type /Font /Subtype /CIDFontType2 /BaseFont /{name} \
+             /W [{widths}] /FontDescriptor 5 0 R /CIDToGIDMap /Identity \
+             /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> >>] >>"
+        );
+        let map: String = characters
+            .unwrap_or_default()
+            .encode_utf16()
+            .zip(glyphs)
+            .map(|(character, glyph)| format!("<{glyph:04X}> <{character:04X}> "))
+            .collect();
+        let map = format!(
+            "1 begincodespacerange <0000> <FFFF> endcodespacerange \
+             {} beginbfchar {map} endbfchar",
+            glyphs.len()
+        );
+        page_with_font(
+            &format!("<{text}>"),
+            &font,
+            name,
+            embedded,
+            stream("", map.as_bytes()),
+        )
+    }
+
+    /// Whether two pages look the same. The installed glyphs are fitted to the widths in the PDF,
+    /// which can move an edge by a small part of a pixel.
+    fn look_alike(one: &egui::ColorImage, other: &egui::ColorImage) -> bool {
+        one.pixels()
+            .iter()
+            .zip(other.pixels())
+            .all(|(one, other)| one.r().abs_diff(other.r()) <= 8)
+    }
+
+    #[test]
+    fn glyph_numbers_of_an_installed_font_look_as_if_the_pdf_had_it() {
+        let blank = page_with_text(&[]);
+        for text in ["The quick fox", "Съешь ещё булок", "Ξεσκεπάζω την"] {
+            let numbers = numbers(text);
+            let expected = render(page_with_numbers("OpenSans", &numbers, true, None)).unwrap();
+            assert!(!look_alike(&expected, &blank), "{text}");
+            for name in [
+                "OpenSans",
+                "OpenSans-Regular",
+                "ABCDEF+OpenSans",
+                "Open#20Sans",
+            ] {
+                let page = page_with_numbers(name, &numbers, false, None);
+                let shown = render_with(page.clone(), open_sans).unwrap();
+                assert!(look_alike(&shown, &expected), "{text} in {name}");
+                assert!(render(page).unwrap() == blank, "{text} in {name}");
+            }
+            // These are other fonts, and Open Sans must not stand in for them.
+            for name in [
+                "OpenSans-Bold",
+                "OpenSans,Italic",
+                "OpenSansCondensed",
+                "Calibri",
+            ] {
+                let page = page_with_numbers(name, &numbers, false, None);
+                assert!(
+                    render_with(page, open_sans).unwrap() == blank,
+                    "{text} in {name}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn glyph_numbers_of_another_version_of_the_font_are_left_out() {
+        let blank = page_with_text(&[]);
+        // The PDF was made with a version that has one glyph less before these.
+        let (glyphs, widths) = numbers("The quick fox");
+        let moved: Vec<_> = glyphs.iter().map(|glyph| glyph - 1).collect();
+        let moved_widths = widths
+            .split_inclusive("] ")
+            .map(|entry| {
+                let (glyph, width) = entry.split_once(' ').unwrap();
+                format!("{} {width}", glyph.parse::<u32>().unwrap() - 1)
+            })
+            .collect();
+        let page = page_with_numbers("OpenSans", &(moved, moved_widths), false, None);
+        assert!(render_with(page, open_sans).unwrap() == blank);
+
+        // All digits have the same width, so these could as well be 235 or 346.
+        let page = page_with_numbers("OpenSans", &numbers("124"), false, None);
+        assert!(render_with(page, open_sans).unwrap() == blank);
+
+        // The PDF says nothing about the widths.
+        let page = page_with_numbers("OpenSans", &(glyphs, String::new()), false, None);
+        assert!(render_with(page, open_sans).unwrap() == blank);
+    }
+
+    #[test]
+    fn characters_that_the_pdf_names_come_from_the_installed_font() {
+        let blank = page_with_text(&[]);
+        for text in ["Привет, мир", "Ελληνικά", "124"] {
+            let numbers = numbers(text);
+            let expected = render(page_with_numbers("OpenSans", &numbers, true, None)).unwrap();
+            // The numbers are those of another version, and only the characters are right.
+            let glyphs: Vec<_> = (1..).take(numbers.0.len()).collect();
+            let widths = numbers
+                .1
+                .split_inclusive("] ")
+                .zip(&glyphs)
+                .map(|(entry, glyph)| format!("{glyph} {}", entry.split_once(' ').unwrap().1))
+                .collect();
+            let page = page_with_numbers("OpenSans", &(glyphs, widths), false, Some(text));
+            let shown = render_with(page, open_sans).unwrap();
+            assert!(look_alike(&shown, &expected), "{text}");
+        }
+
+        // Open Sans has no Hebrew. Its glyph with this number is another one.
+        let (glyphs, widths) = numbers("A");
+        let page = page_with_numbers("OpenSans", &(glyphs, widths), false, Some("א"));
+        assert!(render_with(page, open_sans).unwrap() == blank);
+    }
+
+    #[test]
+    fn a_simple_font_takes_greek_and_cyrillic_from_the_installed_font() {
+        let blank = page_with_text(&[]);
+        for (differences, text) in [
+            ("/Pi /alpha /omega /Sigma", "ΠαωΣ"),
+            ("/afii10017 /afii10066 /uni0451 /u044F", "Абёя"),
+        ] {
+            let widths: String = numbers(text)
+                .1
+                .split_inclusive("] ")
+                .map(|entry| entry.split_once(' ').unwrap().1.replace(['[', ']'], ""))
+                .collect();
+            let font = |name: &str| {
+                format!(
+                    "<< /Type /Font /Subtype /TrueType /BaseFont /{name} /FontDescriptor 5 0 R \
+                     /FirstChar 1 /LastChar 4 /Widths [{widths}] \
+                     /Encoding << /Type /Encoding /Differences [1 {differences}] >> >>"
+                )
+            };
+            let page = |name: &str, embedded| {
+                page_with_font("<01020304>", &font(name), name, embedded, Vec::new())
+            };
+            let expected = render(page("OpenSans", true)).unwrap();
+            assert!(!look_alike(&expected, &blank), "{text}");
+            let shown = render_with(page("OpenSans", false), open_sans).unwrap();
+            assert!(look_alike(&shown, &expected), "{text}");
+            assert!(render(page("OpenSans", false)).unwrap() == blank, "{text}");
+        }
     }
 
     #[test]
@@ -1065,7 +1292,7 @@ mod tests {
                     cancel.store(true, Ordering::Relaxed);
                 });
                 let started = Instant::now();
-                let error = Document::open(pdf, &cancel)
+                let error = Document::open(pdf, none, &cancel)
                     .and_then(|mut pdf| pdf.render(0, &cancel))
                     .unwrap_err();
                 assert_eq!(error, "PDF preview canceled.");
@@ -1101,9 +1328,9 @@ mod tests {
             ])
         };
         let cancel = AtomicBool::new(false);
-        let pdf = Document::open(with_pages(10_000), &cancel).unwrap();
+        let pdf = Document::open(with_pages(10_000), none, &cancel).unwrap();
         assert_eq!(pdf.pages().len(), 10_000);
-        let error = Document::open(with_pages(10_001), &cancel).err();
+        let error = Document::open(with_pages(10_001), none, &cancel).err();
         assert_eq!(
             error.as_deref(),
             Some("This PDF has too many pages to preview.")
