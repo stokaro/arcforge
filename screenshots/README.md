@@ -211,6 +211,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [File previews in installers and archives](file-views/README.md) | A converted bitmap, NSIS and Inno Setup files, Apple Archive and package members, a UEFI section and an Intel HEX range on three desktops |
 | [Compound streams and installer files](compound-files/README.md) | Raw CFB stream, a file in an embedded MSI cabinet, and a missing external cabinet on three desktops |
 | [Files that could not be read](extraction-unread-files/README.md) | The report of an extraction that left out two files, with the reason, on macOS 26, Windows and Linux |
+| [Damaged files](extraction-damaged-files/README.md) | The report of an extraction that left out a damaged file, from an archive that ends too early, on macOS 26, Windows and Linux |
 | [New names in an extraction](extraction-new-names/README.md) | Activity with the items that got a new name because the folder cannot hold theirs, on macOS 26, Windows and Linux |
 | [A change of an app's archive](asar-change/README.md) | The warning before the first save over an `app.asar`, on macOS 26, Windows and Linux |
 | [Messages from a damaged Outlook file](message-export/README.md) | The report of an export as EML that names what could not be read, on macOS 26, Windows and Linux |
